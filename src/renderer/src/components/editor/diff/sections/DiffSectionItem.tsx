@@ -26,6 +26,7 @@ import { Collapse } from '@/components/ui/collapse'
 import { DiffSectionSaveConflictBar } from './DiffSectionSaveConflictBar'
 import { onDiffModelEdit, useDiffModelLineEnding } from '../monaco-view/diff-model-line-ending'
 import { isEditableDiffSection } from './diff-section-types'
+import { useMonacoLspForDiff } from '../../use-monaco-lsp-for-diff'
 
 export function DiffSectionItem({
   section,
@@ -84,6 +85,13 @@ export function DiffSectionItem({
 
   const [modifiedEditor, setModifiedEditor] = useState<monacoEditor.ICodeEditor | null>(null)
   useDiffModelLineEnding(isEditable ? modifiedEditor : null, newModelLineEnding, language)
+  useMonacoLspForDiff({
+    modifiedEditor,
+    relativePath: section.path,
+    worktreeId,
+    language,
+    modelIdentity: modelPathBase
+  })
   const diffEditorRef = useRef<monacoEditor.IStandaloneDiffEditor | null>(null)
   const lineNumberOptionsSubRef = useRef<{ dispose: () => void } | null>(null)
   const hasLineCommentAction = Boolean(worktreeId || onAddLineComment)
