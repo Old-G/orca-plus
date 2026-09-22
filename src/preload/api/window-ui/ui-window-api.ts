@@ -66,6 +66,7 @@ export type UiWindowApi = {
         }
       | string
   ) => Promise<{ ok: boolean; reason?: string }>
+  readClipboardFile: () => Promise<{ ok: boolean; filePaths: string[]; reason?: string }>
   getZoomLevel: () => number
   setZoomLevel: (level: number) => void
   /** True when the window was created with Electron's native Window Controls Overlay. */
