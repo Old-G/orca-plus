@@ -24,6 +24,10 @@ vi.mock('../backend-desktop/backend-supervisor', () => ({
   }
 }))
 
+// Custom build (sync): this test's provider stays set for later files in a shared worker, and the
+// rate-limit tests then read app.getPath through it (unhandled error, exit 1 with every file green).
+vi.mock('../usage/host-usage-analytics', () => ({ provideHostUsageAnalytics: vi.fn() }))
+
 import { startUsageBackend } from './main-process-observers'
 import { UsageWorktreeHistory } from '../usage/worktree-attribution/usage-worktree-history'
 
