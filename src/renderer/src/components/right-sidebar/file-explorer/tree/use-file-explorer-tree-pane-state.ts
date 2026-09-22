@@ -18,6 +18,7 @@ import { useFileExplorerDragDrop } from '../mutations/useFileExplorerDragDrop'
 import { useFileExplorerHandlers } from '../mutations/useFileExplorerHandlers'
 import { useOpenedLinkClickGuard } from '../mutations/use-opened-link-click-guard'
 import { useFileExplorerImport } from '../mutations/useFileExplorerImport'
+import { useFileExplorerPasteTarget } from '../panel/file-explorer-paste-bridge'
 import type { useFileExplorerInlineInput } from '../mutations/useFileExplorerInlineInput'
 import { useFileExplorerNodeCommands } from '../mutations/use-file-explorer-node-commands'
 import { useFileExplorerRowScrolling } from '../selection/use-file-explorer-row-scrolling'
@@ -225,6 +226,15 @@ export function useFileExplorerTreePaneState({
     displayRootPath,
     worktreePath: visibleFilesWorktreePath,
     worktreeId: activeWorktreeId,
+    refreshDir,
+    setSelectedPath: setSingleSelectedPath,
+    operationOwner: rootCache?.operationOwner
+  })
+  useFileExplorerPasteTarget({
+    worktreePath: visibleFilesWorktreePath,
+    activeWorktreeId,
+    selectedNode,
+    rowProjection,
     refreshDir,
     setSelectedPath: setSingleSelectedPath,
     operationOwner: rootCache?.operationOwner
