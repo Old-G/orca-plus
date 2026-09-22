@@ -182,6 +182,8 @@ export const uiClipboardAndWindowControlsApi = {
       | string
   ): Promise<{ ok: boolean; reason?: string }> =>
     trackClipboardWrite(ipcRenderer.invoke('clipboard:writeFile', args)),
+  readClipboardFile: (): Promise<{ ok: boolean; filePaths: string[]; reason?: string }> =>
+    ipcRenderer.invoke('clipboard:readFile'),
   getZoomLevel: (): number => webFrame.getZoomLevel(),
   setZoomLevel: (level: number): void => webFrame.setZoomLevel(level),
   hasNativeTitleBarOverlay: process.argv.includes('--orca-title-bar-overlay'),
