@@ -270,6 +270,69 @@
         },
         "026624e2ec": "メニューバーアイコンを表示"
       },
+      "customAppearance": {
+        "title": "カスタム外観",
+        "description": "独自のテーマ、背景画像、CSS を Orca に重ねます。オフにすると標準の見た目に戻ります。",
+        "background": {
+          "title": "背景",
+          "description": "ウィンドウ全体の上に描かれる画像です。クリックは画像を通り抜けます。",
+          "choose": "画像を選択…",
+          "replace": "置き換え…",
+          "remove": "削除",
+          "opacity": "不透明度",
+          "blur": "ぼかし",
+          "errorUnsupported": "PNG、JPG、WebP、GIF のいずれかの画像を選んでください。",
+          "errorTooLarge": "画像が 25 MB を超えています。",
+          "errorUnreadable": "選択したファイルを読み込めませんでした。",
+          "errorSaveFailed": "画像を保存できませんでした。"
+        },
+        "theme": {
+          "tabOpenVsx": "Open VSX",
+          "editorCursor": "Cursor",
+          "editorVscode": "VS Code",
+          "errorNetwork": "Open VSX からダウンロードできませんでした。",
+          "errorSearch": "Open VSX の検索に失敗しました。",
+          "errorNoThemes": "この拡張機能にはカラーテーマがありません。",
+          "errorNotFound": "この拡張機能はもうインストールされていません。",
+          "errorInvalid": "有効な VS Code 拡張機能ではありません。",
+          "errorImport": "このテーマをインポートできませんでした。",
+          "dark": "ダーク",
+          "light": "ライト",
+          "pickerTitle": "テーマを選択",
+          "pickerDescription": "VS Code と Cursor のカラーテーマで Orca、エディター、ターミナルの色を変えます。",
+          "back": "戻る",
+          "filter": "テーマを絞り込む",
+          "tabImported": "インポート済み",
+          "tabInstalled": "Cursor と VS Code",
+          "noImported": "インポートしたテーマはまだありません。",
+          "removeImported": "テーマを削除",
+          "noInstalled": "Cursor にも VS Code にもテーマが見つかりません。",
+          "searchPlaceholder": "Open VSX のテーマを検索",
+          "search": "検索",
+          "noResults": "一致するテーマはありません。",
+          "fromFile": ".vsix ファイルから…",
+          "title": "テーマ",
+          "none": "なし — Orca 本来の色。VS Code または Cursor のテーマをインポートしてください。",
+          "change": "変更…",
+          "choose": "選択…",
+          "remove": "削除",
+          "pausedDark": "ダークテーマです。Orca がダークのときに表示されます。",
+          "pausedLight": "ライトテーマです。Orca がライトのときに表示されます。",
+          "switchDark": "ダークに切り替え",
+          "switchLight": "ライトに切り替え"
+        },
+        "switchLabel": "カスタム外観を使う",
+        "summaryOn": "オン",
+        "summaryOff": "オフ — Orca 標準の見た目"
+      },
+      "customCss": {
+        "title": "カスタム CSS",
+        "description": "このビルドのプロファイルフォルダーにある custom.css を組み込みテーマの上に読み込みます。ファイルを保存するとすぐに反映されます。",
+        "openFile": "custom.css を開く",
+        "revealFile": "ファイルマネージャーで表示",
+        "tooLarge": "custom.css が {{limit}} KB を超えているため読み込まれませんでした。",
+        "unreadable": "custom.css を読み込めませんでした: {{message}}"
+      },
       "chat": {
         "fontFamily": "フォント",
         "fontFamilyDescription": "メッセージ、アクティビティ、入力欄に使用するフォント。",
@@ -4954,6 +5017,7 @@
         "loadPageUnreachable": "ページ {{value0}} は GitHub 検索が返せる範囲を超えています。",
         "loadPageFailed": "GitHub からページ {{value0}} を読み込めませんでした。",
         "loadPageNoMoreResults": "ページ {{value0}} にはこれ以上結果がありません。",
+        "clickUpSource": "ClickUp",
         "jiraColumnsPicker": "列",
         "jiraColumnParent": "親",
         "jiraColumnSprint": "スプリント",
@@ -8503,7 +8567,10 @@
           "cliStartupAgent": "{{value0}} で開始",
           "cliCreated": "Orca CLI が作成",
           "linkedJira": "リンク済み Jira {{value0}}",
-          "openInOrcaBrowser": "Orca ブラウザで開く"
+          "openInOrcaBrowser": "Orca ブラウザで開く",
+          "linkedClickUp": "リンク済み ClickUp {{value0}}",
+          "clickUpTask": "ClickUp {{value0}}",
+          "viewOnClickUp": "ClickUp で表示"
         },
         "WorktreeCardMetadataStatusBadges": {
           "fe188062a1": "状態: オープン",
@@ -10272,7 +10339,9 @@
           "3ba07f933b": "タスクを参照し、Issue の詳細を引き継いだワークスペースを開始します。",
           "70e885705b": "タスクプロバイダー",
           "1683acbac4": "PR、MR、チェック、レビュー用のホストを接続します。",
-          "298c65ecac": "レビュープロバイダー"
+          "298c65ecac": "レビュープロバイダー",
+          "messagingTitle": "メッセージング",
+          "messagingDescription": "Agent の更新をチャットアプリに送り、そこから Agent に返信します。"
         },
         "KagiSessionLinkForm": {
           "92f0b4e472": "クリア",
@@ -11216,6 +11285,8 @@
           "integrationsLink": "連携",
           "skillHint": "でも管理できます。Linear の接続後、使用例は設定 → 連携 → Linear で確認できます。",
           "incompleteBannerBodyWithLinear": "プロバイダーを展開すると接続や非表示を設定できます。Linear では API アクセスを設定し、スキルをインストールして「タスクに表示」を有効にしてください。",
+          "clickUpLabel": "ClickUp",
+          "clickUpDescription": "個人用APIトークンで ClickUp に接続し、タスクに表示します。",
           "30255b39dc": "タスクプロバイダー"
         },
         "TerminalAppearanceSection": {
@@ -12549,6 +12620,13 @@
             "7166b9090c": "gh CLI を介した GitHub 認証。",
             "760e2446e0": "保存された API トークンまたは環境変数を使用した Bitbucket クラウド認証。",
             "af5ae87847": "アクセストークン",
+            "clickUpTitle": "ClickUp 連携",
+            "clickUpDescription": "ClickUp に接続するか、個人用APIトークンを置き換えます。",
+            "clickUpKeyword": "clickup",
+            "slackTitle": "Slack 連携",
+            "slackDescription": "Agent の更新を Slack に送り、スレッドから Agent に返信します。",
+            "slackKeyword": "slack",
+            "slackNotificationsKeyword": "通知",
             "d8906d60a9": "Jira 連携",
             "9e238582e8": "Bitbucket 連携",
             "a17a94d0b0": "GitHub 連携",
@@ -13051,6 +13129,7 @@
             "apiKey": "APIキー",
             "skill": "スキル",
             "connect": "接続",
+            "clickup": "clickup",
             "12d2fdff3c": "タスクプロバイダー"
           }
         },
@@ -14749,6 +14828,59 @@
           "usageDescription": "Cursor は請求サイクルとともにリセットされる 2 つのプールの利用に課金し、使い切るとオンデマンドの追加料金が発生します。",
           "usageLabel": "使用量",
           "usageTitle": "プラン使用状況"
+        },
+        "ClickUpSetupSteps": {
+          "connectTitle": "ClickUp に接続",
+          "connectDescription": "ClickUp の設定 → Apps で個人用APIトークンを追加します。",
+          "manage": "トークンを管理",
+          "add": "ClickUp のアクセスを追加"
+        },
+        "clickup": {
+          "integration": {
+            "card": {
+              "connectedAs": "{{name}} として接続中",
+              "checking": "セットアップ操作を表示する前に ClickUp へのアクセスを確認しています。",
+              "pitch": "ClickUp のタスクを閲覧し、そこからワークスペースを開始します。",
+              "connected": "接続済み",
+              "notConnected": "未接続",
+              "replaceToken": "トークンを置き換える",
+              "connect": "ClickUp に接続",
+              "accountScope": "アカウントスコープ",
+              "verified": "確認済み",
+              "testing": "テスト中…",
+              "test": "テスト",
+              "disconnect": "切断",
+              "workspace": "ClickUp ワークスペース",
+              "remoteCopy": "ClickUp の個人用APIトークンで接続します。トークンは選択したリモートランタイムに送信され、ランタイムが対応する暗号化で保存されます。",
+              "localCopy": "ClickUp の個人用APIトークンで接続します。トークンはローカルに保存され、ローカルランタイムのストレージが対応していれば暗号化されます。",
+              "recheck": "再確認"
+            }
+          }
+        },
+        "slack": {
+          "integration": {
+            "card": {
+              "connectedTo": "{{team}} に接続済み",
+              "pitch": "Agent の更新を Slack で受け取り、スレッドから Agent に返信できます。",
+              "connected": "接続済み",
+              "notConnected": "未接続",
+              "createApp": "Slack アプリを作成",
+              "replaceTokens": "トークンを置き換え",
+              "connect": "Slack に接続",
+              "ownerOnly": "Orca+ はこのユーザーのメッセージにだけ反応します。",
+              "sent": "送信済み",
+              "sending": "送信中…",
+              "sendTest": "テストメッセージを送信",
+              "disconnect": "切断",
+              "targetChannel": "更新は #{{channel}} に届きます",
+              "targetDm": "更新はボットとのダイレクトメッセージに届きます",
+              "targetDmOption": "ダイレクトメッセージ",
+              "targetChannelOption": "チャンネル",
+              "channelPlaceholder": "チャンネル ID またはリンク",
+              "useChannel": "チャンネルを使用",
+              "setupCopy": "Orca+ のマニフェストから Slack アプリを作成してインストールし、ボットトークンとアプリレベルトークンで接続します。"
+            }
+          }
         },
         "NotificationHostToggles": {
           "offCount": "{{count}} 台オフ",
@@ -17200,6 +17332,7 @@
             "agent": "Agent",
             "resetView": "表示をリセット",
             "hideEmptySessions": "空のセッションを非表示",
+            "hideAutomatedSessions": "自動セッションを非表示",
             "workspaceScope": "ワークスペース",
             "projectScope": "プロジェクト",
             "currentProjectLower": "現在のプロジェクト",
@@ -21505,6 +21638,23 @@
           }
         }
       },
+      "clickup": {
+        "connect": {
+          "dialog": {
+            "title": "ClickUp に接続",
+            "description": "個人用APIトークンを貼り付けてください。Orca はタスクを読み取り、ステータスの変更やコメントの追加はあなたが Orca から操作したときだけ行います。",
+            "tokenLabel": "個人用APIトークン",
+            "tokenHelp": "ClickUp の設定 → Apps → API Token で作成します。トークンはあなたのアカウントとして、ワークスペースの権限で動作します。",
+            "openSettings": "ClickUp API 設定",
+            "remoteStorage": "このトークンはアクティブなリモートランタイムに保存されます。",
+            "localStorage": "トークンは、利用可能な場合 Electron の暗号化ストレージを使ってこのデバイスに保存されます。",
+            "cancel": "キャンセル",
+            "verifying": "確認中…",
+            "connect": "接続",
+            "tokenPlaceholder": "pk_..."
+          }
+        }
+      },
       "TaskPageJiraSavedFilters": {
         "6c381858a1": "保存済みフィルター",
         "d14121662d": "フィルターはまだ保存されていません。",
@@ -21699,11 +21849,79 @@
         "keyword-hooks": "フック"
       },
       "task-page": {
+        "clickup": {
+          "Content": {
+            "connectTitle": "ClickUp に接続",
+            "connectBody": "ClickUp のタスクを閲覧し、どのタスクからでもワークスペースを開始できます。",
+            "connect": "ClickUp に接続",
+            "hide": "ClickUp を非表示",
+            "shown": "{{count}} 件を表示",
+            "empty": "ClickUp のタスクが見つかりません",
+            "emptySearch": "タイトル検索の対象は、このビューで最近更新された 500 件のタスクです。",
+            "emptyFilter": "これらのフィルターに一致する未完了のタスクはありません。"
+          },
+          "Filters": {
+            "mine": "自分に割り当て",
+            "all": "全員",
+            "includeDone": "完了を含める",
+            "space": "スペース",
+            "allSpaces": "すべてのスペース",
+            "list": "リスト",
+            "allLists": "すべてのリスト",
+            "refresh": "ClickUp のタスクを更新",
+            "searchPlaceholder": "タイトル、DEV-123、または ClickUp のリンクで検索し、Enter を押します",
+            "search": "タスクを検索"
+          },
+          "TaskList": {
+            "unassigned": "未割り当て",
+            "startWorkspace": "ワークスペースを開始"
+          },
+          "TaskSheet": {
+            "title": "ClickUp タスク",
+            "description": "タスクをプレビューし、ステータスの変更、コメント、作業の開始ができます。",
+            "start": "ワークスペースを開始",
+            "open": "ClickUp で開く",
+            "close": "閉じる",
+            "status": "ステータス",
+            "unassigned": "未割り当て",
+            "due": "期限 {{date}}",
+            "noDescription": "説明はありません。",
+            "loading": "タスクを読み込み中…",
+            "comments": "コメント",
+            "noComments": "まだコメントはありません。",
+            "commentPlaceholder": "このタスクにコメントを追加",
+            "comment": "コメント"
+          }
+        },
         "checksPill": {
           "pipelinePassed": "パイプライン成功",
           "pipelineFailed": "パイプライン失敗",
           "pipelinePending": "パイプライン保留中",
           "pipelineUnresolved": "パイプラインの状態不明"
+        }
+      },
+      "slack": {
+        "connect": {
+          "dialog": {
+            "title": "Slack に接続",
+            "description": "Orca+ は Agent の更新をあなたに送信し、あなたが送ったメッセージにだけ反応します。",
+            "stepCreate": "Orca+ のマニフェストからアプリを作成し、ワークスペースにインストールします。",
+            "stepAppToken": "Basic Information → App-Level Tokens で connections:write スコープのトークンを生成します。",
+            "stepBotToken": "OAuth & Permissions で Bot User OAuth Token をコピーします。",
+            "stepMemberId": "Slack のプロフィール → ⋮ → Copy member ID。",
+            "createApp": "Slack アプリを作成",
+            "yourApps": "自分の Slack アプリ",
+            "botTokenLabel": "ボットトークン",
+            "appTokenLabel": "アプリレベルトークン",
+            "memberIdLabel": "あなたのメンバー ID",
+            "storage": "トークンはこの Orca+ プロファイルに保存され、利用可能な場合は Electron のストレージで暗号化されます。",
+            "cancel": "キャンセル",
+            "verifying": "確認中…",
+            "connect": "接続",
+            "botTokenPlaceholder": "xoxb-...",
+            "appTokenPlaceholder": "xapp-...",
+            "memberIdPlaceholder": "U0123ABCD"
+          }
         }
       },
       "NewWorkspaceComposerFooter": {
@@ -21934,6 +22152,175 @@
           }
         }
       }
+    },
+    "claudeHandoff": {
+      "offer": {
+        "title": "コンテキストが埋まりつつあります — ハンドオフを保存し、プロンプトを用意しました",
+        "start": "新しいセッション",
+        "dismiss": "今はしない",
+        "notPushed": "未プッシュ",
+        "pushed": "プッシュ済み",
+        "launchFailed": "新しいセッションを開始できませんでした"
+      }
+    },
+    "hqGroupChat": {
+      "menu": "グループチャット",
+      "failed": "グループチャットを開けませんでした",
+      "workspaceName": "グループチャット"
+    },
+    "strata": {
+      "status": {
+        "full": "Strata: Wiki と CLAUDE.md",
+        "claudeMd": "Strata: CLAUDE.md のみ（Wiki はまだありません）"
+      },
+      "adopt": {
+        "menu": "Strata を有効にする",
+        "failed": "Strata の導入を開始できませんでした"
+      }
+    },
+    "claudeLimit": {
+      "switchFailed": "Claude アカウントを切り替えられませんでした",
+      "window": {
+        "session": "5 時間の上限",
+        "weekly": "週間の上限"
+      },
+      "card": {
+        "title": "{{account}}: {{window}}の {{percent}}% を使用、{{time}} にリセット",
+        "targetUnknown": "{{account}} の使用量を読み取れませんでした。まだ余裕があるかもしれません。",
+        "target": "{{account}} は {{free}}% 空いています。",
+        "stopped": "上限で停止した Agent: {{count}} 件 — 切り替え後に再開します。",
+        "running": "実行中の Agent は自動的に新規アカウントを使います。",
+        "switch": "アカウントを切り替え",
+        "dismiss": "後で"
+      },
+      "forecast": {
+        "session": "このペースだと 5 時間の上限に {{time}} に達します",
+        "weekly": "このペースだと週間の上限に {{time}} に達します"
+      }
+    },
+    "outgoingApproval": {
+      "editLabel": "送信するテキスト",
+      "sendEdited": "編集して送信",
+      "cancelEdit": "キャンセル"
+    },
+    "pulseBell": {
+      "title": "受信トレイ",
+      "empty": "今対応が必要なものはありません。",
+      "kind": {
+        "handoff": {
+          "normal": "ハンドオフを保存しました — 新しいセッションの準備ができています"
+        },
+        "agent-waiting": {
+          "normal": "Agent が待っています",
+          "urgent": "Agent が許可を求めています"
+        },
+        "agent-finished": {
+          "normal": "Agent が完了しました"
+        },
+        "outgoing-approval": {
+          "urgent": "外部への操作を承認してください"
+        }
+      },
+      "action": {
+        "launch": "新しいセッション",
+        "open": "開く",
+        "switch": "アカウントを切り替え",
+        "dismiss": "今はしない",
+        "approve": "承認",
+        "edit": "編集",
+        "reject": "却下",
+        "done": "完了"
+      }
+    },
+    "hq": {
+      "setting": {
+        "title": "HQ フォルダー",
+        "description": "すべてのプロジェクトをまとめるメタ wiki。プロジェクトを追加・削除すると、レジストリとページが更新されます。",
+        "placeholder": "未設定 — 同期はオフ"
+      },
+      "title": "本部",
+      "waiting": {
+        "onMe": "自分待ち",
+        "onThem": "相手待ち",
+        "emptyOnMe": "あなたを待っている人はいません。",
+        "emptyOnThem": "誰も待っていません。",
+        "titlePlaceholder": "内容…",
+        "titleLabel": "待っている内容",
+        "personPlaceholder": "誰",
+        "personLabel": "人",
+        "add": "追加",
+        "due": "期限 {{value0}}",
+        "done": "完了",
+        "drop": "取り下げ",
+        "decisions": "最近の決定",
+        "emptyDecisions": "まだ決定はありません。",
+        "outcomeApproved": "承認",
+        "outcomeEdited": "編集",
+        "outcomeRejected": "却下",
+        "kindDecision": "決定",
+        "loading": "読み込み中…",
+        "loadFailed": "待ち状況を読み込めませんでした: {{value0}}"
+      },
+      "wiki": {
+        "loading": "読み込み中…",
+        "pageFailed": "このページを読み込めませんでした: {{value0}}"
+      },
+      "project": {
+        "agents": "Agent",
+        "waitings": "待ち",
+        "open": "開く",
+        "cancel": "キャンセル"
+      },
+      "today": {
+        "addHqProject": "リマインダーやコマンドを実行するには、HQ フォルダーを Orca のプロジェクトとして追加してください。",
+        "agentBusy": "この Agent は今メッセージを受け取れません。",
+        "agentGone": "この Agent はもう開いていません。",
+        "continue": "続ける",
+        "continueText": "続けて",
+        "launchFailed": "HQ で Claude を起動できませんでした。",
+        "noAgents": "あなたを待機中 Agent はいません。",
+        "noHqWorkspace": "HQ ワークスペースが Orca で開かれていません。",
+        "noWaitings": "待っているものはありません。",
+        "remind": "リマインド",
+        "remindPrompt": "{{value0}} に「{{value1}}」についてリマインドして。やり取りしている場所（まず Slack）を探し、短く丁寧なリマインドを書いて送って。送信は私の承認を待ちます。",
+        "remindPromptNoPerson": "待っている相手に「{{value0}}」についてリマインドして。HQ から相手を特定し、やり取りしている場所（まず Slack）で短く丁寧なリマインドを書いて送って。送信は私の承認を待ちます。",
+        "sent": "送信しました。",
+        "working": "{{value0}} 件が作業中。",
+        "finished": "完了・未読",
+        "showMore": "さらに {{value0}} 件表示",
+        "dictationOff": "設定 → 音声 で音声入力をオンにしてください",
+        "stopDictation": "音声入力を停止",
+        "startDictation": "コマンドを音声入力"
+      },
+      "deferred": {
+        "ahead": "{{value0}} 件未プッシュ",
+        "asks": "あなたに質問",
+        "changes": "{{value0}} 件未コミット",
+        "close": "閉じる",
+        "handoff": "handoff 準備済み",
+        "interrupted": "中断",
+        "limit": "上限に到達",
+        "minutes": "分",
+        "newSession": "新しいセッション",
+        "quiet": "{{value0}} 無応答",
+        "settingDescription": "作業が未完了のセッションが無応答になってから、HQ が「保留」に表示するまでの分数。",
+        "settingTitle": "保留セッションの判定",
+        "title": "保留"
+      }
+    },
+    "claudeSubscriptions": {
+      "baseLabel": "メインのサインイン",
+      "baseDetail": "~/.claude（上のアカウント切り替えを使用）",
+      "title": "セッションごとの Claude サブスクリプション",
+      "description": "各サブスクリプションは独自のサインインを持つ Claude 設定フォルダーです。異なるサブスクリプションのセッションを同時に実行できます。設定、フック、スキル、プラグイン、履歴は ~/.claude と共有され、サインインは共有されません。",
+      "default": "デフォルト",
+      "makeDefault": "デフォルトにする",
+      "signIn": "サインイン",
+      "remove": "削除",
+      "labelPlaceholder": "名前（例: 仕事）",
+      "add": "追加",
+      "statusChecking": "サインインを確認中…",
+      "statusSignedOut": "未サインイン"
     },
     "startup": {
       "webHostUnreachable": {
@@ -22523,6 +22910,7 @@
         "fullOutputFailed": "出力全体を読み込めませんでした。",
         "fullOutputPartial": "{{total}} のうち {{shown}} を表示しています。",
         "copyDiff": "差分をコピー",
+        "openDiff": "エディターで差分を開く",
         "diffGap": "省略された行",
         "diffTruncated": "差分を一部省略",
         "row": {
