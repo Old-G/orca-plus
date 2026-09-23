@@ -15,6 +15,9 @@ export const SETTING_LABELS: Partial<Record<keyof GlobalSettings, string>> = {
       'Editor Font Family'
     )
   },
+  get customCssEnabled() {
+    return translate('settings.appearance.customCss.title', 'Custom CSS')
+  },
   get terminalFontWeight() {
     return translate('auto.components.settings.settingLabels.terminalFontWeight', 'Font Weight')
   },
