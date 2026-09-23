@@ -17,6 +17,7 @@ import {
 import { getWorktreeCardStyleEntry } from './appearance-worktree-card-style-search'
 import { USAGE_PERCENTAGE_DISPLAY_SETTING_ID } from './appearance-usage-percentage-search'
 import { getAppIconEntries } from './appearance-app-icon-search'
+import { getCustomCssEntries } from './appearance-custom-css-search'
 import {
   getCodeEditorThemeEntries,
   getLanguageEntries,
@@ -136,7 +137,8 @@ export function AppearancePane({
     ...getTitlebarEntries(),
     ...getReduceVisualEffectsEntries(),
     ...getSystemTrayEntries({ showSystemTray: supportsSystemTray }),
-    ...getMenuBarIconEntries({ showMenuBarIcon: isDesktopMac })
+    ...getMenuBarIconEntries({ showMenuBarIcon: isDesktopMac }),
+    ...getCustomCssEntries()
   ]
   const terminalSearchEntries = [
     { title: terminalTitle },
