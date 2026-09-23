@@ -18,6 +18,7 @@ import {
   getThemeEntries,
   getThemeSlotSearchEntries
 } from './appearance-theme-slot-search'
+import { getCustomCssEntries } from './appearance-custom-css-search'
 
 export { getThemeEntries }
 
@@ -304,6 +305,7 @@ export function getAppearancePaneSearchEntries(
     ...(options.showWorkspaceCardLayout ? [getWorkspaceCardLayoutEntry()] : []),
     ...getAppIconEntries(),
     ...getSystemTrayEntries(options),
-    ...getMenuBarIconEntries(options)
+    ...getMenuBarIconEntries(options),
+    ...getCustomCssEntries()
   ]
 }
