@@ -83,7 +83,9 @@ import { registerWorkspaceShortcutIpcBridge } from '@/app-shell/app-commands/wor
 import { registerZoomIpcBridge } from '@/app-shell/ipc-events/native-app/zoom-ipc-bridge'
 import { registerWslAccountNoticeIpcBridge } from '@/runtime/hosts/wsl/wsl-account-notice-ipc-bridge'
 import { registerWslHostIpcBridge } from '@/runtime/hosts/wsl/wsl-host-ipc-bridge'
+import { registerAgentChatFocusIpcBridge } from './terminal/agent-chat-focus-ipc-bridge'
 import { noteOrchestrationSessionWorkersChanged } from '@/lib/orchestration-session-workers'
+import { registerClaudeIdeIpcBridge } from '@/lib/claude-ide/claude-ide-ipc-bridge'
 
 function isRuntimeEnvironmentActive(): boolean {
   return Boolean(useAppStore.getState().settings?.activeRuntimeEnvironmentId?.trim())
@@ -219,6 +221,7 @@ export function installAppLifetimeIpcEvents(): () => void {
   installSetWindowSelectionSync(unsubs)
   installWindowOwnershipCreatedElsewhereToast(unsubs)
   installWindowOwnershipAgentLaunchListener(unsubs)
+  registerClaudeIdeIpcBridge(unsubs)
   registerWorktreeActivationIpcBridge(unsubs, worktreeRuntime)
 
   registerTerminalPresentationIpcBridge(unsubs)
@@ -228,6 +231,7 @@ export function installAppLifetimeIpcEvents(): () => void {
   registerPtySourceDisownedIpcBridge(unsubs)
   registerTerminalUiRoutingIpcBridge(unsubs)
   registerTerminalPaneRevealIpcBridge(unsubs)
+  registerAgentChatFocusIpcBridge(unsubs)
   registerAgentPaneActivityIpcBridge(unsubs)
   registerSessionTabIpcBridge(unsubs)
   registerMobileAndTerminalCloseIpcBridge(unsubs, backgroundWakeDispatcher.request)
