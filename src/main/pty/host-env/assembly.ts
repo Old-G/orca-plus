@@ -41,6 +41,7 @@ import { AGENT_HOOK_RUNTIME_ENV_KEYS } from './spawn-env-keys'
 import { CLAUDE_HOOK_PLUGIN_DIR_ENV } from '../../../shared/agent-hook-listener/providers/claude/claude-hook-plugin'
 import { applyManagedDataAccountEnvironment } from '../../managed-data-accounts/launch-environment'
 import { applyOpenCodeStatusPluginEnv, captureOpenCodeSourceConfig } from './opencode-config'
+import { applyClaudeIdeTerminalEnv } from '../../claude-ide/claude-ide-hooks'
 import { applyRemoteViewerClipboardEnv } from './remote-viewer-clipboard-env'
 
 function ensureMuseManagedHooksForPty(
@@ -186,6 +187,8 @@ export function buildPtyHostEnv(
       }
     }
   }
+
+  applyClaudeIdeTerminalEnv(baseEnv, { isWsl: opts.isWsl })
 
   // Preserve the user's Pi config/session root; install only Orca-owned extension files.
   const locate = (agent: 'pi' | 'omp') => opts.awaitingHookDecision && !allowLocalHook?.(agent)
