@@ -95,6 +95,7 @@ import type {
   SparsePresetsApi,
   WorktreeApi
 } from './api/workspaces/worktree-api'
+import type { CustomCssApi, KeybindingsApi, SettingsApi } from './api/preferences/settings-api'
 
 // Flattens contracts that share one PreloadApi key: an intersection is not type-identical to the flat shape.
 type Merged<T> = { [K in keyof T]: T[K] }
@@ -135,6 +136,7 @@ export type PreloadApi = {
   agentAwake: AgentAwakeApi
   localhostWorktreeLabels: LocalhostWorktreeLabelsApi
   keybindings: KeybindingsApi
+  customCss: CustomCssApi
   codexAccounts: CodexAccountsApi
   claudeAccounts: ClaudeAccountsApi
   /** Absent from the web client, whose host's own window moves the host's terminals. */
