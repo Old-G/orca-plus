@@ -23,6 +23,7 @@ import { installOwnerNoticeSound } from './attention/owner-notice-sound'
 import { I18nProvider } from './i18n/I18nProvider'
 import { useTranslate } from './i18n/use-translate'
 import { getOrCreateRendererRoot } from './app-shell/startup/react-renderer-root'
+import { preloadTerminalSymbolsFont } from './lib/pane-manager/terminal-symbols-font-preload'
 import { SkillWarningPreviewLauncher } from './components/skills/installation/preview/SkillWarningPreviewLauncher'
 import { installBrowserClientPageRenderer } from './components/browser-pane/host-guest/client-pages/browser-client-page-renderer-installation'
 import { registerBrowserClientPageGuestMessageHandler } from './components/browser-pane/host-guest/client-pages/browser-client-page-retained-elements'
@@ -99,3 +100,4 @@ recordRendererCrashBreadcrumb('renderer_bootstrap_rendered')
 void import('./lib/pane-manager/terminal-rendering/pane-webgl-renderer')
   .then(() => import('./lib/pane-manager/terminal-rendering/terminal-webgl-addon-loader'))
   .then(({ primeTerminalWebglAddon }) => primeTerminalWebglAddon())
+preloadTerminalSymbolsFont()
