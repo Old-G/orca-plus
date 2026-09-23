@@ -39,6 +39,8 @@ describe.skipIf(process.platform === 'win32').each(['darwin', 'linux'])(
             HOME: home,
             PATH: process.env.PATH,
             ORCA_USER_DATA_PATH: custom,
+            // Custom build (orca-plus-packaging): the darwin launcher takes the profile from this one.
+            ORCA_PLUS_USER_DATA_PATH: custom,
             ORCA_BACKGROUND_LAUNCH: '1'
           },
           encoding: 'utf8'
