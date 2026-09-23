@@ -248,9 +248,17 @@ describe('failed hook frame suppression across real adapters', () => {
     ).toEqual([[{ type: 'text', text: 'Draft hello' }], [{ type: 'text', text: 'Hello!' }]])
 
     const statuses = statusRows(recording.rows)
+    // Custom build (native-chat-hook-warning): a failed Claude hook stays one warning line, like the CLI.
     expect(
-      statuses.filter((r) => r.body.providerFrame?.kind === 'message:system:hook_response')
-    ).toEqual([])
+      statuses
+        .filter((r) => r.body.providerFrame?.kind === 'message:system:hook_response')
+        .map((r) => (r.body.kind === 'status' ? { tone: r.body.tone, text: r.body.text } : null))
+    ).toEqual([
+      {
+        tone: 'warning',
+        text: 'Claude Stop:orca hook failed (exit code 127): /bin/sh: 1: missing-hook: not found'
+      }
+    ])
     expect(statuses).toContainEqual(
       expect.objectContaining({
         body: {

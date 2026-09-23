@@ -19,6 +19,7 @@ import {
 } from '../../../codex/structured/journal/codex-goal-journal-rows'
 import { readCodexAutoReviewDenial } from '../../../../shared/agent-session/requests/approvals/codex-auto-review-denial'
 import { isProviderRecord } from '../../../provider-process/provider-json-record'
+import { claudeHookFailureText, claudeHookResponseNotice } from './claude-hook-response-notice'
 import { classifyProviderFrame } from './provider-frame-disposition'
 import { hookOutcomeRowBody } from '../../../../shared/agent-session/journal/agent-session-hook-outcome'
 
@@ -123,10 +124,13 @@ export function unhandledProviderFrameJournalItem(
       turnScope: AGENT_JOURNAL_THREAD_SCOPE
     }
   }
+  const hookNotice = provider === 'claude' ? claudeHookResponseNotice(kind, payload) : null
   const classification =
     options.reportsFailure === true
       ? 'error-surface'
-      : classifyProviderFrame(provider, kind, payload)
+      : hookNotice
+        ? 'timeline-substantive'
+        : classifyProviderFrame(provider, kind, payload)
   if (
     classification === 'stream-into-item' ||
     classification === 'status-chrome' ||
@@ -170,8 +174,13 @@ export function unhandledProviderFrameJournalItem(
           ? 'warning'
           : undefined
       : undefined
-  const tone = noticeTone ?? (classification === 'error-surface' ? 'error' : undefined)
+  const tone =
+    hookNotice?.tone ?? noticeTone ?? (classification === 'error-surface' ? 'error' : undefined)
   let message = readableProviderFrameText(payload)
+  // Custom build (native-chat-hook-warning): upstream hides failed hooks; Claude's stays a dim CLI-like line.
+  if (hookNotice) {
+    message = claudeHookFailureText(payload, message) ?? hookNotice.text
+  }
   if (
     provider === 'codex' &&
     (method === 'configWarning' || method === 'deprecationNotice') &&
