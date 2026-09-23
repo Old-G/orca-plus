@@ -197,7 +197,10 @@ const extraMetadata = buildElectronBuilderExtraMetadata({
 })
 // Separate dev-channel repos: 24 hourly tags/day would evict stable/RC from the ten-entry release feed; isolate adhoc from hourly subscribers too.
 const devChannelRepo = isHourlyChannel ? 'orca-hourly' : isAdhocChannel ? 'orca-adhoc' : null
-const appId = 'com.stablyai.orca'
+// Custom build (orca-plus-packaging): opt-in at build time, so the default config and
+// upstream's tests stay stock; scripts/build-orca-plus-mac.sh sets it.
+const orcaPlusPackaging = process.env.ORCA_PLUS_PACKAGING === '1'
+const appId = orcaPlusPackaging ? 'com.oldg.orca-plus' : 'com.stablyai.orca'
 const featureWallResources = {
   from: 'resources/onboarding/feature-wall',
   to: 'onboarding/feature-wall'
@@ -216,6 +219,19 @@ const agentBrowserSkillResources = [
 const nativeChatVisualsResource = {
   from: 'resources/native-chat-visuals',
   to: 'native-chat-visuals'
+}
+// Custom build (hq-bundled-skills): the HQ skills Orca+ copies into ~/.claude/skills at startup.
+// Why Orca+ only: the app syncs whenever the bundle is present, so stock Orca must not carry it.
+const hqSkillsResource = {
+  from: 'resources/hq-skills',
+  to: 'hq-skills',
+  filter: ['**/*', '!**/__pycache__/**', '!**/*.pyc']
+}
+// Custom build (worktree-sweep): the sweep a closed chat runs on its worktree, run by Electron as Node.
+const orcaPlusWorktreeSweepResource = {
+  from: 'scripts',
+  to: 'orca-plus',
+  filter: ['orca-plus-worktree-sweep*.mjs', 'orca-plus-rollback-copies.mjs', '!*.test.mjs']
 }
 // SSH hosts share the browser relay. Only Windows launches the other WSL helpers.
 const browserRelayResource = {
@@ -279,6 +295,7 @@ const commonExtraResources = [
   skillFreshnessResources,
   ...agentBrowserSkillResources,
   nativeChatVisualsResource,
+  ...(orcaPlusPackaging ? [hqSkillsResource, orcaPlusWorktreeSweepResource] : []),
   emojiShortcodeDatasetResource
 ]
 // electron-builder replaces these defaults when `depends` is configured; retain
@@ -361,8 +378,12 @@ const ORCA_MAC_TEAM_ID = '6CX3WHS9HZ'
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
   appId,
-  productName: 'Orca',
-  protocols: [{ name: 'Orca', schemes: ['orca'] }],
+  productName: orcaPlusPackaging ? 'Orca Plus' : 'Orca',
+  protocols: [
+    orcaPlusPackaging
+      ? { name: 'Orca Plus', schemes: ['orca-plus'] }
+      : { name: 'Orca', schemes: ['orca'] }
+  ],
   releaseInfo: createUpdateManifestReleaseInfo(),
   toolsets: { appimage: '1.0.3' },
   // Temporary while on SignPath quota: omit the INTEGRITY/ELECTRONASAR resource from Orca.exe
@@ -502,6 +523,7 @@ module.exports = {
     'out/main/agent-identity-worker-entry.js',
     'out/main/imessage-worker-entry.js',
     'out/main/bots-db-worker-entry.js',
+    'out/main/pulse-read-worker-entry.js',
     'out/main/orchestration-reader-entry.js',
     'out/main/session-search-worker-entry.js',
     'out/main/journal-sql-worker-entry.js',
@@ -1029,10 +1051,12 @@ module.exports = {
     // Set for ONNX Runtime (#22690, #39135), now gone; transcribe-cpp needs 11.0, Electron 12.0. Kept until
     // Kelvin decides. The update-manifest gate reads this from Info.plist.
     minimumSystemVersion: '13.4',
-    icon: 'resources/build/icon.icns',
+    // Custom build (orca-plus-name): the stock icon with a "+" badge, apart from Orca in the Dock.
+    icon: orcaPlusPackaging ? 'resources/orca-plus/icon.icns' : 'resources/build/icon.icns',
     entitlements: 'resources/build/entitlements.mac.plist',
     entitlementsInherit: 'resources/build/entitlements.mac.plist',
-    ...(isMacRelease
+    // Custom build (orca-plus-ship): the default signer runs codesign once per file, 4.5 minutes for this app.
+    ...(isMacRelease || orcaPlusPackaging
       ? { sign: resolve(__dirname, './scripts/desktop-distribution/macos/sign-mac-app.mjs') }
       : {}),
     signIgnore: [
@@ -1048,8 +1072,16 @@ module.exports = {
       '/Contents/MacOS/orca-(notification-status|keyboard-layout|process-footprint|socket-owner|provider-exec|process-query)$',
       ...macTerminalHostSignIgnore
     ],
-    // Assets.car lets macOS 26+ render the layered icon; icon.icns alone freezes in an old bevel.
-    extendInfo: { ...macUsageDescriptions, CFBundleIconName: 'icon' },
+    extendInfo: {
+      ...macUsageDescriptions,
+      // Assets.car lets macOS 26+ render the layered icon; icon.icns alone freezes in an old bevel.
+      CFBundleIconName: 'icon',
+      // Custom build (orca-plus-name): Dock, menu bar and Finder say "Orca+" via en.lproj; the raw
+      // CFBundleName stays productName because Electron finds "<CFBundleName> Helper.app" by it.
+      ...(orcaPlusPackaging
+        ? { CFBundleDisplayName: 'Orca+', LSHasLocalizedDisplayName: true }
+        : {})
+    },
     // Local macOS builds need no release credentials; hardening/notarization stay on explicit release paths.
     hardenedRuntime: isMacRelease,
     // Dev notarization preserves TCC identifier/team identity across cdhash changes; unticketed hourly updates otherwise lose folder grants with EPERM and no prompt.
@@ -1077,6 +1109,7 @@ module.exports = {
         from: 'native/menu-bar-macos/.build/release/Orca Menu Bar.app',
         to: 'Orca Menu Bar.app'
       },
+      ...(orcaPlusPackaging ? [{ from: 'resources/orca-plus/en.lproj', to: 'en.lproj' }] : []),
       featureWallResources
     ],
     // macOS 26 UNUserNotificationCenter aborts helpers launched from Resources; execute from Contents/MacOS (#7929).
@@ -1122,7 +1155,9 @@ module.exports = {
   // silently downgrading to ad-hoc artifacts that look shippable in CI logs.
   forceCodeSigning: isMacRelease,
   dmg: {
-    artifactName: 'orca-macos-${arch}.${ext}',
+    artifactName: orcaPlusPackaging
+      ? 'orca-plus-macos-${arch}.${ext}'
+      : 'orca-macos-${arch}.${ext}',
     // LZFSE (macOS 10.11+, app requires 13.4+) is smaller and faster to mount than UDZO.
     format: 'ULFO',
     // The 1x size sets the Finder window frame; its last 28pt allow for the title bar.
@@ -1242,8 +1277,8 @@ module.exports = {
   npmRebuild: true,
   publish: {
     provider: 'github',
-    owner: 'stablyai',
-    repo: devChannelRepo ?? 'orca',
+    owner: orcaPlusPackaging ? 'Old-G' : 'stablyai',
+    repo: orcaPlusPackaging ? 'orca-plus' : (devChannelRepo ?? 'orca'),
     // Keep main-repo releases draft until release-cut verifies all assets; early --publish always would expose missing Windows installers.
     releaseType: devChannelRepo ? 'prerelease' : 'draft',
     ...getWindowsUpdateChannelPublishOptions()
