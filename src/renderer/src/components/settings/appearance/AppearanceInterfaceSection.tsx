@@ -2,6 +2,8 @@ import type React from 'react'
 
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
+import { HqPlusPaletteSetting } from '../HqPlusPaletteSetting'
+import { HqPlusDecorSetting } from '../HqPlusDecorSetting'
 import { AppFontFamilyControl } from './fonts/AppFontFamilyControl'
 import { SettingsRow } from '../form-controls/SettingsFormControls'
 import { getThemeEntries, getTypographyEntries } from './appearance-search'
@@ -99,6 +101,24 @@ export function AppearanceInterfaceSection({
             />
           }
         />
+      </SearchableSetting>
+
+      {/* Custom build (hq-palette): HQ+'s palette, classic by default. */}
+      <SearchableSetting
+        title="HQ+ palette"
+        description="Classic, or Graphite and Paper: a quieter palette for HQ+."
+        keywords={['hq', 'palette', 'colors', 'graphite', 'paper', 'theme']}
+      >
+        <HqPlusPaletteSetting settings={settings} updateSettings={updateSettings} />
+      </SearchableSetting>
+
+      {/* Custom build (hq-decor): HQ+ without glows, gradient edges and capitals; full by default. */}
+      <SearchableSetting
+        title="HQ+ decoration"
+        description="Full, or Calm: HQ+ without glows, gradient edges and capital letters."
+        keywords={['hq', 'decoration', 'calm', 'glow', 'gradient', 'capitals', 'quiet']}
+      >
+        <HqPlusDecorSetting settings={settings} updateSettings={updateSettings} />
       </SearchableSetting>
 
       <AppearanceInterfaceAdvancedSettings

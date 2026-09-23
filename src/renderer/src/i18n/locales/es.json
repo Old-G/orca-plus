@@ -271,6 +271,69 @@
         },
         "026624e2ec": "Mostrar icono en la barra de menús"
       },
+      "customAppearance": {
+        "title": "Apariencia personalizada",
+        "description": "Tu propio tema, imagen de fondo y CSS sobre Orca. Desactívala para volver al aspecto original.",
+        "background": {
+          "title": "Fondo",
+          "description": "Una imagen dibujada sobre toda la ventana. Los clics la atraviesan.",
+          "choose": "Elegir imagen…",
+          "replace": "Reemplazar…",
+          "remove": "Quitar",
+          "opacity": "Opacidad",
+          "blur": "Desenfoque",
+          "errorUnsupported": "Elige una imagen PNG, JPG, WebP o GIF.",
+          "errorTooLarge": "La imagen pesa más de 25 MB.",
+          "errorUnreadable": "No se pudo leer el archivo seleccionado.",
+          "errorSaveFailed": "No se pudo guardar la imagen."
+        },
+        "theme": {
+          "tabOpenVsx": "Open VSX",
+          "editorCursor": "Cursor",
+          "editorVscode": "VS Code",
+          "errorNetwork": "No se pudo descargar de Open VSX.",
+          "errorSearch": "La búsqueda en Open VSX falló.",
+          "errorNoThemes": "Esta extensión no tiene temas de color.",
+          "errorNotFound": "La extensión ya no está instalada.",
+          "errorInvalid": "No es una extensión válida de VS Code.",
+          "errorImport": "No se pudo importar este tema.",
+          "dark": "Oscuro",
+          "light": "Claro",
+          "pickerTitle": "Elige un tema",
+          "pickerDescription": "Los temas de color de VS Code y Cursor recolorean Orca, el editor y la terminal.",
+          "back": "Atrás",
+          "filter": "Filtrar temas",
+          "tabImported": "Importados",
+          "tabInstalled": "Cursor y VS Code",
+          "noImported": "Aún no hay temas importados.",
+          "removeImported": "Eliminar tema",
+          "noInstalled": "No se encontraron temas en Cursor ni en VS Code.",
+          "searchPlaceholder": "Buscar temas en Open VSX",
+          "search": "Buscar",
+          "noResults": "Ningún tema coincide.",
+          "fromFile": "Desde un archivo .vsix…",
+          "title": "Tema",
+          "none": "Ninguno: los colores propios de Orca. Importa un tema de VS Code o Cursor.",
+          "change": "Cambiar…",
+          "choose": "Elegir…",
+          "remove": "Quitar",
+          "pausedDark": "Es un tema oscuro; se muestra mientras Orca está en modo oscuro.",
+          "pausedLight": "Es un tema claro; se muestra mientras Orca está en modo claro.",
+          "switchDark": "Cambiar a oscuro",
+          "switchLight": "Cambiar a claro"
+        },
+        "switchLabel": "Usar apariencia personalizada",
+        "summaryOn": "Activada",
+        "summaryOff": "Desactivada — aspecto original de Orca"
+      },
+      "customCss": {
+        "title": "CSS personalizado",
+        "description": "Carga custom.css desde la carpeta de perfil de esta compilación sobre el tema integrado. Los cambios se aplican en cuanto guardas el archivo.",
+        "openFile": "Abrir custom.css",
+        "revealFile": "Mostrar en el administrador de archivos",
+        "tooLarge": "custom.css supera los {{limit}} KB y no se cargó.",
+        "unreadable": "No se pudo leer custom.css: {{message}}"
+      },
       "chat": {
         "fontFamily": "Fuente",
         "fontFamilyDescription": "Fuente de los mensajes, la actividad y el cuadro de mensaje.",
@@ -5114,6 +5177,7 @@
         "loadPageUnreachable": "La página {{value0}} está más allá de lo que la búsqueda de GitHub puede devolver.",
         "loadPageFailed": "No se pudo cargar la página {{value0}} desde GitHub.",
         "loadPageNoMoreResults": "No hay más resultados en la página {{value0}}.",
+        "clickUpSource": "ClickUp",
         "jiraColumnsPicker": "Columnas",
         "jiraColumnParent": "Padre",
         "jiraColumnSprint": "Sprint",
@@ -8768,6 +8832,9 @@
           "cliStartupAgent": "Iniciado con {{value0}}",
           "cliCreated": "Creado por Orca CLI",
           "linkedJira": "Jira {{value0}} vinculado",
+          "linkedClickUp": "ClickUp {{value0}} vinculado",
+          "clickUpTask": "ClickUp {{value0}}",
+          "viewOnClickUp": "Ver en ClickUp",
           "openInOrcaBrowser": "Abrir en el navegador de Orca"
         },
         "WorktreeCardMetadataStatusBadges": {
@@ -10525,7 +10592,9 @@
           "3ba07f933b": "Explora tareas e inicia espacios de trabajo con los detalles de las incidencias vinculadas.",
           "70e885705b": "Proveedores de tareas",
           "1683acbac4": "Conecta hosts para pull requests y merge requests, comprobaciones y revisiones.",
-          "298c65ecac": "Proveedores de revisión"
+          "298c65ecac": "Proveedores de revisión",
+          "messagingTitle": "Mensajería",
+          "messagingDescription": "Envía novedades de los agentes a una app de chat y respóndeles desde allí."
         },
         "KagiSessionLinkForm": {
           "92f0b4e472": "Borrar",
@@ -11470,6 +11539,8 @@
           "integrationsLink": "Integraciones",
           "skillHint": ". Después de conectar Linear, los ejemplos de uso están en Ajustes → Linear.",
           "incompleteBannerBodyWithLinear": "Expande un proveedor para conectarlo u ocultarlo. Para Linear, configura el acceso a la API, instala la habilidad y activa Mostrar en Tareas.",
+          "clickUpLabel": "ClickUp",
+          "clickUpDescription": "Conecta ClickUp con un token de API personal y muéstralo en Tareas.",
           "30255b39dc": "Proveedores de tareas"
         },
         "TerminalAppearanceSection": {
@@ -12802,6 +12873,13 @@
             "41ccade05c": "gh",
             "b79c21bd42": "github",
             "7166b9090c": "Autenticación de GitHub a través de la CLI de gh.",
+            "clickUpTitle": "Integración con ClickUp",
+            "clickUpDescription": "Conecta ClickUp o reemplaza el token de API personal.",
+            "clickUpKeyword": "clickup",
+            "slackTitle": "Integración con Slack",
+            "slackDescription": "Envía novedades de los agentes a Slack y respóndeles desde un hilo.",
+            "slackKeyword": "slack",
+            "slackNotificationsKeyword": "notificaciones",
             "760e2446e0": "Autenticación de Bitbucket Cloud con un token API guardado o variables de entorno.",
             "af5ae87847": "token de acceso",
             "d8906d60a9": "Integración de Jira",
@@ -13305,6 +13383,7 @@
             "apiKey": "clave de API",
             "skill": "habilidad",
             "connect": "conectar",
+            "clickup": "clickup",
             "12d2fdff3c": "Proveedores de tareas"
           }
         },
@@ -14771,6 +14850,59 @@
           "usageDescription": "Cursor factura dos cuotas que se restablecen con tu ciclo de facturación, más gasto bajo demanda cuando se agotan.",
           "usageLabel": "Uso",
           "usageTitle": "Uso del plan"
+        },
+        "ClickUpSetupSteps": {
+          "connectTitle": "Conectar ClickUp",
+          "connectDescription": "Añade un token de API personal desde Ajustes → Apps de ClickUp.",
+          "manage": "Administrar token",
+          "add": "Añadir acceso a ClickUp"
+        },
+        "clickup": {
+          "integration": {
+            "card": {
+              "connectedAs": "Conectado como {{name}}",
+              "checking": "Comprobando el acceso a ClickUp antes de mostrar las acciones de configuración.",
+              "pitch": "Explora tus tareas de ClickUp e inicia espacios de trabajo desde ellas.",
+              "connected": "Conectado",
+              "notConnected": "No conectado",
+              "replaceToken": "Reemplazar token",
+              "connect": "Conectar ClickUp",
+              "accountScope": "Alcance de la cuenta",
+              "verified": "Verificado",
+              "testing": "Probando...",
+              "test": "Probar",
+              "disconnect": "Desconectar",
+              "workspace": "Espacio de ClickUp",
+              "remoteCopy": "Conéctate con un token de API personal de ClickUp. Se envía al runtime remoto seleccionado y se guarda allí con el cifrado que admita el runtime.",
+              "localCopy": "Conéctate con un token de API personal de ClickUp. Se guarda localmente y se cifra cuando el almacenamiento local del runtime lo admite.",
+              "recheck": "Volver a comprobar"
+            }
+          }
+        },
+        "slack": {
+          "integration": {
+            "card": {
+              "connectedTo": "Conectado a {{team}}",
+              "pitch": "Recibe novedades de los agentes en Slack y respóndeles desde un hilo.",
+              "connected": "Conectado",
+              "notConnected": "No conectado",
+              "createApp": "Crear app de Slack",
+              "replaceTokens": "Reemplazar tokens",
+              "connect": "Conectar Slack",
+              "ownerOnly": "Orca+ solo actúa sobre los mensajes de esta persona.",
+              "sent": "Enviado",
+              "sending": "Enviando...",
+              "sendTest": "Enviar mensaje de prueba",
+              "disconnect": "Desconectar",
+              "targetChannel": "Las novedades van a #{{channel}}",
+              "targetDm": "Las novedades van a tus mensajes directos con el bot",
+              "targetDmOption": "Mensaje directo",
+              "targetChannelOption": "Canal",
+              "channelPlaceholder": "ID o enlace del canal",
+              "useChannel": "Usar canal",
+              "setupCopy": "Crea la app de Slack desde el manifiesto de Orca+, instálala y conéctala con su token de bot y su token de nivel de app."
+            }
+          }
         },
         "NotificationHostToggles": {
           "offCount": "{{count}} desactivadas",
@@ -17558,6 +17690,7 @@
             "agent": "Agente",
             "resetView": "Restablecer vista",
             "hideEmptySessions": "Ocultar sesiones vacías",
+            "hideAutomatedSessions": "Ocultar sesiones automáticas",
             "workspaceScope": "Espacio de trabajo",
             "projectScope": "Proyecto",
             "currentProjectLower": "proyecto actual",
@@ -21798,6 +21931,23 @@
           }
         }
       },
+      "clickup": {
+        "connect": {
+          "dialog": {
+            "title": "Conectar ClickUp",
+            "description": "Pega un token de API personal. Orca lee tus tareas y solo cambia un estado o añade un comentario cuando lo haces tú desde Orca.",
+            "tokenLabel": "Token de API personal",
+            "tokenHelp": "Créalo en ClickUp en Ajustes → Apps → API Token. El token actúa como tu cuenta, con tus permisos del espacio.",
+            "openSettings": "Ajustes de API de ClickUp",
+            "remoteStorage": "Este token lo guarda el runtime remoto activo.",
+            "localStorage": "El token se guarda en este dispositivo con el almacenamiento cifrado de Electron cuando está disponible.",
+            "cancel": "Cancelar",
+            "verifying": "Verificando...",
+            "connect": "Conectar",
+            "tokenPlaceholder": "pk_..."
+          }
+        }
+      },
       "native": {
         "chat": {
           "NativeChatLaunchRetry": {
@@ -22113,6 +22263,74 @@
           "pipelineFailed": "Pipeline fallido",
           "pipelinePending": "Pipeline pendiente",
           "pipelineUnresolved": "Pipeline sin resolver"
+        },
+        "clickup": {
+          "Content": {
+            "connectTitle": "Conectar ClickUp",
+            "connectBody": "Explora tus tareas de ClickUp e inicia un espacio de trabajo desde cualquiera de ellas.",
+            "connect": "Conectar ClickUp",
+            "hide": "Ocultar ClickUp",
+            "shown": "{{count}} mostradas",
+            "empty": "No se encontraron tareas de ClickUp",
+            "emptySearch": "La búsqueda por título abarca las 500 tareas actualizadas más recientemente en esta vista.",
+            "emptyFilter": "Ninguna tarea abierta coincide con estos filtros."
+          },
+          "Filters": {
+            "mine": "Asignadas a mí",
+            "all": "Todos",
+            "includeDone": "Incluir terminadas",
+            "space": "Espacio",
+            "allSpaces": "Todos los espacios",
+            "list": "Lista",
+            "allLists": "Todas las listas",
+            "refresh": "Actualizar tareas de ClickUp",
+            "searchPlaceholder": "Busca por título, DEV-123 o un enlace de ClickUp y pulsa Intro",
+            "search": "Buscar tareas"
+          },
+          "TaskList": {
+            "unassigned": "Sin asignar",
+            "startWorkspace": "Iniciar espacio de trabajo"
+          },
+          "TaskSheet": {
+            "title": "Tarea de ClickUp",
+            "description": "Previsualiza la tarea, cambia su estado, coméntala e inicia el trabajo desde ella.",
+            "start": "Iniciar espacio de trabajo",
+            "open": "Abrir en ClickUp",
+            "close": "Cerrar",
+            "status": "Estado",
+            "unassigned": "Sin asignar",
+            "due": "Vence el {{date}}",
+            "noDescription": "No se proporcionó descripción.",
+            "loading": "Cargando tarea…",
+            "comments": "Comentarios",
+            "noComments": "Aún no hay comentarios.",
+            "commentPlaceholder": "Añade un comentario a esta tarea",
+            "comment": "Comentar"
+          }
+        }
+      },
+      "slack": {
+        "connect": {
+          "dialog": {
+            "title": "Conectar Slack",
+            "description": "Orca+ te envía novedades de los agentes y solo actúa sobre los mensajes que tú le envías.",
+            "stepCreate": "Crea la app desde el manifiesto de Orca+ e instálala en tu workspace.",
+            "stepAppToken": "Basic Information → App-Level Tokens: genera uno con el scope connections:write.",
+            "stepBotToken": "OAuth & Permissions: copia el Bot User OAuth Token.",
+            "stepMemberId": "Tu perfil de Slack → ⋮ → Copy member ID.",
+            "createApp": "Crear app de Slack",
+            "yourApps": "Tus apps de Slack",
+            "botTokenLabel": "Token del bot",
+            "appTokenLabel": "Token de nivel de app",
+            "memberIdLabel": "Tu ID de miembro",
+            "storage": "Los tokens se quedan en este perfil de Orca+, cifrados con el almacenamiento de Electron cuando está disponible.",
+            "cancel": "Cancelar",
+            "verifying": "Verificando...",
+            "connect": "Conectar",
+            "botTokenPlaceholder": "xoxb-...",
+            "appTokenPlaceholder": "xapp-...",
+            "memberIdPlaceholder": "U0123ABCD"
+          }
         }
       },
       "NewWorkspaceComposerFooter": {
@@ -22349,6 +22567,175 @@
           }
         }
       }
+    },
+    "claudeHandoff": {
+      "offer": {
+        "title": "El contexto se está llenando: handoff guardado, prompt listo",
+        "start": "Nueva sesión",
+        "dismiss": "Ahora no",
+        "notPushed": "sin push",
+        "pushed": "con push",
+        "launchFailed": "No se pudo iniciar la nueva sesión"
+      }
+    },
+    "hqGroupChat": {
+      "menu": "Chat del grupo",
+      "failed": "No se pudo abrir el chat del grupo",
+      "workspaceName": "Chat del grupo"
+    },
+    "strata": {
+      "status": {
+        "full": "Strata: wiki y CLAUDE.md",
+        "claudeMd": "Strata: solo CLAUDE.md, aún sin wiki"
+      },
+      "adopt": {
+        "menu": "Activar Strata",
+        "failed": "No se pudo iniciar la adopción de Strata"
+      }
+    },
+    "claudeLimit": {
+      "switchFailed": "No se pudo cambiar la cuenta de Claude",
+      "window": {
+        "session": "límite de 5 horas",
+        "weekly": "límite semanal"
+      },
+      "card": {
+        "title": "{{account}}: {{percent}}% del {{window}}, se restablece a las {{time}}",
+        "targetUnknown": "No se pudo leer el uso de {{account}}; puede que aún tenga margen.",
+        "target": "{{account}} tiene {{free}}% libre.",
+        "stopped": "Agentes detenidos por el límite: {{count}}; continuarán tras el cambio.",
+        "running": "Los agentes en ejecución usarán la nueva cuenta por sí solos.",
+        "switch": "Cambiar cuenta",
+        "dismiss": "Ahora no"
+      },
+      "forecast": {
+        "session": "A este ritmo, el límite de 5 horas se agota a las {{time}}",
+        "weekly": "A este ritmo, el límite semanal se agota a las {{time}}"
+      }
+    },
+    "outgoingApproval": {
+      "editLabel": "Texto a enviar",
+      "sendEdited": "Enviar editado",
+      "cancelEdit": "Cancelar"
+    },
+    "pulseBell": {
+      "title": "Bandeja de entrada",
+      "empty": "Nada requiere tu atención ahora.",
+      "kind": {
+        "handoff": {
+          "normal": "Handoff guardado, nueva sesión lista"
+        },
+        "agent-waiting": {
+          "normal": "Un agente te está esperando",
+          "urgent": "Un agente necesita tu permiso"
+        },
+        "agent-finished": {
+          "normal": "Un agente terminó"
+        },
+        "outgoing-approval": {
+          "urgent": "Aprueba una acción saliente"
+        }
+      },
+      "action": {
+        "launch": "Nueva sesión",
+        "open": "Abrir",
+        "switch": "Cambiar de cuenta",
+        "dismiss": "Ahora no",
+        "approve": "Aprobar",
+        "edit": "Editar",
+        "reject": "Rechazar",
+        "done": "Hecho"
+      }
+    },
+    "hq": {
+      "setting": {
+        "title": "Carpeta HQ",
+        "description": "Metawiki de todos tus proyectos. Al añadir o quitar un proyecto se actualizan su registro y sus páginas.",
+        "placeholder": "Sin configurar — sincronización desactivada"
+      },
+      "title": "Cuartel",
+      "waiting": {
+        "onMe": "Me esperan",
+        "onThem": "Espero a",
+        "emptyOnMe": "Nadie te está esperando.",
+        "emptyOnThem": "No estás esperando a nadie.",
+        "titlePlaceholder": "Qué…",
+        "titleLabel": "Qué está pendiente",
+        "personPlaceholder": "Quién",
+        "personLabel": "Persona",
+        "add": "Añadir",
+        "due": "vence {{value0}}",
+        "done": "Hecho",
+        "drop": "Descartar",
+        "decisions": "Decisiones recientes",
+        "emptyDecisions": "Aún no hay decisiones.",
+        "outcomeApproved": "Aprobado",
+        "outcomeEdited": "Editado",
+        "outcomeRejected": "Rechazado",
+        "kindDecision": "Decisión",
+        "loading": "Cargando…",
+        "loadFailed": "No se pudieron leer las esperas: {{value0}}"
+      },
+      "wiki": {
+        "loading": "Cargando…",
+        "pageFailed": "No se pudo leer esta página: {{value0}}"
+      },
+      "project": {
+        "agents": "Agentes",
+        "waitings": "Esperas",
+        "open": "Abrir",
+        "cancel": "Cancelar"
+      },
+      "today": {
+        "addHqProject": "Añade la carpeta HQ como proyecto en Orca para lanzar recordatorios y comandos.",
+        "agentBusy": "Este agente no puede recibir un mensaje ahora.",
+        "agentGone": "Este agente ya no está abierto.",
+        "continue": "Continuar",
+        "continueText": "Continúa",
+        "launchFailed": "No se pudo iniciar Claude en HQ.",
+        "noAgents": "Ningún agente te espera.",
+        "noHqWorkspace": "El espacio de trabajo de HQ no está abierto en Orca.",
+        "noWaitings": "No hay nada pendiente.",
+        "remind": "Recordar",
+        "remindPrompt": "Recuérdale a {{value0}}: «{{value1}}». Busca dónde hablamos con esa persona (primero Slack), escribe un recordatorio breve y amable y envíalo. El envío espera mi aprobación.",
+        "remindPromptNoPerson": "Recuérdale a la persona a la que espero: «{{value0}}». Averigua quién es desde HQ, escribe un recordatorio breve y amable donde hablamos (primero Slack) y envíalo. El envío espera mi aprobación.",
+        "sent": "Enviado.",
+        "working": "{{value0}} trabajando ahora.",
+        "finished": "Terminados, sin leer",
+        "showMore": "Mostrar {{value0}} más",
+        "dictationOff": "Activa el dictado por voz en Ajustes → Voz",
+        "stopDictation": "Detener dictado",
+        "startDictation": "Dictar el comando"
+      },
+      "deferred": {
+        "ahead": "{{value0}} sin enviar",
+        "asks": "te pregunta",
+        "changes": "{{value0}} sin confirmar",
+        "close": "Cerrar",
+        "handoff": "handoff listo",
+        "interrupted": "interrumpida",
+        "limit": "llegó a un límite",
+        "minutes": "minutos",
+        "newSession": "Nueva sesión",
+        "quiet": "en silencio {{value0}}",
+        "settingDescription": "Minutos que una sesión con trabajo sin terminar permanece en silencio antes de que HQ la muestre en Pendientes.",
+        "settingTitle": "Sesiones pendientes tras",
+        "title": "Pendientes"
+      }
+    },
+    "claudeSubscriptions": {
+      "baseLabel": "Inicio de sesión principal",
+      "baseDetail": "~/.claude, con el selector de cuentas de arriba",
+      "title": "Suscripciones de Claude por sesión",
+      "description": "Cada suscripción es su propia carpeta de configuración de Claude con su propio inicio de sesión, así que las sesiones de distintas suscripciones funcionan a la vez. Ajustes, hooks, skills, plugins e historial se comparten con ~/.claude; el inicio de sesión no.",
+      "default": "Predeterminada",
+      "makeDefault": "Hacer predeterminada",
+      "signIn": "Iniciar sesión",
+      "remove": "Quitar",
+      "labelPlaceholder": "Nombre, p. ej. Trabajo",
+      "add": "Añadir",
+      "statusChecking": "Comprobando el inicio de sesión…",
+      "statusSignedOut": "Sin iniciar sesión"
     },
     "startup": {
       "webHostUnreachable": {
@@ -22853,6 +23240,7 @@
         "fullOutputFailed": "No se pudo cargar la salida completa.",
         "fullOutputPartial": "Se muestran {{shown}} de {{total}}.",
         "copyDiff": "Copiar diff",
+        "openDiff": "Abrir diff en el editor",
         "diffGap": "Líneas no mostradas",
         "diffTruncated": "Diff truncado",
         "row": {
