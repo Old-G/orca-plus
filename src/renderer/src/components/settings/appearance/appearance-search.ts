@@ -20,6 +20,7 @@ import {
   getThemeSlotSearchEntries
 } from './appearance-theme-slot-search'
 import { getCustomCssEntries } from './appearance-custom-css-search'
+import { getCustomAppearanceEntries } from './custom-appearance-search'
 
 export { getThemeEntries }
 
@@ -268,6 +269,7 @@ export function getAppearancePaneSearchEntries(
     ...getAppIconEntries(),
     ...getSystemTrayEntries(options),
     ...getMenuBarIconEntries(options),
+    ...getCustomAppearanceEntries(),
     ...getCustomCssEntries()
   ]
 }
