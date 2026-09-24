@@ -45,6 +45,7 @@ import { registerLazyAutomationHandlers } from '../lazy-automations-handlers'
 import { registerLazyKeybindingHandlers } from '../lazy-keybindings-handlers'
 import { registerCustomCssHandlers } from '../custom-css'
 import { registerCustomAppearanceBackgroundHandlers } from '../custom-appearance-background'
+import { registerVscodeThemeHandlers } from '../vscode-themes'
 import { registerTelemetryHandlers } from '../telemetry'
 import { registerLazyPluginHandlers } from '../plugins/lazy-plugins-ipc'
 import { registerUIHandlers } from '../ui'
@@ -167,6 +168,7 @@ export async function registerCoreHandlers(
     }
     registerCustomCssHandlers()
     registerCustomAppearanceBackgroundHandlers()
+    registerVscodeThemeHandlers()
     if (pluginService || lifecycleOptions.ensurePluginsInitialized) {
       registerLazyPluginHandlers({
         store,
