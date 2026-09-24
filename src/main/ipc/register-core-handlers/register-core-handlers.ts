@@ -44,6 +44,7 @@ import { registerLazyWorkspacePortHandlers } from '../ports/lazy-workspace-ports
 import { registerLazyAutomationHandlers } from '../lazy-automations-handlers'
 import { registerLazyKeybindingHandlers } from '../lazy-keybindings-handlers'
 import { registerCustomCssHandlers } from '../custom-css'
+import { registerCustomAppearanceBackgroundHandlers } from '../custom-appearance-background'
 import { registerTelemetryHandlers } from '../telemetry'
 import { registerLazyPluginHandlers } from '../plugins/lazy-plugins-ipc'
 import { registerUIHandlers } from '../ui'
@@ -165,6 +166,7 @@ export async function registerCoreHandlers(
       )
     }
     registerCustomCssHandlers()
+    registerCustomAppearanceBackgroundHandlers()
     if (pluginService || lifecycleOptions.ensurePluginsInitialized) {
       registerLazyPluginHandlers({
         store,
