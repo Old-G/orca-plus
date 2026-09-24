@@ -8,8 +8,6 @@ import { getReduceVisualEffectsEntries } from './appearance-reduce-visual-effect
 import { SettingsGroupDisclosure } from '../section-layout/SettingsGroupDisclosure'
 import { SettingsSearchableSelect } from '../form-controls/SettingsSearchableSelect'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import { CustomCssSetting } from './CustomCssSetting'
-import { getCustomCssEntries } from './appearance-custom-css-search'
 import { useShortcutKeyComboDetails } from '@/lib/keyboard/useShortcutLabel'
 import { ShortcutHintList } from './AppearanceShortcutHintList'
 import { AppFontFamilyControl } from './fonts/AppFontFamilyControl'
@@ -113,8 +111,7 @@ export function AppearanceInterfaceSection({
     ...getTitlebarEntries(),
     ...getReduceVisualEffectsEntries(),
     ...getSystemTrayEntries({ showSystemTray: supportsSystemTray }),
-    ...getMenuBarIconEntries({ showMenuBarIcon: isDesktopMac }),
-    ...getCustomCssEntries()
+    ...getMenuBarIconEntries({ showMenuBarIcon: isDesktopMac })
   ]
   const showAdvanced = !isSearching || matchesSettingsSearch(searchQuery, advancedEntries)
 
@@ -360,8 +357,6 @@ export function AppearanceInterfaceSection({
               />
             </SearchableSetting>
           ) : null}
-
-          <CustomCssSetting settings={settings} updateSettings={updateSettings} />
         </SettingsGroupDisclosure>
       ) : null}
     </>
