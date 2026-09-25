@@ -285,6 +285,12 @@ function buildAgentTaskCompleteFallbackNotificationOptions(
   }
 }
 
+export function formatNotificationAgentLabel(agentType: string | null | undefined): string {
+  return formatAgentTypeLabel(
+    normalizeNotificationText(agentType, NOTIFICATION_AGENT_LABEL_MAX_LENGTH)
+  )
+}
+
 function normalizeNotificationText(value: string | null | undefined, maxLength: number): string {
   const normalized = value?.replace(/\s+/g, ' ').trim() ?? ''
   return normalized.length <= maxLength
