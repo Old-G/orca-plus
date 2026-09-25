@@ -5363,7 +5363,8 @@
       "assignedSubtitle": "Unresolved issues assigned to you",
       "reportedSubtitle": "Unresolved issues you reported",
       "allSubtitle": "Unresolved issues across the selected sites",
-      "doneSubtitle": "Your recently resolved issues"
+      "doneSubtitle": "Your recently resolved issues",
+      "noClickUpTasks": "No ClickUp tasks"
     },
     "tasksCreateDrawers": {
       "repository": "Repository",
