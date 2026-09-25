@@ -14,7 +14,9 @@ export const INTEGRATION_SETTING_TARGET_IDS = {
   azuredevops: 'integrations-azure-devops',
   gitea: 'integrations-gitea',
   jira: JIRA_INTEGRATION_SECTION_ID,
-  linear: LINEAR_INTEGRATION_SECTION_ID
+  linear: LINEAR_INTEGRATION_SECTION_ID,
+  clickup: 'integrations-clickup',
+  slack: 'integrations-slack'
 } as const
 
 export const getIntegrationsPaneSearchEntries = createLocalizedCatalog(() => [
@@ -108,6 +110,39 @@ export const getIntegrationsPaneSearchEntries = createLocalizedCatalog(() => [
       ['auto.components.settings.integrations.search.c450244ad7', 'integration'],
       ['auto.components.settings.integrations.search.8c568d761c', 'pull request'],
       ['auto.components.settings.integrations.search.2ec2bd328c', 'api token']
+    ])
+  },
+  {
+    targetSectionId: INTEGRATION_SETTING_TARGET_IDS.clickup,
+    title: translate(
+      'auto.components.settings.integrations.search.clickUpTitle',
+      'ClickUp Integration'
+    ),
+    description: translate(
+      'auto.components.settings.integrations.search.clickUpDescription',
+      'Connect ClickUp or replace the personal API token.'
+    ),
+    keywords: searchKeywords([
+      ['auto.components.settings.integrations.search.clickUpKeyword', 'clickup'],
+      ['auto.components.settings.integrations.search.c450244ad7', 'integration'],
+      ['auto.components.settings.integrations.search.2ec2bd328c', 'api token'],
+      ['auto.components.settings.integrations.search.3c3d3d8ffa', 'connect']
+    ])
+  },
+  {
+    targetSectionId: INTEGRATION_SETTING_TARGET_IDS.slack,
+    title: translate(
+      'auto.components.settings.integrations.search.slackTitle',
+      'Slack Integration'
+    ),
+    description: translate(
+      'auto.components.settings.integrations.search.slackDescription',
+      'Send agent updates to Slack and reply to agents from a thread.'
+    ),
+    keywords: searchKeywords([
+      ['auto.components.settings.integrations.search.slackKeyword', 'slack'],
+      ['auto.components.settings.integrations.search.slackNotificationsKeyword', 'notifications'],
+      ['auto.components.settings.integrations.search.c450244ad7', 'integration']
     ])
   },
   {

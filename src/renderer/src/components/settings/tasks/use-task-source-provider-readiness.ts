@@ -33,6 +33,9 @@ export function useTaskSourceProviderReadiness(
   const jiraStatus = useAppStoreKey('jiraStatus')
   const jiraStatusChecked = useAppStoreKey('jiraStatusChecked')
   const jiraStatusContextKey = useAppStoreKey('jiraStatusContextKey')
+  const clickUpConnectedRaw = useAppStore((s) => s.clickUpStatus.connected)
+  const clickUpStatusChecked = useAppStoreKey('clickUpStatusChecked')
+  const clickUpStatusContextKey = useAppStoreKey('clickUpStatusContextKey')
   const linearConnected = useLinearProviderConnected()
   const linearStatusChecked = useAppStoreKey('linearStatusChecked')
   const linearStatusContextKey = useAppStoreKey('linearStatusContextKey')
@@ -67,6 +70,9 @@ export function useTaskSourceProviderReadiness(
     preflightStatus.glab.authenticated === true
   const jiraChecking = jiraStatusContextKey !== providerRuntimeContextKey || !jiraStatusChecked
   const jiraConnected = !jiraChecking && jiraStatus.connected === true
+  const clickUpChecking =
+    clickUpStatusContextKey !== providerRuntimeContextKey || !clickUpStatusChecked
+  const clickUpConnected = !clickUpChecking && clickUpConnectedRaw
   const linearChecking =
     linearStatusContextKey !== providerRuntimeContextKey || !linearStatusChecked
   // Normalization returns a new array, so memoize by provider contents.
@@ -99,9 +105,16 @@ export function useTaskSourceProviderReadiness(
         connected: jiraConnected,
         checking: jiraChecking,
         visible: visible.has('jira')
+      },
+      clickup: {
+        connected: clickUpConnected,
+        checking: clickUpChecking,
+        visible: visible.has('clickup')
       }
     }
   }, [
+    clickUpChecking,
+    clickUpConnected,
     githubConnected,
     gitlabConnected,
     jiraChecking,

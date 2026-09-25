@@ -6,7 +6,8 @@ export const PROVIDER_LABELS: Record<TaskProvider, string> = {
   github: 'GitHub',
   gitlab: 'GitLab',
   linear: 'Linear',
-  jira: 'Jira'
+  jira: 'Jira',
+  clickup: 'ClickUp'
 }
 
 /** A tab with nothing in it, said quietly. */
@@ -26,5 +27,7 @@ export function tasksEmptyLabel(t: Translate, view: TasksView, state: TaskState)
           : t('tasks.taskViewOptions.noClosedPullRequests', 'No closed pull requests')
     case 'board':
       return t('tasks.taskViewOptions.noLinearTasks', 'No Linear tasks')
+    case 'clickup':
+      return t('tasks.taskViewOptions.noClickUpTasks', 'No ClickUp tasks')
   }
 }
