@@ -55,7 +55,7 @@ export function useTaskPageSourceDisplay(
         hostLabelById
       })
     }
-    if (taskSource === 'linear' || taskSource === 'jira') {
+    if (taskSource === 'linear' || taskSource === 'jira' || taskSource === 'clickup') {
       return getTaskSourceContextSummary({
         provider: taskSource,
         providerLabel,
