@@ -236,5 +236,8 @@ export function taskListParams(
             query
           }
         : null
+    // Custom build (clickup): the phone has no ClickUp list read.
+    case 'clickup':
+      return null
   }
 }
