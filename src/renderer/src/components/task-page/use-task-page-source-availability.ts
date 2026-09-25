@@ -179,7 +179,7 @@ export function useTaskPageSourceAvailability(
     ? getTaskSourceCacheScope(jiraTaskSourceContext)
     : providerRuntimeContextKey
   const accountBackedTaskSourceHostAvailability = useMemo<TaskSourceHostAvailability[]>(() => {
-    if (taskSource !== 'linear' && taskSource !== 'jira') {
+    if (taskSource !== 'linear' && taskSource !== 'jira' && taskSource !== 'clickup') {
       return []
     }
     const host = hostRegistryById.get(accountBackedTaskSourceHostId)
@@ -196,6 +196,8 @@ export function useTaskPageSourceAvailability(
     linearTaskSourceContext,
     jiraTaskSourceContext,
     jiraTaskSourceScopeKey,
-    accountBackedTaskSourceHostAvailability
+    accountBackedTaskSourceHostAvailability,
+    // Custom build (clickup): the ClickUp list builds its source context from it.
+    fallbackTaskSourceProjectId
   }
 }

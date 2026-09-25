@@ -112,6 +112,12 @@ export function useTaskPageSourceSummary(
         sourceCount: 1,
         hostLabelById,
         hostAvailability: accountAvailability
+      }),
+      clickup: noticeFor({
+        providerLabel: labelFor('clickup'),
+        sourceCount: 1,
+        hostLabelById,
+        hostAvailability: accountAvailability
       })
     }
   }, [
@@ -134,11 +140,11 @@ export function useTaskPageSourceSummary(
       getTaskSourceAvailabilityNotice({
         providerLabel,
         sourceCount:
-          taskSource === 'linear' || taskSource === 'jira'
+          taskSource === 'linear' || taskSource === 'jira' || taskSource === 'clickup'
             ? 1
             : Math.max(1, taskSourceRepoContexts.length),
         hostAvailability:
-          taskSource === 'linear' || taskSource === 'jira'
+          taskSource === 'linear' || taskSource === 'jira' || taskSource === 'clickup'
             ? accountBackedTaskSourceHostAvailability
             : taskSourceHostAvailability,
         hostLabelById
