@@ -254,6 +254,10 @@ export function taskListParams(input: TaskListInput, repoKey: string): HostQuery
       ? { provider, kind: input.githubKind, query, repos: repoKey }
       : null
   }
+  // Custom build (clickup): the phone has no ClickUp list read.
+  if (provider === 'clickup') {
+    return null
+  }
   return input.linearConnected
     ? {
         provider,

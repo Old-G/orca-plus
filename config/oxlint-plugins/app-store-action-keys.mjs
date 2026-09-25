@@ -262,7 +262,9 @@ const ACTION_KEY_LIST = [
   'updateSettingsOrThrow updateTabPtyId updateTabTitle updateTabTitles',
   'updateWorktreeBaseStatus updateWorktreeGitIdentity',
   'updateWorktreeLineage updateWorktreeMeta updateWorktreeRemoteBranchConflict',
-  'updateWorktreesMeta upsertTerminalQuickCommand withPendingSidebarParent'
+  'updateWorktreesMeta upsertTerminalQuickCommand withPendingSidebarParent',
+  // Custom build (clickup-core): the ClickUp slice's actions.
+  'checkClickUpConnection connectClickUp disconnectClickUp selectClickUpWorkspace testClickUpConnection'
 ]
   .join(' ')
   .split(' ')
