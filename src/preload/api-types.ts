@@ -47,6 +47,7 @@ import type { OnboardingApi, StarNagApi } from './api/onboarding/onboarding-api'
 import type { AgentHookConsentApi } from './api/agent-hook-consent/agent-hook-consent-api'
 import type { OrcaProfileApi } from './api/profiles/orca-profile-api'
 import type { ClickUpApi } from './api/clickup-api'
+import type { SlackApi } from './api/slack-api'
 import type { LspApi } from './api/lsp-api'
 import type { ClaudeIdeApi } from './api/claude-ide-api'
 import type {
@@ -137,6 +138,7 @@ export type PreloadApi = {
   linear: LinearApi
   jira: JiraApi
   clickup: ClickUpApi
+  slack: SlackApi
   starNag: StarNagApi
   agentHookConsent: AgentHookConsentApi
   telemetryTrack: TelemetryApi['telemetryTrack']
