@@ -192,7 +192,8 @@ export function registerNotificationHandlers(store: Store, runtime?: OrcaRuntime
         import('../../../shared/bots/bot-lookup-index'),
         import('../../../shared/bots/bot-group'),
         import('../../../shared/agent-session/view/chat-pane-address'),
-        import('../../../shared/workspace/identity/person-workspace-key')
+        import('../../../shared/workspace/identity/person-workspace-key'),
+        import('../../slack/slack-notification-channel')
       ]).then(
         ([
           { createNotificationDeliveryService: createService },
@@ -203,9 +204,11 @@ export function registerNotificationHandlers(store: Store, runtime?: OrcaRuntime
           { createBotLookupIndex },
           { isBotGroupMemberSession },
           { chatPaneKeySessionId },
-          { physicalWorkspaceOf }
+          { physicalWorkspaceOf },
+          { createSlackNotificationChannel }
         ]) => {
           const botLookup = createBotLookupIndex(() => store.getBots())
+          const slackChannel = createSlackNotificationChannel(store, runtime)
           return createService({
             readNotificationSettings: () => store.getSettings().notifications,
             findActiveWindow: (request) => findNotificationTargetWindow(request, runtime),
@@ -272,6 +275,14 @@ export function registerNotificationHandlers(store: Store, runtime?: OrcaRuntime
                     request
                   )
                 )
+              }
+            },
+            dispatchSlackNotification: (request) => void slackChannel.notify(request),
+            isDesktopAway: () => {
+              try {
+                return readDesktopAwayState(powerMonitor)
+              } catch {
+                return undefined
               }
             }
           })
