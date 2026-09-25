@@ -205,10 +205,10 @@ export function registerNotificationHandlers(store: Store, runtime?: OrcaRuntime
           { isBotGroupMemberSession },
           { chatPaneKeySessionId },
           { physicalWorkspaceOf },
-          { createSlackNotificationChannel }
+          { getSlackNotificationChannel }
         ]) => {
           const botLookup = createBotLookupIndex(() => store.getBots())
-          const slackChannel = createSlackNotificationChannel(store, runtime)
+          const slackChannel = getSlackNotificationChannel(store, runtime)
           return createService({
             readNotificationSettings: () => store.getSettings().notifications,
             findActiveWindow: (request) => findNotificationTargetWindow(request, runtime),
