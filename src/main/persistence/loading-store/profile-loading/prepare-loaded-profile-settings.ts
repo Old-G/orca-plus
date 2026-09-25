@@ -79,6 +79,8 @@ const ONE_SHOT_SETTING_STAMPS = [
   'terminalCursorStyleDefaultedToBlock',
   'terminalRightClickToPasteDefaultedForPlatform',
   'visibleTaskProvidersDefaultedForJira',
+  // Custom build (clickup-tasks).
+  'visibleTaskProvidersDefaultedForClickUp',
   'claudeAgentTeamsDefaultDisabledMigrated',
   'agentYoloDefaultsMigrated',
   'localAccountRuntimeDefaultedToAutoForAllUsers',
@@ -95,13 +97,22 @@ function migrateTaskProviders(
     visibleTaskProviders: settings?.visibleTaskProviders,
     defaultTaskSource: settings?.defaultTaskSource
   })
-  const addsJira =
+  const visibleTaskProviders = [...saved.visibleTaskProviders]
+  if (
     settings?.visibleTaskProvidersDefaultedForJira !== true &&
-    !saved.visibleTaskProviders.includes('jira')
+    !visibleTaskProviders.includes('jira')
+  ) {
+    visibleTaskProviders.push('jira')
+  }
+  // Custom build (clickup-tasks).
+  if (
+    settings?.visibleTaskProvidersDefaultedForClickUp !== true &&
+    !visibleTaskProviders.includes('clickup')
+  ) {
+    visibleTaskProviders.push('clickup')
+  }
   return normalizeTaskProviderSettings({
-    visibleTaskProviders: addsJira
-      ? [...saved.visibleTaskProviders, 'jira' as const]
-      : saved.visibleTaskProviders,
+    visibleTaskProviders,
     defaultTaskSource: saved.defaultTaskSource
   })
 }
