@@ -20,6 +20,9 @@ export function useIntegrationProviderStatusRefresh(hostScope?: SettingsHostScop
   const jiraStatusContextKey = useAppStore((s) => s.jiraStatusContextKey)
   const checkLinearConnection = useAppStore((s) => s.checkLinearConnection)
   const checkJiraConnection = useAppStore((s) => s.checkJiraConnection)
+  const clickUpStatusChecked = useAppStore((s) => s.clickUpStatusChecked)
+  const clickUpStatusContextKey = useAppStore((s) => s.clickUpStatusContextKey)
+  const checkClickUpConnection = useAppStore((s) => s.checkClickUpConnection)
   const refreshPreflightStatus = useAppStore((s) => s.refreshPreflightStatus)
   const expectedPreflightContextKey = useAppStore((s) =>
     localPreflightContextKey(getLocalPreflightContext(s))
@@ -31,6 +34,7 @@ export function useIntegrationProviderStatusRefresh(hostScope?: SettingsHostScop
   const preflightStatusCurrent = preflightStatusContextKey === expectedPreflightContextKey
   const linearStatusCurrent = linearStatusContextKey === providerRuntimeContextKey
   const jiraStatusCurrent = jiraStatusContextKey === providerRuntimeContextKey
+  const clickUpStatusCurrent = clickUpStatusContextKey === providerRuntimeContextKey
   const pickedIdentity = hostScope?.available
     ? getEnvironmentRuntimeIdentityKey(
         hostScope.target.kind === 'environment' ? hostScope.target.environmentId : null
@@ -59,12 +63,18 @@ export function useIntegrationProviderStatusRefresh(hostScope?: SettingsHostScop
     if (!skipTaskTrackers && (!jiraStatusCurrent || !jiraStatusChecked)) {
       void checkJiraConnection()
     }
+    if (!clickUpStatusCurrent || !clickUpStatusChecked) {
+      void checkClickUpConnection()
+    }
     if (!preflightStatusCurrent || !preflightStatusChecked) {
       void refreshPreflightStatus()
     }
   }, [
     skipTaskTrackers,
+    checkClickUpConnection,
     checkJiraConnection,
+    clickUpStatusChecked,
+    clickUpStatusCurrent,
     checkLinearConnection,
     jiraStatusChecked,
     jiraStatusCurrent,
