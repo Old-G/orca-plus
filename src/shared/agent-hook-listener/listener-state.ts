@@ -12,6 +12,7 @@ import type { AgentStatusLegacyIngressCaller } from '../agent-status/transport/a
 import type { ClaudeRunningNonAgentTask } from './providers/claude/background-tasks/claude-background-task-inventory'
 import type { ClaudeLaunchedBackgroundTasks } from './providers/claude/background-tasks/claude-owed-task-notifications'
 import type { ClaudeSubagentRoster } from './providers/claude/lifecycle/claude-subagent-roster'
+import type { ClaudeContextWindow } from '../claude-statusline-context-window'
 import type { ClaudeToolRequest } from './claude-tool-request-identity'
 import type { CodexSubagentRoster } from './providers/codex/codex-subagent-roster'
 import { retireAntigravityPaneTranscripts } from './providers/antigravity/antigravity-transcript-async-reads'
@@ -120,6 +121,8 @@ export type HookListenerState = {
   childSessionIdsByPaneKey: Map<string, Set<string>>
   /** Active DSH background children and lead status fold continuity per pane. */
   dshPaneStateByPaneKey: Map<string, DshPaneState>
+  /** Latest context window a Claude pane's statusline reported; renders a row, never creates one. */
+  claudeContextWindowByPaneKey: Map<string, ClaudeContextWindow>
 }
 
 export type GrokActiveTurn = { promptId?: string; sessionId?: string }
@@ -177,7 +180,8 @@ export function createHookListenerState(
     lastLaunchTokenByPaneKey: new Map(),
     hermesTurnByPaneKey: new Map(),
     childSessionIdsByPaneKey: new Map(),
-    dshPaneStateByPaneKey: new Map()
+    dshPaneStateByPaneKey: new Map(),
+    claudeContextWindowByPaneKey: new Map()
   }
   legacyStatusAdapterByState.set(state, adapter)
   return state
@@ -240,6 +244,7 @@ function paneMaps(state: HookListenerState): Map<string, unknown>[] {
     state.grokBackgroundTasksByPaneKey,
     state.musePaneStateByPaneKey,
     state.hermesTurnByPaneKey,
+    state.claudeContextWindowByPaneKey,
     state.childSessionIdsByPaneKey,
     state.dshPaneStateByPaneKey
   ]

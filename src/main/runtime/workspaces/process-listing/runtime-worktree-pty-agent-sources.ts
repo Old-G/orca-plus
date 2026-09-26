@@ -129,7 +129,8 @@ export function collectRuntimeWorktreePtyAgentSources(args: {
         : {}),
       ...(entry.subagents !== undefined ? { subagents: entry.subagents } : {}),
       ...(entry.structuredHost ? { structuredHost: entry.structuredHost } : {}),
-      ...(entry.programStatus ? { programStatus: entry.programStatus } : {})
+      ...(entry.programStatus ? { programStatus: entry.programStatus } : {}),
+      ...(entry.claudeContextWindow ? { contextWindow: entry.claudeContextWindow } : {})
     })
   }
   const sources: RuntimeWorktreeAgentSource[] = []

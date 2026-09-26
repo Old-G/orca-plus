@@ -18,6 +18,7 @@ import type { AgentSubagentSnapshot } from '../../agent-status/contracts/agent-s
 import type { RuntimeTerminalInteractiveWait } from '../../terminal/runtime/runtime-terminal-contracts'
 import type { BaseRefSearchResult, Repo } from '../../repository/repo-types'
 import type { CreateWorktreeResult, RemoveWorktreeResult } from '../create-types'
+import type { ClaudeContextWindow } from '../../claude-statusline-context-window'
 import type {
   CrossStoreWorkspaceLineage,
   WorkspaceLineageEdge,
@@ -79,6 +80,8 @@ export type RuntimeWorktreeAgentRow = {
   activity?: AgentListVerdict
   /** A bot chat's newest request from a person or automation; null when only Orca has written to it. Old hosts omit it. */
   botLatestRequest?: StructuredAgentSessionBotRequest | null
+  /** Latest context window the agent's statusline reported (Claude only). Optional on the wire. */
+  contextWindow?: ClaudeContextWindow
 }
 
 export type RuntimeWorktreePsSummary = {
