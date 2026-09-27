@@ -1,0 +1,302 @@
+// Custom build (claude-handoff-launch): offers a fresh Claude session when one stops after writing a
+// handoff, and starts it on the workspace's execution host through the same `agent.launch` RPC.
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+import { app, ipcMain } from 'electron'
+import type { Store } from '../persistence/loading-store/store'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
+import {
+  createClaudeHandoffOffers,
+  type ClaudeHandoffOffers
+} from '../claude-handoff/claude-handoff-offers'
+import {
+  createFileHandledStore,
+  strataContextGateFired
+} from '../claude-handoff/claude-handoff-offer-state'
+import { RpcDispatcher } from '../runtime/rpc/dispatcher'
+import { AGENT_LAUNCH_METHODS } from '../runtime/rpc/methods/agent-launch/agent-launch'
+import type {
+  ClaudeHandoffLaunchResult,
+  ClaudeHandoffOffer
+} from '../../shared/claude-handoff-file'
+import {
+  broadcastClaudeHandoffOffers as broadcastOffers,
+  claudeHandoffOffersForOwner,
+  setClaudeHandoffAutoStart
+} from './claude-handoff-broadcast'
+
+export {
+  claudeHandoffOffersForOwner,
+  onClaudeHandoffOffersChanged
+} from './claude-handoff-broadcast'
+import { getRuntimePathBasename } from '../../shared/file-access/cross-platform-path'
+import { splitWorktreeId } from '../../shared/worktree/id'
+import { getHqThreads } from '../hq-journal/hq-journal-threads'
+import type { HqChatRole } from '../../shared/hq-chat-role'
+import { hqSubagentsHold } from '../hq-sessions/hq-live-subagents'
+import { readClaudeHandoffWorktreeFile } from '../claude-handoff/claude-handoff-worktree-files'
+import { createClaudeHandoffSources } from '../claude-handoff/claude-handoff-sources'
+import {
+  claudeHandoffSuccessorSessionOptions,
+  claudeHandoffSuccessorWorktreeId,
+  handoffReceipt
+} from '../claude-handoff/claude-handoff-successor'
+import { createClaudeContinueChat } from '../claude-handoff/claude-handoff-continue-chat'
+import { startClaudeHandoffOnce } from '../claude-handoff/claude-handoff-start-once'
+import { provideClaudeHandoffSuccessorLookup } from '../claude-handoff/claude-handoff-claims'
+import {
+  closeHandedOffChat,
+  nativeChatSessionId,
+  type ClaudeHandoffSource
+} from '../claude-handoff/claude-handoff-close-chat'
+
+export { closeHqNativeChat } from '../claude-handoff/claude-handoff-close-chat'
+
+function handedOnRole(runtime: OrcaRuntimeService, sessionId: string): HqChatRole | null {
+  try {
+    return runtime.pulseChats().roleOf(sessionId)
+  } catch {
+    return null
+  }
+}
+
+/** Custom build (claude-handoff-model): the old chat's saved options — its model and effort among them. */
+function handedOnOptions(
+  runtime: OrcaRuntimeService,
+  sessionId: string
+): Readonly<Record<string, string>> | undefined {
+  try {
+    return runtime.parts.host.openedAgentSessionRecordStore()?.getRecord(sessionId)?.options
+  } catch {
+    return undefined
+  }
+}
+
+export function describeWorktree(store: Store, worktreeId: string): string {
+  const parsed = splitWorktreeId(worktreeId)
+  const repo = parsed ? store.getRepo(parsed.repoId) : undefined
+  const name =
+    store.getWorktreeMeta(worktreeId)?.displayName.trim() ||
+    (parsed ? getRuntimePathBasename(parsed.worktreePath) : worktreeId)
+  return repo && repo.displayName !== name ? `${repo.displayName} / ${name}` : name
+}
+
+export function registerClaudeHandoffHandlers(
+  store: Store,
+  runtime: OrcaRuntimeService
+): ClaudeHandoffOffers {
+  setClaudeHandoffAutoStart(() => store.getSettings().hqHandoffAutoStart !== false)
+  const dispatcher = new RpcDispatcher({ runtime, methods: AGENT_LAUNCH_METHODS })
+  const sources = createClaudeHandoffSources(store, runtime)
+  const offers = createClaudeHandoffOffers({
+    readWorktreeFile: (worktreeId, relativePath) =>
+      readClaudeHandoffWorktreeFile(store, worktreeId, relativePath),
+    describeWorktree: (worktreeId) => describeWorktree(store, worktreeId),
+    onOffersChanged: broadcastOffers,
+    contextGateFired: async (worktreeId, sessionId) =>
+      sources.isLocalWorktree(worktreeId) ? strataContextGateFired(sessionId) : null,
+    handled: createFileHandledStore(join(app.getPath('userData'), 'claude-handoff-handled.json')),
+    readProfileHandoffs: sources.readProfileHandoffs,
+    successorStarted: sources.successorStarted,
+    siblingWorktrees: sources.siblingWorktrees
+  })
+  // Custom build (hq-handoff-once, owner 27.11): every start path asks the journal whether the chat is
+  // already continued — the chat's own `orca agent launch`, a click, the sweep, «Continue in new chat».
+  provideClaudeHandoffSuccessorLookup((from, since) =>
+    runtime.pulseChats().successorSince(from, since)
+  )
+  const launching = new Set<string>()
+  agentHookServer.subscribeEnrichedStatus((event) => {
+    void offers.onStatus(event).catch((error: unknown) => {
+      console.warn('[claude-handoff] check failed:', error instanceof Error ? error.message : error)
+    })
+  })
+
+  ipcMain.handle('claudeHandoff:list', () => claudeHandoffOffersForOwner(offers.list()))
+  ipcMain.handle('claudeHandoff:dismiss', (_event, id: unknown) => {
+    if (typeof id === 'string') {
+      offers.dismiss(id)
+    }
+  })
+  /**
+   * Starts the chat that continues `from` with `prompt`: on the old chat's model, effort and role, on its
+   * thread, with its waitings; the old chat closes unless `keepOld`. Shared by a handoff file's offer
+   * and by «Continue in new chat» (T6), which has no file.
+   */
+  const startSuccessor = async (args: {
+    worktreeId: string
+    from: ClaudeHandoffSource
+    prompt: string
+    presentation?: 'background'
+    keepOld: boolean
+    /** The old chat's model read on its own runtime; the local record when absent. */
+    options?: Readonly<Record<string, string>>
+    /** Runs once the new chat started, before the old one closes. */
+    onStarted?: () => void
+  }): Promise<
+    | { ok: true; tabId: string | undefined; sessionId: string | null }
+    | { ok: false; error: string; opened?: true }
+  > => {
+    const { worktreeId, from, prompt, presentation, keepOld, options, onStarted } = args
+    const fromSessionId = nativeChatSessionId(from.tabId)
+    // HX T1 (owner 10.12): no successor while the old chat's subagents run — their results land there.
+    const held = fromSessionId ? hqSubagentsHold(fromSessionId) : null
+    if (held) {
+      return { ok: false, error: `The chat's ${held}; hand it on once they finish` }
+    }
+    // Custom build (hq-chat-roles, claude-handoff-model): the successor starts with the old chat's
+    // role in its env, on the old chat's model.
+    const sessionOptions = fromSessionId
+      ? claudeHandoffSuccessorSessionOptions(
+          // Why the window's first: a chat on a paired runtime has its record there, not here.
+          options ?? handedOnOptions(runtime, fromSessionId),
+          handedOnRole(runtime, fromSessionId)
+        )
+      : undefined
+    const response = await dispatcher.dispatch({
+      id: randomUUID(),
+      authToken: '',
+      method: 'agent.launch',
+      params: {
+        agent: 'claude',
+        target: { kind: 'existing', worktree: `id:${worktreeId}` },
+        prompt: { text: prompt, delivery: 'submit' },
+        ...(sessionOptions ? { sessionOptions } : {}),
+        // Custom build (hq-plus-sessions): a successor the dispatcher starts opens beside the owner's work.
+        ...(presentation ? { presentation, nativeChatDefault: true } : {})
+      }
+    })
+    if (!response.ok) {
+      return { ok: false, error: response.error.message }
+    }
+    onStarted?.()
+    const { tabId, sessionId, confirmed } = handoffReceipt(response.result)
+    if (!confirmed) {
+      return {
+        ok: false,
+        opened: true,
+        error: 'A new chat opened, but prompt delivery was not confirmed. Check it before retrying.'
+      }
+    }
+    if (fromSessionId && sessionId) {
+      if (getHqThreads()?.handoff(fromSessionId, sessionId) !== true) {
+        return {
+          ok: false,
+          opened: true,
+          error:
+            'The new chat started, but the thread could not transfer. The original chat remains open.'
+        }
+      }
+      try {
+        runtime.pulseMoveOpenWaitingsToChat(fromSessionId, sessionId)
+      } catch {
+        return {
+          ok: false,
+          opened: true,
+          error:
+            'The new chat started but pending replies could not be transferred. Both chats remain open.'
+        }
+      }
+      if (!keepOld) {
+        await closeHandedOffChat(runtime, from, tabId)
+      }
+    }
+    return { ok: true, tabId, sessionId }
+  }
+  const launch = async (
+    id: string,
+    presentation?: 'background',
+    // Custom build (claude-handoff-launch): the owner may keep the old chat open beside the new one.
+    keepOld = false
+  ): Promise<ClaudeHandoffLaunchResult> => {
+    if (launching.has(id)) {
+      return { ok: false, error: 'This handoff is already starting.', skipped: true }
+    }
+    launching.add(id)
+    try {
+      const resolved = await offers.resolve(id)
+      if (!resolved) {
+        return { ok: false, error: 'The handoff file is gone or no longer valid.' }
+      }
+      const worktreeId = claudeHandoffSuccessorWorktreeId(resolved.offer)
+      const started = await startClaudeHandoffOnce({
+        fromSessionId: nativeChatSessionId(resolved.offer.tabId),
+        ownStarted: () => sources.successorStarted(resolved.offer).catch(() => false),
+        dismiss: () => offers.dismiss(id),
+        start: () =>
+          startSuccessor({
+            worktreeId,
+            from: resolved.offer,
+            prompt: resolved.file.prompt,
+            presentation,
+            keepOld,
+            onStarted: () => offers.dismiss(id)
+          }),
+        card: { runtime, task: resolved.file.prompt }
+      })
+      if (!started.ok) {
+        // Custom build (T19): the offer went as the chat opened; without a card nobody would learn of it.
+        if (started.opened) {
+          offers.markOpened(resolved.offer, started.error)
+        }
+        return started
+      }
+      return { ok: true, worktreeId, ...(started.tabId ? { tabId: started.tabId } : {}) }
+    } finally {
+      launching.delete(id)
+    }
+  }
+  // Custom build (chat-continue-new, T6): «Continue in new chat» — no handoff file; the window sends the prompt.
+  const continueChat = createClaudeContinueChat(async ({ worktreeId, from, prompt, options }) => {
+    // Custom build (hq-handoff-once): the same one-new-chat lock as a handoff's start.
+    const started = await startClaudeHandoffOnce({
+      fromSessionId: nativeChatSessionId(from.tabId),
+      ownStarted: async () => false,
+      dismiss: () => undefined,
+      start: () => startSuccessor({ worktreeId, from, prompt, options, keepOld: false })
+    })
+    return started.ok
+      ? { ok: true, worktreeId, ...(started.tabId ? { tabId: started.tabId } : {}) }
+      : started
+  })
+  ipcMain.handle('claudeHandoff:continueChat', (_event, worktreeId, tabId, prompt, options) =>
+    continueChat(worktreeId, tabId, prompt, options)
+  )
+  ipcMain.handle(
+    'claudeHandoff:launch',
+    async (_event, id: unknown, keepOld: unknown): Promise<ClaudeHandoffLaunchResult> =>
+      typeof id === 'string'
+        ? launch(id, undefined, keepOld === true)
+        : { ok: false, error: 'This handoff is already starting.' }
+  )
+  provideClaudeHandoffLauncher({
+    list: () => offers.list(),
+    // Custom build (hq-plus-all-open-chats, owner 02.11): a successor started for him leaves the old chat
+    // open; he closes it himself once he sees the new one took over.
+    launch: (id) => launch(id, 'background', true),
+    notStarted: (id, why) => offers.markNotStarted(id, why),
+    recheck: offers.recheck
+  })
+  return offers
+}
+
+/** Custom build (hq-plus-sessions): the offers and their launch, for the session dispatcher. */
+export type ClaudeHandoffLauncher = {
+  list: () => ClaudeHandoffOffer[]
+  launch: (id: string) => Promise<ClaudeHandoffLaunchResult>
+  /** Custom build (hq-handoff-once): the sweep could not start it; the owner's card shows, with why. */
+  notStarted: (id: string, why: string) => void
+  /** Custom build (T19): the sweep's look for a handoff whose chat's `done` was missed. */
+  recheck: ClaudeHandoffOffers['recheck']
+}
+
+let launcher: ClaudeHandoffLauncher | null = null
+
+function provideClaudeHandoffLauncher(value: ClaudeHandoffLauncher): void {
+  launcher = value
+}
+
+export function getClaudeHandoffLauncher(): ClaudeHandoffLauncher | null {
+  return launcher
+}
