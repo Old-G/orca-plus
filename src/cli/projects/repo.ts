@@ -1,6 +1,12 @@
+import type { ProjectGroup } from '../../shared/project/groups/project-group-types'
 import type { RpcResultByMethod } from '#shared/rpc-contract/rpc-result-by-method'
 import type { CommandHandler, HandlerContext } from '../dispatch/dispatch'
-import { formatRepoList, formatRepoRefs, formatRepoShow } from './repo-format'
+import {
+  formatProjectGroupList,
+  formatRepoList,
+  formatRepoRefs,
+  formatRepoShow
+} from './repo-format'
 import { withoutEmbeddedIconData } from './project-list-icon'
 import { printResult } from '../output/command-result-output'
 import {
@@ -57,6 +63,10 @@ export const REPO_HANDLERS: Record<string, CommandHandler> = {
       ? { ...response.result, repos: response.result.repos.map(withoutEmbeddedIconData) }
       : response.result
     printResult({ ...response, result }, json, formatRepoList)
+  },
+  'repo groups': async ({ client, json }) => {
+    const result = await client.call<{ groups: ProjectGroup[] }>('projectGroup.list')
+    printResult(result, json, formatProjectGroupList)
   },
   'repo add': async ({ flags, client, cwd, json }) => {
     const repoPath = getRequiredStringFlag(flags, 'path')

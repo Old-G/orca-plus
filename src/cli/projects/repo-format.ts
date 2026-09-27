@@ -3,6 +3,7 @@ import type {
   RuntimeRepoList,
   RuntimeRepoSearchRefs
 } from '../../shared/worktree/catalog/runtime-worktree-contracts'
+import type { ProjectGroup } from '../../shared/project/groups/project-group-types'
 
 type RepoListRow = Pick<
   RuntimeRepoList['repos'][number],
@@ -18,6 +19,15 @@ export function formatRepoList(result: { repos: RepoListRow[] }): string {
       (repo) =>
         `${repo.id}  ${repo.displayName}  ${repo.path}${typeof repo.hiddenAt === 'number' ? '  (hidden)' : ''}`
     )
+    .join('\n')
+}
+
+export function formatProjectGroupList(result: { groups: ProjectGroup[] }): string {
+  if (result.groups.length === 0) {
+    return 'No project groups found.'
+  }
+  return result.groups
+    .map((group) => [group.id, group.name, group.parentPath].filter(Boolean).join('  '))
     .join('\n')
 }
 
