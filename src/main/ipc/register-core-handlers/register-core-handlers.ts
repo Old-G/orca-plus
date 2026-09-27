@@ -19,6 +19,7 @@ import { registerLazyLinearHandlers } from '../linear/lazy-linear-handlers'
 import { registerLazyJiraHandlers } from '../jira/lazy-jira-handlers'
 import { registerClickUpHandlers } from '../clickup'
 import { registerSlackHandlers } from '../slack'
+import { registerClaudeHandoffHandlers } from '../claude-handoff'
 import { registerLazyCrashReportingHandlers } from '../crash-reporting/lazy-crash-reporting-handlers'
 import { registerStatsHandlers } from '../stats'
 import { registerLazyRateLimitHandlers } from '../lazy-rate-limits-handlers'
@@ -132,6 +133,7 @@ export async function registerCoreHandlers(
     registerLazyJiraHandlers(store, commitMessageAgentEnv)
     registerClickUpHandlers()
     registerSlackHandlers(store, runtime)
+    registerClaudeHandoffHandlers(store, runtime)
     if (crashReports) {
       registerLazyCrashReportingHandlers(crashReports)
     }
