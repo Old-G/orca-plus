@@ -43,6 +43,7 @@ import {
 import { trackNewDriveProjectPin } from '../../../wsl/filesystem/wsl-drive-project-pending-pin'
 import type { RepoCatalog } from './repo-catalog'
 import type { StoreRuntimeState } from '../store-runtime-state'
+import { emitRepoRosterChanged } from '../../../hq-roster-sync/repo-roster-events'
 
 type RepoLifecycleOperationsRuntime = Pick<
   StoreRuntimeState,
@@ -100,6 +101,7 @@ export class RepoLifecycleOperations {
     }
     // Root preparation, which every add path runs next, waits for the lookup (5 s at most).
     trackNewDriveProjectPin(repo.id, notice.settled)
+    emitRepoRosterChanged()
   }
 
   reorderRepos(orderedIds: string[]): boolean {
@@ -126,6 +128,7 @@ export class RepoLifecycleOperations {
     state.repos = state.repos.filter((r) => !(r.id === id && getRepoExecutionHostId(r) === hostId))
     if (repoRemoved) {
       bumpLocalWorktreeScanGeneration(id)
+      emitRepoRosterChanged()
     }
     const idStillPresent = state.repos.some((r) => r.id === id)
     if (!idStillPresent) {
