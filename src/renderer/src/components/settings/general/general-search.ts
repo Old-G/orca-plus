@@ -17,6 +17,7 @@ import {
   getUpdateDelaySearchEntry
 } from '../updates/updates-search'
 import { getDefaultWorktreeHostSearchEntry } from './default-worktree-host-search'
+import { getGeneralWorkspaceHqSearchDescriptors } from './general-workspace-hq-search'
 
 export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() => [
   generalSetting(GENERAL_SETTING_ANCHORS.folder, {
@@ -34,6 +35,20 @@ export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() =>
       ['auto.components.settings.agents.search.be59907510', 'override']
     ])
   }),
+  generalSetting(GENERAL_SETTING_ANCHORS.folder, {
+    title: translate('auto.hq.setting.title', 'HQ Folder'),
+    description: translate(
+      'auto.hq.setting.description',
+      'Meta-wiki over all your projects. Adding or removing a project updates its registry and pages.'
+    ),
+    keywords: searchKeywords([
+      ['auto.hq.setting.keyword.hq', 'hq'],
+      ['auto.hq.setting.keyword.wiki', 'wiki'],
+      ['auto.hq.setting.keyword.registry', 'registry'],
+      ['auto.hq.setting.keyword.strata', 'strata']
+    ])
+  }),
+  ...getGeneralWorkspaceHqSearchDescriptors(),
   generalSetting(GENERAL_SETTING_ANCHORS.worktrees, {
     title: translate(
       'auto.components.settings.general.search.externalWorktrees',
@@ -238,10 +253,10 @@ export const getGeneralWorkspaceSearchEntries = createLocalizedCatalog(() =>
 const getGeneralWorkspaceSearchKeywordsByAnchor = createLocalizedCatalog(
   () =>
     new Map(
-      getGeneralWorkspaceSearchDescriptors().map(({ sectionId, entry }) => [
-        sectionId,
-        entry.keywords
-      ])
+      // Custom build (hq-folder): Orca+ rows share the stock anchor; reversed, the stock row's keywords win.
+      getGeneralWorkspaceSearchDescriptors()
+        .toReversed()
+        .map(({ sectionId, entry }) => [sectionId, entry.keywords])
     )
 )
 
