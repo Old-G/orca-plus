@@ -58,6 +58,7 @@ export {
   updateIndependentProjectHostSetup,
   updateRepoBackedProjectHostSetup
 } from './repo-lifecycle-delegates'
+import { emitRepoRosterChanged } from '../../../hq-roster-sync/repo-roster-events'
 
 function saveSettingsChange(
   context: RepoLifecycleOperationsContext,
@@ -116,6 +117,7 @@ export class RepoLifecycleOperations {
     }
     // Root preparation, which every add path runs next, waits for the lookup (5 s at most).
     trackNewDriveProjectPin(repo.id, notice.settled)
+    emitRepoRosterChanged()
   }
 
   reorderRepos(orderedIds: string[]): boolean {
@@ -143,6 +145,7 @@ export class RepoLifecycleOperations {
     state.repos = state.repos.filter((r) => !(r.id === id && getRepoExecutionHostId(r) === hostId))
     if (repoRemoved) {
       bumpLocalWorktreeScanGeneration(id)
+      emitRepoRosterChanged()
     }
     const idStillPresent = state.repos.some((r) => r.id === id)
     if (!idStillPresent) {
