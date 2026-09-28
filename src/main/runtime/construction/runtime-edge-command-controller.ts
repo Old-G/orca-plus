@@ -15,6 +15,7 @@ import {
   JIRA_ASYNC_COMMAND_NAMES
 } from './lazy-edge-command-bindings'
 import { RuntimeClickUpCommands } from '../integrations/clickup/runtime-clickup-commands'
+import { RuntimePulseCommands } from '../runtime-pulse-commands'
 
 type PublicMethods<T> = Pick<T, keyof T>
 type BrowserSurface = Omit<PublicMethods<RuntimeBrowserCommands>, 'browserScreencast'> & {
@@ -37,6 +38,7 @@ type ViewedEmulatorCommand = 'emulatorAttach' | 'emulatorShutdown' | 'emulatorKi
 export type RuntimeEdgeCommandSurface = BrowserSurface &
   PublicMethods<RuntimeJiraCommands> &
   PublicMethods<RuntimeClickUpCommands> &
+  PublicMethods<RuntimePulseCommands> &
   Omit<PublicMethods<RuntimeEmulatorCommands>, ViewedEmulatorCommand> &
   Pick<EmulatorViewers, ViewedEmulatorCommand>
 
@@ -192,6 +194,7 @@ export class RuntimeEdgeCommandController {
   private readonly emulatorHost: EmulatorHost
   private readonly emulatorViewers: EmulatorViewers
   private readonly clickup = new RuntimeClickUpCommands()
+  private readonly pulse = new RuntimePulseCommands()
   private readonly browser: RuntimeBrowserCommands
   private screencasts: RuntimeBrowserScreencastController | null = null
   private screencastsPromise: Promise<RuntimeBrowserScreencastController> | null = null
@@ -221,6 +224,7 @@ export class RuntimeEdgeCommandController {
           ? this.jiraInstance.jiraCancelGenerateIssueSummary(cancelArgs, owner)
           : { ok: true },
       ...bindPrefixedMethods(this.clickup, 'clickup'),
+      ...bindPrefixedMethods(this.pulse, 'pulse'),
       ...bindBrowserMethods(this.browser, BROWSER_COMMAND_NAMES),
       ...bindLazyAsyncMethods(() => this.loadEmulator(), EMULATOR_COMMAND_NAMES),
       // Attaches and pane closes are counted per viewer, so one person's close keeps another's stream.
