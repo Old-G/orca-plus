@@ -40,6 +40,7 @@ import {
   folderBackedProjectGroupOf,
   folderBackedProjectGroupPathStatus
 } from './section-header-folder-group'
+import { StrataStatusIndicator } from './StrataStatusIndicator'
 import {
   ProjectGroupCreateWorkspaceButton,
   ProjectGroupHeaderMenu
@@ -359,6 +360,7 @@ export function renderWorktreeSectionHeaderRow(
                     hostId={projectGroupHostIdForHeader}
                     onDelete={ctx.onDeleteProjectGroup}
                   />
+                  {isRepoHeader ? <StrataStatusIndicator repoId={row.repo!.id} /> : null}
                   {isRepoHeader ? <RepoScanUnavailableIndicator repo={row.repo!} /> : null}
                 </div>
               </div>
