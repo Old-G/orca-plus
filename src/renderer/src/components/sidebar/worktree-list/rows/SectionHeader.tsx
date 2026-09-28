@@ -2,6 +2,7 @@ import React from 'react'
 import { ProjectHeaderHostLabel, ProjectHeaderHostTooltip } from './ProjectHeaderHostLabel'
 import type { VirtualItem } from '@tanstack/react-virtual'
 import { cn } from '@/lib/class-names'
+import { ProjectAgentSummary } from '../../ProjectAgentSummary'
 import { RepoForkIndicator } from '@/components/repo/repo-fork-indicator'
 import { getRepoForkParent } from '../../../../../../shared/project/host-setup/repo-fork-parent'
 
@@ -28,6 +29,7 @@ import {
   folderBackedProjectGroupOf,
   folderBackedProjectGroupPathStatus
 } from './section-header-folder-group'
+import { StrataStatusIndicator } from './StrataStatusIndicator'
 import { RepoHeaderMenuScope } from './repo-header-project-actions'
 import { shouldIgnoreRepoHeaderToggle, toggleSectionHeaderCollapse } from './header-event-guards'
 import { SectionHeaderCollapseAffordance } from './SectionHeaderCollapseAffordance'
@@ -241,9 +243,11 @@ export function renderWorktreeSectionHeaderRow(
                     hostId={projectGroupHostId}
                     onDelete={ctx.onDeleteProjectGroup}
                   />
+                  {isRepoHeader ? <StrataStatusIndicator repoId={row.repo!.id} /> : null}
                   {isRepoHeader ? (
                     <RepoScanUnavailableIndicator repo={row.repo!} headerHostId={row.hostId} />
                   ) : null}
+                  {isRepoHeader ? <ProjectAgentSummary projectId={row.repo!.id} /> : null}
                 </div>
               </div>
             </div>
