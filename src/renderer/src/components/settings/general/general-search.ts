@@ -32,6 +32,14 @@ export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() =>
       ...translateSearchKeyword('auto.components.settings.appearance.search.fe192b060e', 'host'),
       ...translateSearchKeyword('auto.components.settings.agents.search.be59907510', 'override')
     ]
+  },
+  {
+    title: translate('auto.hq.setting.title', 'HQ Folder'),
+    description: translate(
+      'auto.hq.setting.description',
+      'Meta-wiki over all your projects. Adding or removing a project updates its registry and pages.'
+    ),
+    keywords: ['hq', 'wiki', 'registry', 'strata']
   }),
   generalSetting(GENERAL_SETTING_ANCHORS.worktrees, {
     title: translate(
