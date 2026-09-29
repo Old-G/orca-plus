@@ -19,13 +19,19 @@ export type AiVaultTitleRequestSnapshot = {
 }
 
 export function collectAiVaultTitleRequests(state: AppState): AiVaultTitleRequest[] {
-  return collectAgentPaneConversations(state, isAiVaultTitleAgent, { skipHostNamedTabs: true })
+  // Custom build (native-chat-titles): native-chat tabs carry a conversation title too.
+  return collectAgentPaneConversations(state, isAiVaultTitleAgent, {
+    skipHostNamedTabs: true,
+    includeChatTabs: true
+  })
 }
 
 /** Incremental request catalog keyed by tab and request identity; updates only changed tabs. */
 export function createAiVaultTitleRequestTracker() {
   const index = createAgentPaneConversationIndex(isAiVaultTitleAgent, {
-    skipHostNamedTabs: true
+    skipHostNamedTabs: true,
+    // Custom build (native-chat-titles): native-chat tabs carry a conversation title too.
+    includeChatTabs: true
   })
   const byKey = new Map<string, AiVaultTitleRequest>()
   const keyByTabId = new Map<string, string>()
