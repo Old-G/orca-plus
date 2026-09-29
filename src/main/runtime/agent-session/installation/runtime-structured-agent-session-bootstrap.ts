@@ -31,6 +31,10 @@ import { structuredAgentSettingGates } from '../launch/structured-agent-setting-
 import { structuredChatWorkspaceTrustDecision } from '../../../agent-launch/trust/agent-workspace-trust-spawn'
 import { claudeCliFlagSupport } from '../../../claude/cli-capabilities/claude-cli-flag-support'
 import { keepOpenClaudeConversations } from '../../../claude/transcripts/claude-open-chat-retention'
+import {
+  createClaudeTranscriptChatNamer,
+  readClaudeConversationTitle
+} from '../../../native-chat/claude-transcript-chat-name'
 import { nativeChatIdleStopMs } from '../../../../shared/native-chat/settings/native-chat-idle-stop'
 import type { prWatchWorkspaceSources } from '../lifecycle/pr-watch-workspace-sources'
 import { workerDockFailureSink } from '../../orchestration/dock/worker-dock-provider-failures'
@@ -127,32 +131,35 @@ export async function ensureRuntimeStructuredAgentSessionHost(
   await installStructuredAgentSessionHost(() => {
     installs = true
     const logger = createStructuredAgentSessionLogger()
-    const nameChat = createStructuredChatNamingHandler(
-      structuredChatNamingDeps(
-        () => context.requireStore(),
-        {
-          resolveWorkspace: async (workspaceId) => {
-            const target = await context.resolveRuntimeFileTarget(`id:${workspaceId}`)
-            const moved =
-              target.executionHostId === LOCAL_EXECUTION_HOST_ID
-                ? wslMovedChatFolder(context.requireStore(), workspaceId)
-                : null
-            return { path: moved ?? target.worktree.path, executionHostId: target.executionHostId }
-          },
-          getAgentEnvResolvers: () => context.getCommitMessageAgentEnvironmentResolvers(),
-          resolveNamingEnvironment: (agent) =>
-            resolveHostStructuredAgentLaunchEnvironment(
-              agent,
-              context.requireStore().getSettings()
-            ),
-          workerTaskTitle: (record) => structuredWorkerOpenTaskTitle(context.openedDb(), record),
-          isWorkerChat: (record) => isStructuredWorkerChat(context.openedDb(), record),
-          retitleOpenTab: (workspaceId, sessionId) =>
-            context.refreshStructuredConversationTabTitle(workspaceId, sessionId)
+    const namingDeps = structuredChatNamingDeps(
+      () => context.requireStore(),
+      {
+        resolveWorkspace: async (workspaceId) => {
+          const target = await context.resolveRuntimeFileTarget(`id:${workspaceId}`)
+          const moved =
+            target.executionHostId === LOCAL_EXECUTION_HOST_ID
+              ? wslMovedChatFolder(context.requireStore(), workspaceId)
+              : null
+          return { path: moved ?? target.worktree.path, executionHostId: target.executionHostId }
         },
-        logger
-      )
+        getAgentEnvResolvers: () => context.getCommitMessageAgentEnvironmentResolvers(),
+        resolveNamingEnvironment: (agent) =>
+          resolveHostStructuredAgentLaunchEnvironment(agent, context.requireStore().getSettings()),
+        workerTaskTitle: (record) => structuredWorkerOpenTaskTitle(context.openedDb(), record),
+        isWorkerChat: (record) => isStructuredWorkerChat(context.openedDb(), record),
+        retitleOpenTab: (workspaceId, sessionId) =>
+          context.refreshStructuredConversationTabTitle(workspaceId, sessionId)
+      },
+      logger
     )
+    const nameChat = createStructuredChatNamingHandler(namingDeps)
+    // Custom build (native-chat-titles): Claude's own transcript title names the chat.
+    const nameChatFromClaudeTitle = createClaudeTranscriptChatNamer({
+      getStore: namingDeps.getStore,
+      readTitle: readClaudeConversationTitle,
+      onNamed: namingDeps.onNamed,
+      warn: (message, error) => console.warn(message, error)
+    })
     return {
       legacySessionTabIds: context.legacySessionTabIds,
       teammateHomeBots: context.teammateHomeBots,
@@ -224,6 +231,7 @@ export async function ensureRuntimeStructuredAgentSessionHost(
         context.onStructuredSessionStatusForMail(summary)
         context.workerAutoReleaseActivity.observeChat(summary)
         nameChat(summary, options)
+        nameChatFromClaudeTitle(summary)
         void maybeAutoRenameWorkspaceOnFirstStructuredTurn(
           summary,
           options,

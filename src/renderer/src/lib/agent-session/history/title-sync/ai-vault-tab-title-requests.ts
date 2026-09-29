@@ -18,7 +18,9 @@ export type AiVaultTitleRequestSnapshot = {
 /** Incremental request catalog keyed by tab and request identity; updates only changed tabs. */
 export function createAiVaultTitleRequestTracker() {
   const index = createAgentPaneConversationIndex(isAiVaultTitleAgent, {
-    skipHostNamedTabs: true
+    skipHostNamedTabs: true,
+    // Custom build (native-chat-titles): native-chat tabs carry a conversation title too.
+    includeChatTabs: true
   })
   const byKey = new Map<string, AiVaultTitleRequest>()
   const keyByTabId = new Map<string, string>()
