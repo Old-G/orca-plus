@@ -57,6 +57,7 @@ import {
 import { isSharedBotHost } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import type { StructuredTab } from '@/runtime/native-chat/tab-inventory/structured-agent-session-tabs'
 import { chatPaneKey } from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { resolveUnifiedTabLabel } from '../../../../../../shared/workspace-layout/tab-groups/tab-title-resolution'
 
 export function dispatchStructuredTurnCompletionAttention(
   tab: StructuredTab,
@@ -243,7 +244,10 @@ function dispatchStructuredAttention(
           paneKey: request.subjectKey ?? undefined,
           ...getNotificationWorkspaceLabels(state, request.workspaceId, tabLabel),
           notificationSourceId: notificationSourceForOwner(owner, state),
-          terminalTitle: tabLabel,
+          // Custom build (native-chat-titles): an unnamed chat falls back to its transcript
+          // title on the tab, not the generic "Claude Chat".
+          terminalTitle:
+            tabLabel === tab.label ? resolveUnifiedTabLabel(tab, false, tab.label) : tabLabel,
           isActiveWorktree: request.workspaceIsActive,
           ...(row?.agentType ? { agentType: row.agentType } : {}),
           agentState: news.agentState,

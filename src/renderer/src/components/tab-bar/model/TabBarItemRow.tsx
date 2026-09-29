@@ -9,7 +9,7 @@ import BrowserTab from '../browser-tabs/BrowserTab'
 import type { DropIndicator } from '../strip/drop-indicator'
 import type { TabDragItemData } from '../../tab-group/drag/tab-drag-data'
 import { resolveTerminalItemTab, type TabBarItem } from './tab-bar-item-model'
-import { chatTabLabel, getTabDragLabel } from './tab-bar-item-label'
+import { getTabDragLabel, resolveAgentSessionTabTitle } from './tab-bar-item-label'
 import type { TabBarItemActions } from './use-tab-bar-item-actions'
 import { useStructuredChatTabPresentation } from '@/runtime/native-chat/naming/structured-conversation-name'
 import { readStructuredChatSessionNamingOnTabHost } from '@/runtime/native-chat/naming/structured-chat-tab-name'
@@ -263,7 +263,14 @@ function TabBarItemRow({
         tab={{
           id: effectiveItem.id,
           worktreeId,
-          title: conversationName ?? chatTabLabel(chatTab.label, t),
+          // Custom build (native-chat-titles): a manual rename, then the conversation's name;
+          // a host rename (userNamed) outranks the local label, as customTitle below does.
+          title: resolveAgentSessionTabTitle(
+            customLabel === chatTab.customLabel ? chatTab : { ...chatTab, customLabel },
+            conversationName,
+            generatedTabTitlesEnabled,
+            t
+          ),
           customTitle: customLabel,
           color: chatTab.color
         }}

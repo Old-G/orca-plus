@@ -21,6 +21,11 @@ import type { TerminalTab } from '../../../../../../shared/workspace-layout/term
 import type { AiVaultTitleRequest } from './ai-vault-tab-title-requests'
 import { owningPaneId, titleKey } from './ai-vault-owning-pane-title'
 import { collectAgentPaneConversations } from '../../identity/pane-agent-conversations'
+import {
+  agentSessionTitleOwnersEqual,
+  collectAgentSessionTitleOwners,
+  collectAiVaultTitleOwners
+} from './ai-vault-title-owners'
 
 export function aiVaultTitleRequestKey(request: AiVaultTitleRequest): string {
   return `${request.tabId}\0${request.paneKey}\0${request.executionHostId}\0${request.agent}\0${request.providerSession.id}\0${request.providerSession.transcriptPath ?? ''}`
@@ -132,7 +137,16 @@ export function storedAiVaultTitles(
       }
     }
   }
-  return (request) => stored.get(storedTitleKey(request.worktreeId, request.tabId))
+  // Custom build (native-chat-titles): a native-chat tab keeps its title outside tabsByWorktree.
+  let chatOwners: ReturnType<typeof collectAiVaultTitleOwners> | null = null
+  return (request) => {
+    const key = storedTitleKey(request.worktreeId, request.tabId)
+    if (stored.has(key)) {
+      return stored.get(key)
+    }
+    chatOwners ??= collectAiVaultTitleOwners(state)
+    return chatOwners.get(request.tabId)?.aiVaultTitle
+  }
 }
 
 const firstTabByIdCache = new WeakMap<readonly TerminalTab[], Map<string, TerminalTab>>()
@@ -174,7 +188,23 @@ export function storedAiVaultTitlesChanged(
   previous: AppState,
   byTabId: ReadonlyMap<string, AiVaultTitleRequest>
 ): boolean {
-  if (state.tabsByWorktree === previous.tabsByWorktree || byTabId.size === 0) {
+  if (byTabId.size === 0) {
+    return false
+  }
+  // Custom build (native-chat-titles): a native-chat tab keeps its title outside tabsByWorktree.
+  if (
+    state.unifiedTabsByWorktree !== previous.unifiedTabsByWorktree &&
+    !agentSessionTitleOwnersEqual(state, previous)
+  ) {
+    const next = collectAgentSessionTitleOwners(state)
+    const prev = collectAgentSessionTitleOwners(previous)
+    for (const tabId of byTabId.keys()) {
+      if (!sameAiVaultSessionTitle(next.get(tabId)?.aiVaultTitle, prev.get(tabId)?.aiVaultTitle)) {
+        return true
+      }
+    }
+  }
+  if (state.tabsByWorktree === previous.tabsByWorktree) {
     return false
   }
   const changes = readTabMapChanges(state.tabsByWorktree, previous.tabsByWorktree)
