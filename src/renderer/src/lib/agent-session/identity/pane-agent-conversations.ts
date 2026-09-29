@@ -13,8 +13,13 @@ import {
   sleepingRecordTabId,
   tabIdFromPaneKey,
   type AgentPaneConversation,
+  type ConversationOwnerTab,
   type TabConversationRecordSources
 } from './pane-tab-conversation-resolution'
+import {
+  collectAgentSessionTitleOwners,
+  type AiVaultTitleOwner
+} from '../history/title-sync/ai-vault-title-owners'
 
 export { findLastTabWithId, type AgentPaneConversation } from './pane-tab-conversation-resolution'
 
@@ -35,6 +40,22 @@ function sharedSources(state: AppState): TabConversationRecordSources {
   }
 }
 
+/** Custom build (native-chat-titles): a native-chat tab has no terminal tab; its unified tab owns it. */
+export function chatOwnerTab(
+  chatOwners: ReadonlyMap<string, AiVaultTitleOwner> | null,
+  tabId: string,
+  worktreeId?: string
+): { tab: ConversationOwnerTab; worktreeId: string } | undefined {
+  const owner = chatOwners?.get(tabId)
+  if (!owner || (worktreeId !== undefined && owner.worktreeId !== worktreeId)) {
+    return undefined
+  }
+  return {
+    tab: { id: tabId, ...(owner.sessionTitleFromHost ? { sessionTitleFromHost: true } : {}) },
+    worktreeId: owner.worktreeId
+  }
+}
+
 /** Each tab's conversation: live, sleeping, then its last reported identity. */
 export function collectAgentPaneConversations<Agent extends AgentType>(
   state: AppState,
@@ -48,9 +69,13 @@ export function collectAgentPaneConversations<Agent extends AgentType>(
     worktreeId?: string
     /** A paired host that publishes a tab's session name is its only writer; an in-flight result rechecks this. */
     skipHostNamedTabs?: boolean
+    /** Custom build (native-chat-titles): also native-chat tabs (full scans, pane and tab lookups). */
+    includeChatTabs?: boolean
   } = {}
 ): AgentPaneConversation<Agent>[] {
   const sources = sharedSources(state)
+  // Custom build (native-chat-titles): native-chat tabs have no terminal tab but carry a title too.
+  const chatOwners = options.includeChatTabs ? collectAgentSessionTitleOwners(state) : null
 
   if (options.pane) {
     const tabId = tabIdFromPaneKey(
@@ -61,7 +86,9 @@ export function collectAgentPaneConversations<Agent extends AgentType>(
     if (!tabId) {
       return []
     }
-    const tab = findLastTabWithId(state.tabsByWorktree, options.pane.worktreeId, tabId)
+    const tab =
+      findLastTabWithId(state.tabsByWorktree, options.pane.worktreeId, tabId) ??
+      chatOwnerTab(chatOwners, tabId, options.pane.worktreeId)?.tab
     if (!tab) {
       return []
     }
@@ -82,7 +109,9 @@ export function collectAgentPaneConversations<Agent extends AgentType>(
   }
 
   if (options.tab) {
-    const tab = findLastTabWithId(state.tabsByWorktree, options.tab.worktreeId, options.tab.tabId)
+    const tab =
+      findLastTabWithId(state.tabsByWorktree, options.tab.worktreeId, options.tab.tabId) ??
+      chatOwnerTab(chatOwners, options.tab.tabId, options.tab.worktreeId)?.tab
     if (!tab) {
       return []
     }
@@ -153,6 +182,25 @@ export function collectAgentPaneConversations<Agent extends AgentType>(
   for (const tabId of candidateTabIds) {
     const worktreeId = getTerminalTabOwnerWorktreeId(state.tabsByWorktree, tabId)
     if (!worktreeId) {
+      // Custom build (native-chat-titles): a native chat's status row names its unified tab.
+      const chat = chatOwnerTab(chatOwners, tabId)
+      const resolved =
+        chat &&
+        resolveTabAgentPaneConversation(
+          state,
+          chat.tab,
+          chat.worktreeId,
+          isAgent,
+          {
+            runningAgentsOnly: options.runningAgentsOnly,
+            includeLastReported: options.includeLastReported,
+            skipHostNamedTabs: options.skipHostNamedTabs
+          },
+          sources
+        )
+      if (resolved) {
+        results.push(resolved)
+      }
       continue
     }
     const tab = findLastTabWithId(state.tabsByWorktree, worktreeId, tabId)

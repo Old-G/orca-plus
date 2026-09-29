@@ -9,7 +9,12 @@ import EditorFileTab from '../editor-tabs/EditorFileTab'
 import BrowserTab from '../browser-tabs/BrowserTab'
 import type { DropIndicator } from '../strip/drop-indicator'
 import type { TabDragItemData } from '../../tab-group/drag/tab-drag-data'
-import { getTabDragLabel, resolveTerminalItemTab, type TabBarItem } from './tab-bar-item-model'
+import {
+  getTabDragLabel,
+  resolveAgentSessionTabTitle,
+  resolveTerminalItemTab,
+  type TabBarItem
+} from './tab-bar-item-model'
 import type { TabBarItemActions } from './use-tab-bar-item-actions'
 import {
   useStructuredChatTabNaming,
@@ -233,7 +238,12 @@ function TabBarItemRow({
         tab={{
           id: effectiveItem.id,
           worktreeId,
-          title: conversationName ?? effectiveItem.data.label,
+          // Custom build (native-chat-titles): a manual rename, then the conversation's name.
+          title: resolveAgentSessionTabTitle(
+            effectiveItem.data,
+            conversationName,
+            generatedTabTitlesEnabled
+          ),
           customTitle: effectiveItem.data.customLabel,
           color: effectiveItem.data.color
         }}
