@@ -48,7 +48,8 @@ export function useAiVaultPanelSessions(
     alwaysHideEmptySessions = false,
     searchHits,
     titleFallback = null,
-    roomRows = KEEP_ROWS
+    roomRows = KEEP_ROWS,
+    hideAutomatedSessions
   }: AiVaultSessionFilterState & {
     /** Hide empty rows whatever the sidebar's setting. A hit with a text match stays: the index may
      * not have counted its turns yet, while an operator-only query lists sessions with no evidence. */
@@ -72,7 +73,8 @@ export function useAiVaultPanelSessions(
         activeProjectKey,
         sessionProjectById,
         projectLabelByKey,
-        hideEmptySessions: alwaysHideEmptySessions || hideEmptySessions
+        hideEmptySessions: alwaysHideEmptySessions || hideEmptySessions,
+        hideAutomatedSessions
       })
     if (mode !== 'search-hits') {
       return roomRows.fold(titleMatches(sessions))
@@ -110,7 +112,8 @@ export function useAiVaultPanelSessions(
     alwaysHideEmptySessions,
     hitEvidence,
     titleFallback,
-    roomRows
+    roomRows,
+    hideAutomatedSessions
   ])
   const groups = useMemo<AiVaultSessionListGroup[]>(
     () =>
