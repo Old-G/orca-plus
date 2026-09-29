@@ -1,5 +1,7 @@
 // Bump for row-layout or cached-semantic changes; each version keeps its own database file.
-export const SESSION_PARSE_CACHE_SCHEMA_VERSION = 11
+// Custom build (ai-vault-automated-sessions): 13, past upstream's 11 and our installed 12 (`automated`
+// with `sdk-cli`), so caches without any of them re-parse.
+export const SESSION_PARSE_CACHE_SCHEMA_VERSION = 13
 
 export const SESSION_PARSE_CACHE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);

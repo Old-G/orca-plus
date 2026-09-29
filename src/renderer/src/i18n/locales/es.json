@@ -22613,129 +22613,12 @@
         "weekly": "A este ritmo, el límite semanal se agota a las {{time}}"
       }
     },
-    "outgoingApproval": {
-      "editLabel": "Texto a enviar",
-      "sendEdited": "Enviar editado",
-      "cancelEdit": "Cancelar"
-    },
-    "pulseBell": {
-      "title": "Bandeja de entrada",
-      "empty": "Nada requiere tu atención ahora.",
-      "kind": {
-        "handoff": {
-          "normal": "Handoff guardado, nueva sesión lista"
-        },
-        "agent-waiting": {
-          "normal": "Un agente te está esperando",
-          "urgent": "Un agente necesita tu permiso"
-        },
-        "agent-finished": {
-          "normal": "Un agente terminó"
-        },
-        "outgoing-approval": {
-          "urgent": "Aprueba una acción saliente"
-        }
-      },
-      "action": {
-        "launch": "Nueva sesión",
-        "open": "Abrir",
-        "switch": "Cambiar de cuenta",
-        "dismiss": "Ahora no",
-        "approve": "Aprobar",
-        "edit": "Editar",
-        "reject": "Rechazar",
-        "done": "Hecho"
-      }
-    },
     "hq": {
       "setting": {
         "title": "Carpeta HQ",
         "description": "Metawiki de todos tus proyectos. Al añadir o quitar un proyecto se actualizan su registro y sus páginas.",
         "placeholder": "Sin configurar — sincronización desactivada"
-      },
-      "title": "Cuartel",
-      "waiting": {
-        "onMe": "Me esperan",
-        "onThem": "Espero a",
-        "emptyOnMe": "Nadie te está esperando.",
-        "emptyOnThem": "No estás esperando a nadie.",
-        "titlePlaceholder": "Qué…",
-        "titleLabel": "Qué está pendiente",
-        "personPlaceholder": "Quién",
-        "personLabel": "Persona",
-        "add": "Añadir",
-        "due": "vence {{value0}}",
-        "done": "Hecho",
-        "drop": "Descartar",
-        "decisions": "Decisiones recientes",
-        "emptyDecisions": "Aún no hay decisiones.",
-        "outcomeApproved": "Aprobado",
-        "outcomeEdited": "Editado",
-        "outcomeRejected": "Rechazado",
-        "kindDecision": "Decisión",
-        "loading": "Cargando…",
-        "loadFailed": "No se pudieron leer las esperas: {{value0}}"
-      },
-      "wiki": {
-        "loading": "Cargando…",
-        "pageFailed": "No se pudo leer esta página: {{value0}}"
-      },
-      "project": {
-        "agents": "Agentes",
-        "waitings": "Esperas",
-        "open": "Abrir",
-        "cancel": "Cancelar"
-      },
-      "today": {
-        "addHqProject": "Añade la carpeta HQ como proyecto en Orca para lanzar recordatorios y comandos.",
-        "agentBusy": "Este agente no puede recibir un mensaje ahora.",
-        "agentGone": "Este agente ya no está abierto.",
-        "continue": "Continuar",
-        "continueText": "Continúa",
-        "launchFailed": "No se pudo iniciar Claude en HQ.",
-        "noAgents": "Ningún agente te espera.",
-        "noHqWorkspace": "El espacio de trabajo de HQ no está abierto en Orca.",
-        "noWaitings": "No hay nada pendiente.",
-        "remind": "Recordar",
-        "remindPrompt": "Recuérdale a {{value0}}: «{{value1}}». Busca dónde hablamos con esa persona (primero Slack), escribe un recordatorio breve y amable y envíalo. El envío espera mi aprobación.",
-        "remindPromptNoPerson": "Recuérdale a la persona a la que espero: «{{value0}}». Averigua quién es desde HQ, escribe un recordatorio breve y amable donde hablamos (primero Slack) y envíalo. El envío espera mi aprobación.",
-        "sent": "Enviado.",
-        "working": "{{value0}} trabajando ahora.",
-        "finished": "Terminados, sin leer",
-        "showMore": "Mostrar {{value0}} más",
-        "dictationOff": "Activa el dictado por voz en Ajustes → Voz",
-        "stopDictation": "Detener dictado",
-        "startDictation": "Dictar el comando"
-      },
-      "deferred": {
-        "ahead": "{{value0}} sin enviar",
-        "asks": "te pregunta",
-        "changes": "{{value0}} sin confirmar",
-        "close": "Cerrar",
-        "handoff": "handoff listo",
-        "interrupted": "interrumpida",
-        "limit": "llegó a un límite",
-        "minutes": "minutos",
-        "newSession": "Nueva sesión",
-        "quiet": "en silencio {{value0}}",
-        "settingDescription": "Minutos que una sesión con trabajo sin terminar permanece en silencio antes de que HQ la muestre en Pendientes.",
-        "settingTitle": "Sesiones pendientes tras",
-        "title": "Pendientes"
       }
-    },
-    "claudeSubscriptions": {
-      "baseLabel": "Inicio de sesión principal",
-      "baseDetail": "~/.claude, con el selector de cuentas de arriba",
-      "title": "Suscripciones de Claude por sesión",
-      "description": "Cada suscripción es su propia carpeta de configuración de Claude con su propio inicio de sesión, así que las sesiones de distintas suscripciones funcionan a la vez. Ajustes, hooks, skills, plugins e historial se comparten con ~/.claude; el inicio de sesión no.",
-      "default": "Predeterminada",
-      "makeDefault": "Hacer predeterminada",
-      "signIn": "Iniciar sesión",
-      "remove": "Quitar",
-      "labelPlaceholder": "Nombre, p. ej. Trabajo",
-      "add": "Añadir",
-      "statusChecking": "Comprobando el inicio de sesión…",
-      "statusSignedOut": "Sin iniciar sesión"
     },
     "startup": {
       "webHostUnreachable": {
@@ -23240,7 +23123,6 @@
         "fullOutputFailed": "No se pudo cargar la salida completa.",
         "fullOutputPartial": "Se muestran {{shown}} de {{total}}.",
         "copyDiff": "Copiar diff",
-        "openDiff": "Abrir diff en el editor",
         "diffGap": "Líneas no mostradas",
         "diffTruncated": "Diff truncado",
         "row": {

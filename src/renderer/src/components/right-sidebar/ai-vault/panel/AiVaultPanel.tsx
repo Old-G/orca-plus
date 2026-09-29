@@ -102,6 +102,7 @@ export default function AiVaultPanel({
     group,
     sessionKind,
     hideEmptySessions,
+    automatedSessions,
     sessionLimit,
     setSort,
     setSearchSort,
@@ -253,7 +254,8 @@ export default function AiVaultPanel({
     searchHits,
     titleFallback,
     // A group room's member rows list once, in the group's home.
-    roomRows: useAiVaultGroupRoomRows()
+    roomRows: useAiVaultGroupRoomRows(),
+    hideAutomatedSessions: automatedSessions.hide
   })
   const hiddenByKind = counts.all > 0 && filteredSessions.length === 0
   const searchHitHostLabels = useMemo(
@@ -306,6 +308,7 @@ export default function AiVaultPanel({
         agents={agents}
         group={group}
         hideEmptySessions={hideEmptySessions}
+        automatedSessions={automatedSessions}
         sessionLimit={sessionLimit}
         adjustmentCount={viewAdjustmentCount}
         searchInputRef={searchInputRef}
