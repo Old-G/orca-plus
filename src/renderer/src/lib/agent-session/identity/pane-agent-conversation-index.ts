@@ -22,6 +22,11 @@ import {
   type AgentPaneConversation,
   type TabConversationRecordSources
 } from './pane-tab-conversation-resolution'
+import { chatOwnerTab } from './pane-agent-conversations'
+import {
+  agentSessionTitleOwnersEqual,
+  collectAgentSessionTitleOwners
+} from '../history/title-sync/ai-vault-title-owners'
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set()
 
@@ -29,6 +34,8 @@ export type AgentPaneConversationIndexOptions = {
   runningAgentsOnly?: boolean
   includeLastReported?: boolean
   skipHostNamedTabs?: boolean
+  /** Custom build (native-chat-titles): native-chat tabs own a conversation without a terminal tab. */
+  includeChatTabs?: boolean
 }
 
 export type AgentPaneConversationSyncResult = {
@@ -82,6 +89,7 @@ export function createAgentPaneConversationIndex<Agent extends AgentType>(
   const includeSleeping = !options.runningAgentsOnly
   const includeLastReported = !options.runningAgentsOnly || Boolean(options.includeLastReported)
   const skipHostNamedTabs = Boolean(options.skipHostNamedTabs)
+  const includeChatTabs = Boolean(options.includeChatTabs)
 
   const sleepingIndex = includeSleeping
     ? createPaneRecordTabIndex<AppState['sleepingAgentSessionsByPaneKey'][string]>(
@@ -154,8 +162,16 @@ export function createAgentPaneConversationIndex<Agent extends AgentType>(
     tabId: string,
     sources: TabConversationRecordSources
   ): boolean => {
-    const worktreeId = getTerminalTabOwnerWorktreeId(state.tabsByWorktree, tabId)
-    const tab = worktreeId ? findLastTabWithId(state.tabsByWorktree, worktreeId, tabId) : undefined
+    const terminalWorktreeId = getTerminalTabOwnerWorktreeId(state.tabsByWorktree, tabId)
+    // Custom build (native-chat-titles): a native chat's status row names its unified tab.
+    const chat =
+      !terminalWorktreeId && includeChatTabs
+        ? chatOwnerTab(collectAgentSessionTitleOwners(state), tabId)
+        : undefined
+    const worktreeId = terminalWorktreeId ?? chat?.worktreeId
+    const tab = terminalWorktreeId
+      ? findLastTabWithId(state.tabsByWorktree, terminalWorktreeId, tabId)
+      : chat?.tab
     const hasCandidate = Boolean(tab && worktreeId && hasCandidateForTab(state, tabId))
     if (hasCandidate && worktreeId) {
       attachCandidateTab(state, tabId, worktreeId)
@@ -242,6 +258,14 @@ export function createAgentPaneConversationIndex<Agent extends AgentType>(
     sync(state) {
       if (!previousInputs) {
         return fullResync(state, true)
+      }
+      if (
+        includeChatTabs &&
+        state.unifiedTabsByWorktree !== previousInputs.unifiedTabsByWorktree &&
+        !agentSessionTitleOwnersEqual(state, previousInputs)
+      ) {
+        // Custom build (native-chat-titles): a native-chat tab opened, closed, moved or was retitled.
+        return fullResync(state, false)
       }
       const dirty = collectDirtyConversationTabs({
         state,
