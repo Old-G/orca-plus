@@ -59,6 +59,7 @@ import { readBotOwnChats } from '@/lib/bot-own-chats'
 import { ownBotHost } from '@/lib/bot-hosts'
 import type { StructuredTab } from '../status/structured-agent-session-tabs'
 import { chatPaneKey } from '../../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { resolveUnifiedTabLabel } from '../../../../../../shared/workspace-layout/tab-groups/tab-title-resolution'
 
 export function dispatchStructuredTurnCompletionAttention(
   tab: StructuredTab,
@@ -192,7 +193,8 @@ function dispatchStructuredAttention(
           paneKey: request.subjectKey ?? undefined,
           ...getNotificationWorkspaceLabels(state, request.workspaceId, tab.label),
           notificationSourceId: notificationSourceForOwner(owner, state),
-          terminalTitle: tab.label,
+          // Custom build (native-chat-titles): the chat's title, not the generic "Claude Chat".
+          terminalTitle: resolveUnifiedTabLabel(tab, false, tab.label),
           isActiveWorktree: request.workspaceIsActive,
           ...(row?.agentType ? { agentType: row.agentType } : {}),
           agentState: news.agentState,
