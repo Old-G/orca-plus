@@ -6,15 +6,31 @@ import { structuredChatDisplayName } from '../../../../../shared/agent-session/v
 import { resolveEditorTabGitStatus, type TabBarItem } from './tab-bar-item-model'
 import {
   applyPlainShellDisambiguation,
+  resolveUnifiedTabLabel,
   type PlainShellDisambiguatedLabel
 } from '../../../../../shared/workspace-layout/tab-groups/tab-title-resolution'
 import type { GitFileStatus } from '../../../../../shared/git/status/git-status-types'
 import { getEditorDisplayLabel } from '@/components/editor/panel/header/editor-labels'
 import { getBrowserTabLabel } from '../browser-tabs/browser-tab-label'
+import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { formatSimulatorTabLabel } from '@/lib/simulator/tabs/simulator-tab-label'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { isBotGroupThreadId, type BotGroup } from '../../../../../shared/bots/bot-group'
+
+/** Custom build (native-chat-titles): a chat tab shows the conversation's own title; upstream's
+ *  saved name only replaces the generic "Claude Chat" label. */
+export function resolveAgentSessionTabTitle(
+  tab: Tab,
+  conversationName: string | null,
+  generatedTitlesEnabled: boolean
+): string {
+  return resolveUnifiedTabLabel(
+    { ...tab, label: conversationName ?? tab.label },
+    generatedTitlesEnabled,
+    tab.label
+  )
+}
 
 export function tabItemLabel(
   item: TabBarItem,
@@ -35,7 +51,7 @@ export function tabItemLabel(
     return getBrowserTabLabel(item.data, t)
   }
   if (item.type === 'agent-session') {
-    return savedName ?? item.data.label
+    return resolveAgentSessionTabTitle(item.data, savedName, generatedTitlesEnabled)
   }
   if (item.type === 'room') {
     return (
