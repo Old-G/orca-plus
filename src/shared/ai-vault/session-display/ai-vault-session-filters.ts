@@ -53,6 +53,8 @@ export type AiVaultSessionFilterState = {
   sessionProjectById?: ReadonlyMap<string, AiVaultSessionProject>
   projectLabelByKey?: ReadonlyMap<string, string>
   hideEmptySessions: boolean
+  /** Custom build (ai-vault-automated-sessions): hide SDK-script sessions; unset means hide. */
+  hideAutomatedSessions?: boolean
 }
 
 export type AiVaultSessionGroup = {
@@ -95,6 +97,9 @@ export function filterAiVaultSessions(
       return false
     }
     if (filters.hideEmptySessions && isAiVaultSessionEmpty(session)) {
+      return false
+    }
+    if (session.automated && filters.hideAutomatedSessions !== false) {
       return false
     }
     if (filters.scope === 'workspace' && !aiVaultSessionInScope(inWorkspace, session)) {
