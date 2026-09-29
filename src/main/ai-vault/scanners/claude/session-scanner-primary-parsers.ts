@@ -108,7 +108,9 @@ const CLAUDE_RECORD_FIELDS: ReadonlySet<string> = new Set([
   'isMeta',
   'requestId',
   'message',
-  ...CLAUDE_SYNTHETIC_METADATA_FIELDS
+  ...CLAUDE_SYNTHETIC_METADATA_FIELDS,
+  // Custom build (ai-vault-automated-sessions): marks SDK-script and `claude -p` sessions.
+  'entrypoint'
 ])
 
 // Tool results and attachments can parse to ~20x their size; listing never reads them (#42921).
@@ -157,6 +159,11 @@ export function consumeClaudeSessionRecord(
   const { accumulator, pendingBucket } = state
 
   accumulator.sessionId = extractString(record.sessionId) ?? accumulator.sessionId
+  // Custom build (ai-vault-automated-sessions): the Python Agent SDK and headless `claude -p` runs
+  // (Orca+'s own text generation, scripts) stamp every record; chats are `sdk-ts` or `cli`.
+  if (record.entrypoint === 'sdk-py' || record.entrypoint === 'sdk-cli') {
+    accumulator.automated = true
+  }
   updateTimeline(accumulator, extractString(record.timestamp))
   // /cd moves the file. The first matching cwd wins even when later shell paths encode identically.
   if (accumulator.agent === 'claude' && pendingBucket && record.cwd !== accumulator.cwd) {
