@@ -10,7 +10,7 @@ import BrowserTab from '../browser-tabs/BrowserTab'
 import type { DropIndicator } from '../strip/drop-indicator'
 import type { TabDragItemData } from '../../tab-group/drag/tab-drag-data'
 import { resolveTerminalItemTab, type TabBarItem } from './tab-bar-item-model'
-import { getTabDragLabel } from './tab-bar-item-label'
+import { getTabDragLabel, resolveAgentSessionTabTitle } from './tab-bar-item-label'
 import type { TabBarItemActions } from './use-tab-bar-item-actions'
 import {
   useStructuredChatTabNaming,
@@ -266,7 +266,13 @@ function TabBarItemRow({
         tab={{
           id: effectiveItem.id,
           worktreeId,
-          title: conversationName ?? chatTab.label,
+          // Custom build (native-chat-titles): a manual rename, then the conversation's name;
+          // a host rename (userNamed) outranks the local label, as customTitle below does.
+          title: resolveAgentSessionTabTitle(
+            customLabel === chatTab.customLabel ? chatTab : { ...chatTab, customLabel },
+            conversationName,
+            generatedTabTitlesEnabled
+          ),
           customTitle: customLabel,
           color: chatTab.color
         }}

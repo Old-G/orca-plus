@@ -32,6 +32,9 @@ export type TabConversationRecordSources = {
   conversationKeysForTab: (tabId: string) => Iterable<string>
 }
 
+/** Custom build (native-chat-titles): a native-chat tab has no terminal tab, only its id. */
+export type ConversationOwnerTab = Pick<TerminalTab, 'id' | 'sessionTitleFromHost'>
+
 export type ResolveTabConversationOptions = {
   runningAgentsOnly?: boolean
   includeLastReported?: boolean
@@ -157,7 +160,7 @@ function liveCandidateFields(entry: AgentStatusEntry) {
 /** Resolves one tab's winning conversation from only that tab's live, sleeping, and last-reported panes. */
 export function resolveTabAgentPaneConversation<Agent extends AgentType>(
   state: AppState,
-  tab: TerminalTab,
+  tab: ConversationOwnerTab,
   worktreeId: string,
   isAgent: (agent: AgentType | null | undefined) => agent is Agent,
   options: ResolveTabConversationOptions = {},
