@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- Why: the fork's notification wiring already exceeded the cap; split it when it next grows */
 import {
   clearAgentFinished,
   recordAgentFinished
@@ -309,13 +308,6 @@ export function registerNotificationHandlers(store: Store, runtime?: OrcaRuntime
               }
               if (!isOrcaPlusQuietHour(orcaPlusQuietHours(store.getSettings()), new Date())) {
                 void slackChannel.notify(request)
-              }
-            },
-            isAgentOpenedChat: (sessionId) => {
-              try {
-                return runtime?.pulseChats().isAgentOpened(sessionId) === true
-              } catch {
-                return false
               }
             },
             isDesktopAway: () => {
