@@ -17,6 +17,7 @@ import { createDesktopOrcaAccountService } from '../desktop-orca-account-service
 import { installOrcaServerSignIn } from '../../orca-profiles/orca-server-sign-in-slot'
 import { installGoogleConnect } from '../../google/google-connect-slot'
 import { setBotToolSignInBrowser } from '../../bots/tool-oauth/bot-tool-sign-in-browser-slot'
+import { installAccountLogFile } from '../../orca-plus/account-log/account-log-file'
 
 export type DesktopAccountServiceDeps = {
   store: Store
@@ -29,6 +30,8 @@ export async function initializeMainProcessAccountServices(
   core: DesktopCore,
   { store, homePath, isQuitting, openExternal }: DesktopAccountServiceDeps
 ): Promise<void> {
+  // Custom build (claude-account-restart): before the runtime-auth service's first sync logs anything.
+  installAccountLogFile()
   if (!core.claudeUsage || !core.codexUsage) {
     throw new Error('Usage stores must be initialized before account services')
   }
