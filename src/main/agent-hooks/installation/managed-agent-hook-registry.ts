@@ -2,6 +2,10 @@ import { isAgentHookInstallFailure } from '../../../shared/agent-hook-listener/c
 import { reportAgentHookFailure } from './agent-hook-failure-sink'
 import { errorStatus } from './managed-agent-hook-status-report'
 import { placeWindowsHookPostProgram } from './scripts/windows-hook-post-program'
+import {
+  installOutgoingGateHook,
+  removeOutgoingGateHook
+} from '../../orca-plus/outgoing-approval/outgoing-gate-hook-install'
 import { codebuddyHookService } from '../../codebuddy/hook-service'
 import { qwenCodeHookService } from '../../qwen-code/hook-service'
 import { qoderCnHookService, qoderHookService } from '../../qoder/hook-service'
@@ -82,11 +86,14 @@ export const MANAGED_AGENT_HOOK_INSTALLERS: readonly ManagedAgentHookInstaller[]
         skipsPermissionGuard &&
           (!options?.cliVersion || claudeHasPermissionGuardSkip(options.cliVersion))
       )
-      return claudeHookService.install({
+      const status = await claudeHookService.install({
         claudeVersion: options?.cliVersion,
         shouldContinue: options?.shouldContinue,
         skipsPermissionGuard
       })
+      // Custom build (outgoing-approval): the gate rides on Claude's hooks being enabled.
+      installOutgoingGateHook()
+      return status
     }
   ],
   ['openclaude', () => openClaudeHookService.install()],
@@ -139,7 +146,13 @@ export const MANAGED_AGENT_HOOK_SCRIPT_REFRESHERS: readonly ManagedAgentHookScri
 ]
 
 export const MANAGED_AGENT_HOOK_REMOVERS: readonly ManagedAgentHookRemover[] = [
-  ['claude', () => claudeHookService.remove()],
+  [
+    'claude',
+    () => {
+      removeOutgoingGateHook()
+      return claudeHookService.remove()
+    }
+  ],
   ['openclaude', () => openClaudeHookService.remove()],
   ['codex', () => codexHookService.remove()],
   ['gemini', () => geminiHookService.remove()],
