@@ -1,5 +1,6 @@
 import type { AgentSessionModelOption } from '../../../shared/agent-session/options/model-catalog/agent-session-model-option'
 import { listedModelDescribing } from '../../../shared/agent-session/options/model-catalog/structured-agent-session-listed-model'
+import { findModelRowByIdentity } from './agent-model-row-identity'
 
 /** null effort means config sets none; absent means a session pick obscured config. */
 export type AgentModelCatalogConfiguredChoice = {
@@ -29,7 +30,10 @@ export function configuredCatalogChoice(
   if (!configuredModel) {
     return undefined
   }
-  const namedRow = listedModelDescribing(models, undefined, configuredModel)
+  const namedRow =
+    listedModelDescribing(models, undefined, configuredModel) ??
+    // Custom build (native-chat-model-window-suffix): `opus[1m]` names the `opus` row.
+    findModelRowByIdentity(models, configuredModel)
   const configuredRow =
     (namedRow?.resolvedModel && namedRow.resolvedModel !== namedRow.id
       ? models.find((row) => row.id === namedRow.resolvedModel)
