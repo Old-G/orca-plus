@@ -26,6 +26,10 @@ import * as journal from '../journal/claude-structured-session-journal-control'
 import { isRootClaudeFrame } from '../turns/claude-turn-opening'
 import * as outcome from '../startup/claude-structured-startup-outcome'
 import { claudeStartupResultError } from '../../sdk-transport/claude-stream-json-exit-error'
+import {
+  forgetClaudeChatLaunchHome,
+  noteClaudeChatLaunchHome
+} from '../../../claude-limit-guard/claude-chat-launch-homes'
 import * as ui from './claude-structured-plugin-ui-recovery'
 import { observeClaudeRootInit } from '../permissions/claude-permission-mode-ladder'
 import {
@@ -205,6 +209,7 @@ export async function acquireClaudeSession({
           ...withoutKeptClaudeUsage(permissions.handlers, launched),
           onFault: childFailed,
           onExit: permissions.closeThen((error, exit) => {
+            forgetClaudeChatLaunchHome(sessionId, attempt)
             if (exit?.expected) {
               naming?.failed()
               callbacks.finishClose(sessionId, attempt)
@@ -222,6 +227,7 @@ export async function acquireClaudeSession({
     )
     attempt.connection = connection
     naming?.attach(connection)
+    noteClaudeChatLaunchHome(sessionId, launch.claudeConfigDir, attempt)
     unbindReadingControl = journal.bindClaudeConnectionJournalControls(
       input.events,
       connection,
