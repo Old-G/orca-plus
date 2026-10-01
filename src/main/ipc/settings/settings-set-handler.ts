@@ -24,6 +24,7 @@ import {
 } from '../../../shared/updater/automatic-update-mode'
 import { resolveAiVaultSearchSettings } from '../../../shared/ai-vault/search/ai-vault-search-settings'
 import { applySettingsUpdateSideEffects } from './settings-update-side-effects'
+import { normalizeClaudeSubscriptionSettingsUpdate } from '../../claude-subscriptions/claude-subscription-settings'
 
 export async function handleSettingsSet(
   store: Store,
@@ -95,6 +96,12 @@ export async function handleSettingsSet(
   }
   if ('terminalLineHeight' in args) {
     sanitizedArgs.terminalLineHeight = normalizeTerminalLineHeight(args.terminalLineHeight)
+  }
+  if ('claudeSubscriptions' in args || 'defaultClaudeSubscriptionId' in args) {
+    Object.assign(
+      sanitizedArgs,
+      normalizeClaudeSubscriptionSettingsUpdate(args, store.getSettings())
+    )
   }
   if ('uiLanguage' in args) {
     sanitizedArgs.uiLanguage = normalizeUiLanguage(args.uiLanguage)
