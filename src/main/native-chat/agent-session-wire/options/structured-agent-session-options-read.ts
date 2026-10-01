@@ -124,8 +124,16 @@ export async function readStructuredAgentSessionOptions(
   if (independent) {
     const { inventory, fallback, listedModelIds } = restingOptions
     if (saved.model === undefined && current.model && inventory.origin !== 'unknown') {
+      // Custom build (native-chat-model-window-suffix): `claude-opus-5-5[1m]` shows the row it runs.
       current.model =
-        listedModelDescribing(inventory.models, undefined, current.model)?.id ?? current.model
+        (
+          listedModelDescribing(inventory.models, undefined, current.model) ??
+          listedModelDescribing(
+            inventory.models,
+            undefined,
+            current.model.replace(/\[[^\]]*\]$/u, '')
+          )
+        )?.id ?? current.model
     }
     const { listedServiceTiers: _tiers, ...view } = structuredAgentSessionCapabilityView(
       agent,
