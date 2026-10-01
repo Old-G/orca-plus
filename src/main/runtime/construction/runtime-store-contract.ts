@@ -4,6 +4,7 @@ import type { StoreParts } from '../../persistence/loading-store/store-parts'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { HostOwnedSettings } from '../../../shared/settings/host-owned-settings'
 import type { VoiceSettings } from '../../../shared/speech/speech-types'
+import type { ClaudeSubscriptionSettings } from '../../../shared/claude-subscriptions'
 
 type StorePart<Name extends keyof StoreParts> = Pick<StoreParts[Name], keyof StoreParts[Name]>
 
@@ -222,6 +223,20 @@ export type RuntimeStore = {
     aiVaultSearch?: GlobalSettings['aiVaultSearch']
     sourceControlAi?: GlobalSettings['sourceControlAi']
     commitMessageAi?: GlobalSettings['commitMessageAi']
+    /** Custom build (claude-subscriptions): read when a runtime launch pins a Claude config dir. */
+    claudeSubscriptions?: ClaudeSubscriptionSettings['claudeSubscriptions']
+    defaultClaudeSubscriptionId?: ClaudeSubscriptionSettings['defaultClaudeSubscriptionId']
+    /** Custom build (hq-router auto classes): `orca hq router-stats` reads the auto thresholds. */
+    hqRouterAuto?: GlobalSettings['hqRouterAuto']
+    /** Custom build (hq-feed-mechanical): `hq.feed` leaves the model readers' cards out when mechanical. */
+    hqFeedMode?: GlobalSettings['hqFeedMode']
+    /** Custom build (hq-roster-sync): the HQ root `hq.feed` and `hq.chatLinks` read boards from. */
+    hqPath?: GlobalSettings['hqPath']
+    /** Custom build (lean-mcp): the profile and deny list a worker or review launch reads. */
+    agentMcpProfile?: GlobalSettings['agentMcpProfile']
+    agentLeanMcpDeny?: GlobalSettings['agentLeanMcpDeny']
+    /** Custom build (hq-intake-light): read at each start of an intake chat. */
+    hqIntakeStart?: GlobalSettings['hqIntakeStart']
   } & Partial<HostOwnedSettings> &
     Partial<ClientReadableSettings> &
     Pick<GlobalSettings, 'nativeChatCiResultLines' | 'nativeChatPromptSuggestions'>

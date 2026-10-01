@@ -100,6 +100,19 @@ function resolveGlobalInstructionsHome(systemHomePath: string): string | null {
   return [instructions.kind, ...markers].includes('indeterminate') ? null : userHome
 }
 
+/** Links named entries of another tool's home (e.g. `~/.claude`) the same way. Present targets
+ *  that are not Orca's are left alone. No copy fallback: a copy of a file the tool writes would be
+ *  overwritten from the source on the next sync, losing what was written there. */
+export function linkSystemResourcesIntoHome(
+  systemHomePath: string,
+  targetHomePath: string,
+  entryNames: readonly string[]
+): void {
+  for (const entryName of entryNames) {
+    linkSystemCodexResource(systemHomePath, targetHomePath, entryName, { copyFallback: false })
+  }
+}
+
 export function syncCodexGlobalInstructionsIntoManagedHome({
   systemHomePath,
   managedHomePath
@@ -121,8 +134,14 @@ function linkSystemCodexResource(
   {
     preferCopy = false,
     recordLink = false,
+    copyFallback = true,
     mirrored = { sourcePath: join(systemHomePath, entryName) }
-  }: { preferCopy?: boolean; recordLink?: boolean; mirrored?: CopiedResourceMarker } = {}
+  }: {
+    preferCopy?: boolean
+    recordLink?: boolean
+    copyFallback?: boolean
+    mirrored?: CopiedResourceMarker
+  } = {}
 ): void {
   const sourcePath = join(systemHomePath, entryName)
   const targetPath = join(managedHomePath, entryName)
@@ -211,6 +230,10 @@ function linkSystemCodexResource(
       )
       return
     } catch (error) {
+      if (!copyFallback) {
+        console.warn('[codex-home] Could not link resource, leaving it unshared:', entryName, error)
+        return
+      }
       symlinkError = error
     }
   }
@@ -309,7 +332,7 @@ function discardResourceCopy(
   return true
 }
 
-function targetPointsTo(targetPath: string, sourcePath: string): boolean {
+export function targetPointsTo(targetPath: string, sourcePath: string): boolean {
   const link = observe(() => readlinkSync(targetPath))
   return link.kind === 'present' && linkTargetsMatch(link.value, sourcePath)
 }

@@ -45,6 +45,37 @@ import {
   agentLaunchTabViewerRule,
   type AgentLaunchView
 } from './agent-launch-tab-publication'
+import {
+  BASE_CLAUDE_SUBSCRIPTION_ID,
+  CLAUDE_SUBSCRIPTION_SESSION_OPTION
+} from '../../../../../shared/claude-subscriptions'
+import { readClaudeSubscriptionSettings } from '../../../../claude-subscriptions/claude-subscription-settings-source'
+import { assignClaudeSubscriptionToSession } from '../../../../claude-subscriptions/claude-subscription-session-assignments'
+import { createKeepingChatRole } from './agent-launch-chat-role'
+import { noteLaunchBrief, textOfBlocks } from '../../../../native-chat/auto-effort/launch-briefs'
+
+/** `--subscription` for a Claude launch; an id this host has no subscription for is refused, not
+ *  silently run on the base sign-in. */
+function readClaudeSubscriptionOption(
+  agent: string,
+  options: Readonly<Record<string, unknown>> | undefined
+): string | null {
+  const value = agent === 'claude' ? options?.[CLAUDE_SUBSCRIPTION_SESSION_OPTION] : undefined
+  const id = typeof value === 'string' ? value.trim() : ''
+  if (!id) {
+    return null
+  }
+  const settings = readClaudeSubscriptionSettings()
+  const subscriptions = settings ? (settings.claudeSubscriptions ?? []) : null
+  if (
+    subscriptions &&
+    id !== BASE_CLAUDE_SUBSCRIPTION_ID &&
+    !subscriptions.some((subscription) => subscription.id === id)
+  ) {
+    throw new Error(`Unknown Claude subscription: ${id}`)
+  }
+  return id
+}
 
 /** Replay-safe launches keep the nested attach in the same stable caller namespace as the launch. */
 export function agentLaunchSurfaceFactory(
@@ -73,6 +104,10 @@ export function agentLaunchSurfaceFactory(
       signal
     }) => {
       const sessionId = requested ?? createOrcaSessionId(randomUUID)
+      const subscriptionId = readClaudeSubscriptionOption(agent, options)
+      if (subscriptionId) {
+        assignClaudeSubscriptionToSession(sessionId, subscriptionId)
+      }
       const supported = supportedStructuredSeedOptions(
         agent,
         narrowStructuredLaunchSeedOptions(options)
@@ -97,49 +132,64 @@ export function agentLaunchSurfaceFactory(
         (withoutPrompt === true &&
           context.clientCapabilities?.includes(AGENT_SESSION_CREATE_MESSAGE_RUNTIME_CAPABILITY) ===
             true)
-      const created = await createStructuredAgentSessionForWorktree({
-        runtime: context.runtime,
-        ensureHost: async () => {
-          await context.runtime.parts.chatHost.ensureStructuredAgentSessionHost()
-          const host = requireInstalledHost()
-          // An older client's create starts the agent itself, with no step between admission and launch.
-          if (!atRest && isPersonRpcCaller(context)) {
-            expectCreatorToReadPromptSuggestions(host, { sessionId, agent })
-          }
-          return host
-        },
-        caller: operationCallerKey
-          ? { callerKey: operationCallerKey }
-          : structuredCallerFor(context),
-        envelope: {
-          sessionId,
-          clientOperationId:
-            attachOperationId ?? createStructuredAgentSessionOperationId(randomUUID),
-          expectedRuntimeFence: null,
-          // prepare supplies the host fingerprint; this id was host-minted, so no client create-intent conflict needs checking.
-          payloadFingerprint: ''
-        },
-        worktree: `id:${worktreeId}`,
-        agent,
-        person: callerTabPerson(context.callerScope),
-        stampsActsFor: true,
-        author: chatAuthorOf(context.callerScope),
-        ...(seeded?.model ? { optionsMode: 'replace-model-selection' as const } : {}),
-        ...(seeded ? { options: seeded } : {}),
-        ...(tabId ? { tabId } : {}),
-        ...(atRest ? { atRest: true as const } : {}),
-        ...(firstMessage ? { firstMessage } : {}),
-        ...(firstMessage && isPersonRpcCaller(context)
-          ? {
-              beforeFirstMessage: () =>
-                expectCreatorToReadPromptSuggestions(requireInstalledHost(), { sessionId, agent })
-            }
-          : {}),
-        ...(signal ? { signal } : {}),
-        activate:
-          !callerPresentsSurface &&
-          (presentation === undefined || (presentation === 'focused' && movesHostWindow))
-      })
+      // Custom build (chat-auto-effort): only a person's window opens a chat with the person's own message.
+      if (firstMessage && !isPersonRpcCaller(context)) {
+        noteLaunchBrief(sessionId, firstMessage.body)
+      }
+      // Custom build (hq-chat-roles): kept before the process starts; a refused create puts it back.
+      const created = await createKeepingChatRole(
+        () => context.runtime.pulseChats(),
+        sessionId,
+        options,
+        () =>
+          createStructuredAgentSessionForWorktree({
+            runtime: context.runtime,
+            ensureHost: async () => {
+              await context.runtime.parts.chatHost.ensureStructuredAgentSessionHost()
+              const host = requireInstalledHost()
+              // An older client's create starts the agent itself, with no step between admission and launch.
+              if (!atRest && isPersonRpcCaller(context)) {
+                expectCreatorToReadPromptSuggestions(host, { sessionId, agent })
+              }
+              return host
+            },
+            caller: operationCallerKey
+              ? { callerKey: operationCallerKey }
+              : structuredCallerFor(context),
+            envelope: {
+              sessionId,
+              clientOperationId:
+                attachOperationId ?? createStructuredAgentSessionOperationId(randomUUID),
+              expectedRuntimeFence: null,
+              // prepare supplies the host fingerprint; this id was host-minted, so no client create-intent conflict needs checking.
+              payloadFingerprint: ''
+            },
+            worktree: `id:${worktreeId}`,
+            agent,
+            person: callerTabPerson(context.callerScope),
+            stampsActsFor: true,
+            author: chatAuthorOf(context.callerScope),
+            ...(seeded?.model ? { optionsMode: 'replace-model-selection' as const } : {}),
+            ...(seeded ? { options: seeded } : {}),
+            ...(tabId ? { tabId } : {}),
+            ...(atRest ? { atRest: true as const } : {}),
+            ...(firstMessage ? { firstMessage } : {}),
+            ...(firstMessage && isPersonRpcCaller(context)
+              ? {
+                  beforeFirstMessage: () =>
+                    expectCreatorToReadPromptSuggestions(requireInstalledHost(), {
+                      sessionId,
+                      agent
+                    })
+                }
+              : {}),
+            ...(signal ? { signal } : {}),
+            activate:
+              !callerPresentsSurface &&
+              (presentation === undefined || (presentation === 'focused' && movesHostWindow))
+          }),
+        firstMessage && textOfBlocks(firstMessage.body)
+      )
       if (!created.ok) {
         // A caller-named session conflict must surface to that caller, never downgrade to terminal.
         if (requested && created.refusal.code === 'agent_session_conflict') {
@@ -188,8 +238,10 @@ export function agentLaunchSurfaceFactory(
         `id:${worktreeId}`,
         context.callerScope
       )
+      const subscriptionId = readClaudeSubscriptionOption(agent, options)
       const created = context.runtime.parts.launches.createTerminal(`id:${worktreeId}`, {
         ...(holder ? { holder } : {}),
+        ...(subscriptionId ? { claudeSubscriptionId: subscriptionId } : {}),
         // An agent launch the caller asked for (CLI, window or paired client) is the user's act.
         wslUserAct: true,
         ...(signal ? { signal } : {}),

@@ -30,6 +30,9 @@ export function launchStructuredAgentFromNewTab(args: {
   beforeSurfaceOpen?: LaunchAgentInNewTabArgs['beforeSurfaceOpen']
   activate?: false
   onHostDeclined?: () => StructuredLaunchTerminal
+  /** Custom build (claude-subscriptions): a Claude chat's picked subscription; unused while the
+   *  feature is off (chats now launch through the host's agent.launch). */
+  claudeSubscriptionId?: string
   openTerminal: (terminalPlan: AgentSessionLaunchPlan, activate?: false) => AgentTabLaunchOutcome
 }): StructuredFromNewTab | Extract<AgentTabLaunchOutcome, { refused: unknown }> | null {
   const { plan, beforeSurfaceOpen } = args
