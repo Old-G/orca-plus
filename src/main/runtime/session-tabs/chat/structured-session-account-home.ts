@@ -15,6 +15,8 @@ import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import type { RuntimeConstructionDependencies } from '../../construction/runtime-construction-dependencies'
 import type { RuntimeAccountController } from '../../agent-session/environment/runtime-account-controller'
 import type { StructuredAgentLaunchEnvSettings } from '../../agent-session/environment/structured-agent-launch-env'
+import { resolveClaudeSubscriptionLaunchConfigDir } from '../../../claude-subscriptions/claude-subscription-launch'
+import { getAssignedClaudeSubscription } from '../../../claude-subscriptions/claude-subscription-session-assignments'
 
 type AgentSessionAccountHome = accountHome.AgentSessionAccountHome
 
@@ -48,7 +50,9 @@ export class StructuredAgentAccountHomes {
     purpose: 'launch' | 'read' | 'identity' | 'catalog',
     hostLaunchDirectory?: string,
     accountFence?: AgentSessionAccountHome,
-    named?: codexLaunch.NamedPreparation
+    named?: codexLaunch.NamedPreparation,
+    /** Custom build (claude-subscriptions): the chat whose assigned subscription a launch uses. */
+    sessionId?: string
   ) {
     const registration = structuredAgentRuntimeMetadata(agent)
     if (!registration) {
@@ -88,7 +92,20 @@ export class StructuredAgentAccountHomes {
             ),
           launchArgs: (agent) =>
             structuredAgentConfiguredArgs(agent, this.host.requireStore().getSettings()),
-          hostSettings: () => this.host.requireStore().getSettings()
+          hostSettings: () => this.host.requireStore().getSettings(),
+          // Custom build (claude-subscriptions).
+          claudeSubscriptionConfigDir: ({ launchEnv, wslDistro, purpose: homePurpose }) =>
+            resolveClaudeSubscriptionLaunchConfigDir({
+              settings: this.host.requireStore().getSettings(),
+              env: launchEnv,
+              runtime: wslDistro ? 'wsl' : 'host',
+              // A read names the default subscription's dir without touching it.
+              ...(homePurpose !== 'launch'
+                ? { prepareHome: () => {} }
+                : sessionId
+                  ? { subscriptionId: getAssignedClaudeSubscription(sessionId) }
+                  : {})
+            })
         }
       )
   }

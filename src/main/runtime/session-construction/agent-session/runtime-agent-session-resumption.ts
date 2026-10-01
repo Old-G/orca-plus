@@ -39,7 +39,7 @@ import { resolveLocalLaunchRuntime } from '../../terminal/launch/agent-launch-sc
 import { worktreeIdsEqual } from '../../../../shared/worktree/id'
 import {
   resolveTuiAgentLaunchRawArgs,
-  resolveTuiAgentLaunchEnv
+  resolveTuiAgentLaunchEnvWithSubscription
 } from '../../../../shared/agent-launch/choices/tui-agent-launch-defaults'
 
 export type RuntimeAgentSessionResumptionHost = {
@@ -191,7 +191,7 @@ export class RuntimeAgentSessionResumption {
             request.agentArgs !== undefined
               ? request.agentArgs
               : resolveTuiAgentLaunchRawArgs(request.agent, settings, undefined, shell),
-          agentEnv: resolveTuiAgentLaunchEnv(request.agent, settings)
+          agentEnv: resolveTuiAgentLaunchEnvWithSubscription(request.agent, settings)
         }),
         ompResumeFilePath: restored?.ompResumeFilePath ?? request.ompResumeFilePath,
         sessionOptions: toAgentSessionOptions(request.launchPreferences),

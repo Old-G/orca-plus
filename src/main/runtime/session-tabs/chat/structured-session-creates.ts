@@ -150,7 +150,10 @@ export class StructuredSessionCreates {
             input.agent,
             input.worktree,
             'launch',
-            hostLaunchDirectory
+            hostLaunchDirectory,
+            undefined,
+            undefined,
+            input.envelope.sessionId
           )
         )
     return !resolved.hostLaunchDirectory && hostLaunchDirectory

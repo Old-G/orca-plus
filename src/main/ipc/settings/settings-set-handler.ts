@@ -32,6 +32,8 @@ import { resolveAiVaultSearchSettings } from '../../../shared/ai-vault/search/ai
 import { normalizeGiteaApiBaseUrlSetting } from '../../../shared/source-control/gitea-settings'
 import { normalizeDefaultWorktreeHostId } from '../../../shared/execution-host/default-worktree-host'
 import { trackAgentHookMasterSettingUpdate } from '../../telemetry/agent-hook-controls-telemetry'
+import { normalizeClaudeSubscriptionSettingsUpdate } from '../../claude-subscriptions/claude-subscription-settings'
+import { mergeOrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outgoing-auto-approve'
 
 export type SettingsSetHostEffects = {
   confirmDisablePasswordReauth?: () => Promise<boolean>
@@ -131,6 +133,12 @@ export async function handleSettingsSet(
   if ('terminalLineHeight' in args) {
     sanitizedArgs.terminalLineHeight = normalizeTerminalLineHeight(args.terminalLineHeight)
   }
+  if ('claudeSubscriptions' in args || 'defaultClaudeSubscriptionId' in args) {
+    Object.assign(
+      sanitizedArgs,
+      normalizeClaudeSubscriptionSettingsUpdate(args, store.getSettings())
+    )
+  }
   if ('uiLanguage' in args) {
     sanitizedArgs.uiLanguage = normalizeUiLanguage(args.uiLanguage)
   }
@@ -163,6 +171,13 @@ export async function handleSettingsSet(
   const pending = loadAgentHookEdit(store, sanitizedArgs, proof)
   const hooks = pending ? (await pending)?.prepareAgentHookEdit(store, sanitizedArgs) : undefined
   const initial = store.getSettings()
+  if ('orcaPlusAutoApprove' in sanitizedArgs) {
+    // Custom build (auto-approve): the renderer sends one key; it merges onto the stored switches here.
+    sanitizedArgs.orcaPlusAutoApprove = mergeOrcaPlusAutoApprove(
+      initial.orcaPlusAutoApprove,
+      sanitizedArgs.orcaPlusAutoApprove
+    )
+  }
   const updateOptions = {
     deriveUpdates: hooks?.deriveUpdates,
     notifyListeners: true,

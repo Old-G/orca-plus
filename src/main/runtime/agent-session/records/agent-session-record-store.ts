@@ -11,6 +11,7 @@ import { readAgentSessionWorkspaceAttention } from './agent-session-workspace-at
 import type { AgentSessionConversationKeys } from './agent-session-conversation-key-index'
 import type { AgentSessionOptionsReplacement } from '../../../../shared/agent-session/options/protocol/agent-session-options-replacement'
 import type { AtRestAgentSessionOptionsReplacement } from './agent-session-record-options'
+import type { AgentSessionAccountHomeReplacement } from '../../agent-session-record-account-home'
 import type { AgentSessionRecordCommand } from './agent-session-record-command'
 import type { DeletedChat, DeletedChats } from '../../../native-chat/chat-deletion/deleted-chats'
 import { AgentSessionFolderWorkspaces } from './agent-session-folder-workspaces'
@@ -370,4 +371,10 @@ export class AgentSessionRecordStore {
     this.operations.commitOperationReceipt(...args)
   readCommandReceipt: Operations['readCommandReceipt'] = (...args) =>
     this.operations.readCommandReceipt(...args)
+
+  // Custom build (claude-subscriptions): see `replaceAgentSessionRecordAccountHome`.
+  replaceSessionAccountHome = (
+    args: AgentSessionAccountHomeReplacement
+  ): Promise<AgentSessionRecord> =>
+    this.updateRecord(args.sessionId, { kind: 'account-home', args })
 }

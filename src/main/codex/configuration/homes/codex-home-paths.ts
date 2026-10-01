@@ -103,6 +103,19 @@ export function syncSystemCodexResourcesIntoManagedHome(managedHomePath?: string
   syncSystemCodexRulesIntoManagedHome(systemHomePath, targetHome)
 }
 
+/** Links named entries of another tool's home (e.g. `~/.claude`) the same way. Present targets
+ *  that are not Orca's are left alone. No copy fallback: a copy of a file the tool writes would be
+ *  overwritten from the source on the next sync, losing what was written there. */
+export function linkSystemResourcesIntoHome(
+  systemHomePath: string,
+  targetHomePath: string,
+  entryNames: readonly string[]
+): void {
+  for (const entryName of entryNames) {
+    linkSystemCodexResource(systemHomePath, targetHomePath, entryName, { copyFallback: false })
+  }
+}
+
 export function syncCodexGlobalInstructionsIntoManagedHome({
   systemHomePath,
   managedHomePath
@@ -121,7 +134,7 @@ function linkSystemCodexResource(
   systemHomePath: string,
   managedHomePath: string,
   entryName: string,
-  { preferCopy = false }: { preferCopy?: boolean } = {}
+  { preferCopy = false, copyFallback = true }: { preferCopy?: boolean; copyFallback?: boolean } = {}
 ): void {
   const sourcePath = join(systemHomePath, entryName)
   const targetPath = join(managedHomePath, entryName)
@@ -191,6 +204,10 @@ function linkSystemCodexResource(
     )
     clearCopiedResourceMarker(managedHomePath, entryName)
   } catch (error) {
+    if (!copyFallback) {
+      console.warn('[codex-home] Could not link resource, leaving it unshared:', entryName, error)
+      return
+    }
     // Windows may reject file symlinks; mark fallback copies so sync never replaces user-owned resources.
     copySystemCodexResourceAsOwnedFallback(
       sourcePath,
@@ -283,7 +300,7 @@ function discardResourceCopy(
   return true
 }
 
-function targetAlreadyPointsToSource(targetPath: string, sourcePath: string): boolean {
+export function targetAlreadyPointsToSource(targetPath: string, sourcePath: string): boolean {
   try {
     return (
       lstatSync(targetPath).isSymbolicLink() &&
