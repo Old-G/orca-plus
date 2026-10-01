@@ -17,6 +17,7 @@ import { dshHomeFromSessionFilePath } from '../../dsh-session-log'
 import {
   resolveTuiAgentLaunchRawArgs,
   resolveTuiAgentLaunchEnv,
+  resolveTuiAgentLaunchEnvWithSubscription,
   type AgentLaunchProfileSettings
 } from '../../agent-launch/choices/tui-agent-launch-defaults'
 import { buildAgentResumeStartupPlan } from '../../agent-launch/startup/tui-agent-resume-startup'
@@ -54,7 +55,9 @@ export type AiVaultResumeStartup = {
 }
 
 export type AiVaultResumeLaunchSettings = Partial<Pick<GlobalSettings, 'agentCmdOverrides'>> &
-  AgentLaunchProfileSettings
+  AgentLaunchProfileSettings &
+  // Custom build (claude-subscriptions): a resumed Claude pane keeps the default subscription.
+  Partial<Pick<GlobalSettings, 'claudeSubscriptions' | 'defaultClaudeSubscriptionId'>>
 
 /** The platform and live shell a resume line is written for, and the Codex home it pins. */
 export type AiVaultResumeHostShell = {
@@ -157,7 +160,7 @@ export function buildAiVaultLocalResumeStartup(
           resolveStartupShell(platform, liveShell)
         ),
       agentEnv: {
-        ...resolveTuiAgentLaunchEnv(session.agent, settings, platform),
+        ...resolveTuiAgentLaunchEnvWithSubscription(session.agent, settings, platform),
         ...managedDataAccountResumeEnv(session),
         ...(kiroHome ? { KIRO_HOME: kiroHome } : {}),
         ...(dshHome ? { DSH_HOME: dshHome } : {})

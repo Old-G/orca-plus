@@ -15,7 +15,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { AgentIcon } from '@/components/agent/icons/AgentIcon'
 import { useAgentMenuShortcutLabels } from './agent-menu-shortcut-labels'
-import type { AgentPickerEntry } from '../../../../../shared/agent-launch/picker/agent-launch-picker'
+import type {
+  AgentPickerDraft,
+  AgentPickerEntry
+} from '../../../../../shared/agent-launch/picker/agent-launch-picker'
 import type { TuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent'
 import {
   agentMenuRowReady,
@@ -40,6 +43,7 @@ import {
   useTabAgentMenuLaunch,
   type QuickLaunchAgentMenuItemsProps
 } from './use-tab-agent-menu-launch'
+import { useClaudeSubscriptionMenuChoices } from '../../tab-bar/use-claude-subscription-menu-choices'
 
 export { useTabAgentMenuLaunch, type QuickLaunchAgentMenuItemsProps }
 
@@ -50,7 +54,14 @@ function QuickLaunchAgentMenuItemsInner(props: QuickLaunchAgentMenuItemsProps): 
   const detectionTarget = useAgentDetectionTargetForWorktree(props.worktreeId)
   const model = useNewTabAgentMenuRows(props.worktreeId, true, detectionTarget)
   const runLaunch = useTabAgentMenuLaunch(props)
-  return <ProjectedAgentMenuItems {...props} model={model} runLaunch={runLaunch} />
+  return (
+    <ProjectedAgentMenuItems
+      {...props}
+      model={model}
+      runLaunch={runLaunch}
+      worktreeId={props.worktreeId}
+    />
+  )
 }
 
 export function ProjectedAgentMenuItems({
@@ -60,16 +71,25 @@ export function ProjectedAgentMenuItems({
   runLaunch,
   pickerInventory,
   onSelectPickerAgent,
-  hidePickerSearch
+  hidePickerSearch,
+  worktreeId
 }: {
   disabled?: boolean
   prompt?: string
   model: NewTabAgentMenuModel
-  runLaunch: React.ComponentProps<typeof SubscribedAgentLaunchPickerMenu>['runLaunch']
+  runLaunch: (
+    row: NewTabAgentMenuRow,
+    draft?: AgentPickerDraft,
+    pickerEntry?: AgentPickerEntry,
+    claudeSubscriptionId?: string
+  ) => ReturnType<React.ComponentProps<typeof SubscribedAgentLaunchPickerMenu>['runLaunch']>
   pickerInventory?: AgentPickerInventorySource
   onSelectPickerAgent?: (agent: AgentPickerEntry['agent']) => void
   hidePickerSearch?: boolean
+  /** Custom build (claude-subscriptions): lets Claude rows offer the other subscriptions. */
+  worktreeId?: string
 }): React.JSX.Element {
+  const claudeSubscriptionChoices = useClaudeSubscriptionMenuChoices(worktreeId)
   const t = useTranslate()
   const shortcutLabels = useAgentMenuShortcutLabels(prompt === undefined ? model : undefined)
   if (model.state === 'loading') {
@@ -171,6 +191,7 @@ export function ProjectedAgentMenuItems({
           }
           const shortcutLabel = agentMenuRowReady(row) ? shortcutLabels?.get(agent) : undefined
           const pendingReason = terminalPendingReason(model.terminalPending, row, t)
+          const subscriptionChoices = agent === 'claude' ? claudeSubscriptionChoices : null
           const rowContent = (
             <>
               <AgentIcon agent={agent} size={14} />
@@ -181,6 +202,11 @@ export function ProjectedAgentMenuItems({
                 </span>
               ) : rowStatusLabel(row, t) ? (
                 <span className="text-xs text-muted-foreground">{rowStatusLabel(row, t)}</span>
+              ) : null}
+              {subscriptionChoices ? (
+                <span className="truncate text-muted-foreground">
+                  {subscriptionChoices.defaultChoice.label}
+                </span>
               ) : null}
               {shortcutLabel ? <DropdownMenuShortcut>{shortcutLabel}</DropdownMenuShortcut> : null}
             </>
@@ -215,6 +241,18 @@ export function ProjectedAgentMenuItems({
                   {rowContent}
                 </DropdownMenuItem>
               )}
+              {subscriptionChoices?.others.map((choice) => (
+                <DropdownMenuItem
+                  key={`${rowId(row)}:${choice.id}`}
+                  variant="launch"
+                  disabled={disabled}
+                  onSelect={() => runLaunch(row, undefined, undefined, choice.id)}
+                  title={rowTitle(row, label, t)}
+                >
+                  <AgentIcon agent={agent} size={14} />
+                  <span className="flex-1 truncate">{`${rowLabel(row, t)} · ${choice.label}`}</span>
+                </DropdownMenuItem>
+              ))}
             </React.Fragment>
           )
         })
