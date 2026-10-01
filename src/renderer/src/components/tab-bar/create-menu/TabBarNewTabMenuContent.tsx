@@ -235,6 +235,7 @@ const TabBarNewTabMenuBody = React.memo(function TabBarNewTabMenuBody({
               onSelectPickerAgent={selectPickerAgent}
               hidePickerSearch={!terminalOnly && Boolean(onOpenEntry)}
               runLaunch={launchAgentRow}
+              worktreeId={worktreeId}
             />
           )}
         </>
