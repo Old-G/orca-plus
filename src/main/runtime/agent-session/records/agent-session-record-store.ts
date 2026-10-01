@@ -37,6 +37,7 @@ import {
   collectAgentSessionRestartProbes,
   type AgentSessionRestartProbeArgs
 } from '../ownership/agent-session-restart-reconciliation'
+import type { AgentSessionAccountHomeReplacement } from '../../agent-session-record-account-home'
 import type { AgentSessionRecordCommand } from './agent-session-record-command'
 import type { DeletedChat } from '../../../native-chat/chat-deletion/deleted-chats'
 import { AgentSessionRecordForgets } from './agent-session-record-forgets'
@@ -378,4 +379,9 @@ export class AgentSessionRecordStore extends AgentSessionRecordForgets {
 
   replaceAtRestOptions = (replacements: readonly AtRestAgentSessionOptionsReplacement[]) =>
     this.commitStoreCommand({ kind: 'replace-options-batch', replacements })
+
+  // Custom build (claude-subscriptions): see `replaceAgentSessionRecordAccountHome`.
+  replaceSessionAccountHome = (
+    args: AgentSessionAccountHomeReplacement
+  ): Promise<AgentSessionRecord> => this.updateRecord(args.sessionId, { kind: 'account-home', args })
 }
