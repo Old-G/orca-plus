@@ -41,6 +41,8 @@ import { renderGeminiAccountsSection } from './providers/accounts-pane-gemini-se
 import { renderOpenCodeAccountsSection } from './providers/accounts-pane-opencode-section'
 import { useUsageHostSettings } from './usage/use-usage-host-settings'
 import { ManagedDataAccountsSection } from './providers/ManagedDataAccountsSection'
+import { ClaudeSubscriptionsSection } from '../ClaudeSubscriptionsSection'
+import { CLAUDE_SUBSCRIPTIONS_ENABLED } from '../../../../../shared/claude-subscriptions-switch'
 import { renderAccountsRemovalDialogs } from './accounts-pane-removal-dialogs'
 import { useAccountsPaneOrder } from './accounts-pane-order'
 import { useAccountsPaneRoster } from './use-accounts-pane-roster'
@@ -324,6 +326,14 @@ export function AccountsPane({
       ? renderAccountsLocationSection(model, t)
       : null,
     claudeSectionShown ? renderClaudeAccountsSection(model, t, intlLocale) : null,
+    // Subscription dirs live on this machine; a remote server keeps its own.
+    CLAUDE_SUBSCRIPTIONS_ENABLED && !isRemoteAccountScope && claudeSectionShown ? (
+      <ClaudeSubscriptionsSection
+        key="claude-subscriptions"
+        settings={settings}
+        updateSettings={updateSettings}
+      />
+    ) : null,
     codexSectionShown ? renderCodexAccountsSection(model, t, intlLocale) : null,
     matches(getAccountsAntigravitySearchEntries()) ? (
       <AntigravityAccountsSection

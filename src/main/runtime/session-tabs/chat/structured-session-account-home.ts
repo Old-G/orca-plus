@@ -9,6 +9,8 @@ import type { AgentSessionAccountHome } from '../../../../shared/agent-session/l
 import type { AgentSessionRecord } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import { normalizeCodexRuntimeSelection } from '../../../codex-accounts/account-management/runtime-selection'
 import { agentSessionRefusalError } from '../../../../shared/agent-session/failures/agent-session-wire-refusals'
+import { resolveClaudeSubscriptionLaunchConfigDir } from '../../../claude-subscriptions/claude-subscription-launch'
+import { getAssignedClaudeSubscription } from '../../../claude-subscriptions/claude-subscription-session-assignments'
 
 export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRuntimeWithStructuredSessionCliWriterHost {
   /** Resolve account home through this host's agent registration; null means unregistered and create refuses. */
@@ -16,7 +18,8 @@ export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRu
     agent: StructuredAgentId,
     worktree: string,
     purpose: 'launch' | 'read' | 'identity' | 'catalog',
-    hostLaunchDirectory?: string
+    hostLaunchDirectory?: string,
+    sessionId?: string
   ) {
     const registration = structuredAgentRuntimeMetadata(agent)
     if (!registration) {
@@ -54,7 +57,19 @@ export abstract class OrcaRuntimeWithStructuredSessionAccountHome extends OrcaRu
             resolveHostStructuredAgentLaunchEnvironment(agent, this.requireStore().getSettings()),
           launchArgs: (agent) =>
             structuredAgentConfiguredArgs(agent, this.requireStore().getSettings()),
-          hostSettings: () => this.requireStore().getSettings()
+          hostSettings: () => this.requireStore().getSettings(),
+          claudeSubscriptionConfigDir: ({ launchEnv, wslDistro, purpose: homePurpose }) =>
+            resolveClaudeSubscriptionLaunchConfigDir({
+              settings: this.requireStore().getSettings(),
+              env: launchEnv,
+              runtime: wslDistro ? 'wsl' : 'host',
+              // A read names the default subscription's dir without touching it.
+              ...(homePurpose !== 'launch'
+                ? { prepareHome: () => {} }
+                : sessionId
+                  ? { subscriptionId: getAssignedClaudeSubscription(sessionId) }
+                  : {})
+            })
         }
       )
   }
