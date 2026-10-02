@@ -106,6 +106,7 @@ export const TopLevelViewSchema = lazyZodSchema(() =>
   z
     .enum([
       'terminal',
+      'hq',
       'settings',
       'tasks',
       'activity',
@@ -251,6 +252,7 @@ export const UiUpdateFields = lazyZodSchema(() =>
       windowMaximized: z.boolean().optional(),
       _sortBySmartMigrated: z.boolean().optional(),
       _agentsReadFilterDefaultedToUnread: z.boolean().optional(),
+      _orcaPlusStableSortMigrated: z.boolean().optional(),
       _inlineAgentsDefaultedForExperiment: z.boolean().optional(),
       _inlineAgentsDefaultedForAllUsers: z.boolean().optional(),
       trustedOrcaHooks: z.record(z.string(), z.unknown()).optional(),
