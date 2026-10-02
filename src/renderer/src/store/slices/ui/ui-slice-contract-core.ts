@@ -98,6 +98,7 @@ export type TaskPageData = {
 
 export type UiViewHistory =
   | 'terminal'
+  | 'hq'
   | 'settings'
   | 'tasks'
   | 'activity'

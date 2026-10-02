@@ -47,6 +47,7 @@ import type { FloatingWorkspacePanelState } from '../components/floating-termina
 const MemoFloatingTerminalToggleButton = memo(FloatingTerminalToggleButton)
 
 const Landing = lazy(() => import('../components/onboarding/landing/Landing'))
+const HqScreen = lazy(() => import('../components/orca-plus/hq/HqScreen'))
 const WorktreeCreationPanel = lazy(
   () => import('../components/worktree-creation/WorktreeCreationPanel')
 )
@@ -185,6 +186,7 @@ function ActivePage({
   useSavedStartPages(unifiedSidebar)
   return (
     <>
+      {activeView === 'hq' ? <HqScreen /> : null}
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}

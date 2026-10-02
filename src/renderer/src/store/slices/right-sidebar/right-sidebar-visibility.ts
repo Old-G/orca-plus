@@ -8,6 +8,7 @@ import { selectPendingCreationShown } from '@/lib/workspace/creation/worktree-cr
 type ActiveView = AppState['activeView']
 
 const RIGHT_SIDEBAR_SUPPRESSED_VIEWS = new Set<ActiveView>([
+  'hq',
   'settings',
   'tasks',
   'activity',
