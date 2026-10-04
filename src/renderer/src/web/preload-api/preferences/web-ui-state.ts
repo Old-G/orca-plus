@@ -97,7 +97,8 @@ export function mergeHostWebUIState(
     teammateActivityMarks: local.teammateActivityMarks,
     wslMovedSectionCollapsed: local.wslMovedSectionCollapsed,
     hiddenWslMovedProjectKeys: local.hiddenWslMovedProjectKeys,
-    usageMachine: local.usageMachine
+    usageMachine: local.usageMachine,
+    rightSidebarOpen: local.rightSidebarOpen
   } satisfies Record<PairingLocalUiField, unknown> & Partial<PersistedUIState>
   return {
     ...mergeWebUIState(local, incoming),
@@ -145,8 +146,8 @@ export function mergeContextualTourSeenIds(
 }
 
 export function mergeOsc52ClipboardNoticePending(
-  current: PersistedUIState,
-  incoming: PairedUiState
+  current: Pick<PersistedUIState, 'osc52ClipboardDefaultOnNoticePending'>,
+  incoming: Pick<PairedUiState, 'osc52ClipboardDefaultOnNoticePending'>
 ): boolean {
   return (
     current.osc52ClipboardDefaultOnNoticePending === true ||
