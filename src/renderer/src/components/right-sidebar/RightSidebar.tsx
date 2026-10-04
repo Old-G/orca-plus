@@ -329,6 +329,8 @@ function RightSidebarInner(): React.JSX.Element {
         ref={containerRef}
         // main.css [data-shell-card] lets the open panel reach the window's right edge.
         data-right-sidebar-open={rightSidebarOpen ? '' : undefined}
+        // Custom build (web-phone): lets the phone layout widen this panel to the whole screen.
+        data-right-sidebar=""
         className={cn(
           'relative flex-shrink-0 flex flex-row',
           // Allow the open resize handle to overflow; at width zero, clip mounted content and icons.
