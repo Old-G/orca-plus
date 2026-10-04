@@ -1,4 +1,6 @@
 import '../assets/renderer.css'
+// Custom build (web-phone): safe-area padding and the phone sidebar.
+import './web-phone-layout.css'
 
 import { Suspense, useMemo, useState } from 'react'
 import { ignoreAnimationIterationEvents } from '@/app-shell/startup/ignore-animation-iteration-events'
@@ -39,6 +41,7 @@ ignoreAnimationIterationEvents()
 const stopWebPresenceReporter = startWebPresenceReporter()
 import.meta.hot?.dispose(stopWebPresenceReporter)
 const App = lazy(() => import('../App'))
+const WebPhoneLayout = lazy(() => import('./web-phone-layout'))
 
 type WebRootProps = {
   /** Revision of the saved pairing whose sign-in key was gone at page load; a newer pairing is usable. */
@@ -103,6 +106,7 @@ function WebRoot({ keylessPairingRevision }: WebRootProps): React.JSX.Element {
     <>
       <Suspense fallback={<div className="min-h-dvh bg-background" />}>
         <App />
+        <WebPhoneLayout />
       </Suspense>
       <WebPairingSecurityNotice />
     </>
