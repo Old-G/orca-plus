@@ -22,6 +22,7 @@ import { pairingRevisionOf, readKeylessPairingRevision } from './runtime/client/
 import { WebPairingSecurityNotice } from './pairing/WebPairingSecurityNotice'
 // Its listeners must attach before the keyboard router, which stops keys they need to see.
 import '../lib/keyboard/keyboard-input-modality'
+import { registerWebServiceWorker } from './web-service-worker'
 import { I18nProvider } from '../i18n/I18nProvider'
 import { useTranslate } from '@/i18n/use-translate'
 import { installOsFileDropCancellationGuard } from '../lib/files/drop/os-file-drop-cancellation-guard'
@@ -122,6 +123,8 @@ function WebRootBoundary(props: WebRootProps): React.JSX.Element {
     </RecoverableRenderErrorBoundary>
   )
 }
+
+registerWebServiceWorker()
 
 // Why await: where a new pairing may be stored depends on what this browser can keep secret.
 void initWebDeviceKeySupport()
