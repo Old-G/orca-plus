@@ -56,6 +56,8 @@ export type TextGenerationOperation =
   | 'bot-suggestions'
   | 'dictation-cleanup'
   | 'prompt-suggestion'
+  // Custom build (hq-task-questions): HQ drafts questions to a ClickUp task's author.
+  | 'hq-task-questions'
 
 export type CommitMessageGenerationTarget =
   | { kind: 'local'; cwd: string; env?: NodeJS.ProcessEnv; wslDistro?: string; laneId?: string }
