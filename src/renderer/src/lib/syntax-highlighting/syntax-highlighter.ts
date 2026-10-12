@@ -62,6 +62,8 @@ type HighlightsRuntime = {
   isSupportedLanguage: typeof IsSupportedLanguageFn
   themes: Record<SyntaxColorScheme, Theme>
   defaultFg: Record<SyntaxColorScheme, string | undefined>
+  /** Custom build (chat-code-theme): the default text color of an imported theme. */
+  foregroundOf: (theme: Theme) => string | undefined
 }
 
 const activeTokenizers = new Set<LiveTokenizer>()
@@ -122,6 +124,23 @@ const pendingLanguages = new BoundedMap<string, PendingLanguage>({
 })
 let runtimePromise: Promise<HighlightsRuntime> | undefined
 let loadFailureLogged = false
+// Custom build (chat-code-theme): an imported theme colors its own mode instead of Light+ / Dark+.
+const themeOverrides: Partial<
+  Record<SyntaxColorScheme, { theme: Theme; defaultFg: string | undefined }>
+> = {}
+
+/** Custom build (chat-code-theme): puts a theme in its mode's slot; null restores the default. */
+export async function setSyntaxThemeOverride(
+  scheme: SyntaxColorScheme,
+  theme: Theme | null
+): Promise<void> {
+  if (!theme) {
+    delete themeOverrides[scheme]
+    return
+  }
+  const runtime = await loadRuntime()
+  themeOverrides[scheme] = { theme, defaultFg: runtime.foregroundOf(theme) }
+}
 
 function loadRuntime(): Promise<HighlightsRuntime> {
   runtimePromise ??= Promise.all([
@@ -141,7 +160,9 @@ function loadRuntime(): Promise<HighlightsRuntime> {
         defaultFg: {
           light: highlights.codeToTokens('', { lang: 'text', theme: light }).fg?.toUpperCase(),
           dark: highlights.codeToTokens('', { lang: 'text', theme: dark }).fg?.toUpperCase()
-        }
+        },
+        foregroundOf: (theme: Theme) =>
+          highlights.codeToTokens('', { lang: 'text', theme }).fg?.toUpperCase()
       }
     })
     .catch((error: unknown) => {
@@ -177,14 +198,15 @@ function createSyntaxHighlighter(runtime: HighlightsRuntime, lang: string): Synt
     if (state && !state.tokenizer) {
       return plainResult(code, 'degraded')
     }
-    const defaultFg = runtime.defaultFg[theme]
+    const override = themeOverrides[theme]
+    const defaultFg = override ? override.defaultFg : runtime.defaultFg[theme]
     // Avoid allocating a throwaway LiveTokenizer WASM instance for stateless single-pass tokenization.
     if (options?.stateless && !state) {
       try {
         const sanitizedCode = code.replace(/\r(?!\n)/g, ' ')
         const { tokens: rawLines } = runtime.codeToTokens(sanitizedCode, {
           lang,
-          theme: runtime.themes[theme],
+          theme: override?.theme ?? runtime.themes[theme],
           tokenizeMaxLineLength: MAX_TOKENIZED_LINE_LENGTH
         })
         const lines = splitLines(code)
@@ -217,7 +239,7 @@ function createSyntaxHighlighter(runtime: HighlightsRuntime, lang: string): Synt
         state?.tokenizer ??
         (createdTokenizer = new runtime.LiveTokenizer({
           lang,
-          theme: runtime.themes[theme],
+          theme: override?.theme ?? runtime.themes[theme],
           code: '',
           tokenizeMaxLineLength: MAX_TOKENIZED_LINE_LENGTH
         }))
