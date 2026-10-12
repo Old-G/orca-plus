@@ -185,8 +185,8 @@ it.each(['direct', 'popover'])(
     )
     fireEvent.click(view.getByRole('link'))
     if (mode === 'popover') {
-      expect(rows[0].primary.label).toBe('Open file')
-      await rows[0].primary.run()
+      // Custom build (chat-file-link-opens): a plain click opens the file at once, with no popover row.
+      expect(rows).toEqual([])
     }
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect.soft(select).not.toHaveBeenCalled()
