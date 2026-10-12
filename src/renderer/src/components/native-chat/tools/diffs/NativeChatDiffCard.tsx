@@ -10,6 +10,7 @@ import { NativeChatCopyButton } from '../../messages/actions/NativeChatCopyButto
 import { NativeChatToolFileTarget } from '../lines/NativeChatToolFileTarget'
 import { nativeChatToolRowVerb } from '../lines/native-chat-tool-line-label'
 import { nativeChatEditFilePatchText } from '../../../../../../shared/native-chat/tools/native-chat-edit-cards'
+import { NativeChatOpenDiffButton } from '../../NativeChatOpenDiffButton'
 import {
   nativeChatEditFileBaseName,
   type NativeChatEditFile
@@ -117,6 +118,7 @@ export function NativeChatDiffCard({
             <NativeChatTimelineRightSlot kind="chevron" open={expanded} className="ms-0 size-3.5" />
           ) : null}
         </button>
+        {file.changeKind === 'deleted' ? null : <NativeChatOpenDiffButton path={file.path} />}
         <NativeChatCopyButton
           text={copyText}
           label={t('components.native-chat.tool.copyDiff', 'Copy diff')}
