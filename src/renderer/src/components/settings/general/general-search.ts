@@ -17,7 +17,6 @@ import {
   getUpdateDelaySearchEntry
 } from '../updates/updates-search'
 import { getDefaultWorktreeHostSearchEntry } from './default-worktree-host-search'
-import { getGeneralWorkspaceHqSearchDescriptors } from './general-workspace-hq-search'
 
 export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() => [
   generalSetting(GENERAL_SETTING_ANCHORS.folder, {
@@ -48,7 +47,6 @@ export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() =>
       ['auto.hq.setting.keyword.strata', 'strata']
     ])
   }),
-  ...getGeneralWorkspaceHqSearchDescriptors(),
   generalSetting(GENERAL_SETTING_ANCHORS.worktrees, {
     title: translate(
       'auto.components.settings.general.search.externalWorktrees',
