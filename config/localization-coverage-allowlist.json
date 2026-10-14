@@ -280,9 +280,9 @@
     "count": 1
   },
   {
-    "filePath": "src/renderer/src/components/sidebar/workspace-card/template/card-primitives.tsx",
-    "kind": "object-property:title",
-    "text": "text-[13px] leading-5",
+    "filePath": "src/renderer/src/components/settings/ClaudeSubscriptionsSection.tsx",
+    "kind": "jsx-attribute:placeholder",
+    "text": "~/.claude-work",
     "dynamic": false,
     "count": 1
   },
@@ -483,5 +483,9 @@
     "dynamic": false,
     "count": 1,
     "reason": "Shape of a deep link, not prose."
+  },
+  {
+    "filePath": "src/renderer/src/components/orca-plus/secret-put/SecretPutDialog.tsx",
+    "reason": "Custom build (secret-put): the owner's own prompt behind orca secret put; Orca+ screens are English-only."
   }
 ]
