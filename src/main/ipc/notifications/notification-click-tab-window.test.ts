@@ -73,7 +73,12 @@ describe('a notification click for a terminal tab in its own window', () => {
       'ui:focusTerminal',
       expect.objectContaining({ tabId: 'tab-T', leafId: leaf, worktreeId })
     )
-    expect(activatePayload('tab-1')).toEqual({ repoId: 'repo-1', worktreeId })
+    // Custom build (hq-stays): the activation also names the notified tab, so HQ can keep it in front.
+    expect(activatePayload('tab-1')).toEqual({
+      repoId: 'repo-1',
+      worktreeId,
+      notificationTabId: 'tab-T'
+    })
     expect(sentChannels('main')).toEqual([])
   })
 
@@ -92,7 +97,11 @@ describe('a notification click for a terminal tab in its own window', () => {
     expect(revealed).toEqual(['main'])
     expect(ownerOfTab).toHaveBeenLastCalledWith(worktreeId, 'tab-M')
     expect(sentChannels('main')).toEqual(['ui:activateWorktree', 'ui:focusTerminal'])
-    expect(activatePayload('main')).toEqual({ repoId: 'repo-1', worktreeId })
+    expect(activatePayload('main')).toEqual({
+      repoId: 'repo-1',
+      worktreeId,
+      notificationTabId: 'tab-M'
+    })
     expect(windows.main.webContents.send).toHaveBeenLastCalledWith(
       'ui:focusTerminal',
       expect.objectContaining({ tabId: 'tab-M', leafId: leaf })
