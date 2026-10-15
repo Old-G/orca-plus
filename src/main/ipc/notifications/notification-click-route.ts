@@ -71,7 +71,11 @@ export function openNotificationClickRoute(route: NotificationClickRoute): void 
     }
   }
   if (repoId !== null) {
-    win.webContents.send('ui:activateWorktree', { repoId, worktreeId })
+    win.webContents.send('ui:activateWorktree', {
+      repoId,
+      worktreeId,
+      ...(paneTarget ? { notificationTabId: paneTarget.tabId } : {})
+    })
   }
   if (!paneTarget) {
     return
@@ -91,6 +95,7 @@ export function openNotificationClickRoute(route: NotificationClickRoute): void 
     worktreeId,
     leafId: paneTarget.leafId,
     ackPaneKeyOnSuccess: paneKey,
+    fromNotification: true,
     flashFocusedPane: true,
     scrollToBottomIfOutputSinceLastView: true
   })
