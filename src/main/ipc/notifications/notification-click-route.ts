@@ -97,7 +97,7 @@ export async function openNotificationClickRoute(
   await selectWorkspace(workspaceIdentity ?? workspaceIdentityFor(worktreeId), {
     focus: true,
     ...(repoId !== null ? { repoId } : {}),
-    ...(paneTarget ? { ownerTabId: paneTarget.tabId } : {}),
+    ...(paneTarget ? { ownerTabId: paneTarget.tabId, notificationTabId: paneTarget.tabId } : {}),
     afterSelect: (win) => {
       dismissWorkspaceOverlaysIn(win)
       if (!paneTarget) {
@@ -118,6 +118,7 @@ export async function openNotificationClickRoute(
         worktreeId,
         leafId: paneTarget.leafId,
         ackPaneKeyOnSuccess: paneKey,
+        fromNotification: true,
         flashFocusedPane: true,
         scrollToBottomIfOutputSinceLastView: true
       })

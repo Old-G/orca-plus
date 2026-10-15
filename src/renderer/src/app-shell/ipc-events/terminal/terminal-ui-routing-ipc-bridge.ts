@@ -13,6 +13,7 @@ import type { AppState } from '../../../store/types'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { resolveBrowserSessionTabTarget } from '../browser/browser-session-tab-target'
 import { resolveWindowTabIdForHostTab } from '../session-tabs/host-session-tab-target'
+import { openChatInShownHq } from '@/components/orca-plus/hq/hq-chat-open'
 import { revealWorkspaceSurface } from '@/lib/workspace/activation/workspace-surface-reveal'
 import { CLOSE_WORKSPACE_BOARD_EVENT } from '@/components/sidebar/workspace-board/surface/useWorkspaceBoardPanel'
 import { isBotPage } from '@/lib/bots/workspaces/bot-workspace'
@@ -219,9 +220,14 @@ export function registerTerminalUiRoutingIpcBridge(unsubs: (() => void)[]): void
         worktreeId,
         leafId,
         ackPaneKeyOnSuccess,
+        fromNotification,
         flashFocusedPane,
         scrollToBottomIfOutputSinceLastView
       }) => {
+        // Custom build (hq-stays): a notification clicked while HQ is in front opens its chat there.
+        if (fromNotification && openChatInShownHq(worktreeId, tabId)) {
+          return
+        }
         const store = useAppStore.getState()
         endSidebarListKeyboardNavigation()
         revealWorkspaceSurface(store, worktreeId)
@@ -245,6 +251,10 @@ export function registerTerminalUiRoutingIpcBridge(unsubs: (() => void)[]): void
     window.api.ui.onFocusEditorTab((request) => {
       const { tabId, worktreeId, paneKey, userInitiated, inPlace } = request
       const localTabId = resolveWindowTabIdForHostTab(worktreeId, tabId)
+      // Custom build (hq-stays): only a notification click is userInitiated here.
+      if (userInitiated && openChatInShownHq(worktreeId, localTabId)) {
+        return
+      }
       const store = useAppStore.getState()
       const tab = paneKey
         ? findTabByChatPaneKey(store.unifiedTabsByWorktree[worktreeId], paneKey)
