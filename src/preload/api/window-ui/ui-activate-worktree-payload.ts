@@ -20,4 +20,6 @@ export type UiActivateWorktreePayload = {
   providesInitialSurface?: boolean
   /** It just moved here: scroll to it, but open no folded heading. */
   keepFolds?: boolean
+  /** Custom build (hq-stays): the tab a clicked notification is about. */
+  notificationTabId?: string
 }
