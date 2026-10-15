@@ -16,4 +16,6 @@ export type UiActivateWorktreePayload = {
   startup?: WorktreeStartupLaunch
   defaultTabs?: WorktreeDefaultTabsLaunch
   providesInitialSurface?: boolean
+  /** Custom build (hq-stays): the tab a clicked notification is about. */
+  notificationTabId?: string
 }

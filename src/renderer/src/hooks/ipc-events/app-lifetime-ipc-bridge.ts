@@ -37,6 +37,7 @@ import { resetAgentHookCompletionNotificationCoordinators } from '../../componen
 import { useAppStore } from '../../store/index'
 import { registerAgentStatusIpcBridge } from './agent-status/agent-status-ipc-bridge'
 import { registerBackgroundWorktreeRemovalBridge } from './workspace-catalog/background-worktree-removal-bridge'
+import { openChatInShownHq } from '@/components/orca-plus/hq/hq-chat-open'
 import {
   registerBrowserRequestIpcBridge,
   signalBrowserTabRequestsReadyAfterRestore
@@ -222,6 +223,13 @@ export function installAppLifetimeIpcEvents(): () => void {
   registerClaudeIdeIpcBridge(unsubs)
   unsubs.push(
     window.api.ui.onActivateWorktree((request) => {
+      // Custom build (hq-stays): a notification clicked while HQ is in front opens its chat there.
+      if (
+        request.notificationTabId &&
+        openChatInShownHq(request.worktreeId, request.notificationTabId)
+      ) {
+        return
+      }
       const folder = tabReveal.prepareFolderReveal(request)
       if (request.portUrl) {
         void import('@/lib/workspace-ports/workspace-port-actions')
