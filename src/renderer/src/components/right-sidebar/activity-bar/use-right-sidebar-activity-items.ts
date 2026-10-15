@@ -1,5 +1,6 @@
 import { useOriginalFolderProject } from '../folder-workspaces/use-original-folder-project'
 import { useMemo } from 'react'
+import { MessagesSquare } from 'lucide-react'
 import { useAppStore } from '@/store'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import type { AppState } from '@/store/types'
@@ -41,6 +42,8 @@ import type { Bot } from '../../../../../shared/bot-types'
 import { usePublishedBotsNeedsYou } from '../../bots/needs-you/bot-needs-you-published'
 import { useBotGroupMembers } from '../../bots/groups/use-bot-group-members'
 import { useCanViewTeammates } from '@/runtime/teammate-view/teammate-view-owner'
+import { useOrcaPlusNewView } from '@/lib/orca-plus-new-view'
+import { CODE_CHAT_TAB } from '../../orca-plus/code-chat/code-chat-panel-state'
 
 export type RightSidebarActivityItems = {
   visibleItems: ActivityBarItem[]
@@ -143,8 +146,10 @@ export function useRightSidebarActivityItems({
   const installedPlugins = usePluginPanelsStore((s) => s.plugins)
   const pluginFetchStatus = usePluginPanelsStore((s) => s.fetchStatus)
   const pluginPanelErrors = usePluginPanelsStore((s) => s.panelErrors)
+  const newView = useOrcaPlusNewView()
+  // Custom build (code-chat): the Chat tab rides a plugin-shaped key, so it counts as installed.
   const installedPluginTabKeys = useMemo(
-    () => collectInstalledPluginTabKeys(installedPlugins),
+    () => new Set([...collectInstalledPluginTabKeys(installedPlugins), CODE_CHAT_TAB]),
     [installedPlugins]
   )
   // Why here: the checks tab announces this status, so a plugin tab's name is judged against it.
@@ -166,6 +171,16 @@ export function useRightSidebarActivityItems({
       connectorsNeedingOwner,
       showsPeopleTab
     })
+    // Custom build (code-chat): under «New view» the Chat tab sits right after the bot tabs.
+    if (newView) {
+      const afterBotChats = builtInItems.findIndex((item) => item.id === 'bot-chats') + 1
+      builtInItems.splice(afterBotChats, 0, {
+        id: CODE_CHAT_TAB,
+        icon: MessagesSquare,
+        title: t('auto.codeChat.title', 'Chat'),
+        shortcut: ''
+      })
+    }
     return [
       ...builtInItems,
       // Append plugin tabs to preserve built-in navigation positions. Checked against every built-in
@@ -183,6 +198,7 @@ export function useRightSidebarActivityItems({
   }, [
     checksShortcut,
     explorerShortcut,
+    newView,
     pluginPanelErrors,
     visiblePluginPanels,
     portsShortcut,
