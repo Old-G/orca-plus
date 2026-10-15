@@ -35,6 +35,7 @@ import { RightSidebarPanelContent } from './right-sidebar-panel-content'
 import { useCancelVaultSearchFocusOnPress } from './ai-vault/use-cancel-vault-search-focus-on-press'
 import { RetainedPluginPanels } from './plugin-panels/RetainedPluginPanels'
 import { shownPluginPanelTab } from './plugin-panels/plugin-panel-retention'
+import { CODE_CHAT_TAB } from '../orca-plus/code-chat/code-chat-panel-state'
 import { useMeasuredWidth } from './layout/right-sidebar-measured-width'
 import { PanelDragHandleBand } from '../pane-resize/PaneSplitResizeHandle'
 import { RightSidebarGutterResizeProvider } from './layout/right-sidebar-gutter-resize'
@@ -207,7 +208,11 @@ function RightSidebarInner(): React.JSX.Element {
   // open/closed switch so a kept panel survives closing the sidebar. A pending shared-agent open
   // takes the panel space instead, so the plugin panel is hidden (and kept if it opted in).
   const showsPanels = rightSidebarOpen && !creatingWorktree && !pendingBot
-  const shownPluginPanel = shownPluginPanelTab(showsPanels, effectiveTab)
+  // Custom build (code-chat): the Chat tab is keyed like a plugin panel but renders in panelContent.
+  const shownPluginPanel = shownPluginPanelTab(
+    showsPanels && effectiveTab !== CODE_CHAT_TAB,
+    effectiveTab
+  )
   const panelContent = rightSidebarOpen ? (
     <div className="flex flex-col flex-1 min-h-0 overflow-hidden scrollbar-sleek-parent">
       {pendingBot ? (
