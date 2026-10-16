@@ -6,6 +6,7 @@ import { brotliDecompressSync } from 'node:zlib'
 import { buildMobileWebAppBundle } from './build-mobile-web-app-bundle.mjs'
 import { isDirectInvocation } from '../../tool-invocation/script-entry-detection.mjs'
 import { assertNoCarriageReturnsInSource } from './mobile-web-source-line-endings.mjs'
+import { assertNoUndeclaredNames } from './mobile-web-undeclared-names.mjs'
 import {
   loadMobileWebManifestContract,
   MOBILE_WEB_MANIFEST_CONTRACT
@@ -58,7 +59,8 @@ export const MOBILE_WEB_APP_HOST_CATALOG_MAX_BYTES = 1024 * 1024
 // +240 KiB of room at 12,700,609 while the compiler's memo-cache cost is trimmed (2026-11-28);
 // +32 KiB when main reached 12,960,875 after message replies (#42650) crossed the 12,959,744 fence (2026-12-04);
 // +128 KiB for the teammate shared-agent screens (~70 KB) on top of that.
-export const MOBILE_WEB_APP_BUNDLE_MAX_EAGER_BYTES = 12 * 1024 * 1024 + 528 * 1024
+// Custom build (hq-mobile, hq-plus-phone): plus 256 KiB for the phone's HQ and HQ+ screens (~165 KB of code, 16.11).
+export const MOBILE_WEB_APP_BUNDLE_MAX_EAGER_BYTES = 12 * 1024 * 1024 + 528 * 1024 + 256 * 1024
 export const MOBILE_WEB_APP_BUNDLE_MAX_ON_DEMAND_BYTES = 1024 * 1024
 export const MOBILE_WEB_APP_BUNDLE_MAX_ON_DEMAND_FILE_BYTES = 128 * 1024
 
@@ -134,6 +136,7 @@ export function mobileWebAppBundleBudgetBytes(manifest) {
 
 // Measure sorted route prefixes with routes.slice(0,n), excluding locale catalogs: distinct importer sets determine chunks, not route count.
 // Re-measure table with measure-mobile-web-app-chunk-sweep.mjs when routes change; it is envelope’s only input, and pins must fail rather than permit arbitrary ceiling bumps.
+// Custom build (hq-mobile, hq-plus-phone): the sweep carries HQ's route (row added in the 28.11 sync).
 export const MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP = [
   ['./_layout.tsx', 4],
   ['./h/[hostId]/[...page].tsx', 6],
@@ -145,6 +148,8 @@ export const MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP = [
   ['./h/[hostId]/files/preview/[worktreeId].tsx', 35],
   ['./h/[hostId]/group/[groupId].tsx', 44],
   ['./h/[hostId]/history/[worktreeId].tsx', 45],
+  // Custom build (hq-mobile): HQ's route; re-measured 20.12 after the rebase (our HQ code shares chunks with main's routes).
+  ['./h/[hostId]/hq.tsx', 57],
   ['./h/[hostId]/index.tsx', 57],
   ['./h/[hostId]/items/[worktreeId].tsx', 58],
   ['./h/[hostId]/mcp.tsx', 64],
@@ -272,6 +277,12 @@ export async function verifyMobileWebAppBundle({ bundleDir = defaultBundleDir } 
   for (const directory of MOBILE_WEB_APP_SOURCE_DIRS) {
     await assertNoCarriageReturnsInSource(directory)
   }
+  assertNoUndeclaredNames([
+    ...MOBILE_WEB_APP_SOURCE_DIRS,
+    join(projectDir, 'mobile', 'modules'),
+    join(projectDir, 'mobile', 'packages'),
+    join(projectDir, 'src', 'shared')
+  ])
 
   const manifest = assertMobileWebBundleBuilt(bundleDir)
 
