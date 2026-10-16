@@ -31,6 +31,8 @@ import {
 } from './open-bot-group-member-room'
 import { openingPairedHostId, selectsOtherHost } from './structured-session-open-host'
 import { ipcOrRuntimeTargetForHostId } from '@/runtime/rpc/targets/runtime-client-target'
+// Custom build (hq-history): HQ's History refreshes a chat's tabs before it opens one.
+export { refreshStructuredSessionTabs } from './structured-session-restore'
 
 type StructuredSessionActivationDeps = StructuredSessionOpenAdapterDeps &
   StructuredSessionOpenFeedback
