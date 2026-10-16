@@ -11,6 +11,7 @@ import { HostBottomBar } from './host-bottom-bar'
 import { HostConnectionStatus, HostScreenHeader } from './host-screen-header'
 import { HostScreenOverlays } from './host-screen-overlays'
 import { HostWorkspaceList } from './workspace-list/host-workspace-list'
+import { PageBundleUpdateBanner } from '../mobile-web-shell/page-bundle-update-banner'
 import type { HostScreenController } from './use-host-screen-controller'
 import { useMobileBotGroupEditor } from '../bots/use-mobile-bot-group-editor'
 import { useThemedStyles } from '../theme/themed-styles'
@@ -99,6 +100,7 @@ export function HostScreenView({ controller }: { controller: HostScreenControlle
       <SafeAreaView style={styles.topChromeSafeArea} edges={['top']}>
         <HostScreenHeader controller={controller} collapsingTitle={collapsingTitle} />
       </SafeAreaView>
+      <PageBundleUpdateBanner />
       <HostWorkspaceListWhenVisible
         hidden={controller.hidden}
         controller={controller}
