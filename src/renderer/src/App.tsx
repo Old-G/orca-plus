@@ -51,6 +51,7 @@ import { useClaudeHandoffOffers } from './app-shell/use-claude-handoff-offers'
 import { useStrataStatusRefresh } from './app-shell/use-strata-status-refresh'
 import { useClaudeLimitGuard } from './app-shell/use-claude-limit-guard'
 import { usePulseBellToasts } from './components/orca-plus/pulse-bell/use-pulse-bell-toasts'
+import { useHqNightShift } from './components/orca-plus/hq/use-hq-night-shift'
 import { SpaceWindowStatePublisher } from './components/workspace-space/SpaceWindowStatePublisher'
 import { PlainSshTerminalPanels } from './components/plain-ssh-terminal/PlainSshTerminalPanels'
 import { PluginShotReplayMount } from './components/plugins/view/PluginShotReplayMount'
@@ -115,6 +116,8 @@ function App(): React.JSX.Element {
   useStrataStatusRefresh()
   useClaudeLimitGuard()
   usePulseBellToasts()
+  // Custom build (hq-night-shift)
+  useHqNightShift()
   useWindowVisibilityEffects()
   // App owns active-selection removal; the Space window only mirrors selection.
   useEffect(() => installActiveWorktreeRemovalSuccessor(), [])
