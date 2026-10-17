@@ -89,7 +89,8 @@ export function NativeChatComposerField({
   agent,
   launchPrompt,
   workspaceFooter,
-  sideChat
+  sideChat,
+  readAloud
 }: NativeChatComposerFieldProps): React.JSX.Element {
   const t = useTranslate()
   // Save is disabled and so never focused: the box names why too, so Enter doing nothing is explained.
@@ -413,6 +414,7 @@ export function NativeChatComposerField({
                 onExitGoalMode={goalMode?.active ? exitGoalMode : undefined}
                 launchPrompt={launch}
                 {...(agent ? { agent } : {})}
+                {...(readAloud ? { readAloud } : {})}
               />
             </div>
           </div>
