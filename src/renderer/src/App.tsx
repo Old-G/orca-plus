@@ -75,6 +75,7 @@ const SkillFreshnessNudge = lazy(() =>
     default: module.SkillFreshnessNudge
   }))
 )
+import { HqChatListPublisher } from './components/orca-plus/hq/HqChatListPublisher'
 
 // Local browser pages and the Space window have no event source on paired web clients.
 const desktop = !isWebClientLocation()
@@ -201,6 +202,8 @@ function App(): React.JSX.Element {
       <LazyBackgroundService boundaryId="app.background.shell-deferred-services">
         <AppShellDeferredServices />
       </LazyBackgroundService>
+      {/* Custom build (hq-mobile-messenger): HQ's chat list for the phone. */}
+      <HqChatListPublisher />
       <TooltipProvider>
         {managedAuthBlocked ? (
           <ManagedSignInGateHost />
