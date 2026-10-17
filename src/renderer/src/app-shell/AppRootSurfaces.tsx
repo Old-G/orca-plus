@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { ModalBoundary, OverlayBoundary } from './root-surfaces/app-root-surface-boundaries'
 import { OnboardingLanguageLoading } from '../components/onboarding/OnboardingLanguageLoading'
 import { useLanguageReadiness } from '../i18n/language-readiness'
+import { HqVoicePreviewDialog } from '../components/orca-plus/voice/HqVoicePreviewDialog'
 import { memo, Suspense } from 'react'
 import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { createPortal } from 'react-dom'
@@ -364,6 +365,8 @@ export const AppRootSurfaces = memo(function AppRootSurfaces(props: {
         <Suspense fallback={null}>
           <OverlayBoundary boundaryId="overlay.dictation" resetKey={activeView}>
             <DictationController />
+            {/* Custom build (hq-voice-prompts) */}
+            <HqVoicePreviewDialog />
           </OverlayBoundary>
         </Suspense>
       )}
