@@ -1,7 +1,7 @@
 import { useNativeChatComposerEditSession } from '../queue/editing/use-native-chat-composer-edit-session'
 import { useNativeChatComposerNotice } from './controls/use-native-chat-composer-notice'
 import { useNativeChatMobileHoldNotice } from '../host-access/use-native-chat-mobile-hold-notice'
-import { forwardRef, useCallback, useRef } from 'react'
+import { forwardRef, useCallback, useRef, useMemo } from 'react'
 import { useNativeChatComposerCaret } from './editor/use-native-chat-composer-caret'
 import { useNativeChatComposerInterrupt } from './submit/use-native-chat-composer-interrupt'
 import { useNativeChatContextUsageSummary } from '../usage/use-native-chat-context-usage-summary'
@@ -100,6 +100,12 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       inputRef: textareaRef,
       scopeKey: draftScopeKey
     })
+    // Custom build (hq-read-aloud): «Read aloud» reads from the transcript the recall already gets.
+    const recallMessages = recallSource?.messages
+    const readAloud = useMemo(
+      () => (recallMessages ? { key: paneKey, messages: recallMessages } : undefined),
+      [paneKey, recallMessages]
+    )
     const { cancelPendingSends, trackPendingSend } = useNativeChatSendLifecycle(
       terminalTabId,
       targetPtyId,
@@ -415,6 +421,7 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
             agent={agent}
             launchPrompt={launchPrompt}
             workspaceFooter={workspaceFooter}
+            readAloud={readAloud}
             {...fieldOverrides}
           />
         </NativeChatComposerRoomProvider>
