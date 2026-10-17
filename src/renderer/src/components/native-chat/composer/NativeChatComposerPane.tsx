@@ -1,7 +1,7 @@
 import { useNativeChatComposerEditSession } from '../queue/editing/use-native-chat-composer-edit-session'
 import { useNativeChatComposerNotice } from './controls/use-native-chat-composer-notice'
 import { useNativeChatMobileHoldNotice } from '../host-access/use-native-chat-mobile-hold-notice'
-import { forwardRef, useCallback, useContext, useLayoutEffect, useRef } from 'react'
+import { forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react'
 import { NativeChatMarkdownImageOwnerContext } from '../media/images/native-chat-markdown-image-owner'
 import { useNativeChatComposerCaret } from './editor/use-native-chat-composer-caret'
 import { useNativeChatComposerInterrupt } from './submit/use-native-chat-composer-interrupt'
@@ -99,6 +99,12 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       inputRef: textareaRef,
       scopeKey: draftScopeKey
     })
+    // Custom build (hq-read-aloud): «Read aloud» reads from the transcript the recall already gets.
+    const recallMessages = recallSource?.messages
+    const readAloud = useMemo(
+      () => (recallMessages ? { key: paneKey, messages: recallMessages } : undefined),
+      [paneKey, recallMessages]
+    )
     const { cancelPendingSends, trackPendingSend } = useNativeChatSendLifecycle(
       terminalTabId,
       targetPtyId,
@@ -415,6 +421,7 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
             sessionOptionsPickerRequest={structuredTransport?.optionPickerRequest ?? null}
             harnessSwitch={structuredTransport?.harnessSwitch ?? null}
             {...{ agent, launchPrompt, workspaceFooter, imageAttachments, contextUsage }}
+            readAloud={readAloud}
             {...fieldOverrides}
           />
         </NativeChatComposerRoomProvider>
