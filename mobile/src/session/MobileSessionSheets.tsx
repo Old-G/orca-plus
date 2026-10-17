@@ -11,6 +11,7 @@ import { MobileSessionTabRenameModal } from './tabs/MobileSessionTabRenameModal'
 import { ConfirmModal } from '../components/sheets/ConfirmModal'
 import { CustomKeyModal } from '../terminal/shortcuts/settings/CustomKeyModal'
 import { MobileDictationSetupSheet } from '../dictation/setup/MobileDictationSetupSheet'
+import { MobileVoicePromptSheet } from '../hq/MobileVoicePromptSheet'
 import { useWorkspaceOnPairedHost } from '../navigation/workspace-execution-host'
 import type { MobileSessionController } from './use-mobile-session-controller'
 import { MobileSessionBotItemsHost } from './MobileSessionBotItemsHost'
@@ -192,6 +193,7 @@ export const MobileSessionSheets = memo(function MobileSessionSheets({
         onClose={closeDictationSetup}
         onReady={closeDictationSetup}
       />
+      <MobileVoicePromptSheet client={client} showToast={showToast} />
       <ActionSheetModal
         visible={deleteKeyTarget != null}
         centeredTitle
