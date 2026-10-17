@@ -15,6 +15,7 @@ import type { NativeChatFollowUpBehavior } from '../../../../shared/native-chat/
 import type { NativeChatSteerChordPreview } from '../../../../shared/native-chat/input/composer/use-native-chat-steer-chord-preview'
 import type { NativeChatImageRuntimeContext } from './media/images/native-chat-image-runtime-context'
 import type { NativeChatComposerImageAttachment } from './attachments/chips/native-chat-image-attachment'
+import type { NativeChatReadAloudSource } from '../orca-plus/read-aloud/NativeChatReadAloudButton'
 import type { NativeChatOptionPickerRequest } from './session/options/controls/native-chat-option-picker-request'
 import type { NativeChatHarnessSwitchControl } from './session/options/structured/use-native-chat-harness-switch'
 
@@ -93,6 +94,8 @@ export type NativeChatComposerFieldProps = {
   harnessSwitch?: NativeChatHarnessSwitchControl | null
   goalMode?: NativeChatComposerGoalMode
   agent?: string
+  /** Custom build (hq-read-aloud). */
+  readAloud?: NativeChatReadAloudSource
   launchPrompt?: { placeholder: string }
   workspaceFooter?: React.ReactNode
   /** Send opens `/btw` and `/side` drafts as side chats here. */
