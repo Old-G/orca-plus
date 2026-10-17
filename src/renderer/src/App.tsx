@@ -61,6 +61,7 @@ import { installActiveWorktreeRemovalSuccessor } from './lib/workspace/activatio
 import { isManagedAuthBlocked } from '../../shared/orca-profiles/orca-managed-auth-gate'
 import { ManagedSignInGate } from './components/orca-profiles/ManagedSignInGate'
 import { useAppStore } from './store'
+import { HqChatListPublisher } from './components/orca-plus/hq/HqChatListPublisher'
 
 // Local browser pages and the Space window have no event source on paired web clients.
 const desktop = !isWebClientLocation()
@@ -164,6 +165,8 @@ function App(): React.JSX.Element {
       style={layoutStyle}
     >
       <PersistedUIWriter />
+      {/* Custom build (hq-mobile-messenger): HQ's chat list for the phone. */}
+      <HqChatListPublisher />
       <TooltipProvider>
         {managedAuthBlocked ? (
           <ManagedSignInGate />
