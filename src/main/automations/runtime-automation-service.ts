@@ -1,5 +1,7 @@
 import type { AutomationUsageClient } from '../../shared/backend/backend-service-contract'
 import { readAutomationRunReceipt } from './launch/automation-run-receipt'
+import { withAutomationDispatchSurface } from './automation-default-chat-surface'
+import type { Automation } from '../../shared/automations/automation-definition'
 import { tuiAgentDisplayName } from '../../shared/agent-launch/catalog/tui-agent-display-names'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -44,6 +46,9 @@ export function createRuntimeAutomationService(input: {
   isHostQuitting?: () => boolean
 }): AutomationService {
   const { store, runtime, claudeUsage, codexUsage } = input
+  // Custom build (automations-native-chat): a run without a named surface that the chat default sent to a chat.
+  const dispatchesAsChat = (automation: Automation | undefined): boolean =>
+    automation !== undefined && withAutomationDispatchSurface(automation, store).surface === 'chat'
   // Launch handles remain usable before pane-key lookup resolves.
   const launchedHandles = new Map<string, string>()
   let chatLaunchDeps: ChatLaunchDeps | null = null
@@ -154,7 +159,8 @@ export function createRuntimeAutomationService(input: {
           // its owner told, by observeCompletion, not stranded silently.
           if (
             (records && readAutomationRunReceipt(records, run)) ||
-            automation?.surface === 'chat' ||
+            // Custom build (automations-native-chat): a run the chat default dispatched as a chat.
+            dispatchesAsChat(automation) ||
             automation?.bot
           ) {
             return `automation:${run.id}`
