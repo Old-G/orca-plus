@@ -6,6 +6,7 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { launchAgentOnHost } from '../../runtime/rpc/methods/agent-launch/agent-launch'
 import { reuseAutomationChat } from './automation-chat-session-reuse'
 import { AutomationLaunchWithdrawnError, type AutomationLaunchGate } from './automation-launch-gate'
+import { nameAutomationRunChat } from '../automation-run-chat-name'
 import { buildHeadlessAutomationWorkspaceNaming } from './automation-workspace-create'
 import type { AutomationRepoRunTarget } from '../ownership/run-target-resolution'
 import { AutomationRunLaunchError, type AutomationLaunch } from './automation-launch'
@@ -17,6 +18,10 @@ import {
 import { automationRunOperationId, AUTOMATION_AGENT_CALLER } from './automation-run-operation'
 import { createAutomationDispatchToken } from '../ownership/dispatch-tokens'
 import { tuiAgentDisplayName } from '../../../shared/agent-launch/catalog/tui-agent-display-names'
+import {
+  AUTOMATION_NARROWED_TOOLS_STAY_IN_TERMINAL,
+  narrowsAutomationTools
+} from '../../../shared/automations/launch/automation-extra-agent-args-record'
 
 export type AutomationChatAgentLaunch = AutomationLaunch & {
   terminalHandle: string | null
@@ -28,6 +33,26 @@ export type AutomationChatLaunchRequest = {
   target: AutomationRepoRunTarget
   runs: readonly AutomationRun[]
   gate: AutomationLaunchGate
+}
+
+/** Custom build (automations-chat-model, owner 02.11): a chat takes the automation's `--model` and
+ *  `--effort` as its own options, so a run moved from the terminal keeps its model (sonnet stays sonnet). */
+export function chatSessionOptions(
+  args: string | undefined
+): { sessionOptions: { model?: string; effort?: string } } | Record<string, never> {
+  const options: { model?: string; effort?: string } = {}
+  const words = (args ?? '').trim().split(/\s+/).filter(Boolean)
+  for (let index = 0; index < words.length; index += 1) {
+    const [flag, inline] = (words[index] ?? '').split('=', 2)
+    const value = inline ?? words[index + 1]
+    if ((flag === '--model' || flag === '--effort') && value && !value.startsWith('-')) {
+      options[flag === '--model' ? 'model' : 'effort'] = value
+      if (inline === undefined) {
+        index += 1
+      }
+    }
+  }
+  return options.model || options.effort ? { sessionOptions: options } : {}
 }
 
 export async function launchAutomationChatAgent(
@@ -60,6 +85,11 @@ async function launchChat(
   request: AutomationChatLaunchRequest
 ): Promise<AutomationChatAgentLaunch> {
   const { automation, run, target, gate } = request
+  // Why (Codex 03.11): a record saved before the check, or edited around it, must not run in a chat
+  // with the tools its terminal run excluded.
+  if (narrowsAutomationTools(automation)) {
+    throw new AutomationRunLaunchError(AUTOMATION_NARROWED_TOOLS_STAY_IN_TERMINAL)
+  }
   let published: AutomationChatAgentLaunch | undefined
   if (automation.reuseSession && automation.workspaceId) {
     const reused = await reuseAutomationChat(runtime, request)
@@ -83,6 +113,7 @@ async function launchChat(
           ? { sessionOptions: {}, chatOptions: views.chatSessionOptions }
           : {}),
         presentation: 'background',
+        ...chatSessionOptions(automation.extraAgentArgs),
         prompt: { text: automation.prompt, delivery: 'submit' },
         target:
           automation.workspaceMode === 'existing'
@@ -121,6 +152,7 @@ async function launchChat(
         published ?? publishedLaunchTarget(runtime, result)
       )
     }
+    await nameAutomationRunChat(runtime, result, run.title)
     return publishedLaunchTarget(runtime, result)
   } catch (error) {
     gate.check()

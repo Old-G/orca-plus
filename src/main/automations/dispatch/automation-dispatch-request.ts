@@ -37,6 +37,7 @@ import {
   ORCAD_FENCED_AUTOMATION
 } from '../ownership/orcad-fenced-automation'
 import { AutomationDispatchCancelledError } from './automation-dispatch-cancelled-error'
+import { withAutomationDispatchSurface } from '../automation-default-chat-surface'
 
 type RunTarget = Extract<AutomationRunTargetResult, { ok: true }>
 
@@ -135,11 +136,13 @@ export async function requestAutomationDispatch(
     return returnDurable(run)
   }
   let target = resolveCurrentTarget()
+  // Custom build (automations-native-chat): the surface the run dispatches on; the stored definition stays as is.
+  const dispatched = withAutomationDispatchSurface(automation, ctx.store)
   const refusal = describeScheduledRefusal({
     target,
     canDispatch: canDispatchTo(
       {
-        repo: Boolean(automation.surface === 'chat' ? ctx.chatDispatcher : ctx.launcher()),
+        repo: Boolean(dispatched.surface === 'chat' ? ctx.chatDispatcher : ctx.launcher()),
         bot: Boolean(ctx.botDispatcher)
       },
       target
@@ -179,7 +182,7 @@ export async function requestAutomationDispatch(
   ) =>
     runAutomationLaunch({
       ...ctx,
-      automation,
+      automation: dispatched,
       run,
       target: launchTarget,
       trackCompletion: ctx.runs.trackCompletion,
@@ -249,7 +252,7 @@ export async function requestAutomationDispatch(
         )
       : refuse(automationRunFailure('noDispatchHost'))
   }
-  const dispatcher = automation.surface === 'chat' ? ctx.chatDispatcher : ctx.launcher()
+  const dispatcher = dispatched.surface === 'chat' ? ctx.chatDispatcher : ctx.launcher()
   return dispatcher
     ? launchInMain(
         target,
