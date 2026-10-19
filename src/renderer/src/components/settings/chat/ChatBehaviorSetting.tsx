@@ -9,6 +9,7 @@ import {
 } from '@/runtime/native-chat/host-capabilities/structured-agent-session-host-capability'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { ChatPermissionSetting } from './ChatPermissionSetting'
+import { ChatAutoEffortSetting } from '../ChatAutoEffortSetting'
 import { NativeChatShellEnvironmentSetting } from './NativeChatShellEnvironmentSetting'
 import { NativeChatIdleStopSetting } from './NativeChatIdleStopSetting'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
@@ -359,6 +360,8 @@ export function ChatBehaviorSetting({
           hostScope={hostScope}
         />
       </SearchableSetting>
+      {/* Custom build (chat-auto-effort) */}
+      <ChatAutoEffortSetting settings={settings} updateSettings={updateSettings} />
     </SettingsGroup>
   )
 }
