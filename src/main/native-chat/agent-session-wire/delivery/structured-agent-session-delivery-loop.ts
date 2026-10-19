@@ -275,6 +275,10 @@ export class StructuredAgentSessionDeliveryLoop {
     ) {
       return this.stop(sessionId)
     }
+    // Custom build (chat-auto-effort): the message goes out with the effort picked for it; the
+    // child is re-checked after this await, right before the handover.
+    const options = await this.deps.autoEffortOptions?.(sessionId, next)
+    const handed = options && options !== next.options ? { ...next, options } : next
     if (session.child !== awaitedChild || awaitedChild.close) {
       return 'continue'
     }
@@ -284,7 +288,7 @@ export class StructuredAgentSessionDeliveryLoop {
         sessionId,
         session,
         awaitedChild,
-        next,
+        handed,
         () => this.disposed
       )) ?? 'continue'
     )
