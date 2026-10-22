@@ -14,6 +14,7 @@ import {
 import { JiraIntegrationCard } from '../../integrations/task-trackers/jira-integration-card'
 import { ClickUpIntegrationCard } from '../../integrations/task-trackers/clickup-integration-card'
 import { SlackIntegrationCard } from '../../integrations/messaging/slack-integration-card'
+import { GmailIntegrationCard } from '../../integrations/messaging/gmail-integration-card'
 import { LinearIntegrationCard } from '../../integrations/task-trackers/linear-integration-card'
 import { IntegrationCardPresentationProvider } from '../../integrations/presentation/integration-card-presentation'
 import { usePickedPreflightCardStatuses } from '../../integrations/source-control/source-control-preflight-card-status'
@@ -156,6 +157,9 @@ export function IntegrationsPane({
         >
           <ProviderRow {...directory} id={INTEGRATION_SETTING_TARGET_IDS.slack}>
             <SlackIntegrationCard />
+          </ProviderRow>
+          <ProviderRow {...directory} id="integrations-gmail">
+            <GmailIntegrationCard />
           </ProviderRow>
         </SettingsGroup>
       </div>
