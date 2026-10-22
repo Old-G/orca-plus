@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useAppStore } from '@/store'
 import { getLocalPreflightContext } from '@/runtime/hosts/preflight/local-preflight-context'
@@ -63,7 +63,17 @@ function seedStore(usePairedHost: boolean): void {
   })
 }
 
-const originalApi = window.api
+// Custom build (slack-integration, gmail): the pane's messaging cards read their status through window.api.
+const pendingStatus = { status: () => new Promise<never>(() => {}) }
+const originalApi = {
+  ...window.api,
+  slack: pendingStatus,
+  gmail: pendingStatus
+} as unknown as typeof window.api
+
+beforeEach(() => {
+  window.api = originalApi
+})
 
 afterEach(() => {
   cleanup()
