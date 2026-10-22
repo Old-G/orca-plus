@@ -37,7 +37,13 @@ vi.mock('@/runtime/rpc/calls/runtime-rpc-environment-call', () => ({
   callRuntimeEnvironmentWithRevision: (call: HostCall) => hostCall(call)
 }))
 
-const originalApi = window.api
+// Custom build (slack-integration, gmail): the pane's messaging cards read their status through window.api.
+const pendingStatus = { status: () => new Promise<never>(() => {}) }
+const originalApi = {
+  ...window.api,
+  slack: pendingStatus,
+  gmail: pendingStatus
+} as unknown as typeof window.api
 const environmentId = 'host-picked'
 const pickedScope: SettingsHostScope = {
   target: { kind: 'environment', environmentId },
@@ -131,6 +137,7 @@ function seedRemoteEnvironment(): void {
 }
 
 beforeEach(() => {
+  window.api = originalApi
   skillRowMounts.mockClear()
   hostCall.mockReset().mockImplementation(() => new Promise(() => {}))
 })
