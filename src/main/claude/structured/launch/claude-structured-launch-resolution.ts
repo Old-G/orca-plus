@@ -26,7 +26,12 @@ import {
   type ClaudeChildEnvSources,
   type ClaudeEnvDeps
 } from './claude-structured-child-env'
-import { withClaudeArtifactChoice } from './claude-artifact-env'
+import { claudeArtifactSettingsForRole, withClaudeArtifactChoice } from './claude-artifact-env'
+import {
+  HQ_INTAKE_LIGHT_DENIED_TOOLS,
+  HQ_INTAKE_LIGHT_SETTINGS
+} from '../../../../shared/hq-intake-light'
+import { chatRoleOfSession } from '../../../orca-plus/chat-roles/chat-role-env'
 import { CLAUDE_DEFAULT_SETTING_SOURCES, claudeDiscoveryOptions } from './claude-discovery-options'
 import { claudeInChromeDefaultArgs } from '../../configuration/claude-in-chrome-default'
 import { claudeConfigDirEnvPatch } from './claude-config-dir-pin'
@@ -94,6 +99,44 @@ export type ClaudeStructuredLaunchPartDeps = {
     providerSessionId: string
     claudeConfigDir: string
   }) => Promise<boolean>
+  /** Custom build (hq-plus-room-mcp): tool rules the chat's room hides (`mcp__<server>`). */
+  resolveDeniedTools?: (input: { sessionId: string; cwd: string }) => Promise<readonly string[]>
+  /** Custom build (hq-intake-light): the chat starts without HQ_INTAKE_LIGHT_DENIED_TOOLS and Artifact. */
+  intakeLight?: (sessionId: string) => boolean
+}
+
+// Custom build (hq-plus-room-mcp): a room's list only narrows a chat's tools, so a slow or failed
+// read starts the chat with all of them rather than holding or failing its start.
+const DENIED_TOOLS_TIMEOUT_MS = 2_000
+
+async function readDeniedTools(
+  resolve: ClaudeStructuredLaunchPartDeps['resolveDeniedTools'],
+  input: { sessionId: string; cwd: string }
+): Promise<string[] | null> {
+  if (!resolve) {
+    return []
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const timeout = new Promise<null>((done) => {
+      timer = setTimeout(() => done(null), DENIED_TOOLS_TIMEOUT_MS)
+    })
+    const denied = await Promise.race([resolve(input), timeout])
+    if (!denied) {
+      console.warn(
+        `[claude-launch] hidden tools not read in ${DENIED_TOOLS_TIMEOUT_MS} ms; chat ${input.sessionId} starts full`
+      )
+    }
+    return denied && [...denied]
+  } catch (error) {
+    console.warn(
+      `[claude-launch] hidden tools not read; chat ${input.sessionId} starts full`,
+      error
+    )
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** Share binary/env resolution with catalog probes; inherited env drift heals on refresh. */
@@ -146,6 +189,10 @@ export function claudeStructuredLaunchPart(
           )
     const continuesChain = head?.nativeId === providerSessionId
     const cwd = await basis.launchDirectory()
+    const deniedTools = readDeniedTools(deps.resolveDeniedTools, {
+      sessionId: record.sessionId,
+      cwd
+    })
     const envDeps: ClaudeEnvDeps & Pick<ClaudeStructuredLaunchPartDeps, 'resolveAuthPolicy'> = {
       ...(deps.resolveCommand ? { resolveCommand: deps.resolveCommand } : {}),
       resolveEnv: () => basis.launchEnv(),
@@ -249,6 +296,28 @@ export function claudeStructuredLaunchPart(
     const launchEnv = { ...baseEnv, ...claudeConfigDirEnvPatch(launchHome, { env: baseEnv }) }
     const chromeArgs = await claudeInChromeDefaultArgs(launchEnv, [...prefixArgs, ...launchArgs])
     const resumesTranscript = resumedWithoutRouter ?? (await resumes(launchHome))
+    const denied = await deniedTools
+    const extraArgs = {
+      // Before the user's Arguments for Claude, so their own --thinking-display wins.
+      ...thinkingDisplayArgs,
+      ...discovery.extraArgs,
+      ...CLAUDE_STRUCTURED_BASE_OPTIONS.extraArgs,
+      ...permission.extraArgs,
+      ...chromeArgs
+    }
+    // Custom build (hq-intake-light): all of it or none, so a list that was not read means a full chat.
+    const intakeLight =
+      denied !== null &&
+      (deps.intakeLight?.(record.sessionId) ?? false) &&
+      !operatorSettingsKept(record.sessionId, sources.configuredProgram, prefixArgs, extraArgs)
+    const disallowedTools = [
+      ...new Set([...(denied ?? []), ...(intakeLight ? HQ_INTAKE_LIGHT_DENIED_TOOLS : [])])
+    ]
+    // Custom build (context-diet T1): no Artifact tool for worker, review and sub-lead chats. An agent
+    // argument that already carries --settings stays intact, as for Fast mode.
+    const launchSettings = intakeLight
+      ? HQ_INTAKE_LIGHT_SETTINGS
+      : claudeArtifactSettingsForRole(chatRoleOfSession(record.sessionId))
     if (fork?.throughEntryId && !resumesTranscript) {
       // Fork sources must pass the same account-history check as resumes.
       await claudeLaunchResumesTranscript({
@@ -282,14 +351,11 @@ export function claudeStructuredLaunchPart(
           ...discovery,
           ...(await claudeBotSessionOptions(basis, linked, delivered, flags)),
           ...(promptSuggestions ? { promptSuggestions } : {}),
-          extraArgs: {
-            // Before the user's Arguments for Claude, so their own --thinking-display wins.
-            ...thinkingDisplayArgs,
-            ...discovery.extraArgs,
-            ...CLAUDE_STRUCTURED_BASE_OPTIONS.extraArgs,
-            ...permission.extraArgs,
-            ...chromeArgs
-          },
+          ...(disallowedTools.length ? { disallowedTools } : {}),
+          ...(launchSettings && !Object.hasOwn(extraArgs, 'settings')
+            ? { settings: launchSettings }
+            : {}),
+          extraArgs,
           // Claude owns where a resumed conversation continues; the stored leaf is Orca's bookkeeping.
           ...(resumesTranscript
             ? { resume: providerSessionId }
@@ -320,6 +386,26 @@ export function claudeStructuredLaunchPart(
       cliRuntimeCommand: command
     }
   }
+}
+
+/** Claude reads only the last `--settings`, so a light chat's would drop the operator's own rules. A
+ *  configured command may be a wrapper that adds its own unseen, so any such command counts. */
+function operatorSettingsKept(
+  sessionId: string,
+  configuredProgram: string | undefined,
+  prefixArgs: readonly string[],
+  extraArgs: Readonly<Record<string, unknown>>
+): boolean {
+  const own =
+    !!configuredProgram ||
+    Object.hasOwn(extraArgs, 'settings') ||
+    prefixArgs.some((arg) => arg === '--settings' || arg.startsWith('--settings='))
+  if (own) {
+    console.warn(
+      `[hq-intake-light] Claude has its own command or --settings; chat ${sessionId} starts full`
+    )
+  }
+  return own
 }
 
 /** Until Claude writes the rewind's session, each launch forks it from the kept conversation. */
