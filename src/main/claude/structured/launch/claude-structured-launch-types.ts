@@ -21,6 +21,8 @@ export type ClaudeStructuredSdkOptions = Pick<
   | 'resume'
   | 'resumeSessionAt'
   | 'forkSession'
+  // Custom build (hq-plus-room-mcp): tool rules the chat's room hides.
+  | 'disallowedTools'
 > &
   ClaudePermissionOptions & { promptSuggestions?: boolean } & Awaited<
     ReturnType<typeof claudeBotSessionOptions>
