@@ -50,6 +50,7 @@ import { createHostSwitchHandoverHooks } from '../operations/structured-agent-se
 import { createHostDeliveryAfterCommit } from './structured-agent-session-delivery-after-commit'
 import { createStructuredAgentSessionPendingGoneRunRepairs } from './structured-agent-session-pending-gone-run-repair'
 import { withAutoEffort } from '../../auto-effort/native-chat-auto-effort'
+import { saveAutoEffortPick } from '../../auto-effort/save-auto-effort-pick'
 
 export type StructuredAgentSessionConversationDelivery = ReturnType<
   typeof createStructuredAgentSessionConversationDelivery
@@ -155,12 +156,19 @@ export function createStructuredAgentSessionConversationDelivery(input: {
     startFlights,
     deliveryOrder,
     // Custom build (chat-auto-effort): the effort a small model picked for this message.
-    autoEffortOptions: (sessionId, submission) =>
-      withAutoEffort(
+    autoEffortOptions: async (sessionId, submission) => {
+      const options = await withAutoEffort(
         submission,
         deps.store.getRecord(sessionId),
         sessions.get(sessionId)?.journal
-      ),
+      )
+      if (options !== submission.options) {
+        await saveAutoEffortPick(deps.store, sessionId, options, (message, details) =>
+          deps.logger.warn(message, details)
+        )
+      }
+      return options
+    },
     conversationFence: (id) => structuredAgentSessionConversationFence(deps.store, id),
     closeWhatTheUserClosed: (sessionId) => closeWhatTheUserClosed(deps, sessions, sessionId),
     turnContext: deps.turnContext,
