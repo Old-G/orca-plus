@@ -41,6 +41,7 @@ import { httpLinkDirectClickDestination } from '@/lib/browser/navigation/http-li
 import { isHtmlFilePath, localHtmlFileDestinations } from './local-html-file-destinations'
 import { openDetectedFolder } from './terminal-folder-open'
 import type { TerminalFileOpenDeps } from './terminal-file-open-deps'
+import { takeHqPlusFileOpen } from '../../../orca-plus/hq-plus/hq-plus-center-file'
 
 export function openDetectedFilePath(
   filePath: string,
@@ -293,7 +294,8 @@ export function openDetectedFilePath(
       return
     }
 
-    if (targetWorktreeId) {
+    // Custom build (hq-plus-center-file): with HQ+ on screen the file opens in its center, not in Code.
+    if (targetWorktreeId && !takeHqPlusFileOpen(targetWorktreeId, targetExecutionHostId)) {
       // Route by workspace shape and resolved host: folder keys are valid and worktree ids can repeat across hosts.
       activateAndRevealWorkspace(targetWorktreeId, {
         providesInitialSurface: true,
