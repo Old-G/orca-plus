@@ -110,10 +110,6 @@ export function slackRequestBellItem(
 }
 
 export function readHqSlackRequestRef(refId: string | null): HqSlackRequestRef | null {
-  // Why (T20): most refs are plain ids, read on every render; only an object can be a request.
-  if (!refId?.trimStart().startsWith('{')) {
-    return null
-  }
   try {
     const parsed: unknown = refId ? JSON.parse(refId) : null
     const id: unknown = parsed && typeof parsed === 'object' ? Reflect.get(parsed, 'id') : null
