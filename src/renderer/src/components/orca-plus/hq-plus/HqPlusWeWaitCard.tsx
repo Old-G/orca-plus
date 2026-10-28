@@ -12,7 +12,7 @@ import {
 } from '../../../../../shared/hq-waiting-tags'
 import { HqPlusText } from './HqPlusText'
 import { hqPlusSourceLabel } from './hq-plus-source-label'
-import type { HqPlusOtherWait, HqPlusQueueActions } from './hq-plus-queue-types'
+import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
 import { closeHqWaiting, updateHqWaitingDetail } from '../hq/use-hq-pulse'
 import { startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { hqReminderPrompt } from '../hq/hq-today'
