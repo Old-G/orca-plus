@@ -15,9 +15,7 @@ import { HqPlusText } from './HqPlusText'
 import { hqPlusClock } from './HqPlusChatCard'
 import { HqPlusChatName } from './HqPlusChatName'
 import { HqPlusLogCards } from './HqPlusLog'
-import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { ChatRow, Fold, Lines, Person, type HqPlusProjectCardContext } from './HqPlusProjectParts'
-import '../../../../../shared/hq-plus-views/hq-plus-feed.css'
 import './hq-plus-project-cards.css'
 
 /** Custom build (hq-card-v2): more chats than this fold under «+N more». */
@@ -91,7 +89,7 @@ export function HqPlusProjectCard({
       </article>
     )
   }
-  const newChatIn = card.unsorted ? null : ctx.newChat(card.slug)
+  const startChat = card.unsorted ? null : ctx.newChat(card.slug)
   const leave = card.unsorted ? null : ctx.openInOrca(card.slug)
   const room = card.unsorted ? null : ctx.roomName(card.slug)
   const openWaits = waitOpen || compactOpen
@@ -165,20 +163,17 @@ export function HqPlusProjectCard({
           ))}
         </>
       ) : null}
-      {shown.chats && (card.chats.length > 0 || newChatIn) ? (
+      {shown.chats && (card.chats.length > 0 || startChat) ? (
         <>
           <Fold
             label={`Chats · ${card.chats.length}`}
             open={null}
             extra={
               <>
-                {newChatIn ? (
-                  // Custom build (hq-plus-new-chat-menu): every agent and a terminal, as in Orca.
-                  <HqPlusNewChatMenu worktreeId={newChatIn} align="end">
-                    <button type="button" className="hqpc-fold">
-                      + New chat
-                    </button>
-                  </HqPlusNewChatMenu>
+                {startChat ? (
+                  <button type="button" className="hqpc-fold" onClick={startChat}>
+                    + New chat
+                  </button>
                 ) : null}
                 {leave ? (
                   <button
