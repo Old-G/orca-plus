@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (automations-chat-model) adds --surface; split when it next grows */
 import type { AutomationUpdateInput } from '../../shared/automations/automation-definition'
 import type { WorkspaceRunContext } from '../../shared/work-items/task-source-context'
 import type { CommandHandler } from '../dispatch/dispatch'
@@ -34,6 +35,7 @@ import {
 import { RuntimeClientError } from '../runtime/connection/types'
 import { resolveCurrentWorktreeSelector } from '../workspace-selection/workspace-selector'
 import { getExplicitTarget } from './automation-target-flags'
+import { surfacePatch } from './automation-surface-flag'
 import {
   getBaseBranchFlag,
   getEnabledFlag,
@@ -200,6 +202,7 @@ export const AUTOMATION_HANDLERS: Record<string, CommandHandler> = {
       missedRunGraceMinutes: getOptionalNonNegativeIntegerFlag(flags, 'missed-run-grace-minutes'),
       ...(on ? { on } : {}),
       ...(once ? { once } : {}),
+      ...surfacePatch(flags),
       ...schedule
     } satisfies AutomationUpdateParams
     await assertAutomationFieldsSupported(client, updates)
