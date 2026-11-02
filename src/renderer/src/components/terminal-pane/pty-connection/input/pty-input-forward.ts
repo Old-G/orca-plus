@@ -30,6 +30,7 @@ import { recordAdmittedTerminalUserInput } from '@/diagnostics/telemetry/telemet
 import { noteTerminalWebglAtlasTyping } from '@/lib/pane-manager/terminal-rendering/terminal-webgl-atlas-rebuild-interaction'
 import type { AgentStatusEntry } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import type { IDisposable } from '@xterm/xterm'
+import { noteHqPlusTerminalTyping } from '@/components/orca-plus/hq-plus/hq-plus-terminal-drafts'
 
 export type PtyInputForward = {
   terminalSelectionFitGuard: TerminalSelectionFitGuard | null
@@ -126,6 +127,10 @@ export function installPtyInputForward(session: PtyInputForwardSession): void {
     }
     if (!wasUserInput && !isPassiveTerminalInputReport(data)) {
       session.noteTerminalInputForPty(currentPtyId)
+    }
+    if (wasUserInput) {
+      // Custom build (hq-plus-terminal-drafts): HQ+ lists the words left unsent in an agent's input box.
+      noteHqPlusTerminalTyping(session.cacheKey, session.pane.terminal)
     }
     // Why xterm's provenance: its own focus reports reach onData too, and no person typed them.
     const inputKind = wasUserInput ? 'driving' : 'query-reply'
