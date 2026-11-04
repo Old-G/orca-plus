@@ -17,6 +17,7 @@ import { AccountCard, AccountCardTag } from '../account-card'
 import { AccountCardUsage, AccountUsageDetails } from '../account-card-usage'
 import { getObservedAccountUsage } from '../../../../../../shared/agent-usage/rate-limits/account-usage-observations'
 import { getObservedAccountPlan } from '@/lib/provider-accounts/observed-account-plans'
+import { Badge } from '../../../ui/badge'
 
 export function renderClaudeAccountRow(
   account: ClaudeRateLimitAccountsState['accounts'][number],
@@ -139,8 +140,20 @@ export function renderClaudeAccountRow(
       label={copy.identity}
       selecting={claudeAction === `select:${account.id}`}
       tags={
-        accountRuntimeView.runtime === 'wsl' ? (
-          <AccountCardTag tone="runtime">{copy.runtimeLabel}</AccountCardTag>
+        copy.accountKind || accountRuntimeView.runtime === 'wsl' ? (
+          <>
+            {copy.accountKind ? (
+              <Badge
+                variant={copy.accountKind === 'team' ? 'default' : 'secondary'}
+                className="h-4 shrink-0 rounded px-1.5 text-3xs font-medium leading-none"
+              >
+                {copy.accountKind === 'team' ? 'Team' : 'Personal'}
+              </Badge>
+            ) : null}
+            {accountRuntimeView.runtime === 'wsl' ? (
+              <AccountCardTag tone="runtime">{copy.runtimeLabel}</AccountCardTag>
+            ) : null}
+          </>
         ) : undefined
       }
       active={isActive}
