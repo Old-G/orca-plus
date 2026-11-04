@@ -33,6 +33,8 @@ import {
   formatClaudeMismatchedLogin,
   getClaudeAccountOrganizationLabel
 } from '@/lib/provider-accounts/claude-account-label'
+import { Badge } from '../../../ui/badge'
+import { claudeAccountKind } from './claude-account-kind'
 
 export function renderClaudeAccountRow(
   account: ClaudeRateLimitAccountsState['accounts'][number],
@@ -72,7 +74,12 @@ export function renderClaudeAccountRow(
   const accountRuntimeView = getProviderAccountRuntime(account)
   const pauseControl = accountRuntimeView.runtime === 'host' ? model.pausedAccounts : undefined
   const isPaused = pauseControl?.isPaused('claude', account.id) === true
-  const accountLabel = getManagedAccountPrimaryLabel(account)
+  // Custom build (claude-account-kind): an unnamed row reads «Personal» or the team's name with a
+  // Personal/Team badge and the email below; a name the user gave still leads.
+  const accountKind = claudeAccountKind(account)
+  const accountLabel = account.displayName
+    ? getManagedAccountPrimaryLabel(account)
+    : accountKind.title
   const clearRenameTarget = (): void =>
     setRenameTarget((current) =>
       current?.provider === 'claude' && current.id === account.id ? null : current
@@ -132,11 +139,15 @@ export function renderClaudeAccountRow(
   const mismatchedLoginLabel = account.mismatchedLogin
     ? formatClaudeMismatchedLogin(account.mismatchedLogin, t)
     : null
+  // Custom build (claude-account-kind): the title and badge already say which organization, so
+  // the email goes below instead.
+  const detailEmail = accountKind.kind ? account.email : namedEmail
+  const detailOrganization = accountKind.kind ? null : organization
   const subtitle = joinAccountDetails(
     mismatchedLoginLabel
       ? [
-          namedEmail,
-          organization,
+          detailEmail,
+          detailOrganization,
           t(
             'accounts.claude.signedInAsOther',
             'Signed in as {{value0}} instead. Sign in again to use this account',
@@ -145,11 +156,11 @@ export function renderClaudeAccountRow(
         ]
       : account.needsSignIn
         ? [
-            namedEmail,
-            organization,
+            detailEmail,
+            detailOrganization,
             t('accounts.claude.signInRequired', 'Sign in again to use this account')
           ]
-        : [namedEmail, organization, plan]
+        : [detailEmail, detailOrganization, plan]
   )
   const runtimeLabel = getClaudeAccountRuntimeLabel(account, accountRuntime.label)
   const identity = joinAccountDetails([
@@ -230,8 +241,20 @@ export function renderClaudeAccountRow(
       label={identity}
       selecting={claudeAction === `select:${account.id}`}
       tags={
-        accountRuntimeView.runtime === 'wsl' ? (
-          <AccountCardTag tone="runtime">{runtimeLabel}</AccountCardTag>
+        accountKind.kind || accountRuntimeView.runtime === 'wsl' ? (
+          <>
+            {accountKind.kind ? (
+              <Badge
+                variant={accountKind.kind === 'team' ? 'default' : 'secondary'}
+                className="h-4 shrink-0 rounded px-1.5 text-3xs font-medium leading-none"
+              >
+                {accountKind.kind === 'team' ? 'Team' : 'Personal'}
+              </Badge>
+            ) : null}
+            {accountRuntimeView.runtime === 'wsl' ? (
+              <AccountCardTag tone="runtime">{runtimeLabel}</AccountCardTag>
+            ) : null}
+          </>
         ) : undefined
       }
       active={isActive}
