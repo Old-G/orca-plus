@@ -26,6 +26,8 @@ import { AccountCard, AccountCardTag } from '../account-card'
 import { AccountRowActionButton } from '../provider-account-list'
 import { getObservedAccountPlan } from '@/lib/provider-accounts/observed-account-plans'
 import { getClaudeAccountOrganizationLabel } from '@/lib/provider-accounts/claude-account-label'
+import { Badge } from '../../../ui/badge'
+import { claudeAccountKind } from './claude-account-kind'
 
 export function renderClaudeAccountRow(
   account: ClaudeRateLimitAccountsState['accounts'][number],
@@ -56,7 +58,12 @@ export function renderClaudeAccountRow(
   const isReauthing = claudeAction === `reauth:${account.id}`
   const isBusy = claudeAction !== 'idle' || accountRuntimeUnavailable
   const accountRuntimeView = getProviderAccountRuntime(account)
-  const accountLabel = getManagedAccountPrimaryLabel(account)
+  // Custom build (claude-account-kind): an unnamed row reads «Personal» or the team's name with a
+  // Personal/Team badge and the email below; a name the user gave still leads.
+  const accountKind = claudeAccountKind(account)
+  const accountLabel = account.displayName
+    ? getManagedAccountPrimaryLabel(account)
+    : accountKind.title
   const plan = getObservedAccountPlan(claudeAccountPlans, account.id, accountRuntimeView)
   // A named row keeps its sign-in email visible, most of all when it needs signing in.
   const namedEmail = account.displayName ? account.email : null
@@ -78,14 +85,18 @@ export function renderClaudeAccountRow(
       accountRuntimeView
     )
 
+  // Custom build (claude-account-kind): the title and badge already say which organization, so
+  // the email goes below instead.
+  const detailEmail = accountKind.kind ? account.email : namedEmail
+  const detailOrganization = accountKind.kind ? null : organization
   const subtitle = joinAccountDetails(
     account.needsSignIn
       ? [
-          namedEmail,
-          organization,
+          detailEmail,
+          detailOrganization,
           t('accounts.claude.signInRequired', 'Sign in again to use this account')
         ]
-      : [organization, plan, namedEmail]
+      : [detailOrganization, plan, detailEmail]
   )
   const lastSignedInTitle = account.lastAuthenticatedAt
     ? t('accounts.lastSignedInTooltip', 'Last signed in: {{value0}}', {
@@ -98,9 +109,19 @@ export function renderClaudeAccountRow(
       key={account.id}
       title={accountLabel}
       tags={
-        <AccountCardTag tone="runtime">
-          {getClaudeAccountRuntimeLabel(account, accountRuntime.label)}
-        </AccountCardTag>
+        <>
+          {accountKind.kind ? (
+            <Badge
+              variant={accountKind.kind === 'team' ? 'default' : 'secondary'}
+              className="h-4 shrink-0 rounded px-1.5 text-3xs font-medium leading-none"
+            >
+              {accountKind.kind === 'team' ? 'Team' : 'Personal'}
+            </Badge>
+          ) : null}
+          <AccountCardTag tone="runtime">
+            {getClaudeAccountRuntimeLabel(account, accountRuntime.label)}
+          </AccountCardTag>
+        </>
       }
       active={isActive}
       detail={
