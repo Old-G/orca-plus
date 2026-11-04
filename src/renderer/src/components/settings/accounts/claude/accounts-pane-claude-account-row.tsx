@@ -29,6 +29,8 @@ import { AccountCardUsage, canOfferAccountReset } from '../account-card-usage'
 import { getObservedAccountUsage } from '../../../../../../shared/agent-usage/rate-limits/account-usage-observations'
 import { getObservedAccountPlan } from '@/lib/provider-accounts/observed-account-plans'
 import { getClaudeAccountOrganizationLabel } from '@/lib/provider-accounts/claude-account-label'
+import { Badge } from '../../../ui/badge'
+import { claudeAccountKind } from './claude-account-kind'
 
 export function renderClaudeAccountRow(
   account: ClaudeRateLimitAccountsState['accounts'][number],
@@ -68,7 +70,12 @@ export function renderClaudeAccountRow(
   const accountRuntimeView = getProviderAccountRuntime(account)
   const pauseControl = accountRuntimeView.runtime === 'host' ? model.pausedAccounts : undefined
   const isPaused = pauseControl?.isPaused('claude', account.id) === true
-  const accountLabel = getManagedAccountPrimaryLabel(account)
+  // Custom build (claude-account-kind): an unnamed row reads «Personal» or the team's name with a
+  // Personal/Team badge and the email below; a name the user gave still leads.
+  const accountKind = claudeAccountKind(account)
+  const accountLabel = account.displayName
+    ? getManagedAccountPrimaryLabel(account)
+    : accountKind.title
   const clearRenameTarget = (): void =>
     setRenameTarget((current) =>
       current?.provider === 'claude' && current.id === account.id ? null : current
@@ -125,14 +132,18 @@ export function renderClaudeAccountRow(
       accountRuntimeView
     )
 
+  // Custom build (claude-account-kind): the title and badge already say which organization, so
+  // the email goes below instead.
+  const detailEmail = accountKind.kind ? account.email : namedEmail
+  const detailOrganization = accountKind.kind ? null : organization
   const subtitle = joinAccountDetails(
     account.needsSignIn
       ? [
-          namedEmail,
-          organization,
+          detailEmail,
+          detailOrganization,
           t('accounts.claude.signInRequired', 'Sign in again to use this account')
         ]
-      : [organization, plan, namedEmail]
+      : [detailOrganization, plan, detailEmail]
   )
   const lastSignedInTitle = account.lastAuthenticatedAt
     ? t('accounts.lastSignedInTooltip', 'Last signed in: {{value0}}', {
@@ -183,9 +194,19 @@ export function renderClaudeAccountRow(
       }
       orderHandle={orderHandle}
       tags={
-        <AccountCardTag tone="runtime">
-          {getClaudeAccountRuntimeLabel(account, accountRuntime.label)}
-        </AccountCardTag>
+        <>
+          {accountKind.kind ? (
+            <Badge
+              variant={accountKind.kind === 'team' ? 'default' : 'secondary'}
+              className="h-4 shrink-0 rounded px-1.5 text-3xs font-medium leading-none"
+            >
+              {accountKind.kind === 'team' ? 'Team' : 'Personal'}
+            </Badge>
+          ) : null}
+          <AccountCardTag tone="runtime">
+            {getClaudeAccountRuntimeLabel(account, accountRuntime.label)}
+          </AccountCardTag>
+        </>
       }
       active={isActive}
       paused={isPaused}
