@@ -53,9 +53,10 @@ const ENTITY_AT = /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/iy
 
 // Streams just enough decoded characters to inspect the URL scheme without decoding full 1.5 MiB URLs.
 // Strips ASCII controls everywhere and leading spaces only, so workspace filenames with spaces stay valid.
+// Custom build: only a relative URL or http(s)/mailto passes, so vbscript:, data: and file: are refused too.
 export function isSafeUrlSlice(text: string, start: number, end: number): boolean {
   let scheme = ''
-  for (let i = start; i < end && scheme.length < 11;) {
+  for (let i = start; i < end;) {
     let ch = text[i]!
     if (text.charCodeAt(i) === 38 /* & */) {
       ENTITY_AT.lastIndex = i
@@ -74,12 +75,19 @@ export function isSafeUrlSlice(text: string, start: number, end: number): boolea
     if (code <= 31 || (!scheme && (code === 32 || (code >= 0xa0 && /\s/.test(ch))))) {
       continue
     }
+    if (scheme && ch === ':') {
+      return /^(?:https?|mailto)$/i.test(scheme)
+    }
+    // A character no scheme can hold before its ':' makes the URL relative.
+    if (!(scheme ? /^[a-z0-9+.-]$/i : /^[a-z]$/i).test(ch)) {
+      return true
+    }
     scheme += ch
   }
-  return !/^javascript:/i.test(scheme)
+  return true
 }
 
-/** The one scheme a link or image in untrusted markdown may not carry. */
+/** A link or image in untrusted markdown may be relative or use http(s)/mailto, nothing else. */
 export function isSafeUrl(value: string | null | undefined): boolean {
   const str = String(value ?? '')
   return isSafeUrlSlice(str, 0, str.length)
