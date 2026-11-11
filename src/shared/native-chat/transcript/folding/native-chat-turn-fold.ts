@@ -59,6 +59,8 @@ export type NativeChatTurnFoldRow = {
   quietMarker?: boolean
   /** A hook failed; it reports on the turn without ending it. */
   failedHook: boolean
+  /** Custom build: a Stop hook's send-back row; it reaches the agent but never draws, so the fold hides it. */
+  sendsBack: boolean
 }
 
 const rowFacts = new WeakMap<NativeChatMessage, NativeChatTurnFoldRow>()
@@ -167,7 +169,11 @@ function deriveTurnFoldRow(
       (block) => block.type === 'text' && block.presentation === NATIVE_CHAT_ADVISOR_PRESENTATION
     ),
     failedHook: message.blocks.some(isFailedHookBlock),
-    asks: hasNativeChatAskCall(message.blocks)
+    asks: hasNativeChatAskCall(message.blocks),
+    sendsBack: message.blocks.some(
+      (block) =>
+        block.type === 'text' && block.presentation === AGENT_SESSION_HOOK_SENT_BACK_PRESENTATION
+    )
   }
   const speaks =
     message.role === 'assistant' &&
@@ -315,6 +321,11 @@ export function nativeChatTurnFold({
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index]!
     const { turnKey } = row
+    // Stop-hook feedback still reaches the agent but never draws: the owner reads the reply, not the nudge.
+    if (row.sendsBack) {
+      foldedRows.add(index)
+      continue
+    }
     // User anchors, durable task/roster reports and turn explanations remain outside the fold.
     if (
       turnKey === undefined ||
