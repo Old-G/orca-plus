@@ -24,7 +24,6 @@ import { structuredCallerFor } from '../structured-sessions/creation/structured-
 import { createStructuredAgentSessionForWorktree } from '../structured-sessions/creation/structured-agent-session-create'
 import { supportedStructuredSeedOptions } from '../../../agent-session/installation/structured-agent-runtime-metadata'
 import { deliverTerminalAgentLaunchPrompt } from './agent-launch-terminal-prompt'
-import { agentLaunchClaudeSelection } from './agent-launch-claude-selection'
 import { AgentLaunchSessionAlreadyExistsError } from '../../../../../shared/agent-launch/contracts/agent-launch-session-already-exists'
 import { AGENT_SESSION_CREATE_MESSAGE_RUNTIME_CAPABILITY } from '../../../../../shared/agent-session/lifecycle/operations/agent-session-create-capabilities'
 import { createOrcaSessionId } from '../../../../../shared/agent-session/identity/orca-session-address'
@@ -126,32 +125,20 @@ export function agentLaunchSurfaceFactory(
         agent,
         narrowStructuredLaunchSeedOptions(options)
       )
-      // Custom build (chat-default-model): a launch no person made never takes the window's selection;
-      // upstream's model seeding from saved settings applies only where that rule does not.
-      const launched = agentLaunchClaudeSelection({
-        agent,
-        caller: context.caller,
-        named: supported,
-        launchOptions: options
-      })
       const seeded =
         chatOptions ??
-        (launched.replacesSavedSelection
-          ? Object.keys(launched.options).length > 0
-            ? launched.options
-            : undefined
-          : supported.model
-            ? supportedStructuredSeedOptions(
+        (supported.model
+          ? supportedStructuredSeedOptions(
+              agent,
+              structuredLaunchModelSeedOptions(
+                context.runtime.requireStore().getSettings(),
                 agent,
-                structuredLaunchModelSeedOptions(
-                  context.runtime.requireStore().getSettings(),
-                  agent,
-                  { ...supported, model: supported.model }
-                )
+                { ...supported, model: supported.model }
               )
-            : Object.keys(supported).length > 0
-              ? supported
-              : undefined)
+            )
+          : Object.keys(supported).length > 0
+            ? supported
+            : undefined)
       // A client that creates chats without starting them starts this one on its first message.
       const atRest =
         firstMessage !== undefined ||
