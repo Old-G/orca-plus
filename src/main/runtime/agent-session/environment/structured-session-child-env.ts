@@ -27,6 +27,8 @@ import { REMOTE_RUNTIME_SELECTOR_ENV_KEYS } from '../../../ipc/pty/host-env/inhe
 import { resolveStructuredWorkerIdentityForSession } from '../../orchestration/terminal-authority/structured-sessions/structured-worker-authority'
 import { LAYOUT_OWNER_ENV_KEYS } from '../../../../shared/workspace-layout/layout-owner-startup'
 import { outgoingGateChildEnv } from '../../../orca-plus/outgoing-approval/outgoing-gate-endpoint'
+import { chatRoleChildEnv } from '../../../orca-plus/chat-roles/chat-role-env'
+import { ORCA_CHAT_ROLE_ENV } from '../../../../shared/hq-chat-role'
 
 /** Substituted by the dark builds (config/dark-build-switches.cjs); undeclared elsewhere. */
 declare const ORCA_LAYOUT_OWNER: 'window' | 'main' | undefined
@@ -46,7 +48,9 @@ export const STRUCTURED_CHILD_ENV_TO_DELETE: readonly string[] = [
   // oxlint-disable-next-line unicorn/no-typeof-undefined -- undeclared outside dark builds; a bare read throws.
   ...(typeof ORCA_LAYOUT_OWNER !== 'undefined' && ORCA_LAYOUT_OWNER === 'main'
     ? LAYOUT_OWNER_ENV_KEYS
-    : [])
+    : []),
+  // Custom build (hq-chat-roles): a role is the chat's own, never inherited from the shell Orca ran in.
+  ORCA_CHAT_ROLE_ENV
 ]
 
 export type SealedStructuredSessionChild = {
@@ -110,7 +114,9 @@ function childIdentity(
     [ORCA_AGENT_SESSION_ID_ENV]: sessionId,
     [ORCA_STRUCTURED_SESSION_ENV]: '1',
     // Custom build (outgoing-approval): lets the gate hook reach this Orca from a pane-less chat.
-    ...outgoingGateChildEnv()
+    ...outgoingGateChildEnv(),
+    // Custom build (hq-chat-roles): the role the chat was launched with, for hooks.
+    ...chatRoleChildEnv(sessionId)
   }
   const env = { ...childEnv, ...named }
   return { env, commandEnv: { ...named, ...applyThisAppCli(env) } }
