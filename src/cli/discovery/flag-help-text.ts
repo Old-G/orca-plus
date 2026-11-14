@@ -33,6 +33,9 @@ export const FLAG_HELP_TEXT: Record<string, string> = {
     '--retry-request <id>  Reissue an earlier request by its ID; replays its result instead of repeating it',
   'retry-launch':
     '--retry-launch <operationId> Re-issue a lost agent launch with the operation ID from its error',
+  subscription:
+    '--subscription <id>   Claude subscription for the new chat, or base for the main sign-in',
+  role: '--role lead|sublead|worker|review  Role of the new chat in a lead’s work (chat only)',
   focus: '--focus                Reveal the created terminal session in Orca',
   headless:
     '--headless             On a server or SSH host, open the tab in its own headless browser',
