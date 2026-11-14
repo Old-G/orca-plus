@@ -13,7 +13,6 @@ import {
   getAgentSessionOptionCatalog,
   sessionOptionValueIsValid
 } from '../../../agent-session/options/agent-session-option-catalog'
-import { savedSelectionForNewChat } from '../claude-new-chat-model'
 import type {
   NativeChatSessionOptionSettingsMutation,
   PersistedNativeChatSessionOptions,
@@ -31,8 +30,7 @@ export function resolveNativeChatSessionOptionDefaults(
   agent: AgentType,
   modelOverride?: string
 ): Record<string, SessionOptionValue> | undefined {
-  // Custom build (chat-default-model): a saved Fable pick never seeds a new chat.
-  const entry = savedSelectionForNewChat(persisted)?.[agent]
+  const entry = persisted?.[agent]
   // Preserve CLI-configured defaults until the user explicitly selects a model that authorizes launch flags.
   const candidate = modelOverride ?? entry?.model
   const modelId = typeof candidate === 'string' && candidate.trim() ? candidate : undefined
