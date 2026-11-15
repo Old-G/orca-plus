@@ -31,7 +31,7 @@ export function useStructuredNativeChatPaneCommands({
     messages: readonly NativeChatMessage[]
     epoch: string | null
     /** Custom build (chat-continue-new): the chat's size and state, for «Continue in new chat». */
-    contextUsage?: { usedTokens: number } | null
+    contextUsage?: { usedTokens: number | null } | null
     isWorking?: boolean
   }
   ownerWorktreeId: string | null
@@ -83,7 +83,7 @@ export function useStructuredNativeChatPaneCommands({
     // A chat in a terminal pane already hands off through that pane's own menu row.
     handOffDisabled: handOff.preparing || handOff.dialog !== null,
     onHandOff: terminalPaneActions === undefined && handOff.available ? handOff.open : undefined,
-    onContinueNew: continueNew ? continueNew.start : undefined,
+    onContinueNew: continueNew ? () => void continueNew.start() : undefined,
     continueNewDisabled: continueNew?.starting === true,
     actions: terminalPaneActions,
     resolveOrcaSessionId,
