@@ -52,7 +52,6 @@ import {
 import { readClaudeSubscriptionSettings } from '../../../../claude-subscriptions/claude-subscription-settings-source'
 import { assignClaudeSubscriptionToSession } from '../../../../claude-subscriptions/claude-subscription-session-assignments'
 import { createKeepingChatRole } from './agent-launch-chat-role'
-import { noteLaunchBrief, textOfBlocks } from '../../../../native-chat/auto-effort/launch-briefs'
 
 /** `--subscription` for a Claude launch; an id this host has no subscription for is refused, not
  *  silently run on the base sign-in. */
@@ -132,10 +131,6 @@ export function agentLaunchSurfaceFactory(
         (withoutPrompt === true &&
           context.clientCapabilities?.includes(AGENT_SESSION_CREATE_MESSAGE_RUNTIME_CAPABILITY) ===
             true)
-      // Custom build (chat-auto-effort): only a person's window opens a chat with the person's own message.
-      if (firstMessage && !isPersonRpcCaller(context)) {
-        noteLaunchBrief(sessionId, firstMessage.body)
-      }
       // Custom build (hq-chat-roles): kept before the process starts; a refused create puts it back.
       const created = await createKeepingChatRole(
         () => context.runtime.pulseChats(),
@@ -177,18 +172,14 @@ export function agentLaunchSurfaceFactory(
             ...(firstMessage && isPersonRpcCaller(context)
               ? {
                   beforeFirstMessage: () =>
-                    expectCreatorToReadPromptSuggestions(requireInstalledHost(), {
-                      sessionId,
-                      agent
-                    })
+                    expectCreatorToReadPromptSuggestions(requireInstalledHost(), { sessionId, agent })
                 }
               : {}),
             ...(signal ? { signal } : {}),
             activate:
               !callerPresentsSurface &&
               (presentation === undefined || (presentation === 'focused' && movesHostWindow))
-          }),
-        firstMessage && textOfBlocks(firstMessage.body)
+          })
       )
       if (!created.ok) {
         // A caller-named session conflict must surface to that caller, never downgrade to terminal.
