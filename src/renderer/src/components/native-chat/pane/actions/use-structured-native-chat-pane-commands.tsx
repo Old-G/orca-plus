@@ -2,6 +2,9 @@ import { useCallback, useMemo } from 'react'
 import { isOrcaSessionId } from '../../../../../../shared/agent-session/identity/orca-session-address'
 import { resolveStructuredSessionOrcaSessionId } from '../../../../runtime/native-chat/orchestration/structured-session-orca-session-id'
 import type { NativeChatStructuredViewProps } from '../../native-chat-view-types'
+import { useNativeChatContinueNew } from './use-native-chat-continue-new'
+import type { NativeChatContinueNew } from '../../usage/native-chat-continue-new-context'
+import type { NativeChatFileLinkContext } from '../../links/actions/native-chat-file-link-context'
 import {
   runNativeChatTerminalPaneShortcut,
   type NativeChatPaneShortcut
@@ -14,17 +17,32 @@ import type { NativeChatComposerHandle } from '@/store/native-chat/mounted-compo
 /** A structured chat's own menu rows and split target, for its chat surface. */
 export function useStructuredNativeChatPaneCommands({
   pane,
+  canContinueNew,
   ownerWorktreeId,
   composerRef,
+  fileLinkContext,
   sessionContext,
   rewind
 }: {
   pane: Omit<NativeChatStructuredViewProps, 'mode'>
-  sessionContext: { messages: readonly NativeChatMessage[]; epoch: string | null }
+  /** Custom build (chat-continue-new): the chat can seed a new one (same host, saved epoch). */
+  canContinueNew: boolean
+  sessionContext: {
+    messages: readonly NativeChatMessage[]
+    epoch: string | null
+    /** Custom build (chat-continue-new): the chat's size and state, for «Continue in new chat». */
+    contextUsage?: { usedTokens: number | null } | null
+    isWorking?: boolean
+  }
   ownerWorktreeId: string | null
   composerRef: React.RefObject<NativeChatComposerHandle | null>
+  fileLinkContext: NativeChatFileLinkContext | null
   rewind?: NativeChatSurfaceMenu['rewind']
-}): { menu: NativeChatSurfaceMenu; onSplit: (shortcut: NativeChatPaneShortcut) => boolean } {
+}): {
+  menu: NativeChatSurfaceMenu
+  onSplit: (shortcut: NativeChatPaneShortcut) => boolean
+  continueNew: NativeChatContinueNew | null
+} {
   const { tabId, groupId, isVisible, sessionId, target } = pane
   const terminalPaneActions = pane.contextMenuActions
   const focusSource = useCallback(() => composerRef.current?.focus(), [composerRef])
@@ -50,8 +68,20 @@ export function useStructuredNativeChatPaneCommands({
     },
     [groupId, tabId, terminalPaneActions]
   )
+  // Custom build (chat-continue-new): set while this Claude chat is big and idle; the ring and menu offer it.
+  const continueNew = useNativeChatContinueNew({
+    pane,
+    directory: fileLinkContext,
+    messages: sessionContext.messages,
+    epoch: sessionContext.epoch,
+    usedTokens: sessionContext.contextUsage?.usedTokens ?? null,
+    isWorking: sessionContext.isWorking === true,
+    available: canContinueNew
+  })
   const menu: NativeChatSurfaceMenu = {
     rewind,
+    onContinueNew: continueNew ? () => void continueNew.start() : undefined,
+    continueNewDisabled: continueNew?.starting === true,
     actions: terminalPaneActions,
     resolveOrcaSessionId,
     showTerminalPaneActions: terminalPaneActions !== undefined,
@@ -62,7 +92,8 @@ export function useStructuredNativeChatPaneCommands({
             sessionId,
             worktreeId: ownerWorktreeId,
             agent: pane.agent,
-            ...sessionContext,
+            messages: sessionContext.messages,
+            epoch: sessionContext.epoch,
             focusSource
           }
         : undefined,
@@ -71,5 +102,5 @@ export function useStructuredNativeChatPaneCommands({
         ? { tabId, worktreeId: ownerWorktreeId, groupId, sessionId }
         : undefined
   }
-  return { menu, onSplit }
+  return { menu, onSplit, continueNew }
 }

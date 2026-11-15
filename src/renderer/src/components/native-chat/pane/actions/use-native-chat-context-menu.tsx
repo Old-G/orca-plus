@@ -38,6 +38,7 @@ import { NativeChatSelectionQuote } from '../../selection-quotes/NativeChatSelec
 import { NativeChatPaneMenuItems } from './NativeChatPaneMenuItems'
 import { NativeChatStructuredPaneMenuItems } from './NativeChatStructuredPaneMenuItems'
 import type { NativeChatComposerHandle } from '@/store/native-chat/mounted-composers/native-chat-composer-handle'
+import { NativeChatContinueNewMenuItem } from '../../usage/NativeChatContinueNew'
 import { AgentSessionContextCopyMenuItem } from '@/components/terminal-pane/clipboard/AgentSessionContextCopyMenuItem'
 import {
   noNativeChatContextMenuTarget,
@@ -75,6 +76,9 @@ export type UseNativeChatContextMenuArgs = {
   enabled?: boolean
   /** Bridge-only escape hatch; structured sessions have no terminal view. */
   onSwitchToTerminal?: () => void
+  /** Custom build (chat-continue-new): a big idle chat moves on to a fresh one. */
+  onContinueNew?: () => void
+  continueNewDisabled?: boolean
   actions: NativeChatContextMenuActions
   showTerminalPaneActions?: boolean
   splitShortcutLabels?: { right: string; down: string }
@@ -134,6 +138,8 @@ export function useNativeChatContextMenu({
   composerRef,
   enabled = true,
   onSwitchToTerminal,
+  onContinueNew,
+  continueNewDisabled,
   actions,
   showTerminalPaneActions = true,
   splitShortcutLabels,
@@ -172,7 +178,8 @@ export function useNativeChatContextMenu({
     Boolean(target.quoteText ?? target.link ?? target.codeText ?? target.messageText) ||
     (target.rewindItemId !== null && rewind !== undefined) ||
     target.slackPostedItemId !== null
-  const hasSessionItems = onFind !== undefined || showTerminalPaneActions
+  const hasSessionItems =
+    onFind !== undefined || onContinueNew !== undefined || showTerminalPaneActions
   const hasItems =
     hasEditItems || hasSessionItems || chatPane !== undefined || resolveOrcaSessionId !== undefined
 
@@ -292,6 +299,12 @@ export function useNativeChatContextMenu({
           {hasEditItems && hasSessionItems ? <DropdownMenuSeparator /> : null}
           {onFind ? <NativeChatFindMenuItem onSelect={() => onFind(state.returnFocusTo)} /> : null}
           {standaloneMenu.quickCommands}
+          {onContinueNew ? (
+            <NativeChatContinueNewMenuItem
+              disabled={continueNewDisabled}
+              onSelect={onContinueNew}
+            />
+          ) : null}
           {standaloneMenu.sessionItems}
           {showTerminalPaneActions ? (
             <>

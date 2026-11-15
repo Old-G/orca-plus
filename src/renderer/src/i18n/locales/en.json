@@ -25435,6 +25435,11 @@
         "movedProjectFile": "Can't open {{file}} here: {{project}} was moved to {{distro}}. Open the file from the project there.",
         "movedProjectUnavailable": "{{project}} was moved to {{distro}}, but Orca can't find it there."
       },
+      "continueNew": {
+        "action": "Continue in new chat",
+        "moved": "The chat moved on; it stays where it is.",
+        "note": "Idle {{idle}}. The next message here re-reads all {{tokens}} tokens from your limit."
+      },
       "contextUsage": {
         "label": "Context {{used}} of {{window}} tokens, {{percent}}% used",
         "percentLabel": "Context {{percent}}% used",
