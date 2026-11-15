@@ -9,6 +9,7 @@ import { NativeChatStructuredDockFooter } from './pane/dock/NativeChatStructured
 import { NativeChatOrcaStopContext } from './messages/notices/native-chat-orca-stop-context'
 import { useNativeChatHandOff } from './pane/actions/use-native-chat-hand-off'
 import { useNativeChatStructuredPaneNotices } from '@/components/native-chat/messages/notices/use-native-chat-structured-pane-notices'
+import { NativeChatContinueNewContext } from './usage/native-chat-continue-new-context'
 import { useState } from 'react'
 import { useStructuredChatLiveSession } from './session/structured/use-structured-chat-live-session'
 import { NativeChatStructuredPromptCard } from './prompts/NativeChatStructuredPromptCard'
@@ -140,6 +141,7 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
     sessionContext: controller,
     ownerWorktreeId,
     composerRef,
+    fileLinkContext,
     rewind: controller.rewind.surface
   })
   const prompt = useBotLinkPrompt(props.sessionId, controller.prompts)
@@ -174,7 +176,8 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
     composerReady: composerShown && install.slot.kind !== 'install',
     surfaceReady: !composerShown || install.slot.kind === 'install',
     conversationShown: viewState.kind === 'ready',
-    ...paneCommands
+    menu: paneCommands.menu,
+    onSplit: paneCommands.onSplit
   })
   const forks = useNativeChatPaneFork(props, controller, ownerWorktreeId)
   const transport = useNativeChatStructuredComposerTransport({
@@ -352,24 +355,26 @@ export function NativeChatStructuredSession(props: Omit<NativeChatStructuredView
                   focusComposer={focusComposer}
                   editAttachTo={{ terminalTabId: props.tabId, agent: props.agent, transport }}
                 />
-                <NativeChatStructuredDockFooter
-                  pane={props}
-                  paneKey={paneKey}
-                  composerRef={composerRef}
-                  composerShown={composerShown}
-                  botServerDown={botServerDown}
-                  hostOutage={hostOutage}
-                  install={install}
-                  agentLabel={agentLabel}
-                  setupFailedInCard={viewState.kind === 'ready' && bot.setupFailed}
-                  composerStopControls={bot.stopControls.composer}
-                  steerHead={
-                    bot.stopControls.stopping ? undefined : submits.queuedMessages.steerHead
-                  }
-                  transport={transport}
-                  notices={notices}
-                  messages={session.messages}
-                />
+                <NativeChatContinueNewContext.Provider value={paneCommands.continueNew}>
+                  <NativeChatStructuredDockFooter
+                    pane={props}
+                    paneKey={paneKey}
+                    composerRef={composerRef}
+                    composerShown={composerShown}
+                    botServerDown={botServerDown}
+                    hostOutage={hostOutage}
+                    install={install}
+                    agentLabel={agentLabel}
+                    setupFailedInCard={viewState.kind === 'ready' && bot.setupFailed}
+                    composerStopControls={bot.stopControls.composer}
+                    steerHead={
+                      bot.stopControls.stopping ? undefined : submits.queuedMessages.steerHead
+                    }
+                    transport={transport}
+                    notices={notices}
+                    messages={session.messages}
+                  />
+                </NativeChatContinueNewContext.Provider>
               </NativeChatUsageLimitActionsProvider>
             </NativeChatSubagentSheetLayer>
             {handOff.dialog}
