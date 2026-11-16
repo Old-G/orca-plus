@@ -49,6 +49,7 @@ function stubTriggerContext({
   }): AutomationTriggerRunContext {
   return {
     wakeGateDelayMs: 0,
+    isActive: () => true,
     inLane: (_id, operation) => operation(),
     describeRefusal: async () => null,
     dispatch: async () => {
@@ -127,6 +128,7 @@ describe('runOnceDue expiry without a deadline', () => {
         },
         advanceNextRun: async () => automation
       },
+      isActive: () => true,
       resolveTarget: () =>
         refusal
           ? { ok: false, error: refusal.error }
