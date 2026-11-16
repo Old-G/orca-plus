@@ -333,6 +333,7 @@ describe('runOnceDue expiry without a deadline', () => {
         },
         advanceNextRun: async () => automation
       },
+      isActive: () => true,
       resolveTarget: () =>
         refusal
           ? { ok: false, error: refusal.error }
