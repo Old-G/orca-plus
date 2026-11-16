@@ -289,6 +289,13 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
     this.readingsStore?.stop()
   }
 
+  /** Custom build (claude-background-pause): the inactive Claude accounts' readings without the
+   *  awaited key checks getState now does, for the background gate's synchronous evaluation. */
+  inactiveClaudeAccountsNow(): RateLimitState['inactiveClaudeAccounts'] {
+    this.pruneInactiveClaudeState()
+    return this.buildInactiveArray(this.inactiveClaudeCache, this.inactiveClaudeFetching)
+  }
+
   async getState(): Promise<RateLimitState> {
     return (await this.getStateForAccountStream()).rateLimits
   }
