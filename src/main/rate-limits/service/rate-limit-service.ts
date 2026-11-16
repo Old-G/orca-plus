@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { listInactiveUsage } from './inactive-account-readings'
 import type { ClaudeStatusLineRateLimits } from '../../../shared/agent-usage/rate-limits/claude-statusline-rate-limits'
 import type {
   AntigravityAccountUsage,
@@ -51,6 +52,14 @@ export class RateLimitService {
 
   addUsageViewer(): () => void {
     return this.parts.enablement.addViewer()
+  }
+
+  /** Custom build (claude-background-pause): the inactive Claude accounts' readings without the
+   *  awaited key checks getState now does, for the background gate's synchronous evaluation. */
+  inactiveClaudeAccountsNow(): RateLimitState['inactiveClaudeAccounts'] {
+    const { inactiveClaude } = this.parts
+    inactiveClaude.prune()
+    return listInactiveUsage(inactiveClaude.cache, inactiveClaude.fetching)
   }
 
   async getState(): Promise<RateLimitState> {
