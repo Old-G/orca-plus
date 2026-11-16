@@ -24,6 +24,8 @@ export async function runDueAutomations(input: {
   /** False once the service stops or restarts; nothing more starts. */
   isActive: () => boolean
   captureTarget: (listed: Automation) => Automation
+  /** Custom build (claude-background-pause): an enabled schedule whose time has not come yet. */
+  onNotDue?: (automation: Automation) => Promise<void>
 }): Promise<void> {
   const { ctx, now } = input
   const automations = ctx.store.listAutomations()
@@ -52,6 +54,9 @@ export async function runDueAutomations(input: {
     const retryFor = automation.once || due ? null : scheduledStartRetryDue(runs, now)
     const onceRetryDue = automation.once && onceStartRetryState(runs, now).kind === 'retry'
     if (!due && !onceRetryDue && retryFor === null) {
+      if (automation.enabled && !automation.once) {
+        await input.onNotDue?.(automation)
+      }
       continue
     }
     try {
