@@ -9,6 +9,7 @@ import type { RuntimeStore } from '../runtime/construction/runtime-store-contrac
 import { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { AgentStatusObservedPaneIdentities } from '../runtime/terminal/identity/agent-status-observed-pane-identity'
 import { skillPackageDownloadOrigins } from '../skills/runtime-transfer/skill-client-mediated-transfer'
+import { bindChatRoleLookupToRuntime } from '../orca-plus/chat-roles/chat-role-env'
 import type {
   RuntimeAccountsHostPort,
   RuntimeDesktopHostPorts,
@@ -111,6 +112,9 @@ export function createSharedOrcaRuntime(
 ): SharedRuntimeConstructionResult {
   const { deps, observedPaneIdentities } = buildSharedRuntimeConstructionDeps(options)
   const runtime = new OrcaRuntimeService(options.store, options.stats, deps)
+  // Custom build (hq-chat-roles): a native chat starts with ORCA_CHAT_ROLE from Orca+'s record of it,
+  // on the desktop and on a headless host alike.
+  bindChatRoleLookupToRuntime(runtime)
   return { runtime, observedPaneIdentities }
 }
 
