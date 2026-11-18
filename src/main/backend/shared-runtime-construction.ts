@@ -18,6 +18,7 @@ import { SkillCloudService } from '../skills/cloud/skill-cloud-package-service'
 import { isArtifactSharingEnabled } from '../../shared/artifacts/artifact-sharing-gate'
 import type { GlobalSettings } from '../../shared/settings/global-settings-types'
 import { skillPackageDownloadOrigins } from '../skills/runtime-transfer/skill-package-download-origins'
+import { bindChatRoleLookupToRuntime } from '../orca-plus/chat-roles/chat-role-env'
 import type {
   RuntimeAccountsHostPort,
   RuntimeDesktopHostPorts,
@@ -129,6 +130,9 @@ export function createSharedOrcaRuntime(
   if (options.ptyHost?.areFreshLocalPtysPersistent) {
     setFreshLocalPtysPersistentCheck(runtime, options.ptyHost.areFreshLocalPtysPersistent)
   }
+  // Custom build (hq-chat-roles): a native chat starts with ORCA_CHAT_ROLE from Orca+'s record of it,
+  // on the desktop and on a headless host alike.
+  bindChatRoleLookupToRuntime(runtime)
   return { runtime, observedPaneIdentities }
 }
 
