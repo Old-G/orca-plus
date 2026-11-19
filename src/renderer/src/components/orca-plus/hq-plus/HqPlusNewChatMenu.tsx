@@ -24,6 +24,8 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
 import { openChatInShownHq } from '../hq/hq-chat-open'
+import { showHqProjectIfHidden } from '../hq/hq-chat-actions'
+import { getRepoIdFromWorktreeId } from '../../../../../shared/worktree/id'
 import { agentPaneKeys, waitForNewAgentPane } from '../hq/hq-today-actions'
 
 /** New Terminal: in the project in Orca, where a terminal is seen. */
@@ -60,7 +62,7 @@ function HqPlusNewChatItems({
   const groupId = useAppStore((state) => state.activeGroupIdByWorktree[worktreeId]) ?? worktreeId
   const detectionTarget = useAgentDetectionTargetForWorktree(worktreeId)
   // Why: mounted only while the menu is open, so the agents are asked for only then.
-  const model = useNewTabAgentMenuRows(worktreeId, true, detectionTarget)
+  const model = useNewTabAgentMenuRows(worktreeId, true, detectionTarget, { wakeOnOpen: true })
   // Why: the chat is listed once its pane shows up; the panes before the launch are not it.
   const before = useRef<ReadonlySet<string>>(new Set())
   const openWhenListed = (tabId: string | null): void => {
@@ -80,6 +82,7 @@ function HqPlusNewChatItems({
     before.current = agentPaneKeys(worktreeId)
     const launched = launch(...args)
     if (launched !== false) {
+      showHqProjectIfHidden(getRepoIdFromWorktreeId(worktreeId))
       onPicked?.()
     }
     return launched
