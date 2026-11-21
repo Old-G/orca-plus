@@ -220,6 +220,9 @@ export function normalizeModelForPricing(model: string | null): string | null {
   if (normalized === 'gpt-6.1-sol' || normalized.startsWith('gpt-6.1-sol-')) {
     return 'gpt-6.1-sol'
   }
+  if (normalized === 'gpt-6.2-sol' || normalized.startsWith('gpt-6.2-sol-')) {
+    return 'gpt-6.2-sol'
+  }
   if (normalized === 'gpt-6-luna' || normalized.startsWith('gpt-6-luna-')) {
     return 'gpt-6-luna'
   }
