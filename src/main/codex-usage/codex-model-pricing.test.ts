@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeModelForPricing } from './codex-model-pricing'
+import { MODEL_PRICING, normalizeModelForPricing } from './codex-model-pricing'
 
 describe('normalizeModelForPricing', () => {
   it.each([
@@ -11,5 +11,14 @@ describe('normalizeModelForPricing', () => {
     ['gpt-5.1-codex-high', 'gpt-5.1-codex']
   ])('maps %s to %s', (model, expected) => {
     expect(normalizeModelForPricing(model)).toBe(expected)
+  })
+})
+
+describe('gpt-6.2-sol pricing', () => {
+  it('maps the model and its dated snapshots to its own rates', () => {
+    expect(normalizeModelForPricing('gpt-6.2-sol')).toBe('gpt-6.2-sol')
+    expect(normalizeModelForPricing('gpt-6.2-sol-2026-11-20')).toBe('gpt-6.2-sol')
+    expect(normalizeModelForPricing('gpt-6.1-sol')).toBe('gpt-6.1-sol')
+    expect(MODEL_PRICING['gpt-6.2-sol']).toEqual(MODEL_PRICING['gpt-6.1-sol'])
   })
 })
