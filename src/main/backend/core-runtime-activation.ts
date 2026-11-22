@@ -34,6 +34,7 @@ import {
   commitOrcadCandidateWithHealth,
   orcadCandidateUncommitted
 } from '../orcad/host-lifecycle/orcad-supervisor-channel'
+import { installOrcadOrcaPlusHost } from '../orcad/host-runtime/orcad-orca-plus-host'
 import { installOrcadConnectorHost } from '../orcad/orcad-orca-account'
 import {
   attachOrcadRuntimeServices,
@@ -227,6 +228,13 @@ export async function activateBackendRuntime(
   const { restoreOrcadHostAccountLaunchEnv } =
     await import('../orcad/account-launch/orcad-host-account-launch-env-store')
   restoreOrcadHostAccountLaunchEnv(runtime, runtimeUserDataPath)
+  // Custom build (hq-chat-roles, claude-background-pause): chat roles and the background gate here too.
+  installOrcadOrcaPlusHost(
+    runtime,
+    profileStore,
+    accountLaunch?.rateLimits ?? null,
+    registerCleanup
+  )
   featureReadiness.open('accounts')
   sessionSearch = await startOrcadHostSearchAndModels(profileStore, runtimeUserDataPath)
   featureReadiness.open('sessionSearch')
