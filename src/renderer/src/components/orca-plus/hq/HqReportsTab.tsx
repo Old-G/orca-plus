@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
 import { useNow } from '@/lib/window-activity/use-now'
 import { translate } from '@/i18n/i18n'
-import { formatShortTimeAgo } from '@/lib/time-format/short-time-ago'
+import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { hqWikiBody } from './hq-wiki-tree'
 import { onHqReportRequested, takeRequestedHqReport } from './hq-report-target'
 import { HqReportDecisions } from './HqReportDecisions'
@@ -29,6 +29,8 @@ export function folderLabel(folder: HqReportFolder): string {
       return translate('auto.hq.reports.updates', 'Updates')
     case 'daily':
       return translate('auto.hq.reports.daily', 'Day review')
+    case 'worktrees':
+      return translate('auto.hq.reports.worktrees', 'Worktrees')
   }
 }
 
