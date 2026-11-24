@@ -231,7 +231,7 @@ const hqSkillsResource = {
 const orcaPlusWorktreeSweepResource = {
   from: 'scripts',
   to: 'orca-plus',
-  filter: ['orca-plus-worktree-sweep*.mjs', 'orca-plus-rollback-copies.mjs', '!*.test.mjs']
+  filter: ['orca-plus-worktree-sweep*.mjs', '!*.test.mjs']
 }
 // SSH hosts share the browser relay. Only Windows launches the other WSL helpers.
 const browserRelayResource = {
@@ -523,7 +523,6 @@ module.exports = {
     'out/main/agent-identity-worker-entry.js',
     'out/main/imessage-worker-entry.js',
     'out/main/bots-db-worker-entry.js',
-    'out/main/pulse-read-worker-entry.js',
     'out/main/orchestration-reader-entry.js',
     'out/main/session-search-worker-entry.js',
     'out/main/journal-sql-worker-entry.js',
@@ -1055,8 +1054,7 @@ module.exports = {
     icon: orcaPlusPackaging ? 'resources/orca-plus/icon.icns' : 'resources/build/icon.icns',
     entitlements: 'resources/build/entitlements.mac.plist',
     entitlementsInherit: 'resources/build/entitlements.mac.plist',
-    // Custom build (orca-plus-ship): the default signer runs codesign once per file, 4.5 minutes for this app.
-    ...(isMacRelease || orcaPlusPackaging
+    ...(isMacRelease
       ? { sign: resolve(__dirname, './scripts/desktop-distribution/macos/sign-mac-app.mjs') }
       : {}),
     signIgnore: [
@@ -1155,9 +1153,7 @@ module.exports = {
   // silently downgrading to ad-hoc artifacts that look shippable in CI logs.
   forceCodeSigning: isMacRelease,
   dmg: {
-    artifactName: orcaPlusPackaging
-      ? 'orca-plus-macos-${arch}.${ext}'
-      : 'orca-macos-${arch}.${ext}',
+    artifactName: orcaPlusPackaging ? 'orca-plus-macos-${arch}.${ext}' : 'orca-macos-${arch}.${ext}',
     // LZFSE (macOS 10.11+, app requires 13.4+) is smaller and faster to mount than UDZO.
     format: 'ULFO',
     // The 1x size sets the Finder window frame; its last 28pt allow for the title bar.
