@@ -36,9 +36,10 @@ const REFUSALS: [string, string, string][] = [
     `This is a saved Google sign-in, not a client file. Don't share it; Orca signs you in itself. ${STEPS}`
   ],
   [
+    // Custom build (google-mcp): a Web app client is accepted when complete; an empty one is refused in English only.
     '{"web":{}}',
     'googleClientFileWebClient',
-    `This is a Web app client. Choose a Desktop app client. ${STEPS}`
+    'This Web app client file is missing its client id or secret. Download it again.'
   ],
   ['{}', 'googleClientFileNotOAuth', `This isn't a Google OAuth client file. ${STEPS}`],
   [
