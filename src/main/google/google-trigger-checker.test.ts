@@ -26,10 +26,7 @@ function calendarApi(email: string): GoogleApi {
     send: async () => {
       throw new Error('no writes')
     },
-    bytes: async () => new Uint8Array(),
-    tool: async () => {
-      throw new Error('no MCP')
-    }
+    bytes: async () => new Uint8Array()
   }
 }
 
