@@ -8,6 +8,8 @@ import {
   GOOGLE_CREDENTIALS_PAGE,
   type GoogleClientConfig
 } from '../../shared/google/google-client-config'
+// Custom build (google-mcp)
+import { googleWebClientFile, parseGoogleWebClient } from './google-web-client'
 
 // Sent beside each refusal, so its English reads whole; readers put in their own steps.
 const DESKTOP_CLIENT_STEPS = hostCopyEnglish('desktopClientSteps', {
@@ -26,7 +28,14 @@ const InstalledClient = lazyZodSchema(() =>
 )
 
 export type ParsedGoogleClient =
-  | { ok: true; clientId: string; clientSecret: string; projectId?: string }
+  | {
+      ok: true
+      clientId: string
+      clientSecret: string
+      projectId?: string
+      // Custom build (google-mcp): a Web app client's one return address.
+      redirectUri?: string
+    }
   /** `message` is the English; `messageCode` and `messageParams` let a client show it in its own language. */
   | { ok: false; message: string; messageCode: HostCopyCode; messageParams: Record<string, string> }
 
@@ -69,8 +78,17 @@ export function parseGoogleClientFile(text: string): ParsedGoogleClient {
   if (type === 'authorized_user' || 'refresh_token' in json || 'access_token' in json) {
     return refuse('googleClientFileSavedSignIn')
   }
+  // Custom build (google-mcp): a Web app client marked for an AI-powered agent signs in too.
   if ('web' in json) {
-    return refuse('googleClientFileWebClient')
+    const web = parseGoogleWebClient(json.web)
+    // The refusals of a Web client are English-only; the code is the nearest localized one.
+    return web.ok
+      ? web
+      : {
+          ...web,
+          messageCode: 'googleClientFileWebClient',
+          messageParams: { steps: DESKTOP_CLIENT_STEPS }
+        }
   }
   if (!('installed' in json)) {
     return refuse('googleClientFileNotOAuth')
@@ -87,8 +105,12 @@ export function parseGoogleClientFile(text: string): ParsedGoogleClient {
 
 /** The client as Google's own Desktop app file, for a teammate to import. */
 export function googleClientFile(
-  config: Pick<GoogleClientConfig, 'clientId' | 'clientSecret' | 'projectId'>
+  config: Pick<GoogleClientConfig, 'clientId' | 'clientSecret' | 'projectId' | 'redirectUri'>
 ): string {
+  // Custom build (google-mcp)
+  if (config.redirectUri) {
+    return googleWebClientFile({ ...config, redirectUri: config.redirectUri })
+  }
   return `${JSON.stringify(
     {
       installed: {
