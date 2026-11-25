@@ -36,7 +36,9 @@ const ONE_SHOT_UI_STAMPS = [
   '_inlineAgentsDefaultedForAllUsers',
   '_expandedWorktreeCardPropertiesDefaulted',
   '_jiraIssueWorktreeCardPropertyDefaulted',
-  '_hostWorktreeCardPropertyDefaulted'
+  '_hostWorktreeCardPropertyDefaulted',
+  // Custom build (stable-sidebar-order).
+  '_orcaPlusStableSortMigrated'
 ] as const satisfies readonly (keyof PersistedState['ui'])[]
 
 /** The retired Appearance setting seeds chrome only without an explicit preference. */
@@ -99,6 +101,10 @@ export function normalizeLoadedUiState(
     repairReorderedDefaultStatuses: ui?._workspaceStatusesReorderedDefaultRepaired !== true,
     migrateLegacyDefaultStatusVisuals: ui?._workspaceStatusesDefaultVisualsMigrated !== true
   })
+  // Custom build (stable-sidebar-order, owner 25.11): Orca+ moves an activity sort (Smart, Recent) to
+  // Manual once, so a workspace keeps its place and a new one lands on top; a later pick in the menu stays.
+  const stableSort = ui?._orcaPlusStableSortMigrated !== true
+  const sort = normalizeSortBy(ui?.sortBy)
   const migratedCardProps = migrateLoadedWorktreeCardProperties(parsed, loadedCompactWorktreeCards)
   const rightSidebarExplorerView = normalizeRightSidebarExplorerView(
     ui?.rightSidebarExplorerView,
@@ -149,7 +155,13 @@ export function normalizeLoadedUiState(
     setupGuideBrowserMilestoneLegacyComplete: ui?.setupGuideBrowserMilestoneLegacyComplete === true,
     // Persist pending notices before windows exist so a crash cannot discard them.
     osc52ClipboardDefaultOnNoticePending: osc52ClipboardNoticePending,
-    sortBy: migratesRecentSort ? ('smart' as const) : normalizeSortBy(ui?.sortBy),
+    sortBy:
+      stableSort && (migratesRecentSort || sort === 'smart' || sort === 'recent')
+        ? ('manual' as const)
+        : migratesRecentSort
+          ? ('smart' as const)
+          : sort,
+    _orcaPlusStableSortMigrated: true,
     agentsReadFilter:
       ui?._agentsReadFilterDefaultedToUnread === true
         ? normalizeThreadReadFilter(ui?.agentsReadFilter)
