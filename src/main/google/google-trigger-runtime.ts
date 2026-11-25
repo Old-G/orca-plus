@@ -4,8 +4,13 @@ import type { AutomationService } from '../automations/automation-service'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { GoogleTriggerChecker } from './google-trigger-checker'
+// Custom build (google-disconnect-forget)
+import { GOOGLE_RUN_EVENT_KEEP_MS } from '../persistence/scheduling-automations/automation-run-google-forget'
+import { onGoogleAccountRemoved } from './google-account-forget'
 
 const TICK_MS = 60_000
+// Custom build (google-disconnect-forget): how often run history drops Google words past 30 days.
+const RUN_HISTORY_SWEEP_MS = 60 * 60_000
 
 function hasEnabledGoogleRule(store: Pick<Store, 'listAutomations' | 'getBots'>): boolean {
   const bots = store.getBots()
@@ -23,7 +28,7 @@ function hasEnabledGoogleRule(store: Pick<Store, 'listAutomations' | 'getBots'>)
 
 export function bindGoogleTriggersToAutomations(
   service: Pick<AutomationService, 'onTick' | 'stop'>,
-  store: Pick<Store, 'listAutomations' | 'getBots'>,
+  store: Pick<Store, 'listAutomations' | 'getBots' | 'forgetAutomationRunGoogleEvents'>,
   runtime: Pick<OrcaRuntimeService, 'runAutomationForEvent'>
 ): void {
   let checker: GoogleTriggerChecker | null = null
@@ -83,12 +88,33 @@ export function bindGoogleTriggersToAutomations(
     }
     return loading
   }
+  // Custom build (google-disconnect-forget): a disconnected account's meetings, timers and run
+  // history go at once; every account's Gmail and Calendar words leave run history after 30 days.
+  const stopForgetting = onGoogleAccountRemoved((email) => {
+    // A checker not loaded yet holds nothing in memory; the caller forgets the saved state.
+    checker?.forgetAccount(email)
+    store.forgetAutomationRunGoogleEvents({ account: email })
+  })
+  let sweptAt = -Infinity
+  const sweepRunHistory = () => {
+    const now = Date.now()
+    if (now - sweptAt < RUN_HISTORY_SWEEP_MS) {
+      return
+    }
+    sweptAt = now
+    try {
+      store.forgetAutomationRunGoogleEvents({ before: now - GOOGLE_RUN_EVENT_KEEP_MS })
+    } catch (error) {
+      console.warn('[google] could not drop old Google events from run history', error)
+    }
+  }
   const lookAround = service.onTick
   service.onTick = () => {
     lookAround?.()
     if (stopped) {
       return
     }
+    sweepRunHistory()
     if (checker) {
       void checker.tick()
       return
@@ -120,6 +146,7 @@ export function bindGoogleTriggersToAutomations(
   const stop = service.stop.bind(service)
   service.stop = () => {
     stopped = true
+    stopForgetting()
     checker?.stop()
     stop()
   }
