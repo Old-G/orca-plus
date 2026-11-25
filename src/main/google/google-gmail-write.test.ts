@@ -30,7 +30,10 @@ function fakeGmail(labels: { id: string; name: string; type: string }[]) {
       labels.push(label)
       return readOrThrow(read(label))
     },
-    bytes: async () => new Uint8Array()
+    bytes: async () => new Uint8Array(),
+    tool: async () => {
+      throw new Error('Unexpected Google MCP call')
+    }
   }
   return { api, writes }
 }
