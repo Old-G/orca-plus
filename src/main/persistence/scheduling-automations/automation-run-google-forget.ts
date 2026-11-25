@@ -5,10 +5,12 @@
 import { isFinalAutomationRunStatus } from '../../../shared/automations/history/automation-run'
 import type { AutomationRun } from '../../../shared/automations/history/automation-run'
 import type { AutomationRunOperations } from './automation-run-operations'
+import { computeUpdatedRunsDelta } from '../loading-store/automation-state/automation-runs-change-tracker'
 
 export const GOOGLE_RUN_EVENT_KEEP_MS = 30 * 24 * 60 * 60 * 1000
 
-export type GoogleRunForget = { account: string } | { before: number }
+/** `occurredBefore` keeps the runs of events after it: the same address connected again. */
+export type GoogleRunForget = { account: string; occurredBefore?: number } | { before: number }
 
 // Who did it and where go; that a Gmail or Calendar event did it stays.
 const sourceOnly = ({ triggeredBy }: AutomationRun): Pick<AutomationRun, 'triggeredBy'> =>
@@ -53,33 +55,47 @@ function quietedRun(run: AutomationRun): AutomationRun {
 
 /** Forgets what Google gave the matching runs; returns how many changed. */
 export function forgetAutomationRunGoogleEvents(
-  operations: Pick<AutomationRunOperations, 'state' | 'flush' | 'recordAutomationRunsMutation'>,
+  operations: Pick<AutomationRunOperations, 'state' | 'flush' | 'recordAutomationRunsDelta'>,
   forget: GoogleRunForget
 ): number {
   let changed = 0
-  const runs = (operations.state.automationRuns ?? []).map((run) => {
+  const updated: AutomationRun[] = []
+  const prev = operations.state.automationRuns
+  const runs = (prev ?? []).map((run) => {
     const google = run.event?.google
     if (!run.event || !google) {
       return run
     }
     const final = isFinalAutomationRunStatus(run.status)
     if ('account' in forget) {
-      if (google.account.toLowerCase() !== forget.account.toLowerCase()) {
+      if (
+        google.account.toLowerCase() !== forget.account.toLowerCase() ||
+        (forget.occurredBefore !== undefined && run.event.occurredAt >= forget.occurredBefore)
+      ) {
+        return run
+      }
+      const next = final ? forgottenRun(run) : quietedRun(run)
+      // Why compare: an unfinished run quieted before stays as it is, so asking again writes nothing.
+      if (JSON.stringify(next) === JSON.stringify(run)) {
         return run
       }
       changed += 1
-      return final ? forgottenRun(run) : quietedRun(run)
+      updated.push(next)
+      return next
     }
     if (!final || run.event.occurredAt >= forget.before) {
       return run
     }
     changed += 1
-    return forgottenRun(run)
+    const next = forgottenRun(run)
+    updated.push(next)
+    return next
   })
   if (changed > 0) {
     // A new array, so identity-keyed list projections see the change.
     operations.state.automationRuns = runs
-    operations.recordAutomationRunsMutation?.(runs)
+    // Why: upstream persists run changes as deltas (d8c5a911b29); these are in-place updates by id.
+    operations.recordAutomationRunsDelta?.(computeUpdatedRunsDelta(updated), prev, runs)
     operations.flush()
   }
   return changed
