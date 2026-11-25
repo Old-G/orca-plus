@@ -15,6 +15,8 @@ it("returns the created doc after parsing Drive's partial response", async () =>
     get: unexpected,
     find: unexpected,
     bytes: unexpected,
+    // Custom build (google-mcp): GoogleApi also carries the MCP tool call.
+    tool: unexpected,
     send: async (_service, request, read) => {
       const fields = new URL(request.url).searchParams.get('fields')?.split(',') ?? []
       const body = Object.fromEntries(Object.entries(file).filter(([key]) => fields.includes(key)))
