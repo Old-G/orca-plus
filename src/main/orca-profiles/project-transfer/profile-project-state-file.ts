@@ -124,6 +124,7 @@ function parseProfileState(rawJson: string | undefined): PersistedState {
 
 export function normalizeProfileProjectState(parsed: Partial<PersistedState>): PersistedState {
   const defaults = getDefaultPersistedState(homedir())
+  const { _orcaPlusStableSortMigrated: _freshOnly, ...uiDefaults } = defaults.ui
   const {
     uiLanguagePortugueseMigrationApplied: _migrationApplied,
     nestedWorkerMaxDepthDefaultedToFour: _depthMigrated,
@@ -173,8 +174,11 @@ export function normalizeProfileProjectState(parsed: Partial<PersistedState>): P
     settings: (isRecord(parsed.settings)
       ? { ...settingsDefaults, ...cohortSeeds, ...parsed.settings }
       : { ...settingsDefaults, ...cohortSeeds }) as PersistedState['settings'],
+    // Why: the defaults mark Orca+'s stable-sort migration as done for fresh
+    // installs; a moved project's other profile is not fresh, so it must not
+    // inherit that flag or its own one-time move to Manual would be skipped.
     ui: {
-      ...defaults.ui,
+      ...uiDefaults,
       ...(telemetryOnly ? NEW_PROFILE_UI_SEEDS : recordOrEmpty(parsed.ui))
     },
     githubCache: isRecord(parsed.githubCache)
