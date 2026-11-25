@@ -3,7 +3,7 @@ import { isGoogleTrigger } from '../../shared/automation-google-triggers'
 import type { AutomationService } from '../automations/automation-service'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import type { GoogleTriggerChecker } from './google-trigger-checker'
+import type { RetirableGoogleTriggerChecker } from './google-trigger-retire'
 // Custom build (google-disconnect-forget)
 import { GOOGLE_RUN_EVENT_KEEP_MS } from '../persistence/scheduling-automations/automation-run-google-forget'
 import { onGoogleAccountRemoved } from './google-account-forget'
@@ -31,29 +31,30 @@ export function bindGoogleTriggersToAutomations(
   store: Pick<Store, 'listAutomations' | 'getBots' | 'forgetAutomationRunGoogleEvents'>,
   runtime: Pick<OrcaRuntimeService, 'runAutomationForEvent'>
 ): void {
-  let checker: GoogleTriggerChecker | null = null
-  let loading: Promise<GoogleTriggerChecker> | null = null
+  let checker: RetirableGoogleTriggerChecker | null = null
+  let loading: Promise<RetirableGoogleTriggerChecker> | null = null
   let stopped = false
   let reconciledIdleState = false
-  const loadChecker = (): Promise<GoogleTriggerChecker> => {
+  const loadChecker = (): Promise<RetirableGoogleTriggerChecker> => {
     if (checker) {
       return Promise.resolve(checker)
     }
     if (!loading) {
       const pending = Promise.all([
-        import('./google-trigger-checker'),
+        import('./google-trigger-retire'),
         import('./google-api-client'),
         import('./google-credential-store'),
         import('./google-trigger-state')
       ])
         .then(
           ([
-            { GoogleTriggerChecker },
+            { retirableGoogleTriggerChecker },
             { googleApi },
             { listGoogleAccounts, readGoogleDefaultAccount },
             { readGoogleTriggerState, writeGoogleTriggerState }
           ]) => {
-            const instance = new GoogleTriggerChecker({
+            // Custom build (google-disconnect-forget): retirable, so a disconnect drops the checker's memory.
+            const instance = retirableGoogleTriggerChecker({
               automations: () => store.listAutomations(),
               bots: () => store.getBots(),
               accounts: async () =>
@@ -88,11 +89,12 @@ export function bindGoogleTriggersToAutomations(
     }
     return loading
   }
-  // Custom build (google-disconnect-forget): a disconnected account's meetings, timers and run
-  // history go at once; every account's Gmail and Calendar words leave run history after 30 days.
+  // Custom build (google-disconnect-forget): a disconnected account's meetings, timers, in-flight
+  // checks and run history go at once; every account's Gmail and Calendar words leave run history
+  // after 30 days.
   const stopForgetting = onGoogleAccountRemoved((email) => {
     // A checker not loaded yet holds nothing in memory; the caller forgets the saved state.
-    checker?.forgetAccount(email)
+    checker?.retire()
     store.forgetAutomationRunGoogleEvents({ account: email })
   })
   let sweptAt = -Infinity
