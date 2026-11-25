@@ -20,6 +20,8 @@ import type { Tab } from '../../../../shared/workspace-layout/tab-groups/tab-typ
 
 function resetKeyedTestStore() {
   useAppStore.setState({
+    // Custom build defaults to Manual, which settles sortEpoch in a second write; these counts are for the timed sort.
+    sortBy: 'recent',
     activeWorktreeId: 'wt-active',
     sortEpoch: 1,
     settings: null,
