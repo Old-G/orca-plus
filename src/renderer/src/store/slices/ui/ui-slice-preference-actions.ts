@@ -64,7 +64,7 @@ export function createUiPreferenceActions(set: AppStoreSet, get: AppStoreGet): P
 
     ...createGroupPreferenceActions(set, get),
 
-    sortBy: 'recent',
+    sortBy: 'manual',
     setSortBy: (s) => set({ sortBy: s }),
 
     // Why: bare set — persists only via the debounced window.api.ui.set writer in App.tsx, not on its own.
