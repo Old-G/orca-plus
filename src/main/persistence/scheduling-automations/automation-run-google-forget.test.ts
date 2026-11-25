@@ -66,7 +66,7 @@ function operations(runs: AutomationRun[]) {
   return {
     state: { automationRuns: runs } as unknown as PersistedState,
     flush: vi.fn(),
-    recordAutomationRunsMutation: vi.fn()
+    recordAutomationRunsDelta: vi.fn()
   }
 }
 
@@ -103,7 +103,7 @@ describe('forgetAutomationRunGoogleEvents', () => {
 
     expect(other.event?.text).toContain('Invoice')
     expect(slack.event?.text).toContain('Invoice')
-    expect(ops.recordAutomationRunsMutation).toHaveBeenCalledTimes(1)
+    expect(ops.recordAutomationRunsDelta).toHaveBeenCalledTimes(1)
     expect(ops.flush).toHaveBeenCalledTimes(1)
   })
 
@@ -122,6 +122,39 @@ describe('forgetAutomationRunGoogleEvents', () => {
     expect(recent.event?.text).toContain('Invoice')
     expect(oldLive.event?.text).toContain('Invoice')
     expect(oldSlack.event?.text).toContain('Invoice')
+  })
+
+  it('forgets a run that settles after the disconnect and keeps the runs of the address back again', () => {
+    const forget = { account: 'ann@acme.example', occurredBefore: NOW }
+    const ops = operations([
+      run('live', 'dispatched', 'ann@acme.example', NOW - 60_000),
+      run('back', 'completed', 'ann@acme.example', NOW + 60_000)
+    ])
+    expect(forgetAutomationRunGoogleEvents(ops, forget)).toBe(1)
+    // Asked again while it still runs: nothing is written.
+    expect(forgetAutomationRunGoogleEvents(ops, forget)).toBe(0)
+    expect(ops.flush).toHaveBeenCalledTimes(1)
+
+    // It finishes with the mail in its output; the next ask drops the event and the output.
+    const [live, back] = ops.state.automationRuns ?? []
+    ops.state.automationRuns = [
+      {
+        ...live,
+        status: 'completed',
+        outputSnapshot: {
+          format: 'plain_text',
+          content: 'Paid the Invoice',
+          capturedAt: NOW,
+          truncated: false
+        }
+      },
+      back
+    ]
+    expect(forgetAutomationRunGoogleEvents(ops, forget)).toBe(1)
+    const [done, kept] = ops.state.automationRuns ?? []
+    expect(done.event).toBeUndefined()
+    expect(words(done)).not.toContain('Invoice')
+    expect(kept.event?.text).toContain('Invoice')
   })
 
   it('writes nothing when no run matches', () => {
