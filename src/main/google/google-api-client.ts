@@ -21,11 +21,16 @@ const REQUEST_TIMEOUT_MS = 20_000
 export class GoogleToolError extends Error {
   /** Google's HTTP status, when Google answered; a checker backs off on 429. */
   readonly status?: number
-  constructor(message: string, status?: number) {
+  // Custom build (google-mcp): the account's project has the service's MCP server turned off.
+  readonly mcpOff?: true
+  constructor(message: string, status?: number, mcpOff?: true) {
     super(message)
     this.name = 'GoogleToolError'
     if (status !== undefined) {
       this.status = status
+    }
+    if (mcpOff) {
+      this.mcpOff = true
     }
   }
 }
@@ -100,8 +105,8 @@ export type GoogleApi = {
   /** A file's bytes, refused with a sentence once they pass `maxBytes`. */
   bytes: (service: GoogleService, url: string, maxBytes?: number) => Promise<Uint8Array>
   // Custom build (google-mcp): one tool of Google's MCP server for the service; `read` gets the
-  // tool's structured answer.
-  tool: <T>(
+  // tool's structured answer. Optional, so upstream's GoogleApi test fakes need no stub.
+  tool?: <T>(
     service: GoogleMcpService,
     name: string,
     args: Record<string, unknown>,
@@ -255,7 +260,7 @@ export async function googleApi(
       callGoogleMcpTool(
         call,
         (failure) => {
-          throw new GoogleToolError(failure.message, failure.status)
+          throw new GoogleToolError(failure.message, failure.status, failure.mcpOff)
         },
         { service, tool: name, arguments: args, read, ...(projectId ? { projectId } : {}) }
       )
