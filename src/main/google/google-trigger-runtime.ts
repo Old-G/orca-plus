@@ -11,6 +11,10 @@ import { onGoogleAccountRemoved } from './google-account-forget'
 const TICK_MS = 60_000
 // Custom build (google-disconnect-forget): how often run history drops Google words past 30 days.
 const RUN_HISTORY_SWEEP_MS = 60 * 60_000
+// How long a disconnected account's runs are scrubbed again each tick: a run going at the disconnect,
+// or an event already on its way into a run, saves its words when it settles. Only events from before
+// the disconnect: the same address connected again keeps its new runs.
+const REMOVED_ACCOUNT_SCRUB_MS = 6 * 60 * 60_000
 
 function hasEnabledGoogleRule(store: Pick<Store, 'listAutomations' | 'getBots'>): boolean {
   const bots = store.getBots()
@@ -92,11 +96,27 @@ export function bindGoogleTriggersToAutomations(
   // Custom build (google-disconnect-forget): a disconnected account's meetings, timers, in-flight
   // checks and run history go at once; every account's Gmail and Calendar words leave run history
   // after 30 days.
+  const removedAt = new Map<string, number>()
   const stopForgetting = onGoogleAccountRemoved((email) => {
     // A checker not loaded yet holds nothing in memory; the caller forgets the saved state.
     checker?.retire()
-    store.forgetAutomationRunGoogleEvents({ account: email })
+    const at = Date.now()
+    removedAt.set(email.toLowerCase(), at)
+    store.forgetAutomationRunGoogleEvents({ account: email, occurredBefore: at })
   })
+  const scrubRemovedAccounts = () => {
+    for (const [account, at] of removedAt) {
+      if (Date.now() - at > REMOVED_ACCOUNT_SCRUB_MS) {
+        removedAt.delete(account)
+        continue
+      }
+      try {
+        store.forgetAutomationRunGoogleEvents({ account, occurredBefore: at })
+      } catch (error) {
+        console.warn('[google] could not drop a disconnected account from run history', error)
+      }
+    }
+  }
   let sweptAt = -Infinity
   const sweepRunHistory = () => {
     const now = Date.now()
@@ -116,6 +136,7 @@ export function bindGoogleTriggersToAutomations(
     if (stopped) {
       return
     }
+    scrubRemovedAccounts()
     sweepRunHistory()
     if (checker) {
       void checker.tick()
