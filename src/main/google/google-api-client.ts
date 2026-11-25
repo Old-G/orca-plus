@@ -13,6 +13,8 @@ import {
 } from './google-account-tokens'
 import { readGoogleAccount, readGoogleDefaultAccount } from './google-credential-store'
 import { classifyGoogleApiError, readGoogleApiError } from './google-readiness'
+// Custom build (google-mcp)
+import { callGoogleMcpTool, type GoogleMcpService } from './google-mcp-call'
 
 const REQUEST_TIMEOUT_MS = 20_000
 
@@ -116,6 +118,14 @@ export type GoogleApi = {
     url: string,
     options?: { maxBytes?: number; headers?: Record<string, string> }
   ) => Promise<Uint8Array>
+  // Custom build (google-mcp): one tool of Google's MCP server for the service; `read` gets the
+  // tool's structured answer.
+  tool: <T>(
+    service: GoogleMcpService,
+    name: string,
+    args: Record<string, unknown>,
+    read: (value: unknown) => T | null
+  ) => Promise<T>
 }
 
 type Request = {
@@ -125,6 +135,8 @@ type Request = {
   contentType?: string
   headers?: Record<string, string>
   lookup?: true
+  // Custom build (google-mcp): Google's MCP servers want JSON and event streams both accepted.
+  accept?: string
 }
 
 export async function googleApi(
@@ -157,7 +169,8 @@ export async function googleApi(
         headers: {
           ...request.headers,
           authorization: `Bearer ${bearer}`,
-          ...(request.contentType ? { 'content-type': request.contentType } : {})
+          ...(request.contentType ? { 'content-type': request.contentType } : {}),
+          ...(request.accept ? { accept: request.accept } : {})
         },
         ...(request.body !== undefined ? { body: request.body } : {}),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -262,7 +275,16 @@ export async function googleApi(
         chunks.push(value)
       }
       return Buffer.concat(chunks)
-    }
+    },
+    // Custom build (google-mcp)
+    tool: (service, name, args, read) =>
+      callGoogleMcpTool(
+        call,
+        (failure) => {
+          throw new GoogleToolError(failure.message, failure.status)
+        },
+        { service, tool: name, arguments: args, read, ...(projectId ? { projectId } : {}) }
+      )
   }
 }
 
