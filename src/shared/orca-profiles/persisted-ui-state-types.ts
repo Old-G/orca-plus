@@ -315,6 +315,8 @@ export type PersistedUIState = {
   _sortBySmartMigrated?: boolean
   /** One-shot rollout marker switching legacy 'all' profiles to 'unread' once; once stamped, explicit 'all' or 'unread' persists. */
   _agentsReadFilterDefaultedToUnread?: boolean
+  /** Custom build (stable-sidebar-order): Orca+ moved an activity sort to Manual once; a later pick stays. */
+  _orcaPlusStableSortMigrated?: boolean
   /** Rollback field only: every load stamps it, so it cannot gate migration; use _inlineAgentsDefaultedForAllUsers. */
   _inlineAgentsDefaultedForExperiment?: boolean
   /** One-shot flag for the inline-agents default-on rollout; distinct from _inlineAgentsDefaultedForExperiment, which was stamped every load and is permanently dirty. */
