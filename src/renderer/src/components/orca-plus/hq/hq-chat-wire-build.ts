@@ -1,7 +1,7 @@
 // Custom build (hq-mobile-messenger): the desktop's HQ chat list, slimmed for the phone, in the
 // sections HQ's messenger shows them.
 import type { HqChatWireItem } from '../../../../../shared/hq-chat-wire'
-import { structuredAgentSessionPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { formatAgentTypeLabel } from '../../../../../shared/agent-status/presentation/agent-type-label'
 import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
 import type { HqActiveProject } from './hq-active-projects'
@@ -29,7 +29,7 @@ function paneKey(item: HqChatItem): string | null {
   if (item.card?.paneKey) {
     return item.card.paneKey
   }
-  return item.kind === 'chat' ? structuredAgentSessionPaneKey(item.tab.id, item.tab.entityId) : null
+  return item.kind === 'chat' ? chatPaneKey(item.tab.entityId) : null
 }
 
 export function buildHqChatWire(
@@ -56,7 +56,8 @@ export function buildHqChatWire(
     unseen: item.card?.unseen === true,
     sortAt: item.sortAt,
     color: colorFor(item.repoId),
-    sessionId: item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+    sessionId: item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null,
+    placedAt: item.placedAt
   })
   return [
     ...groups.needs.map((item) => wire(item, 'needs')),
