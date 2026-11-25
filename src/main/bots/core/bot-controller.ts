@@ -41,6 +41,7 @@ import {
 import { type BotSlackIcons, botSlackIconsOf } from '../connectors/bot-slack-icon-store'
 import { type BotMemoryRecord, hostBotMemoryRecord } from '../soul-memory/bot-memory-record'
 import { stampBotLinkOwners } from '../../../shared/bot-link-owners'
+import { botUsesGoogle } from '../../../shared/google/google-bot-accounts'
 import {
   BotAvatarUploadGate,
   botForManualPicture,
@@ -97,7 +98,10 @@ export class BotController {
   readonly shareNames = new BotShareNameChanges()
 
   constructor(private readonly deps: BotControllerDependencies) {
-    this.memory = hostBotMemoryRecord(deps.filesystem)
+    // Custom build (google-send-again-memory-30d)
+    this.memory = hostBotMemoryRecord(deps.filesystem, (botId) =>
+      botUsesGoogle(this.list().find((bot) => bot.id === botId))
+    )
     this.slackIcons = botSlackIconsOf(this, deps, (work) => this.serialize(work))
     this.avatarUploads = new BotAvatarUploadGate(
       {
