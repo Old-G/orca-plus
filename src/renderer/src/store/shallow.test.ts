@@ -84,6 +84,10 @@ describe('fast shallow equality parity with zustand/vanilla/shallow', () => {
 
 describe('withStatusTransaction no-op partial write guard', () => {
   it('skips state cloning and listener broadcast for no-op partial writes', () => {
+    // Custom build (stable-chat-order): the default sort is Manual, whose bumps settle in the same
+    // write and broadcast a second time; this guard is about the timed (Recent) path.
+    const sortByBefore = useAppStore.getState().sortBy
+    useAppStore.setState({ sortBy: 'recent' })
     const before = useAppStore.getState()
     let calls = 0
     const unsub = useAppStore.subscribe(() => {
@@ -101,7 +105,7 @@ describe('withStatusTransaction no-op partial write guard', () => {
       expect(useAppStore.getState().sortEpoch).toBe(before.sortEpoch + 1)
     } finally {
       unsub()
-      useAppStore.setState({ sortEpoch: before.sortEpoch })
+      useAppStore.setState({ sortEpoch: before.sortEpoch, sortBy: sortByBefore })
     }
   })
 
