@@ -101,8 +101,12 @@ describe('agent-status-ipc-bridge backend reconnect recovery', () => {
       // Pane moves while the snapshot is pending; the snapshot still names the old key.
       transferAgentPaneAuthorityAlias({ fromPaneKey: MOVED_FROM, toPaneKey: MOVED_TO })
       let pruneCommits = 0
-      const unsubCount = useAppStore.subscribe(() => {
-        pruneCommits += 1
+      // Custom build (sidebar-close-stays): a close arms no re-rank, so the settle commit can land
+      // between; only commits that touch the status rows count.
+      const unsubCount = useAppStore.subscribe((next, prev) => {
+        if (next.agentStatusByPaneKey !== prev.agentStatusByPaneKey) {
+          pruneCommits += 1
+        }
       })
       deferred.resolve([
         { ...baseRow, paneKey: KEPT, state: 'done' },
