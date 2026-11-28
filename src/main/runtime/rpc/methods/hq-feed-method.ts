@@ -6,6 +6,10 @@ import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed
 import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_CARD_KINDS, isHqPlusOwnerMessage } from '../../../../shared/hq-plus-log'
+import { HqFeedDeltaEncoder } from './hq-feed-delta-encoder'
+
+// Custom build (p1c-feed-delta): one per process; a screen that names a version gets only the change.
+const deltas = new HqFeedDeltaEncoder()
 
 export const HQ_FEED_METHOD = defineMethod({
   name: 'hq.feed',
@@ -60,7 +64,7 @@ export const HQ_FEED_METHOD = defineMethod({
           : { keep: hqPlusFeedKeep(entries, params.settledSince) })
       })
       .filter((item) => HQ_PLUS_CARD_KINDS.has(item.kind) && !openIds.has(item.id))
-    return {
+    const result = {
       entries,
       sessions: addresses.flatMap((address) => runtime.pulseListSessionsByAddress(address)),
       inbox: hqPlusFeedInbox([...open, ...settled], entries, params.settledSince),
@@ -68,5 +72,7 @@ export const HQ_FEED_METHOD = defineMethod({
       // Custom build (hq-ledger-feed): what folds the feed's cards by conversation.
       ledger: runtime.pulseListLedgerFeed(params.since ?? Date.now() - HQ_PLUS_FEED_WINDOW_MS)
     }
+    // Why: without `delta` (the phone, the CLI, an older screen) the answer is the whole feed as before.
+    return params.delta === undefined ? result : { delta: deltas.encode(result, params.delta) }
   }
 })

@@ -1,6 +1,7 @@
 // Custom build (pulse-bell): the open inbox items, refreshed whenever main reports a pulse write.
 import { useEffect, useState } from 'react'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
+import { pulseBellChangeTouches } from '../../../../../shared/pulse-bell-change'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 
 export function usePulseBellInbox(): PulseInboxItem[] {
@@ -22,7 +23,12 @@ export function usePulseBellInbox(): PulseInboxItem[] {
         .catch((error: unknown) => console.warn('[pulse-bell] list failed:', error))
     }
     load()
-    const unsubscribe = window.api.pulseBell.onChanged(load)
+    // Custom build (p1c-feed-delta): the list is the inbox only; a journal line or a ledger write leaves it.
+    const unsubscribe = window.api.pulseBell.onChanged((change) => {
+      if (pulseBellChangeTouches(change, ['inbox'])) {
+        load()
+      }
+    })
     return () => {
       alive = false
       unsubscribe()
