@@ -77,9 +77,8 @@ export function linkChat(
   return result.changes > 0
 }
 
-/** Every link and handoff step, newest first; the open chats they join can be weeks old. */
-export function listChatLinks(core: PulseCore): HqChatLinksResult {
-  const links: HqChatLink[] = core.db
+function storedLinks(core: PulseCore): HqChatLink[] {
+  return core.db
     .prepare(
       'SELECT session_id, parent_session_id, via, at FROM chat_links ORDER BY at DESC LIMIT ?'
     )
@@ -90,6 +89,11 @@ export function listChatLinks(core: PulseCore): HqChatLinksResult {
       via: row.via === 'send' ? 'send' : 'launch',
       at: Number(row.at)
     }))
+}
+
+/** Every link and handoff step, newest first; the open chats they join can be weeks old. */
+export function listChatLinks(core: PulseCore): HqChatLinksResult {
+  const links = storedLinks(core)
   const continues: HqChatContinuation[] = core.db
     .prepare(
       'SELECT session_id, parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL ' +
@@ -101,6 +105,13 @@ export function listChatLinks(core: PulseCore): HqChatLinksResult {
       fromSessionId: String(row.parent_session_id)
     }))
   return { links: withLeadMoves(core, [...links, ...sentBefore(core, links)]), continues }
+}
+
+/** Custom build (hq-sweep-main-stall, P2 28.11): the launch links of `listChatLinks`, in its order,
+ *  without the journal scan behind its `send` links (1.6 s on a cold 480 MB file) — those are never
+ *  `launch`, and a Lead move keeps `launch` only from the stored links it replaces. */
+export function listChatLaunchLinks(core: PulseCore): HqChatLink[] {
+  return withLeadMoves(core, storedLinks(core)).filter((link) => link.via === 'launch')
 }
 
 // Why: the journal's `orca chat send` rows name the sending chat's thread in their title — written by
@@ -199,6 +210,7 @@ export function pulseChats(core: () => PulseCore) {
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
     list: (): HqChatLinksResult => listChatLinks(core()),
+    launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),
     clearRole: (sessionId: string): void => clearChatRole(core(), sessionId),
