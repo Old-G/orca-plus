@@ -164,6 +164,7 @@ export const ROOT_HELP_TEXT_PRIMARY = [
   '  hq events|thread|who      Read the journal, one thread, and who is who',
   '  hq task-event             Note «PR opened / merged / shipped» in the Ход of this chat’s plan row file',
   '  hq merge-slot             Take, release or show the project’s merge slot',
+  '  secret put                Ask the owner for a key in an Orca+ window; it goes to .env, you never see it',
   '  Run `orca hq --help` for every hq command.',
   '',
   'Pulse (waitings, decisions, drafts):',
