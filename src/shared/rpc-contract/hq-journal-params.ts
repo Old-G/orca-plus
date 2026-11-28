@@ -90,6 +90,13 @@ export const HqTaskEventParams = z.object({
   note: OptionalString
 })
 
+// Custom build (secret-put, C6): `orca secret put` — a name and a project, never a value.
+export const HqSecretPutParams = z.object({
+  ...CallerFields,
+  name: requiredString('A secret name is required'),
+  project: OptionalString
+})
+
 export const HqSettleParams = z.object({
   ...CallerFields,
   id: requiredString('A journal entry id is required'),
