@@ -60,51 +60,109 @@ export async function hqReadPlanTexts(hqPath: string): Promise<HqPlanText[]> {
   return plans.sort((a, b) => b.mtimeMs - a.mtimeMs || a.file.localeCompare(b.file))
 }
 
-export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promise<HqLeadResult> {
-  const isOpen = (open: ReadonlySet<string> | null, sessionId: string): boolean | null =>
-    open ? open.has(sessionId) : null
-
-  /** The chat a plan's Lead line names now, followed to the live end of its handoff chain. */
-  const resolve = (
-    plan: HqPlanText,
-    words: readonly string[],
-    open: ReadonlySet<string> | null
-  ): HqLeadResult | null => {
-    const named =
-      words.find((word) => SESSION_ID.test(word) || deps.getSession(word) !== null) ?? null
-    const address = words.find((word) => word.includes('/')) ?? null
-    const onAddress = address ? deps.listSessionsByAddress(address) : []
-    const start = named ?? onAddress[0]?.sessionId ?? null
-    if (!start) {
-      return null
-    }
-    let sessionId = deps.liveSessionOf?.(start) ?? start
-    // Why: a Lead line can name a session the thread has since moved past without a recorded handoff;
-    // the one open chat on the Lead's thread is the Lead then.
-    if (open && !open.has(sessionId)) {
-      const ends = [
-        ...new Set(onAddress.map((s) => deps.liveSessionOf?.(s.sessionId) ?? s.sessionId))
-      ]
-      const live = ends.filter((id) => open.has(id))
-      if (live.length === 1) {
-        sessionId = live[0]
-      }
-    }
-    return {
-      plan: plan.file,
-      address: deps.getSession(sessionId)?.address ?? address,
-      sessionId,
-      open: isOpen(open, sessionId),
-      ...(sessionId !== start ? { handedOffFrom: start } : {})
+/** The chat a plan's Lead line names now, followed to the live end of its handoff chain. */
+function resolvePlanLead(
+  deps: HqLeadOfDeps,
+  plan: Pick<HqPlanText, 'file'>,
+  words: readonly string[],
+  open: ReadonlySet<string> | null
+): HqLeadResult | null {
+  const named =
+    words.find((word) => SESSION_ID.test(word) || deps.getSession(word) !== null) ?? null
+  const address = words.find((word) => word.includes('/')) ?? null
+  const onAddress = address ? deps.listSessionsByAddress(address) : []
+  const start = named ?? onAddress[0]?.sessionId ?? null
+  if (!start) {
+    return null
+  }
+  let sessionId = deps.liveSessionOf?.(start) ?? start
+  // Why: a Lead line can name a session the thread has since moved past without a recorded handoff;
+  // the one open chat on the Lead's thread is the Lead then.
+  if (open && !open.has(sessionId)) {
+    const ends = [
+      ...new Set(onAddress.map((s) => deps.liveSessionOf?.(s.sessionId) ?? s.sessionId))
+    ]
+    const live = ends.filter((id) => open.has(id))
+    if (live.length === 1) {
+      sessionId = live[0]
     }
   }
+  return {
+    plan: plan.file,
+    address: deps.getSession(sessionId)?.address ?? address,
+    sessionId,
+    open: open ? open.has(sessionId) : null,
+    ...(sessionId !== start ? { handedOffFrom: start } : {})
+  }
+}
 
+export type HqLeadSuccessorDeps = HqLeadOfDeps & {
+  /** The chat that launched a chat, by its «launch» link; null when none is known. */
+  launchedBy?: (sessionId: string) => string | null
+  /** The chat's role; only a Lead or sub-Lead is handed over, so a plain launcher is never redirected. */
+  roleOf?: (sessionId: string) => string | null
+}
+
+/** A chat that once led a plan: its session (the one a message named) and its thread. */
+export type HqLeadSuccessorAsk = { sessionId: string; address: string | null }
+
+/**
+ * Custom build (hq-lead-successor, R3a 29.11): the Lead that took over from `ask`'s chat, so a message on
+ * the old Lead's address reaches the new one without `orca hq reassign`. The plan file decides, as for
+ * `orca hq lead`: a plan whose `Lead chat:` line now names another chat and keeps the old one as
+ * «(was: …)», or names a Lead the old one launched while the plan still mentions it. Null — and the
+ * message goes as before — while any plan still names the old chat as its Lead, when no plan names a
+ * successor, or when plans name different ones and none of them alone is open.
+ */
+export function createHqLeadSuccessor(
+  deps: HqLeadSuccessorDeps
+): (ask: HqLeadSuccessorAsk) => Promise<HqLeadResult | null> {
+  return async (ask) => {
+    const tokens = [ask.address, ask.sessionId, ask.sessionId.slice(0, SHORT_ID)].filter(
+      (token): token is string => Boolean(token)
+    )
+    const self = new Set([ask.sessionId, deps.liveSessionOf?.(ask.sessionId) ?? ask.sessionId])
+    const plans = await deps.plans()
+    const open = deps.openTabs?.() ?? null
+    const found: HqLeadResult[] = []
+    for (const plan of plans) {
+      const ref = hqPlanLeadRefs(plan.file, plan.text)[0]
+      if (!ref) {
+        continue
+      }
+      if (ref.current.some((word) => tokens.includes(word))) {
+        // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
+        return null
+      }
+      const lead = resolvePlanLead(deps, plan, ref.current, open)
+      if (!lead || self.has(lead.sessionId)) {
+        continue
+      }
+      const was = ref.was.some((word) => tokens.includes(word))
+      const launched =
+        !was &&
+        ['lead', 'sublead'].includes(deps.roleOf?.(ask.sessionId) ?? '') &&
+        tokens.some((token) => holds(plan.text, token)) &&
+        deps.launchedBy?.(lead.handedOffFrom ?? lead.sessionId) === ask.sessionId
+      if ((was || launched) && !found.some((known) => known.sessionId === lead.sessionId)) {
+        found.push(lead)
+      }
+    }
+    if (found.length <= 1) {
+      return found[0] ?? null
+    }
+    const open1 = found.filter((lead) => lead.open === true)
+    return open1.length === 1 ? open1[0] : null
+  }
+}
+
+export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promise<HqLeadResult> {
   const leadOfPlan = (plan: HqPlanText, open: ReadonlySet<string> | null): HqLeadResult => {
     const refs = hqPlanLeadRefs(plan.file, plan.text)
     if (refs.length === 0) {
       throw new Error(`Plan ${plan.file} has no «Lead chat:» line.`)
     }
-    const lead = resolve(plan, refs[0].current, open)
+    const lead = resolvePlanLead(deps, plan, refs[0].current, open)
     if (!lead) {
       throw new Error(
         `The «Lead chat:» line of ${plan.file} names no chat Orca+ knows; write the Lead's sessionId there.`
@@ -143,7 +201,7 @@ export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promis
       if (refs.length === 0 || leadsIt || !tokens.some((token) => holds(plan.text, token))) {
         continue
       }
-      const lead = resolve(plan, refs[0].current, open)
+      const lead = resolvePlanLead(deps, plan, refs[0].current, open)
       if (lead && !leads.some((known) => known.sessionId === lead.sessionId)) {
         leads.push(lead)
       }
