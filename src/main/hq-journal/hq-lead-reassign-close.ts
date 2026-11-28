@@ -28,17 +28,23 @@ export async function closeHqOldLeadTab(
   old: HqLiveSession
 ): Promise<{ tab: HqLeadReassignOldLeadTab; done: Promise<void> }> {
   const close = async (session: HqLiveSession): Promise<boolean> => {
-    const ok = await deps.closeChat(session.sessionId, session.worktreeId).catch((error: unknown) => {
-      deps.log(`reassign: the old Lead ${session.sessionId} did not close: ${String(error)}`)
-      return false
-    })
+    const ok = await deps
+      .closeChat(session.sessionId, session.worktreeId)
+      .catch((error: unknown) => {
+        deps.log(`reassign: the old Lead ${session.sessionId} did not close: ${String(error)}`)
+        return false
+      })
     if (!ok) {
       deps.log(`reassign: the old Lead ${session.sessionId} did not close; close its tab by hand`)
     }
     return ok
   }
-  if (!old.midTurn) {
-    return { tab: (await close(old)) ? 'closed' : 'not closed', done: Promise.resolve() }
+  // Why re-read: the reassign awaited moves, plan rewrites and notices; a turn may have started since.
+  const fresh =
+    (await deps.live().catch(() => [])).find((session) => session.sessionId === old.sessionId) ??
+    old
+  if (!fresh.midTurn) {
+    return { tab: (await close(fresh)) ? 'closed' : 'not closed', done: Promise.resolve() }
   }
   const since = deps.now()
   const watch = async (): Promise<void> => {
