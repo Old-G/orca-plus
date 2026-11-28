@@ -24,6 +24,7 @@ import {
 } from './pulse-router-graph'
 import {
   autoSentTo,
+  cancelAutoOutcome,
   logChoice,
   logOutcome,
   reconcileRouterOutcomes,
@@ -333,6 +334,7 @@ export function pulseRouter(core: () => PulseCore) {
     reconcileOutcomes: (now: number): number => reconcileRouterOutcomes(core(), now),
     rewriteAutoOutcome: (key: string, input: Parameters<typeof rewriteAutoOutcome>[2]): void =>
       rewriteAutoOutcome(core(), key, input),
+    cancelAutoOutcome: (key: string, at: number): void => cancelAutoOutcome(core(), key, at),
     reopenAutoOutcome: (key: string, reason: string): void =>
       reopenAutoOutcome(core(), key, reason),
     unmarkAutoRoute: (key: string): void => unmarkAutoRoute(core(), key),
