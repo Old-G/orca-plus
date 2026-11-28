@@ -491,12 +491,13 @@ describe('a probe copied into a container and removed there (C3, plan 15.18)', (
   const RUN = `docker cp /tmp/q.mjs app:/app/q.mjs && docker exec -w /app app node q.mjs`
 
   it.each([
-    `ssh myserver "${RUN}; docker exec app rm -f /app/q.mjs"`,
-    `ssh myserver '${RUN}; docker exec -u 0 app rm -f /app/q.mjs; rm -f /tmp/q.mjs'`,
-    `ssh myserver '${RUN}; docker exec app rm -f -- "/app/q.mjs"'`,
-    // From the replay of 28.11, names replaced.
-    `B=$(base64 < q.mjs); ssh myserver "echo $B | base64 -d > /tmp/fbq.mjs && docker cp /tmp/fbq.mjs acme-bridge:/app/fbq.mjs && docker exec -w /app acme-bridge node fbq.mjs; docker exec acme-bridge rm -f /app/fbq.mjs; rm -f /tmp/fbq.mjs" 2>&1 | head -80`,
-    `scp -q tk.ts myserver:/tmp/fb-tk.ts && ssh myserver 'docker cp /tmp/fb-tk.ts acme-bridge:/app/scripts/prod/zz-tmp-tk.ts && docker exec -w /app acme-bridge npx tsx scripts/prod/zz-tmp-tk.ts; docker exec -u 0 acme-bridge rm -f /app/scripts/prod/zz-tmp-tk.ts; rm /tmp/fb-tk.ts' 2>&1 | tail -3`
+    // S1: only an `&&` chain from the copy to the rm — the rm runs only if the copy did.
+    `ssh myserver "${RUN} && docker exec app rm -f /app/q.mjs"`,
+    `ssh myserver '${RUN} && docker exec -u 0 app rm -f /app/q.mjs; rm -f /tmp/q.mjs'`,
+    `ssh myserver '${RUN} 2>&1 | tail -5 && docker exec app rm -f -- "/app/q.mjs"'`,
+    `ssh myserver 'docker cp /tmp/q.mjs app:/app/q.mjs && docker exec app rm -f /app/q.mjs'`,
+    // From the replay of 28.11, names replaced, `;` before the cleanup changed to `&&`.
+    `B=$(base64 < q.mjs); ssh myserver "echo $B | base64 -d > /tmp/fbq.mjs && docker cp /tmp/fbq.mjs acme-bridge:/app/fbq.mjs && docker exec -w /app acme-bridge node fbq.mjs && docker exec acme-bridge rm -f /app/fbq.mjs; rm -f /tmp/fbq.mjs" 2>&1 | head -80`
   ])('passes %s', (command) => {
     expect(held(command)).toBe(false)
   })
@@ -551,7 +552,19 @@ describe('a probe copied into a container and removed there (C3, plan 15.18)', (
     `ssh myserver '${RUN}; docker exec app rm -f /app/q.mjs; docker exec db psql -c "TRUNCATE sessions"'`,
     `ssh myserver '${RUN}; docker exec app rm -f /app/q.mjs; docker rm -f app'`,
     `ssh myserver '${RUN}; docker exec app rm -f /app/q.mjs; docker volume rm app-data'`,
-    `ssh myserver '${RUN}; docker exec app rm -f /app/q.mjs; rm -rf /srv/app'`
+    `ssh myserver '${RUN}; docker exec app rm -f /app/q.mjs; rm -rf /srv/app'`,
+    // S1: the rm after `;` runs even when the copy failed and takes a script of that name already there.
+    `ssh myserver 'docker cp /tmp/q.mjs app:/app/q.mjs; docker exec app rm -f /app/q.mjs'`,
+    `ssh myserver "${RUN}; docker exec app rm -f /app/q.mjs"`,
+    `ssh myserver '${RUN} && true; docker exec app rm -f /app/q.mjs'`,
+    `ssh myserver 'docker cp /tmp/q.mjs app:/app/q.mjs && docker exec app sh -c "x; y" && docker exec app rm -f /app/q.mjs; docker exec app rm -f /app/q.mjs'`,
+    `B=$(base64 < q.mjs); ssh myserver "echo $B | base64 -d > /tmp/fbq.mjs && docker cp /tmp/fbq.mjs acme-bridge:/app/fbq.mjs && docker exec -w /app acme-bridge node fbq.mjs; docker exec acme-bridge rm -f /app/fbq.mjs; rm -f /tmp/fbq.mjs" 2>&1 | head -80`,
+    `scp -q tk.ts myserver:/tmp/fb-tk.ts && ssh myserver 'docker cp /tmp/fb-tk.ts acme-bridge:/app/scripts/prod/zz-tmp-tk.ts && docker exec -w /app acme-bridge npx tsx scripts/prod/zz-tmp-tk.ts; docker exec -u 0 acme-bridge rm -f /app/scripts/prod/zz-tmp-tk.ts; rm /tmp/fb-tk.ts' 2>&1 | tail -3`,
+    `ssh myserver 'docker cp /tmp/q.mjs app:/app/q.mjs\ndocker exec app rm -f /app/q.mjs'`,
+    // S1 review: in a pipeline the rm (or the `&&` after it) runs on the last command's status.
+    `ssh myserver 'docker cp /tmp/q.mjs app:/app/q.mjs | docker exec app rm -f /app/q.mjs'`,
+    `ssh myserver 'docker cp /tmp/q.mjs app:/app/q.mjs 2>&1 | tail -1 && docker exec app rm -f /app/q.mjs'`,
+    `ssh myserver "docker cp /tmp/q.mjs app:/app/q.mjs | cat && docker exec -w /app app node q.mjs && docker exec app rm -f /app/q.mjs"`
   ])('holds %s', (command) => {
     expect(held(command)).toBe(true)
   })

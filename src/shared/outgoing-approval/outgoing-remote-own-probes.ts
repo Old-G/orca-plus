@@ -82,13 +82,28 @@ export function copiesIntoContainers(command: string, keys: string[]): Container
   })
 }
 
-/** From the remote command's start to the rm, its own shell runs one straight line of commands. */
-function straightLine(command: string, keys: string[], from: number, to: number): boolean {
+/** This shell's own text between two points; other shells' text (quotes, substitutions) is blanked. */
+function ownText(command: string, keys: string[], from: number, to: number): string {
   let text = ''
   for (let k = from; k < to; k++) {
     text += keys[k] === keys[to] ? command[k] : ' '
   }
-  return !BRANCHING.test(text)
+  return text
+}
+
+/** From the remote command's start to the rm, its own shell runs one straight line of commands. */
+function straightLine(command: string, keys: string[], from: number, to: number): boolean {
+  return !BRANCHING.test(ownText(command, keys, from, to))
+}
+
+// Security (S1): after `;` or a newline the rm runs even when the copy failed, and takes a script of
+// that name the image already had. Only an `&&` chain from the copy to the rm proves the copy ran. The
+// copy itself must not sit in a pipeline (`docker cp … | docker exec … rm`, `docker cp … | tail && rm`):
+// the pipeline's status is its last command's, so the rm runs after a failed copy too (review S1).
+function onlyAfterCopy(command: string, keys: string[], copyAt: number, rmAt: number): boolean {
+  const text = ownText(command, keys, copyAt, rmAt)
+  const copySegment = text.split('&&')[0]
+  return !/[;\n]/.test(text) && !copySegment.includes('|')
 }
 
 /**
@@ -119,6 +134,7 @@ export function isCopiedHere(
         span[0] <= copy.at &&
         copy.at < rmAt &&
         keys[copy.at] === keys[rmAt] &&
+        onlyAfterCopy(command, keys, copy.at, rmAt) &&
         isRemote(copy.at, spans, keys)
     )
   )
