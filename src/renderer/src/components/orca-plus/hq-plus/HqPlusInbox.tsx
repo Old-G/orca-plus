@@ -14,6 +14,7 @@ import { hqPlusClock } from './HqPlusChatCard'
 import { ChatRow, Line, Person, type HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { hqPlusInboxQueue, type HqPlusInboxRow } from './hq-plus-inbox'
 import { hqPlusMoveWhenPointerAway } from './hq-plus-pointer-hold'
+import { hqPlusCenterInside, hqPlusScrollToEnd } from './hq-plus-scroll-inside'
 
 type Drawer = 'wait' | 'working' | 'today' | null
 
@@ -61,8 +62,10 @@ export function HqPlusInbox({
     if (seenApproves.current === null) {
       seenApproves.current = new Set(ids)
       // Why: the dock lists oldest first and opens on top; the feed opens on its newest row.
-      if (part !== 'dock') {
-        bottomRef.current?.scrollIntoView({ block: 'end' })
+      // Why (P1b): only the list scrolls; scrollIntoView would also lift the Board's clipped column.
+      const list = bottomRef.current?.closest<HTMLElement>('.hqp-log')
+      if (part !== 'dock' && list) {
+        hqPlusScrollToEnd(list)
       }
       return
     }
@@ -76,17 +79,18 @@ export function HqPlusInbox({
     // Why: the newest Approve is the one to show; an older one still waiting gives way to it.
     stopFollowWait.current?.()
     stopFollowWait.current = null
+    const scroller = row.closest<HTMLElement>('.hqp-log')
+    if (!scroller) {
+      return
+    }
     const follow = (): void => {
       stopFollowWait.current = null
       // Why by id: a row decided while the pointer stayed is gone, and there is nothing to show.
-      document
-        .getElementById(`hqp-${target}`)
-        ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    }
-    const scroller = row.closest('.hqp-log')
-    if (!scroller) {
-      follow()
-      return
+      const now = document.getElementById(`hqp-${target}`)
+      // Why (P1b): centred inside its own list only — the column around it stays where it is.
+      if (now && scroller.contains(now)) {
+        hqPlusCenterInside(scroller, now)
+      }
     }
     // Custom build (hq-approve-steady): not under a pointer over the feed — it may be aiming at a
     // button; the scroll comes once the pointer leaves.

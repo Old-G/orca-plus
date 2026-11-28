@@ -205,7 +205,7 @@ function LogItem({
   if (item.kind === 'card' && item.type === 'conversation') {
     return row(
       <div className="b">
-        <NewMark item={item} ctx={ctx} />
+        <NewMark item={item} ctx={ctx} pinned />
         <HqPlusGrow>
           <HqPlusConversationCard
             card={item}
@@ -224,7 +224,7 @@ function LogItem({
   if (routed) {
     return row(
       <div className="b">
-        <NewMark item={item} ctx={ctx} />
+        <NewMark item={item} ctx={ctx} pinned />
         <HqPlusRouterCardView
           card={routed}
           now={ctx.now}
@@ -252,7 +252,7 @@ function LogItem({
   }
   return row(
     <div className="b">
-      <NewMark item={item} ctx={ctx} />
+      <NewMark item={item} ctx={ctx} pinned />
       <HqPlusGrow>
         <HqPlusCardView
           card={item}
