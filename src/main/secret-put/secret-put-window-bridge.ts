@@ -2,7 +2,14 @@
 // to show a prompt; the window answers once over `secretPut:answer`. Only that answer carries the
 // value, and it goes from here to the caller's write — nothing in this file logs or stores it.
 import { randomUUID } from 'node:crypto'
-import { app, BrowserWindow, ipcMain, Notification, webContents, type IpcMainInvokeEvent } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Notification,
+  webContents,
+  type IpcMainInvokeEvent
+} from 'electron'
 import {
   SECRET_PUT_WAIT_MS,
   type SecretPutAnswer,
@@ -80,14 +87,16 @@ export function askOwnerForSecret(
   prompt: Omit<SecretPutPrompt, 'requestId'>,
   waitMs: number = SECRET_PUT_WAIT_MS
 ): Promise<SecretPutAsk> {
-  const target = trustedWebContentsId === null ? undefined : webContents.fromId(trustedWebContentsId)
+  const target =
+    trustedWebContentsId === null ? undefined : webContents.fromId(trustedWebContentsId)
   if (!target || target.isDestroyed()) {
     return Promise.reject(new Error('The Orca+ window is not open: the secret cannot be asked.'))
   }
   const requestId = randomUUID()
   const full: SecretPutPrompt = { ...prompt, requestId }
   return new Promise<SecretPutAsk>((resolve, reject) => {
-    const onGone = (): void => settle(new Error('The Orca+ window reloaded or closed before the answer.'))
+    const onGone = (): void =>
+      settle(new Error('The Orca+ window reloaded or closed before the answer.'))
     const timer = setTimeout(() => settle({ kind: 'timeout' }), waitMs)
     function settle(answer: SecretPutAsk | Error): void {
       if (!pending.delete(requestId)) {
