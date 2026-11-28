@@ -103,8 +103,10 @@ export function formatHqReassign(result: HqLeadReassignResult): string {
       result.plans.length > 0
         ? ` --plans ${quoteCliCommandArgument(result.plans.map((plan) => basename(plan)).join(','))}`
         : ''
+    // Why (T4): the undo hands the chats back to a closed tab; it has to be open to hear their reports.
+    const reopen = closes ? ` (first bring ${from} back: orca chat send ${from} "…" --revive)` : ''
     out.push(
-      `Undo: orca hq reassign --from ${to} --to ${from} --chats ${result.moved.map(ref).join(',')}${plans}`
+      `Undo: orca hq reassign --from ${to} --to ${from} --chats ${result.moved.map(ref).join(',')}${plans}${reopen}`
     )
   }
   return out.join('\n')
