@@ -4,7 +4,8 @@
 // the thread as the cases go by. Jev's answers are the bake-off's recorded ones (jev-1.13, 20 chats).
 // An answer counts when it lands in the owner's task or that task's Lead (or the reverse).
 // Usage: node scripts/router-offline-eval.mjs <cases_v2.jsonl> --graph [--db <orca-plus-pulse.db>]
-import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -23,7 +24,23 @@ const source =
 const JEV = 'typesafe/jev-1.13-20260917'
 
 // The copy: never the live file. Old chats are `claude_<uuid with _>`, newer bare uuids; one spelling.
-const copy = join(mkdtempSync(join(tmpdir(), 'router-eval-')), 'pulse.db')
+// Each copy is ~450 MB, so its folder goes on every way out. 'exit' covers the end and a throw; a
+// signal (Ctrl-C, kill, even -9) skips it, so a detached watcher removes the folder once we are gone.
+// A JS signal handler would not do: the replay is synchronous and Ctrl-C would wait for its end.
+const copyDir = mkdtempSync(join(tmpdir(), 'router-eval-'))
+process.on('exit', () => rmSync(copyDir, { recursive: true, force: true }))
+spawn(
+  'sh',
+  [
+    '-c',
+    'while kill -0 "$1" 2>/dev/null; do sleep 2; done; rm -rf "$2"',
+    'watch',
+    `${process.pid}`,
+    copyDir
+  ],
+  { detached: true, stdio: 'ignore' }
+).unref()
+const copy = join(copyDir, 'pulse.db')
 copyFileSync(source, copy)
 const norm = (id) =>
   typeof id === 'string' ? id.replace(/^(claude|codex)_/, '').replaceAll('_', '-') : id
