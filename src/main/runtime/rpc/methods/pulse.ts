@@ -2,7 +2,12 @@ import { defineMethod } from '../core'
 import { getHqProjectPagesService } from '../../../hq-project-pages/hq-project-pages-service'
 import { listHqProjectPages } from '../../../hq-project-pages/hq-project-pages'
 import { hqWaitingProject } from '../../../hq-today/hq-waiting-project'
-import { pulseWakeUnknown, resolvePulseWakeChat } from '../../../orca-plus/pulse/pulse-wake'
+import {
+  isOwnPulseWakeChat,
+  pulseWakeNotOwn,
+  pulseWakeUnknown,
+  resolvePulseWakeChat
+} from '../../../orca-plus/pulse/pulse-wake'
 import {
   PulseAddDraftParams,
   PulseAddInboxItemParams,
@@ -32,6 +37,7 @@ export const PULSE_METHODS = [
     name: 'pulse.snapshot',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async (_params, { runtime }) => runtime.pulseSnapshot()
   }),
@@ -39,6 +45,7 @@ export const PULSE_METHODS = [
     name: 'pulse.events',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseEventsParams,
     handler: async (params, { runtime }) => runtime.pulseEvents(params.afterSeq, params.limit)
   }),
@@ -46,6 +53,7 @@ export const PULSE_METHODS = [
     name: 'pulse.feed',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseFeedParams,
     handler: async (params, { runtime }) => runtime.pulseFeed(params)
   }),
@@ -53,6 +61,7 @@ export const PULSE_METHODS = [
     name: 'pulse.upsertPerson',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseUpsertPersonParams,
     handler: async (params, { runtime }) => runtime.pulseUpsertPerson(params)
   }),
@@ -60,6 +69,7 @@ export const PULSE_METHODS = [
     name: 'pulse.listPeople',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseListPeopleParams,
     handler: async (params, { runtime }) => runtime.pulseListPeople(params?.query)
   }),
@@ -67,6 +77,7 @@ export const PULSE_METHODS = [
     name: 'pulse.addWaiting',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseAddWaitingParams,
     handler: async ({ wake, ...input }, { runtime }) => {
       // Custom build (pulse-wake, C2): --wake names the chat the answer brings back; it is the waiting chat.
@@ -84,6 +95,13 @@ export const PULSE_METHODS = [
             })
       if (woken === null) {
         throw new Error(pulseWakeUnknown(wake ?? ''))
+      }
+      // Security (S1): only the chat recording the waiting, or its handoff chain, may be the one woken.
+      if (
+        woken !== undefined &&
+        !isOwnPulseWakeChat(woken, input.agentSessionId, (id) => runtime.pulseLiveSessionOf(id))
+      ) {
+        throw new Error(pulseWakeNotOwn(wake ?? ''))
       }
       const params = woken ? { ...input, agentSessionId: woken, paneKey: undefined } : input
       // Custom build (hq-waiting-replies): only a chat this host knows may receive the answer later.
@@ -115,6 +133,7 @@ export const PULSE_METHODS = [
     name: 'pulse.updateWaiting',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseUpdateWaitingParams,
     handler: async ({ id, ...patch }, { runtime }) => runtime.pulseUpdateWaiting(id, patch)
   }),
@@ -122,6 +141,7 @@ export const PULSE_METHODS = [
     name: 'pulse.closeWaiting',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseCloseWaitingParams,
     handler: async (params, { runtime }) =>
       runtime.pulseCloseWaiting(params.id, params.status, params.resolution)
@@ -131,6 +151,7 @@ export const PULSE_METHODS = [
     name: 'pulse.reopenWaiting',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseReopenWaitingParams,
     handler: async (params, { runtime }) => runtime.pulseReopenWaiting(params.id)
   }),
@@ -138,6 +159,7 @@ export const PULSE_METHODS = [
     name: 'pulse.listWaitings',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseListWaitingsParams,
     handler: async (params, { runtime }) => runtime.pulseListWaitings(params ?? {})
   }),
@@ -145,6 +167,7 @@ export const PULSE_METHODS = [
     name: 'pulse.addDraft',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseAddDraftParams,
     handler: async (params, { runtime }) => runtime.pulseAddDraft(params)
   }),
@@ -152,6 +175,7 @@ export const PULSE_METHODS = [
     name: 'pulse.listDrafts',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseListDraftsParams,
     handler: async (params, { runtime }) => runtime.pulseListDrafts(params?.status)
   }),
@@ -159,6 +183,7 @@ export const PULSE_METHODS = [
     name: 'pulse.logDecision',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseLogDecisionParams,
     handler: async (params, { runtime }) => runtime.pulseLogDecision(params)
   }),
@@ -166,6 +191,7 @@ export const PULSE_METHODS = [
     name: 'pulse.listDecisions',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseListDecisionsParams,
     handler: async (params, { runtime }) => runtime.pulseListDecisions(params?.limit)
   }),
@@ -173,6 +199,7 @@ export const PULSE_METHODS = [
     name: 'pulse.addInboxItem',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseAddInboxItemParams,
     handler: async (params, { runtime }) => {
       // Why: an approval card's text is what the owner approves, and agents call this RPC; only the gate raises one.
@@ -190,6 +217,7 @@ export const PULSE_METHODS = [
     name: 'pulse.listInbox',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseListInboxParams,
     handler: async (params, { runtime }) =>
       runtime.pulseListInbox(params?.includeDone, { kind: params?.kind, since: params?.since })
@@ -198,6 +226,7 @@ export const PULSE_METHODS = [
     name: 'pulse.markInboxRead',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseInboxItemRef,
     handler: async (params, { runtime }) => runtime.pulseMarkInboxRead(params.id)
   }),
@@ -205,6 +234,7 @@ export const PULSE_METHODS = [
     name: 'pulse.markInboxDone',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: PulseInboxItemRef,
     handler: async (params, { runtime }) => {
       // Why: closing an approval card over RPC would hide a held call without deciding it.
