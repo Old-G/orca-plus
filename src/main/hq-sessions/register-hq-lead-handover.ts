@@ -59,10 +59,15 @@ export function hqLeadHandoverDeps(
         return { ok: false, error: 'Lead handover is not available on this host.' }
       }
       try {
+        // Why keepOld: the sweep closes the old Lead itself, after its grace (T4).
         const result = await reassign.reassign(
           { cwd: hqPath() },
-          { from, to, ...(chats ? { chats } : {}), // Why keepOld: the sweep closes the old Lead itself, after its grace (T4).
-            ...(quietOldLead ? { quietOldLead, keepOld: true } : {}) }
+          {
+            from,
+            to,
+            ...(chats ? { chats } : {}),
+            ...(quietOldLead ? { quietOldLead, keepOld: true } : {})
+          }
         )
         return { ok: true, moved: result.moved.length }
       } catch (error) {
