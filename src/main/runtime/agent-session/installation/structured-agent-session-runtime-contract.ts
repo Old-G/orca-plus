@@ -3,6 +3,7 @@ import type { TargetAccount } from '../launch/structured-agent-account-route'
 import type { SessionEnvResolver } from '../launch/structured-session-env-resolver'
 import type { PiExtensionPolicy } from '../../../pi/rpc/launch/pi-chat-roster'
 import type { TeammateHomeBots } from '../records/agent-session-record-home-names'
+import type { HqChatRole } from '../../../../shared/hq-chat-role'
 import type { ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
 import type { SessionMcpTools } from '../../../mcp-servers/session-mcp-tools'
 import type { StructuredAgentSessionHostDeps } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host-types'
@@ -79,6 +80,8 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
     onSettingsChanged?: (listener: () => void) => (() => void) | void
     getAgentEnvResolvers?: () => SidecarPromptSuggestionRunInput['agentEnvResolvers']
   }
+  /** Custom build (lean-mcp): MCP tool rules the owner's lean profile hides from a chat of this role. */
+  leanMcpDenied?: (role: HqChatRole | null) => string[]
   /** This host's opt-in to Codex chats sharing capped app-servers, read when a chat starts one. */
   sharedCodexServers?: () => boolean
   /** This desktop's current Codex selection is the real System Default, read without side effects. */
