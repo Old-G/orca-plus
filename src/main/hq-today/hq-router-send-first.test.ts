@@ -6,14 +6,16 @@ import type { PulseBellInput } from '../../shared/pulse-bell'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import {
   autoSentTo,
+  cancelAutoOutcome,
   logChoice,
   reopenAutoOutcome,
   rewriteAutoOutcome,
   routerAutoRecords,
+  routerStats,
   unmarkAutoRoute
 } from '../orca-plus/pulse/pulse-router-outcomes'
 import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
-import { hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
+import { hqIntakeSentCancel, hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
 import { gateAndLogRoute, withSendFirst } from './hq-router-auto-gate'
 import {
   followNotMine,
@@ -231,6 +233,41 @@ describe('router v2 T5: the middle zone', () => {
     expect(told).toHaveLength(1)
     expect(row(c, KEY)).toMatchObject({ outcome: 'sent', chosen: 'a', reason: 'ok' })
     expect(await close('c', card())).toBeNull()
+    expect(told).toHaveLength(1)
+  })
+
+  it('«Cancel»: the chat that has it is told not to do it, the outcome is `cancelled`, the router learns nothing', async () => {
+    const c = core()
+    logged(c, route({ how: 'question', autoClass: 'question' }))
+    const { deps } = wired(c)
+    const sentCard = await sendFirstCard(card(), deps)
+    const told: { chat: string; prompt: string }[] = []
+    const cancel = (ok: boolean, intake = sentCard) =>
+      hqIntakeSentCancel(intake, {
+        deliver: async (to, prompt) => (told.push({ chat: to, prompt }), ok),
+        cancelOutcome: (key, at) => cancelAutoOutcome(c, key, at),
+        now: NOW + 5_000
+      })
+    // A chat that could not take the turn: nothing is written, the card stays open for a retry.
+    expect(await cancel(false)).toBe('undelivered')
+    expect(row(c, KEY)).toMatchObject({ outcome: 'sent-first' })
+    told.length = 0
+    expect(await cancel(true)).toBe('cancelled')
+    expect(told).toHaveLength(1)
+    expect(told[0].chat).toBe('a')
+    expect(told[0].prompt).toContain('CANCELLED')
+    expect(told[0].prompt).toContain('stop now')
+    // Not «sent», not «other»: no chat is credited or blamed.
+    expect(row(c, KEY)).toMatchObject({
+      outcome: 'cancelled',
+      reason: 'cancelled',
+      chosen: null
+    })
+    expect(routerAutoRecords(c, 0).get('question')).toBeUndefined()
+    const stats = routerStats(c, 0).find((entry) => entry.how === 'question')
+    expect(stats).toMatchObject({ n: 0, chatRight: 0, skipped: 1 })
+    // A card the router never sent has nothing to cancel.
+    expect(await cancel(true, card())).toBeNull()
     expect(told).toHaveLength(1)
   })
 
