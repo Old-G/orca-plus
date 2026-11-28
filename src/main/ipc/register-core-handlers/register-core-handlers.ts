@@ -32,6 +32,8 @@ import { registerHqPulseMirror } from '../../hq-pulse-mirror/register-hq-pulse-m
 import { registerPulseBell } from '../../orca-plus/pulse-bell/register-pulse-bell'
 import { registerThemeAuto } from '../../orca-plus/theme-auto/theme-auto'
 import { registerHqJournal } from '../../hq-journal/register-hq-journal'
+import { registerSecretPut } from '../../secret-put/register-secret-put'
+import { setTrustedSecretPutWebContentsId } from '../../secret-put/secret-put-window-bridge'
 import { registerChatCloseWorktreeSweep } from '../../orca-plus/worktree-sweep/register-chat-close-worktree-sweep'
 import { registerHqRouting } from '../../hq-routing/register-hq-routing'
 import { registerOutgoingApproval } from '../../orca-plus/outgoing-approval/register-outgoing-approval'
@@ -117,6 +119,8 @@ export async function registerCoreHandlers(
   setTrustedClipboardRendererWebContentsId(mainWindowWebContentsId)
   setTrustedUIRendererWebContentsId(mainWindowWebContentsId)
   registerClaudeIdeIntegration(mainWindowWebContentsId)
+  // Custom build (secret-put, C6): only the main window may answer a secret prompt.
+  setTrustedSecretPutWebContentsId(mainWindowWebContentsId)
   setAgentBrowserBridgeRef(runtime.getAgentBrowserBridge())
   const { rendererCheckpoint } = lifecycleOptions
   if (!rendererCheckpoint) {
@@ -165,6 +169,8 @@ export async function registerCoreHandlers(
     // Custom build (paper-theme): the theme's Auto modes — on battery, at low brightness.
     registerThemeAuto(store)
     registerHqJournal(store, runtime)
+    // Custom build (secret-put, C6): `orca secret put` asks the owner and writes the project's .env.
+    registerSecretPut(store)
     // Custom build (worktree-sweep): a closed chat's merged worktree is removed with it.
     registerChatCloseWorktreeSweep(store)
     registerHqRouting(store, runtime, rateLimits)
