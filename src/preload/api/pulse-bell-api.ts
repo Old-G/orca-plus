@@ -32,7 +32,7 @@ export type PulseBellApi = {
   ) => Promise<{ ok: true } | { ok: false; error: string }>
   closeIntake: (
     itemId: string,
-    action: 'sent' | 'skipped',
+    action: 'sent' | 'skipped' | 'cancelled',
     resolution: string,
     /** Custom build (hq-request-ledger): the chat that took it, so its thread stays with that chat. */
     sessionId?: string | null
