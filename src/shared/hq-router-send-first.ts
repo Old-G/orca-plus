@@ -60,6 +60,19 @@ export function hqRouterIgnorePrompt(
   ].join('\n')
 }
 
+/** The turn for the chat that got a message the owner then cancelled («Cancel» on a sent card). */
+export function hqRouterCancelPrompt(
+  card: { author: string; summary: string; text: string; permalink: string | null },
+  sentAt: number
+): string {
+  const what = oneLine(card.summary || card.text).slice(0, 120)
+  const at = sentAt ? `${new Date(sentAt).toISOString().replace('T', ' ').slice(0, 16)} UTC` : ''
+  return [
+    `Orca+ · CANCELLED: do not carry out the message the router sent you${at ? ` at ${at}` : ''} — from ${oneLine(card.author)}: «${what}»${card.permalink ? ` (${card.permalink})` : ''}.`,
+    'The user withdrew it. If you have not started on it, do not. If you already started, stop now and answer in one line what you did and what is left as it is.'
+  ].join('\n')
+}
+
 /** The runner-up to pass it on to: the route's alternatives in order, minus the chats that refused. */
 export function hqRouterNextChat<T extends { sessionId: string }>(
   alternatives: readonly T[],
