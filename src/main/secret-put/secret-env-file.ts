@@ -99,8 +99,30 @@ export async function readEnvText(path: string): Promise<string> {
   }
 }
 
+// Why: read-modify-write per file runs one at a time; two answers for one `.env` would otherwise
+// both read the old text and the later rename would drop the earlier secret.
+const writesInFlight = new Map<string, Promise<unknown>>()
+
 /** Writes the line through a private temp file next to the target, then renames it into place. */
-export async function writeEnvSecret(
+export function writeEnvSecret(
+  path: string,
+  name: string,
+  value: string
+): Promise<{ replaced: boolean }> {
+  const before = writesInFlight.get(path) ?? Promise.resolve()
+  const run = before.catch(() => undefined).then(() => writeEnvSecretNow(path, name, value))
+  writesInFlight.set(path, run)
+  void run
+    .finally(() => {
+      if (writesInFlight.get(path) === run) {
+        writesInFlight.delete(path)
+      }
+    })
+    .catch(() => undefined)
+  return run
+}
+
+async function writeEnvSecretNow(
   path: string,
   name: string,
   value: string
