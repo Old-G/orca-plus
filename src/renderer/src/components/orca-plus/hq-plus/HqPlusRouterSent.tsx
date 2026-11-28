@@ -48,6 +48,9 @@ export function HqPlusRouterSentActions({
     run(() =>
       window.api.pulseBell.closeIntake(card.item.id, 'sent', `Sent to «${title}»`, sent.chat)
     )
+  // X1: not «OK» and not «Wrong chat» — the router's log gets `cancelled`, so it learns nothing from it.
+  const onCancel = (): void =>
+    run(() => window.api.pulseBell.closeIntake(card.item.id, 'cancelled', `Cancelled · «${title}»`))
   return (
     <div className="hqr-acts">
       <button
@@ -80,6 +83,18 @@ export function HqPlusRouterSentActions({
       ))}
       <button type="button" className="hqp-opt" disabled={busy} onClick={onPick}>
         {translate('auto.hqPlus.router.other', 'Other chat…')}
+      </button>
+      <button
+        type="button"
+        className="hqp-opt"
+        disabled={busy}
+        title={translate(
+          'auto.hqPlus.router.cancelTip',
+          'Withdraw it: the chat that has it is told not to do it, or to stop if it began'
+        )}
+        onClick={onCancel}
+      >
+        {translate('auto.hqPlus.router.cancel', 'Cancel')}
       </button>
     </div>
   )
