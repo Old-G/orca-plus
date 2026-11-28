@@ -19,6 +19,24 @@ export function resolvePulseWakeChat(value: string, lookup: PulseWakeLookup): st
   return sessionId ? lookup.liveOf(sessionId) : null
 }
 
+/**
+ * Security (S1): the chat that records the waiting may wake only itself — the same handoff chain, both
+ * followed to the live end. Why: an answer read from Slack would otherwise start or resume a chat that
+ * never asked for it, past the owner's card.
+ */
+export function isOwnPulseWakeChat(
+  woken: string,
+  asker: string | undefined,
+  liveOf: PulseWakeLookup['liveOf']
+): boolean {
+  const own = asker?.trim()
+  return Boolean(own) && liveOf(own as string) === woken
+}
+
+export function pulseWakeNotOwn(value: string): string {
+  return `--wake: «${value}» is not this chat — a chat may wake only itself (or the chat its handoff continues in); run it from that chat with --wake self`
+}
+
 export function pulseWakeUnknown(value: string): string {
   return `--wake: no chat «${value}» on this Mac — give its address (<project>/<task>, see \`orca hq sessions\`) or its session id`
 }
