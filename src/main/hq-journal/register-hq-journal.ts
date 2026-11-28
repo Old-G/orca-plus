@@ -172,6 +172,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     listSessionsByAddress: threadPulse.listSessionsByAddress,
     liveSessionOf: threadPulse.liveSessionOf,
     openTabs,
+    roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
     launchedBy: (sessionId) =>
       runtime
         .pulseChats()

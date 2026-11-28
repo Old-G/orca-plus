@@ -167,6 +167,13 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
     expect(sent.entry.address).toBe(NEW)
   })
 
+  it('the owner typing from HQ+ to the old Lead is not redirected', async () => {
+    plans = [AFTER]
+    const sent = await threads.send({ sessionId: null }, { address: OLD, text: 'owner here' })
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead'])
+    expect(sent.forwardedFrom).toBeUndefined()
+  })
+
   it('routes to successor lead when the old Lead is closed, and by its session id too', async () => {
     plans = [AFTER]
     closed.add('claude_lead')
@@ -303,7 +310,11 @@ describe('createHqLeadSuccessor', () => {
   ])
   const successor = (
     texts: HqPlanText[],
-    extra: { launchedBy?: (id: string) => string | null; open?: string[] } = {}
+    extra: {
+      launchedBy?: (id: string) => string | null
+      open?: string[]
+      role?: string | null
+    } = {}
   ) =>
     createHqLeadSuccessor({
       plans: async () => texts,
@@ -311,6 +322,7 @@ describe('createHqLeadSuccessor', () => {
       listSessionsByAddress: (address) =>
         [...sessions.values()].filter((one) => one.address === address),
       ...(extra.open ? { openTabs: () => new Set(extra.open) } : {}),
+      roleOf: () => (extra.role === undefined ? 'lead' : extra.role),
       ...(extra.launchedBy ? { launchedBy: extra.launchedBy } : {})
     })
   const ask = { sessionId: 'ann_lead', address: 'hq/lead-ann' }
@@ -334,6 +346,17 @@ describe('createHqLeadSuccessor', () => {
       launchedBy: (id) => (id === 'ann_lead2' ? 'ann_lead' : null)
     })(ask)
     expect(found?.sessionId).toBe('ann_lead2')
+  })
+
+  it('does not take a Lead launched by a chat that never led (no role)', async () => {
+    const texts = [
+      named('a.md', 'Lead chat: hq/lead-ann-2 (ann_lead2)', 'Launched from hq/lead-ann')
+    ]
+    const found = await successor(texts, {
+      role: null,
+      launchedBy: (id) => (id === 'ann_lead2' ? 'ann_lead' : null)
+    })(ask)
+    expect(found).toBeNull()
   })
 
   it('is null while any plan names the old chat as its Lead now', async () => {

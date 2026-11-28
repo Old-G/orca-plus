@@ -181,7 +181,9 @@ export function createHqSend(
     // Custom build (hq-lead-successor, R3a 29.11): a Lead whose plan now names another Lead passes on
     // what comes to it — a worker's report, a reply, a brief that still names the old address — to the
     // Lead now, so a handover does not depend on `orca hq reassign` or on the old Lead forwarding.
-    const tookOver = await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)
+    // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
+    const ownerAimed = scope.kind === 'overview' && !scope.sessionId
+    const tookOver = ownerAimed ? null : await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)
     if (tookOver) {
       spot = await locate(tookOver.sessionId, onClosed)
     }

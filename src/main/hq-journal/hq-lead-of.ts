@@ -99,6 +99,8 @@ function resolvePlanLead(
 export type HqLeadSuccessorDeps = HqLeadOfDeps & {
   /** The chat that launched a chat, by its «launch» link; null when none is known. */
   launchedBy?: (sessionId: string) => string | null
+  /** The chat's role; only a Lead or sub-Lead is handed over, so a plain launcher is never redirected. */
+  roleOf?: (sessionId: string) => string | null
 }
 
 /** A chat that once led a plan: its session (the one a message named) and its thread. */
@@ -139,6 +141,7 @@ export function createHqLeadSuccessor(
       const was = ref.was.some((word) => tokens.includes(word))
       const launched =
         !was &&
+        ['lead', 'sublead'].includes(deps.roleOf?.(ask.sessionId) ?? '') &&
         tokens.some((token) => holds(plan.text, token)) &&
         deps.launchedBy?.(lead.handedOffFrom ?? lead.sessionId) === ask.sessionId
       if ((was || launched) && !found.some((known) => known.sessionId === lead.sessionId)) {
