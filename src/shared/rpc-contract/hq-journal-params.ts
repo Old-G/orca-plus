@@ -154,7 +154,9 @@ export const HqFeedParams = z.object({
   since: OptionalFiniteNumber,
   limit: OptionalPositiveInt,
   // Custom build (hq-plus-feed-trim): leave out bell items raised and settled before this (the day's start).
-  settledSince: OptionalFiniteNumber
+  settledSince: OptionalFiniteNumber,
+  // Custom build (p1c-feed-delta): answer `{delta}` against this version ('' — none), not the whole feed.
+  delta: z.string().optional()
 })
 
 // Custom build (hq-ledger-feed): the owner fixes a conversation's project from its card's chip.
