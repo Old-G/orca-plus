@@ -56,6 +56,15 @@ export type HqLeadReassignChat = {
  *  gives such a chat back to no Lead (the undo). Also the old-Lead key of such a chat's move row. */
 export const HQ_REASSIGN_NO_LEAD = 'none'
 
+/** Custom build (hq-reassign-close, T4): the old Lead's tab after a whole team's move. `would close` —
+ *  a dry run; `after turn` — it closes when its turn ends (10 min at most); `kept` — `--keep-old`. */
+export type HqLeadReassignOldLeadTab =
+  | 'closed'
+  | 'after turn'
+  | 'would close'
+  | 'kept'
+  | 'not closed'
+
 export type HqLeadReassignResult = {
   dryRun: boolean
   /** Null: the chats had no Lead (`--from none`). */
@@ -73,4 +82,6 @@ export type HqLeadReassignResult = {
   heldHandedOver: number
   toldNewLead: boolean
   toldOldLead: boolean
+  /** Absent: the old Lead's tab is left as it was (a part of the team moved, or it was not open). */
+  oldLeadTab?: HqLeadReassignOldLeadTab
 }

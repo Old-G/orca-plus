@@ -16,6 +16,7 @@ import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
+import { closeHqNativeChat } from '../ipc/claude-handoff'
 import { createHqLeadOf, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
@@ -266,7 +267,22 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
         const hqPath = store.getSettings().hqPath
         return hqPath ? hqRewritePlanLeads(hqPath, from, to, at, dryRun, only) : []
       },
-      now: Date.now
+      now: Date.now,
+      // Custom build (hq-reassign-close, T4): the old Lead's tab closes; History keeps the chat.
+      closeOldLead: {
+        closeChat: async (sessionId, worktreeId) => {
+          if (!worktreeId) {
+            return false
+          }
+          await closeHqNativeChat(runtime, sessionId, worktreeId)
+          return true
+        },
+        wait: (ms) =>
+          new Promise((resolve) => {
+            setTimeout(resolve, ms).unref?.()
+          }),
+        log: (message) => console.warn('[hq-lead-reassign]', message)
+      }
     })
   )
   provideHqPlusStats(
