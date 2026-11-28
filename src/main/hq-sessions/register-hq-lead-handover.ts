@@ -19,6 +19,27 @@ export function hqLeadHandoverDeps(
       .pulseChats()
       .list()
       .links.find((link) => link.sessionId === sessionId && link.via === 'launch')
+  // Custom build (hq-sweep-main-stall, P2 28.11): the sweep's cleanup asks every finished chat who
+  // launched it, and each `list()` rebuilds the whole chat tree (~25 ms on the owner's file, 2.3–2.8 s a
+  // sweep). One snapshot of the launch links alone serves the rest of the same synchronous run; the next
+  // run reads afresh, so a link written after an await is always seen.
+  let launches: Map<string, { by: string; at: number }> | null = null
+  const launchSnapshot = (): Map<string, { by: string; at: number }> => {
+    if (!launches) {
+      const built = new Map<string, { by: string; at: number }>()
+      for (const link of runtime.pulseChats().launchLinks()) {
+        // Why first only: launchLink's find() takes the first launch link a chat has.
+        if (!built.has(link.sessionId)) {
+          built.set(link.sessionId, { by: link.parentSessionId, at: link.at })
+        }
+      }
+      launches = built
+      queueMicrotask(() => {
+        launches = null
+      })
+    }
+    return launches
+  }
   return {
     planLeads: async () => {
       const hq = hqPath()
@@ -26,10 +47,7 @@ export function hqLeadHandoverDeps(
     },
     launchedBy: (sessionId) => launchLink(sessionId)?.parentSessionId ?? null,
     // Custom build (hq-dispatcher-cleanup, A5): who launched a chat and when, and which chats hold a plan row.
-    launchOf: (sessionId) => {
-      const link = launchLink(sessionId)
-      return link ? { by: link.parentSessionId, at: link.at } : null
-    },
+    launchOf: (sessionId) => launchSnapshot().get(sessionId) ?? null,
     planRowChats: () =>
       hqOnPlanRowNow(
         () => runtime.pulseChats().taskLockHolders(),
