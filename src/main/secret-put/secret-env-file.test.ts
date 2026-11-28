@@ -42,6 +42,19 @@ describe('secret-env-file', () => {
     expect((await readdir(dir)).filter((name) => name.endsWith('.tmp'))).toEqual([])
   })
 
+  it('keeps both secrets when two writes to one file run at once', async () => {
+    const path = join(dir, '.env')
+    await Promise.all([
+      writeEnvSecret(path, 'ONE', FAKE),
+      writeEnvSecret(path, 'TWO', FAKE),
+      writeEnvSecret(path, 'THREE', FAKE)
+    ])
+    const text = await readFile(path, 'utf8')
+    expect(text).toContain(`ONE=${FAKE}`)
+    expect(text).toContain(`TWO=${FAKE}`)
+    expect(text).toContain(`THREE=${FAKE}`)
+  })
+
   it('replaces every line of the name, keeps export and other lines, tightens 644 to 600', async () => {
     const path = join(dir, '.env')
     await writeFile(path, '# head\nexport API_KEY=old\nOTHER=1\nAPI_KEY = older\nAPI_KEY_2=keep', {
