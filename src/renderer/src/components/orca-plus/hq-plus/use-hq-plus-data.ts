@@ -1,10 +1,17 @@
 // Custom build (hq-plus-ui): what the HQ+ screen reads — the week's journal with its chats and the bell's
 // decisions, the open waits and people, the dispatcher's view of the chats, the day's numbers and the
-// automations still to run today — reloaded on every pulse write and on a timer.
+// automations still to run today — each reread on a pulse write that may change it, all on a timer.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HqSessionsResult } from '../../../../../shared/hq-sessions'
 import { isHqChatLinksResult, type HqChatLinksResult } from '../../../../../shared/hq-chat-links'
-import type { PulsePerson, PulseWaiting } from '../../../../../shared/pulse-types'
+import type { PulseEntity, PulsePerson, PulseWaiting } from '../../../../../shared/pulse-types'
+import {
+  pulseBellChangeTouches,
+  readPulseBellChange,
+  type PulseBellChange
+} from '../../../../../shared/pulse-bell-change'
+import type { HqFeedDeltaCopy } from '../../../../../shared/hq-feed-delta'
+import { readHqPlusFeed, type HqPlusFeedRead } from './hq-plus-feed-read'
 import {
   HQ_PLUS_FEED_WINDOW_MS,
   type HqFeedResult,
@@ -23,6 +30,42 @@ import {
 } from '../../../../../shared/hq-plus-rpc-readers'
 
 const RELOAD_MS = 20_000
+
+/** Custom build (p1c-feed-delta): the screen's reads, each reread only on a write that may change it. */
+export type HqPlusRead =
+  | 'feed'
+  | 'waits'
+  | 'people'
+  | 'sessions'
+  | 'stats'
+  | 'upcoming'
+  | 'chatLinks'
+
+const ACTIVITY: readonly PulseEntity[] = ['journal', 'inbox', 'conversation', 'waiting']
+// Why: null — no pulse write changes it (the automations); the 20 s timer rereads it.
+const READ_ENTITIES: Record<HqPlusRead, readonly PulseEntity[] | null> = {
+  feed: ACTIVITY,
+  waits: ['waiting'],
+  people: ['person', 'waiting'],
+  sessions: ACTIVITY,
+  stats: ACTIVITY,
+  upcoming: null,
+  chatLinks: ACTIVITY
+}
+const ALL_READS = Object.keys(READ_ENTITIES) as HqPlusRead[]
+/** A read this pass left alone. */
+const SKIPPED = Symbol('skipped')
+
+/** Which reads a bell change may concern; no change (the timer, a button) — all of them. */
+export function hqPlusReadsFor(change?: PulseBellChange | null): HqPlusRead[] {
+  if (!change || !change.entities) {
+    return ALL_READS
+  }
+  return ALL_READS.filter((read) => {
+    const wanted = READ_ENTITIES[read]
+    return wanted !== null && pulseBellChangeTouches(change, wanted)
+  })
+}
 
 export type HqPlusData = {
   feed: HqFeedResult | null
@@ -80,26 +123,35 @@ export function useHqPlusData(): HqPlusData {
   // Why: pulse writes come every few seconds and a read takes a while; overlapping reads only
   // queued behind each other, so one runs at a time and a request during it runs once after.
   const running = useRef(false)
-  const again = useRef(false)
-  const reloadRef = useRef<() => void>(() => {})
+  const pending = useRef(new Set<HqPlusRead>())
+  const failed = useRef(new Set<HqPlusRead>())
+  const feedCopy = useRef<HqFeedDeltaCopy | null>(null)
+  const drainRef = useRef<() => void>(() => {})
 
-  const reload = useCallback(() => {
-    if (running.current) {
-      again.current = true
+  const drain = useCallback(() => {
+    if (running.current || pending.current.size === 0) {
       return
     }
     running.current = true
+    const reads = new Set(pending.current)
+    pending.current.clear()
+    const skip = Promise.resolve(SKIPPED)
+    const when = (read: HqPlusRead, run: () => Promise<unknown>): Promise<unknown> =>
+      reads.has(read) ? run() : skip
     const now = Date.now()
     const since = now - HQ_PLUS_FEED_WINDOW_MS
+    // Why: one slot per read, in ALL_READS order — the failed-read retry below maps them back by index.
     void Promise.allSettled([
       // Why: the feed draws no bell item raised and settled before the day began; those stay home.
-      call('hq.feed', { since, settledSince: hqPlusDayStart(now) }),
-      call('pulse.listWaitings', { status: 'open' }),
-      call('pulse.listPeople'),
-      call('hq.sessions'),
-      call('hq.screenStats', {}),
-      call('automation.list', {}),
-      call('hq.chatLinks', {})
+      when('feed', () =>
+        readHqPlusFeed(call, { since, settledSince: hqPlusDayStart(now) }, feedCopy.current)
+      ),
+      when('waits', () => call('pulse.listWaitings', { status: 'open' })),
+      when('people', () => call('pulse.listPeople')),
+      when('sessions', () => call('hq.sessions')),
+      when('stats', () => call('hq.screenStats', {})),
+      when('upcoming', () => call('automation.list', {})),
+      when('chatLinks', () => call('hq.chatLinks', {}))
     ])
       .then(
         ([
@@ -114,11 +166,33 @@ export function useHqPlusData(): HqPlusData {
           if (!alive.current) {
             return
           }
-          const changed = (key: string, value: unknown, skip?: string): boolean =>
-            !hqPlusSameAs(seen, key, value, skip)
+          // Why: a read that failed is asked again with the next write of any kind, as before P1c.
+          ;[
+            nextFeed,
+            nextWaits,
+            nextPeople,
+            nextSessions,
+            nextStats,
+            nextAutomations,
+            nextLinks
+          ].forEach((settled, index) => {
+            if (settled.status === 'rejected') {
+              failed.current.add(ALL_READS[index])
+            }
+          })
+          const changed = (key: string, value: unknown, skipField?: string): boolean =>
+            value !== SKIPPED && !hqPlusSameAs(seen, key, value, skipField)
           if (nextFeed.status === 'fulfilled') {
-            if (changed('feed', nextFeed.value, 'now')) {
-              setFeed(isHqFeed(nextFeed.value) ? nextFeed.value : null)
+            const read = nextFeed.value as HqPlusFeedRead | typeof SKIPPED
+            if (read !== SKIPPED && read.kind === 'delta') {
+              // Why: an unchanged feed is the same copy; setting it again would redraw nothing anyway.
+              if (read.copy !== feedCopy.current) {
+                feedCopy.current = read.copy
+                setFeed(isHqFeed(read.copy.result) ? read.copy.result : null)
+              }
+            } else if (read !== SKIPPED && changed('feed', read.value, 'now')) {
+              feedCopy.current = null
+              setFeed(isHqFeed(read.value) ? read.value : null)
             }
             setError(null)
           } else {
@@ -142,7 +216,7 @@ export function useHqPlusData(): HqPlusData {
           ) {
             setStats(nextStats.value)
           }
-          if (nextAutomations.status === 'fulfilled') {
+          if (nextAutomations.status === 'fulfilled' && nextAutomations.value !== SKIPPED) {
             const upcomingNext = readUpcomingAutomations(nextAutomations.value, Date.now())
             if (changed('upcoming', upcomingNext)) {
               setUpcoming(upcomingNext)
@@ -160,23 +234,36 @@ export function useHqPlusData(): HqPlusData {
       )
       .finally(() => {
         running.current = false
-        if (again.current && alive.current) {
-          again.current = false
-          reloadRef.current()
+        // Why: what was asked for during the read runs once after it.
+        if (alive.current) {
+          drainRef.current()
         }
       })
   }, [])
-  reloadRef.current = reload
+  drainRef.current = drain
+
+  // Why: setInterval and a button pass no change (or an event) — anything that is not one rereads all.
+  const reload = useCallback(
+    (change?: unknown) => {
+      for (const read of [...hqPlusReadsFor(readPulseBellChange(change)), ...failed.current]) {
+        pending.current.add(read)
+      }
+      failed.current.clear()
+      drain()
+    },
+    [drain]
+  )
 
   useEffect(() => {
     alive.current = true
+    const queued = pending.current
     reload()
     const timer = setInterval(reload, RELOAD_MS)
     // Why: the paired web client has no bell bridge; the timer alone keeps it fresh there.
     const unsubscribe = isWebClientLocation() ? () => {} : window.api.pulseBell.onChanged(reload)
     return () => {
       alive.current = false
-      again.current = false
+      queued.clear()
       clearInterval(timer)
       unsubscribe()
     }
