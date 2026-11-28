@@ -102,6 +102,75 @@ describe('chat links', () => {
       { sessionId: 'kid', parentSessionId: 'brain', via: 'send', at: 5 }
     ])
   })
+
+  it('launchLinks: the launch links of list(), in order, across Lead moves and without the journal scan (P2)', () => {
+    const d = db()
+    const base = {
+      agent: 'claude',
+      worktreeId: null,
+      workspace: 'w',
+      project: 'acme',
+      state: 'working' as const,
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: null,
+      at: 1
+    }
+    d.noteSessions([
+      { ...base, sessionId: 'brain', address: 'acme/brain' },
+      { ...base, sessionId: 'kid', address: 'acme/kid' },
+      { ...base, sessionId: 'moved', address: 'acme/moved' },
+      { ...base, sessionId: 'lead2', address: 'acme/lead2' },
+      { ...base, sessionId: 'sendmoved', address: 'acme/sendmoved' }
+    ])
+    d.chats.link(link('a', 'brain', 2))
+    d.chats.link({ sessionId: 'sendmoved', parentSessionId: 'brain', via: 'send', at: 2 })
+    d.chats.link({ sessionId: 'b', parentSessionId: 'brain', via: 'send', at: 3 })
+    d.chats.link(link('moved', 'brain', 4))
+    d.chats.moveLead({
+      chat: 'acme/moved',
+      sessionId: 'moved',
+      fromLead: 'acme/brain',
+      toLead: 'acme/lead2',
+      toSessionId: 'lead2',
+      at: 9
+    })
+    // A moved chat whose only link was send must not turn into a launch link.
+    d.chats.moveLead({
+      chat: 'acme/sendmoved',
+      sessionId: 'sendmoved',
+      fromLead: 'acme/brain',
+      toLead: 'acme/lead2',
+      toSessionId: 'lead2',
+      at: 10
+    })
+    d.recordJournal([
+      {
+        workspace: 'w',
+        kind: 'chat.message',
+        at: 5,
+        project: 'acme',
+        address: 'acme/kid',
+        sessionId: 'kid',
+        personId: null,
+        title: 'From acme/brain: take this',
+        body: null,
+        needs: 'agent:acme/kid',
+        status: 'done',
+        replyTo: null,
+        refKind: 'session',
+        refId: 'kid',
+        source: 'chat-send',
+        dedupeKey: null
+      }
+    ])
+    const fromList = d.chats.list().links.filter((row) => row.via === 'launch')
+    expect(fromList.map((row) => [row.sessionId, row.parentSessionId])).toEqual([
+      ['a', 'brain'],
+      ['moved', 'lead2']
+    ])
+    expect(d.chats.launchLinks()).toEqual(fromList)
+  })
 })
 
 describe('chat roles (hq-chat-roles)', () => {
