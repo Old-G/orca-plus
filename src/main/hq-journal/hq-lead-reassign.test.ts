@@ -8,7 +8,12 @@ import type { HqCallerScope } from './hq-journal-rooms'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
 import { createHqLeadBatch, type HqLeadBatch, type HqLeadHeld } from './hq-lead-batch'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
-import { createHqLeadReassign, type HqLeadReassign } from './hq-lead-reassign'
+import {
+  createHqLeadReassign,
+  hqLastOldLeadClose,
+  type HqLeadReassign,
+  type HqLeadReassignDeps
+} from './hq-lead-reassign'
 import { formatHqReassign } from '../../cli/hq-reassign-format'
 
 let db: PulseDb
@@ -24,6 +29,12 @@ let hq: string
 let bare: HqLiveSession[]
 /** The chats on a plan row (A3's lock); null: every chat is (as before D1). */
 let holders: string[] | null
+/** Tabs closed by the reassign (T4), and chats mid-turn now. */
+let tabsClosed: string[]
+let busy: Set<string>
+let waits: number
+let reassignDeps: HqLeadReassignDeps
+let closeOldLead: NonNullable<HqLeadReassignDeps['closeOldLead']>
 
 // Two Leads, three workers of the first (the third closed), an HQ chat that is no one's worker.
 const CHATS: Record<string, { address: string; project: string; name: string }> = {
@@ -73,8 +84,8 @@ function liveChats(): HqLiveSession[] {
     workspace: 'acme',
     worktreeId: 'w',
     name: chat.name,
-    state: closed.has(sessionId) ? 'closed' : 'done',
-    midTurn: false,
+    state: closed.has(sessionId) ? 'closed' : busy.has(sessionId) ? 'working' : 'done',
+    midTurn: busy.has(sessionId),
     lastActivityAt: 1,
     contextPct: null,
     ownerAt: null,
@@ -104,6 +115,9 @@ beforeEach(async () => {
   saved = []
   bare = []
   holders = null
+  tabsClosed = []
+  busy = new Set()
+  waits = 0
   hq = mkdtempSync(join(tmpdir(), 'hq-reassign-'))
   mkdirSync(join(hq, 'runs'))
   writeFileSync(join(hq, 'runs', '2026-11-16-payouts.md'), PLAN('hq/lead-payouts'))
@@ -169,7 +183,7 @@ beforeEach(async () => {
     now: () => (clock += 1_000),
     leadBatch: batch
   })
-  reassign = createHqLeadReassign({
+  reassignDeps = {
     enabled: () => true,
     scope: async (caller) => scopeOf(caller.sessionId),
     pulse: { ...pulse, liveSessionOf: (id: string) => db.chats.liveSessionOf(id) },
@@ -184,7 +198,23 @@ beforeEach(async () => {
     rewritePlans: (from, next, at, dryRun, only) =>
       hqRewritePlanLeads(hq, from, next, at, dryRun, only),
     now: () => (clock += 1_000)
-  })
+  }
+  reassign = createHqLeadReassign(reassignDeps)
+  closeOldLead = {
+      closeChat: async (sessionId) => {
+        tabsClosed.push(sessionId)
+        closed.add(sessionId)
+        return true
+      },
+      wait: async () => {
+        waits += 1
+        // The old Lead's turn ends after the second look.
+        if (waits === 2) {
+          busy.clear()
+        }
+      },
+    log: () => {}
+  }
 })
 
 afterEach(() => {
@@ -229,6 +259,63 @@ describe('orca hq reassign', () => {
     expect(rows.map((row) => row.title)).toEqual([
       'Lead change: hq/lead-billing leads this chat now, not hq/lead-payouts'
     ])
+  })
+
+  describe('closes old lead tab (T4)', () => {
+    // Why its own service: the tests above keep the old Lead open, as a host without tabs does.
+    beforeEach(() => {
+      reassign = createHqLeadReassign({ ...reassignDeps, closeOldLead })
+    })
+
+    it('closes old lead tab at once when its turn is over; it is not woken, History keeps it', async () => {
+      const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      expect(result.oldLeadTab).toBe('closed')
+      expect(tabsClosed).toEqual(['claude_l1'])
+      expect(to('claude_l1')).toEqual([])
+      expect(result.toldOldLead).toBe(false)
+      expect(db.getSession('claude_l1')).not.toBeNull()
+      const text = formatHqReassign(result)
+      expect(text).toContain('Closed tab of hq/lead-payouts (claude_l1)')
+      expect(text).toContain('old Lead not told (its tab closes)')
+    })
+
+    it('closes old lead tab only after its turn ends when it is mid-turn', async () => {
+      busy.add('claude_l1')
+      const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      expect(result.oldLeadTab).toBe('after turn')
+      expect(tabsClosed).toEqual([])
+      await hqLastOldLeadClose()
+      expect(waits).toBe(2)
+      expect(tabsClosed).toEqual(['claude_l1'])
+    })
+
+    it('a dry run says it would close old lead tab and closes nothing', async () => {
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts', dryRun: true }
+      )
+      expect(result.oldLeadTab).toBe('would close')
+      expect(tabsClosed).toEqual([])
+      expect(formatHqReassign(result)).toContain(
+        'Would close tab of hq/lead-payouts (claude_l1) — LEAD · Payouts'
+      )
+    })
+
+    it('--keep-old and a part of the team never close old lead tab', async () => {
+      const kept = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts', chats: ['acme-api/w-payouts-report'] }
+      )
+      expect(kept.oldLeadTab).toBeUndefined()
+      const rest = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts', keepOld: true }
+      )
+      expect(rest.oldLeadTab).toBe('kept')
+      expect(rest.toldOldLead).toBe(true)
+      expect(tabsClosed).toEqual([])
+      expect(formatHqReassign(rest)).toContain('Kept tab of hq/lead-payouts (claude_l1)')
+    })
   })
 
   // D1 (28.11): reassign woke the empty launch 398e3060 — its notice became the chat's first prompt.

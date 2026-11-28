@@ -25,6 +25,7 @@ import {
 } from './hq-lead-reassign-notices'
 import { hqReassignCheckAsked, hqReassignNoLeadSides } from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen, hqReassignQuietOf } from './hq-lead-reassign-quiet'
+import { closeHqOldLeadTab, type HqOldLeadCloseDeps } from './hq-lead-reassign-close'
 
 const MAX_HOPS = 64
 
@@ -61,6 +62,9 @@ export type HqLeadReassignDeps = {
     only?: readonly string[]
   ) => Promise<string[]>
   now: () => number
+  /** Custom build (hq-reassign-close, T4): closes the old Lead's tab after a whole team's move; absent —
+   *  the tab is left (a host that cannot close tabs). */
+  closeOldLead?: Omit<HqOldLeadCloseDeps, 'live' | 'now'>
 }
 
 export type HqLeadReassignRequest = {
@@ -79,6 +83,9 @@ export type HqLeadReassignRequest = {
    * stop; the notice of each reassign woke it again and kept it working beside the new Lead.
    */
   quietOldLead?: boolean
+  /** Custom build (hq-reassign-close, T4): `--keep-old` — the old Lead's tab stays open. The sweep's
+   *  handover passes it too: it closes the old Lead itself, after its own grace. */
+  keepOld?: boolean
 }
 
 export type HqLeadReassign = {
@@ -102,6 +109,13 @@ function under(parentOf: ReadonlyMap<string, string>, key: string, above: string
     current = parentOf.get(current)
   }
   return false
+}
+
+/** The watch of the last old Lead closing after its turn — tests await it. */
+let lastOldLeadClose: Promise<void> = Promise.resolve()
+
+export function hqLastOldLeadClose(): Promise<void> {
+  return lastOldLeadClose
 }
 
 export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
@@ -225,6 +239,17 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       const whole = asked === null
       const only = !whole && request.plans?.length ? request.plans : null
       const at = deps.now()
+      // Why whole team only: with --chats part of the team stays with the old Lead, which keeps working.
+      const oldLead = from ? live.get(from.sessionId) : undefined
+      const closesOld =
+        whole && to !== null && oldLead !== undefined && isOpen(oldLead) && !!deps.closeOldLead
+      let oldLeadTab: HqLeadReassignResult['oldLeadTab'] = !closesOld
+        ? undefined
+        : request.keepOld
+          ? 'kept'
+          : request.dryRun
+            ? 'would close'
+            : undefined
       const fromLead: HqPlanLead | null = from
         ? {
             address: from.address,
@@ -256,9 +281,12 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
         plans: done.plans ?? [],
         heldHandedOver: done.heldHandedOver ?? 0,
         toldNewLead: done.toldNewLead ?? false,
-        toldOldLead: done.toldOldLead ?? false
+        toldOldLead: done.toldOldLead ?? false,
+        ...(oldLeadTab ? { oldLeadTab } : {})
       })
       if (moved.length === 0) {
+        // Why: nothing moved, so the old Lead still leads; its tab is not touched.
+        oldLeadTab = undefined
         return result({})
       }
       if (request.dryRun) {
@@ -307,10 +335,13 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           deps.leadBatch?.restore(held)
         }
       }
+      // Why: a notice starts a new turn in a chat about to close — its tab would close mid-reply.
+      const closing = closesOld && !request.keepOld
       const toldOldLead =
         from &&
         notices.oldLead !== null &&
         request.quietOldLead !== true &&
+        !closing &&
         isOpen(live.get(from.sessionId))
           ? await deps.deliver(from.sessionId, notices.oldLead).catch(() => false)
           : false
@@ -325,6 +356,14 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       })
       if (rows.length > 0) {
         deps.pulse.record(rows)
+      }
+      if (closing && oldLead && deps.closeOldLead) {
+        const closed = await closeHqOldLeadTab(
+          { ...deps.closeOldLead, live: deps.live, now: deps.now },
+          oldLead
+        )
+        oldLeadTab = closed.tab
+        lastOldLeadClose = closed.done
       }
       return result({
         plans,
