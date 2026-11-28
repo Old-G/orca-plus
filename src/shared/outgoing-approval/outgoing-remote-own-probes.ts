@@ -97,9 +97,13 @@ function straightLine(command: string, keys: string[], from: number, to: number)
 }
 
 // Security (S1): after `;` or a newline the rm runs even when the copy failed, and takes a script of
-// that name the image already had. Only an `&&` chain from the copy to the rm proves the copy ran.
+// that name the image already had. Only an `&&` chain from the copy to the rm proves the copy ran. The
+// copy itself must not sit in a pipeline (`docker cp … | docker exec … rm`, `docker cp … | tail && rm`):
+// the pipeline's status is its last command's, so the rm runs after a failed copy too (review S1).
 function onlyAfterCopy(command: string, keys: string[], copyAt: number, rmAt: number): boolean {
-  return !/[;\n]/.test(ownText(command, keys, copyAt, rmAt))
+  const text = ownText(command, keys, copyAt, rmAt)
+  const copySegment = text.split('&&')[0]
+  return !/[;\n]/.test(text) && !copySegment.includes('|')
 }
 
 /**
