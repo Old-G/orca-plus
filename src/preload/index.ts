@@ -76,6 +76,7 @@ import { hqGroupChatApi } from './api/hq-group-chat-bridge'
 import { hqProjectsApi } from './api/hq-projects-bridge'
 import { lspApi } from './api/lsp-bridge'
 import { claudeIdeApi } from './api/claude-ide-bridge'
+import { secretPutApi } from './api/secret-put-bridge'
 import { customCssApi } from './api/custom-css-bridge'
 import { customAppearanceBackgroundApi } from './api/custom-appearance-background-bridge'
 import { vscodeThemesApi } from './api/vscode-themes-bridge'
@@ -174,6 +175,7 @@ const api = {
   hqProjects: hqProjectsApi,
   lsp: lspApi,
   claudeIde: claudeIdeApi,
+  secretPut: secretPutApi,
   starNag: starNagApi,
   telemetryTrack: telemetryTrackApi,
   telemetrySetOptIn: telemetrySetOptInApi,

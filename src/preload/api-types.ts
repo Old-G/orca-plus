@@ -56,6 +56,7 @@ import type { HqGroupChatApi } from './api/hq-group-chat-api'
 import type { HqProjectsApi } from './api/hq-projects-api'
 import type { LspApi } from './api/lsp-api'
 import type { ClaudeIdeApi } from './api/claude-ide-api'
+import type { SecretPutApi } from './api/secret-put-api'
 import type {
   ComputerUsePermissionsApi,
   DeveloperPermissionsApi,
@@ -209,6 +210,7 @@ export type PreloadApi = {
   fs: FilesystemApi['fs']
   lsp: LspApi
   claudeIde: ClaudeIdeApi
+  secretPut: SecretPutApi
   git: Merged<GitInspectionApi & GitOperationApi>
   ui: Merged<UiCommandEventApi & UiWindowApi & BotLinkEventApi>
   runtime: RuntimeApi['runtime']
