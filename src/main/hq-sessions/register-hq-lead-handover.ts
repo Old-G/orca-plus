@@ -61,7 +61,8 @@ export function hqLeadHandoverDeps(
       try {
         const result = await reassign.reassign(
           { cwd: hqPath() },
-          { from, to, ...(chats ? { chats } : {}), ...(quietOldLead ? { quietOldLead } : {}) }
+          { from, to, ...(chats ? { chats } : {}), // Why keepOld: the sweep closes the old Lead itself, after its grace (T4).
+            ...(quietOldLead ? { quietOldLead, keepOld: true } : {}) }
         )
         return { ok: true, moved: result.moved.length }
       } catch (error) {
