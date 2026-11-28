@@ -201,18 +201,18 @@ beforeEach(async () => {
   }
   reassign = createHqLeadReassign(reassignDeps)
   closeOldLead = {
-      closeChat: async (sessionId) => {
-        tabsClosed.push(sessionId)
-        closed.add(sessionId)
-        return true
-      },
-      wait: async () => {
-        waits += 1
-        // The old Lead's turn ends after the second look.
-        if (waits === 2) {
-          busy.clear()
-        }
-      },
+    closeChat: async (sessionId) => {
+      tabsClosed.push(sessionId)
+      closed.add(sessionId)
+      return true
+    },
+    wait: async () => {
+      waits += 1
+      // The old Lead's turn ends after the second look.
+      if (waits === 2) {
+        busy.clear()
+      }
+    },
     log: () => {}
   }
 })
@@ -268,7 +268,10 @@ describe('orca hq reassign', () => {
     })
 
     it('closes old lead tab at once when its turn is over; it is not woken, History keeps it', async () => {
-      const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
       expect(result.oldLeadTab).toBe('closed')
       expect(tabsClosed).toEqual(['claude_l1'])
       expect(to('claude_l1')).toEqual([])
@@ -281,7 +284,10 @@ describe('orca hq reassign', () => {
 
     it('closes old lead tab only after its turn ends when it is mid-turn', async () => {
       busy.add('claude_l1')
-      const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
       expect(result.oldLeadTab).toBe('after turn')
       expect(tabsClosed).toEqual([])
       await hqLastOldLeadClose()
