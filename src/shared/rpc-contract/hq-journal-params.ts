@@ -289,7 +289,9 @@ export const HqReassignParams = z.object({
   to: OptionalString,
   chats: z.array(z.string()).optional(),
   plans: z.array(z.string()).optional(),
-  dryRun: z.boolean().optional()
+  dryRun: z.boolean().optional(),
+  /** Custom build (hq-reassign-close, T4): the old Lead's tab stays open. */
+  keepOld: z.boolean().optional()
 })
 
 // Custom build (hq-plus-brain): a task, an MR, a person, a project or words for HQ+'s «Brain».
