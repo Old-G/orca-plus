@@ -17,7 +17,7 @@ import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
-import { createHqLeadOf, hqReadPlanTexts } from './hq-lead-of'
+import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
@@ -156,8 +156,32 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     leadMoveOf: (chat, lead) => runtime.pulseChats().leadMoveOf(chat, lead),
     liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId)
   } satisfies HqThreadsDeps['pulse']
+  // Custom build (chat-send-live, A2): a send reaches an open chat; the tabs say which are open.
+  const openTabs = (): ReadonlySet<string> | null => hqChatTabIds(store)
+  const planTexts = async () => {
+    const hq = store.getSettings().hqPath
+    if (!hq) {
+      throw new Error('No HQ folder is set (Settings → Workspace → HQ).')
+    }
+    return hqReadPlanTexts(hq)
+  }
+  // Custom build (hq-lead-successor, R3a): what comes to a Lead whose plan names a new Lead goes there.
+  const leadSuccessor = createHqLeadSuccessor({
+    plans: planTexts,
+    getSession: threadPulse.getSession,
+    listSessionsByAddress: threadPulse.listSessionsByAddress,
+    liveSessionOf: threadPulse.liveSessionOf,
+    openTabs,
+    roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
+    launchedBy: (sessionId) =>
+      runtime
+        .pulseChats()
+        .launchLinks()
+        .find((link) => link.sessionId === sessionId)?.parentSessionId ?? null
+  })
   const delivery = {
     pulse: threadPulse,
+    leadSuccessor,
     sessionWorkspace,
     deliver: (sessionId: string, prompt: string) =>
       deliverToNativeChat(sessionId, prompt, 'hq-chat-send'),
@@ -192,8 +216,6 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     log: (message) => console.warn('[hq-lead-batch]', message)
   })
   void leadBatch.start()
-  // Custom build (chat-send-live, A2): a send reaches an open chat; the tabs say which are open.
-  const openTabs = (): ReadonlySet<string> | null => hqChatTabIds(store)
   provideHqThreads(
     createHqThreads({
       ...delivery,
@@ -201,13 +223,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       openTabs,
       // Custom build (hq-lead-of, A1): the Lead of a chat's plan, as the plan's «Lead chat:» line names it.
       leadOf: createHqLeadOf({
-        plans: async () => {
-          const hq = store.getSettings().hqPath
-          if (!hq) {
-            throw new Error('No HQ folder is set (Settings → Workspace → HQ).')
-          }
-          return hqReadPlanTexts(hq)
-        },
+        plans: planTexts,
         getSession: threadPulse.getSession,
         listSessionsByAddress: threadPulse.listSessionsByAddress,
         liveSessionOf: threadPulse.liveSessionOf,
