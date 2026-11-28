@@ -23,7 +23,8 @@ import {
   waitingAgentBellItem,
   type PulseBellInput
 } from '../../../shared/pulse-bell'
-import type { PulseInboxItem } from '../../../shared/pulse-types'
+import type { PulseEntity, PulseInboxItem } from '../../../shared/pulse-types'
+import type { PulseBellChange } from '../../../shared/pulse-bell-change'
 import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events'
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
 import { startHqScoutContext } from '../../hq-today/hq-scout-context'
@@ -77,10 +78,10 @@ import { registerKeychainLockout } from '../keychain-lockout/register-keychain-l
 const BROADCAST_DEBOUNCE_MS = 50
 const FEED_DAYS_MS = 3 * 24 * 60 * 60_000
 
-function broadcastChanged(): void {
+function broadcastChanged(change: PulseBellChange): void {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) {
-      window.webContents.send('pulseBell:changed')
+      window.webContents.send('pulseBell:changed', change)
     }
   }
 }
@@ -367,13 +368,25 @@ export function registerPulseBell(
   })
 
   let timer: ReturnType<typeof setTimeout> | null = null
-  onPulseChanged(() => {
+  // Custom build (p1c-feed-delta): the union of what the writes in the window touched (null — unknown),
+  // so a screen rereads only what may have changed.
+  let touched: Set<PulseEntity> | null = new Set()
+  onPulseChanged((change) => {
+    if (!change.entities) {
+      touched = null
+    } else if (touched) {
+      for (const entity of change.entities) {
+        touched.add(entity)
+      }
+    }
     if (timer) {
       return
     }
     timer = setTimeout(() => {
       timer = null
-      broadcastChanged()
+      const entities = touched ? [...touched] : null
+      touched = new Set()
+      broadcastChanged({ entities })
     }, BROADCAST_DEBOUNCE_MS)
   })
 
