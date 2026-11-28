@@ -1,4 +1,5 @@
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
+/* eslint-disable max-lines -- Why: custom build (X1) adds the cancel branch to a file that was past the limit already; split it when it next grows */
 import { ipcMain } from 'electron'
 import {
   HQ_INTAKE_KIND,
@@ -34,7 +35,12 @@ import { hqIntakeThreadOf } from './hq-intake-thread'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
 import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
-import { hqIntakeCloseRoute, hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
+import {
+  hqIntakeCloseRoute,
+  hqIntakeSentCancel,
+  hqIntakeSentClose,
+  hqRouterLogKey
+} from './hq-intake-close-route'
 import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
@@ -270,7 +276,7 @@ export function registerHqSlackIntake(
   })
   ipcMain.handle(
     'hqIntake:close',
-    (_event, itemId: unknown, action: unknown, resolution: unknown, sessionId: unknown) => {
+    async (_event, itemId: unknown, action: unknown, resolution: unknown, sessionId: unknown) => {
       // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat.
       const chat = text(sessionId)
       const item = runtime
@@ -278,6 +284,33 @@ export function registerHqSlackIntake(
         .find((i) => i.id === text(itemId))
       const intake = item ? readHqIntake(item.refId) : null
       const key = intake ? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}` : null
+      // X1: «Cancel» on a card the router sent by itself — the chat is told not to do it, the log says
+      // `cancelled` (not ok, not wrong: it must not teach the router), the card closes. A chat that
+      // could not take the turn leaves the card open and the error reaches the owner.
+      if (action === 'cancelled') {
+        const router = runtime.pulseRouter()
+        const result = intake
+          ? await hqIntakeSentCancel(intake, {
+              deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+              cancelOutcome: (logKey, at) => router.cancelAutoOutcome(logKey, at),
+              now: Date.now()
+            })
+          : null
+        if (result !== 'cancelled') {
+          throw new Error(
+            result === 'undelivered'
+              ? 'The chat could not take the cancel — it is closed or not running. The card stays open.'
+              : 'Only a card the router sent by itself can be cancelled.'
+          )
+        }
+        if (key) {
+          runtime.pulseNoteAttributionSkip(key)
+        }
+        return closeHqIntake(deps, text(itemId), {
+          action: 'skipped',
+          resolution: text(resolution) || 'Cancelled'
+        })
+      }
       // Custom build (hq-request-ledger, hq-router graph 26.11): the owner's choice keeps the thread with
       // that chat, binds it to the task and goes into the router's log — the week's evidence.
       if (action === 'sent' && chat && intake) {
