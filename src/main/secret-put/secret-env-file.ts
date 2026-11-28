@@ -2,7 +2,16 @@
 // is a link (worktrees link the main checkout's) is written at its target, so the link stays. The
 // file is replaced atomically and left at mode 600. No error here ever quotes the value.
 import { randomBytes } from 'node:crypto'
-import { lstat, readFile, readlink, realpath, rename, unlink, writeFile, chmod } from 'node:fs/promises'
+import {
+  lstat,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  unlink,
+  writeFile,
+  chmod
+} from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 
 const SECRET_FILE_MODE = 0o600
