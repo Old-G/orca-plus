@@ -102,10 +102,82 @@ describe('pulse RPC methods', () => {
       })
     const bad = await call({ direction: 'on-them', title: 'x', source: 'agent', wake: 'ghost' })
     expect(bad.ok).toBe(false)
-    const good = await call({ direction: 'on-them', title: 'y', source: 'agent', wake: 'chat-1' })
+    const good = await call({
+      direction: 'on-them',
+      title: 'y',
+      source: 'agent',
+      agentSessionId: 'chat-1',
+      wake: 'chat-1'
+    })
     expect(good.ok || good.error).toBe(true)
     expect(good.ok && good.result).toMatchObject({ wake: true, agentSessionId: 'chat-1' })
     expect(dispatcher).toBeDefined()
+  })
+
+  // Security (S1): --wake named any chat on the host; an answer then resumed or re-started a chat that
+  // never asked for it.
+  describe('--wake wakes only the chat that records the waiting', () => {
+    function wakeCall() {
+      const { commands } = setup()
+      const known: Record<string, unknown> = {
+        'chat-1': { location: { workspaceId: 'wt-1' } },
+        'chat-2': { location: { workspaceId: 'wt-2' } },
+        'chat-old': { location: { workspaceId: 'wt-1' } },
+        'chat-new': { location: { workspaceId: 'wt-1' } }
+      }
+      const live: Record<string, string> = { 'chat-old': 'chat-new' }
+      const host = {
+        getRuntimeId: () => 'runtime-test',
+        getSubscriptionRegistrationVersion: () => 0,
+        pulseAddWaiting: commands.pulseAddWaiting.bind(commands),
+        pulseListWaitings: commands.pulseListWaitings.bind(commands),
+        openedAgentSessionRecordStore: () => ({ getRecord: (id: string) => known[id] }),
+        pulseGetSession: () => null,
+        pulseListSessionsByAddress: (address: string) =>
+          address === 'acme/other'
+            ? [{ sessionId: 'chat-2' }]
+            : address === 'acme/orders'
+              ? [{ sessionId: 'chat-old' }]
+              : [],
+        pulseLiveSessionOf: (id: string) => live[id] ?? id
+      }
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the handler reads only the methods above.
+      const runtime = host as unknown as OrcaRuntimeService
+      const dispatcher = new RpcDispatcher({ runtime, methods: PULSE_METHODS })
+      return {
+        commands,
+        call: (params: Record<string, unknown>) =>
+          dispatcher.dispatch({
+            id: randomUUID(),
+            authToken: '',
+            method: 'pulse.addWaiting',
+            params: { direction: 'on-them', title: 'q', source: 'agent', ...params }
+          })
+      }
+    }
+
+    it('refuses another chat by session id or by address, and records nothing', async () => {
+      const { call, commands } = wakeCall()
+      for (const wake of ['chat-2', 'acme/other']) {
+        const res = await call({ agentSessionId: 'chat-1', wake })
+        expect(res.ok).toBe(false)
+        expect(!res.ok && res.error.message).toContain('not this chat')
+      }
+      expect(commands.pulseListWaitings({ status: 'open' })).toEqual([])
+    })
+
+    it('refuses --wake from outside a chat, even for a real chat', async () => {
+      const { call } = wakeCall()
+      const res = await call({ wake: 'chat-1' })
+      expect(res.ok).toBe(false)
+      expect(!res.ok && res.error.message).toContain('not this chat')
+    })
+
+    it('accepts the same handoff chain: an older chat of the thread naming its live end', async () => {
+      const { call } = wakeCall()
+      const res = await call({ agentSessionId: 'chat-old', wake: 'acme/orders' })
+      expect(res.ok && res.result).toMatchObject({ wake: true, agentSessionId: 'chat-new' })
+    })
   })
 
   it('dedupes drafts and inbox items through the RPC as well', async () => {
