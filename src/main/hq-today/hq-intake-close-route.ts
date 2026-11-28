@@ -2,7 +2,7 @@
 // thread stays with the chosen chat (the conversation and the router's binding) and the router's log
 // gets the owner's choice. Pasted text has no Slack thread; its choice is only logged.
 import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
-import { hqRouterIgnorePrompt } from '../../shared/hq-router-send-first'
+import { hqRouterCancelPrompt, hqRouterIgnorePrompt } from '../../shared/hq-router-send-first'
 
 export type HqIntakeCloseRouteDeps = {
   setConversationChat: (key: string, chat: string) => void
@@ -61,4 +61,32 @@ export async function hqIntakeSentClose(
     await deps.deliver(sent.chat, hqRouterIgnorePrompt(intake, sent.at)).catch(() => false)
   }
   return wrong ? 'wrong' : 'ok'
+}
+
+/**
+ * X1: the owner cancelled a card the router had sent by itself. The chat that has it is told, as a turn
+ * (queued behind a running one, like the message itself), not to carry it out — or to stop if it began.
+ * The outcome is written only once that turn went: a chat that could not take it leaves the card open,
+ * so a cancel is never silently lost. Null for a card not sent by the router.
+ */
+export async function hqIntakeSentCancel(
+  intake: HqIntake,
+  deps: {
+    deliver: (chat: string, prompt: string) => Promise<boolean>
+    cancelOutcome: (key: string, at: number) => void
+    now: number
+  }
+): Promise<'cancelled' | 'undelivered' | null> {
+  const sent = intake.sent
+  if (!sent) {
+    return null
+  }
+  const told = await deps
+    .deliver(sent.chat, hqRouterCancelPrompt(intake, sent.at))
+    .catch(() => false)
+  if (!told) {
+    return 'undelivered'
+  }
+  deps.cancelOutcome(hqRouterLogKey(intake), deps.now)
+  return 'cancelled'
 }
