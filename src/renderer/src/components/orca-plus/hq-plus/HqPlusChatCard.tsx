@@ -239,14 +239,20 @@ export function FeedRow({
 
 export function NewMark({
   item,
-  ctx
+  ctx,
+  pinned = false
 }: {
   item: HqPlusLogItem
   ctx: HqPlusLogContext
+  /** P1b: over a block card the mark sits on its top edge in a zero-height slot, so dropping it once seen
+   *  does not shift the rows the owner is reading. */
+  pinned?: boolean
 }): React.JSX.Element | null {
-  return ctx.isNew(item.id) ? (
-    <span className="hqp-new">{translate('auto.hqPlus.new', 'NEW')}</span>
-  ) : null
+  if (!ctx.isNew(item.id)) {
+    return null
+  }
+  const mark = <span className="hqp-new">{translate('auto.hqPlus.new', 'NEW')}</span>
+  return pinned ? <span className="hqp-new-slot">{mark}</span> : mark
 }
 
 /** Custom build (hq-plus-ui-v3): a chat's earlier turns, folded under its newest row. */
