@@ -374,7 +374,8 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       to: getOptionalStringFlag(flags, 'to'),
       chats: chats?.length ? chats : undefined,
       plans: plans?.length ? plans : undefined,
-      dryRun: flags.get('dry-run') === true
+      dryRun: flags.get('dry-run') === true,
+      keepOld: flags.get('keep-old') === true || undefined
     })
     printResult(result, json, formatHqReassign)
   },
