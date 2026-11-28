@@ -246,12 +246,17 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
     })
     // Custom build (C5): next to a slot you hold (or look at), what else leaves with the next ship.
     // Advice only — a failed read prints its reason and never blocks the merge.
-    const showsRange =
-      action === 'status' || (action === 'take' && result.action === 'take' && result.ok)
+    const slot = result.result
+    const showsRange = action === 'status' || (slot.action === 'take' && slot.ok)
     const foreign = showsRange
       ? safeShipRange(getOptionalStringFlag(flags, 'since'), getOptionalStringFlag(flags, 'target'))
       : undefined
-    printResult({ ...result, ...(foreign ? { foreign } : {}) }, json, formatHqMergeSlot)
+    // Why `result.result`: `client.call` returns the RPC envelope; the slot and `foreign` live inside.
+    printResult(
+      { ...result, result: { ...slot, ...(foreign ? { foreign } : {}) } },
+      json,
+      formatHqMergeSlot
+    )
   },
 
   // Custom build (hq-task-progress, C7)
