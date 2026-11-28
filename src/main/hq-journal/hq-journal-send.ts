@@ -14,6 +14,7 @@ import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
 import { hqLeadBatchPrompt, hqLeadUrgent, type HqLeadHeld } from './hq-lead-batch'
+import { hqLeadPassedOnLine, hqLeadSuccessorOf } from './hq-lead-successor'
 import {
   hqColdChat,
   hqNotTakenText,
@@ -22,14 +23,13 @@ import {
   hqSendAddress,
   hqSendStamp,
   type HqSendLiveDeps,
-  type HqSendOnClosed
+  type HqSendOnClosed,
+  deliverOrReopen,
+  type HqDeliverDeps
 } from './hq-journal-send-live'
 
 const SEND_SOURCE = 'chat-send'
 const LEAD_BATCH_SOURCE = 'lead-batch'
-// Why: a reopened chat takes a moment to attach its session before it can take a turn.
-const REOPEN_TRIES = 15
-const REOPEN_STEP_MS = 1_000
 
 export const HQ_JOURNAL_OFF = 'The HQ+ journal is off (Settings → Workspace → HQ+ journal).'
 
@@ -50,28 +50,6 @@ export function hqRoomOf(scope: HqCallerScope): string {
   return scope.kind === 'room' ? scope.room : HQ_JOURNAL_ALL_ROOMS
 }
 
-type HqDeliverDeps = Pick<HqThreadsDeps, 'deliver' | 'reopen' | 'wait' | 'sessionWorkspace'>
-
-/** Hands the chat a prompt, bringing it back once when it is closed (unless `revive` is false). */
-async function deliverOrReopen(
-  deps: HqDeliverDeps,
-  target: { sessionId: string; worktreeId: string | null },
-  prompt: string,
-  revive = true
-): Promise<{ taken: boolean; reopened: boolean; worktreeId: string | null }> {
-  let reopened = false
-  let taken = await deps.deliver(target.sessionId, prompt)
-  const worktreeId = target.worktreeId ?? deps.sessionWorkspace(target.sessionId)
-  if (!taken && revive && worktreeId && deps.reopen(target.sessionId, worktreeId)) {
-    reopened = true
-    for (let tries = 0; tries < REOPEN_TRIES && !taken; tries += 1) {
-      await deps.wait(REOPEN_STEP_MS)
-      taken = await deps.deliver(target.sessionId, prompt)
-    }
-  }
-  return { taken, reopened, worktreeId }
-}
-
 type HqLeadPulse = Pick<
   HqThreadsDeps['pulse'],
   'getSession' | 'listSessionsByAddress' | 'liveSessionOf'
@@ -85,15 +63,19 @@ export function hqLeadBatchSession(pulse: HqLeadPulse, held: HqLeadHeld): string
   return pulse.liveSessionOf?.(top) ?? top
 }
 
-/** Custom build (hq-lead-batch): a held batch goes to the chat on the Lead's thread now. */
+/** Custom build (hq-lead-batch): a held batch goes to the chat on the Lead's thread now.
+ *  Custom build (hq-lead-successor, R3a): to the Lead that took over, when the plan names one. */
 export async function hqDeliverLeadBatch(
-  deps: HqDeliverDeps & { pulse: HqLeadPulse },
+  deps: HqDeliverDeps & { pulse: HqLeadPulse } & Pick<HqThreadsDeps, 'leadSuccessor'>,
   held: HqLeadHeld,
   prompt: string
 ): Promise<boolean> {
-  const sessionId = hqLeadBatchSession(deps.pulse, held)
+  const onThread = hqLeadBatchSession(deps.pulse, held)
+  const next = await hqLeadSuccessorOf(deps, { sessionId: onThread }, null)
+  const sessionId = next?.sessionId ?? onThread
   const worktreeId = deps.pulse.getSession(sessionId)?.worktreeId ?? null
-  return (await deliverOrReopen(deps, { sessionId, worktreeId }, prompt)).taken
+  const outgoing = next ? [hqLeadPassedOnLine(held.address), prompt].join('\n') : prompt
+  return (await deliverOrReopen(deps, { sessionId, worktreeId }, outgoing)).taken
 }
 
 /** Custom build (hq-lead-batch): a batch no Lead took becomes the owner's card, with every message. */
@@ -196,6 +178,13 @@ export function createHqSend(
     if (movedTo) {
       spot = await locate(movedTo, onClosed)
     }
+    // Custom build (hq-lead-successor, R3a 29.11): a Lead whose plan now names another Lead passes on
+    // what comes to it — a worker's report, a reply, a brief that still names the old address — to the
+    // Lead now, so a handover does not depend on `orca hq reassign` or on the old Lead forwarding.
+    const tookOver = await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)
+    if (tookOver) {
+      spot = await locate(tookOver.sessionId, onClosed)
+    }
     // Custom build (hq-handoff-parked, T7 25.11): a chat that handed off is parked — what is sent to it
     // goes to the chat that continues it, the end of its handoff chain. A brief, a plan or a Lead's
     // relay still names the old chat by its session id, and a closed one was even brought back for it.
@@ -234,7 +223,8 @@ export function createHqSend(
     const head = quoted
       ? `Orca+ · a message from thread ${from}${fromRoom}, in reply to «${quoted.title}» (${hqSendStamp(quoted.at)}):`
       : `Orca+ · a message from thread ${from}${fromRoom}:`
-    const prompt = [head, '"""', message.text, '"""'].join('\n')
+    const passedOn = tookOver ? [hqLeadPassedOnLine(asked)] : []
+    const prompt = [head, ...passedOn, '"""', message.text, '"""'].join('\n')
     // Custom build (hq-lead-batch): a Lead takes other chats' messages in one turn; the owner's
     // own message from HQ+ and an urgent report go at once, with what was held.
     const batch = deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
@@ -345,7 +335,7 @@ export function createHqSend(
       ? { forwardedFrom: asked, coldHandoff: true as const }
       : successor
         ? { forwardedFrom: asked, handedOff: true as const }
-        : movedTo
+        : movedTo || tookOver
           ? { forwardedFrom: asked }
           : {}
     return held

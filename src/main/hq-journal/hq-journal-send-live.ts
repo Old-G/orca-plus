@@ -140,3 +140,29 @@ export function hqSendStamp(at: number): string {
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
+
+// Why: a reopened chat takes a moment to attach its session before it can take a turn.
+const REOPEN_TRIES = 15
+const REOPEN_STEP_MS = 1_000
+
+export type HqDeliverDeps = Pick<HqThreadsDeps, 'deliver' | 'reopen' | 'wait' | 'sessionWorkspace'>
+
+/** Hands the chat a prompt, bringing it back once when it is closed (unless `revive` is false). */
+export async function deliverOrReopen(
+  deps: HqDeliverDeps,
+  target: { sessionId: string; worktreeId: string | null },
+  prompt: string,
+  revive = true
+): Promise<{ taken: boolean; reopened: boolean; worktreeId: string | null }> {
+  let reopened = false
+  let taken = await deps.deliver(target.sessionId, prompt)
+  const worktreeId = target.worktreeId ?? deps.sessionWorkspace(target.sessionId)
+  if (!taken && revive && worktreeId && deps.reopen(target.sessionId, worktreeId)) {
+    reopened = true
+    for (let tries = 0; tries < REOPEN_TRIES && !taken; tries += 1) {
+      await deps.wait(REOPEN_STEP_MS)
+      taken = await deps.deliver(target.sessionId, prompt)
+    }
+  }
+  return { taken, reopened, worktreeId }
+}
