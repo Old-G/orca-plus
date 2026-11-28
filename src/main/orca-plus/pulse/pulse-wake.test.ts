@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pulseWakeUnknown, resolvePulseWakeChat } from './pulse-wake'
+import { isOwnPulseWakeChat, pulseWakeUnknown, resolvePulseWakeChat } from './pulse-wake'
 
 const lookup = {
   isChat: (id: string) => id === 'chat-1' || id === 'chat-old',
@@ -21,5 +21,15 @@ describe('resolvePulseWakeChat', () => {
     expect(resolvePulseWakeChat('acme/none', lookup)).toBeNull()
     expect(resolvePulseWakeChat('  ', lookup)).toBeNull()
     expect(pulseWakeUnknown('acme/none')).toContain('acme/none')
+  })
+})
+
+describe('isOwnPulseWakeChat (S1)', () => {
+  it('is the asking chat or its live end only', () => {
+    expect(isOwnPulseWakeChat('chat-1', 'chat-1', lookup.liveOf)).toBe(true)
+    expect(isOwnPulseWakeChat('chat-new', 'chat-old', lookup.liveOf)).toBe(true)
+    expect(isOwnPulseWakeChat('chat-1', 'chat-old', lookup.liveOf)).toBe(false)
+    expect(isOwnPulseWakeChat('chat-1', undefined, lookup.liveOf)).toBe(false)
+    expect(isOwnPulseWakeChat('chat-1', '  ', lookup.liveOf)).toBe(false)
   })
 })
