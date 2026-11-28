@@ -206,7 +206,8 @@ export function rewriteAutoOutcome(
   core.db
     .prepare(
       "UPDATE router_log SET outcome = CASE WHEN target = ? THEN ? ELSE 'other' END, outcome_at = ?, " +
-        'reason = ?, chosen = ?, chosen_at = ?, chosen_task = ? WHERE key = ? AND auto = 1'
+        'reason = ?, chosen = ?, chosen_at = ?, chosen_task = ? WHERE key = ? AND auto = 1 ' +
+        "AND COALESCE(outcome, '') != 'cancelled'"
     )
     .run(
       input.chosen,
@@ -227,12 +228,15 @@ export function rewriteAutoOutcome(
  * per-class right/wrong counts (a closed row with no chat counts as skipped).
  */
 export function cancelAutoOutcome(core: PulseCore, key: string, at: number): void {
-  core.db
+  const done = core.db
     .prepare(
       "UPDATE router_log SET outcome = 'cancelled', outcome_at = ?, reason = 'cancelled', chosen = NULL, " +
         'chosen_at = NULL, chosen_task = NULL WHERE key = ? AND auto = 1'
     )
     .run(at, key)
+  if (done.changes === 0) {
+    console.warn('[hq-router] cancel: no auto row to mark in the log', key)
+  }
 }
 
 /** Router v2 T5: the chat the router itself last sent this card to, from the log — so a poll that sent
