@@ -94,6 +94,12 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
     load: async () => (await import('../hq/hq.js')).HQ_HANDLERS
   },
   {
+    // Custom build (secret-put, C6)
+    name: 'secret',
+    keys: ['secret put'],
+    load: async () => (await import('../hq/secret.js')).SECRET_HANDLERS
+  },
+  {
     name: 'artifacts',
     keys: [
       'artifacts list',

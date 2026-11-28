@@ -57,6 +57,7 @@ import { installActiveWorktreeRemovalSuccessor } from './lib/workspace/activatio
 import { useAppStore } from './store'
 import { HqChatListPublisher } from './components/orca-plus/hq/HqChatListPublisher'
 import { HqChatCleanup } from './components/orca-plus/hq/HqChatCleanup'
+import { SecretPutDialog } from './components/orca-plus/secret-put/SecretPutDialog'
 
 // Only the macOS desktop app has a Dock badge.
 const showsDockBadge = isMac && !isWebClientLocation()
@@ -165,6 +166,8 @@ function App(): React.JSX.Element {
       <WorktreeBaseFallbackDialog />
       <AccountSwitchDialog agent="claude" />
       <AccountSwitchDialog agent="antigravity" />
+      {/* Custom build (secret-put, C6): `orca secret put` asks the owner for a value here. */}
+      <SecretPutDialog />
       <PinnedTabCloseDialog />
       <RunningTerminalCloseDialog />
       {/* Electron drag hit-testing follows DOM order, ignoring z-index; render controls last to keep them clickable. */}
