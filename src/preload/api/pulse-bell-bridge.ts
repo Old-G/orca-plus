@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron'
 import type { PreloadApi } from '../api-types'
+import { readPulseBellChange } from '../../shared/pulse-bell-change'
 
 export const pulseBellApi = {
   list: () => ipcRenderer.invoke('pulseBell:list'),
@@ -20,7 +21,9 @@ export const pulseBellApi = {
   routeLink: (url) => ipcRenderer.invoke('hqRouter:routeLink', url),
   routeText: (text) => ipcRenderer.invoke('hqRouter:routeText', text),
   onChanged: (callback) => {
-    const listener = (): void => callback()
+    // Custom build (p1c-feed-delta): what the writes touched rides along; a listener may ignore it.
+    const listener = (_event: unknown, change: unknown): void =>
+      callback(readPulseBellChange(change) ?? undefined)
     ipcRenderer.on('pulseBell:changed', listener)
     return () => ipcRenderer.removeListener('pulseBell:changed', listener)
   }
