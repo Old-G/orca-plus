@@ -2,7 +2,12 @@ import { defineMethod } from '../core'
 import { getHqProjectPagesService } from '../../../hq-project-pages/hq-project-pages-service'
 import { listHqProjectPages } from '../../../hq-project-pages/hq-project-pages'
 import { hqWaitingProject } from '../../../hq-today/hq-waiting-project'
-import { pulseWakeUnknown, resolvePulseWakeChat } from '../../../orca-plus/pulse/pulse-wake'
+import {
+  isOwnPulseWakeChat,
+  pulseWakeNotOwn,
+  pulseWakeUnknown,
+  resolvePulseWakeChat
+} from '../../../orca-plus/pulse/pulse-wake'
 import {
   PulseAddDraftParams,
   PulseAddInboxItemParams,
@@ -84,6 +89,13 @@ export const PULSE_METHODS = [
             })
       if (woken === null) {
         throw new Error(pulseWakeUnknown(wake ?? ''))
+      }
+      // Security (S1): only the chat recording the waiting, or its handoff chain, may be the one woken.
+      if (
+        woken !== undefined &&
+        !isOwnPulseWakeChat(woken, input.agentSessionId, (id) => runtime.pulseLiveSessionOf(id))
+      ) {
+        throw new Error(pulseWakeNotOwn(wake ?? ''))
       }
       const params = woken ? { ...input, agentSessionId: woken, paneKey: undefined } : input
       // Custom build (hq-waiting-replies): only a chat this host knows may receive the answer later.
