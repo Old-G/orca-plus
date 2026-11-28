@@ -79,7 +79,9 @@ export function createSecretPutService(deps: SecretPutDeps): SecretPutService {
       }
       const hqPath = deps.hqPath()
       if (!hqPath) {
-        throw new Error('No HQ folder is set (Settings → Workspace → HQ): the project list is in it.')
+        throw new Error(
+          'No HQ folder is set (Settings → Workspace → HQ): the project list is in it.'
+        )
       }
       const slug = wanted ?? (await deps.projectOfCaller(caller))
       if (!slug) {
