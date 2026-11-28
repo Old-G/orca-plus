@@ -14,6 +14,7 @@ import { REPO_GROUPS_COMMAND_SPECS } from './repo-groups'
 import { PULSE_COMMAND_SPECS } from './pulse'
 import { HQ_COMMAND_SPECS } from './hq'
 import { HQ_CHAT_COMMAND_SPECS } from './hq-chat'
+import { SECRET_COMMAND_SPECS } from './secret'
 import { ORCHESTRATION_COMMAND_SPECS } from './orchestration'
 import { withFullRecordFlag } from './orchestration-full-record-flag'
 import { COMPUTER_COMMAND_SPECS } from './computer'
@@ -60,6 +61,7 @@ export const COMMAND_SPECS: CommandSpec[] = [
   ...REPO_GROUPS_COMMAND_SPECS,
   ...PULSE_COMMAND_SPECS,
   ...HQ_COMMAND_SPECS,
+  ...SECRET_COMMAND_SPECS,
   ...HQ_CHAT_COMMAND_SPECS,
   ...ARTIFACT_COMMAND_SPECS,
   ...ACCOUNT_COMMAND_SPECS,
