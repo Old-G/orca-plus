@@ -16,6 +16,25 @@ function line(chat: HqLeadReassignChat): string {
   return `${ref(chat)}${chat.address ? ` (${chat.sessionId})` : ''}${chat.name ? ` — ${chat.name}` : ''}`
 }
 
+/** Custom build (hq-reassign-close, T4): what happens to the old Lead's tab. */
+function oldLeadTabLine(result: HqLeadReassignResult): string | null {
+  const old = result.from ? line(result.from) : null
+  switch (result.oldLeadTab) {
+    case 'would close':
+      return `Would close tab of ${old} (History keeps it; --keep-old leaves it open)`
+    case 'closed':
+      return `Closed tab of ${old}; History keeps it (orca hq sessions --find, --revive)`
+    case 'after turn':
+      return `Tab of ${old} closes when its turn ends (10 min at most); History keeps it`
+    case 'kept':
+      return `Kept tab of ${old} open (--keep-old)`
+    case 'not closed':
+      return `Tab of ${old} did NOT close — close it by hand`
+    default:
+      return null
+  }
+}
+
 export function formatHqReassign(result: HqLeadReassignResult): string {
   const from = ref(result.from)
   const to = ref(result.to)
@@ -60,10 +79,19 @@ export function formatHqReassign(result: HqLeadReassignResult): string {
       `${result.dryRun ? 'Would rewrite' : 'Rewrote'} «Lead chat:» in: ${result.plans.join(', ')}`
     )
   }
+  const oldTab = oldLeadTabLine(result)
+  if (oldTab) {
+    out.push(oldTab)
+  }
   if (!result.dryRun && result.moved.length > 0) {
     const held = result.heldHandedOver > 0 ? `, with ${result.heldHandedOver} held message(s)` : ''
     const newLead = result.toldNewLead ? 'told' : 'NOT told (send it the list yourself)'
-    const oldLead = result.toldOldLead ? 'told' : 'not told (closed)'
+    const closes = result.oldLeadTab === 'closed' || result.oldLeadTab === 'after turn'
+    const oldLead = result.toldOldLead
+      ? 'told'
+      : closes
+        ? 'not told (its tab closes)'
+        : 'not told (closed)'
     const told = [
       result.to ? `New Lead ${newLead}${held}` : null,
       result.from ? `${result.to ? 'old' : 'Old'} Lead ${oldLead}` : null
