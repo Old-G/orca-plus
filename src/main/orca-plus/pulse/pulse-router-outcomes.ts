@@ -7,7 +7,14 @@ import { taskOfTarget } from './pulse-router-graph'
 
 // Why 'sent-first' apart from 'auto' (T5 review): the middle zone's send is the router's guess, not the
 // owner's word — kept out of routerAutoRecords, so a gathering class never proves itself on its own sends.
-export type RouterOutcome = 'sent' | 'auto' | 'paste' | 'skipped' | 'gone' | 'sent-first'
+export type RouterOutcome =
+  | 'sent'
+  | 'auto'
+  | 'paste'
+  | 'skipped'
+  | 'gone'
+  | 'sent-first'
+  | 'cancelled'
 
 /**
  * How a card ended, once: sent / auto / paste take a chat (chosen); skipped and gone take a reason.
@@ -211,6 +218,21 @@ export function rewriteAutoOutcome(
       taskOfTarget(core, input.chosen),
       key
     )
+}
+
+/**
+ * X1: the owner cancelled a message the router sent by itself («Cancel» on its card). Neither «sent»
+ * nor «other»: it says nothing about whether the chat was right, so the chat is cleared and the row
+ * stays out of the T4 gate (routerAutoRecords counts only sent / other / paste / auto) and out of the
+ * per-class right/wrong counts (a closed row with no chat counts as skipped).
+ */
+export function cancelAutoOutcome(core: PulseCore, key: string, at: number): void {
+  core.db
+    .prepare(
+      "UPDATE router_log SET outcome = 'cancelled', outcome_at = ?, reason = 'cancelled', chosen = NULL, " +
+        'chosen_at = NULL, chosen_task = NULL WHERE key = ? AND auto = 1'
+    )
+    .run(at, key)
 }
 
 /** Router v2 T5: the chat the router itself last sent this card to, from the log — so a poll that sent
