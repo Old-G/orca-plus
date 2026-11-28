@@ -3,13 +3,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-project-cards'
+import type * as HqPlusLogModule from './HqPlusLog'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 
 const observe = vi.hoisted(() => vi.fn((_element: HTMLElement) => () => {}))
 vi.mock('./use-hq-plus-new-marks', () => ({ observeHqPlusNewRows: observe }))
 // The log card under an Approve row is HqPlusLog's own business; these tests read rows and scroll.
 vi.mock('./HqPlusLog', async (original) => ({
-  ...(await original<typeof import('./HqPlusLog')>()),
+  ...(await original<typeof HqPlusLogModule>()),
   HqPlusLogCards: () => null
 }))
 
@@ -126,16 +127,29 @@ describe('HQ+ Inbox (Codex 02.11)', () => {
         counts: { approve: approves.length, asks: chats, move: 0, wait: 0, fyi: 0 },
         fyi: []
       }) as unknown as Feed
+    // P1b (owner 28.11): the list scrolls itself (scrollTo), never via scrollIntoView, which also lifted
+    // the Board's clipped column and dropped it back after an Approve.
+    const intoView = vi.fn()
     function mount() {
       const follow = vi.fn()
-      HTMLElement.prototype.scrollIntoView = follow
+      HTMLElement.prototype.scrollTo = follow as never
+      intoView.mockClear()
+      HTMLElement.prototype.scrollIntoView = intoView
       const view = render(<HqPlusInbox feed={feedOf(1, [])} filter="all" emptyText="" ctx={ctx} />)
       return { view, follow }
     }
+    const centred = { top: expect.any(Number), behavior: 'smooth' }
+    afterEach(() => expect(intoView).not.toHaveBeenCalled())
 
-    it('opens at the newest row', () => {
-      const { follow } = mount()
-      expect(follow).toHaveBeenCalledWith({ block: 'end' })
+    it('opens at the newest row, scrolling only its own list', () => {
+      const scrollTop = vi.spyOn(HTMLElement.prototype, 'scrollTop', 'set')
+      const { view } = mount()
+      expect(scrollTop).toHaveBeenCalled()
+      expect(
+        scrollTop.mock.contexts.every((el) => (el as HTMLElement).classList.contains('hqp-log'))
+      ).toBe(true)
+      expect(view.container.querySelector('.hqp-log')).not.toBeNull()
+      scrollTop.mockRestore()
     })
 
     it('a new chat row leaves the scroll alone', () => {
@@ -148,12 +162,17 @@ describe('HQ+ Inbox (Codex 02.11)', () => {
     it('a new Approve is scrolled to the middle of the view', () => {
       const { view, follow } = mount()
       follow.mockClear()
+      const feed = document.createElement('div')
+      feed.className = 'hqp-log'
       const target = document.createElement('div')
       target.id = 'hqp-ap-1'
-      document.body.append(target)
+      feed.append(target)
+      document.body.append(feed)
       view.rerender(<HqPlusInbox feed={feedOf(1, ['ap-1'])} filter="all" emptyText="" ctx={ctx} />)
-      target.remove()
-      expect(follow).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      feed.remove()
+      expect(follow).toHaveBeenCalledTimes(1)
+      expect(follow).toHaveBeenCalledWith(centred)
+      expect(follow.mock.contexts[0]).toBe(feed)
     })
 
     // Custom build (hq-approve-steady, owner 24.11): a scroll under a pointer aiming at a button
@@ -171,7 +190,7 @@ describe('HQ+ Inbox (Codex 02.11)', () => {
       view.rerender(<HqPlusInbox feed={feedOf(1, ['ap-1'])} filter="all" emptyText="" ctx={ctx} />)
       expect(follow).not.toHaveBeenCalled()
       feed.dispatchEvent(new Event('pointerleave'))
-      expect(follow).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(follow).toHaveBeenCalledWith(centred)
       feed.remove()
     })
 
@@ -194,7 +213,7 @@ describe('HQ+ Inbox (Codex 02.11)', () => {
       expect(follow).not.toHaveBeenCalled()
       feed.dispatchEvent(new Event('pointerleave'))
       expect(follow).toHaveBeenCalledTimes(1)
-      expect(follow).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(follow).toHaveBeenCalledWith(centred)
       feed.remove()
     })
 
