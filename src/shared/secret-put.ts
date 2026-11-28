@@ -26,7 +26,9 @@ export type SecretPutPrompt = {
 }
 
 /** The window's answer. `value` is set only on save; cancel sends none. */
-export type SecretPutAnswer = { requestId: string; value: string } | { requestId: string; cancelled: true }
+export type SecretPutAnswer =
+  | { requestId: string; value: string }
+  | { requestId: string; cancelled: true }
 
 export type SecretPutStatus = 'written' | 'cancelled' | 'timeout'
 
