@@ -2124,6 +2124,19 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   background: color-mix(in srgb, var(--hqp-ice) 10%, transparent);
   color: var(--hqp-ice);
 }
+/* P1b (owner 28.11): over a block card the NEW mark takes no height — it rides the card's top edge, so the
+   rows below do not jump when it goes away once seen. */
+.hqp-new-slot {
+  display: block;
+  position: relative;
+  height: 0;
+}
+.hqp-new-slot > .hqp-new {
+  position: absolute;
+  top: -8px;
+  left: 12px;
+  z-index: 1;
+}
 .hqp-new {
   font-family: var(--hqp-mono);
   font-size: 9.5px;
