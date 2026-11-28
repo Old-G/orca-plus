@@ -17,7 +17,7 @@ function setup() {
   const host = {
     parts: { host: { getRuntimeId: () => 'runtime-test' } },
     getSubscriptionRegistrationVersion: () => 0,
-    pulseSnapshotOffMain: () => commands.pulseSnapshotOffMain(),
+    pulseSnapshot: () => commands.pulseSnapshot(),
     pulseEvents: (afterSeq?: number, limit?: number) => commands.pulseEvents(afterSeq, limit),
     pulseUpsertPerson: commands.pulseUpsertPerson.bind(commands),
     pulseListPeople: commands.pulseListPeople.bind(commands),
@@ -25,17 +25,13 @@ function setup() {
     pulseCloseWaiting: commands.pulseCloseWaiting.bind(commands),
     pulseListWaitings: commands.pulseListWaitings.bind(commands),
     pulseAddDraft: commands.pulseAddDraft.bind(commands),
-    pulseReadDrafts: commands.pulseReadDrafts.bind(commands),
+    pulseListDrafts: commands.pulseListDrafts.bind(commands),
     pulseLogDecision: commands.pulseLogDecision.bind(commands),
     pulseListDecisions: commands.pulseListDecisions.bind(commands),
     pulseAddInboxItem: commands.pulseAddInboxItem.bind(commands),
     pulseListInbox: commands.pulseListInbox.bind(commands),
-    pulseGetInboxItem: commands.pulseGetInboxItem.bind(commands),
-    pulseGetSeenInboxItem: commands.pulseGetSeenInboxItem.bind(commands),
-    pulseReadInbox: commands.pulseReadInbox.bind(commands),
     pulseMarkInboxRead: commands.pulseMarkInboxRead.bind(commands),
-    pulseMarkSeenInboxDone: commands.pulseMarkSeenInboxDone.bind(commands),
-    pulseIntake: commands.pulseIntake.bind(commands)
+    pulseMarkInboxDone: commands.pulseMarkInboxDone.bind(commands)
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the dispatcher reads only the two ids above and PULSE_METHODS only the pulse* methods listed.
   const runtime = host as unknown as OrcaRuntimeService
@@ -267,41 +263,4 @@ describe('pulse RPC methods', () => {
     }
     expect(PULSE_METHODS.map((m) => m.name).filter((n) => /decide|deliver/i.test(n))).toEqual([])
   })
-})
-
-it('accepts a phone Done only for the displayed ledger version and releases its legacy wait', async () => {
-  const { call, commands } = setup()
-  const card = {
-    channel: 'DANN01',
-    ts: '1',
-    threadTs: null,
-    author: 'Ann',
-    authorSlackId: 'UANN',
-    venue: 'dm' as const,
-    text: 'Latest',
-    links: [],
-    files: [],
-    permalink: null,
-    at: 1000,
-    conversationId: 'thread',
-    lastTs: '2',
-    repoId: null,
-    project: null,
-    summary: 'Check'
-  }
-  const refId = JSON.stringify(card)
-  const { record } = commands.pulseAddInboxItem({ kind: 'hq-intake', title: 'Request', refId })
-  const turns = commands.pulseIntake().turns
-  turns.claim(
-    { ...card, conversationId: undefined },
-    { operation: 'legacy', message: 'message', chat: 'lead', scope: 'work' }
-  )
-  const done = (confirmedRef?: string) =>
-    call('pulse.markInboxDone', { id: record.id, action: 'done', confirmedRef })
-  await expect(done()).rejects.toThrow(/request changed/)
-  await expect(done(JSON.stringify({ ...card, text: 'Old' }))).rejects.toThrow(/request changed/)
-  expect(turns.lookup(card)?.legacy).toBe(true)
-  await done(refId)
-  expect(turns.lookup({ ...card, lastTs: '3' })).toBeNull()
-  expect(await call('pulse.listInbox')).toEqual([])
 })

@@ -30,7 +30,7 @@ export const PULSE_COMMAND_SPECS: CommandSpec[] = [
       PERSON_NOTE,
       '--due takes an ISO date or date-time; --source defaults to agent.',
       '--next is what you will do once the answer comes («run the post-check, then close the row»); it is handed to your chat together with the answer.',
-      '--wake <self|address|sessionId>: blocked on a person? Record the waiting with --wake self and close your chat; when the person answers, Orca+ brings the chat back (or starts a new one from its handoff) with the answer and --next. Works whether or not the owner passes answers by rule; an answer about money, production or a deadline still waits for the owner.',
+      '--wake <self|address|sessionId>: blocked on a person? Record the waiting with --wake self and close your chat; when the person answers, Orca+ brings the chat back (or starts a new one from its handoff) with the answer and --next. A chat may wake only itself: an address or session id must name this chat or the chat its handoff continues in. Works whether or not the owner passes answers by rule; an answer about money, production or a deadline still waits for the owner.',
       'An open waiting about the same person that says the same is returned instead of a new one (marked duplicate); --force adds anyway. The one returned keeps its own text: to set --next on it, use `pulse wait update <id> --next`.'
     ],
     examples: [
