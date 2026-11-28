@@ -84,7 +84,8 @@ export function askOwnerForSecret(
   const requestId = randomUUID()
   const full: SecretPutPrompt = { ...prompt, requestId }
   return new Promise<SecretPutAsk>((resolve, reject) => {
-    const onGone = (): void => settle(new Error('The Orca+ window reloaded or closed before the answer.'))
+    const onGone = (): void =>
+      settle(new Error('The Orca+ window reloaded or closed before the answer.'))
     const timer = setTimeout(() => settle({ kind: 'timeout' }), waitMs)
     function settle(answer: SecretPutAsk | Error): void {
       if (!pending.delete(requestId)) {
