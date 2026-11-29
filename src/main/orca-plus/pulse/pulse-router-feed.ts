@@ -4,6 +4,7 @@
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
+  HQ_JOURNAL_REPORT_SOURCE,
   HQ_JOURNAL_TITLE_MAX
 } from '../../../shared/hq-journal'
 import type { PulseCore } from './pulse-core'
@@ -146,14 +147,35 @@ export type RouterClosedCard = {
   card: string
   chatName: string
   project: string | null
-  /** The title of the chat's last report, the «what was done» of the thanks. */
+  /** The title of the chat's last DONE report, the «what was done» of the thanks. */
   report: string | null
+  /** R5c: the chat's last report asks or is stuck (BLOCKED / NEEDS DECISION) — the task is not done. */
+  unfinished: boolean
 }
 
-/**
- * R5a: the cards that went to a chat which has closed since a moment — the 👾 task is done. A chat
- * that handed its work on closes too; the caller drops those (its live end is another chat).
- */
+// Why: a report is a card for the owner while it needs him; a closed chat that left one did not finish.
+// The optional head is the chat's name a turn summary starts with («acme/w1: DONE …»).
+const HEAD = String.raw`^(?:.{0,120}?:\s*)?`
+const UNFINISHED_MARK = new RegExp(`${HEAD}(?:BLOCKED|NEEDS[ -]DECISION)\\b`, 'i')
+const DONE_MARK = new RegExp(`${HEAD}(?:DONE|ГОТОВО)(?=$|[\\s:·—-])`, 'i')
+const REPORTS_READ = 20
+
+type ReportRow = { title: string; needs: string; status: string; source: string }
+
+/** R5c: the chat is stuck or asks — an open card for the owner, or a BLOCKED / NEEDS DECISION mark. */
+export function routerReportUnfinished(row: ReportRow): boolean {
+  return row.status !== 'done' || row.needs !== 'nobody' || UNFINISHED_MARK.test(row.title)
+}
+
+/** R5c: a DONE report — the chat's own `orca hq report`, or a line marked DONE; a plain turn summary
+ *  (the chat's last words, whatever they were) is not one. */
+export function routerReportDone(row: ReportRow): boolean {
+  return (
+    !routerReportUnfinished(row) &&
+    (row.source === HQ_JOURNAL_REPORT_SOURCE || DONE_MARK.test(row.title))
+  )
+}
+
 export function routerClosedCards(core: PulseCore, since: number): RouterClosedCard[] {
   const rows = core.db
     .prepare(
@@ -169,11 +191,12 @@ export function routerClosedCards(core: PulseCore, since: number): RouterClosedC
     project: string | null
   }[]
   return rows.map((row) => {
-    const report = core.db
+    const reports = core.db
       .prepare(
-        'SELECT title FROM journal WHERE kind = ? AND session_id = ? ORDER BY at DESC LIMIT 1'
+        'SELECT title, needs, status, source FROM journal WHERE kind = ? AND session_id = ? ORDER BY at DESC LIMIT ?'
       )
-      .get(HQ_JOURNAL_KIND.chatReport, row.chosen) as { title: string } | undefined
+      .all(HQ_JOURNAL_KIND.chatReport, row.chosen, REPORTS_READ) as ReportRow[]
+    const last = reports[0]
     return {
       key: row.key,
       chat: row.chosen,
@@ -181,7 +204,8 @@ export function routerClosedCards(core: PulseCore, since: number): RouterClosedC
       card: routerCardTitle(core, row.key) ?? row.key.replace(/^slack:/, ''),
       chatName: row.address || row.chosen.slice(0, 8),
       project: row.project,
-      report: report?.title ?? null
+      report: reports.find(routerReportDone)?.title ?? null,
+      unfinished: !!last && routerReportUnfinished(last)
     }
   })
 }
