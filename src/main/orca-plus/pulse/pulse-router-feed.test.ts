@@ -151,7 +151,8 @@ describe('router feedback R5c: the done report of a closed chat', () => {
     at: number,
     title: string,
     needs = 'nobody',
-    status: 'open' | 'done' = 'done'
+    status: 'open' | 'done' = 'done',
+    source = 'chat-report'
   ): void {
     recordJournal(c, [
       {
@@ -168,7 +169,7 @@ describe('router feedback R5c: the done report of a closed chat', () => {
         replyTo: null,
         refKind: 'session',
         refId: 's1',
-        source: 'hq-report',
+        source,
         dedupeKey: `r:${id}`
       }
     ])
@@ -210,15 +211,22 @@ describe('router feedback R5c: the done report of a closed chat', () => {
     expect(routerClosedCards(b, 0)[0]).toMatchObject({ report: null, unfinished: true })
   })
 
-  it('reads a DONE as settled, needing nobody, with no BLOCKED / NEEDS DECISION mark', () => {
-    expect(routerReportDone({ title: 'DONE: ok', needs: 'nobody', status: 'done' })).toBe(true)
+  it('reads a DONE as settled, needing nobody, own report or DONE-marked, never BLOCKED', () => {
+    const row = { title: 'invoice sent', needs: 'nobody', status: 'done', source: 'chat-report' }
+    expect(routerReportDone(row)).toBe(true)
+    expect(routerReportDone({ ...row, source: 'chat-finished' })).toBe(false)
     expect(
-      routerReportDone({ title: 'NEEDS DECISION: a/b', needs: 'nobody', status: 'done' })
-    ).toBe(false)
-    expect(
-      routerReportDone({ title: 'Bob: needs-decision a/b', needs: 'nobody', status: 'done' })
-    ).toBe(false)
-    expect(routerReportDone({ title: 'ok?', needs: 'owner:reply', status: 'open' })).toBe(false)
+      routerReportDone({ ...row, source: 'chat-finished', title: 'acme: w1: DONE — sent' })
+    ).toBe(true)
+    expect(routerReportDone({ ...row, title: 'NEEDS DECISION: a/b' })).toBe(false)
+    expect(routerReportDone({ ...row, title: 'Bob: needs-decision a/b' })).toBe(false)
+    expect(routerReportDone({ ...row, needs: 'owner:reply', status: 'open' })).toBe(false)
+  })
+
+  it('a plain turn summary gives no «Сделано» text and does not hold the thanks back', () => {
+    const c = closedCase()
+    report(c, '4', 9_200, 'acme/billing: looked at it', 'nobody', 'done', 'chat-finished')
+    expect(routerClosedCards(c, 0)[0]).toMatchObject({ report: null, unfinished: false })
   })
 
   it('leaves out a chat that closed before the window', () => {

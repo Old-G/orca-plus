@@ -121,7 +121,7 @@ export type HqRouterClosedCard = {
 /** «Сделано: <what the chat reported>. Спасибо!» — the report's own words, without a trailing dot. */
 export function hqRouterDoneText(report: string | null): string {
   const done = (report ?? '')
-    .replace(/^(?:[^:]{0,80}:\s*)?(?:DONE|ГОТОВО)(?=$|[\s:·—-])\s*[:·—-]?\s*/i, '')
+    .replace(/^(?:.{0,120}?:\s*)?(?:DONE|ГОТОВО)(?=$|[\s:·—-])\s*[:·—-]?\s*/i, '')
     .trim()
     .replace(/[.!…]+$/, '')
   return done ? `Сделано: ${clip(done, 300)}. Спасибо!` : 'Сделано. Спасибо!'
