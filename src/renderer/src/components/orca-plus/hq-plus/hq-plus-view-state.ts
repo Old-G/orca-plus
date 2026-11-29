@@ -13,6 +13,8 @@ export const HQ_PLUS_VIEW_TABS = [
   'report',
   'agents',
   'people',
+  // Custom build (B4, 29.11): the notes that lived in the classic HQ.
+  'notes',
   'browser'
 ] as const
 export type HqPlusViewTab = (typeof HQ_PLUS_VIEW_TABS)[number]

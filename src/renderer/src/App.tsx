@@ -76,7 +76,6 @@ const SkillFreshnessNudge = lazy(() =>
   }))
 )
 import { HqChatListPublisher } from './components/orca-plus/hq/HqChatListPublisher'
-import { HqChatCleanup } from './components/orca-plus/hq/HqChatCleanup'
 import { SecretPutDialog } from './components/orca-plus/secret-put/SecretPutDialog'
 
 // Local browser pages and the Space window have no event source on paired web clients.
@@ -206,7 +205,6 @@ function App(): React.JSX.Element {
       </LazyBackgroundService>
       {/* Custom build (hq-mobile-messenger): HQ's chat list for the phone. */}
       <HqChatListPublisher />
-      <HqChatCleanup />
       <TooltipProvider>
         {managedAuthBlocked ? (
           <ManagedSignInGateHost />
