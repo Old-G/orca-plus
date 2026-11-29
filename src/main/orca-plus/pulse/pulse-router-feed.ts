@@ -112,3 +112,76 @@ export function journalRouterOutcome(core: PulseCore, key: string): boolean {
   ])
   return true
 }
+
+/** Where a routed card's Slack message is: its channel and ts from the key, the thread from the card. */
+export function routerSlackPlace(
+  core: PulseCore,
+  key: string
+): { channel: string; ts: string; threadTs: string | null } | null {
+  const match = /^slack:(?:conv:[^:]+:)?([A-Z0-9]+):(\d+\.\d+)$/.exec(key)
+  if (!match?.[1] || !match[2]) {
+    return null
+  }
+  const [, channel, ts] = match
+  const rest = `${channel}:${ts}`
+  const row = core.db
+    .prepare(
+      'SELECT body FROM inbox WHERE dedupe_key IN (?, ?) AND body IS NOT NULL ORDER BY created_at DESC LIMIT 1'
+    )
+    .get(`hq-intake:${rest}`, `router:${rest}`) as { body: string } | undefined
+  let threadTs: string | null = null
+  try {
+    const value: unknown = row ? Reflect.get(Object(JSON.parse(row.body)), 'threadTs') : null
+    threadTs = typeof value === 'string' && value ? value : null
+  } catch {
+    threadTs = null
+  }
+  return { channel, ts, threadTs }
+}
+
+export type RouterClosedCard = {
+  key: string
+  chat: string
+  closedAt: number
+  card: string
+  chatName: string
+  project: string | null
+  /** The title of the chat's last report, the «what was done» of the thanks. */
+  report: string | null
+}
+
+/**
+ * R5a: the cards that went to a chat which has closed since a moment — the 👾 task is done. A chat
+ * that handed its work on closes too; the caller drops those (its live end is another chat).
+ */
+export function routerClosedCards(core: PulseCore, since: number): RouterClosedCard[] {
+  const rows = core.db
+    .prepare(
+      'SELECT r.key, r.chosen, s.closed_at, s.address, s.project FROM router_log r JOIN sessions s ' +
+        "ON s.session_id = r.chosen WHERE r.outcome IN ('sent', 'other', 'paste', 'auto', 'sent-first') " +
+        'AND s.closed_at IS NOT NULL AND s.closed_at >= ? AND r.chosen_at <= s.closed_at'
+    )
+    .all(since) as {
+    key: string
+    chosen: string
+    closed_at: number
+    address: string | null
+    project: string | null
+  }[]
+  return rows.map((row) => {
+    const report = core.db
+      .prepare(
+        'SELECT title FROM journal WHERE kind = ? AND session_id = ? ORDER BY at DESC LIMIT 1'
+      )
+      .get(HQ_JOURNAL_KIND.chatReport, row.chosen) as { title: string } | undefined
+    return {
+      key: row.key,
+      chat: row.chosen,
+      closedAt: row.closed_at,
+      card: routerCardTitle(core, row.key) ?? row.key.replace(/^slack:/, ''),
+      chatName: row.address || row.chosen.slice(0, 8),
+      project: row.project,
+      report: report?.title ?? null
+    }
+  })
+}
