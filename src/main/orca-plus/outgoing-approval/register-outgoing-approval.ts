@@ -30,6 +30,7 @@ import {
 } from '../../../shared/outgoing-approval/outgoing-approval-options'
 import { describeOutgoingDraft, type OutgoingContextSources } from './outgoing-approval-context'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
+import { bindOwnCalls, isOwnGateDraft, runOwnCall } from './outgoing-own-calls'
 import { bindOutgoingGateEndpoint } from './outgoing-gate-endpoint'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
 import { gitRepoOfCwd, recordOutgoingSent } from './outgoing-sent-recorder'
@@ -207,6 +208,7 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     onChanged: describeThenSync,
     nudge: untaggedClickUpNudge(() => pulseDb().listPeople())
   })
+  bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   const decideDeps: OutgoingDecideDeps = {
     gate,
     context: (id) => contexts.get(id),
@@ -225,6 +227,14 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     choice: OutgoingApprovalChoice
   ): void {
     const { decided, outcome: recorded } = decideOutgoingCall(decideDeps, id, outcome, text, choice)
+    if (isOwnGateDraft(decided)) {
+      const release = gate.takeOwnRelease(id)
+      if (recorded !== 'rejected') {
+        void runOwnCall(pulseDb(), decided, release).catch((error: unknown) =>
+          console.warn('[outgoing-approval] own call failed:', error)
+        )
+      }
+    }
     for (const listener of decidedListeners) {
       try {
         listener(decided, recorded)

@@ -185,7 +185,11 @@ describe('a 👾 on an answer to a waiting (owner 28.11)', () => {
     deps.passAnswer = passAnswer
     deps.noteMark = (_key, outcome) => void notes.push(outcome)
     await pollHqSlackIntake(deps)
-    expect(passAnswer).toHaveBeenCalledWith('w1', answer.ts)
+    expect(passAnswer).toHaveBeenCalledWith(
+      'w1',
+      answer.ts,
+      expect.objectContaining({ ts: answer.ts })
+    )
     expect(synced[0]).toEqual([])
     expect(notes).toEqual(['answer passed to the waiting chat'])
   })

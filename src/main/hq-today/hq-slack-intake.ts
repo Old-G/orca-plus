@@ -18,7 +18,7 @@ import type { HqIntakeDraft, HqIntakeGuess } from './hq-slack-intake-suggest'
 import {
   answersWaiting,
   hqPassMarkedAnswers,
-  type HqAnswerPass,
+  type HqPassAnswer,
   type HqIntakeAnswer
 } from './hq-intake-answers'
 import { routeToWorkCards, type HqCardRouteDeps } from './hq-card-route'
@@ -102,7 +102,7 @@ export type HqSlackIntakeDeps = {
   sendFirst?: HqRouterSendFirstDeps // router v2 T5: a 👾 sent to its pick at once, «не моё» passed on
   /** Router v2 T7 (owner 28.11): a 👾 on a person's answer to a waiting passes it to the waiting's
    *  chat, as the answer card's Pass does. */
-  passAnswer?: (waitingId: string, replyTs: string) => Promise<HqAnswerPass>
+  passAnswer?: HqPassAnswer
 }
 
 /** Custom build (hq-router T1c, 26.11): keys the owner handled. A card the bell closed by itself
