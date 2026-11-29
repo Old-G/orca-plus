@@ -5,6 +5,7 @@ import { closeHqNativeChat } from '../ipc/claude-handoff'
 import { hqReadPlanLeadRefs } from '../hq-journal/hq-lead-plan-line'
 import { getHqLeadReassign } from '../hq-journal/hq-lead-reassign'
 import { hqOnPlanRowNow } from '../hq-journal/hq-lead-reassign-quiet'
+import { hqReadDoneRowChats } from './hq-done-rows'
 import type { HqSessionsDeps } from './hq-session-journal'
 
 export function hqLeadHandoverDeps(
@@ -12,7 +13,13 @@ export function hqLeadHandoverDeps(
   hqPath: () => string | null
 ): Pick<
   HqSessionsDeps,
-  'planLeads' | 'launchedBy' | 'reassignLead' | 'closeChat' | 'launchOf' | 'planRowChats'
+  | 'planLeads'
+  | 'launchedBy'
+  | 'reassignLead'
+  | 'closeChat'
+  | 'launchOf'
+  | 'planRowChats'
+  | 'doneRowChats'
 > {
   const launchLink = (sessionId: string) =>
     runtime
@@ -53,6 +60,16 @@ export function hqLeadHandoverDeps(
         () => runtime.pulseChats().taskLockHolders(),
         (sessionId) => runtime.pulseLiveSessionOf(sessionId)
       ),
+    // Custom build (hq-organism, B1): chats whose every plan row is DONE close 10 min after going quiet.
+    doneRowChats: async () => {
+      const hq = hqPath()
+      if (!hq) {
+        return null
+      }
+      return hqReadDoneRowChats(hq, runtime.pulseChats().taskLocks(), (sessionId) =>
+        runtime.pulseLiveSessionOf(sessionId)
+      )
+    },
     reassignLead: async (from, to, chats, quietOldLead) => {
       const reassign = getHqLeadReassign()
       if (!reassign) {

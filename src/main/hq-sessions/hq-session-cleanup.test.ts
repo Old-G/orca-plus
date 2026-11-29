@@ -122,6 +122,21 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual([])
   })
 
+  // B1 29.11 (owner «a»): a DONE row no longer holds its chat; it closes 10 min after going quiet.
+  it('closes a chat whose plan rows are all DONE once quiet 10 min with a report', () => {
+    const sessions = [
+      chat('done-row', { lastActivityAt: T0 - 11 * MIN }),
+      chat('done-fresh', { lastActivityAt: T0 - 5 * MIN }),
+      chat('open-row', { lastActivityAt: T0 - 11 * MIN })
+    ]
+    const onRow = new Set(['done-row', 'done-fresh', 'open-row'])
+    const doneRow = new Set(['done-row', 'done-fresh'])
+    expect(ids({ ...base, onRow, doneRow, sessions })).toEqual(['done-row:done'])
+    expect(ids({ ...base, onRow, doneRow, hasReport: () => false, sessions })).toEqual([])
+    expect(ids({ ...base, onRow, doneRow, launch: () => null, sessions })).toEqual([])
+    expect(ids({ ...base, onRow, sessions })).toEqual([])
+  })
+
   it('closes nothing when the plan rows are not known, and at most five a sweep', () => {
     const many = Array.from({ length: 8 }, (_, i) => chat(`c${i}`))
     expect(ids({ ...base, onRow: null, sessions: many })).toEqual([])
@@ -209,7 +224,8 @@ describe('the sweep and the send (A5, L3)', () => {
         return true
       },
       cleanupMode: () => cleanup,
-      planRowChats: () => new Set(['row']),
+      planRowChats: () => new Set(['row', 'finished']),
+      doneRowChats: async () => new Set(['finished']),
       launchOf: (sessionId) =>
         sessionId === 'mine' ? null : { by: 'claude_lead', at: T0 - 5 * HOUR },
       coldChatHandoff: () => coldOn,
@@ -235,6 +251,13 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(result.actions.filter((action) => action.kind === 'cleanup')).toHaveLength(1)
     expect(closed).toEqual(['done1'])
     expect(db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose })).toHaveLength(1)
+  })
+
+  it('closes a DONE row\'s chat 10 min after it went quiet, titled in minutes (B1)', async () => {
+    db.recordJournal([report('finished', T0 - 12 * MIN), report('row', T0 - 3 * HOUR)])
+    live = [chat('finished', { lastActivityAt: T0 - 12 * MIN }), chat('row')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['finished'])
   })
 
   it('report mode writes «Would close» and closes nothing; off lists nothing', async () => {
