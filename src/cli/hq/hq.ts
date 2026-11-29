@@ -21,6 +21,7 @@ import type { HqLeadReassignResult } from '../../shared/hq-chat-links'
 import { formatHqReassign } from '../hq-reassign-format'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 import { formatHqLead } from '../hq-lead-format'
+import { formatHqBoard, type HqBoard } from '../../shared/hq-board'
 import type {
   HqContextResult,
   HqRoomAddResult,
@@ -64,6 +65,7 @@ import {
   type HqWhoResult
 } from '../hq-people-format'
 import { hqSendForwardLine } from './hq-send-forward-line'
+import { hqStatusHint } from './hq-status-hint'
 
 /** Who is asking, as the agent's environment says; the host turns it into a room. */
 function caller(): { callerSessionId?: string; callerWorktreeId?: string; callerCwd: string } {
@@ -177,6 +179,14 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       // Custom build (chat-send-live, A2): an agent reaches an open chat; a closed one only on --revive.
       onClosed: flags.get('revive') === true ? 'revive' : 'refuse'
     })
+    // Custom build (hq-organism, B1): a message held for a Lead should open with its status.
+    const hint =
+      result.result.heldUntil !== undefined
+        ? hqStatusHint(getRequiredStringFlag(flags, 'text'))
+        : null
+    if (hint) {
+      console.error(hint)
+    }
     printResult(
       result,
       json,
@@ -402,6 +412,15 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       plan: getOptionalStringFlag(flags, 'plan')
     })
     printResult(result, json, formatHqLead)
+  },
+
+  // Custom build (hq-organism, B1)
+  'hq board': async ({ flags, client, json }) => {
+    const result = await client.call<HqBoard>('hq.board', {
+      ...caller(),
+      plan: getOptionalStringFlag(flags, 'plan')
+    })
+    printResult(result, json, formatHqBoard)
   },
 
   'hq whoami': async ({ client, json }) => {

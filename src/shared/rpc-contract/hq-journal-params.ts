@@ -56,6 +56,8 @@ export const ChatSendParams = z.object({
 
 // Custom build (hq-lead-of, A1): `orca hq lead` — the Lead of the caller's plan, or of `plan`.
 export const HqLeadParams = z.object({ ...CallerFields, plan: OptionalString })
+// Custom build (hq-organism, B1): `orca hq board`.
+export const HqBoardParams = HqLeadParams
 
 // Custom build (hq-plus-routing)
 export const HqRouteParams = z.object({
