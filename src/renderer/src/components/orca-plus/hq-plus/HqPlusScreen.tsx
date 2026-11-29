@@ -61,6 +61,7 @@ import {
 } from '../hq/hq-chat-actions'
 import { useHqPeople } from '../hq/HqPeopleTab'
 import { HqPlusPeople } from './HqPlusPeople'
+import { HqNotesTab } from '../hq/HqNotesTab'
 import { rememberedHqChat } from '../hq/hq-chat-open'
 import { clampSidebarResizeWidth, useSidebarResize } from '@/hooks/useSidebarResize'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
@@ -191,6 +192,7 @@ const TAB_LABEL: Record<Tab, [string, string]> = {
   report: ['auto.hqPlus.tab.reports', 'Reports'],
   agents: ['auto.hqPlus.tab.agents', 'Agents'],
   people: ['auto.hqPlus.tab.people', 'People'],
+  notes: ['auto.hqPlus.tab.notes', 'Notes'],
   browser: ['auto.hqPlus.tab.browser', 'Browser']
 }
 
@@ -1483,6 +1485,11 @@ export function HqPlusScreen(): React.JSX.Element {
               onPick={setPersonKey}
               hqWorktreeId={hqWorktreeId}
             />
+          ) : tab === 'notes' ? (
+            // Custom build (B4, 29.11): the classic HQ's Notes, as they were, inside HQ+.
+            <div className="hqp-notes @container/hq h-full min-h-0">
+              <HqNotesTab />
+            </div>
           ) : tab === 'agents' ? (
             <HqPlusAgents
               items={chatItems}

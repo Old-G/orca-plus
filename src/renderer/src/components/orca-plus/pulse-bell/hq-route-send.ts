@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
-import { hqFlavor } from '../hq-plus/hq-plus-flavor'
 import type { HqRouteChat } from './hq-route-targets'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
@@ -72,9 +71,8 @@ export async function sendHqRoutePrompt(target: HqRouteTarget, prompt: string): 
     window.api.pulseBell.sendToChat(target.chat.sessionId, prompt)
   )
   if (result.ok) {
-    // Why: a closed chat with a live session takes the turn unseen; under HQ+ it comes back to the
-    // sidebar (the classic HQ keeps its old behaviour).
-    if (hqFlavor() === 'plus' && where && !isHqRouteChatListed(where)) {
+    // Why: a closed chat with a live session takes the turn unseen; it comes back to the sidebar.
+    if (where && !isHqRouteChatListed(where)) {
       await openHqRouteChat(where).catch(() => undefined)
     }
     toast.success(translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: target.chat.title }))
