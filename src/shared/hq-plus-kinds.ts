@@ -52,6 +52,8 @@ const SOURCE_BADGE: Record<HqPlusSource, HqPlusBadge> = {
 
 const BG_TAG: Readonly<Record<string, string>> = {
   [HQ_JOURNAL_KIND.reviewFinding]: 'CODEX',
+  // Custom build (router feedback R5a): where 👾 sent a card, or why it did not.
+  [HQ_JOURNAL_KIND.routerOutcome]: 'ROUTER',
   [HQ_JOURNAL_KIND.waitingOpen]: 'NOTES',
   [HQ_JOURNAL_KIND.waitingDone]: 'NOTES',
   [HQ_JOURNAL_KIND.personReply]: 'REPLY',
