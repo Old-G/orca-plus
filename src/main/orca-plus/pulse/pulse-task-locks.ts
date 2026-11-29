@@ -54,3 +54,16 @@ export function taskRowsOf(core: PulseCore, sessionIds: readonly string[]): HqTa
     .all(...sessionIds)
     .map((row) => ({ plan: String(row.plan), row: String(row.row) }))
 }
+
+/** Custom build (hq-organism, B1 29.11): every lock as stored — the sweep reads which held rows are DONE. */
+export function taskLocks(core: PulseCore): PulseTaskLock[] {
+  return core.db
+    .prepare('SELECT plan, row, session_id, at FROM task_locks ORDER BY at')
+    .all()
+    .map((row) => ({
+      plan: String(row.plan),
+      row: String(row.row),
+      sessionId: String(row.session_id),
+      at: Number(row.at)
+    }))
+}
