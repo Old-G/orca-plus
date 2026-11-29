@@ -1,14 +1,10 @@
 // Custom build (hq-plus-ui): a report read inside HQ+'s right panel, with the same markdown Reports uses;
-// «In Reports» opens it in classic HQ, where every report stays listed.
 // Custom build (hq-plus-side-blocks): with none open, the tab lists every report, newest first.
 // Custom build (hq-plus-report-chat): an open report has the classic Reports' decisions box under it.
 import CommentMarkdown from '@/components/comment-markdown/CommentMarkdown'
 import { translate } from '@/i18n/i18n'
 import { hqWikiBody } from '../hq/hq-wiki-tree'
-import { requestHqReport } from '../hq/hq-report-target'
-import { openHqScreen } from '../hq/hq-view'
 import { useHqWikiPage } from '../hq/use-hq-wiki-page'
-import { setHqFlavor } from './hq-plus-flavor'
 import { folderLabel, useHqReports } from '../hq/HqReportsTab'
 import { HqReportDecisions } from '../hq/HqReportDecisions'
 import { useNow } from '@/lib/window-activity/use-now'
@@ -60,18 +56,6 @@ export function HqPlusReportView({
           ← {translate('auto.hqPlus.report.all', 'All reports')}
         </button>
         <span className="hqp-mono">{path}</span>
-        <span className="hqp-spacer" />
-        <button
-          type="button"
-          className="hqp-chip-btn"
-          onClick={() => {
-            setHqFlavor('classic')
-            requestHqReport(path)
-            openHqScreen('reports')
-          }}
-        >
-          {translate('auto.hqPlus.report.inReports', 'In Reports')}
-        </button>
       </div>
       <div className="hqp-report-body">
         {page?.status === 'ready' ? (

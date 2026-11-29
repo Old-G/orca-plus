@@ -104,7 +104,6 @@ export const LOCAL_STORAGE_MODULE_DISPOSITIONS: Record<string, WslMoveFieldDispo
       // Custom build (hq-plus-ui): HQ+ view preferences — filter, folds, panel widths, seen marks.
       'src/renderer/src/components/orca-plus/hq-plus/HqPlusFeedBar.tsx',
       'src/renderer/src/components/orca-plus/hq-plus/hq-plus-dismissed.ts',
-      'src/renderer/src/components/orca-plus/hq-plus/hq-plus-flavor.ts',
       'src/renderer/src/components/orca-plus/hq-plus/hq-plus-layout.ts',
       'src/renderer/src/components/orca-plus/hq-plus/hq-plus-map-view.ts',
       'src/renderer/src/components/orca-plus/hq-plus/hq-plus-not-now.ts',
