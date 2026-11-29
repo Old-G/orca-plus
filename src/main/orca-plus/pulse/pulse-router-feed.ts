@@ -146,8 +146,21 @@ export type RouterClosedCard = {
   card: string
   chatName: string
   project: string | null
-  /** The title of the chat's last report, the «what was done» of the thanks. */
+  /** The title of the chat's last DONE report, the «what was done» of the thanks. */
   report: string | null
+  /** R5c: the chat's last report asks or is stuck (BLOCKED / NEEDS DECISION) — the task is not done. */
+  unfinished: boolean
+}
+
+// Why: a report is a card for the owner while it needs him; a closed chat that left one did not finish.
+const UNFINISHED_MARK = /^(?:[^:]{0,80}:\s*)?(?:BLOCKED|NEEDS[ -]DECISION)\b/i
+const REPORTS_READ = 20
+
+type ReportRow = { title: string; needs: string; status: string }
+
+/** R5c: a DONE report — settled, needing nobody, not one that says the chat is stuck. */
+export function routerReportDone(row: ReportRow): boolean {
+  return row.status === 'done' && row.needs === 'nobody' && !UNFINISHED_MARK.test(row.title)
 }
 
 /**
@@ -169,11 +182,12 @@ export function routerClosedCards(core: PulseCore, since: number): RouterClosedC
     project: string | null
   }[]
   return rows.map((row) => {
-    const report = core.db
+    const reports = core.db
       .prepare(
-        'SELECT title FROM journal WHERE kind = ? AND session_id = ? ORDER BY at DESC LIMIT 1'
+        'SELECT title, needs, status FROM journal WHERE kind = ? AND session_id = ? ORDER BY at DESC LIMIT ?'
       )
-      .get(HQ_JOURNAL_KIND.chatReport, row.chosen) as { title: string } | undefined
+      .all(HQ_JOURNAL_KIND.chatReport, row.chosen, REPORTS_READ) as ReportRow[]
+    const last = reports[0]
     return {
       key: row.key,
       chat: row.chosen,
@@ -181,7 +195,8 @@ export function routerClosedCards(core: PulseCore, since: number): RouterClosedC
       card: routerCardTitle(core, row.key) ?? row.key.replace(/^slack:/, ''),
       chatName: row.address || row.chosen.slice(0, 8),
       project: row.project,
-      report: report?.title ?? null
+      report: reports.find(routerReportDone)?.title ?? null,
+      unfinished: !!last && !routerReportDone(last)
     }
   })
 }

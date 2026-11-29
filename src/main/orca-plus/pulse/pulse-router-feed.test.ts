@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
-import { listJournal } from './pulse-journal'
+import { listJournal, recordJournal } from './pulse-journal'
+import { routerClosedCards, routerReportDone } from './pulse-router-feed'
 import { logRoute } from './pulse-router-graph'
 import {
   cancelAutoOutcome,
@@ -140,5 +141,87 @@ describe('router feedback: a feed line on every outcome', () => {
     })
     logOutcome(c, 'slack:C1:444', { outcome: 'skipped', at: 2, reason: 'skipped' })
     expect(lines(c)).toEqual([])
+  })
+})
+
+describe('router feedback R5c: the done report of a closed chat', () => {
+  function report(
+    c: PulseCore,
+    id: string,
+    at: number,
+    title: string,
+    needs = 'nobody',
+    status: 'open' | 'done' = 'done'
+  ): void {
+    recordJournal(c, [
+      {
+        workspace: 'w',
+        kind: 'chat.report',
+        at,
+        project: 'acme',
+        address: null,
+        sessionId: 's1',
+        personId: null,
+        title,
+        needs,
+        status,
+        replyTo: null,
+        refKind: 'session',
+        refId: 's1',
+        source: 'hq-report',
+        dedupeKey: `r:${id}`
+      }
+    ])
+  }
+  function closedCase(): PulseCore {
+    const c = core()
+    chat(c, 's1', 'acme/billing', 'acme')
+    logRoute(c, {
+      key: 'slack:C1:555',
+      at: 9_000,
+      how: 'crumb',
+      target: 's1',
+      top: ['s1'],
+      auto: false
+    })
+    logChoice(c, 'slack:C1:555', 's1', 9_100)
+    c.db.prepare('UPDATE sessions SET closed_at = 9_900 WHERE session_id = ?').run('s1')
+    return c
+  }
+
+  it('takes the newest DONE report, not a later chat message that is not one', () => {
+    const c = closedCase()
+    report(c, '1', 9_200, 'DONE: invoice sent')
+    report(c, '2', 9_300, 'acme/billing: one more thing for later', 'owner:reply', 'open')
+    expect(routerClosedCards(c, 0)).toMatchObject([
+      { key: 'slack:C1:555', report: 'DONE: invoice sent', unfinished: true }
+    ])
+  })
+
+  it('a last DONE report → not unfinished; a last BLOCKED → unfinished, no report', () => {
+    const c = closedCase()
+    report(c, '1', 9_200, 'DONE: invoice sent')
+    expect(routerClosedCards(c, 0)[0]).toMatchObject({
+      report: 'DONE: invoice sent',
+      unfinished: false
+    })
+    const b = closedCase()
+    report(b, '3', 9_200, 'acme/billing: BLOCKED — no token')
+    expect(routerClosedCards(b, 0)[0]).toMatchObject({ report: null, unfinished: true })
+  })
+
+  it('reads a DONE as settled, needing nobody, with no BLOCKED / NEEDS DECISION mark', () => {
+    expect(routerReportDone({ title: 'DONE: ok', needs: 'nobody', status: 'done' })).toBe(true)
+    expect(
+      routerReportDone({ title: 'NEEDS DECISION: a/b', needs: 'nobody', status: 'done' })
+    ).toBe(false)
+    expect(
+      routerReportDone({ title: 'Bob: needs-decision a/b', needs: 'nobody', status: 'done' })
+    ).toBe(false)
+    expect(routerReportDone({ title: 'ok?', needs: 'owner:reply', status: 'open' })).toBe(false)
+  })
+
+  it('leaves out a chat that closed before the window', () => {
+    expect(routerClosedCards(closedCase(), 9_950)).toEqual([])
   })
 })
