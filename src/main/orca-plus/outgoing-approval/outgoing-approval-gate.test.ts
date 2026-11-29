@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
 
@@ -302,5 +303,37 @@ describe('OutgoingApprovalGate', () => {
     advance(30_000)
     expect(gate.sweepAbandoned()).toBe(0)
     expect(db.getDraft(held)?.status).toBe('pending')
+  })
+})
+
+describe('router feedback: own calls of Orca+', () => {
+  const thanks = {
+    toolName: 'mcp__claude_ai_Slack__slack_send_message',
+    toolInput: { channel_id: 'C1', message: 'Спасибо!', thread_ts: '1.0' },
+    fingerprint: 'own:router-thanks:C1:2.0'
+  }
+  it('holds one card per fingerprint that the sweep never drops', () => {
+    const { db, gate, advance } = setup({ abandonAfterMs: 1_000 })
+    const first = holdOwnCall({ db: () => db }, thanks)
+    expect(holdOwnCall({ db: () => db }, thanks)?.id).toBe(first?.id)
+    advance(500)
+    gate.sweepAbandoned()
+    advance(800)
+    expect(gate.sweepAbandoned()).toBe(0)
+    expect(gate.pending().map((d) => d.id)).toEqual([first?.id])
+  })
+
+  it('refuses a call the gate does not hold or a fingerprint not marked own', () => {
+    const { db } = setup()
+    expect(holdOwnCall({ db: () => db }, { ...thanks, fingerprint: 'gate:x' })).toBeNull()
+    expect(holdOwnCall({ db: () => db }, { ...thanks, toolName: 'Read' })).toBeNull()
+  })
+
+  it('hands the footer of the owner’s answer to the main process once', () => {
+    const { db, gate } = setup()
+    const held = holdOwnCall({ db: () => db }, thanks)!
+    gate.decide(held.id, 'approved', undefined, undefined, { footer: '— via Orca+' })
+    expect(gate.takeOwnRelease(held.id)).toEqual({ footer: '— via Orca+' })
+    expect(gate.takeOwnRelease(held.id)).toEqual({})
   })
 })
