@@ -9,6 +9,7 @@ import { effortJournal } from './hq-effort-journal'
 import { hqRouterNotePaste } from '../hq-today/hq-router-paste-match'
 import { hqPlaceOf } from './hq-journal-rooms'
 import { provideAutoEffortLog } from '../native-chat/auto-effort/native-chat-auto-effort'
+import { registerHqBoard } from './register-hq-board'
 import { createHqThreads, provideHqThreads, type HqThreadsDeps } from './hq-journal-threads'
 import { hqDeliverLeadBatch, hqLeadBatchGiveUp, hqLeadBatchSession } from './hq-journal-send'
 import { createHqLeadBatch, HQ_LEAD_BATCH_FILE, parseHqLeadHeld } from './hq-lead-batch'
@@ -237,6 +238,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       leadBatch
     })
   )
+  registerHqBoard(runtime, planTexts)
   // Custom build (hq-task-lock, A3): one open chat per plan row, taken by `orca agent launch`.
   provideHqTaskLock(
     createHqTaskLock({
