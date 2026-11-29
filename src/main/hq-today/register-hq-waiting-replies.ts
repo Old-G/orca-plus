@@ -21,6 +21,8 @@ import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
 import { passHqWaitingReply, skipHqWaitingReply } from './hq-waiting-reply-pass'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
+import { hqRouterAnswerFeedback } from './hq-router-feedback'
+import { hqRouterFeedbackDeps, startHqRouterDoneFeedback } from './hq-router-feedback-deps'
 
 /** The small model's two checks on a person's messages: whether they answer a question, and which of
  *  several open questions they answer. Shared by the reply reader and the ledger's answers. */
@@ -118,10 +120,23 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   }
   // Custom build (hq-slack-intake): 👾-marked messages, read with the same token and name cache; a 👾
   // on an answer passes it like the answer card's Pass (router v2 T7).
-  registerHqSlackIntake(store, runtime, cache, async (waitingId, replyTs) => {
+  // Custom build (router feedback R5a): each 👾 answer leaves a feed line, a passed one the ✅ and thanks.
+  const feedback = hqRouterFeedbackDeps(runtime)
+  registerHqSlackIntake(store, runtime, cache, async (waitingId, replyTs, place) => {
+    // Why before passing: a passed waiting leaves the open list, and the line names what it asked.
+    const waiting =
+      runtime.pulseListWaitings({ direction: 'on-them' }).find((entry) => entry.id === waitingId) ??
+      null
     const pass = await passHqWaitingReply(passDeps, waitingId, replyTs)
-    return pass.ok ? 'passed' : pass.reason
+    const outcome = pass.ok ? 'passed' : pass.reason
+    if (place) {
+      await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>
+        console.warn('[hq-router] answer feedback failed:', error)
+      )
+    }
+    return outcome
   })
+  startHqRouterDoneFeedback(runtime)
   const shownTs = (value: unknown): string | undefined =>
     typeof value === 'string' && value ? value : undefined
   ipcMain.handle(

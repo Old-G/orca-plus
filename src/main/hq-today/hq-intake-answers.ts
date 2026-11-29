@@ -63,7 +63,7 @@ export function answersWaiting(
  *  any 👾 instead of waiting on the card. */
 export async function hqPassMarkedAnswers(
   deps: {
-    passAnswer?: (waitingId: string, replyTs: string) => Promise<HqAnswerPass>
+    passAnswer?: HqPassAnswer
     noteMark?: (key: string, outcome: string) => void
     now: () => number
   },
@@ -82,7 +82,13 @@ export async function hqPassMarkedAnswers(
       toRoute.add(draft.ts)
       continue
     }
-    const pass = await deps.passAnswer(answer.waitingId, draft.ts).catch(() => 'failed' as const)
+    const pass = await deps
+      .passAnswer(answer.waitingId, draft.ts, {
+        channel: draft.channel,
+        ts: draft.ts,
+        threadTs: draft.threadTs
+      })
+      .catch(() => 'failed' as const)
     if (pass === 'chat-closed' || pass === 'no-chat') {
       toRoute.add(draft.ts)
     }
@@ -92,6 +98,13 @@ export async function hqPassMarkedAnswers(
 }
 
 export type HqAnswerPass = 'passed' | 'gone' | 'chat-closed' | 'no-chat' | 'failed'
+
+/** Passes a marked answer to its waiting's chat; `place` is the marked message (R5a: its ✅ and thanks). */
+export type HqPassAnswer = (
+  waitingId: string,
+  replyTs: string,
+  place?: { channel: string; ts: string; threadTs: string | null }
+) => Promise<HqAnswerPass>
 
 const HQ_ANSWER_PASS_NOTE: Record<HqAnswerPass, string> = {
   passed: 'answer passed to the waiting chat',
