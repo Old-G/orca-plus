@@ -14,7 +14,8 @@ export const HQ_LEAD_BATCH_START_DELAY_MS = 30_000
 /** Why: a Lead that took nothing for this many windows is gone; the owner is told instead. */
 export const HQ_LEAD_BATCH_MAX_TRIES = 3
 
-const URGENT = /^(NEEDS DECISION|BLOCKED)\b/i
+// Why the optional id: «T3 BLOCKED: …» and «B1 NEEDS DECISION» are how workers name their row.
+const URGENT = /^(?:\S*\d\S*\s*[:·-]?\s*)?(NEEDS DECISION|BLOCKED)\b/i
 
 /** A report the Lead must see at once: its first line starts with NEEDS DECISION or BLOCKED. */
 export function hqLeadUrgent(text: string): boolean {
