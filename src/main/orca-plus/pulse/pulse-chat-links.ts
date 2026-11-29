@@ -19,6 +19,7 @@ import type { PulseCore } from './pulse-core'
 import {
   setTaskLock,
   taskLockHolders,
+  taskLocks,
   taskLockOf,
   taskRowsOf,
   type PulseTaskLock
@@ -223,6 +224,7 @@ export function pulseChats(core: () => PulseCore) {
     taskLockOf: (key: HqTaskKey): PulseTaskLock | null => taskLockOf(core(), key),
     setTaskLock: (lock: PulseTaskLock): void => setTaskLock(core(), lock),
     taskLockHolders: (): string[] => taskLockHolders(core()),
+    taskLocks: (): PulseTaskLock[] => taskLocks(core()),
     /** Custom build (hq-task-progress, C7): the plan rows these chats hold. */
     taskRowsOf: (sessionIds: readonly string[]): HqTaskKey[] => taskRowsOf(core(), sessionIds),
     leadMoveOf: (chat: string, lead: string): string | null => leadMoveOf(core(), chat, lead)
