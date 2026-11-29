@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildHqBoard, formatHqBoard } from './hq-board'
-import { hqPlanRows } from './hq-plan-rows'
+import { hqPlanRowDone, hqPlanRows } from './hq-plan-rows'
 import type { HqLiveSession } from './hq-sessions'
 
 const PLAN = `| # | Task | Project | Chat | Status / waiting for | Budget $ |
@@ -74,4 +74,21 @@ describe('hq board', () => {
     const text = formatHqBoard({ ...board, going: many })
     expect(text.split('\n').every((l) => l.length < 140)).toBe(true)
   })
+})
+
+describe('hqPlanRowDone', () => {
+  it.each([
+    'DONE: PR #1',
+    '✅ влито',
+    'влит PR',
+    'слито',
+    'закрыто',
+    'отменён',
+    'CANCELLED',
+    'CANCEL'
+  ])('reads %j as finished', (status) => expect(hqPlanRowDone(status)).toBe(true))
+  it.each(['влить после CI', 'закрытие в пятницу', 'идёт', 'ждёт: DONE T1'])(
+    'does not read %j as finished',
+    (status) => expect(hqPlanRowDone(status)).toBe(false)
+  )
 })

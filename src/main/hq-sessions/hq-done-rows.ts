@@ -1,7 +1,7 @@
 // Custom build (hq-organism, B1 29.11): a DONE row of a Lead's plan no longer holds its chat. X1 found the
 // lock table full of finished rows (R1…T4) and their workers open for hours: the sweep's cleanup skips any
 // chat on a plan row, so a DONE worker closed only by hand. Now a chat whose every row is DONE is freed,
-// and the sweep closes it once it has been quiet 10 minutes (owner 29.11, «a»; History brings it back).
+// and the sweep closes it as soon as its turn is over (owner 29.11, «a»; History brings it back).
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { hqPlanRowDone, hqPlanRows } from '../../shared/hq-plan-rows'

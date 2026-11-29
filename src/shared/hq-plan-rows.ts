@@ -13,7 +13,8 @@ export type HqPlanRow = {
 
 // Why the same words: HQ/scripts/hq_plan_compact.py treats these as done rows too.
 // Why \p{L}: JS \W without the u flag counts Cyrillic as non-word, so «ждёт: DONE T1» read as done.
-const DONE = /^[^\p{L}\p{N}]*(DONE|✅|слито|влит|закрыт|отменен|отменён|CANCEL)/iu
+const DONE =
+  /^[^\p{L}\p{N}]*(?:(?:DONE|CANCEL(?:L?ED)?|слито|влито?|закрыто?|отмен[её]но?|отмен[её]н)(?![\p{L}\p{N}])|✅)/iu
 const ROW_ID = /^[A-Z][A-Za-z0-9]{0,23}$/
 
 /** A status cell that says the row is finished (DONE, ✅, влит, отменён…). */
@@ -35,7 +36,7 @@ export function hqPlanRows(text: string): HqPlanRow[] {
     }
     const head = cells(lines[i])
     const status = head.findIndex((cell) => /status|статус/i.test(cell))
-    if (head[0] !== '#' || status < 0) {
+    if (head[0] !== '#' || status === -1) {
       continue
     }
     const task = head.findIndex((cell) => /task|задач/i.test(cell))
@@ -49,8 +50,8 @@ export function hqPlanRows(text: string): HqPlanRow[] {
       }
       rows.push({
         id,
-        task: task >= 0 ? (row[task] ?? '') : '',
-        chat: chat >= 0 ? (row[chat] ?? '') : '',
+        task: task !== -1 ? (row[task] ?? '') : '',
+        chat: chat !== -1 ? (row[chat] ?? '') : '',
         status: row[status] ?? ''
       })
     }

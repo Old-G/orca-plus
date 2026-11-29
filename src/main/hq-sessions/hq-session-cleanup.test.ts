@@ -122,15 +122,15 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual([])
   })
 
-  // B1 29.11 (owner «a»): a DONE row no longer holds its chat; it closes 10 min after going quiet.
-  it('closes a chat whose plan rows are all DONE once quiet 10 min with a report', () => {
+  // B1 29.11 (owner «a»): a DONE row no longer holds its chat; it closes as soon as its turn ends.
+  it('closes a chat whose plan rows are all DONE with a report, as soon as its turn ends', () => {
     const sessions = [
       chat('done-row', { lastActivityAt: T0 - 11 * MIN }),
-      chat('done-fresh', { lastActivityAt: T0 - 5 * MIN }),
+      chat('done-mid', { lastActivityAt: T0 - 5 * MIN, midTurn: true }),
       chat('open-row', { lastActivityAt: T0 - 11 * MIN })
     ]
-    const onRow = new Set(['done-row', 'done-fresh', 'open-row'])
-    const doneRow = new Set(['done-row', 'done-fresh'])
+    const onRow = new Set(['done-row', 'done-mid', 'open-row'])
+    const doneRow = new Set(['done-row', 'done-mid'])
     expect(ids({ ...base, onRow, doneRow, sessions })).toEqual(['done-row:done'])
     expect(ids({ ...base, onRow, doneRow, hasReport: () => false, sessions })).toEqual([])
     expect(ids({ ...base, onRow, doneRow, launch: () => null, sessions })).toEqual([])
@@ -253,7 +253,7 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose })).toHaveLength(1)
   })
 
-  it('closes a DONE row\'s chat 10 min after it went quiet, titled in minutes (B1)', async () => {
+  it("closes a DONE row's chat when its turn is over (B1)", async () => {
     db.recordJournal([report('finished', T0 - 12 * MIN), report('row', T0 - 3 * HOUR)])
     live = [chat('finished', { lastActivityAt: T0 - 12 * MIN }), chat('row')]
     await service.sweep({ run: true })

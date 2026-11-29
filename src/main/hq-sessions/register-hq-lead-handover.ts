@@ -60,7 +60,7 @@ export function hqLeadHandoverDeps(
         () => runtime.pulseChats().taskLockHolders(),
         (sessionId) => runtime.pulseLiveSessionOf(sessionId)
       ),
-    // Custom build (hq-organism, B1): chats whose every plan row is DONE close 10 min after going quiet.
+    // Custom build (hq-organism, B1): chats whose every plan row is DONE close as soon as their turn ends.
     doneRowChats: async () => {
       const hq = hqPath()
       if (!hq) {

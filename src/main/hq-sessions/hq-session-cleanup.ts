@@ -3,7 +3,6 @@
 // is looking at: parked after a handoff, launched by another chat and quiet with a report, or launched
 // and never used. A close is the tab's ×; History brings the chat back.
 import {
-  HQ_CLEANUP_DONE_QUIET_MS,
   HQ_CLEANUP_EMPTY_MS,
   HQ_CLEANUP_MAX_PER_SWEEP,
   HQ_CLEANUP_QUIET_MS,
@@ -22,7 +21,7 @@ export type HqCleanupInput = {
   sessions: readonly HqLiveSession[]
   /** The live chats on a plan row now; null when not known — then nothing closes. */
   onRow: ReadonlySet<string> | null
-  /** Custom build (hq-organism, B1): chats whose every plan row is DONE — off the row, closed after 10 min. */
+  /** Custom build (hq-organism, B1): chats whose every plan row is DONE — off the row, closed as soon as its turn ends. */
   doneRow?: ReadonlySet<string> | null
   /** Who launched the chat with `orca agent launch`, and when; null for a chat the owner opened. */
   launch: (sessionId: string) => HqChatLaunchRef | null
@@ -66,9 +65,8 @@ function reasonOf(
   }
   const quiet = input.now - session.lastActivityAt
   if (input.doneRow?.has(session.sessionId) && input.hasReport(session.sessionId)) {
-    return quiet >= HQ_CLEANUP_DONE_QUIET_MS
-      ? { reason: 'done', why: `its plan row is DONE, quiet ${minutes(quiet)}, reported` }
-      : null
+    // Why no quiet wait (owner 29.11): closable() already needs its turn over and the tab off screen; History brings it back.
+    return { reason: 'done', why: 'its plan row is DONE, reported, its turn is over' }
   }
   if (input.hasReport(session.sessionId)) {
     return quiet >= HQ_CLEANUP_QUIET_MS
@@ -90,9 +88,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   }
   const doneRow = input.doneRow
   // Why: a DONE row no longer holds its chat (B1); a chat with any open row stays held.
-  const onRow = doneRow
-    ? new Set([...input.onRow].filter((id) => !doneRow.has(id)))
-    : input.onRow
+  const onRow = doneRow ? new Set([...input.onRow].filter((id) => !doneRow.has(id))) : input.onRow
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
     if (!closable(session, onRow, input.now)) {
