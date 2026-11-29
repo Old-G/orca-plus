@@ -114,15 +114,27 @@ export type HqRouterClosedCard = {
   chatName: string
   project: string | null
   report: string | null
+  /** R5c: the chat closed on BLOCKED / NEEDS DECISION — no «Сделано», no ✅. */
+  unfinished?: boolean
 }
 
 /** «Сделано: <what the chat reported>. Спасибо!» — the report's own words, without a trailing dot. */
 export function hqRouterDoneText(report: string | null): string {
   const done = (report ?? '')
-    .replace(/^(?:DONE|ГОТОВО)\s*[:·—-]?\s*/i, '')
+    .replace(/^(?:.{0,120}?:\s*)?(?:DONE|ГОТОВО)(?=$|[\s:·—-])\s*[:·—-]?\s*/i, '')
     .trim()
     .replace(/[.!…]+$/, '')
   return done ? `Сделано: ${clip(done, 300)}. Спасибо!` : 'Сделано. Спасибо!'
+}
+
+/**
+ * R5c: the oldest chat close the done feedback still thanks — a day back (a chat closed while Orca+
+ * was off), never before the feedback first ran: turning it on, or a Slack reconnect that brings the
+ * ✅ scope, must not thank a day of old chats at once. A reconnect needs nothing more: each card's
+ * line is written on its first tick whatever Slack said, so a ✅ refused then is not retried later.
+ */
+export function hqRouterDoneSince(now: number, enabledAt: number, windowMs: number): number {
+  return Math.max(now - windowMs, enabledAt)
 }
 
 /**
@@ -138,7 +150,7 @@ export async function hqRouterDoneFeedback(
   let thanked = 0
   for (const card of deps.closedCards()) {
     // Why: a handover closes the old chat while the work goes on in its successor.
-    if (deps.liveChat(card.chat) !== card.chat) {
+    if (deps.liveChat(card.chat) !== card.chat || card.unfinished) {
       continue
     }
     const place = deps.slackPlace(card.key)
