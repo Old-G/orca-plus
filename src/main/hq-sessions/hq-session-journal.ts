@@ -93,6 +93,8 @@ export type HqSessionsDeps = {
   cleanupMode?: () => HqDispatcherCleanupMode
   /** The live chats on a plan row (row holders followed through their handoffs); null when unknown. */
   planRowChats?: () => ReadonlySet<string> | null
+  /** Custom build (hq-organism, B1): of those, the chats whose every row is DONE in its plan; null when unknown. */
+  doneRowChats?: () => Promise<ReadonlySet<string> | null>
   /** Who launched the chat with `orca agent launch`, and when; null for a chat the owner opened. */
   launchOf?: (sessionId: string) => { by: string; at: number } | null
   /** Custom build (hq-cold-handoff, L3): a message to a quiet, full chat starts a new chat instead. */
