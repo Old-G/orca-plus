@@ -8,7 +8,6 @@ import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
 import { WorkspaceDirectorySetting } from './WorkspaceDirectorySetting'
 import { HqDeferredSetting } from './HqDeferredSetting'
-import { HqChatCleanupSetting } from './HqChatCleanupSetting'
 import { HqFeedPopupsSetting } from './HqFeedPopupsSetting'
 import { HqJournalSetting } from './HqJournalSetting'
 import { HqSessionDispatcherSetting } from './HqSessionDispatcherSetting'
@@ -77,7 +76,6 @@ export function GeneralWorkspaceSettingsSection({
           <WorkspaceDirectorySetting settings={settings} updateSettings={updateSettings} />
           <HqPathSetting settings={settings} updateSettings={updateSettings} />
           <HqDeferredSetting settings={settings} updateSettings={updateSettings} />
-          <HqChatCleanupSetting settings={settings} updateSettings={updateSettings} />
           <HqJournalSetting settings={settings} updateSettings={updateSettings} />
           <HqSessionDispatcherSetting settings={settings} updateSettings={updateSettings} />
           <HqFeedPopupsSetting settings={settings} updateSettings={updateSettings} />
