@@ -66,6 +66,7 @@ import { rememberedHqChat } from '../hq/hq-chat-open'
 import { clampSidebarResizeWidth, useSidebarResize } from '@/hooks/useSidebarResize'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
+import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
@@ -249,9 +250,15 @@ export function HqPlusScreen(): React.JSX.Element {
   const [requestedChat] = useState<string | null>(() =>
     takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
   )
+  // Custom build (B4 fix): a report asked for by the bell or a push opens in the Reports tab.
+  const [requestedReport] = useState<string | null>(() => takeRequestedHqReport())
   // Why: Browser opens in the center now; a panel left on it comes back on the chat.
   const [tab, setTab] = useState<Tab>(
-    requestedChat || view.tab === 'browser' ? 'session' : view.tab
+    requestedReport
+      ? 'report'
+      : requestedChat || view.tab === 'browser'
+        ? 'session'
+        : view.tab
   )
   const [wide, setWide] = useState(view.wide)
   // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
@@ -269,7 +276,7 @@ export function HqPlusScreen(): React.JSX.Element {
   const [leftWidth, setLeftWidth] = useState(() => readHqPlusPanelWidth('left'))
   const [boardLeftWidth, setBoardLeftWidth] = useState(() => readHqPlusPanelWidth('boardLeft'))
   const [rightWidth, setRightWidth] = useState(() => readHqPlusPanelWidth('right'))
-  const [reportPath, setReportPath] = useState<string | null>(view.reportPath)
+  const [reportPath, setReportPath] = useState<string | null>(requestedReport ?? view.reportPath)
   // Custom build (hq-plus-links): where a clicked link should open — the popover chat links show.
   const [linkRequest, setLinkRequest] = useState<LinkActionRequest | null>(null)
   // Custom build (hq-plus-center-file): a file opened from HQ+ shows in the center over the feed.
@@ -1264,6 +1271,15 @@ export function HqPlusScreen(): React.JSX.Element {
     onBack: () => goChatHistory(-1),
     onForward: () => goChatHistory(1)
   }
+  useEffect(
+    () =>
+      onHqReportRequested((path) => {
+        takeRequestedHqReport()
+        setReportPath(path)
+        setTab('report')
+      }),
+    []
+  )
   useEffect(
     () =>
       onHqTabRequested((requested) => {
