@@ -26,6 +26,9 @@ const SHIPPED = /выкачен|выкатил|shipped|deployed/i
 // Why no \b: it is ASCII-only in JS, so it never matches before a Cyrillic word.
 const MERGED = /влит|влил|merged|смержен/i
 
+// «Не выкачено: …», «Не влито», «not merged» — the line says it did not happen.
+const NEGATED = /(^|[\s:—-])(не|not)\s+(выкачен|выкатил|влит|влил|смержен|shipped|deployed|merged)/i
+
 export function hqPlusMetroReport(line: string | null): HqPlusMetroReport {
   const head = (line ?? '').trim().toUpperCase()
   if (head.startsWith('DONE')) {
@@ -61,15 +64,17 @@ export function hqPlusMetroStop({
 }): HqPlusMetroStop {
   const status = hqPlusMetroReport(report)
   const text = report ?? ''
-  const stage: HqPlusMetroStage = SHIPPED.test(text)
-    ? 'done'
-    : MERGED.test(text)
-      ? 'merged'
-      : status === 'done'
-        ? 'done'
-        : /^\s*REVIEW\b/i.test(title) || mr
-          ? 'review'
-          : 'work'
+  const negated = NEGATED.test(text)
+  const stage: HqPlusMetroStage =
+    !negated && SHIPPED.test(text)
+      ? 'done'
+      : !negated && MERGED.test(text)
+        ? 'merged'
+        : status === 'done'
+          ? 'done'
+          : /^\s*REVIEW\b/i.test(title) || mr
+            ? 'review'
+            : 'work'
   const holder: HqPlusMetroHolder =
     group === 'needs'
       ? 'you'

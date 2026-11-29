@@ -48,4 +48,13 @@ describe('Metro model (B5)', () => {
     expect(hqPlusMetroBallColumn(hqPlusMetroStop({ ...base, waitsOnPerson: true }))).toBe('state')
     expect(hqPlusMetroBallColumn(hqPlusMetroStop(base))).toBeNull()
   })
+
+  it('a negated report ("Не выкачено", "не влито") is not a reached stage', () => {
+    expect(hqPlusMetroStop({ ...base, report: 'BLOCKED: Не выкачено: нет ключа' }).stage).not.toBe(
+      'done'
+    )
+    expect(
+      hqPlusMetroStop({ ...base, report: 'NEEDS DECISION: не влито, красный CI' }).stage
+    ).not.toBe('merged')
+  })
 })
