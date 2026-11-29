@@ -1,12 +1,15 @@
 // Custom build (hq-rooms): HQ+'s row of rooms — each room is an Orca sidebar group, so «+» makes a
 // group, and a room's «⋯» renames, recolours or removes the room and its group together. Projects
 // move between rooms by «Move to group» in the sidebar; ones in no group sit in the default room.
+// Custom build (B4, 29.11): the key button opens «Workspace keys», which lived in the classic HQ.
 import { useState } from 'react'
+import { KeyRound } from 'lucide-react'
 import { REPO_COLORS } from '../../../../../shared/repository/appearance/repo-badge-color'
 import type { HqSpace } from '../../../../../shared/hq-spaces'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { translate } from '@/i18n/i18n'
 import { reloadHqSpaces } from '../hq/use-hq-spaces'
+import { HqSpaceKeysDialog } from '../hq/HqSpaceKeysDialog'
 
 type RoomCall = 'hqProjects.roomCreate' | 'hqProjects.roomUpdate' | 'hqProjects.roomRemove'
 
@@ -189,6 +192,7 @@ export function HqPlusRooms({
 }): React.JSX.Element {
   const [editing, setEditing] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [keysOpen, setKeysOpen] = useState(false)
   const count = (slug: string | null): React.ReactNode => {
     const n = countOf(slug)
     return n ? <em>{n}</em> : null
@@ -258,6 +262,20 @@ export function HqPlusRooms({
           <RoomForm space={null} onDone={() => setCreating(false)} />
         </PopoverContent>
       </Popover>
+      {spaces.length > 0 ? (
+        <>
+          <button
+            type="button"
+            className="hqp-room hqp-room-add"
+            aria-label={translate('auto.hqPlus.rooms.keys', 'Workspace keys')}
+            title={translate('auto.hqPlus.rooms.keys', 'Workspace keys')}
+            onClick={() => setKeysOpen(true)}
+          >
+            <KeyRound className="size-3" aria-hidden="true" />
+          </button>
+          <HqSpaceKeysDialog open={keysOpen} onOpenChange={setKeysOpen} spaces={spaces} />
+        </>
+      ) : null}
     </div>
   )
 }

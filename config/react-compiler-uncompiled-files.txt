@@ -1,14 +1,8 @@
-# Renderer files React Compiler skips; compiled, they would run differently. Hand-maintained.
-# Files in config/render-path-translate-baseline.txt and config/react-compiler-hazard-baseline.txt
-# are skipped too. Remove a line once its file is safe to compile.
 
-# structuredSessionSelectionAuthority/Controller read module state the selection lifetime replaces (live-read-in-memo-block).
 src/renderer/src/components/native-chat/session/options/structured/use-structured-agent-session-option-state.ts
 
-# applyTerminalColdActivation mutates controller refs during render on the terminal hot path.
 src/renderer/src/components/terminal/workbench/use-terminal-controller.ts
 
-# Caches keyed on a TanStack virtualizer, which mutates in place (hazard virtualizer-in-memo-block).
 src/renderer/src/components/editor/combined-diff/scroll-viewport/combined-diff-section-list.tsx
 src/renderer/src/components/editor/markdown-preview/search/use-markdown-preview-search-reveal.ts
 src/renderer/src/components/editor/markdown-preview/viewport/use-markdown-preview-scroll-anchor.ts
@@ -21,13 +15,9 @@ src/renderer/src/components/sidebar/worktree-list/viewport/VirtualizedWorktreeVi
 src/renderer/src/components/automations/authoring/WorkspaceCombobox.tsx
 src/renderer/src/components/skills/installation/SkillInstallWorkspaceCombobox.tsx
 
-# The workbench subtree relies on the shell re-rendering on every app render.
 src/renderer/src/app-shell/AppWorkspaceShell.tsx
 src/renderer/src/app-shell/chrome/use-app-chrome-layout.ts
 
-# Custom build (orca-plus, sync 11, 10.11): our own renderer files, written before upstream turned
-# React Compiler on. Compiled, several read module state during render and stop updating
-# (code-chat picker, HQ+ inbox follow). Remove a line once its file is checked under the compiler.
 src/renderer/src/app-shell/use-claude-handoff-offers.ts
 src/renderer/src/app-shell/use-claude-limit-guard.ts
 src/renderer/src/app-shell/use-custom-appearance-background.ts
@@ -102,7 +92,6 @@ src/renderer/src/components/orca-plus/hq-plus/HqPlusTicker.tsx
 src/renderer/src/components/orca-plus/hq-plus/HqPlusWaitsView.tsx
 src/renderer/src/components/orca-plus/hq-plus/HqPlusWeWaitCard.tsx
 src/renderer/src/components/orca-plus/hq-plus/HqPlusWork.tsx
-src/renderer/src/components/orca-plus/hq-plus/hq-plus-flavor.ts
 src/renderer/src/components/orca-plus/hq-plus/hq-plus-layout.ts
 src/renderer/src/components/orca-plus/hq-plus/hq-plus-popups.ts
 src/renderer/src/components/orca-plus/hq-plus/hq-plus-theme.ts
@@ -117,80 +106,36 @@ src/renderer/src/components/orca-plus/hq-plus/use-hq-plus-last-reply.ts
 src/renderer/src/components/orca-plus/hq-plus/use-hq-plus-new-marks.ts
 src/renderer/src/components/orca-plus/hq-plus/use-hq-plus-slack-text.ts
 src/renderer/src/components/orca-plus/hq/HqAgentMap.tsx
-src/renderer/src/components/orca-plus/hq/HqAgentsTab.tsx
-src/renderer/src/components/orca-plus/hq/HqAutonomyBadge.tsx
 src/renderer/src/components/orca-plus/hq/HqBackgroundPauseBadge.tsx
 src/renderer/src/components/orca-plus/hq/HqChatAvatar.tsx
-src/renderer/src/components/orca-plus/hq/HqChatCleanup.tsx
-src/renderer/src/components/orca-plus/hq/HqChatList.tsx
 src/renderer/src/components/orca-plus/hq/HqChatListPublisher.tsx
 src/renderer/src/components/orca-plus/hq/HqChatPane.tsx
-src/renderer/src/components/orca-plus/hq/HqChatRow.tsx
 src/renderer/src/components/orca-plus/hq/HqCommandBox.tsx
 src/renderer/src/components/orca-plus/hq/HqCommandDictation.tsx
-src/renderer/src/components/orca-plus/hq/HqContextPanel.tsx
 src/renderer/src/components/orca-plus/hq/HqDeferredBell.tsx
 src/renderer/src/components/orca-plus/hq/HqDeferredStrip.tsx
-src/renderer/src/components/orca-plus/hq/HqDoneFilters.tsx
-src/renderer/src/components/orca-plus/hq/HqDoneJournalTab.tsx
-src/renderer/src/components/orca-plus/hq/HqDoneSentDetails.tsx
-src/renderer/src/components/orca-plus/hq/HqFeedPost.tsx
-src/renderer/src/components/orca-plus/hq/HqFeedRow.tsx
-src/renderer/src/components/orca-plus/hq/HqFeedTab.tsx
-src/renderer/src/components/orca-plus/hq/HqMapTab.tsx
-src/renderer/src/components/orca-plus/hq/HqMessengerScreen.tsx
 src/renderer/src/components/orca-plus/hq/HqModeSwitch.tsx
 src/renderer/src/components/orca-plus/hq/HqNoteRow.tsx
 src/renderer/src/components/orca-plus/hq/HqNotesTab.tsx
 src/renderer/src/components/orca-plus/hq/HqNotesTiles.tsx
 src/renderer/src/components/orca-plus/hq/HqPeopleTab.tsx
 src/renderer/src/components/orca-plus/hq/HqPersonCard.tsx
-src/renderer/src/components/orca-plus/hq/HqPinnedList.tsx
-src/renderer/src/components/orca-plus/hq/HqPinnedPane.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectDetail.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectDiagram.tsx
 src/renderer/src/components/orca-plus/hq/HqProjectHistoryList.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectPulsePanels.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectTaskFilters.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectTasks.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectWorkPanels.tsx
-src/renderer/src/components/orca-plus/hq/HqProjectsTab.tsx
 src/renderer/src/components/orca-plus/hq/HqReportDecisions.tsx
 src/renderer/src/components/orca-plus/hq/HqReportsTab.tsx
 src/renderer/src/components/orca-plus/hq/HqScreen.tsx
 src/renderer/src/components/orca-plus/hq/HqSidebarEntry.tsx
 src/renderer/src/components/orca-plus/hq/HqSpaceKeysDialog.tsx
-src/renderer/src/components/orca-plus/hq/HqSpaceSwitch.tsx
-src/renderer/src/components/orca-plus/hq/HqStatusUpdateButton.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayAwaitingAuthor.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayInbox.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayInboxRow.tsx
 src/renderer/src/components/orca-plus/hq/HqTodayPeople.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayQuiet.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayReady.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayReadyRow.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayReviewRequests.tsx
 src/renderer/src/components/orca-plus/hq/HqTodaySlackDrafts.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayTonight.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayTriage.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayTriageRow.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayWork.tsx
-src/renderer/src/components/orca-plus/hq/HqTodayWorkspaceReviews.tsx
 src/renderer/src/components/orca-plus/hq/HqWaitingTab.tsx
-src/renderer/src/components/orca-plus/hq/HqWikiTab.tsx
-src/renderer/src/components/orca-plus/hq/hq-today-ready-panels.tsx
 src/renderer/src/components/orca-plus/hq/hq-waiting-parts.tsx
 src/renderer/src/components/orca-plus/hq/use-hq-agent-map.ts
-src/renderer/src/components/orca-plus/hq/use-hq-chat-context.ts
 src/renderer/src/components/orca-plus/hq/use-hq-chat-list.ts
 src/renderer/src/components/orca-plus/hq/use-hq-deferred-sessions.ts
-src/renderer/src/components/orca-plus/hq/use-hq-next-waiting-shortcut.ts
 src/renderer/src/components/orca-plus/hq/use-hq-night-shift.ts
 src/renderer/src/components/orca-plus/hq/use-hq-palette-actions.ts
-src/renderer/src/components/orca-plus/hq/use-hq-pending-prompt.ts
-src/renderer/src/components/orca-plus/hq/use-hq-pinned-notes.ts
 src/renderer/src/components/orca-plus/hq/use-hq-project-clickup.ts
-src/renderer/src/components/orca-plus/hq/use-hq-project-commits.ts
 src/renderer/src/components/orca-plus/hq/use-hq-project-history.ts
 src/renderer/src/components/orca-plus/hq/use-hq-project-pages.ts
 src/renderer/src/components/orca-plus/hq/use-hq-pulse.ts
@@ -229,7 +174,6 @@ src/renderer/src/components/settings/VscodeThemePickerDialog.tsx
 src/renderer/src/components/settings/appearance/CustomAppearanceBackgroundSetting.tsx
 src/renderer/src/components/settings/appearance/CustomAppearanceSection.tsx
 src/renderer/src/components/settings/appearance/CustomCssSetting.tsx
-src/renderer/src/components/settings/general/HqChatCleanupSetting.tsx
 src/renderer/src/components/settings/general/HqDeferredSetting.tsx
 src/renderer/src/components/settings/general/HqFeedPopupsSetting.tsx
 src/renderer/src/components/settings/general/HqHandoffAutoStartSetting.tsx
