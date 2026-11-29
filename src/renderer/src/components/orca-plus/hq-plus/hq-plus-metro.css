@@ -1,0 +1,226 @@
+/* Custom build (B5, owner 29.11 «Метро»): the Metro view — a line per lead, a row of stations per chat,
+   the ball with whoever moves next (amber when it is the owner's). Colours are the --hqp-* tokens only,
+   so the Paper theme recolours it with the rest of HQ+. */
+
+.hqmt {
+  --hqmt-cols: 44px 44px minmax(160px, 1.6fr) repeat(4, minmax(48px, 0.55fr)) minmax(130px, 1fr);
+}
+
+.hqmt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 12px;
+  color: var(--hqp-faint);
+}
+.hqmt-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hqmt-map {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.hqmt-row {
+  display: grid;
+  grid-template-columns: var(--hqmt-cols);
+  align-items: center;
+  min-height: 40px;
+  min-width: 640px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--hqp-fg);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.hqmt-row:not(.hqmt-hd):hover {
+  background: var(--hqp-soft);
+}
+.hqmt-row[aria-current='true'] {
+  background: var(--hqp-soft-2);
+}
+.hqmt-hd {
+  min-height: 24px;
+  cursor: default;
+  font-family: var(--hqp-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--hqp-faint);
+}
+.hqmt-c {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.hqmt-line {
+  --hqmt-tone: var(--hqp-blue);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hqmt-line[data-tone='violet'] {
+  --hqmt-tone: var(--hqp-violet);
+}
+.hqmt-line[data-tone='green'] {
+  --hqmt-tone: var(--hqp-green);
+}
+.hqmt-line[data-tone='rose'] {
+  --hqmt-tone: var(--hqp-rose);
+}
+.hqmt-line[data-tone='amber'] {
+  --hqmt-tone: var(--hqp-amber);
+}
+.hqmt-line-h {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 640px;
+  padding: 4px 8px 4px 52px;
+}
+.hqmt-hub {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 3px solid var(--hqmt-tone);
+  background: var(--hqp-bg);
+}
+.hqmt-ln {
+  font-weight: 650;
+  color: var(--hqmt-tone);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hqmt-open-lead {
+  margin-left: auto;
+}
+.hqmt-empty {
+  margin: 0;
+  padding: 4px 8px 4px 100px;
+  font-size: 12px;
+  color: var(--hqp-faint);
+}
+
+.hqmt-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-right: 10px;
+}
+.hqmt-tt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.hqmt-proj {
+  font-family: var(--hqp-mono);
+  font-size: 10.5px;
+  color: var(--hqp-faint);
+}
+
+/* The track: a line through the reached stations, a station dot at each stage. */
+.hqmt-st::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  transform: translateY(-50%);
+  background: var(--hqp-line-2);
+}
+.hqmt-st[data-first='true']::before {
+  left: 50%;
+}
+.hqmt-st:last-of-type::before {
+  right: 50%;
+}
+.hqmt-st[data-reached='true']::before {
+  background: var(--hqmt-tone);
+}
+.hqmt-st[data-at='true']::before {
+  right: 50%;
+}
+.hqmt-dot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--hqp-line-2);
+  background: var(--hqp-bg);
+}
+.hqmt-st[data-reached='true'] .hqmt-dot {
+  border-color: var(--hqmt-tone);
+}
+.hqmt-st[data-at='true'] .hqmt-dot {
+  width: 14px;
+  height: 14px;
+  background: var(--hqmt-tone);
+}
+
+.hqmt-ball {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--hqp-ice);
+  box-shadow: 0 0 0 2px var(--hqp-bg);
+}
+.hqmt-c > .hqmt-ball {
+  position: absolute;
+  top: calc(50% - 15px);
+}
+.hqmt-you > .hqmt-ball,
+.hqmt-lead > .hqmt-ball {
+  position: static;
+  width: 14px;
+  height: 14px;
+}
+.hqmt-ball[data-you='true'] {
+  background: var(--hqp-amber);
+}
+.hqmt-ball[data-late='true'] {
+  box-shadow:
+    0 0 0 2px var(--hqp-bg),
+    0 0 0 4px var(--hqp-red);
+}
+
+.hqmt-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 10px;
+}
+.hqmt-age {
+  margin-left: auto;
+  font-family: var(--hqp-mono);
+  font-size: 11px;
+  color: var(--hqp-faint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hqmt-row[data-holder='chat'] .hqmt-ball {
+    animation: hqmt-pulse 1.6s ease-in-out infinite;
+  }
+}
+@keyframes hqmt-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}

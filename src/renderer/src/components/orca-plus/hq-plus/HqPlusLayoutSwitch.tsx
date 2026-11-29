@@ -36,7 +36,7 @@ export function HqPlusMapCrumbs({
   )
 }
 
-const LAYOUTS: readonly HqPlusLayout[] = ['current', 'board', 'map', 'work']
+const LAYOUTS: readonly HqPlusLayout[] = ['current', 'board', 'map', 'work', 'metro']
 
 function labelOf(name: HqPlusLayout): { label: string; tip: string } {
   switch (name) {
@@ -61,6 +61,14 @@ function labelOf(name: HqPlusLayout): { label: string; tip: string } {
           'Each lead chat with the chats it started, and what needs you'
         )
       }
+    case 'metro':
+      return {
+        label: translate('auto.hqPlus.layout.metro', 'Metro'),
+        tip: translate(
+          'auto.hqPlus.layout.metroTip',
+          'Each lead as a metro line: its chats are stations, the ball is with whoever moves next'
+        )
+      }
     default:
       return {
         label: translate('auto.hqPlus.layout.feed', 'Feed'),
@@ -76,9 +84,9 @@ export function HqPlusLayoutSwitch({
   layout: HqPlusLayout
   onLayout: (layout: HqPlusLayout) => void
 }): React.JSX.Element {
-  // Custom build (hq-plus-work-view, owner 06.11): Feed | Map | Work — one switch.
+  // Custom build (hq-plus-work-view, owner 06.11): Feed | Map | Work — one switch; B5 adds Metro.
   return (
-    <div className="hqm-seg hqm-layout" role="group" aria-label="Feed, Board, Map or Work">
+    <div className="hqm-seg hqm-layout" role="group" aria-label="Feed, Board, Map, Work or Metro">
       {LAYOUTS.map((name) => {
         const { label, tip } = labelOf(name)
         return (

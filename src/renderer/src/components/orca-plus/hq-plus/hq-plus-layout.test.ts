@@ -29,6 +29,14 @@ describe('hq-plus layout', () => {
     expect(second.hqPlusLayout()).toBe('board')
   })
 
+  it('keeps Metro across a restart (B5)', async () => {
+    const first = await import('./hq-plus-layout')
+    first.setHqPlusLayout('metro')
+    vi.resetModules()
+    const second = await import('./hq-plus-layout')
+    expect(second.hqPlusLayout()).toBe('metro')
+  })
+
   it('falls back to current for an unknown saved value', async () => {
     window.localStorage.setItem('orca-plus.hq-plus-layout', 'grid')
     const { hqPlusLayout } = await import('./hq-plus-layout')
