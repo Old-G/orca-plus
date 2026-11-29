@@ -10,6 +10,8 @@ import type { PulseApprovalOutcome, PulseDraft } from '../../../shared/pulse-typ
 import type { PulseDb } from '../pulse/pulse-db'
 
 export const GATE_DRAFT_SOURCE = 'gate'
+/** R5a: the fingerprint prefix of a call Orca+ itself makes (outgoing-own-calls). */
+export const GATE_OWN_FINGERPRINT = 'own:'
 
 export type GateHookOutput = { hookSpecificOutput: Record<string, unknown> }
 
@@ -182,6 +184,13 @@ export class OutgoingApprovalGate {
     return this.replyFor(record)
   }
 
+  /** R5a: what the owner's answer added to an own call (footer, thread), taken once to run it. */
+  takeOwnRelease(id: string): GateRelease {
+    const release = this.releases.get(id) ?? {}
+    this.releases.delete(id)
+    return release
+  }
+
   async wait(id: string): Promise<GateReply> {
     const db = this.deps.db()
     let draft = db.getDraft(id)
@@ -249,6 +258,10 @@ export class OutgoingApprovalGate {
     const cutoff = now - this.abandonAfterMs
     let dropped = 0
     for (const draft of this.pending()) {
+      // Why: nobody polls for Orca+'s own call; it waits for the owner as long as he needs.
+      if (draft.fingerprint?.startsWith(GATE_OWN_FINGERPRINT)) {
+        continue
+      }
       if ((this.lastSeen.get(draft.id) ?? this.startedAt) < cutoff) {
         this.deps.db().abandonDraft(draft.id)
         this.abandoned.add(draft.id)
