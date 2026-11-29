@@ -144,6 +144,7 @@ import { setHqPlusLayout, useHqPlusLayout } from './hq-plus-layout'
 import { HqPlusMapLayout } from './HqPlusMapLayout'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
+import { HqPlusMetro } from './HqPlusMetro'
 import { hqPlusLooseRows, hqPlusWorkView } from './hq-plus-work-view'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
@@ -152,6 +153,7 @@ import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
 import './hq-plus.css'
 import './hq-plus-map.css'
 import './hq-plus-work.css'
+import './hq-plus-metro.css'
 import './hq-plus-board.css'
 import './hq-plus-paper.css'
 import './hq-plus-palette.css'
@@ -1181,8 +1183,8 @@ export function HqPlusScreen(): React.JSX.Element {
   const closeSearch = (): void => setSearch({ open: false, query: '', at: -1 })
   useHqPlusFeedKeys({
     // Custom build (hq-plus-brain): with Brain over the feed, the feed's keys have no rows to walk.
-    items: brainStack || layout === 'work' ? [] : feedItems,
-    moveIds: brainStack || layout === 'work' ? [] : moveIds,
+    items: brainStack || layout === 'work' || layout === 'metro' ? [] : feedItems,
+    moveIds: brainStack || layout === 'work' || layout === 'metro' ? [] : moveIds,
     // Why: on «All» J/K walk the owner's lines first; on a chip, every line it shows.
     filter: feedFilter === 'all' ? 'all' : 'move',
     selectedId,
@@ -1569,7 +1571,7 @@ export function HqPlusScreen(): React.JSX.Element {
   // Custom build (hq-plus-work-view, owner 06.11): the Work view — the same tree as «By work», on the
   // whole screen, every chat in it.
   const workModel = useMemo(() => {
-    if (layout !== 'work' && layout !== 'board') {
+    if (layout !== 'work' && layout !== 'board' && layout !== 'metro') {
       return null
     }
     const view = hqPlusWorkView({
@@ -1786,6 +1788,23 @@ export function HqPlusScreen(): React.JSX.Element {
   }
 
   const workOnly = workModel !== null && !boardLayout
+  const workPinned = (
+    <HqPlusRouterRow
+      open={routerOpen}
+      onOpen={() => {
+        setTake(null)
+        setRouterOpen(true)
+      }}
+    />
+  )
+  const workNewChat = (
+    <HqPlusNewChat
+      activeRepoIds={workRepoIds}
+      tileOf={tileOfRepoId}
+      openChats={chatItems}
+      onPickChat={(item) => showChat(item.key)}
+    />
+  )
   // Why: the feed's header, list and composer are the middle of the current layout and the left zone of Board.
   const feedBody = (
     <>
@@ -1898,27 +1917,22 @@ export function HqPlusScreen(): React.JSX.Element {
             className="hqp-feed hqw-main"
             aria-label={translate('auto.hqPlus.work.label', 'Work')}
           >
-            <HqPlusWork
-              model={workModel}
-              actions={workActions}
-              pinned={
-                <HqPlusRouterRow
-                  open={routerOpen}
-                  onOpen={() => {
-                    setTake(null)
-                    setRouterOpen(true)
-                  }}
-                />
-              }
-              newChat={
-                <HqPlusNewChat
-                  activeRepoIds={workRepoIds}
-                  tileOf={tileOfRepoId}
-                  openChats={chatItems}
-                  onPickChat={(item) => showChat(item.key)}
-                />
-              }
-            />
+            {/* B5: Metro draws the same Work data as a metro map. */}
+            {layout === 'metro' ? (
+              <HqPlusMetro
+                model={workModel}
+                actions={workActions}
+                pinned={workPinned}
+                newChat={workNewChat}
+              />
+            ) : (
+              <HqPlusWork
+                model={workModel}
+                actions={workActions}
+                pinned={workPinned}
+                newChat={workNewChat}
+              />
+            )}
             {centerOverlay}
           </main>
         ) : (
@@ -1958,23 +1972,8 @@ export function HqPlusScreen(): React.JSX.Element {
                 model={workModel}
                 actions={workActions}
                 board
-                pinned={
-                  <HqPlusRouterRow
-                    open={routerOpen}
-                    onOpen={() => {
-                      setTake(null)
-                      setRouterOpen(true)
-                    }}
-                  />
-                }
-                newChat={
-                  <HqPlusNewChat
-                    activeRepoIds={workRepoIds}
-                    tileOf={tileOfRepoId}
-                    openChats={chatItems}
-                    onPickChat={(item) => showChat(item.key)}
-                  />
-                }
+                pinned={workPinned}
+                newChat={workNewChat}
               />
             ) : null}
             {centerOverlay}
