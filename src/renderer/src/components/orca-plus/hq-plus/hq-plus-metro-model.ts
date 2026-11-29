@@ -23,7 +23,7 @@ export type HqPlusMetroStop = {
 export const HQ_PLUS_METRO_LATE_MS = 30 * 60_000
 
 const SHIPPED = /выкачен|выкатил|shipped|deployed/i
-// Why no \\b: it is ASCII-only in JS, so it never matches before a Cyrillic word.
+// Why no \b: it is ASCII-only in JS, so it never matches before a Cyrillic word.
 const MERGED = /влит|влил|merged|смержен/i
 
 export function hqPlusMetroReport(line: string | null): HqPlusMetroReport {
