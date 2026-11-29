@@ -13,6 +13,7 @@ const CARD_MARK: Readonly<Record<string, string>> = {
 
 const LINE_MARK: Readonly<Record<string, string>> = {
   [HQ_JOURNAL_KIND.chatReport]: '🤖',
+  [HQ_JOURNAL_KIND.routerOutcome]: '👾',
   [HQ_JOURNAL_KIND.personReply]: '🗣️',
   [HQ_JOURNAL_KIND.waitingOpen]: '⏳',
   [HQ_JOURNAL_KIND.waitingDone]: '✅',

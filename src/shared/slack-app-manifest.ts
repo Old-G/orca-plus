@@ -16,7 +16,7 @@ export const SLACK_BOT_SCOPES = [
 
 /** Custom build (slack-reply-reader): the owner's own token reads the DMs and threads where a chat
  *  waits for someone's answer; users:read names who answered, reactions:read finds the owner's 👾
- *  marks (hq-slack-intake). Not in the manifest — opt-in only. */
+ *  marks (hq-slack-intake); reactions:write and chat:write put his ✅ and his approved thanks (R5a). Not in the manifest — opt-in only. */
 export const SLACK_READER_SCOPES = [
   'im:history',
   'im:read',
@@ -27,7 +27,11 @@ export const SLACK_READER_SCOPES = [
   'users:read',
   'reactions:read',
   // Custom build (hq-slack-mentions): search.messages finds the messages that @mention the owner.
-  'search:read'
+  'search:read',
+  // Custom build (router feedback R5a): the owner's ✅ on a message whose 👾 task is done, and the
+  // «Сделано … Спасибо!» reply he approved, posted as him.
+  'reactions:write',
+  'chat:write'
 ] as const
 
 export const SLACK_APP_MANIFEST = {
