@@ -8,6 +8,7 @@ import {
   type HqPlusLogItem
 } from '../../../../../shared/hq-plus-log'
 import { hqPlusLook, type HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
+import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
 import { translate } from '@/i18n/i18n'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
 import { HqPlusCardView } from './HqPlusCard'
@@ -140,6 +141,11 @@ function LogItem({
     const card = item.kind === 'card' ? item : null
     const bell = card?.open ? card.inbox : null
     const action = bell?.actions[0] ?? null
+    // Custom build (router feedback R5a): a router line opens the chat the card went to.
+    const openRouted =
+      item.kind === 'line' && item.journalKind === HQ_JOURNAL_KIND.routerOutcome
+        ? ctx.openChat(item.sessionId)
+        : null
     return (
       <div
         className="hqp-bgl"
@@ -163,6 +169,11 @@ function LogItem({
             onClick={() => void runPulseBellAction(bell, action.id).then(() => ctx.onChanged())}
           >
             {action.label}
+          </button>
+        ) : null}
+        {openRouted ? (
+          <button type="button" className="hqp-link" onClick={openRouted}>
+            {translate('auto.hqPlus.open', 'Open')}
           </button>
         ) : null}
         {card?.open && card.inbox ? (
