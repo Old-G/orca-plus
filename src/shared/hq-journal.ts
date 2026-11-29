@@ -34,7 +34,9 @@ export const HQ_JOURNAL_KIND = {
   sessionClose: 'session.close',
   sessionPlan: 'session.plan',
   /** Custom build (hq-closed-loop): a background job's report (`orca hq job`). */
-  jobReport: 'job.report'
+  jobReport: 'job.report',
+  /** Custom build (router feedback R5a): where a routed card went — or why it did not. */
+  routerOutcome: 'router.outcome'
 } as const
 
 /** Custom build (hq-closed-loop): the owner's answer that asks a job to take back what it learned. */
