@@ -2,7 +2,6 @@
 // the journal, crumbs and bound threads from Orca+'s records, Jev with the key from Orca+'s environment
 // (or the env file the settings name), the small Claude model as the fallback.
 import { readFileSync } from 'node:fs'
-import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { ipcMain } from 'electron'
 import {
@@ -42,7 +41,7 @@ import {
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqIntakeFallbackSummary, type HqIntakeDraft } from './hq-slack-intake-suggest'
 import { generateHqText } from './hq-task-questions'
-import { getLogsDirectory } from '../observability/logs-directory'
+import { writeHqRouterLog } from './hq-router-log'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 
 /** T0 (router v2): the settings' env file, else `hq-router.env` in Orca+'s settings folder. */
@@ -56,14 +55,6 @@ function readText(path: string): string | null {
   } catch {
     return null
   }
-}
-
-// Why (T1c, 26.11): a mark that came to nothing left no word anywhere; main's console reaches no file.
-function writeMarkLog(line: string): void {
-  const dir = getLogsDirectory()
-  void mkdir(dir, { recursive: true })
-    .then(() => appendFile(join(dir, 'hq-router.log'), line))
-    .catch((error: unknown) => console.warn('[hq-router] mark log not written', error))
 }
 
 /** The router's part of the 👾 watch; empty while the router is off. */
@@ -169,7 +160,7 @@ export function hqRouterIntakeDeps(
       return kept ? { route: readHqRoute(kept.route), at: kept.at, tries: kept.tries } : null
     },
     saveCardRoute: (key, routed, at) => runtime.pulseRouter().saveCardRoute(key, routed, at),
-    noteMark: (key, outcome) => hqRouterMarkLine(key, outcome, writeMarkLog, Date.now()),
+    noteMark: (key, outcome) => hqRouterMarkLine(key, outcome, writeHqRouterLog, Date.now()),
     routerPreTrial: (current) => {
       const settings = store.getSettings()
       if ((settings.hqRouter ?? 'trial') === 'off') {

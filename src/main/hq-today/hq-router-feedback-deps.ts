@@ -6,6 +6,7 @@ import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { holdOwnSlackMessage } from '../orca-plus/outgoing-approval/outgoing-own-calls'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { slackOwnerAck } from '../slack/slack-owner-actions'
+import { logHqRouterSlackOwner } from './hq-router-log'
 import {
   hqRouterDoneFeedback,
   hqRouterDoneSince,
@@ -46,9 +47,8 @@ export function hqRouterFeedbackDeps(runtime: OrcaRuntimeService): HqRouterFeedb
     liveChat: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
     ack: async (channel, ts) => {
       const result = await slackOwnerAck(channel, ts)
-      if (result !== 'done' && result !== 'already') {
-        console.info('[hq-router] ✅ not put:', result, channel, ts)
-      }
+      // R5d: every outcome goes to hq-router.log — a missing-scope token used to leave no trace.
+      logHqRouterSlackOwner('ack', result, { channel, ts })
     },
     holdThanks: (thanks) => {
       if (!holdOwnSlackMessage(thanks)) {
