@@ -4,6 +4,7 @@
 import type { RouterClassStats } from '../../../shared/hq-router-stats'
 import type { PulseCore } from './pulse-core'
 import { taskOfTarget } from './pulse-router-graph'
+import { journalRouterOutcome } from './pulse-router-feed'
 
 // Why 'sent-first' apart from 'auto' (T5 review): the middle zone's send is the router's guess, not the
 // owner's word — kept out of routerAutoRecords, so a gathering class never proves itself on its own sends.
@@ -50,6 +51,16 @@ export function logOutcome(
       chosen ? taskOfTarget(core, chosen) : null,
       key
     )
+  journalOutcome(core, key)
+}
+
+// R5a: a feed line on every outcome; the feed is a side note, so its failure never undoes the outcome.
+function journalOutcome(core: PulseCore, key: string): void {
+  try {
+    journalRouterOutcome(core, key)
+  } catch (error) {
+    console.warn('[hq-router] feed line failed', key, error)
+  }
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60_000
@@ -219,6 +230,7 @@ export function rewriteAutoOutcome(
       taskOfTarget(core, input.chosen),
       key
     )
+  journalOutcome(core, key)
 }
 
 /**
@@ -236,7 +248,9 @@ export function cancelAutoOutcome(core: PulseCore, key: string, at: number): voi
     .run(at, key)
   if (done.changes === 0) {
     console.warn('[hq-router] cancel: no auto row to mark in the log', key)
+    return
   }
+  journalOutcome(core, key)
 }
 
 /** Router v2 T5: the chat the router itself last sent this card to, from the log — so a poll that sent
