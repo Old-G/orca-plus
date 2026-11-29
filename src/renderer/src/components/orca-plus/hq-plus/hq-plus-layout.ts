@@ -5,7 +5,7 @@
 // remembered in this browser profile; the current layout is the default. Switching needs no restart.
 import { useSyncExternalStore } from 'react'
 
-export type HqPlusLayout = 'current' | 'board' | 'map' | 'work'
+export type HqPlusLayout = 'current' | 'board' | 'map' | 'work' | 'metro'
 
 const KEY = 'orca-plus.hq-plus-layout'
 const listeners = new Set<() => void>()
@@ -13,7 +13,9 @@ const listeners = new Set<() => void>()
 function read(): HqPlusLayout {
   try {
     const saved = window.localStorage.getItem(KEY)
-    return saved === 'board' || saved === 'map' || saved === 'work' ? saved : 'current'
+    return saved === 'board' || saved === 'map' || saved === 'work' || saved === 'metro'
+      ? saved
+      : 'current'
   } catch {
     return 'current'
   }
