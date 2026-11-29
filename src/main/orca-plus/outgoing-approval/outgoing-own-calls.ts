@@ -5,6 +5,7 @@ import { classifyOutgoingToolCall } from '../../../shared/outgoing-approval/outg
 import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
 import type { PulseDraft } from '../../../shared/pulse-types'
 import { slackOwnerPost } from '../../slack/slack-owner-actions'
+import { logHqRouterSlackOwner } from '../../hq-today/hq-router-log'
 import type { PulseDb } from '../pulse/pulse-db'
 import {
   GATE_DRAFT_SOURCE,
@@ -93,7 +94,8 @@ export async function runOwnCall(
   pulse: PulseDb,
   decided: PulseDraft,
   release: GateRelease,
-  post: typeof slackOwnerPost = slackOwnerPost
+  post: typeof slackOwnerPost = slackOwnerPost,
+  log: typeof logHqRouterSlackOwner = logHqRouterSlackOwner
 ): Promise<void> {
   const call = decided.call
   if (!call || call.toolName !== OWN_SLACK_TOOL) {
@@ -106,6 +108,8 @@ export async function runOwnCall(
   const channel = typeof input.channel_id === 'string' ? input.channel_id : ''
   const threadTs = typeof input.thread_ts === 'string' ? input.thread_ts : null
   const result = channel ? await post({ channel, threadTs, text }) : 'failed'
+  // R5d: the router's thanks is an own call; its outcome (missing-scope too) goes to hq-router.log.
+  log('post', result, { channel, ts: threadTs, id: decided.id })
   if (result !== 'done') {
     console.warn('[outgoing-approval] own Slack post not sent:', result, decided.id)
   }
