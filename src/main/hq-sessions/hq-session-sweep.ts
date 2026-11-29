@@ -124,6 +124,7 @@ export async function sweepHqSessions(
       ...decideHqChatCleanup({
         sessions: live,
         onRow: deps.planRowChats(),
+        doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
         now
