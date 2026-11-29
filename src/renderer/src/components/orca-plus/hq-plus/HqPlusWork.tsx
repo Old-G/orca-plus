@@ -50,7 +50,7 @@ export type HqPlusWorkActions = {
 
 const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
 
-function lastReportOf(item: HqChatItem, reply: string | null): string | null {
+export function lastReportOf(item: HqChatItem, reply: string | null): string | null {
   return (
     hqPlusFirstLine(reply ?? item.card?.lastAgentMessage) ??
     hqPlusFirstLine(item.card?.askSummary) ??
@@ -70,7 +70,7 @@ function ProjectChip({ name, color }: { name: string; color: string | null }): R
   )
 }
 
-function NeedCard({
+export function NeedCard({
   item,
   actions
 }: {
