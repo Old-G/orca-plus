@@ -32,28 +32,43 @@ describe('runOwnCall: the owner approved an own card', () => {
   it('posts the thanks into its thread as the owner and marks the card sent', async () => {
     const { db, draft } = approved()
     const post = vi.fn(async () => 'done' as const)
-    await runOwnCall(db, draft, {}, post)
+    const log = vi.fn()
+    await runOwnCall(db, draft, {}, post, log)
     expect(post).toHaveBeenCalledWith({ channel: 'C1', threadTs: '1.0', text: 'Спасибо!' })
+    expect(log).toHaveBeenCalledWith('post', 'done', { channel: 'C1', ts: '1.0', id: draft.id })
     expect(db.getDraft(draft.id)?.status).toBe('sent')
   })
 
   it('posts the text the owner edited, into the thread the card was moved to', async () => {
     const { db, draft } = approved('Спасибо, Ann!')
     const post = vi.fn(async () => 'done' as const)
-    await runOwnCall(db, draft, { threadTs: '9.0' }, post)
+    await runOwnCall(db, draft, { threadTs: '9.0' }, post, vi.fn())
     expect(post).toHaveBeenCalledWith({ channel: 'C1', threadTs: '9.0', text: 'Спасибо, Ann!' })
   })
 
   it('marks the card failed when Slack refuses (no chat:write yet)', async () => {
     const { db, draft } = approved()
-    await runOwnCall(db, draft, {}, async () => 'missing-scope')
+    const log = vi.fn()
+    await runOwnCall(db, draft, {}, async () => 'missing-scope', log)
     expect(db.getDraft(draft.id)?.status).toBe('failed')
+    // R5d: the refusal reaches hq-router.log, not only the console.
+    expect(log).toHaveBeenCalledWith('post', 'missing-scope', {
+      channel: 'C1',
+      ts: '1.0',
+      id: draft.id
+    })
   })
 
   it('marks a card of an unknown call failed and posts nothing', async () => {
     const { db, draft } = approved()
     const post = vi.fn(async () => 'done' as const)
-    await runOwnCall(db, { ...draft, call: { ...draft.call!, toolName: 'Read' } }, {}, post)
+    await runOwnCall(
+      db,
+      { ...draft, call: { ...draft.call!, toolName: 'Read' } },
+      {},
+      post,
+      vi.fn()
+    )
     expect(post).not.toHaveBeenCalled()
     expect(db.getDraft(draft.id)?.status).toBe('failed')
   })
