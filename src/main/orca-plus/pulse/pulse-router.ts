@@ -2,6 +2,7 @@
 // chat sent the message someone answers (by a footer's id or ref, by the thread, by a link to it), the
 // chat that carries on for it now and its Lead, the chat a thread was already sent to, and where the
 // owner sent this person's messages before. Read only.
+import { routerChatName, routerClosedCards, routerSlackPlace } from './pulse-router-feed'
 import { readOutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type { HqCrumbFooter, HqRouterCrumb } from '../../../shared/hq-router-crumb'
 import { hqCrumbChatId } from '../../../shared/hq-router-crumb'
@@ -340,6 +341,10 @@ export function pulseRouter(core: () => PulseCore) {
     unmarkAutoRoute: (key: string): void => unmarkAutoRoute(core(), key),
     autoSentTo: (key: string) => autoSentTo(core(), key),
     stats: (since: number) => routerStats(core(), since),
+    // R5a: the feed lines and thanks of router feedback.
+    closedCards: (since: number) => routerClosedCards(core(), since),
+    slackPlace: (key: string) => routerSlackPlace(core(), key),
+    chatName: (sessionId: string): string => routerChatName(core(), sessionId),
     autoRecords: (since: number) => routerAutoRecords(core(), since),
     cardRoute: (key: string): RouterCardRoute | null => cardRouteOf(core(), key),
     saveCardRoute: (key: string, route: unknown, at: number): void =>
