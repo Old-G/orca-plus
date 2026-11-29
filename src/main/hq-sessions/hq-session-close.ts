@@ -50,9 +50,12 @@ function closeTitle(reason: HqCloseReason, session: HqSession | null, now: numbe
   if (reason === 'empty') {
     return 'Closed to History: launched and never used'
   }
-  return session
-    ? `Closed to History: quiet ${Math.round((now - session.lastActivityAt) / 3_600_000)} h`
-    : 'Closed to History'
+  if (!session) {
+    return 'Closed to History'
+  }
+  // Custom build (hq-organism, B1): a DONE row's chat closes after 10 min, which read «quiet 0 h».
+  const minutes = Math.round((now - session.lastActivityAt) / 60_000)
+  return `Closed to History: quiet ${minutes >= 120 ? `${Math.round(minutes / 60)} h` : `${minutes} min`}`
 }
 
 export function hqRecordClose(
