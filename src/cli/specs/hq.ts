@@ -326,6 +326,19 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
       'orca hq sessions --project orca --state working'
     ]
   },
+  // Custom build (hq-organism, B1)
+  {
+    path: ['hq', 'board'],
+    summary:
+      'The plan on one screen: going · waiting for the owner · waiting for people · waiting for the Lead · lost',
+    usage: 'orca hq board [--plan <file>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'plan'],
+    notes: [
+      'Reads the plan of this chat (or --plan), the chats now, the open waitings and the sweep; ten lines at most.',
+      'Changes nothing: the sweep is only read, not run.'
+    ],
+    examples: ['orca hq board', 'orca hq board --plan 2026-11-29-orca-helicopter --json']
+  },
   {
     path: ['hq', 'whoami'],
     summary: 'Where this chat works: its room, project, thread address and task',
