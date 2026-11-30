@@ -188,4 +188,29 @@ describe('SQLite runtime contract', () => {
     expect(existsSync(target)).toBe(false)
     db.exec('ROLLBACK')
   })
+
+  // Custom build (c6-input-lag): pulse caches its `SELECT *` reads; DDL through exec clears them.
+  it('caches wildcard reads only when asked, and re-expands them after exec DDL', () => {
+    const plain = open(':memory:')
+    expect(plain.prepare('SELECT * FROM sqlite_master')).not.toBe(
+      plain.prepare('SELECT * FROM sqlite_master')
+    )
+    expect(plain.prepare('SELECT count(*) FROM sqlite_master')).toBe(
+      plain.prepare('SELECT count(*) FROM sqlite_master')
+    )
+
+    const cached = new SyncDatabase(':memory:', { cacheWildcardStatements: true })
+    databases.push(cached)
+    cached.exec('CREATE TABLE t (a INTEGER)')
+    cached.prepare('INSERT INTO t (a) VALUES (?)').run(1)
+    const first = cached.prepare('SELECT * FROM t')
+    expect(cached.prepare('SELECT * FROM t')).toBe(first)
+    expect(first.all()).toEqual([{ a: 1 }])
+    expect(cached.prepare('PRAGMA user_version')).not.toBe(cached.prepare('PRAGMA user_version'))
+
+    cached.exec('ALTER TABLE t ADD COLUMN b TEXT')
+    const after = cached.prepare('SELECT * FROM t')
+    expect(after).not.toBe(first)
+    expect(after.all()).toEqual([{ a: 1, b: null }])
+  })
 })

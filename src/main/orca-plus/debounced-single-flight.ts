@@ -14,11 +14,19 @@ export type DebouncedSingleFlight<T> = {
 export function createDebouncedSingleFlight<T>(
   run: () => Promise<T>,
   onError: (error: unknown) => T,
-  debounceMs: number
+  debounceMs: number,
+  /**
+   * Custom build (c6-input-lag): scheduled passes start at least this long after the previous
+   * start; a trigger landing mid-run waits for the next slot instead of re-running at once.
+   * `runNow` is not held back. 0 keeps the plain debounce.
+   */
+  minGapMs = 0
 ): DebouncedSingleFlight<T> {
   let timer: ReturnType<typeof setTimeout> | null = null
   let running: Promise<T> | null = null
   let rerun = false
+  let lastStartAt = Number.NEGATIVE_INFINITY
+  let scheduleAfterRun = false
 
   const drain = async (): Promise<T> => {
     let outcome: T
@@ -30,27 +38,39 @@ export function createDebouncedSingleFlight<T>(
   }
 
   const start = (): Promise<T> => {
+    lastStartAt = Date.now()
     running = drain().finally(() => {
       running = null
+      if (scheduleAfterRun) {
+        scheduleAfterRun = false
+        schedule()
+      }
     })
     return running
   }
 
-  return {
-    schedule(): void {
-      if (timer) {
-        clearTimeout(timer)
-      }
-      timer = setTimeout(() => {
-        timer = null
-        if (running) {
-          // Why: the running pass may have read its inputs before this change.
+  function schedule(): void {
+    if (timer) {
+      clearTimeout(timer)
+    }
+    const wait = Math.max(debounceMs, lastStartAt + minGapMs - Date.now())
+    timer = setTimeout(() => {
+      timer = null
+      if (running) {
+        // Why: the running pass may have read its inputs before this change.
+        if (minGapMs > 0) {
+          scheduleAfterRun = true
+        } else {
           rerun = true
-          return
         }
-        void start()
-      }, debounceMs)
-    },
+        return
+      }
+      void start()
+    }, wait)
+  }
+
+  return {
+    schedule,
 
     runNow(): Promise<T> {
       if (running) {
@@ -65,6 +85,7 @@ export function createDebouncedSingleFlight<T>(
     },
 
     dispose(): void {
+      scheduleAfterRun = false
       if (timer) {
         clearTimeout(timer)
         timer = null
