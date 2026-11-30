@@ -1,0 +1,221 @@
+// Custom build (hq-chain-parent, C5 30.11): a DONE the chat sent its Lead closes the tab; a DONE row without
+// one closes it too and the Lead hears about it once.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { HQ_JOURNAL_KIND, type HqJournalInput } from '../../shared/hq-journal'
+import type { HqLiveSession } from '../../shared/hq-sessions'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { hqLastTurnLine } from './hq-done-rows'
+import { hqSentReportStatus } from './hq-report-status'
+import { createHqSessions, type HqSessionsService } from './hq-sessions'
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const T0 = new Date(2026, 10, 30, 12, 0).getTime()
+const ROWS = (...bodies: string[]) =>
+  bodies.map((body, i) => ({ title: body, body: null, at: T0 - i * MIN }))
+
+function chat(sessionId: string): HqLiveSession {
+  return {
+    sessionId,
+    address: `acme-api/${sessionId}`,
+    project: 'acme-api',
+    workspace: 'acme',
+    worktreeId: 'r-api::/w/api',
+    name: sessionId,
+    state: 'done',
+    midTurn: false,
+    lastActivityAt: T0 - 5 * MIN,
+    contextPct: 20,
+    ownerAt: null,
+    onScreen: false,
+    tabOpen: true,
+    role: 'worker'
+  }
+}
+
+function journal(over: Partial<HqJournalInput> & { sessionId: string }): HqJournalInput {
+  return {
+    workspace: 'acme',
+    kind: HQ_JOURNAL_KIND.chatReport,
+    at: T0 - 6 * MIN,
+    project: 'acme-api',
+    address: `acme-api/${over.sessionId}`,
+    personId: null,
+    title: 'turn over',
+    body: 'Влит, выкатки нет',
+    needs: 'nobody',
+    status: 'done',
+    replyTo: null,
+    refKind: 'session',
+    refId: over.sessionId,
+    source: 'chat-report',
+    dedupeKey: `${over.source ?? 'chat-report'}:${over.sessionId}:${over.at ?? 0}`,
+    ...over
+  }
+}
+
+describe('hqSentReportStatus (C5)', () => {
+  const addr = 'acme-api/w1'
+  it('reads DONE and NEEDS DECISION the chat sent, not another chat nor an old row', () => {
+    expect(hqSentReportStatus(ROWS(`From ${addr}: DONE · T6 влит`), addr, T0 - HOUR)).toBe('done')
+    expect(hqSentReportStatus(ROWS(`From ${addr}: BLOCKED · no key`), addr, T0 - HOUR)).toBe(
+      'waiting'
+    )
+    expect(hqSentReportStatus(ROWS('From acme-api/w2: DONE · x'), addr, T0 - HOUR)).toBeNull()
+    expect(hqSentReportStatus(ROWS(`From ${addr}: DONE · x`), addr, T0 + MIN)).toBeNull()
+    expect(hqSentReportStatus(ROWS(`From ${addr}: ok, thanks`), addr, T0 - HOUR)).toBeNull()
+    expect(hqSentReportStatus(ROWS(`From ${addr}: DONE · x`), null, 0)).toBeNull()
+  })
+
+  it('the newest message of the chat decides; a body wins over a clipped title', () => {
+    const rows = [
+      { title: `From ${addr}: ok`, body: null, at: T0 },
+      { title: `From ${addr}: DONE · old`, body: null, at: T0 - MIN }
+    ]
+    expect(hqSentReportStatus(rows, addr, 0)).toBeNull()
+    const clipped = [{ title: `From ${addr}: …`, body: 'DONE · full text', at: T0 }]
+    expect(hqSentReportStatus(clipped, addr, 0)).toBe('done')
+  })
+})
+
+describe('hqLastTurnLine (C5)', () => {
+  it('takes the last bullet under «Ход», not later sections', () => {
+    const text = '# C5\n\n## Ход\n- 10:00 старт\n- 11:00 готово\n\n## Итог\n- не это\n'
+    expect(hqLastTurnLine(text)).toBe('11:00 готово')
+  })
+
+  it('is null without a «Ход» section or bullets, and clips long lines', () => {
+    expect(hqLastTurnLine('# C5\nnothing')).toBeNull()
+    expect(hqLastTurnLine('## Ход\n\ntext only')).toBeNull()
+    expect(hqLastTurnLine(`## Ход\n- ${'я'.repeat(400)}`)).toHaveLength(300)
+  })
+})
+
+describe('the sweep closes a chat without a report to its Lead (C5)', () => {
+  let db: PulseDb
+  let live: HqLiveSession[]
+  let closed: string[]
+  let sent: { address: string; text: string }[]
+  let doneRows: Set<string>
+  let service: HqSessionsService
+
+  beforeEach(() => {
+    db = new PulseDb(':memory:')
+    live = []
+    closed = []
+    sent = []
+    doneRows = new Set()
+    db.noteSessions([
+      {
+        sessionId: 'claude_lead',
+        address: 'acme-api/lead',
+        agent: 'claude',
+        worktreeId: 'r-api::/w/lead',
+        workspace: 'acme',
+        project: 'acme-api',
+        state: 'working',
+        contextPct: null,
+        parentSessionId: null,
+        taskRef: null,
+        at: T0
+      }
+    ])
+    service = createHqSessions({
+      mode: () => 'off',
+      enabled: () => true,
+      autoHandoff: () => false,
+      roomOf: async () => 'acme',
+      dispatcherCaller: () => ({ cwd: '/hq' }),
+      pulse: {
+        list: (query) => db.listJournal(query),
+        record: (inputs) => db.recordJournal(inputs),
+        noteSessions: (inputs) => db.noteSessions(inputs),
+        getSession: (sessionId) => db.getSession(sessionId),
+        releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at)
+      },
+      live: async () => live,
+      send: async (_caller, message) => {
+        sent.push(message)
+        return { ok: true } as never
+      },
+      workspaceFor: async () => ({ worktreeId: 'r-api::/w/api', name: 'Acme API' }),
+      launch: async (worktreeId) => ({ ok: true, sessionId: 'new', worktreeId }),
+      limit: async () => true,
+      nameChat: async () => {},
+      deliver: async () => true,
+      offers: () => [],
+      startHandoff: async () => ({ ok: true }),
+      planLeads: async () => [],
+      launchedBy: () => null,
+      reassignLead: async () => ({ ok: true, moved: 0 }),
+      closeChat: async (sessionId) => {
+        closed.push(sessionId)
+        return true
+      },
+      cleanupMode: () => 'on',
+      planRowChats: () => new Set(['other', ...doneRows]),
+      doneRowChats: async () => doneRows,
+      doneRowNote: async (sessionId) =>
+        sessionId === 'rowdone' ? 'T6: проверка типов 0 ошибок' : null,
+      launchOf: () => ({ by: 'claude_lead', at: T0 - 5 * HOUR }),
+      coldChatHandoff: () => false,
+      contextTokens: async () => 10_000,
+      sync: async () => {},
+      now: () => T0,
+      log: () => {}
+    } as Parameters<typeof createHqSessions>[0])
+  })
+
+  afterEach(() => db.close())
+
+  it('a DONE the chat sent its Lead closes the tab, the Lead is not told again', async () => {
+    db.recordJournal([
+      journal({ sessionId: 'sentdone' }),
+      journal({
+        sessionId: 'sentdone',
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        source: 'chat-send',
+        address: 'acme-api/lead',
+        title: 'From acme-api/sentdone: DONE · T6 влит',
+        body: 'DONE · T6 влит',
+        needs: 'agent:acme-api/lead',
+        at: T0 - 6 * MIN
+      }),
+      journal({ sessionId: 'silent' })
+    ])
+    live = [chat('sentdone'), chat('silent')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['sentdone'])
+    expect(sent).toEqual([])
+  })
+
+  it('a DONE row without a sent report closes the tab and tells the Lead once', async () => {
+    doneRows = new Set(['rowdone'])
+    db.recordJournal([journal({ sessionId: 'rowdone' })])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['rowdone'])
+    expect(sent).toHaveLength(1)
+    expect(sent[0]?.address).toBe('acme-api/lead')
+    expect(sent[0]?.text).toContain('T6 закончен без отчёта: проверка типов 0 ошибок')
+  })
+
+  it('a chat that asks the owner (NEEDS DECISION sent) stays open and tells nobody', async () => {
+    doneRows = new Set(['rowdone'])
+    db.recordJournal([
+      journal({ sessionId: 'rowdone' }),
+      journal({
+        sessionId: 'rowdone',
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        source: 'chat-send',
+        title: 'From acme-api/rowdone: NEEDS DECISION · a or b?',
+        body: 'NEEDS DECISION · a or b?',
+        at: T0 - 6 * MIN
+      })
+    ])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(sent).toEqual([])
+  })
+})
