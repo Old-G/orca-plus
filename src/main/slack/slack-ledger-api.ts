@@ -2,6 +2,7 @@
 // one search over his DMs and the threads he takes part in.
 import type { HqSlackLedgerMessage, HqSlackLedgerReadApi } from '../hq-today/hq-slack-ledger-reader'
 import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { withSlackFooterBlock } from './slack-footer-block'
 import { asSlackRecord, isSlackAuthError, SlackApiError, slackRequest } from './slack-request'
 
 function asString(value: unknown): string | null {
@@ -132,7 +133,7 @@ export function createSlackLedgerApi(
       ts,
       threadTs: asString(entry.thread_ts) ?? threadTs,
       user,
-      text: withShared(plainSlackText(raw), entry),
+      text: withShared(withSlackFooterBlock(plainSlackText(raw), entry), entry),
       rawText: raw,
       permalink: null,
       dm,
@@ -182,7 +183,7 @@ export function createSlackLedgerApi(
           ts,
           threadTs,
           user,
-          text: withShared(plainSlackText(raw), match),
+          text: withShared(withSlackFooterBlock(plainSlackText(raw), match), match),
           rawText: raw,
           permalink,
           dm: channel.is_im === true || channel.is_mpim === true || id.startsWith('D'),

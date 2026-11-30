@@ -110,7 +110,7 @@ describe('decideOutgoingCall', () => {
     const draft = gate.pending()[0]
     const options = outgoingApprovalOptions(draft, deps.context(), deps)
     expect(options.footer).toBe(
-      `↳ [DEV-18114](${task.url}) · acme-agents · «Ядро acme-agents» · ref ${id.replace(/-/g, '').slice(0, 6)}`
+      `↳ via Claude · [DEV-18114](${task.url}) · acme-agents · «Ядро acme-agents» · ref ${id.replace(/-/g, '').slice(0, 6)}`
     )
     expect(options.move).toEqual({ to: 'clickup', task })
     decideOutgoingCall(deps, id, 'approved', undefined, {})
