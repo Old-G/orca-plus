@@ -89,6 +89,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'hq sessions',
       'hq reassign',
       'hq lead',
+      'hq board',
       'chat send'
     ],
     load: async () => (await import('../hq/hq.js')).HQ_HANDLERS
