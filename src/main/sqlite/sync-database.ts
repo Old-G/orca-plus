@@ -12,6 +12,12 @@ type SyncDatabaseOptions = {
   readonly?: boolean
   fileMustExist?: boolean
   timeout?: number
+  /**
+   * Custom build (c6-input-lag): cache `SELECT *` statements too. Safe for a database whose schema
+   * changes only through `exec` (which clears the cache); without it every `SELECT *` recompiles on
+   * each call — ~4 s a minute of main-thread prepare on the pulse database.
+   */
+  cacheWildcardStatements?: boolean
 }
 
 type PragmaOptions = {
@@ -27,8 +33,11 @@ const PRAGMA_STATEMENT = /^\s*PRAGMA\b/i
 const SCHEMA_CHANGING_SQL = /\b(?:ALTER|CREATE|DROP|REINDEX|VACUUM|ATTACH|DETACH)\b/i
 
 // Reused wildcard rows can retain stale column names after DDL; PRAGMAs are one-shot settings.
-function isStatementCacheable(sql: string): boolean {
-  return !PRAGMA_STATEMENT.test(sql) && !sql.replace(AGGREGATE_STAR, '').includes('*')
+function isStatementCacheable(sql: string, cacheWildcard: boolean): boolean {
+  if (PRAGMA_STATEMENT.test(sql)) {
+    return false
+  }
+  return cacheWildcard || !sql.replace(AGGREGATE_STAR, '').includes('*')
 }
 
 // Node 18 SSH companions import this module without opening SQLite; load the builtin lazily.
@@ -77,9 +86,11 @@ class SyncDatabase {
   private lastPreparedStmt: SqliteStatement | undefined
   /** Names this database in main-thread stall reports. */
   private readonly label: string
+  private readonly cacheWildcardStatements: boolean
 
   constructor(path: SqlitePath, options: SyncDatabaseOptions = {}) {
     this.label = basename(String(path))
+    this.cacheWildcardStatements = options.cacheWildcardStatements === true
     if (options.fileMustExist && path !== ':memory:' && !existsSync(path)) {
       throw new Error(`SQLite database does not exist: ${String(path)}`)
     }
@@ -122,7 +133,7 @@ class SyncDatabase {
       return cached
     }
     const statement = new NodeSqliteStatement(() => this.db.prepare(sql), this.label, sql)
-    if (isStatementCacheable(sql)) {
+    if (isStatementCacheable(sql, this.cacheWildcardStatements)) {
       if (this.statementCache.size >= STATEMENT_CACHE_LIMIT) {
         const oldest = this.statementCache.keys().next().value
         if (oldest !== undefined) {
