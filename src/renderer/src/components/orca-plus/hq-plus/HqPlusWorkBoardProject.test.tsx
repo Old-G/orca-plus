@@ -34,6 +34,7 @@ const model: HqPlusWorkModel = {
       key: 'run',
       lead: null,
       leadSession: 'lead',
+      hub: null,
       rows: [
         { item: chat('fix login', 'r1'), depth: 0, children: 0 },
         { item: chat('spec flow', 'r2'), depth: 1, children: 0 }
