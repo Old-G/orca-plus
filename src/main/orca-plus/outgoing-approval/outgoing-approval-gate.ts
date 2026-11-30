@@ -28,6 +28,11 @@ export type GateRelease = {
   threadTs?: string | null
   /** A rejection that tells the agent where to send the text instead. */
   denyReason?: string | null
+  /** Custom build (slack-owner-post, owner 30.11): Orca+ sends the approved call itself; resolves to
+   *  what the agent hears instead of running it, or null when the agent's call should send it after all. */
+  post?: (decided: PulseDraft) => Promise<string | null>
+  /** What `post` sent, told to the agent in place of its call. */
+  sentReason?: string | null
 }
 
 export type GateSubmission = {
@@ -124,6 +129,9 @@ export class OutgoingApprovalGate {
   private readonly startedAt: number
   // Why: a nudge goes back once; the same call sent again is the agent's answer that no tag is needed.
   private readonly nudged = new Set<string>()
+  // Why (slack-owner-post): while Orca+ posts an approved call itself, its hook waits — an answer then
+  // would let the agent send the same message a second time.
+  private readonly posting = new Map<string, Promise<void>>()
 
   constructor(private readonly deps: GateDeps) {
     this.now = deps.now ?? Date.now
@@ -198,7 +206,7 @@ export class OutgoingApprovalGate {
       return { state: 'final', output: preToolUse('deny', UNKNOWN_REASON) }
     }
     this.lastSeen.set(id, this.now())
-    if (draft.status === 'pending') {
+    if (draft.status === 'pending' || this.posting.has(id)) {
       await this.waitForChange(id)
       draft = db.getDraft(id) ?? draft
       this.lastSeen.set(id, this.now())
@@ -231,6 +239,25 @@ export class OutgoingApprovalGate {
     )
     if (release) {
       this.releases.set(id, release)
+    }
+    const post = outcome === 'rejected' ? null : release?.post
+    if (post && release) {
+      this.posting.set(
+        id,
+        post(decided)
+          .catch((error: unknown) => {
+            console.warn('[outgoing-approval] own post failed; the agent sends it:', error)
+            return null
+          })
+          .then((reason) => {
+            release.sentReason = reason
+            this.posting.delete(id)
+            this.release(id)
+          })
+      )
+      // Why: the card leaves the bell now; only the agent's answer waits for the post.
+      this.deps.onChanged?.()
+      return decided
     }
     this.release(id)
     return decided
@@ -281,12 +308,23 @@ export class OutgoingApprovalGate {
     if (!call) {
       return { state: 'final', output: preToolUse('deny', UNKNOWN_REASON) }
     }
+    if (this.posting.has(draft.id)) {
+      return { state: 'pending', id: draft.id }
+    }
     switch (draft.status) {
       case 'pending':
         return { state: 'pending', id: draft.id }
       case 'approved':
       case 'sent': {
         const release = this.releases.get(draft.id)
+        if (release?.sentReason) {
+          // Why deny: the message is out already; the agent's call must not send it again.
+          if (draft.status === 'approved') {
+            this.deps.db().markDraftDelivery(draft.id, 'sent')
+            this.lastSeen.delete(draft.id)
+          }
+          return { state: 'final', output: preToolUse('deny', release.sentReason) }
+        }
         if (draft.status === 'approved') {
           // Why: "sent" here means released to the agent; the tool call itself runs in the agent.
           this.deps.db().markDraftDelivery(draft.id, 'sent')
