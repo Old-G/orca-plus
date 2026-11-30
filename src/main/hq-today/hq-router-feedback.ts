@@ -1,7 +1,8 @@
 // Custom build (router feedback R5a, owner 29.11 «роутер b»): what 👾 did, said back to the owner.
 // A 👾 on an answer leaves a feed line — passed to its chat, or «уже ушло» when it went before — and a
-// card whose chat finished gets the owner's ✅ on the Slack message and a «Сделано: … Спасибо!» reply,
-// which waits for his Approve like any message sent as him. Each happens once per message: the feed
+// card whose chat finished gets the owner's ✅ on the Slack message and, only when the chat reported
+// something, a «Сделано: …» / «Done: …» reply in the thread's language (C8: never a bare thanks), which
+// waits for his Approve like any message sent as him. Each happens once per message: the feed
 // line's dedupe key is the guard, so a poll that sees the same 👾 again does nothing.
 import {
   HQ_JOURNAL_ALL_ROOMS,
@@ -55,15 +56,33 @@ function line(
   }
 }
 
+/** C8: the thread's language — Russian when its text is mostly Cyrillic, English otherwise. */
+export function hqRouterThreadLanguage(...texts: (string | null)[]): 'ru' | 'en' {
+  for (const text of texts) {
+    // Why: «Ann: …» — a person's name before the colon says nothing of the language.
+    const body = (text ?? '').replace(/^[^:]{0,60}:\s*/, '')
+    const cyrillic = (body.match(/[А-Яа-яЁё]/g) ?? []).length
+    const latin = (body.match(/[A-Za-z]/g) ?? []).length
+    if (cyrillic + latin > 0) {
+      return cyrillic > latin ? 'ru' : 'en'
+    }
+  }
+  return 'en'
+}
+
+/** The ✅ always; a reply card only when `text` has content (C8: no bare thanks). */
 async function thank(
   deps: HqRouterFeedbackDeps,
   place: HqRouterSlackPlace,
-  text: string,
+  text: string | null,
   project: string | null
 ): Promise<void> {
   await deps.ack(place.channel, place.ts).catch((error: unknown) => {
     console.warn('[hq-router] ✅ failed', place.channel, place.ts, error)
   })
+  if (!text) {
+    return
+  }
   try {
     deps.holdThanks({
       channel: place.channel,
@@ -78,7 +97,7 @@ async function thank(
 }
 
 /**
- * A 👾 on a person's answer: «ушло в <чат>» when it passed now (then ✅ and «Спасибо!»), «уже ушло в
+ * A 👾 on a person's answer: «ушло в <чат>» when it passed now (then the ✅ alone — C8: no thanks text), «уже ушло в
  * <чат> раньше» when it had gone before — the owner sees where, with Open, instead of silence.
  */
 export async function hqRouterAnswerFeedback(
@@ -103,7 +122,7 @@ export async function hqRouterAnswerFeedback(
     })
   )
   if (added && pass === 'passed') {
-    await thank(deps, answer.place, 'Спасибо!', answer.waiting?.project ?? null)
+    await thank(deps, answer.place, null, answer.waiting?.project ?? null)
   }
 }
 
@@ -118,13 +137,19 @@ export type HqRouterClosedCard = {
   unfinished?: boolean
 }
 
-/** «Сделано: <what the chat reported>. Спасибо!» — the report's own words, without a trailing dot. */
-export function hqRouterDoneText(report: string | null): string {
+/**
+ * «Сделано: <what the chat reported>» / «Done: …» — the report's own words, without a trailing dot, in
+ * the thread's language. Null when the chat left no report: there is nothing to say, the ✅ is enough.
+ */
+export function hqRouterDoneText(
+  report: string | null,
+  language: 'ru' | 'en' = 'ru'
+): string | null {
   const done = (report ?? '')
     .replace(/^(?:.{0,120}?:\s*)?(?:DONE|ГОТОВО)(?=$|[\s:·—-])\s*[:·—-]?\s*/i, '')
     .trim()
     .replace(/[.!…]+$/, '')
-  return done ? `Сделано: ${clip(done, 300)}. Спасибо!` : 'Сделано. Спасибо!'
+  return done ? `${language === 'ru' ? 'Сделано' : 'Done'}: ${clip(done, 300)}` : null
 }
 
 /**
@@ -138,7 +163,7 @@ export function hqRouterDoneSince(now: number, enabledAt: number, windowMs: numb
 }
 
 /**
- * The 👾 tasks whose chat closed (not handed over): a feed line «сделано», ✅ and the thanks card.
+ * The 👾 tasks whose chat closed (not handed over): a feed line «сделано», ✅ and, with a report, the «Сделано» card.
  * Returns how many were thanked.
  */
 export async function hqRouterDoneFeedback(
@@ -169,7 +194,12 @@ export async function hqRouterDoneFeedback(
     if (!added) {
       continue
     }
-    await thank(deps, place, hqRouterDoneText(card.report), card.project)
+    await thank(
+      deps,
+      place,
+      hqRouterDoneText(card.report, hqRouterThreadLanguage(card.card, card.report)),
+      card.project
+    )
     thanked += 1
   }
   return thanked
