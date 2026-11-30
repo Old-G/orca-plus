@@ -1,7 +1,19 @@
 // Custom build (hq-handoff-auto, owner 24.11): one handoff, one new chat. A chat that starts its own
 // successor asks first whether Orca+ already did; any doubt (an older host, an error) starts it.
 import { readInjectedAgentSessionId } from '../shared/agent-session/lifecycle/launch/agent-session-caller-env'
-import type { RuntimeClient } from './runtime/client'
+import type { RuntimeRpcSuccess } from '../shared/remote-runtime/rpc/runtime-rpc-envelope'
+import type { RuntimeCallOptions } from './runtime/connection/types'
+
+/** The two members of the runtime client the hq lock and handoff checks use. Declared here so the node
+ *  typecheck does not pull the whole CLI client in through a type import. */
+export type HqLockClient = {
+  readonly isRemote: boolean
+  call<TResult>(
+    method: string,
+    params?: unknown,
+    options?: RuntimeCallOptions
+  ): Promise<RuntimeRpcSuccess<TResult>>
+}
 
 // Custom build (hq-handoff-once, owner 27.11): the handoff file anywhere in the prompt, not only after a
 // leading «Continue from». Chats write their own first line — «W · T3, chat 3. Continue from
@@ -34,7 +46,7 @@ function startsAHandoff(promptText: string | undefined): boolean {
 
 /** The line to print instead of a second start, or null to launch as asked. */
 export async function handoffStartedByOrca(
-  client: Pick<RuntimeClient, 'call' | 'isRemote'>,
+  client: HqLockClient,
   promptText: string | undefined
 ): Promise<string | null> {
   const caller = readInjectedAgentSessionId()
