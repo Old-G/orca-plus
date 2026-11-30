@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { hqPlusMetroBallColumn, hqPlusMetroReport, hqPlusMetroStop } from './hq-plus-metro-model'
+import {
+  hqPlusMetroBallColumn,
+  hqPlusMetroCode,
+  hqPlusMetroLayout,
+  hqPlusMetroLineName,
+  hqPlusMetroReport,
+  hqPlusMetroStop
+} from './hq-plus-metro-model'
 
 const NOW = 1_000_000_000
 const base = {
@@ -56,5 +63,50 @@ describe('Metro model (B5)', () => {
     expect(
       hqPlusMetroStop({ ...base, report: 'NEEDS DECISION: не влито, красный CI' }).stage
     ).not.toBe('merged')
+  })
+})
+
+describe('Metro layout (C3b, as the v3 mock-up)', () => {
+  it('stacks lines with a trunk in the middle of their rows', () => {
+    const { lines, height } = hqPlusMetroLayout([3, 1])
+    expect(lines[0]).toEqual({ y0: 78, rows: [100, 146, 192], trunk: 146 })
+    expect(lines[1].y0).toBe(258)
+    expect(lines[1].rows).toEqual([280])
+    expect(lines[1].trunk).toBe(280)
+    expect(height).toBe(346)
+  })
+
+  it('keeps one row of room for an empty line', () => {
+    const { lines, height } = hqPlusMetroLayout([0])
+    expect(lines[0].rows).toEqual([])
+    expect(lines[0].trunk).toBe(100)
+    expect(height).toBe(166)
+  })
+
+  it('reads the train code from a worker title', () => {
+    expect(hqPlusMetroCode('W · C3b Metro как макет. От лида (LEAD · x)')).toEqual({
+      code: 'C3b',
+      caption: 'Metro как макет'
+    })
+    expect(hqPlusMetroCode('REVIEW · T4: closes old tab')).toEqual({
+      code: 'T4',
+      caption: 'closes old tab'
+    })
+    expect(hqPlusMetroCode('Fix the sidebar')).toEqual({ code: 'Fix', caption: 'Fix the sidebar' })
+    expect(hqPlusMetroCode('DEV-19183 fix login')).toEqual({
+      code: 'DEV-19183',
+      caption: 'fix login'
+    })
+    expect(hqPlusMetroCode('[Metro] fix')).toEqual({ code: 'Metro', caption: '[Metro] fix' })
+    expect(hqPlusMetroCode('UI polish')).toEqual({ code: 'UI', caption: 'UI polish' })
+    expect(hqPlusMetroCode('Fix Lead: scoring')).toEqual({
+      code: 'Fix',
+      caption: 'Fix Lead: scoring'
+    })
+    expect(hqPlusMetroCode('Fix the bar From the lead (x)')).toEqual({
+      code: 'Fix',
+      caption: 'Fix the bar'
+    })
+    expect(hqPlusMetroLineName('LEAD · Orca+ вид сверху')).toBe('Orca+ вид сверху')
   })
 })
