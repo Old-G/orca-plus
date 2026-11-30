@@ -177,7 +177,7 @@ export function hqRouterEligible<T extends HqRouterChat>(text: string, chats: re
     if ((chat.state ?? 'open') === 'open' || tasks.length === 0 || !chat.taskRef) {
       return true
     }
-    const own = chat.taskRef.toUpperCase()
+    const own = hqRouterRefs(chat.taskRef).tasks
     return tasks.some((task) => own.includes(task))
   })
 }

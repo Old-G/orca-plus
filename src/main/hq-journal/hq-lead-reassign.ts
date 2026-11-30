@@ -240,7 +240,9 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       // the old Lead's tab closes and the plans move, as without `--chats`.
       const whole =
         asked === null ||
-        (from !== null && sort(from, to, null, live).moved.every((chat) => asked.has(chat.key)))
+        (from !== null &&
+          sort(from, to, null, live).moved.length > 0 &&
+          sort(from, to, null, live).moved.every((chat) => asked.has(chat.key)))
       const only = !whole && request.plans?.length ? request.plans : null
       const at = deps.now()
       // Why whole team only: with --chats part of the team stays with the old Lead, which keeps working.
