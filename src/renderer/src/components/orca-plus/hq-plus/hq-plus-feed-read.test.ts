@@ -20,7 +20,7 @@ const whole = (version: string) => ({
 
 describe('readHqPlusFeed (P1c)', () => {
   it('names no version first, then the copy it holds', async () => {
-    const call = vi.fn(async () => whole('v1'))
+    const call = vi.fn(async (): Promise<unknown> => whole('v1'))
     const first = await readHqPlusFeed(call, { since: 0 }, null)
     expect(call).toHaveBeenLastCalledWith('hq.feed', { since: 0, delta: '' })
     expect(first.kind === 'delta' && first.copy.result.entries).toEqual([{ id: 'e1' }])
@@ -36,7 +36,7 @@ describe('readHqPlusFeed (P1c)', () => {
   })
 
   it('asks again whole when the delta does not fit its copy', async () => {
-    const call = vi.fn(async () => whole('v1'))
+    const call = vi.fn(async (): Promise<unknown> => whole('v1'))
     const first = await readHqPlusFeed(call, {}, null)
     if (first.kind !== 'delta') {
       throw new Error('expected a delta')
@@ -60,7 +60,7 @@ describe('readHqPlusFeed (P1c)', () => {
     expect(read).toEqual({ kind: 'whole', value })
   })
   it('a host that went back to whole answers mid-session is read whole', async () => {
-    const call = vi.fn(async () => whole('v1'))
+    const call = vi.fn(async (): Promise<unknown> => whole('v1'))
     const first = await readHqPlusFeed(call, {}, null)
     if (first.kind !== 'delta') {
       throw new Error('expected a delta')
