@@ -61,7 +61,7 @@ function reasonOf(
   session: HqLiveSession,
   input: HqCleanupInput,
   handedRowTo: ReadonlyMap<string, string>
-): { reason: HqCleanupReason; why: string } | null {
+): { reason: HqCleanupReason; why: string; noReport?: true } | null {
   if (session.handedOffTo) {
     return { reason: 'parked', why: `handed off to ${session.handedOffTo}` }
   }
@@ -85,22 +85,39 @@ function reasonOf(
   const quiet = input.now - session.lastActivityAt
   if (status === 'done' && input.hasReport(session.sessionId)) {
     // Why (C4 1): its last turn ended with «DONE ·» to the Lead; the row's cell may not say DONE yet.
-    return { reason: 'done', why: 'its turn ended with a DONE report, its turn is over' }
+    return {
+      reason: 'done',
+      why: 'its turn ended with a DONE report, its turn is over'
+    }
   }
-  if (input.doneRow?.has(session.sessionId) && input.hasReport(session.sessionId)) {
+  if (input.doneRow?.has(session.sessionId)) {
     // Why no quiet wait (owner 29.11): closable() already needs its turn over and the tab off screen; History brings it back.
-    return { reason: 'done', why: 'its plan row is DONE, reported, its turn is over' }
+    // Why no Lead report needed (C5): the Lead wrote DONE on the row after its check; the chat is finished
+    // whether or not it wrote to the Lead — the sweep tells the Lead it came without one.
+    return input.hasReport(session.sessionId)
+      ? {
+          reason: 'done',
+          why: 'its plan row is DONE, its turn is over',
+          noReport: true
+        }
+      : null
   }
   if (input.hasReport(session.sessionId)) {
     return quiet >= HQ_CLEANUP_QUIET_MS
-      ? { reason: 'quiet', why: `launched by ${launch.by}, quiet ${minutes(quiet)}, reported` }
+      ? {
+          reason: 'quiet',
+          why: `launched by ${launch.by}, quiet ${minutes(quiet)}, reported`
+        }
       : null
   }
   const age = input.now - launch.at
   const used =
     session.lastActivityAt > 0 && session.lastActivityAt - launch.at >= EMPTY_ACTIVITY_SLACK_MS
   return age >= HQ_CLEANUP_EMPTY_MS && quiet >= HQ_CLEANUP_EMPTY_MS && !used
-    ? { reason: 'empty', why: `launched by ${launch.by} ${minutes(age)} ago and never used` }
+    ? {
+        reason: 'empty',
+        why: `launched by ${launch.by} ${minutes(age)} ago and never used`
+      }
     : null
 }
 
@@ -136,6 +153,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
         address: session.address,
         reason: verdict.reason,
         why: verdict.why,
+        ...(verdict.noReport ? { noReport: true as const } : {}),
         quietSince: session.lastActivityAt
       })
     }
