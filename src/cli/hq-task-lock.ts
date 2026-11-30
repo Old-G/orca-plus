@@ -14,11 +14,10 @@ import {
   type HqTaskClaimResult,
   type HqTaskKey
 } from '../shared/hq-task-lock'
-import { continuesOwnHandoff } from './hq-handoff-claim'
-import type { RuntimeClient } from './runtime/client'
+import { continuesOwnHandoff, type HqLockClient } from './hq-handoff-claim'
 import { RuntimeClientError } from './runtime/connection/types'
 
-type LockClient = Pick<RuntimeClient, 'call' | 'isRemote'>
+type LockClient = HqLockClient
 
 export type HqTaskLockHold = {
   key: HqTaskKey
