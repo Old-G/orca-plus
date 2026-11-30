@@ -68,7 +68,7 @@ export function HqPlusBoardSplit({
 }): React.JSX.Element {
   const [pct, setPct] = useState(readHqPlusFeedWindow)
   const box = useRef<HTMLDivElement>(null)
-  const drag = useRef<{ y: number; pct: number; height: number } | null>(null)
+  const drag = useRef<{ y: number; pct: number; height: number; last: number } | null>(null)
   const set = (next: number): number => {
     const clamped = clampHqPlusFeedWindow(next)
     setPct(clamped)

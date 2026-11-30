@@ -2,4 +2,3 @@ import type { AgentListStatus } from './agent-status/presentation/agent-list-sta
 
 /** What an agent status dot shows; the host builds rows in it and each client draws them. */
 export type AgentDotState = AgentListStatus
-// T6 typecheck probe (removed before merge)
