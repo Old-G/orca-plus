@@ -96,6 +96,25 @@ function resolvePlanLead(
   }
 }
 
+/**
+ * Every word a plan may call this chat by: its thread address, its session id, and the ids of the other
+ * chats on that thread (C2 bug 7) — a second chat on the same row (a handoff, a relaunch) shares the
+ * address, while the row names the first chat's id.
+ */
+function chatTokens(
+  deps: Pick<HqLeadOfDeps, 'getSession' | 'listSessionsByAddress'>,
+  sessionId: string
+): string[] {
+  const address = deps.getSession(sessionId)?.address ?? null
+  const ids = [
+    sessionId,
+    ...(address ? deps.listSessionsByAddress(address) : []).map((s) => s.sessionId)
+  ]
+  return [...new Set([address, ...ids, ...ids.map((id) => id.slice(0, SHORT_ID))])].filter(
+    (token): token is string => Boolean(token)
+  )
+}
+
 export type HqLeadSuccessorDeps = HqLeadOfDeps & {
   /** The chat that launched a chat, by its «launch» link; null when none is known. */
   launchedBy?: (sessionId: string) => string | null
@@ -156,6 +175,29 @@ export function createHqLeadSuccessor(
   }
 }
 
+/**
+ * Custom build (hq-board-own-plan, C2 bug 5): the plan file whose `Lead chat:` line names this chat as the
+ * Lead now — `orca hq board` in a Lead's chat reads its own plan, not the plan of the Lead above it.
+ * Newest plan wins; null when the chat leads none (a worker then goes on with `createHqLeadOf`).
+ */
+export function createHqLeadPlanOf(
+  deps: Pick<HqLeadOfDeps, 'plans' | 'getSession' | 'listSessionsByAddress'>
+): (sessionId: string | null | undefined) => Promise<string | null> {
+  return async (sessionId) => {
+    if (!sessionId) {
+      return null
+    }
+    const tokens = chatTokens(deps, sessionId)
+    for (const plan of await deps.plans()) {
+      const ref = hqPlanLeadRefs(plan.file, plan.text)[0]
+      if (ref?.current.some((word) => tokens.includes(word))) {
+        return plan.file
+      }
+    }
+    return null
+  }
+}
+
 export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promise<HqLeadResult> {
   const leadOfPlan = (plan: HqPlanText, open: ReadonlySet<string> | null): HqLeadResult => {
     const refs = hqPlanLeadRefs(plan.file, plan.text)
@@ -188,9 +230,7 @@ export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promis
       )
     }
     const address = deps.getSession(ask.sessionId)?.address ?? null
-    const tokens = [address, ask.sessionId, ask.sessionId.slice(0, SHORT_ID)].filter(
-      (token): token is string => Boolean(token)
-    )
+    const tokens = chatTokens(deps, ask.sessionId)
     const leads: HqLeadResult[] = []
     for (const plan of plans) {
       const refs = hqPlanLeadRefs(plan.file, plan.text)
