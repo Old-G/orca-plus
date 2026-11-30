@@ -346,3 +346,22 @@ describe('PulseDb events', () => {
     check.close()
   })
 })
+
+describe('pulseDbPath in a dev build (C2 bug 8)', () => {
+  const dev = { ORCA_DEV_USER_DATA_PATH: '/Users/me/Library/Application Support/orca-dev' }
+
+  it('refuses the installed Orca+ profile when the build is a dev copy', () => {
+    expect(() => pulseDbPath('/Users/me/Library/Application Support/orca-plus', dev)).toThrow(
+      /must not open the installed Orca\+ pulse database/
+    )
+  })
+
+  it('gives a dev profile its own file, and the installed app its own', () => {
+    expect(pulseDbPath('/Users/me/Library/Application Support/orca-dev-custom', dev)).toBe(
+      '/Users/me/Library/Application Support/orca-dev-custom/orca-plus-pulse.db'
+    )
+    expect(pulseDbPath('/Users/me/Library/Application Support/orca-plus', {})).toBe(
+      '/Users/me/Library/Application Support/orca-plus/orca-plus-pulse.db'
+    )
+  })
+})

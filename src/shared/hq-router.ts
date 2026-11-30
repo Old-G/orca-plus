@@ -37,6 +37,8 @@ export type HqRouterChat = {
   /** Open: working or waiting; done: its tab is open, the turn ended; closed: no tab. Missing = open.
    *  Why (owner 26.11): a 👾 offered done/done/closed chats while open ones did the work. */
   state?: HqRouterChatState
+  /** Every plan row the chat holds is DONE (C2 bug 9): its work is over, nothing goes to it. */
+  finished?: boolean
 }
 
 export type HqRouterChatState = 'open' | 'done' | 'closed'
@@ -156,6 +158,28 @@ export function hqRouterRefs(text: string): { tasks: string[]; mrs: string[]; br
   const bare = text.replace(/https?:\/\/\S+/g, ' ')
   const branches = [...new Set([...bare.matchAll(BRANCH)].map((m) => m[1]))]
   return { tasks, mrs, branches }
+}
+
+/**
+ * C2 bug 9 (B3 30.11): the chats a message may be routed to. A worker or reviewer whose plan rows are all
+ * DONE is out; so is a closed or done one whose task is not the one the text names — a Slack answer about
+ * DEV-1 must not wake the finished chat of DEV-2. Leads stay: they carry the work on.
+ */
+export function hqRouterEligible<T extends HqRouterChat>(text: string, chats: readonly T[]): T[] {
+  const tasks = hqRouterRefs(text).tasks
+  return chats.filter((chat) => {
+    if (chat.role === 'lead' || chat.role === 'sublead') {
+      return true
+    }
+    if (chat.finished) {
+      return false
+    }
+    if ((chat.state ?? 'open') === 'open' || tasks.length === 0 || !chat.taskRef) {
+      return true
+    }
+    const own = hqRouterRefs(chat.taskRef).tasks
+    return tasks.some((task) => own.includes(task))
+  })
 }
 
 function carries(chat: HqRouterChat, needle: RegExp): boolean {
