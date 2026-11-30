@@ -167,7 +167,12 @@ function Line({
           {translate('auto.hqPlus.metro.noStations', 'No chats on this line yet')}
         </p>
       ) : (
-        stations.map((row) => <StationRow key={row.item.key} row={row} actions={actions} />)
+        // C3: the lead's header is the trunk; each chat is a branch leaving it (the CSS draws the fork).
+        <div className="hqmt-branches">
+          {stations.map((row) => (
+            <StationRow key={row.item.key} row={row} actions={actions} />
+          ))}
+        </div>
       )}
     </section>
   )
