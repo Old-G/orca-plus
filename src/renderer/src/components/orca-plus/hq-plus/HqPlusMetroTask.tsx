@@ -41,10 +41,26 @@ export function pressable(label: string, onPress: () => void): React.SVGProps<SV
   }
 }
 
+/** Where the ball sits and its colour: at «You», on the lead's ring, or right of the train for a person. */
+function ballAt(
+  holder: 'you' | 'lead' | 'person',
+  at: number,
+  width: number,
+  y: number,
+  trunk: number
+): [number, number, string] {
+  return holder === 'you'
+    ? [X.you, y, 'var(--hqp-amber)']
+    : holder === 'lead'
+      ? [X.lead, trunk, 'var(--hqp-fg)']
+      : [at + width / 2 + 40, y, 'var(--hqp-violet)']
+}
+
 /**
  * One chat of a line, as the mock-up draws a task: a branch from the lead's hub to its row, the stations,
- * the train (its code) at the station reached, and the ball with whoever moves next. Drawn twice — the
- * `base` layer under every train, the `top` layer (train, ball, its flow line) over all branches.
+ * the train (its code) at the station reached, and the ball with whoever moves next. Drawn in three
+ * layers — `base` under everything, `link` (the ball's flow line) over all branches, `top` (train, ball) over
+ * all flow lines.
  */
 export function HqPlusMetroTask({
   row,
@@ -58,7 +74,7 @@ export function HqPlusMetroTask({
   y: number
   trunk: number
   tone: string
-  layer: 'base' | 'top'
+  layer: 'base' | 'link' | 'top'
   actions: HqPlusWorkActions
 }): React.JSX.Element {
   const { item } = row
@@ -79,6 +95,36 @@ export function HqPlusMetroTask({
   const at = X[stop.stage]
   const reached = HQ_PLUS_METRO_STAGES.indexOf(stop.stage)
   const open = (): void => actions.onOpen(item)
+  const width = Math.max(34, code.length * 7.4 + 16)
+  if (layer === 'link') {
+    // The ball's flow line, as the mock-up draws it: under every train, a curve back to the lead's ring.
+    if (stop.holder !== 'you' && stop.holder !== 'lead' && stop.holder !== 'person') {
+      return <g />
+    }
+    const [bx, by, color] = ballAt(stop.holder, at, width, y, trunk)
+    const [d, strokeWidth, opacity] =
+      stop.holder === 'you'
+        ? [`M${at - width / 2},${y} L${bx + 12},${by}`, 2, 0.85]
+        : stop.holder === 'lead'
+          ? // Along the row back to Worker, then the branch's own curve to the ring — never across other
+            // branches, even from a train far down the row (the mock-up's curve, kept for any station).
+            [
+              `M${at - width / 2},${y} L${X.work},${y} C${X.work - 110},${y} ${bx + 110},${by} ${bx + 12},${by}`,
+              1.8,
+              0.7
+            ]
+          : [`M${at + width / 2},${y} L${bx - 8},${by}`, 2, 1]
+    return (
+      <path
+        d={d}
+        fill="none"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        opacity={opacity}
+        className="hqmt-flow"
+      />
+    )
+  }
   if (layer === 'base') {
     const age = item.sortAt ? hqPlusShortAge(item.sortAt, actions.now) : ''
     const who =
@@ -142,7 +188,6 @@ export function HqPlusMetroTask({
       </g>
     )
   }
-  const width = Math.max(34, code.length * 7.4 + 16)
   const picked = actions.picked === item.key
   const done = stop.stage === 'done' && stop.holder === 'none'
   let ball: React.JSX.Element | null = null
@@ -160,21 +205,9 @@ export function HqPlusMetroTask({
       />
     )
   } else if (stop.holder === 'you' || stop.holder === 'lead' || stop.holder === 'person') {
-    const [bx, by, color] =
-      stop.holder === 'you'
-        ? [X.you, y, 'var(--hqp-amber)']
-        : stop.holder === 'lead'
-          ? [X.lead, trunk, 'var(--hqp-fg)']
-          : [at + width / 2 + 40, y, 'var(--hqp-violet)']
-    const flow =
-      stop.holder === 'you'
-        ? `M${at - width / 2},${y} L${bx + 12},${by}`
-        : stop.holder === 'lead'
-          ? `M${at - width / 2},${y} C${at - 80},${y} ${bx + 70},${by} ${bx + 12},${by}`
-          : `M${at + width / 2},${y} L${bx - 8},${by}`
+    const [bx, by, color] = ballAt(stop.holder, at, width, y, trunk)
     ball = (
       <>
-        <path d={flow} fill="none" stroke={color} strokeWidth={2} className="hqmt-flow" />
         {stop.late ? (
           <circle cx={bx} cy={by} r={11} fill="none" stroke="var(--hqp-red)" strokeWidth={2.2} />
         ) : null}
