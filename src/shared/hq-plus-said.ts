@@ -10,10 +10,20 @@ export type HqPlusSaid = {
 // Why: Approve signs every sent message «_↳ DEV-… · project · «chat» · ref …_ *Sent using* <@U…>».
 const APPROVE_FOOTER = /\n*_\u21b3 [^\n]*?_(?:\s*\*Sent using\*\s*<@[UW][A-Z0-9]+>)?\s*$/
 const SENT_USING = /\s*\*Sent using\*\s*<@[UW][A-Z0-9]+>\s*$/
+// Custom build (slack-owner-post, owner 30.11): the footer Orca+ now posts in a context block, which
+// the Slack readers add after the text as a plain last line. Why one bounded line: a regex over the
+// whole text backtracks on a crafted message.
+const BLOCK_FOOTER_LINE = /^\u21b3 [^\n]{0,400}?\bref [0-9a-z]{6}\b[^\n]{0,40}$/
+
+function withoutBlockFooter(text: string): string {
+  const trimmed = text.trimEnd()
+  const start = trimmed.lastIndexOf('\n') + 1
+  return BLOCK_FOOTER_LINE.test(trimmed.slice(start)) ? trimmed.slice(0, start) : text
+}
 const FILE_MARK = /\[file: [^\]\n]+\]/g
 
 export function hqPlusSaid(raw: string, author: string | null = null): HqPlusSaid {
-  let text = raw.replace(APPROVE_FOOTER, '').replace(SENT_USING, '')
+  let text = withoutBlockFooter(raw.replace(APPROVE_FOOTER, '').replace(SENT_USING, ''))
   const files = text.match(FILE_MARK)?.length ?? 0
   text = text
     .split('\n')
