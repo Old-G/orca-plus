@@ -95,6 +95,8 @@ export type HqSessionsDeps = {
   planRowChats?: () => ReadonlySet<string> | null
   /** Custom build (hq-organism, B1): of those, the chats whose every row is DONE in its plan; null when unknown. */
   doneRowChats?: () => Promise<ReadonlySet<string> | null>
+  /** Custom build (hq-chain-parent, C5): «T6: <last Ход line>» of the plan row the chat held; null when unknown. */
+  doneRowNote?: (sessionId: string) => Promise<string | null>
   /** Who launched the chat with `orca agent launch`, and when; null for a chat the owner opened. */
   launchOf?: (sessionId: string) => { by: string; at: number } | null
   /** Custom build (hq-cold-handoff, L3): a message to a quiet, full chat starts a new chat instead. */
@@ -153,7 +155,11 @@ export function createHqSessionJournal(deps: Pick<HqSessionsDeps, 'pulse' | 'roo
         limit: HQ_JOURNAL_MAX_LIMIT
       }).length,
     lastReport: (sessionId: string): HqJournalEntry | null =>
-      deps.pulse.list({ kind: HQ_JOURNAL_KIND.chatReport, sessionId, limit: 1 })[0] ?? null,
+      deps.pulse.list({
+        kind: HQ_JOURNAL_KIND.chatReport,
+        sessionId,
+        limit: 1
+      })[0] ?? null,
     /** Report mode: what the dispatcher would do, once per key. */
     async plan(
       title: string,
