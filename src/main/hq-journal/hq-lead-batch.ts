@@ -1,14 +1,19 @@
-// Custom build (hq-lead-batch, owner 14.11): messages from other chats to a chat launched with the
-// role `lead` are held and handed over as one message — every turn re-reads the Lead's whole
-// context, and the native chat's queue gives each queued message a turn of its own. A held batch
-// goes 10 minutes after its first message, later if the Lead is still in a turn then (what arrives
-// meanwhile joins it), and at once with a message whose first line is NEEDS DECISION or BLOCKED.
+// Custom build (hq-lead-batch, owner 14.11; C9 30.11): messages from other chats to a chat launched
+// with the role `lead` are held and handed over as one message — every turn re-reads the Lead's
+// whole context, and the native chat's queue gives each queued message a turn of its own. A held
+// batch goes a few seconds after its first message when the Lead is free, or as soon as the Lead's
+// turn ends (what arrives meanwhile joins it); a message whose first line is NEEDS DECISION or
+// BLOCKED goes at once. C9: the batch used to wait a fixed 10 minutes and then for the turn's end,
+// so a DONE reached the Lead up to 20 minutes late, after the Lead had already moved on.
 
 /** In userData: the held messages, so a restart of Orca+ does not lose them. */
 export const HQ_LEAD_BATCH_FILE = 'hq-lead-batch.json'
+/** A batch waits this long for a free Lead before going anyway; also the wait between failed tries. */
 export const HQ_LEAD_BATCH_WINDOW_MS = 10 * 60_000
-/** How often a batch that is due checks again whether its Lead finished the turn. */
-export const HQ_LEAD_BATCH_BUSY_STEP_MS = 30_000
+/** Why: reports sent within seconds of each other (a worker's DONE right after its CLI note) join. */
+export const HQ_LEAD_BATCH_SETTLE_MS = 5_000
+/** How often a batch whose Lead is in a turn checks again whether the turn ended. */
+export const HQ_LEAD_BATCH_BUSY_STEP_MS = 5_000
 /** Why: after a restart the chat host and its records come up a little after the main process. */
 export const HQ_LEAD_BATCH_START_DELAY_MS = 30_000
 /** Why: a Lead that took nothing for this many windows is gone; the owner is told instead. */
@@ -54,6 +59,7 @@ export function hqLeadBatchPrompt(prompts: string[], since: number): string {
 
 export type HqLeadBatchDeps = {
   windowMs?: number
+  settleMs?: number
   /** True while the chat on the batch's thread is in a turn or waits on a prompt. */
   busy: (held: HqLeadHeld) => boolean
   /** Delivers the joined prompt, bringing a closed chat back; false keeps the batch held. */
@@ -115,6 +121,7 @@ export function parseHqLeadHeld(text: string): HqLeadHeld[] {
 
 export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   const windowMs = deps.windowMs ?? HQ_LEAD_BATCH_WINDOW_MS
+  const settleMs = deps.settleMs ?? HQ_LEAD_BATCH_SETTLE_MS
   const held = new Map<string, HqLeadHeld>()
   // Why: a delivery can wait 15 s on a closed Lead coming back; until it lands, a restart must
   // still find these messages in the file (they come back as a held batch of their thread).
@@ -152,7 +159,9 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     if (!batch) {
       return
     }
-    if (deps.busy(batch)) {
+    // Why the cap: a status stuck on «working» must not keep a report forever; past it the
+    // message goes into the chat's own queue, which hands it over when the turn ends.
+    if (deps.busy(batch) && deps.now() < batch.since + windowMs) {
       arm(address, HQ_LEAD_BATCH_BUSY_STEP_MS)
       return
     }
@@ -219,12 +228,12 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         sessionId,
         prompts: [prompt],
         since: at,
-        dueAt: at + windowMs,
+        dueAt: at + settleMs,
         tries: 0
       }
       held.set(address, batch)
       save()
-      arm(address, windowMs)
+      arm(address, settleMs)
       return { dueAt: batch.dueAt }
     },
     take(address) {
