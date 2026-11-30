@@ -22,7 +22,8 @@ import type {
   PulseDraft,
   PulseWaiting
 } from '../../../shared/pulse-types'
-import type { OutgoingApprovalGate } from './outgoing-approval-gate'
+import { isSlackOwnerPostable } from '../../../shared/outgoing-approval/outgoing-slack-owner-post'
+import { GATE_OWN_FINGERPRINT, type OutgoingApprovalGate } from './outgoing-approval-gate'
 import type { MovedApprovals } from './outgoing-moved-approvals'
 
 const RECENT_DECISIONS = 200
@@ -45,6 +46,12 @@ export type OutgoingDecideDeps = {
   workPlan?: (draft: PulseDraft) => OutgoingWorkPlan | null
   /** The name of a work's Lead, for the footer of a work other than the sender's. */
   workLeadName?: (work: string) => string | null
+  /** Custom build (slack-owner-post, owner 30.11): posts an approved Slack send as the owner, footer in a
+   *  context block; resolves to what the agent hears instead, or null to let its own call send it. */
+  ownerPost?: (
+    decided: PulseDraft,
+    release: { footer: string | null; threadTs: string | null }
+  ) => Promise<string | null>
 }
 
 /** The footer context with a work: its id; for a work not the sender's, that work's chat and Lead,
@@ -171,6 +178,16 @@ export function decideOutgoingCall(
       : null
   const threadTs = move || recorded === 'rejected' ? null : (choice.threadTs ?? null)
   const movedText = move && draft ? (editedText?.trim() ? editedText : draft.body) : null
+  // Why not Orca+'s own calls: runOwnCall posts those, and no hook waits for them.
+  const ownerPost =
+    deps.ownerPost &&
+    draft &&
+    !move &&
+    recorded !== 'rejected' &&
+    !draft.fingerprint?.startsWith(GATE_OWN_FINGERPRINT) &&
+    isSlackOwnerPostable(draft.call)
+      ? deps.ownerPost
+      : null
   const decided = deps.gate.decide(
     id,
     recorded,
@@ -190,6 +207,7 @@ export function decideOutgoingCall(
     {
       footer,
       threadTs,
+      ...(ownerPost ? { post: (decided: PulseDraft) => ownerPost(decided, { footer, threadTs }) } : {}),
       denyReason:
         move && movedText !== null
           ? outgoingMoveReason(move, movedText)

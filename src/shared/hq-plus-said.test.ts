@@ -8,6 +8,13 @@ describe('hqPlusSaid', () => {
     expect(hqPlusSaid(asked)).toEqual({ text: 'Can you set the API License flag?', files: 0 })
   })
 
+  // Custom build (slack-owner-post): the footer from the context block, added after the text.
+  it("drops the footer line Orca+ posted under the owner's message", () => {
+    const asked =
+      'Can you set the API License flag?\n\n↳ via Claude · Acme › «SDK switch» · DEV-1 (https://app.example/t/1) · ref 1d1c0c · w 1a2b3c4d'
+    expect(hqPlusSaid(asked)).toEqual({ text: 'Can you set the API License flag?', files: 0 })
+  })
+
   it('says the author once and counts files instead of «[file: …]»', () => {
     expect(
       hqPlusSaid(

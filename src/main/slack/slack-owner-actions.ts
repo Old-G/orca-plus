@@ -2,12 +2,27 @@
 // on a message whose 👾 task is done, and a reply he approved. Slack's «not allowed» answers (a token
 // from before reactions:write / chat:write, an ✅ already there) come back as a result, not a throw, so
 // they never mark the reader broken: his 👾 reads go on until he reconnects Slack.
+// Custom build (slack-owner-post, owner 30.11): an approved agent message is posted the same way, with
+// its footer in a context block, and the post's place comes back for the agent and the router.
+import type { SlackBlock, SlackOwnerPosted } from '../../shared/outgoing-approval/outgoing-slack-owner-post'
 import { withSlackReader } from './slack-reader'
-import { SlackApiError, slackRequest } from './slack-request'
+import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
 
 export type SlackOwnerResult = 'done' | 'no-token' | 'missing-scope' | 'already' | 'failed'
 
 type Request = (token: string, method: string, args: Record<string, unknown>) => Promise<unknown>
+
+function resultOf(method: string, error: unknown): Exclude<SlackOwnerResult, 'done' | 'no-token'> {
+  const code = error instanceof SlackApiError ? error.code : null
+  if (code === 'missing_scope' || code === 'not_allowed_token_type') {
+    return 'missing-scope'
+  }
+  if (code === 'already_reacted') {
+    return 'already'
+  }
+  console.warn(`[slack-owner] ${method} failed`, code ?? error)
+  return 'failed'
+}
 
 async function asOwner(method: string, args: Record<string, unknown>, request: Request) {
   const result = await withSlackReader(async (token) => {
@@ -15,19 +30,43 @@ async function asOwner(method: string, args: Record<string, unknown>, request: R
       await request(token, method, args)
       return 'done' as const
     } catch (error) {
-      const code = error instanceof SlackApiError ? error.code : null
-      if (code === 'missing_scope' || code === 'not_allowed_token_type') {
-        return 'missing-scope' as const
-      }
-      if (code === 'already_reacted') {
-        return 'already' as const
-      }
-      console.warn(`[slack-owner] ${method} failed`, code ?? error)
-      return 'failed' as const
+      return resultOf(method, error)
     }
   }).catch(() => 'failed' as const)
   return result ?? 'no-token'
 }
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value ? value : null
+}
+
+/** The DM channel with a user: a post by user id lands there, and its result names the D… id. */
+async function dmWith(token: string, user: string, request: Request): Promise<string | null> {
+  let cursor: string | null = null
+  // Why a bound: an owner with thousands of DMs pages a few times at most before falling back.
+  for (let page = 0; page < 5; page += 1) {
+    const body = asSlackRecord(
+      await request(token, 'conversations.list', {
+        types: 'im',
+        limit: 1000,
+        ...(cursor ? { cursor } : {})
+      })
+    )
+    for (const channel of Array.isArray(body.channels) ? body.channels : []) {
+      const raw = asSlackRecord(channel)
+      if (raw.user === user && text(raw.id)) {
+        return text(raw.id)
+      }
+    }
+    cursor = text(asSlackRecord(body.response_metadata).next_cursor)
+    if (!cursor) {
+      break
+    }
+  }
+  return null
+}
+
+export type SlackOwnerSent = { result: SlackOwnerResult; posted: SlackOwnerPosted | null }
 
 /** The owner's ✅ on a message. */
 export function slackOwnerAck(
@@ -38,18 +77,57 @@ export function slackOwnerAck(
   return asOwner('reactions.add', { channel, timestamp: ts, name: 'white_check_mark' }, request)
 }
 
+/** A message the owner approved, posted as him (into a thread when `threadTs` is set); with `blocks`
+ *  `text` is what notifications show. Resolves to where it landed, with its link when Slack gives one. */
+export async function slackOwnerSend(
+  input: {
+    channel: string
+    threadTs: string | null
+    text: string
+    blocks?: readonly SlackBlock[]
+    replyBroadcast?: boolean
+  },
+  request: Request = slackRequest
+): Promise<SlackOwnerSent> {
+  const sent = await withSlackReader(async (token): Promise<SlackOwnerSent> => {
+    let body: Record<string, unknown>
+    try {
+      const channel = /^[UW]/.test(input.channel)
+        ? ((await dmWith(token, input.channel, request).catch(() => null)) ?? input.channel)
+        : input.channel
+      body = asSlackRecord(
+        await request(token, 'chat.postMessage', {
+          channel,
+          text: input.text,
+          ...(input.blocks?.length ? { blocks: input.blocks } : {}),
+          ...(input.threadTs ? { thread_ts: input.threadTs } : {}),
+          ...(input.threadTs && input.replyBroadcast ? { reply_broadcast: true } : {})
+        })
+      )
+    } catch (error) {
+      return { result: resultOf('chat.postMessage', error), posted: null }
+    }
+    const channel = text(body.channel)
+    const ts = text(body.ts)
+    if (!channel || !ts) {
+      // Why done: Slack said ok, so the message is out; only its place is unknown.
+      return { result: 'done', posted: null }
+    }
+    const link = await Promise.resolve(
+      request(token, 'chat.getPermalink', { channel, message_ts: ts })
+    ).then(
+      (answer) => text(asSlackRecord(answer).permalink),
+      () => null
+    )
+    return { result: 'done', posted: { channel, ts, link } }
+  }).catch((): SlackOwnerSent => ({ result: 'failed', posted: null }))
+  return sent ?? { result: 'no-token', posted: null }
+}
+
 /** A message the owner approved, posted as him (into a thread when `threadTs` is set). */
-export function slackOwnerPost(
-  input: { channel: string; threadTs: string | null; text: string },
+export async function slackOwnerPost(
+  input: { channel: string; threadTs: string | null; text: string; blocks?: readonly SlackBlock[] },
   request: Request = slackRequest
 ): Promise<SlackOwnerResult> {
-  return asOwner(
-    'chat.postMessage',
-    {
-      channel: input.channel,
-      text: input.text,
-      ...(input.threadTs ? { thread_ts: input.threadTs } : {})
-    },
-    request
-  )
+  return (await slackOwnerSend(input, request)).result
 }

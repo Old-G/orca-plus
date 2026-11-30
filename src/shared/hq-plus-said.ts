@@ -10,10 +10,13 @@ export type HqPlusSaid = {
 // Why: Approve signs every sent message «_↳ DEV-… · project · «chat» · ref …_ *Sent using* <@U…>».
 const APPROVE_FOOTER = /\n*_\u21b3 [^\n]*?_(?:\s*\*Sent using\*\s*<@[UW][A-Z0-9]+>)?\s*$/
 const SENT_USING = /\s*\*Sent using\*\s*<@[UW][A-Z0-9]+>\s*$/
+// Custom build (slack-owner-post, owner 30.11): the footer Orca+ now posts in a context block, which
+// the Slack readers add after the text as a plain line.
+const BLOCK_FOOTER = /\n*\u21b3 [^\n]*\bref [0-9a-z]{6}\b[^\n]*\s*$/
 const FILE_MARK = /\[file: [^\]\n]+\]/g
 
 export function hqPlusSaid(raw: string, author: string | null = null): HqPlusSaid {
-  let text = raw.replace(APPROVE_FOOTER, '').replace(SENT_USING, '')
+  let text = raw.replace(APPROVE_FOOTER, '').replace(SENT_USING, '').replace(BLOCK_FOOTER, '')
   const files = text.match(FILE_MARK)?.length ?? 0
   text = text
     .split('\n')
