@@ -1,16 +1,27 @@
-/* Custom build (B5, owner 29.11 «Метро»): the Metro view — a line per lead, a row of stations per chat,
-   the ball with whoever moves next (amber when it is the owner's). Colours are the --hqp-* tokens only,
-   so the Paper theme recolours it with the rest of HQ+. */
+/* Custom build (B5, owner 29.11 «Метро»; C3b 30.11 «как в Артефакте»): the Metro view, drawn as the v3
+   mock-up — one SVG map: a trunk per lead from «You» to the lead, branches fanning up and down to its chats,
+   stations, a train per chat and the ball with whoever moves next. Colours are the --hqp-* tokens only, so
+   the Paper theme recolours it with the rest of HQ+. */
 
-.hqmt {
-  --hqmt-cols: 44px 44px minmax(160px, 1.6fr) repeat(4, minmax(48px, 0.55fr)) minmax(130px, 1fr);
+.hqmt-mapbox {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--hqp-line);
+  border-radius: 14px;
+  background: var(--hqp-bg-2);
+  overflow-x: auto;
 }
 
 .hqmt-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  font-size: 12px;
+  gap: 14px;
+  align-items: center;
+  padding: 6px 8px 2px;
+  font-size: 12.5px;
   color: var(--hqp-faint);
 }
 .hqmt-legend > span {
@@ -18,253 +29,157 @@
   align-items: center;
   gap: 6px;
 }
-
-.hqmt-map {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  overflow-x: auto;
-}
-
-.hqmt-row {
-  display: grid;
-  grid-template-columns: var(--hqmt-cols);
-  align-items: center;
-  min-height: 40px;
-  min-width: 640px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--hqp-fg);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-.hqmt-row:not(.hqmt-hd):hover {
-  background: var(--hqp-soft);
-}
-.hqmt-row[aria-current='true'] {
-  background: var(--hqp-soft-2);
-}
-.hqmt-hd {
-  min-height: 24px;
-  cursor: default;
-  font-family: var(--hqp-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--hqp-faint);
-}
-.hqmt-c {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-}
-
-.hqmt-line {
-  --hqmt-tone: var(--hqp-blue);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.hqmt-line[data-tone='violet'] {
-  --hqmt-tone: var(--hqp-violet);
-}
-.hqmt-line[data-tone='green'] {
-  --hqmt-tone: var(--hqp-green);
-}
-.hqmt-line[data-tone='rose'] {
-  --hqmt-tone: var(--hqp-rose);
-}
-.hqmt-line[data-tone='amber'] {
-  --hqmt-tone: var(--hqp-amber);
-}
-.hqmt-line-h {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 640px;
-  padding: 4px 8px 4px 52px;
-}
-.hqmt-hub {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 3px solid var(--hqmt-tone);
-  background: var(--hqp-bg);
-}
-.hqmt-ln {
-  font-weight: 650;
-  color: var(--hqmt-tone);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.hqmt-open-lead {
-  margin-left: auto;
-}
-.hqmt-empty {
-  margin: 0;
-  padding: 4px 8px 4px 100px;
-  font-size: 12px;
-  color: var(--hqp-faint);
-}
-
-.hqmt-name {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding-right: 10px;
-}
-.hqmt-tt {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-}
-.hqmt-proj {
-  font-family: var(--hqp-mono);
-  font-size: 10.5px;
-  color: var(--hqp-faint);
-}
-
-/* The track: a line through the reached stations, a station dot at each stage. */
-.hqmt-st::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 3px;
-  transform: translateY(-50%);
-  background: var(--hqp-line-2);
-}
-.hqmt-st[data-first='true']::before {
-  left: 50%;
-}
-.hqmt-st:last-of-type::before {
-  right: 50%;
-}
-.hqmt-st[data-reached='true']::before {
-  background: var(--hqmt-tone);
-}
-.hqmt-st[data-at='true']::before {
-  right: 50%;
-}
-.hqmt-dot {
-  position: relative;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid var(--hqp-line-2);
-  background: var(--hqp-bg);
-}
-.hqmt-st[data-reached='true'] .hqmt-dot {
-  border-color: var(--hqmt-tone);
-}
-.hqmt-st[data-at='true'] .hqmt-dot {
-  width: 14px;
-  height: 14px;
-  background: var(--hqmt-tone);
-}
-
-.hqmt-ball {
+.hqmt-lg {
   display: inline-block;
-  flex: none;
+  box-sizing: border-box;
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: var(--hqp-ice);
-  box-shadow: 0 0 0 2px var(--hqp-bg);
 }
-.hqmt-c > .hqmt-ball {
-  /* C3: a ring right on the station dot, so it never sits above or over a neighbour. */
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 22px;
-  height: 22px;
-  transform: translate(-50%, -50%);
-  background: transparent;
-  border: 3px solid var(--hqp-ice);
-  box-shadow: none;
-}
-.hqmt-c > .hqmt-ball[data-you='true'] {
-  background: transparent;
-  border-color: var(--hqp-amber);
-}
-.hqmt-you > .hqmt-ball,
-.hqmt-lead > .hqmt-ball {
-  position: static;
-  width: 14px;
-  height: 14px;
-}
-.hqmt-ball[data-you='true'] {
+.hqmt-lg[data-kind='you'] {
   background: var(--hqp-amber);
 }
-.hqmt-c > .hqmt-ball[data-late='true'] {
-  border-color: var(--hqp-red);
+.hqmt-lg[data-kind='lead'] {
+  background: var(--hqp-fg);
 }
-.hqmt-ball[data-late='true'] {
-  box-shadow:
-    0 0 0 2px var(--hqp-bg),
-    0 0 0 4px var(--hqp-red);
+.hqmt-lg[data-kind='chat'] {
+  border: 3px solid var(--hqp-fg);
+  background: var(--hqp-bg);
+}
+.hqmt-lg[data-kind='person'] {
+  background: var(--hqp-violet);
+}
+.hqmt-lg[data-kind='late'] {
+  border: 2px solid var(--hqp-red);
+}
+.hqmt-lg[data-kind='closed'] {
+  border: 2px dashed var(--hqp-faint);
+  background: var(--hqp-bg);
 }
 
-.hqmt-state {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding-left: 10px;
+.hqmt-svg {
+  display: block;
+  width: 100%;
+  min-width: 880px;
+  height: auto;
+  font-family: inherit;
 }
-.hqmt-age {
-  margin-left: auto;
+.hqmt-col {
   font-family: var(--hqp-mono);
   font-size: 11px;
-  color: var(--hqp-faint);
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  fill: var(--hqp-faint);
+}
+.hqmt-grid {
+  stroke: var(--hqp-line);
+  stroke-width: 1;
+}
+.hqmt-term {
+  fill: color-mix(in srgb, var(--hqp-amber) 14%, transparent);
+  stroke: var(--hqp-amber);
+  stroke-width: 2;
+}
+.hqmt-router {
+  fill: var(--hqp-soft-2);
+  stroke: var(--hqp-line);
+}
+.hqmt-you {
+  font-size: 15px;
+  font-weight: 800;
+  fill: var(--hqp-amber);
+}
+.hqmt-ln {
+  font-size: 13px;
+  font-weight: 700;
+}
+.hqmt-ln-proj {
+  font-size: 11.5px;
+  font-weight: 400;
+  fill: var(--hqp-faint);
+}
+.hqmt-cap {
+  font-size: 12px;
+  fill: var(--hqp-fg);
+}
+.hqmt-state {
+  font-family: var(--hqp-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.hqmt-who {
+  font-size: 11.5px;
+  fill: var(--hqp-faint);
+}
+.hqmt-person {
+  font-size: 12px;
+  font-weight: 700;
+  fill: var(--hqp-violet);
+}
+.hqmt-code {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.hqmt-ahead {
+  stroke: var(--hqp-line-2);
+  stroke-dasharray: 4 5;
+}
+.hqmt-train {
+  stroke: var(--hqp-bg);
+  stroke-width: 2;
+}
+
+.hqmt-row,
+.hqmt-hit {
+  cursor: pointer;
+  outline: none;
+}
+.hqmt-hit:hover .hqmt-train,
+.hqmt-hit:focus-visible .hqmt-train,
+.hqmt-hit[data-picked='true'] .hqmt-train,
+.hqmt-hit:focus-visible .hqmt-ring,
+.hqmt-ring[data-picked='true'] {
+  stroke: var(--hqp-ice);
+  stroke-width: 2.5;
+}
+.hqmt-ring[data-picked='true'],
+.hqmt-hit:focus-visible .hqmt-ring {
+  stroke-width: 4;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .hqmt-row[data-holder='chat'] .hqmt-ball {
-    animation: hqmt-pulse 1.6s ease-in-out infinite;
+  .hqmt-flow {
+    stroke-dasharray: 5 5;
+    animation: hqmt-flow 1s linear infinite;
+  }
+  .hqmt-halo {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hqmt-halo 1.8s ease-out infinite;
+  }
+  .hqmt-spin {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: hqmt-spin 2.4s linear infinite;
   }
 }
-@keyframes hqmt-pulse {
-  50% {
-    opacity: 0.45;
+@keyframes hqmt-flow {
+  to {
+    stroke-dashoffset: -20;
   }
 }
-
-/* C3 (owner 30.11): one trunk from the lead's hub, a branch to each chat — the fork of a metro map, not
-   parallel lines. The hub's centre is 59px in (52px header padding + half its 14px). */
-.hqmt-branches {
-  display: flex;
-  flex-direction: column;
+@keyframes hqmt-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
 }
-.hqmt-branches > .hqmt-row {
-  position: relative;
-}
-.hqmt-branches > .hqmt-row::before,
-.hqmt-branches > .hqmt-row:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  left: 57px;
-  pointer-events: none;
-  border-left: 3px solid var(--hqmt-tone);
-}
-.hqmt-branches > .hqmt-row::before {
-  top: 0;
-  bottom: 50%;
-  width: 36px;
-  border-bottom: 3px solid var(--hqmt-tone);
-  border-bottom-left-radius: 10px;
-}
-.hqmt-branches > .hqmt-row:not(:last-child)::after {
-  top: 50%;
-  bottom: 0;
+@keyframes hqmt-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
