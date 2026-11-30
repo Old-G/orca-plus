@@ -1,7 +1,7 @@
 // Custom build (hq-chain-parent, C5 30.11): the Lead's one line about a chat that closed without a report.
 import { HQ_JOURNAL_KIND, type HqJournalEntry } from '../../shared/hq-journal'
 import type { HqLiveSession } from '../../shared/hq-sessions'
-import { hqReportStatus, hqSentReportStatus, type HqReportStatus } from './hq-report-status'
+import { hqReportStatus, hqSentReport, type HqReportStatus } from './hq-report-status'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 
 // Why: a finished turn's report reaches the journal within a couple of minutes of its end.
@@ -32,7 +32,9 @@ export function hqCleanupReportStatus(
     const since = chat.lastActivityAt - REPORT_FRESH_MS
     const report = journal.lastReport(sessionId)
     const own = report && report.at >= since ? hqReportStatus(report.body) : null
-    return own ?? hqSentReportStatus(sentRows(), chat.address, since)
+    const sentReport = hqSentReport(sentRows(), chat.address, since)
+    // Why the newer wins: closing words «DONE …» then a NEEDS DECISION sent to the Lead is a chat that waits.
+    return sentReport && (!own || !report || sentReport.at >= report.at) ? sentReport.status : own
   }
 }
 

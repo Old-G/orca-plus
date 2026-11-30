@@ -29,10 +29,28 @@ export function hqSentReportStatus(
   address: string | null,
   since: number
 ): HqReportStatus | null {
+  return hqSentReport(rows, address, since)?.status ?? null
+}
+
+/** As hqSentReportStatus, with the row's time: the newest message of the chat that reads as a report (a plain
+ *  note to a peer is skipped, it does not undo a DONE / NEEDS DECISION sent before it). */
+export function hqSentReport(
+  rows: readonly { title: string; body: string | null; at: number }[],
+  address: string | null,
+  since: number
+): { status: HqReportStatus; at: number } | null {
   if (!address) {
     return null
   }
   const prefix = `From ${address}: `
-  const row = rows.find((entry) => entry.at >= since && entry.title.startsWith(prefix))
-  return row ? hqReportStatus(row.body ?? row.title.slice(prefix.length)) : null
+  for (const entry of rows) {
+    if (entry.at < since || !entry.title.startsWith(prefix)) {
+      continue
+    }
+    const status = hqReportStatus(entry.body ?? entry.title.slice(prefix.length))
+    if (status) {
+      return { status, at: entry.at }
+    }
+  }
+  return null
 }

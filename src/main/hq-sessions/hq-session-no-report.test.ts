@@ -67,12 +67,20 @@ describe('hqSentReportStatus (C5)', () => {
     expect(hqSentReportStatus(ROWS(`From ${addr}: DONE · x`), null, 0)).toBeNull()
   })
 
-  it('the newest message of the chat decides; a body wins over a clipped title', () => {
+  it('a plain note after a sent report does not undo it', () => {
     const rows = [
-      { title: `From ${addr}: ok`, body: null, at: T0 },
+      { title: `From ${addr}: ok, thanks`, body: null, at: T0 },
+      { title: `From ${addr}: NEEDS DECISION · a or b?`, body: null, at: T0 - MIN }
+    ]
+    expect(hqSentReportStatus(rows, addr, 0)).toBe('waiting')
+  })
+
+  it('the newest report of the chat decides; a body wins over a clipped title', () => {
+    const rows = [
+      { title: `From ${addr}: BLOCKED · new`, body: null, at: T0 },
       { title: `From ${addr}: DONE · old`, body: null, at: T0 - MIN }
     ]
-    expect(hqSentReportStatus(rows, addr, 0)).toBeNull()
+    expect(hqSentReportStatus(rows, addr, 0)).toBe('waiting')
     const clipped = [{ title: `From ${addr}: …`, body: 'DONE · full text', at: T0 }]
     expect(hqSentReportStatus(clipped, addr, 0)).toBe('done')
   })
@@ -198,6 +206,24 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]?.address).toBe('acme-api/lead')
     expect(sent[0]?.text).toContain('T6 закончен без отчёта: проверка типов 0 ошибок')
+  })
+
+  it('a NEEDS DECISION sent after DONE closing words keeps the chat open', async () => {
+    doneRows = new Set(['rowdone'])
+    db.recordJournal([
+      journal({ sessionId: 'rowdone', body: 'DONE · T6', at: T0 - 8 * MIN }),
+      journal({
+        sessionId: 'rowdone',
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        source: 'chat-send',
+        title: 'From acme-api/rowdone: NEEDS DECISION · a or b?',
+        body: 'NEEDS DECISION · a or b?',
+        at: T0 - 6 * MIN
+      })
+    ])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
   })
 
   it('a chat that asks the owner (NEEDS DECISION sent) stays open and tells nobody', async () => {

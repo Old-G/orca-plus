@@ -170,7 +170,7 @@ export function HqPlusChatSession({
         <button type="button" className="hqp-pill" onClick={() => setProject(true)}>
           {translate('auto.hqPlus.openProject', 'Project')}
         </button>
-        {closer ? <HqPlusCloseChat closer={closer} name={title} /> : null}
+        {closer ? <HqPlusCloseChat key={item.key} closer={closer} name={title} /> : null}
       </div>
       {history ? (
         <History
