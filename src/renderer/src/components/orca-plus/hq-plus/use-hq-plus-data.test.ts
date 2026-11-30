@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hqPlusReadsFor, hqPlusSameAs } from './use-hq-plus-data'
+import {
+  HQ_PLUS_READ_GAP_MS,
+  hqPlusReadWait,
+  hqPlusReadsFor,
+  hqPlusSameAs
+} from './hq-plus-data-reads'
 
 describe('hqPlusSameAs (13.11)', () => {
   it('tells a repeated answer from a new one, ignoring the field that changes on every call', () => {
@@ -39,5 +44,14 @@ describe('hqPlusReadsFor (P1c)', () => {
       'stats',
       'chatLinks'
     ])
+  })
+})
+
+describe('hqPlusReadWait (C6b)', () => {
+  it('a write right after a read waits out the gap; one after the gap reads at once', () => {
+    expect(hqPlusReadWait(10_000, 10_000)).toBe(HQ_PLUS_READ_GAP_MS)
+    expect(hqPlusReadWait(10_000, 11_000)).toBe(HQ_PLUS_READ_GAP_MS - 1_000)
+    expect(hqPlusReadWait(10_000, 10_000 + HQ_PLUS_READ_GAP_MS)).toBe(0)
+    expect(hqPlusReadWait(0, 50_000)).toBe(0)
   })
 })
