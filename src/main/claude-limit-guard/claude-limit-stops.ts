@@ -171,12 +171,8 @@ export function createClaudeLimitStops(deps: ClaudeLimitStopsDeps) {
         return
       }
       // Why: a limit or sign-in nudge keeps the plain prompt; only a network nudge names itself.
-      const args: [string] | [string, string] =
-        prompt === undefined ? [stop.key] : [stop.key, prompt]
-      const sent =
-        stop.kind === 'terminal'
-          ? await deps.resumeTerminal(...args)
-          : await deps.resumeNativeChat(...args)
+      const resume = stop.kind === 'terminal' ? deps.resumeTerminal : deps.resumeNativeChat
+      const sent = prompt === undefined ? await resume(stop.key) : await resume(stop.key, prompt)
       deps.log?.(`${stop.kind} ${stop.key} ${sent ? 'nudged to continue' : 'could not be nudged'}`)
       // Why: a pane or session that no longer exists will never need the nudge.
       if (from.get(id) === stop) {
