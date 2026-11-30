@@ -39,6 +39,8 @@
     "../src/cli/bot-orchestration-eval/bot-orchestration-eval-worker-control.ts",
     "../src/cli/orchestration/workers/worker-view-results.ts",
     "../src/cli/hq-reassign-format.ts",
+    "../src/cli/hq-handoff-claim.ts",
+    "../src/cli/hq-task-lock.ts",
     "../src/cli/arguments/shell-command-quote.ts",
     "../src/renderer/src/store/slices/worktrees/create/worktree-create-payload.ts",
     "../src/renderer/src/runtime/repo-hooks/orca-hook-trust.ts",
