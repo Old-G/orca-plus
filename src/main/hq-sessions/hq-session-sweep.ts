@@ -30,6 +30,8 @@ import {
 // Why: work handed to a thread a moment ago may still be on its way to a chat.
 const LOST_AFTER_MS = 15 * 60_000
 
+const REPORT_FRESH_MS = 2 * 60_000
+
 export async function sweepHqSessions(
   deps: HqSessionsDeps,
   journal: HqSessionJournal,
@@ -128,7 +130,14 @@ export async function sweepHqSessions(
         doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
-        reportStatus: (sessionId) => hqReportStatus(journal.lastReport(sessionId)?.body),
+        // Why: a report older than the chat's last turn is not its status now (a follow-up reopened it).
+        reportStatus: (sessionId) => {
+          const report = journal.lastReport(sessionId)
+          const chat = live.find((session) => session.sessionId === sessionId)
+          return report && chat && report.at >= chat.lastActivityAt - REPORT_FRESH_MS
+            ? hqReportStatus(report.body)
+            : null
+        },
         now
       })
     )

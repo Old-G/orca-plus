@@ -193,6 +193,17 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(ids({ ...base, onRow, launch, hasReport: () => false, sessions })).toEqual([
       'chat1:parked'
     ])
+    // chat 1 whose last report waits for the owner stays too
+    expect(
+      ids({
+        ...base,
+        onRow,
+        launch,
+        hasReport: () => false,
+        reportStatus: (id) => (id === 'chat1' ? 'waiting' : null),
+        sessions
+      })
+    ).toEqual([])
     // chat 1 itself holding a row of its own stays
     expect(
       ids({

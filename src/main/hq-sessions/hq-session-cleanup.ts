@@ -70,17 +70,17 @@ function reasonOf(
   if (!launch) {
     return null
   }
+  const status = input.reportStatus?.(session.sessionId) ?? null
+  // Why (C4): a chat that waits for the owner stays, whatever else says it is finished.
+  if (status === 'waiting') {
+    return null
+  }
   // Custom build (hq-autoclose, C4 3): the chat that launched the chat now on a plan row has handed it the
   // row — chat 1 of a chain after chat 2 took over. Its handoff note is the report, none is asked for.
   // Why not a sub-lead: it launches the workers on its rows and stays their coordinator.
   const next = session.role === 'sublead' ? undefined : handedRowTo.get(session.sessionId)
   if (next) {
     return { reason: 'parked', why: `its plan row went on to ${next}` }
-  }
-  const status = input.reportStatus?.(session.sessionId) ?? null
-  // Why (C4): a chat that waits for the owner stays, whatever else says it is finished.
-  if (status === 'waiting') {
-    return null
   }
   const quiet = input.now - session.lastActivityAt
   if (status === 'done' && input.hasReport(session.sessionId)) {
