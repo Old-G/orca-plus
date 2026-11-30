@@ -13,6 +13,11 @@ export type HqPlusWorkRun = {
   lead: HqChatItem | null
   /** That lead's session, for its name, when it is not on view; null when `lead` is set. */
   leadSession: string | null
+  /**
+   * C3: the open chat that heads this block — `lead`, or, when a closed chat started the work (a lead
+   * handed over by launching its successor), the open top chat with chats under it. Null: no open head.
+   */
+  hub: HqChatItem | null
   /** The lead's row first when it is open, then its chats in tree order. */
   rows: HqPlusTreeRow[]
   counts: { chats: number; projects: number; working: number; needsYou: number }
@@ -75,6 +80,7 @@ export function hqPlusWorkView({
         key: row.item.key,
         lead: row.item,
         leadSession: null,
+        hub: row.item,
         rows: [row],
         counts: countsOf([])
       }
@@ -89,6 +95,7 @@ export function hqPlusWorkView({
         key: `closed:${row.startedBy}`,
         lead: null,
         leadSession: row.startedBy,
+        hub: null,
         rows: [],
         counts: countsOf([])
       }
@@ -99,6 +106,17 @@ export function hqPlusWorkView({
   }
   for (const run of runs) {
     run.counts = countsOf(run.rows)
+    if (!run.lead) {
+      // Why most chats under it: a closed lead's block may hold several open sub-leads; the biggest team
+      // is the hub, the first in tree order on a tie.
+      let best: HqPlusTreeRow | null = null
+      for (const row of run.rows) {
+        if (row.depth === 0 && !row.earlier && row.children > (best?.children ?? 0)) {
+          best = row
+        }
+      }
+      run.hub = best?.item ?? null
+    }
   }
   const onView = new Set(
     tree.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))

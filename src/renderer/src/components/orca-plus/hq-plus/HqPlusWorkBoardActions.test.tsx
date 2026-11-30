@@ -49,6 +49,7 @@ const model = {
       key: 'run',
       lead,
       leadSession: 'lead',
+      hub: lead,
       rows: [lead, chat('a'), chat('b', 'r2')].map((item) => ({
         item,
         depth: 0,
