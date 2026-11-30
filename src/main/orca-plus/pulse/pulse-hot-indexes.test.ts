@@ -170,6 +170,21 @@ describe('pulse hot-path indexes', () => {
     ).toEqual(['old report'])
   })
 
+  // Custom build (c6-input-lag): the bell and earlier-requests read one kind, done rows included.
+  it('reads one bell kind, done rows included, by index', () => {
+    const core = openCore()
+    addInboxItem(core, { kind: 'slack-request', title: 'a', dedupeKey: 'a' })
+    addInboxItem(core, { kind: 'agent-finished', title: 'b', dedupeKey: 'b' })
+    const plans = plansOf(core, () => {
+      listInbox(core, { includeDone: true, kind: 'slack-request' })
+    })
+    expect(plans).toHaveLength(1)
+    expect(plans[0].plan).toContain('inbox_by_kind')
+    expect(
+      listInbox(core, { includeDone: true, kind: 'slack-request' }).map((i) => i.title)
+    ).toEqual(['a'])
+  })
+
   it('follows a handoff chain by index', () => {
     const core = openCore()
     const plans = plansOf(core, () => {
@@ -205,7 +220,8 @@ describe('pulse hot-path indexes', () => {
         'journal_by_at',
         'journal_by_session',
         'journal_by_status',
-        'inbox_by_created'
+        'inbox_by_created',
+        'inbox_by_kind'
       ]) {
         raw.exec(`DROP INDEX ${index}`)
       }
@@ -231,7 +247,8 @@ describe('pulse hot-path indexes', () => {
           'journal_by_at',
           'journal_by_session',
           'journal_by_status',
-          'inbox_by_created'
+          'inbox_by_created',
+          'inbox_by_kind'
         ])
       )
     } finally {
