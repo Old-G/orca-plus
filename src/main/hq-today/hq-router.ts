@@ -7,6 +7,7 @@ import {
   HQ_ROUTER_JEV_URL,
   hqRouteBySignals,
   hqRouteNewMark,
+  hqRouterEligible,
   hqRouterOpenTopics,
   hqRouterShortlist,
   type HqRoute,
@@ -148,10 +149,13 @@ export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): P
             at: draft.at
           })
   const waits = draft.authorSlackId ? deps.waitsOn(draft.authorSlackId) : new Map()
-  const chats = (await deps.chats()).map((chat) => ({
-    ...chat,
-    waitsOnAuthor: waits.get(chat.sessionId) ?? chat.waitsOnAuthor
-  }))
+  const chats = hqRouterEligible(
+    [draft.text, ...(thread ?? [])].join('\n'),
+    (await deps.chats()).map((chat) => ({
+      ...chat,
+      waitsOnAuthor: waits.get(chat.sessionId) ?? chat.waitsOnAuthor
+    }))
+  )
   const input: HqRouterInput = {
     text: thread && thread.length > 1 ? thread.join('\n').slice(-3_500) : draft.text,
     author: draft.author,

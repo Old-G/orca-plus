@@ -4,11 +4,12 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqBoard, provideHqBoard } from './hq-board'
 import { getHqThreads } from './hq-journal-threads'
-import type { HqPlanText } from './hq-lead-of'
+import { createHqLeadPlanOf, type HqLeadOfDeps, type HqPlanText } from './hq-lead-of'
 
 export function registerHqBoard(
   runtime: Pick<OrcaRuntimeService, 'pulseListWaitings'>,
-  plans: () => Promise<HqPlanText[]>
+  plans: () => Promise<HqPlanText[]>,
+  sessions: Pick<HqLeadOfDeps, 'getSession' | 'listSessionsByAddress'>
 ): void {
   provideHqBoard(
     createHqBoard({
@@ -20,6 +21,7 @@ export function registerHqBoard(
         return threads.lead(caller, plan)
       },
       plans,
+      ownPlan: createHqLeadPlanOf({ plans, ...sessions }),
       sweep: async () => {
         const sessions = getHqSessions()
         if (!sessions) {

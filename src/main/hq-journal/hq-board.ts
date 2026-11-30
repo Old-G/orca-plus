@@ -10,6 +10,8 @@ import type { HqPlanText } from './hq-lead-of'
 export type HqBoardDeps = {
   lead: (caller: HqCaller, plan?: string) => Promise<HqLeadResult>
   plans: () => Promise<HqPlanText[]>
+  /** The plan this chat leads now (C2 bug 5); without it `board` asks `lead` only. */
+  ownPlan?: (sessionId: string | null | undefined) => Promise<string | null>
   sweep: () => Promise<{ sessions: HqLiveSession[]; actions: HqSweepAction[] }>
   waitings: () => HqBoardWaiting[]
   ownerNames?: () => string[]
@@ -20,7 +22,9 @@ export type HqBoardService = { board: (caller: HqCaller, plan?: string) => Promi
 export function createHqBoard(deps: HqBoardDeps): HqBoardService {
   return {
     async board(caller, plan) {
-      const lead = await deps.lead(caller, plan)
+      // Why: a Lead's `board` is its own plan; `lead` answers «who is my Lead», which skips the plan it leads.
+      const own = plan ? null : ((await deps.ownPlan?.(caller.sessionId)) ?? null)
+      const lead = await deps.lead(caller, plan ?? own ?? undefined)
       const text = (await deps.plans()).find((candidate) => candidate.file === lead.plan)
       if (!text) {
         throw new Error(`Plan ${lead.plan} not found in HQ/runs.`)
