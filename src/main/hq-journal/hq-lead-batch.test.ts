@@ -8,6 +8,7 @@ import {
   createHqLeadBatch,
   HQ_LEAD_BATCH_BUSY_STEP_MS,
   HQ_LEAD_BATCH_MAX_TRIES,
+  HQ_LEAD_BATCH_SETTLE_MS,
   HQ_LEAD_BATCH_WINDOW_MS,
   hqLeadUrgent,
   parseHqLeadHeld,
@@ -167,19 +168,21 @@ describe('hqLeadUrgent', () => {
 })
 
 describe('Lead batch', () => {
-  it('hands five DONE reports in a window to the Lead as one message', async () => {
+  it('hands five DONE reports that come during a Lead turn over as one message when it ends', async () => {
     expect(lead()).toBe('acme-api/lead-payouts')
+    busy.add('claude_lead')
     for (let n = 1; n <= 5; n += 1) {
       const sent = await threads.send(
         { sessionId: n % 2 ? 'claude_w1' : 'claude_w2' },
         { address: lead(), text: `DONE · T${n} · acme · step ${n}` }
       )
-      expect(sent.heldUntil).toBe(1_000_000 + HQ_LEAD_BATCH_WINDOW_MS)
+      expect(sent.heldUntil).toBe(1_000_000 + HQ_LEAD_BATCH_SETTLE_MS)
       expect(sent.entry.title).toContain(`DONE · T${n}`)
       await advance(60_000)
     }
     expect(delivered).toEqual([])
-    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+    busy.delete('claude_lead')
+    await advance(HQ_LEAD_BATCH_BUSY_STEP_MS)
     expect(delivered).toHaveLength(1)
     expect(delivered[0].sessionId).toBe('claude_lead')
     expect(delivered[0].prompt).toMatch(/^Orca\+ · 5 messages to this Lead, held since/)
@@ -188,6 +191,41 @@ describe('Lead batch', () => {
     }
     expect(delivered[0].prompt).toContain('from thread acme-api/w-payouts-report')
     expect(saved).toEqual([])
+  })
+
+  it('C9: a DONE to a free Lead arrives within seconds, even after the worker chat closed', async () => {
+    await threads.send(
+      { sessionId: 'claude_w1' },
+      { address: lead(), text: 'DONE · C5 · acme · shipped' }
+    )
+    // Why: autoclose takes the worker's tab right after the turn that sent DONE.
+    closed.add('claude_w1')
+    expect(delivered).toEqual([])
+    await advance(HQ_LEAD_BATCH_SETTLE_MS)
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0].sessionId).toBe('claude_lead')
+    expect(delivered[0].prompt).toContain('DONE · C5 · acme · shipped')
+    expect(saved).toEqual([])
+  })
+
+  it('C9: a DONE held through a restart still reaches the Lead after the worker chat closed', async () => {
+    await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · C5' })
+    closed.add('claude_w1')
+    timers = []
+    const restarted = makeBatch()
+    await restarted.start()
+    await advance(60_000)
+    expect(delivered).toHaveLength(1)
+    expect(delivered[0].prompt).toContain('DONE · C5')
+  })
+
+  it('does not wait on a Lead whose turn never seems to end: the window caps it', async () => {
+    busy.add('claude_lead')
+    await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
+    await advance(HQ_LEAD_BATCH_WINDOW_MS - HQ_LEAD_BATCH_BUSY_STEP_MS)
+    expect(delivered).toEqual([])
+    await advance(HQ_LEAD_BATCH_BUSY_STEP_MS * 2)
+    expect(delivered).toHaveLength(1)
   })
 
   it('sends a BLOCKED at once, with what was held before it', async () => {
@@ -251,7 +289,7 @@ describe('Lead batch', () => {
   it('keeps holding while the Lead is in a turn; what comes meanwhile goes in the same message', async () => {
     busy.add('claude_lead')
     await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
-    await advance(HQ_LEAD_BATCH_WINDOW_MS + HQ_LEAD_BATCH_BUSY_STEP_MS * 3)
+    await advance(HQ_LEAD_BATCH_WINDOW_MS / 2)
     expect(delivered).toEqual([])
     await threads.send({ sessionId: 'claude_w2' }, { address: lead(), text: 'DONE · T2' })
     busy.delete('claude_lead')
@@ -275,7 +313,7 @@ describe('Lead batch', () => {
   it('keeps a batch the Lead could not take, tries again a window later, then tells the owner', async () => {
     await threads.send({ sessionId: 'claude_w1' }, { address: lead(), text: 'DONE · T1' })
     closed.add('claude_lead')
-    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+    await advance(HQ_LEAD_BATCH_SETTLE_MS)
     expect(saved).toHaveLength(1)
     expect(saved[0]).toMatchObject({ tries: 1, dueAt: clock + HQ_LEAD_BATCH_WINDOW_MS })
     await advance(HQ_LEAD_BATCH_WINDOW_MS * (HQ_LEAD_BATCH_MAX_TRIES - 1))
