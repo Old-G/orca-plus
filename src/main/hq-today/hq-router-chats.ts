@@ -13,7 +13,9 @@ export function hqRouterChats(
   runtime: OrcaRuntimeService,
   now: number,
   /** Chats with a tab open; null when the workspace session could not be read. */
-  tabs: ReadonlySet<string> | null
+  tabs: ReadonlySet<string> | null,
+  /** Chats whose every plan row is DONE (hqReadDoneRowChats); null when the plans could not be read. */
+  finished: ReadonlySet<string> | null = null
 ): HqRouterChat[] {
   const since = now - CHATS_WINDOW_MS
   const reports = new Map<string, string[]>()
@@ -50,6 +52,7 @@ export function hqRouterChats(
       lastReport: reports.get(session.sessionId)?.join(' / ') ?? null,
       waitsOnAuthor: [],
       lastActivityAt: session.lastActivityAt,
+      finished: finished?.has(session.sessionId) ?? false,
       state: hqRouterChatState(session.state, tabs ? tabs.has(session.sessionId) : null)
     }
   })
