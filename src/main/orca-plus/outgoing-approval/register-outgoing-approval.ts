@@ -45,6 +45,7 @@ import {
   type OutgoingDecideDeps
 } from './outgoing-approval-decide'
 import { MovedApprovals } from './outgoing-moved-approvals'
+import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
 import { hqRouterChats } from '../../hq-today/hq-router-chats'
 import { untaggedClickUpNudge } from './outgoing-untagged-nudge'
@@ -209,6 +210,13 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     nudge: untaggedClickUpNudge(() => pulseDb().listPeople())
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
+  // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.
+  const recordSent = async (report: Parameters<typeof recordOutgoingSent>[1]): Promise<void> => {
+    await recordOutgoingSent(
+      { db: pulseDb, repoOfCwd: gitRepoOfCwd, projectOf: projects.read, now: Date.now },
+      report
+    )
+  }
   const decideDeps: OutgoingDecideDeps = {
     gate,
     context: (id) => contexts.get(id),
@@ -218,7 +226,9 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     decisions: (limit) => pulseDb().listDecisions({ kind: 'approval', limit }),
     waitings: () => pulseDb().listWaitings(),
     workPlan: works.planOf,
-    workLeadName: works.leadName
+    workLeadName: works.leadName,
+    // Custom build (slack-owner-post): an approved Slack send goes out as the owner, footer small and grey.
+    ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent })
   }
   function decide(
     id: string,
@@ -242,13 +252,6 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
         console.warn('[outgoing-approval] decided listener failed:', error)
       }
     }
-  }
-  // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.
-  const recordSent = async (report: Parameters<typeof recordOutgoingSent>[1]): Promise<void> => {
-    await recordOutgoingSent(
-      { db: pulseDb, repoOfCwd: gitRepoOfCwd, projectOf: projects.read, now: Date.now },
-      report
-    )
   }
   agentHookServer.setOutgoingGateHandler(createOutgoingGateRequestHandler(() => gate, recordSent))
   bindOutgoingGateEndpoint(() => agentHookServer.endpointFilePath)

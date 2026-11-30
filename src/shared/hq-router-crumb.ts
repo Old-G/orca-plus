@@ -4,7 +4,8 @@
 // chats, by its first chat's session id cut to 8 characters), not the chat that sent it: the work's id
 // never changes, and Orca+ follows it to the chat carrying the work now, or its Lead once it closed.
 // The parser reads the footer however Slack wrapped, quoted or forwarded it, the `id` footer before
-// (a chat's id) and the older one without a Lead.
+// (a chat's id) and the older one without a Lead. Since 30.11 Orca+ posts the footer in a context block
+// under the text; the Slack readers append it to the message text, so it is parsed the same way.
 // No runtime imports: the offline eval runs this file as it is.
 
 /** What a footer names. */
@@ -66,7 +67,11 @@ function flatten(text: string): string {
 const FOOTER = /↳\s?(.{0,400}?)\bref\s([0-9a-z]{6})\b(?:\s?·\s?(id|w)\s([0-9a-f]{8})\b)?/gi
 const TASK = /\b(DEV-\d{2,7})\b/i
 
-function parseHead(head: string): Omit<HqCrumbFooter, 'ref' | 'chatId' | 'workId'> {
+// Custom build (slack-owner-post, owner 30.11): a Slack footer opens with who wrote it, `via Claude · `.
+const VIA = /^\s*via\s[^·›«]{1,60}·\s*/i
+
+function parseHead(raw: string): Omit<HqCrumbFooter, 'ref' | 'chatId' | 'workId'> {
+  const head = raw.replace(VIA, '')
   const quoted = /«([^»]+)»/.exec(head)
   const before = quoted ? head.slice(0, quoted.index) : head
   const after = quoted ? head.slice(quoted.index + quoted[0].length) : ''
