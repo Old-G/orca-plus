@@ -5,7 +5,12 @@ import type { HqCallerScope } from './hq-journal-rooms'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
 import { hqDeliverLeadBatch, hqLeadBatchSession } from './hq-journal-send'
 import { hqLeadPassedOnLine } from './hq-lead-successor'
-import { createHqLeadBatch, HQ_LEAD_BATCH_WINDOW_MS, type HqLeadBatch } from './hq-lead-batch'
+import {
+  createHqLeadBatch,
+  HQ_LEAD_BATCH_SETTLE_MS,
+  HQ_LEAD_BATCH_WINDOW_MS,
+  type HqLeadBatch
+} from './hq-lead-batch'
 import { createHqLeadSuccessor, type HqPlanText } from './hq-lead-of'
 
 // Custom build (hq-lead-successor, R3a): what comes to a Lead whose plan names a new Lead goes there.
@@ -189,7 +194,7 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
       { sessionId: 'claude_w1' },
       { address: OLD, text: 'DONE · T1 · acme' }
     )
-    expect(sent.heldUntil).toBe(clock + HQ_LEAD_BATCH_WINDOW_MS)
+    expect(sent.heldUntil).toBe(clock + HQ_LEAD_BATCH_SETTLE_MS)
     // The handover lands while the report waits; the old Lead is closed by then.
     plans = [AFTER]
     closed.add('claude_lead')
