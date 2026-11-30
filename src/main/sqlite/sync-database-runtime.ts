@@ -7,11 +7,12 @@ const CACHEABLE_READ_ONLY_PRAGMA =
   /^\s*PRAGMA\s+(?:[A-Za-z_][A-Za-z0-9_]*\.)?(?:data_version|schema_version|user_version|freelist_count|page_count|journal_mode)\s*;?\s*$/i
 
 // Reused wildcard rows can retain stale column names after DDL; mutating PRAGMAs are one-shot.
-export function isStatementCacheable(sql: string): boolean {
+export function isStatementCacheable(sql: string, cacheWildcard = false): boolean {
   if (PRAGMA_STATEMENT.test(sql)) {
     return CACHEABLE_READ_ONLY_PRAGMA.test(sql)
   }
-  return !sql.replace(AGGREGATE_STAR, '').includes('*')
+  // Custom build (c6-input-lag): a database whose schema changes only through exec may cache `SELECT *`.
+  return cacheWildcard || !sql.replace(AGGREGATE_STAR, '').includes('*')
 }
 
 export function loadNodeSqlite(): unknown {
