@@ -8,6 +8,8 @@
 // - Custom build (t8b-feed-sql): HQ+'s feed on every reload — the week's newest rows (`at`), a week of
 //   bell items (`inbox.created_at`) — and, so an `at` walk is not picked over them, one chat's rows
 //   (`session_id`) and rows by status (`status`).
+// - Custom build (c6-input-lag): the bell's and earlier-requests' `inbox WHERE kind = ?` (a full scan
+//   of 23k rows, up to 0.95 s per call; 2 ms with this index).
 // Why outside the versioned steps: an index changes no data, so the build before this one still opens
 // the file (a newer user_version is refused) and a rollback keeps HQ+ working.
 export const PULSE_HOT_INDEXES = `
@@ -21,4 +23,5 @@ CREATE INDEX IF NOT EXISTS journal_by_at ON journal(at);
 CREATE INDEX IF NOT EXISTS journal_by_session ON journal(session_id, at);
 CREATE INDEX IF NOT EXISTS journal_by_status ON journal(status, at);
 CREATE INDEX IF NOT EXISTS inbox_by_created ON inbox(created_at);
+CREATE INDEX IF NOT EXISTS inbox_by_kind ON inbox(kind, created_at);
 `
