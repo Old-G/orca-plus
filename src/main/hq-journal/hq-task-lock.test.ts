@@ -10,7 +10,7 @@ import {
   type HqTaskLock
 } from './hq-task-lock'
 import { claimHqTaskLock, withHqTaskLock } from '../../cli/hq-task-lock'
-import type { RuntimeClient } from '../../cli/runtime/client'
+import type { HqLockClient } from '../../cli/hq-handoff-claim'
 
 const LEAD = '11111111-1111-4111-8111-111111111111'
 const W1 = '22222222-2222-4222-8222-222222222222'
@@ -73,7 +73,7 @@ function setup(options: { open?: string[] | null; successor?: Record<string, str
 }
 
 /** A CLI client whose `hq.taskLock` is the lock itself, as the RPC method calls it. */
-function clientOf(lock: HqTaskLock): Pick<RuntimeClient, 'call' | 'isRemote'> {
+function clientOf(lock: HqTaskLock): HqLockClient {
   const call = vi.fn(async (method: string, params?: unknown) => {
     expect(method).toBe('hq.taskLock')
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the CLI sends these fields.
@@ -88,11 +88,11 @@ function clientOf(lock: HqTaskLock): Pick<RuntimeClient, 'call' | 'isRemote'> {
     return { id: 'r', ok: true as const, result }
   })
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: claimHqTaskLock only calls `call`.
-  return { call, isRemote: false } as unknown as Pick<RuntimeClient, 'call' | 'isRemote'>
+  return { call, isRemote: false } as unknown as HqLockClient
 }
 
 const startedChat = (sessionId: string) => async () => ({
-  result: { outcome: { kind: 'structured' as const, sessionId } }
+  result: { outcome: { kind: 'structured' as const, sessionId, handle: sessionId } }
 })
 
 async function launch(
@@ -331,7 +331,7 @@ describe('plan-row lock (hq-task-lock, A3)', () => {
       call: vi.fn(async () => {
         throw new Error('Unknown method hq.taskLock')
       })
-    } as unknown as Pick<RuntimeClient, 'call' | 'isRemote'>
+    } as unknown as HqLockClient
     expect(await claimHqTaskLock(client, new Map(), { prompt: { text: BRIEF } })).toBeNull()
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('T3 of 2026-11-28-refunds is not locked')

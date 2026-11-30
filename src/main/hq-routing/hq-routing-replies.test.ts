@@ -83,7 +83,7 @@ let asked = 0
 
 function answered(
   reply: string,
-  change: { agentSessionId?: string | null } = {},
+  change: { agentSessionId?: string | null; wake?: boolean } = {},
   authorId = 'U0ANN'
 ): PulseWaiting {
   asked += 1
