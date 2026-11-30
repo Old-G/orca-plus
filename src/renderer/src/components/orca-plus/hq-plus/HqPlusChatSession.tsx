@@ -13,6 +13,7 @@ import type { HqPlusTile } from './HqPlusSide'
 import type { HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
 import { HqPlusBadges } from './HqPlusBadge'
 import { HqPlusProject } from './HqPlusProject'
+import { HqPlusCloseChat, type HqPlusChatCloser } from './HqPlusCloseChat'
 
 function tileStyle(
   color: string | null
@@ -120,7 +121,8 @@ export function HqPlusChatSession({
   color,
   siblings,
   onPick,
-  nav
+  nav,
+  closer
 }: {
   item: HqChatItem
   /** Custom build (hq-chat-roles): the role it was launched with, before its title. */
@@ -133,6 +135,8 @@ export function HqPlusChatSession({
   onPick: (item: HqChatItem) => void
   /** Custom build (hq-session-history, owner 27.11): ← / → through the chats opened in this app run. */
   nav?: HqPlusChatNav
+  /** Custom build (hq-chain-parent, C5): × closes the tab as everywhere in HQ+; History keeps the chat. */
+  closer?: HqPlusChatCloser
 }): React.JSX.Element {
   const title = hqPlusRoleTitle(useHqChatTitle(item), role)
   const [history, setHistory] = useState(false)
@@ -166,6 +170,7 @@ export function HqPlusChatSession({
         <button type="button" className="hqp-pill" onClick={() => setProject(true)}>
           {translate('auto.hqPlus.openProject', 'Project')}
         </button>
+        {closer ? <HqPlusCloseChat key={item.key} closer={closer} name={title} /> : null}
       </div>
       {history ? (
         <History

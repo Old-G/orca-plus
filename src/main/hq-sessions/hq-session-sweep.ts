@@ -15,10 +15,10 @@ import {
   type HqSweepAction
 } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
-import { hqReportStatus } from './hq-report-status'
 import { carryOutHqDispatch } from './hq-session-act'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
+import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
 import { decideHqDispatch, decideHqHandoff, hqOwnerIn } from './hq-session-decide'
 import { carryOutHqLeadHandover, findHqLeadHandovers } from './hq-session-lead-handover'
 import {
@@ -29,8 +29,6 @@ import {
 
 // Why: work handed to a thread a moment ago may still be on its way to a chat.
 const LOST_AFTER_MS = 15 * 60_000
-
-const REPORT_FRESH_MS = 2 * 60_000
 
 export async function sweepHqSessions(
   deps: HqSessionsDeps,
@@ -130,14 +128,7 @@ export async function sweepHqSessions(
         doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
-        // Why: a report older than the chat's last turn is not its status now (a follow-up reopened it).
-        reportStatus: (sessionId) => {
-          const report = journal.lastReport(sessionId)
-          const chat = live.find((session) => session.sessionId === sessionId)
-          return report && chat && report.at >= chat.lastActivityAt - REPORT_FRESH_MS
-            ? hqReportStatus(report.body)
-            : null
-        },
+        reportStatus: hqCleanupReportStatus(deps, journal, live),
         now
       })
     )
@@ -285,4 +276,7 @@ async function carryOutHqCleanup(
     return
   }
   hqRecordClose(deps, journal, action.sessionId, reason, checked.session)
+  if (action.noReport) {
+    await tellLeadNoReport(deps, action.sessionId, label)
+  }
 }
