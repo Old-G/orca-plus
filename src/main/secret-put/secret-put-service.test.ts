@@ -105,7 +105,10 @@ describe('secret-put-service', () => {
   it('refuses a bad value without quoting it and writes nothing', async () => {
     const error = await service({ kind: 'value', value: `${FAKE}\nX=1` })
       .put({ name: 'API_KEY' })
-      .catch((caught: unknown) => caught as Error)
+      .then(
+        () => new Error('put did not refuse'),
+        (caught: unknown) => caught as Error
+      )
     expect(error.message).toMatch(/line break/)
     expect(error.message).not.toContain(FAKE)
     await expect(stat(join(project, '.env'))).rejects.toThrow()
