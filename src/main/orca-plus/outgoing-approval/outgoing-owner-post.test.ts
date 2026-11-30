@@ -184,6 +184,18 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
     }
   )
 
+  it('tells the agent to check the channel, not to send again, when Slack never answered', async () => {
+    const send = vi.fn<Send>(async () => ({ result: 'unsure', posted: null }))
+    const { db, gate, deps, submit } = setup(send)
+    const id = submit({ channel_id: 'C0ACME0001', message: text })
+    decideOutgoingCall(deps, id, 'approved', undefined, {})
+    const told = hookOutput(await gate.wait(id))
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(told.permissionDecision).toBe('deny')
+    expect(told.permissionDecisionReason).toMatch(/^Not confirmed\..*Read the channel/)
+    expect(db.listLedgerConversations()).toEqual([])
+  })
+
   it('lets the agent send a scheduled message, an unknown input, a moved or a rejected call', async () => {
     const send = vi.fn<Send>(async () => ({ result: 'done', posted: POSTED }))
     const { gate, deps, submit } = setup(send)

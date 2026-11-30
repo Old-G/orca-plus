@@ -2,7 +2,8 @@
 // as the owner, with the footer small and grey under the text; Slack adds no «Sent using @Claude». The
 // agent's call does not run: it hears the result instead, and the message goes into the ledger and the
 // router's bindings as its finished call would have put it. No token, a missing scope or any refusal
-// leaves the agent's own call to send it, footer in the text, as before.
+// leaves the agent's own call to send it, footer in the text, as before; a post Slack never answered
+// does not, since it may have landed — the agent checks the channel first.
 import { withOutgoingFooter } from '../../../shared/outgoing-approval/outgoing-footer'
 import {
   slackOwnerPostPlan,
@@ -24,6 +25,9 @@ export type OwnerPostDeps = {
 const SENT_NO_PLACE =
   'Sent. The user approved this Slack message in the Orca+ bell, and Orca+ posted it in Slack as the user itself, so this tool call did not run. This is not an error: do not send the message again. Slack did not say where it landed.'
 
+const UNSURE =
+  'Not confirmed. The user approved this Slack message in the Orca+ bell, and Orca+ tried to post it in Slack as the user itself, so this tool call did not run. Slack did not answer, so the message may be there already. Read the channel (or thread) first, and send it again only if it is not there.'
+
 /** What the agent hears in place of its call; null when its own call should send the message. */
 export async function postApprovedAsOwner(
   decided: PulseDraft,
@@ -41,6 +45,9 @@ export async function postApprovedAsOwner(
     ts: posted?.ts ?? plan.threadTs,
     id: decided.id
   })
+  if (result === 'unsure') {
+    return UNSURE
+  }
   if (result !== 'done') {
     return null
   }

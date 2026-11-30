@@ -108,4 +108,16 @@ describe('router feedback: Slack as the owner', () => {
       'failed'
     )
   })
+
+  it('reads a post Slack never answered as unsure, not as failed', async () => {
+    for (const error of [new DOMException('timed out', 'TimeoutError'), new SlackApiError('http_502')]) {
+      const lost = vi.fn(async () => {
+        throw error
+      })
+      expect(await slackOwnerSend({ channel: 'C1', threadTs: null, text: 'x' }, lost)).toEqual({
+        result: 'unsure',
+        posted: null
+      })
+    }
+  })
 })

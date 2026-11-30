@@ -8,11 +8,21 @@ import type { SlackBlock, SlackOwnerPosted } from '../../shared/outgoing-approva
 import { withSlackReader } from './slack-reader'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
 
-export type SlackOwnerResult = 'done' | 'no-token' | 'missing-scope' | 'already' | 'failed'
+// 'unsure': Slack did not answer (timeout, network, 5xx), so a post may have landed all the same.
+export type SlackOwnerResult =
+  | 'done'
+  | 'no-token'
+  | 'missing-scope'
+  | 'already'
+  | 'failed'
+  | 'unsure'
 
 type Request = (token: string, method: string, args: Record<string, unknown>) => Promise<unknown>
 
-function resultOf(method: string, error: unknown): Exclude<SlackOwnerResult, 'done' | 'no-token'> {
+function resultOf(
+  method: string,
+  error: unknown
+): Exclude<SlackOwnerResult, 'done' | 'no-token' | 'unsure'> {
   const code = error instanceof SlackApiError ? error.code : null
   if (code === 'missing_scope' || code === 'not_allowed_token_type') {
     return 'missing-scope'
@@ -105,6 +115,12 @@ export async function slackOwnerSend(
         })
       )
     } catch (error) {
+      // Why apart: only Slack's own refusal proves nothing was posted; sending again after a lost
+      // answer could post the message twice.
+      if (!(error instanceof SlackApiError) || /^http_5/.test(error.code)) {
+        console.warn('[slack-owner] chat.postMessage unanswered', error)
+        return { result: 'unsure', posted: null }
+      }
       return { result: resultOf('chat.postMessage', error), posted: null }
     }
     const channel = text(body.channel)
