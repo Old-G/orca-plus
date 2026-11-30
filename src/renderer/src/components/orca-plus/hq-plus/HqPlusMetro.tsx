@@ -92,7 +92,7 @@ function Line({
   run: HqPlusWorkRun
   box: HqPlusMetroLineBox
   tone: string
-  layer: 'base' | 'top'
+  layer: 'base' | 'link' | 'top'
   actions: HqPlusWorkActions
 }): React.JSX.Element {
   const stations = metroStations(run)
@@ -108,6 +108,9 @@ function Line({
       actions={actions}
     />
   ))
+  if (layer === 'link') {
+    return <g>{tasks}</g>
+  }
   if (layer === 'base') {
     return (
       <g>
@@ -185,7 +188,7 @@ function MetroMap({
 }): React.JSX.Element {
   const { lines, height } = hqPlusMetroLayout(runs.map((run) => metroStations(run).length))
   const tones = runs.map((_, index) => `var(--hqp-${hqPlusMetroLineTone(index)})`)
-  const layer = (name: 'base' | 'top'): React.JSX.Element[] =>
+  const layer = (name: 'base' | 'link' | 'top'): React.JSX.Element[] =>
     runs.map((run, index) => (
       <Line
         key={run.key}
@@ -227,6 +230,7 @@ function MetroMap({
       <rect x={24} y={44} width={68} height={height - 56} rx={16} className="hqmt-term" />
       <rect x={150} y={44} width={20} height={height - 56} rx={10} className="hqmt-router" />
       {layer('base')}
+      {layer('link')}
       {layer('top')}
       <text x={X.you} y={66} textAnchor="middle" className="hqmt-you">
         {translate('auto.hqPlus.metro.you', 'You')}
