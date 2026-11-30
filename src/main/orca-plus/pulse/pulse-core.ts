@@ -21,8 +21,12 @@ export class PulseCore {
 
   constructor(path: (string & {}) | ':memory:', clock: Partial<PulseClock> = {}) {
     this.clock = { now: clock.now ?? Date.now, newId: clock.newId ?? randomUUID }
-    this.db = new Database(path)
+    // Custom build (c6-input-lag): pulse changes its schema only in migratePulseSchema via `exec`,
+    // which clears the statement cache, so its `SELECT *` reads can be cached; a 32 MB page cache
+    // keeps the hot inbox/journal pages of a ~500 MB file in memory (default 8 MB).
+    this.db = new Database(path, { cacheWildcardStatements: true })
     this.db.pragma('journal_mode = WAL')
+    this.db.pragma('cache_size = -32768')
     this.db.pragma('synchronous = NORMAL')
     this.db.pragma('busy_timeout = 5000')
     this.db.pragma('foreign_keys = ON')
