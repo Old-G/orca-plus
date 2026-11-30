@@ -7,9 +7,12 @@ const MAX_HOPS = 32
 
 /** The chats that continued `sessionId`, newest handoff first. */
 function successorsOf(core: PulseCore, sessionId: string): string[] {
+  // Custom build (c6b-cpu): INDEXED BY — without it SQLite walks every handoff row by
+  // journal_by_kind_session (to feed the UNION's order), 117 µs a call against 3 µs, and HQ+ asks this for
+  // every recent chat on every sessions read (1.6 s of the main thread a minute, 30.11).
   const rows = core.db
     .prepare(
-      `SELECT session_id AS next FROM journal
+      `SELECT session_id AS next FROM journal INDEXED BY journal_by_ref
          WHERE kind = 'session.handoff' AND ref_id = ? AND session_id IS NOT NULL
        UNION
        SELECT session_id AS next FROM sessions WHERE parent_session_id = ?`
@@ -53,7 +56,7 @@ export function successorSince(core: PulseCore, sessionId: string, since: number
   const row = core.db
     .prepare(
       `SELECT next, at FROM (
-         SELECT session_id AS next, at FROM journal
+         SELECT session_id AS next, at FROM journal INDEXED BY journal_by_ref
            WHERE kind = 'session.handoff' AND ref_id = ? AND session_id IS NOT NULL AND at >= ?
          UNION
          SELECT session_id AS next, opened_at AS at FROM sessions
