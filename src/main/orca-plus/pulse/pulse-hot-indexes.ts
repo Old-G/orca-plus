@@ -10,6 +10,8 @@
 //   (`session_id`) and rows by status (`status`).
 // - Custom build (c6-input-lag): the bell's and earlier-requests' `inbox WHERE kind = ?` (a full scan
 //   of 23k rows, up to 0.95 s per call; 2 ms with this index).
+// - Custom build (c6b-cpu): `journal_by_ref` (V16) again here — the handoff chain names it with
+//   INDEXED BY, which throws if it is ever missing.
 // Why outside the versioned steps: an index changes no data, so the build before this one still opens
 // the file (a newer user_version is refused) and a rollback keeps HQ+ working.
 export const PULSE_HOT_INDEXES = `
@@ -24,4 +26,5 @@ CREATE INDEX IF NOT EXISTS journal_by_session ON journal(session_id, at);
 CREATE INDEX IF NOT EXISTS journal_by_status ON journal(status, at);
 CREATE INDEX IF NOT EXISTS inbox_by_created ON inbox(created_at);
 CREATE INDEX IF NOT EXISTS inbox_by_kind ON inbox(kind, created_at);
+CREATE INDEX IF NOT EXISTS journal_by_ref ON journal(kind, ref_id);
 `
