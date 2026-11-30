@@ -169,8 +169,10 @@ export function hqPlusMetroLayout(rowCounts: readonly number[]): {
 }
 
 const ROLE = /^\s*(?:W|REVIEW|SUB-LEAD|LEAD|Lead)\s*·\s*/
-const FROM_LEAD = /\.?\s*(?:От лида|From the lead|Lead:).*$/
-const CODE = /^(?:[A-Za-zА-Яа-яЁё]{0,4}\d{1,3}[a-zа-я]?|[A-ZА-ЯЁ]{2,4})$/
+// The brief's tail («… . От лида (LEAD · …)»): only after a full stop or as its own words, so «Fix Lead: x» stays.
+const FROM_LEAD = /(?:\.\s*(?:От лида|From the lead|Lead:)|\s+(?:От лида|From the lead)(?=\s|$)).*$/
+// A plan's step (C3b, T4, R12) or a ticket (DEV-19183); a plain word is no code.
+const CODE = /^(?:[A-Za-zА-Яа-яЁё]{0,4}\d{1,3}[a-zа-я]?|[A-Z]{2,6}-\d{1,6})$/
 
 /**
  * A chat's title → the short code its train carries («W · C3b Metro …» → C3b) and the rest as the row's
@@ -179,11 +181,11 @@ const CODE = /^(?:[A-Za-zА-Яа-яЁё]{0,4}\d{1,3}[a-zа-я]?|[A-ZА-ЯЁ]{2,4
 export function hqPlusMetroCode(title: string): { code: string; caption: string } {
   const bare = title.replace(ROLE, '').replace(FROM_LEAD, '').trim()
   const [first = '', ...rest] = bare.split(/\s+/)
-  const word = first.replace(/[.:,]$/, '')
+  const word = first.replace(/^[[(«"']+|[\])»"'.:,]+$/g, '')
   if (CODE.test(word)) {
     return { code: word, caption: rest.join(' ') || bare }
   }
-  return { code: word.slice(0, 6) || '·', caption: bare }
+  return { code: Array.from(word).slice(0, 6).join('') || '·', caption: bare }
 }
 
 /** A line's name without its role prefix («LEAD · Orca+ вид сверху» → «Orca+ вид сверху»). */

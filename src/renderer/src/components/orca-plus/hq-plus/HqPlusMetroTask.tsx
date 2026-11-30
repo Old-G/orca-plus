@@ -101,7 +101,8 @@ export function HqPlusMetroTask({
           : (chip?.label ?? translate('auto.hqPlus.side.nothing', 'Idle'))
     ).toUpperCase()
     return (
-      <g data-holder={stop.holder}>
+      // The whole row opens the chat, as the old Metro's row button did; keyboard focus stays on the train.
+      <g data-holder={stop.holder} className="hqmt-row" onClick={open}>
         <path
           d={`M${X.lead},${trunk} C${X.lead + 110},${trunk} ${X.work - 110},${y} ${X.work},${y}`}
           fill="none"

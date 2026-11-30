@@ -22,6 +22,9 @@ import {
 import { HqPlusMetroTask, clip, pressable } from './HqPlusMetroTask'
 
 const X = HQ_PLUS_METRO_X
+// The line name shares its baseline with the first chat's caption at X.work + 18; past ~32 letters (plus the
+// project tag) it would run into it, so it is cut and the full name sits in the tooltip.
+const LINE_NAME_MAX = 32
 const COLUMNS: [keyof typeof X, string, string][] = [
   ['you', 'auto.hqPlus.metro.you', 'You'],
   ['router', 'auto.hqPlus.metro.router', 'Router'],
@@ -51,7 +54,8 @@ function LineName({
     translate('auto.hqPlus.work.closedLead', 'A closed chat')
   return (
     <text x={184} y={box.y0 + 8} className="hqmt-ln" fill={tone}>
-      {clip(hqPlusMetroLineName(name), 70)}
+      <title>{name}</title>
+      {clip(hqPlusMetroLineName(name), LINE_NAME_MAX)}
       <tspan className="hqmt-ln-proj">{`  · ${translate('auto.hqPlus.work.leadNotOpen', 'not open')}`}</tspan>
     </text>
   )
@@ -68,9 +72,11 @@ function HubName({
   tone: string
   slug: string
 }): React.JSX.Element {
+  const title = useHqChatTitle(hub)
   return (
     <text x={184} y={box.y0 + 8} className="hqmt-ln" fill={tone}>
-      {clip(hqPlusMetroLineName(useHqChatTitle(hub)), 70)}
+      <title>{title}</title>
+      {clip(hqPlusMetroLineName(title), LINE_NAME_MAX)}
       <tspan className="hqmt-ln-proj">{`  · ${slug}`}</tspan>
     </text>
   )

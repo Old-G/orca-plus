@@ -93,6 +93,20 @@ describe('Metro layout (C3b, as the v3 mock-up)', () => {
       caption: 'closes old tab'
     })
     expect(hqPlusMetroCode('Fix the sidebar')).toEqual({ code: 'Fix', caption: 'Fix the sidebar' })
+    expect(hqPlusMetroCode('DEV-19183 fix login')).toEqual({
+      code: 'DEV-19183',
+      caption: 'fix login'
+    })
+    expect(hqPlusMetroCode('[Metro] fix')).toEqual({ code: 'Metro', caption: '[Metro] fix' })
+    expect(hqPlusMetroCode('UI polish')).toEqual({ code: 'UI', caption: 'UI polish' })
+    expect(hqPlusMetroCode('Fix Lead: scoring')).toEqual({
+      code: 'Fix',
+      caption: 'Fix Lead: scoring'
+    })
+    expect(hqPlusMetroCode('Fix the bar From the lead (x)')).toEqual({
+      code: 'Fix',
+      caption: 'Fix the bar'
+    })
     expect(hqPlusMetroLineName('LEAD · Orca+ вид сверху')).toBe('Orca+ вид сверху')
   })
 })

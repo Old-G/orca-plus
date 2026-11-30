@@ -129,6 +129,7 @@
   stroke-width: 2;
 }
 
+.hqmt-row,
 .hqmt-hit {
   cursor: pointer;
   outline: none;
