@@ -73,6 +73,41 @@ describe('router crumbs', () => {
     expect(crumb).toMatchObject({ ref: '0a1b2c', workId: '9f8e7d6c', chatId: null })
   })
 
+  // Custom build (slack-owner-post, owner 30.11): a Slack footer opens with `via Claude`, and Orca+
+  // posts it in a context block the readers add after the text as a plain line.
+  it('reads the `via Claude` footer, from the text or from its context block line', () => {
+    const footer = outgoingFooter({
+      task: { id: 'DEV-1234', url: 'https://app.clickup.com/t/9/DEV-1234', name: null },
+      project: 'acme-bot',
+      chatName: 'W · T3 refunds',
+      leadName: 'LEAD · Refunds',
+      workId: SESSION,
+      ref: 'abc123',
+      via: 'Claude'
+    })
+    expect(footer).toBe(
+      '↳ via Claude · acme-bot › LEAD · Refunds › «W · T3 refunds» · [DEV-1234](https://app.clickup.com/t/9/DEV-1234) · ref abc123 · w 5a7fefad'
+    )
+    const expected = {
+      ref: 'abc123',
+      workId: '5a7fefad',
+      chatTitle: 'W · T3 refunds',
+      leadTitle: 'LEAD · Refunds',
+      project: 'acme-bot',
+      task: 'DEV-1234'
+    }
+    expect(parseHqCrumbs(`Ann, see above\n\n_${footer}_`)[0]).toMatchObject(expected)
+    const blockLine =
+      '↳ via Claude · acme-bot › LEAD · Refunds › «W · T3 refunds» · DEV-1234 (https://app.clickup.com/t/9/DEV-1234) · ref abc123 · w 5a7fefad'
+    expect(parseHqCrumbs(`Ann, see above\n\n${blockLine}`)[0]).toMatchObject(expected)
+    // Without the work: the older chain keeps its project, not «via Claude».
+    expect(parseHqCrumbs('↳ via Claude · DEV-12 · acme · «Chat» · ref 0a1b2c')[0]).toMatchObject({
+      project: 'acme',
+      task: 'DEV-12',
+      chatTitle: 'Chat'
+    })
+  })
+
   it('lists the newest footer first and nothing for plain text', () => {
     const text = '↳ a · «One» · ref aaaaaa\nlater\n↳ b · «Two» · ref bbbbbb'
     expect(parseHqCrumbs(text).map((c) => c.ref)).toEqual(['bbbbbb', 'aaaaaa'])
