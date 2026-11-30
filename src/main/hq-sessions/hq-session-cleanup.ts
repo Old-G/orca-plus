@@ -10,6 +10,7 @@ import {
   type HqLiveSession,
   type HqSweepAction
 } from '../../shared/hq-sessions'
+import type { HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
 
 /** Why: a launch's first sighting lands a moment after it; activity this close to the launch is no turn. */
@@ -27,6 +28,11 @@ export type HqCleanupInput = {
   launch: (sessionId: string) => HqChatLaunchRef | null
   /** The chat has a report in the journal. */
   hasReport: (sessionId: string) => boolean
+  /**
+   * Custom build (hq-autoclose, C4): what the chat's last report says to its Lead — «DONE ·» frees the chat
+   * at once, whatever its plan row says; «NEEDS DECISION» / «BLOCKED» keeps it open for the owner.
+   */
+  reportStatus?: (sessionId: string) => HqReportStatus | null
   now: number
 }
 
@@ -53,7 +59,8 @@ function closable(session: HqLiveSession, onRow: ReadonlySet<string>, now: numbe
 
 function reasonOf(
   session: HqLiveSession,
-  input: HqCleanupInput
+  input: HqCleanupInput,
+  handedRowTo: ReadonlyMap<string, string>
 ): { reason: HqCleanupReason; why: string } | null {
   if (session.handedOffTo) {
     return { reason: 'parked', why: `handed off to ${session.handedOffTo}` }
@@ -63,7 +70,23 @@ function reasonOf(
   if (!launch) {
     return null
   }
+  // Custom build (hq-autoclose, C4 3): the chat that launched the chat now on a plan row has handed it the
+  // row — chat 1 of a chain after chat 2 took over. Its handoff note is the report, none is asked for.
+  // Why not a sub-lead: it launches the workers on its rows and stays their coordinator.
+  const next = session.role === 'sublead' ? undefined : handedRowTo.get(session.sessionId)
+  if (next) {
+    return { reason: 'parked', why: `its plan row went on to ${next}` }
+  }
+  const status = input.reportStatus?.(session.sessionId) ?? null
+  // Why (C4): a chat that waits for the owner stays, whatever else says it is finished.
+  if (status === 'waiting') {
+    return null
+  }
   const quiet = input.now - session.lastActivityAt
+  if (status === 'done' && input.hasReport(session.sessionId)) {
+    // Why (C4 1): its last turn ended with «DONE ·» to the Lead; the row's cell may not say DONE yet.
+    return { reason: 'done', why: 'its turn ended with a DONE report, its turn is over' }
+  }
   if (input.doneRow?.has(session.sessionId) && input.hasReport(session.sessionId)) {
     // Why no quiet wait (owner 29.11): closable() already needs its turn over and the tab off screen; History brings it back.
     return { reason: 'done', why: 'its plan row is DONE, reported, its turn is over' }
@@ -87,14 +110,24 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
     return []
   }
   const doneRow = input.doneRow
-  // Why: a DONE row no longer holds its chat (B1); a chat with any open row stays held.
-  const onRow = doneRow ? new Set([...input.onRow].filter((id) => !doneRow.has(id))) : input.onRow
+  // Why: a DONE row no longer holds its chat (B1), nor does a DONE report (C4); a chat with any open row stays held.
+  const freed = (id: string): boolean =>
+    doneRow?.has(id) === true || input.reportStatus?.(id) === 'done'
+  const onRow = new Set([...input.onRow].filter((id) => !freed(id)))
+  // Why (C4 3): who launched each chat now on a row; a Lead launching its workers is not a handover.
+  const handedRowTo = new Map<string, string>()
+  for (const holder of input.onRow) {
+    const by = input.launch(holder)?.by
+    if (by && by !== holder) {
+      handedRowTo.set(by, holder)
+    }
+  }
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
     if (!closable(session, onRow, input.now)) {
       continue
     }
-    const verdict = reasonOf(session, input)
+    const verdict = reasonOf(session, input, handedRowTo)
     if (verdict && session.worktreeId) {
       found.push({
         kind: 'cleanup',

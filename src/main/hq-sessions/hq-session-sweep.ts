@@ -15,6 +15,7 @@ import {
   type HqSweepAction
 } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
+import { hqReportStatus } from './hq-report-status'
 import { carryOutHqDispatch } from './hq-session-act'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
@@ -127,6 +128,7 @@ export async function sweepHqSessions(
         doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
+        reportStatus: (sessionId) => hqReportStatus(journal.lastReport(sessionId)?.body),
         now
       })
     )
