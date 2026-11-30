@@ -23,9 +23,13 @@ export type OutgoingFooterParts = {
   /** Custom build (router v2 T1): the work the message is for — its first chat's session id; the
    *  footer carries its short id after `w`. */
   workId?: string | null
+  /** Custom build (slack-owner-post, owner 30.11): who wrote it, first in a Slack footer — `via Claude`
+   *  now that Orca+ posts it as the owner and Slack adds no «Sent using» of its own. */
+  via?: string | null
 }
 
 const FOOTER_MARK = '↳ '
+export const SLACK_FOOTER_VIA = 'Claude'
 const CHAT_MAX = 60
 const TASK_URL = /https?:\/\/app\.clickup\.com\/t\/[\w/-]+/i
 // Why: only DEV- is the team's task prefix; ISO-8601, UTF-8 and the like are not tasks.
@@ -79,7 +83,8 @@ function plain(text: string, max: number): string {
 /**
  * `↳ [DEV-1](url) · project · «chat» · ref abc123`; a ClickUp comment skips its own task.
  * Custom build (hq-router crumbs): with the work known, a breadcrumb the router reads back —
- * `↳ project › Lead › «chat» · [DEV-1](url) · ref abc123 · w 1a2b3c4d`.
+ * `↳ project › Lead › «chat» · [DEV-1](url) · ref abc123 · w 1a2b3c4d`. A Slack footer starts with
+ * `via Claude · `.
  */
 export function outgoingFooter(
   parts: OutgoingFooterParts,
@@ -94,14 +99,15 @@ export function outgoingFooter(
   const project = parts.project ? plain(parts.project, CHAT_MAX) : null
   const chat = parts.chatName ? `«${plain(parts.chatName, CHAT_MAX)}»` : null
   const workId = parts.workId ? hqCrumbChatId(parts.workId) : ''
+  const via = parts.via ? `via ${plain(parts.via, CHAT_MAX)}` : null
   // Why 8: shorter is not a session id the router could find again.
   if (workId.length === 8) {
     const lead = parts.leadName ? plain(parts.leadName, CHAT_MAX).replace(/›/g, '>') : null
     const chain = [project, lead, chat].filter(Boolean).join(' › ')
-    const items = [chain || null, task, `ref ${parts.ref}`, `w ${workId}`].filter(Boolean)
+    const items = [via, chain || null, task, `ref ${parts.ref}`, `w ${workId}`].filter(Boolean)
     return `${FOOTER_MARK}${items.join(' · ')}`
   }
-  const items = [task, project, chat, `ref ${parts.ref}`].filter(Boolean)
+  const items = [via, task, project, chat, `ref ${parts.ref}`].filter(Boolean)
   return `${FOOTER_MARK}${items.join(' · ')}`
 }
 
@@ -133,7 +139,8 @@ export function outgoingFooterFor(
     return null
   }
   const project = call?.cwd?.split(/[\\/]/).findLast(Boolean) ?? null
-  const commentTask = /clickup/i.test(call?.service ?? '') ? draft.target : null
+  const clickUp = /clickup/i.test(call?.service ?? '')
+  const commentTask = clickUp ? draft.target : null
   return outgoingFooter(
     {
       task: context.task ?? null,
@@ -143,7 +150,9 @@ export function outgoingFooterFor(
       leadName: context.leadName ?? null,
       // Why the work's id (variant b 26.11, router v2 T1): it resolves to whichever chat carries the
       // work on; the owner's pick on the card (`workId`) over the sender's own.
-      workId: context.workId ?? context.taskId ?? call?.agentSessionId ?? null
+      workId: context.workId ?? context.taskId ?? call?.agentSessionId ?? null,
+      // Why Slack only (owner 30.11): ClickUp comments keep their footer as it was.
+      via: clickUp ? null : SLACK_FOOTER_VIA
     },
     commentTask
   )
