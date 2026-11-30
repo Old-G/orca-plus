@@ -28,6 +28,12 @@ type SyncDatabaseOptions = {
   readBigInts?: boolean
   fileMustExist?: boolean
   timeout?: number
+  /**
+   * Custom build (c6-input-lag): cache `SELECT *` statements too. Safe for a database whose schema
+   * changes only through `exec` (which clears the cache); without it every `SELECT *` recompiles on
+   * each call — ~4 s a minute of main-thread prepare on the pulse database.
+   */
+  cacheWildcardStatements?: boolean
 }
 
 type PragmaOptions = {
@@ -55,6 +61,7 @@ class SyncDatabase {
   private writeMetadataFunctionsOverridden = false
   /** Names this database in main-thread stall reports. */
   private readonly label: string
+  private readonly cacheWildcardStatements: boolean
 
   noteQueryActivity(): void {
     if (this.activityTrackingSuppressedDepth === 0) {
@@ -101,6 +108,7 @@ class SyncDatabase {
     const readOnly = options.readonly === true || options.foreignReadOnly === true
     this.readOnly = readOnly
     this.readBigInts = options.readBigInts === true
+    this.cacheWildcardStatements = options.cacheWildcardStatements === true
     if (options.fileMustExist && path !== ':memory:' && !existsSync(path)) {
       throw new Error(`SQLite database does not exist: ${String(path)}`)
     }
@@ -188,7 +196,7 @@ class SyncDatabase {
       return cached
     }
     const statement = new NodeSqliteStatement(this, sql, this.label, this.readBigInts)
-    if (isStatementCacheable(sql)) {
+    if (isStatementCacheable(sql, this.cacheWildcardStatements)) {
       if (this.statementCache.size >= STATEMENT_CACHE_LIMIT) {
         const oldest = this.statementCache.keys().next().value
         if (oldest !== undefined) {
