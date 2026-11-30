@@ -124,8 +124,18 @@ describe('chat links', () => {
       { ...base, sessionId: 'sendmoved', address: 'acme/sendmoved' }
     ])
     d.chats.link(link('a', 'brain', 2))
-    d.chats.link({ sessionId: 'sendmoved', parentSessionId: 'brain', via: 'send', at: 2 })
-    d.chats.link({ sessionId: 'b', parentSessionId: 'brain', via: 'send', at: 3 })
+    d.chats.link({
+      sessionId: 'sendmoved',
+      parentSessionId: 'brain',
+      via: 'send',
+      at: 2
+    })
+    d.chats.link({
+      sessionId: 'b',
+      parentSessionId: 'brain',
+      via: 'send',
+      at: 3
+    })
     d.chats.link(link('moved', 'brain', 4))
     d.chats.moveLead({
       chat: 'acme/moved',
@@ -171,6 +181,56 @@ describe('chat links', () => {
     ])
     expect(d.chats.launchLinks()).toEqual(fromList)
   })
+
+  it('launchLinks: a chat that continues a launched chat is launched by the same chat, a link of its own wins (C5)', () => {
+    const d = db()
+    const base = {
+      agent: 'claude',
+      worktreeId: null,
+      workspace: 'w',
+      project: 'acme',
+      state: 'working' as const,
+      contextPct: null,
+      taskRef: null,
+      at: 1
+    }
+    d.noteSessions([
+      { ...base, sessionId: 'one', address: 'acme/t6', parentSessionId: null },
+      { ...base, sessionId: 'two', address: 'acme/t6', parentSessionId: 'one' },
+      {
+        ...base,
+        sessionId: 'three',
+        address: 'acme/t6',
+        parentSessionId: 'two'
+      },
+      {
+        ...base,
+        sessionId: 'own',
+        address: 'acme/own',
+        parentSessionId: 'one'
+      },
+      {
+        ...base,
+        sessionId: 'loose',
+        address: 'acme/loose',
+        parentSessionId: null
+      }
+    ])
+    d.chats.link(link('one', 'lead', 2))
+    d.chats.link(link('own', 'other', 3))
+    // Chat two only got a message from the Lead — no launch link.
+    d.chats.link({
+      sessionId: 'two',
+      parentSessionId: 'lead',
+      via: 'send',
+      at: 4
+    })
+    const byId = new Map(d.chats.launchLinks().map((row) => [row.sessionId, row.parentSessionId]))
+    expect(byId.get('two')).toBe('lead')
+    expect(byId.get('three')).toBe('lead')
+    expect(byId.get('own')).toBe('other')
+    expect(byId.has('loose')).toBe(false)
+  })
 })
 
 describe('chat roles (hq-chat-roles)', () => {
@@ -194,7 +254,12 @@ describe('chat roles (hq-chat-roles)', () => {
     const d = db()
     d.chats.link(link('worker', 'lead', 100))
     d.chats.link(link('successor', 'lead', 200))
-    d.chats.link({ sessionId: 'told', parentSessionId: 'lead', via: 'send', at: 300 })
+    d.chats.link({
+      sessionId: 'told',
+      parentSessionId: 'lead',
+      via: 'send',
+      at: 300
+    })
     d.chats.link(link('other', 'someone', 300))
     expect(d.chats.launchedSince('lead', 150)).toEqual(['successor'])
     expect(d.chats.launchedSince('lead', 200)).toEqual(['successor'])
