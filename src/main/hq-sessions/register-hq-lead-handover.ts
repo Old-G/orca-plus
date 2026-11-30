@@ -22,11 +22,6 @@ export function hqLeadHandoverDeps(
   | 'doneRowChats'
   | 'doneRowNote'
 > {
-  const launchLink = (sessionId: string) =>
-    runtime
-      .pulseChats()
-      .list()
-      .links.find((link) => link.sessionId === sessionId && link.via === 'launch')
   // Custom build (hq-sweep-main-stall, P2 28.11): the sweep's cleanup asks every finished chat who
   // launched it, and each `list()` rebuilds the whole chat tree (~25 ms on the owner's file, 2.3–2.8 s a
   // sweep). One snapshot of the launch links alone serves the rest of the same synchronous run; the next
@@ -36,7 +31,7 @@ export function hqLeadHandoverDeps(
     if (!launches) {
       const built = new Map<string, { by: string; at: number }>()
       for (const link of runtime.pulseChats().launchLinks()) {
-        // Why first only: launchLink's find() takes the first launch link a chat has.
+        // Why first only: a chat's first launch link is the one that counts, as `list()`'s find() took it.
         if (!built.has(link.sessionId)) {
           built.set(link.sessionId, { by: link.parentSessionId, at: link.at })
         }
@@ -53,7 +48,9 @@ export function hqLeadHandoverDeps(
       const hq = hqPath()
       return hq ? hqReadPlanLeadRefs(hq) : []
     },
-    launchedBy: (sessionId) => launchLink(sessionId)?.parentSessionId ?? null,
+    // Custom build (c6b-cpu): from the same snapshot — the Lead handover asks it per open Lead pair, and a
+    // full `list()` each time was 2.8 s of the main thread a minute with several Leads open (30.11).
+    launchedBy: (sessionId) => launchSnapshot().get(sessionId)?.by ?? null,
     // Custom build (hq-dispatcher-cleanup, A5): who launched a chat and when, and which chats hold a plan row.
     launchOf: (sessionId) => launchSnapshot().get(sessionId) ?? null,
     planRowChats: () =>

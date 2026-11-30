@@ -46,3 +46,16 @@ describe('hqLeadHandoverDeps launchOf (P2: the sweep does not rebuild the chat t
     expect(list).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('hqLeadHandoverDeps launchedBy (C6b: the Lead handover does not rebuild the chat tree per pair)', () => {
+  it('answers from the launch snapshot, once per synchronous run', () => {
+    const { runtime, list } = runtimeWith([
+      { sessionId: 'new-lead', parentSessionId: 'old-lead', via: 'launch', at: 10 },
+      { sessionId: 'worker', parentSessionId: 'old-lead', via: 'send', at: 20 }
+    ])
+    const deps = hqLeadHandoverDeps(runtime, () => null)
+    const seen = ['new-lead', 'worker', 'none', 'new-lead'].map((id) => deps.launchedBy(id))
+    expect(seen).toEqual(['old-lead', null, null, 'old-lead'])
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+})
