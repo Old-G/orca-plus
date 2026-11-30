@@ -238,7 +238,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       leadBatch
     })
   )
-  registerHqBoard(runtime, planTexts)
+  registerHqBoard(runtime, planTexts, threadPulse)
   // Custom build (hq-task-lock, A3): one open chat per plan row, taken by `orca agent launch`.
   provideHqTaskLock(
     createHqTaskLock({
