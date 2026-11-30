@@ -307,6 +307,16 @@ describe('orca hq reassign', () => {
       )
     })
 
+    it('--chats naming the whole team closes old lead tab and moves the plan, like no --chats (C2 bug 4)', async () => {
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts', chats: ['claude_w1', 'claude_w2'] }
+      )
+      expect(result.oldLeadTab).toBe('closed')
+      expect(tabsClosed).toEqual(['claude_l1'])
+      expect(result.plans).toEqual([join(hq, 'runs', '2026-11-16-payouts.md')])
+    })
+
     it('--keep-old and a part of the team never close old lead tab', async () => {
       const kept = await reassign.reassign(
         { sessionId: 'claude_l2' },
