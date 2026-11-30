@@ -1,181 +1,236 @@
 // Custom build (B5, owner 29.11 «Метро», X3 variant A): HQ+'s Metro view — the Work view's data as a
 // metro map. «Needs you» on top, then a line per lead: the lead is the line's hub, each chat it started a
 // row of stations (Worker · Review · Merged · Done), and the ball sits with whoever moves next — yellow
-// in the You column when it is the owner's turn. A row opens its chat on the right, as in Work.
+// in the You column when it is the owner's turn. A train opens its chat on the right, as in Work.
+// C3b (owner 30.11, «в Артефакте был именно тот вид»): drawn as the v3 mock-up draws it — one SVG, a
+// trunk from You through the router to the lead, branches fanning up and down to each chat's row.
 import { translate } from '@/i18n/i18n'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import { hqPlusShortAge } from './hq-plus-short-age'
-import { hqPlusMrOf, type HqPlusWorkModel, type HqPlusWorkRun } from './hq-plus-work-view'
-import { NeedCard, lastReportOf, type HqPlusWorkActions } from './HqPlusWork'
+import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
+import { NeedCard, type HqPlusWorkActions } from './HqPlusWork'
 import {
   HQ_PLUS_METRO_STAGES,
-  hqPlusMetroBallColumn,
+  HQ_PLUS_METRO_W,
+  HQ_PLUS_METRO_X,
+  hqPlusMetroLayout,
+  hqPlusMetroLineName,
   hqPlusMetroLineTone,
-  hqPlusMetroStop,
-  type HqPlusMetroColumn,
-  type HqPlusMetroStage
+  type HqPlusMetroLineBox
 } from './hq-plus-metro-model'
-import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
+import { HqPlusMetroTask, clip, pressable } from './HqPlusMetroTask'
 
-function stageLabel(stage: HqPlusMetroStage): string {
-  switch (stage) {
-    case 'review':
-      return translate('auto.hqPlus.metro.review', 'Review')
-    case 'merged':
-      return translate('auto.hqPlus.metro.merged', 'Merged')
-    case 'done':
-      return translate('auto.hqPlus.metro.done', 'Done')
-    default:
-      return translate('auto.hqPlus.metro.worker', 'Worker')
-  }
-}
+const X = HQ_PLUS_METRO_X
+const COLUMNS: [keyof typeof X, string, string][] = [
+  ['you', 'auto.hqPlus.metro.you', 'You'],
+  ['router', 'auto.hqPlus.metro.router', 'Router'],
+  ['lead', 'auto.hqPlus.metro.leads', 'Leads'],
+  ['work', 'auto.hqPlus.metro.worker', 'Worker'],
+  ['review', 'auto.hqPlus.metro.review', 'Review'],
+  ['merged', 'auto.hqPlus.metro.merged', 'Merged'],
+  ['done', 'auto.hqPlus.metro.done', 'Done']
+]
 
-function Ball({ mine, late }: { mine: boolean; late: boolean }): React.JSX.Element {
-  return (
-    <span
-      className="hqmt-ball"
-      data-you={mine ? 'true' : undefined}
-      data-late={late ? 'true' : undefined}
-      aria-hidden="true"
-    />
-  )
-}
-
-function StationRow({
-  row,
+function LineName({
+  run,
+  box,
+  tone,
   actions
 }: {
-  row: HqPlusTreeRow
+  run: HqPlusWorkRun
+  box: HqPlusMetroLineBox
+  tone: string
   actions: HqPlusWorkActions
 }): React.JSX.Element {
-  const { item } = row
-  const title = useHqChatTitle(item)
-  const { chip, reply } = useHqPlusChatChip(item, actions.now, true)
-  const report = lastReportOf(item, reply)
-  const waitsOn = actions.waitOf(item)
-  const stop = hqPlusMetroStop({
-    title,
-    group: item.group,
-    report,
-    mr: hqPlusMrOf(reply ?? item.card?.lastAgentMessage),
-    waitsOnPerson: waitsOn !== null,
-    sortAt: item.sortAt ?? null,
-    now: actions.now
-  })
-  const ball = hqPlusMetroBallColumn(stop)
-  const reached = HQ_PLUS_METRO_STAGES.indexOf(stop.stage)
-  const cell = (column: HqPlusMetroColumn): React.JSX.Element | null =>
-    ball === column ? <Ball mine={column === 'you'} late={stop.late} /> : null
-  const state =
-    stop.holder === 'person' && waitsOn
-      ? translate('auto.hqPlus.metro.waitsFor', 'Waits for {{who}}', {
-          who: waitsOn.who ?? translate('auto.hqPlus.side.someone', 'someone')
-        })
-      : (chip?.label ?? translate('auto.hqPlus.side.nothing', 'Idle'))
+  if (run.hub) {
+    return <HubName hub={run.hub} box={box} tone={tone} slug={actions.slugOf(run.hub)} />
+  }
+  const name =
+    (run.leadSession ? actions.nameOf(run.leadSession) : null) ??
+    translate('auto.hqPlus.work.closedLead', 'A closed chat')
   return (
-    <button
-      type="button"
-      className="hqmt-row"
-      data-holder={stop.holder}
-      aria-current={actions.picked === item.key ? 'true' : undefined}
-      title={report ?? title}
-      onClick={() => actions.onOpen(item)}
-    >
-      <span className="hqmt-c hqmt-you">{cell('you')}</span>
-      <span className="hqmt-c hqmt-lead">{cell('lead')}</span>
-      <span className="hqmt-name">
-        <span className="hqmt-tt">{title}</span>
-        <span className="hqmt-proj" style={{ color: actions.colorOf(item) ?? undefined }}>
-          {actions.slugOf(item)}
-        </span>
-      </span>
-      {HQ_PLUS_METRO_STAGES.map((stage, index) => (
-        <span
-          key={stage}
-          className="hqmt-c hqmt-st"
-          data-reached={index <= reached ? 'true' : undefined}
-          data-at={index === reached ? 'true' : undefined}
-          data-first={index === 0 ? 'true' : undefined}
-        >
-          <i className="hqmt-dot" aria-hidden="true" />
-          {cell(stage)}
-        </span>
-      ))}
-      <span className="hqmt-state">
-        {cell('state')}
-        <span className="hqp-badge" data-tone={chip?.tone}>
-          {state}
-        </span>
-        <span className="hqmt-age">
-          {item.sortAt ? hqPlusShortAge(item.sortAt, actions.now) : ''}
-        </span>
-      </span>
-    </button>
+    <text x={184} y={box.y0 + 8} className="hqmt-ln" fill={tone}>
+      {clip(hqPlusMetroLineName(name), 70)}
+      <tspan className="hqmt-ln-proj">{`  · ${translate('auto.hqPlus.work.leadNotOpen', 'not open')}`}</tspan>
+    </text>
   )
 }
 
-function LineName({ run, actions }: { run: HqPlusWorkRun; actions: HqPlusWorkActions }) {
-  return run.hub ? (
-    <LeadTitle lead={run.hub} />
-  ) : (
-    <span className="hqmt-ln">
-      {(run.leadSession ? actions.nameOf(run.leadSession) : null) ??
-        translate('auto.hqPlus.work.closedLead', 'A closed chat')}
-    </span>
+function HubName({
+  hub,
+  box,
+  tone,
+  slug
+}: {
+  hub: HqChatItem
+  box: HqPlusMetroLineBox
+  tone: string
+  slug: string
+}): React.JSX.Element {
+  return (
+    <text x={184} y={box.y0 + 8} className="hqmt-ln" fill={tone}>
+      {clip(hqPlusMetroLineName(useHqChatTitle(hub)), 70)}
+      <tspan className="hqmt-ln-proj">{`  · ${slug}`}</tspan>
+    </text>
   )
-}
-
-function LeadTitle({ lead }: { lead: HqChatItem }): React.JSX.Element {
-  return <span className="hqmt-ln">{useHqChatTitle(lead)}</span>
 }
 
 function Line({
   run,
-  index,
+  box,
+  tone,
+  layer,
   actions
 }: {
   run: HqPlusWorkRun
-  index: number
+  box: HqPlusMetroLineBox
+  tone: string
+  layer: 'base' | 'top'
   actions: HqPlusWorkActions
 }): React.JSX.Element {
-  // Why the lead's own row is left out: the lead is the line's hub, drawn in the Lead column header.
-  // C3: `hub` is `lead`, or the open chat that took over from a closed lead.
+  const stations = metroStations(run)
   const hub = run.hub
-  const stations = hub ? run.rows.filter((row) => row.item.key !== hub.key) : run.rows
-  return (
-    <section className="hqmt-line" data-tone={hqPlusMetroLineTone(index)}>
-      <header className="hqmt-line-h">
-        <i className="hqmt-hub" aria-hidden="true" />
-        <LineName run={run} actions={actions} />
-        {hub ? null : (
-          <span className="hqw-faint">{translate('auto.hqPlus.work.leadNotOpen', 'not open')}</span>
-        )}
-        {hub ? (
-          <button
-            type="button"
-            className="hqp-pill hqmt-open-lead"
-            onClick={() => actions.onOpen(hub)}
-          >
-            {translate('auto.hqPlus.metro.openLead', 'Lead chat')}
-          </button>
+  const tasks = stations.map((row, index) => (
+    <HqPlusMetroTask
+      key={row.item.key}
+      row={row}
+      y={box.rows[index]}
+      trunk={box.trunk}
+      tone={tone}
+      layer={layer}
+      actions={actions}
+    />
+  ))
+  if (layer === 'base') {
+    return (
+      <g>
+        <LineName run={run} box={box} tone={tone} actions={actions} />
+        <path
+          d={`M92,${box.trunk} L${X.lead},${box.trunk}`}
+          fill="none"
+          stroke={tone}
+          strokeWidth={7}
+          strokeLinecap="round"
+        />
+        {stations.length === 0 ? (
+          <text x={X.lead + 24} y={box.trunk + 4} className="hqmt-who">
+            {translate('auto.hqPlus.metro.noStations', 'No chats on this line yet')}
+          </text>
         ) : null}
-      </header>
-      {stations.length === 0 ? (
-        <p className="hqmt-empty">
-          {translate('auto.hqPlus.metro.noStations', 'No chats on this line yet')}
-        </p>
-      ) : (
-        // C3: the lead's header is the trunk; each chat is a branch leaving it (the CSS draws the fork).
-        <div className="hqmt-branches">
-          {stations.map((row) => (
-            <StationRow key={row.item.key} row={row} actions={actions} />
-          ))}
-        </div>
-      )}
-    </section>
+        {tasks}
+      </g>
+    )
+  }
+  // The lead's stations: a dashed dot for the closed lead that handed over, a ring for the open one.
+  const closed = run.lead === null
+  // Tasks after the hub, so a ball held by the lead sits on its ring, as in the mock-up.
+  return (
+    <g>
+      {closed ? (
+        <circle
+          cx={hub ? X.lead - 24 : X.lead}
+          cy={box.trunk}
+          r={5.5}
+          fill="var(--hqp-bg)"
+          stroke="var(--hqp-faint)"
+          strokeWidth={2}
+          strokeDasharray="2 2"
+        />
+      ) : null}
+      {hub ? (
+        <g
+          {...pressable(translate('auto.hqPlus.metro.openLead', 'Lead chat'), () =>
+            actions.onOpen(hub)
+          )}
+        >
+          <circle
+            cx={X.lead}
+            cy={box.trunk}
+            r={11}
+            fill="var(--hqp-bg)"
+            stroke={tone}
+            strokeWidth={4}
+            className="hqmt-ring"
+            data-picked={actions.picked === hub.key ? 'true' : undefined}
+          />
+          <text x={X.lead} y={box.trunk + 28} textAnchor="middle" className="hqmt-who">
+            {translate('auto.hqPlus.metro.lead', 'Lead')}
+          </text>
+        </g>
+      ) : null}
+      {tasks}
+    </g>
   )
+}
+
+/** Why the lead's own row is left out: the lead is the line's hub. C3: `hub` is `lead` or its successor. */
+function metroStations(run: HqPlusWorkRun): HqPlusTreeRow[] {
+  const hub = run.hub
+  return hub ? run.rows.filter((row) => row.item.key !== hub.key) : run.rows
+}
+
+function MetroMap({
+  runs,
+  actions
+}: {
+  runs: HqPlusWorkRun[]
+  actions: HqPlusWorkActions
+}): React.JSX.Element {
+  const { lines, height } = hqPlusMetroLayout(runs.map((run) => metroStations(run).length))
+  const tones = runs.map((_, index) => `var(--hqp-${hqPlusMetroLineTone(index)})`)
+  const layer = (name: 'base' | 'top'): React.JSX.Element[] =>
+    runs.map((run, index) => (
+      <Line
+        key={run.key}
+        run={run}
+        box={lines[index]}
+        tone={tones[index]}
+        layer={name}
+        actions={actions}
+      />
+    ))
+  return (
+    <svg
+      className="hqmt-svg"
+      viewBox={`0 0 ${HQ_PLUS_METRO_W} ${height}`}
+      role="img"
+      aria-label={translate(
+        'auto.hqPlus.metro.mapLabel',
+        'Lines: leads, their chats and who has the ball'
+      )}
+    >
+      {COLUMNS.map(([key, id, fallback]) => (
+        <text key={key} x={X[key]} y={30} textAnchor="middle" className="hqmt-col">
+          {translate(id, fallback).toUpperCase()}
+        </text>
+      ))}
+      <text x={X.state} y={30} className="hqmt-col">
+        {translate('auto.hqPlus.metro.state', 'State').toUpperCase()}
+      </text>
+      {HQ_PLUS_METRO_STAGES.map((stage) => (
+        <line
+          key={stage}
+          x1={X[stage]}
+          x2={X[stage]}
+          y1={42}
+          y2={height - 10}
+          className="hqmt-grid"
+        />
+      ))}
+      <rect x={24} y={44} width={68} height={height - 56} rx={16} className="hqmt-term" />
+      <rect x={150} y={44} width={20} height={height - 56} rx={10} className="hqmt-router" />
+      {layer('base')}
+      {layer('top')}
+      <text x={X.you} y={66} textAnchor="middle" className="hqmt-you">
+        {translate('auto.hqPlus.metro.you', 'You')}
+      </text>
+    </svg>
+  )
+}
+
+function Dot({ kind }: { kind: string }): React.JSX.Element {
+  return <i className="hqmt-lg" data-kind={kind} aria-hidden="true" />
 }
 
 export function HqPlusMetro({
@@ -212,45 +267,44 @@ export function HqPlusMetro({
           </div>
         </section>
       ) : null}
-      <div className="hqmt-legend">
-        <span>
-          <Ball mine late={false} />
-          {translate('auto.hqPlus.metro.legendYou', 'your move')}
-        </span>
-        <span>
-          <Ball mine={false} late={false} />
-          {translate('auto.hqPlus.metro.legendBall', 'who moves next')}
-        </span>
-        <span>
-          <Ball mine={false} late />
-          {translate('auto.hqPlus.metro.legendLate', 'waiting over 30 min')}
-        </span>
-      </div>
-      {model.runs.length === 0 ? (
-        <p className="hqp-empty hqp-quiet">
-          {translate(
-            'auto.hqPlus.work.empty',
-            'No chat has started others yet. A lead chat and its workers show here.'
-          )}
-        </p>
-      ) : (
-        <div className="hqmt-map">
-          <div className="hqmt-row hqmt-hd" aria-hidden="true">
-            <span className="hqmt-c">{translate('auto.hqPlus.metro.you', 'You')}</span>
-            <span className="hqmt-c">{translate('auto.hqPlus.metro.lead', 'Lead')}</span>
-            <span>{translate('auto.hqPlus.work.col.chat', 'Chat')}</span>
-            {HQ_PLUS_METRO_STAGES.map((stage) => (
-              <span key={stage} className="hqmt-c">
-                {stageLabel(stage)}
-              </span>
-            ))}
-            <span>{translate('auto.hqPlus.work.col.status', 'Status')}</span>
-          </div>
-          {model.runs.map((run, index) => (
-            <Line key={run.key} run={run} index={index} actions={actions} />
-          ))}
+      <section className="hqmt-mapbox">
+        <div className="hqmt-legend">
+          <span>
+            <Dot kind="you" />
+            {translate('auto.hqPlus.metro.legendYou', 'your move')}
+          </span>
+          <span>
+            <Dot kind="lead" />
+            {translate('auto.hqPlus.metro.legendLead', 'lead’s move')}
+          </span>
+          <span>
+            <Dot kind="chat" />
+            {translate('auto.hqPlus.metro.legendChat', 'chat works on its own')}
+          </span>
+          <span>
+            <Dot kind="person" />
+            {translate('auto.hqPlus.metro.legendPerson', 'waiting on a person')}
+          </span>
+          <span>
+            <Dot kind="late" />
+            {translate('auto.hqPlus.metro.legendLate', 'waiting over 30 min')}
+          </span>
+          <span>
+            <Dot kind="closed" />
+            {translate('auto.hqPlus.metro.legendClosed', 'chat closed')}
+          </span>
         </div>
-      )}
+        {model.runs.length === 0 ? (
+          <p className="hqp-empty hqp-quiet">
+            {translate(
+              'auto.hqPlus.work.empty',
+              'No chat has started others yet. A lead chat and its workers show here.'
+            )}
+          </p>
+        ) : (
+          <MetroMap runs={model.runs} actions={actions} />
+        )}
+      </section>
     </div>
   )
 }
