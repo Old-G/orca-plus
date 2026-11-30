@@ -29,7 +29,7 @@ export const SLACK_READER_SCOPES = [
   // Custom build (hq-slack-mentions): search.messages finds the messages that @mention the owner.
   'search:read',
   // Custom build (router feedback R5a): the owner's ✅ on a message whose 👾 task is done, and the
-  // «Сделано … Спасибо!» reply he approved, posted as him.
+  // «Сделано: …» reply he approved, posted as him.
   'reactions:write',
   'chat:write'
 ] as const
