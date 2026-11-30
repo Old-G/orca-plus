@@ -211,7 +211,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
   it('a NEEDS DECISION sent after DONE closing words keeps the chat open', async () => {
     doneRows = new Set(['rowdone'])
     db.recordJournal([
-      journal({ sessionId: 'rowdone', body: 'DONE · T6', at: T0 - 8 * MIN }),
+      journal({ sessionId: 'rowdone', body: 'DONE · T6', at: T0 - 6.5 * MIN }),
       journal({
         sessionId: 'rowdone',
         kind: HQ_JOURNAL_KIND.chatMessage,
