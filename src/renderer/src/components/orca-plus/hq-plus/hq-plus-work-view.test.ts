@@ -194,6 +194,62 @@ describe('HQ+ «Work» last report', () => {
     expect(view.runs[0].key.startsWith('closed:')).toBe(false)
   })
 
+  // C3 (30.11): a lead handed over by launching its successor — the successor is started by a closed
+  // chat, so its block is named by that closed chat, yet the open successor is the block's head.
+  it('heads a closed-started block with the open lead that has workers under it', () => {
+    const view = hqPlusWorkView({
+      tree: hqPlusChatTree(
+        [
+          chat('lead-9', 'working', 10),
+          chat('c1', 'working', 9),
+          chat('c2', 'working', 8),
+          chat('b3', 'done', 3)
+        ],
+        links([
+          ['lead-9', 'lead-8'],
+          ['c1', 'lead-9'],
+          ['c2', 'lead-9'],
+          ['b3', 'lead-9']
+        ])
+      ),
+      links: null,
+      sessions: [],
+      since: 0
+    })
+    expect(view.runs).toHaveLength(1)
+    const [run] = view.runs
+    expect(run.lead).toBeNull()
+    expect(run.hub?.key).toBe('lead-9')
+    expect(run.rows.map((row) => row.item.key).sort()).toEqual(['b3', 'c1', 'c2', 'lead-9'])
+  })
+
+  it('has no hub when the closed lead only left chats with no team of their own', () => {
+    const view = hqPlusWorkView({
+      tree: hqPlusChatTree(
+        [chat('a', 'working', 2), chat('b', 'working', 1)],
+        links([
+          ['a', 'gone'],
+          ['b', 'gone']
+        ])
+      ),
+      links: null,
+      sessions: [],
+      since: 0
+    })
+    expect(view.runs[0].hub).toBeNull()
+  })
+
+  it('takes the open lead as its own hub', () => {
+    const view = hqPlusWorkView({
+      tree: hqPlusChatTree([chat('l', 'working', 2), chat('w', 'working', 1)], links([['w', 'l']])),
+      links: null,
+      sessions: [],
+      since: 0
+    })
+    expect(view.runs[0].hub?.key).toBe('l')
+    expect(view.runs[0].hub).toBe(view.runs[0].lead)
+  })
+
   it('takes the first line with words, without markdown marks', () => {
     expect(hqPlusFirstLine('\n\n## **Done**: merged\nmore')).toBe('Done: merged')
     expect(hqPlusFirstLine('- `fix` shipped')).toBe('fix shipped')
