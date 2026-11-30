@@ -137,6 +137,85 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(ids({ ...base, onRow, sessions })).toEqual([])
   })
 
+  // C4 30.11, case 1: the turn ended with «DONE ·» to the Lead; the row still says «in work».
+  it('closes a chat whose last report is DONE even when its row is not DONE yet (C4)', () => {
+    const sessions = [chat('reported', { lastActivityAt: T0 - 2 * MIN }), chat('row')]
+    const reportStatus = (id: string) => (id === 'reported' ? ('done' as const) : null)
+    const onRow = new Set(['reported', 'row'])
+    expect(ids({ ...base, onRow, reportStatus, sessions })).toEqual(['reported:done'])
+    // a chat the owner opened himself, or mid-turn, stays
+    expect(ids({ ...base, onRow, reportStatus, launch: () => null, sessions })).toEqual([])
+    expect(
+      ids({
+        ...base,
+        onRow,
+        reportStatus,
+        sessions: [chat('reported', { midTurn: true, state: 'working' })]
+      })
+    ).toEqual([])
+  })
+
+  // C4, case 2: the Lead marks the row DONE after the turn; the next sweep closes the quiet chat.
+  it('closes a quiet chat once its row turns DONE later (C4)', () => {
+    const sessions = [chat('late', { lastActivityAt: T0 - 40 * MIN })]
+    const onRow = new Set(['late'])
+    expect(ids({ ...base, onRow, sessions })).toEqual([])
+    expect(ids({ ...base, onRow, doneRow: new Set(['late']), sessions })).toEqual(['late:done'])
+  })
+
+  it('keeps a NEEDS DECISION / BLOCKED chat and a chat without a Lead open (C4)', () => {
+    const sessions = [chat('asks'), chat('mine')]
+    const reportStatus = (id: string) => (id === 'asks' ? ('waiting' as const) : ('done' as const))
+    const launch = (id: string) => (id === 'mine' ? null : { by: 'claude_lead', at: T0 - 4 * HOUR })
+    const doneRow = new Set(['asks', 'mine'])
+    expect(ids({ ...base, doneRow, reportStatus, launch, sessions })).toEqual([])
+    // quiet 2 h used to close a chat waiting on the owner; it does not now
+    expect(ids({ ...base, reportStatus, launch, sessions: [chat('asks')] })).toEqual([])
+  })
+
+  // C4, case 3: chat 2 was launched by chat 1 and holds the row; chat 1 closes at once, no report asked.
+  it('closes the earlier chat of a chain once the next one holds the row (C4)', () => {
+    const sessions = [
+      chat('chat1', { lastActivityAt: T0 - 3 * MIN }),
+      chat('chat2', { lastActivityAt: T0 - 1 * MIN, state: 'working', midTurn: true }),
+      chat('sub', { role: 'sublead', lastActivityAt: T0 - 5 * MIN }),
+      chat('boss', { role: 'lead' })
+    ]
+    const launch = (id: string) =>
+      id === 'chat2'
+        ? { by: 'chat1', at: T0 - 5 * MIN }
+        : id === 'worker-of-sub'
+          ? { by: 'sub', at: T0 - 5 * MIN }
+          : id === 'chat1' || id === 'sub'
+            ? { by: 'boss', at: T0 - 4 * HOUR }
+            : null
+    const onRow = new Set(['chat2', 'worker-of-sub', 'boss'])
+    expect(ids({ ...base, onRow, launch, hasReport: () => false, sessions })).toEqual([
+      'chat1:parked'
+    ])
+    // chat 1 whose last report waits for the owner stays too
+    expect(
+      ids({
+        ...base,
+        onRow,
+        launch,
+        hasReport: () => false,
+        reportStatus: (id) => (id === 'chat1' ? 'waiting' : null),
+        sessions
+      })
+    ).toEqual([])
+    // chat 1 itself holding a row of its own stays
+    expect(
+      ids({
+        ...base,
+        onRow: new Set([...onRow, 'chat1']),
+        launch,
+        hasReport: () => false,
+        sessions
+      })
+    ).toEqual([])
+  })
+
   it('closes nothing when the plan rows are not known, and at most five a sweep', () => {
     const many = Array.from({ length: 8 }, (_, i) => chat(`c${i}`))
     expect(ids({ ...base, onRow: null, sessions: many })).toEqual([])
