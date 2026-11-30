@@ -193,7 +193,7 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       (r) =>
         hqSendForwardLine(r) +
         (r.heldUntil !== undefined
-          ? `Held for the Lead on ${r.entry.address}: it goes with the others by ${clockOf(r.heldUntil)}, or later if the Lead is still in a turn; a NEEDS DECISION or BLOCKED goes at once.  ${r.entry.id}`
+          ? `Held for the Lead on ${r.entry.address}: it goes by ${clockOf(r.heldUntil)}, or when the Lead's turn ends if it is in one; a NEEDS DECISION or BLOCKED goes at once. Closing this chat does not lose it.  ${r.entry.id}`
           : r.reopened
             ? `Brought the closed chat back and handed it the message.  ${r.entry.id}`
             : `Handed the message to the chat on ${r.entry.address}.  ${r.entry.id}`)
