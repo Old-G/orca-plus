@@ -236,7 +236,11 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
         ? new Set(request.chats.map((ref) => locate(ref, live).key))
         : null
       const { moved, kept } = sort(from, to, asked, live)
-      const whole = asked === null
+      // Why (C2, bug 4): `--chats` naming every chat the old Lead would hand over is the whole team too —
+      // the old Lead's tab closes and the plans move, as without `--chats`.
+      const whole =
+        asked === null ||
+        (from !== null && sort(from, to, null, live).moved.every((chat) => asked.has(chat.key)))
       const only = !whole && request.plans?.length ? request.plans : null
       const at = deps.now()
       // Why whole team only: with --chats part of the team stays with the old Lead, which keeps working.
