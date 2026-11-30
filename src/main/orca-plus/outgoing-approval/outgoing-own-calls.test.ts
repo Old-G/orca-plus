@@ -59,6 +59,33 @@ describe('runOwnCall: the owner approved an own card', () => {
     })
   })
 
+  // Custom build (slack-owner-post, owner 30.11): the footer goes small and grey under the text.
+  it('posts the footer in a context block under the text', async () => {
+    const db = new PulseDb(':memory:')
+    open.push(db)
+    const held = holdOwnCall(
+      { db: () => db },
+      {
+        ...thanks,
+        toolInput: { channel_id: 'C0ACME0001', message: 'Спасибо!', thread_ts: '1792591322.829169' },
+        fingerprint: 'own:router-thanks:C0ACME0001:1'
+      }
+    )!
+    db.decideDraft(held.id, 'approved')
+    const post = vi.fn(async () => 'done' as const)
+    await runOwnCall(db, db.getDraft(held.id)!, { footer: '↳ via Claude · ref abc123' }, post, vi.fn())
+    expect(post).toHaveBeenCalledWith({
+      channel: 'C0ACME0001',
+      threadTs: '1792591322.829169',
+      text: 'Спасибо!',
+      replyBroadcast: false,
+      blocks: [
+        { type: 'markdown', text: 'Спасибо!' },
+        { type: 'context', elements: [{ type: 'mrkdwn', text: '↳ via Claude · ref abc123' }] }
+      ]
+    })
+  })
+
   it('marks a card of an unknown call failed and posts nothing', async () => {
     const { db, draft } = approved()
     const post = vi.fn(async () => 'done' as const)
