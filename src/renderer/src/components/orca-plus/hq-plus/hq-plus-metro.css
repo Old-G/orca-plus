@@ -182,8 +182,20 @@
   box-shadow: 0 0 0 2px var(--hqp-bg);
 }
 .hqmt-c > .hqmt-ball {
+  /* C3: a ring right on the station dot, so it never sits above or over a neighbour. */
   position: absolute;
-  top: calc(50% - 15px);
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: 3px solid var(--hqp-ice);
+  box-shadow: none;
+}
+.hqmt-c > .hqmt-ball[data-you='true'] {
+  background: transparent;
+  border-color: var(--hqp-amber);
 }
 .hqmt-you > .hqmt-ball,
 .hqmt-lead > .hqmt-ball {
@@ -193,6 +205,9 @@
 }
 .hqmt-ball[data-you='true'] {
   background: var(--hqp-amber);
+}
+.hqmt-c > .hqmt-ball[data-late='true'] {
+  border-color: var(--hqp-red);
 }
 .hqmt-ball[data-late='true'] {
   box-shadow:
@@ -223,4 +238,33 @@
   50% {
     opacity: 0.45;
   }
+}
+
+/* C3 (owner 30.11): one trunk from the lead's hub, a branch to each chat — the fork of a metro map, not
+   parallel lines. The hub's centre is 59px in (52px header padding + half its 14px). */
+.hqmt-branches {
+  display: flex;
+  flex-direction: column;
+}
+.hqmt-branches > .hqmt-row {
+  position: relative;
+}
+.hqmt-branches > .hqmt-row::before,
+.hqmt-branches > .hqmt-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 57px;
+  pointer-events: none;
+  border-left: 3px solid var(--hqmt-tone);
+}
+.hqmt-branches > .hqmt-row::before {
+  top: 0;
+  bottom: 50%;
+  width: 36px;
+  border-bottom: 3px solid var(--hqmt-tone);
+  border-bottom-left-radius: 10px;
+}
+.hqmt-branches > .hqmt-row:not(:last-child)::after {
+  top: 50%;
+  bottom: 0;
 }
