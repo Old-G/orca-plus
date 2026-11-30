@@ -1,0 +1,64 @@
+// Custom build (hq-chain-parent, C5 30.11): the Lead's one line about a chat that closed without a report.
+import { HQ_JOURNAL_KIND, type HqJournalEntry } from '../../shared/hq-journal'
+import type { HqLiveSession } from '../../shared/hq-sessions'
+import { hqReportStatus, hqSentReport, type HqReportStatus } from './hq-report-status'
+import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
+
+// Why: a finished turn's report reaches the journal within a couple of minutes of its end.
+const REPORT_FRESH_MS = 2 * 60_000
+
+/**
+ * What a chat's last turn says to its Lead, for the cleanup: its own report's first line, else the DONE /
+ * NEEDS DECISION it sent the Lead (C5). A report older than the chat's last turn is not its status now (a
+ * follow-up reopened it). The chats' sent messages are read lazily, once per sweep.
+ */
+export function hqCleanupReportStatus(
+  deps: Pick<HqSessionsDeps, 'pulse'>,
+  journal: HqSessionJournal,
+  live: readonly HqLiveSession[]
+): (sessionId: string) => HqReportStatus | null {
+  let sent: HqJournalEntry[] | null = null
+  const sentRows = (): HqJournalEntry[] =>
+    (sent ??= deps.pulse.list({
+      kind: HQ_JOURNAL_KIND.chatMessage,
+      source: 'chat-send',
+      limit: 300
+    }))
+  return (sessionId) => {
+    const chat = live.find((session) => session.sessionId === sessionId)
+    if (!chat) {
+      return null
+    }
+    const since = chat.lastActivityAt - REPORT_FRESH_MS
+    const report = journal.lastReport(sessionId)
+    const own = report && report.at >= since ? hqReportStatus(report.body) : null
+    const sentReport = hqSentReport(sentRows(), chat.address, since)
+    // Why the newer wins: closing words «DONE …» then a NEEDS DECISION sent to the Lead is a chat that waits.
+    return sentReport && (!own || !report || sentReport.at >= report.at) ? sentReport.status : own
+  }
+}
+
+/** Custom build (hq-chain-parent, C5): a chat whose row went DONE without a report to its Lead closed; the
+ *  Lead gets one line with the row's last «Ход» line, so it does not wait for a report that is not coming. */
+export async function tellLeadNoReport(
+  deps: HqSessionsDeps,
+  sessionId: string,
+  label: string
+): Promise<void> {
+  try {
+    const leadId = deps.launchOf?.(sessionId)?.by
+    const lead = leadId ? deps.pulse.getSession(leadId) : null
+    if (!lead?.address) {
+      return
+    }
+    const note = (await deps.doneRowNote?.(sessionId).catch(() => null)) ?? label
+    await deps.send(deps.dispatcherCaller(), {
+      address: lead.address,
+      text: `${note.split(':')[0]} закончен без отчёта: ${note.includes(':') ? note.slice(note.indexOf(':') + 1).trim() : 'в «Ход» итога нет'}. Вкладка чата закрыта, History хранит.`
+    })
+  } catch (error) {
+    deps.log(
+      `sweep: ${label} closed, the Lead was not told: ${error instanceof Error ? error.message : String(error)}`
+    )
+  }
+}
