@@ -34,6 +34,7 @@ const model: HqPlusWorkModel = {
       key: 'run',
       lead: null,
       leadSession: 'lead',
+      hub: lead,
       rows: ['a', 'b'].map((key) => ({ item: chat(key), depth: 0, children: 0 })),
       counts: { chats: 2, projects: 1, working: 0, needsYou: 0 }
     }
