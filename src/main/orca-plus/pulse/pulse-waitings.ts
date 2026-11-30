@@ -109,7 +109,7 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
         waiting.agentSessionId,
         waiting.paneKey,
         waiting.worktreeId,
-        waiting.nextAction,
+        waiting.nextAction ?? null,
         waiting.wake ? 1 : null
       )
     // Custom build (hq-request-ledger): what was sent, where and what it waits for.
