@@ -3,6 +3,7 @@
 // sweep keeps it, and the main process runs it on his Approve.
 import { classifyOutgoingToolCall } from '../../../shared/outgoing-approval/outgoing-action-classifier'
 import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
+import { slackOwnerPostPlan } from '../../../shared/outgoing-approval/outgoing-slack-owner-post'
 import type { PulseDraft } from '../../../shared/pulse-types'
 import { slackOwnerPost } from '../../slack/slack-owner-actions'
 import { logHqRouterSlackOwner } from '../../hq-today/hq-router-log'
@@ -107,7 +108,14 @@ export async function runOwnCall(
   const text = typeof input.message === 'string' ? input.message : decided.body
   const channel = typeof input.channel_id === 'string' ? input.channel_id : ''
   const threadTs = typeof input.thread_ts === 'string' ? input.thread_ts : null
-  const result = channel ? await post({ channel, threadTs, text }) : 'failed'
+  // Custom build (slack-owner-post, owner 30.11): the footer small and grey under the text, as for an
+  // agent's message; a text Slack's markdown block cannot hold keeps the footer in the text.
+  const plan = slackOwnerPostPlan(call, decided.body, release.footer ?? null, threadTs)
+  const result = plan
+    ? await post(plan)
+    : channel
+      ? await post({ channel, threadTs, text })
+      : 'failed'
   // R5d: the router's thanks is an own call; its outcome (missing-scope too) goes to hq-router.log.
   log('post', result, { channel, ts: threadTs, id: decided.id })
   if (result !== 'done') {
