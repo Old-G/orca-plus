@@ -5,7 +5,7 @@ import { closeHqNativeChat } from '../ipc/claude-handoff'
 import { hqReadPlanLeadRefs } from '../hq-journal/hq-lead-plan-line'
 import { getHqLeadReassign } from '../hq-journal/hq-lead-reassign'
 import { hqOnPlanRowNow } from '../hq-journal/hq-lead-reassign-quiet'
-import { hqReadDoneRowChats } from './hq-done-rows'
+import { hqReadDoneRowChats, hqReadDoneRowNote } from './hq-done-rows'
 import type { HqSessionsDeps } from './hq-session-journal'
 
 export function hqLeadHandoverDeps(
@@ -20,6 +20,7 @@ export function hqLeadHandoverDeps(
   | 'launchOf'
   | 'planRowChats'
   | 'doneRowChats'
+  | 'doneRowNote'
 > {
   const launchLink = (sessionId: string) =>
     runtime
@@ -70,10 +71,25 @@ export function hqLeadHandoverDeps(
         runtime.pulseLiveSessionOf(sessionId)
       )
     },
+    doneRowNote: async (sessionId) => {
+      const hq = hqPath()
+      if (!hq) {
+        return null
+      }
+      return hqReadDoneRowNote(
+        hq,
+        runtime.pulseChats().taskLocks(),
+        (id) => runtime.pulseLiveSessionOf(id),
+        sessionId
+      )
+    },
     reassignLead: async (from, to, chats, quietOldLead) => {
       const reassign = getHqLeadReassign()
       if (!reassign) {
-        return { ok: false, error: 'Lead handover is not available on this host.' }
+        return {
+          ok: false,
+          error: 'Lead handover is not available on this host.'
+        }
       }
       try {
         // Why keepOld: the sweep closes the old Lead itself, after its grace (T4).
@@ -88,7 +104,10 @@ export function hqLeadHandoverDeps(
         )
         return { ok: true, moved: result.moved.length }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error)
+        }
       }
     },
     closeChat: async (sessionId, worktreeId) => {
