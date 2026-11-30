@@ -1,7 +1,7 @@
 // Custom build (pulse): orca-plus-pulse.db — one entry point over the record modules, for the
 // RPC, the CLI and the HQ mirror to share.
 /* eslint-disable max-lines -- Why: one entry point over every pulse record module, one line per method; split when it next grows */
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type {
   PulseApprovalOutcome,
   PulseDecisionInput,
@@ -98,7 +98,16 @@ import {
 
 export const PULSE_DB_FILE = 'orca-plus-pulse.db'
 
-export function pulseDbPath(userDataPath: string): string {
+// Why (C2 bug 8): a dev copy (`pnpm dev` always sets ORCA_DEV_USER_DATA_PATH) must never open the installed
+// Orca+'s database — its waitings, journal and cards are the owner's real ones.
+const INSTALLED_PROFILE_DIR = 'orca-plus'
+
+export function pulseDbPath(userDataPath: string, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.ORCA_DEV_USER_DATA_PATH && basename(resolve(userDataPath)) === INSTALLED_PROFILE_DIR) {
+    throw new Error(
+      `A dev build must not open the installed Orca+ pulse database (${userDataPath}); give it its own profile with ORCA_DEV_USER_DATA_PATH.`
+    )
+  }
   return join(userDataPath, PULSE_DB_FILE)
 }
 
