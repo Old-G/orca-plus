@@ -57,7 +57,12 @@ function ancestorsOf(core: PulseCore, sessionId: string): Set<string> {
 /** Records that `parentSessionId` started or handed work to `sessionId`; false when nothing was written. */
 export function linkChat(
   core: PulseCore,
-  input: { sessionId: string; parentSessionId: string; via: HqChatLinkVia; at: number }
+  input: {
+    sessionId: string
+    parentSessionId: string
+    via: HqChatLinkVia
+    at: number
+  }
 ): boolean {
   const { sessionId, parentSessionId } = input
   if (!sessionId || !parentSessionId || sessionId === parentSessionId) {
@@ -105,14 +110,58 @@ export function listChatLinks(core: PulseCore): HqChatLinksResult {
       sessionId: String(row.session_id),
       fromSessionId: String(row.parent_session_id)
     }))
-  return { links: withLeadMoves(core, [...links, ...sentBefore(core, links)]), continues }
+  return {
+    links: withLeadMoves(core, [...links, ...sentBefore(core, links)]),
+    continues
+  }
 }
 
 /** Custom build (hq-sweep-main-stall, P2 28.11): the launch links of `listChatLinks`, in its order,
  *  without the journal scan behind its `send` links (1.6 s on a cold 480 MB file) — those are never
  *  `launch`, and a Lead move keeps `launch` only from the stored links it replaces. */
 export function listChatLaunchLinks(core: PulseCore): HqChatLink[] {
-  return withLeadMoves(core, storedLinks(core)).filter((link) => link.via === 'launch')
+  const launches = withLeadMoves(core, storedLinks(core)).filter((link) => link.via === 'launch')
+  return [...launches, ...inheritedLaunches(core, launches)]
+}
+
+/** Custom build (hq-chain-parent, C5 30.11): a chat that continues another (a handoff, a context
+ *  ceiling) has no launch link of its own — only `sessions.parent_session_id`. T6's chat 2 had none, so
+ *  the cleanup took it for a chat the owner opened and left its tab open. It is launched by whoever
+ *  launched the chain's first chat that has a launch link, at that time; a link of its own wins. */
+function inheritedLaunches(core: PulseCore, launches: readonly HqChatLink[]): HqChatLink[] {
+  const launchOf = new Map<string, HqChatLink>()
+  for (const link of launches) {
+    if (!launchOf.has(link.sessionId)) {
+      launchOf.set(link.sessionId, link)
+    }
+  }
+  const upOf = new Map<string, string>()
+  for (const row of core.db
+    .prepare(
+      'SELECT session_id, parent_session_id FROM sessions WHERE parent_session_id IS NOT NULL ' +
+        'ORDER BY last_activity_at DESC LIMIT ?'
+    )
+    .all(MAX_ROWS)) {
+    upOf.set(String(row.session_id), String(row.parent_session_id))
+  }
+  const out: HqChatLink[] = []
+  for (const sessionId of upOf.keys()) {
+    if (launchOf.has(sessionId)) {
+      continue
+    }
+    const seen = new Set([sessionId])
+    let current = upOf.get(sessionId)
+    for (let hop = 0; current && !seen.has(current) && hop < MAX_HOPS; hop += 1) {
+      seen.add(current)
+      const found = launchOf.get(current)
+      if (found) {
+        out.push({ ...found, sessionId })
+        break
+      }
+      current = upOf.get(current)
+    }
+  }
+  return out
 }
 
 // Why: the journal's `orca chat send` rows name the sending chat's thread in their title — written by
@@ -158,7 +207,12 @@ function sentBefore(core: PulseCore, known: readonly HqChatLink[]): HqChatLink[]
       continue
     }
     parentOf.set(child, parent)
-    out.push({ sessionId: child, parentSessionId: parent, via: 'send', at: Number(row.at) })
+    out.push({
+      sessionId: child,
+      parentSessionId: parent,
+      via: 'send',
+      at: Number(row.at)
+    })
   }
   return out
 }

@@ -1480,6 +1480,7 @@ export function HqPlusScreen(): React.JSX.Element {
               )}
               onPick={(item) => showChat(item.key)}
               nav={chatNav}
+              closer={closerOf(chatItem)}
             />
           ) : tab === 'session' && chatKey ? (
             <p className="hqp-empty">

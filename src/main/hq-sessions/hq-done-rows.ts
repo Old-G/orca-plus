@@ -65,3 +65,43 @@ export async function hqReadDoneRowChats(
   }
   return hqDoneRowChats(locks, (plan) => texts.get(plan) ?? null, liveSessionOf)
 }
+
+/** Custom build (hq-chain-parent, C5): the last bullet under «Ход» of a plan row's file. */
+export function hqLastTurnLine(fileText: string): string | null {
+  const after = fileText.split(/^## Ход\s*$/m)[1]
+  if (after === undefined) {
+    return null
+  }
+  const bullets = after
+    .split(/^## /m)[0]
+    .split('\n')
+    .filter((line) => /^\s*[-*] \S/.test(line))
+  const last = bullets
+    .at(-1)
+    ?.replace(/^\s*[-*]\s+/, '')
+    .trim()
+  return last ? last.slice(0, 300) : null
+}
+
+/**
+ * What a DONE-row chat that sent its Lead no report leaves in its row file: «T6: <last Ход line>». Null when
+ * the chat holds no row, or the plan is not a safe name.
+ */
+export async function hqReadDoneRowNote(
+  hqPath: string,
+  locks: readonly HqHeldRow[],
+  liveSessionOf: (sessionId: string) => string,
+  sessionId: string
+): Promise<string | null> {
+  const lock = locks.find(
+    (held) => liveSessionOf(held.sessionId) === sessionId && SAFE_PLAN.test(held.plan)
+  )
+  if (!lock || !/^[A-Za-z0-9._-]{1,40}$/.test(lock.row)) {
+    return null
+  }
+  const text = await readFile(join(hqPath, 'runs', lock.plan, `${lock.row}.md`), 'utf8').catch(
+    () => null
+  )
+  const line = text ? hqLastTurnLine(text) : null
+  return line ? `${lock.row}: ${line}` : lock.row
+}
