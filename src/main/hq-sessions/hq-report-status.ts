@@ -17,3 +17,22 @@ export function hqReportStatus(body: string | null | undefined): HqReportStatus 
   }
   return DONE.test(first.trim()) ? 'done' : null
 }
+
+/**
+ * Custom build (hq-chain-parent, C5): what the chat's own `orca chat send` to its Lead says. The Stop hook's
+ * report is the chat's closing words to the owner («T6 влит …»), not the DONE it sent the Lead — T6's chat 2
+ * sent DONE and was still taken for unreported. `rows` are the journal's chat-send rows, newest first;
+ * a row counts when it is from `address` (its title opens «From <address>: ») and not older than `since`.
+ */
+export function hqSentReportStatus(
+  rows: readonly { title: string; body: string | null; at: number }[],
+  address: string | null,
+  since: number
+): HqReportStatus | null {
+  if (!address) {
+    return null
+  }
+  const prefix = `From ${address}: `
+  const row = rows.find((entry) => entry.at >= since && entry.title.startsWith(prefix))
+  return row ? hqReportStatus(row.body ?? row.title.slice(prefix.length)) : null
+}
