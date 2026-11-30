@@ -4,13 +4,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HqSessionsResult } from '../../../../../shared/hq-sessions'
 import { isHqChatLinksResult, type HqChatLinksResult } from '../../../../../shared/hq-chat-links'
-import type { PulseEntity, PulsePerson, PulseWaiting } from '../../../../../shared/pulse-types'
-import {
-  pulseBellChangeTouches,
-  readPulseBellChange,
-  type PulseBellChange
-} from '../../../../../shared/pulse-bell-change'
+import type { PulsePerson, PulseWaiting } from '../../../../../shared/pulse-types'
+import { readPulseBellChange } from '../../../../../shared/pulse-bell-change'
 import type { HqFeedDeltaCopy } from '../../../../../shared/hq-feed-delta'
+import {
+  ALL_READS,
+  hqPlusReadWait,
+  hqPlusReadsFor,
+  hqPlusSameAs,
+  type HqPlusRead
+} from './hq-plus-data-reads'
 import { readHqPlusFeed, type HqPlusFeedRead } from './hq-plus-feed-read'
 import {
   HQ_PLUS_FEED_WINDOW_MS,
@@ -30,42 +33,8 @@ import {
 } from '../../../../../shared/hq-plus-rpc-readers'
 
 const RELOAD_MS = 20_000
-
-/** Custom build (p1c-feed-delta): the screen's reads, each reread only on a write that may change it. */
-export type HqPlusRead =
-  | 'feed'
-  | 'waits'
-  | 'people'
-  | 'sessions'
-  | 'stats'
-  | 'upcoming'
-  | 'chatLinks'
-
-const ACTIVITY: readonly PulseEntity[] = ['journal', 'inbox', 'conversation', 'waiting']
-// Why: null — no pulse write changes it (the automations); the 20 s timer rereads it.
-const READ_ENTITIES: Record<HqPlusRead, readonly PulseEntity[] | null> = {
-  feed: ACTIVITY,
-  waits: ['waiting'],
-  people: ['person', 'waiting'],
-  sessions: ACTIVITY,
-  stats: ACTIVITY,
-  upcoming: null,
-  chatLinks: ACTIVITY
-}
-const ALL_READS = Object.keys(READ_ENTITIES) as HqPlusRead[]
 /** A read this pass left alone. */
 const SKIPPED = Symbol('skipped')
-
-/** Which reads a bell change may concern; no change (the timer, a button) — all of them. */
-export function hqPlusReadsFor(change?: PulseBellChange | null): HqPlusRead[] {
-  if (!change || !change.entities) {
-    return ALL_READS
-  }
-  return ALL_READS.filter((read) => {
-    const wanted = READ_ENTITIES[read]
-    return wanted !== null && pulseBellChangeTouches(change, wanted)
-  })
-}
 
 export type HqPlusData = {
   feed: HqFeedResult | null
@@ -78,27 +47,6 @@ export type HqPlusData = {
   chatLinks: HqChatLinksResult | null
   error: string | null
   reload: () => void
-}
-
-/**
- * Custom build (hq-plus-feed-trim, owner 13.11): the same answer again sets nothing, so the screen does
- * not redraw a week of rows on every pulse write. `skip` names fields that change on every call.
- */
-export function hqPlusSameAs(
-  last: { current: Map<string, string> },
-  key: string,
-  value: unknown,
-  skip?: string
-): boolean {
-  const text = JSON.stringify(
-    value,
-    skip ? (field, inner) => (field === skip ? undefined : inner) : undefined
-  )
-  if (last.current.get(key) === text) {
-    return true
-  }
-  last.current.set(key, text)
-  return false
 }
 
 async function call(method: string, params?: Record<string, unknown>): Promise<unknown> {
@@ -126,13 +74,41 @@ export function useHqPlusData(): HqPlusData {
   const pending = useRef(new Set<HqPlusRead>())
   const failed = useRef(new Set<HqPlusRead>())
   const feedCopy = useRef<HqFeedDeltaCopy | null>(null)
-  const drainRef = useRef<() => void>(() => {})
+  const drainRef = useRef<(atOnce?: boolean) => void>(() => {})
+  const lastStart = useRef(0)
+  const gapTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const drain = useCallback(() => {
-    if (running.current || pending.current.size === 0) {
+  // Why: a button pressed during a read still reads at once after it, not after the gap.
+  const urgent = useRef(false)
+
+  const drain = useCallback((atOnce?: boolean) => {
+    if (running.current) {
+      urgent.current ||= atOnce === true
       return
     }
+    if (pending.current.size === 0) {
+      return
+    }
+    // Why (c6b-hq-read-gap): a hidden window reads nothing; it catches up when shown again.
+    if (!atOnce && typeof document !== 'undefined' && document.hidden) {
+      return
+    }
+    const wait = atOnce ? 0 : hqPlusReadWait(lastStart.current, Date.now())
+    if (wait > 0) {
+      gapTimer.current ??= setTimeout(() => {
+        gapTimer.current = null
+        if (alive.current) {
+          drainRef.current()
+        }
+      }, wait)
+      return
+    }
+    if (gapTimer.current) {
+      clearTimeout(gapTimer.current)
+      gapTimer.current = null
+    }
     running.current = true
+    lastStart.current = Date.now()
     const reads = new Set(pending.current)
     pending.current.clear()
     const skip = Promise.resolve(SKIPPED)
@@ -236,40 +212,66 @@ export function useHqPlusData(): HqPlusData {
         running.current = false
         // Why: what was asked for during the read runs once after it.
         if (alive.current) {
-          drainRef.current()
+          const next = urgent.current
+          urgent.current = false
+          drainRef.current(next)
         }
       })
   }, [])
   drainRef.current = drain
 
   // Why: setInterval and a button pass no change (or an event) — anything that is not one rereads all.
-  const reload = useCallback(
-    (change?: unknown) => {
+  const queue = useCallback(
+    (change: unknown, now: boolean) => {
       for (const read of [...hqPlusReadsFor(readPulseBellChange(change)), ...failed.current]) {
         pending.current.add(read)
       }
       failed.current.clear()
-      drain()
+      drain(now)
     },
     [drain]
   )
+  // Why: the screen's buttons read at once; the bell and the timer go through the gap.
+  const reload = useCallback((change?: unknown) => queue(change, true), [queue])
+  const onWrite = useCallback((change?: unknown) => queue(change, false), [queue])
 
   useEffect(() => {
     alive.current = true
     const queued = pending.current
     reload()
-    const timer = setInterval(reload, RELOAD_MS)
+    const timer = setInterval(() => onWrite(), RELOAD_MS)
     // Why: the paired web client has no bell bridge; the timer alone keeps it fresh there.
-    const unsubscribe = isWebClientLocation() ? () => {} : window.api.pulseBell.onChanged(reload)
+    const unsubscribe = isWebClientLocation() ? () => {} : window.api.pulseBell.onChanged(onWrite)
+    const onShown = (): void => {
+      if (!document.hidden) {
+        onWrite()
+      }
+    }
+    document.addEventListener('visibilitychange', onShown)
     return () => {
       alive.current = false
       queued.clear()
       clearInterval(timer)
+      if (gapTimer.current) {
+        clearTimeout(gapTimer.current)
+        gapTimer.current = null
+      }
+      document.removeEventListener('visibilitychange', onShown)
       unsubscribe()
     }
-  }, [reload])
+  }, [reload, onWrite])
 
-  return { feed, waits, people, sessions, stats, upcoming, chatLinks, error, reload }
+  return {
+    feed,
+    waits,
+    people,
+    sessions,
+    stats,
+    upcoming,
+    chatLinks,
+    error,
+    reload
+  }
 }
 
 /** One runtime call from the screen's buttons; the error text is the method's own. */
@@ -280,6 +282,9 @@ export async function hqPlusCall(
   try {
     return { ok: true, result: await call(method, params) }
   } catch (error) {
-    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : String(error)
+    }
   }
 }
