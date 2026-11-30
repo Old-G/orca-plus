@@ -117,8 +117,8 @@ function StationRow({
 }
 
 function LineName({ run, actions }: { run: HqPlusWorkRun; actions: HqPlusWorkActions }) {
-  return run.lead ? (
-    <LeadTitle lead={run.lead} />
+  return run.hub ? (
+    <LeadTitle lead={run.hub} />
   ) : (
     <span className="hqmt-ln">
       {(run.leadSession ? actions.nameOf(run.leadSession) : null) ??
@@ -141,20 +141,22 @@ function Line({
   actions: HqPlusWorkActions
 }): React.JSX.Element {
   // Why the lead's own row is left out: the lead is the line's hub, drawn in the Lead column header.
-  const stations = run.lead ? run.rows.filter((row) => row.item.key !== run.lead?.key) : run.rows
+  // C3: `hub` is `lead`, or the open chat that took over from a closed lead.
+  const hub = run.hub
+  const stations = hub ? run.rows.filter((row) => row.item.key !== hub.key) : run.rows
   return (
     <section className="hqmt-line" data-tone={hqPlusMetroLineTone(index)}>
       <header className="hqmt-line-h">
         <i className="hqmt-hub" aria-hidden="true" />
         <LineName run={run} actions={actions} />
-        {run.lead ? null : (
+        {hub ? null : (
           <span className="hqw-faint">{translate('auto.hqPlus.work.leadNotOpen', 'not open')}</span>
         )}
-        {run.lead ? (
+        {hub ? (
           <button
             type="button"
             className="hqp-pill hqmt-open-lead"
-            onClick={() => run.lead && actions.onOpen(run.lead)}
+            onClick={() => actions.onOpen(hub)}
           >
             {translate('auto.hqPlus.metro.openLead', 'Lead chat')}
           </button>
@@ -165,7 +167,12 @@ function Line({
           {translate('auto.hqPlus.metro.noStations', 'No chats on this line yet')}
         </p>
       ) : (
-        stations.map((row) => <StationRow key={row.item.key} row={row} actions={actions} />)
+        // C3: the lead's header is the trunk; each chat is a branch leaving it (the CSS draws the fork).
+        <div className="hqmt-branches">
+          {stations.map((row) => (
+            <StationRow key={row.item.key} row={row} actions={actions} />
+          ))}
+        </div>
       )}
     </section>
   )
