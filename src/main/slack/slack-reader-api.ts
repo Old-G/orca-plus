@@ -5,6 +5,7 @@ import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
 import { HQ_INTAKE_EMOJI, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { withSlackFooterBlock } from './slack-footer-block'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
 
 // Why: a new DM appears rarely; one list per half hour keeps the watch to a call per thread.
@@ -261,7 +262,8 @@ export function createSlackIntakeApi(
           author: user ? await name(user) : (asString(message.username) ?? 'Someone'),
           authorSlackId: user,
           venue: slackVenue(channel),
-          text: plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+          // Custom build (slack-owner-post): our footer rides in a context block under the text.
+          text: withSlackFooterBlock(plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX), message),
           links: slackTextLinks(raw),
           files,
           permalink:
