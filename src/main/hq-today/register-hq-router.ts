@@ -17,6 +17,7 @@ import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import { hqRouterChats } from './hq-router-chats'
+import { hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { startHqNewMarkChat } from './hq-new-mark-chat'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
@@ -86,7 +87,16 @@ export function hqRouterIntakeDeps(
     const key = hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
     const router = runtime.pulseRouter()
     const routed = routeHqIntake(draft, {
-      chats: () => hqRouterChats(runtime, Date.now(), hqChatTabIds(store)),
+      chats: async () => {
+        // Why (C2 bug 9): a worker whose plan rows are all DONE is not offered a message.
+        const hq = store.getSettings().hqPath
+        const finished = hq
+          ? await hqReadDoneRowChats(hq, runtime.pulseChats().taskLocks(), (id) =>
+              runtime.pulseLiveSessionOf(id)
+            ).catch(() => null)
+          : null
+        return hqRouterChats(runtime, Date.now(), hqChatTabIds(store), finished)
+      },
       binding: (lookup) => router.binding(lookup),
       leadOf: (sessionId) => router.leadOf(sessionId),
       workTarget: (work) => router.workTarget(work),

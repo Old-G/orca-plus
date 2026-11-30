@@ -3,6 +3,7 @@ import {
   HQ_ROUTER_NEW,
   hqRouteBySignals,
   hqRouterChatState,
+  hqRouterEligible,
   hqRouterRefs,
   hqRouterShortlist,
   type HqRouterChat,
@@ -340,5 +341,36 @@ describe('router v2 T4: auto classes on the signals', () => {
     expect(picked.auto).toBe(false)
     expect(readHqRoute({ ...picked, autoClass: 'topic' })?.autoClass).toBe('topic')
     expect(readHqRoute({ ...picked, autoClass: 'model' })?.autoClass).toBeUndefined()
+  })
+})
+
+describe('C2 bug 9: who a message may be routed to', () => {
+  it('drops a worker whose plan rows are all DONE, keeps its Lead', () => {
+    const out = hqRouterEligible('thanks', [
+      chat('w', { role: 'worker', finished: true }),
+      chat('l', { role: 'lead', finished: true }),
+      chat('open', { role: 'worker' })
+    ])
+    expect(out.map((c) => c.sessionId)).toEqual(['l', 'open'])
+  })
+  it('drops a closed chat of another task when the text names a task', () => {
+    const out = hqRouterEligible('about DEV-10002 please', [
+      chat('a', { role: 'worker', state: 'closed', taskRef: 'DEV-10001' }),
+      chat('b', { role: 'worker', state: 'closed', taskRef: 'DEV-10002' }),
+      chat('c', { role: 'worker', state: 'open', taskRef: 'DEV-10001' })
+    ])
+    expect(out.map((c) => c.sessionId)).toEqual(['b', 'c'])
+  })
+  it('does not match DEV-10001 inside DEV-100012', () => {
+    const out = hqRouterEligible('about DEV-10001', [
+      chat('a', { role: 'worker', state: 'closed', taskRef: 'DEV-100012' })
+    ])
+    expect(out).toHaveLength(0)
+  })
+  it('keeps closed chats when the text names no task', () => {
+    const out = hqRouterEligible('hello', [
+      chat('a', { role: 'worker', state: 'closed', taskRef: 'DEV-10001' })
+    ])
+    expect(out).toHaveLength(1)
   })
 })
