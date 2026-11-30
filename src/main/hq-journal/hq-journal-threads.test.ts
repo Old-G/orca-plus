@@ -403,7 +403,7 @@ describe('HQ+ threads: chat addresses and roles (hq-chat-roles)', () => {
 })
 
 describe('HQ+ threads: a send reaches an open chat (chat-send-live, A2)', () => {
-  const at = (sessionId: string, address: string, project = 'acme-api'): void =>
+  const at = (sessionId: string, address: string, project = 'acme-api'): void => {
     db.noteSessions([
       {
         sessionId,
@@ -419,6 +419,7 @@ describe('HQ+ threads: a send reaches an open chat (chat-send-live, A2)', () => 
         at: (clock += 1_000)
       }
     ])
+  }
   const live = (): HqThreads => createHqThreads({ ...deps, openTabs: () => open })
 
   it('refuses a closed chat with the open chats of its project, and brings it back on revive', async () => {

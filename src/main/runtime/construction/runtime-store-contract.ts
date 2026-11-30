@@ -275,6 +275,9 @@ export type RuntimeStore = {
     defaultClaudeSubscriptionId?: ClaudeSubscriptionSettings['defaultClaudeSubscriptionId']
     /** Custom build (hq-router auto classes): `orca hq router-stats` reads the auto thresholds. */
     hqRouterAuto?: GlobalSettings['hqRouterAuto']
+    /** Custom build (lean-mcp): the profile and deny list a worker or review launch reads. */
+    agentMcpProfile?: GlobalSettings['agentMcpProfile']
+    agentLeanMcpDeny?: GlobalSettings['agentLeanMcpDeny']
   }
   // Unknown return lets mocks return void; runtime reads persisted settings on next access, never this return.
   updateSettings?: (
