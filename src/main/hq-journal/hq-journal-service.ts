@@ -29,6 +29,9 @@ import {
 
 const PLACING_TTL_MS = 60_000
 const SYNC_DEBOUNCE_MS = 2_000
+// Custom build (c6-input-lag): every pulse change woke a 14-day re-read — 24 passes a minute, ~13 s
+// of main-thread SQL, typing lagged. Changes now wait for the next slot; `fresh()` is not held back.
+const SYNC_MIN_GAP_MS = 15_000
 // Why: an agent asking right after something happened should see it without waiting for the timer.
 const FRESH_MS = 30_000
 
@@ -152,7 +155,8 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
       deps.log(`journal sync failed: ${error instanceof Error ? error.message : String(error)}`)
       return { added: 0, settled: 0, moved: 0 }
     },
-    SYNC_DEBOUNCE_MS
+    SYNC_DEBOUNCE_MS,
+    SYNC_MIN_GAP_MS
   )
 
   const fresh = async (): Promise<void> => {
