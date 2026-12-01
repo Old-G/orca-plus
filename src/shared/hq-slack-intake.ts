@@ -154,6 +154,17 @@ export function hqIntakeRouteLine(route: HqRoute, sent?: HqIntakeSent): string {
   return `→ ${route.targetTitle ? `«${route.targetTitle}»` : 'a new chat'} — ${route.why}`
 }
 
+/** Router not-mine loop (owner 02.12): a send-first card back with the owner — every chat it went to
+ *  said «не моё», or none was left to try. Null while a chat has it or none refused it. */
+export function hqIntakeNobodyTookLine(intake: HqIntake): string | null {
+  const refused = intake.notMine ?? []
+  if (intake.sent || refused.length === 0) {
+    return null
+  }
+  const names = refused.map((no) => `«${(no.title ?? no.chat).slice(0, 60)}»`).join(', ')
+  return `Nobody took it: ${names} said it is not theirs — pick a chat`
+}
+
 export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
   if (intake.conversationId) {
     const prefix = hqConversationCardPrefix(intake.conversationId)
@@ -174,14 +185,16 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
       replaces: prefix
     }
   }
+  const nobody = hqIntakeNobodyTookLine(intake)
   return {
     kind: HQ_INTAKE_KIND,
     title:
       intake.via === 'mention'
         ? `To work: ${intake.author} mentioned you`
-        : `To work: ${intake.author}`,
+        : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
       intake.summary,
+      ...(nobody ? [nobody] : []),
       // Custom build (hq-router): where the router would send it and why.
       ...(intake.route ? [hqIntakeRouteLine(intake.route, intake.sent)] : []),
       intake.text.replace(/\s+/g, ' ').slice(0, 300)

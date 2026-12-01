@@ -8,6 +8,7 @@ import {
   autoSentTo,
   cancelAutoOutcome,
   logChoice,
+  ownerClosedAuto,
   reopenAutoOutcome,
   rewriteAutoOutcome,
   routerAutoRecords,
@@ -15,6 +16,12 @@ import {
   unmarkAutoRoute
 } from '../orca-plus/pulse/pulse-router-outcomes'
 import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
+import {
+  recordRouterRefusal,
+  recordRouterSend,
+  routerLastSendTo,
+  routerSendsOf
+} from '../orca-plus/pulse/pulse-router-sends'
 import { hqIntakeSentCancel, hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
 import { gateAndLogRoute, withSendFirst } from './hq-router-auto-gate'
 import {
@@ -104,6 +111,12 @@ function wired(c: PulseCore, turns: HqRouterFinishedTurn[] = [], refuse = new Se
     reopenOutcome: (key, reason) => reopenAutoOutcome(c, key, reason),
     unmarkAuto: (key) => unmarkAutoRoute(c, key),
     sentBefore: (key) => autoSentTo(c, key),
+    ownerClosed: (key) => ownerClosedAuto(c, key),
+    sends: (key) => routerSendsOf(c, key),
+    recordSend: (key, chat, at) => recordRouterSend(c, key, chat, at),
+    recordRefusal: (key, chat, at, reason) => recordRouterRefusal(c, key, chat, at, reason),
+    lastSendTo: (chat, at) => routerLastSendTo(c, chat, at),
+    candidate: () => true,
     now: () => now
   }
   return { deps, sent, tick: (ms: number) => (now += ms) }
