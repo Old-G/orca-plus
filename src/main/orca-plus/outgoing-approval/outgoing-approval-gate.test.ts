@@ -337,3 +337,45 @@ describe('router feedback: own calls of Orca+', () => {
     expect(gate.takeOwnRelease(held.id)).toEqual({})
   })
 })
+
+describe('OutgoingApprovalGate · owner post across a restart', () => {
+  const SENT = 'Sent. Orca+ posted it as the user; do not send it again.'
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  // Why: a restart is a new gate over the same database; the in-memory post state is gone.
+  function restartedGate(db: PulseDb) {
+    return new OutgoingApprovalGate({ db: () => db, holdMs: 1_000 })
+  }
+
+  function approveWithPost(post: () => Promise<string | null>) {
+    const { db, gate } = setup()
+    const id = pendingId(gate.submit(slackHook()))
+    gate.decide(id, 'approved', undefined, undefined, { footer: null, post })
+    return { db, gate, id }
+  }
+
+  it('never releases the agent’s send when Orca+ restarted mid-post', async () => {
+    const { db, id } = approveWithPost(() => new Promise<string | null>(() => {}))
+    const after = output(await restartedGate(db).wait(id))
+    expect(after.permissionDecision).toBe('deny')
+    expect(after.permissionDecisionReason).toMatch(/may be there already/)
+    expect(db.getDraft(id)?.status).toBe('sent')
+  })
+
+  it('tells the agent the post went out when the restart came after it', async () => {
+    const { db, id } = approveWithPost(() => Promise.resolve(SENT))
+    await settle()
+    // The hook never took that answer; it asks the restarted Orca+ again.
+    expect(db.getDraft(id)?.status).toBe('approved')
+    const again = output(await restartedGate(db).wait(id))
+    expect(again).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: SENT })
+    expect(db.getDraft(id)?.status).toBe('sent')
+  })
+
+  it('still lets the agent send when Orca+ declined to post it', async () => {
+    const { db, id } = approveWithPost(() => Promise.resolve(null))
+    await settle()
+    expect(db.draftOwnerPost(id)).toEqual({ state: 'declined' })
+    expect(output(await restartedGate(db).wait(id)).permissionDecision).toBe('allow')
+  })
+})
