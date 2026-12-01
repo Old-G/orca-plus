@@ -258,8 +258,16 @@ async function carryOutHqCleanup(
     )
     return
   }
+  // Why (C5 review 02.12): a DONE row's chat is queued with or without a turn report; asking for one here
+  // kept it open for good.
   const reason =
-    action.reason === 'parked' ? 'handoff' : action.reason === 'empty' ? 'empty' : 'cleanup'
+    action.reason === 'parked'
+      ? 'handoff'
+      : action.reason === 'empty'
+        ? 'empty'
+        : action.reason === 'done'
+          ? 'done'
+          : 'cleanup'
   const checked = await hqCloseCheck(deps, journal, action.sessionId, reason)
   if (!checked.ok) {
     deps.log(`sweep: ${label} stays open: ${checked.why}`)
