@@ -36,6 +36,7 @@ import {
   unmarkAutoRoute
 } from './pulse-router-outcomes'
 import type { PulseCore } from './pulse-core'
+import { routerSendsApi } from './pulse-router-sends'
 import { routerPersonTopics } from './pulse-router-topics'
 
 const LEAD_ROLES = new Set(['lead', 'sublead'])
@@ -340,6 +341,8 @@ export function pulseRouter(core: () => PulseCore) {
       reopenAutoOutcome(core(), key, reason),
     unmarkAutoRoute: (key: string): void => unmarkAutoRoute(core(), key),
     autoSentTo: (key: string) => autoSentTo(core(), key),
+    // Router not-mine loop (02.12): the router's own sends and refusals, by message.
+    ...routerSendsApi(core),
     stats: (since: number) => routerStats(core(), since),
     // R5a: the feed lines and thanks of router feedback.
     closedCards: (since: number) => routerClosedCards(core(), since),

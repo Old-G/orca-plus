@@ -15,6 +15,11 @@ export function HqPlusRouterNotMine({ intake }: { intake: HqIntake }): React.JSX
   }
   return (
     <>
+      {intake.sent ? null : (
+        <p className="hqr-why">
+          {translate('auto.hqPlus.router.nobodyTook', 'Nobody took it — pick a chat')}
+        </p>
+      )}
       {refused.map((no) => (
         <p key={no.chat} className="hqr-why">
           {translate('auto.hqPlus.router.notMine', '«{{chat}}» said it is not theirs', {

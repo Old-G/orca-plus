@@ -5,7 +5,6 @@ import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import {
-  autoSentTo,
   cancelAutoOutcome,
   logChoice,
   reopenAutoOutcome,
@@ -15,6 +14,12 @@ import {
   unmarkAutoRoute
 } from '../orca-plus/pulse/pulse-router-outcomes'
 import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
+import {
+  recordRouterRefusal,
+  recordRouterSend,
+  routerLastSendTo,
+  routerSendsOf
+} from '../orca-plus/pulse/pulse-router-sends'
 import { hqIntakeSentCancel, hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
 import { gateAndLogRoute, withSendFirst } from './hq-router-auto-gate'
 import {
@@ -103,7 +108,11 @@ function wired(c: PulseCore, turns: HqRouterFinishedTurn[] = [], refuse = new Se
     rewriteOutcome: (key, input) => rewriteAutoOutcome(c, key, input),
     reopenOutcome: (key, reason) => reopenAutoOutcome(c, key, reason),
     unmarkAuto: (key) => unmarkAutoRoute(c, key),
-    sentBefore: (key) => autoSentTo(c, key),
+    sends: (key) => routerSendsOf(c, key),
+    recordSend: (key, chat, at) => recordRouterSend(c, key, chat, at),
+    recordRefusal: (key, chat, at, reason) => recordRouterRefusal(c, key, chat, at, reason),
+    lastSendTo: (chat, at) => routerLastSendTo(c, chat, at),
+    candidate: () => true,
     now: () => now
   }
   return { deps, sent, tick: (ms: number) => (now += ms) }
