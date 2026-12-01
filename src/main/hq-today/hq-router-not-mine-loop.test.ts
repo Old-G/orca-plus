@@ -354,6 +354,96 @@ describe('router not-mine loop (01.12)', () => {
     expect(hqRouterNotMineRef(`не моё: #${ref} — другой проект`)).toBe(ref)
     expect(hqRouterNotMineRef('не моё: другой проект')).toBeNull()
     expect(hqRouterNotMineRef(`Беру #${ref}`)).toBeNull()
+    expect(hqRouterNotMineRef('не моё: see issue #123456')).toBeNull()
+    expect(hqRouterNotMine('не моё: see issue #123456')).toBe('see issue #123456')
+  })
+
+  it('after the upgrade: two old cards sent to one chat — a «не моё» without a ref answers the newer, whichever comes first', async () => {
+    const c = core()
+    const older = card('1795000000.000100')
+    const newer = card('1795010000.000200')
+    logged(c, older)
+    logged(c, newer)
+    const turns: HqRouterFinishedTurn[] = [{ chat: 'a', at: NOW + 3 * MIN, text: 'не моё' }]
+    const { deps, sent } = wired(c, turns)
+    const changed = await followNotMine(
+      new Map([
+        ['older', { ...older, sent: { chat: 'a', title: 'A', at: NOW } }],
+        ['newer', { ...newer, sent: { chat: 'a', title: 'A', at: NOW + MIN } }]
+      ]),
+      deps
+    )
+    expect([...changed.keys()]).toEqual(['newer'])
+    expect(sent).toEqual([{ chat: 'b', ts: newer.ts }])
+  })
+
+  it('after the upgrade: the log names a runner-up newer than the card; when it refuses, the first chat does not get it back', async () => {
+    const c = core()
+    const first = card()
+    logged(c, first)
+    rewriteAutoOutcome(c, hqRouterLogKey(first), {
+      chosen: 'b',
+      at: NOW + MIN,
+      reason: 'not-mine',
+      by: 'router'
+    })
+    const turns: HqRouterFinishedTurn[] = [{ chat: 'b', at: NOW + 2 * MIN, text: 'не моё' }]
+    const { deps, sent } = wired(c, turns)
+    const stale = { ...first, sent: { chat: 'a', title: 'A', at: NOW } }
+    const back = (await followNotMine(new Map([['k', stale]]), deps)).get('k')
+    expect(sent).toEqual([])
+    expect(back?.sent).toBeUndefined()
+    expect(back?.notMine?.map((no) => no.chat)).toEqual(['a', 'b'])
+  })
+
+  it('a send is timed after the chat check: a «не моё» to the older message meanwhile stays the older one’s', async () => {
+    const c = core()
+    const older = card('1795000000.000100')
+    const newer = card('1795010000.000200')
+    logged(c, older)
+    logged(c, newer)
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick, at } = wired(c, turns)
+    const olderSent = await sendFirstCard(older, deps)
+    tick(MIN)
+    const slow: HqRouterSendFirstDeps = {
+      ...deps,
+      candidate: async () => {
+        turns.push({ chat: 'a', at: at(), text: 'не моё' })
+        tick(MIN)
+        return true
+      }
+    }
+    const newerSent = await sendFirstCard(newer, slow)
+    const changed = await followNotMine(
+      new Map([
+        ['older', olderSent],
+        ['newer', newerSent]
+      ]),
+      deps
+    )
+    expect([...changed.keys()]).toEqual(['older'])
+    expect(sent.map((s) => [s.chat, s.ts])).toEqual([
+      ['a', older.ts],
+      ['a', newer.ts],
+      ['b', older.ts]
+    ])
+  })
+
+  it('the router never reopens or rewrites a row the owner closed', () => {
+    const c = core()
+    const first = card()
+    logged(c, first)
+    const key = hqRouterLogKey(first)
+    rewriteAutoOutcome(c, key, { chosen: 'a', at: NOW, reason: 'ok', by: 'owner' })
+    reopenAutoOutcome(c, key, 'not-mine-twice')
+    rewriteAutoOutcome(c, key, { chosen: 'b', at: NOW + MIN, reason: 'not-mine', by: 'router' })
+    expect(autoSentTo(c, key)).toBeNull()
+    expect(ownerClosedAuto(c, key)).toBe(true)
+    const row = c.db
+      .prepare('SELECT outcome, chosen, reason FROM router_log WHERE key = ?')
+      .get(key)
+    expect(row).toEqual({ outcome: 'sent', chosen: 'a', reason: 'ok' })
   })
 
   it('the plan line: a chat kept only as «(was: …)» passed the Lead on; the Lead it names now did not', () => {
