@@ -1,0 +1,88 @@
+// Custom build (router not-mine loop, owner 02.12): every chat the router sent a message to by itself (send
+// first, the runner-up after «не моё») and that chat's refusal, kept apart from the card. A card's own record
+// lives in its bell item, which stops changing once the owner handles it; the router read that frozen card
+// every half minute and sent one message to the same chat 34 times (01.12). This table is what the router
+// trusts instead: a chat that got a message never gets it again, and a message goes to at most a few chats.
+import type { PulseCore } from './pulse-core'
+
+/** Part of ROUTER_TABLES (created on every open, no version bump). */
+export const ROUTER_SENDS_TABLE = `
+CREATE TABLE IF NOT EXISTS router_sends (
+  key TEXT NOT NULL,
+  chat TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  refused_at INTEGER,
+  reason TEXT,
+  PRIMARY KEY (key, chat)
+);
+CREATE INDEX IF NOT EXISTS router_sends_by_chat ON router_sends(chat, at);
+`
+
+/** One send of a message to a chat, and the chat's «не моё» when it answered so. */
+export type RouterSend = {
+  chat: string
+  at: number
+  refusedAt: number | null
+  reason: string | null
+}
+
+/** A send the router made; a second send of the same message to the same chat keeps the first row. */
+export function recordRouterSend(core: PulseCore, key: string, chat: string, at: number): void {
+  core.db
+    .prepare('INSERT OR IGNORE INTO router_sends (key, chat, at) VALUES (?, ?, ?)')
+    .run(key, chat, at)
+}
+
+/** The chat's «не моё» for this message; the first one stays. */
+export function recordRouterRefusal(
+  core: PulseCore,
+  key: string,
+  chat: string,
+  at: number,
+  reason: string
+): void {
+  core.db
+    .prepare(
+      'INSERT INTO router_sends (key, chat, at, refused_at, reason) VALUES (?, ?, ?, ?, ?) ' +
+        'ON CONFLICT (key, chat) DO UPDATE SET refused_at = excluded.refused_at, reason = excluded.reason ' +
+        'WHERE router_sends.refused_at IS NULL'
+    )
+    .run(key, chat, at, at, reason)
+}
+
+/** Every send of this message, oldest first. */
+export function routerSendsOf(core: PulseCore, key: string): RouterSend[] {
+  const rows = core.db
+    .prepare(
+      'SELECT chat, at, refused_at, reason FROM router_sends WHERE key = ? ORDER BY at, rowid'
+    )
+    .all(key) as { chat: string; at: number; refused_at: number | null; reason: string | null }[]
+  return rows.map((row) => ({
+    chat: row.chat,
+    at: row.at,
+    refusedAt: row.refused_at,
+    reason: row.reason
+  }))
+}
+
+/** The message the router last sent to this chat at or before `at` (its key); null when none is recorded. */
+export function routerLastSendTo(core: PulseCore, chat: string, at: number): string | null {
+  const row = core.db
+    .prepare(
+      'SELECT key FROM router_sends WHERE chat = ? AND at <= ? ORDER BY at DESC, rowid DESC LIMIT 1'
+    )
+    .get(chat, at) as { key: string } | undefined
+  return row?.key ?? null
+}
+
+/** The pulse router's part for these (pulse-router.ts). */
+export function routerSendsApi(core: () => PulseCore) {
+  return {
+    sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
+    recordSend: (key: string, chat: string, at: number): void =>
+      recordRouterSend(core(), key, chat, at),
+    recordRefusal: (key: string, chat: string, at: number, reason: string): void =>
+      recordRouterRefusal(core(), key, chat, at, reason),
+    lastSendTo: (chat: string, at: number): string | null => routerLastSendTo(core(), chat, at)
+  }
+}
