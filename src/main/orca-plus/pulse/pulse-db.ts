@@ -50,7 +50,16 @@ import {
   setDecisionMirror,
   type PulseDecisionListOptions
 } from './pulse-decisions'
-import { abandonDraft, addDraft, getDraft, listDrafts, markDraftDelivery } from './pulse-drafts'
+import {
+  abandonDraft,
+  addDraft,
+  draftOwnerPost,
+  getDraft,
+  listDrafts,
+  markDraftDelivery,
+  noteDraftOwnerPost,
+  type DraftOwnerPost
+} from './pulse-drafts'
 import { latestEventSeq, listEventsSince, pruneEvents } from './pulse-events'
 import { listFeed, listFeedWithoutPost, pruneFeed, setFeedPosts, upsertFeed } from './pulse-feed'
 import type { HqFeedItem, HqFeedQuery } from '../../../shared/hq-feed'
@@ -275,6 +284,12 @@ export class PulseDb {
   }
   abandonDraft(id: string) {
     return abandonDraft(this.core, id)
+  }
+  noteDraftOwnerPost(id: string, note: DraftOwnerPost) {
+    noteDraftOwnerPost(this.core, id, note)
+  }
+  draftOwnerPost(id: string) {
+    return draftOwnerPost(this.core, id)
   }
 
   logDecision(input: PulseDecisionInput) {
