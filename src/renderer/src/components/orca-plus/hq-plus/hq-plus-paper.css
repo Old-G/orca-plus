@@ -206,3 +206,12 @@ html.light .hq-plus .hqp-badge[data-tone='working']::before {
   background: #1d1500;
   box-shadow: none;
 }
+/* Custom build (hq-plus-draft-status): a draft stays an outline among the filled states — dashed
+   grey-violet; #5b4f86 holds 6:1 on the paper and 7:1 on a card. */
+html.light .hq-plus .hqp-badge[data-tone='draft'] {
+  --hqp-b: #5b4f86;
+  border: 1px dashed var(--hqp-b);
+  background: color-mix(in srgb, var(--hqp-b) 8%, transparent);
+  color: var(--hqp-b);
+  font-weight: 600;
+}
