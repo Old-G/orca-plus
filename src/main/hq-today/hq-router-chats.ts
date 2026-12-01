@@ -1,6 +1,12 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
+import {
+  hqPlanLeadPassedOn,
+  hqReadPlanLeadRefs,
+  type HqPlanLeadRef
+} from '../hq-journal/hq-lead-plan-line'
+import { hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 /** Why a month: a chat left open a week is still where its thread's answer belongs (as the ledger). */
@@ -15,7 +21,9 @@ export function hqRouterChats(
   /** Chats with a tab open; null when the workspace session could not be read. */
   tabs: ReadonlySet<string> | null,
   /** Chats whose every plan row is DONE (hqReadDoneRowChats); null when the plans could not be read. */
-  finished: ReadonlySet<string> | null = null
+  finished: ReadonlySet<string> | null = null,
+  /** The plans' `Lead chat:` lines (hqReadPlanLeadRefs); null when the plans could not be read. */
+  planLeads: readonly HqPlanLeadRef[] | null = null
 ): HqRouterChat[] {
   const since = now - CHATS_WINDOW_MS
   const reports = new Map<string, string[]>()
@@ -31,7 +39,9 @@ export function hqRouterChats(
       session.closedAt === null &&
       session.state !== 'closed' &&
       // Why: a chat that handed off sends its messages on; its successor is the one to offer.
-      runtime.pulseLiveSessionOf(session.sessionId) === session.sessionId
+      runtime.pulseLiveSessionOf(session.sessionId) === session.sessionId &&
+      // Why (02.12): a Lead whose plan names another Lead now answers every message «не моё».
+      !(planLeads && hqPlanLeadPassedOn(planLeads, session))
   )
   const ids = new Set(open.map((session) => session.sessionId))
   return open.map((session) => {
@@ -56,4 +66,21 @@ export function hqRouterChats(
       state: hqRouterChatState(session.state, tabs ? tabs.has(session.sessionId) : null)
     }
   })
+}
+
+/** The router's chats with what the HQ plans say: a worker whose plan rows are all DONE (C2 bug 9) and a
+ *  Lead whose plan names another Lead now (02.12) are not offered a message. */
+export async function hqRouterChatsWithPlans(
+  runtime: OrcaRuntimeService,
+  now: number,
+  tabs: ReadonlySet<string> | null,
+  hqPath: string | null | undefined
+): Promise<HqRouterChat[]> {
+  const finished = hqPath
+    ? await hqReadDoneRowChats(hqPath, runtime.pulseChats().taskLocks(), (id) =>
+        runtime.pulseLiveSessionOf(id)
+      ).catch(() => null)
+    : null
+  const planLeads = hqPath ? await hqReadPlanLeadRefs(hqPath).catch(() => null) : null
+  return hqRouterChats(runtime, now, tabs, finished, planLeads)
 }

@@ -66,6 +66,24 @@ export function hqPlanLeadRefs(file: string, text: string): HqPlanLeadRef[] {
   return refs
 }
 
+/**
+ * Custom build (router not-mine loop, owner 02.12): a chat that passed its plan on — a plan's `Lead chat:`
+ * line keeps it only as «(was: …)» and no plan names it as the Lead now. Such a chat answers every message
+ * with «не моё», so the router does not offer it (01.12: the old Lead got one message 34 times).
+ */
+export function hqPlanLeadPassedOn(
+  refs: readonly HqPlanLeadRef[],
+  chat: { sessionId: string; address: string | null }
+): boolean {
+  const tokens = new Set(
+    [chat.sessionId, chat.sessionId.slice(0, 8), chat.address].filter(
+      (token): token is string => !!token
+    )
+  )
+  const named = (words: readonly string[]): boolean => words.some((word) => tokens.has(word))
+  return refs.some((ref) => named(ref.was)) && !refs.some((ref) => named(ref.current))
+}
+
 // Why: the Lead line sits in the plan's first lines; the sweep reads this every two minutes.
 const PLAN_HEAD_CHARS = 6_000
 
