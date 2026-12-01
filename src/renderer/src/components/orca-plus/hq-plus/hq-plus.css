@@ -1359,6 +1359,13 @@
 .hqp-badge[data-tone='done'] {
   --hqp-b: var(--hqp-green);
 }
+/* Custom build (hq-plus-draft-status): unsent words left on purpose — grey-violet on a dashed edge,
+   apart from waits (rose/orange), working (ice/yellow) and a report's solid violet. */
+.hqp-badge[data-tone='draft'] {
+  --hqp-b: color-mix(in srgb, var(--hqp-violet) 55%, var(--hqp-mute));
+  border-style: dashed;
+  background: color-mix(in srgb, var(--hqp-b) 10%, transparent);
+}
 .hqp-badge[data-tone='bg'] {
   border-color: color-mix(in srgb, var(--hqp-b) 40%, transparent);
   background: color-mix(in srgb, var(--hqp-b) 9%, transparent);
