@@ -218,7 +218,9 @@ export function rewriteAutoOutcome(
     .prepare(
       "UPDATE router_log SET outcome = CASE WHEN target = ? THEN ? ELSE 'other' END, outcome_at = ?, " +
         'reason = ?, chosen = ?, chosen_at = ?, chosen_task = ? WHERE key = ? AND auto = 1 ' +
-        "AND COALESCE(outcome, '') != 'cancelled'"
+        "AND COALESCE(outcome, '') != 'cancelled' " +
+        // Why (ship review 02.12): the router's own write never replaces the owner's «OK» or «Wrong chat».
+        "AND (? = 'owner' OR COALESCE(reason, '') NOT IN ('ok', 'wrong-chat'))"
     )
     .run(
       input.chosen,
@@ -228,7 +230,8 @@ export function rewriteAutoOutcome(
       input.chosen,
       input.at,
       taskOfTarget(core, input.chosen),
-      key
+      key,
+      input.by
     )
   journalOutcome(core, key)
 }
@@ -285,7 +288,9 @@ export function reopenAutoOutcome(core: PulseCore, key: string, reason: string):
   core.db
     .prepare(
       'UPDATE router_log SET outcome = NULL, outcome_at = NULL, chosen = NULL, chosen_at = NULL, ' +
-        'chosen_task = NULL, reason = ? WHERE key = ? AND auto = 1'
+        'chosen_task = NULL, reason = ? WHERE key = ? AND auto = 1 ' +
+        // Why (ship review 02.12): a card the owner closed meanwhile keeps his outcome.
+        "AND COALESCE(outcome, '') != 'cancelled' AND COALESCE(reason, '') NOT IN ('ok', 'wrong-chat')"
     )
     .run(reason, key)
 }
