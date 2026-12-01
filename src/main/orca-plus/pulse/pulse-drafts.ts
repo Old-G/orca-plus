@@ -150,6 +150,44 @@ export function abandonDraft(core: PulseCore, id: string): PulseDraft {
   })
 }
 
+/** Custom build (slack-owner-post): how Orca+'s own post of an approved call went, kept across a restart. */
+export type DraftOwnerPost =
+  | { state: 'started' }
+  | { state: 'sent'; reason: string }
+  | { state: 'declined' }
+
+const OWNER_POST_EVENT = 'draft.owner-post'
+
+/** Why an event: the hook may ask again after Orca+ restarts, when the in-memory post state is gone. */
+export function noteDraftOwnerPost(core: PulseCore, id: string, note: DraftOwnerPost): void {
+  core.transaction(() => core.emit(OWNER_POST_EVENT, 'draft', id, note))
+}
+
+/** The latest note for a draft, or null when Orca+ never posted it itself. */
+export function draftOwnerPost(core: PulseCore, id: string): DraftOwnerPost | null {
+  const row = core.db
+    .prepare(
+      'SELECT payload FROM events WHERE kind = ? AND entity_id = ? ORDER BY seq DESC LIMIT 1'
+    )
+    .get(OWNER_POST_EVENT, id)
+  if (!row) {
+    return null
+  }
+  let note: unknown
+  try {
+    note = JSON.parse(text(row, 'payload'))
+  } catch {
+    // Why: an unreadable note still means a post may have started.
+    return { state: 'started' }
+  }
+  const state = note && typeof note === 'object' ? Reflect.get(note, 'state') : null
+  const reason = note && typeof note === 'object' ? Reflect.get(note, 'reason') : null
+  if (state === 'sent' && typeof reason === 'string' && reason) {
+    return { state: 'sent', reason }
+  }
+  return state === 'declined' ? { state: 'declined' } : { state: 'started' }
+}
+
 /** Newest first; all statuses unless one is given. */
 export function listDrafts(core: PulseCore, status?: PulseDraftStatus): PulseDraft[] {
   const rows = status
