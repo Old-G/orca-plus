@@ -18,7 +18,8 @@ import {
   type HqPlusWorkModel,
   type HqPlusWorkRun
 } from './hq-plus-work-view'
-import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
+import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
+import { hqPlusDraftChip, hqPlusDraftTitle } from './hq-plus-draft-chip'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
@@ -46,6 +47,10 @@ export type HqPlusWorkActions = {
   closerOf?: (item: HqChatItem) => HqPlusChatCloser
   /** T5e (board): the workspace a new chat of this chat's project opens in; null when there is none. */
   newChatWorktreeOf?: (item: HqChatItem) => string | null
+  /** Custom build (hq-plus-draft-status): the owner's unsent words in this chat; null when none. */
+  draftOf?: (item: HqChatItem) => string | null
+  /** Custom build (hq-plus-draft-status): the same for a closed chat, by its session id. */
+  draftOfSession?: (sessionId: string) => string | null
 }
 
 const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
@@ -60,6 +65,28 @@ export function lastReportOf(item: HqChatItem, reply: string | null): string | n
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
+}
+
+/** Custom build (hq-plus-draft-status): the group's counts stay by the real state; drafts get their own. */
+function draftsIn(rows: readonly HqPlusTreeRow[], actions: HqPlusWorkActions): string | null {
+  const count = rows.filter((row) => actions.draftOf?.(row.item)?.trim()).length
+  return count > 0 ? plural(count, 'draft', 'drafts') : null
+}
+
+function StatusChip({
+  chip,
+  draft
+}: {
+  chip: HqPlusChatChip | null
+  draft?: string | null
+}): React.JSX.Element {
+  return chip ? (
+    <span className="hqp-badge" data-tone={chip.tone} title={hqPlusDraftTitle(chip, draft)}>
+      {chip.label}
+    </span>
+  ) : (
+    <span className="hqw-faint">{translate('auto.hqPlus.side.nothing', 'Idle')}</span>
+  )
 }
 
 function ProjectChip({ name, color }: { name: string; color: string | null }): React.JSX.Element {
@@ -107,7 +134,9 @@ function WorkRow({
 }): React.JSX.Element {
   const { item } = row
   const title = useHqChatTitle(item)
-  const { chip, live, reply } = useHqPlusChatChip(item, actions.now, true)
+  const { chip: real, live, reply } = useHqPlusChatChip(item, actions.now, true)
+  const draft = actions.draftOf?.(item) ?? null
+  const chip = hqPlusDraftChip(real, draft)
   const waitsOn = actions.waitOf(item)
   const last =
     lastReportOf(item, reply) ??
@@ -165,13 +194,7 @@ function WorkRow({
         <ProjectChip name={actions.slugOf(item)} color={actions.colorOf(item)} />
       </span>
       <span>
-        {chip ? (
-          <span className="hqp-badge" data-tone={chip.tone}>
-            {chip.label}
-          </span>
-        ) : (
-          <span className="hqw-faint">{translate('auto.hqPlus.side.nothing', 'Idle')}</span>
-        )}
+        <StatusChip chip={chip} draft={draft} />
       </span>
       <span className="hqw-last">{last ?? ''}</span>
       <span className="hqw-mr">{mr ?? ''}</span>
@@ -217,7 +240,8 @@ function Run({
     plural(counts.chats, 'chat', 'chats'),
     plural(counts.projects, 'project', 'projects'),
     counts.working > 0 ? `${counts.working} working` : null,
-    counts.needsYou > 0 ? `${counts.needsYou} needs you` : null
+    counts.needsYou > 0 ? `${counts.needsYou} needs you` : null,
+    draftsIn(run.rows, actions)
   ]
     .filter(Boolean)
     .join(' · ')
@@ -327,7 +351,8 @@ export function HqPlusWork({
                 plural(model.loose.length, 'chat', 'chats'),
                 model.loose.some((row) => row.item.group === 'working')
                   ? `${model.loose.filter((row) => row.item.group === 'working').length} working`
-                  : null
+                  : null,
+                draftsIn(model.loose, actions)
               ]
                 .filter(Boolean)
                 .join(' · ')}
@@ -367,6 +392,19 @@ export function HqPlusWork({
                 >
                   <span className="hqw-tt">
                     {session.name ?? translate('auto.hqPlus.chat', 'chat')}
+                    {/* Custom build (hq-plus-draft-status): a closed chat keeps its unsent words. */}
+                    {actions.draftOfSession?.(session.sessionId)?.trim() ? (
+                      <>
+                        {' '}
+                        <StatusChip
+                          chip={hqPlusDraftChip(
+                            { label: translate('auto.hqPlus.work.closedChat', 'closed'), tone: '' },
+                            actions.draftOfSession(session.sessionId)
+                          )}
+                          draft={actions.draftOfSession(session.sessionId)}
+                        />
+                      </>
+                    ) : null}
                   </span>
                   {session.project ? (
                     <ProjectChip
