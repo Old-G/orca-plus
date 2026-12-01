@@ -68,6 +68,11 @@ fi
 corepack pnpm run build:desktop:assets
 corepack pnpm run build:computer-macos
 corepack pnpm run build:keyboard-layout-macos
+# Why: electron-builder packs these helpers since the 01.12 upstream sync; afterPack stops on a missing
+# menu-bar app. Same list as build-native-for-platform.mjs (notification-status is built below).
+corepack pnpm run build:process-footprint-macos
+corepack pnpm run build:menu-bar-macos
+corepack pnpm run build:socket-owner-macos
 # Why: the helper answers notification-permission checks for the app's own bundle id.
 node config/scripts/native-build/macos/build-notification-status-macos.mjs --bundle-id com.oldg.orca-plus
 corepack pnpm run ensure:electron-runtime
