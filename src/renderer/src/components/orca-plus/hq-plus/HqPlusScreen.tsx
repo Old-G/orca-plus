@@ -74,7 +74,7 @@ import { hqPlusTileFamilies, hqPlusTileOf } from '../../../../../shared/hq-plus-
 import { HqPlusProjectChips, HqPlusProjectFeed } from './HqPlusProjectFeed'
 import { HqPlusBoardDock, HqPlusBoardSplit } from './HqPlusBoardDock'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
-import { useHqPlusDraftChats } from './use-hq-plus-drafts'
+import { useHqPlusDraftChats, useHqPlusSessionDrafts } from './use-hq-plus-drafts'
 import { HqPlusSide, type HqPlusTile } from './HqPlusSide'
 import { HqPlusNewChat, useHqPlusNewChatTargets } from './HqPlusNewChat'
 import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
@@ -254,11 +254,7 @@ export function HqPlusScreen(): React.JSX.Element {
   const [requestedReport] = useState<string | null>(() => takeRequestedHqReport())
   // Why: Browser opens in the center now; a panel left on it comes back on the chat.
   const [tab, setTab] = useState<Tab>(
-    requestedReport
-      ? 'report'
-      : requestedChat || view.tab === 'browser'
-        ? 'session'
-        : view.tab
+    requestedReport ? 'report' : requestedChat || view.tab === 'browser' ? 'session' : view.tab
   )
   const [wide, setWide] = useState(view.wide)
   // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
@@ -600,6 +596,12 @@ export function HqPlusScreen(): React.JSX.Element {
     [chatItems, room, roomOfRepo]
   )
   const draftChats = useHqPlusDraftChats(roomChats)
+  // Custom build (hq-plus-draft-status, owner 01.12): Work marks a chat holding unsent words «draft».
+  const draftOfKey = useMemo(
+    () => new Map(draftChats.map((draft) => [draft.item.key, draft.text])),
+    [draftChats]
+  )
+  const sessionDrafts = useHqPlusSessionDrafts()
   const waits = useMemo<HqPlusWait[]>(
     () =>
       data.waits
@@ -1644,7 +1646,9 @@ export function HqPlusScreen(): React.JSX.Element {
     waitOf: (item) =>
       item.kind === 'chat'
         ? (waitsOnThem.find((wait) => wait.sessionId === item.tab.entityId) ?? null)
-        : null
+        : null,
+    draftOf: (item) => draftOfKey.get(item.key) ?? null,
+    draftOfSession: (sessionId) => sessionDrafts.get(sessionId) ?? null
   }
   const tileOfRepoId = (repoId: string, name: string): HqPlusTile => ({
     letters: hqPlusTileOf(slugOfRepo.get(repoId) ?? name, tileFamilies),
