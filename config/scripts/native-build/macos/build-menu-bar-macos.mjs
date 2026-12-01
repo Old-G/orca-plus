@@ -72,5 +72,7 @@ export function buildMenuBarApp({
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
-  buildMenuBarApp()
+  // Why: Orca+ passes its own id so its helper never shares stock Orca's bundle id.
+  const idIndex = process.argv.indexOf('--bundle-id')
+  buildMenuBarApp(idIndex > 0 ? { bundleId: process.argv[idIndex + 1] } : {})
 }
