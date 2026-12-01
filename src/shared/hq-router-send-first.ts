@@ -19,10 +19,10 @@ export const HQ_ROUTER_NOT_MINE_WINDOW_MS = 6 * 60 * 60_000
 /** The words a chat answers with when the message is not its work (the instruction asks for the first);
  *  the message's #ref may follow them (02.12). */
 const NOT_MINE =
-  /^[\s*_>`«"'“]*(?:не\s+мо[её]|not\s+mine)(?![\p{L}\p{N}])[*_`»"'”]*\s*(?:#[0-9a-z]{6}(?![0-9a-z])[*_`»"'”]*\s*)?(?:[:—–.,;!-]\s*(.*))?$/iu
+  /^[\s*_>`«"'“]*(?:не\s+мо[её]|not\s+mine)(?![\p{L}\p{N}])[*_`»"'”]*\s*(?:#([0-9a-z]{6})(?![0-9a-z])[*_`»"'”]*\s*)?(?:[:—–.,;!-]\s*(.*))?$/iu
 
-/** A message's #ref in a refusal's first line. */
-const NOT_MINE_REF = /#([0-9a-z]{6})(?![0-9a-z])/iu
+/** A message's #ref right after the refusal's delimiter («не моё: #ref — …»). */
+const LEADING_REF = /^#([0-9a-z]{6})(?![0-9a-z])\s*[:—–.,;!-]?\s*/iu
 
 /**
  * Router not-mine loop (02.12): a short tag for one message the router sends by itself, which the chat
@@ -44,25 +44,33 @@ function firstLine(text: string | null | undefined): string | undefined {
     .find((line) => line.length > 0)
 }
 
-/** The #ref a «не моё» names (lower case), or null when it names none or the text is not a refusal. */
-export function hqRouterNotMineRef(text: string | null | undefined): string | null {
-  if (hqRouterNotMine(text) === null) {
+function notMineMatch(
+  text: string | null | undefined
+): { ref: string | null; rest: string } | null {
+  const first = firstLine(text)
+  const match = first ? NOT_MINE.exec(first) : null
+  if (!match) {
     return null
   }
-  return NOT_MINE_REF.exec(firstLine(text) ?? '')?.[1]?.toLowerCase() ?? null
+  const rest = match[2] ?? ''
+  const leading = LEADING_REF.exec(rest)
+  return {
+    ref: (match[1] ?? leading?.[1] ?? null)?.toLowerCase() ?? null,
+    rest: leading ? rest.slice(leading[0].length) : rest
+  }
+}
+
+/** The #ref a «не моё» names next to its words (lower case); null when it names none or is no refusal —
+ *  «не моё: see #123456» further on is not a ref. */
+export function hqRouterNotMineRef(text: string | null | undefined): string | null {
+  return notMineMatch(text)?.ref ?? null
 }
 
 /** The reason when the text's first line is «не моё» alone or «не моё: …» ('' when none was given); null
  *  otherwise — «не моё мнение, но…» is not a refusal. */
 export function hqRouterNotMine(text: string | null | undefined): string | null {
-  const first = firstLine(text)
-  const match = first ? NOT_MINE.exec(first) : null
-  return match
-    ? (match[1] ?? '')
-        .replace(/^#[0-9a-z]{6}(?![0-9a-z])\s*[:—–.,;!-]?\s*/iu, '')
-        .replace(/[*_`»"'”]+$/u, '')
-        .trim()
-    : null
+  const match = notMineMatch(text)
+  return match ? match.rest.replace(/[*_`»"'”]+$/u, '').trim() : null
 }
 
 /** The turn for a chat the router picked by itself: check first, then the usual message. `ref` (02.12):

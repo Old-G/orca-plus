@@ -13,8 +13,9 @@ import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 // Why: a finished turn's report reaches the journal within one sync; older than this it is missing.
 const REPORT_GRACE_MS = 2 * 60_000
 
-/** `cleanup`: its last turn must be reported; `handoff`: a new chat took it over; `empty`: it had no turn. */
-export type HqCloseReason = 'cleanup' | 'handoff' | 'empty'
+/** `cleanup`: its last turn must be reported; `handoff`: a new chat took it over; `empty`: it had no turn;
+ *  `done` (C5, 02.12): its plan row is DONE — the Lead checked it, no turn report is asked for. */
+export type HqCloseReason = 'cleanup' | 'handoff' | 'empty' | 'done'
 
 export async function hqCloseCheck(
   deps: HqSessionsDeps,
