@@ -4,20 +4,27 @@
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
 import type { HqIntakeSent } from '../../../../../shared/hq-router-send-first'
 import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import { hqPlusRouterOthers, type HqPlusRouterCard } from './hq-plus-router'
 
 type Other = NonNullable<HqIntake['route']>['alternatives'][number]
 
 export function HqPlusRouterNotMine({ intake }: { intake: HqIntake }): React.JSX.Element | null {
+  const t = useTranslate()
   const refused = intake.notMine ?? []
   if (refused.length === 0) {
     return null
   }
   return (
     <>
+      {intake.sent ? null : (
+        <p className="hqr-why">
+          {t('auto.hqPlus.router.nobodyTook', 'Nobody took it — pick a chat')}
+        </p>
+      )}
       {refused.map((no) => (
         <p key={no.chat} className="hqr-why">
-          {translate('auto.hqPlus.router.notMine', '«{{chat}}» said it is not theirs', {
+          {t('auto.hqPlus.router.notMine', '«{{chat}}» said it is not theirs', {
             chat: (no.title ?? no.chat).slice(0, 60)
           })}
           {no.reason ? `: ${no.reason.slice(0, 160)}` : ''}

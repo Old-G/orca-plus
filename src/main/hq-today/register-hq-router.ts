@@ -16,8 +16,7 @@ import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
-import { hqRouterChats } from './hq-router-chats'
-import { hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
+import { hqRouterChatsWithPlans } from './hq-router-chats'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { startHqNewMarkChat } from './hq-new-mark-chat'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
@@ -87,16 +86,13 @@ export function hqRouterIntakeDeps(
     const key = hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
     const router = runtime.pulseRouter()
     const routed = routeHqIntake(draft, {
-      chats: async () => {
-        // Why (C2 bug 9): a worker whose plan rows are all DONE is not offered a message.
-        const hq = store.getSettings().hqPath
-        const finished = hq
-          ? await hqReadDoneRowChats(hq, runtime.pulseChats().taskLocks(), (id) =>
-              runtime.pulseLiveSessionOf(id)
-            ).catch(() => null)
-          : null
-        return hqRouterChats(runtime, Date.now(), hqChatTabIds(store), finished)
-      },
+      chats: () =>
+        hqRouterChatsWithPlans(
+          runtime,
+          Date.now(),
+          hqChatTabIds(store),
+          store.getSettings().hqPath
+        ),
       binding: (lookup) => router.binding(lookup),
       leadOf: (sessionId) => router.leadOf(sessionId),
       workTarget: (work) => router.workTarget(work),
@@ -163,7 +159,7 @@ export function hqRouterIntakeDeps(
   }
   return {
     route,
-    sendFirst: hqRouterSendFirstDeps(runtime),
+    sendFirst: hqRouterSendFirstDeps(runtime, () => store.getSettings().hqPath || null),
     // Why (T7): a To work card is routed once; the router keeps the answer by the card's key.
     cardRoute: (key) => {
       const kept = runtime.pulseRouter().cardRoute(key)
