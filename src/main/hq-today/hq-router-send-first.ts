@@ -103,9 +103,15 @@ function knownSends(
   if (sends.length > 0) {
     return sends
   }
-  const before = [card.sent, deps.sentBefore(key)].flatMap((send) => (send ? [send] : []))
+  const logged = deps.sentBefore(key)
+  const before = [card.sent, logged].flatMap((send) => (send ? [send] : []))
   for (const send of before) {
     deps.recordSend(key, send.chat, send.at)
+  }
+  // Why (ship review 02.12): the log names a newer chat than the card — the old build passed it on after
+  // the card's chat said «не моё»; that chat must not have it back when the newer one refuses too.
+  if (card.sent && logged && logged.chat !== card.sent.chat) {
+    deps.recordRefusal(key, card.sent.chat, logged.at, '')
   }
   return before.length > 0 ? deps.sends(key) : sends
 }
@@ -127,12 +133,12 @@ export async function sendFirstCard(
   if (before.length > 0) {
     return withSends(card, route, before)
   }
+  // Why (ship review 02.12): the send's time is taken once the chat's state is read — a «не моё» to an older
+  // message finished meanwhile must not read as an answer to this one.
+  const ready = (await isCandidate(deps, route.target)) && !deps.ownerClosed(key)
   const at = deps.now()
   // A crash between deliver and recordSend can still send twice; accepted — the chat gets the same text.
-  const went =
-    (await isCandidate(deps, route.target)) &&
-    !deps.ownerClosed(key) &&
-    (await deps.deliver(route.target, card).catch(() => false))
+  const went = ready && (await deps.deliver(route.target, card).catch(() => false))
   if (!went) {
     deps.unmarkAuto(key)
     return { ...card, route: { ...route, sendFirst: false } }
@@ -234,11 +240,11 @@ async function passOn(
   ])
   const room = refused.length < HQ_ROUTER_NOT_MINE_MAX && sends.length < HQ_ROUTER_NOT_MINE_MAX
   const next = room ? await nextChat(route, skip, deps) : null
-  const at = deps.now()
-  // Why (02.12 review): the owner may close the card while the chats' plans are read.
-  if (next && deps.ownerClosed(key)) {
+  // Why (02.12 review): the owner may close the card while the chats' plans are read; his outcome stays.
+  if (deps.ownerClosed(key)) {
     return null
   }
+  const at = deps.now()
   if (next && (await deps.deliver(next.sessionId, card).catch(() => false))) {
     deps.recordSend(key, next.sessionId, at)
     deps.rewriteOutcome(key, { chosen: next.sessionId, at, reason: 'not-mine', by: 'router' })
@@ -266,6 +272,11 @@ export async function followNotMine(
   }
   const since = Math.min(...watched.map(([, card]) => card.sent?.at ?? 0))
   const turns = deps.finishedTurns(since)
+  // Why (ship review 02.12): every card's sends are known before any refusal is matched — after an upgrade
+  // a «не моё» without a ref must see the newer message sent to that chat, whichever card comes first.
+  const known = new Map(
+    watched.map(([key, card]) => [key, knownSends(card, logKey(card), deps)] as const)
+  )
   for (const [key, card] of watched) {
     const route = card.route
     if (!card.sent || !route) {
@@ -274,7 +285,7 @@ export async function followNotMine(
     const logged = logKey(card)
     // Why (02.12): the router's record decides who has the message now — a card whose new state was never
     // saved still names the chat it had before.
-    const current = withSends(card, route, knownSends(card, logged, deps))
+    const current = withSends(card, route, known.get(key) ?? deps.sends(logged))
     const sent = current.sent
     if (sent) {
       // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read
