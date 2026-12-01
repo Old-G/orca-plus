@@ -93,14 +93,13 @@ function reasonOf(
   if (input.doneRow?.has(session.sessionId)) {
     // Why no quiet wait (owner 29.11): closable() already needs its turn over and the tab off screen; History brings it back.
     // Why no Lead report needed (C5): the Lead wrote DONE on the row after its check; the chat is finished
-    // whether or not it wrote to the Lead — the sweep tells the Lead it came without one.
-    return input.hasReport(session.sessionId)
-      ? {
-          reason: 'done',
-          why: 'its plan row is DONE, its turn is over',
-          noReport: true
-        }
-      : null
+    // whether or not it wrote to the Lead — the sweep tells the Lead it came without one. «noReport» is
+    // the DONE it never sent the Lead (status), not the turn's own journal report.
+    return {
+      reason: 'done',
+      why: 'its plan row is DONE, its turn is over',
+      ...(status === 'done' ? {} : { noReport: true as const })
+    }
   }
   if (input.hasReport(session.sessionId)) {
     return quiet >= HQ_CLEANUP_QUIET_MS

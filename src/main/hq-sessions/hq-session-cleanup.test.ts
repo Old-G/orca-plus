@@ -132,9 +132,32 @@ describe('decideHqChatCleanup (A5)', () => {
     const onRow = new Set(['done-row', 'done-mid', 'open-row'])
     const doneRow = new Set(['done-row', 'done-mid'])
     expect(ids({ ...base, onRow, doneRow, sessions })).toEqual(['done-row:done'])
-    expect(ids({ ...base, onRow, doneRow, hasReport: () => false, sessions })).toEqual([])
+    // C5: a DONE row closes its chat whether or not the turn left a report
+    expect(ids({ ...base, onRow, doneRow, hasReport: () => false, sessions })).toEqual([
+      'done-row:done'
+    ])
     expect(ids({ ...base, onRow, doneRow, launch: () => null, sessions })).toEqual([])
     expect(ids({ ...base, onRow, sessions })).toEqual([])
+  })
+
+  // C5 (Codex 01.12): «noReport» marks only the DONE-row chat that never sent DONE to its Lead.
+  it('marks a DONE-row chat noReport only when it sent no DONE to its Lead (C5)', () => {
+    const sessions = [chat('silent'), chat('told'), chat('bare')]
+    const onRow = new Set(['silent', 'told', 'bare'])
+    const doneRow = new Set(['silent', 'told', 'bare'])
+    const reportStatus = (id: string) => (id === 'told' ? ('done' as const) : null)
+    const hasReport = (id: string) => id === 'silent'
+    const flags = decideHqChatCleanup({
+      ...base,
+      onRow,
+      doneRow,
+      reportStatus,
+      hasReport,
+      sessions
+    })
+      .map((action) => `${action.sessionId}:${action.reason}:${action.noReport === true}`)
+      .sort()
+    expect(flags).toEqual(['bare:done:true', 'silent:done:true', 'told:done:false'])
   })
 
   // C4 30.11, case 1: the turn ended with «DONE ·» to the Lead; the row still says «in work».
