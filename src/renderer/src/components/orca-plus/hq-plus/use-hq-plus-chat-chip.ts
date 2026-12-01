@@ -5,7 +5,12 @@ import type { HqChatItem } from '../hq/hq-chat-list'
 import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
 import { useHqPlusLastReply } from './use-hq-plus-last-reply'
 
-export type HqPlusChatChip = { label: string; tone: string }
+export type HqPlusChatChip = {
+  label: string
+  tone: string
+  /** Custom build (hq-plus-draft-status): under «draft», what the chat is really doing. */
+  was?: string
+}
 
 function chipOf(item: HqChatItem, now: number): HqPlusChatChip | null {
   switch (item.group) {
