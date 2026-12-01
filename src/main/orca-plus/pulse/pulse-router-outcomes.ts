@@ -265,6 +265,18 @@ export function autoSentTo(core: PulseCore, key: string): { chat: string; at: nu
   return row ? { chat: row.chosen, at: row.chosen_at ?? 0 } : null
 }
 
+/** Router not-mine loop (02.12): the owner already closed this message the router sent by itself — «OK»,
+ *  «Wrong chat» or «Cancel» — so the router sends it nowhere else. */
+export function ownerClosedAuto(core: PulseCore, key: string): boolean {
+  const row = core.db
+    .prepare(
+      "SELECT 1 FROM router_log WHERE key = ? AND auto = 1 AND (outcome = 'cancelled' " +
+        "OR reason IN ('ok', 'wrong-chat'))"
+    )
+    .get(key)
+  return row !== undefined
+}
+
 /**
  * Router v2 T5: a send-first card back with the owner after two «не моё» (or no chat left to try) — the
  * row is open again, so his «Send» writes the outcome; the reason stays until then.
