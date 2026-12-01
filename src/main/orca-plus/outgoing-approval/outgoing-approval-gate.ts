@@ -8,6 +8,7 @@ import { withOutgoingFooter } from '../../../shared/outgoing-approval/outgoing-f
 import { outgoingWaitingFollowUp } from '../../../shared/outgoing-approval/outgoing-waiting-prompt'
 import type { PulseApprovalOutcome, PulseDraft } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
+import type { DraftOwnerPost } from '../pulse/pulse-drafts'
 
 export const GATE_DRAFT_SOURCE = 'gate'
 /** R5a: the fingerprint prefix of a call Orca+ itself makes (outgoing-own-calls). */
@@ -62,6 +63,8 @@ const REJECTED_REASON =
   'The user rejected this outgoing action in the Orca+ bell. Do not retry it; ask the user what to do instead.'
 const ABANDONED_REASON =
   'Orca+ dropped this held action because its hook stopped asking for a decision, so it was not approved. Ask the user before trying again.'
+const RESTARTED_POST_REASON =
+  'Not confirmed. The user approved this Slack message in the Orca+ bell, and Orca+ started posting it in Slack as the user itself, then restarted before it learned the result, so this tool call did not run. The message may be there already. Read the channel (or thread) first, and send it again only if it is not there.'
 const UNKNOWN_REASON =
   'Orca+ has no record of this held action, so it was not approved. Ask the user before trying again.'
 
@@ -241,7 +244,8 @@ export class OutgoingApprovalGate {
       this.releases.set(id, release)
     }
     const post = outcome === 'rejected' ? null : release?.post
-    if (post && release) {
+    // Why the note first: if Orca+ restarts mid-post, the hook asking again must not send it a second time.
+    if (post && release && this.noteOwnerPost(id, { state: 'started' })) {
       this.posting.set(
         id,
         post(decided)
@@ -251,6 +255,7 @@ export class OutgoingApprovalGate {
           })
           .then((reason) => {
             release.sentReason = reason
+            this.noteOwnerPost(id, reason ? { state: 'sent', reason } : { state: 'declined' })
             this.posting.delete(id)
             this.release(id)
           })
@@ -317,13 +322,14 @@ export class OutgoingApprovalGate {
       case 'approved':
       case 'sent': {
         const release = this.releases.get(draft.id)
-        if (release?.sentReason) {
-          // Why deny: the message is out already; the agent's call must not send it again.
+        const sentReason = release ? release.sentReason : this.restartedPostReason(draft.id)
+        if (sentReason) {
+          // Why deny: the message is out already (or may be); the agent's call must not send it again.
           if (draft.status === 'approved') {
             this.deps.db().markDraftDelivery(draft.id, 'sent')
             this.lastSeen.delete(draft.id)
           }
-          return { state: 'final', output: preToolUse('deny', release.sentReason) }
+          return { state: 'final', output: preToolUse('deny', sentReason) }
         }
         if (draft.status === 'approved') {
           // Why: "sent" here means released to the agent; the tool call itself runs in the agent.
@@ -357,6 +363,26 @@ export class OutgoingApprovalGate {
           )
         }
     }
+  }
+
+  /** False when the note could not be kept; then Orca+ does not post, and the agent's call sends it. */
+  private noteOwnerPost(id: string, note: DraftOwnerPost): boolean {
+    try {
+      this.deps.db().noteDraftOwnerPost(id, note)
+      return true
+    } catch (error) {
+      console.warn('[outgoing-approval] owner post note not kept:', id, error)
+      return false
+    }
+  }
+
+  /** After a restart: what Orca+'s own post left the agent, or null when its call should send. */
+  private restartedPostReason(id: string): string | null {
+    const note = this.deps.db().draftOwnerPost(id)
+    if (!note || note.state === 'declined') {
+      return null
+    }
+    return note.state === 'sent' ? note.reason : RESTARTED_POST_REASON
   }
 
   private waitForChange(id: string): Promise<void> {
