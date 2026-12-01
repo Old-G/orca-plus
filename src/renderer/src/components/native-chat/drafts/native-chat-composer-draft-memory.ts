@@ -148,6 +148,8 @@ export const anyScopeListeners = new Set<() => void>()
 
 export function notifyScope(scopeKey: string): void {
   scopeListeners.get(currentDraftScope(scopeKey))?.forEach((listener) => listener())
+  // Custom build (hq-plus-draft-status): typing, clearing and the startup load reach the drafts list too.
+  anyScopeListeners.forEach((listener) => listener())
 }
 
 /** Setup options are authored input: the first change retains the setup, notifying its draft listeners. */
@@ -172,7 +174,6 @@ export function writeLaunchSetupOptions(
     setup.options.set(slot, record)
     notifyScope(scope)
   }
-  anyScopeListeners.forEach((listener) => listener())
 }
 
 /** A local change not yet in storage, which a write from another window must not replace. */
