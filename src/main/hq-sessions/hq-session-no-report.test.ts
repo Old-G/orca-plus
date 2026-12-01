@@ -208,6 +208,29 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(sent[0]?.text).toContain('T6 закончен без отчёта: проверка типов 0 ошибок')
   })
 
+  it('a DONE row whose last turn never reached the journal closes too', async () => {
+    doneRows = new Set(['rowdone'])
+    db.noteSessions([
+      {
+        sessionId: 'rowdone',
+        address: 'acme-api/rowdone',
+        agent: 'claude',
+        worktreeId: 'r-api::/w/api',
+        workspace: 'acme',
+        project: 'acme-api',
+        state: 'done',
+        contextPct: null,
+        parentSessionId: 'claude_lead',
+        taskRef: null,
+        at: T0 - 5 * MIN
+      }
+    ])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['rowdone'])
+    expect(sent).toHaveLength(1)
+  })
+
   it('a NEEDS DECISION sent after DONE closing words keeps the chat open', async () => {
     doneRows = new Set(['rowdone'])
     db.recordJournal([
