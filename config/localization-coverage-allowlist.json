@@ -452,5 +452,9 @@
   {
     "filePath": "src/shared/bots/bot-item-ask-advice.ts",
     "reason": "Agent mail for item asks."
+  },
+  {
+    "filePath": "src/renderer/src/components/orca-plus/secret-put/SecretPutDialog.tsx",
+    "reason": "Custom build (secret-put): the owner's own prompt behind orca secret put; Orca+ screens are English-only."
   }
 ]
