@@ -468,5 +468,9 @@
     "dynamic": false,
     "count": 1,
     "reason": "Shape of a Telegram bot token, not prose."
+  },
+  {
+    "filePath": "src/renderer/src/components/orca-plus/secret-put/SecretPutDialog.tsx",
+    "reason": "Custom build (secret-put): the owner's own prompt behind orca secret put; Orca+ screens are English-only."
   }
 ]
