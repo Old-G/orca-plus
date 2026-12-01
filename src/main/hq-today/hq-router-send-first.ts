@@ -10,7 +10,9 @@
 import {
   HQ_ROUTER_NOT_MINE_MAX,
   HQ_ROUTER_NOT_MINE_WINDOW_MS,
+  hqRouterMessageRef,
   hqRouterNotMine,
+  hqRouterNotMineRef,
   type HqIntakeRefusal
 } from '../../shared/hq-router-send-first'
 import type { HqIntake } from '../../shared/hq-slack-intake'
@@ -41,6 +43,10 @@ export type HqRouterSendFirstDeps = {
   reopenOutcome: (key: string, reason: string) => void
   /** The send did not go; the row is not auto. */
   unmarkAuto: (key: string) => void
+  /** The chat router_log says the router last sent this message to — a send from before router_sends. */
+  sentBefore: (key: string) => { chat: string; at: number } | null
+  /** The owner already closed this message («OK», «Wrong chat», «Cancel»): it goes nowhere else. */
+  ownerClosed: (key: string) => boolean
   /** Every send of this message the router made by itself, oldest first (router_sends). */
   sends: (key: string) => readonly HqRouterSend[]
   recordSend: (key: string, chat: string, at: number) => void
@@ -86,6 +92,24 @@ function withSends(card: HqIntake, route: Route, sends: readonly HqRouterSend[])
   }
 }
 
+/** Every send of this message; one from before router_sends (the card's own, or the one router_log names)
+ *  is recorded first, so the first poll after an upgrade does not send it again. */
+function knownSends(
+  card: HqIntake,
+  key: string,
+  deps: HqRouterSendFirstDeps
+): readonly HqRouterSend[] {
+  const sends = deps.sends(key)
+  if (sends.length > 0) {
+    return sends
+  }
+  const before = [card.sent, deps.sentBefore(key)].flatMap((send) => (send ? [send] : []))
+  for (const send of before) {
+    deps.recordSend(key, send.chat, send.at)
+  }
+  return before.length > 0 ? deps.sends(key) : sends
+}
+
 /** A new middle-zone card sent to the router's pick; unchanged (and no longer send-first) when it did not go. */
 export async function sendFirstCard(
   card: HqIntake,
@@ -99,7 +123,7 @@ export async function sendFirstCard(
   const key = logKey(card)
   // Why (T5 review, 02.12): a message the router already sent — a poll that never saved its card, or a card
   // whose record froze — is never sent first again; the card takes what the router's record says.
-  const before = deps.sends(key)
+  const before = knownSends(card, key, deps)
   if (before.length > 0) {
     return withSends(card, route, before)
   }
@@ -107,6 +131,7 @@ export async function sendFirstCard(
   // A crash between deliver and recordSend can still send twice; accepted — the chat gets the same text.
   const went =
     (await isCandidate(deps, route.target)) &&
+    !deps.ownerClosed(key) &&
     (await deps.deliver(route.target, card).catch(() => false))
   if (!went) {
     deps.unmarkAuto(key)
@@ -155,6 +180,21 @@ export function notMineAnswer(
   return notMineTurn(sent, turns, () => true)?.reason ?? null
 }
 
+/** Whether a finished turn answers this message: by the #ref its «не моё» names; a refusal without one,
+ *  when the router sent that chat nothing newer (02.12 — a queued second message is matched by its ref). */
+function answersMessage(
+  turn: HqRouterFinishedTurn,
+  key: string,
+  deps: HqRouterSendFirstDeps
+): boolean {
+  const ref = hqRouterNotMineRef(turn.text)
+  if (ref !== null) {
+    return ref === hqRouterMessageRef(key)
+  }
+  const last = deps.lastSendTo(turn.chat, turn.at)
+  return last === null || last === key
+}
+
 /** The runner-up to pass it on to: the route's alternatives in order, none tried before, still a candidate. */
 async function nextChat(
   route: Route,
@@ -167,6 +207,48 @@ async function nextChat(
     }
   }
   return null
+}
+
+/** After a «не моё»: the runner-up gets the message, or the card goes back to the owner; null when the
+ *  owner already closed it (his outcome stays). */
+async function passOn(
+  card: HqIntake,
+  route: Route,
+  key: string,
+  deps: HqRouterSendFirstDeps
+): Promise<HqIntake | null> {
+  if (deps.ownerClosed(key)) {
+    return null
+  }
+  const sends = deps.sends(key)
+  const back = withSends(card, route, sends)
+  if (back.sent) {
+    // Why: a runner-up the record already names got it in a poll whose card was never saved.
+    return back
+  }
+  const refused = back.notMine ?? []
+  const skip = new Set([
+    route.target,
+    ...sends.map((send) => send.chat),
+    ...refused.map((no) => no.chat)
+  ])
+  const room = refused.length < HQ_ROUTER_NOT_MINE_MAX && sends.length < HQ_ROUTER_NOT_MINE_MAX
+  const next = room ? await nextChat(route, skip, deps) : null
+  const at = deps.now()
+  // Why (02.12 review): the owner may close the card while the chats' plans are read.
+  if (next && deps.ownerClosed(key)) {
+    return null
+  }
+  if (next && (await deps.deliver(next.sessionId, card).catch(() => false))) {
+    deps.recordSend(key, next.sessionId, at)
+    deps.rewriteOutcome(key, { chosen: next.sessionId, at, reason: 'not-mine', by: 'router' })
+    return { ...back, sent: { chat: next.sessionId, title: next.title, at } }
+  }
+  deps.reopenOutcome(
+    key,
+    refused.length >= HQ_ROUTER_NOT_MINE_MAX ? 'not-mine-twice' : 'not-mine-no-next'
+  )
+  return back
 }
 
 /**
@@ -191,60 +273,27 @@ export async function followNotMine(
     }
     const logged = logKey(card)
     // Why (02.12): the router's record decides who has the message now — a card whose new state was never
-    // saved still names the chat it had before (none recorded: a send from before router_sends).
-    const known = deps.sends(logged)
-    const current = known.length > 0 ? withSends(card, route, known) : card
+    // saved still names the chat it had before.
+    const current = withSends(card, route, knownSends(card, logged, deps))
     const sent = current.sent
-    if (!sent) {
-      changed.set(key, current)
-      continue
-    }
-    // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read it
-    // as its own and moved on. A turn answers the message the router sent that chat last.
-    const answer = notMineTurn(sent, turns, (turn) => {
-      const last = deps.lastSendTo(turn.chat, turn.at)
-      return last === null || last === logged
-    })
-    if (!answer) {
-      if (sent.chat !== card.sent.chat) {
-        changed.set(key, current)
+    if (sent) {
+      // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read
+      // it as its own and moved on. A turn answers the message its #ref names, else the one sent last.
+      const answer = notMineTurn(sent, turns, (turn) => answersMessage(turn, logged, deps))
+      if (!answer) {
+        if (sent.chat !== card.sent.chat) {
+          changed.set(key, current)
+        }
+        continue
       }
-      continue
+      deps.recordRefusal(logged, sent.chat, answer.at, answer.reason)
     }
-    deps.recordRefusal(logged, sent.chat, answer.at, answer.reason)
-    const sends = deps.sends(logged)
-    const back = withSends(current, route, sends)
-    if (back.sent) {
-      // Why: a runner-up the record already names got it in a poll whose card was never saved.
+    // Why (02.12 review): no chat has it now — a refusal just recorded, or one a poll recorded before it
+    // stopped short of passing the message on (the saved card still names that chat).
+    const back = await passOn(card, route, logged, deps)
+    if (back) {
       changed.set(key, back)
-      continue
     }
-    const refused = back.notMine ?? []
-    const skip = new Set([
-      route.target,
-      sent.chat,
-      ...sends.map((send) => send.chat),
-      ...refused.map((no) => no.chat)
-    ])
-    const room = refused.length < HQ_ROUTER_NOT_MINE_MAX && sends.length < HQ_ROUTER_NOT_MINE_MAX
-    const next = room ? await nextChat(route, skip, deps) : null
-    const at = deps.now()
-    if (next && (await deps.deliver(next.sessionId, card).catch(() => false))) {
-      deps.recordSend(logged, next.sessionId, at)
-      deps.rewriteOutcome(logged, {
-        chosen: next.sessionId,
-        at,
-        reason: 'not-mine',
-        by: 'router'
-      })
-      changed.set(key, { ...back, sent: { chat: next.sessionId, title: next.title, at } })
-      continue
-    }
-    deps.reopenOutcome(
-      logged,
-      refused.length >= HQ_ROUTER_NOT_MINE_MAX ? 'not-mine-twice' : 'not-mine-no-next'
-    )
-    changed.set(key, back)
   }
   return changed
 }

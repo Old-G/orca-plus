@@ -25,6 +25,7 @@ import {
 } from './pulse-router-graph'
 import {
   autoSentTo,
+  ownerClosedAuto,
   cancelAutoOutcome,
   logChoice,
   logOutcome,
@@ -341,6 +342,7 @@ export function pulseRouter(core: () => PulseCore) {
       reopenAutoOutcome(core(), key, reason),
     unmarkAutoRoute: (key: string): void => unmarkAutoRoute(core(), key),
     autoSentTo: (key: string) => autoSentTo(core(), key),
+    ownerClosedAuto: (key: string): boolean => ownerClosedAuto(core(), key),
     // Router not-mine loop (02.12): the router's own sends and refusals, by message.
     ...routerSendsApi(core),
     stats: (since: number) => routerStats(core(), since),

@@ -5,8 +5,10 @@ import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import {
+  autoSentTo,
   cancelAutoOutcome,
   logChoice,
+  ownerClosedAuto,
   reopenAutoOutcome,
   rewriteAutoOutcome,
   routerAutoRecords,
@@ -108,6 +110,8 @@ function wired(c: PulseCore, turns: HqRouterFinishedTurn[] = [], refuse = new Se
     rewriteOutcome: (key, input) => rewriteAutoOutcome(c, key, input),
     reopenOutcome: (key, reason) => reopenAutoOutcome(c, key, reason),
     unmarkAuto: (key) => unmarkAutoRoute(c, key),
+    sentBefore: (key) => autoSentTo(c, key),
+    ownerClosed: (key) => ownerClosedAuto(c, key),
     sends: (key) => routerSendsOf(c, key),
     recordSend: (key, chat, at) => recordRouterSend(c, key, chat, at),
     recordRefusal: (key, chat, at, reason) => recordRouterRefusal(c, key, chat, at, reason),

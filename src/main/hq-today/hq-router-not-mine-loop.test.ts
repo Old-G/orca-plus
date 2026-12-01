@@ -2,12 +2,21 @@
 // to the same chat every half minute, 34 times, though the chat answered «не моё» each time.
 import { afterEach, describe, expect, it } from 'vitest'
 import type { HqRoute } from '../../shared/hq-router'
+import {
+  hqRouterMessageRef,
+  hqRouterNotMine,
+  hqRouterNotMineRef,
+  hqRouterSendFirstPrompt
+} from '../../shared/hq-router-send-first'
 import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { hqPlanLeadPassedOn, hqPlanLeadRefs } from '../hq-journal/hq-lead-plan-line'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import {
+  autoSentTo,
+  cancelAutoOutcome,
+  ownerClosedAuto,
   reopenAutoOutcome,
   rewriteAutoOutcome,
   routerAutoRecords,
@@ -98,6 +107,8 @@ function wired(c: PulseCore, turns: HqRouterFinishedTurn[], closed = new Set<str
     rewriteOutcome: (key, input) => rewriteAutoOutcome(c, key, input),
     reopenOutcome: (key, reason) => reopenAutoOutcome(c, key, reason),
     unmarkAuto: (key) => unmarkAutoRoute(c, key),
+    sentBefore: (key) => autoSentTo(c, key),
+    ownerClosed: (key) => ownerClosedAuto(c, key),
     sends: (key) => routerSendsOf(c, key),
     recordSend: (key, chat, at) => recordRouterSend(c, key, chat, at),
     recordRefusal: (key, chat, at, reason) => recordRouterRefusal(c, key, chat, at, reason),
@@ -230,6 +241,119 @@ describe('router not-mine loop (01.12)', () => {
     expect(sent.map((s) => s.chat)).toEqual(['a'])
     expect(back?.sent).toBeUndefined()
     expect(hqIntakeBellItem(back as HqIntake).body).toContain('Nobody took it: «A»')
+  })
+
+  it('two messages queued in one chat: each «не моё» answers the message its #ref names', async () => {
+    const c = core()
+    const older = card('1795000000.000100')
+    const newer = card('1795010000.000200')
+    logged(c, older)
+    logged(c, newer)
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick, at } = wired(c, turns)
+    const olderSent = await sendFirstCard(older, deps)
+    tick(MIN)
+    const newerSent = await sendFirstCard(newer, deps)
+    // A was still on the older message when the newer one came; its refusal names the older one.
+    tick(4 * MIN)
+    turns.push({
+      chat: 'a',
+      at: at(),
+      text: `не моё #${hqRouterMessageRef(hqRouterLogKey(older))}: другой проект`
+    })
+    const first = await followNotMine(
+      new Map([
+        ['older', olderSent],
+        ['newer', newerSent]
+      ]),
+      deps
+    )
+    expect([...first.keys()]).toEqual(['older'])
+    expect(first.get('older')?.sent?.chat).toBe('b')
+    tick(4 * MIN)
+    turns.push({
+      chat: 'a',
+      at: at(),
+      text: `не моё: #${hqRouterMessageRef(hqRouterLogKey(newer))} и это не моё`
+    })
+    const second = await followNotMine(
+      new Map([
+        ['older', first.get('older') as HqIntake],
+        ['newer', newerSent]
+      ]),
+      deps
+    )
+    expect([...second.keys()]).toEqual(['newer'])
+    expect(second.get('newer')?.notMine).toEqual([
+      { chat: 'a', title: 'A', reason: 'и это не моё' }
+    ])
+    expect(sent).toEqual([
+      { chat: 'a', ts: older.ts },
+      { chat: 'a', ts: newer.ts },
+      { chat: 'b', ts: older.ts },
+      { chat: 'b', ts: newer.ts }
+    ])
+  })
+
+  it('a send from before router_sends (in router_log only) is not sent again after the upgrade', async () => {
+    const c = core()
+    const first = card()
+    logged(c, first)
+    rewriteAutoOutcome(c, hqRouterLogKey(first), {
+      chosen: 'b',
+      at: NOW - MIN,
+      reason: 'not-mine',
+      by: 'router'
+    })
+    const { deps, sent } = wired(c, [])
+    const again = await sendFirstCard(first, deps)
+    expect(sent).toEqual([])
+    expect(again.sent).toEqual({ chat: 'b', title: 'B', at: NOW - MIN })
+    expect(routerSendsOf(c, hqRouterLogKey(first)).map((send) => send.chat)).toEqual(['b'])
+  })
+
+  it('a refusal recorded by a poll that stopped before passing it on: the next poll passes it on', async () => {
+    const c = core()
+    const first = card()
+    logged(c, first)
+    const { deps, sent, tick, at } = wired(c, [])
+    const sentCard = await sendFirstCard(first, deps)
+    tick(MIN)
+    recordRouterRefusal(c, hqRouterLogKey(first), 'a', at(), 'не мой проект')
+    const next = (await followNotMine(new Map([['k', sentCard]]), deps)).get('k')
+    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(next?.sent?.chat).toBe('b')
+    expect(next?.notMine?.map((no) => no.chat)).toEqual(['a'])
+  })
+
+  it('a card the owner cancelled goes nowhere else, and his outcome stays', async () => {
+    const c = core()
+    const first = card()
+    logged(c, first)
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick, at } = wired(c, turns)
+    const sentCard = await sendFirstCard(first, deps)
+    cancelAutoOutcome(c, hqRouterLogKey(first), NOW + MIN)
+    tick(2 * MIN)
+    turns.push({ chat: 'a', at: at(), text: 'не моё' })
+    const changed = await followNotMine(new Map([['k', sentCard]]), deps)
+    expect(changed.size).toBe(0)
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    expect(ownerClosedAuto(c, hqRouterLogKey(first))).toBe(true)
+  })
+
+  it('the #ref: the prompt asks for it, a refusal may carry it before or after the colon', () => {
+    const ref = hqRouterMessageRef('slack:D0AAAAAAAAA:1795000000.000100')
+    expect(ref).toMatch(/^[0-9a-z]{6}$/)
+    expect(hqRouterMessageRef('slack:D0AAAAAAAAA:1795000000.000101')).not.toBe(ref)
+    expect(hqRouterSendFirstPrompt('body', ref)).toContain(`«не моё #${ref}: <why`)
+    expect(hqRouterNotMine(`не моё #${ref}: другой проект`)).toBe('другой проект')
+    expect(hqRouterNotMineRef(`не моё #${ref}: другой проект`)).toBe(ref)
+    expect(hqRouterNotMine(`**Не моё** #${ref}`)).toBe('')
+    expect(hqRouterNotMine(`не моё: #${ref} — другой проект`)).toBe('другой проект')
+    expect(hqRouterNotMineRef(`не моё: #${ref} — другой проект`)).toBe(ref)
+    expect(hqRouterNotMineRef('не моё: другой проект')).toBeNull()
+    expect(hqRouterNotMineRef(`Беру #${ref}`)).toBeNull()
   })
 
   it('the plan line: a chat kept only as «(was: …)» passed the Lead on; the Lead it names now did not', () => {
