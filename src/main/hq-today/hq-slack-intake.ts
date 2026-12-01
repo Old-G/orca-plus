@@ -339,8 +339,9 @@ export async function pollHqSlackIntake(
     }
   }
   // Router v2 T5 (owner 28.11): the middle zone's new cards go to their pick at once, and a chat that
-  // answered «не моё» passes its card on or gives it back to the owner.
-  await applySendFirst(cards, raised, upgraded, deps.sendFirst, deps.noteMark)
+  // answered «не моё» passes its card on or gives it back to the owner. Not a card he already handled
+  // (02.12): its 👾 still on the message brought it back on every poll, frozen, and sent it again.
+  await applySendFirst(cards, raised, upgraded, deps.sendFirst, deps.noteMark, handled)
   // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
   // own; the router gives each one, once.
   const routedLedger = await routeToWorkCards(deps, cards, ledger ?? [], handled, upgraded)

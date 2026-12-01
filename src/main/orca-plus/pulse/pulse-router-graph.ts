@@ -7,6 +7,7 @@
 import { liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 import { approvalOfCall, type HqAgentSend } from './pulse-sent'
+import { ROUTER_SENDS_TABLE } from './pulse-router-sends'
 
 /** Why outside the versioned steps: added tables need no version bump (as chat_roles). */
 export const ROUTER_TABLES = `
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS router_card_routes (
   route TEXT,
   tries INTEGER NOT NULL DEFAULT 1
 );
-`
+`.concat(ROUTER_SENDS_TABLE)
 
 /** T0 (router v2): columns a router_log made before outcomes lacks; CREATE IF NOT EXISTS adds none. */
 const ROUTER_LOG_OUTCOME_COLUMNS = [
