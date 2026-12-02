@@ -3,7 +3,12 @@ import type { HqFeedItem } from '../../shared/hq-feed'
 import type { ResolvedSourceControlAiGenerationParams } from '../../shared/source-control/ai/source-control-ai-operation-resolution'
 import { HQ_LEAN_ARGS } from './hq-background-lean'
 import { writeHqFeedPosts } from './hq-feed-posts'
-import { hqChatHeadingName, hqMechanicalFeedPost, leanChatNameParams } from './hq-limits-lean'
+import {
+  hqChatHeadingName,
+  hqMechanicalFeedPost,
+  leanChatNameParams,
+  shouldRetryChatNameInFull
+} from './hq-limits-lean'
 
 describe('chat name from a heading', () => {
   it('takes the first line when it is a heading of at most 60 characters', () => {
@@ -14,9 +19,18 @@ describe('chat name from a heading', () => {
     expect(hqChatHeadingName('\n\nW · T1 кнопка')).toBe('W · T1 кнопка')
   })
 
-  it('cuts a worker heading at the sentence end before «От лида (…)»', () => {
+  it('cuts the «От лида (…)» tail even from a short line', () => {
+    expect(hqChatHeadingName('W · T3 refund cap. От лида (LEAD · Refunds).')).toBe(
+      'W · T3 refund cap'
+    )
+    expect(hqChatHeadingName('W · Fix Lead: x')).toBe('W · Fix Lead: x')
+  })
+
+  it('cuts a worker heading before «От лида (…)»', () => {
     expect(
-      hqChatHeadingName('W · T3 фон дешевле: имя чата и что сделано. От лида (LEAD · Acme; chat/x).')
+      hqChatHeadingName(
+        'W · T3 фон дешевле: имя чата и что сделано. От лида (LEAD · Acme; chat/x).'
+      )
     ).toBe('W · T3 фон дешевле: имя чата и что сделано')
   })
 
@@ -30,6 +44,17 @@ describe('chat name from a heading', () => {
 })
 
 describe('lean chat naming', () => {
+  it('retries in full only when the lean launch was refused for a flag', () => {
+    const base = { agentId: 'claude' as const, model: 'm', usesOrcaDefaultModel: true }
+    const lean = leanChatNameParams(base)
+    const refused = { exitCode: 2, stderr: 'error: unknown option --no-chrome', stdout: '' }
+    expect(shouldRetryChatNameInFull(lean, base, refused as never)).toBe(true)
+    expect(shouldRetryChatNameInFull(base, base, refused as never)).toBe(false)
+    expect(shouldRetryChatNameInFull(lean, base, { ...refused, stderr: 'limit' } as never)).toBe(
+      false
+    )
+  })
+
   const params = (extra: Partial<ResolvedSourceControlAiGenerationParams>) => ({
     agentId: 'claude' as const,
     model: 'claude-sonnet-5-5',
@@ -70,15 +95,18 @@ const item = (over: Partial<HqFeedItem>): HqFeedItem => ({
 describe('feed posts without a model', () => {
   it('a session post is the first line of the report', () => {
     expect(
-      hqMechanicalFeedPost(item({ body: '\n## **Готово:** кнопка HQ добавлена\nДальше тесты' }), 200)
+      hqMechanicalFeedPost(
+        item({ body: '\n## **Готово:** кнопка HQ добавлена\nДальше тесты' }),
+        200
+      )
     ).toBe('Готово: кнопка HQ добавлена')
     expect(hqMechanicalFeedPost(item({ body: '   ' }), 200)).toBe('Chat')
   })
 
   it('a commit post drops the type prefix', () => {
-    expect(hqMechanicalFeedPost(item({ kind: 'commit', title: 'custom(gate): skip tmp' }), 200)).toBe(
-      'skip tmp'
-    )
+    expect(
+      hqMechanicalFeedPost(item({ kind: 'commit', title: 'custom(gate): skip tmp' }), 200)
+    ).toBe('skip tmp')
     expect(hqMechanicalFeedPost(item({ kind: 'commit', title: 'Plain subject' }), 200)).toBe(
       'Plain subject'
     )
@@ -86,11 +114,22 @@ describe('feed posts without a model', () => {
 
   it('a sent post says to whom and where', () => {
     expect(
-      hqMechanicalFeedPost(item({ kind: 'sent', title: 'Slack → Bob', body: 'Готов MR\nвторая' }), 200)
+      hqMechanicalFeedPost(
+        item({ kind: 'sent', title: 'Slack → Bob', body: 'Готов MR\nвторая' }),
+        200
+      )
     ).toBe('Отправлено Bob (Slack): Готов MR')
     expect(hqMechanicalFeedPost(item({ kind: 'sent', title: 'Slack', body: null }), 200)).toBe(
       'Отправлено'
     )
+  })
+
+  it('keeps numbers and underscores, cuts without splitting an emoji', () => {
+    expect(hqMechanicalFeedPost(item({ body: '42 cases passed for run_tests' }), 200)).toBe(
+      '42 cases passed for run_tests'
+    )
+    const post = hqMechanicalFeedPost(item({ body: `${'a'.repeat(48)}😀tail` }), 50)
+    expect(post).toBe(`${'a'.repeat(48)}…`)
   })
 
   it('is cut to the limit', () => {

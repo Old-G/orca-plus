@@ -86,7 +86,8 @@ export function sessionFeedItems(items: readonly PulseInboxItem[]): HqFeedItem[]
     }
     const field = (key: string): unknown =>
       ref && typeof ref === 'object' ? Reflect.get(ref, key) : undefined
-    const said = clip(field('said'), BODY_MAX)
+    // Why: `full` keeps the report's lines (the feed's first-line post reads them); `said` is flat.
+    const said = clip(field('full') ?? field('said'), BODY_MAX)
     const place = clip(field('place'), 200)
     if (!said || said.length < HQ_FEED_SESSION_SAID_MIN) {
       return []

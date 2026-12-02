@@ -5,7 +5,11 @@ import {
   renderConversationNamePrompt,
   sanitizeGeneratedConversationName
 } from '../../../../shared/source-control/ai/generation/conversation-name-generation'
-import { hqChatHeadingName, leanChatNameParams } from '../../../hq-today/hq-limits-lean'
+import {
+  hqChatHeadingName,
+  leanChatNameParams,
+  shouldRetryChatNameInFull
+} from '../../../hq-today/hq-limits-lean'
 import { chatNamingAgentTarget } from './structured-chat-naming-agent-launch'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { AgentLaunchProfileSettings } from '../../../../shared/agent-launch/choices/tui-agent-launch-defaults'
@@ -63,11 +67,6 @@ export function structuredChatNamingDeps(
       if (workspace.executionHostId !== LOCAL_EXECUTION_HOST_ID) {
         return null
       }
-      // Custom build (hq-limits-lean): a lead's heading («W · T3 …») is the name, no run.
-      const heading = hqChatHeadingName(firstPrompt)
-      if (heading) {
-        return { name: heading }
-      }
       const current = getStore().getSettings()
       const source = normalizeSourceControlAiSettings(
         current.sourceControlAi,
@@ -78,6 +77,11 @@ export function structuredChatNamingDeps(
         actionId: 'conversationName'
       })
       const useChatAgent = !recipe.agentId && !recipe.agentArgs?.trim()
+      // Custom build (hq-limits-lean): a lead's heading is the name, no run — unless the owner set a recipe.
+      const heading = useChatAgent ? hqChatHeadingName(firstPrompt) : null
+      if (heading) {
+        return { name: heading }
+      }
       const log = { scope: 'conversation-name', sessionId: record.sessionId }
       // These save every CLI run, so a naming run would sit in the user's own history.
       if (
@@ -180,12 +184,24 @@ export function structuredChatNamingDeps(
         logger.warn(failure.error, log)
         return failure
       }
-      const result = await generateConversationNameFromContext(
+      const leanParams = useChatAgent ? leanChatNameParams(settings.params) : settings.params
+      let result = await generateConversationNameFromContext(
         { firstPrompt },
-        useChatAgent ? leanChatNameParams(settings.params) : settings.params,
+        leanParams,
         target,
         shouldExecute
       )
+      if (
+        !result.success &&
+        shouldRetryChatNameInFull(leanParams, settings.params, result.failureOutput)
+      ) {
+        result = await generateConversationNameFromContext(
+          { firstPrompt },
+          settings.params,
+          target,
+          shouldExecute
+        )
+      }
       if (result.success) {
         return { name: result.name }
       }

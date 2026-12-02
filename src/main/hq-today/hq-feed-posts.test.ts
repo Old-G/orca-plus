@@ -39,13 +39,25 @@ describe('hq feed posts', () => {
     const save = vi.fn()
     const pending = (): HqFeedItem[] => [row('commit:a', 'fix')]
     expect(
-      await writeHqFeedPosts({ pending, save, generate: async () => ({ ok: false, error: 'x' }), byModel: () => true })
+      await writeHqFeedPosts({
+        pending,
+        save,
+        generate: async () => ({ ok: false, error: 'x' }),
+        byModel: () => true
+      })
     ).toBeNull()
     expect(
-      await writeHqFeedPosts({ pending, save, generate: async () => ({ ok: true, text: 'нет' }), byModel: () => true })
+      await writeHqFeedPosts({
+        pending,
+        save,
+        generate: async () => ({ ok: true, text: 'нет' }),
+        byModel: () => true
+      })
     ).toBeNull()
     const generate = vi.fn()
-    expect(await writeHqFeedPosts({ pending: () => [], save, generate, byModel: () => true })).toBe(0)
+    expect(await writeHqFeedPosts({ pending: () => [], save, generate, byModel: () => true })).toBe(
+      0
+    )
     expect(save).not.toHaveBeenCalled()
     expect(generate).not.toHaveBeenCalled()
   })
