@@ -43,7 +43,7 @@ export type HqPlusQueueActions = {
   hqWorktreeId: string | null
   now: number
   onJump: (card: HqPlusCard) => void
-  openChat: (sessionId: string | null) => (() => void) | null
+  openChat: (sessionId: string | null, draft?: string | null) => (() => void) | null
   onNotNow: (card: HqPlusCard) => void
   onChanged: () => void
   /** Custom build (hq-plus-round6): a link opens in HQ+'s Browser tab. */
