@@ -22,7 +22,6 @@ let clock: number
 let delivered: { sessionId: string; prompt: string }[]
 let closed: Set<string>
 let plans: HqPlanText[]
-let chatLeads: Record<string, string> = {}
 let timers: { at: number; run: () => void; cancelled: boolean }[]
 
 const OLD = 'acme-api/lead-payouts'
@@ -149,8 +148,7 @@ beforeEach(async () => {
     wait: async () => {},
     now: () => clock,
     leadBatch: batch,
-    leadSuccessor,
-    chatLeadOf: (id) => chatLeads[id] ?? null
+    leadSuccessor
   })
   for (const id of ['claude_lead', 'claude_lead2', 'claude_shtab']) {
     db.chats.setRole({ sessionId: id, role: 'lead', at: clock })
@@ -161,10 +159,7 @@ beforeEach(async () => {
   }
 })
 
-afterEach(() => {
-  db.close()
-  chatLeads = {}
-})
+afterEach(() => db.close())
 
 describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => {
   it('routes to successor lead: a send to the old Lead after the plan names a new one', async () => {
@@ -332,17 +327,6 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
     expect(delivered).toEqual([])
     closed.delete('claude_lead')
     await advance(HQ_LEAD_BATCH_WINDOW_MS * 2)
-    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead'])
-  })
-
-  // Codex 02.12: a chat given to the old Lead after its handover reports to that Lead, not the successor.
-  it('a chat the old Lead leads now is not redirected', async () => {
-    plans = [AFTER]
-    chatLeads = { claude_w1: 'claude_lead' }
-    await threads.send(
-      { sessionId: 'claude_w1' },
-      { address: OLD, text: 'NEEDS DECISION · T9 · acme · cap\nРешение: a или b?' }
-    )
     expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead'])
   })
 

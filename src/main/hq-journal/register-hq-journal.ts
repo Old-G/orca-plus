@@ -185,7 +185,6 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   const delivery = {
     pulse: threadPulse,
     leadSuccessor,
-    chatLeadOf: (sessionId: string) => runtime.pulseRouter().leadOf(sessionId),
     sessionWorkspace,
     deliver: (sessionId: string, prompt: string) =>
       deliverToNativeChat(sessionId, prompt, 'hq-chat-send'),
