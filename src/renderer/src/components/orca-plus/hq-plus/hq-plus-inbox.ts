@@ -94,3 +94,41 @@ function hqPlusInboxSections(feed: HqPlusProjectFeed): Omit<HqPlusInboxQueue, 's
     waits: cards.reduce((sum, card) => sum + (card.shown.wait ? card.waits : 0), 0)
   }
 }
+
+// Custom build (hq-board-fold, owner 02.12): the Board's column is a stack of folding blocks; each block
+// lists one part of the stream. `window` is what does not wait on the owner (FYI), `dock` all that does.
+export type HqPlusInboxPart = 'all' | 'window' | 'dock' | 'approve' | 'asks' | 'notes'
+
+/** A note the owner keeps (NOTES): an open wait of his, not a question to him. */
+export function hqPlusInboxIsNote(row: HqPlusInboxRow): boolean {
+  return row.type === 'move' && row.line.card.type === 'wait'
+}
+
+export function hqPlusInboxInPart(row: HqPlusInboxRow, part: HqPlusInboxPart): boolean {
+  switch (part) {
+    case 'all':
+      return true
+    case 'window':
+      return row.type === 'fyi'
+    case 'dock':
+      return row.type !== 'fyi'
+    case 'approve':
+      return row.type === 'approve'
+    case 'notes':
+      return hqPlusInboxIsNote(row)
+    case 'asks':
+      return row.type === 'ask' || (row.type === 'move' && !hqPlusInboxIsNote(row))
+  }
+}
+
+/** How many rows each waiting block of the Board holds. */
+export function hqPlusInboxPartCounts(feed: HqPlusProjectFeed): {
+  approve: number
+  asks: number
+  notes: number
+} {
+  const { stream } = hqPlusInboxQueue(feed)
+  const count = (part: HqPlusInboxPart): number =>
+    stream.filter((row) => hqPlusInboxInPart(row, part)).length
+  return { approve: count('approve'), asks: count('asks'), notes: count('notes') }
+}
