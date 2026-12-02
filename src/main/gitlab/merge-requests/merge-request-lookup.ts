@@ -239,6 +239,8 @@ export async function getMergeRequestForBranch(
             ) {
               return null
             }
+            // Freshly mapped, so naming the proved head here leaks nowhere; offline readers match it.
+            info.confirmedContainedHeadOid = currentHead
           }
         }
         if (
