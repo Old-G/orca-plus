@@ -269,17 +269,18 @@ describe('chat roles (hq-chat-roles)', () => {
 })
 
 describe('leadsReassignedTo (T12)', () => {
-  const move = (chat: string, fromLead: string, toLead: string, at: number) => ({
+  const move = (chat: string, fromLead: string, toLead: string, at: number, whole = true) => ({
     chat,
     sessionId: chat.split('/')[1],
     fromLead,
     toLead,
     toSessionId: toLead.split('/')[1] ?? '',
-    at
+    at,
+    whole
   })
   const leads = (d: PulseDb, names: string[]) => d.chats.leadsReassignedTo(names).map((x) => x.lead)
 
-  it('lists the Leads a reassign moved the old one’s chats to, newest first, by any of its names', () => {
+  it('names the Lead a whole team moved to, the latest one, by any of the old Lead names', () => {
     const d = db()
     expect(leads(d, ['hq/a'])).toEqual([])
     d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
@@ -287,14 +288,45 @@ describe('leadsReassignedTo (T12)', () => {
       { lead: 'hq/b', sessionId: 'b' }
     ])
     d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/c', 2))
-    expect(leads(d, ['hq/a'])).toEqual(['hq/c', 'hq/b'])
+    expect(leads(d, ['hq/a'])).toEqual(['hq/c'])
     expect(leads(d, [])).toEqual([])
   })
 
-  it('a chat given back to no Lead counts no more', () => {
+  // Codex 02.12: `--chats` moving part of a team leaves the old Lead in charge.
+  it('a partial move hands nothing over; a Lead given chats back leads again', () => {
     const d = db()
-    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
-    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2))
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1, false))
     expect(leads(d, ['hq/a'])).toEqual([])
+    expect(d.chats.leadMoveOf('acme/w1', 'hq/a')).toBe('hq/b')
+    d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/b', 2))
+    expect(leads(d, ['hq/a'])).toEqual(['hq/b'])
+    d.chats.moveLead(move('acme/w2', 'hq/b', 'hq/a', 3))
+    expect(leads(d, ['hq/a'])).toEqual([])
+  })
+
+  // Why a handover outlives its chats' moves on: it says who took over from the old Lead; only giving
+  // the team back to that Lead ends it.
+  it('a handover ends when the old Lead gets chats back, under any of its names', () => {
+    const d = db()
+    // Handed over by its session id (before it had an address), given back under its address.
+    d.noteSessions([
+      {
+        sessionId: 'a-sid',
+        address: 'hq/a2',
+        agent: 'claude',
+        worktreeId: null,
+        workspace: 'w',
+        project: 'hq',
+        state: 'working',
+        contextPct: null,
+        taskRef: null,
+        parentSessionId: null,
+        at: 3
+      }
+    ])
+    d.chats.moveLead(move('acme/w3', 'a-sid', 'hq/b', 4))
+    expect(leads(d, ['a-sid'])).toEqual(['hq/b'])
+    d.chats.moveLead({ ...move('acme/w3', 'hq/b', 'hq/a2', 5), toSessionId: 'a-sid' })
+    expect(leads(d, ['a-sid', 'hq/a2'])).toEqual([])
   })
 })
