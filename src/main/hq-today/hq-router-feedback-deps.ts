@@ -1,9 +1,8 @@
 // Custom build (router feedback R5a): router feedback wired to Orca+ — feed lines into the journal, the
-// owner's ✅ with his Slack token, the thanks as an Approve card the main process sends on his word.
+// owner's ✅ with his Slack token. No text reply (owner 02.12).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
-import { holdOwnSlackMessage } from '../orca-plus/outgoing-approval/outgoing-own-calls'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { slackOwnerAck } from '../slack/slack-owner-actions'
 import { logHqRouterSlackOwner } from './hq-router-log'
@@ -14,7 +13,7 @@ import {
 } from './hq-router-feedback'
 
 const DONE_CHECK_MS = 60_000
-// Why a day: a chat closed while Orca+ was off still gets its thanks; older closes are history.
+// Why a day: a chat closed while Orca+ was off still gets its ✅; older closes are history.
 const DONE_SINCE_MS = 24 * 60 * 60_000
 
 /**
@@ -49,16 +48,11 @@ export function hqRouterFeedbackDeps(runtime: OrcaRuntimeService): HqRouterFeedb
       const result = await slackOwnerAck(channel, ts)
       // R5d: every outcome goes to hq-router.log — a missing-scope token used to leave no trace.
       logHqRouterSlackOwner('ack', result, { channel, ts })
-    },
-    holdThanks: (thanks) => {
-      if (!holdOwnSlackMessage(thanks)) {
-        console.warn('[hq-router] thanks card not held (gate not up)', thanks.channel)
-      }
     }
   }
 }
 
-/** R5a: once a minute, the 👾 tasks whose chat closed get their ✅ and thanks card. */
+/** R5a: once a minute, the 👾 tasks whose chat closed get their ✅. */
 export function startHqRouterDoneFeedback(runtime: OrcaRuntimeService): () => void {
   const deps = hqRouterFeedbackDeps(runtime)
   const enabledAt = hqRouterFeedbackEnabledAt(
