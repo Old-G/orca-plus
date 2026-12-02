@@ -24,6 +24,9 @@ export const SLACK_READER_SCOPES = [
   'mpim:read',
   'channels:history',
   'groups:history',
+  // Custom build (approve-slack-names): conversations.info names a private channel the bot is not in,
+  // so an Approve card shows «#channel», not a bare id.
+  'groups:read',
   'users:read',
   'reactions:read',
   // Custom build (hq-slack-mentions): search.messages finds the messages that @mention the owner.
