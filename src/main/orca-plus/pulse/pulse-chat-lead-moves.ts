@@ -110,13 +110,6 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       // put it back under that Lead.
       core.db.prepare('DELETE FROM chat_lead_moves WHERE chat = ?').run(chat)
       insert.run(chat, HQ_REASSIGN_NO_LEAD, HQ_REASSIGN_NO_LEAD, input.sessionId, '', input.at)
-      // Why (Codex 02.12): a handover whose moved chats all have no Lead now leads nowhere.
-      core.db
-        .prepare(
-          'DELETE FROM lead_handovers WHERE NOT EXISTS (SELECT 1 FROM chat_lead_moves m ' +
-            'WHERE m.from_lead = lead_handovers.from_lead AND m.to_lead = lead_handovers.to_lead)'
-        )
-        .run()
       return
     }
     core.db

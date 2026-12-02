@@ -8,16 +8,25 @@ export function setConversationChat(core: PulseCore, key: string, sessionId: str
   core.db.prepare('UPDATE conversations SET session_id = ? WHERE key = ?').run(sessionId, key)
 }
 
-/** Custom build (Codex 02.12): the chat that last wrote in a conversation (by its key); null when no chat
- *  did. Unlike the conversation's chat, which a reader may set on a guess, this is proof of who works on it. */
-export function conversationWriterOf(core: PulseCore, key: string): string | null {
+/** Custom build (Codex 02.12): the chat that last posted in a conversation through its provider — a sent
+ *  message whose link starts with `linkPrefix` (an MR's own URL, so its host too); null when none did.
+ *  A forward into a chat (no link) or a chat set on the conversation by a guess is no proof. */
+export function conversationWriterOf(
+  core: PulseCore,
+  key: string,
+  linkPrefix: string
+): string | null {
+  if (!linkPrefix) {
+    return null
+  }
   const row = core.db
     .prepare(
       `SELECT m.session_id FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
         WHERE c.key = ? AND m.direction = 'out' AND m.session_id IS NOT NULL
+          AND substr(m.link, 1, length(?)) = ?
         ORDER BY m.at DESC, m.ts DESC LIMIT 1`
     )
-    .get(key)
+    .get(key, linkPrefix, linkPrefix)
   return typeof row?.session_id === 'string' && row.session_id ? row.session_id : null
 }
 

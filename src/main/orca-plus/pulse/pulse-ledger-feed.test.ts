@@ -172,24 +172,43 @@ describe('MR comments beside to-dos (T14)', () => {
     const row = db.listLedgerFeed(0).conversations.find((c) => c.key === 'clickup:DEV-1')
     expect(row?.sessionId).toBe('chat-a')
     // Codex 02.12: a chat set here may be a branch guess — it does not prove who made the MR.
-    expect(db.conversationWriterOf('clickup:DEV-1')).toBeNull()
+    expect(db.conversationWriterOf('clickup:DEV-1', 'https://')).toBeNull()
   })
 
-  it('names the chat that last wrote in a conversation, not one only set on it (Codex 02.12)', () => {
+  it('names the chat that posted on the MR itself, not a forward or a chat set on it (Codex 02.12)', () => {
     const db = openDb()
-    db.ingestLedgerSignal(signal({ key: 'clickup:DEV-3', ts: 'comment:1', reader: 'clickup-api' }))
-    db.setConversationChatIfNone('clickup:DEV-3', 'chat-guess')
+    const key = 'gitlab:acme/app!7'
+    const url = 'https://gitlab.com/acme/app/-/merge_requests/7'
+    db.ingestLedgerSignal(signal({ key, ts: 'note:1', reader: 'gitlab-mr-notes' }))
+    db.setConversationChatIfNone(key, 'chat-guess')
+    // A forward into a chat is an out message with that chat and no link.
+    db.ingestLedgerSignal(
+      signal({ key, ts: 'sent:2', fromOwner: true, sessionId: 'chat-guess', link: null, at: 2 })
+    )
+    expect(db.conversationWriterOf(key, `${url}#`)).toBeNull()
+    // The same path on another GitLab host is another MR.
     db.ingestLedgerSignal(
       signal({
-        key: 'clickup:DEV-3',
-        ts: 'out:1',
+        key,
+        ts: 'note:3',
         fromOwner: true,
-        sessionId: 'chat-made-it',
-        reader: 'clickup-api'
+        sessionId: 'chat-elsewhere',
+        link: 'https://git.acme.example/acme/app/-/merge_requests/7#note_3',
+        at: 3
       })
     )
-    expect(db.conversationWriterOf('clickup:DEV-3')).toBe('chat-made-it')
-    expect(db.conversationWriterOf('clickup:DEV-9')).toBeNull()
+    expect(db.conversationWriterOf(key, `${url}#`)).toBeNull()
+    db.ingestLedgerSignal(
+      signal({
+        key,
+        ts: 'note:4',
+        fromOwner: true,
+        sessionId: 'chat-made-it',
+        link: `${url}#note_4`,
+        at: 4
+      })
+    )
+    expect(db.conversationWriterOf(key, `${url}#`)).toBe('chat-made-it')
   })
 })
 

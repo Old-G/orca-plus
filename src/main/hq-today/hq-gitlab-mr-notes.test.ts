@@ -271,7 +271,8 @@ describe('pieces', () => {
     it('forwards to the chat recorded for the MR before the branch guess', async () => {
       const { run, sent } = forwarding({
         chatsOfBranch: async () => ['chat-b', 'chat-a'],
-        chatOfMr: (key) => (key === 'gitlab:acme/app!7' ? 'chat-a' : null)
+        chatOfMr: (key, url) =>
+          key === 'gitlab:acme/app!7' && url === MR_ROW.web_url ? 'chat-a' : null
       })
       await runHqGitLabMrNotes(run.deps, { cursor: 0 })
       expect(sent).toEqual(['chat-a'])

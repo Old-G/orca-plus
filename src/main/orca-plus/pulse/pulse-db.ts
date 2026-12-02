@@ -207,8 +207,8 @@ export class PulseDb {
     setConversationChat(this.core, key, sessionId)
   }
 
-  conversationWriterOf(key: string): string | null {
-    return conversationWriterOf(this.core, key)
+  conversationWriterOf(key: string, linkPrefix: string): string | null {
+    return conversationWriterOf(this.core, key, linkPrefix)
   }
 
   setConversationChatIfNone(key: string, sessionId: string): void {

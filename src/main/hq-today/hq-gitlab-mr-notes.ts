@@ -201,8 +201,8 @@ export type HqGitLabMrNotesDeps = {
   chatOfBranch?: HqMrChatDeps['chatOfBranch']
   /** Custom build (Codex 02.12): every chat of the branch; with more than one, none is the MR's for sure. */
   chatsOfBranch?: (project: string, branch: string) => Promise<string[]>
-  /** Custom build (Codex 02.12): the chat that wrote in the MR's conversation — proof, not a branch guess. */
-  chatOfMr?: (key: string) => string | null
+  /** Custom build (Codex 02.12): the chat that posted a comment on this MR (its URL) — proof, not a guess. */
+  chatOfMr?: (key: string, mrUrl: string) => string | null
   /** Gives a conversation its chat only when it has none: the MR's own, a ClickUp task its title names. */
   setChatIfNone?: (key: string, sessionId: string) => void
   /** The places of this reader's conversations that still show. */
@@ -334,7 +334,7 @@ export async function runHqGitLabMrNotes(
     const key = hqPlaceKey(mr.url)
     // Why the writing chat first (Codex 02.12): a chat that wrote on the MR works on it for sure.
     const chat =
-      (key ? deps.chatOfMr?.(key) : null) ??
+      (key ? deps.chatOfMr?.(key, mr.url) : null) ??
       (await chatOf(project, mr.sourceBranch, toForward.length > 0))
     if (chat) {
       for (const { note, signal } of toForward) {

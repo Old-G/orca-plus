@@ -226,9 +226,9 @@ export class RuntimePulseCommands {
     this.db().setConversationChatIfNone(key, sessionId)
   }
 
-  /** Custom build (Codex 02.12): the chat that last wrote in a conversation, by its live end; null when none. */
-  pulseConversationWriterOf(key: string): string | null {
-    const chat = this.db().conversationWriterOf(key)
+  /** Custom build (Codex 02.12): the chat that last posted at `linkPrefix` in a conversation, by its live end. */
+  pulseConversationWriterOf(key: string, linkPrefix: string): string | null {
+    const chat = this.db().conversationWriterOf(key, linkPrefix)
     return chat ? this.db().chats.liveSessionOf(chat) : null
   }
 

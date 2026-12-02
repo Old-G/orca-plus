@@ -304,11 +304,10 @@ describe('leadsReassignedTo (T12)', () => {
     expect(leads(d, ['hq/a'])).toEqual([])
   })
 
-  it('a handover ends when its chats have no Lead, or the old Lead gets them back under another name', () => {
+  // Why a handover outlives its chats' moves on: it says who took over from the old Lead; only giving
+  // the team back to that Lead ends it.
+  it('a handover ends when the old Lead gets chats back, under any of its names', () => {
     const d = db()
-    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
-    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2))
-    expect(leads(d, ['hq/a'])).toEqual([])
     // Handed over by its session id (before it had an address), given back under its address.
     d.noteSessions([
       {
