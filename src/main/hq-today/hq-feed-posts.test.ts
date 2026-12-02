@@ -24,7 +24,8 @@ describe('hq feed posts', () => {
     const written = await writeHqFeedPosts({
       pending: () => [row('commit:a', 'custom(gate): skip /tmp'), row('commit:b', 'custom(x): y')],
       save: (posts) => saved.push(new Map(posts)),
-      generate
+      generate,
+      byModel: () => true
     })
     expect(written).toBe(2)
     expect(generate).toHaveBeenCalledTimes(1)
@@ -38,13 +39,25 @@ describe('hq feed posts', () => {
     const save = vi.fn()
     const pending = (): HqFeedItem[] => [row('commit:a', 'fix')]
     expect(
-      await writeHqFeedPosts({ pending, save, generate: async () => ({ ok: false, error: 'x' }) })
+      await writeHqFeedPosts({
+        pending,
+        save,
+        generate: async () => ({ ok: false, error: 'x' }),
+        byModel: () => true
+      })
     ).toBeNull()
     expect(
-      await writeHqFeedPosts({ pending, save, generate: async () => ({ ok: true, text: 'нет' }) })
+      await writeHqFeedPosts({
+        pending,
+        save,
+        generate: async () => ({ ok: true, text: 'нет' }),
+        byModel: () => true
+      })
     ).toBeNull()
     const generate = vi.fn()
-    expect(await writeHqFeedPosts({ pending: () => [], save, generate })).toBe(0)
+    expect(await writeHqFeedPosts({ pending: () => [], save, generate, byModel: () => true })).toBe(
+      0
+    )
     expect(save).not.toHaveBeenCalled()
     expect(generate).not.toHaveBeenCalled()
   })
