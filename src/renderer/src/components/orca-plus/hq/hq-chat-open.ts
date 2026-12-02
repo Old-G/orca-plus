@@ -2,6 +2,7 @@
 import { useAppStore } from '@/store'
 import { hqChatKey } from './hq-chat-list'
 import { openHqScreen } from './hq-view'
+import { hqChatPicked } from './hq-chat-ask'
 
 let rememberedKey: string | null = null
 let rememberedByAsk = false
@@ -38,6 +39,10 @@ export function rememberedHqChatByAsk(): boolean {
 export function openHqChat(key: string, { byAsk = false }: { byAsk?: boolean } = {}): void {
   rememberHqChat(key)
   rememberedByAsk = byAsk
+  // Why here (Codex 02.12): HQ+ may not be mounted to hear the pick; the ask on its way ends now.
+  if (!byAsk) {
+    hqChatPicked()
+  }
   openHqScreen('chats')
 }
 

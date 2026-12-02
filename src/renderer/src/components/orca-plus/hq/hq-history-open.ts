@@ -66,6 +66,10 @@ export async function tryOpenHqHistoryEntry(
   if (!entry.worktreeId || !entry.sessionId) {
     return 'no-record'
   }
+  // Why (Codex 02.12): a stale ask must not reveal (publish or activate) the old chat's tab.
+  if (ask.current?.() === false) {
+    return 'unavailable'
+  }
   const outcome = await revealStructuredSession({
     worktreeId: entry.worktreeId,
     sessionId: entry.sessionId
