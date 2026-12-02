@@ -11,14 +11,13 @@ function rule(selector: string): string {
 }
 
 describe('activity fixed height', () => {
-  it('gives the open Activity list a fixed height and scrolls it inside', () => {
+  it('gives the open Activity block a fixed height and scrolls its list inside', () => {
+    expect(rule(".hqb-fold[data-open='true'][data-fold='activity']")).toMatch(/\bheight:\s*\d+px/)
     const list = rule(".hqb-fold[data-fold='activity'] > .hqb-fold-b > .hqb-activity-list")
-    expect(list).toMatch(/\bheight:\s*\d+px/)
     expect(list).toMatch(/overflow-y:\s*(auto|scroll)/)
-    expect(list).toMatch(/flex:\s*none/)
   })
 
-  it('does not let the open Activity block grow or shrink with the column', () => {
-    expect(rule(".hqb-fold[data-open='true'][data-fold='activity']")).toMatch(/flex:\s*none/)
+  it('lets the block shrink only when the column is too short, never grow', () => {
+    expect(rule(".hqb-fold[data-open='true'][data-fold='activity']")).toMatch(/flex:\s*0 1 auto/)
   })
 })
