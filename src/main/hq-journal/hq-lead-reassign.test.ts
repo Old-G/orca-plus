@@ -315,6 +315,9 @@ describe('orca hq reassign', () => {
       expect(result.oldLeadTab).toBe('closed')
       expect(tabsClosed).toEqual(['claude_l1'])
       expect(result.plans).toEqual([join(hq, 'runs', '2026-11-16-payouts.md')])
+      expect(db.chats.leadsReassignedTo(['hq/lead-payouts']).map((x) => x.sessionId)).toEqual([
+        'claude_l2'
+      ])
     })
 
     it('--keep-old and a part of the team never close old lead tab', async () => {
@@ -497,6 +500,8 @@ describe('orca hq reassign', () => {
     )
     expect(result.heldHandedOver).toBe(0)
     expect(parentOf('claude_w1')).toBe('claude_l1')
+    // Codex 02.12: the old Lead still leads the chats that stayed; mail to it is not handed over.
+    expect(db.chats.leadsReassignedTo(['hq/lead-payouts', 'claude_l1'])).toEqual([])
   })
 
   it('makes a worker the Lead of the others; it does not move under itself', async () => {
