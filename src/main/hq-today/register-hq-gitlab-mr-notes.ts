@@ -8,7 +8,7 @@ import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { hqMrChatsOfBranch } from './hq-mr-chat'
 import { HQ_GITLAB_MR_NOTES_READER, startHqGitLabMrNotes } from './hq-gitlab-mr-notes'
-import { forwardHqMrNote } from './hq-reply-forward'
+import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 
@@ -93,6 +93,8 @@ export function registerHqGitLabMrNotes(
       ingest: (signal) => runtime.pulseIngestLedger(signal),
       openKeys: () => (listCut ? [] : runtime.pulseListLedgerOpenKeys(HQ_GITLAB_MR_NOTES_READER)),
       close: (key) => void runtime.pulseCloseLedgerConversation(key),
+      wasForwarded: (noteId) =>
+        runtime.pulseListJournal({ dedupeKey: hqMrNoteDedupeKey(noteId), limit: 1 }).length > 0,
       chatsOfBranch: hqMrChatsOfBranch(store, runtime),
       setChatIfNone: (key, sessionId) => runtime.pulseSetConversationChatIfNone(key, sessionId),
       warn: (message, detail) => console.warn(`[hq-gitlab-mr-notes] ${message}\n${detail}`),
