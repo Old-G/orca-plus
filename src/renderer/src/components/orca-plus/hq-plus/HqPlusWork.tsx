@@ -236,6 +236,8 @@ function Run({
   board: boolean
 }): React.JSX.Element {
   const { counts } = run
+  // T5: a closed lead's card keeps «+ chat» too, in the project of its first open chat.
+  const newChatAnchor = run.lead ?? run.hub ?? run.rows[0]?.item ?? null
   const summary = [
     plural(counts.chats, 'chat', 'chats'),
     plural(counts.projects, 'project', 'projects'),
@@ -263,8 +265,12 @@ function Run({
           </>
         )}
         <span className="hqw-rs">{summary}</span>
-        {board && run.lead && actions.newChatWorktreeOf?.(run.lead) ? (
-          <HqPlusNewChatMenu worktreeId={actions.newChatWorktreeOf(run.lead) ?? ''} align="end">
+        {board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
+          <HqPlusNewChatMenu
+            key={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
+            worktreeId={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
+            align="end"
+          >
             <button type="button" className="hqp-pill hqw-run-new">
               {translate('auto.hqPlus.board.runNewChat', '+ chat')}
             </button>
