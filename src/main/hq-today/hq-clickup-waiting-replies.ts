@@ -31,6 +31,33 @@ export type HqClickUpWaitingDeps = {
   /** Custom build (hq-ledger-answers): the comments that answer a waiting since it was asked, for
    *  the ledger's answers in shadow. */
   observe?: (waitingId: string, answers: readonly ClickUpComment[], taskId: string) => void
+  /** Codex 02.12: closed waitings that took an answer lately; the comment each took stays its own. */
+  listTaken?: () => PulseWaiting[]
+}
+
+/** The comment id an answer's link names («…?comment=<id>»), null for none. */
+function takenCommentId(waiting: PulseWaiting): string | null {
+  return waiting.replyLink ? (/[?&]comment=([^&#]+)/.exec(waiting.replyLink)?.[1] ?? null) : null
+}
+
+/** Codex 02.12 (as Slack's ownerCutOf): the owner's first comment in the question's place after the
+ *  answer the waiting took — from there on the talk is his, and nothing more is forwarded. Remembered,
+ *  since a later read may no longer list it. */
+function ownerCutOf(
+  waitingId: string,
+  took: number | null,
+  ownerAt: readonly number[],
+  ownerCut: Map<string, number>
+): number | null {
+  const known = ownerCut.get(waitingId)
+  if (known !== undefined || took === null) {
+    return known ?? null
+  }
+  const first = ownerAt.filter((at) => at > took).sort((a, b) => a - b)[0]
+  if (first !== undefined) {
+    ownerCut.set(waitingId, first)
+  }
+  return first ?? null
 }
 
 /** The comments after `after` that answer the owner, oldest first. */
@@ -106,7 +133,8 @@ async function threadOf(
 /** Records each open ClickUp waiting's newest answer; returns how many were new. */
 export async function pollHqClickUpWaitingReplies(
   deps: HqClickUpWaitingDeps,
-  parents = new Map<string, string | null>()
+  parents = new Map<string, string | null>(),
+  ownerCut = new Map<string, number>()
 ): Promise<number> {
   const watched = deps.listOpen().flatMap((waiting) => {
     const ref = waiting.direction === 'on-them' ? parseClickUpCommentRef(waiting.sourceRef) : null
@@ -116,6 +144,15 @@ export async function pollHqClickUpWaitingReplies(
     return 0
   }
   const viewer = await deps.viewer()
+  // Why (Codex 02.12): a comment two waitings both see (same task, same person) goes to one; the one
+  // that took it keeps it, and a claim is made before the answer is forwarded.
+  const takenBy = new Map<string, string>()
+  for (const taken of [...(deps.listTaken?.() ?? []), ...deps.listOpen()]) {
+    const id = takenCommentId(taken)
+    if (id && !takenBy.has(id)) {
+      takenBy.set(id, taken.id)
+    }
+  }
   let recorded = 0
   for (const { waiting, ref } of watched) {
     try {
@@ -140,13 +177,31 @@ export async function pollHqClickUpWaitingReplies(
         : [...replies, ...comments.filter(onTask)]
       const answering = answerComments(candidates, waiting.createdAt, viewer, ref.commentId)
       deps.observe?.(waiting.id, answering, taskId)
-      const answer = answering.findLast((comment) => (comment.createdAt ?? 0) > since)
+      const tookAt = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : null
+      const place = ref.commentId ? replies : comments
+      const cut = ownerCutOf(
+        waiting.id,
+        tookAt ?? answering[0]?.createdAt ?? null,
+        place.flatMap((comment) =>
+          comment.author?.id === viewer.id && comment.id !== ref.commentId
+            ? [comment.createdAt ?? 0]
+            : []
+        ),
+        ownerCut
+      )
+      const answer = answering.findLast(
+        (comment) =>
+          (comment.createdAt ?? 0) > since &&
+          (cut === null || (comment.createdAt ?? 0) < cut) &&
+          (takenBy.get(comment.id) ?? waiting.id) === waiting.id
+      )
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
         ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() ||
           null
         : null
       if (answer?.body.trim()) {
+        takenBy.set(answer.id, waiting.id)
         deps.recordReply(waiting.id, {
           text: answer.body.trim().slice(0, HQ_WAITING_REPLY_MAX),
           author: answer.author?.username ?? null,
@@ -167,10 +222,11 @@ export async function pollHqClickUpWaitingReplies(
 // Why: not on every pulse change — those are frequent, and each pass costs ClickUp calls.
 export function startHqClickUpWaitingReplies(deps: HqClickUpWaitingDeps): () => void {
   const parents = new Map<string, string | null>()
+  const ownerCut = new Map<string, number>()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('ClickUp waiting replies')) {
-        await pollHqClickUpWaitingReplies(deps, parents)
+        await pollHqClickUpWaitingReplies(deps, parents, ownerCut)
       }
     },
     (error) => console.warn('[hq-clickup-waiting] poll failed:', error),
