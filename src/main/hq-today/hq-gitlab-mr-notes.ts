@@ -215,6 +215,8 @@ export type HqGitLabMrNotesDeps = {
     note: HqGitLabMrNote,
     signal: HqLedgerSignal
   ) => Promise<unknown>
+  /** Codex 02.12: a comment already went to a chat — skipped before the fresh chat lookup. */
+  wasForwarded?: (noteId: HqGitLabMrNote['id']) => boolean
   /** One MR's comments could not be read; the others went on. */
   warn?: (message: string, detail: string) => void
   now: () => number
@@ -321,7 +323,11 @@ export async function runHqGitLabMrNotes(
         keepMentions: mechanical
       })
       if (signal && mechanical) {
-        toForward.push({ note, signal })
+        // Why here (Codex 02.12): the polling overlap brings back comments already sent; each would
+        // otherwise force a fresh listing of every worktree.
+        if (!deps.wasForwarded?.(note.id)) {
+          toForward.push({ note, signal })
+        }
       } else if (signal) {
         deps.ingest(signal)
       }
