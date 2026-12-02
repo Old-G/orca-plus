@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { HqSession } from '../../shared/hq-journal'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 import { hqPlanLeadRefs } from './hq-lead-plan-line'
+import { hqReassignedLead } from './hq-lead-reassigned'
 
 export type HqPlanText = { file: string; text: string; mtimeMs: number }
 
@@ -120,6 +121,9 @@ export type HqLeadSuccessorDeps = HqLeadOfDeps & {
   launchedBy?: (sessionId: string) => string | null
   /** The chat's role; only a Lead or sub-Lead is handed over, so a plain launcher is never redirected. */
   roleOf?: (sessionId: string) => string | null
+  /** Custom build (T12): the Leads `orca hq reassign` moved this Lead's chats to (by any of its names:
+   *  thread address, session ids), newest first. */
+  reassignedTo?: (lead: readonly string[]) => readonly { lead: string; sessionId: string }[]
 }
 
 /** A chat that once led a plan: its session (the one a message named) and its thread. */
@@ -143,36 +147,58 @@ export function createHqLeadSuccessor(
     const self = new Set([ask.sessionId, deps.liveSessionOf?.(ask.sessionId) ?? ask.sessionId])
     const plans = await deps.plans()
     const open = deps.openTabs?.() ?? null
-    const found: HqLeadResult[] = []
-    for (const plan of plans) {
-      const ref = hqPlanLeadRefs(plan.file, plan.text)[0]
+    const refs = plans.map((plan) => ({ plan, ref: hqPlanLeadRefs(plan.file, plan.text)[0] }))
+    // Why every id of its thread: a plan may name the Lead by an earlier chat on the same address.
+    const aliases = new Set([...tokens, ...chatTokens(deps, ask.sessionId)])
+    // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
+    if (refs.some(({ ref }) => ref?.current.some((word) => aliases.has(word)))) {
+      return null
+    }
+    const was: HqLeadResult[] = []
+    const launched: HqLeadResult[] = []
+    for (const { plan, ref } of refs) {
       if (!ref) {
         continue
-      }
-      if (ref.current.some((word) => tokens.includes(word))) {
-        // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
-        return null
       }
       const lead = resolvePlanLead(deps, plan, ref.current, open)
       if (!lead || self.has(lead.sessionId)) {
         continue
       }
-      const was = ref.was.some((word) => tokens.includes(word))
-      const launched =
-        !was &&
+      if (ref.was.some((word) => tokens.includes(word))) {
+        was.push(lead)
+      } else if (
         ['lead', 'sublead'].includes(deps.roleOf?.(ask.sessionId) ?? '') &&
         tokens.some((token) => holds(plan.text, token)) &&
         deps.launchedBy?.(lead.handedOffFrom ?? lead.sessionId) === ask.sessionId
-      if ((was || launched) && !found.some((known) => known.sessionId === lead.sessionId)) {
-        found.push(lead)
+      ) {
+        launched.push(lead)
       }
     }
-    if (found.length <= 1) {
-      return found[0] ?? null
+    // Why this order (T12, 02.12): a plan that keeps the old Lead as «(was: …)» says who took over; so
+    // does `orca hq reassign --from <old> --to <new>`; a Lead the old one launched is only a guess — on
+    // 02.12 it took the Штаб for the successor and gave the Штаб its own letter back.
+    // Why no fallback past a «was»: plans naming different successors are a conflict, not missing proof.
+    if (was.length > 0) {
+      return hqOneLead(was)
     }
-    const open1 = found.filter((lead) => lead.open === true)
-    return open1.length === 1 ? open1[0] : null
+    return hqReassignedLead(deps, ask, self, refs, open) ?? hqOneLead(launched)
   }
+}
+
+function dedupe(leads: readonly HqLeadResult[]): HqLeadResult[] {
+  return leads.filter(
+    (lead, index) => leads.findIndex((other) => other.sessionId === lead.sessionId) === index
+  )
+}
+
+/** The one Lead of `found` (deduped), else the one of them open; null when none or still ambiguous. */
+function hqOneLead(found: readonly HqLeadResult[]): HqLeadResult | null {
+  const leads = dedupe(found)
+  if (leads.length <= 1) {
+    return leads[0] ?? null
+  }
+  const open = leads.filter((lead) => lead.open === true)
+  return open.length === 1 ? open[0] : null
 }
 
 /**
