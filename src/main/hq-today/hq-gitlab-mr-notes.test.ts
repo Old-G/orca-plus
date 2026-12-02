@@ -260,22 +260,11 @@ describe('pieces', () => {
 
     it('does not forward when the branch has two chats and no chat holds the MR', async () => {
       const { run, sent } = forwarding({
-        chatsOfBranch: async () => ['chat-b', 'chat-a'],
-        chatOfMr: () => null
+        chatsOfBranch: async () => ['chat-b', 'chat-a']
       })
       await runHqGitLabMrNotes(run.deps, { cursor: 0 })
       expect(sent).toEqual([])
       expect(run.ifNone).toEqual([])
-    })
-
-    it('forwards to the chat recorded for the MR before the branch guess', async () => {
-      const { run, sent } = forwarding({
-        chatsOfBranch: async () => ['chat-b', 'chat-a'],
-        chatOfMr: (key, url) =>
-          key === 'gitlab:acme/app!7' && url === MR_ROW.web_url ? 'chat-a' : null
-      })
-      await runHqGitLabMrNotes(run.deps, { cursor: 0 })
-      expect(sent).toEqual(['chat-a'])
     })
 
     it('looks the branch up again before forwarding, past a cached single chat', async () => {

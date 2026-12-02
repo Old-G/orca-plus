@@ -94,7 +94,6 @@ export function registerHqGitLabMrNotes(
       openKeys: () => (listCut ? [] : runtime.pulseListLedgerOpenKeys(HQ_GITLAB_MR_NOTES_READER)),
       close: (key) => void runtime.pulseCloseLedgerConversation(key),
       chatsOfBranch: hqMrChatsOfBranch(store, runtime),
-      chatOfMr: (key, mrUrl) => runtime.pulseConversationWriterOf(key, `${mrUrl}#`),
       setChatIfNone: (key, sessionId) => runtime.pulseSetConversationChatIfNone(key, sessionId),
       warn: (message, detail) => console.warn(`[hq-gitlab-mr-notes] ${message}\n${detail}`),
       now: Date.now

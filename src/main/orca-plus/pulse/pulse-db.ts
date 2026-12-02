@@ -29,11 +29,7 @@ import {
 import { listLedgerCards, settleLedgerMessage } from './pulse-ledger-cards'
 import { forgetLedgerMail, type HqMailForgetResult } from './pulse-ledger-forget'
 import { recordAgentSend, type HqAgentSend } from './pulse-sent'
-import {
-  conversationWriterOf,
-  setConversationChat,
-  setConversationChatIfNone
-} from './pulse-ledger-chat'
+import { setConversationChat, setConversationChatIfNone } from './pulse-ledger-chat'
 import { pulseAttribution } from './pulse-attribution-api'
 import { slackPeerName, slackSourceMessage } from './pulse-ledger-rows'
 import { listOpenLedgerConversations } from './pulse-ledger-open'
@@ -205,10 +201,6 @@ export class PulseDb {
 
   setConversationChat(key: string, sessionId: string): void {
     setConversationChat(this.core, key, sessionId)
-  }
-
-  conversationWriterOf(key: string, linkPrefix: string): string | null {
-    return conversationWriterOf(this.core, key, linkPrefix)
   }
 
   setConversationChatIfNone(key: string, sessionId: string): void {

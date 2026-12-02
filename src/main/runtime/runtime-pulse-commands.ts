@@ -226,12 +226,6 @@ export class RuntimePulseCommands {
     this.db().setConversationChatIfNone(key, sessionId)
   }
 
-  /** Custom build (Codex 02.12): the chat that last posted at `linkPrefix` in a conversation, by its live end. */
-  pulseConversationWriterOf(key: string, linkPrefix: string): string | null {
-    const chat = this.db().conversationWriterOf(key, linkPrefix)
-    return chat ? this.db().chats.liveSessionOf(chat) : null
-  }
-
   /** Custom build (hq-request-ledger): one message into its conversation. */
   pulseIngestLedger(signal: HqLedgerSignal): HqLedgerResult {
     return this.db().ingestLedgerSignal(signal)
