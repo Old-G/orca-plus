@@ -9,6 +9,10 @@ describe('Activity → the message in its chat (hq-board-fold)', () => {
       'please fix the march invoice'
     )
     expect(hqPlusRevealSnippet('ушло: Invoice chat · ok')).toBeNull()
+    // a sent message's own words are searched as they are
+    expect(hqPlusRevealSnippet('Note: the invoice is ready', true)).toBe(
+      'note: the invoice is ready'
+    )
   })
 
   it('finds the deepest element holding the words', () => {

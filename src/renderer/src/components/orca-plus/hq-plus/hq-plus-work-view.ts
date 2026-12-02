@@ -153,16 +153,39 @@ export function hqPlusWorkView({
   // (nothing hangs from it), so its card stays here on its own until the lead is closed too.
   const listed = new Set(runs.flatMap((run) => run.rows.map((row) => row.item.key)))
   const startedSome = new Set((links?.links ?? []).map((link) => lineOf(link.parentSessionId)))
+  // Why by key (Codex 02.12): two open chats of one handoff chain are one card, headed by the newest open one
+  // — the one furthest from the chain's first chat (a later chat may be closed).
+  const hopsOf = (sessionId: string): number => {
+    let hops = 0
+    for (let at = previous.get(sessionId); at && hops < 64; at = previous.get(at)) {
+      hops += 1
+    }
+    return hops
+  }
+  const byKey = new Map(runs.map((run) => [run.key, run]))
   for (const item of chats ?? []) {
     if (item.kind === 'chat' && !listed.has(item.key) && startedSome.has(lineOf(sessionOf(item)))) {
-      runs.push({
-        key: leadKeyOf(lineOf(sessionOf(item))),
-        lead: item,
-        leadSession: null,
-        hub: item,
-        rows: [{ item, depth: 0, children: 0, earlier: false, startedBy: null }],
-        counts: countsOf([])
-      })
+      const key = leadKeyOf(lineOf(sessionOf(item)))
+      const row = { item, depth: 0, children: 0, earlier: false, startedBy: null }
+      const known = byKey.get(key)
+      if (!known) {
+        const run = {
+          key,
+          lead: item,
+          leadSession: null,
+          hub: item,
+          rows: [row],
+          counts: countsOf([])
+        }
+        byKey.set(key, run)
+        runs.push(run)
+      } else if (known.lead && hopsOf(sessionOf(item)) > hopsOf(sessionOf(known.lead))) {
+        known.rows.unshift(row)
+        known.lead = item
+        known.hub = item
+      } else {
+        known.rows.push(row)
+      }
     }
   }
   for (const run of runs) {

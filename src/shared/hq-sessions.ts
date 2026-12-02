@@ -131,6 +131,8 @@ export type HqSweepAction =
       why: string
       /** Custom build (hq-chain-parent, C5): its row is DONE and it sent its Lead no report — the Lead is told once, as it closes. */
       noReport?: true
+      /** Freed by the DONE it sent its Lead while its plan row is open — the close checks its turn report is fresh. */
+      reported?: true
     }
   /** Work handed to a thread no chat is on; only reported. */
   | { kind: 'lost'; address: string; entryIds: string[]; why: string }
