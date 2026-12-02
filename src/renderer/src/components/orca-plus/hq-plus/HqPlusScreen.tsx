@@ -72,7 +72,7 @@ import { openHqRouteChat } from '../pulse-bell/hq-route-send'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
 import { hqPlusTileFamilies, hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
 import { HqPlusProjectChips, HqPlusProjectFeed } from './HqPlusProjectFeed'
-import { HqPlusBoardDock, HqPlusBoardSplit } from './HqPlusBoardDock'
+import { HqPlusBoardColumn } from './HqPlusBoardDock'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { useHqPlusDraftChats, useHqPlusSessionDrafts } from './use-hq-plus-drafts'
 import { HqPlusSide, type HqPlusTile } from './HqPlusSide'
@@ -1878,7 +1878,19 @@ export function HqPlusScreen(): React.JSX.Element {
       ) : null}
       {data.error && !data.feed ? <p className="hqp-error">{data.error}</p> : null}
       {boardLayout && dockFeed ? (
-        <HqPlusBoardSplit
+        <HqPlusBoardColumn
+          dockFeed={dockFeed}
+          ctx={projectCtx}
+          activity={
+            <HqPlusActivityLog
+              items={all}
+              openChat={openChat}
+              openRouter={() => {
+                setTake(null)
+                setRouterOpen(true)
+              }}
+            />
+          }
           window={
             <HqPlusProjectFeed
               feed={projectFeed}
@@ -1887,12 +1899,6 @@ export function HqPlusScreen(): React.JSX.Element {
               ctx={projectCtx}
               board
             />
-          }
-          dock={
-            <>
-              <HqPlusActivityLog items={all} openChat={openChat} />
-              <HqPlusBoardDock feed={dockFeed} ctx={projectCtx} />
-            </>
           }
         />
       ) : (
