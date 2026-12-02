@@ -293,6 +293,7 @@ export function registerPulseBell(
   startHqFeedPosts({
     pending: (limit) => runtime.pulseFeedWithoutPost(limit),
     save: (posts) => runtime.pulseSetFeedPosts(posts),
+    byModel: () => store.getSettings().hqFeedPostsByModel === true,
     generate: async (prompt) => {
       const hqPath = store.getSettings().hqPath
       return hqPath
