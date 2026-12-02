@@ -52,7 +52,8 @@ export const HQ_CLEANUP_EMPTY_MS = 30 * 60_000
 /** At most this many closes per sweep. */
 export const HQ_CLEANUP_MAX_PER_SWEEP = 5
 /** Why a chat is closed: parked after a handoff, quiet with a report, its plan row DONE, or a launch never used. */
-export type HqCleanupReason = 'parked' | 'quiet' | 'done' | 'empty'
+/** `owner` (T1 02.12): a chat the owner opened whose last turn ended «Чат можно закрывать». */
+export type HqCleanupReason = 'parked' | 'quiet' | 'done' | 'empty' | 'owner'
 
 /**
  * Custom build (hq-cold-handoff, L3 28.11, L1 measure №3): a message to a chat this quiet and this full

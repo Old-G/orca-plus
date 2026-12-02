@@ -16,6 +16,43 @@ import { hqOwnerIn } from './hq-session-decide'
 /** Why: a launch's first sighting lands a moment after it; activity this close to the launch is no turn. */
 const EMPTY_ACTIVITY_SLACK_MS = 5 * 60_000
 
+/**
+ * Custom build (hq-owner-autoclose, T1 02.12): an owner's chat closes this long after its turn ended — Orca's
+ * own Stop hook marks the turn done while the other Stop hooks (the handoff that writes the chat's summary
+ * and tells its Lead) still run; closing the tab before they end would cut them off.
+ */
+export const HQ_OWNER_CLOSE_AFTER_MS = 2 * 60_000
+/** Why: a turn's report reaches the journal within a sync of its end; an older one is a past turn's. */
+const OWNER_REPORT_GRACE_MS = 2 * 60_000
+const CAN_CLOSE_LINE = /^[^\p{L}]*Чат можно закрывать[^\p{L}]*$/u
+const KEEP_OPEN = /не закрывай/iu
+
+/** An owner's chat the sweep may read the last reply of: no role, nobody launched it, finished, off screen, and
+ *  its turn ended long enough ago for the Stop hooks to be through. */
+export function hqOwnerCloseCandidate(
+  session: HqLiveSession,
+  launched: boolean,
+  now: number
+): boolean {
+  return (
+    session.role === null &&
+    !launched &&
+    session.tabOpen &&
+    session.state === 'done' &&
+    !session.midTurn &&
+    !session.onScreen &&
+    session.worktreeId !== null &&
+    now - session.lastActivityAt >= HQ_OWNER_CLOSE_AFTER_MS
+  )
+}
+
+/** The reply's last line says the chat can close, and nothing in it asks to keep it open. */
+export function hqSaysCanClose(text: string | null | undefined): boolean {
+  const body = text ?? ''
+  const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
+  return CAN_CLOSE_LINE.test(last.trim()) && !KEEP_OPEN.test(body)
+}
+
 export type HqChatLaunchRef = { by: string; at: number }
 
 export type HqCleanupInput = {
@@ -33,6 +70,8 @@ export type HqCleanupInput = {
    * at once, whatever its plan row says; «NEEDS DECISION» / «BLOCKED» keeps it open for the owner.
    */
   reportStatus?: (sessionId: string) => HqReportStatus | null
+  /** Custom build (hq-owner-autoclose, T1): the chat's last reply in the journal and when it ended. */
+  lastSaid?: (sessionId: string) => { text: string; at: number } | null
   now: number
 }
 
@@ -66,9 +105,9 @@ function reasonOf(
     return { reason: 'parked', why: `handed off to ${session.handedOffTo}` }
   }
   const launch = input.launch(session.sessionId)
-  // Why: a chat the owner opened himself is his to close.
+  // Why: a chat the owner opened himself is his to close — unless its last turn says it can close (T1).
   if (!launch) {
-    return null
+    return ownerCanClose(session, input)
   }
   const status = input.reportStatus?.(session.sessionId) ?? null
   // Why (C4): a chat that waits for the owner stays, whatever else says it is finished.
@@ -118,6 +157,30 @@ function reasonOf(
         why: `launched by ${launch.by} ${minutes(age)} ago and never used`
       }
     : null
+}
+
+/** Custom build (hq-owner-autoclose, T1 02.12, owner: «когда чат сообщает, что его можно закрывать, пусть он
+ *  автоматически закрывается»): a chat without a role whose last turn ended «Чат можно закрывать». */
+function ownerCanClose(
+  session: HqLiveSession,
+  input: HqCleanupInput
+): { reason: HqCleanupReason; why: string } | null {
+  if (session.role !== null || input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS) {
+    return null
+  }
+  // Why: a chat that told its Lead / someone «NEEDS DECISION» or «BLOCKED» waits, whatever its last line says.
+  if (input.reportStatus?.(session.sessionId) === 'waiting') {
+    return null
+  }
+  const said = input.lastSaid?.(session.sessionId) ?? null
+  if (
+    !said ||
+    said.at < session.lastActivityAt - OWNER_REPORT_GRACE_MS ||
+    !hqSaysCanClose(said.text)
+  ) {
+    return null
+  }
+  return { reason: 'owner', why: 'its last turn ended «Чат можно закрывать»' }
 }
 
 /** The chats to close now, the quietest first, at most five. */

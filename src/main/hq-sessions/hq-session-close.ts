@@ -14,8 +14,10 @@ import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 const REPORT_GRACE_MS = 2 * 60_000
 
 /** `cleanup`: its last turn must be reported; `handoff`: a new chat took it over; `empty`: it had no turn;
- *  `done` (C5, 02.12): its plan row is DONE — the Lead checked it, no turn report is asked for. */
-export type HqCloseReason = 'cleanup' | 'handoff' | 'empty' | 'done'
+ *  `done` (C5, 02.12): its plan row is DONE — the Lead checked it, no turn report is asked for.
+ *  `owner` (T1, 02.12): the owner's chat said «Чат можно закрывать»; the sweep read that from the journal itself,
+ *  a one-line reply makes no report row. */
+export type HqCloseReason = 'cleanup' | 'handoff' | 'empty' | 'done' | 'owner'
 
 export async function hqCloseCheck(
   deps: HqSessionsDeps,
@@ -50,6 +52,9 @@ function closeTitle(reason: HqCloseReason, session: HqSession | null, now: numbe
   }
   if (reason === 'empty') {
     return 'Closed to History: launched and never used'
+  }
+  if (reason === 'owner') {
+    return 'Closed to History: its last turn ended «Чат можно закрывать»'
   }
   if (!session) {
     return 'Closed to History'
