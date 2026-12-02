@@ -8,6 +8,9 @@ import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { hqMrChatOfBranch } from './hq-mr-chat'
 import { HQ_GITLAB_MR_NOTES_READER, startHqGitLabMrNotes } from './hq-gitlab-mr-notes'
+import { forwardHqMrNote } from './hq-reply-forward'
+import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 
 function usernameOf(user: unknown): string | null {
   const name = user && typeof user === 'object' ? Reflect.get(user, 'username') : null
@@ -30,7 +33,32 @@ export function registerHqGitLabMrNotes(
     )
   startHqGitLabMrNotes(
     {
-      enabled: () => store.getSettings().hqLedger !== 'off',
+      // Custom build (hq-feed-mechanical): no model reads here, so the mechanical feed keeps it on.
+      enabled: () =>
+        hqFeedMechanical(store.getSettings()) || store.getSettings().hqLedger !== 'off',
+      mechanical: () => hqFeedMechanical(store.getSettings()),
+      forward: (chat, mr, note, signal) =>
+        forwardHqMrNote(
+          {
+            forwarded: (dedupeKey) =>
+              runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
+            deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-mr-notes'),
+            chatName: (sessionId) =>
+              runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8),
+            journal: (rows) => void runtime.pulseRecordJournal(rows),
+            now: Date.now
+          },
+          chat,
+          {
+            noteId: note.id,
+            mrTitle: mr.title,
+            mrUrl: mr.url,
+            link: signal.link ?? mr.url,
+            author: signal.author ?? null,
+            text: signal.text,
+            project: signal.project ?? null
+          }
+        ),
       listOpenMrs: async (username) => {
         const lists = await Promise.all(
           (await configList('gitlab_groups')).map((group) =>

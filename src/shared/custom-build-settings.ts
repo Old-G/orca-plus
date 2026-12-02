@@ -56,6 +56,10 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
      *  conversations beside them, changes nothing shown) or on (one card per Slack conversation in
      *  place of the mention cards). Default on since 03.11 (hq-ledger-mode). */
     hqLedger?: 'off' | 'shadow' | 'on'
+    /** Custom build (hq-feed-mechanical, owner 02.12): mechanical (default) — no model readers, a
+     *  person's answer goes straight to the chat that asked; full — the ledger, triage, drafts and the
+     *  rest as before (hq-feed-mode). */
+    hqFeedMode?: 'mechanical' | 'full'
     /** Custom build (hq-open-loops): the open-loop detector is off or reports what it finds
      *  to the HQ+ journal; default report (hq-open-loops-mode). */
     hqOpenLoops?: HqOpenLoopsMode
