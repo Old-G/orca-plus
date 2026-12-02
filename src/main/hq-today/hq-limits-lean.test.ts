@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { HqFeedItem } from '../../shared/hq-feed'
 import type { ResolvedSourceControlAiGenerationParams } from '../../shared/source-control/ai/source-control-ai-operation-resolution'
-import { HQ_LEAN_ARGS } from './hq-background-lean'
 import { writeHqFeedPosts } from './hq-feed-posts'
 import {
   hqChatHeadingName,
@@ -63,10 +62,10 @@ describe('lean chat naming', () => {
   })
 
   it('runs Haiku lean for a Claude chat the owner set nothing for', () => {
-    expect(leanChatNameParams(params({}))).toMatchObject({
-      model: 'haiku',
-      agentArgs: HQ_LEAN_ARGS
-    })
+    const lean = leanChatNameParams(params({ thinkingLevel: 'low' }))
+    expect(lean.model).toBe('haiku')
+    expect(lean.thinkingLevel).toBeUndefined()
+    expect(lean.agentArgs).toContain('--no-chrome')
   })
 
   it('keeps what the owner chose: a model, arguments, another agent', () => {
@@ -107,8 +106,8 @@ describe('feed posts without a model', () => {
     expect(
       hqMechanicalFeedPost(item({ kind: 'commit', title: 'custom(gate): skip tmp' }), 200)
     ).toBe('skip tmp')
-    expect(hqMechanicalFeedPost(item({ kind: 'commit', title: 'Plain subject' }), 200)).toBe(
-      'Plain subject'
+    expect(hqMechanicalFeedPost(item({ kind: 'commit', title: 'Router: no repeat' }), 200)).toBe(
+      'Router: no repeat'
     )
   })
 

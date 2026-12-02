@@ -16,7 +16,6 @@ const HEADING = /^(?:W|LEAD|SUB-LEAD|REVIEW)\s\u00b7\s\S/u
 // The brief's tail («… . \u041e\u0442 \u043b\u0438\u0434\u0430 (LEAD · …)»): after a full stop or as its own words.
 const FROM_LEAD =
   /(?:\.\s*(?:\u041e\u0442 \u043b\u0438\u0434\u0430|From the lead|Lead:)|\s+(?:\u041e\u0442 \u043b\u0438\u0434\u0430|From the lead)(?=[\s(:]|$)).*$/u
-  /(?:\.\s*|\s+)(?:\u041e\u0442 \u043b\u0438\u0434\u0430|From the lead|Lead:)(?=[\s(:]|$).*$/u
 
 /**
  * The chat's name when its first line is a heading a lead wrote (W, LEAD, SUB-LEAD or REVIEW, a dot,
@@ -43,7 +42,8 @@ export function leanChatNameParams(
   if (params.agentId !== 'claude' || !params.usesOrcaDefaultModel || params.agentArgs?.trim()) {
     return params
   }
-  return { ...params, model: HQ_CHAT_NAME_MODEL, agentArgs: HQ_LEAN_ARGS }
+  // Why: the effort inherited from the default model does not exist for Haiku.
+  return { ...params, model: HQ_CHAT_NAME_MODEL, thinkingLevel: undefined, agentArgs: HQ_LEAN_ARGS }
 }
 
 /** A lean naming run the CLI refused for a flag is asked once more with the owner's own parameters. */
@@ -55,7 +55,8 @@ export function shouldRetryChatNameInFull(
   return lean !== original && shouldRetryLeanRunInFull(failure)
 }
 
-const COMMIT_PREFIX = /^[a-z]+(?:\([^)]*\))?!?:\s+/iu
+const COMMIT_PREFIX =
+  /^(?:feat|fix|chore|docs|refactor|test|tests|perf|style|build|ci|revert|custom)(?:\([^)]*\))?!?:\s+/iu
 
 function firstLine(text: string | null | undefined): string {
   for (const line of (text ?? '').split(/\r?\n/u)) {

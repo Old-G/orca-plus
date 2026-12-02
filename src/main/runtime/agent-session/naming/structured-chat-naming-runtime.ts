@@ -77,8 +77,11 @@ export function structuredChatNamingDeps(
         actionId: 'conversationName'
       })
       const useChatAgent = !recipe.agentId && !recipe.agentArgs?.trim()
-      // Custom build (hq-limits-lean): a lead's heading is the name, no run — unless the owner set a recipe.
-      const heading = useChatAgent ? hqChatHeadingName(firstPrompt) : null
+      // Custom build (hq-limits-lean): a lead's heading is the name, no run — unless the owner set a recipe or template.
+      const plainTemplate =
+        !recipe.customPrompt?.trim() &&
+        (!recipe.commandInputTemplate || recipe.commandInputTemplate.trim() === '{basePrompt}')
+      const heading = useChatAgent && plainTemplate ? hqChatHeadingName(firstPrompt) : null
       if (heading) {
         return { name: heading }
       }
