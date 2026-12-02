@@ -60,6 +60,10 @@ const COMMIT_PREFIX =
 
 function firstLine(text: string | null | undefined): string {
   for (const line of (text ?? '').split(/\r?\n/u)) {
+    // Rules and code fences carry no words.
+    if (/^\s*(?:[-*_=]{3,}|`{3,}.*|~{3,}.*)\s*$/u.test(line)) {
+      continue
+    }
     const plain = markdownPlainLine(line).replace(/\s+/gu, ' ')
     if (plain) {
       return plain
@@ -78,7 +82,9 @@ export function hqMechanicalFeedPost(item: HqFeedItem, max: number): string {
     return cut(firstLine(item.body) || item.title, max)
   }
   if (item.kind === 'sent') {
-    const [service, to] = item.title.split(' \u2192 ')
+    const arrow = item.title.indexOf(' \u2192 ')
+    const service = arrow === -1 ? item.title : item.title.slice(0, arrow)
+    const to = arrow === -1 ? '' : item.title.slice(arrow + 3)
     const where = to
       ? `\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e ${to} (${service})`
       : '\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e'

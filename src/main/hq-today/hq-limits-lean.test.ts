@@ -131,6 +131,18 @@ describe('feed posts without a model', () => {
     expect(post).toBe(`${'a'.repeat(48)}…`)
   })
 
+  it('skips rules and fences, and keeps a whole destination with an arrow', () => {
+    expect(hqMechanicalFeedPost(item({ body: '---\n```ts\nDone it' }), 200)).toBe('Done it')
+    expect(
+      hqMechanicalFeedPost(
+        item({ kind: 'sent', title: 'ClickUp \u2192 Migrate v1 \u2192 v2', body: 'Ok' }),
+        200
+      )
+    ).toBe(
+      '\u041e\u0442\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u043e Migrate v1 \u2192 v2 (ClickUp): Ok'
+    )
+  })
+
   it('is cut to the limit', () => {
     expect(hqMechanicalFeedPost(item({ body: 'а'.repeat(300) }), 50)).toHaveLength(50)
   })

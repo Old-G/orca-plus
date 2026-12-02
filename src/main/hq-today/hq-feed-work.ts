@@ -89,7 +89,7 @@ export function sessionFeedItems(items: readonly PulseInboxItem[]): HqFeedItem[]
     // Why: `full` keeps the report's lines (the feed's first-line post reads them); `said` is flat.
     const said = clip(field('full') ?? field('said'), BODY_MAX)
     const place = clip(field('place'), 200)
-    if (!said || said.length < HQ_FEED_SESSION_SAID_MIN) {
+    if (!said || said.replace(/\s+/g, ' ').length < HQ_FEED_SESSION_SAID_MIN) {
       return []
     }
     return [

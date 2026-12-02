@@ -98,7 +98,7 @@ export function startHqFeedPosts(deps: HqFeedPostsDeps & { now: () => number }):
   const tick = async (): Promise<void> => {
     if (
       running ||
-      deps.now() < pausedUntil ||
+      (deps.byModel() && deps.now() < pausedUntil) ||
       (deps.byModel() && !claudeBackgroundAllows('feed posts'))
     ) {
       return
