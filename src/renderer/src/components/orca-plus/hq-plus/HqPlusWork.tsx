@@ -266,7 +266,11 @@ function Run({
         )}
         <span className="hqw-rs">{summary}</span>
         {board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
-          <HqPlusNewChatMenu worktreeId={actions.newChatWorktreeOf(newChatAnchor) ?? ''} align="end">
+          <HqPlusNewChatMenu
+            key={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
+            worktreeId={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
+            align="end"
+          >
             <button type="button" className="hqp-pill hqw-run-new">
               {translate('auto.hqPlus.board.runNewChat', '+ chat')}
             </button>

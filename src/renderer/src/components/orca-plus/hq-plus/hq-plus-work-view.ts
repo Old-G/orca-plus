@@ -92,6 +92,23 @@ export function hqPlusWorkView({
   /** T5: the cards' keys as last shown; the cards keep that order. */
   order?: readonly string[]
 }): HqPlusWorkModel {
+  // Why: a lead's handoff chain is one card; its key is the chain's first chat, as the tree names it.
+  const previous = new Map(
+    (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
+  )
+  const lineOf = (sessionId: string): string => {
+    let current = sessionId
+    const seen = new Set([current])
+    for (let hop = 0; hop < 64; hop += 1) {
+      const from = previous.get(current)
+      if (!from || seen.has(from)) {
+        break
+      }
+      seen.add(from)
+      current = from
+    }
+    return current
+  }
   const runs: HqPlusWorkRun[] = []
   // Why: chats a closed lead started hang from no chat on view; they gather under that lead's name.
   const closedRuns = new Map<string, HqPlusWorkRun>()
@@ -105,7 +122,7 @@ export function hqPlusWorkView({
     // chats of its own, so one recorded tree is one block (codex review 07.11).
     if (!row.startedBy) {
       current = {
-        key: leadKeyOf(sessionOf(row.item)),
+        key: leadKeyOf(lineOf(sessionOf(row.item))),
         lead: row.item,
         leadSession: null,
         hub: row.item,
@@ -135,11 +152,11 @@ export function hqPlusWorkView({
   // T5: an open chat that started others is a lead even when every worker is closed — the tree drops it
   // (nothing hangs from it), so its card stays here on its own until the lead is closed too.
   const listed = new Set(runs.flatMap((run) => run.rows.map((row) => row.item.key)))
-  const startedSome = new Set((links?.links ?? []).map((link) => link.parentSessionId))
+  const startedSome = new Set((links?.links ?? []).map((link) => lineOf(link.parentSessionId)))
   for (const item of chats ?? []) {
-    if (item.kind === 'chat' && !listed.has(item.key) && startedSome.has(sessionOf(item))) {
+    if (item.kind === 'chat' && !listed.has(item.key) && startedSome.has(lineOf(sessionOf(item)))) {
       runs.push({
-        key: leadKeyOf(sessionOf(item)),
+        key: leadKeyOf(lineOf(sessionOf(item))),
         lead: item,
         leadSession: null,
         hub: item,
@@ -163,7 +180,9 @@ export function hqPlusWorkView({
     }
   }
   const onView = new Set(
-    tree.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))
+    runs.flatMap((run) =>
+      run.rows.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))
+    )
   )
   const linked = new Set(
     (links?.links ?? []).flatMap((link) => [link.sessionId, link.parentSessionId])

@@ -296,9 +296,10 @@ describe('HQ+ lead card stays', () => {
 
   it('lead card stays with the same key when the lead chat closes', () => {
     const before = run(all, facts).find((r) => r.rows.some((row) => row.item.key === 'w1'))
-    const after = run(all.filter((c) => c.key !== 'lead-a'), facts).find((r) =>
-      r.rows.some((row) => row.item.key === 'w1')
-    )
+    const after = run(
+      all.filter((c) => c.key !== 'lead-a'),
+      facts
+    ).find((r) => r.rows.some((row) => row.item.key === 'w1'))
     expect(before?.key).toBe('lead:lead-a')
     expect(after?.key).toBe('lead:lead-a')
     expect(after?.lead).toBeNull()
@@ -308,16 +309,39 @@ describe('HQ+ lead card stays', () => {
   it('lead card stays when every worker is closed, and goes when the lead is closed too', () => {
     const noWorkers = all.filter((c) => c.key !== 'w1' && c.key !== 'w2')
     expect(run(noWorkers, facts).map((r) => r.key)).toContain('lead:lead-a')
-    expect(run(noWorkers.filter((c) => c.key !== 'lead-a'), facts).map((r) => r.key)).not.toContain(
-      'lead:lead-a'
-    )
+    expect(
+      run(
+        noWorkers.filter((c) => c.key !== 'lead-a'),
+        facts
+      ).map((r) => r.key)
+    ).not.toContain('lead:lead-a')
   })
 
   it('lead card stays in its slot when other chats close', () => {
     const first = run(all, facts)
     const order = first.map((r) => r.key)
     // The worker closes: lead-a's head changes, its place must not.
-    const next = run(all.filter((c) => c.key !== 'lead-a' && c.key !== 'w1'), facts, order)
+    // Only lead-a's newest worker is left, and it is newer than lead-b: naturally lead-a would lead.
+    const open = [
+      ...all.filter((c) => c.key !== 'lead-a' && c.key !== 'w2'),
+      chat('w3', 'working', 100)
+    ]
+    const more = links([
+      ['w1', 'lead-a'],
+      ['w3', 'lead-a'],
+      ['x1', 'lead-b']
+    ])
+    const next = run(
+      open.filter((c) => c.key !== 'w1'),
+      more,
+      order
+    )
+    expect(
+      run(
+        open.filter((c) => c.key !== 'w1'),
+        more
+      ).map((r) => r.key)
+    ).not.toEqual(order)
     const keys = next.map((r) => r.key)
     expect(keys.indexOf('lead:lead-a')).toBe(order.indexOf('lead:lead-a'))
     expect(keys.indexOf('lead:lead-b')).toBe(order.indexOf('lead:lead-b'))
