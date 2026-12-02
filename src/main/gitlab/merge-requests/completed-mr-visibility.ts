@@ -42,13 +42,20 @@ export async function isStaleCompletedImplicitMR(args: {
     if (!shouldHideMergedImplicitReview(info.state, null, info.headSha, currentHead)) {
       return false
     }
-    return (
-      !currentHead ||
+    if (!currentHead) {
+      return true
+    }
+    const contained =
       (await mergedMRContainsHead({
         ...commitMembershipArgs(currentHead),
         baseRefName: info.baseRefName
-      })) !== 'contained'
-    )
+      })) === 'contained'
+    if (contained) {
+      // Custom build (workspace cleanup #117): freshly mapped, so naming the proved head here leaks
+      // nowhere; offline readers match it.
+      info.confirmedContainedHeadOid = currentHead
+    }
+    return !contained
   }
   // Why: a long-lived branch that moved past a closed MR is no longer that MR. Only the caller's
   // head is the branch's; repoPath's own HEAD may be another branch's checkout.
