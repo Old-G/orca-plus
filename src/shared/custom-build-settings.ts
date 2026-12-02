@@ -92,6 +92,9 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Custom build (hq-router): the 👾 marks already there when the trial first ran; never routed.
      *  Why keys, not a time: Slack gives no time for a reaction, only the message's. */
     hqRouterPreTrial?: string[]
+    /** Custom build (hq-limits-lean): the feed's «done» posts are written by a model. Default off: a post is
+     *  the first line of the chat's report or the commit's subject, no run against the subscription. */
+    hqFeedPostsByModel?: boolean
     /** Custom build (hq-router): an env file with `OPENROUTER_API_KEY`, when Orca+'s environment has none. */
     hqRouterKeyFile?: string | null
     /** Custom build (hq-router two marks, 28.11): the Slack emoji name (no colons) of the second mark —

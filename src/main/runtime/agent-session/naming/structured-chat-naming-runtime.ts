@@ -5,6 +5,7 @@ import {
   renderConversationNamePrompt,
   sanitizeGeneratedConversationName
 } from '../../../../shared/source-control/ai/generation/conversation-name-generation'
+import { hqChatHeadingName, leanChatNameParams } from '../../../hq-today/hq-limits-lean'
 import { chatNamingAgentTarget } from './structured-chat-naming-agent-launch'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { AgentLaunchProfileSettings } from '../../../../shared/agent-launch/choices/tui-agent-launch-defaults'
@@ -61,6 +62,11 @@ export function structuredChatNamingDeps(
       const workspace = await runtime.resolveWorkspace(record.location.workspaceId)
       if (workspace.executionHostId !== LOCAL_EXECUTION_HOST_ID) {
         return null
+      }
+      // Custom build (hq-limits-lean): a lead's heading («W · T3 …») is the name, no run.
+      const heading = hqChatHeadingName(firstPrompt)
+      if (heading) {
+        return { name: heading }
       }
       const current = getStore().getSettings()
       const source = normalizeSourceControlAiSettings(
@@ -176,7 +182,7 @@ export function structuredChatNamingDeps(
       }
       const result = await generateConversationNameFromContext(
         { firstPrompt },
-        settings.params,
+        useChatAgent ? leanChatNameParams(settings.params) : settings.params,
         target,
         shouldExecute
       )

@@ -1,0 +1,113 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { HqFeedItem } from '../../shared/hq-feed'
+import type { ResolvedSourceControlAiGenerationParams } from '../../shared/source-control/ai/source-control-ai-operation-resolution'
+import { HQ_LEAN_ARGS } from './hq-background-lean'
+import { writeHqFeedPosts } from './hq-feed-posts'
+import { hqChatHeadingName, hqMechanicalFeedPost, leanChatNameParams } from './hq-limits-lean'
+
+describe('chat name from a heading', () => {
+  it('takes the first line when it is a heading of at most 60 characters', () => {
+    expect(hqChatHeadingName('W · T3 фон дешевле\nОстальной бриф')).toBe('W · T3 фон дешевле')
+    expect(hqChatHeadingName('LEAD · Acme: кнопка и лента')).toBe('LEAD · Acme: кнопка и лента')
+    expect(hqChatHeadingName('SUB-LEAD · Bob: часть 2')).toBe('SUB-LEAD · Bob: часть 2')
+    expect(hqChatHeadingName('REVIEW · MR 12')).toBe('REVIEW · MR 12')
+    expect(hqChatHeadingName('\n\nW · T1 кнопка')).toBe('W · T1 кнопка')
+  })
+
+  it('cuts a worker heading at the sentence end before «От лида (…)»', () => {
+    expect(
+      hqChatHeadingName('W · T3 фон дешевле: имя чата и что сделано. От лида (LEAD · Acme; chat/x).')
+    ).toBe('W · T3 фон дешевле: имя чата и что сделано')
+  })
+
+  it('leaves everything else to the model', () => {
+    expect(hqChatHeadingName('Почини кнопку Approve')).toBeNull()
+    expect(hqChatHeadingName('W ·')).toBeNull()
+    expect(hqChatHeadingName('Hello W · there')).toBeNull()
+    expect(hqChatHeadingName(`W · ${'длинный '.repeat(12)}`)).toBeNull()
+    expect(hqChatHeadingName('')).toBeNull()
+  })
+})
+
+describe('lean chat naming', () => {
+  const params = (extra: Partial<ResolvedSourceControlAiGenerationParams>) => ({
+    agentId: 'claude' as const,
+    model: 'claude-sonnet-5-5',
+    usesOrcaDefaultModel: true,
+    ...extra
+  })
+
+  it('runs Haiku lean for a Claude chat the owner set nothing for', () => {
+    expect(leanChatNameParams(params({}))).toMatchObject({
+      model: 'haiku',
+      agentArgs: HQ_LEAN_ARGS
+    })
+  })
+
+  it('keeps what the owner chose: a model, arguments, another agent', () => {
+    const picked = params({ usesOrcaDefaultModel: undefined })
+    expect(leanChatNameParams(picked)).toBe(picked)
+    const args = params({ agentArgs: '--foo' })
+    expect(leanChatNameParams(args)).toBe(args)
+    const codex = params({ agentId: 'codex' })
+    expect(leanChatNameParams(codex)).toBe(codex)
+  })
+})
+
+const item = (over: Partial<HqFeedItem>): HqFeedItem => ({
+  id: 'x',
+  source: 'orca',
+  kind: 'session',
+  at: 1,
+  title: 'Chat',
+  body: null,
+  url: null,
+  project: 'acme',
+  person: 'Ann',
+  ...over
+})
+
+describe('feed posts without a model', () => {
+  it('a session post is the first line of the report', () => {
+    expect(
+      hqMechanicalFeedPost(item({ body: '\n## **Готово:** кнопка HQ добавлена\nДальше тесты' }), 200)
+    ).toBe('Готово: кнопка HQ добавлена')
+    expect(hqMechanicalFeedPost(item({ body: '   ' }), 200)).toBe('Chat')
+  })
+
+  it('a commit post drops the type prefix', () => {
+    expect(hqMechanicalFeedPost(item({ kind: 'commit', title: 'custom(gate): skip tmp' }), 200)).toBe(
+      'skip tmp'
+    )
+    expect(hqMechanicalFeedPost(item({ kind: 'commit', title: 'Plain subject' }), 200)).toBe(
+      'Plain subject'
+    )
+  })
+
+  it('a sent post says to whom and where', () => {
+    expect(
+      hqMechanicalFeedPost(item({ kind: 'sent', title: 'Slack → Bob', body: 'Готов MR\nвторая' }), 200)
+    ).toBe('Отправлено Bob (Slack): Готов MR')
+    expect(hqMechanicalFeedPost(item({ kind: 'sent', title: 'Slack', body: null }), 200)).toBe(
+      'Отправлено'
+    )
+  })
+
+  it('is cut to the limit', () => {
+    expect(hqMechanicalFeedPost(item({ body: 'а'.repeat(300) }), 50)).toHaveLength(50)
+  })
+
+  it('writeHqFeedPosts saves them and never calls the model unless the setting is on', async () => {
+    const saved: Map<string, string>[] = []
+    const generate = vi.fn()
+    const written = await writeHqFeedPosts({
+      pending: () => [item({ id: 's1', body: 'Сделано A\nдеталь' })],
+      save: (posts) => saved.push(new Map(posts)),
+      generate,
+      byModel: () => false
+    })
+    expect(written).toBe(1)
+    expect(generate).not.toHaveBeenCalled()
+    expect([...saved[0]]).toEqual([['s1', 'Сделано A']])
+  })
+})
