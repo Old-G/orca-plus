@@ -189,10 +189,22 @@
   flex: 0 1 auto;
   min-height: 72px;
 }
-.hqb-fold[data-open='true'][data-fold='activity'],
 .hqb-fold[data-open='true'][data-fold='feed'] {
   flex: 1 1 0;
   min-height: 150px;
+}
+/* activity-fixed-height (owner 02.12): an open Activity block is a fixed height — a little under what it
+   took before (about half of the column, ~300px at a 900px window) — and its list scrolls inside, so the
+   page around does not jump when lines arrive. The cap keeps it from eating a very short window. */
+.hqb-fold[data-open='true'][data-fold='activity'] {
+  flex: none;
+  min-height: 0;
+}
+.hqb-fold[data-fold='activity'] > .hqb-fold-b > .hqb-activity-list {
+  flex: none;
+  height: 240px;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 .hqb-fold[data-open='true'][data-fold='approve'] {
   flex-shrink: 0.2;
