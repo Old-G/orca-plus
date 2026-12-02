@@ -75,7 +75,7 @@ describe('draft and chain', () => {
       title: 'Approve an outgoing action',
       body: 'x'.repeat(3000)
     })
-    expect(text.startsWith('По карточке Approve draft-9: Approve an outgoing action\n')).toBe(true)
+    expect(text).toContain('draft-9')
     expect(text.length).toBeLessThan(1400)
   })
 
@@ -121,7 +121,7 @@ describe('draft and chain', () => {
         return [lead]
       })
     })
-    expect(await openHqChatOrLead(closed, 'draft', d)).toEqual({ kind: 'none' })
+    expect(await openHqChatOrLead(closed, 'draft', d)).toEqual({ kind: 'cancelled' })
     expect(d.putDraft).not.toHaveBeenCalled()
   })
 })

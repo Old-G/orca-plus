@@ -11,6 +11,7 @@ export type HqOpenOutcome =
   | { kind: 'lead'; chat: HqChatTarget }
   | { kind: 'shtab'; chat: HqChatTarget }
   | { kind: 'none' }
+  | { kind: 'cancelled' }
 
 export type HqOpenDeps = {
   /** Shows the chat (open already, or brought back from its record); true when it is on screen. */
@@ -73,7 +74,7 @@ export async function openHqChatOrLead(
   const leads = await deps.leadsOf(chat.sessionId).catch(() => [])
   for (const lead of leads) {
     if (deps.current?.() === false) {
-      return { kind: 'none' }
+      return { kind: 'cancelled' }
     }
     if (tried.has(lead.sessionId)) {
       continue
@@ -88,7 +89,7 @@ export async function openHqChatOrLead(
   }
   const shtab = await deps.shtab().catch(() => null)
   if (deps.current?.() === false) {
-    return { kind: 'none' }
+    return { kind: 'cancelled' }
   }
   if (shtab && !tried.has(shtab.sessionId) && (await deps.open(shtab).catch(() => false))) {
     if (draft) {
