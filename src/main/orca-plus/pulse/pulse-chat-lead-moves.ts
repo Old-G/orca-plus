@@ -131,9 +131,10 @@ export function leadMoveOf(core: PulseCore, chat: string, lead: string): string 
   return rows.some((row) => String(row.from_lead) === lead) ? now : null
 }
 
-/** Custom build (T12, 02.12): the Lead `orca hq reassign` last moved chats of `leads` to — one Lead,
- *  named by its thread address and every session id on it, since a row names it by either. Null when no
- *  reassign moved a chat from it, or the newest one moved it to no Lead. */
+/** Custom build (T12, 02.12): the Lead `orca hq reassign` moved chats of `leads` to — one Lead, named by
+ *  its thread address and every session id on it, since a row names it by either. A chat moved on since
+ *  (A → B, then B gave it to C) rewrites its A row to C; a chat moved straight from A wins, newest first,
+ *  so B stays A's successor. Null when no reassign moved a chat from it. */
 export function leadReassignedTo(
   core: PulseCore,
   leads: readonly string[]
@@ -142,16 +143,13 @@ export function leadReassignedTo(
   if (names.length === 0) {
     return null
   }
+  const list = names.map(() => '?').join(', ')
   const row = core.db
     .prepare(
-      `SELECT to_lead, to_session_id FROM chat_lead_moves WHERE from_lead IN (${names
-        .map(() => '?')
-        .join(', ')}) ORDER BY at DESC LIMIT 1`
+      `SELECT to_lead, to_session_id FROM chat_lead_moves m WHERE from_lead IN (${list}) ` +
+        `AND to_lead != ? ORDER BY (SELECT COUNT(*) FROM chat_lead_moves o WHERE o.chat = m.chat ` +
+        `AND o.from_lead NOT IN (${list})) = 0 DESC, at DESC LIMIT 1`
     )
-    .get(...names)
-  const lead = row ? String(row.to_lead) : null
-  if (!lead || lead === HQ_REASSIGN_NO_LEAD) {
-    return null
-  }
-  return { lead, sessionId: String(row?.to_session_id ?? '') }
+    .get(...names, HQ_REASSIGN_NO_LEAD, ...names)
+  return row ? { lead: String(row.to_lead), sessionId: String(row.to_session_id ?? '') } : null
 }

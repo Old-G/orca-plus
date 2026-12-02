@@ -149,17 +149,14 @@ export function createHqLeadSuccessor(
     const plans = await deps.plans()
     const open = deps.openTabs?.() ?? null
     const refs = plans.map((plan) => ({ plan, ref: hqPlanLeadRefs(plan.file, plan.text)[0] }))
+    // Why every id of its thread: a plan may name the Lead by an earlier chat on the same address.
+    const aliases = new Set([...tokens, ...chatTokens(deps, ask.sessionId)])
     // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
-    if (refs.some(({ ref }) => ref?.current.some((word) => tokens.includes(word)))) {
+    if (refs.some(({ ref }) => ref?.current.some((word) => aliases.has(word)))) {
       return null
     }
-    // Custom build (T12, 02.12): `orca hq reassign --from <old> --to <new>` says who took over; it wins
-    // over the guess below, which took a Lead the old one launched (the Штаб) for its successor.
-    const reassigned = hqReassignedLead(deps, ask, self, refs, open)
-    if (reassigned) {
-      return reassigned
-    }
-    const found: HqLeadResult[] = []
+    const was: HqLeadResult[] = []
+    const launched: HqLeadResult[] = []
     for (const { plan, ref } of refs) {
       if (!ref) {
         continue
@@ -168,22 +165,41 @@ export function createHqLeadSuccessor(
       if (!lead || self.has(lead.sessionId)) {
         continue
       }
-      const was = ref.was.some((word) => tokens.includes(word))
-      const launched =
-        !was &&
+      if (ref.was.some((word) => tokens.includes(word))) {
+        was.push(lead)
+      } else if (
         ['lead', 'sublead'].includes(deps.roleOf?.(ask.sessionId) ?? '') &&
         tokens.some((token) => holds(plan.text, token)) &&
         deps.launchedBy?.(lead.handedOffFrom ?? lead.sessionId) === ask.sessionId
-      if ((was || launched) && !found.some((known) => known.sessionId === lead.sessionId)) {
-        found.push(lead)
+      ) {
+        launched.push(lead)
       }
     }
-    if (found.length <= 1) {
-      return found[0] ?? null
-    }
-    const open1 = found.filter((lead) => lead.open === true)
-    return open1.length === 1 ? open1[0] : null
+    // Why this order (T12, 02.12): a plan that keeps the old Lead as «(was: …)» says who took over; so
+    // does `orca hq reassign --from <old> --to <new>`; a Lead the old one launched is only a guess — on
+    // 02.12 it took the Штаб for the successor and gave the Штаб its own letter back.
+    return (
+      hqOneLead(was) ??
+      hqReassignedLead(deps, ask, self, refs, open) ??
+      hqOneLead(dedupe([...was, ...launched]))
+    )
   }
+}
+
+function dedupe(leads: readonly HqLeadResult[]): HqLeadResult[] {
+  return leads.filter(
+    (lead, index) => leads.findIndex((other) => other.sessionId === lead.sessionId) === index
+  )
+}
+
+/** The one Lead of `found` (deduped), else the one of them open; null when none or still ambiguous. */
+function hqOneLead(found: readonly HqLeadResult[]): HqLeadResult | null {
+  const leads = dedupe(found)
+  if (leads.length <= 1) {
+    return leads[0] ?? null
+  }
+  const open = leads.filter((lead) => lead.open === true)
+  return open.length === 1 ? open[0] : null
 }
 
 /** Custom build (T12): the end of the old Lead's reassign chain (old → new → newer…), live after handoffs. */
@@ -215,8 +231,22 @@ function hqReassignedLead(
     const address = next.lead.includes('/') ? next.lead : null
     const onThread = address ? deps.listSessionsByAddress(address)[0]?.sessionId : undefined
     const start = next.sessionId || onThread || next.lead
-    const sessionId = deps.liveSessionOf?.(start) ?? start
-    found = { sessionId, address: deps.getSession(sessionId)?.address ?? address }
+    let sessionId = deps.liveSessionOf?.(start) ?? start
+    const thread = deps.getSession(sessionId)?.address ?? address
+    // Why: a Lead relaunched on its thread without a recorded handoff; its one open chat leads now.
+    if (open && !open.has(sessionId) && thread) {
+      const ends = [
+        ...new Set(
+          deps
+            .listSessionsByAddress(thread)
+            .map((s) => deps.liveSessionOf?.(s.sessionId) ?? s.sessionId)
+        )
+      ].filter((id) => open.has(id))
+      if (ends.length === 1) {
+        sessionId = ends[0]
+      }
+    }
+    found = { sessionId, address: deps.getSession(sessionId)?.address ?? thread }
     names = namesOf(sessionId, found.address)
     for (const name of names) {
       seen.add(name)

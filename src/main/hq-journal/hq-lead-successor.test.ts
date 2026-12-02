@@ -455,4 +455,18 @@ describe('createHqLeadSuccessor', () => {
     const stillLeads = [...texts, named('c.md', 'Lead chat: hq/lead-ann (ann_lead)')]
     await expect(successor(stillLeads, { reassignedTo })(ask)).resolves.toBeNull()
   })
+
+  it('a plan «(was: …)» beats an older reassign; a reassign target relaunched on its thread is found open', async () => {
+    const reassignedTo = (names: readonly string[]) =>
+      names.includes('hq/lead-ann') ? { lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' } : null
+    const wasBob = [named('b.md', 'Lead chat: hq/lead-bob (bob_lead) (was: hq/lead-ann)')]
+    expect((await successor(wasBob, { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
+    sessions.set('ann_lead2b', S('ann_lead2b', 'hq/lead-ann-2'))
+    try {
+      const found = await successor([], { reassignedTo, open: ['ann_lead2b'] })(ask)
+      expect(found?.sessionId).toBe('ann_lead2b')
+    } finally {
+      sessions.delete('ann_lead2b')
+    }
+  })
 })

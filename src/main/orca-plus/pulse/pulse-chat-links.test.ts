@@ -267,3 +267,43 @@ describe('chat roles (hq-chat-roles)', () => {
     expect(d.chats.launchedSince('lead', 201)).toEqual([])
   })
 })
+
+describe('leadReassignedTo (T12)', () => {
+  const move = (chat: string, fromLead: string, toLead: string, at: number) => ({
+    chat,
+    sessionId: chat.split('/')[1],
+    fromLead,
+    toLead,
+    toSessionId: toLead.split('/')[1],
+    at
+  })
+
+  it('names the Lead a reassign moved the old one’s chats to, by any of its names', () => {
+    const d = db()
+    expect(d.chats.leadReassignedTo(['hq/a'])).toBeNull()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    expect(d.chats.leadReassignedTo(['a-session', 'hq/a'])).toEqual({
+      lead: 'hq/b',
+      sessionId: 'b'
+    })
+    expect(d.chats.leadReassignedTo([])).toBeNull()
+  })
+
+  it('a chat B later gave to C does not take A’s mail from B', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'hq/c', 5))
+    expect(d.chats.leadReassignedTo(['hq/a'])?.lead).toBe('hq/b')
+    // Every chat of A moved on to C: C is where A's team is.
+    d.chats.moveLead(move('acme/w2', 'hq/b', 'hq/c', 6))
+    expect(d.chats.leadReassignedTo(['hq/a'])?.lead).toBe('hq/c')
+  })
+
+  it('a chat given back to no Lead names no successor', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead({ ...move('acme/w1', 'hq/b', 'none', 2), toSessionId: '' })
+    expect(d.chats.leadReassignedTo(['hq/a'])).toBeNull()
+  })
+})
