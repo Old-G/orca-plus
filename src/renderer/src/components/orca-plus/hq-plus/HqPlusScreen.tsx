@@ -62,7 +62,7 @@ import {
 import { useHqPeople } from '../hq/HqPeopleTab'
 import { HqPlusPeople } from './HqPlusPeople'
 import { HqNotesTab } from '../hq/HqNotesTab'
-import { rememberedHqChat } from '../hq/hq-chat-open'
+import { rememberedHqChat, rememberedHqChatByAsk } from '../hq/hq-chat-open'
 import { clampSidebarResizeWidth, useSidebarResize } from '@/hooks/useSidebarResize'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
@@ -70,6 +70,7 @@ import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-targ
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
 import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
+import { hqPlusPickChat } from './hq-plus-chat-pick'
 import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
 import { hqPlusTileFamilies, hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
@@ -879,11 +880,7 @@ export function HqPlusScreen(): React.JSX.Element {
   const roleOfChat = (item: HqChatItem): HqChatRole | null =>
     item.kind === 'chat' ? (liveOf(item.tab.entityId)?.role ?? null) : null
   const showChat = (key: string): void => {
-    setRouterOpen(false)
-    setPanelCard(false)
-    setChatKey(key)
-    setChatFolded(false)
-    setTab('session')
+    hqPlusPickChat({ setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab }, key)
     acknowledgeHqChat(chatItems.find((item) => item.key === key))
   }
   const flashChat = (): void => {
@@ -1296,11 +1293,14 @@ export function HqPlusScreen(): React.JSX.Element {
         const key = requested === 'chats' ? rememberedHqChat() : null
         if (key) {
           takeRequestedHqTab()
-          // Why: a chat started from the HQ button must not stay hidden behind an open Router panel.
-          setRouterOpen(false)
-          setPanelCard(false)
-          setChatKey(key)
-          setTab('session')
+          // Why: a chat started from the HQ button must not stay hidden behind an open Router or Take panel.
+          hqPlusPickChat(
+            { setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab },
+            key,
+            // Why (Codex 02.12): a Lead fallback's own open keeps its ask; the palette, a toast or
+            // the HQ button is the owner's pick and cancels any ask on its way.
+            { ownerPick: !rememberedHqChatByAsk() }
+          )
         }
       }),
     []
