@@ -7,6 +7,8 @@ import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_CARD_KINDS, isHqPlusOwnerMessage } from '../../../../shared/hq-plus-log'
 import { HqFeedDeltaEncoder } from './hq-feed-delta-encoder'
+import { hqFeedMechanical } from '../../../../shared/hq-feed-mode'
+import { HQ_FEED_NO_LEDGER, hqFeedModelCard } from '../../../../shared/hq-feed-mechanical'
 
 // Custom build (p1c-feed-delta): one per process; a screen that names a version gets only the change.
 const deltas = new HqFeedDeltaEncoder()
@@ -52,7 +54,11 @@ export const HQ_FEED_METHOD = defineMethod({
     const addresses = [
       ...new Set(entries.flatMap((entry) => (entry.address ? [entry.address] : [])))
     ]
-    const open = runtime.pulseListInbox(false).filter((item) => HQ_PLUS_CARD_KINDS.has(item.kind))
+    // Custom build (hq-feed-mechanical): the model readers' cards stay in the base, out of the feed.
+    const mechanical = hqFeedMechanical(runtime.requireStore().getSettings())
+    const shown = (item: { kind: string; refId: string | null }): boolean =>
+      HQ_PLUS_CARD_KINDS.has(item.kind) && !(mechanical && hqFeedModelCard(item))
+    const open = runtime.pulseListInbox(false).filter(shown)
     const openIds = new Set(open.map((item) => item.id))
     // Custom build (t8b-feed-sql): the file returns only the settled rows the feed keeps.
     const settled = runtime
@@ -63,14 +69,16 @@ export const HQ_FEED_METHOD = defineMethod({
           ? {}
           : { keep: hqPlusFeedKeep(entries, params.settledSince) })
       })
-      .filter((item) => HQ_PLUS_CARD_KINDS.has(item.kind) && !openIds.has(item.id))
+      .filter((item) => shown(item) && !openIds.has(item.id))
     const result = {
       entries,
       sessions: addresses.flatMap((address) => runtime.pulseListSessionsByAddress(address)),
       inbox: hqPlusFeedInbox([...open, ...settled], entries, params.settledSince),
       now: Date.now(),
       // Custom build (hq-ledger-feed): what folds the feed's cards by conversation.
-      ledger: runtime.pulseListLedgerFeed(params.since ?? Date.now() - HQ_PLUS_FEED_WINDOW_MS)
+      ledger: mechanical
+        ? HQ_FEED_NO_LEDGER
+        : runtime.pulseListLedgerFeed(params.since ?? Date.now() - HQ_PLUS_FEED_WINDOW_MS)
     }
     // Why: without `delta` (the phone, the CLI, an older screen) the answer is the whole feed as before.
     return params.delta === undefined ? result : { delta: deltas.encode(result, params.delta) }
