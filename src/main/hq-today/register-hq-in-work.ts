@@ -2,6 +2,7 @@
 // wait on the owner are checked against his agent chats — by their link, task or sentence in a chat's
 // transcript, and, by the model reading what that chat reports. A match takes the
 // card down to «In work in <chat>». The model's calls share the day's 150 with the intake decisions.
+import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { searchSessionService } from '../ai-vault-search/session-search-service-registry'
@@ -67,7 +68,7 @@ export function startHqInWork(store: Store, runtime: OrcaRuntimeService): () => 
   }
 
   const pass = async (): Promise<void> => {
-    if (store.getSettings().hqLedger === 'off') {
+    if (!hqLedgerReads(store.getSettings())) {
       return
     }
     const now = Date.now()
