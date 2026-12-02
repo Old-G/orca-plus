@@ -86,3 +86,17 @@ it('says there is nothing yet when no action happened', () => {
   render(<HqPlusActivityLog items={[]} openChat={() => null} />)
   expect(screen.getByText('nothing yet')).toBeInTheDocument()
 })
+
+it('opens the Router from a line that went nowhere', () => {
+  const router2 = vi.fn()
+  render(
+    <HqPlusActivityLog
+      items={[router('z1', 9, 'не ушло (отменено): To work: Bob')]}
+      openChat={() => null}
+      openRouter={router2}
+    />
+  )
+  fireEvent.click(screen.getByText('не ушло (отменено): To work: Bob'))
+  expect(router2).toHaveBeenCalledTimes(1)
+  expect(screen.getByText('router ›')).toBeInTheDocument()
+})

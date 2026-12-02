@@ -11,13 +11,18 @@ vi.mock('./HqPlusLog', async (original) => ({
   HqPlusLogCards: () => <span>approve-card</span>
 }))
 
+vi.mock('./HqPlusProjectParts', async (original) => ({
+  ...(await original()),
+  Line: ({ line }: { line: { what: string } }) => <li>{line.what}</li>
+}))
+
 vi.mock('./HqPlusProjectCard', () => ({
   HqPlusProjectCard: ({ card }: { card: { approve: unknown[]; you: unknown[] } }) => (
     <span>{`card-rows:${card.approve.length + card.you.length}`}</span>
   )
 }))
 
-import { HqPlusBoardDock, HqPlusBoardSplit } from './HqPlusBoardDock'
+import { HqPlusBoardColumn, hqPlusDockCount } from './HqPlusBoardDock'
 import { HqPlusProjectFeed } from './HqPlusProjectFeed'
 
 type Card = Feed['cards'][number]
@@ -72,50 +77,78 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('Board feed window and «Waiting for you» (U3)', () => {
-  it('puts an Approve in the dock, not in the feed window, and counts it', () => {
-    render(<HqPlusBoardDock feed={withApprove} ctx={ctx} />)
+const note = (id: string) =>
+  ({ id, since: 2, at: 2, what: 'Bob owes the spec', card: { type: 'wait' } }) as unknown
+const reply = (id: string) =>
+  ({ id, since: 3, at: 3, what: 'Ann replied', card: { type: 'reply' } }) as unknown
+const mixed = feedOf([
+  card({
+    approve: [{ id: 'a1', since: 1, at: 1, what: 'Send reply' }] as unknown as Card['approve'],
+    you: [note('n1'), reply('r1')] as Card['you']
+  })
+])
+const column = (feed: Feed) =>
+  render(
+    <HqPlusBoardColumn
+      activity={<i>activity-body</i>}
+      window={<i>feed-body</i>}
+      dockFeed={feed}
+      ctx={ctx}
+    />
+  )
+const fold = (name: string) => screen.getByRole('region', { name })
+const head = (name: string) => fold(name).querySelector('.hqb-fold-h') as HTMLButtonElement
+
+describe('Board column of folding blocks (hq-board-fold)', () => {
+  it('puts Activity on top, then Approve, Your move, Notes and the feed', () => {
+    column(mixed)
+    const order = Array.from(document.querySelectorAll('.hqb-fold')).map((el) =>
+      el.getAttribute('data-fold')
+    )
+    expect(order).toEqual(['activity', 'approve', 'asks', 'notes', 'feed'])
     expect(screen.getByText('approve-card')).toBeTruthy()
-    expect(screen.getByLabelText('Waiting for you').textContent).toContain('1')
+    expect(hqPlusDockCount(mixed)).toBe(3)
+  })
+
+  it('keeps an Approve on screen: its block does not fold', () => {
+    column(mixed)
+    fireEvent.click(head('Approve'))
+    expect(screen.getByText('approve-card')).toBeTruthy()
+    expect(head('Approve').getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('folds the feed and Notes, and remembers it', () => {
+    column(mixed)
+    fireEvent.click(head('Feed'))
+    expect(screen.queryByText('feed-body')).toBeNull()
+    fireEvent.click(head('Notes'))
+    expect(fold('Notes').querySelector('.hqb-fold-b')).toBeNull()
     cleanup()
+    column(mixed)
+    expect(screen.queryByText('feed-body')).toBeNull()
+    expect(screen.getByText('activity-body')).toBeTruthy()
+    fireEvent.click(head('Feed'))
+    expect(screen.getByText('feed-body')).toBeTruthy()
+  })
+
+  it('says nothing waits when there is no Approve, question or note', () => {
+    column(feedOf([card({})]))
+    expect(screen.getByText('Nothing waits ✓')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Approve' })).toBeNull()
+  })
+
+  it('keeps an Approve out of the feed window', () => {
     render(
       <HqPlusProjectFeed feed={withApprove} filter="all" onFilter={() => {}} ctx={ctx} board />
     )
     expect(screen.queryByText('approve-card')).toBeNull()
   })
 
-  it('does not repeat the dock rows on the Projects tab', () => {
+  it('does not repeat the waiting rows on the Projects tab', () => {
     render(
       <HqPlusProjectFeed feed={withApprove} filter="all" onFilter={() => {}} ctx={ctx} board />
     )
     fireEvent.click(screen.getByRole('tab', { name: /Projects/ }))
     expect(screen.getByText('card-rows:0')).toBeTruthy()
-  })
-
-  it('shrinks to one line when nothing waits', () => {
-    render(<HqPlusBoardDock feed={feedOf([card({})])} ctx={ctx} />)
-    expect(screen.getByText('Nothing waits ✓')).toBeTruthy()
-    expect(screen.getByLabelText('Waiting for you').getAttribute('data-empty')).toBe('true')
-  })
-
-  it('opens at 55%, moves by keys within 35–80% and remembers it', () => {
-    const { container } = render(<HqPlusBoardSplit window={<i />} dock={<i />} />)
-    const split = container.querySelector('.hqb-split') as HTMLElement
-    const grip = screen.getByRole('separator')
-    expect(split.style.getPropertyValue('--hqb-win')).toBe('55')
-    fireEvent.keyDown(grip, { key: 'ArrowDown' })
-    expect(split.style.getPropertyValue('--hqb-win')).toBe('60')
-    expect(localStorage.getItem('orca-plus.hq-plus-feed-window-pct')).toBe('60')
-    for (let i = 0; i < 10; i++) {
-      fireEvent.keyDown(grip, { key: 'ArrowUp' })
-    }
-    expect(split.style.getPropertyValue('--hqb-win')).toBe('35')
-    cleanup()
-    const again = render(<HqPlusBoardSplit window={<i />} dock={<i />} />)
-    expect(
-      (again.container.querySelector('.hqb-split') as HTMLElement).style.getPropertyValue(
-        '--hqb-win'
-      )
-    ).toBe('35')
   })
 })
