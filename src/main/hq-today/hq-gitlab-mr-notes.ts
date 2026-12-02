@@ -201,7 +201,7 @@ export type HqGitLabMrNotesDeps = {
   chatOfBranch?: HqMrChatDeps['chatOfBranch']
   /** Custom build (Codex 02.12): every chat of the branch; with more than one, none is the MR's for sure. */
   chatsOfBranch?: (project: string, branch: string) => Promise<string[]>
-  /** Custom build (Codex 02.12): the chat recorded for the MR's conversation (taken there, or wrote there). */
+  /** Custom build (Codex 02.12): the chat that wrote in the MR's conversation — proof, not a branch guess. */
   chatOfMr?: (key: string) => string | null
   /** Gives a conversation its chat only when it has none: the MR's own, a ClickUp task its title names. */
   setChatIfNone?: (key: string, sessionId: string) => void
@@ -257,10 +257,15 @@ export async function runHqGitLabMrNotes(
     const chat = await deps.chatOfBranch?.(project, branch)
     return chat ? [chat] : []
   }
-  const chatOf = async (project: string, branch: string): Promise<string | null> => {
+  const chatOf = async (
+    project: string,
+    branch: string,
+    fresh: boolean
+  ): Promise<string | null> => {
     const cacheKey = `${project}\u0000${branch}`
     const known = chats.get(cacheKey)
-    if (known && now - known.at < CHAT_KEEP_MS) {
+    // Why fresh before a forward (Codex 02.12): a chat may have started on the branch since the cache.
+    if (!fresh && known && now - known.at < CHAT_KEEP_MS) {
       return known.chat
     }
     let failed = false
@@ -327,8 +332,10 @@ export async function runHqGitLabMrNotes(
       continue
     }
     const key = hqPlaceKey(mr.url)
-    // Why the recorded chat first (Codex 02.12): the one the owner took the MR into, or that wrote there.
-    const chat = (key ? deps.chatOfMr?.(key) : null) ?? (await chatOf(project, mr.sourceBranch))
+    // Why the writing chat first (Codex 02.12): a chat that wrote on the MR works on it for sure.
+    const chat =
+      (key ? deps.chatOfMr?.(key) : null) ??
+      (await chatOf(project, mr.sourceBranch, toForward.length > 0))
     if (chat) {
       for (const { note, signal } of toForward) {
         // Why caught: one comment a chat could not take must not stop the MRs after it.

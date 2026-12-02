@@ -22,11 +22,12 @@ function setup(worktrees: { id: string; repoId: string; branch: string }[]) {
       totalCount: worktrees.length,
       truncated: false
     })),
-    pulseListRecentSessions: () => [
-      { sessionId: 'old', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 1 },
-      { sessionId: 'new', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 2 },
-      { sessionId: 'other', worktreeId: 'repo-1::/home/me/acme', lastActivityAt: 3 }
-    ],
+    pulseListWorktreeSessions: (worktreeId: string) =>
+      [
+        { sessionId: 'other', worktreeId: 'repo-1::/home/me/acme', lastActivityAt: 3 },
+        { sessionId: 'new', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 2 },
+        { sessionId: 'old', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 1 }
+      ].filter((session) => session.worktreeId === worktreeId),
     pulseLiveSessionOf: (sessionId: string) => `${sessionId}-live`
   }
   // SAFETY: the lookup reads only the members stubbed above.
@@ -44,11 +45,15 @@ function setupAll(worktrees: { id: string; repoId: string; branch: string }[]) {
       totalCount: worktrees.length,
       truncated: false
     }),
-    pulseListRecentSessions: () => [
-      { sessionId: 'old', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 1 },
-      { sessionId: 'new', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 2 },
-      { sessionId: 'next', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 3 }
-    ],
+    // Codex 02.12: the worktree's own sessions — a cap over every worktree could hide its second chat.
+    pulseListWorktreeSessions: (worktreeId: string) =>
+      worktreeId === 'repo-1::/home/me/acme/fix-import'
+        ? [
+            { sessionId: 'next', worktreeId, lastActivityAt: 3 },
+            { sessionId: 'new', worktreeId, lastActivityAt: 2 },
+            { sessionId: 'old', worktreeId, lastActivityAt: 1 }
+          ]
+        : [],
     // A handoff: «next» continues «new».
     pulseLiveSessionOf: (sessionId: string) => (sessionId === 'new' ? 'next' : sessionId)
   }

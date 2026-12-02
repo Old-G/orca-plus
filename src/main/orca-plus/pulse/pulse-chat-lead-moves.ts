@@ -87,8 +87,15 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       'to_session_id = excluded.to_session_id, at = excluded.at'
   )
   core.transaction(() => {
-    // Why: a Lead that gets chats back leads again; its earlier handover no longer holds.
-    core.db.prepare('DELETE FROM lead_handovers WHERE from_lead = ?').run(toLead)
+    // Why: a Lead that gets chats back leads again; its earlier handover no longer holds — under any of
+    // its names (Codex 02.12: one made before it had a thread address is keyed by its session id).
+    core.db
+      .prepare(
+        'DELETE FROM lead_handovers WHERE from_lead IN (?, ?) OR from_lead IN ' +
+          '(SELECT session_id FROM sessions WHERE address = ?) OR from_lead IN ' +
+          '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
+      )
+      .run(toLead, input.toSessionId, toLead, input.toSessionId)
     if (input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD) {
       core.db
         .prepare(
@@ -103,6 +110,13 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       // put it back under that Lead.
       core.db.prepare('DELETE FROM chat_lead_moves WHERE chat = ?').run(chat)
       insert.run(chat, HQ_REASSIGN_NO_LEAD, HQ_REASSIGN_NO_LEAD, input.sessionId, '', input.at)
+      // Why (Codex 02.12): a handover whose moved chats all have no Lead now leads nowhere.
+      core.db
+        .prepare(
+          'DELETE FROM lead_handovers WHERE NOT EXISTS (SELECT 1 FROM chat_lead_moves m ' +
+            'WHERE m.from_lead = lead_handovers.from_lead AND m.to_lead = lead_handovers.to_lead)'
+        )
+        .run()
       return
     }
     core.db

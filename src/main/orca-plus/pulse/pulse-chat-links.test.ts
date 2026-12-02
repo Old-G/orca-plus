@@ -303,4 +303,31 @@ describe('leadsReassignedTo (T12)', () => {
     d.chats.moveLead(move('acme/w2', 'hq/b', 'hq/a', 3))
     expect(leads(d, ['hq/a'])).toEqual([])
   })
+
+  it('a handover ends when its chats have no Lead, or the old Lead gets them back under another name', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2))
+    expect(leads(d, ['hq/a'])).toEqual([])
+    // Handed over by its session id (before it had an address), given back under its address.
+    d.noteSessions([
+      {
+        sessionId: 'a-sid',
+        address: 'hq/a2',
+        agent: 'claude',
+        worktreeId: null,
+        workspace: 'w',
+        project: 'hq',
+        state: 'working',
+        contextPct: null,
+        taskRef: null,
+        parentSessionId: null,
+        at: 3
+      }
+    ])
+    d.chats.moveLead(move('acme/w3', 'a-sid', 'hq/b', 4))
+    expect(leads(d, ['a-sid'])).toEqual(['hq/b'])
+    d.chats.moveLead({ ...move('acme/w3', 'hq/b', 'hq/a2', 5), toSessionId: 'a-sid' })
+    expect(leads(d, ['a-sid', 'hq/a2'])).toEqual([])
+  })
 })

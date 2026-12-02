@@ -8,9 +8,16 @@ export function setConversationChat(core: PulseCore, key: string, sessionId: str
   core.db.prepare('UPDATE conversations SET session_id = ? WHERE key = ?').run(sessionId, key)
 }
 
-/** Custom build (Codex 02.12): the chat recorded for a conversation by its key; null when none holds it. */
-export function conversationChatOf(core: PulseCore, key: string): string | null {
-  const row = core.db.prepare('SELECT session_id FROM conversations WHERE key = ?').get(key)
+/** Custom build (Codex 02.12): the chat that last wrote in a conversation (by its key); null when no chat
+ *  did. Unlike the conversation's chat, which a reader may set on a guess, this is proof of who works on it. */
+export function conversationWriterOf(core: PulseCore, key: string): string | null {
+  const row = core.db
+    .prepare(
+      `SELECT m.session_id FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
+        WHERE c.key = ? AND m.direction = 'out' AND m.session_id IS NOT NULL
+        ORDER BY m.at DESC, m.ts DESC LIMIT 1`
+    )
+    .get(key)
   return typeof row?.session_id === 'string' && row.session_id ? row.session_id : null
 }
 

@@ -30,7 +30,7 @@ import { listLedgerCards, settleLedgerMessage } from './pulse-ledger-cards'
 import { forgetLedgerMail, type HqMailForgetResult } from './pulse-ledger-forget'
 import { recordAgentSend, type HqAgentSend } from './pulse-sent'
 import {
-  conversationChatOf,
+  conversationWriterOf,
   setConversationChat,
   setConversationChatIfNone
 } from './pulse-ledger-chat'
@@ -89,6 +89,7 @@ import {
   getSession,
   listSessionsByAddress,
   listRecentSessions,
+  listWorktreeSessions,
   listSessionsByProject,
   noteSessions,
   releaseSessionAddress
@@ -206,8 +207,8 @@ export class PulseDb {
     setConversationChat(this.core, key, sessionId)
   }
 
-  conversationChatOf(key: string): string | null {
-    return conversationChatOf(this.core, key)
+  conversationWriterOf(key: string): string | null {
+    return conversationWriterOf(this.core, key)
   }
 
   setConversationChatIfNone(key: string, sessionId: string): void {
@@ -405,6 +406,10 @@ export class PulseDb {
   }
   listRecentSessions(since: number) {
     return listRecentSessions(this.core, since)
+  }
+
+  listWorktreeSessions(worktreeId: string, since: number) {
+    return listWorktreeSessions(this.core, worktreeId, since)
   }
 
   close(): void {

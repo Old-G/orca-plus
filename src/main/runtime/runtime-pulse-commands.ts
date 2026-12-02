@@ -226,9 +226,9 @@ export class RuntimePulseCommands {
     this.db().setConversationChatIfNone(key, sessionId)
   }
 
-  /** Custom build (Codex 02.12): the chat recorded for a conversation, by its live end; null when none. */
-  pulseConversationChatOf(key: string): string | null {
-    const chat = this.db().conversationChatOf(key)
+  /** Custom build (Codex 02.12): the chat that last wrote in a conversation, by its live end; null when none. */
+  pulseConversationWriterOf(key: string): string | null {
+    const chat = this.db().conversationWriterOf(key)
     return chat ? this.db().chats.liveSessionOf(chat) : null
   }
 
@@ -467,6 +467,11 @@ export class RuntimePulseCommands {
   }
 
   /** Custom build (hq-plus-sessions) */
+  /** Custom build (Codex 02.12): one worktree's sessions since `since`, latest first. */
+  pulseListWorktreeSessions(worktreeId: string, since: number): HqSession[] {
+    return this.db().listWorktreeSessions(worktreeId, since)
+  }
+
   pulseListRecentSessions(since: number): HqSession[] {
     return this.db().listRecentSessions(since)
   }

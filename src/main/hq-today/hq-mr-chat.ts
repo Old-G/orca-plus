@@ -62,9 +62,9 @@ export function hqMrChatsOfBranch(
     // Why the live end: a chat that handed its work on is closed; the new one holds the MR now.
     return [
       ...new Set(
+        // Why by worktree (Codex 02.12): a cap over all chats could hide this worktree's second chat.
         runtime
-          .pulseListRecentSessions(Date.now() - CHAT_WINDOW_MS)
-          .filter((session) => session.worktreeId === worktreeId)
+          .pulseListWorktreeSessions(worktreeId, Date.now() - CHAT_WINDOW_MS)
           .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
           .map((session) => runtime.pulseLiveSessionOf(session.sessionId))
       )

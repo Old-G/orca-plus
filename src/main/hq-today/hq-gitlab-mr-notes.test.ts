@@ -277,6 +277,13 @@ describe('pieces', () => {
       expect(sent).toEqual(['chat-a'])
     })
 
+    it('looks the branch up again before forwarding, past a cached single chat', async () => {
+      const { run, sent } = forwarding({ chatsOfBranch: async () => ['chat-b', 'chat-a'] })
+      const cached = new Map([['app\u0000feature/timeout', { chat: 'chat-a', at: NOW - 60_000 }]])
+      await runHqGitLabMrNotes(run.deps, { cursor: 0, chats: cached })
+      expect(sent).toEqual([])
+    })
+
     it('forwards to the one chat of the branch', async () => {
       const { run, sent } = forwarding({ chatsOfBranch: async () => ['chat-a'] })
       await runHqGitLabMrNotes(run.deps, { cursor: 0 })

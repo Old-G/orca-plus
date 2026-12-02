@@ -171,9 +171,25 @@ describe('MR comments beside to-dos (T14)', () => {
     db.setConversationChatIfNone('clickup:DEV-1', 'chat-b')
     const row = db.listLedgerFeed(0).conversations.find((c) => c.key === 'clickup:DEV-1')
     expect(row?.sessionId).toBe('chat-a')
-    // Codex 02.12: the MR comment reader reads this recorded chat before guessing by branch.
-    expect(db.conversationChatOf('clickup:DEV-1')).toBe('chat-a')
-    expect(db.conversationChatOf('clickup:DEV-2')).toBeNull()
+    // Codex 02.12: a chat set here may be a branch guess — it does not prove who made the MR.
+    expect(db.conversationWriterOf('clickup:DEV-1')).toBeNull()
+  })
+
+  it('names the chat that last wrote in a conversation, not one only set on it (Codex 02.12)', () => {
+    const db = openDb()
+    db.ingestLedgerSignal(signal({ key: 'clickup:DEV-3', ts: 'comment:1', reader: 'clickup-api' }))
+    db.setConversationChatIfNone('clickup:DEV-3', 'chat-guess')
+    db.ingestLedgerSignal(
+      signal({
+        key: 'clickup:DEV-3',
+        ts: 'out:1',
+        fromOwner: true,
+        sessionId: 'chat-made-it',
+        reader: 'clickup-api'
+      })
+    )
+    expect(db.conversationWriterOf('clickup:DEV-3')).toBe('chat-made-it')
+    expect(db.conversationWriterOf('clickup:DEV-9')).toBeNull()
   })
 })
 
