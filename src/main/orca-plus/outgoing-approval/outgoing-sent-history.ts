@@ -2,6 +2,7 @@
 // it back from what is still stored — the held call itself and the approval card's first line.
 import {
   OUTGOING_APPROVAL_BELL_KIND,
+  splitOutgoingApprovalBody,
   type OutgoingApprovalContext
 } from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import {
@@ -33,7 +34,7 @@ export function withLegacySentContext(
   const heads = new Map<string, string>()
   for (const card of sources.approvalCards(since)) {
     if (card.kind === OUTGOING_APPROVAL_BELL_KIND && card.refId && card.body) {
-      heads.set(card.refId, card.body.split('\n', 1)[0] ?? '')
+      heads.set(card.refId, splitOutgoingApprovalBody(card.body).head)
     }
   }
   return decisions.map((decision) => {
