@@ -68,10 +68,7 @@ it('keeps the newest rows when there are more than the limit', () => {
 it('draws the lines, adds the project once and opens the chat on click', () => {
   const open = vi.fn()
   render(
-    <HqPlusActivityLog
-      items={items}
-      openChat={(sessionId) => (sessionId === 's1' ? open : null)}
-    />
+    <HqPlusActivityLog items={items} openChat={(sessionId) => (sessionId === 's1' ? open : null)} />
   )
   expect(screen.getByText('Ann: fix the invoice → Invoice chat (Acme)')).toBeInTheDocument()
   // the router already named the project in this one
@@ -99,4 +96,25 @@ it('opens the Router from a line that went nowhere', () => {
   fireEvent.click(screen.getByText('не ушло (отменено): To work: Bob'))
   expect(router2).toHaveBeenCalledTimes(1)
   expect(screen.getByText('router ›')).toBeInTheDocument()
+})
+
+it('an Approve line reveals the message it sent, not the card title', () => {
+  const card = {
+    ...approve('a3', 400, 'approve', 'Approve: reply to Bob'),
+    entry: { body: 'Hi,\nThe March invoice is ready for you' }
+  } as HqPlusLogItem
+  expect(hqPlusActivityRows([card])[0].reveal).toBe('The March invoice is ready for you')
+  const bold = {
+    ...approve('a4', 400, 'approve', 'Approve: x'),
+    entry: { body: '> **Release is ready** for `v2`' }
+  } as HqPlusLogItem
+  // the chat draws Markdown, so its marks are not searched for
+  expect(hqPlusActivityRows([bold])[0].reveal).toBe('Release is ready for v2')
+  const linked = {
+    ...approve('a5', 400, 'approve', 'Approve: x'),
+    entry: { body: 'See [the notes](https://example.com) and *mind* it' }
+  } as HqPlusLogItem
+  expect(hqPlusActivityRows([linked])[0].reveal).toBe('See the notes and mind it')
+  // a router line shows its own words
+  expect(hqPlusActivityRows([items[0]])[0].reveal).toBeNull()
 })

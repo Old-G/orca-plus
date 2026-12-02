@@ -4,6 +4,7 @@ import { hqChatKey } from './hq-chat-list'
 import { openHqScreen } from './hq-view'
 
 let rememberedKey: string | null = null
+let rememberedByAsk = false
 let shown: { worktreeId: string; tabId: string } | null = null
 
 export function rememberedHqChat(): string | null {
@@ -27,9 +28,16 @@ export function isHqChatShown(worktreeId: string, tabId: string): boolean {
   )
 }
 
-/** HQ opened on one chat: remembered first, so an open HQ switches to it as a new one starts on it. */
-export function openHqChat(key: string): void {
+/** Codex 02.12: the chat HQ was last asked to open came from a pending ask's own fallback, not the owner. */
+export function rememberedHqChatByAsk(): boolean {
+  return rememberedByAsk
+}
+
+/** HQ opened on one chat: remembered first, so an open HQ switches to it as a new one starts on it.
+ *  `byAsk`: a Lead fallback opens it — the owner did not pick it, so that ask stays current. */
+export function openHqChat(key: string, { byAsk = false }: { byAsk?: boolean } = {}): void {
   rememberHqChat(key)
+  rememberedByAsk = byAsk
   openHqScreen('chats')
 }
 
