@@ -62,6 +62,43 @@ describe('outgoingApprovalHead', () => {
   })
 })
 
+describe('outgoingApprovalHead names a ClickUp task (approve-slack-names)', () => {
+  it('shows the task name instead of its bare id', () => {
+    const draft: PulseDraft = {
+      ...slackDraft({}),
+      target: '12487v2p1zf',
+      title: 'ClickUp · create comment',
+      call: { ...slackDraft({}).call!, service: 'ClickUp', operation: 'create comment' }
+    }
+    expect(
+      outgoingApprovalHead(draft, { task: { id: '12487v2p1zf', url: null, name: 'Fix login' } })
+    ).toBe('ClickUp · create comment → task «Fix login» · from acme-hub')
+    expect(outgoingApprovalHead(draft)).toBe(
+      'ClickUp · create comment → 12487v2p1zf · from acme-hub'
+    )
+    // Why: ClickUp may answer with the custom id; the link still names the task asked for.
+    expect(
+      outgoingApprovalHead(draft, {
+        task: { id: 'DEV-1', url: 'https://app.clickup.com/t/12487v2p1zf', name: 'Fix login' }
+      })
+    ).toBe('ClickUp · create comment → task «Fix login» · from acme-hub')
+    // Why: a link that only starts like the target is another task.
+    expect(
+      outgoingApprovalHead(draft, {
+        task: { id: 'DEV-2', url: 'https://app.clickup.com/t/12487v2p1zf9', name: 'Other' }
+      })
+    ).toBe('ClickUp · create comment → 12487v2p1zf · from acme-hub')
+  })
+
+  it('keeps a name with a line break on one line, so the text the owner edits stays whole', () => {
+    const item = outgoingApprovalBellItem(slackDraft({ channel_id: 'C1', message: 'x' }), {
+      targetName: '#general',
+      chatName: 'Two\nlines'
+    })
+    expect(item.body?.split('\n').slice(2).join('\n')).toBe('Лиза, разобрался.')
+  })
+})
+
 describe('outgoingApprovalBellItem', () => {
   it('keeps the head on the first line and the whole text after it', () => {
     const item = outgoingApprovalBellItem(slackDraft({ channel_id: 'C1', message: 'x' }), {

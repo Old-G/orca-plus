@@ -83,3 +83,46 @@ export function slackSourceMessage(
     link: row.link == null ? null : String(row.link)
   }
 }
+
+/** Custom build (approve-slack-names): who is behind a Slack member id (`U…`) or on the other side of
+ *  a DM (`D…`), as the ledger knows them — the HQ person first, else the name the ledger read on their
+ *  line. The approval card falls back to it when Slack itself cannot name the id. */
+export function slackPeerName(core: PulseCore, id: string): string | null {
+  const person = (authorId: string): string | null => {
+    const row = core.db
+      .prepare('SELECT name FROM people WHERE slack_user_id = ? LIMIT 1')
+      .get(authorId)
+    return row?.name == null ? null : String(row.name).trim() || null
+  }
+  if (/^[UW][A-Z0-9]+$/.test(id)) {
+    const said = core.db
+      .prepare(
+        `SELECT author FROM conversation_messages WHERE author_id = ? AND author IS NOT NULL
+         ORDER BY at DESC LIMIT 1`
+      )
+      .get(id)
+    return person(id) ?? realName(said?.author, id)
+  }
+  if (!/^D[A-Z0-9]+$/.test(id)) {
+    return null
+  }
+  const row = core.db
+    .prepare(
+      `SELECT m.author, m.author_id FROM conversation_messages m
+         JOIN conversations c ON c.id = m.conversation_id
+       WHERE c.key LIKE ? AND m.direction = 'in' AND m.ts NOT LIKE 'req:%'
+         AND COALESCE(m.author_id, '') NOT IN ('', '-1')
+       ORDER BY m.at DESC LIMIT 1`
+    )
+    .get(`slack:${id}:%`)
+  if (!row) {
+    return null
+  }
+  return person(String(row.author_id)) ?? realName(row.author, String(row.author_id))
+}
+
+/** Why: the Slack reader keeps the member id as the author when it could not name them. */
+function realName(author: unknown, authorId: string): string | null {
+  const name = author == null ? '' : String(author).trim()
+  return name && name !== authorId ? name : null
+}
