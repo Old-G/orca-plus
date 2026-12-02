@@ -12,7 +12,12 @@ import { HqPlusLogCards } from './HqPlusLog'
 import { HqPlusText } from './HqPlusText'
 import { hqPlusClock } from './HqPlusChatCard'
 import { ChatRow, Line, Person, type HqPlusProjectCardContext } from './HqPlusProjectParts'
-import { hqPlusInboxQueue, type HqPlusInboxRow } from './hq-plus-inbox'
+import {
+  hqPlusInboxInPart,
+  hqPlusInboxQueue,
+  type HqPlusInboxPart,
+  type HqPlusInboxRow
+} from './hq-plus-inbox'
 import { hqPlusMoveWhenPointerAway } from './hq-plus-pointer-hold'
 import { hqPlusCenterInside, hqPlusScrollToEnd } from './hq-plus-scroll-inside'
 
@@ -31,22 +36,20 @@ export function HqPlusInbox({
   filter: HqPlusProjectFilter
   emptyText: string
   ctx: HqPlusProjectCardContext
-  /** Board (U3): `window` is the feed without what waits for the owner, `dock` is only that, oldest first. */
-  part?: 'all' | 'window' | 'dock'
+  /** Board: `window` is the feed without what waits for the owner, `dock` is only that, oldest first;
+   *  `approve`, `asks` and `notes` are the folding blocks of the Board's column (hq-board-fold). */
+  part?: HqPlusInboxPart
   /** The scroller, for the feed to mark the rows the owner has seen. */
   ref?: React.Ref<HTMLDivElement>
 }): React.JSX.Element {
   const [drawer, setDrawer] = useState<Drawer>(null)
   const [chatKey, setChatKey] = useState<string | null>(null)
   const full = hqPlusInboxQueue(feed)
-  const waiting = (row: HqPlusInboxRow): boolean => row.type !== 'fyi'
   const queue =
     part === 'all'
       ? full
-      : {
-          ...full,
-          stream: full.stream.filter((row) => (part === 'dock') === waiting(row))
-        }
+      : { ...full, stream: full.stream.filter((row) => hqPlusInboxInPart(row, part)) }
+  const listOnly = part !== 'all' && part !== 'window'
   const bottomRef = useRef<HTMLDivElement>(null)
   const approveIds = queue.stream.flatMap((row) => (row.type === 'approve' ? [row.line.id] : []))
   const approveKey = approveIds.join('\n')
@@ -64,7 +67,7 @@ export function HqPlusInbox({
       // Why: the dock lists oldest first and opens on top; the feed opens on its newest row.
       // Why (P1b): only the list scrolls; scrollIntoView would also lift the Board's clipped column.
       const list = bottomRef.current?.closest<HTMLElement>('.hqp-log')
-      if (part !== 'dock' && list) {
+      if (!listOnly && list) {
         hqPlusScrollToEnd(list)
       }
       return
@@ -158,7 +161,7 @@ export function HqPlusInbox({
       </ul>
     )
   }
-  if (part === 'dock') {
+  if (listOnly) {
     return (
       <div className="hqp-log hqpi hqb-dock-list scrollbar-sleek" ref={ref}>
         {queue.stream.map((row) => streamRow(row))}
