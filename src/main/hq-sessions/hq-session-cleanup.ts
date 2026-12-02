@@ -25,7 +25,7 @@ export const HQ_OWNER_CLOSE_AFTER_MS = 2 * 60_000
 /** Why: a turn's report reaches the journal within a sync of its end; an older one is a past turn's. */
 const OWNER_REPORT_GRACE_MS = 2 * 60_000
 const CAN_CLOSE_LINE = /^[^\p{L}]*Чат можно закрывать[^\p{L}]*$/u
-const KEEP_OPEN = /Не закрывай/u
+const KEEP_OPEN = /не закрывай/iu
 
 /** An owner's chat the sweep may read the last reply of: no role, nobody launched it, finished, off screen, and
  *  its turn ended long enough ago for the Stop hooks to be through. */

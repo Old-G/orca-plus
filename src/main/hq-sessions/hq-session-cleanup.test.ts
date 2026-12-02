@@ -140,6 +140,7 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(hqSaysCanClose('**Чат можно закрывать.**')).toBe(true)
     expect(hqSaysCanClose('Чат можно закрывать, но сначала …')).toBe(false)
     expect(hqSaysCanClose(`${'x'.repeat(5000)}\nЧат можно закрывать`)).toBe(true)
+    expect(hqSaysCanClose('Пожалуйста, не закрывай: жду Ann\nЧат можно закрывать')).toBe(false)
     expect(hqSaysCanClose('Готово. Не закрывай: жду Ann\nЧат можно закрывать')).toBe(false)
   })
 
@@ -404,6 +405,16 @@ describe('the sweep and the send (A5, L3)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual(['mine'])
     expect(logged.some((line) => line.startsWith('hq-owner-autoclose: closed'))).toBe(true)
+  })
+
+  it('owner chat stays open when a newer turn ended its reply less than 2 min ago (T1)', async () => {
+    live = [chat('mine', { role: null })]
+    lastReplies = [
+      { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR },
+      { text: 'Ещё готово.\nЧат можно закрывать', at: T0 - 30_000 }
+    ]
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
   })
 
   it('owner chat stays open when its newest reply says «Не закрывай» by the time of the close (T1)', async () => {

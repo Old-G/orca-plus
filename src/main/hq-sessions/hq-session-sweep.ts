@@ -16,7 +16,7 @@ import {
 } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
 import { carryOutHqDispatch } from './hq-session-act'
-import { decideHqChatCleanup, hqSaysCanClose } from './hq-session-cleanup'
+import { decideHqChatCleanup, HQ_OWNER_CLOSE_AFTER_MS, hqSaysCanClose } from './hq-session-cleanup'
 import { readOwnerReplies } from './hq-owner-replies'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
@@ -270,25 +270,39 @@ async function carryOutHqCleanup(
         ? 'empty'
         : action.reason === 'done'
           ? 'done'
-          : 'cleanup'
+          : action.reason === 'owner'
+            ? 'owner'
+            : 'cleanup'
   const checked = await hqCloseCheck(deps, journal, action.sessionId, reason)
   if (!checked.ok) {
     deps.log(`sweep: ${label} stays open: ${checked.why}`)
     return
   }
-  // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
-  const now = (await deps.live()).find((chat) => chat.sessionId === action.sessionId)
-  if (!now || now.state !== 'done' || now.midTurn || now.onScreen || hqOwnerIn(now, deps.now())) {
-    deps.log(`sweep: ${label} stays open: it is in use again`)
-    return
-  }
+  let latest: { text: string; at: number } | null | undefined
   if (action.reason === 'owner') {
     // Why: a newer reply since the snapshot («Не закрывай: жду …») or a new prompt keeps the chat open.
-    const latest = await deps.lastReply?.(action.sessionId).catch(() => null)
+    latest = await deps.lastReply?.(action.sessionId).catch(() => null)
     if (!latest || !hqSaysCanClose(latest.text)) {
       deps.log(`sweep: ${label} stays open: its last reply no longer says it can close`)
       return
     }
+  }
+  // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
+  const now = (await deps.live()).find((chat) => chat.sessionId === action.sessionId)
+  // Why (T1): the reply read just now may be a newer turn's; its Stop hooks get their time too.
+  const tooFresh = latest
+    ? deps.now() - Math.max(latest.at, now?.lastActivityAt ?? 0) < HQ_OWNER_CLOSE_AFTER_MS
+    : false
+  if (
+    !now ||
+    now.state !== 'done' ||
+    now.midTurn ||
+    now.onScreen ||
+    hqOwnerIn(now, deps.now()) ||
+    tooFresh
+  ) {
+    deps.log(`sweep: ${label} stays open: it is in use again`)
+    return
   }
   if (!(await deps.closeChat(action.sessionId, action.worktreeId))) {
     deps.log(`sweep: ${label} could not be closed`)

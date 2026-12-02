@@ -1,6 +1,7 @@
 // Custom build (hq-owner-autoclose, T1 02.12): a chat's whole last reply, read from its own journal.
 // Why not the journal's report row: that keeps one flattened line of ≤ ~300 characters, which loses the
 // last line of a long reply — and the last line is what says «Чат можно закрывать».
+import { agentSessionCurrentContextRows } from '../../shared/agent-session/conversation-context/agent-session-context-clear'
 import { isTextBlock } from '../../shared/native-chat/native-chat-types'
 import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
 
@@ -10,33 +11,36 @@ const TAIL_ITEMS = 60
 export type HqLastReply = { text: string; at: number }
 
 /** The last assistant text and when it was seen; null when none is in the tail, the journal cannot be read,
- *  or a prompt came after it (the reply is then no longer the chat's last word). */
+ *  or a prompt came after it. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
 export async function readHqLastReply(sessionId: string): Promise<HqLastReply | null> {
   const page = await readStructuredJournalPage(sessionId, TAIL_ITEMS)
   if (!page) {
-    return null
+    // Why: unreadable is not «no reply»: the caller tries again on the next sweep.
+    throw new Error('the chat journal cannot be read')
   }
-  const messages = page.items
-    .filter((item) => item.body.kind === 'message')
+  // Why: rows before a /clear are another conversation; the reply is the assistant text after the last prompt.
+  const current = agentSessionCurrentContextRows(page.items).items
+  const messages = current
     .toSorted((a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0))
-  for (const item of messages.toReversed()) {
-    if (item.body.kind !== 'message') {
+    .flatMap((item) => (item.body.kind === 'message' ? [{ item, body: item.body }] : []))
+  const parts: string[] = []
+  let at = 0
+  for (const { item, body } of messages.toReversed()) {
+    if (body.role === 'user') {
+      break
+    }
+    if (body.role !== 'assistant') {
       continue
     }
-    if (item.body.role === 'user') {
-      return null
-    }
-    if (item.body.role !== 'assistant') {
-      continue
-    }
-    const text = item.body.blocks
+    const text = body.blocks
       .filter(isTextBlock)
       .map((block) => block.text)
       .join('\n')
       .trim()
     if (text) {
-      return { text, at: item.body.completedAt ?? item.observedAt }
+      parts.unshift(text)
+      at = Math.max(at, body.completedAt ?? item.observedAt)
     }
   }
-  return null
+  return parts.length > 0 ? { text: parts.join('\n'), at } : null
 }
