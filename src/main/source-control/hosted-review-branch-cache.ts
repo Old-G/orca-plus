@@ -108,6 +108,22 @@ function storeEntry(key: string, entry: CacheEntry): void {
   }
 }
 
+/** Reviews this host already holds for a branch, any link or account variant; never reads a provider. */
+export function peekHostedReviewBranchCache(
+  repoPath: string,
+  executionHostId: ExecutionHostId,
+  branch: string
+): { review: HostedReviewInfo; fetchedAt: number }[] {
+  const prefix = `${hostedReviewRepoScope(repoPath, executionHostId)}${KEY_SEPARATOR}${branch}${KEY_SEPARATOR}`
+  const found: { review: HostedReviewInfo; fetchedAt: number }[] = []
+  for (const [key, entry] of entries) {
+    if (key.startsWith(prefix) && entry.review) {
+      found.push({ review: entry.review, fetchedAt: entry.fetchedAt })
+    }
+  }
+  return found
+}
+
 /** Invalidate after review creation so long negative-cache intervals cannot hide the new review. */
 export function invalidateHostedReviewBranchCache(
   repoPath: string,

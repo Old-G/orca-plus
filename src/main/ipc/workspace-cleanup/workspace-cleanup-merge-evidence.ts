@@ -15,6 +15,7 @@ import {
 } from '../../../shared/worktree/base-refs/base-ref'
 import type { Worktree } from '../../../shared/worktree/types'
 import type { WorkspaceCleanupMergeEvidence } from '../../../shared/workspace-cleanup/workspace-cleanup'
+import { readCachedGitLabMergedReview } from './workspace-cleanup-gitlab-review'
 import {
   WORKSPACE_CLEANUP_GIT_READ_TIMEOUT_MS,
   WorkspaceCleanupScanCancelledError,
@@ -55,7 +56,7 @@ export function createWorkspaceCleanupRepoRefs(
   }
 }
 
-/** Offline: local refs and the cached PR only, so a stale cache can miss a merge but never invent one. */
+/** Offline: local refs, the cached GitHub PR and GitLab MRs this host already read, so a stale cache can miss a merge but never invent one. */
 export async function readWorkspaceCleanupMergeEvidence(
   worktree: Worktree,
   repo: Repo,
@@ -120,7 +121,7 @@ async function readMergeEvidence(
   const headInDefaultBranch = aheadOfDefault === 0 || (await headLandedIn(baseOid))
   const review = readWorkspaceReviewPR(worktree, repo, prCache)
   const head = headOid.toLowerCase()
-  const mergedReview =
+  const mergedReview: WorkspaceCleanupMergeEvidence['mergedReview'] =
     review?.state === 'merged'
       ? {
           number: review.number,
@@ -129,7 +130,7 @@ async function readMergeEvidence(
             (oid) => oid?.trim().toLowerCase() === head
           )
         }
-      : undefined
+      : readCachedGitLabMergedReview(worktree, repo, headOid)
   // Only worth proving when HEAD has not already landed another way.
   const coordinatorOid =
     coordinatorBranch && !headInDefaultBranch && mergedReview?.containsHead !== true
