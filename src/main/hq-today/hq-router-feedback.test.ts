@@ -9,8 +9,6 @@ import {
   hqRouterAnswerFeedback,
   hqRouterDoneFeedback,
   hqRouterDoneSince,
-  hqRouterDoneText,
-  hqRouterThreadLanguage,
   type HqRouterFeedbackDeps
 } from './hq-router-feedback'
 
@@ -28,8 +26,7 @@ function deps(live: Record<string, string> = {}) {
     },
     chatName: (id: string) => `acme/${id}`,
     liveChat: (id: string) => live[id] ?? id,
-    ack: vi.fn(async () => {}),
-    holdThanks: vi.fn()
+    ack: vi.fn(async () => {})
   } satisfies HqRouterFeedbackDeps
   return { d, lines }
 }
@@ -51,7 +48,6 @@ describe('router feedback: 👾 on an answer', () => {
     ])
     expect(d.ack).toHaveBeenCalledTimes(1)
     expect(d.ack).toHaveBeenCalledWith('C1', '2.0')
-    expect(d.holdThanks).not.toHaveBeenCalled()
   })
 
   it('gone → «уже ушло в <чат> раньше» with the chat to open, no ✅', async () => {
@@ -81,7 +77,7 @@ describe('router feedback: task done', () => {
     project: 'acme',
     report: 'DONE: report fixed.'
   }
-  it('a closed chat thanks once with what it reported; a handed-over one waits', async () => {
+  it('a closed chat gets its ✅ once and no text reply; a handed-over one waits', async () => {
     const { d, lines } = deps({ s9: 's10' })
     const run = () =>
       hqRouterDoneFeedback({
@@ -92,35 +88,9 @@ describe('router feedback: task done', () => {
     expect(await run()).toBe(1)
     expect(await run()).toBe(0)
     expect(lines.map((l) => l.title)).toEqual(['сделано: acme/s1 · Ann: fix the report'])
-    expect(d.holdThanks).toHaveBeenCalledWith(
-      expect.objectContaining({
-        threadTs: '5.0',
-        text: 'Done: report fixed',
-        fingerprint: 'own:router-thanks:C1:5.0'
-      })
-    )
-  })
-
-  it('says nothing but ✅ when the chat left no report', () => {
-    expect(hqRouterDoneText(null)).toBeNull()
-    expect(hqRouterDoneText('DONE')).toBeNull()
-  })
-
-  it('writes in the language of the thread', async () => {
-    const { d } = deps()
-    await hqRouterDoneFeedback({
-      ...d,
-      closedCards: () => [
-        { ...card, key: 'slack:C1:9.0', card: 'Аня: почини отчёт', report: 'DONE: report fixed' }
-      ],
-      slackPlace: () => ({ channel: 'C1', ts: '9.0', threadTs: null })
-    })
-    expect(d.holdThanks).toHaveBeenCalledWith(
-      expect.objectContaining({ text: 'Сделано: report fixed' })
-    )
-    expect(hqRouterThreadLanguage('Ann: fix the report')).toBe('en')
-    expect(hqRouterThreadLanguage('Ann: почини отчёт')).toBe('ru')
-    expect(hqRouterThreadLanguage('Ann:', 'отчёт починен')).toBe('ru')
+    expect(d.ack).toHaveBeenCalledTimes(1)
+    expect(d.ack).toHaveBeenCalledWith('C1', '5.0')
+    expect(Object.keys(d)).not.toContain('holdThanks')
   })
 })
 
@@ -166,7 +136,7 @@ describe('router feedback R5c: no burst of ✅ on turning it on', () => {
   })
 })
 
-describe('router feedback R5c: «Сделано» only from a DONE report', () => {
+describe('router feedback R5c: ✅ only for a finished chat', () => {
   const base = {
     key: 'slack:C1:8.0',
     chat: 's1',
@@ -185,11 +155,5 @@ describe('router feedback R5c: «Сделано» only from a DONE report', () =
     expect(thanked).toBe(0)
     expect(lines).toEqual([])
     expect(d.ack).not.toHaveBeenCalled()
-    expect(d.holdThanks).not.toHaveBeenCalled()
-  })
-
-  it('strips a chat-title prefix before DONE / ГОТОВО', () => {
-    expect(hqRouterDoneText('acme/w1: DONE — report fixed.')).toBe('Сделано: report fixed')
-    expect(hqRouterDoneText('ГОТОВО: отчёт починен', 'en')).toBe('Done: отчёт починен')
   })
 })
