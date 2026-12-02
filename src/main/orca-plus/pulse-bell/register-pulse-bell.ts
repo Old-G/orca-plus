@@ -368,7 +368,15 @@ export function registerPulseBell(
       runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
     // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
     recordReply: hqForwardingRecordReply(store, runtime),
-    observe: slackLedger.seenClickUp
+    observe: slackLedger.seenClickUp,
+    // Why three days (as Slack's): a closed question keeps the comment it took while it is fresh.
+    listTaken: () =>
+      runtime
+        .pulseListWaitings({ direction: 'on-them' })
+        .filter(
+          (waiting) =>
+            waiting.status !== 'open' && (waiting.resolvedAt ?? 0) > Date.now() - 3 * 86_400_000
+        )
   })
 
   let timer: ReturnType<typeof setTimeout> | null = null

@@ -9,6 +9,7 @@ import { isHqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { hqResultField, isHqSessionsResult } from '../../../../../shared/hq-plus-rpc-readers'
 import { useAppStore } from '@/store'
 import { tryOpenHqHistoryEntry } from './hq-history-open'
+import { hqNewChatAsk } from './hq-chat-ask'
 import {
   hqParentChain,
   openHqChatOrLead,
@@ -54,22 +55,24 @@ function leadSessionOf(reply: unknown): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
-/** Counts the owner's asks: only the newest one may still show a fallback chat. */
-let latestAsk = 0
-
-const liveDeps: HqOpenDeps = {
-  open: async (chat) => {
-    const where = await withWorktree(chat)
-    if (!where.worktreeId) {
-      return false
-    }
-    const outcome = await tryOpenHqHistoryEntry({
+/** Why `current` (Codex 02.12): the check runs where the chat is actually shown, after every await. */
+async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boolean> {
+  const where = await withWorktree(chat)
+  if (!where.worktreeId) {
+    return false
+  }
+  const outcome = await tryOpenHqHistoryEntry(
+    {
       worktreeId: where.worktreeId,
       sessionId: where.sessionId,
       tabId: structuredAgentSessionTabId(where.sessionId)
-    })
-    return outcome === 'opened'
-  },
+    },
+    { current }
+  )
+  return outcome === 'opened'
+}
+
+const liveDeps: Omit<HqOpenDeps, 'open'> = {
   leadsOf: async (sessionId) => {
     const found: HqChatTarget[] = []
     const links = await call('hq.chatLinks', {}).catch(() => null)
@@ -100,11 +103,12 @@ export async function openHqChatOrLeadLive(
   chat: HqChatTarget,
   draft: string | null
 ): Promise<HqOpenOutcome> {
-  latestAsk += 1
-  const mine = latestAsk
+  // Why: only the newest ask may still show a fallback chat; a chat the owner picks ends it too.
+  const current = hqNewChatAsk()
   const outcome = await openHqChatOrLead(chat, draft, {
     ...liveDeps,
-    current: () => mine === latestAsk
+    open: (target) => openLive(target, current),
+    current
   })
   if (outcome.kind === 'lead' || outcome.kind === 'shtab') {
     toast(
