@@ -168,73 +168,89 @@
     max-height: 50vh;
   }
 }
-/* U3 (owner 28.11, 1a): the feed is a window of --hqb-win % of the column, a grip under it, then «Waiting for
-   you» with its own scroll. The window and the dock scroll inside; the column itself does not. Board only. */
-.hqb-split {
+/* hq-board-fold (owner 02.12): the column is a stack of folding blocks — Activity, Approve, Your move, Notes,
+   Feed. No grip: a folded block is its title line; open blocks share the height and scroll inside. Activity
+   and Feed fill what is left; the waiting lists take their own height and give way first. Approve gives way
+   least: its cards must stay on screen. Board only. */
+.hqb-col {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
   min-height: 0;
+  gap: 4px;
 }
-.hqb-window {
+.hqb-fold {
   display: flex;
   flex-direction: column;
-  flex: 0 0 calc(var(--hqb-win) * 1%);
-  min-height: 0;
-}
-.hqb-window > .hqp-log {
-  flex: 1 1 0;
-  min-height: 0;
-}
-.hqb-grip {
   flex: none;
-  display: grid;
-  place-items: center;
-  height: 12px;
-  padding: 0;
+  min-height: 0;
+}
+.hqb-fold[data-open='true'] {
+  flex: 0 1 auto;
+  min-height: 72px;
+}
+.hqb-fold[data-open='true'][data-fold='activity'],
+.hqb-fold[data-open='true'][data-fold='feed'] {
+  flex: 1 1 0;
+  min-height: 150px;
+}
+.hqb-fold[data-open='true'][data-fold='approve'] {
+  flex-shrink: 0.2;
+  min-height: 160px;
+}
+.hqb-fold-h {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 4px 0;
   border: 0;
+  border-top: 1px solid var(--hqp-line);
   background: none;
-  cursor: row-resize;
-  touch-action: none;
-}
-.hqb-grip i {
-  width: 36px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--hqp-line);
-}
-.hqb-grip:hover i,
-.hqb-grip:focus-visible i {
-  background: var(--hqp-mute);
-}
-.hqb-dock {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-  min-height: 64px;
-}
-.hqb-dock[data-empty='true'] {
-  flex: none;
-  min-height: 0;
-}
-.hqb-dock-h {
-  flex: none;
-  margin: 0 0 6px;
+  color: var(--hqp-mute);
+  font: inherit;
   font-size: 12.5px;
   font-weight: 600;
-  color: var(--hqp-mute);
+  text-align: left;
+  cursor: pointer;
 }
-.hqb-dock-list {
-  flex: 1 1 0;
+.hqb-fold:first-child > .hqb-fold-h {
+  border-top: 0;
+}
+.hqb-fold-h:hover {
+  color: var(--hqp-fg, inherit);
+}
+.hqb-fold-h[aria-disabled='true'] {
+  cursor: default;
+}
+.hqb-fold-h[aria-disabled='true'] .hqb-fold-chev {
+  visibility: hidden;
+}
+.hqb-fold-chev {
+  width: 10px;
+  font-size: 10px;
+}
+.hqb-fold[data-fold='approve'] .hqb-fold-t {
+  color: var(--hqp-red);
+}
+.hqb-fold-b {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
 }
-.hqb-dock[data-empty='true'] .hqb-dock-list {
+.hqb-fold-b > .hqp-log,
+.hqb-fold-b > .hqb-activity-list {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.hqb-nothing {
   flex: none;
+  margin: 2px 0;
 }
-.hqb-dock[data-empty='true'] .hqp-empty {
-  margin: 0;
-}
-/* the dock keeps no scrollbar either (T5b, owner 26.11) */
+/* the waiting lists keep no scrollbar (T5b, owner 26.11) */
 .hqp-body[data-board='true'] > .hqb-feed .hqb-dock-list {
   scrollbar-width: none;
 }
@@ -243,35 +259,22 @@
   width: 0;
   height: 0;
 }
-/* narrow screens: the column is no longer a fixed height, so the window is 50vh and the dock follows */
+/* narrow screens: the column is no longer a fixed height, so each open block has its own cap */
 @media (max-width: 1220px) {
-  .hqb-split {
+  .hqb-col,
+  .hqb-fold[data-open='true'],
+  .hqb-fold[data-open='true'][data-fold='activity'],
+  .hqb-fold[data-open='true'][data-fold='feed'] {
     flex: none;
+    min-height: 0;
   }
-  .hqb-window {
-    flex: none;
-    height: 50vh;
-  }
-  .hqb-grip {
-    display: none;
-  }
-  .hqb-dock {
-    flex: none;
-    margin-top: 8px;
-  }
-  .hqb-dock-list {
+  .hqb-fold-b > .hqp-log,
+  .hqb-fold-b > .hqb-activity-list {
     max-height: 40vh;
   }
-}
-@media (max-width: 760px) {
-  /* the window itself is 50vh now; the column grows by the dock under it instead of clipping it */
-  .hqp-body[data-board='true'] > .hqb-feed {
-    max-height: 70vh;
+  .hqb-fold[data-fold='feed'] .hqb-fold-b {
+    height: 50vh;
   }
-}
-/* an empty dock is one line: the window takes the room it leaves */
-.hqb-split:has(.hqb-dock[data-empty='true']) > .hqb-window {
-  flex: 1 1 0;
 }
 
 /* U4: the window is the anchor of «↑ N more above»; with cards above the visible top its edge fades out */
@@ -325,25 +328,7 @@
 .hqb-window .hqp-jump:not(.hqp-jump-up) {
   bottom: 16px;
 }
-/* hq-feed-mechanical T1: «Activity» over the dock — newest first, its own scroll, never taller than ~5 rows. */
-.hqb-activity {
-  flex: 0 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  max-height: 132px;
-  margin-bottom: 8px;
-}
-.hqb-activity-h {
-  flex: none;
-  margin: 0 0 4px;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--hqp-mute);
-}
-.hqb-activity .hqp-empty {
-  margin: 0;
-}
+/* hq-feed-mechanical T1 / hq-board-fold: «Activity» — newest first, its own scroll, the top block. */
 .hqb-activity-list {
   flex: 1 1 auto;
   min-height: 0;
@@ -377,8 +362,30 @@
   opacity: 0.7;
 }
 .hqb-activity-row .tx {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.hqb-activity-row:disabled {
+  opacity: 0.55;
+}
+.hqb-activity-row .go {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--hqp-mute);
+  background: var(--hqp-soft-2);
+}
+.hqb-activity-row[data-open='true']:hover .go {
+  color: var(--hqp-fg, inherit);
+}
+/* the message an Activity line went to, lit for a moment in the chat it opened */
+.hqp-found {
+  border-radius: 6px;
+  outline: 2px solid var(--hqp-line-2);
+  background: var(--hqp-soft-2);
+  transition: background 0.4s;
 }
