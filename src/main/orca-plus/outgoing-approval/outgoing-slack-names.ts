@@ -6,15 +6,14 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withSlackSession } from '../../slack/slack-client'
-import { withSlackReader } from '../../slack/slack-reader'
-import { SlackApiError, asSlackRecord, slackRequest } from '../../slack/slack-request'
+import { slackReaderErrorText, withSlackReader } from '../../slack/slack-reader'
+import { asSlackRecord, slackRequest } from '../../slack/slack-request'
 import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 import { getLogsDirectory } from '../../observability/logs-directory'
 import { createLocalFileSink, type LocalFileSink } from '../../observability/local-file-sink'
 import { resolveObservabilityConsent } from '../../observability'
 import { redactString } from '../../../shared/observability/redactor'
-import { SLACK_READER_SCOPES } from '../../../shared/slack-app-manifest'
 
 const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/
 const NAMES_FILE = 'approval-names.json'
@@ -115,14 +114,6 @@ function logUnnamed(line: string): void {
   }
 }
 
-/** The owner token's missing scope is fixed in the app's User Token Scopes, not by its manifest. */
-function ownerFailure(error: unknown): string {
-  const text = errorText(error)
-  return error instanceof SlackApiError && error.code === 'missing_scope'
-    ? `${text} (add ${SLACK_READER_SCOPES.join(', ')} under User Token Scopes, reinstall the app, paste the new xoxp- token in Settings → Slack)`
-    : text
-}
-
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -141,7 +132,7 @@ async function askSlack(id: string): Promise<string | null> {
     return byBot
   }
   const byOwner = await withSlackReader((token) => lookUp(token, id)).catch((error: unknown) => {
-    reasons.push(`owner token: ${ownerFailure(error)}`)
+    reasons.push(`owner token: ${slackReaderErrorText(error)}`)
     return null
   })
   if (!byOwner && !warned.has(id)) {
