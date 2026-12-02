@@ -59,6 +59,10 @@ describe('needsNameLater', () => {
     expect(needsNameLater(draft('U0BBBBBBBBB'), {})).toBe(true)
     expect(needsNameLater(draft('U0BBBBBBBBB'), { targetName: 'DM with Bob Stone' })).toBe(false)
     expect(needsNameLater(draft('12487v2p1zf', 'ClickUp'), {})).toBe(false)
+    // Why: the context got its name after the card showed an unknown place.
+    expect(
+      needsNameLater(draft('U0BBBBBBBBB'), { targetName: 'DM with Bob Stone' }, card.body)
+    ).toBe(true)
   })
 })
 

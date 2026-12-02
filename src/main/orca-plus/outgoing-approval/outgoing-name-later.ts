@@ -35,13 +35,15 @@ export type NameLaterDeps = {
   keep: (draftId: string, context: OutgoingApprovalContext) => void
 }
 
+/** A Slack card whose context has no name, or whose stored card still shows an unknown place — a
+ *  context named after the card was raised (its options asked) leaves the card itself unnamed. */
 export function needsNameLater(
   draft: PulseDraft,
-  context: OutgoingApprovalContext | undefined
+  context: OutgoingApprovalContext | undefined,
+  cardBody: string | null = null
 ): boolean {
-  return Boolean(
-    draft.call && /slack/i.test(draft.call.service) && draft.target && !context?.targetName
-  )
+  const slack = Boolean(draft.call && /slack/i.test(draft.call.service) && draft.target)
+  return slack && (!context?.targetName || (cardBody !== null && hasUnknownPlace(cardBody)))
 }
 
 function hasUnknownPlace(body: string | null): boolean {
@@ -97,8 +99,10 @@ export function createUnnamedSweep(deps: UnnamedSweepDeps): () => void {
   })
   return () => {
     try {
+      const cards = deps.openCards()
       for (const draft of deps.pending()) {
-        if (needsNameLater(draft, deps.known(draft.id))) {
+        const card = cards.find((item) => item.refId === draft.id)
+        if (needsNameLater(draft, deps.known(draft.id), card?.body ?? null)) {
           void nameLater(draft).catch((error: unknown) =>
             console.warn('[outgoing-approval] naming later failed:', error)
           )
