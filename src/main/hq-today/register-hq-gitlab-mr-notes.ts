@@ -6,7 +6,7 @@ import { HQ_MR_HOST } from '../../shared/hq-mr-watch'
 import { parseHqScoutConfigValues } from '../../shared/hq-slack-scout'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
-import { hqMrChatOfBranch } from './hq-mr-chat'
+import { hqMrChatsOfBranch } from './hq-mr-chat'
 import { HQ_GITLAB_MR_NOTES_READER, startHqGitLabMrNotes } from './hq-gitlab-mr-notes'
 import { forwardHqMrNote } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -40,8 +40,7 @@ export function registerHqGitLabMrNotes(
       forward: (chat, mr, note, signal) =>
         forwardHqMrNote(
           {
-            forwarded: (dedupeKey) =>
-              runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
+            forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
             deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-mr-notes'),
             chatName: (sessionId) =>
               runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8),
@@ -94,7 +93,7 @@ export function registerHqGitLabMrNotes(
       ingest: (signal) => runtime.pulseIngestLedger(signal),
       openKeys: () => (listCut ? [] : runtime.pulseListLedgerOpenKeys(HQ_GITLAB_MR_NOTES_READER)),
       close: (key) => void runtime.pulseCloseLedgerConversation(key),
-      chatOfBranch: hqMrChatOfBranch(store, runtime),
+      chatsOfBranch: hqMrChatsOfBranch(store, runtime),
       setChatIfNone: (key, sessionId) => runtime.pulseSetConversationChatIfNone(key, sessionId),
       warn: (message, detail) => console.warn(`[hq-gitlab-mr-notes] ${message}\n${detail}`),
       now: Date.now
