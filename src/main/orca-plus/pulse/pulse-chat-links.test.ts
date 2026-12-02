@@ -267,3 +267,34 @@ describe('chat roles (hq-chat-roles)', () => {
     expect(d.chats.launchedSince('lead', 201)).toEqual([])
   })
 })
+
+describe('leadsReassignedTo (T12)', () => {
+  const move = (chat: string, fromLead: string, toLead: string, at: number) => ({
+    chat,
+    sessionId: chat.split('/')[1],
+    fromLead,
+    toLead,
+    toSessionId: toLead.split('/')[1] ?? '',
+    at
+  })
+  const leads = (d: PulseDb, names: string[]) => d.chats.leadsReassignedTo(names).map((x) => x.lead)
+
+  it('lists the Leads a reassign moved the old one’s chats to, newest first, by any of its names', () => {
+    const d = db()
+    expect(leads(d, ['hq/a'])).toEqual([])
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    expect(d.chats.leadsReassignedTo(['a-session', 'hq/a'])).toEqual([
+      { lead: 'hq/b', sessionId: 'b' }
+    ])
+    d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/c', 2))
+    expect(leads(d, ['hq/a'])).toEqual(['hq/c', 'hq/b'])
+    expect(leads(d, [])).toEqual([])
+  })
+
+  it('a chat given back to no Lead counts no more', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2))
+    expect(leads(d, ['hq/a'])).toEqual([])
+  })
+})
