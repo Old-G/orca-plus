@@ -51,6 +51,8 @@ export type MRInfo = {
   authorAvatarUrl?: string | null
   /** GitLab MR head SHA — pipeline status is keyed off the head commit. */
   headSha?: string
+  /** Checked-out HEAD the lookup proved is one of this merged MR's commits; set only by branch discovery. */
+  confirmedContainedHeadOid?: string
   /** Target branch name for review-created worktree compare-base repair. */
   baseRefName?: string
   conflictSummary?: PRConflictSummary
