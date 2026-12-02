@@ -95,7 +95,7 @@ beforeEach(async () => {
     roleOf: (id) => db.chats.roleOf(id),
     launchedBy: (id) =>
       db.chats.launchLinks().find((link) => link.sessionId === id)?.parentSessionId ?? null,
-    reassignedTo: (lead) => db.chats.leadReassignedTo(lead)
+    reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
   })
   const delivery = {
     pulse,
@@ -371,7 +371,7 @@ describe('createHqLeadSuccessor', () => {
       launchedBy?: (id: string) => string | null
       open?: string[]
       role?: string | null
-      reassignedTo?: (lead: readonly string[]) => { lead: string; sessionId: string } | null
+      reassignedTo?: (lead: readonly string[]) => { lead: string; sessionId: string }[]
     } = {}
   ) =>
     createHqLeadSuccessor({
@@ -447,18 +447,20 @@ describe('createHqLeadSuccessor', () => {
       'hq/lead-ann': { lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' }
     }
     const reassignedTo = (names: readonly string[]) =>
-      names.map((name) => moves[name]).find(Boolean) ?? null
+      names.map((name) => moves[name]).filter(Boolean)
     const found = await successor(texts, { launchedBy, reassignedTo })(ask)
     expect(found).toMatchObject({ sessionId: 'ann_lead2', address: 'hq/lead-ann-2', plan: 'a.md' })
     moves['ann_lead2'] = { lead: 'hq/lead-bob', sessionId: 'bob_lead' }
-    expect((await successor(texts, { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
+    // ann_lead2 leads a.md: the chain stops there; leading nothing, it hands on to bob_lead.
+    expect((await successor(texts, { reassignedTo })(ask))?.sessionId).toBe('ann_lead2')
+    expect((await successor([texts[1]], { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
     const stillLeads = [...texts, named('c.md', 'Lead chat: hq/lead-ann (ann_lead)')]
     await expect(successor(stillLeads, { reassignedTo })(ask)).resolves.toBeNull()
   })
 
   it('a plan «(was: …)» beats an older reassign; a reassign target relaunched on its thread is found open', async () => {
     const reassignedTo = (names: readonly string[]) =>
-      names.includes('hq/lead-ann') ? { lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' } : null
+      names.includes('hq/lead-ann') ? [{ lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' }] : []
     const wasBob = [named('b.md', 'Lead chat: hq/lead-bob (bob_lead) (was: hq/lead-ann)')]
     expect((await successor(wasBob, { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
     sessions.set('ann_lead2b', S('ann_lead2b', 'hq/lead-ann-2'))

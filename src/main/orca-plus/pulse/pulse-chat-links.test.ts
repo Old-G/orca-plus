@@ -268,42 +268,33 @@ describe('chat roles (hq-chat-roles)', () => {
   })
 })
 
-describe('leadReassignedTo (T12)', () => {
+describe('leadsReassignedTo (T12)', () => {
   const move = (chat: string, fromLead: string, toLead: string, at: number) => ({
     chat,
     sessionId: chat.split('/')[1],
     fromLead,
     toLead,
-    toSessionId: toLead.split('/')[1],
+    toSessionId: toLead.split('/')[1] ?? '',
     at
   })
+  const leads = (d: PulseDb, names: string[]) => d.chats.leadsReassignedTo(names).map((x) => x.lead)
 
-  it('names the Lead a reassign moved the old one’s chats to, by any of its names', () => {
+  it('lists the Leads a reassign moved the old one’s chats to, newest first, by any of its names', () => {
     const d = db()
-    expect(d.chats.leadReassignedTo(['hq/a'])).toBeNull()
+    expect(leads(d, ['hq/a'])).toEqual([])
     d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
-    expect(d.chats.leadReassignedTo(['a-session', 'hq/a'])).toEqual({
-      lead: 'hq/b',
-      sessionId: 'b'
-    })
-    expect(d.chats.leadReassignedTo([])).toBeNull()
+    expect(d.chats.leadsReassignedTo(['a-session', 'hq/a'])).toEqual([
+      { lead: 'hq/b', sessionId: 'b' }
+    ])
+    d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/c', 2))
+    expect(leads(d, ['hq/a'])).toEqual(['hq/c', 'hq/b'])
+    expect(leads(d, [])).toEqual([])
   })
 
-  it('a chat B later gave to C does not take A’s mail from B', () => {
+  it('a chat given back to no Lead counts no more', () => {
     const d = db()
     d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
-    d.chats.moveLead(move('acme/w2', 'hq/a', 'hq/b', 1))
-    d.chats.moveLead(move('acme/w1', 'hq/b', 'hq/c', 5))
-    expect(d.chats.leadReassignedTo(['hq/a'])?.lead).toBe('hq/b')
-    // Every chat of A moved on to C: C is where A's team is.
-    d.chats.moveLead(move('acme/w2', 'hq/b', 'hq/c', 6))
-    expect(d.chats.leadReassignedTo(['hq/a'])?.lead).toBe('hq/c')
-  })
-
-  it('a chat given back to no Lead names no successor', () => {
-    const d = db()
-    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
-    d.chats.moveLead({ ...move('acme/w1', 'hq/b', 'none', 2), toSessionId: '' })
-    expect(d.chats.leadReassignedTo(['hq/a'])).toBeNull()
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2))
+    expect(leads(d, ['hq/a'])).toEqual([])
   })
 })

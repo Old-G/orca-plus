@@ -11,7 +11,7 @@ import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
 import { liveSessionOf, successorSince } from './pulse-chat-chain'
 import {
   leadMoveOf,
-  leadReassignedTo,
+  leadsReassignedTo,
   moveChatLead,
   withLeadMoves,
   type HqLeadMoveInput
@@ -283,8 +283,8 @@ export function pulseChats(core: () => PulseCore) {
     /** Custom build (hq-task-progress, C7): the plan rows these chats hold. */
     taskRowsOf: (sessionIds: readonly string[]): HqTaskKey[] => taskRowsOf(core(), sessionIds),
     leadMoveOf: (chat: string, lead: string): string | null => leadMoveOf(core(), chat, lead),
-    /** Custom build (T12): the Lead a reassign moved this Lead's chats to. */
-    leadReassignedTo: (leads: readonly string[]): { lead: string; sessionId: string } | null =>
-      leadReassignedTo(core(), leads)
+    /** Custom build (T12): the Leads a reassign moved this Lead's chats to, newest first. */
+    leadsReassignedTo: (leads: readonly string[]): { lead: string; sessionId: string }[] =>
+      leadsReassignedTo(core(), leads)
   }
 }

@@ -174,7 +174,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     liveSessionOf: threadPulse.liveSessionOf,
     openTabs,
     roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
-    reassignedTo: (lead) => runtime.pulseChats().leadReassignedTo(lead),
+    reassignedTo: (lead) => runtime.pulseChats().leadsReassignedTo(lead),
     launchedBy: (sessionId) =>
       runtime
         .pulseChats()

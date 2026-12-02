@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { HqSession } from '../../shared/hq-journal'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 import { hqPlanLeadRefs } from './hq-lead-plan-line'
+import { hqReassignedLead } from './hq-lead-reassigned'
 
 export type HqPlanText = { file: string; text: string; mtimeMs: number }
 
@@ -120,12 +121,10 @@ export type HqLeadSuccessorDeps = HqLeadOfDeps & {
   launchedBy?: (sessionId: string) => string | null
   /** The chat's role; only a Lead or sub-Lead is handed over, so a plain launcher is never redirected. */
   roleOf?: (sessionId: string) => string | null
-  /** Custom build (T12): the Lead `orca hq reassign` last moved this Lead's chats to (by any of its
-   *  names: thread address, session ids); null when none did. */
-  reassignedTo?: (lead: readonly string[]) => { lead: string; sessionId: string } | null
+  /** Custom build (T12): the Leads `orca hq reassign` moved this Lead's chats to (by any of its names:
+   *  thread address, session ids), newest first. */
+  reassignedTo?: (lead: readonly string[]) => readonly { lead: string; sessionId: string }[]
 }
-
-const MAX_REASSIGN_HOPS = 8
 
 /** A chat that once led a plan: its session (the one a message named) and its thread. */
 export type HqLeadSuccessorAsk = { sessionId: string; address: string | null }
@@ -178,11 +177,11 @@ export function createHqLeadSuccessor(
     // Why this order (T12, 02.12): a plan that keeps the old Lead as «(was: …)» says who took over; so
     // does `orca hq reassign --from <old> --to <new>`; a Lead the old one launched is only a guess — on
     // 02.12 it took the Штаб for the successor and gave the Штаб its own letter back.
-    return (
-      hqOneLead(was) ??
-      hqReassignedLead(deps, ask, self, refs, open) ??
-      hqOneLead(dedupe([...was, ...launched]))
-    )
+    // Why no fallback past a «was»: plans naming different successors are a conflict, not missing proof.
+    if (was.length > 0) {
+      return hqOneLead(was)
+    }
+    return hqReassignedLead(deps, ask, self, refs, open) ?? hqOneLead(launched)
   }
 }
 
@@ -200,72 +199,6 @@ function hqOneLead(found: readonly HqLeadResult[]): HqLeadResult | null {
   }
   const open = leads.filter((lead) => lead.open === true)
   return open.length === 1 ? open[0] : null
-}
-
-/** Custom build (T12): the end of the old Lead's reassign chain (old → new → newer…), live after handoffs. */
-function hqReassignedLead(
-  deps: HqLeadSuccessorDeps,
-  ask: HqLeadSuccessorAsk,
-  self: ReadonlySet<string>,
-  refs: readonly { plan: HqPlanText; ref: ReturnType<typeof hqPlanLeadRefs>[number] | undefined }[],
-  open: ReadonlySet<string> | null
-): HqLeadResult | null {
-  if (!deps.reassignedTo) {
-    return null
-  }
-  const namesOf = (sessionId: string, address: string | null): string[] => [
-    ...new Set([
-      ...(address ? [address] : []),
-      sessionId,
-      ...(address ? deps.listSessionsByAddress(address).map((s) => s.sessionId) : [])
-    ])
-  ]
-  let names = namesOf(ask.sessionId, ask.address)
-  let found: { sessionId: string; address: string | null } | null = null
-  const seen = new Set(names)
-  for (let hop = 0; hop < MAX_REASSIGN_HOPS; hop += 1) {
-    const next = deps.reassignedTo(names)
-    if (!next || seen.has(next.lead)) {
-      break
-    }
-    const address = next.lead.includes('/') ? next.lead : null
-    const onThread = address ? deps.listSessionsByAddress(address)[0]?.sessionId : undefined
-    const start = next.sessionId || onThread || next.lead
-    let sessionId = deps.liveSessionOf?.(start) ?? start
-    const thread = deps.getSession(sessionId)?.address ?? address
-    // Why: a Lead relaunched on its thread without a recorded handoff; its one open chat leads now.
-    if (open && !open.has(sessionId) && thread) {
-      const ends = [
-        ...new Set(
-          deps
-            .listSessionsByAddress(thread)
-            .map((s) => deps.liveSessionOf?.(s.sessionId) ?? s.sessionId)
-        )
-      ].filter((id) => open.has(id))
-      if (ends.length === 1) {
-        sessionId = ends[0]
-      }
-    }
-    found = { sessionId, address: deps.getSession(sessionId)?.address ?? thread }
-    names = namesOf(sessionId, found.address)
-    for (const name of names) {
-      seen.add(name)
-    }
-  }
-  if (!found || self.has(found.sessionId)) {
-    return null
-  }
-  const lead = found
-  const tokens = [lead.address, lead.sessionId, lead.sessionId.slice(0, SHORT_ID)].filter(
-    (token): token is string => Boolean(token)
-  )
-  const plan = refs.find(({ ref }) => ref?.current.some((word) => tokens.includes(word)))?.plan
-  return {
-    plan: plan?.file ?? '',
-    address: lead.address,
-    sessionId: lead.sessionId,
-    open: open ? open.has(lead.sessionId) : null
-  }
 }
 
 /**
