@@ -3,7 +3,10 @@
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import { readHqInbox, type HqInboxItem } from '../../../src/shared/hq-requests-reply'
-import { OUTGOING_APPROVAL_BELL_KIND } from '../../../src/shared/outgoing-approval/outgoing-approval-bell'
+import {
+  OUTGOING_APPROVAL_BELL_KIND,
+  splitOutgoingApprovalBody
+} from '../../../src/shared/outgoing-approval/outgoing-approval-bell'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { hqBellActionOnDesktop, hqInboxMarkRead, hqInboxRead } from './hq-operations'
@@ -30,6 +33,10 @@ function InboxCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isApproval = item.kind === OUTGOING_APPROVAL_BELL_KIND
+  // Custom build (approve-slack-place): where a held Slack message lands gets its own line, so the
+  // three-line preview keeps the message.
+  const parsed = isApproval ? splitOutgoingApprovalBody(item.body) : null
+  const preview = parsed?.place ? [parsed.head, parsed.text].filter(Boolean).join('\n') : item.body
   const press = async (actionId: string, label: string): Promise<void> => {
     setBusy(true)
     setError(null)
@@ -58,9 +65,10 @@ function InboxCard({
         </Text>
         <Text style={hqStyles.meta}>{hqAgo(item.createdAt, now)}</Text>
       </View>
-      {item.body ? (
+      {parsed?.place ? <Text style={hqStyles.label}>{parsed.place}</Text> : null}
+      {preview ? (
         <Text style={hqStyles.meta} numberOfLines={3}>
-          {item.body}
+          {preview}
         </Text>
       ) : null}
       {isApproval ? (

@@ -6,7 +6,9 @@ import type { PulseApprovalOutcome, PulseInboxItem } from '../../../../../shared
 import {
   OUTGOING_APPROVAL_ACTION,
   outgoingApprovalHeadChannel,
-  outgoingApprovalHeadProject
+  outgoingApprovalHeadProject,
+  outgoingPlaceInPickedThread,
+  splitOutgoingApprovalBody
 } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import { hqSpaceWrongChannel } from '../../../../../shared/hq-spaces'
 import { Button } from '@/components/ui/button'
@@ -22,15 +24,6 @@ import { OutgoingApprovalWork } from './OutgoingApprovalWork'
 import { useSteadyClick } from './use-steady-click'
 import type { OutgoingApprovalChoice } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
 import { hqSpaceStripeStyle, useHqSpaces } from '../hq/use-hq-spaces'
-
-/** The card body is `<what · where>\n<full text>`; see outgoingApprovalBellItem. */
-export function splitOutgoingApprovalBody(body: string | null): { head: string; text: string } {
-  const value = body ?? ''
-  const newline = value.indexOf('\n')
-  return newline === -1
-    ? { head: value, text: '' }
-    : { head: value.slice(0, newline), text: value.slice(newline + 1) }
-}
 
 /** The decision itself — what is held, its whole text, and Approve / Edit / Reject — shared by the
  *  bell's card and the toast that pops for it. */
@@ -58,7 +51,8 @@ export function OutgoingApprovalDecision({
     (workId ? options.work?.choices.find((choice) => choice.id === workId)?.footer : null) ??
     options.footer
   const steady = useSteadyClick()
-  const { head, text } = splitOutgoingApprovalBody(item.body)
+  const { place: storedPlace, head, text } = splitOutgoingApprovalBody(item.body)
+  const place = outgoingPlaceInPickedThread(storedPlace, threadTs !== null)
   // Custom build (hq-spaces): a message about to leave through another workspace's messenger.
   const { spaces } = useHqSpaces()
   const channel = outgoingApprovalHeadChannel(head)
@@ -101,9 +95,23 @@ export function OutgoingApprovalDecision({
       <div className="flex items-start gap-2">
         <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-destructive" aria-hidden="true" />
         <div className="min-w-0 flex-1">
-          <p className={cn('truncate text-sm', item.readAt === null && 'font-semibold')}>
-            {translate(`auto.pulseBell.kind.${item.kind}.${item.urgency}`, item.title)}
-          </p>
+          {/* Custom build (approve-slack-place): a Slack message's card opens with where it lands —
+              `DM: Name`, `Thread in #channel: Name` — named from the call's own ids. */}
+          {place ? (
+            <p
+              data-approval-place="true"
+              className={cn(
+                'text-sm break-words text-foreground',
+                item.readAt === null ? 'font-semibold' : 'font-medium'
+              )}
+            >
+              {place}
+            </p>
+          ) : (
+            <p className={cn('truncate text-sm', item.readAt === null && 'font-semibold')}>
+              {translate(`auto.pulseBell.kind.${item.kind}.${item.urgency}`, item.title)}
+            </p>
+          )}
           {/* Custom build (outgoing-approval-target): where it goes and from which chat, wrapped. */}
           <p className="text-xs break-words text-muted-foreground" title={head}>
             {head}
