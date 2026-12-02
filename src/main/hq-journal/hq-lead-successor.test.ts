@@ -213,7 +213,8 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
       fromLead: OLD,
       toLead: NEW,
       toSessionId: 'claude_lead2',
-      at: clock
+      at: clock,
+      whole: true
     })
     // Held for the old Lead, then given out: to the successor, not back to the Штаб.
     const sent = await sendToOld()
@@ -222,6 +223,50 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
     await advance(HQ_LEAD_BATCH_WINDOW_MS)
     expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead2'])
     expect(delivered[0].prompt).toContain('Штаб: запись итога дублируется')
+  })
+
+  // Codex 02.12: `orca hq reassign --chats` moving part of a team leaves the old Lead in charge — mail to it
+  // stays with it, even when no plan names it; only the moved chats' own mail is forwarded.
+  it('a partial reassign does not redirect the old Lead mail; a whole team move does', async () => {
+    plans = []
+    db.chats.moveLead({
+      chat: 'acme-api/w-payouts-report',
+      sessionId: 'claude_w1',
+      fromLead: OLD,
+      toLead: NEW,
+      toSessionId: 'claude_lead2',
+      at: clock
+    })
+    const stayed = await threads.send(
+      { sessionId: 'claude_shtab' },
+      { address: OLD, text: 'stayed' }
+    )
+    expect(stayed.sessionId).toBe('claude_lead')
+    expect(stayed.forwardedFrom).toBeUndefined()
+    db.chats.moveLead({
+      chat: 'acme-api/w-payouts-other',
+      sessionId: 'claude_w2',
+      fromLead: OLD,
+      toLead: NEW,
+      toSessionId: 'claude_lead2',
+      at: clock + 1,
+      whole: true
+    })
+    const after = await threads.send({ sessionId: 'claude_shtab' }, { address: OLD, text: 'after' })
+    expect(after.sessionId).toBe('claude_lead2')
+    expect(after.forwardedFrom).toBe(OLD)
+    // Undo: the team goes back to the old Lead, which leads again.
+    db.chats.moveLead({
+      chat: 'acme-api/w-payouts-other',
+      sessionId: 'claude_w2',
+      fromLead: NEW,
+      toLead: OLD,
+      toSessionId: 'claude_lead',
+      at: clock + 2,
+      whole: true
+    })
+    const back = await threads.send({ sessionId: 'claude_shtab' }, { address: OLD, text: 'back' })
+    expect(back.sessionId).toBe('claude_lead')
   })
 
   it('the owner typing from HQ+ to the old Lead is not redirected', async () => {
