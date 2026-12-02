@@ -168,7 +168,7 @@ describe('ClickUp waiting replies', () => {
       [],
       { '900': [comment('r1', ASKED_AT + 120_000, 'petya')] }
     )
-    expect(await pollHqClickUpWaitingReplies(d)).toBe(0)
+    expect(await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })).toBe(0)
     expect(recorded).toEqual([])
   })
 
@@ -318,7 +318,7 @@ describe('ClickUp waiting replies', () => {
         ]
       }
     )
-    expect(await pollHqClickUpWaitingReplies(d)).toBe(0)
+    expect(await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })).toBe(0)
     expect(recorded).toEqual([])
   })
 
@@ -338,7 +338,7 @@ describe('ClickUp waiting replies', () => {
         comment('907', ASKED_AT + 120_000, 'anna', 'второе')
       ]
     )
-    await pollHqClickUpWaitingReplies(d)
+    await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
     expect(recorded.map((entry) => [entry.id, entry.reply.text])).toEqual([['w2', 'второе']])
   })
 
@@ -380,7 +380,51 @@ describe('ClickUp waiting replies', () => {
         ]
       }
     )
-    await pollHqClickUpWaitingReplies(d)
+    await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
     expect(recorded.map((entry) => entry.reply.text)).toEqual(['ответ в треде'])
+  })
+
+  it("the owner's takeover stops forwarding only in the mechanical feed; Full mode still records", async () => {
+    const thread = {
+      '900': [
+        comment('r1', ASKED_AT + 60_000, 'petya', 'готово'),
+        comment('r2', ASKED_AT + 120_000, 'me', 'спасибо, дальше я сам'),
+        comment('r3', ASKED_AT + 180_000, 'petya', 'ок, и ещё вот что')
+      ]
+    }
+    const took = {
+      replyTs: ((ASKED_AT + 60_000) / 1000).toFixed(6),
+      replyLink: 'https://app.clickup.com/t/86abc1234?comment=r1'
+    }
+    const full = deps(
+      [waiting('clickup:DEV-18114:900', took)],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      thread
+    )
+    await pollHqClickUpWaitingReplies({ ...full.deps, mechanical: () => false })
+    expect(full.recorded.map((entry) => entry.reply.text)).toEqual(['ок, и ещё вот что'])
+    const mech = deps(
+      [waiting('clickup:DEV-18114:900', took)],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      thread
+    )
+    await pollHqClickUpWaitingReplies({ ...mech.deps, mechanical: () => true })
+    expect(mech.recorded).toEqual([])
+  })
+
+  it('an empty (attachment-only) comment does not start the cutoff', async () => {
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      {
+        '900': [
+          comment('r1', ASKED_AT + 60_000, 'petya', ' '),
+          comment('r2', ASKED_AT + 120_000, 'me', 'а текстом?'),
+          comment('r3', ASKED_AT + 180_000, 'petya', 'да, готово')
+        ]
+      }
+    )
+    await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
+    expect(recorded.map((entry) => entry.reply.text)).toEqual(['да, готово'])
   })
 })

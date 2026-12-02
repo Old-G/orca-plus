@@ -26,7 +26,11 @@ const MESSAGE_LINE_MIN = 8
 function sentText(item: Extract<HqPlusLogItem, { kind: 'card' }>): string | null {
   const text = item.entry?.body ?? (item.body ? splitOutgoingApprovalBody(item.body).text : '')
   // Why: the chat draws Markdown; its textContent has no marks, link syntax or code ticks.
-  const lines = (text ?? '').split('\n').map((line) => markdownPlainLine(line))
+  // Why no fences: a «```ts» opener is not drawn; the code under it is.
+  const lines = (text ?? '')
+    .split('\n')
+    .filter((line) => !/^\s*(?:```|~~~)/.test(line))
+    .map((line) => markdownPlainLine(line))
   return lines.find((line) => line.length >= MESSAGE_LINE_MIN) ?? (clean(text ?? '') || null)
 }
 

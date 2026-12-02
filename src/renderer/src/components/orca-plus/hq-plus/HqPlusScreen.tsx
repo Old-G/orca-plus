@@ -904,10 +904,16 @@ export function HqPlusScreen(): React.JSX.Element {
     const listed = hqPlusChatOfSession(chatItems, sessionId)
     if (listed) {
       // Why: a chat already open on the right stays where it is — leaving HQ+ for its project
-      // only lost the owner's place (25.10); the panel lights up so he sees where it is.
-      return tab === 'session' && chatKey === listed.key && !chatFolded
-        ? flashChat
-        : () => showChat(listed.key)
+      // only lost the owner's place (25.10); the panel lights up so he sees where it is. Why through
+      // showChat (Codex 02.12): a Take or Router panel over it goes, and a fallback on its way ends.
+      const shown =
+        tab === 'session' && chatKey === listed.key && !chatFolded && !take && !routerOpen
+      return () => {
+        showChat(listed.key)
+        if (shown) {
+          flashChat()
+        }
+      }
     }
     const live = liveOf(sessionId)
     if (!live?.worktreeId) {

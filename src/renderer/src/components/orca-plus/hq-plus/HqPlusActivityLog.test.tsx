@@ -115,6 +115,11 @@ it('an Approve line reveals the message it sent, not the card title', () => {
     entry: { body: 'See [the notes](https://example.com) and *mind* it' }
   } as HqPlusLogItem
   expect(hqPlusActivityRows([linked])[0].reveal).toBe('See the notes and mind it')
+  const fenced = {
+    ...approve('a6', 400, 'approve', 'Approve: x'),
+    entry: { body: '```typescript\nconst ready = true // ship it' }
+  } as HqPlusLogItem
+  expect(hqPlusActivityRows([fenced])[0].reveal).toBe('const ready = true // ship it')
   // a router line shows its own words
   expect(hqPlusActivityRows([items[0]])[0].reveal).toBeNull()
 })
