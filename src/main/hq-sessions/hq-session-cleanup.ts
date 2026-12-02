@@ -25,13 +25,32 @@ export const HQ_OWNER_CLOSE_AFTER_MS = 2 * 60_000
 /** Why: a turn's report reaches the journal within a sync of its end; an older one is a past turn's. */
 const OWNER_REPORT_GRACE_MS = 2 * 60_000
 const CAN_CLOSE_LINE = /^[^\p{L}]*Чат можно закрывать[^\p{L}]*$/u
-const KEEP_OPEN_LINE = /^[^\p{L}]*Не закрывай/mu
+const KEEP_OPEN = /Не закрывай/u
+
+/** An owner's chat the sweep may read the last reply of: no role, nobody launched it, finished, off screen, and
+ *  its turn ended long enough ago for the Stop hooks to be through. */
+export function hqOwnerCloseCandidate(
+  session: HqLiveSession,
+  launched: boolean,
+  now: number
+): boolean {
+  return (
+    session.role === null &&
+    !launched &&
+    session.tabOpen &&
+    session.state === 'done' &&
+    !session.midTurn &&
+    !session.onScreen &&
+    session.worktreeId !== null &&
+    now - session.lastActivityAt >= HQ_OWNER_CLOSE_AFTER_MS
+  )
+}
 
 /** The reply's last line says the chat can close, and nothing in it asks to keep it open. */
 export function hqSaysCanClose(text: string | null | undefined): boolean {
   const body = text ?? ''
   const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
-  return CAN_CLOSE_LINE.test(last.trim()) && !KEEP_OPEN_LINE.test(body)
+  return CAN_CLOSE_LINE.test(last.trim()) && !KEEP_OPEN.test(body)
 }
 
 export type HqChatLaunchRef = { by: string; at: number }

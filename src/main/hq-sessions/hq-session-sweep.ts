@@ -16,7 +16,8 @@ import {
 } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
 import { carryOutHqDispatch } from './hq-session-act'
-import { decideHqChatCleanup } from './hq-session-cleanup'
+import { decideHqChatCleanup, hqSaysCanClose } from './hq-session-cleanup'
+import { readOwnerReplies } from './hq-owner-replies'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
 import { decideHqDispatch, decideHqHandoff, hqOwnerIn } from './hq-session-decide'
@@ -121,6 +122,7 @@ export async function sweepHqSessions(
   const cleanup = deps.enabled() ? (deps.cleanupMode?.() ?? 'off') : 'off'
   if (cleanup !== 'off' && deps.planRowChats && deps.launchOf) {
     const launchOf = deps.launchOf
+    const said = await readOwnerReplies(deps, live, launchOf, now)
     actions.push(
       ...decideHqChatCleanup({
         sessions: live,
@@ -129,10 +131,7 @@ export async function sweepHqSessions(
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
         reportStatus: hqCleanupReportStatus(deps, journal, live),
-        lastSaid: (sessionId) => {
-          const report = journal.lastReport(sessionId)
-          return report ? { text: report.body ?? report.title, at: report.at } : null
-        },
+        lastSaid: (sessionId) => said.get(sessionId) ?? null,
         now
       })
     )
@@ -282,6 +281,14 @@ async function carryOutHqCleanup(
   if (!now || now.state !== 'done' || now.midTurn || now.onScreen || hqOwnerIn(now, deps.now())) {
     deps.log(`sweep: ${label} stays open: it is in use again`)
     return
+  }
+  if (action.reason === 'owner') {
+    // Why: a newer reply since the snapshot («Не закрывай: жду …») or a new prompt keeps the chat open.
+    const latest = await deps.lastReply?.(action.sessionId).catch(() => null)
+    if (!latest || !hqSaysCanClose(latest.text)) {
+      deps.log(`sweep: ${label} stays open: its last reply no longer says it can close`)
+      return
+    }
   }
   if (!(await deps.closeChat(action.sessionId, action.worktreeId))) {
     deps.log(`sweep: ${label} could not be closed`)

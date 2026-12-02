@@ -5,7 +5,6 @@ import { HQ_JOURNAL_KIND, type HqJournalInput } from '../../shared/hq-journal'
 import type { HqDispatcherCleanupMode, HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { decideHqColdChat } from './hq-cold-chat'
-import { clipFullReply } from '../../shared/pulse-bell'
 import { decideHqChatCleanup, hqSaysCanClose } from './hq-session-cleanup'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
 
@@ -137,10 +136,11 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual(['mine:owner'])
   })
 
-  it('reads the closing line with markdown around it, and a long reply keeps it (T1)', () => {
+  it('reads the closing line with markdown around it, «Не закрывай» anywhere keeps the chat (T1)', () => {
     expect(hqSaysCanClose('**Чат можно закрывать.**')).toBe(true)
     expect(hqSaysCanClose('Чат можно закрывать, но сначала …')).toBe(false)
-    expect(hqSaysCanClose(clipFullReply(`${'x'.repeat(5000)}\nЧат можно закрывать`))).toBe(true)
+    expect(hqSaysCanClose(`${'x'.repeat(5000)}\nЧат можно закрывать`)).toBe(true)
+    expect(hqSaysCanClose('Готово. Не закрывай: жду Ann\nЧат можно закрывать')).toBe(false)
   })
 
   it('closes a launch never used after 30 min, not a young one or one that worked', () => {
@@ -310,6 +310,8 @@ describe('the sweep and the send (A5, L3)', () => {
   let coldOn: boolean
   let closed: string[]
   let logged: string[]
+  let reply: { text: string; at: number } | null
+  let lastReplies: { text: string; at: number }[] | null
   let launched: string[]
   let delivered: { sessionId: string; prompt: string }[]
   let service: HqSessionsService
@@ -321,6 +323,8 @@ describe('the sweep and the send (A5, L3)', () => {
     coldOn = false
     closed = []
     logged = []
+    reply = null
+    lastReplies = null
     launched = []
     delivered = []
     service = createHqSessions({
@@ -372,6 +376,7 @@ describe('the sweep and the send (A5, L3)', () => {
       contextTokens: async () => 150_000,
       sync: async () => {},
       now: () => T0,
+      lastReply: async () => (lastReplies ? (lastReplies.shift() ?? null) : reply),
       log: (line) => logged.push(line)
     })
   })
@@ -393,12 +398,24 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose })).toHaveLength(1)
   })
 
-  it('owner chat closes in the sweep and logs hq-owner-autoclose (T1)', async () => {
-    db.recordJournal([{ ...report('mine', T0 - 3 * HOUR), body: 'Сделано.\nЧат можно закрывать' }])
+  it('owner chat closes in the sweep, reading the whole last reply, and logs hq-owner-autoclose (T1)', async () => {
     live = [chat('mine', { role: null })]
+    reply = { text: `${'x'.repeat(5000)}\nСделано.\nЧат можно закрывать`, at: T0 - 3 * HOUR }
     await service.sweep({ run: true })
     expect(closed).toEqual(['mine'])
     expect(logged.some((line) => line.startsWith('hq-owner-autoclose: closed'))).toBe(true)
+  })
+
+  it('owner chat stays open when its newest reply says «Не закрывай» by the time of the close (T1)', async () => {
+    live = [chat('mine', { role: null })]
+    const replies = [
+      { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR },
+      { text: 'Не закрывай: жду Ann', at: T0 - 1_000 }
+    ]
+    lastReplies = replies
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(logged.some((line) => line.includes('no longer says it can close'))).toBe(true)
   })
 
   it("closes a DONE row's chat when its turn is over (B1)", async () => {
