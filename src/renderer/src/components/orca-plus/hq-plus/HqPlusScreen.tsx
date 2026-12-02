@@ -69,6 +69,8 @@ import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
+import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
+import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
 import { hqPlusTileFamilies, hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
 import { HqPlusProjectChips, HqPlusProjectFeed } from './HqPlusProjectFeed'
@@ -901,7 +903,7 @@ export function HqPlusScreen(): React.JSX.Element {
     },
     []
   )
-  const openChat = (sessionId: string | null): (() => void) | null => {
+  const openChat = (sessionId: string | null, draft?: string | null): (() => void) | null => {
     const listed = hqPlusChatOfSession(chatItems, sessionId)
     if (listed) {
       // Why: a chat already open on the right stays where it is — leaving HQ+ for its project
@@ -912,11 +914,15 @@ export function HqPlusScreen(): React.JSX.Element {
     }
     const live = liveOf(sessionId)
     if (!live?.worktreeId) {
-      return null
+      // Why (T9): a card's chat missing from the recent list still has a Lead to open with its draft.
+      return sessionId && draft
+        ? () => void openHqChatOrLeadLive({ worktreeId: null, sessionId }, draft)
+        : null
     }
     const chat = { worktreeId: live.worktreeId, sessionId: live.sessionId }
-    // Why: a closed chat comes back first; reopening asks HQ to show it, which lands on the right.
-    return () => void openHqRouteChat(chat)
+    // Why: a closed chat comes back first and is shown (T9); one that cannot opens its Lead, then the
+    // Shtab, with the card's words waiting in the input line — «chat closed» is never the end.
+    return () => void openHqChatOrLeadLive(chat, draft ?? null)
   }
   const pickProject = (project: string, sessionId: string | null): void => {
     const live = liveOf(sessionId)
@@ -1206,7 +1212,7 @@ export function HqPlusScreen(): React.JSX.Element {
     setExpanded,
     open: (item) => {
       const report = item.kind === 'card' && item.type === 'report' ? item.inbox?.refId : null
-      const chat = openChat(item.sessionId)
+      const chat = openChat(item.sessionId, hqApproveCardDraft(item))
       if (chat) {
         chat()
       } else if (report) {
@@ -1292,6 +1298,7 @@ export function HqPlusScreen(): React.JSX.Element {
           takeRequestedHqTab()
           // Why: a chat started from the HQ button must not stay hidden behind an open Router panel.
           setRouterOpen(false)
+          setPanelCard(false)
           setChatKey(key)
           setTab('session')
         }
