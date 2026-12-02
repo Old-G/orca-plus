@@ -121,11 +121,13 @@ describe('decideHqChatCleanup (A5)', () => {
       ids({
         ...base,
         launch: () => null,
-        lastSaid: (id) => said[id] ?? null,
+        reportStatus: (id) => (id === 'asked' ? 'waiting' : null),
+        lastSaid: (id) => (id === 'asked' ? said.mine : (said[id] ?? null)),
         sessions: [
           chat('mine', { role: null }),
           chat('fresh', { role: null, lastActivityAt: T0 - 30_000 }),
           chat('keep', { role: null }),
+          chat('asked', { role: null }),
           chat('wait', { role: null }),
           chat('old', { role: null }),
           chat('worker', { role: 'worker' }),

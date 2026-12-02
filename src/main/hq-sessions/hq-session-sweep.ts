@@ -298,6 +298,7 @@ async function carryOutHqCleanup(
     now.state !== 'done' ||
     now.midTurn ||
     now.onScreen ||
+    (action.reason === 'owner' && now.role !== null) ||
     hqOwnerIn(now, deps.now()) ||
     tooFresh
   ) {

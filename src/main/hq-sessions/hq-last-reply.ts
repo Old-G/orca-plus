@@ -6,7 +6,7 @@ import { isTextBlock } from '../../shared/native-chat/native-chat-types'
 import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
 
 /** The newest items are enough: a reply is followed by at most a few rows (turn end, status). */
-const TAIL_ITEMS = 60
+const TAIL_ITEMS = 200
 
 export type HqLastReply = { text: string; at: number }
 
@@ -25,8 +25,10 @@ export async function readHqLastReply(sessionId: string): Promise<HqLastReply | 
     .flatMap((item) => (item.body.kind === 'message' ? [{ item, body: item.body }] : []))
   const parts: string[] = []
   let at = 0
+  let reachedPrompt = false
   for (const { item, body } of messages.toReversed()) {
     if (body.role === 'user') {
+      reachedPrompt = true
       break
     }
     if (body.role !== 'assistant') {
@@ -41,6 +43,10 @@ export async function readHqLastReply(sessionId: string): Promise<HqLastReply | 
       parts.unshift(text)
       at = Math.max(at, body.completedAt ?? item.observedAt)
     }
+  }
+  // Why: a tail that ends before the turn's prompt may hide an earlier part saying «Не закрывай»; unverified stays open.
+  if (!reachedPrompt && page.hasOlder) {
+    return null
   }
   return parts.length > 0 ? { text: parts.join('\n'), at } : null
 }

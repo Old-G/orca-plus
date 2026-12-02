@@ -168,6 +168,10 @@ function ownerCanClose(
   if (session.role !== null || input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS) {
     return null
   }
+  // Why: a chat that told its Lead / someone «NEEDS DECISION» or «BLOCKED» waits, whatever its last line says.
+  if (input.reportStatus?.(session.sessionId) === 'waiting') {
+    return null
+  }
   const said = input.lastSaid?.(session.sessionId) ?? null
   if (
     !said ||

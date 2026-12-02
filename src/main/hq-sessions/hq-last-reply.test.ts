@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const page = vi.hoisted(() => ({ items: [] as unknown[] | null }))
+const page = vi.hoisted(() => ({ items: [] as unknown[] | null, hasOlder: false }))
 vi.mock('../runtime/orchestration/workers/archives/structured-worker-journal-page', () => ({
   readStructuredJournalPage: async () =>
-    page.items ? { items: page.items, hasOlder: false } : null
+    page.items ? { items: page.items, hasOlder: page.hasOlder } : null
 }))
 
 import { readHqLastReply } from './hq-last-reply'
@@ -19,6 +19,7 @@ const say = (sequence: number, role: string, text: string, observedAt = sequence
 describe('readHqLastReply (T1)', () => {
   beforeEach(() => {
     page.items = null
+    page.hasOlder = false
   })
 
   it('returns the whole last assistant text, long lines kept', async () => {
@@ -32,6 +33,12 @@ describe('readHqLastReply (T1)', () => {
     expect(await readHqLastReply('s')).toBeNull()
     page.items = null
     await expect(readHqLastReply('s')).rejects.toThrow()
+  })
+
+  it("is null when the tail ends before the turn's prompt, so an earlier part cannot be checked", async () => {
+    page.items = [say(5, 'assistant', 'Чат можно закрывать')]
+    page.hasOlder = true
+    expect(await readHqLastReply('s')).toBeNull()
   })
 
   it('joins the parts of one reply, so a keep-open line in an earlier part is seen', async () => {
