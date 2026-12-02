@@ -77,7 +77,13 @@ export function outgoingApprovalHead(
   draft: PulseDraft,
   context: OutgoingApprovalContext = {}
 ): string {
-  const target = context.targetName ?? draft.target
+  // Custom build (approve-slack-names): a ClickUp comment names its task, not the task's bare id.
+  const task = context.task
+  // Why: ClickUp may answer a native id with the task's custom id; its link ends with the native one.
+  const linked = task?.url?.split(/[?#]/)[0]?.split('/').findLast(Boolean)
+  const isTarget = Boolean(draft.target) && (task?.id === draft.target || linked === draft.target)
+  const taskName = task?.name && isTarget ? `task «${task.name}»` : null
+  const target = context.targetName ?? taskName ?? draft.target
   const inThread = readInputString(draft.call?.toolInput, 'thread_ts')
   const thread = inThread
     ? context.replyingTo
@@ -180,9 +186,13 @@ export function outgoingApprovalBellItem(
   return {
     kind: OUTGOING_APPROVAL_BELL_KIND,
     title: 'Approve an outgoing action',
-    body: [outgoingSlackPlace(draft, context), outgoingApprovalHead(draft, context), draft.body]
-      .filter((line) => line !== null)
-      .join('\n'),
+    // Why: a name with a line break would split the place or head into the text the owner edits.
+    body: [
+      ...[outgoingSlackPlace(draft, context), outgoingApprovalHead(draft, context)]
+        .filter((line): line is string => line !== null)
+        .map((line) => line.replace(/\s*[\r\n]+\s*/g, ' ')),
+      draft.body
+    ].join('\n'),
     urgency: 'urgent',
     refKind: 'draft',
     refId: draft.id,
