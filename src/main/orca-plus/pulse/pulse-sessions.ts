@@ -149,6 +149,21 @@ export function listSessionsByProject(core: PulseCore, project: string, limit = 
     .map(toSession)
 }
 
+/** Custom build (Codex 02.12): one worktree's sessions seen since `since`, latest activity first. */
+export function listWorktreeSessions(
+  core: PulseCore,
+  worktreeId: string,
+  since: number
+): HqSession[] {
+  return core.db
+    .prepare(
+      'SELECT * FROM sessions WHERE worktree_id = ? AND last_activity_at >= ? ' +
+        'ORDER BY last_activity_at DESC'
+    )
+    .all(worktreeId, since)
+    .map(toSession)
+}
+
 /** Custom build (hq-plus-sessions): the sessions seen since `since`, latest activity first. */
 export function listRecentSessions(core: PulseCore, since: number, limit = 500): HqSession[] {
   return core.db
