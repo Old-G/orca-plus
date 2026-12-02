@@ -443,6 +443,22 @@ describe('ClickUp waiting replies', () => {
     expect(mech.recorded).toEqual([])
   })
 
+  it('a later attachment-only reply does not hide the text answer before it', async () => {
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      {
+        '900': [
+          comment('r1', ASKED_AT + 60_000, 'petya', 'готово'),
+          comment('r2', ASKED_AT + 120_000, 'me', 'а скрин?'),
+          comment('r3', ASKED_AT + 180_000, 'petya', ' ')
+        ]
+      }
+    )
+    await pollHqClickUpWaitingReplies({ ...d, mechanical: () => false })
+    expect(recorded.map((entry) => entry.reply.text)).toEqual(['готово'])
+  })
+
   it('an empty (attachment-only) comment does not start the cutoff', async () => {
     const { deps: d, recorded } = deps(
       [waiting('clickup:DEV-18114:900')],

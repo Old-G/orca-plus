@@ -29,18 +29,3 @@ export function hqPlusPickChat(
   panel.setChatFolded(false)
   panel.setTab('session')
 }
-
-/** Codex 03.12: a Take send that ends after the owner left its panel (another chat, the Router, another
- *  Take) still refreshes the feed, but leaves the screen where he went. */
-export function hqPlusTakeFinished(
-  current: () => { id: string } | null,
-  item: { id: string },
-  then: { reload: () => void; close: () => void; open: () => void }
-): void {
-  then.reload()
-  if (current()?.id !== item.id) {
-    return
-  }
-  then.close()
-  then.open()
-}

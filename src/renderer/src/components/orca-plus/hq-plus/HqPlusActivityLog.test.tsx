@@ -126,6 +126,12 @@ it('an Approve line reveals the message it sent, not the card title', () => {
   } as HqPlusLogItem
   // three ticks on one line are inline code, drawn without them (Codex 03.12)
   expect(hqPlusActivityRows([inline])[0].reveal).toBe('release-ready')
+  const tilde = {
+    ...approve('a8', 400, 'approve', 'Approve: x'),
+    entry: { body: '```\n~~~literal line in code\n```' }
+  } as HqPlusLogItem
+  // a tilde line inside a backtick block is code, not a fence
+  expect(hqPlusActivityRows([tilde])[0].reveal).toBe('~~~literal line in code')
   // a router line shows its own words
   expect(hqPlusActivityRows([items[0]])[0].reveal).toBeNull()
 })

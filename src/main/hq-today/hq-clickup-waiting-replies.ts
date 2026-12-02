@@ -212,6 +212,8 @@ export async function pollHqClickUpWaitingReplies(
       const cut = deps.mechanical?.() ? takeover : null
       const answer = mine.findLast(
         (comment) =>
+          // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
+          comment.body.trim() !== '' &&
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )

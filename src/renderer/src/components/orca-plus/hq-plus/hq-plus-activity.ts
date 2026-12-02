@@ -31,7 +31,11 @@ function sentText(item: Extract<HqPlusLogItem, { kind: 'card' }>): string | null
   const fences = createMarkdownFenceTracker()
   const lines = (text ?? '')
     .split('\n')
-    .filter((line) => !fences.consume(line))
+    .filter((line) => {
+      // Why the state: «~~~x» inside a ``` block is code the chat draws, not a delimiter.
+      const inside = fences.insideFence
+      return !fences.consume(line) || fences.insideFence === inside
+    })
     .map((line) => markdownPlainLine(line))
   return lines.find((line) => line.length >= MESSAGE_LINE_MIN) ?? (clean(text ?? '') || null)
 }

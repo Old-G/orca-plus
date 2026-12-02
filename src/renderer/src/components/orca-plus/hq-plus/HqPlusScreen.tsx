@@ -70,7 +70,7 @@ import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-targ
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
 import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
-import { hqPlusPickChat, hqPlusTakeFinished } from './hq-plus-chat-pick'
+import { hqPlusPickChat } from './hq-plus-chat-pick'
 import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
 import { hqPlusTileFamilies, hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
@@ -905,14 +905,23 @@ export function HqPlusScreen(): React.JSX.Element {
     },
     []
   )
-  const openChat = (sessionId: string | null, draft?: string | null): (() => void) | null => {
+  const openChat = (
+    sessionId: string | null,
+    draft?: string | null,
+    { afterTake = false }: { afterTake?: boolean } = {}
+  ): (() => void) | null => {
     const listed = hqPlusChatOfSession(chatItems, sessionId)
+    const behind = tab === 'session' && chatKey === listed?.key && !chatFolded
+    // Why (Codex 03.12): a Take sent to the chat behind its panel only lights it up — a pick here would
+    // cancel a newer restore or fallback the owner started meanwhile.
+    if (listed && afterTake && behind) {
+      return flashChat
+    }
     if (listed) {
       // Why: a chat already open on the right stays where it is — leaving HQ+ for its project
       // only lost the owner's place (25.10); the panel lights up so he sees where it is. Why through
       // showChat (Codex 02.12): a Take or Router panel over it goes, and a fallback on its way ends.
-      const shown =
-        tab === 'session' && chatKey === listed.key && !chatFolded && !take && !routerOpen
+      const shown = behind && !take && !routerOpen
       return () => {
         showChat(listed.key)
         if (shown) {
@@ -1481,18 +1490,18 @@ export function HqPlusScreen(): React.JSX.Element {
             <HqPlusTakePanel
               item={take}
               onCancel={() => setTake(null)}
-              onDone={(sessionId) =>
-                hqPlusTakeFinished(() => takeNow.current, take, {
-                  reload: () => data.reload(),
-                  close: () => setTake(null),
-                  // Why: from the router the owner goes on to its next card, not into the chat.
-                  open: () => {
-                    if (!routerOpen) {
-                      openChat(sessionId)?.()
-                    }
-                  }
-                })
-              }
+              onDone={(sessionId) => {
+                data.reload()
+                // Why (Codex 03.12): a send that ends after the owner left this panel leaves him there.
+                if (takeNow.current?.id !== take.id) {
+                  return
+                }
+                setTake(null)
+                // Why: from the router the owner goes on to its next card, not into the chat.
+                if (!routerOpen) {
+                  openChat(sessionId, null, { afterTake: true })?.()
+                }
+              }}
             />
           ) : routerOpen ? (
             <HqPlusRouter now={now} onTake={setTake} />
