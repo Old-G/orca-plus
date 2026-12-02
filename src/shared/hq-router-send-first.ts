@@ -21,8 +21,9 @@ export const HQ_ROUTER_NOT_MINE_WINDOW_MS = 6 * 60 * 60_000
 const NOT_MINE =
   /^[\s*_>`«"'“]*(?:не\s+мо[её]|not\s+mine)(?![\p{L}\p{N}])[*_`»"'”]*\s*(?:#([0-9a-z]{6})(?![0-9a-z])[*_`»"'”]*\s*)?(?:[:—–.,;!-]\s*(.*))?$/iu
 
-/** A message's #ref right after the refusal's delimiter («не моё: #ref — …»). */
-const LEADING_REF = /^#([0-9a-z]{6})(?![0-9a-z])\s*[:—–.,;!-]?\s*/iu
+/** A message's #ref right after the refusal's delimiter («не моё: #ref — …»), Markdown-wrapped too
+ *  («не моё: `#ref` — …», Codex 02.12). */
+const LEADING_REF = /^[*_`«"'“]*#([0-9a-z]{6})(?![0-9a-z])[*_`»"'”]*\s*[:—–.,;!-]?\s*/iu
 
 /**
  * Router not-mine loop (02.12): a short tag for one message the router sends by itself, which the chat
