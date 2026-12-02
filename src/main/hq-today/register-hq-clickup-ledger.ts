@@ -1,5 +1,6 @@
 // Custom build (hq-clickup-ledger, owner 03.11, plan stage 20.4): the ClickUp reader of the request
 // ledger, wired to the ClickUp API, the HQ project pages and the pulse database.
+import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -26,7 +27,7 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
   let forList: (listId: string | null) => string | null = () => null
   return startHqClickUpLedgerReader(
     {
-      enabled: () => store.getSettings().hqLedger !== 'off' && !!store.getSettings().hqPath,
+      enabled: () => hqLedgerReads(store.getSettings()) && !!store.getSettings().hqPath,
       listMyTasks: async () => {
         // Why here: the owner may bind a list to a project between passes.
         const hq = store.getSettings().hqPath

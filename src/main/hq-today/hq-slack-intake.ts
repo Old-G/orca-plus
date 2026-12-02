@@ -78,6 +78,8 @@ export type HqSlackIntakeDeps = {
   /** Custom build (hq-request-ledger): with the ledger on, its conversation cards — they take the
    *  place of the mention cards; null while it is off or in shadow. */
   ledgerCards?: () => HqIntake[] | null
+  /** Custom build (hq-feed-mechanical): mentions are not read — their cards come from a model guess. */
+  skipMentions?: () => boolean
   sync: (kind: string, items: readonly PulseBellInput[]) => void
   now: () => number
   /** Custom build (hq-router): where a new 👾 mark goes and why; absent while the router is off. */
@@ -162,7 +164,7 @@ export async function pollHqSlackIntake(
       : await api.marked(),
     // Why: a token without search:read still serves the 👾 marks.
     mentioned:
-      ledger || opts.quick
+      ledger || opts.quick || deps.skipMentions?.()
         ? []
         : await api.mentioned(deps.now() - HQ_MENTION_FRESH_MS).catch((error: unknown) => {
             console.warn(
