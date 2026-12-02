@@ -31,7 +31,7 @@ import { forgetLedgerMail, type HqMailForgetResult } from './pulse-ledger-forget
 import { recordAgentSend, type HqAgentSend } from './pulse-sent'
 import { setConversationChat, setConversationChatIfNone } from './pulse-ledger-chat'
 import { pulseAttribution } from './pulse-attribution-api'
-import { slackSourceMessage } from './pulse-ledger-rows'
+import { slackPeerName, slackSourceMessage } from './pulse-ledger-rows'
 import { listOpenLedgerConversations } from './pulse-ledger-open'
 import {
   closeLedgerConversation,
@@ -186,6 +186,11 @@ export class PulseDb {
   /** Custom build (hq-request-ledger): a project's open conversations, for its card. */
   listOpenLedgerConversations(project: string) {
     return listOpenLedgerConversations(this.core, project)
+  }
+
+  /** Custom build (approve-slack-names): a Slack member or DM id named from the ledger. */
+  slackPeerName(id: string): string | null {
+    return slackPeerName(this.core, id)
   }
 
   /** Custom build (hq-approve-source): the Slack line a held reply answers. */
