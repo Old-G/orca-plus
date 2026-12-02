@@ -211,10 +211,11 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 64px;
 }
 .hqb-dock[data-empty='true'] {
   flex: none;
+  min-height: 0;
 }
 .hqb-dock-h {
   flex: none;
@@ -323,4 +324,61 @@
 }
 .hqb-window .hqp-jump:not(.hqp-jump-up) {
   bottom: 16px;
+}
+/* hq-feed-mechanical T1: «Activity» over the dock — newest first, its own scroll, never taller than ~5 rows. */
+.hqb-activity {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 132px;
+  margin-bottom: 8px;
+}
+.hqb-activity-h {
+  flex: none;
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hqp-mute);
+}
+.hqb-activity .hqp-empty {
+  margin: 0;
+}
+.hqb-activity-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.hqb-activity-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 12px;
+  color: var(--hqp-mute);
+  cursor: default;
+}
+.hqb-activity-row[data-open='true'] {
+  cursor: pointer;
+}
+.hqb-activity-row[data-open='true']:hover {
+  color: var(--hqp-fg, inherit);
+}
+.hqb-activity-row .tm {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+.hqb-activity-row .tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
