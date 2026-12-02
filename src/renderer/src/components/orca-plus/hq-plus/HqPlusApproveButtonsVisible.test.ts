@@ -11,9 +11,9 @@ describe('approve buttons visible', () => {
     )
   })
 
-  it('lets the Approve block scroll when the column is short', () => {
+  it('approve section collapsible scroll: the body has a max-height and its own scroll', () => {
     expect(css('hq-plus-board.css')).toMatch(
-      /\.hqb-fold\[data-fold='approve'\] > \.hqb-fold-b \{\s*overflow-y: auto;/
+      /\.hqb-fold\[data-fold='approve'\] > \.hqb-fold-b \{\s*max-height: [^;]+;\s*overflow-y: auto;/
     )
   })
 

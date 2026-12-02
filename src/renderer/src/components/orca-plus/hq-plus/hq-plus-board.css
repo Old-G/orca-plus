@@ -216,7 +216,10 @@
   max-height: 15rem;
   overflow-y: auto;
 }
+/* approve-section (owner 02.12): one Approve block for all cards; its body has a fixed max-height and its
+   own scroll, so any number of cards stays reachable. The owner folds it by the title line. */
 .hqb-fold[data-fold='approve'] > .hqb-fold-b {
+  max-height: min(60vh, 34rem);
   overflow-y: auto;
 }
 .hqb-fold-h {

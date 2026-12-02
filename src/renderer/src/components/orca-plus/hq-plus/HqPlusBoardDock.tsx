@@ -1,7 +1,8 @@
 // Custom build (hq-board-fold, owner 02.12): the Board's column is a stack of folding blocks, as in an
 // editor's side bar — Activity on top, then what waits for the owner (Approve, Your move, Notes), then the
-// feed. No grip: a block folds to its title line and the open ones share the height. Approve never folds
-// while it holds a card: every card sent for Approve stays on screen until it is decided.
+// feed. No grip: a block folds to its title line and the open ones share the height. Approve is ONE block
+// for every kind of card (outgoing messages, command permissions, merges…): open by default, folded only by
+// the owner's click (kept between restarts), never by a new card (approve-section, owner 02.12).
 import { useEffect, useRef, useState } from 'react'
 import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-project-cards'
 import { HqPlusInbox } from './HqPlusInbox'
@@ -78,7 +79,9 @@ export function HqPlusFold({
         <span className="hqb-fold-t">{title}</span>
         {count !== undefined && count > 0 ? <span className="hqpc-n">{count}</span> : null}
       </button>
-      {open ? <div className={bodyClass ? `hqb-fold-b ${bodyClass}` : 'hqb-fold-b'}>{children}</div> : null}
+      {open ? (
+        <div className={bodyClass ? `hqb-fold-b ${bodyClass}` : 'hqb-fold-b'}>{children}</div>
+      ) : null}
     </section>
   )
 }
@@ -128,7 +131,7 @@ export function HqPlusBoardColumn({
         {activity}
       </HqPlusFold>
       {counts.approve > 0 ? (
-        <HqPlusFold id="approve" title="Approve" count={counts.approve} locked>
+        <HqPlusFold id="approve" title="Approve" count={counts.approve}>
           <DockList feed={dockFeed} part="approve" ctx={ctx} />
         </HqPlusFold>
       ) : null}
