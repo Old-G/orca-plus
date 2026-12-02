@@ -1,0 +1,52 @@
+// Custom build (hq-owner-autoclose, T1 02.12): a chat's whole last reply, read from its own journal.
+// Why not the journal's report row: that keeps one flattened line of ≤ ~300 characters, which loses the
+// last line of a long reply — and the last line is what says «Чат можно закрывать».
+import { agentSessionCurrentContextRows } from '../../shared/agent-session/conversation-context/agent-session-context-clear'
+import { isTextBlock } from '../../shared/native-chat/native-chat-types'
+import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
+
+/** The newest items are enough: a reply is followed by at most a few rows (turn end, status). */
+const TAIL_ITEMS = 200
+
+export type HqLastReply = { text: string; at: number }
+
+/** The last assistant text and when it was seen; null when none is in the tail, the journal cannot be read,
+ *  or a prompt came after it. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
+export async function readHqLastReply(sessionId: string): Promise<HqLastReply | null> {
+  const page = await readStructuredJournalPage(sessionId, TAIL_ITEMS)
+  if (!page) {
+    // Why: unreadable is not «no reply»: the caller tries again on the next sweep.
+    throw new Error('the chat journal cannot be read')
+  }
+  // Why: rows before a /clear are another conversation; the reply is the assistant text after the last prompt.
+  const current = agentSessionCurrentContextRows(page.items).items
+  const messages = current
+    .toSorted((a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0))
+    .flatMap((item) => (item.body.kind === 'message' ? [{ item, body: item.body }] : []))
+  const parts: string[] = []
+  let at = 0
+  let reachedPrompt = false
+  for (const { item, body } of messages.toReversed()) {
+    if (body.role === 'user') {
+      reachedPrompt = true
+      break
+    }
+    if (body.role !== 'assistant') {
+      continue
+    }
+    const text = body.blocks
+      .filter(isTextBlock)
+      .map((block) => block.text)
+      .join('\n')
+      .trim()
+    if (text) {
+      parts.unshift(text)
+      at = Math.max(at, body.completedAt ?? item.observedAt)
+    }
+  }
+  // Why: a tail that ends before the turn's prompt may hide an earlier part saying «Не закрывай»; unverified stays open.
+  if (!reachedPrompt && page.hasOlder) {
+    return null
+  }
+  return parts.length > 0 ? { text: parts.join('\n'), at } : null
+}
