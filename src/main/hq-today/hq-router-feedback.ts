@@ -1,9 +1,9 @@
 // Custom build (router feedback R5a, owner 29.11 «роутер b»): what 👾 did, said back to the owner.
 // A 👾 on an answer leaves a feed line — passed to its chat, or «уже ушло» when it went before — and a
-// card whose chat finished gets the owner's ✅ on the Slack message and, only when the chat reported
-// something, a «Сделано: …» / «Done: …» reply in the thread's language (C8: never a bare thanks), which
-// waits for his Approve like any message sent as him. Each happens once per message: the feed
-// line's dedupe key is the guard, so a poll that sees the same 👾 again does nothing.
+// card whose chat finished gets the owner's ✅ on the Slack message. No text reply to the person (owner
+// 02.12: a chat's report line «Сделано: …» in someone's thread is noise — the ✅ says it). Each happens
+// once per message: the feed line's dedupe key is the guard, so a poll that sees the same 👾 again does
+// nothing.
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -15,15 +15,6 @@ import type { HqAnswerPass } from './hq-intake-answers'
 
 export type HqRouterSlackPlace = { channel: string; ts: string; threadTs: string | null }
 
-export type HqRouterThanks = {
-  channel: string
-  threadTs: string
-  text: string
-  project: string | null
-  /** One card per message, kept across restarts. */
-  fingerprint: string
-}
-
 export type HqRouterFeedbackDeps = {
   /** Writes one feed line; true only when the line is new. */
   journal: (input: HqJournalInput) => boolean
@@ -31,8 +22,6 @@ export type HqRouterFeedbackDeps = {
   liveChat: (sessionId: string) => string
   /** The owner's ✅ on the message; a missing scope or an existing ✅ is no error. */
   ack: (channel: string, ts: string) => Promise<void>
-  /** An Approve card for a reply sent as the owner. */
-  holdThanks: (thanks: HqRouterThanks) => void
 }
 
 const clip = (text: string, max = HQ_JOURNAL_TITLE_MAX): string =>
@@ -56,48 +45,15 @@ function line(
   }
 }
 
-/** C8: the thread's language — Russian when its text is mostly Cyrillic, English otherwise. */
-export function hqRouterThreadLanguage(...texts: (string | null)[]): 'ru' | 'en' {
-  for (const text of texts) {
-    // Why: «Ann: …» — a person's name before the colon says nothing of the language.
-    const body = (text ?? '').replace(/^[^:]{0,60}:\s*/, '')
-    const cyrillic = (body.match(/[А-Яа-яЁё]/g) ?? []).length
-    const latin = (body.match(/[A-Za-z]/g) ?? []).length
-    if (cyrillic + latin > 0) {
-      return cyrillic > latin ? 'ru' : 'en'
-    }
-  }
-  return 'en'
-}
-
-/** The ✅ always; a reply card only when `text` has content (C8: no bare thanks). */
-async function thank(
-  deps: HqRouterFeedbackDeps,
-  place: HqRouterSlackPlace,
-  text: string | null,
-  project: string | null
-): Promise<void> {
+/** The owner's ✅ on the message — the only thing said back in Slack. */
+async function ack(deps: HqRouterFeedbackDeps, place: HqRouterSlackPlace): Promise<void> {
   await deps.ack(place.channel, place.ts).catch((error: unknown) => {
     console.warn('[hq-router] ✅ failed', place.channel, place.ts, error)
   })
-  if (!text) {
-    return
-  }
-  try {
-    deps.holdThanks({
-      channel: place.channel,
-      threadTs: place.threadTs ?? place.ts,
-      text,
-      project,
-      fingerprint: `own:router-thanks:${place.channel}:${place.ts}`
-    })
-  } catch (error) {
-    console.warn('[hq-router] thanks card failed', place.channel, place.ts, error)
-  }
 }
 
 /**
- * A 👾 on a person's answer: «ушло в <чат>» when it passed now (then the ✅ alone — C8: no thanks text), «уже ушло в
+ * A 👾 on a person's answer: «ушло в <чат>» when it passed now (then the ✅), «уже ушло в
  * <чат> раньше» when it had gone before — the owner sees where, with Open, instead of silence.
  */
 export async function hqRouterAnswerFeedback(
@@ -122,7 +78,7 @@ export async function hqRouterAnswerFeedback(
     })
   )
   if (added && pass === 'passed') {
-    await thank(deps, answer.place, null, answer.waiting?.project ?? null)
+    await ack(deps, answer.place)
   }
 }
 
@@ -133,23 +89,8 @@ export type HqRouterClosedCard = {
   chatName: string
   project: string | null
   report: string | null
-  /** R5c: the chat closed on BLOCKED / NEEDS DECISION — no «Сделано», no ✅. */
+  /** R5c: the chat closed on BLOCKED / NEEDS DECISION — no line, no ✅. */
   unfinished?: boolean
-}
-
-/**
- * «Сделано: <what the chat reported>» / «Done: …» — the report's own words, without a trailing dot, in
- * the thread's language. Null when the chat left no report: there is nothing to say, the ✅ is enough.
- */
-export function hqRouterDoneText(
-  report: string | null,
-  language: 'ru' | 'en' = 'ru'
-): string | null {
-  const done = (report ?? '')
-    .replace(/^(?:.{0,120}?:\s*)?(?:DONE|ГОТОВО)(?=$|[\s:·—-])\s*[:·—-]?\s*/i, '')
-    .trim()
-    .replace(/[.!…]+$/, '')
-  return done ? `${language === 'ru' ? 'Сделано' : 'Done'}: ${clip(done, 300)}` : null
 }
 
 /**
@@ -163,7 +104,7 @@ export function hqRouterDoneSince(now: number, enabledAt: number, windowMs: numb
 }
 
 /**
- * The 👾 tasks whose chat closed (not handed over): a feed line «сделано», ✅ and, with a report, the «Сделано» card.
+ * The 👾 tasks whose chat closed (not handed over): a feed line «сделано» and the ✅.
  * Returns how many were thanked.
  */
 export async function hqRouterDoneFeedback(
@@ -194,12 +135,7 @@ export async function hqRouterDoneFeedback(
     if (!added) {
       continue
     }
-    await thank(
-      deps,
-      place,
-      hqRouterDoneText(card.report, hqRouterThreadLanguage(card.card, card.report)),
-      card.project
-    )
+    await ack(deps, place)
     thanked += 1
   }
   return thanked
