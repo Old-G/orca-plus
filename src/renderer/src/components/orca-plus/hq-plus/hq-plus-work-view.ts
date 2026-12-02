@@ -42,6 +42,28 @@ export type HqPlusWorkModel = {
 /** The heading of `closedActiveToday`: it says what the list filters on (codex review 07.11). */
 export const HQ_PLUS_WORK_CLOSED_HEADING = 'Closed · active today · {{count}}'
 
+/** A lead card's key is its session, open or closed, so closing the lead never re-keys its card. */
+const leadKeyOf = (sessionId: string): string => `lead:${sessionId}`
+
+const sessionOf = (item: HqChatItem): string =>
+  item.kind === 'chat' ? item.tab.entityId : item.key
+
+/**
+ * T5: keep the cards where they were. Cards seen before hold their old slots in their old order; a new
+ * card takes the slot the natural order gave it. Closing chats changes who heads a card, never its place.
+ */
+export function hqPlusStableRunOrder<T extends { key: string }>(
+  runs: readonly T[],
+  previous: readonly string[]
+): T[] {
+  const rank = new Map(previous.map((key, index) => [key, index]))
+  const known = runs
+    .filter((run) => rank.has(run.key))
+    .sort((a, b) => (rank.get(a.key) ?? 0) - (rank.get(b.key) ?? 0))
+  let next = 0
+  return runs.map((run) => (rank.has(run.key) ? known[next++] : run))
+}
+
 function countsOf(rows: readonly HqPlusTreeRow[]): HqPlusWorkRun['counts'] {
   return {
     chats: rows.length,
@@ -55,7 +77,9 @@ export function hqPlusWorkView({
   tree,
   links,
   sessions,
-  since
+  since,
+  chats,
+  order
 }: {
   /** `hqPlusChatTree` of the chats on view. */
   tree: readonly HqPlusTreeRow[]
@@ -63,7 +87,28 @@ export function hqPlusWorkView({
   /** The dispatcher's sessions, closed ones included; only those for the closed list. */
   sessions: readonly HqLiveSession[]
   since: number
+  /** T5: the chats on view; one that started others keeps its LEAD card after its workers close. */
+  chats?: readonly HqChatItem[]
+  /** T5: the cards' keys as last shown; the cards keep that order. */
+  order?: readonly string[]
 }): HqPlusWorkModel {
+  // Why: a lead's handoff chain is one card; its key is the chain's first chat, as the tree names it.
+  const previous = new Map(
+    (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
+  )
+  const lineOf = (sessionId: string): string => {
+    let current = sessionId
+    const seen = new Set([current])
+    for (let hop = 0; hop < 64; hop += 1) {
+      const from = previous.get(current)
+      if (!from || seen.has(from)) {
+        break
+      }
+      seen.add(from)
+      current = from
+    }
+    return current
+  }
   const runs: HqPlusWorkRun[] = []
   // Why: chats a closed lead started hang from no chat on view; they gather under that lead's name.
   const closedRuns = new Map<string, HqPlusWorkRun>()
@@ -77,7 +122,7 @@ export function hqPlusWorkView({
     // chats of its own, so one recorded tree is one block (codex review 07.11).
     if (!row.startedBy) {
       current = {
-        key: row.item.key,
+        key: leadKeyOf(lineOf(sessionOf(row.item))),
         lead: row.item,
         leadSession: null,
         hub: row.item,
@@ -92,7 +137,7 @@ export function hqPlusWorkView({
       current = known
     } else {
       current = {
-        key: `closed:${row.startedBy}`,
+        key: leadKeyOf(row.startedBy),
         lead: null,
         leadSession: row.startedBy,
         hub: null,
@@ -103,6 +148,22 @@ export function hqPlusWorkView({
       runs.push(current)
     }
     current.rows.push(row)
+  }
+  // T5: an open chat that started others is a lead even when every worker is closed — the tree drops it
+  // (nothing hangs from it), so its card stays here on its own until the lead is closed too.
+  const listed = new Set(runs.flatMap((run) => run.rows.map((row) => row.item.key)))
+  const startedSome = new Set((links?.links ?? []).map((link) => lineOf(link.parentSessionId)))
+  for (const item of chats ?? []) {
+    if (item.kind === 'chat' && !listed.has(item.key) && startedSome.has(lineOf(sessionOf(item)))) {
+      runs.push({
+        key: leadKeyOf(lineOf(sessionOf(item))),
+        lead: item,
+        leadSession: null,
+        hub: item,
+        rows: [{ item, depth: 0, children: 0, earlier: false, startedBy: null }],
+        counts: countsOf([])
+      })
+    }
   }
   for (const run of runs) {
     run.counts = countsOf(run.rows)
@@ -119,16 +180,19 @@ export function hqPlusWorkView({
     }
   }
   const onView = new Set(
-    tree.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))
+    runs.flatMap((run) =>
+      run.rows.flatMap((row) => (row.item.kind === 'chat' ? [row.item.tab.entityId] : []))
+    )
   )
   const linked = new Set(
     (links?.links ?? []).flatMap((link) => [link.sessionId, link.parentSessionId])
   )
+  const ordered = order ? hqPlusStableRunOrder(runs, order) : runs
   return {
-    needsYou: runs.flatMap((run) =>
+    needsYou: ordered.flatMap((run) =>
       run.rows.filter((row) => row.item.group === 'needs').map((row) => row.item)
     ),
-    runs,
+    runs: ordered,
     closedActiveToday: sessions
       .filter(
         (session) =>
