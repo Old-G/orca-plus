@@ -29,12 +29,16 @@ export type HqOpenDeps = {
 export function hqApproveCardDraft(item: {
   kind: string
   type?: string
-  title: string
-  body: string | null
-  inbox?: { refId: string | null } | null
+  title?: string
+  body?: string | null
+  inbox?: { refId?: string | null } | null
 }): string | null {
   return item.kind === 'card' && item.type === 'approve'
-    ? hqApproveChatDraft({ ref: item.inbox?.refId ?? null, title: item.title, body: item.body })
+    ? hqApproveChatDraft({
+        ref: item.inbox?.refId ?? null,
+        title: item.title ?? '',
+        body: item.body ?? null
+      })
     : null
 }
 
