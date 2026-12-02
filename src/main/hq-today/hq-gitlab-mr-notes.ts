@@ -2,7 +2,9 @@
 // open MRs reaches the request ledger — GitLab puts it in his To-Do list only when it names him, so a
 // reviewer's «move this to config» was seen nowhere. The MR's conversation goes with the chat working
 // on its branch, and a ClickUp task named in the MR title (DEV-…) goes with that chat too when nobody
-// holds it yet, so the card's «Send to chat» has its chat picked. Nothing reaches a chat by itself.
+// holds it yet, so the card's «Send to chat» has its chat picked. Nothing reaches a chat by itself —
+// except in the mechanical feed (hq-feed-mechanical, 02.12): there a comment skips the ledger and goes
+// straight to the chat on the MR's branch; with no such chat, nothing happens.
 import type { HqMrChatDeps } from './hq-mr-chat'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
@@ -134,6 +136,8 @@ export type HqGitLabMrNoteContext = {
   /** Lower-case usernames HQ's config names as bots. */
   bots: ReadonlySet<string>
   project: string | null
+  /** Custom build (hq-feed-mechanical): keep a comment that names the owner — no To-Do reader brings it. */
+  keepMentions?: boolean
 }
 
 /**
@@ -152,7 +156,8 @@ export function hqLedgerSignalOfMrNote(
     !body ||
     username === ctx.owner.toLowerCase() ||
     hqGitLabIsBot(note.authorUsername, ctx.bots) ||
-    new RegExp(`(^|[^\\w.-])@${escapeRegExp(ctx.owner)}(?![\\w-]|\\.\\w)`, 'i').test(body)
+    (!ctx.keepMentions &&
+      new RegExp(`(^|[^\\w.-])@${escapeRegExp(ctx.owner)}(?![\\w-]|\\.\\w)`, 'i').test(body))
   ) {
     return null
   }
@@ -200,6 +205,14 @@ export type HqGitLabMrNotesDeps = {
   openKeys?: () => string[]
   /** Its MR is no longer open (merged or closed): the conversation is done. */
   close?: (key: string) => void
+  /** Custom build (hq-feed-mechanical): comments go to the MR's chat (`forward`), not the ledger. */
+  mechanical?: () => boolean
+  forward?: (
+    chat: string,
+    mr: HqGitLabOpenMr,
+    note: HqGitLabMrNote,
+    signal: HqLedgerSignal
+  ) => Promise<unknown>
   /** One MR's comments could not be read; the others went on. */
   warn?: (message: string, detail: string) => void
   now: () => number
@@ -231,6 +244,7 @@ export async function runHqGitLabMrNotes(
     deps.projects().catch(() => [])
   ])
   const botSet = new Set(bots.map((name) => name.toLowerCase()))
+  const mechanical = deps.mechanical?.() === true
   const chats = state.chats ?? new Map<string, { chat: string | null; at: number }>()
   const chatOf = async (project: string, branch: string): Promise<string | null> => {
     const cacheKey = `${project}\u0000${branch}`
@@ -278,13 +292,21 @@ export async function runHqGitLabMrNotes(
         retry.set(mrKey, from)
       }
     }
+    const toForward: { note: HqGitLabMrNote; signal: HqLedgerSignal }[] = []
     // Why oldest first: the ledger's state follows the newest message it was given.
     for (const note of notes.toSorted((a, b) => a.createdAt - b.createdAt)) {
       if (note.createdAt < from) {
         continue
       }
-      const signal = hqLedgerSignalOfMrNote(mr, note, { owner, bots: botSet, project })
-      if (signal) {
+      const signal = hqLedgerSignalOfMrNote(mr, note, {
+        owner,
+        bots: botSet,
+        project,
+        keepMentions: mechanical
+      })
+      if (signal && mechanical) {
+        toForward.push({ note, signal })
+      } else if (signal) {
         deps.ingest(signal)
       }
     }
@@ -293,6 +315,14 @@ export async function runHqGitLabMrNotes(
     }
     const chat = await chatOf(project, mr.sourceBranch)
     const key = hqPlaceKey(mr.url)
+    if (chat) {
+      for (const { note, signal } of toForward) {
+        // Why caught: one comment a chat could not take must not stop the MRs after it.
+        await deps
+          .forward?.(chat, mr, note, signal)
+          .catch((error: unknown) => deps.warn?.('MR comment not forwarded', String(error)))
+      }
+    }
     if (!chat || !key) {
       continue
     }
