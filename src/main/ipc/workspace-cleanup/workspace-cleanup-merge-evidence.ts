@@ -15,6 +15,7 @@ import {
 } from '../../../shared/worktree/base-refs/base-ref'
 import type { Worktree } from '../../../shared/worktree/types'
 import type { WorkspaceCleanupMergeEvidence } from '../../../shared/workspace-cleanup/workspace-cleanup'
+import { readCachedGitLabMergedReview } from './workspace-cleanup-gitlab-review'
 import {
   WORKSPACE_CLEANUP_GIT_READ_TIMEOUT_MS,
   WorkspaceCleanupScanCancelledError,
@@ -61,7 +62,7 @@ export function createWorkspaceCleanupRepoRefs(
   }
 }
 
-/** Offline: local refs and the cached PR only, so a stale cache can miss a merge but never invent one. */
+/** Offline: local refs, the cached GitHub PR and GitLab MRs this host already read, so a stale cache can miss a merge but never invent one. */
 export async function readWorkspaceCleanupMergeEvidence(
   worktree: Worktree,
   repo: Repo,
@@ -170,7 +171,7 @@ async function readMergeEvidence(
     [review.headSha, review.confirmedContainedHeadOid].some(
       (oid) => oid?.trim().toLowerCase() === head
     )
-  const mergedReview =
+  const mergedReview: WorkspaceCleanupMergeEvidence['mergedReview'] =
     review?.state === 'merged'
       ? {
           number: review.number,
@@ -181,7 +182,7 @@ async function readMergeEvidence(
             ? { headOid }
             : {})
         }
-      : undefined
+      : readCachedGitLabMergedReview(worktree, repo, headOid)
   const closedReview =
     review?.state === 'closed'
       ? {
