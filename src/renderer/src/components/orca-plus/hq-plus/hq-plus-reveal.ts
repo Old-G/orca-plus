@@ -11,11 +11,12 @@ const SNIPPET_MIN = 8
 
 const flat = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase()
 
-/** The words of an Activity line to look for in the chat: what came after «<chat> · », without the author. */
-export function hqPlusRevealSnippet(text: string): string | null {
-  const dot = text.indexOf(' · ')
+/** The words of an Activity line to look for in the chat: what came after «<chat> · », without the author.
+ *  `message` (Codex 02.12): the text is the sent message itself, searched as it is. */
+export function hqPlusRevealSnippet(text: string, message = false): string | null {
+  const dot = message ? -1 : text.indexOf(' · ')
   const said = (dot !== -1 ? text.slice(dot + 3) : text)
-    .replace(/^[^:]{1,40}:\s+/, '')
+    .replace(message ? /^$/ : /^[^:]{1,40}:\s+/, '')
     .replace(/…$/, '')
   const snippet = flat(said).slice(0, SNIPPET_MAX).trim()
   return snippet.length >= SNIPPET_MIN ? snippet : null
@@ -46,8 +47,8 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
 }
 
 /** After the chat opens on the right, finds the message in it, scrolls to it and lights it. */
-export function hqPlusRevealInChat(text: string): void {
-  const snippet = hqPlusRevealSnippet(text)
+export function hqPlusRevealInChat(text: string, message = false): void {
+  const snippet = hqPlusRevealSnippet(text, message)
   if (!snippet) {
     return
   }

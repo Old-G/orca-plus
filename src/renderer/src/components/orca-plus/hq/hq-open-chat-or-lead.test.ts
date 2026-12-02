@@ -124,4 +124,20 @@ describe('draft and chain', () => {
     expect(await openHqChatOrLead(closed, 'draft', d)).toEqual({ kind: 'cancelled' })
     expect(d.putDraft).not.toHaveBeenCalled()
   })
+
+  it('writes no draft when the owner picks another chat while the Lead is opening (Codex 02.12)', async () => {
+    let fresh = true
+    const d = deps({
+      current: () => fresh,
+      open: vi.fn(async (chat: HqChatTarget) => {
+        if (chat.sessionId === 'lead') {
+          fresh = false
+          return true
+        }
+        return false
+      })
+    })
+    expect(await openHqChatOrLead(closed, 'draft', d)).toEqual({ kind: 'cancelled' })
+    expect(d.putDraft).not.toHaveBeenCalled()
+  })
 })
