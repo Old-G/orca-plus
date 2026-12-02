@@ -3,6 +3,8 @@
 // the router's own words («Ann: … → chat (project)» and its outcome) are shown as they were written.
 import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
+import { markdownPlainLine } from '../../../../../shared/markdown/markdown-plain-line'
+import { splitOutgoingApprovalBody } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 
 export const HQ_PLUS_ACTIVITY_SHOWN = 60
 
@@ -14,6 +16,18 @@ export type HqPlusActivityRow = {
   project: string | null
   /** The chat a click opens; null when the line names none. */
   sessionId: string | null
+  /** Codex 02.12: the sent message's words to find in the chat; null — the line's own text is searched. */
+  reveal: string | null
+}
+
+const MESSAGE_LINE_MIN = 8
+
+/** An Approve card's message as sent: the draft's text (the bell's body holds place and head lines first). */
+function sentText(item: Extract<HqPlusLogItem, { kind: 'card' }>): string | null {
+  const text = item.entry?.body ?? (item.body ? splitOutgoingApprovalBody(item.body).text : '')
+  // Why: the chat draws Markdown; its textContent has no marks, link syntax or code ticks.
+  const lines = (text ?? '').split('\n').map((line) => markdownPlainLine(line))
+  return lines.find((line) => line.length >= MESSAGE_LINE_MIN) ?? (clean(text ?? '') || null)
 }
 
 // A rejected Approve sent nothing, so it is no action here.
@@ -37,7 +51,8 @@ export function hqPlusActivityRows(
         mark: '👾',
         text: clean(item.title),
         project: item.project,
-        sessionId: item.sessionId === 'new' ? null : item.sessionId
+        sessionId: item.sessionId === 'new' ? null : item.sessionId,
+        reveal: null
       })
     } else if (
       item.kind === 'card' &&
@@ -52,7 +67,8 @@ export function hqPlusActivityRows(
         mark: APPROVE_MARK[item.done.action],
         text: clean(item.title),
         project: item.project,
-        sessionId: item.sessionId
+        sessionId: item.sessionId,
+        reveal: sentText(item)
       })
     }
   }

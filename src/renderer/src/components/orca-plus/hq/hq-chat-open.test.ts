@@ -11,7 +11,13 @@ vi.mock('@/store', () => ({ useAppStore: { getState: () => mocks.state } }))
 vi.mock('./hq-view', () => ({ openHqScreen: mocks.openHqScreen }))
 
 import { hqChatKey } from './hq-chat-list'
-import { openChatInShownHq, rememberHqChat, rememberedHqChat } from './hq-chat-open'
+import {
+  openChatInShownHq,
+  openHqChat,
+  rememberHqChat,
+  rememberedHqChat,
+  rememberedHqChatByAsk
+} from './hq-chat-open'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -35,5 +41,14 @@ describe('openChatInShownHq', () => {
     expect(openChatInShownHq('wt-1', undefined)).toBe(false)
     expect(mocks.openHqScreen).not.toHaveBeenCalled()
     expect(rememberedHqChat()).toBeNull()
+  })
+})
+
+describe('who asked HQ to open a chat (Codex 02.12)', () => {
+  it("marks a fallback's own open, and only that one", () => {
+    openHqChat('k1', { byAsk: true })
+    expect(rememberedHqChatByAsk()).toBe(true)
+    openHqChat('k2')
+    expect(rememberedHqChatByAsk()).toBe(false)
   })
 })
