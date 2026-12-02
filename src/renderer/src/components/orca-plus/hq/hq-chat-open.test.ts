@@ -11,6 +11,7 @@ vi.mock('@/store', () => ({ useAppStore: { getState: () => mocks.state } }))
 vi.mock('./hq-view', () => ({ openHqScreen: mocks.openHqScreen }))
 
 import { hqChatKey } from './hq-chat-list'
+import { hqNewChatAsk } from './hq-chat-ask'
 import {
   openChatInShownHq,
   openHqChat,
@@ -50,5 +51,13 @@ describe('who asked HQ to open a chat (Codex 02.12)', () => {
     expect(rememberedHqChatByAsk()).toBe(true)
     openHqChat('k2')
     expect(rememberedHqChatByAsk()).toBe(false)
+  })
+
+  it("an owner's open (palette, toast) cancels a fallback on its way even before HQ+ is mounted", () => {
+    const pending = hqNewChatAsk()
+    openHqChat('k3', { byAsk: true })
+    expect(pending()).toBe(true)
+    openHqChat('k4')
+    expect(pending()).toBe(false)
   })
 })
