@@ -37,7 +37,8 @@ const ROOM = (sessionId: string): HqCallerScope => ({
 const NAMES: Record<string, string> = {
   claude_lead: 'LEAD · Payouts',
   claude_lead2: 'LEAD · Payouts 2',
-  claude_w1: 'W · Payouts report'
+  claude_w1: 'W · Payouts report',
+  claude_shtab: 'LEAD · Shtab'
 }
 
 function plan(leadLine: string): HqPlanText {
@@ -90,7 +91,11 @@ beforeEach(async () => {
   const leadSuccessor = createHqLeadSuccessor({
     plans: async () => plans,
     getSession: pulse.getSession,
-    listSessionsByAddress: pulse.listSessionsByAddress
+    listSessionsByAddress: pulse.listSessionsByAddress,
+    roleOf: (id) => db.chats.roleOf(id),
+    launchedBy: (id) =>
+      db.chats.launchLinks().find((link) => link.sessionId === id)?.parentSessionId ?? null,
+    reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
   })
   const delivery = {
     pulse,
@@ -145,7 +150,7 @@ beforeEach(async () => {
     leadBatch: batch,
     leadSuccessor
   })
-  for (const id of ['claude_lead', 'claude_lead2']) {
+  for (const id of ['claude_lead', 'claude_lead2', 'claude_shtab']) {
     db.chats.setRole({ sessionId: id, role: 'lead', at: clock })
   }
   db.chats.setRole({ sessionId: 'claude_w1', role: 'worker', at: clock })
@@ -170,6 +175,53 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
     expect(sent.sessionId).toBe('claude_lead2')
     expect(sent.forwardedFrom).toBe(OLD)
     expect(sent.entry.address).toBe(NEW)
+  })
+
+  // T12 (02.12): the old Lead launched a standing Lead (the Штаб) whose plan mentions it; after
+  // `orca hq reassign --from <old> --to <new>` the plan guess took the Штаб for the successor and sent the
+  // Штаб's own letter back to it. The reassign names the successor.
+  it('reassign forwards old lead mail to successor, not to a Lead the old one launched', async () => {
+    const SHTAB = 'acme-api/lead-shtab'
+    expect(db.getSession('claude_shtab')?.address).toBe(SHTAB)
+    db.chats.link({
+      sessionId: 'claude_shtab',
+      parentSessionId: 'claude_lead',
+      via: 'launch',
+      at: clock
+    })
+    plans = [
+      plan(`Lead chat: ${NEW} (claude_lead2) · owner's go`),
+      {
+        file: 'shtab.md',
+        mtimeMs: 2,
+        text: `# LEAD · Shtab\nLead chat: ${SHTAB} (claude_shtab)\nStarted by ${OLD}\n`
+      }
+    ]
+    const sendToOld = () =>
+      threads.send(
+        { sessionId: 'claude_shtab' },
+        { address: OLD, text: 'Штаб: запись итога дублируется' }
+      )
+    // Without a reassign the plan guess decides — the 02.12 path: the held letter goes back to the Штаб.
+    await sendToOld()
+    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_shtab'])
+    delivered = []
+    db.chats.moveLead({
+      chat: 'acme-api/w-payouts-report',
+      sessionId: 'claude_w1',
+      fromLead: OLD,
+      toLead: NEW,
+      toSessionId: 'claude_lead2',
+      at: clock
+    })
+    // Held for the old Lead, then given out: to the successor, not back to the Штаб.
+    const sent = await sendToOld()
+    expect(sent.sessionId).toBe('claude_lead2')
+    expect(sent.forwardedFrom).toBe(OLD)
+    await advance(HQ_LEAD_BATCH_WINDOW_MS)
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead2'])
+    expect(delivered[0].prompt).toContain('Штаб: запись итога дублируется')
   })
 
   it('the owner typing from HQ+ to the old Lead is not redirected', async () => {
@@ -319,6 +371,7 @@ describe('createHqLeadSuccessor', () => {
       launchedBy?: (id: string) => string | null
       open?: string[]
       role?: string | null
+      reassignedTo?: (lead: readonly string[]) => { lead: string; sessionId: string }[]
     } = {}
   ) =>
     createHqLeadSuccessor({
@@ -328,7 +381,8 @@ describe('createHqLeadSuccessor', () => {
         [...sessions.values()].filter((one) => one.address === address),
       ...(extra.open ? { openTabs: () => new Set(extra.open) } : {}),
       roleOf: () => (extra.role === undefined ? 'lead' : extra.role),
-      ...(extra.launchedBy ? { launchedBy: extra.launchedBy } : {})
+      ...(extra.launchedBy ? { launchedBy: extra.launchedBy } : {}),
+      ...(extra.reassignedTo ? { reassignedTo: extra.reassignedTo } : {})
     })
   const ask = { sessionId: 'ann_lead', address: 'hq/lead-ann' }
   const named = (file: string, line: string, body = ''): HqPlanText => ({
@@ -380,5 +434,41 @@ describe('createHqLeadSuccessor', () => {
     await expect(successor(texts)(ask)).resolves.toBeNull()
     const found = await successor(texts, { open: ['bob_lead'] })(ask)
     expect(found?.sessionId).toBe('bob_lead')
+  })
+
+  it('a reassign wins over a launched Lead, follows a chain, and yields to a plan the old one still leads', async () => {
+    const texts = [
+      named('a.md', 'Lead chat: hq/lead-ann-2 (ann_lead2)'),
+      named('b.md', 'Lead chat: hq/lead-bob (bob_lead)', 'Started by hq/lead-ann')
+    ]
+    const launchedBy = (id: string) => (id === 'bob_lead' ? 'ann_lead' : null)
+    expect((await successor(texts, { launchedBy })(ask))?.sessionId).toBe('bob_lead')
+    const moves: Record<string, { lead: string; sessionId: string }> = {
+      'hq/lead-ann': { lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' }
+    }
+    const reassignedTo = (names: readonly string[]) =>
+      names.map((name) => moves[name]).filter(Boolean)
+    const found = await successor(texts, { launchedBy, reassignedTo })(ask)
+    expect(found).toMatchObject({ sessionId: 'ann_lead2', address: 'hq/lead-ann-2', plan: 'a.md' })
+    moves['ann_lead2'] = { lead: 'hq/lead-bob', sessionId: 'bob_lead' }
+    // ann_lead2 leads a.md: the chain stops there; leading nothing, it hands on to bob_lead.
+    expect((await successor(texts, { reassignedTo })(ask))?.sessionId).toBe('ann_lead2')
+    expect((await successor([texts[1]], { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
+    const stillLeads = [...texts, named('c.md', 'Lead chat: hq/lead-ann (ann_lead)')]
+    await expect(successor(stillLeads, { reassignedTo })(ask)).resolves.toBeNull()
+  })
+
+  it('a plan «(was: …)» beats an older reassign; a reassign target relaunched on its thread is found open', async () => {
+    const reassignedTo = (names: readonly string[]) =>
+      names.includes('hq/lead-ann') ? [{ lead: 'hq/lead-ann-2', sessionId: 'ann_lead2' }] : []
+    const wasBob = [named('b.md', 'Lead chat: hq/lead-bob (bob_lead) (was: hq/lead-ann)')]
+    expect((await successor(wasBob, { reassignedTo })(ask))?.sessionId).toBe('bob_lead')
+    sessions.set('ann_lead2b', S('ann_lead2b', 'hq/lead-ann-2'))
+    try {
+      const found = await successor([], { reassignedTo, open: ['ann_lead2b'] })(ask)
+      expect(found?.sessionId).toBe('ann_lead2b')
+    } finally {
+      sessions.delete('ann_lead2b')
+    }
   })
 })

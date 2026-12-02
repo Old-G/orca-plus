@@ -168,12 +168,14 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   }
   // Custom build (hq-lead-successor, R3a): what comes to a Lead whose plan names a new Lead goes there.
   const leadSuccessor = createHqLeadSuccessor({
-    plans: planTexts,
+    // Why no HQ folder → no plans (T12): `orca hq reassign` works without one, and its recorded move must still apply.
+    plans: async () => (store.getSettings().hqPath ? planTexts() : []),
     getSession: threadPulse.getSession,
     listSessionsByAddress: threadPulse.listSessionsByAddress,
     liveSessionOf: threadPulse.liveSessionOf,
     openTabs,
     roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
+    reassignedTo: (lead) => runtime.pulseChats().leadsReassignedTo(lead),
     launchedBy: (sessionId) =>
       runtime
         .pulseChats()
