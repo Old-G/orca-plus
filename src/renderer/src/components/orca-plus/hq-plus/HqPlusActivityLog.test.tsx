@@ -1,0 +1,88 @@
+// @vitest-environment happy-dom
+
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
+import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
+import { HqPlusActivityLog } from './HqPlusActivityLog'
+import { hqPlusActivityRows } from './hq-plus-activity'
+
+afterEach(cleanup)
+
+const where = { room: '_all', project: null, address: null, sessionId: null }
+const router = (id: string, at: number, title: string, over: object = {}): HqPlusLogItem =>
+  ({
+    ...where,
+    kind: 'line',
+    id,
+    at,
+    tone: 'system',
+    title,
+    journalKind: HQ_JOURNAL_KIND.routerOutcome,
+    ...over
+  }) as HqPlusLogItem
+const approve = (id: string, at: number, action: string, title: string): HqPlusLogItem =>
+  ({
+    ...where,
+    kind: 'card',
+    id,
+    at: 1,
+    type: 'approve',
+    title,
+    body: null,
+    report: null,
+    open: false,
+    done: { by: 'action', action, at },
+    entry: null,
+    inbox: null
+  }) as HqPlusLogItem
+
+const items: HqPlusLogItem[] = [
+  router('r1', 100, 'Ann: fix the invoice → Invoice chat', { project: 'Acme', sessionId: 's1' }),
+  { ...where, kind: 'line', id: 'x', at: 150, tone: 'agent', title: 'a chat finished' },
+  approve('a1', 300, 'approve', 'To Bob: ready on Friday'),
+  approve('a2', 250, 'reject', 'To Bob: skip it'),
+  router('r2', 200, 'Ann replied → Billing chat (Acme)', { project: 'Acme', sessionId: 's2' })
+]
+
+it('lists router lines and Approve sends only, newest first', () => {
+  const rows = hqPlusActivityRows(items)
+  // a rejected Approve (a2) sent nothing, so it is left out
+  expect(rows.map((row) => row.id)).toEqual(['a1', 'r2', 'r1'])
+  expect(rows.map((row) => row.mark)).toEqual(['✅', '👾', '👾'])
+})
+
+it('shows no chat target for a 🆕 line that has no session yet', () => {
+  const rows = hqPlusActivityRows([router('n1', 5, 'Ann: x → new chat', { sessionId: 'new' })])
+  expect(rows[0].sessionId).toBeNull()
+})
+
+it('keeps the newest rows when there are more than the limit', () => {
+  const many = Array.from({ length: 70 }, (_, index) => router(`m${index}`, index, `line ${index}`))
+  const rows = hqPlusActivityRows(many)
+  expect(rows).toHaveLength(60)
+  expect(rows[0].id).toBe('m69')
+})
+
+it('draws the lines, adds the project once and opens the chat on click', () => {
+  const open = vi.fn()
+  render(
+    <HqPlusActivityLog
+      items={items}
+      openChat={(sessionId) => (sessionId === 's1' ? open : null)}
+    />
+  )
+  expect(screen.getByText('Ann: fix the invoice → Invoice chat (Acme)')).toBeInTheDocument()
+  // the router already named the project in this one
+  expect(screen.getByText('Ann replied → Billing chat (Acme)')).toBeInTheDocument()
+  fireEvent.click(screen.getByText('Ann: fix the invoice → Invoice chat (Acme)'))
+  expect(open).toHaveBeenCalledTimes(1)
+  // a line whose chat is gone does not click
+  expect(screen.getByText('Ann replied → Billing chat (Acme)').closest('button')).toBeDisabled()
+})
+
+it('says there is nothing yet when no action happened', () => {
+  render(<HqPlusActivityLog items={[]} openChat={() => null} />)
+  expect(screen.getByText('nothing yet')).toBeInTheDocument()
+})
