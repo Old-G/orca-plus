@@ -87,15 +87,26 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       'to_session_id = excluded.to_session_id, at = excluded.at'
   )
   core.transaction(() => {
-    // Why: a Lead that gets chats back leads again; its earlier handover no longer holds — under any of
-    // its names (Codex 02.12: one made before it had a thread address is keyed by its session id).
-    core.db
+    // Why: a Lead that gets a chat of its handed-over team back leads again; its earlier handover no
+    // longer holds — under any of its names (Codex 02.12: one made before it had a thread address is
+    // keyed by its session id). A chat that was never its own (`--from none`, another Lead's) leaves the
+    // handover alone, or mail to it would stop at a Lead whose team still reports elsewhere.
+    const toNames =
+      '(?, ?) OR {col} IN (SELECT session_id FROM sessions WHERE address = ?) OR {col} IN ' +
+      '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
+    const returns = core.db
       .prepare(
-        'DELETE FROM lead_handovers WHERE from_lead IN (?, ?) OR from_lead IN ' +
-          '(SELECT session_id FROM sessions WHERE address = ?) OR from_lead IN ' +
-          '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
+        'SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR chat IN ' +
+          '(SELECT session_id FROM sessions WHERE address = ?)) AND (from_lead IN ' +
+          toNames.replaceAll('{col}', 'from_lead') +
+          ') LIMIT 1'
       )
-      .run(toLead, input.toSessionId, toLead, input.toSessionId)
+      .get(chat, input.sessionId, chat, toLead, input.toSessionId, toLead, input.toSessionId)
+    if (returns) {
+      core.db
+        .prepare('DELETE FROM lead_handovers WHERE from_lead IN ' + toNames.replaceAll('{col}', 'from_lead'))
+        .run(toLead, input.toSessionId, toLead, input.toSessionId)
+    }
     if (input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD) {
       core.db
         .prepare(

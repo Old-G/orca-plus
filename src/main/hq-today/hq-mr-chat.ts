@@ -38,7 +38,10 @@ const CHAT_WINDOW_MS = 30 * 24 * 60 * 60_000
  *  (a handoff's chat once), newest first; empty when none did. More than one is a guess, not the MR's chat. */
 export function hqMrChatsOfBranch(
   store: Store,
-  runtime: OrcaRuntimeService
+  runtime: OrcaRuntimeService,
+  /** Codex 02.12: with several chats, only the ones that can take a turn count — an archived older chat in
+   *  the same worktree must not make the one live chat a guess. One chat is kept as it is. */
+  canTakeTurn?: (sessionId: string) => boolean
 ): (project: string, branch: string) => Promise<string[]> {
   return async (project, branch) => {
     const hq = store.getSettings().hqPath
@@ -60,7 +63,7 @@ export function hqMrChatsOfBranch(
       return []
     }
     // Why the live end: a chat that handed its work on is closed; the new one holds the MR now.
-    return [
+    const chats = [
       ...new Set(
         // Why by worktree (Codex 02.12): a cap over all chats could hide this worktree's second chat.
         runtime
@@ -69,6 +72,7 @@ export function hqMrChatsOfBranch(
           .map((session) => runtime.pulseLiveSessionOf(session.sessionId))
       )
     ]
+    return chats.length > 1 && canTakeTurn ? chats.filter((chat) => canTakeTurn(chat)) : chats
   }
 }
 

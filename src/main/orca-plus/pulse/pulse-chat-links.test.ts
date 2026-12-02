@@ -304,6 +304,17 @@ describe('leadsReassignedTo (T12)', () => {
     expect(leads(d, ['hq/a'])).toEqual([])
   })
 
+  // Codex 02.12: X → A → B; a chat that was never in the team, given to A, leaves A's handover alone.
+  it('an unrelated chat given to the old Lead keeps its handover', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/x', 'hq/a', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 2))
+    d.chats.moveLead(move('acme/other', 'none', 'hq/a', 3, false))
+    d.chats.moveLead(move('acme/third', 'hq/c', 'hq/a', 4, false))
+    expect(leads(d, ['hq/a'])).toEqual(['hq/b'])
+    expect(leads(d, ['hq/x'])).toEqual(['hq/a'])
+  })
+
   // Why a handover outlives its chats' moves on: it says who took over from the old Lead; only giving
   // the team back to that Lead ends it.
   it('a handover ends when the old Lead gets chats back, under any of its names', () => {

@@ -8,6 +8,11 @@ import { sendAgentTurn } from '../../runtime/orchestration/turn-delivery/send-ag
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
 
+/** Custom build (Codex 02.12): whether a native chat has a live lease, so it can take a turn now. */
+export function nativeChatCanTakeTurn(sessionId: string): boolean {
+  return Boolean(getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)?.lease.runtimeFence)
+}
+
 /** `operationId` is the send's idempotency key: reuse it on a retry of the same message. */
 export async function deliverToNativeChat(
   sessionId: string,
