@@ -66,6 +66,13 @@ export function hqPlusChatTree(
     }
     return current
   }
+  const hopsOf = (sessionId: string): number => {
+    let hops = 0
+    for (let at = previous.get(sessionId); at && hops < MAX_HOPS; at = previous.get(at)) {
+      hops += 1
+    }
+    return hops
+  }
   // Why: the earliest fact wins, as it does when a link is written.
   const parentOfLine = new Map<string, string>()
   const launchedLines = new Set<string>()
@@ -91,7 +98,15 @@ export function hqPlusChatTree(
     const line = lineOf(sessionId)
     const known = nodeOfLine.get(line)
     if (known) {
-      known.earlier.push(item)
+      // Why (Codex 02.12): the line's newest chat in the chain heads it, wherever the placement puts an
+      // older one the owner reopened; the Work view's workerless cards pick the same way.
+      const knownId = sessionOf(known.head)
+      if (knownId && hopsOf(sessionId) > hopsOf(knownId)) {
+        known.earlier.unshift(known.head)
+        known.head = item
+      } else {
+        known.earlier.push(item)
+      }
       continue
     }
     const node: Node = { head: item, earlier: [], children: [] }

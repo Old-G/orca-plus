@@ -105,6 +105,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
   let closed: string[]
   let sent: { address: string; text: string }[]
   let doneRows: Set<string>
+  let onSync: () => void
   let service: HqSessionsService
 
   beforeEach(() => {
@@ -113,6 +114,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     closed = []
     sent = []
     doneRows = new Set()
+    onSync = () => {}
     db.noteSessions([
       {
         sessionId: 'claude_lead',
@@ -168,7 +170,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
       launchOf: () => ({ by: 'claude_lead', at: T0 - 5 * HOUR }),
       coldChatHandoff: () => false,
       contextTokens: async () => 10_000,
-      sync: async () => {},
+      sync: async () => onSync(),
       now: () => T0,
       log: () => {}
     } as Parameters<typeof createHqSessions>[0])
@@ -194,6 +196,62 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     live = [chat('sentdone'), chat('silent')]
     await service.sweep({ run: true })
     expect(closed).toEqual(['sentdone'])
+    expect(sent).toEqual([])
+  })
+
+  it('a sent DONE keeps the freshness check: an older turn report alone does not close the chat', async () => {
+    db.noteSessions([
+      {
+        sessionId: 'sentdone',
+        address: 'acme-api/sentdone',
+        agent: 'claude',
+        worktreeId: 'r-api::/w/api',
+        workspace: 'acme',
+        project: 'acme-api',
+        state: 'done',
+        contextPct: null,
+        parentSessionId: 'claude_lead',
+        taskRef: null,
+        at: T0 - 5 * MIN
+      }
+    ])
+    db.recordJournal([
+      journal({ sessionId: 'sentdone', at: T0 - HOUR }),
+      journal({
+        sessionId: 'sentdone',
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        source: 'chat-send',
+        address: 'acme-api/lead',
+        title: 'From acme-api/sentdone: DONE · T6 влит',
+        body: 'DONE · T6 влит',
+        needs: 'agent:acme-api/lead',
+        at: T0 - 6 * MIN
+      })
+    ])
+    live = [chat('sentdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+  })
+
+  it('a NEEDS DECISION that lands while the close is checked keeps the chat open', async () => {
+    doneRows = new Set(['rowdone'])
+    db.recordJournal([journal({ sessionId: 'rowdone' })])
+    onSync = () => {
+      onSync = () => {}
+      db.recordJournal([
+        journal({
+          sessionId: 'rowdone',
+          kind: HQ_JOURNAL_KIND.chatMessage,
+          source: 'chat-send',
+          title: 'From acme-api/rowdone: NEEDS DECISION · a or b?',
+          body: 'NEEDS DECISION · a or b?',
+          at: T0 - 4 * MIN
+        })
+      ])
+    }
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
     expect(sent).toEqual([])
   })
 
