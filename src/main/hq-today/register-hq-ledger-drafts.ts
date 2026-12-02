@@ -1,6 +1,7 @@
 // Custom build (hq-ledger-draft, plan 20.9 step 1): the ledger's card drafts wired to Orca+ — its
 // conversations and the larger model. Runs in shadow too, so the day's line can hold
 // its kinds against the scout's before the scout is switched off.
+import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
@@ -14,7 +15,7 @@ const MODEL = 'sonnet'
 export function startHqLedgerDraftWriter(store: Store, runtime: OrcaRuntimeService): () => void {
   return startHqLedgerDrafts(
     {
-      enabled: () => store.getSettings().hqLedger !== 'off' && !!store.getSettings().hqPath,
+      enabled: () => hqLedgerReads(store.getSettings()) && !!store.getSettings().hqPath,
       cards: (since) => runtime.pulseListLedgerCards(since),
       draftOf: (id) => runtime.pulseAttribution().drafts.of(id),
       madeSince: (since) => runtime.pulseAttribution().drafts.madeSince(since),
