@@ -1600,6 +1600,7 @@ export function HqPlusScreen(): React.JSX.Element {
   )
   // Custom build (hq-plus-work-view, owner 06.11): the Work view — the same tree as «By work», on the
   // whole screen, every chat in it.
+  const runOrder = useRef<string[]>([])
   const workModel = useMemo(() => {
     if (layout !== 'work' && layout !== 'board' && layout !== 'metro') {
       return null
@@ -1610,8 +1611,11 @@ export function HqPlusScreen(): React.JSX.Element {
       sessions: (data.sessions?.sessions ?? []).filter(
         (session) => !room || session.workspace === room
       ),
-      since: dayStart
+      since: dayStart,
+      chats: roomChats,
+      order: runOrder.current
     })
+    runOrder.current = view.runs.map((run) => run.key)
     // T5f: the board also lists the chats no lead's block holds.
     if (layout !== 'board') {
       return view
