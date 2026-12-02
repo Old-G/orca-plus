@@ -71,6 +71,10 @@ export type HqSlackWaitingDeps = {
   /** Custom build (hq-one-card): closed waitings that took an answer lately; what they took stays
    *  theirs, so a question still open does not take the same message after them. */
   listTaken?: () => PulseWaiting[]
+  /** Custom build (hq-feed-mechanical): no model reads the answers — every new message in the
+   *  question's place counts, a shared one goes to the last question asked, a DM is watched only for a
+   *  question asked there, and once the owner wrote after the answer it took, the talk is his. */
+  mechanical?: () => boolean
 }
 
 type Watch = {
@@ -127,7 +131,12 @@ async function watchesFor(
     if (now - waiting.createdAt <= HQ_SLACK_DM_WATCH_MS) {
       if (thread && isDm(thread.channel)) {
         dm = { channel: thread.channel, from: personSlackId }
-      } else if (!waiting.sourceRef && personSlackId && personSlackId !== api.owner) {
+      } else if (
+        !waiting.sourceRef &&
+        !deps.mechanical?.() &&
+        personSlackId &&
+        personSlackId !== api.owner
+      ) {
         const channel = await api.dmChannel(personSlackId)
         dm = channel ? { channel, from: personSlackId } : null
       }
@@ -150,10 +159,45 @@ function answers(messages: readonly SlackReadMessage[], owner: string): SlackRea
   )
 }
 
+/** The owner's own messages' ts — not a bot's, not empty. */
+function ownerTs(messages: readonly SlackReadMessage[], owner: string): string[] {
+  return messages.filter((message) => !message.bot && message.user === owner).map((m) => m.ts)
+}
+
+/** Custom build (hq-feed-mechanical): the owner's first message after the answer a waiting took — from
+ *  there on the talk is his, and nothing more is forwarded. Remembered, since a later read may start
+ *  after it. Null while he has not written. */
+function ownerCutOf(
+  waiting: PulseWaiting,
+  ownerInPlace: readonly string[],
+  ownerCut: Map<string, string>,
+  firstAnswer: string | null
+): string | null {
+  const known = ownerCut.get(waiting.id)
+  if (known) {
+    return known
+  }
+  // Why the first answer read now too: the person, the owner and the person again can all land
+  // between two reads, before the waiting took anything.
+  const took = waiting.replyTs ?? firstAnswer
+  if (!took || waiting.replyAuthorId === HQ_GITLAB_AUTHOR_ID) {
+    return null
+  }
+  const first = ownerInPlace
+    .filter((ts) => newer(ts, took))
+    .sort((a, b) => Number(a) - Number(b))[0]
+  if (first) {
+    ownerCut.set(waiting.id, first)
+  }
+  return first ?? null
+}
+
 /** Records each Slack waiting's new answer once the person pauses; returns how many were new. */
 export async function pollHqSlackWaitingReplies(
   deps: HqSlackWaitingDeps,
-  handled = new Map<string, string>()
+  handled = new Map<string, string>(),
+  /** Custom build (hq-feed-mechanical): per waiting, the owner's first word after its answer. */
+  ownerCut = new Map<string, string>()
 ): Promise<number> {
   const recorded = await deps.read(async (api) => {
     const watches = await watchesFor(deps, api, handled)
@@ -166,10 +210,12 @@ export async function pollHqSlackWaitingReplies(
       }
     }
     const dmMessages = new Map<string, SlackReadMessage[]>()
+    const ownerSaid = new Map<string, string[]>()
     for (const [channel, oldest] of dmOldest) {
       try {
         const top = await api.history(channel, tsBefore(oldest, HQ_SLACK_DM_THREAD_LOOKBACK_MS))
         const found = answers(top, api.owner)
+        const own = ownerTs(top, api.owner)
         for (const parent of top) {
           if (
             parent.threadTs === parent.ts &&
@@ -178,9 +224,11 @@ export async function pollHqSlackWaitingReplies(
           ) {
             const replies = await api.replies(channel, parent.ts, oldest)
             found.push(...answers(replies, api.owner).filter((reply) => reply.ts !== parent.ts))
+            own.push(...ownerTs(replies, api.owner))
           }
         }
         dmMessages.set(channel, found)
+        ownerSaid.set(channel, own)
       } catch (error) {
         if (isTokenFailure(error)) {
           throw error
@@ -195,7 +243,10 @@ export async function pollHqSlackWaitingReplies(
     const gathered: Gathered[] = []
     for (const watch of watches) {
       try {
-        const found = await gather(deps, api, watch, dmMessages, taken, questionThreads)
+        const found = await gather(deps, api, watch, dmMessages, taken, questionThreads, {
+          ownerSaid,
+          ownerCut
+        })
         if (found) {
           gathered.push(found)
         }
@@ -311,13 +362,18 @@ async function gather(
   watch: Watch,
   dmMessages: Map<string, SlackReadMessage[]>,
   taken: readonly TakenRange[] = [],
-  questionThreads: ReadonlySet<string> = new Set()
+  questionThreads: ReadonlySet<string> = new Set(),
+  ownerTalk: { ownerSaid: Map<string, string[]>; ownerCut: Map<string, string> } = {
+    ownerSaid: new Map(),
+    ownerCut: new Map()
+  }
 ): Promise<Gathered | null> {
   const { waiting, after, thread, dm } = watch
   const found = new Map<string, SlackReadMessage>()
   const channelOf = new Map<string, string>()
   const inThread = new Set<string>()
   let asked: string | null = null
+  const ownerInPlace: string[] = []
   if (thread) {
     let replies: SlackReadMessage[] = []
     try {
@@ -337,6 +393,7 @@ async function gather(
       .filter((message) => message.user === api.owner && !newer(message.ts, after))
       .sort((a, b) => Number(b.ts) - Number(a.ts))[0]
     asked = ownerBefore ? plainSlackText(ownerBefore.text) || null : null
+    ownerInPlace.push(...ownerTs(replies, api.owner))
     for (const message of answers(replies, api.owner)) {
       if (
         message.ts !== thread.threadTs &&
@@ -362,7 +419,17 @@ async function gather(
       channelOf.set(message.ts, dm.channel)
     }
   }
-  const messages = [...found.values()].sort((a, b) => Number(a.ts) - Number(b.ts))
+  if (dm) {
+    ownerInPlace.push(...(ownerTalk.ownerSaid.get(dm.channel) ?? []))
+  }
+  const firstAnswer =
+    [...found.keys()].sort((a, b) => Number(a) - Number(b))[0] ?? null
+  const cut = deps.mechanical?.()
+    ? ownerCutOf(waiting, ownerInPlace, ownerTalk.ownerCut, firstAnswer)
+    : null
+  const messages = [...found.values()]
+    .filter((message) => cut === null || !newer(message.ts, cut))
+    .sort((a, b) => Number(a.ts) - Number(b.ts))
   const last = messages.at(-1)
   if (!last || Number(last.ts) * 1000 > deps.now() - HQ_SLACK_REPLY_QUIET_MS) {
     return null
@@ -477,6 +544,7 @@ async function judgeGroup(
     const dmNewest = fromDm.at(-1)
     if (
       dmNewest &&
+      !deps.mechanical?.() &&
       !(await deps.isAnswer(waiting.title, await describe(fromDm)).catch(() => true))
     ) {
       handled.set(waiting.id, dmNewest.ts)
@@ -514,6 +582,10 @@ async function pickWinner(
   })
   if (owner) {
     return owner
+  }
+  // Custom build (hq-feed-mechanical): no model — the last question asked takes what they share.
+  if (deps.mechanical?.()) {
+    return ordered.at(-1) ?? null
   }
   const index = deps.pickAnswer
     ? await deps
@@ -560,10 +632,11 @@ async function record(
 
 export function startHqSlackWaitingReplies(deps: HqSlackWaitingDeps): () => void {
   const handled = new Map<string, string>()
+  const ownerCut = new Map<string, string>()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('Slack waiting replies')) {
-        await pollHqSlackWaitingReplies(deps, handled)
+        await pollHqSlackWaitingReplies(deps, handled, ownerCut)
       }
     },
     (error) => console.warn('[hq-slack-waiting] poll failed:', error),

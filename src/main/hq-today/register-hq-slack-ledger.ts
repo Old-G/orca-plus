@@ -1,5 +1,6 @@
 // Custom build (hq-request-ledger): the Slack API reader of the request ledger, wired to Orca+ — the
 // owner's token, the people Orca+ knows, HQ's project list and the small model.
+import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HQ_SLACK_SCOUT_DIR } from '../../shared/hq-slack-scout'
@@ -154,7 +155,7 @@ export function registerHqSlackLedger(
   })
   const reader = startHqSlackLedgerReader(
     {
-      enabled: () => store.getSettings().hqLedger !== 'off',
+      enabled: () => hqLedgerReads(store.getSettings()),
       read: async (run) => {
         // Why: the cutover follows this reader's own reads of Slack, not the token status other
         // readers share (hq-ledger-cutover).
