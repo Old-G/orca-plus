@@ -31,6 +31,9 @@ export type HqClickUpWaitingDeps = {
   /** Custom build (hq-ledger-answers): the comments that answer a waiting since it was asked, for
    *  the ledger's answers in shadow. */
   observe?: (waitingId: string, answers: readonly ClickUpComment[], taskId: string) => void
+  /** Codex 02.12 (as Slack's): in the mechanical feed every answer goes straight to its chat, so once the
+   *  owner writes in the question's place the talk is his; in Full mode each answer is a card he reads. */
+  mechanical?: () => boolean
   /** Codex 02.12: closed waitings that took an answer lately; the comment each took stays its own. */
   listTaken?: () => PulseWaiting[]
 }
@@ -191,9 +194,14 @@ export async function pollHqClickUpWaitingReplies(
         waiting.replyTs && tookId && inPlace.has(tookId)
           ? Math.round(Number(waiting.replyTs) * 1000)
           : null
-      const cut = ownerCutOf(
+      // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
+      // the mechanical feed, when newer answers have moved the waiting's reply past it.
+      const takeover = ownerCutOf(
         waiting.id,
-        tookAt ?? mine.find((comment) => inPlace.has(comment.id))?.createdAt ?? null,
+        // Why a body: an attachment-only comment is no answer the waiting could take.
+        tookAt ??
+          mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
+          null,
         place.flatMap((comment) =>
           comment.author?.id === viewer.id && comment.id !== ref.commentId
             ? [comment.createdAt ?? 0]
@@ -201,8 +209,11 @@ export async function pollHqClickUpWaitingReplies(
         ),
         ownerCut
       )
+      const cut = deps.mechanical?.() ? takeover : null
       const answer = mine.findLast(
         (comment) =>
+          // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
+          comment.body.trim() !== '' &&
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )

@@ -3,6 +3,7 @@
 // the router's own words («Ann: … → chat (project)» and its outcome) are shown as they were written.
 import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
+import { createMarkdownFenceTracker } from '../../../../../shared/markdown/markdown-fence-scanner'
 import { markdownPlainLine } from '../../../../../shared/markdown/markdown-plain-line'
 import { splitOutgoingApprovalBody } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 
@@ -26,7 +27,16 @@ const MESSAGE_LINE_MIN = 8
 function sentText(item: Extract<HqPlusLogItem, { kind: 'card' }>): string | null {
   const text = item.entry?.body ?? (item.body ? splitOutgoingApprovalBody(item.body).text : '')
   // Why: the chat draws Markdown; its textContent has no marks, link syntax or code ticks.
-  const lines = (text ?? '').split('\n').map((line) => markdownPlainLine(line))
+  // Why no fences: a «```ts» opener is not drawn; the code under it is, and «```x```» is inline code.
+  const fences = createMarkdownFenceTracker()
+  const lines = (text ?? '')
+    .split('\n')
+    .filter((line) => {
+      // Why the state: «~~~x» inside a ``` block is code the chat draws, not a delimiter.
+      const inside = fences.insideFence
+      return !fences.consume(line) || fences.insideFence === inside
+    })
+    .map((line) => markdownPlainLine(line))
   return lines.find((line) => line.length >= MESSAGE_LINE_MIN) ?? (clean(text ?? '') || null)
 }
 

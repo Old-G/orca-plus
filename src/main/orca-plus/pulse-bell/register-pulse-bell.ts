@@ -2,7 +2,7 @@
 // (handoff offers, agents waiting on the user). The bell is the pulse database's first reader
 // that everyone sees, so from here on it creates the file.
 /* eslint-disable max-lines -- Why: the bell wires every producer main owns; split the producers out when it next grows */
-import { hqCardReadersRun, hqLedgerReads } from '../../../shared/hq-feed-mode'
+import { hqCardReadersRun, hqFeedMechanical, hqLedgerReads } from '../../../shared/hq-feed-mode'
 import { closeHqEarlierRequests } from './close-hq-earlier-requests'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../../persistence/loading-store/store'
@@ -369,6 +369,7 @@ export function registerPulseBell(
     // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
     recordReply: hqForwardingRecordReply(store, runtime),
     observe: slackLedger.seenClickUp,
+    mechanical: () => hqFeedMechanical(store.getSettings()),
     // Why three days (as Slack's): a closed question keeps the comment it took while it is fresh.
     listTaken: () =>
       runtime
