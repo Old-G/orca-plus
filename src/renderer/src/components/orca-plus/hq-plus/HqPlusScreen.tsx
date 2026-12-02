@@ -265,6 +265,11 @@ export function HqPlusScreen(): React.JSX.Element {
   // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
   const [chatFolded, setChatFolded] = useState(view.chatFolded)
   const [take, setTake] = useState<PulseInboxItem | null>(null)
+  // Why a ref (Codex 03.12): a Take send finishing late checks the panel open now, not at its start.
+  const takeNow = useRef(take)
+  useEffect(() => {
+    takeNow.current = take
+  }, [take])
   // Custom build (hq-router T4): «👾 Router» open on the right, from its pinned row in the tree.
   const [routerOpen, setRouterOpen] = useState(false)
   // Custom build (hq-plus-map): the Map layout's panel shows the picked card rather than a tab.
@@ -900,14 +905,29 @@ export function HqPlusScreen(): React.JSX.Element {
     },
     []
   )
-  const openChat = (sessionId: string | null, draft?: string | null): (() => void) | null => {
+  const openChat = (
+    sessionId: string | null,
+    draft?: string | null,
+    { afterTake = false }: { afterTake?: boolean } = {}
+  ): (() => void) | null => {
     const listed = hqPlusChatOfSession(chatItems, sessionId)
+    const behind = tab === 'session' && chatKey === listed?.key && !chatFolded
+    // Why (Codex 03.12): a Take sent to the chat behind its panel only lights it up — a pick here would
+    // cancel a newer restore or fallback the owner started meanwhile.
+    if (listed && afterTake && behind) {
+      return flashChat
+    }
     if (listed) {
       // Why: a chat already open on the right stays where it is — leaving HQ+ for its project
-      // only lost the owner's place (25.10); the panel lights up so he sees where it is.
-      return tab === 'session' && chatKey === listed.key && !chatFolded
-        ? flashChat
-        : () => showChat(listed.key)
+      // only lost the owner's place (25.10); the panel lights up so he sees where it is. Why through
+      // showChat (Codex 02.12): a Take or Router panel over it goes, and a fallback on its way ends.
+      const shown = behind && !take && !routerOpen
+      return () => {
+        showChat(listed.key)
+        if (shown) {
+          flashChat()
+        }
+      }
     }
     const live = liveOf(sessionId)
     if (!live?.worktreeId) {
@@ -1471,11 +1491,15 @@ export function HqPlusScreen(): React.JSX.Element {
               item={take}
               onCancel={() => setTake(null)}
               onDone={(sessionId) => {
-                setTake(null)
                 data.reload()
+                // Why (Codex 03.12): a send that ends after the owner left this panel leaves him there.
+                if (takeNow.current?.id !== take.id) {
+                  return
+                }
+                setTake(null)
                 // Why: from the router the owner goes on to its next card, not into the chat.
                 if (!routerOpen) {
-                  openChat(sessionId)?.()
+                  openChat(sessionId, null, { afterTake: true })?.()
                 }
               }}
             />
