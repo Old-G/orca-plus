@@ -41,6 +41,7 @@ export function HqPlusFold({
   count,
   locked = false,
   bodyClass,
+  keepMounted = false,
   children
 }: {
   id: HqPlusFoldId
@@ -48,6 +49,8 @@ export function HqPlusFold({
   count?: number
   locked?: boolean
   bodyClass?: string
+  /** Folded, the body is hidden, not removed: an unsent edit inside it survives the fold. */
+  keepMounted?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const [stored, setStored] = useState(() => readHqPlusFold(id))
@@ -79,8 +82,10 @@ export function HqPlusFold({
         <span className="hqb-fold-t">{title}</span>
         {count !== undefined && count > 0 ? <span className="hqpc-n">{count}</span> : null}
       </button>
-      {open ? (
-        <div className={bodyClass ? `hqb-fold-b ${bodyClass}` : 'hqb-fold-b'}>{children}</div>
+      {open || keepMounted ? (
+        <div className={bodyClass ? `hqb-fold-b ${bodyClass}` : 'hqb-fold-b'} hidden={!open}>
+          {children}
+        </div>
       ) : null}
     </section>
   )
@@ -131,7 +136,7 @@ export function HqPlusBoardColumn({
         {activity}
       </HqPlusFold>
       {counts.approve > 0 ? (
-        <HqPlusFold id="approve" title="Approve" count={counts.approve}>
+        <HqPlusFold id="approve" title="Approve" count={counts.approve} keepMounted>
           <DockList feed={dockFeed} part="approve" ctx={ctx} />
         </HqPlusFold>
       ) : null}

@@ -265,6 +265,9 @@
   flex: 1 1 auto;
   min-height: 0;
 }
+.hqb-fold-b[hidden] {
+  display: none;
+}
 .hqb-fold-b > .hqp-log,
 .hqb-fold-b > .hqb-activity-list {
   flex: 1 1 auto;
