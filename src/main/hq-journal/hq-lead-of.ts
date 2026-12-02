@@ -120,7 +120,12 @@ export type HqLeadSuccessorDeps = HqLeadOfDeps & {
   launchedBy?: (sessionId: string) => string | null
   /** The chat's role; only a Lead or sub-Lead is handed over, so a plain launcher is never redirected. */
   roleOf?: (sessionId: string) => string | null
+  /** Custom build (T12): the Lead `orca hq reassign` last moved this Lead's chats to (by any of its
+   *  names: thread address, session ids); null when none did. */
+  reassignedTo?: (lead: readonly string[]) => { lead: string; sessionId: string } | null
 }
+
+const MAX_REASSIGN_HOPS = 8
 
 /** A chat that once led a plan: its session (the one a message named) and its thread. */
 export type HqLeadSuccessorAsk = { sessionId: string; address: string | null }
@@ -143,15 +148,21 @@ export function createHqLeadSuccessor(
     const self = new Set([ask.sessionId, deps.liveSessionOf?.(ask.sessionId) ?? ask.sessionId])
     const plans = await deps.plans()
     const open = deps.openTabs?.() ?? null
+    const refs = plans.map((plan) => ({ plan, ref: hqPlanLeadRefs(plan.file, plan.text)[0] }))
+    // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
+    if (refs.some(({ ref }) => ref?.current.some((word) => tokens.includes(word)))) {
+      return null
+    }
+    // Custom build (T12, 02.12): `orca hq reassign --from <old> --to <new>` says who took over; it wins
+    // over the guess below, which took a Lead the old one launched (the Штаб) for its successor.
+    const reassigned = hqReassignedLead(deps, ask, self, refs, open)
+    if (reassigned) {
+      return reassigned
+    }
     const found: HqLeadResult[] = []
-    for (const plan of plans) {
-      const ref = hqPlanLeadRefs(plan.file, plan.text)[0]
+    for (const { plan, ref } of refs) {
       if (!ref) {
         continue
-      }
-      if (ref.current.some((word) => tokens.includes(word))) {
-        // Why: a chat a plan names as its Lead now still leads; its messages stay with it.
-        return null
       }
       const lead = resolvePlanLead(deps, plan, ref.current, open)
       if (!lead || self.has(lead.sessionId)) {
@@ -172,6 +183,58 @@ export function createHqLeadSuccessor(
     }
     const open1 = found.filter((lead) => lead.open === true)
     return open1.length === 1 ? open1[0] : null
+  }
+}
+
+/** Custom build (T12): the end of the old Lead's reassign chain (old → new → newer…), live after handoffs. */
+function hqReassignedLead(
+  deps: HqLeadSuccessorDeps,
+  ask: HqLeadSuccessorAsk,
+  self: ReadonlySet<string>,
+  refs: readonly { plan: HqPlanText; ref: ReturnType<typeof hqPlanLeadRefs>[number] | undefined }[],
+  open: ReadonlySet<string> | null
+): HqLeadResult | null {
+  if (!deps.reassignedTo) {
+    return null
+  }
+  const namesOf = (sessionId: string, address: string | null): string[] => [
+    ...new Set([
+      ...(address ? [address] : []),
+      sessionId,
+      ...(address ? deps.listSessionsByAddress(address).map((s) => s.sessionId) : [])
+    ])
+  ]
+  let names = namesOf(ask.sessionId, ask.address)
+  let found: { sessionId: string; address: string | null } | null = null
+  const seen = new Set(names)
+  for (let hop = 0; hop < MAX_REASSIGN_HOPS; hop += 1) {
+    const next = deps.reassignedTo(names)
+    if (!next || seen.has(next.lead)) {
+      break
+    }
+    const address = next.lead.includes('/') ? next.lead : null
+    const onThread = address ? deps.listSessionsByAddress(address)[0]?.sessionId : undefined
+    const start = next.sessionId || onThread || next.lead
+    const sessionId = deps.liveSessionOf?.(start) ?? start
+    found = { sessionId, address: deps.getSession(sessionId)?.address ?? address }
+    names = namesOf(sessionId, found.address)
+    for (const name of names) {
+      seen.add(name)
+    }
+  }
+  if (!found || self.has(found.sessionId)) {
+    return null
+  }
+  const lead = found
+  const tokens = [lead.address, lead.sessionId, lead.sessionId.slice(0, SHORT_ID)].filter(
+    (token): token is string => Boolean(token)
+  )
+  const plan = refs.find(({ ref }) => ref?.current.some((word) => tokens.includes(word)))?.plan
+  return {
+    plan: plan?.file ?? '',
+    address: lead.address,
+    sessionId: lead.sessionId,
+    open: open ? open.has(lead.sessionId) : null
   }
 }
 

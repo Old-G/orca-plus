@@ -130,3 +130,28 @@ export function leadMoveOf(core: PulseCore, chat: string, lead: string): string 
   }
   return rows.some((row) => String(row.from_lead) === lead) ? now : null
 }
+
+/** Custom build (T12, 02.12): the Lead `orca hq reassign` last moved chats of `leads` to — one Lead,
+ *  named by its thread address and every session id on it, since a row names it by either. Null when no
+ *  reassign moved a chat from it, or the newest one moved it to no Lead. */
+export function leadReassignedTo(
+  core: PulseCore,
+  leads: readonly string[]
+): { lead: string; sessionId: string } | null {
+  const names = [...new Set(leads.filter(Boolean))]
+  if (names.length === 0) {
+    return null
+  }
+  const row = core.db
+    .prepare(
+      `SELECT to_lead, to_session_id FROM chat_lead_moves WHERE from_lead IN (${names
+        .map(() => '?')
+        .join(', ')}) ORDER BY at DESC LIMIT 1`
+    )
+    .get(...names)
+  const lead = row ? String(row.to_lead) : null
+  if (!lead || lead === HQ_REASSIGN_NO_LEAD) {
+    return null
+  }
+  return { lead, sessionId: String(row?.to_session_id ?? '') }
+}
