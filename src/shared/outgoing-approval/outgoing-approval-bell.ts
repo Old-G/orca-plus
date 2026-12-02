@@ -146,7 +146,10 @@ export function outgoingSlackPlace(
 
 /** Custom build (approve-slack-place): the place once the owner moved a top-level message into a
  *  thread on the card — the stored line still says `Channel #x`. */
-export function outgoingPlaceInPickedThread(place: string | null, threadPicked: boolean): string | null {
+export function outgoingPlaceInPickedThread(
+  place: string | null,
+  threadPicked: boolean
+): string | null {
   return place && threadPicked
     ? place.replace(`${PLACE_MARK}Channel `, `${PLACE_MARK}Thread in `)
     : place

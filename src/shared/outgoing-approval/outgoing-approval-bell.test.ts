@@ -114,13 +114,15 @@ describe('outgoingSlackPlace (approve-slack-place)', () => {
 
   it('says the place is unknown when Slack could not name the id, never guesses', () => {
     const draft = slackDraft({ channel_id: 'C0AAAAAAAAA', message: 'x' })
-    expect(outgoingSlackPlace(draft)).toBe('📍 Unknown place: C0AAAAAAAAA — Slack could not name it')
+    expect(outgoingSlackPlace(draft)).toBe(
+      '📍 Unknown place: C0AAAAAAAAA — Slack could not name it'
+    )
     expect(
       outgoingSlackPlace(dm({ channel_id: 'D0CCCCCCCCC' }), { targetName: 'a direct message' })
     ).toBe('📍 Unknown place: U0BBBBBBBBB — Slack could not name it')
   })
 
-  it('reads the scout\'s names too: `DM Name` and a bare channel name', () => {
+  it("reads the scout's names too: `DM Name` and a bare channel name", () => {
     expect(outgoingSlackPlace(dm({ message: 'x' }), { targetName: 'DM Лиза' })).toBe('📍 DM: Лиза')
     expect(
       outgoingSlackPlace(slackDraft({ thread_ts: '1.2', message: 'x' }), {

@@ -36,9 +36,7 @@ function InboxCard({
   // Custom build (approve-slack-place): where a held Slack message lands gets its own line, so the
   // three-line preview keeps the message.
   const parsed = isApproval ? splitOutgoingApprovalBody(item.body) : null
-  const preview = parsed?.place
-    ? [parsed.head, parsed.text].filter(Boolean).join('\n')
-    : item.body
+  const preview = parsed?.place ? [parsed.head, parsed.text].filter(Boolean).join('\n') : item.body
   const press = async (actionId: string, label: string): Promise<void> => {
     setBusy(true)
     setError(null)
@@ -67,11 +65,7 @@ function InboxCard({
         </Text>
         <Text style={hqStyles.meta}>{hqAgo(item.createdAt, now)}</Text>
       </View>
-      {parsed?.place ? (
-        <Text style={hqStyles.label} numberOfLines={2}>
-          {parsed.place}
-        </Text>
-      ) : null}
+      {parsed?.place ? <Text style={hqStyles.label}>{parsed.place}</Text> : null}
       {preview ? (
         <Text style={hqStyles.meta} numberOfLines={3}>
           {preview}
