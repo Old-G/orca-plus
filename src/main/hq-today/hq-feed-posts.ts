@@ -2,6 +2,7 @@
 // rewritten by one short Claude run (no tools) into short Russian posts the owner can skim.
 import type { HqFeedItem } from '../../shared/hq-feed'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+import { hqMechanicalFeedPost } from './hq-limits-lean'
 
 export const HQ_FEED_POST_MAX = 200
 const BATCH = 40
@@ -14,6 +15,8 @@ export type HqFeedPostsDeps = {
   pending: (limit: number) => HqFeedItem[]
   save: (posts: ReadonlyMap<string, string>) => void
   generate: (prompt: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
+  /** Custom build (hq-limits-lean): true = a model writes the posts (a setting); false = the first line of the text. */
+  byModel: () => boolean
 }
 
 export function hqFeedPostsPrompt(items: readonly HqFeedItem[]): string {
@@ -75,6 +78,10 @@ export async function writeHqFeedPosts(deps: HqFeedPostsDeps): Promise<number | 
   if (items.length === 0) {
     return 0
   }
+  if (!deps.byModel()) {
+    deps.save(new Map(items.map((item) => [item.id, hqMechanicalFeedPost(item, HQ_FEED_POST_MAX)])))
+    return items.length
+  }
   const result = await deps.generate(hqFeedPostsPrompt(items))
   const posts = result.ok ? parseHqFeedPosts(result.text, items) : null
   if (!posts) {
@@ -89,7 +96,11 @@ export function startHqFeedPosts(deps: HqFeedPostsDeps & { now: () => number }):
   let running = false
   let pausedUntil = 0
   const tick = async (): Promise<void> => {
-    if (running || deps.now() < pausedUntil || !claudeBackgroundAllows('feed posts')) {
+    if (
+      running ||
+      (deps.byModel() && deps.now() < pausedUntil) ||
+      (deps.byModel() && !claudeBackgroundAllows('feed posts'))
+    ) {
       return
     }
     running = true
