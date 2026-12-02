@@ -4,7 +4,10 @@ import {
   outgoingApprovalBellItem,
   outgoingApprovalHead,
   outgoingApprovalHeadChannel,
-  outgoingApprovalHeadProject
+  outgoingApprovalHeadProject,
+  outgoingPlaceInPickedThread,
+  outgoingSlackPlace,
+  splitOutgoingApprovalBody
 } from './outgoing-approval-bell'
 
 function slackDraft(toolInput: Record<string, unknown>): PulseDraft {
@@ -64,7 +67,96 @@ describe('outgoingApprovalBellItem', () => {
     const item = outgoingApprovalBellItem(slackDraft({ channel_id: 'C1', message: 'x' }), {
       targetName: '#general'
     })
-    expect(item.body).toBe('Slack · send message → #general · from acme-hub\nЛиза, разобрался.')
+    expect(item.body).toBe(
+      '📍 Channel #general\nSlack · send message → #general · from acme-hub\nЛиза, разобрался.'
+    )
+  })
+
+  it('opens a thread reply with the place, and the card reads place, head and text apart', () => {
+    const item = outgoingApprovalBellItem(
+      slackDraft({ channel_id: 'C0AAAAAAAAA', thread_ts: '1.2', message: 'x' }),
+      { targetName: '#it-hub', threadAuthor: 'Bob Stone' }
+    )
+    expect(splitOutgoingApprovalBody(item.body ?? null)).toEqual({
+      place: '📍 Thread in #it-hub: Bob Stone',
+      head: 'Slack · send message → #it-hub · in a thread · from acme-hub',
+      text: 'Лиза, разобрался.'
+    })
+  })
+})
+
+describe('outgoingSlackPlace (approve-slack-place)', () => {
+  const dm = (input: Record<string, unknown>): PulseDraft => ({
+    ...slackDraft(input),
+    target: 'U0BBBBBBBBB'
+  })
+
+  it('names a direct message by the person Slack resolved from the id', () => {
+    expect(
+      outgoingSlackPlace(dm({ channel_id: 'U0BBBBBBBBB', message: 'x' }), {
+        targetName: 'DM with Bob Stone'
+      })
+    ).toBe('📍 DM: Bob Stone')
+    expect(
+      outgoingSlackPlace(dm({ channel_id: 'U0BBBBBBBBB', thread_ts: '1.2', message: 'x' }), {
+        targetName: 'DM with Bob Stone'
+      })
+    ).toBe('📍 DM: Bob Stone, in a thread')
+  })
+
+  it('names a thread by its channel and whose thread it is', () => {
+    const draft = slackDraft({ channel_id: 'C0AAAAAAAAA', thread_ts: '1.2', message: 'x' })
+    expect(outgoingSlackPlace(draft, { targetName: '#it-hub', threadAuthor: 'Ann Lee' })).toBe(
+      '📍 Thread in #it-hub: Ann Lee'
+    )
+    expect(outgoingSlackPlace(draft, { targetName: '#it-hub' })).toBe('📍 Thread in #it-hub')
+  })
+
+  it('says the place is unknown when Slack could not name the id, never guesses', () => {
+    const draft = slackDraft({ channel_id: 'C0AAAAAAAAA', message: 'x' })
+    expect(outgoingSlackPlace(draft)).toBe(
+      '📍 Unknown place: C0AAAAAAAAA — Slack could not name it'
+    )
+    expect(
+      outgoingSlackPlace(dm({ channel_id: 'D0CCCCCCCCC' }), { targetName: 'a direct message' })
+    ).toBe('📍 Unknown place: U0BBBBBBBBB — Slack could not name it')
+  })
+
+  it("reads the scout's names too: `DM Name` and a bare channel name", () => {
+    expect(outgoingSlackPlace(dm({ message: 'x' }), { targetName: 'DM Лиза' })).toBe('📍 DM: Лиза')
+    expect(
+      outgoingSlackPlace(slackDraft({ thread_ts: '1.2', message: 'x' }), {
+        targetName: 'acme-bugs',
+        threadAuthor: 'Ann Lee'
+      })
+    ).toBe('📍 Thread in #acme-bugs: Ann Lee')
+  })
+
+  it('turns a channel post into a thread when the owner picks a thread on the card', () => {
+    expect(outgoingPlaceInPickedThread('📍 Channel #it-hub', true)).toBe('📍 Thread in #it-hub')
+    expect(outgoingPlaceInPickedThread('📍 Channel #it-hub', false)).toBe('📍 Channel #it-hub')
+    expect(outgoingPlaceInPickedThread('📍 DM: Ann', true)).toBe('📍 DM: Ann')
+  })
+
+  it('never takes a head that starts like a place for one — only the mark makes a place line', () => {
+    expect(splitOutgoingApprovalBody('Channel Manager · post → x\nline one\nline two')).toEqual({
+      place: null,
+      head: 'Channel Manager · post → x',
+      text: 'line one\nline two'
+    })
+  })
+
+  it('has no place for a card that is not a Slack call, and an old card parses as before', () => {
+    const clickUp: PulseDraft = {
+      ...slackDraft({}),
+      call: { ...slackDraft({}).call!, service: 'ClickUp', operation: 'comment' }
+    }
+    expect(outgoingSlackPlace(clickUp, { targetName: '#x' })).toBeNull()
+    expect(splitOutgoingApprovalBody('Slack · send message → #it · from acme\nhi\nthere')).toEqual({
+      place: null,
+      head: 'Slack · send message → #it · from acme',
+      text: 'hi\nthere'
+    })
   })
 })
 
