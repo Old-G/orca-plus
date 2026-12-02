@@ -34,11 +34,12 @@ export async function hqMrChatFor(
 /** Why a month: an MR under review can sit a few weeks; its chat is still the one that knows it. */
 const CHAT_WINDOW_MS = 30 * 24 * 60 * 60_000
 
-/** The chat for an MR's branch in an HQ project; null when no Orca chat worked there. */
-export function hqMrChatOfBranch(
+/** Custom build (Codex 02.12): every chat that worked on an MR's branch in an HQ project, by its live end
+ *  (a handoff's chat once), newest first; empty when none did. More than one is a guess, not the MR's chat. */
+export function hqMrChatsOfBranch(
   store: Store,
   runtime: OrcaRuntimeService
-): (project: string, branch: string) => Promise<string | null> {
+): (project: string, branch: string) => Promise<string[]> {
   return async (project, branch) => {
     const hq = store.getSettings().hqPath
     const page = hq
@@ -46,7 +47,7 @@ export function hqMrChatOfBranch(
       : undefined
     const repo = page ? store.getRepo(page.repoId) : undefined
     if (!repo) {
-      return null
+      return []
     }
     // Why the runtime's listing: an SSH repo's path lives on its host; desktop Git cannot list it.
     const { worktrees } = await runtime
@@ -56,13 +57,26 @@ export function hqMrChatOfBranch(
       (worktree) => worktree.repoId === repo.id && branchSelectorMatches(worktree.branch, branch)
     )?.id
     if (!worktreeId) {
-      return null
+      return []
     }
-    const chat = runtime
-      .pulseListRecentSessions(Date.now() - CHAT_WINDOW_MS)
-      .filter((session) => session.worktreeId === worktreeId)
-      .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)[0]
     // Why the live end: a chat that handed its work on is closed; the new one holds the MR now.
-    return chat ? runtime.pulseLiveSessionOf(chat.sessionId) : null
+    return [
+      ...new Set(
+        // Why by worktree (Codex 02.12): a cap over all chats could hide this worktree's second chat.
+        runtime
+          .pulseListWorktreeSessions(worktreeId, Date.now() - CHAT_WINDOW_MS)
+          .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
+          .map((session) => runtime.pulseLiveSessionOf(session.sessionId))
+      )
+    ]
   }
+}
+
+/** The chat for an MR's branch in an HQ project — the newest of them, a suggestion; null when none. */
+export function hqMrChatOfBranch(
+  store: Store,
+  runtime: OrcaRuntimeService
+): (project: string, branch: string) => Promise<string | null> {
+  const chatsOf = hqMrChatsOfBranch(store, runtime)
+  return async (project, branch) => (await chatsOf(project, branch))[0] ?? null
 }
