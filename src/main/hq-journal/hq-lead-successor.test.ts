@@ -190,7 +190,7 @@ describe('a Lead address outlives the handover (hq-lead-successor, R3a)', () => 
       at: clock
     })
     plans = [
-      plan(`Lead chat: ${NEW} (claude_lead2) · Gleb's go`),
+      plan(`Lead chat: ${NEW} (claude_lead2) · owner's go`),
       {
         file: 'shtab.md',
         mtimeMs: 2,
