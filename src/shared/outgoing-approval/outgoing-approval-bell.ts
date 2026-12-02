@@ -35,6 +35,9 @@ export type OutgoingApprovalContext = {
   targetName?: string | null
   /** In a thread: who said what the call answers, when known. */
   replyingTo?: string | null
+  /** Custom build (approve-slack-place): whose thread a reply goes to — a name alone, read
+   *  from the scout or the ledger by the call's channel and thread_ts. */
+  threadAuthor?: string | null
   /** The agent chat that wants to send it. */
   chatName?: string | null
   /** Custom build (outgoing-footer): the ClickUp task the message is about, when one is known. */
@@ -90,6 +93,68 @@ export function outgoingApprovalHead(
     .join(' · ')
 }
 
+/** Custom build (approve-slack-place): a place line starts with one of these; a head never does — it
+ *  starts with the draft's title (`Slack · send message`, `ClickUp · comment`…). */
+const PLACE_LINE = /^(?:DM: |Group DM|Thread in |Channel |Unknown place: |To: )/
+const DM_NAME = /^DM with (.+)$/
+
+/**
+ * Custom build (approve-slack-place): where a Slack message lands, for the card's first line —
+ * `DM: Name`, `Thread in #channel: Name`, `Channel #channel`, `Unknown place: <id>`. Built from the
+ * call's own target and thread_ts, named by Slack (or the scout) from those ids — never from what the
+ * agent says it is doing. Null for anything that is not a Slack call with a target.
+ */
+export function outgoingSlackPlace(
+  draft: PulseDraft,
+  context: OutgoingApprovalContext = {}
+): string | null {
+  const call = draft.call
+  if (!call || !/slack/i.test(call.service) || !draft.target) {
+    return null
+  }
+  const named = context.targetName ?? null
+  const inThread = Boolean(readInputString(call.toolInput, 'thread_ts'))
+  const ids = draft.target.split(',').map((id) => id.trim())
+  if (!named || named === 'a direct message' || named === ids.join(', ')) {
+    return `Unknown place: ${draft.target} — Slack could not name it`
+  }
+  if (ids.length > 1) {
+    return `To: ${named}`
+  }
+  const person = DM_NAME.exec(named)?.[1]
+  if (person) {
+    return inThread ? `DM: ${person}, in a thread` : `DM: ${person}`
+  }
+  if (named === 'a group DM') {
+    return inThread ? 'Group DM, in a thread' : 'Group DM'
+  }
+  if (!named.startsWith('#')) {
+    return `Unknown place: ${draft.target} — Slack could not name it`
+  }
+  if (!inThread) {
+    return `Channel ${named}`
+  }
+  return context.threadAuthor ? `Thread in ${named}: ${context.threadAuthor}` : `Thread in ${named}`
+}
+
+/** Custom build (approve-slack-place): the card body is `[place]\n<head>\n<full text>`; a card from
+ *  before the place line, or one that is not a Slack message, has no place. */
+export function splitOutgoingApprovalBody(body: string | null): {
+  place: string | null
+  head: string
+  text: string
+} {
+  const value = body ?? ''
+  const first = value.indexOf('\n')
+  const firstLine = first === -1 ? value : value.slice(0, first)
+  const place = first !== -1 && PLACE_LINE.test(firstLine) ? firstLine : null
+  const rest = place === null ? value : value.slice(first + 1)
+  const newline = rest.indexOf('\n')
+  return newline === -1
+    ? { place, head: rest, text: '' }
+    : { place, head: rest.slice(0, newline), text: rest.slice(newline + 1) }
+}
+
 /** Body holds the whole text: the owner approves what they read, so it is never clipped here. */
 export function outgoingApprovalBellItem(
   draft: PulseDraft,
@@ -98,7 +163,9 @@ export function outgoingApprovalBellItem(
   return {
     kind: OUTGOING_APPROVAL_BELL_KIND,
     title: 'Approve an outgoing action',
-    body: `${outgoingApprovalHead(draft, context)}\n${draft.body}`,
+    body: [outgoingSlackPlace(draft, context), outgoingApprovalHead(draft, context), draft.body]
+      .filter((line) => line !== null)
+      .join('\n'),
     urgency: 'urgent',
     refKind: 'draft',
     refId: draft.id,
