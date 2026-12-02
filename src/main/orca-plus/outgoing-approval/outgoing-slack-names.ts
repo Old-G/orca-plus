@@ -4,14 +4,17 @@
 // locked Slack after a restart still names the card. What neither can see stays unnamed here; the
 // caller falls back to the ledger and the Slack scout.
 import { mkdirSync, readFileSync } from 'node:fs'
-import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withSlackSession } from '../../slack/slack-client'
 import { withSlackReader } from '../../slack/slack-reader'
-import { asSlackRecord, slackRequest } from '../../slack/slack-request'
+import { SlackApiError, asSlackRecord, slackRequest } from '../../slack/slack-request'
 import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 import { getLogsDirectory } from '../../observability/logs-directory'
+import { createLocalFileSink, type LocalFileSink } from '../../observability/local-file-sink'
+import { resolveObservabilityConsent } from '../../observability'
+import { redactString } from '../../../shared/observability/redactor'
+import { SLACK_READER_SCOPES } from '../../../shared/slack-app-manifest'
 
 const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/
 const NAMES_FILE = 'approval-names.json'
@@ -91,19 +94,33 @@ async function lookUp(token: string, id: string): Promise<string | null> {
   return name ? `#${name}` : null
 }
 
-/** Main's console reaches no file in the installed app, so the reason goes to logs/outgoing-approval.log. */
+let logSink: LocalFileSink | null = null
+
+/** Main's console reaches no file in the installed app, so the reason also goes to the owner-only
+ *  logs/outgoing-approval.ndjson, unless diagnostics are off. */
 function logUnnamed(line: string): void {
   console.warn(line)
   try {
-    const dir = getLogsDirectory()
-    void mkdir(dir, { recursive: true })
-      .then(() =>
-        appendFile(join(dir, 'outgoing-approval.log'), `${new Date().toISOString()} ${line}\n`)
-      )
-      .catch(() => {})
+    if (!resolveObservabilityConsent().localFileEnabled) {
+      return
+    }
+    logSink ??= createLocalFileSink({
+      filePath: join(getLogsDirectory(), 'outgoing-approval.ndjson'),
+      maxBytes: 256 * 1024,
+      maxFiles: 2
+    })
+    logSink.push({ at: new Date().toISOString(), message: redactString(line) })
   } catch {
-    // Why: a missing logs directory must not cost the card its name lookup.
+    // Why: a log that cannot be written must not cost the card its name lookup.
   }
+}
+
+/** The owner token's missing scope is fixed in the app's User Token Scopes, not by its manifest. */
+function ownerFailure(error: unknown): string {
+  const text = errorText(error)
+  return error instanceof SlackApiError && error.code === 'missing_scope'
+    ? `${text} (add ${SLACK_READER_SCOPES.join(', ')} under User Token Scopes, reinstall the app, paste the new xoxp- token in Settings → Slack)`
+    : text
 }
 
 function errorText(error: unknown): string {
@@ -124,7 +141,7 @@ async function askSlack(id: string): Promise<string | null> {
     return byBot
   }
   const byOwner = await withSlackReader((token) => lookUp(token, id)).catch((error: unknown) => {
-    reasons.push(`owner token: ${errorText(error)}`)
+    reasons.push(`owner token: ${ownerFailure(error)}`)
     return null
   })
   if (!byOwner && !warned.has(id)) {
