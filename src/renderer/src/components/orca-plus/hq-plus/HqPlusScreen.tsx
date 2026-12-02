@@ -70,7 +70,7 @@ import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-targ
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
 import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
-import { hqPlusPickChat } from './hq-plus-chat-pick'
+import { hqPlusPickChat, hqPlusTakeFinished } from './hq-plus-chat-pick'
 import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
 import { hqPlusTileFamilies, hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
@@ -265,6 +265,11 @@ export function HqPlusScreen(): React.JSX.Element {
   // Custom build (hq-plus-ui-v3): the open chat folded to a bar under Graph / River, until «Expand».
   const [chatFolded, setChatFolded] = useState(view.chatFolded)
   const [take, setTake] = useState<PulseInboxItem | null>(null)
+  // Why a ref (Codex 03.12): a Take send finishing late checks the panel open now, not at its start.
+  const takeNow = useRef(take)
+  useEffect(() => {
+    takeNow.current = take
+  }, [take])
   // Custom build (hq-router T4): «👾 Router» open on the right, from its pinned row in the tree.
   const [routerOpen, setRouterOpen] = useState(false)
   // Custom build (hq-plus-map): the Map layout's panel shows the picked card rather than a tab.
@@ -1476,14 +1481,18 @@ export function HqPlusScreen(): React.JSX.Element {
             <HqPlusTakePanel
               item={take}
               onCancel={() => setTake(null)}
-              onDone={(sessionId) => {
-                setTake(null)
-                data.reload()
-                // Why: from the router the owner goes on to its next card, not into the chat.
-                if (!routerOpen) {
-                  openChat(sessionId)?.()
-                }
-              }}
+              onDone={(sessionId) =>
+                hqPlusTakeFinished(() => takeNow.current, take, {
+                  reload: () => data.reload(),
+                  close: () => setTake(null),
+                  // Why: from the router the owner goes on to its next card, not into the chat.
+                  open: () => {
+                    if (!routerOpen) {
+                      openChat(sessionId)?.()
+                    }
+                  }
+                })
+              }
             />
           ) : routerOpen ? (
             <HqPlusRouter now={now} onTake={setTake} />

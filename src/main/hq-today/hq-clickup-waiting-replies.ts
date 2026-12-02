@@ -194,21 +194,22 @@ export async function pollHqClickUpWaitingReplies(
         waiting.replyTs && tookId && inPlace.has(tookId)
           ? Math.round(Number(waiting.replyTs) * 1000)
           : null
-      const cut = !deps.mechanical?.()
-        ? null
-        : ownerCutOf(
-            waiting.id,
-            // Why a body: an attachment-only comment is no answer the waiting could take.
-            tookAt ??
-              mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
-              null,
-            place.flatMap((comment) =>
-              comment.author?.id === viewer.id && comment.id !== ref.commentId
-                ? [comment.createdAt ?? 0]
-                : []
-            ),
-            ownerCut
-          )
+      // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
+      // the mechanical feed, when newer answers have moved the waiting's reply past it.
+      const takeover = ownerCutOf(
+        waiting.id,
+        // Why a body: an attachment-only comment is no answer the waiting could take.
+        tookAt ??
+          mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
+          null,
+        place.flatMap((comment) =>
+          comment.author?.id === viewer.id && comment.id !== ref.commentId
+            ? [comment.createdAt ?? 0]
+            : []
+        ),
+        ownerCut
+      )
+      const cut = deps.mechanical?.() ? takeover : null
       const answer = mine.findLast(
         (comment) =>
           (comment.createdAt ?? 0) > since &&

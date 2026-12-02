@@ -412,6 +412,37 @@ describe('ClickUp waiting replies', () => {
     expect(mech.recorded).toEqual([])
   })
 
+  it('a takeover seen in Full mode still cuts once the feed turns mechanical', async () => {
+    const replies = [
+      comment('r1', ASKED_AT + 60_000, 'petya', 'готово'),
+      comment('r2', ASKED_AT + 120_000, 'me', 'спасибо, дальше я сам'),
+      comment('r3', ASKED_AT + 180_000, 'petya', 'ок, и ещё вот что')
+    ]
+    const at = (ms: number, id: string): Partial<PulseWaiting> => ({
+      replyTs: (ms / 1000).toFixed(6),
+      replyLink: `https://app.clickup.com/t/86abc1234?comment=${id}`
+    })
+    const ownerCut = new Map<string, number>()
+    const full = deps(
+      [waiting('clickup:DEV-18114:900', at(ASKED_AT + 60_000, 'r1'))],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      { '900': replies }
+    )
+    await pollHqClickUpWaitingReplies(
+      { ...full.deps, mechanical: () => false },
+      new Map(),
+      ownerCut
+    )
+    expect(full.recorded.map((entry) => entry.reply.text)).toEqual(['ок, и ещё вот что'])
+    const mech = deps(
+      [waiting('clickup:DEV-18114:900', at(ASKED_AT + 180_000, 'r3'))],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      { '900': [...replies, comment('r4', ASKED_AT + 240_000, 'petya', 'и последнее')] }
+    )
+    await pollHqClickUpWaitingReplies({ ...mech.deps, mechanical: () => true }, new Map(), ownerCut)
+    expect(mech.recorded).toEqual([])
+  })
+
   it('an empty (attachment-only) comment does not start the cutoff', async () => {
     const { deps: d, recorded } = deps(
       [waiting('clickup:DEV-18114:900')],

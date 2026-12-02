@@ -120,6 +120,12 @@ it('an Approve line reveals the message it sent, not the card title', () => {
     entry: { body: '```typescript\nconst ready = true // ship it' }
   } as HqPlusLogItem
   expect(hqPlusActivityRows([fenced])[0].reveal).toBe('const ready = true // ship it')
+  const inline = {
+    ...approve('a7', 400, 'approve', 'Approve: x'),
+    entry: { body: '```release-ready```' }
+  } as HqPlusLogItem
+  // three ticks on one line are inline code, drawn without them (Codex 03.12)
+  expect(hqPlusActivityRows([inline])[0].reveal).toBe('release-ready')
   // a router line shows its own words
   expect(hqPlusActivityRows([items[0]])[0].reveal).toBeNull()
 })
