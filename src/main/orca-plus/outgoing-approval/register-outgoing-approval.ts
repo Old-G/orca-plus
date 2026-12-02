@@ -37,7 +37,7 @@ import { gitRepoOfCwd, recordOutgoingSent } from './outgoing-sent-recorder'
 import { createHqChatProjects } from '../../hq-journal/hq-chat-project'
 import { getHqJournalService } from '../../hq-journal/hq-journal-service'
 import { backfillLegacySentContext } from './outgoing-sent-history'
-import { slackConversationName } from './outgoing-slack-names'
+import { createUnnamedSweep, NAME_LATER_SLACK_MS, slackOrLedgerName } from './outgoing-name-later'
 import { clickUpTaskRef, lastChatTask } from './outgoing-task-sources'
 import {
   decideOutgoingCall,
@@ -129,8 +129,10 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   )
   const contexts = new Map<string, OutgoingApprovalContext>()
   const moved = new MovedApprovals()
+  const peerName = (id: string): string | null => pulseDb().slackPeerName(id)
   const sources: OutgoingContextSources = {
-    slackName: (id) => slackConversationName(id),
+    // Custom build (approve-slack-names): what Slack cannot name, the ledger may.
+    slackName: slackOrLedgerName(peerName),
     scout: async () => {
       const path = hqPath()
       return path ? readHqSlackScoutIndex(path) : null
@@ -183,6 +185,16 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
       console.warn('[outgoing-approval] bell sync failed:', error)
     }
   }
+  // Custom build (approve-slack-names): a card Slack did not name in time gets a second, slower try.
+  const nameUnnamedLater = createUnnamedSweep({
+    describe: (draft, slackName) => describeOutgoingDraft(draft, { ...sources, slackName }),
+    slackName: slackOrLedgerName(peerName, NAME_LATER_SLACK_MS),
+    pending: () => gate.pending(),
+    known: (draftId) => contexts.get(draftId),
+    keep: (draftId, context) => contexts.set(draftId, context),
+    openCards: () => runtime.pulseListInbox(false, { kind: OUTGOING_APPROVAL_BELL_KIND }),
+    setBody: (cardId, body) => runtime.pulseSetInboxBody(cardId, body)
+  })
   // Why: a card is raised once and never rewritten, so a new call is named before its card appears.
   let describing = Promise.resolve()
   const describeThenSync = (): void => {
@@ -203,6 +215,7 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
       })
       .catch((error: unknown) => console.warn('[outgoing-approval] naming failed:', error))
       .then(syncBell)
+      .then(nameUnnamedLater)
   }
   const gate = new OutgoingApprovalGate({
     db: pulseDb,
@@ -267,6 +280,8 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   syncBell()
   // Custom build (hq-sent-history): approvals whose card showed a bare id get named once.
   const backfill = setTimeout(() => {
+    // Custom build (approve-slack-names): a card restored unnamed gets its slow try once chats are up.
+    nameUnnamedLater()
     const pulse = pulseDb()
     backfillLegacySentContext(
       pulse.listDecisions({ kind: 'approval', limit: BACKFILL_DECISIONS }),
