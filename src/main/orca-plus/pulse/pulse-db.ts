@@ -85,6 +85,7 @@ import {
   getSession,
   listSessionsByAddress,
   listRecentSessions,
+  listWorktreeSessions,
   listSessionsByProject,
   noteSessions,
   releaseSessionAddress
@@ -397,6 +398,10 @@ export class PulseDb {
   }
   listRecentSessions(since: number) {
     return listRecentSessions(this.core, since)
+  }
+
+  listWorktreeSessions(worktreeId: string, since: number) {
+    return listWorktreeSessions(this.core, worktreeId, since)
   }
 
   close(): void {
