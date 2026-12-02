@@ -77,6 +77,8 @@ import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
 import { useHqPlusDraftChats, useHqPlusSessionDrafts } from './use-hq-plus-drafts'
 import { HqPlusSide, type HqPlusTile } from './HqPlusSide'
 import { HqPlusNewChat, useHqPlusNewChatTargets } from './HqPlusNewChat'
+import { HqPlusHqChatButton } from './HqPlusHqChatButton'
+import { HqPlusActivityLog } from './HqPlusActivityLog'
 import type { HqPlusOtherWait, HqPlusQueueActions } from './HqPlusSideQueues'
 import { HqPlusTicker } from './HqPlusTicker'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
@@ -1826,12 +1828,15 @@ export function HqPlusScreen(): React.JSX.Element {
     />
   )
   const workNewChat = (
-    <HqPlusNewChat
-      activeRepoIds={workRepoIds}
-      tileOf={tileOfRepoId}
-      openChats={chatItems}
-      onPickChat={(item) => showChat(item.key)}
-    />
+    <>
+      <HqPlusNewChat
+        activeRepoIds={workRepoIds}
+        tileOf={tileOfRepoId}
+        openChats={chatItems}
+        onPickChat={(item) => showChat(item.key)}
+      />
+      <HqPlusHqChatButton hqPath={hqPath} hqWorktreeId={hqWorktreeId} />
+    </>
   )
   // Why: the feed's header, list and composer are the middle of the current layout and the left zone of Board.
   const feedBody = (
@@ -1877,7 +1882,12 @@ export function HqPlusScreen(): React.JSX.Element {
               board
             />
           }
-          dock={<HqPlusBoardDock feed={dockFeed} ctx={projectCtx} />}
+          dock={
+            <>
+              <HqPlusActivityLog items={all} openChat={openChat} />
+              <HqPlusBoardDock feed={dockFeed} ctx={projectCtx} />
+            </>
+          }
         />
       ) : (
         <HqPlusProjectFeed
