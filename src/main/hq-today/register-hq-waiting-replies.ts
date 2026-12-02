@@ -21,6 +21,8 @@ import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
 import { passHqWaitingReply, skipHqWaitingReply } from './hq-waiting-reply-pass'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
+import { hqForwardingRecordReply } from './register-hq-reply-forward'
+import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqRouterAnswerFeedback } from './hq-router-feedback'
 import { hqRouterFeedbackDeps, startHqRouterDoneFeedback } from './hq-router-feedback-deps'
 
@@ -72,7 +74,8 @@ export function hqReplyJudges(
 export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeService): void {
   const listOpen = () => runtime.pulseListWaitings({ status: 'open' })
   const people = () => runtime.pulseListPeople()
-  const recordReply = runtime.pulseRecordWaitingReply.bind(runtime)
+  // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
+  const recordReply = hqForwardingRecordReply(store, runtime)
   const readsSlackItself = (): boolean => {
     const reader = getSlackReaderStatus()
     return reader.connected && !reader.error
@@ -96,6 +99,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     read: (run) => withSlackReader((token, owner) => run(createSlackReadApi(token, owner, cache))),
     recordReply,
     ...hqReplyJudges(store, runtime),
+    mechanical: () => hqFeedMechanical(store.getSettings()),
     // Why three days: a closed question keeps the answer it took while that answer is fresh.
     // Custom build (hq-plus-cards): an open one that already took an answer keeps it too (28.10: the
     // same message reached a second, older question after the owner had handled the first card).
