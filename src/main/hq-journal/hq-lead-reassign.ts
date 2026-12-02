@@ -306,7 +306,8 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           fromLead: from?.key ?? HQ_REASSIGN_NO_LEAD,
           toLead: to?.key ?? HQ_REASSIGN_NO_LEAD,
           toSessionId: to?.sessionId ?? '',
-          at
+          at,
+          whole
         })
       }
       const toRole = to ? deps.pulse.roleOf(to.sessionId) : null
