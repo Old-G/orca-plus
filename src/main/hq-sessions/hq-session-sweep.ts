@@ -129,6 +129,10 @@ export async function sweepHqSessions(
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
         reportStatus: hqCleanupReportStatus(deps, journal, live),
+        lastSaid: (sessionId) => {
+          const report = journal.lastReport(sessionId)
+          return report ? { text: report.body ?? report.title, at: report.at } : null
+        },
         now
       })
     )
@@ -284,6 +288,10 @@ async function carryOutHqCleanup(
     return
   }
   hqRecordClose(deps, journal, action.sessionId, reason, checked.session)
+  if (action.reason === 'owner') {
+    // Why: S1 finds the build that carries this close by this line; it is a log string, never minified.
+    deps.log(`hq-owner-autoclose: closed ${label} to History: ${action.why}`)
+  }
   if (action.noReport) {
     await tellLeadNoReport(deps, action.sessionId, label)
   }

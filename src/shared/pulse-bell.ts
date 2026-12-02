@@ -132,6 +132,18 @@ export type FinishedAgent = {
 
 // Why: the journal keeps up to 4 KB of a body; the rest of a long reply stays in the chat.
 const FULL_REPLY_MAX = 4000
+const LAST_LINE_MAX = 300
+
+/** Custom build (hq-owner-autoclose, T1 02.12): a long reply keeps its head and its last line — the sweep
+ *  closes an owner's chat by that line («Чат можно закрывать»), which a plain cut would drop. */
+export function clipFullReply(text: string): string {
+  if (text.length <= FULL_REPLY_MAX) {
+    return text
+  }
+  const last = (text.split('\n').findLast((line) => line.trim() !== '') ?? '').trim()
+  const tail = last.slice(0, LAST_LINE_MAX)
+  return `${text.slice(0, FULL_REPLY_MAX - tail.length - 3)}\n…\n${tail}`
+}
 
 /** One open item per pane: a newer finish replaces the older one. */
 export function agentFinishedBellItem(agent: FinishedAgent): PulseBellInput {
@@ -152,7 +164,7 @@ export function agentFinishedBellItem(agent: FinishedAgent): PulseBellInput {
       title: agent.sessionTitle,
       said: said ? said.slice(0, 300) : null,
       // Custom build (hq-plus-ui-v5): HQ+'s chat card shows the whole reply, lines kept.
-      full: agent.lastMessage?.trim() ? agent.lastMessage.trim().slice(0, FULL_REPLY_MAX) : null
+      full: agent.lastMessage?.trim() ? clipFullReply(agent.lastMessage.trim()) : null
     }),
     actions: [
       { id: PULSE_BELL_ACTION.open, label: 'Open' },
