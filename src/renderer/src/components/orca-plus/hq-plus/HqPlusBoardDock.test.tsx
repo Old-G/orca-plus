@@ -110,11 +110,19 @@ describe('Board column of folding blocks (hq-board-fold)', () => {
     expect(hqPlusDockCount(mixed)).toBe(3)
   })
 
-  it('keeps an Approve on screen: its block does not fold', () => {
+  it('approve section collapsible scroll: one block, folds by click, remembered', () => {
     column(mixed)
-    fireEvent.click(head('Approve'))
-    expect(screen.getByText('approve-card')).toBeTruthy()
+    expect(screen.getAllByRole('region', { name: 'Approve' })).toHaveLength(1)
     expect(head('Approve').getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(head('Approve'))
+    // Why: hidden, not removed — an edit not yet sent must survive the fold.
+    expect(fold('Approve').querySelector('.hqb-fold-b')?.hasAttribute('hidden')).toBe(true)
+    expect(head('Approve').getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+    column(mixed)
+    expect(head('Approve').getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(head('Approve'))
+    expect(fold('Approve').querySelector('.hqb-fold-b')?.hasAttribute('hidden')).toBe(false)
   })
 
   it('folds the feed and Notes, and remembers it', () => {
