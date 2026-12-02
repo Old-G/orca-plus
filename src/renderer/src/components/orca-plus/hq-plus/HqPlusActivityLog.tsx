@@ -48,7 +48,7 @@ export function HqPlusActivityLog({
         const go = chat
           ? (): void => {
               chat()
-              hqPlusRevealInChat(row.text)
+              hqPlusRevealInChat(row.reveal ?? row.text, row.reveal !== null)
             }
           : router
         return (
