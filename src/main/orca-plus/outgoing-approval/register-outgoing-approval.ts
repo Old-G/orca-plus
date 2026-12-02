@@ -277,11 +277,11 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   }, SWEEP_INTERVAL_MS)
   sweep.unref?.()
   // Why: cards from the last run come back for calls whose hooks reconnect; the sweep drops the rest.
-  // A card restored unnamed gets its slow try too (approve-slack-names).
   syncBell()
-  nameUnnamedLater()
   // Custom build (hq-sent-history): approvals whose card showed a bare id get named once.
   const backfill = setTimeout(() => {
+    // Custom build (approve-slack-names): a card restored unnamed gets its slow try once chats are up.
+    nameUnnamedLater()
     const pulse = pulseDb()
     backfillLegacySentContext(
       pulse.listDecisions({ kind: 'approval', limit: BACKFILL_DECISIONS }),

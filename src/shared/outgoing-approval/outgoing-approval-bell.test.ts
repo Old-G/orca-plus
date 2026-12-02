@@ -82,6 +82,12 @@ describe('outgoingApprovalHead names a ClickUp task (approve-slack-names)', () =
         task: { id: 'DEV-1', url: 'https://app.clickup.com/t/12487v2p1zf', name: 'Fix login' }
       })
     ).toBe('ClickUp · create comment → task «Fix login» · from acme-hub')
+    // Why: a link that only starts like the target is another task.
+    expect(
+      outgoingApprovalHead(draft, {
+        task: { id: 'DEV-2', url: 'https://app.clickup.com/t/12487v2p1zf9', name: 'Other' }
+      })
+    ).toBe('ClickUp · create comment → 12487v2p1zf · from acme-hub')
   })
 
   it('keeps a name with a line break on one line, so the text the owner edits stays whole', () => {

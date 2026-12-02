@@ -48,7 +48,11 @@ function draft(target: string, service = 'Slack'): PulseDraft {
   }
 }
 
-const card = { id: 'card1', refId: 'd1' } as PulseInboxItem
+const card = {
+  id: 'card1',
+  refId: 'd1',
+  body: '📍 Unknown place: U0BBBBBBBBB — Slack could not name it\nSlack · send message → U0BBBBBBBBB\nhi'
+} as PulseInboxItem
 
 describe('needsNameLater', () => {
   it('asks again only for a Slack card whose place has no name', () => {
@@ -74,6 +78,18 @@ describe('createNameLater', () => {
       'card1',
       '📍 DM: Bob Stone\nSlack · send message → DM with Bob Stone · from acme\nhi'
     )
+  })
+
+  it('never rewrites a card that already names its place', async () => {
+    const setBody = vi.fn()
+    const nameLater = createNameLater({
+      describe: async () => ({ targetName: 'DM with Bob Stone' }),
+      openCard: () => ({ ...card, body: '📍 DM: Bob\nSlack · send message → DM with Bob\nhi' }),
+      setBody,
+      keep: vi.fn()
+    })
+    expect(await nameLater(draft('U0BBBBBBBBB'))).toBe(true)
+    expect(setBody).not.toHaveBeenCalled()
   })
 
   it('leaves the card alone when the id stays unknown, and tries each draft once', async () => {

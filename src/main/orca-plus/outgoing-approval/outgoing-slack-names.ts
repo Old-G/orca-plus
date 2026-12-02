@@ -3,12 +3,13 @@
 // bot is not in the owner's DMs or private channels). A name once found is kept on disk, so a slow or
 // locked Slack after a restart still names the card. What neither can see stays unnamed here; the
 // caller falls back to the ledger and the Slack scout.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withSlackSession } from '../../slack/slack-client'
 import { withSlackReader } from '../../slack/slack-reader'
 import { asSlackRecord, slackRequest } from '../../slack/slack-request'
 import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
+import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
 
 const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/
 const NAMES_FILE = 'approval-names.json'
@@ -53,10 +54,8 @@ function remember(id: string, name: string): void {
   names.set(id, name)
   try {
     mkdirSync(join(getProfileUserDataPath(), 'slack'), { recursive: true })
-    // Why: written aside and renamed, so a write cut short never loses the names kept before.
-    const next = `${namesPath()}.tmp`
-    writeFileSync(next, `${JSON.stringify(Object.fromEntries(names), null, 2)}\n`)
-    renameSync(next, namesPath())
+    // Why: a write cut short never loses the names kept before.
+    writeFileAtomically(namesPath(), `${JSON.stringify(Object.fromEntries(names), null, 2)}\n`)
   } catch (error) {
     console.warn('[outgoing-approval] could not keep a Slack name:', error)
   }
@@ -130,6 +129,7 @@ function lookupOnce(id: string): Promise<string | null> {
     .catch(() => null)
     .then((name) => {
       if (name) {
+        refreshed.add(id)
         remember(id, name)
       }
       return name

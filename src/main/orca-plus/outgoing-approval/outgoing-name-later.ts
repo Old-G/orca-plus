@@ -3,6 +3,7 @@
 // `DM: Name` instead of a bare id while the card is still open.
 import {
   outgoingApprovalBellItem,
+  splitOutgoingApprovalBody,
   type OutgoingApprovalContext
 } from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import type { PulseDraft, PulseInboxItem } from '../../../shared/pulse-types'
@@ -43,6 +44,11 @@ export function needsNameLater(
   )
 }
 
+function hasUnknownPlace(body: string | null): boolean {
+  const { place } = splitOutgoingApprovalBody(body)
+  return place === null || place.includes('Unknown place:')
+}
+
 /** Once per draft; true when the card got a name. */
 export function createNameLater(deps: NameLaterDeps): (draft: PulseDraft) => Promise<boolean> {
   const tried = new Set<string>()
@@ -58,7 +64,9 @@ export function createNameLater(deps: NameLaterDeps): (draft: PulseDraft) => Pro
     deps.keep(draft.id, context)
     const card = deps.openCard(draft.id)
     const body = outgoingApprovalBellItem(draft, context).body
-    if (card && body) {
+    // Why: only a card whose place is unknown is rewritten — a named one keeps what it showed (a card
+    // restored before the chat records opened would lose its sender).
+    if (card && body && hasUnknownPlace(card.body)) {
       deps.setBody(card.id, body)
     }
     return true
@@ -88,12 +96,17 @@ export function createUnnamedSweep(deps: UnnamedSweepDeps): () => void {
     keep: deps.keep
   })
   return () => {
-    for (const draft of deps.pending()) {
-      if (needsNameLater(draft, deps.known(draft.id))) {
-        void nameLater(draft).catch((error: unknown) =>
-          console.warn('[outgoing-approval] naming later failed:', error)
-        )
+    try {
+      for (const draft of deps.pending()) {
+        if (needsNameLater(draft, deps.known(draft.id))) {
+          void nameLater(draft).catch((error: unknown) =>
+            console.warn('[outgoing-approval] naming later failed:', error)
+          )
+        }
       }
+    } catch (error) {
+      // Why: naming is best effort; it never stops the bell or the app's start.
+      console.warn('[outgoing-approval] naming sweep failed:', error)
     }
   }
 }

@@ -79,10 +79,9 @@ export function outgoingApprovalHead(
 ): string {
   // Custom build (approve-slack-names): a ClickUp comment names its task, not the task's bare id.
   const task = context.task
-  // Why: ClickUp may answer a native id with the task's custom id; its link still holds the native one.
-  const isTarget =
-    Boolean(draft.target) &&
-    (task?.id === draft.target || Boolean(task?.url?.includes(`/${draft.target}`)))
+  // Why: ClickUp may answer a native id with the task's custom id; its link ends with the native one.
+  const linked = task?.url?.split(/[?#]/)[0]?.split('/').findLast(Boolean)
+  const isTarget = Boolean(draft.target) && (task?.id === draft.target || linked === draft.target)
   const taskName = task?.name && isTarget ? `task «${task.name}»` : null
   const target = context.targetName ?? taskName ?? draft.target
   const inThread = readInputString(draft.call?.toolInput, 'thread_ts')
