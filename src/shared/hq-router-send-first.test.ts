@@ -3,6 +3,7 @@ import {
   hqRouterIgnorePrompt,
   hqRouterNextChat,
   hqRouterNotMine,
+  hqRouterNotMineRef,
   hqRouterSendFirstPrompt
 } from './hq-router-send-first'
 import { readHqIntake, type HqIntake } from './hq-slack-intake'
@@ -19,6 +20,13 @@ describe('router v2 T5: «не моё» and the middle zone prompts', () => {
     expect(hqRouterNotMine('не моёшный ответ')).toBeNull()
     expect(hqRouterNotMine('Не моё мнение, но лучше так')).toBeNull()
     expect(hqRouterNotMine(null)).toBeNull()
+  })
+
+  it('keeps a Markdown-wrapped #ref right after the delimiter, not one buried later', () => {
+    expect(hqRouterNotMineRef('не моё: `#abc123` — wrong project')).toBe('abc123')
+    expect(hqRouterNotMine('не моё: `#abc123` — wrong project')).toBe('wrong project')
+    expect(hqRouterNotMineRef('не моё: **#abc123** — другой проект')).toBe('abc123')
+    expect(hqRouterNotMineRef('не моё: wrong project, see `#abc123`')).toBeNull()
   })
 
   it('the chat gets the check-first instruction before the message', () => {
