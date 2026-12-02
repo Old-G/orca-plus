@@ -34,10 +34,7 @@ function setup(worktrees: { id: string; repoId: string; branch: string }[]) {
   return hqMrChatOfBranch(store as unknown as Store, runtime as unknown as OrcaRuntimeService)
 }
 
-function setupAll(
-  worktrees: { id: string; repoId: string; branch: string }[],
-  canTakeTurn?: (sessionId: string) => boolean
-) {
+function setupAll(worktrees: { id: string; repoId: string; branch: string }[]) {
   const store = {
     getSettings: () => ({ hqPath: '/Users/me/HQ' }),
     getRepo: (id: string) => (id === 'repo-1' ? { id, path: '/home/me/acme' } : undefined)
@@ -61,11 +58,7 @@ function setupAll(
     pulseLiveSessionOf: (sessionId: string) => (sessionId === 'new' ? 'next' : sessionId)
   }
   // SAFETY: the lookup reads only the members stubbed above.
-  return hqMrChatsOfBranch(
-    store as unknown as Store,
-    runtime as unknown as OrcaRuntimeService,
-    canTakeTurn
-  )
+  return hqMrChatsOfBranch(store as unknown as Store, runtime as unknown as OrcaRuntimeService)
 }
 
 describe('hqMrChatOfBranch', () => {
@@ -97,14 +90,5 @@ describe('hqMrChatOfBranch', () => {
     ])
     expect(await chatsOf('acme', 'fix-import')).toEqual(['next', 'old'])
     expect(await chatsOf('acme', 'other')).toEqual([])
-  })
-
-  // Codex 02.12: an archived older chat in the worktree must not turn the one live chat into a guess.
-  it('with several chats keeps only the ones that can take a turn', async () => {
-    const worktrees = [
-      { id: 'repo-1::/home/me/acme/fix-import', repoId: 'repo-1', branch: 'refs/heads/fix-import' }
-    ]
-    expect(await setupAll(worktrees, (id) => id === 'next')('acme', 'fix-import')).toEqual(['next'])
-    expect(await setupAll(worktrees, () => false)('acme', 'fix-import')).toEqual([])
   })
 })

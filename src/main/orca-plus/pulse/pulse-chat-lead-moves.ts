@@ -87,10 +87,11 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       'to_session_id = excluded.to_session_id, at = excluded.at'
   )
   core.transaction(() => {
-    // Why: a Lead that gets a chat of its handed-over team back leads again; its earlier handover no
-    // longer holds — under any of its names (Codex 02.12: one made before it had a thread address is
-    // keyed by its session id). A chat that was never its own (`--from none`, another Lead's) leaves the
-    // handover alone, or mail to it would stop at a Lead whose team still reports elsewhere.
+    // Why: a Lead that gets a chat of its handed-over team back, or a whole team, leads again; its earlier
+    // handover no longer holds — under any of its names (Codex 02.12: one made before it had a thread
+    // address is keyed by its session id). A single chat that was never its own (`--from none`, another
+    // Lead's) leaves the handover alone, or mail to it would stop at a Lead whose team still reports
+    // elsewhere. A whole team always clears it: the new handover must not close a cycle (A → B, B → A).
     const toNames =
       '(?, ?) OR {col} IN (SELECT session_id FROM sessions WHERE address = ?) OR {col} IN ' +
       '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
@@ -102,7 +103,7 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
           ') LIMIT 1'
       )
       .get(chat, input.sessionId, chat, toLead, input.toSessionId, toLead, input.toSessionId)
-    if (returns) {
+    if (returns || input.whole) {
       core.db
         .prepare('DELETE FROM lead_handovers WHERE from_lead IN ' + toNames.replaceAll('{col}', 'from_lead'))
         .run(toLead, input.toSessionId, toLead, input.toSessionId)
@@ -118,8 +119,11 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
     }
     if (toLead === HQ_REASSIGN_NO_LEAD) {
       // Why not just drop its rows: a link written while it had a Lead (the Lead sent it work) would
-      // put it back under that Lead.
-      core.db.prepare('DELETE FROM chat_lead_moves WHERE chat = ?').run(chat)
+      // put it back under that Lead. Its rows stay, pointing at no Lead: they still say which Leads it
+      // had, so a Lead that takes it back is seen returning to its own chat (Codex 02.12).
+      core.db
+        .prepare("UPDATE chat_lead_moves SET to_lead = ?, to_session_id = '', at = ? WHERE chat = ?")
+        .run(HQ_REASSIGN_NO_LEAD, input.at, chat)
       insert.run(chat, HQ_REASSIGN_NO_LEAD, HQ_REASSIGN_NO_LEAD, input.sessionId, '', input.at)
       return
     }

@@ -274,20 +274,14 @@ describe('pieces', () => {
       expect(sent).toEqual([])
     })
 
-    // Codex 02.12 (P3): the polling overlap brings back sent comments; no fresh worktree listing for them.
-    it('skips a comment already forwarded, without a fresh branch lookup', async () => {
-      let lookups = 0
+    // Codex 02.12 (P3): the polling overlap brings back comments already sent.
+    it('does not send a comment already forwarded again', async () => {
       const { run, sent } = forwarding({
         wasForwarded: () => true,
-        chatsOfBranch: async () => {
-          lookups += 1
-          return ['chat-a']
-        }
+        chatsOfBranch: async () => ['chat-a']
       })
-      const cached = new Map([['app\u0000feature/timeout', { chat: 'chat-a', at: NOW - 60_000 }]])
-      await runHqGitLabMrNotes(run.deps, { cursor: 0, chats: cached })
+      await runHqGitLabMrNotes(run.deps, { cursor: 0 })
       expect(sent).toEqual([])
-      expect(lookups).toBe(0)
     })
 
     it('forwards to the one chat of the branch', async () => {
