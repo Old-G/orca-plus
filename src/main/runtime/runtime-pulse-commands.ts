@@ -226,6 +226,12 @@ export class RuntimePulseCommands {
     this.db().setConversationChatIfNone(key, sessionId)
   }
 
+  /** Custom build (Codex 02.12): the chat recorded for a conversation, by its live end; null when none. */
+  pulseConversationChatOf(key: string): string | null {
+    const chat = this.db().conversationChatOf(key)
+    return chat ? this.db().chats.liveSessionOf(chat) : null
+  }
+
   /** Custom build (hq-request-ledger): one message into its conversation. */
   pulseIngestLedger(signal: HqLedgerSignal): HqLedgerResult {
     return this.db().ingestLedgerSignal(signal)

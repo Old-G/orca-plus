@@ -171,6 +171,9 @@ describe('MR comments beside to-dos (T14)', () => {
     db.setConversationChatIfNone('clickup:DEV-1', 'chat-b')
     const row = db.listLedgerFeed(0).conversations.find((c) => c.key === 'clickup:DEV-1')
     expect(row?.sessionId).toBe('chat-a')
+    // Codex 02.12: the MR comment reader reads this recorded chat before guessing by branch.
+    expect(db.conversationChatOf('clickup:DEV-1')).toBe('chat-a')
+    expect(db.conversationChatOf('clickup:DEV-2')).toBeNull()
   })
 })
 

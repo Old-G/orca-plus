@@ -199,6 +199,10 @@ export type HqGitLabMrNotesDeps = {
   projects: () => Promise<string[]>
   ingest: (signal: HqLedgerSignal) => HqLedgerResult
   chatOfBranch?: HqMrChatDeps['chatOfBranch']
+  /** Custom build (Codex 02.12): every chat of the branch; with more than one, none is the MR's for sure. */
+  chatsOfBranch?: (project: string, branch: string) => Promise<string[]>
+  /** Custom build (Codex 02.12): the chat recorded for the MR's conversation (taken there, or wrote there). */
+  chatOfMr?: (key: string) => string | null
   /** Gives a conversation its chat only when it has none: the MR's own, a ClickUp task its title names. */
   setChatIfNone?: (key: string, sessionId: string) => void
   /** The places of this reader's conversations that still show. */
@@ -246,6 +250,13 @@ export async function runHqGitLabMrNotes(
   const botSet = new Set(bots.map((name) => name.toLowerCase()))
   const mechanical = deps.mechanical?.() === true
   const chats = state.chats ?? new Map<string, { chat: string | null; at: number }>()
+  const branchChats = async (project: string, branch: string): Promise<string[]> => {
+    if (deps.chatsOfBranch) {
+      return deps.chatsOfBranch(project, branch)
+    }
+    const chat = await deps.chatOfBranch?.(project, branch)
+    return chat ? [chat] : []
+  }
   const chatOf = async (project: string, branch: string): Promise<string | null> => {
     const cacheKey = `${project}\u0000${branch}`
     const known = chats.get(cacheKey)
@@ -253,11 +264,13 @@ export async function runHqGitLabMrNotes(
       return known.chat
     }
     let failed = false
-    const chat =
-      (await deps.chatOfBranch?.(project, branch).catch(() => {
-        failed = true
-        return null
-      })) ?? null
+    const found = await branchChats(project, branch).catch(() => {
+      failed = true
+      return []
+    })
+    // Why only one (Codex 02.12): two chats in one worktree — the newest need not be the one that made the
+    // MR; a comment sent there would tell the wrong chat it may edit the MR.
+    const chat = found.length === 1 ? found[0] : null
     // Why: a lookup that failed is asked again next pass, not taken as «no chat» for half an hour.
     if (!failed) {
       chats.set(cacheKey, { chat, at: now })
@@ -313,8 +326,9 @@ export async function runHqGitLabMrNotes(
     if (!project || !mr.sourceBranch) {
       continue
     }
-    const chat = await chatOf(project, mr.sourceBranch)
     const key = hqPlaceKey(mr.url)
+    // Why the recorded chat first (Codex 02.12): the one the owner took the MR into, or that wrote there.
+    const chat = (key ? deps.chatOfMr?.(key) : null) ?? (await chatOf(project, mr.sourceBranch))
     if (chat) {
       for (const { note, signal } of toForward) {
         // Why caught: one comment a chat could not take must not stop the MRs after it.

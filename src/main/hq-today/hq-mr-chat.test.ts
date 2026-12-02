@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { hqMrChatOfBranch } from './hq-mr-chat'
+import { hqMrChatOfBranch, hqMrChatsOfBranch } from './hq-mr-chat'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
@@ -33,6 +33,29 @@ function setup(worktrees: { id: string; repoId: string; branch: string }[]) {
   return hqMrChatOfBranch(store as unknown as Store, runtime as unknown as OrcaRuntimeService)
 }
 
+function setupAll(worktrees: { id: string; repoId: string; branch: string }[]) {
+  const store = {
+    getSettings: () => ({ hqPath: '/Users/me/HQ' }),
+    getRepo: (id: string) => (id === 'repo-1' ? { id, path: '/home/me/acme' } : undefined)
+  }
+  const runtime = {
+    listManagedWorktrees: async () => ({
+      worktrees,
+      totalCount: worktrees.length,
+      truncated: false
+    }),
+    pulseListRecentSessions: () => [
+      { sessionId: 'old', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 1 },
+      { sessionId: 'new', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 2 },
+      { sessionId: 'next', worktreeId: 'repo-1::/home/me/acme/fix-import', lastActivityAt: 3 }
+    ],
+    // A handoff: «next» continues «new».
+    pulseLiveSessionOf: (sessionId: string) => (sessionId === 'new' ? 'next' : sessionId)
+  }
+  // SAFETY: the lookup reads only the members stubbed above.
+  return hqMrChatsOfBranch(store as unknown as Store, runtime as unknown as OrcaRuntimeService)
+}
+
 describe('hqMrChatOfBranch', () => {
   it('finds the chat of an SSH-hosted repo through the worktrees its host lists', async () => {
     const chatOf = setup([
@@ -53,5 +76,14 @@ describe('hqMrChatOfBranch', () => {
     ])
     expect(await chatOf('acme', 'fix')).toBeNull()
     expect(await chatOf('unknown', 'main')).toBeNull()
+  })
+
+  // Codex 02.12: every chat of the branch, so a caller can tell one chat from a guess between several.
+  it('lists every live chat of the branch once, newest first', async () => {
+    const chatsOf = setupAll([
+      { id: 'repo-1::/home/me/acme/fix-import', repoId: 'repo-1', branch: 'refs/heads/fix-import' }
+    ])
+    expect(await chatsOf('acme', 'fix-import')).toEqual(['next', 'old'])
+    expect(await chatsOf('acme', 'other')).toEqual([])
   })
 })

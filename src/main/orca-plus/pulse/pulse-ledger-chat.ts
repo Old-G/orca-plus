@@ -8,6 +8,12 @@ export function setConversationChat(core: PulseCore, key: string, sessionId: str
   core.db.prepare('UPDATE conversations SET session_id = ? WHERE key = ?').run(sessionId, key)
 }
 
+/** Custom build (Codex 02.12): the chat recorded for a conversation by its key; null when none holds it. */
+export function conversationChatOf(core: PulseCore, key: string): string | null {
+  const row = core.db.prepare('SELECT session_id FROM conversations WHERE key = ?').get(key)
+  return typeof row?.session_id === 'string' && row.session_id ? row.session_id : null
+}
+
 /** Custom build (hq-mr-comments, T14): the chat a conversation goes with, only when none holds it yet —
  *  a ClickUp task named in an MR's title keeps the chat that last wrote in it or the owner chose. */
 export function setConversationChatIfNone(core: PulseCore, key: string, sessionId: string): void {
