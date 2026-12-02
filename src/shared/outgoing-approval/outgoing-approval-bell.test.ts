@@ -62,6 +62,23 @@ describe('outgoingApprovalHead', () => {
   })
 })
 
+describe('outgoingApprovalHead names a ClickUp task (approve-slack-names)', () => {
+  it('shows the task name instead of its bare id', () => {
+    const draft: PulseDraft = {
+      ...slackDraft({}),
+      target: '12487v2p1zf',
+      title: 'ClickUp · create comment',
+      call: { ...slackDraft({}).call!, service: 'ClickUp', operation: 'create comment' }
+    }
+    expect(
+      outgoingApprovalHead(draft, { task: { id: '12487v2p1zf', url: null, name: 'Fix login' } })
+    ).toBe('ClickUp · create comment → task «Fix login» · from acme-hub')
+    expect(outgoingApprovalHead(draft)).toBe(
+      'ClickUp · create comment → 12487v2p1zf · from acme-hub'
+    )
+  })
+})
+
 describe('outgoingApprovalBellItem', () => {
   it('keeps the head on the first line and the whole text after it', () => {
     const item = outgoingApprovalBellItem(slackDraft({ channel_id: 'C1', message: 'x' }), {

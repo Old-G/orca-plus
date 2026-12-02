@@ -77,7 +77,11 @@ export function outgoingApprovalHead(
   draft: PulseDraft,
   context: OutgoingApprovalContext = {}
 ): string {
-  const target = context.targetName ?? draft.target
+  // Custom build (approve-slack-names): a ClickUp comment names its task, not the task's bare id.
+  const task = context.task
+  const taskName =
+    task?.name && draft.target && task.id === draft.target ? `task «${task.name}»` : null
+  const target = context.targetName ?? taskName ?? draft.target
   const inThread = readInputString(draft.call?.toolInput, 'thread_ts')
   const thread = inThread
     ? context.replyingTo
