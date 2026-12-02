@@ -18,7 +18,7 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { HqRouteForm } from '../pulse-bell/HqRouteForm'
 import { hqRouteTargetFor } from '../pulse-bell/hq-intake-toasts'
-import { sendHqRoutePrompt } from '../pulse-bell/hq-route-send'
+import { sendHqRoutePrompt, sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import {
   HQ_ROUTE_NEW_CHAT,
   hqProjectChats,
@@ -324,17 +324,13 @@ export function HqPlusTakePanel({
           },
           { projectName, note }
         )
-    if (!(await sendHqRoutePrompt(target, prompt))) {
+    const { sent, sessionId } = await sendHqRoutePromptTo(target, prompt)
+    if (!sent) {
       return
     }
     const where = target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
     if (intake) {
-      await window.api.pulseBell.closeIntake(
-        item.id,
-        'sent',
-        `Sent to ${where}`,
-        target.kind === 'chat' ? target.chat.sessionId : null
-      )
+      await window.api.pulseBell.closeIntake(item.id, 'sent', `Sent to ${where}`, sessionId)
     } else if (draft) {
       await window.api.hqProjects.takeSlackDraft({ id: draft.id })
     }
