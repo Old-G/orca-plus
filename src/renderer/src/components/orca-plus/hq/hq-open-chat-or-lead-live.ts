@@ -9,6 +9,7 @@ import { isHqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { hqResultField, isHqSessionsResult } from '../../../../../shared/hq-plus-rpc-readers'
 import { useAppStore } from '@/store'
 import { tryOpenHqHistoryEntry } from './hq-history-open'
+import { hqNewChatAsk } from './hq-chat-ask'
 import {
   hqParentChain,
   openHqChatOrLead,
@@ -54,9 +55,6 @@ function leadSessionOf(reply: unknown): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
-/** Counts the owner's asks: only the newest one may still show a fallback chat. */
-let latestAsk = 0
-
 const liveDeps: HqOpenDeps = {
   open: async (chat) => {
     const where = await withWorktree(chat)
@@ -100,12 +98,9 @@ export async function openHqChatOrLeadLive(
   chat: HqChatTarget,
   draft: string | null
 ): Promise<HqOpenOutcome> {
-  latestAsk += 1
-  const mine = latestAsk
-  const outcome = await openHqChatOrLead(chat, draft, {
-    ...liveDeps,
-    current: () => mine === latestAsk
-  })
+  // Why: only the newest ask may still show a fallback chat; a chat the owner picks ends it too.
+  const current = hqNewChatAsk()
+  const outcome = await openHqChatOrLead(chat, draft, { ...liveDeps, current })
   if (outcome.kind === 'lead' || outcome.kind === 'shtab') {
     toast(
       outcome.kind === 'lead'
