@@ -99,6 +99,9 @@ export type HqSessionsDeps = {
   doneRowNote?: (sessionId: string) => Promise<string | null>
   /** Who launched the chat with `orca agent launch`, and when; null for a chat the owner opened. */
   launchOf?: (sessionId: string) => { by: string; at: number } | null
+  /** Custom build (hq-owner-autoclose, T1): the chat's whole last reply from its own journal and when it
+   *  ended; null when unreadable or when a newer prompt follows it. The report row keeps only a short cut. */
+  lastReply?: (sessionId: string) => Promise<{ text: string; at: number } | null>
   /** Custom build (hq-cold-handoff, L3): a message to a quiet, full chat starts a new chat instead. */
   coldChatHandoff?: () => boolean
   /** The chat's context tokens in use; null when unknown or slow. */

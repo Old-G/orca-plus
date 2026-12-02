@@ -13,6 +13,7 @@ import { launchHqBackgroundChat, limitHqChatToAuto } from '../hq-today/hq-backgr
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
+import { readHqLastReply } from './hq-last-reply'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
 import { HQ_JOURNAL_KIND, HQ_JOURNAL_MAX_LIMIT } from '../../shared/hq-journal'
@@ -46,7 +47,7 @@ const HANDOFF_SWEEP_SLACK_MS = 2_000
 /** The chat's context use, as its own journal last measured it; null when unknown or slow. */
 async function readContextUsage(
   sessionId: string
-): Promise<{ percentage: number; usedTokens: number } | null> {
+): Promise<{ percentage: number; usedTokens: number | null } | null> {
   const host = getStructuredAgentSessionHost()
   if (!host) {
     return null
@@ -232,6 +233,7 @@ export function registerHqSessions(
     },
     handoffNotStarted: (offerId, why) => getClaudeHandoffLauncher()?.notStarted(offerId, why),
     ...hqLeadHandoverDeps(runtime, hqPath),
+    lastReply: readHqLastReply,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.
     coldChatHandoff: () => store.getSettings().hqColdChatHandoff === true,
