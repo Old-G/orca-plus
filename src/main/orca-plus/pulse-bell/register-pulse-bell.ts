@@ -2,6 +2,7 @@
 // (handoff offers, agents waiting on the user). The bell is the pulse database's first reader
 // that everyone sees, so from here on it creates the file.
 /* eslint-disable max-lines -- Why: the bell wires every producer main owns; split the producers out when it next grows */
+import { hqCardReadersRun, hqLedgerReads } from '../../../shared/hq-feed-mode'
 import { closeHqEarlierRequests } from './close-hq-earlier-requests'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../../persistence/loading-store/store'
@@ -27,6 +28,7 @@ import type { PulseEntity, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseBellChange } from '../../../shared/pulse-bell-change'
 import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events'
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
+import { hqForwardingRecordReply } from '../../hq-today/register-hq-reply-forward'
 import { startHqScoutContext } from '../../hq-today/hq-scout-context'
 import { startHqPeopleSync } from '../../hq-today/hq-people'
 import { startHqSlackDigest } from '../../hq-today/hq-slack-digest'
@@ -192,7 +194,7 @@ export function registerPulseBell(
   // Custom build (hq-clickup-requests): comments on the owner's ClickUp tasks join those requests.
   startHqClickUpRequests({
     hqPath: () => store.getSettings().hqPath ?? null,
-    enabled: () => store.getSettings().hqChatsView !== false,
+    enabled: () => hqCardReadersRun(store.getSettings()),
     collect: async (hq) =>
       collectHqClickUpRequests(hq, {
         listMyTasks: () => listClickUpTasks({ scope: 'mine', includeDone: true }, 50),
@@ -232,7 +234,7 @@ export function registerPulseBell(
   startHqLedgerShadow({
     parity: slackLedger.parity,
     answers: slackLedger.answers,
-    enabled: () => store.getSettings().hqLedger !== 'off',
+    enabled: () => hqLedgerReads(store.getSettings()),
     cards: (since) => runtime.pulseListInbox(true, { since }),
     ingest: (signal) => runtime.pulseIngestLedger(signal),
     settle: (ts) => runtime.pulseSettleLedgerMessage(ts),
@@ -364,7 +366,8 @@ export function registerPulseBell(
     viewer: getClickUpViewer,
     clickUpUserId: (personId) =>
       runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
-    recordReply: (id, reply) => runtime.pulseRecordWaitingReply(id, reply),
+    // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
+    recordReply: hqForwardingRecordReply(store, runtime),
     observe: slackLedger.seenClickUp
   })
 

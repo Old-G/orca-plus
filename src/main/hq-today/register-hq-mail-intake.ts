@@ -1,5 +1,6 @@
 // Custom build (hq-mail-intake): the mail intake's live sources — Gmail, ClickUp, GitLab through glab
 // and the pulse waitings — bound once at startup, with Settings' Gmail IPC.
+import { hqCardReadersRun, hqFeedMechanical, hqLedgerReads } from '../../shared/hq-feed-mode'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import {
@@ -42,6 +43,7 @@ import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import { registerHqMailForget } from './hq-mail-forget'
 import { noteHqClickUpWatchedTask } from './hq-clickup-ledger-reader'
 import { registerHqClickUpLedger } from './register-hq-clickup-ledger'
+import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 async function glabJson(host: string, path: string): Promise<unknown> {
@@ -138,7 +140,7 @@ function registerGitLabTodos(
   let owner: string | null = null
   startHqGitLabTodoReader(
     {
-      enabled: () => store.getSettings().hqLedger !== 'off',
+      enabled: () => hqLedgerReads(store.getSettings()),
       listPending: (page) =>
         glabJson(
           HQ_MR_HOST,
@@ -196,7 +198,7 @@ function registerMailLetters(store: Store, runtime: OrcaRuntimeService): void {
   let sweepOldMail = (): void => {}
   const reader = startHqMailLedgerReader(
     {
-      enabled: () => store.getSettings().hqLedger !== 'off' && gmailAccount() !== null,
+      enabled: () => hqLedgerReads(store.getSettings()) && gmailAccount() !== null,
       owner: gmailAccount,
       listRefs: listGmailMessageRefs,
       getLetter: getGmailLetter,
@@ -254,7 +256,8 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
     getMr: gitLabMr,
     judge: async (prompt) => {
       const hq = hqPath()
-      if (!hq) {
+      // Custom build (hq-feed-mechanical): no model picks the MR's repo; one named in the waiting still counts.
+      if (!hq || hqFeedMechanical(store.getSettings())) {
         return null
       }
       const result = await generateHqText(
@@ -268,7 +271,8 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
       )
       return result.ok ? result.text : null
     },
-    recordReply: (id, reply) => runtime.pulseRecordWaitingReply(id, reply),
+    // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
+    recordReply: hqForwardingRecordReply(store, runtime),
     setDetail: (id, detail) => void runtime.pulseUpdateWaiting(id, { detail }),
     now: Date.now
   })
@@ -299,7 +303,7 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
   registerHqGitLabMrNotes(store, runtime, readConfig, glabJson)
   startHqMailIntake({
     hqPath: () => store.getSettings().hqPath ?? null,
-    enabled: () => store.getSettings().hqChatsView !== false && gmailAccount() !== null,
+    enabled: () => hqCardReadersRun(store.getSettings()) && gmailAccount() !== null,
     collect: async (hq) =>
       collectHqMailIntake(hq, {
         listMailIds: listGmailMessageIds,
