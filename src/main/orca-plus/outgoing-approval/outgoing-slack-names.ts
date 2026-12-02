@@ -4,12 +4,14 @@
 // locked Slack after a restart still names the card. What neither can see stays unnamed here; the
 // caller falls back to the ledger and the Slack scout.
 import { mkdirSync, readFileSync } from 'node:fs'
+import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { withSlackSession } from '../../slack/slack-client'
 import { withSlackReader } from '../../slack/slack-reader'
 import { asSlackRecord, slackRequest } from '../../slack/slack-request'
 import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
+import { getLogsDirectory } from '../../observability/logs-directory'
 
 const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/
 const NAMES_FILE = 'approval-names.json'
@@ -89,6 +91,21 @@ async function lookUp(token: string, id: string): Promise<string | null> {
   return name ? `#${name}` : null
 }
 
+/** Main's console reaches no file in the installed app, so the reason goes to logs/outgoing-approval.log. */
+function logUnnamed(line: string): void {
+  console.warn(line)
+  try {
+    const dir = getLogsDirectory()
+    void mkdir(dir, { recursive: true })
+      .then(() =>
+        appendFile(join(dir, 'outgoing-approval.log'), `${new Date().toISOString()} ${line}\n`)
+      )
+      .catch(() => {})
+  } catch {
+    // Why: a missing logs directory must not cost the card its name lookup.
+  }
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -112,9 +129,8 @@ async function askSlack(id: string): Promise<string | null> {
   })
   if (!byOwner && !warned.has(id)) {
     warned.add(id)
-    console.warn(
-      `[outgoing-approval] Slack could not name ${id}:`,
-      reasons.join('; ') || 'no name in the answer'
+    logUnnamed(
+      `[outgoing-approval] Slack could not name ${id}: ${reasons.join('; ') || 'no name in the answer'}`
     )
   }
   return byOwner
