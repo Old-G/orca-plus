@@ -461,6 +461,11 @@ export class RuntimePulseCommands {
   }
 
   /** Custom build (hq-plus-sessions) */
+  /** Custom build (Codex 02.12): one worktree's sessions since `since`, latest first. */
+  pulseListWorktreeSessions(worktreeId: string, since: number): HqSession[] {
+    return this.db().listWorktreeSessions(worktreeId, since)
+  }
+
   pulseListRecentSessions(since: number): HqSession[] {
     return this.db().listRecentSessions(since)
   }
