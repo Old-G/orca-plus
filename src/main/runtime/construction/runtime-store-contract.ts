@@ -275,6 +275,8 @@ export type RuntimeStore = {
     defaultClaudeSubscriptionId?: ClaudeSubscriptionSettings['defaultClaudeSubscriptionId']
     /** Custom build (hq-router auto classes): `orca hq router-stats` reads the auto thresholds. */
     hqRouterAuto?: GlobalSettings['hqRouterAuto']
+    /** Custom build (hq-feed-mechanical): `hq.feed` leaves the model readers' cards out when mechanical. */
+    hqFeedMode?: GlobalSettings['hqFeedMode']
     /** Custom build (lean-mcp): the profile and deny list a worker or review launch reads. */
     agentMcpProfile?: GlobalSettings['agentMcpProfile']
     agentLeanMcpDeny?: GlobalSettings['agentLeanMcpDeny']
