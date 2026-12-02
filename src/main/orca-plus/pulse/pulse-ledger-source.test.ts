@@ -106,3 +106,29 @@ describe('slackSourceMessage', () => {
     expect(db.slackSourceMessage('C0HUB', '1.1')).toBeNull()
   })
 })
+
+describe('slackPeerName (approve-slack-names)', () => {
+  it('names a member id by the HQ person, else by their own line', () => {
+    const db = openDb()
+    db.ingestLedgerSignal(signal({}))
+    expect(db.slackPeerName('U0ANN')).toBe('Ann')
+    db.upsertPerson({ name: 'Ann Lee', slackUserId: 'U0ANN' })
+    expect(db.slackPeerName('U0ANN')).toBe('Ann Lee')
+    expect(db.slackPeerName('U0NOBODY')).toBeNull()
+    // Why: the reader keeps the id as the author when Slack would not name them.
+    db.ingestLedgerSignal(
+      signal({ ts: '1700000003.000100', author: 'U0CAROL', authorId: 'U0CAROL' })
+    )
+    expect(db.slackPeerName('U0CAROL')).toBeNull()
+  })
+
+  it('names a DM by whoever wrote in it, and nothing for a channel', () => {
+    const db = openDb()
+    db.ingestLedgerSignal(
+      signal({ key: 'slack:D0BOB:1700000000.000100', author: 'Bob', authorId: 'U0BOB' })
+    )
+    expect(db.slackPeerName('D0BOB')).toBe('Bob')
+    expect(db.slackPeerName('D0NONE')).toBeNull()
+    expect(db.slackPeerName('C0HUB')).toBeNull()
+  })
+})
