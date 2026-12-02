@@ -9,6 +9,7 @@ import {
   HQ_PLUS_WORK_CLOSED_HEADING,
   hqPlusFirstLine,
   hqPlusMrOf,
+  hqPlusStableRunOrder,
   hqPlusWorkView
 } from './hq-plus-work-view'
 
@@ -265,5 +266,89 @@ describe('HQ+ «Work» last report', () => {
     expect(hqPlusMrOf('Done!41 and wow!')).toBeNull()
     expect(hqPlusMrOf('no merge request here')).toBeNull()
     expect(hqPlusMrOf(null)).toBeNull()
+  })
+})
+
+describe('HQ+ lead card stays', () => {
+  const run = (open: HqChatItem[], facts: HqChatLinksResult, order?: string[]) => {
+    const view = hqPlusWorkView({
+      tree: hqPlusChatTree(open, facts),
+      links: facts,
+      sessions: [],
+      since: 0,
+      chats: open,
+      order
+    })
+    return view.runs
+  }
+  const facts = links([
+    ['w1', 'lead-a'],
+    ['w2', 'lead-a'],
+    ['x1', 'lead-b']
+  ])
+  const all = [
+    chat('lead-a', 'done', 10),
+    chat('w1', 'working', 20),
+    chat('w2', 'working', 30),
+    chat('lead-b', 'done', 40),
+    chat('x1', 'working', 50)
+  ]
+
+  it('lead card stays with the same key when the lead chat closes', () => {
+    const before = run(all, facts).find((r) => r.rows.some((row) => row.item.key === 'w1'))
+    const after = run(
+      all.filter((c) => c.key !== 'lead-a'),
+      facts
+    ).find((r) => r.rows.some((row) => row.item.key === 'w1'))
+    expect(before?.key).toBe('lead:lead-a')
+    expect(after?.key).toBe('lead:lead-a')
+    expect(after?.lead).toBeNull()
+    expect(after?.rows.map((row) => row.item.key).sort()).toEqual(['w1', 'w2'])
+  })
+
+  it('lead card stays when every worker is closed, and goes when the lead is closed too', () => {
+    const noWorkers = all.filter((c) => c.key !== 'w1' && c.key !== 'w2')
+    expect(run(noWorkers, facts).map((r) => r.key)).toContain('lead:lead-a')
+    expect(
+      run(
+        noWorkers.filter((c) => c.key !== 'lead-a'),
+        facts
+      ).map((r) => r.key)
+    ).not.toContain('lead:lead-a')
+  })
+
+  it('lead card stays in its slot when other chats close', () => {
+    const first = run(all, facts)
+    const order = first.map((r) => r.key)
+    // The worker closes: lead-a's head changes, its place must not.
+    // Only lead-a's newest worker is left, and it is newer than lead-b: naturally lead-a would lead.
+    const open = [
+      ...all.filter((c) => c.key !== 'lead-a' && c.key !== 'w2'),
+      chat('w3', 'working', 100)
+    ]
+    const more = links([
+      ['w1', 'lead-a'],
+      ['w3', 'lead-a'],
+      ['x1', 'lead-b']
+    ])
+    const next = run(
+      open.filter((c) => c.key !== 'w1'),
+      more,
+      order
+    )
+    expect(
+      run(
+        open.filter((c) => c.key !== 'w1'),
+        more
+      ).map((r) => r.key)
+    ).not.toEqual(order)
+    const keys = next.map((r) => r.key)
+    expect(keys.indexOf('lead:lead-a')).toBe(order.indexOf('lead:lead-a'))
+    expect(keys.indexOf('lead:lead-b')).toBe(order.indexOf('lead:lead-b'))
+  })
+
+  it('lead card stays out of the order rule for new cards', () => {
+    const swapped = hqPlusStableRunOrder([{ key: 'b' }, { key: 'new' }, { key: 'a' }], ['a', 'b'])
+    expect(swapped.map((r) => r.key)).toEqual(['a', 'new', 'b'])
   })
 })
