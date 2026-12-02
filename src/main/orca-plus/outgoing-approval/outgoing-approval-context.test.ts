@@ -130,6 +130,18 @@ describe('describeOutgoingDraft', () => {
       sources({ C9: '#it-hub' })
     )
     expect(context.threadAuthor).toBe('Петя')
+    // Why: the ledger's line is the newest reply, so its author never names the thread.
+    expect(
+      (
+        await describeOutgoingDraft(
+          draft('C0AAAAAAAAA', { thread_ts: '9.9' }),
+          sources(
+            { C0AAAAAAAAA: '#it-hub' },
+            { slackSource: () => ({ author: 'Bob', at: 1, text: 'reply', link: null }) }
+          )
+        )
+      ).threadAuthor
+    ).toBeUndefined()
     expect(
       (await describeOutgoingDraft(draft('C9', {}), sources({ C9: '#it-hub' }))).threadAuthor
     ).toBeUndefined()

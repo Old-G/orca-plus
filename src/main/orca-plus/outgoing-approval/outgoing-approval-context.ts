@@ -99,8 +99,9 @@ export async function describeOutgoingDraft(
   const ledgerLine = channelId ? (sources.slackSource?.(channelId, threadTs ?? null) ?? null) : null
   // Why where is filled here: the ledger names no places, the card already knows this one.
   const source = ledgerLine ? { ...ledgerLine, where: targetName } : null
-  // Custom build (approve-slack-place): whose thread it is (scout), else who wrote what it answers (ledger) — by the call's own ids.
-  const threadAuthor = threadTs ? (thread?.author ?? ledgerLine?.author ?? null) : null
+  // Custom build (approve-slack-place): whose thread it is, by the call's own channel and thread_ts.
+  // Why not the ledger's author: its line is the newest reply, not the thread's starter.
+  const threadAuthor = thread?.author ?? null
   return {
     chatName,
     task,

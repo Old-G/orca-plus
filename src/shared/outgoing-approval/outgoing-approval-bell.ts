@@ -93,16 +93,21 @@ export function outgoingApprovalHead(
     .join(' · ')
 }
 
-/** Custom build (approve-slack-place): a place line starts with one of these; a head never does — it
- *  starts with the draft's title (`Slack · send message`, `ClickUp · comment`…). */
-const PLACE_LINE = /^(?:DM: |Group DM|Thread in |Channel |Unknown place: |To: )/
-const DM_NAME = /^DM with (.+)$/
+/** Custom build (approve-slack-place): a place line starts with this mark and nothing else does — a
+ *  head starts with the draft's title, the message comes after the head. */
+const PLACE_MARK = '📍 '
+const UNKNOWN = ' — Slack could not name it'
+
+/** The two ways a DM is named: `DM with Name` (Slack), `DM Name` (the scout). */
+function dmPerson(name: string): string | null {
+  return /^DM (?:with )?(.+)$/.exec(name)?.[1]?.trim() || null
+}
 
 /**
  * Custom build (approve-slack-place): where a Slack message lands, for the card's first line —
- * `DM: Name`, `Thread in #channel: Name`, `Channel #channel`, `Unknown place: <id>`. Built from the
- * call's own target and thread_ts, named by Slack (or the scout) from those ids — never from what the
- * agent says it is doing. Null for anything that is not a Slack call with a target.
+ * `📍 DM: Name`, `📍 Thread in #channel: Name`, `📍 Channel #channel`, `📍 Unknown place: <id>`. Built
+ * from the call's own target and thread_ts, named by Slack (or the scout) from those ids — never from
+ * what the agent says it is doing. Null for anything that is not a Slack call with a target.
  */
 export function outgoingSlackPlace(
   draft: PulseDraft,
@@ -112,32 +117,42 @@ export function outgoingSlackPlace(
   if (!call || !/slack/i.test(call.service) || !draft.target) {
     return null
   }
-  const named = context.targetName ?? null
-  const inThread = Boolean(readInputString(call.toolInput, 'thread_ts'))
   const ids = draft.target.split(',').map((id) => id.trim())
+  const named = context.targetName?.trim() || null
+  const inThread = Boolean(readInputString(call.toolInput, 'thread_ts'))
+  const place = (line: string): string => `${PLACE_MARK}${line}`
   if (!named || named === 'a direct message' || named === ids.join(', ')) {
-    return `Unknown place: ${draft.target} — Slack could not name it`
+    return place(`Unknown place: ${draft.target}${UNKNOWN}`)
   }
   if (ids.length > 1) {
-    return `To: ${named}`
+    return place(`To: ${named}`)
   }
-  const person = DM_NAME.exec(named)?.[1]
+  const person = dmPerson(named)
   if (person) {
-    return inThread ? `DM: ${person}, in a thread` : `DM: ${person}`
+    return place(inThread ? `DM: ${person}, in a thread` : `DM: ${person}`)
   }
   if (named === 'a group DM') {
-    return inThread ? 'Group DM, in a thread' : 'Group DM'
+    return place(inThread ? 'Group DM, in a thread' : 'Group DM')
   }
-  if (!named.startsWith('#')) {
-    return `Unknown place: ${draft.target} — Slack could not name it`
-  }
+  // Why: the scout keeps a channel's bare name, Slack's lookup gives `#name`.
+  const channel = named.startsWith('#') ? named : `#${named}`
   if (!inThread) {
-    return `Channel ${named}`
+    return place(`Channel ${channel}`)
   }
-  return context.threadAuthor ? `Thread in ${named}: ${context.threadAuthor}` : `Thread in ${named}`
+  return place(
+    context.threadAuthor ? `Thread in ${channel}: ${context.threadAuthor}` : `Thread in ${channel}`
+  )
 }
 
-/** Custom build (approve-slack-place): the card body is `[place]\n<head>\n<full text>`; a card from
+/** Custom build (approve-slack-place): the place once the owner moved a top-level message into a
+ *  thread on the card — the stored line still says `Channel #x`. */
+export function outgoingPlaceInPickedThread(place: string | null, threadPicked: boolean): string | null {
+  return place && threadPicked
+    ? place.replace(`${PLACE_MARK}Channel `, `${PLACE_MARK}Thread in `)
+    : place
+}
+
+/** Custom build (approve-slack-place): the card body is `[📍 place]\n<head>\n<full text>`; a card from
  *  before the place line, or one that is not a Slack message, has no place. */
 export function splitOutgoingApprovalBody(body: string | null): {
   place: string | null
@@ -146,8 +161,7 @@ export function splitOutgoingApprovalBody(body: string | null): {
 } {
   const value = body ?? ''
   const first = value.indexOf('\n')
-  const firstLine = first === -1 ? value : value.slice(0, first)
-  const place = first !== -1 && PLACE_LINE.test(firstLine) ? firstLine : null
+  const place = first !== -1 && value.startsWith(PLACE_MARK) ? value.slice(0, first) : null
   const rest = place === null ? value : value.slice(first + 1)
   const newline = rest.indexOf('\n')
   return newline === -1

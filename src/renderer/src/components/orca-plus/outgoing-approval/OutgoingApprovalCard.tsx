@@ -7,6 +7,7 @@ import {
   OUTGOING_APPROVAL_ACTION,
   outgoingApprovalHeadChannel,
   outgoingApprovalHeadProject,
+  outgoingPlaceInPickedThread,
   splitOutgoingApprovalBody
 } from '../../../../../shared/outgoing-approval/outgoing-approval-bell'
 import { hqSpaceWrongChannel } from '../../../../../shared/hq-spaces'
@@ -50,7 +51,8 @@ export function OutgoingApprovalDecision({
     (workId ? options.work?.choices.find((choice) => choice.id === workId)?.footer : null) ??
     options.footer
   const steady = useSteadyClick()
-  const { place, head, text } = splitOutgoingApprovalBody(item.body)
+  const { place: storedPlace, head, text } = splitOutgoingApprovalBody(item.body)
+  const place = outgoingPlaceInPickedThread(storedPlace, threadTs !== null)
   // Custom build (hq-spaces): a message about to leave through another workspace's messenger.
   const { spaces } = useHqSpaces()
   const channel = outgoingApprovalHeadChannel(head)
