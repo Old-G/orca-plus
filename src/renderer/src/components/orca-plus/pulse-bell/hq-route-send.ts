@@ -51,19 +51,26 @@ export async function sendWithReopen(
   return result
 }
 
-/** True once the prompt reached the chat; says so either way. */
-export async function sendHqRoutePrompt(target: HqRouteTarget, prompt: string): Promise<boolean> {
+/**
+ * True once the prompt reached the chat; says so either way. `sessionId` is the chat that took it —
+ * for a new chat the one just started (T6: the router's log and the Activity line name the real chat,
+ * not «new»); null when it is not known yet.
+ */
+export async function sendHqRoutePromptTo(
+  target: HqRouteTarget,
+  prompt: string
+): Promise<{ sent: boolean; sessionId: string | null }> {
   if (target.kind === 'new') {
     const { startHqChatWithPrompt } = await import('../hq/hq-ask-chat')
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name)
     if (!started.ok) {
       toast.error(started.message)
-      return false
+      return { sent: false, sessionId: null }
     }
     toast.success(
       translate('auto.hqRoute.started', 'Started a new chat: {{name}}', { name: target.name })
     )
-    return true
+    return { sent: true, sessionId: started.chat?.sessionId ?? null }
   }
   // Why (hq-router T4): a chat the router picked may have no tab here; with no workspace it is not reopened.
   const where = target.chat.worktreeId ? target.chat : null
@@ -76,10 +83,15 @@ export async function sendHqRoutePrompt(target: HqRouteTarget, prompt: string): 
       await openHqRouteChat(where).catch(() => undefined)
     }
     toast.success(translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: target.chat.title }))
-    return true
+    return { sent: true, sessionId: target.chat.sessionId }
   }
   toast.error(
     translate('auto.hqRoute.notTaken', 'The chat could not take it — open the chat and send again')
   )
-  return false
+  return { sent: false, sessionId: null }
+}
+
+/** True once the prompt reached the chat; says so either way. */
+export async function sendHqRoutePrompt(target: HqRouteTarget, prompt: string): Promise<boolean> {
+  return (await sendHqRoutePromptTo(target, prompt)).sent
 }
