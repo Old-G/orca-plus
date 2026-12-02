@@ -31,14 +31,20 @@ export function canOpenHqHistoryEntry(
 
 type HqChatRef = Pick<HqHistoryEntry, 'worktreeId' | 'tabId' | 'sessionId'>
 
-function openIfListed(entry: HqChatRef): boolean {
+/** Codex 02.12: `current` — a Lead fallback's ask; it opens nothing once the owner picked another chat. */
+type HqOpenAsk = { current?: () => boolean }
+
+function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   if (!entry.worktreeId || !entry.tabId) {
     return false
   }
   if (!isHqHistoryTabOpen(entry, useAppStore.getState().unifiedTabsByWorktree)) {
     return false
   }
-  openHqChat(hqChatKey(entry.worktreeId, entry.tabId))
+  if (ask.current?.() === false) {
+    return false
+  }
+  openHqChat(hqChatKey(entry.worktreeId, entry.tabId), { byAsk: ask.current !== undefined })
   return true
 }
 
@@ -50,8 +56,11 @@ export type HqHistoryOpenOutcome =
   | 'unavailable'
 
 /** Shows the chat, bringing a closed one back from its record; says why when it cannot, and shows nothing. */
-export async function tryOpenHqHistoryEntry(entry: HqChatRef): Promise<HqHistoryOpenOutcome> {
-  if (openIfListed(entry)) {
+export async function tryOpenHqHistoryEntry(
+  entry: HqChatRef,
+  ask: HqOpenAsk = {}
+): Promise<HqHistoryOpenOutcome> {
+  if (openIfListed(entry, ask)) {
     return 'opened'
   }
   if (!entry.worktreeId || !entry.sessionId) {
@@ -72,7 +81,7 @@ export async function tryOpenHqHistoryEntry(entry: HqChatRef): Promise<HqHistory
       runtimeEnvironmentIdOrLocalUnlessTwin(useAppStore.getState(), entry.worktreeId)
     )
     await refreshStructuredSessionTabs(entry.worktreeId, host).catch(() => undefined)
-    if (openIfListed(entry)) {
+    if (openIfListed(entry, ask)) {
       return 'opened'
     }
   }

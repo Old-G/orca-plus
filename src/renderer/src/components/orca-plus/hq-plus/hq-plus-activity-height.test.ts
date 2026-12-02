@@ -21,3 +21,9 @@ describe('activity fixed height', () => {
     expect(rule(".hqb-fold[data-open='true'][data-fold='activity']")).toMatch(/flex:\s*0 1 auto/)
   })
 })
+
+describe('short wide window (Codex 02.12)', () => {
+  it('scrolls the column when the open blocks need more than its height, so every block stays reachable', () => {
+    expect(rule('.hqb-col')).toMatch(/overflow-y:\s*auto/)
+  })
+})

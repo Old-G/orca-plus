@@ -81,6 +81,10 @@ export async function openHqChatOrLead(
     }
     tried.add(lead.sessionId)
     if (await deps.open(lead).catch(() => false)) {
+      // Why (Codex 02.12): the owner may have picked another chat while this one opened.
+      if (deps.current?.() === false) {
+        return { kind: 'cancelled' }
+      }
       if (draft) {
         deps.putDraft(lead, draft)
       }
@@ -92,6 +96,9 @@ export async function openHqChatOrLead(
     return { kind: 'cancelled' }
   }
   if (shtab && !tried.has(shtab.sessionId) && (await deps.open(shtab).catch(() => false))) {
+    if (deps.current?.() === false) {
+      return { kind: 'cancelled' }
+    }
     if (draft) {
       deps.putDraft(shtab, draft)
     }

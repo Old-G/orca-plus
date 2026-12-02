@@ -317,6 +317,54 @@ describe('HQ+ lead card stays', () => {
     ).not.toContain('lead:lead-a')
   })
 
+  it('keeps one lead card for two open chats of one handoff chain (Codex 02.12)', () => {
+    const chain: HqChatLinksResult = {
+      ...links([['w1', 'lead-a']]),
+      continues: [{ sessionId: 'lead-a2', fromSessionId: 'lead-a' }]
+    }
+    const open = [chat('lead-a', 'done', 10), chat('lead-a2', 'done', 20)]
+    const keys = run(open, chain).map((r) => r.key)
+    expect(keys.filter((key) => key === 'lead:lead-a')).toHaveLength(1)
+    expect(new Set(keys).size).toBe(keys.length)
+    // the chain's newest chat heads the card, the older one stays in it
+    const card = run(open, chain).find((r) => r.key === 'lead:lead-a')
+    expect(card?.lead?.key).toBe('lead-a2')
+    expect(card?.rows.map((row) => row.item.key).sort()).toEqual(['lead-a', 'lead-a2'])
+  })
+
+  it('heads the chain card with the newest open chat, even when a later one is closed', () => {
+    const chain: HqChatLinksResult = {
+      ...links([['w1', 'lead-a']]),
+      continues: [
+        { sessionId: 'lead-b', fromSessionId: 'lead-a' },
+        { sessionId: 'lead-c', fromSessionId: 'lead-b' }
+      ]
+    }
+    const card = run([chat('lead-a', 'done', 30), chat('lead-b', 'done', 20)], chain).find(
+      (r) => r.key === 'lead:lead-a'
+    )
+    expect(card?.lead?.key).toBe('lead-b')
+  })
+
+  it("the chain's successor heads the card with workers open too, even if the predecessor was reopened later", () => {
+    const chain: HqChatLinksResult = {
+      ...links([['w1', 'lead-a']]),
+      continues: [{ sessionId: 'lead-a2', fromSessionId: 'lead-a' }]
+    }
+    const open = [
+      chat('lead-a2', 'done', 20),
+      chat('lead-a', 'done', 90),
+      chat('w1', 'working', 30)
+    ]
+    const withWorker = run(open, chain).find((r) => r.key === 'lead:lead-a')
+    const without = run(
+      open.filter((c) => c.key !== 'w1'),
+      chain
+    ).find((r) => r.key === 'lead:lead-a')
+    expect(withWorker?.lead?.key).toBe('lead-a2')
+    expect(without?.lead?.key).toBe('lead-a2')
+  })
+
   it('lead card stays in its slot when other chats close', () => {
     const first = run(all, facts)
     const order = first.map((r) => r.key)

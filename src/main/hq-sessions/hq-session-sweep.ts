@@ -264,16 +264,14 @@ async function carryOutHqCleanup(
   // Why (C5 review 02.12): a DONE row's chat is queued with or without a turn report; asking for one here
   // kept it open for good.
   const reason =
-    action.reason === 'parked'
-      ? 'handoff'
-      : action.reason === 'empty'
-        ? 'empty'
-        : action.reason === 'done'
-          ? 'done'
-          : action.reason === 'owner'
-            ? 'owner'
-            : 'cleanup'
-  const checked = await hqCloseCheck(deps, journal, action.sessionId, reason)
+    action.reason === 'parked' ? 'handoff' : action.reason === 'quiet' ? 'cleanup' : action.reason
+  // Why (Codex 02.12): a DONE the chat sent while its row is open is checked as a quiet chat's report is.
+  const checked = await hqCloseCheck(
+    deps,
+    journal,
+    action.sessionId,
+    action.reported ? 'cleanup' : reason
+  )
   if (!checked.ok) {
     deps.log(`sweep: ${label} stays open: ${checked.why}`)
     return
@@ -303,6 +301,12 @@ async function carryOutHqCleanup(
     tooFresh
   ) {
     deps.log(`sweep: ${label} stays open: it is in use again`)
+    return
+  }
+  // Why (Codex 02.12): a NEEDS DECISION / BLOCKED that reached the journal since the sweep's read (the close
+  // check synced) keeps the chat open for the owner, whatever freed it.
+  if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
+    deps.log(`sweep: ${label} stays open: it waits for the owner`)
     return
   }
   if (!(await deps.closeChat(action.sessionId, action.worktreeId))) {

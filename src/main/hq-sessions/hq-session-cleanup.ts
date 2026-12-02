@@ -100,7 +100,7 @@ function reasonOf(
   session: HqLiveSession,
   input: HqCleanupInput,
   handedRowTo: ReadonlyMap<string, string>
-): { reason: HqCleanupReason; why: string; noReport?: true } | null {
+): { reason: HqCleanupReason; why: string; noReport?: true; reported?: true } | null {
   if (session.handedOffTo) {
     return { reason: 'parked', why: `handed off to ${session.handedOffTo}` }
   }
@@ -124,9 +124,12 @@ function reasonOf(
   const quiet = input.now - session.lastActivityAt
   if (status === 'done' && input.hasReport(session.sessionId)) {
     // Why (C4 1): its last turn ended with «DONE ·» to the Lead; the row's cell may not say DONE yet.
+    // Why `reported` (Codex 02.12): its row is open, so only the chat's word frees it — the close still
+    // asks for its last turn's report, as a quiet chat's does; a DONE row (below) does not.
     return {
       reason: 'done',
-      why: 'its turn ended with a DONE report, its turn is over'
+      why: 'its turn ended with a DONE report, its turn is over',
+      ...(input.doneRow?.has(session.sessionId) ? {} : { reported: true as const })
     }
   }
   if (input.doneRow?.has(session.sessionId)) {
@@ -216,6 +219,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
         reason: verdict.reason,
         why: verdict.why,
         ...(verdict.noReport ? { noReport: true as const } : {}),
+        ...(verdict.reported ? { reported: true as const } : {}),
         quietSince: session.lastActivityAt
       })
     }
