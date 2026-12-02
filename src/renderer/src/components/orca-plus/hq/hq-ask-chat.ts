@@ -6,9 +6,8 @@ import {
   type HqReport
 } from '../../../../../shared/hq-reports'
 import { translate } from '@/i18n/i18n'
-import {
-  launchAgentInNewTabWithOutcome
-} from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
+import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
+import { captureNativeChatComposerFocusIntent } from '@/components/native-chat/composer/focus/native-chat-composer-focus-intent'
 import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import {
   deriveRunningAgentSendTargets,
@@ -16,6 +15,7 @@ import {
   type StructuredAgentSendTarget
 } from '@/lib/agent-session/messaging/running-agent-targets'
 import { useAppStore } from '@/store'
+import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { hqChatKey } from './hq-chat-list'
 import { openChatInShownHq, openHqChat } from './hq-chat-open'
 import {
@@ -153,4 +153,39 @@ export async function askHq(worktreeId: string, question: string): Promise<HqAct
     showHqAskChat(worktreeId, chat.tabId)
   }
   return sent
+}
+
+/** Custom build (hq-feed-mechanical T1): an empty Claude chat in the HQ workspace — nothing is sent, the
+ *  cursor is in its input and it is shown in HQ once its tab appears. */
+export function startHqEmptyChat(worktreeId: string): HqActionResult {
+  const state = useAppStore.getState()
+  const executionHostId = getExecutionHostIdForWorktree(state, worktreeId)
+  if (!state.getKnownWorktreeById(worktreeId, executionHostId)) {
+    return {
+      ok: false,
+      message: translate('auto.hq.today.noHqWorkspace', 'The HQ workspace is not open in Orca.')
+    }
+  }
+  const before = agentPaneKeys(worktreeId)
+  const launched = launchAgentInNewTabWithOutcome({
+    requestId: createNonSecureContextUuid(),
+    agent: 'claude',
+    worktreeId,
+    requestedSurface: 'chat',
+    focusIntent: captureNativeChatComposerFocusIntent(),
+    launchSource: 'unknown'
+  })
+  if (!launched || 'refused' in launched) {
+    return {
+      ok: false,
+      message: translate('auto.hq.today.launchFailed', "Couldn't start Claude in HQ.")
+    }
+  }
+  void waitForNewAgentPane(worktreeId, before).then((paneKey) => {
+    const chat = structuredTargets(worktreeId).find((target) => target.paneKey === paneKey)
+    if (chat) {
+      showHqAskChat(worktreeId, chat.tabId)
+    }
+  })
+  return { ok: true }
 }
