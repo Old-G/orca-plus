@@ -68,6 +68,8 @@ export type HqThreadsDeps = {
   /** Custom build (hq-lead-successor, R3a): the Lead that took over a plan from this chat, as the plan's
    *  «Lead chat:» line says; null while it still leads or nobody took over. */
   leadSuccessor?: (ask: HqLeadSuccessorAsk) => Promise<HqLeadResult | null>
+  /** Custom build (Codex 02.12): a chat's Lead now by `orca hq reassign` or launch; null when it has none. */
+  chatLeadOf?: (sessionId: string) => string | null
   /** Custom build (hq-cold-handoff, L3): a new chat that took the message for a cold chat instead; null
    *  delivers it as before. */
   coldHandoff?: (request: {

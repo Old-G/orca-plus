@@ -335,6 +335,15 @@ describe('leadsReassignedTo (T12)', () => {
     expect(leads(d, ['hq/b'])).toEqual(['hq/a'])
   })
 
+  // Codex 02.12: history kept through a detach does not forward for a Lead that takes an unassigned chat.
+  it('a chat taken from no Lead forwards nothing for the Leads it had before', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1, false))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2, false))
+    d.chats.moveLead(move('acme/w1', 'none', 'hq/c', 3, false))
+    expect(d.chats.leadMoveOf('acme/w1', 'hq/a')).toBeNull()
+  })
+
   // Why a handover outlives its chats' moves on: it says who took over from the old Lead; only giving
   // the team back to that Lead ends it.
   it('a handover ends when the old Lead gets chats back, under any of its names', () => {

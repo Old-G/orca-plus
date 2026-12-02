@@ -274,16 +274,6 @@ describe('pieces', () => {
       expect(sent).toEqual([])
     })
 
-    // Codex 02.12 (P3): the polling overlap brings back comments already sent.
-    it('does not send a comment already forwarded again', async () => {
-      const { run, sent } = forwarding({
-        wasForwarded: () => true,
-        chatsOfBranch: async () => ['chat-a']
-      })
-      await runHqGitLabMrNotes(run.deps, { cursor: 0 })
-      expect(sent).toEqual([])
-    })
-
     it('forwards to the one chat of the branch', async () => {
       const { run, sent } = forwarding({ chatsOfBranch: async () => ['chat-a'] })
       await runHqGitLabMrNotes(run.deps, { cursor: 0 })

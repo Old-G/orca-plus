@@ -97,12 +97,12 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
     const returns = core.db
       .prepare(
-        'SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR chat IN ' +
+        'SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR session_id = ? OR chat IN ' +
           '(SELECT session_id FROM sessions WHERE address = ?)) AND (from_lead IN ' +
           toNames.replaceAll('{col}', 'from_lead') +
           ') LIMIT 1'
       )
-      .get(chat, input.sessionId, chat, toLead, input.toSessionId, toLead, input.toSessionId)
+      .get(chat, input.sessionId, input.sessionId, chat, toLead, input.toSessionId, toLead, input.toSessionId)
     if (returns || input.whole) {
       core.db
         .prepare('DELETE FROM lead_handovers WHERE from_lead IN ' + toNames.replaceAll('{col}', 'from_lead'))
@@ -126,6 +126,11 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
         .run(HQ_REASSIGN_NO_LEAD, input.at, chat)
       insert.run(chat, HQ_REASSIGN_NO_LEAD, HQ_REASSIGN_NO_LEAD, input.sessionId, '', input.at)
       return
+    }
+    if (fromLead === HQ_REASSIGN_NO_LEAD) {
+      // Why (Codex 02.12): rows kept through a detach only tell a returning Lead its own chat; a Lead
+      // taking an unassigned chat must not turn them back into forwarding for the Leads it had before.
+      core.db.prepare('DELETE FROM chat_lead_moves WHERE chat = ?').run(chat)
     }
     core.db
       .prepare(

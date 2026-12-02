@@ -14,7 +14,7 @@ export function hqLeadPassedOnLine(oldLead: string): string {
  * Lead's own. A plan that cannot be read changes nothing: the message goes as before.
  */
 export async function hqLeadSuccessorOf(
-  deps: Pick<HqThreadsDeps, 'leadSuccessor'> & {
+  deps: Pick<HqThreadsDeps, 'leadSuccessor' | 'chatLeadOf'> & {
     pulse: Pick<HqThreadsDeps['pulse'], 'getSession' | 'liveSessionOf'>
   },
   target: { sessionId: string },
@@ -35,6 +35,12 @@ export async function hqLeadSuccessorOf(
   }
   const sender = from ? (deps.pulse.liveSessionOf?.(from) ?? from) : null
   if (sender && (sender === next.sessionId || from === target.sessionId)) {
+    return null
+  }
+  // Why (Codex 02.12): a chat given to the old Lead after its handover reports to it; the handover
+  // covers the team it handed on, not chats it leads now.
+  const senderLead = sender ? (deps.chatLeadOf?.(sender) ?? null) : null
+  if (senderLead && (deps.pulse.liveSessionOf?.(target.sessionId) ?? target.sessionId) === senderLead) {
     return null
   }
   return next
