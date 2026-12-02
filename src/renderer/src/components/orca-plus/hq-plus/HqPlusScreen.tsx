@@ -1909,33 +1909,37 @@ export function HqPlusScreen(): React.JSX.Element {
           ctx={projectCtx}
         />
       )}
-      <div className="hqp-composer">
-        {scope ? (
-          <HqPlusThreadComposer
-            key={scope}
-            target={{
-              address: scopedItem?.address ?? null,
-              sessionId: scopedItem?.sessionId ?? null,
-              replyTo: null,
-              about: null
-            }}
-            openQuestion={
-              all.findLast(
-                (item): item is HqPlusCard =>
-                  item.kind === 'card' &&
-                  item.type === 'move' &&
-                  item.open &&
-                  hqPlusThreadKey(item) === scope
-              ) ?? null
-            }
-            label={scopeLabel}
-            hqPath={hqPath}
-            onSent={data.reload}
-          />
-        ) : (
-          <HqCommandBox hqWorktreeId={hqWorktreeId} newChatEach compact={boardLayout} />
-        )}
-      </div>
+      {/* Why (owner 02.12): on Board «Ask HQ» is the HQ button by «+ Chat»; the box stays in the Feed layout
+          and for a thread's reply. */}
+      {boardLayout && !scope ? null : (
+        <div className="hqp-composer">
+          {scope ? (
+            <HqPlusThreadComposer
+              key={scope}
+              target={{
+                address: scopedItem?.address ?? null,
+                sessionId: scopedItem?.sessionId ?? null,
+                replyTo: null,
+                about: null
+              }}
+              openQuestion={
+                all.findLast(
+                  (item): item is HqPlusCard =>
+                    item.kind === 'card' &&
+                    item.type === 'move' &&
+                    item.open &&
+                    hqPlusThreadKey(item) === scope
+                ) ?? null
+              }
+              label={scopeLabel}
+              hqPath={hqPath}
+              onSent={data.reload}
+            />
+          ) : (
+            <HqCommandBox hqWorktreeId={hqWorktreeId} newChatEach compact={boardLayout} />
+          )}
+        </div>
+      )}
     </>
   )
 
