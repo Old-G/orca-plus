@@ -23,7 +23,8 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
 }
 
-function errorText(error: unknown): string {
+/** What went wrong with the owner's token, in words that fix it (also used by the Approve card naming). */
+export function slackReaderErrorText(error: unknown): string {
   if (error instanceof SlackApiError && error.code === 'missing_scope') {
     return `The user token lacks a permission. Add ${SLACK_READER_SCOPES.join(', ')} under User Token Scopes, reinstall the app and paste the new token.`
   }
@@ -76,7 +77,7 @@ export async function connectSlackReader(rawToken: string): Promise<SlackReaderC
     readerError = null
     return { ok: true, user: metadata.user }
   } catch (error) {
-    return { ok: false, error: errorText(error) }
+    return { ok: false, error: slackReaderErrorText(error) }
   }
 }
 
@@ -119,7 +120,7 @@ export async function withSlackReader<T>(
       isSlackAuthError(error) ||
       (error instanceof SlackApiError && error.code === 'missing_scope')
     ) {
-      readerError = errorText(error)
+      readerError = slackReaderErrorText(error)
     }
     throw error
   }
