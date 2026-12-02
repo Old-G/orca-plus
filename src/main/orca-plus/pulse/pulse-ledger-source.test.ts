@@ -115,6 +115,11 @@ describe('slackPeerName (approve-slack-names)', () => {
     db.upsertPerson({ name: 'Ann Lee', slackUserId: 'U0ANN' })
     expect(db.slackPeerName('U0ANN')).toBe('Ann Lee')
     expect(db.slackPeerName('U0NOBODY')).toBeNull()
+    // Why: the reader keeps the id as the author when Slack would not name them.
+    db.ingestLedgerSignal(
+      signal({ ts: '1700000003.000100', author: 'U0CAROL', authorId: 'U0CAROL' })
+    )
+    expect(db.slackPeerName('U0CAROL')).toBeNull()
   })
 
   it('names a DM by whoever wrote in it, and nothing for a channel', () => {

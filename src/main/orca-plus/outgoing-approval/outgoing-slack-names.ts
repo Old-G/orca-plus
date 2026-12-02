@@ -3,7 +3,7 @@
 // bot is not in the owner's DMs or private channels). A name once found is kept on disk, so a slow or
 // locked Slack after a restart still names the card. What neither can see stays unnamed here; the
 // caller falls back to the ledger and the Slack scout.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withSlackSession } from '../../slack/slack-client'
 import { withSlackReader } from '../../slack/slack-reader'
@@ -14,6 +14,10 @@ const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/
 const NAMES_FILE = 'approval-names.json'
 let named: Map<string, string> | null = null
 const warned = new Set<string>()
+// Why: the card's short wait and the later slow one share one Slack request per id.
+const inFlight = new Map<string, Promise<string | null>>()
+// Why: a kept name is shown at once but asked again once per run, so a renamed channel catches up.
+const refreshed = new Set<string>()
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
@@ -49,7 +53,10 @@ function remember(id: string, name: string): void {
   names.set(id, name)
   try {
     mkdirSync(join(getProfileUserDataPath(), 'slack'), { recursive: true })
-    writeFileSync(namesPath(), `${JSON.stringify(Object.fromEntries(names), null, 2)}\n`)
+    // Why: written aside and renamed, so a write cut short never loses the names kept before.
+    const next = `${namesPath()}.tmp`
+    writeFileSync(next, `${JSON.stringify(Object.fromEntries(names), null, 2)}\n`)
+    renameSync(next, namesPath())
   } catch (error) {
     console.warn('[outgoing-approval] could not keep a Slack name:', error)
   }
@@ -114,6 +121,24 @@ async function askSlack(id: string): Promise<string | null> {
   return byOwner
 }
 
+function lookupOnce(id: string): Promise<string | null> {
+  const running = inFlight.get(id)
+  if (running) {
+    return running
+  }
+  const lookup = askSlack(id)
+    .catch(() => null)
+    .then((name) => {
+      if (name) {
+        remember(id, name)
+      }
+      return name
+    })
+    .finally(() => inFlight.delete(id))
+  inFlight.set(id, lookup)
+  return lookup
+}
+
 /** Null when Slack is not connected, cannot see the conversation, or does not answer in time. */
 export async function slackConversationName(id: string, timeoutMs = 2_500): Promise<string | null> {
   if (!SLACK_ID.test(id)) {
@@ -121,14 +146,15 @@ export async function slackConversationName(id: string, timeoutMs = 2_500): Prom
   }
   const known = knownNames().get(id)
   if (known) {
+    if (!refreshed.has(id)) {
+      refreshed.add(id)
+      void lookupOnce(id)
+    }
     return known
   }
-  const lookup = askSlack(id).catch(() => null)
   const timeout = new Promise<null>((resolve) => {
     const timer = setTimeout(() => resolve(null), timeoutMs)
     timer.unref?.()
   })
-  // Why: a lookup that outlives the card's wait still keeps its name for the next card.
-  void lookup.then((name) => (name ? remember(id, name) : undefined))
-  return Promise.race([lookup, timeout])
+  return Promise.race([lookupOnce(id), timeout])
 }

@@ -76,6 +76,20 @@ describe('outgoingApprovalHead names a ClickUp task (approve-slack-names)', () =
     expect(outgoingApprovalHead(draft)).toBe(
       'ClickUp · create comment → 12487v2p1zf · from acme-hub'
     )
+    // Why: ClickUp may answer with the custom id; the link still names the task asked for.
+    expect(
+      outgoingApprovalHead(draft, {
+        task: { id: 'DEV-1', url: 'https://app.clickup.com/t/12487v2p1zf', name: 'Fix login' }
+      })
+    ).toBe('ClickUp · create comment → task «Fix login» · from acme-hub')
+  })
+
+  it('keeps a name with a line break on one line, so the text the owner edits stays whole', () => {
+    const item = outgoingApprovalBellItem(slackDraft({ channel_id: 'C1', message: 'x' }), {
+      targetName: '#general',
+      chatName: 'Two\nlines'
+    })
+    expect(item.body?.split('\n').slice(2).join('\n')).toBe('Лиза, разобрался.')
   })
 })
 

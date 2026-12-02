@@ -101,7 +101,7 @@ export function slackPeerName(core: PulseCore, id: string): string | null {
          ORDER BY at DESC LIMIT 1`
       )
       .get(id)
-    return person(id) ?? (said?.author == null ? null : String(said.author).trim() || null)
+    return person(id) ?? realName(said?.author, id)
   }
   if (!/^D[A-Z0-9]+$/.test(id)) {
     return null
@@ -118,7 +118,11 @@ export function slackPeerName(core: PulseCore, id: string): string | null {
   if (!row) {
     return null
   }
-  return (
-    person(String(row.author_id)) ?? (row.author == null ? null : String(row.author).trim() || null)
-  )
+  return person(String(row.author_id)) ?? realName(row.author, String(row.author_id))
+}
+
+/** Why: the Slack reader keeps the member id as the author when it could not name them. */
+function realName(author: unknown, authorId: string): string | null {
+  const name = author == null ? '' : String(author).trim()
+  return name && name !== authorId ? name : null
 }
