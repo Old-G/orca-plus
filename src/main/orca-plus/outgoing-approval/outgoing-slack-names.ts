@@ -6,10 +6,14 @@
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { withSlackSession } from '../../slack/slack-client'
-import { withSlackReader } from '../../slack/slack-reader'
+import { slackReaderErrorText, withSlackReader } from '../../slack/slack-reader'
 import { asSlackRecord, slackRequest } from '../../slack/slack-request'
 import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
 import { writeFileAtomically } from '../../filesystem/atomic-file-publication'
+import { getLogsDirectory } from '../../observability/logs-directory'
+import { createLocalFileSink, type LocalFileSink } from '../../observability/local-file-sink'
+import { resolveObservabilityConsent } from '../../observability'
+import { redactString } from '../../../shared/observability/redactor'
 
 const SLACK_ID = /^[CGDUW][A-Z0-9]{6,}$/
 const NAMES_FILE = 'approval-names.json'
@@ -89,6 +93,27 @@ async function lookUp(token: string, id: string): Promise<string | null> {
   return name ? `#${name}` : null
 }
 
+let logSink: LocalFileSink | null = null
+
+/** Main's console reaches no file in the installed app, so the reason also goes to the owner-only
+ *  logs/outgoing-approval.ndjson, unless diagnostics are off. */
+function logUnnamed(line: string): void {
+  console.warn(line)
+  try {
+    if (!resolveObservabilityConsent().localFileEnabled) {
+      return
+    }
+    logSink ??= createLocalFileSink({
+      filePath: join(getLogsDirectory(), 'outgoing-approval.ndjson'),
+      maxBytes: 256 * 1024,
+      maxFiles: 2
+    })
+    logSink.push({ at: new Date().toISOString(), message: redactString(line) })
+  } catch {
+    // Why: a log that cannot be written must not cost the card its name lookup.
+  }
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -107,14 +132,13 @@ async function askSlack(id: string): Promise<string | null> {
     return byBot
   }
   const byOwner = await withSlackReader((token) => lookUp(token, id)).catch((error: unknown) => {
-    reasons.push(`owner token: ${errorText(error)}`)
+    reasons.push(`owner token: ${slackReaderErrorText(error)}`)
     return null
   })
   if (!byOwner && !warned.has(id)) {
     warned.add(id)
-    console.warn(
-      `[outgoing-approval] Slack could not name ${id}:`,
-      reasons.join('; ') || 'no name in the answer'
+    logUnnamed(
+      `[outgoing-approval] Slack could not name ${id}: ${reasons.join('; ') || 'no name in the answer'}`
     )
   }
   return byOwner
