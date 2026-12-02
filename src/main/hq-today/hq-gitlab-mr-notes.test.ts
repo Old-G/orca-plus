@@ -242,4 +242,43 @@ describe('pieces', () => {
     await runHqGitLabMrNotes(run.deps, { cursor: 0 })
     expect(closed).toEqual(['gitlab:acme/app!5'])
   })
+
+  // Codex 02.12 (P1): two chats in one worktree — the branch lookup only guesses which made the MR, and the
+  // mechanical feed would send the review text straight into that guess.
+  describe('mechanical forward picks the MR chat for sure or not at all', () => {
+    const forwarding = (over: Partial<HqGitLabMrNotesDeps>) => {
+      const sent: string[] = []
+      const run = deps({
+        mechanical: () => true,
+        forward: async (chat) => {
+          sent.push(chat)
+        },
+        ...over
+      })
+      return { run, sent }
+    }
+
+    it('does not forward when the branch has two chats and no chat holds the MR', async () => {
+      const { run, sent } = forwarding({
+        chatsOfBranch: async () => ['chat-b', 'chat-a']
+      })
+      await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+      expect(sent).toEqual([])
+      expect(run.ifNone).toEqual([])
+    })
+
+    it('looks the branch up again before forwarding, past a cached single chat', async () => {
+      const { run, sent } = forwarding({ chatsOfBranch: async () => ['chat-b', 'chat-a'] })
+      const cached = new Map([['app\u0000feature/timeout', { chat: 'chat-a', at: NOW - 60_000 }]])
+      await runHqGitLabMrNotes(run.deps, { cursor: 0, chats: cached })
+      expect(sent).toEqual([])
+    })
+
+    it('forwards to the one chat of the branch', async () => {
+      const { run, sent } = forwarding({ chatsOfBranch: async () => ['chat-a'] })
+      await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+      expect(sent).toEqual(['chat-a'])
+      expect(run.ifNone[0]).toEqual(['gitlab:acme/app!7', 'chat-a'])
+    })
+  })
 })

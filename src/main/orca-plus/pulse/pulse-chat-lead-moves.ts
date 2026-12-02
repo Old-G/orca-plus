@@ -15,6 +15,12 @@ CREATE TABLE IF NOT EXISTS chat_lead_moves (
   at INTEGER NOT NULL,
   PRIMARY KEY (chat, from_lead)
 );
+CREATE TABLE IF NOT EXISTS lead_handovers (
+  from_lead TEXT PRIMARY KEY,
+  to_lead TEXT NOT NULL,
+  to_session_id TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
 `
 
 /** Custom build (hq-lead-reassign): a moved chat hangs under its Lead now, not the chat that started it;
@@ -62,6 +68,9 @@ export type HqLeadMoveInput = {
   toLead: string
   toSessionId: string
   at: number
+  /** Codex 02.12: the old Lead's whole team moved — it handed over, so mail to the old Lead itself goes
+   *  to `toLead` too. A partial move (`--chats`) leaves the old Lead in charge of the chats that stayed. */
+  whole?: boolean
 }
 
 /** Custom build (hq-lead-reassign): `chat` has `toLead` for its Lead now; every Lead it had before
@@ -78,6 +87,24 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       'to_session_id = excluded.to_session_id, at = excluded.at'
   )
   core.transaction(() => {
+    // Why: a Lead that gets chats back leads again; its earlier handover no longer holds — under any of
+    // its names (Codex 02.12: one made before it had a thread address is keyed by its session id).
+    core.db
+      .prepare(
+        'DELETE FROM lead_handovers WHERE from_lead IN (?, ?) OR from_lead IN ' +
+          '(SELECT session_id FROM sessions WHERE address = ?) OR from_lead IN ' +
+          '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
+      )
+      .run(toLead, input.toSessionId, toLead, input.toSessionId)
+    if (input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD) {
+      core.db
+        .prepare(
+          'INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES (?, ?, ?, ?) ' +
+            'ON CONFLICT(from_lead) DO UPDATE SET to_lead = excluded.to_lead, ' +
+            'to_session_id = excluded.to_session_id, at = excluded.at'
+        )
+        .run(fromLead, toLead, input.toSessionId, input.at)
+    }
     if (toLead === HQ_REASSIGN_NO_LEAD) {
       // Why not just drop its rows: a link written while it had a Lead (the Lead sent it work) would
       // put it back under that Lead.
@@ -131,9 +158,10 @@ export function leadMoveOf(core: PulseCore, chat: string, lead: string): string 
   return rows.some((row) => String(row.from_lead) === lead) ? now : null
 }
 
-/** Custom build (T12, 02.12): the Leads `orca hq reassign` moved chats of `leads` to, newest first — one
- *  Lead, named by its thread address and every session id on it, since a row names it by either. A chat
- *  given back to no Lead since (T13, under its address or its session id) counts no more. */
+/** Custom build (T12, 02.12): the Leads `orca hq reassign` handed `leads` over to, newest first — one
+ *  Lead, named by its thread address and every session id on it, since a row names it by either.
+ *  Codex 02.12: only a whole team's move counts; a partial one (`--chats`) leaves the old Lead in charge,
+ *  and its moved chats' own mail is forwarded by `leadMoveOf`. */
 export function leadsReassignedTo(
   core: PulseCore,
   leads: readonly string[]
@@ -144,14 +172,11 @@ export function leadsReassignedTo(
   }
   const rows = core.db
     .prepare(
-      `SELECT to_lead, to_session_id FROM chat_lead_moves m WHERE from_lead IN (${names
+      `SELECT to_lead, to_session_id FROM lead_handovers WHERE from_lead IN (${names
         .map(() => '?')
-        .join(', ')}) AND to_lead != ? AND NOT EXISTS (SELECT 1 FROM chat_lead_moves o ` +
-        'WHERE o.to_lead = ? AND o.at >= m.at AND (o.chat = m.chat OR o.chat IN ' +
-        '(SELECT address FROM sessions WHERE session_id = m.chat) OR o.chat IN ' +
-        '(SELECT session_id FROM sessions WHERE address = m.chat))) ORDER BY at DESC'
+        .join(', ')}) ORDER BY at DESC`
     )
-    .all(...names, HQ_REASSIGN_NO_LEAD, HQ_REASSIGN_NO_LEAD)
+    .all(...names)
   const out: { lead: string; sessionId: string }[] = []
   for (const row of rows) {
     const lead = String(row.to_lead)
