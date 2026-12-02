@@ -5,7 +5,11 @@ import type { WorkspaceCleanupMergeEvidence } from '../../../shared/workspace-cl
 import { peekHostedReviewBranchCache } from '../../source-control/hosted-review-branch-cache'
 import { getStoredRepoExecutionHostId } from '../../workspaces/execution-host/repo-execution-host'
 
-export type CachedBranchReview = { review: HostedReviewInfo; fetchedAt: number }
+export type CachedBranchReview = {
+  review: HostedReviewInfo | null
+  fetchedAt: number
+  linkedGitLabMR: number | null
+}
 
 export type PeekCachedBranchReviews = (
   repo: Pick<Repo, 'path' | 'connectionId' | 'executionHostId'>,
@@ -27,23 +31,27 @@ export function readCachedGitLabMergedReview(
     return undefined
   }
   const linked = worktree.linkedGitLabMR ?? null
-  // A linked MR speaks only for itself; an unlinked branch takes what branch discovery found.
+  // A linked MR speaks only through its own lookup; an unlinked branch only through branch discovery.
   const latest = peek(repo, branch)
-    .filter(({ review }) => review.provider === 'gitlab')
-    .filter(({ review }) => linked === null || review.number === linked)
+    .filter((entry) => entry.linkedGitLabMR === linked)
     .reduce<CachedBranchReview | undefined>(
       (best, entry) => (best && best.fetchedAt >= entry.fetchedAt ? best : entry),
       undefined
     )
-  // The newest answer wins: a branch reused for a newer open MR is not merged.
-  if (latest?.review.state !== 'merged') {
+  // The newest answer wins, empty included: a branch whose MR is gone or reused for a newer open MR is not merged.
+  const review = latest?.review
+  if (
+    review?.provider !== 'gitlab' ||
+    review.state !== 'merged' ||
+    (linked !== null && review.number !== linked)
+  ) {
     return undefined
   }
   const head = headOid.trim().toLowerCase()
   return {
-    number: latest.review.number,
+    number: review.number,
     provider: 'gitlab',
-    containsHead: [latest.review.headSha, latest.review.confirmedContainedHeadOid].some(
+    containsHead: [review.headSha, review.confirmedContainedHeadOid].some(
       (oid) => oid?.trim().toLowerCase() === head
     )
   }

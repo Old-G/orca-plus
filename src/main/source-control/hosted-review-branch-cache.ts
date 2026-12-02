@@ -108,17 +108,27 @@ function storeEntry(key: string, entry: CacheEntry): void {
   }
 }
 
-/** Reviews this host already holds for a branch, any link or account variant; never reads a provider. */
+/** Answers this host already holds for a branch, empty ones included, with the GitLab MR each lookup was linked to; never reads a provider. */
 export function peekHostedReviewBranchCache(
   repoPath: string,
   executionHostId: ExecutionHostId,
   branch: string
-): { review: HostedReviewInfo; fetchedAt: number }[] {
+): { review: HostedReviewInfo | null; fetchedAt: number; linkedGitLabMR: number | null }[] {
   const prefix = `${hostedReviewRepoScope(repoPath, executionHostId)}${KEY_SEPARATOR}${branch}${KEY_SEPARATOR}`
-  const found: { review: HostedReviewInfo; fetchedAt: number }[] = []
+  const found: {
+    review: HostedReviewInfo | null
+    fetchedAt: number
+    linkedGitLabMR: number | null
+  }[] = []
   for (const [key, entry] of entries) {
-    if (key.startsWith(prefix) && entry.review) {
-      found.push({ review: entry.review, fetchedAt: entry.fetchedAt })
+    if (key.startsWith(prefix)) {
+      // Key after the branch: linkedGitHubPR, fallbackGitHubPR, linkedGitLabMR, ...
+      const linked = key.slice(prefix.length).split(KEY_SEPARATOR)[2]
+      found.push({
+        review: entry.review,
+        fetchedAt: entry.fetchedAt,
+        linkedGitLabMR: linked ? Number(linked) : null
+      })
     }
   }
   return found

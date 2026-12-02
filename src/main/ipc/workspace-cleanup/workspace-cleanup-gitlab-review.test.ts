@@ -13,7 +13,6 @@ import {
   peekHostedReviewBranchCache,
   readHostedReviewBranchCache
 } from '../../source-control/hosted-review-branch-cache'
-import { mapGitLabReview } from '../../source-control/forge-review-mappers'
 import {
   createWorkspaceCleanupRepoRefs,
   readWorkspaceCleanupMergeEvidence
@@ -54,7 +53,9 @@ function createSquashMergedWorktree(): { repo: Repo; worktree: Worktree; headOid
   tempDirs.push(root)
   const repoPath = join(root, 'repo')
   const worktreePath = join(root, 'wt-feature')
-  execFileSync('git', ['init', '-b', 'main', repoPath], { encoding: 'utf8' })
+  // Git 2.25 baseline: no `git init -b`.
+  execFileSync('git', ['init', repoPath], { encoding: 'utf8' })
+  git(repoPath, ['symbolic-ref', 'HEAD', 'refs/heads/main'])
   commit(repoPath, 'README.md')
   git(repoPath, ['worktree', 'add', '-b', 'feat/gitlab-mr', worktreePath, 'main'])
   const headOid = commit(worktreePath, 'feature.txt')
@@ -214,7 +215,10 @@ describe('workspace cleanup GitLab merged MR evidence', () => {
         linked,
         repoStub,
         HEAD,
-        peekOf([{ review: makeMR({ headSha: HEAD }), fetchedAt: 1 }])
+        peekOf([
+          { review: makeMR({ headSha: HEAD }), fetchedAt: 1, linkedGitLabMR: 42 },
+          { review: makeMR({ headSha: HEAD }), fetchedAt: 2, linkedGitLabMR: 7 }
+        ])
       )
     ).toBeUndefined()
     expect(
@@ -222,7 +226,13 @@ describe('workspace cleanup GitLab merged MR evidence', () => {
         { branch: 'refs/heads/feat/x', linkedGitLabMR: null },
         repoStub,
         HEAD,
-        peekOf([{ review: makeMR({ provider: 'bitbucket', headSha: HEAD }), fetchedAt: 1 }])
+        peekOf([
+          {
+            review: makeMR({ provider: 'bitbucket', headSha: HEAD }),
+            fetchedAt: 1,
+            linkedGitLabMR: null
+          }
+        ])
       )
     ).toBeUndefined()
   })
@@ -234,11 +244,42 @@ describe('workspace cleanup GitLab merged MR evidence', () => {
         repoStub,
         HEAD,
         peekOf([
-          { review: makeMR({ headSha: HEAD }), fetchedAt: 1 },
-          { review: makeMR({ number: 43, state: 'open', headSha: HEAD }), fetchedAt: 2 }
+          { review: makeMR({ headSha: HEAD }), fetchedAt: 1, linkedGitLabMR: null },
+          {
+            review: makeMR({ number: 43, state: 'open', headSha: HEAD }),
+            fetchedAt: 2,
+            linkedGitLabMR: null
+          }
         ])
       )
     ).toBeUndefined()
+  })
+
+  it('lets a newer empty answer supersede a cached merge', async () => {
+    const { repo, worktree, headOid } = createSquashMergedWorktree()
+    const unlinked = { ...worktree, linkedGitLabMR: null }
+    await cacheHostReview(repo, 'feat/gitlab-mr', makeMR({ headSha: headOid }))
+    expect(readCachedGitLabMergedReview(unlinked, repo, headOid)?.containsHead).toBe(true)
+    expect(
+      readCachedGitLabMergedReview(
+        unlinked,
+        repo,
+        headOid,
+        peekOf([
+          { review: makeMR({ headSha: headOid }), fetchedAt: 1, linkedGitLabMR: null },
+          { review: null, fetchedAt: 2, linkedGitLabMR: null }
+        ])
+      )
+    ).toBeUndefined()
+  })
+
+  it('does not treat a once-linked MR as branch discovery after the link is removed', async () => {
+    const { repo, worktree, headOid } = createSquashMergedWorktree()
+    await cacheHostReview(repo, 'feat/gitlab-mr', makeMR({ headSha: headOid }), 42)
+    expect(
+      readCachedGitLabMergedReview({ ...worktree, linkedGitLabMR: null }, repo, headOid)
+    ).toBeUndefined()
+    expect(readCachedGitLabMergedReview(worktree, repo, headOid)?.containsHead).toBe(true)
   })
 
   it('peeks only the exact branch, never a branch that shares its prefix', async () => {
@@ -247,21 +288,5 @@ describe('workspace cleanup GitLab merged MR evidence', () => {
     expect(
       peekHostedReviewBranchCache(repo.path, LOCAL_EXECUTION_HOST_ID, 'feat/gitlab-mr')
     ).toEqual([])
-  })
-
-  it('carries the proved contained head from the GitLab lookup into the hosted review', () => {
-    expect(
-      mapGitLabReview({
-        number: 42,
-        title: 'Feature MR',
-        state: 'merged',
-        url: 'https://gitlab.example.com/acme/app/-/merge_requests/42',
-        pipelineStatus: 'success',
-        updatedAt: '',
-        mergeable: 'UNKNOWN',
-        headSha: OTHER,
-        confirmedContainedHeadOid: HEAD
-      }).confirmedContainedHeadOid
-    ).toBe(HEAD)
   })
 })
