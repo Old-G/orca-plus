@@ -233,13 +233,18 @@ export function hqMrNotePrompt(note: HqMrNoteForward): string {
  * Custom build (hq-feed-mechanical): a reviewer's comment on the owner's MR goes to the chat working on
  * its branch, once; with no chat, or one that cannot take it, nothing happens. True when it went.
  */
+/** Custom build (Codex 02.12): the journal key a forwarded MR comment is recorded under. */
+export function hqMrNoteDedupeKey(noteId: string): string {
+  return hqForwardDedupeKey(`gitlab:${noteId}`)
+}
+
 export async function forwardHqMrNote(
   deps: HqMrNoteForwardDeps,
   chat: string,
   note: HqMrNoteForward
 ): Promise<boolean> {
   const ref = `gitlab:${note.noteId}`
-  if (deps.forwarded(hqForwardDedupeKey(ref))) {
+  if (deps.forwarded(hqMrNoteDedupeKey(note.noteId))) {
     return false
   }
   if (!(await deps.deliver(chat, hqMrNotePrompt(note)))) {

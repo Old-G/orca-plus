@@ -304,6 +304,46 @@ describe('leadsReassignedTo (T12)', () => {
     expect(leads(d, ['hq/a'])).toEqual([])
   })
 
+  // Codex 02.12: X → A → B; a chat that was never in the team, given to A, leaves A's handover alone.
+  it('an unrelated chat given to the old Lead keeps its handover', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/x', 'hq/a', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 2))
+    d.chats.moveLead(move('acme/other', 'none', 'hq/a', 3, false))
+    d.chats.moveLead(move('acme/third', 'hq/c', 'hq/a', 4, false))
+    expect(leads(d, ['hq/a'])).toEqual(['hq/b'])
+    expect(leads(d, ['hq/x'])).toEqual(['hq/a'])
+  })
+
+  // Codex 02.12: a chat that went through no Lead still counts as the old Lead's own when it comes back.
+  it('a handover ends when the old Lead takes its chat back after it had no Lead', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2, false))
+    expect(d.chats.leadMoveOf('acme/w1', 'hq/a')).toBeNull()
+    d.chats.moveLead(move('acme/w1', 'none', 'hq/a', 3, false))
+    expect(leads(d, ['hq/a'])).toEqual([])
+  })
+
+  // Codex 02.12: A → B, then B's own team back to A must not leave A → B and B → A both standing.
+  it('a whole team given to a Lead that handed over ends its handover', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'hq/c', 2, false))
+    d.chats.moveLead(move('acme/w2', 'hq/b', 'hq/a', 3))
+    expect(leads(d, ['hq/a'])).toEqual([])
+    expect(leads(d, ['hq/b'])).toEqual(['hq/a'])
+  })
+
+  // Codex 02.12: history kept through a detach does not forward for a Lead that takes an unassigned chat.
+  it('a chat taken from no Lead forwards nothing for the Leads it had before', () => {
+    const d = db()
+    d.chats.moveLead(move('acme/w1', 'hq/a', 'hq/b', 1, false))
+    d.chats.moveLead(move('acme/w1', 'hq/b', 'none', 2, false))
+    d.chats.moveLead(move('acme/w1', 'none', 'hq/c', 3, false))
+    expect(d.chats.leadMoveOf('acme/w1', 'hq/a')).toBeNull()
+  })
+
   // Why a handover outlives its chats' moves on: it says who took over from the old Lead; only giving
   // the team back to that Lead ends it.
   it('a handover ends when the old Lead gets chats back, under any of its names', () => {
