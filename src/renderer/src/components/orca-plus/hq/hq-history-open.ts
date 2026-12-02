@@ -42,21 +42,27 @@ function openIfListed(entry: HqChatRef): boolean {
   return true
 }
 
-export async function openHqHistoryEntry(entry: HqChatRef): Promise<void> {
-  if (openIfListed(entry) || !entry.worktreeId || !entry.sessionId) {
-    return
+export type HqHistoryOpenOutcome =
+  | 'opened'
+  | 'no-record'
+  | 'gone'
+  | 'host-cannot-open'
+  | 'unavailable'
+
+/** Shows the chat, bringing a closed one back from its record; says why when it cannot, and shows nothing. */
+export async function tryOpenHqHistoryEntry(entry: HqChatRef): Promise<HqHistoryOpenOutcome> {
+  if (openIfListed(entry)) {
+    return 'opened'
+  }
+  if (!entry.worktreeId || !entry.sessionId) {
+    return 'no-record'
   }
   const outcome = await revealStructuredSession({
     worktreeId: entry.worktreeId,
     sessionId: entry.sessionId
   })
-  if (outcome === 'gone') {
-    structuredSessionOpenFeedback.gone()
-    return
-  }
-  if (outcome === 'host-cannot-open') {
-    structuredSessionOpenFeedback.hostCannotOpen()
-    return
+  if (outcome === 'gone' || outcome === 'host-cannot-open') {
+    return outcome
   }
   // Why: upstream's reveal now resolves to the opened target itself instead of 'revealed'.
   if (typeof outcome === 'object' && 'sessionId' in outcome) {
@@ -67,8 +73,19 @@ export async function openHqHistoryEntry(entry: HqChatRef): Promise<void> {
     )
     await refreshStructuredSessionTabs(entry.worktreeId, host).catch(() => undefined)
     if (openIfListed(entry)) {
-      return
+      return 'opened'
     }
   }
-  structuredSessionOpenFeedback.unavailable()
+  return 'unavailable'
+}
+
+export async function openHqHistoryEntry(entry: HqChatRef): Promise<void> {
+  const outcome = await tryOpenHqHistoryEntry(entry)
+  if (outcome === 'gone') {
+    structuredSessionOpenFeedback.gone()
+  } else if (outcome === 'host-cannot-open') {
+    structuredSessionOpenFeedback.hostCannotOpen()
+  } else if (outcome === 'unavailable') {
+    structuredSessionOpenFeedback.unavailable()
+  }
 }
