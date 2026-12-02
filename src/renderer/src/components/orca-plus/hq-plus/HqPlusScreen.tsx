@@ -62,7 +62,7 @@ import {
 import { useHqPeople } from '../hq/HqPeopleTab'
 import { HqPlusPeople } from './HqPlusPeople'
 import { HqNotesTab } from '../hq/HqNotesTab'
-import { rememberedHqChat } from '../hq/hq-chat-open'
+import { rememberedHqChat, rememberedHqChatByAsk } from '../hq/hq-chat-open'
 import { clampSidebarResizeWidth, useSidebarResize } from '@/hooks/useSidebarResize'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
@@ -1297,7 +1297,9 @@ export function HqPlusScreen(): React.JSX.Element {
           hqPlusPickChat(
             { setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab },
             key,
-            { ownerPick: false }
+            // Why (Codex 02.12): a Lead fallback's own open keeps its ask; the palette, a toast or
+            // the HQ button is the owner's pick and cancels any ask on its way.
+            { ownerPick: !rememberedHqChatByAsk() }
           )
         }
       }),

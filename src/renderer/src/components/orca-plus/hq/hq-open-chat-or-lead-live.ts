@@ -55,19 +55,24 @@ function leadSessionOf(reply: unknown): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
-const liveDeps: HqOpenDeps = {
-  open: async (chat) => {
-    const where = await withWorktree(chat)
-    if (!where.worktreeId) {
-      return false
-    }
-    const outcome = await tryOpenHqHistoryEntry({
+/** Why `current` (Codex 02.12): the check runs where the chat is actually shown, after every await. */
+async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boolean> {
+  const where = await withWorktree(chat)
+  if (!where.worktreeId) {
+    return false
+  }
+  const outcome = await tryOpenHqHistoryEntry(
+    {
       worktreeId: where.worktreeId,
       sessionId: where.sessionId,
       tabId: structuredAgentSessionTabId(where.sessionId)
-    })
-    return outcome === 'opened'
-  },
+    },
+    { current }
+  )
+  return outcome === 'opened'
+}
+
+const liveDeps: Omit<HqOpenDeps, 'open'> = {
   leadsOf: async (sessionId) => {
     const found: HqChatTarget[] = []
     const links = await call('hq.chatLinks', {}).catch(() => null)
@@ -100,7 +105,11 @@ export async function openHqChatOrLeadLive(
 ): Promise<HqOpenOutcome> {
   // Why: only the newest ask may still show a fallback chat; a chat the owner picks ends it too.
   const current = hqNewChatAsk()
-  const outcome = await openHqChatOrLead(chat, draft, { ...liveDeps, current })
+  const outcome = await openHqChatOrLead(chat, draft, {
+    ...liveDeps,
+    open: (target) => openLive(target, current),
+    current
+  })
   if (outcome.kind === 'lead' || outcome.kind === 'shtab') {
     toast(
       outcome.kind === 'lead'

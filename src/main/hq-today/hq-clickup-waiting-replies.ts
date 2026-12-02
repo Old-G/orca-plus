@@ -182,11 +182,18 @@ export async function pollHqClickUpWaitingReplies(
       const mine = answering.filter(
         (comment) => (takenBy.get(comment.id) ?? waiting.id) === waiting.id
       )
-      const tookAt = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : null
+      // Why the place (Codex 02.12): the owner's follow-up in the thread cuts only the thread's answers,
+      // counted from an answer taken there — a task update beside it is another conversation.
       const place = ref.commentId ? replies : comments
+      const inPlace = new Set(place.map((comment) => comment.id))
+      const tookId = takenCommentId(waiting)
+      const tookAt =
+        waiting.replyTs && tookId && inPlace.has(tookId)
+          ? Math.round(Number(waiting.replyTs) * 1000)
+          : null
       const cut = ownerCutOf(
         waiting.id,
-        tookAt ?? mine[0]?.createdAt ?? null,
+        tookAt ?? mine.find((comment) => inPlace.has(comment.id))?.createdAt ?? null,
         place.flatMap((comment) =>
           comment.author?.id === viewer.id && comment.id !== ref.commentId
             ? [comment.createdAt ?? 0]
@@ -196,7 +203,8 @@ export async function pollHqClickUpWaitingReplies(
       )
       const answer = mine.findLast(
         (comment) =>
-          (comment.createdAt ?? 0) > since && (cut === null || (comment.createdAt ?? 0) < cut)
+          (comment.createdAt ?? 0) > since &&
+          (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
@@ -204,8 +212,8 @@ export async function pollHqClickUpWaitingReplies(
           null
         : null
       if (answer?.body.trim()) {
-        takenBy.set(answer.id, waiting.id)
-        deps.recordReply(waiting.id, {
+        // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
+        const took = deps.recordReply(waiting.id, {
           text: answer.body.trim().slice(0, HQ_WAITING_REPLY_MAX),
           author: answer.author?.username ?? null,
           ts: slackTsAt(answer.createdAt ?? Date.now()),
@@ -213,7 +221,10 @@ export async function pollHqClickUpWaitingReplies(
           authorId: answer.author?.id ?? null,
           asked: asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null
         })
-        recorded += 1
+        if (took) {
+          takenBy.set(answer.id, waiting.id)
+          recorded += 1
+        }
       }
     } catch (error) {
       console.warn(`[hq-clickup-waiting] reading ${waiting.id} failed:`, error)

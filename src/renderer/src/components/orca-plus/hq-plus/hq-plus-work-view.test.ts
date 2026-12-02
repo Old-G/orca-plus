@@ -346,6 +346,25 @@ describe('HQ+ lead card stays', () => {
     expect(card?.lead?.key).toBe('lead-b')
   })
 
+  it("the chain's successor heads the card with workers open too, even if the predecessor was reopened later", () => {
+    const chain: HqChatLinksResult = {
+      ...links([['w1', 'lead-a']]),
+      continues: [{ sessionId: 'lead-a2', fromSessionId: 'lead-a' }]
+    }
+    const open = [
+      chat('lead-a2', 'done', 20),
+      chat('lead-a', 'done', 90),
+      chat('w1', 'working', 30)
+    ]
+    const withWorker = run(open, chain).find((r) => r.key === 'lead:lead-a')
+    const without = run(
+      open.filter((c) => c.key !== 'w1'),
+      chain
+    ).find((r) => r.key === 'lead:lead-a')
+    expect(withWorker?.lead?.key).toBe('lead-a2')
+    expect(without?.lead?.key).toBe('lead-a2')
+  })
+
   it('lead card stays in its slot when other chats close', () => {
     const first = run(all, facts)
     const order = first.map((r) => r.key)

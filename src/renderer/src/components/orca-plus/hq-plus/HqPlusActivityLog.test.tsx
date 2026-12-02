@@ -110,6 +110,11 @@ it('an Approve line reveals the message it sent, not the card title', () => {
   } as HqPlusLogItem
   // the chat draws Markdown, so its marks are not searched for
   expect(hqPlusActivityRows([bold])[0].reveal).toBe('Release is ready for v2')
+  const linked = {
+    ...approve('a5', 400, 'approve', 'Approve: x'),
+    entry: { body: 'See [the notes](https://example.com) and *mind* it' }
+  } as HqPlusLogItem
+  expect(hqPlusActivityRows([linked])[0].reveal).toBe('See the notes and mind it')
   // a router line shows its own words
   expect(hqPlusActivityRows([items[0]])[0].reveal).toBeNull()
 })
