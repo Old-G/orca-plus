@@ -16,7 +16,8 @@ export type HqPlusActivityRow = {
   sessionId: string | null
 }
 
-const APPROVE_MARK: Record<string, string> = { approve: '✅', edit: '✏️', reject: '✖' }
+// A rejected Approve sent nothing, so it is no action here.
+const APPROVE_MARK: Record<string, string> = { approve: '✅', edit: '✏️' }
 
 function clean(text: string): string {
   return text.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
@@ -36,7 +37,7 @@ export function hqPlusActivityRows(
         mark: '👾',
         text: clean(item.title),
         project: item.project,
-        sessionId: item.sessionId
+        sessionId: item.sessionId === 'new' ? null : item.sessionId
       })
     } else if (
       item.kind === 'card' &&

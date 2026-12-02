@@ -1290,6 +1290,8 @@ export function HqPlusScreen(): React.JSX.Element {
         const key = requested === 'chats' ? rememberedHqChat() : null
         if (key) {
           takeRequestedHqTab()
+          // Why: a chat started from the HQ button must not stay hidden behind an open Router panel.
+          setRouterOpen(false)
           setChatKey(key)
           setTab('session')
         }

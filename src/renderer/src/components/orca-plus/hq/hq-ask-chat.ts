@@ -6,9 +6,7 @@ import {
   type HqReport
 } from '../../../../../shared/hq-reports'
 import { translate } from '@/i18n/i18n'
-import {
-  launchAgentInNewTabWithOutcome
-} from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
+import { launchAgentInNewTabWithOutcome } from '@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab'
 import { captureNativeChatComposerFocusIntent } from '@/components/native-chat/composer/focus/native-chat-composer-focus-intent'
 import { createNonSecureContextUuid } from '../../../../../shared/identifiers/non-secure-context-uuid'
 import {
@@ -173,6 +171,7 @@ export function startHqEmptyChat(worktreeId: string): HqActionResult {
     requestId: createNonSecureContextUuid(),
     agent: 'claude',
     worktreeId,
+    requestedSurface: 'chat',
     focusIntent: captureNativeChatComposerFocusIntent(),
     launchSource: 'unknown'
   })

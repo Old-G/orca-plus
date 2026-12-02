@@ -48,8 +48,14 @@ const items: HqPlusLogItem[] = [
 
 it('lists router lines and Approve sends only, newest first', () => {
   const rows = hqPlusActivityRows(items)
-  expect(rows.map((row) => row.id)).toEqual(['a1', 'a2', 'r2', 'r1'])
-  expect(rows.map((row) => row.mark)).toEqual(['✅', '✖', '👾', '👾'])
+  // a rejected Approve (a2) sent nothing, so it is left out
+  expect(rows.map((row) => row.id)).toEqual(['a1', 'r2', 'r1'])
+  expect(rows.map((row) => row.mark)).toEqual(['✅', '👾', '👾'])
+})
+
+it('shows no chat target for a 🆕 line that has no session yet', () => {
+  const rows = hqPlusActivityRows([router('n1', 5, 'Ann: x → new chat', { sessionId: 'new' })])
+  expect(rows[0].sessionId).toBeNull()
 })
 
 it('keeps the newest rows when there are more than the limit', () => {
