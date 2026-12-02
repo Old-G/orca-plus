@@ -1,6 +1,7 @@
 // Custom build (hq-ledger-promises, plan 20.9): where the owner's promises come from. With the ledger on
 // it finds them in his own lines itself; until then the scout's promises.json is read as before. One
 // switch, so the two never both record the same promise.
+import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
@@ -28,7 +29,7 @@ export function startHqPromises(store: Store, runtime: OrcaRuntimeService): void
   const promises = () => runtime.pulseAttribution().promises
   startHqLedgerPromises(
     {
-      enabled: () => ledgerOn() && !!store.getSettings().hqPath,
+      enabled: () => ledgerOn() && hqLedgerReads(store.getSettings()) && !!store.getSettings().hqPath,
       ownLines: (afterRow, since, limit) => promises().ownLines(afterRow, since, limit),
       lookedUpTo: () => promises().lookedUpTo(),
       looked: (upTo) => promises().looked(upTo),

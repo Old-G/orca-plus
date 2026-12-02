@@ -1,6 +1,7 @@
 // Custom build (hq-clickup-triage): the ClickUp triage's live sources — the ClickUp connection, HQ's
 // project pages and the small model — bound once at startup, with «Разобрать» (hq-clickup-review):
 // a chat in the task's project, the Claude limit it must leave free, and the IPC that starts it.
+import { hqCardReadersRun } from '../../shared/hq-feed-mode'
 import { ipcMain } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -96,7 +97,7 @@ export function registerHqClickUpTriage(
   })
   startHqClickUpTriage({
     hqPath,
-    enabled: () => store.getSettings().hqChatsView !== false,
+    enabled: () => hqCardReadersRun(store.getSettings()),
     run: (hq) =>
       runHqClickUpTriage(hq, {
         listUpdated: listClickUpOwnerTasksUpdatedSince,
