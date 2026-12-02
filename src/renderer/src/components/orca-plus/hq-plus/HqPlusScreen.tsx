@@ -1296,7 +1296,8 @@ export function HqPlusScreen(): React.JSX.Element {
           // Why: a chat started from the HQ button must not stay hidden behind an open Router or Take panel.
           hqPlusPickChat(
             { setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab },
-            key
+            key,
+            { ownerPick: false }
           )
         }
       }),

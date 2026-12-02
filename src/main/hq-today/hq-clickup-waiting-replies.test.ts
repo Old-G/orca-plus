@@ -321,4 +321,34 @@ describe('ClickUp waiting replies', () => {
     expect(await pollHqClickUpWaitingReplies(d)).toBe(0)
     expect(recorded).toEqual([])
   })
+
+  it("a comment another waiting took does not start this one's owner cutoff", async () => {
+    const taken = (id: string): Partial<PulseWaiting> => ({
+      replyTs: ((ASKED_AT + 60_000) / 1000).toFixed(6),
+      replyLink: `https://app.clickup.com/t/86abc1234?comment=${id}`
+    })
+    const { deps: d, recorded } = deps(
+      [
+        waiting('clickup:DEV-18114', { id: 'w1', personId: 'p-anna', ...taken('905') }),
+        waiting('clickup:DEV-18114', { id: 'w2', personId: 'p-anna', createdAt: ASKED_AT + 1_000 })
+      ],
+      [
+        comment('905', ASKED_AT + 60_000, 'anna', 'первое'),
+        comment('906', ASKED_AT + 90_000, 'me', 'принял'),
+        comment('907', ASKED_AT + 120_000, 'anna', 'второе')
+      ]
+    )
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded.map((entry) => [entry.id, entry.reply.text])).toEqual([['w2', 'второе']])
+  })
+
+  it('a comment a waiting took earlier stays its own after it takes a newer one', async () => {
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114', { id: 'w2', personId: 'p-anna' })],
+      [comment('905', ASKED_AT + 60_000, 'anna', 'первое')]
+    )
+    const claims = new Map([['905', 'w1']])
+    expect(await pollHqClickUpWaitingReplies(d, new Map(), new Map(), claims)).toBe(0)
+    expect(recorded).toEqual([])
+  })
 })

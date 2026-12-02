@@ -12,8 +12,16 @@ export type HqPlusChatPanel = {
   setTab: (tab: 'session') => void
 }
 
-export function hqPlusPickChat(panel: HqPlusChatPanel, key: string): void {
-  hqChatPicked()
+/** `ownerPick: false` — HQ opened the chat itself (openHqChat: the HQ button, a Lead fallback's own
+ *  navigation); an ask on its way stays current, or the fallback would cancel itself (Codex 02.12). */
+export function hqPlusPickChat(
+  panel: HqPlusChatPanel,
+  key: string,
+  { ownerPick = true }: { ownerPick?: boolean } = {}
+): void {
+  if (ownerPick) {
+    hqChatPicked()
+  }
   panel.setRouterOpen(false)
   panel.setPanelCard(false)
   panel.setTake(null)

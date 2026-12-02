@@ -24,7 +24,13 @@ const MESSAGE_LINE_MIN = 8
 /** An Approve card's message as sent: the draft's text (the bell's body holds place and head lines first). */
 function sentText(item: Extract<HqPlusLogItem, { kind: 'card' }>): string | null {
   const text = item.entry?.body ?? (item.body ? splitOutgoingApprovalBody(item.body).text : '')
-  const lines = (text ?? '').split('\n').map((line) => line.trim())
+  // Why: the chat draws Markdown; its textContent has no `**`, backticks or list/quote marks.
+  const lines = (text ?? '').split('\n').map((line) =>
+    line
+      .replace(/^\s*(?:[>#]+|[-*+]|\d+\.)\s+/, '')
+      .replace(/\*\*|__|`/g, '')
+      .trim()
+  )
   return lines.find((line) => line.length >= MESSAGE_LINE_MIN) ?? (clean(text ?? '') || null)
 }
 

@@ -21,3 +21,21 @@ it('picking a chat clears the Take panel and the Router, and cancels a pending f
   expect(panel.setTab).toHaveBeenCalledWith('session')
   expect(pending()).toBe(false)
 })
+
+it("a chat opened by HQ itself (a fallback's own navigation) does not cancel that fallback", () => {
+  const pending = hqNewChatAsk()
+  const noop = (): void => {}
+  hqPlusPickChat(
+    {
+      setRouterOpen: noop,
+      setPanelCard: noop,
+      setTake: vi.fn(),
+      setChatKey: noop,
+      setChatFolded: noop,
+      setTab: noop
+    },
+    'lead',
+    { ownerPick: false }
+  )
+  expect(pending()).toBe(true)
+})

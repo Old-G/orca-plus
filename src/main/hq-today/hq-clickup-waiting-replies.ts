@@ -134,7 +134,10 @@ async function threadOf(
 export async function pollHqClickUpWaitingReplies(
   deps: HqClickUpWaitingDeps,
   parents = new Map<string, string | null>(),
-  ownerCut = new Map<string, number>()
+  ownerCut = new Map<string, number>(),
+  /** Codex 02.12: comment id → the waiting that took it, kept across polls — a waiting's link names
+   *  only its newest answer, so an older one it took would lose its claim. */
+  takenBy = new Map<string, string>()
 ): Promise<number> {
   const watched = deps.listOpen().flatMap((waiting) => {
     const ref = waiting.direction === 'on-them' ? parseClickUpCommentRef(waiting.sourceRef) : null
@@ -146,7 +149,6 @@ export async function pollHqClickUpWaitingReplies(
   const viewer = await deps.viewer()
   // Why (Codex 02.12): a comment two waitings both see (same task, same person) goes to one; the one
   // that took it keeps it, and a claim is made before the answer is forwarded.
-  const takenBy = new Map<string, string>()
   for (const taken of [...(deps.listTaken?.() ?? []), ...deps.listOpen()]) {
     const id = takenCommentId(taken)
     if (id && !takenBy.has(id)) {
@@ -177,11 +179,14 @@ export async function pollHqClickUpWaitingReplies(
         : [...replies, ...comments.filter(onTask)]
       const answering = answerComments(candidates, waiting.createdAt, viewer, ref.commentId)
       deps.observe?.(waiting.id, answering, taskId)
+      const mine = answering.filter(
+        (comment) => (takenBy.get(comment.id) ?? waiting.id) === waiting.id
+      )
       const tookAt = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : null
       const place = ref.commentId ? replies : comments
       const cut = ownerCutOf(
         waiting.id,
-        tookAt ?? answering[0]?.createdAt ?? null,
+        tookAt ?? mine[0]?.createdAt ?? null,
         place.flatMap((comment) =>
           comment.author?.id === viewer.id && comment.id !== ref.commentId
             ? [comment.createdAt ?? 0]
@@ -189,11 +194,9 @@ export async function pollHqClickUpWaitingReplies(
         ),
         ownerCut
       )
-      const answer = answering.findLast(
+      const answer = mine.findLast(
         (comment) =>
-          (comment.createdAt ?? 0) > since &&
-          (cut === null || (comment.createdAt ?? 0) < cut) &&
-          (takenBy.get(comment.id) ?? waiting.id) === waiting.id
+          (comment.createdAt ?? 0) > since && (cut === null || (comment.createdAt ?? 0) < cut)
       )
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
@@ -223,10 +226,11 @@ export async function pollHqClickUpWaitingReplies(
 export function startHqClickUpWaitingReplies(deps: HqClickUpWaitingDeps): () => void {
   const parents = new Map<string, string | null>()
   const ownerCut = new Map<string, number>()
+  const takenBy = new Map<string, string>()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('ClickUp waiting replies')) {
-        await pollHqClickUpWaitingReplies(deps, parents, ownerCut)
+        await pollHqClickUpWaitingReplies(deps, parents, ownerCut, takenBy)
       }
     },
     (error) => console.warn('[hq-clickup-waiting] poll failed:', error),

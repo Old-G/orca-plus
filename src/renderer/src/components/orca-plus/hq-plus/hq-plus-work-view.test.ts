@@ -332,6 +332,20 @@ describe('HQ+ lead card stays', () => {
     expect(card?.rows.map((row) => row.item.key).sort()).toEqual(['lead-a', 'lead-a2'])
   })
 
+  it('heads the chain card with the newest open chat, even when a later one is closed', () => {
+    const chain: HqChatLinksResult = {
+      ...links([['w1', 'lead-a']]),
+      continues: [
+        { sessionId: 'lead-b', fromSessionId: 'lead-a' },
+        { sessionId: 'lead-c', fromSessionId: 'lead-b' }
+      ]
+    }
+    const card = run([chat('lead-a', 'done', 30), chat('lead-b', 'done', 20)], chain).find(
+      (r) => r.key === 'lead:lead-a'
+    )
+    expect(card?.lead?.key).toBe('lead-b')
+  })
+
   it('lead card stays in its slot when other chats close', () => {
     const first = run(all, facts)
     const order = first.map((r) => r.key)
