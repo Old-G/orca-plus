@@ -111,6 +111,32 @@ function storeEntry(key: string, entry: CacheEntry): void {
   }
 }
 
+/** Answers this host already holds for a branch, empty ones included, with the GitLab MR each lookup was linked to; never reads a provider. */
+export function peekHostedReviewBranchCache(
+  repoPath: string,
+  executionHostId: ExecutionHostId,
+  branch: string
+): { review: HostedReviewInfo | null; fetchedAt: number; linkedGitLabMR: number | null }[] {
+  const prefix = `${hostedReviewRepoScope(repoPath, executionHostId)}${KEY_SEPARATOR}${branch}${KEY_SEPARATOR}`
+  const found: {
+    review: HostedReviewInfo | null
+    fetchedAt: number
+    linkedGitLabMR: number | null
+  }[] = []
+  for (const [key, entry] of entries) {
+    if (key.startsWith(prefix)) {
+      // Key after the branch: linkedGitHubPR, fallbackGitHubPR, linkedGitLabMR, ...
+      const linked = key.slice(prefix.length).split(KEY_SEPARATOR)[2]
+      found.push({
+        review: entry.review,
+        fetchedAt: entry.fetchedAt,
+        linkedGitLabMR: linked ? Number(linked) : null
+      })
+    }
+  }
+  return found
+}
+
 /** Invalidate after review creation so long negative-cache intervals cannot hide the new review. */
 export function invalidateHostedReviewBranchCache(
   repoPath: string,
