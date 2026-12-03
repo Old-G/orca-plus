@@ -31,8 +31,9 @@ export function canOpenHqHistoryEntry(
 
 type HqChatRef = Pick<HqHistoryEntry, 'worktreeId' | 'tabId' | 'sessionId'>
 
-/** Codex 02.12: `current` — a Lead fallback's ask; it opens nothing once the owner picked another chat. */
-type HqOpenAsk = { current?: () => boolean }
+/** Codex 02.12: `current` — a Lead fallback's ask; it opens nothing once the owner picked another chat.
+ *  T6 (owner 03.12): `show: false` — bring a closed chat back to the list without opening it in HQ. */
+type HqOpenAsk = { current?: () => boolean; show?: boolean }
 
 function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   if (!entry.worktreeId || !entry.tabId) {
@@ -43,6 +44,9 @@ function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   }
   if (ask.current?.() === false) {
     return false
+  }
+  if (ask.show === false) {
+    return true
   }
   openHqChat(hqChatKey(entry.worktreeId, entry.tabId), { byAsk: ask.current !== undefined })
   return true
@@ -92,8 +96,11 @@ export async function tryOpenHqHistoryEntry(
   return 'unavailable'
 }
 
-export async function openHqHistoryEntry(entry: HqChatRef): Promise<void> {
-  const outcome = await tryOpenHqHistoryEntry(entry)
+export async function openHqHistoryEntry(
+  entry: HqChatRef,
+  { show = true }: { show?: boolean } = {}
+): Promise<void> {
+  const outcome = await tryOpenHqHistoryEntry(entry, show ? {} : { show: false })
   if (outcome === 'gone') {
     structuredSessionOpenFeedback.gone()
   } else if (outcome === 'host-cannot-open') {

@@ -1,0 +1,158 @@
+// Custom build (T6 router v3, owner 03.12): a chat the owner did not open by hand appears in the list
+// but never takes his selection, open chat or list scroll.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  agentLaunchPresentation,
+  launchedByAgentChat,
+  worktreeCreateActivation
+} from '../../../../../shared/agent-launch/agent-launch-presentation'
+import { hqPlusRevealOnMount } from '../hq-plus/hq-plus-row-reveal'
+
+const mocks = vi.hoisted(() => ({
+  targets: [] as Record<string, unknown>[],
+  launch: vi.fn((): unknown => ({ surface: { kind: 'host-published' } })),
+  setTabCustomLabel: vi.fn(),
+  openShown: vi.fn(() => true),
+  openHqChat: vi.fn(),
+  toast: { error: vi.fn(), success: vi.fn() }
+}))
+
+vi.mock('sonner', () => ({ toast: mocks.toast }))
+vi.mock('@/i18n/i18n', () => ({
+  translate: (_key: string, fallback: string, values?: Record<string, string>) =>
+    fallback.replace(/\{\{(\w+)\}\}/g, (_m, name: string) => values?.[name] ?? '')
+}))
+vi.mock('@/store', () => ({
+  useAppStore: {
+    getState: () => ({
+      settings: {},
+      unifiedTabsByWorktree: {},
+      setTabCustomLabel: mocks.setTabCustomLabel
+    })
+  }
+}))
+vi.mock('@/lib/agent-session/messaging/running-agent-targets', () => ({
+  deriveRunningAgentSendTargets: () => mocks.targets,
+  deriveStatuslessStructuredAgentSendTargets: () => []
+}))
+vi.mock('@/lib/agent-session/launch/new-tab/launch-agent-in-new-tab', () => ({
+  launchAgentInNewTabWithOutcome: mocks.launch
+}))
+vi.mock('./hq-today-actions', () => ({
+  agentPaneKeys: () => new Set<string>(),
+  sendHqAgentMessage: vi.fn(),
+  waitForNewAgentPane: vi.fn(async () => 'tab-ann:leaf')
+}))
+vi.mock('./hq-chat-open', () => ({
+  openChatInShownHq: mocks.openShown,
+  openHqChat: mocks.openHqChat
+}))
+
+import { startHqChatWithPrompt } from './hq-ask-chat'
+import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
+import { hqChatKey } from './hq-chat-list'
+
+const fromChat = { ORCA_AGENT_SESSION_ID: 'sess-lead' }
+const ownerTerminal = {}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mocks.targets.length = 0
+  mocks.targets.push({
+    kind: 'structured-session',
+    status: 'eligible',
+    sessionId: 'sess-ann',
+    paneKey: 'tab-ann:leaf',
+    tabId: 'tab-ann'
+  })
+})
+
+describe('CLI: a chat started by another chat stays in the background', () => {
+  it('knows a chat from the owner’s terminal by the injected session id', () => {
+    expect(launchedByAgentChat(fromChat)).toBe(true)
+    expect(launchedByAgentChat({ ORCA_AGENT_SESSION_ID: '  ' })).toBe(false)
+    expect(launchedByAgentChat(ownerTerminal)).toBe(false)
+  })
+
+  it('`agent launch --focus` switches only when the owner typed it', () => {
+    expect(agentLaunchPresentation(true, ownerTerminal)).toBe('focused')
+    expect(agentLaunchPresentation(true, fromChat)).toBe('background')
+    expect(agentLaunchPresentation(false, ownerTerminal)).toBe('background')
+    expect(agentLaunchPresentation(false, fromChat)).toBe('background')
+  })
+
+  it('`worktree create --activate` from a chat opens nothing; --run-hooks keeps the setup', () => {
+    expect(worktreeCreateActivation({ activate: true, runHooks: false }, ownerTerminal)).toEqual({
+      activate: true,
+      runHooks: false
+    })
+    expect(worktreeCreateActivation({ activate: false, runHooks: true }, ownerTerminal)).toEqual({
+      activate: true,
+      runHooks: true
+    })
+    expect(worktreeCreateActivation({ activate: true, runHooks: false }, fromChat)).toEqual({
+      activate: false,
+      runHooks: false
+    })
+    expect(worktreeCreateActivation({ activate: true, runHooks: true }, fromChat)).toEqual({
+      activate: false,
+      runHooks: false,
+      setupDecision: 'run'
+    })
+    expect(worktreeCreateActivation({ activate: false, runHooks: false }, fromChat)).toEqual({
+      activate: false,
+      runHooks: false
+    })
+  })
+})
+
+describe('HQ+ list: a regroup does not scroll the list again', () => {
+  it('scrolls the picked row once; the same row remounted stays put, another one scrolls', () => {
+    const reveal = { current: null as string | null }
+    expect(hqPlusRevealOnMount(reveal, 'wt::tab-ann')).toBe(true)
+    expect(hqPlusRevealOnMount(reveal, 'wt::tab-ann')).toBe(false)
+    expect(hqPlusRevealOnMount(reveal, 'wt::tab-bob')).toBe(true)
+  })
+
+  it('without the list’s memory a row scrolls as before', () => {
+    expect(hqPlusRevealOnMount(null, 'wt::tab-ann')).toBe(true)
+  })
+})
+
+describe('HQ+: a chat the router or a reply starts', () => {
+  it('starts in the background and opens nothing', async () => {
+    const started = await startHqChatWithPrompt('wt-acme', 'hi', 'Acme chat', { show: false })
+    expect(started.ok).toBe(true)
+    expect(mocks.launch).toHaveBeenCalledWith(expect.objectContaining({ activate: false }))
+    expect(mocks.setTabCustomLabel).toHaveBeenCalledWith('tab-ann', 'Acme chat', {
+      recordInteraction: false
+    })
+    expect(mocks.openShown).not.toHaveBeenCalled()
+    expect(mocks.openHqChat).not.toHaveBeenCalled()
+  })
+
+  it('the owner’s own button still shows the chat', async () => {
+    await startHqChatWithPrompt('wt-acme', 'hi', 'Acme chat')
+    expect(mocks.launch).toHaveBeenCalledWith(expect.not.objectContaining({ activate: false }))
+    expect(mocks.openShown).toHaveBeenCalledWith('wt-acme', 'tab-ann')
+  })
+
+  it('«New chat in X» leaves the owner where they are; the toast’s Open is their switch', async () => {
+    const sent = await sendHqRoutePromptTo(
+      { kind: 'new', worktreeId: 'wt-acme', name: 'Acme chat' },
+      'hi'
+    )
+    expect(sent).toEqual({ sent: true, sessionId: 'sess-ann' })
+    expect(mocks.launch).toHaveBeenCalledWith(expect.objectContaining({ activate: false }))
+    expect(mocks.openShown).not.toHaveBeenCalled()
+    expect(mocks.openHqChat).not.toHaveBeenCalled()
+    const [message, options] = mocks.toast.success.mock.calls[0] as [
+      string,
+      { action: { label: string; onClick: () => void } }
+    ]
+    expect(message).toBe('Started a new chat: Acme chat')
+    expect(options.action.label).toBe('Open')
+    options.action.onClick()
+    expect(mocks.openHqChat).toHaveBeenCalledWith(hqChatKey('wt-acme', 'tab-ann'))
+  })
+})

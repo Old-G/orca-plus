@@ -11,6 +11,7 @@ vi.mock('./use-hq-plus-chat-chip', () => ({
 vi.mock('./HqPlusCloseChat', () => ({ HqPlusCloseChat: () => null }))
 
 import { HqPlusChatRow } from './HqPlusChatRow'
+import { HqPlusRowRevealContext } from './hq-plus-row-reveal'
 
 const item = {
   key: 'chat-1',
@@ -24,6 +25,8 @@ const item = {
 } as unknown as HqChatItem
 
 const scroll = vi.fn()
+// The list's memory of the row it scrolled to (HqPlusSide keeps it in a ref).
+const listReveal: { current: string | null } = { current: null }
 beforeEach(() => {
   scroll.mockClear()
   Element.prototype.scrollIntoView = scroll
@@ -66,6 +69,19 @@ describe('HqPlusChatRow follows the chat open on the right (13.11)', () => {
     render(row(true))
     expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
     expect(screen.getByRole('button', { current: true }).dataset.flash).toBeUndefined()
+  })
+
+  it('the same picked row remounted by a regroup leaves the list where it was (T6)', () => {
+    listReveal.current = null
+    const inList = (key: string): React.JSX.Element => (
+      <HqPlusRowRevealContext.Provider value={listReveal}>
+        <div key={key}>{row(true)}</div>
+      </HqPlusRowRevealContext.Provider>
+    )
+    const { rerender } = render(inList('quiet'))
+    expect(scroll).toHaveBeenCalledOnce()
+    rerender(inList('working'))
+    expect(scroll).toHaveBeenCalledOnce()
   })
 })
 
