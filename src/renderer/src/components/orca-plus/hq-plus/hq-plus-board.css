@@ -219,6 +219,9 @@
 /* approve-buttons-visible (owner 02.12): a long command (a 60-line heredoc) must not push Approve / Deny
    out of reach. The text sits in a block of ~11 lines with its own scroll; the decision row stays under
    it, and the Approve block itself scrolls when the column is short. */
+.hqb-fold[data-open='true'][data-fold='approve'][data-empty='true'] {
+  min-height: 0;
+}
 .hqb-fold[data-fold='approve'] .hqp-approve-host pre {
   max-height: 15rem;
   overflow-y: auto;
