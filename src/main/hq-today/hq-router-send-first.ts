@@ -168,12 +168,15 @@ function notMineTurn(
   turns: readonly HqRouterFinishedTurn[],
   answers: (turn: HqRouterFinishedTurn) => boolean
 ): { reason: string; at: number } | null {
+  // Why (Codex 03.12): the window bounds only a refusal without a #ref — one naming the message counts
+  // however late it came, as `hqRouterSentState` reads it, so the card is passed on, not stuck.
   const mine = turns
     .filter(
       (turn) =>
         turn.chat === sent.chat &&
         turn.at > sent.at &&
-        turn.at - sent.at <= HQ_ROUTER_NOT_MINE_WINDOW_MS
+        (turn.at - sent.at <= HQ_ROUTER_NOT_MINE_WINDOW_MS ||
+          hqRouterNotMineRef(turn.text) !== null)
     )
     .sort((a, b) => a.at - b.at)
   for (const turn of mine) {
