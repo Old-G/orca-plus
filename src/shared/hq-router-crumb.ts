@@ -32,6 +32,9 @@ export type HqRouterCrumb = {
   /** Router v2 T4: the work our own record binds the thread to (its Approve) — never a footer's text,
    *  which anyone can paste, so only this crumb may become the work-crumb auto class. */
   work?: string | null
+  /** Router v3 T3: where the work lived, when neither its chat nor its Lead is open — the router then
+   *  takes the one live chat of that worktree or project (hqProjectLiveChat). */
+  place?: { project: string | null; worktreeId: string | null } | null
 }
 
 export const HQ_CRUMB_MARK = '↳'
