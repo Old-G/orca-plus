@@ -1,7 +1,7 @@
 // Custom build (hq-plus-ui): HQ+'s left column — what waits on the owner (with the same badge as its card
 // in the feed), what we wait for from people, the FYI pile to clear in one go, the live chats (the same
 // list the classic HQ shows, so a chat started a second ago is there), and three plain numbers.
-import { Fragment } from 'react'
+import { Fragment, useRef } from 'react'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { hqChatRoleLabel, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
@@ -13,6 +13,7 @@ import type { HqPlusProjectChats } from './hq-plus-chats'
 import { HqPlusNewChat, useHqPlusNewChatTargets } from './HqPlusNewChat'
 import { AllProjects, ProjectHeader } from './HqPlusSideProjects'
 import { HqPlusChatRow, type HqPlusTile } from './HqPlusChatRow'
+import { HqPlusRowRevealContext } from './hq-plus-row-reveal'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusSideBlock } from './HqPlusSideBlock'
 import type { HqPlusDraftChat } from './use-hq-plus-drafts'
@@ -72,6 +73,8 @@ export function HqPlusSide({
 }): React.JSX.Element {
   // Custom build (hq-plus-chat-tree): By status (by project, as before) or By work (the tree).
   const [chatsBy, setChatsBy] = useHqPlusChatsBy()
+  // Custom build (T6): which picked row this list already scrolled to, so a regroup does not jump it.
+  const revealed = useRef<string | null>(null)
   const now = queue.now
   const targets = useHqPlusNewChatTargets([])
   const targetOf = new Map(targets.map((target) => [target.repoId, target]))
@@ -140,170 +143,177 @@ export function HqPlusSide({
     : chats.projects
   const loneMarked = chats.marked.filter((item) => !inTree.has(item.key))
   return (
-    <aside className="hqp-side" aria-label={translate('auto.hqPlus.side.label', 'Live and chats')}>
-      {/* Custom build (hq-plus-ticker): «Waiting on you» and «We wait for» live in the feed's chips now;
-          their place is a live strip of what comes in and what the chats do (owner, 28.10). */}
-      {ticker}
-      <HqPlusSideBlock
-        id="chats"
-        title={translate('auto.hqPlus.side.chats', 'chats · {{count}}', { count: listed })}
-        actions={
-          <>
-            {done.length > 0 ? (
-              <button type="button" className="hqp-pill" onClick={() => onMarkDoneRead(done)}>
-                {translate('auto.hqPlus.side.markDoneRead', 'Mark done read')}
-              </button>
-            ) : null}
-            <HqPlusNewChat
-              activeRepoIds={chats.projects.map((project) => project.repoId)}
-              tileOf={tileOfRepo}
-              openChats={openChats}
-              onPickChat={onPickChat}
-            />
-          </>
-        }
+    <HqPlusRowRevealContext.Provider value={revealed}>
+      <aside
+        className="hqp-side"
+        aria-label={translate('auto.hqPlus.side.label', 'Live and chats')}
       >
-        {listed === 0 && chats.quiet.length === 0 && shownDrafts.length === 0 ? (
-          <p className="hqp-empty hqp-quiet">
-            {translate('auto.hqPlus.side.noSessions', 'no live chats')}
-          </p>
-        ) : null}
-        {listed > 0 ? <HqPlusChatsBySwitch chatsBy={chatsBy} onChange={setChatsBy} /> : null}
-        {shownDrafts.length > 0 ? (
-          <>
-            <div className="hqp-side-sub">
-              {translate('auto.hqPlus.side.drafts', 'Drafts')} · {shownDrafts.length}
-            </div>
-            {shownDrafts.map((draft) => (
-              <HqPlusChatRow
-                key={draft.item.key}
-                item={draft.item}
-                picked={picked === draft.item.key}
-                now={now}
-                tile={tileOf(draft.item)}
-                closer={closerOf(draft.item)}
-                onPick={onPickChat}
-                draft={draft.text}
-              />
-            ))}
-          </>
-        ) : null}
-        {/* Custom build (hq-plus-work-view, owner 06.11): each tree opens with its lead (the «lead» skill);
-            chats whose lead is closed gather under one line. */}
-        {treeRows.map((entry, index) => {
-          const top = entry.depth === 0 && !entry.earlier
-          // Custom build (hq-chat-roles): a chat launched as a lead heads its tree before it starts any.
-          const role = roleOf(entry.item)
-          const lead = top && (entry.children > 0 || role === 'lead' || role === 'sublead')
-          const before = treeRows[index - 1]
-          const loneStart =
-            top && !lead && !(before?.depth === 0 && !before.earlier && before.children === 0)
-          return (
-            <Fragment key={entry.item.key}>
-              {lead ? (
-                <div className="hqp-side-sub hqp-lead-h">
-                  <span className="hqp-pc-lead">{hqChatRoleLabel(role ?? 'lead')}</span>
-                  {translate('auto.hqPlus.side.leadOf', '{{count}} started', {
-                    count: entry.children
-                  })}
-                </div>
-              ) : loneStart ? (
-                <div className="hqp-side-sub">
-                  {translate('auto.hqPlus.side.leadClosed', 'Lead closed')}
-                </div>
+        {/* Custom build (hq-plus-ticker): «Waiting on you» and «We wait for» live in the feed's chips now;
+          their place is a live strip of what comes in and what the chats do (owner, 28.10). */}
+        {ticker}
+        <HqPlusSideBlock
+          id="chats"
+          title={translate('auto.hqPlus.side.chats', 'chats · {{count}}', { count: listed })}
+          actions={
+            <>
+              {done.length > 0 ? (
+                <button type="button" className="hqp-pill" onClick={() => onMarkDoneRead(done)}>
+                  {translate('auto.hqPlus.side.markDoneRead', 'Mark done read')}
+                </button>
               ) : null}
-              {row(entry.item, { depth: entry.depth, kids: entry.children, headed: lead })}
-            </Fragment>
-          )
-        })}
-        {loneMarked.length > 0 ? (
-          <>
-            <div className="hqp-side-sub">
-              {translate('auto.hq.chats.group.marked', 'Come back to')} · {loneMarked.length}
+              <HqPlusNewChat
+                activeRepoIds={chats.projects.map((project) => project.repoId)}
+                tileOf={tileOfRepo}
+                openChats={openChats}
+                onPickChat={onPickChat}
+              />
+            </>
+          }
+        >
+          {listed === 0 && chats.quiet.length === 0 && shownDrafts.length === 0 ? (
+            <p className="hqp-empty hqp-quiet">
+              {translate('auto.hqPlus.side.noSessions', 'no live chats')}
+            </p>
+          ) : null}
+          {listed > 0 ? <HqPlusChatsBySwitch chatsBy={chatsBy} onChange={setChatsBy} /> : null}
+          {shownDrafts.length > 0 ? (
+            <>
+              <div className="hqp-side-sub">
+                {translate('auto.hqPlus.side.drafts', 'Drafts')} · {shownDrafts.length}
+              </div>
+              {shownDrafts.map((draft) => (
+                <HqPlusChatRow
+                  key={draft.item.key}
+                  item={draft.item}
+                  picked={picked === draft.item.key}
+                  now={now}
+                  tile={tileOf(draft.item)}
+                  closer={closerOf(draft.item)}
+                  onPick={onPickChat}
+                  draft={draft.text}
+                />
+              ))}
+            </>
+          ) : null}
+          {/* Custom build (hq-plus-work-view, owner 06.11): each tree opens with its lead (the «lead» skill);
+            chats whose lead is closed gather under one line. */}
+          {treeRows.map((entry, index) => {
+            const top = entry.depth === 0 && !entry.earlier
+            // Custom build (hq-chat-roles): a chat launched as a lead heads its tree before it starts any.
+            const role = roleOf(entry.item)
+            const lead = top && (entry.children > 0 || role === 'lead' || role === 'sublead')
+            const before = treeRows[index - 1]
+            const loneStart =
+              top && !lead && !(before?.depth === 0 && !before.earlier && before.children === 0)
+            return (
+              <Fragment key={entry.item.key}>
+                {lead ? (
+                  <div className="hqp-side-sub hqp-lead-h">
+                    <span className="hqp-pc-lead">{hqChatRoleLabel(role ?? 'lead')}</span>
+                    {translate('auto.hqPlus.side.leadOf', '{{count}} started', {
+                      count: entry.children
+                    })}
+                  </div>
+                ) : loneStart ? (
+                  <div className="hqp-side-sub">
+                    {translate('auto.hqPlus.side.leadClosed', 'Lead closed')}
+                  </div>
+                ) : null}
+                {row(entry.item, { depth: entry.depth, kids: entry.children, headed: lead })}
+              </Fragment>
+            )
+          })}
+          {loneMarked.length > 0 ? (
+            <>
+              <div className="hqp-side-sub">
+                {translate('auto.hq.chats.group.marked', 'Come back to')} · {loneMarked.length}
+              </div>
+              {loneMarked.map((item) => row(item))}
+            </>
+          ) : null}
+          {lone.map((project) => (
+            <div key={project.repoId} className="hqp-pgrp-sec">
+              <ProjectHeader
+                project={project}
+                color={colorFor(project.repoId)}
+                onKeep={onKeepProject}
+                target={targetOf.get(project.repoId) ?? null}
+                onPickChat={onPickChat}
+              />
+              {project.items.map((item) => row(item))}
             </div>
-            {loneMarked.map((item) => row(item))}
-          </>
-        ) : null}
-        {lone.map((project) => (
-          <div key={project.repoId} className="hqp-pgrp-sec">
-            <ProjectHeader
-              project={project}
-              color={colorFor(project.repoId)}
-              onKeep={onKeepProject}
-              target={targetOf.get(project.repoId) ?? null}
-              onPickChat={onPickChat}
-            />
-            {project.items.map((item) => row(item))}
+          ))}
+          {chats.quiet.length > 0 ? (
+            // Why open, not a fold: a folded Quiet read as chats gone missing (owner 23.11).
+            <>
+              <div className="hqp-side-sub">
+                {translate('auto.hqPlus.side.quietCount', 'Quiet · {{count}}', {
+                  count: chats.quiet.length
+                })}
+              </div>
+              <div className="hqp-side-sec">{chats.quiet.map((item) => row(item))}</div>
+            </>
+          ) : null}
+          <AllProjects
+            targets={targets.filter(
+              (target) =>
+                !chats.projects.some((project) => project.repoId === target.repoId) &&
+                !chats.quiet.some((item) => item.repoId === target.repoId)
+            )}
+            colorFor={colorFor}
+            onPickChat={onPickChat}
+          />
+        </HqPlusSideBlock>
+        <div className="hqp-stats">
+          <div className="hqp-st">
+            <span>
+              {translate('auto.hqPlus.stat.journal', 'Journal, 24 hours')}
+              <small>
+                {translate('auto.hqPlus.stat.journalHint', 'every event in every room')}
+              </small>
+            </span>
+            <b>{stats ? stats.journalDay.toLocaleString() : '—'}</b>
           </div>
-        ))}
-        {chats.quiet.length > 0 ? (
-          // Why open, not a fold: a folded Quiet read as chats gone missing (owner 23.11).
-          <>
-            <div className="hqp-side-sub">
-              {translate('auto.hqPlus.side.quietCount', 'Quiet · {{count}}', {
-                count: chats.quiet.length
-              })}
-            </div>
-            <div className="hqp-side-sec">{chats.quiet.map((item) => row(item))}</div>
-          </>
-        ) : null}
-        <AllProjects
-          targets={targets.filter(
-            (target) =>
-              !chats.projects.some((project) => project.repoId === target.repoId) &&
-              !chats.quiet.some((item) => item.repoId === target.repoId)
-          )}
-          colorFor={colorFor}
-          onPickChat={onPickChat}
-        />
-      </HqPlusSideBlock>
-      <div className="hqp-stats">
-        <div className="hqp-st">
-          <span>
-            {translate('auto.hqPlus.stat.journal', 'Journal, 24 hours')}
-            <small>{translate('auto.hqPlus.stat.journalHint', 'every event in every room')}</small>
-          </span>
-          <b>{stats ? stats.journalDay.toLocaleString() : '—'}</b>
-        </div>
-        <div className="hqp-st">
-          <span>
-            {translate('auto.hqPlus.stat.manual', 'Done by you by hand')}
-            <small>
-              {stats?.manual?.perDay
-                ? translate(
-                    'auto.hqPlus.stat.manualHint',
-                    'hand-offs, checks, «what next» today; was ~{{perDay}} a day',
-                    { perDay: Math.round(stats.manual.perDay) }
-                  )
-                : translate(
-                    'auto.hqPlus.stat.manualHintBare',
-                    'hand-offs, checks, «what next» today'
-                  )}
-            </small>
-          </span>
-          <b>{stats?.manual ? stats.manual.today : '—'}</b>
-        </div>
-        <div className="hqp-st">
-          <span>
-            {translate('auto.hqPlus.stat.plan', 'HQ+ plan')}
-            <small>
-              {stats?.plan?.next
-                ? translate('auto.hqPlus.stat.planNext', 'next: {{step}}', {
-                    step: stats.plan.next
+          <div className="hqp-st">
+            <span>
+              {translate('auto.hqPlus.stat.manual', 'Done by you by hand')}
+              <small>
+                {stats?.manual?.perDay
+                  ? translate(
+                      'auto.hqPlus.stat.manualHint',
+                      'hand-offs, checks, «what next» today; was ~{{perDay}} a day',
+                      { perDay: Math.round(stats.manual.perDay) }
+                    )
+                  : translate(
+                      'auto.hqPlus.stat.manualHintBare',
+                      'hand-offs, checks, «what next» today'
+                    )}
+              </small>
+            </span>
+            <b>{stats?.manual ? stats.manual.today : '—'}</b>
+          </div>
+          <div className="hqp-st">
+            <span>
+              {translate('auto.hqPlus.stat.plan', 'HQ+ plan')}
+              <small>
+                {stats?.plan?.next
+                  ? translate('auto.hqPlus.stat.planNext', 'next: {{step}}', {
+                      step: stats.plan.next
+                    })
+                  : translate('auto.hqPlus.stat.planHint', 'steps of the plan in HQ/hq-plus.yaml')}
+              </small>
+            </span>
+            <b>
+              {stats?.plan
+                ? translate('auto.hqPlus.stat.planCount', '{{done}} of {{total}}', {
+                    done: stats.plan.done,
+                    total: stats.plan.total
                   })
-                : translate('auto.hqPlus.stat.planHint', 'steps of the plan in HQ/hq-plus.yaml')}
-            </small>
-          </span>
-          <b>
-            {stats?.plan
-              ? translate('auto.hqPlus.stat.planCount', '{{done}} of {{total}}', {
-                  done: stats.plan.done,
-                  total: stats.plan.total
-                })
-              : '—'}
-          </b>
+                : '—'}
+            </b>
+          </div>
         </div>
-      </div>
-    </aside>
+      </aside>
+    </HqPlusRowRevealContext.Provider>
   )
 }

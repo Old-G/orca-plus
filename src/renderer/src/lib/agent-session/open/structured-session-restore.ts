@@ -72,6 +72,8 @@ export async function revealStructuredSession(target: {
   signal?: AbortSignal
   admissionSignal?: AbortSignal
   beforeSend?: () => void
+  /** Custom build (T6, owner 03.12): false — republish the tab without selecting it. */
+  activate?: false
 }): Promise<StructuredSessionRevealOutcome> {
   const host =
     target.target ??
@@ -109,7 +111,9 @@ export async function revealStructuredSession(target: {
       // A shared agent's host moves only the asking window, never its owner's.
       {
         sessionId: target.sessionId,
-        ...(answersAsTeammateDevice(host) && { navigation: 'caller' })
+        ...(answersAsTeammateDevice(host) && { navigation: 'caller' }),
+        // Why: a paired host of an older build refuses unknown keys; only this build's host gets it.
+        ...(target.activate === false && host.kind !== 'environment' ? { activate: false } : {})
       },
       {
         timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
