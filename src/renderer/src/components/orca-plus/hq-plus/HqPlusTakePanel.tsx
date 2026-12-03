@@ -294,7 +294,7 @@ export function HqPlusTakePanel({
         return
       }
       // Why: the answer reached the chat the owner picked; its card is done, the waiting stays his.
-      await window.api.pulseBell.skipWaitingReply(reply.waitingId, reply.replyTs)
+      await window.api.pulseBell.skipWaitingReply(reply.waitingId, reply.replyTs, true)
       const sentTo =
         target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
       toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where: sentTo }))

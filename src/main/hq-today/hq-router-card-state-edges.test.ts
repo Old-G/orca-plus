@@ -23,7 +23,7 @@ import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqRouterTakenBy } from './hq-router-card-state'
 import { hqRouterTakenOf } from './hq-router-card-state-deps'
 import type { HqRouterSendFirstDeps } from './hq-router-send-first'
-import { hqRouterClosedByItself } from './hq-router-taken'
+import { hqRouterSeriesRoute } from './hq-router-taken'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import { skipHqWaitingReply } from './hq-waiting-reply-pass'
@@ -100,6 +100,9 @@ function wired(c: PulseCore) {
   const deps = {
     ...used,
     finishedTurns: () => [],
+    rewriteOutcome: () => undefined,
+    reopenOutcome: () => undefined,
+    unmarkAuto: () => undefined,
     sentBefore: () => null,
     ownerClosed: () => false
   } as unknown as HqRouterSendFirstDeps
@@ -215,9 +218,13 @@ describe('router v3 T2b (2): two threads of one DM are two requests', () => {
     const inX = answer('1796000300.000100', '1796000000.000100')
     const inY = dm('1796000400.000100', NOW - MIN, { threadTs: '1796000200.000100' })
     expect(run(inY, inX)).toBeNull()
-    // Top level and a thread are apart too.
-    expect(run(dm('1796000400.000100', NOW - MIN), inX)).toBeNull()
-    expect(run(inY, answer('1796000300.000100', null))).toBeNull()
+  })
+
+  it('the top level goes with any thread — an answer can span both (Codex r1)', () => {
+    const inX = answer('1796000300.000100', '1796000000.000100')
+    expect(run(dm('1796000400.000100', NOW - MIN), inX)).toMatchObject({ chat: 'chat-lead' })
+    const inY = dm('1796000400.000100', NOW - MIN, { threadTs: '1796000200.000100' })
+    expect(run(inY, answer('1796000300.000100', null))).toMatchObject({ chat: 'chat-lead' })
   })
 
   it('the same thread, or the top level twice, is one request', () => {
@@ -265,12 +272,14 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       drafts: HqIntakeDraft[],
       raised: Map<string, string | null>,
       handled: Set<string>,
-      headRoute: HqRoute
+      headRoute: HqRoute,
+      closedBy: 'router' | 'owner' = 'router'
     ): HqSlackIntakeDeps => ({
       read: async (run) =>
         run({ marked: async () => ({ drafts, complete: true }), mentioned: async () => [] }),
       raised: () => raised,
       handled: () => handled,
+      routerClosed: () => (closedBy === 'router' ? handled : new Set()),
       guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
       sync: (_kind, items) => void synced.push([...items]),
       now: () => NOW,
@@ -285,7 +294,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
   const closedHead = (head: HqIntake) =>
     [new Map([[hqIntakeKey(head), JSON.stringify(head)]]), new Set([hqIntakeKey(head)])] as const
 
-  it('knows a router-closed card: auto-sent by its route, or sent first and done', () => {
+  it('a router-closed head gives its route: a bound thread as is, a done send to its chat', () => {
     const card = (over: Partial<HqIntake>): HqIntake => ({
       ...first,
       repoId: null,
@@ -293,23 +302,23 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       summary: 's',
       ...over
     })
-    expect(hqRouterClosedByItself(card({ route: route({ auto: true, how: 'thread' }) }))).toBe(true)
+    const auto = route({ auto: true, how: 'thread' })
+    expect(hqRouterSeriesRoute(card({ route: auto }))).toEqual(auto)
     expect(
-      hqRouterClosedByItself(
+      hqRouterSeriesRoute(
         card({
-          route: route(),
-          sent: { chat: 'a', title: 'A', at: NOW, done: { at: NOW, report: 'ok' } }
+          route: route({ sendFirst: true }),
+          sent: { chat: 'b', title: 'B', at: NOW, done: { at: NOW, report: 'ok' } }
         })
       )
-    ).toBe(true)
-    expect(hqRouterClosedByItself(card({ route: route() }))).toBe(false)
-    expect(hqRouterClosedByItself(card({ route: route({ sendFirst: true }) }))).toBe(false)
+    ).toMatchObject({ target: 'b', targetTitle: 'B', auto: false, sendFirst: true })
+    expect(hqRouterSeriesRoute(card({ route: route() }))).toBeNull()
     expect(
-      hqRouterClosedByItself(card({ route: route({ auto: true, how: 'new-mark', target: 'new' }) }))
-    ).toBe(false)
+      hqRouterSeriesRoute(card({ route: route({ auto: true, how: 'new-mark', target: 'new' }) }))
+    ).toBeNull()
   })
 
-  it('a head auto-sent and closed on an earlier poll takes its tail to the same chat once — no card, no route', async () => {
+  it('a head auto-sent and closed on an earlier poll gives its tail a card of its own on its route — no new routing', async () => {
     const c = core()
     const p = poll(c)
     const auto = route({ auto: true, how: 'thread' })
@@ -318,17 +327,35 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     const head = JSON.parse(p.synced[0][0].refId ?? '{}') as HqIntake
     const [raised, handled] = closedHead(head)
 
-    // A read that sees only the new mark, then one that sees both.
-    await pollHqSlackIntake(p.deps([second], raised, handled, auto))
-    await pollHqSlackIntake(p.deps([second, first], raised, handled, auto))
+    // A quick read sees only the new mark: no model routing, the tail goes to the head's chat by itself.
+    await pollHqSlackIntake(p.deps([second], raised, handled, route({ target: 'other' })))
     expect(p.routed).toEqual([first.ts])
-    expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', second.ts]])
-    expect(routerSendsOf(c, hqRouterLogKey(second)).map((s) => s.chat)).toEqual(['a'])
-    // No card for the tail, and the closed head is not rewritten.
-    for (const items of p.synced.slice(1)) {
-      expect(items.map((item) => item.dedupeKey)).toEqual([hqIntakeKey(first)])
-      expect(items.every((item) => item.replaces === undefined)).toBe(true)
+    expect(p.autoSent).toEqual([first.ts, second.ts])
+    const tail = p.synced[1].find((item) => item.dedupeKey === hqIntakeKey(second))
+    expect(JSON.parse(tail?.refId ?? '{}').route).toMatchObject({ target: 'a', auto: true })
+    expect(
+      p.synced[1].find((item) => item.dedupeKey === hqIntakeKey(first))?.replaces
+    ).toBeUndefined()
+
+    // Its own card up, the next poll sends it nowhere again.
+    raised.set(hqIntakeKey(second), tail?.refId ?? null)
+    await pollHqSlackIntake(p.deps([second, first], raised, handled, auto))
+    expect(p.autoSent).toEqual([first.ts, second.ts])
+  })
+
+  it('a head the owner skipped keeps no series even with an auto route (Codex r1)', async () => {
+    const p = poll(core())
+    const head: HqIntake = {
+      ...first,
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      route: route({ auto: true, how: 'thread' })
     }
+    const [raised, handled] = closedHead(head)
+    await pollHqSlackIntake(p.deps([second], raised, handled, route(), 'owner'))
+    expect(p.routed).toEqual([second.ts])
+    expect(p.autoSent).toEqual([])
   })
 
   it('a tail auto-sent in the same poll as its head is recorded, so the next poll does not send it again', async () => {
