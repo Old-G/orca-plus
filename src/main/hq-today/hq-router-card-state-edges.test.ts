@@ -168,6 +168,34 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     expect(getWaiting(d, woken)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: false })
   })
 
+  it('a Pass that lands after a Skip of the same answer says a chat has it (race, Codex r1)', () => {
+    const c = core()
+    const id = answered(c)
+    markWaitingReplyDelivered(c, id, '1796000000.000100', true)
+    expect(getWaiting(c, id)).toMatchObject({ replySkipped: true })
+    markWaitingReplyDelivered(c, id, '1796000000.000100')
+    expect(getWaiting(c, id)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: false })
+    // a second Skip cannot take it back
+    markWaitingReplyDelivered(c, id, '1796000000.000100', true)
+    expect(getWaiting(c, id)).toMatchObject({ replySkipped: false })
+  })
+
+  it('Send to… / New chat after a Skip in flight upgrades the answer to delivered (Codex r2)', () => {
+    const c = core()
+    const id = answered(c)
+    const deps = {
+      listOpen: () => listWaitings(c, { status: 'open' }),
+      deliver: async () => true,
+      markDelivered: (waitingId: string, replyTs?: string, skipped?: boolean) => {
+        markWaitingReplyDelivered(c, waitingId, replyTs, skipped)
+      }
+    }
+    skipHqWaitingReply(deps, id, '1796000000.000100')
+    expect(getWaiting(c, id)).toMatchObject({ replySkipped: true })
+    skipHqWaitingReply(deps, id, '1796000000.000100', true)
+    expect(getWaiting(c, id)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: false })
+  })
+
   it('a newer answer clears the skip', () => {
     const c = core()
     const id = answered(c)
@@ -292,7 +320,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     return { deps, sent, synced, routed, autoSent }
   }
   const closedHead = (head: HqIntake) =>
-    [new Map([[hqIntakeKey(head), JSON.stringify(head)]]), new Set([hqIntakeKey(head)])] as const
+    [new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]]), new Set([hqIntakeKey(head)])] as const
 
   it('a router-closed head gives its route: a bound thread as is, a done send to its chat', () => {
     const card = (over: Partial<HqIntake>): HqIntake => ({
