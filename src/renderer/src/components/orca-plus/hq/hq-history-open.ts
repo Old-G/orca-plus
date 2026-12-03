@@ -2,16 +2,31 @@
 // closed native chat brought back from its record first. HQ stays in front either way.
 import { structuredSessionOpenFeedback } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
 import {
-  refreshStructuredSessionTabs,
-  revealStructuredSession
+  refreshPairedStructuredSessionTab,
+  revealStructuredSession,
+  withStructuredSessionRestoreTimeout
 } from '@/lib/agent-session/open/structured-session-restore'
+import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
+import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import { useAppStore } from '@/store'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { HqHistoryEntry } from '../../../../../shared/hq-chat-history'
 import { hqChatKey } from './hq-chat-list'
 import { openHqChat } from './hq-chat-open'
+import { hqNewChatAsk } from './hq-chat-ask'
+
+// Why: upstream dropped refreshStructuredSessionTabs (#55253); this is its open path's refresh.
+function refreshHqHistoryChatTabs(
+  worktreeId: string,
+  sessionId: string,
+  host: RuntimeClientTarget
+): Promise<unknown> {
+  return host.kind === 'environment'
+    ? refreshPairedStructuredSessionTab(host.environmentId, worktreeId, sessionId, {})
+    : withStructuredSessionRestoreTimeout(refreshLocalStructuredSessionWorktreeTabs(worktreeId))
+}
 
 export function isHqHistoryTabOpen(
   entry: Pick<HqHistoryEntry, 'worktreeId' | 'tabId'>,
@@ -31,8 +46,14 @@ export function canOpenHqHistoryEntry(
 
 type HqChatRef = Pick<HqHistoryEntry, 'worktreeId' | 'tabId' | 'sessionId'>
 
-/** Codex 02.12: `current` — a Lead fallback's ask; it opens nothing once the owner picked another chat. */
-type HqOpenAsk = { current?: () => boolean }
+/** Codex 02.12: `current` — a Lead fallback's ask; it opens nothing once the owner picked another chat.
+ *  T6 (owner 03.12): `show: false` — bring a closed chat back to the list without opening it in HQ. */
+type HqOpenAsk = {
+  current?: () => boolean
+  show?: boolean
+  /** T6 (Codex r3): the owner's own open, still his newest pick; a later pick or Ask HQ wins over a slow restore. */
+  newest?: () => boolean
+}
 
 function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   if (!entry.worktreeId || !entry.tabId) {
@@ -43,6 +64,9 @@ function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   }
   if (ask.current?.() === false) {
     return false
+  }
+  if (ask.show === false) {
+    return true
   }
   openHqChat(hqChatKey(entry.worktreeId, entry.tabId), { byAsk: ask.current !== undefined })
   return true
@@ -72,7 +96,8 @@ export async function tryOpenHqHistoryEntry(
   }
   const outcome = await revealStructuredSession({
     worktreeId: entry.worktreeId,
-    sessionId: entry.sessionId
+    sessionId: entry.sessionId,
+    ...(ask.show === false ? { activate: false as const } : {})
   })
   if (outcome === 'gone' || outcome === 'host-cannot-open') {
     return outcome
@@ -84,16 +109,24 @@ export async function tryOpenHqHistoryEntry(
     const host = runtimeTargetForOwnerEnvironment(
       runtimeEnvironmentIdOrLocalUnlessTwin(useAppStore.getState(), entry.worktreeId)
     )
-    await refreshStructuredSessionTabs(entry.worktreeId, host).catch(() => undefined)
-    if (openIfListed(entry, ask)) {
+    await refreshHqHistoryChatTabs(entry.worktreeId, entry.sessionId, host).catch(() => undefined)
+    // Why: superseded meanwhile — the chat is back in the list, the owner's newer pick stays in front.
+    const superseded = ask.newest?.() === false
+    if (openIfListed(entry, superseded ? { ...ask, show: false } : ask)) {
       return 'opened'
     }
   }
   return 'unavailable'
 }
 
-export async function openHqHistoryEntry(entry: HqChatRef): Promise<void> {
-  const outcome = await tryOpenHqHistoryEntry(entry)
+export async function openHqHistoryEntry(
+  entry: HqChatRef,
+  { show = true }: { show?: boolean } = {}
+): Promise<void> {
+  const outcome = await tryOpenHqHistoryEntry(
+    entry,
+    show ? { newest: hqNewChatAsk() } : { show: false }
+  )
   if (outcome === 'gone') {
     structuredSessionOpenFeedback.gone()
   } else if (outcome === 'host-cannot-open') {

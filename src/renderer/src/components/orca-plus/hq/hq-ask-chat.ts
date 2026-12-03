@@ -14,9 +14,11 @@ import {
   deriveStatuslessStructuredAgentSendTargets,
   type StructuredAgentSendTarget
 } from '@/lib/agent-session/messaging/running-agent-targets'
+import type { StructuredAgentLaunchSettlement } from '@/lib/agent-session/launch/continuation/structured-agent-launch-settlement'
 import { useAppStore } from '@/store'
 import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { hqChatKey } from './hq-chat-list'
+import { hqNewChatAsk } from './hq-chat-ask'
 import { openChatInShownHq, openHqChat } from './hq-chat-open'
 import {
   agentPaneKeys,
@@ -56,11 +58,45 @@ export function findHqAskChat(
   return structuredTargets(worktreeId).find((target) => target.sessionId === sessionId) ?? null
 }
 
+const SETTLEMENT_WAIT_MS = 5_000
+
+/** T6 (Codex r1): the chat this launch started — by its session id when the host names it, so another
+ *  chat appearing in the same workspace meanwhile is never labelled or opened as this one. */
+async function launchedChat(
+  worktreeId: string,
+  settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
+  paneKey: string | null
+): Promise<StructuredAgentSendTarget | null> {
+  const targets = (): StructuredAgentSendTarget[] => structuredTargets(worktreeId)
+  if (!settlement) {
+    return targets().find((target) => target.paneKey === paneKey) ?? null
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const settled = await Promise.race([
+    settlement.catch(() => null),
+    new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), SETTLEMENT_WAIT_MS)
+    })
+  ])
+  clearTimeout(timer)
+  if (settled === 'late') {
+    return targets().find((target) => target.paneKey === paneKey) ?? null
+  }
+  const sessionId =
+    settled?.kind === 'structured' || settled?.kind === 'visibility-unknown'
+      ? settled.sessionId
+      : null
+  return sessionId ? (targets().find((target) => target.sessionId === sessionId) ?? null) : null
+}
+
 /** A new chat in the HQ workspace with the prompt and a short name, shown in HQ once its tab appears. */
 export async function startHqChatWithPrompt(
   worktreeId: string,
   prompt: string,
-  name: string
+  name: string,
+  /** Custom build (T6, owner 03.12): false — the chat only appears in the list; the owner's open
+   *  chat, selection and input stay where they are (a chat the router or a reply starts). */
+  { show = true }: { show?: boolean } = {}
 ): Promise<
   | {
       ok: true
@@ -71,13 +107,17 @@ export async function startHqChatWithPrompt(
   | { ok: false; message: string }
 > {
   const before = agentPaneKeys(worktreeId)
+  // Why (T6, Codex r2): the chat shows only while it is the owner's newest ask; a chat he picks while
+  // this one is still starting keeps his selection.
+  const stillAsked = show ? hqNewChatAsk() : null
   const launched = launchAgentInNewTabWithOutcome({
     requestId: createNonSecureContextUuid(),
     agent: 'claude',
     worktreeId,
     prompt,
     promptDelivery: 'submit-after-ready',
-    launchSource: 'unknown'
+    launchSource: 'unknown',
+    ...(show ? {} : { activate: false as const })
   })
   // Why (Codex 15.11): a refused launch comes back as a truthy `{ refused }`; no pane will appear.
   if (!launched || 'refused' in launched) {
@@ -87,11 +127,13 @@ export async function startHqChatWithPrompt(
     }
   }
   const paneKey = await waitForNewAgentPane(worktreeId, before)
-  const chat = structuredTargets(worktreeId).find((target) => target.paneKey === paneKey) ?? null
+  const chat = await launchedChat(worktreeId, launched.structuredSettlement, paneKey)
   if (chat) {
     // Why: otherwise the chat is named after its first prompt, skill prefix included.
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
-    showHqAskChat(worktreeId, chat.tabId)
+    if (stillAsked?.()) {
+      showHqAskChat(worktreeId, chat.tabId)
+    }
   }
   const delivered =
     launched.promptDeliveryResult?.then(
