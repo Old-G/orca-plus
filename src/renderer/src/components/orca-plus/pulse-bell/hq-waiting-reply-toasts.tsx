@@ -153,7 +153,7 @@ function HqWaitingReplyToast({
     )
     if (sent) {
       // Why: the answer reached a chat; the card keeps the other questions it may also answer.
-      await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
+      await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs, true)
       setNote('')
     }
   }
