@@ -119,9 +119,12 @@ describe('successors: Lead handovers', () => {
       role(c, id, 'lead')
     }
     link(c, 'L2', 'L1')
-    planHandover(c, 'L2', 'L3', 10)
+    planHandover(c, 'L2', 'L3', 5)
     teamHandover(c, 'L3', 'chat/x', 'L1')
-    expect(['L1', 'L2', 'L3']).toContain(liveChatOf(c, 'L1'))
+    // L3 handed its team back to L1: L1 leads, from every chat of the loop.
+    for (const from of ['L1', 'L2', 'L3']) {
+      expect(liveChatOf(c, from)).toBe('L1')
+    }
     // A Lead launched by A that handed its team back to A: A leads, from either side.
     const e = core()
     for (const id of ['A', 'B']) {

@@ -250,7 +250,8 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
       return action(waiting, 'wait', { note: 'its chat is being woken' })
     }
     // Router v3 T3: the successor Pass resolved, not the Lead that handed its work on.
-    const live = passed.liveSessionId ?? waiting.agentSessionId
+    const live =
+      (passed.reason === 'chat-closed' ? passed.liveSessionId : undefined) ?? waiting.agentSessionId
     const woke =
       passed.reason === 'chat-closed' && waiting.wake && deps.wake
         ? await (async () => {

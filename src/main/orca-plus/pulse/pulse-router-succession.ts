@@ -17,6 +17,10 @@ const PLAN_HANDOVER = 'session.plan:lead-handover:'
 
 /** The chat `sessionId`'s work was handed over to (plan or whole-team reassign), newest first; null for none. */
 export function handedOverTo(core: PulseCore, sessionId: string): string | null {
+  return handoverOf(core, sessionId)?.next ?? null
+}
+
+function handoverOf(core: PulseCore, sessionId: string): { next: string; at: number } | null {
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
     .get(sessionId)?.address
@@ -41,7 +45,7 @@ export function handedOverTo(core: PulseCore, sessionId: string): string | null 
       typeof address === 'string' && address ? address : sessionId,
       sessionId
     )
-  return row ? String(row.next) : null
+  return row ? { next: String(row.next), at: Number(row.at) } : null
 }
 
 /** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
@@ -65,20 +69,28 @@ function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
 export function liveChatOf(core: PulseCore, sessionId: string): string {
   let current = liveSessionOf(core, sessionId)
   const seen = new Set([current])
+  // Why: in a loop of launches and hand-backs (A → B → C → A), the newest recorded handover names who leads.
+  let handedTo: { chat: string; at: number } | null = null
   for (let hop = 0; hop < MAX_HOPS; hop += 1) {
     // Why a recorded handover first: a Lead it launched is weaker evidence (as hq-lead-of).
-    const launched = launchedLeadOf(core, current)
+    const handover = handoverOf(core, current)
+    const recorded = handover?.next ?? null
+    const launched = recorded ? null : launchedLeadOf(core, current)
     // Why: a launched Lead that handed its work back to its launcher does not lead it.
     const next =
-      handedOverTo(core, current) ??
-      (launched && handedOverTo(core, launched) !== current ? launched : null)
-    if (!next || seen.has(next)) {
+      recorded ?? (launched && handedOverTo(core, launched) !== current ? launched : null)
+    if (!next) {
       break
     }
-    current = liveSessionOf(core, next)
-    if (seen.has(current)) {
-      break
+    const target = liveSessionOf(core, next)
+    // Why the newest: the latest recorded handover in the loop is who leads now.
+    if (handover && (!handedTo || handover.at >= handedTo.at)) {
+      handedTo = { chat: target, at: handover.at }
     }
+    if (seen.has(next) || seen.has(target)) {
+      return handedTo?.chat ?? current
+    }
+    current = target
     seen.add(current)
   }
   return current
