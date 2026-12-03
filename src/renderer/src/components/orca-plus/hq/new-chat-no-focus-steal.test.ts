@@ -10,7 +10,10 @@ import { hqPlusRevealOnMount } from '../hq-plus/hq-plus-row-reveal'
 
 const mocks = vi.hoisted(() => ({
   targets: [] as Record<string, unknown>[],
-  launch: vi.fn((): unknown => ({ surface: { kind: 'host-published' } })),
+  launch: vi.fn((): unknown => ({
+    surface: { kind: 'host-published' },
+    promptDeliveryResult: Promise.resolve({ delivered: true })
+  })),
   setTabCustomLabel: vi.fn(),
   openShown: vi.fn(() => true),
   openHqChat: vi.fn(),
@@ -212,7 +215,8 @@ describe('HQ+: a chat the router or a reply starts', () => {
     })
     mocks.launch.mockReturnValueOnce({
       surface: { kind: 'host-published' },
-      structuredSettlement: Promise.resolve({ kind: 'structured', sessionId: 'sess-bob' })
+      structuredSettlement: Promise.resolve({ kind: 'structured', sessionId: 'sess-bob' }),
+      promptDeliveryResult: Promise.resolve({ delivered: true })
     })
     const sent = await sendHqRoutePromptTo(
       { kind: 'new', worktreeId: 'wt-acme', name: 'Acme chat' },
