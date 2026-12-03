@@ -29,7 +29,12 @@ import {
 } from './hq-plus-router'
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
 import { HqPlusBadges } from './HqPlusBadge'
-import { HqPlusRouterNotMine, HqPlusRouterSentActions } from './HqPlusRouterSent'
+import {
+  HqPlusRouterNotMine,
+  HqPlusRouterSentActions,
+  HqPlusRouterTakenActions,
+  hqPlusRouterToLine
+} from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
 import './hq-plus-router.css'
 
@@ -196,6 +201,7 @@ export function HqPlusRouterCardView({
   const when = intake.at ? formatShortTimeAgo(intake.at, now) : null
   // Router v2 T5: the router already sent it (the middle zone) — the card is its «Wrong chat».
   const sent = intake.sent ?? null
+  const taken = intake.taken ?? null // router v3 T2: «Already in work», no Send
   return (
     <article className="hqr-card" aria-busy={busy}>
       <div className="hqr-from">
@@ -219,17 +225,7 @@ export function HqPlusRouterCardView({
         <span className="hqr-arr" aria-hidden="true">
           →
         </span>
-        <span className="hqr-tt">
-          {sent
-            ? translate('auto.hqPlus.router.sentTo', 'sent to {{chat}}', {
-                chat: sent.title ?? sent.chat
-              })
-            : route
-              ? target
-                ? (route.targetTitle ?? target)
-                : translate('auto.hqPlus.router.newChat', 'a new chat')
-              : translate('auto.hqPlus.router.noRoute', 'no pick — choose a chat')}
-        </span>
+        <span className="hqr-tt">{hqPlusRouterToLine(intake, target)}</span>
         {route?.level === 'lead' && !intake.notMine ? <span className="hqr-lvl">LEAD</span> : null}
         {route?.project ? <span className="hqr-proj">{route.project}</span> : null}
         {sure ? (
@@ -240,7 +236,9 @@ export function HqPlusRouterCardView({
       </div>
       {route?.why ? <p className="hqr-why">{route.why}</p> : null}
       <HqPlusRouterNotMine intake={intake} />
-      {sent ? (
+      {taken ? (
+        <HqPlusRouterTakenActions card={card} taken={taken} busy={busy} run={run} onPick={pick} />
+      ) : sent ? (
         <HqPlusRouterSentActions
           card={card}
           sent={sent}
