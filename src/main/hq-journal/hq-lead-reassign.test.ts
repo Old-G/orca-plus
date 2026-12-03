@@ -610,6 +610,91 @@ describe('orca hq reassign', () => {
         )
       ).rejects.toThrow('acme-web/w-payouts-sub is not a chat of hq/lead-payouts')
     })
+
+    it('refuses a closed chat deeper down alone: the open chat under it would go along unasked', async () => {
+      // w3b closes and hands over again to claude_w3c: l1 → w3 (closed) → w3b (closed) → w3c.
+      closed.add('claude_w3b')
+      db.noteSessions([
+        {
+          sessionId: 'claude_w3c',
+          address: 'acme-web/w-payouts-old-3',
+          agent: 'claude',
+          worktreeId: 'w',
+          workspace: 'acme',
+          project: 'acme-web',
+          state: 'working',
+          contextPct: null,
+          parentSessionId: null,
+          taskRef: null,
+          at: 4
+        }
+      ])
+      db.chats.link({
+        sessionId: 'claude_w3c',
+        parentSessionId: 'claude_w3b',
+        via: 'launch',
+        at: 4
+      })
+      bare = bare.map((chat) =>
+        chat.sessionId === 'claude_w3b'
+          ? { ...chat, state: 'closed' as const, tabOpen: false }
+          : chat
+      )
+      bare.push({
+        ...bare[0],
+        sessionId: 'claude_w3c',
+        address: 'acme-web/w-payouts-old-3',
+        state: 'done' as const,
+        tabOpen: true
+      })
+      await expect(
+        reassign.reassign(
+          {},
+          { from: 'hq/lead-payouts', to: 'hq/lead-billing', chats: ['acme-web/w-payouts-old-2'] }
+        )
+      ).rejects.toThrow('is not a chat of')
+      await expect(
+        reassign.reassign(
+          {},
+          { from: 'hq/lead-payouts', to: 'hq/lead-billing', chats: ['claude_w3'] }
+        )
+      ).rejects.toThrow('name them in --chats too')
+      const result = await reassign.reassign({}, { from: 'hq/lead-payouts', to: 'hq/lead-billing' })
+      expect(result.moved.map((chat) => chat.sessionId).sort()).toEqual([
+        'claude_w1',
+        'claude_w2',
+        'claude_w3c'
+      ])
+    })
+
+    it('an open sub-lead whose handoff closed keeps its own workers', async () => {
+      // claude_w1 stays open; its same-address successor claude_w1h closed.
+      db.noteSessions([
+        {
+          sessionId: 'claude_w1h',
+          address: 'acme-api/w-payouts-report',
+          agent: 'claude',
+          worktreeId: 'w',
+          workspace: 'acme',
+          project: 'acme-api',
+          state: 'working',
+          contextPct: null,
+          parentSessionId: 'claude_w1',
+          taskRef: null,
+          at: 5
+        }
+      ])
+      closed.add('claude_w1h')
+      bare.push({
+        ...bare[0],
+        sessionId: 'claude_w1h',
+        address: 'acme-api/w-payouts-report',
+        state: 'closed' as const,
+        tabOpen: false
+      })
+      await reassign.reassign({}, { from: 'hq/lead-payouts', to: 'hq/lead-billing' })
+      expect(parentOf('claude_w1x')).toBe('claude_w1')
+    })
   })
 
   it('a chat moved twice reaches its Lead now from either old one; moving it back undoes it', async () => {

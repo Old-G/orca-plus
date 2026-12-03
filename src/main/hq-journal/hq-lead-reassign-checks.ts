@@ -60,10 +60,11 @@ export function hqReassignCheckAsked(input: {
 
 const TEAM_MAX_HOPS = 64
 
-/** Custom build (hq-reassign-chain, 03.12): a Lead's chats — the ones under it, and the ones under a
+/** Custom build (hq-reassign-chain, 03.12): a Lead's chats — the ones under it, and the open ones under a
  *  closed one of them. Why: a worker that handed over in another project gets a new address, so its next
  *  chat hangs under the closed one, not under the Lead; it is still the Lead's. An open chat in between
- *  (a sub-lead) keeps its own team. */
+ *  (a sub-lead) keeps its own team. A closed chat deeper down is passed through, not listed (Codex r1):
+ *  moving it alone would take the open chats under it along unasked. */
 export function hqReassignTeamOf(
   parentOf: ReadonlyMap<string, string>,
   lead: string,
@@ -76,14 +77,54 @@ export function hqReassignTeamOf(
     const above = new Set(level)
     level = []
     for (const [key, up] of parentOf) {
-      if (above.has(up) && !seen.has(key)) {
-        seen.add(key)
+      if (!above.has(up) || seen.has(key)) {
+        continue
+      }
+      seen.add(key)
+      const isOpen = open(key)
+      if (isOpen || hop === 0) {
         team.push(key)
-        if (!open(key)) {
-          level.push(key)
-        }
+      }
+      if (!isOpen) {
+        level.push(key)
       }
     }
   }
   return team
+}
+
+/** Codex r1: a closed chat asked for alone must not take the open chats of the team under it along —
+ *  they would change Lead with no notice and no forward. */
+export function hqReassignCheckBelowClosed(input: {
+  asked: ReadonlySet<string> | null
+  team: readonly string[]
+  parentOf: ReadonlyMap<string, string>
+  open: (key: string) => boolean
+}): void {
+  if (!input.asked) {
+    return
+  }
+  for (const key of input.asked) {
+    if (input.open(key)) {
+      continue
+    }
+    const left = input.team.filter((other) => {
+      if (other === key || input.asked?.has(other)) {
+        return false
+      }
+      let up = input.parentOf.get(other)
+      for (let hop = 0; up && hop < TEAM_MAX_HOPS; hop += 1) {
+        if (up === key) {
+          return true
+        }
+        up = input.parentOf.get(up)
+      }
+      return false
+    })
+    if (left.length) {
+      throw new Error(
+        `${key} is closed and ${left.join(', ')} hang under it; name them in --chats too.`
+      )
+    }
+  }
 }
