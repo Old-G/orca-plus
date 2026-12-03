@@ -87,6 +87,25 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'L12')).toBe('L12')
   })
 
+  it('a handover of a chat that was continued later still leads to the new Lead (Codex 03.12)', () => {
+    const c = core()
+    for (const id of ['A', 'A2', 'B']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    // A's old chat was continued by A2 after it handed its team to B.
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    expect(liveChatOf(c, 'A')).toBe('B')
+    const d = core()
+    for (const id of ['A', 'A2', 'B']) {
+      session(d, id)
+    }
+    teamHandover(d, 'A', 'chat/lead-b', 'B')
+    d.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    expect(liveChatOf(d, 'A')).toBe('B')
+  })
+
   it('a dry-run plan row («Would start…») moves nothing', () => {
     const c = core()
     session(c, 'L1')
