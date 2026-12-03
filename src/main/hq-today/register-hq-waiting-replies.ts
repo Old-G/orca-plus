@@ -116,7 +116,8 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   const passDeps = {
     listOpen,
     deliver: deliverWaitingReply,
-    liveChat: (sessionId: string) => runtime.pulseLiveSessionOf(sessionId),
+    // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
+    liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined) =>
