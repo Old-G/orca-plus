@@ -4,6 +4,7 @@
 // chats. The card says why in words the code writes, never the model. Auto sends: hq-router-auto.
 import { hqRouterSingleLiveWork, type HqRouterAutoClass } from './hq-router-auto'
 import type { HqRouterCrumb } from './hq-router-crumb'
+import { hqProjectLiveChat } from './hq-router-succession'
 import type { HqSessionState } from './hq-journal'
 
 export const HQ_ROUTER_NEW = 'new'
@@ -127,6 +128,7 @@ export type HqRoute = {
   auto: boolean
   autoClass?: HqRouterAutoClass | null // T4: the exact signal's class; a model's pick has none
   sendFirst?: boolean // T5: the middle zone — a 👾 sent to its pick at once; «Wrong chat» undoes it
+  askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
   /** Two other open chats, best first (a «new» pick always shows them). */
   alternatives: {
     sessionId: string
@@ -363,6 +365,19 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       short,
       { autoClass: 'topic' }
     )
+  }
+  // Router v3 T3: the work and its Lead are closed and no exact signal fits — the project's one open
+  // chat, as a guess the owner confirms (no auto class, no send-first).
+  const place = input.crumb?.place
+  const near = place
+    ? hqProjectLiveChat(
+        input.chats.filter((chat) => (chat.state ?? 'open') === 'open'),
+        place
+      )
+    : null
+  if (near) {
+    const why = `Breadcrumb: ${input.crumb?.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} and its Lead are closed; the project's live chat ${quote(near.title)}`
+    return routeTo(near, 'crumb', why, short, { autoClass: null, askFirst: true })
   }
   return null
 }

@@ -39,15 +39,15 @@ describe('passHqWaitingReply', () => {
     expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual(['chat-new'])
   })
 
-  it('falls back to the asking chat when the one that took over is closed', async () => {
+  // Router v3 T3 (03.12): the asker that handed its work on only passed the answer on again.
+  it('never falls back to the asking chat once another took over; the caller tries its Lead', async () => {
     const { deps, deliver, answered } = setup()
     const waiting = answered({ agentSessionId: 'chat-old' })
     deliver.mockImplementation(async (w: PulseWaiting) => w.agentSessionId === 'chat-old')
-    await passHqWaitingReply({ ...deps, liveChat: () => 'chat-new' }, waiting.id)
-    expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual([
-      'chat-new',
-      'chat-old'
-    ])
+    expect(
+      await passHqWaitingReply({ ...deps, liveChat: () => 'chat-new' }, waiting.id)
+    ).toMatchObject({ ok: false, reason: 'chat-closed', liveSessionId: 'chat-new' })
+    expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual(['chat-new'])
   })
 
   it('hands the answer to the chat once, naming the project, and marks it handled', async () => {
