@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HqChatItem } from '../hq/hq-chat-list'
 
@@ -82,6 +83,22 @@ describe('HqPlusChatRow follows the chat open on the right (13.11)', () => {
     expect(scroll).toHaveBeenCalledOnce()
     rerender(inList('working'))
     expect(scroll).toHaveBeenCalledOnce()
+  })
+
+  it('dev StrictMode’s effect replay is not a new pick: no second scroll, no glow (T6)', () => {
+    listReveal.current = null
+    const inList = (key: string): React.JSX.Element => (
+      <StrictMode>
+        <HqPlusRowRevealContext.Provider value={listReveal}>
+          <div key={key}>{row(true)}</div>
+        </HqPlusRowRevealContext.Provider>
+      </StrictMode>
+    )
+    const { rerender } = render(inList('quiet'))
+    expect(scroll).toHaveBeenCalledOnce()
+    rerender(inList('working'))
+    expect(scroll).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { current: true }).dataset.flash).toBeUndefined()
   })
 })
 

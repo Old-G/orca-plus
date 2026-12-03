@@ -41,12 +41,13 @@ function isHqRouteChatListed(chat: { worktreeId: string; sessionId: string }): b
 /** Runs `send`; a closed chat is reopened and `send` tried again until it takes the turn. */
 export async function sendWithReopen(
   chat: { worktreeId: string; sessionId: string } | null,
-  send: () => Promise<HqSendResult>
+  send: () => Promise<HqSendResult>,
+  /** T6: true only for the owner's own «Reopen» click; otherwise what the owner looks at stays. */
+  { show = false }: { show?: boolean } = {}
 ): Promise<HqSendResult> {
   let result = await send()
   if (!result.ok && result.reason === 'chat-closed' && chat) {
-    // Why (T6): the chat is reopened to take the prompt; what the owner looks at stays.
-    await openHqRouteChat(chat, { show: false })
+    await openHqRouteChat(chat, { show })
     for (let tries = 0; tries < REOPEN_TRIES && !result.ok; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, REOPEN_STEP_MS))
       result = await send()

@@ -1,14 +1,21 @@
 // Custom build (T6 router v3, owner 03.12): a chat started by another chat — `orca agent launch --focus`,
 // `orca worktree create --activate` from a Lead, a handoff or a worker — appears in the chat list but never
 // takes the owner's selection, open chat, list scroll or input focus. Only the owner's own hand (a terminal
-// he typed the command in, a click, his «New chat» button) moves what he is looking at.
+// the owner typed the command in, a click, his «New chat» button) moves what he is looking at.
 import { readInjectedAgentSessionId } from '../agent-session/lifecycle/launch/agent-session-caller-env'
 
 type Env = Readonly<Record<string, string | undefined>>
 
-/** True when this CLI runs inside an Orca agent chat rather than the owner's own terminal. */
+/** True when this CLI runs inside an agent chat rather than the owner's own terminal. */
 export function launchedByAgentChat(env: Env = process.env): boolean {
-  return readInjectedAgentSessionId(env) !== undefined
+  // Why: native chats carry their session id; a Claude Code or Codex TUI in a terminal pane (whose env
+  // the pty strips of that id) marks its own commands with CLAUDECODE=1 / CODEX_THREAD_ID. The owner's
+  // shell has none of them.
+  return (
+    readInjectedAgentSessionId(env) !== undefined ||
+    env.CLAUDECODE === '1' ||
+    Boolean(env.CODEX_THREAD_ID?.trim())
+  )
 }
 
 /** `--focus` shows the new chat only when the owner typed it; from a chat it stays in the background. */

@@ -14,7 +14,9 @@ const mocks = vi.hoisted(() => ({
   setTabCustomLabel: vi.fn(),
   openShown: vi.fn(() => true),
   openHqChat: vi.fn(),
-  toast: { error: vi.fn(), success: vi.fn() }
+  toast: { error: vi.fn(), success: vi.fn() },
+  rpc: vi.fn(async (): Promise<unknown> => ({ ok: false })),
+  refreshTabs: vi.fn(async () => undefined)
 }))
 
 vi.mock('sonner', () => ({ toast: mocks.toast }))
@@ -43,6 +45,20 @@ vi.mock('./hq-today-actions', () => ({
   sendHqAgentMessage: vi.fn(),
   waitForNewAgentPane: vi.fn(async () => 'tab-ann:leaf')
 }))
+vi.mock('@/lib/agent-session/open/activate-ai-vault-structured-session', () => ({
+  structuredSessionOpenFeedback: { gone: vi.fn(), hostCannotOpen: vi.fn(), unavailable: vi.fn() }
+}))
+vi.mock('@/runtime/rpc/calls/runtime-rpc-call', () => ({ callRuntimeRpc: mocks.rpc }))
+vi.mock('@/runtime/rpc/targets/runtime-client-target', () => ({
+  runtimeTargetForOwnerEnvironment: () => ({ kind: 'local' })
+}))
+vi.mock('@/lib/workspace/ownership/worktree-runtime-owner', () => ({
+  getExecutionHostIdForWorktree: () => undefined,
+  runtimeEnvironmentIdOrLocalUnlessTwin: () => null
+}))
+vi.mock('@/runtime/local-structured-session-tabs-sync/inventory-refresh', () => ({
+  refreshLocalStructuredSessionWorktreeTabs: mocks.refreshTabs
+}))
 vi.mock('./hq-chat-open', () => ({
   openChatInShownHq: mocks.openShown,
   openHqChat: mocks.openHqChat
@@ -51,6 +67,8 @@ vi.mock('./hq-chat-open', () => ({
 import { startHqChatWithPrompt } from './hq-ask-chat'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import { hqChatKey } from './hq-chat-list'
+import { tryOpenHqHistoryEntry } from './hq-history-open'
+import { RevealParams } from '../../../../../shared/rpc-contract/structured-agent-session/structured-agent-session-params'
 
 const fromChat = { ORCA_AGENT_SESSION_ID: 'sess-lead' }
 const ownerTerminal = {}
@@ -68,9 +86,12 @@ beforeEach(() => {
 })
 
 describe('CLI: a chat started by another chat stays in the background', () => {
-  it('knows a chat from the owner’s terminal by the injected session id', () => {
+  it('tells an agent chat (session id, a Claude Code or Codex TUI) from the owner’s terminal', () => {
     expect(launchedByAgentChat(fromChat)).toBe(true)
     expect(launchedByAgentChat({ ORCA_AGENT_SESSION_ID: '  ' })).toBe(false)
+    expect(launchedByAgentChat({ CLAUDECODE: '1' })).toBe(true)
+    expect(launchedByAgentChat({ CODEX_THREAD_ID: 'thread-ann' })).toBe(true)
+    expect(launchedByAgentChat({ CODEX_THREAD_ID: '' })).toBe(false)
     expect(launchedByAgentChat(ownerTerminal)).toBe(false)
   })
 
@@ -154,5 +175,72 @@ describe('HQ+: a chat the router or a reply starts', () => {
     expect(options.action.label).toBe('Open')
     options.action.onClick()
     expect(mocks.openHqChat).toHaveBeenCalledWith(hqChatKey('wt-acme', 'tab-ann'))
+  })
+
+  it('Open names the chat the launch started, not another one that appeared first (Codex r1)', async () => {
+    mocks.targets.push({
+      kind: 'structured-session',
+      status: 'eligible',
+      sessionId: 'sess-bob',
+      paneKey: 'tab-bob:leaf',
+      tabId: 'tab-bob'
+    })
+    mocks.launch.mockReturnValueOnce({
+      surface: { kind: 'host-published' },
+      structuredSettlement: Promise.resolve({ kind: 'structured', sessionId: 'sess-bob' })
+    })
+    const sent = await sendHqRoutePromptTo(
+      { kind: 'new', worktreeId: 'wt-acme', name: 'Acme chat' },
+      'hi'
+    )
+    expect(sent).toEqual({ sent: true, sessionId: 'sess-bob' })
+    expect(mocks.setTabCustomLabel).toHaveBeenCalledWith('tab-bob', 'Acme chat', {
+      recordInteraction: false
+    })
+    const [, options] = mocks.toast.success.mock.calls[0] as [
+      string,
+      { action: { onClick: () => void } }
+    ]
+    options.action.onClick()
+    expect(mocks.openHqChat).toHaveBeenCalledWith(hqChatKey('wt-acme', 'tab-bob'))
+  })
+})
+
+describe('A closed chat brought back by a reply or the router (revive)', () => {
+  it('asks the host to republish it unselected and opens nothing', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      ok: true,
+      sessionId: 'sess-ann',
+      workspaceId: 'wt-acme',
+      agent: 'claude'
+    })
+    const outcome = await tryOpenHqHistoryEntry(
+      { worktreeId: 'wt-acme', tabId: 'tab-ann', sessionId: 'sess-ann' },
+      { show: false }
+    )
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      { kind: 'local' },
+      'agentSession.reveal',
+      { sessionId: 'sess-ann', activate: false },
+      expect.anything()
+    )
+    expect(outcome).toBe('unavailable')
+    expect(mocks.openHqChat).not.toHaveBeenCalled()
+  })
+
+  it('the owner’s own open reveals as before, without the key', async () => {
+    await tryOpenHqHistoryEntry({ worktreeId: 'wt-acme', tabId: 'tab-ann', sessionId: 'sess-ann' })
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      { kind: 'local' },
+      'agentSession.reveal',
+      { sessionId: 'sess-ann' },
+      expect.anything()
+    )
+  })
+
+  it('the host takes only `activate: false`', () => {
+    expect(RevealParams.safeParse({ sessionId: 'sess-ann', activate: false }).success).toBe(true)
+    expect(RevealParams.safeParse({ sessionId: 'sess-ann', activate: true }).success).toBe(false)
+    expect(RevealParams.safeParse({ sessionId: 'sess-ann' }).success).toBe(true)
   })
 })

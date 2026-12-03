@@ -76,7 +76,8 @@ export async function tryOpenHqHistoryEntry(
   }
   const outcome = await revealStructuredSession({
     worktreeId: entry.worktreeId,
-    sessionId: entry.sessionId
+    sessionId: entry.sessionId,
+    ...(ask.show === false ? { activate: false as const } : {})
   })
   if (outcome === 'gone' || outcome === 'host-cannot-open') {
     return outcome

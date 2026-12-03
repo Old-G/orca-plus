@@ -86,6 +86,9 @@ export function HqPlusChatRow({
   const revealed = useContext(HqPlusRowRevealContext)
   const [flash, setFlash] = useState(false)
   const mounted = useRef(false)
+  // T6 (Codex r1): the key this row last came into view as picked — dev StrictMode's replay of the
+  // effect is not a new pick and must not scroll the list again.
+  const pickedKey = useRef<string | null>(null)
   // Custom build (hq-plus-side-follow, owner 13.11): a chat opened on the right from elsewhere — a
   // feed card's «To work» / «Send to chat», Brain, a bell — scrolls into view here and glows once, so
   // the list shows which chat that is. A click on the row itself only marks it.
@@ -93,8 +96,13 @@ export function HqPlusChatRow({
     const first = !mounted.current
     mounted.current = true
     if (!picked) {
+      pickedKey.current = null
       return
     }
+    if (pickedKey.current === item.key) {
+      return
+    }
+    pickedKey.current = item.key
     const reveal = hqPlusRevealOnMount(revealed, item.key)
     // Why: a row drawn already picked (HQ+ opened) is brought into view without the glow, which would
     // replay on every regroup. T6 (owner 03.12): the same row remounted by a regroup (a new chat

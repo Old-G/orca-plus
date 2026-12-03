@@ -14,6 +14,7 @@ import {
   deriveStatuslessStructuredAgentSendTargets,
   type StructuredAgentSendTarget
 } from '@/lib/agent-session/messaging/running-agent-targets'
+import type { StructuredAgentLaunchSettlement } from '@/lib/agent-session/launch/continuation/structured-agent-launch-settlement'
 import { useAppStore } from '@/store'
 import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { hqChatKey } from './hq-chat-list'
@@ -56,6 +57,37 @@ export function findHqAskChat(
   return structuredTargets(worktreeId).find((target) => target.sessionId === sessionId) ?? null
 }
 
+const SETTLEMENT_WAIT_MS = 5_000
+
+/** T6 (Codex r1): the chat this launch started — by its session id when the host names it, so another
+ *  chat appearing in the same workspace meanwhile is never labelled or opened as this one. */
+async function launchedChat(
+  worktreeId: string,
+  settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
+  paneKey: string | null
+): Promise<StructuredAgentSendTarget | null> {
+  const targets = (): StructuredAgentSendTarget[] => structuredTargets(worktreeId)
+  if (!settlement) {
+    return targets().find((target) => target.paneKey === paneKey) ?? null
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const settled = await Promise.race([
+    settlement.catch(() => null),
+    new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), SETTLEMENT_WAIT_MS)
+    })
+  ])
+  clearTimeout(timer)
+  if (settled === 'late') {
+    return targets().find((target) => target.paneKey === paneKey) ?? null
+  }
+  const sessionId =
+    settled?.kind === 'structured' || settled?.kind === 'visibility-unknown'
+      ? settled.sessionId
+      : null
+  return sessionId ? (targets().find((target) => target.sessionId === sessionId) ?? null) : null
+}
+
 /** A new chat in the HQ workspace with the prompt and a short name, shown in HQ once its tab appears. */
 export async function startHqChatWithPrompt(
   worktreeId: string,
@@ -91,7 +123,7 @@ export async function startHqChatWithPrompt(
     }
   }
   const paneKey = await waitForNewAgentPane(worktreeId, before)
-  const chat = structuredTargets(worktreeId).find((target) => target.paneKey === paneKey) ?? null
+  const chat = await launchedChat(worktreeId, launched.structuredSettlement, paneKey)
   if (chat) {
     // Why: otherwise the chat is named after its first prompt, skill prefix included.
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
