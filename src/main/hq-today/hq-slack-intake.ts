@@ -28,9 +28,11 @@ import { applySendFirst, type HqRouterSendFirstDeps } from './hq-router-send-fir
 import {
   HQ_ROUTER_SERIES_MINUTES,
   hqIntakeSameSeries,
+  hqRouterSeriesRoute,
   hqRouterFollowSeries,
   type HqRouterTaken
 } from './hq-router-taken'
+import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqRouterCloseDone, hqRouterTakenCard } from './hq-router-card-state'
 
 // Why: a mark older than this is an old reaction found on the first run, not a new request.
@@ -81,6 +83,8 @@ export type HqSlackIntakeDeps = {
   raised: () => Map<string, string | null>
   /** Custom build (hq-intake-one-card): keys of raised items the owner already handled. */
   handled?: () => ReadonlySet<string>
+  /** Router v3 T2b: of those, the ones the router closed by itself (`settle`), not the owner. */
+  routerClosed?: () => ReadonlySet<string>
   /** Slack answers to waitings, recent. */
   answers?: () => readonly HqIntakeAnswer[]
   guess: (draft: HqIntakeDraft) => Promise<HqIntakeGuess>
@@ -135,6 +139,22 @@ export function hqIntakeOwnerHandled(
   )
 }
 
+/** Router v3 T2b: the done action of a card the router closed by itself (`settle`). */
+export const HQ_INTAKE_SETTLED_ACTION = 'sent'
+
+/** Router v3 T2b: keys of cards the router closed by itself — `settle` marks them done as «sent». */
+export function hqIntakeRouterClosed(
+  items: readonly { dedupeKey: string | null; doneAt: number | null; doneAction: string | null }[]
+): Set<string> {
+  return new Set(
+    items.flatMap((item) =>
+      item.dedupeKey && item.doneAt !== null && item.doneAction === HQ_INTAKE_SETTLED_ACTION
+        ? [item.dedupeKey]
+        : []
+    )
+  )
+}
+
 /** Custom build (hq-router T1c, 26.11): a mention card still waiting with no route — the owner's 👾 on
  *  the same message (same key) is his ask to route it; before, the mark found the card and stopped. */
 function routesMentionCard(
@@ -172,10 +192,19 @@ async function followSeries(
   if (head.sent) {
     return !!deps.sendFirst && hqRouterFollowSeries(head, draft, deps.sendFirst)
   }
+  // Why (T2b, Codex 03.12): a message the router already sent goes nowhere twice.
+  const logKey = hqRouterLogKey(draft)
+  if (deps.sendFirst?.sends(logKey).some((send) => send.refusedAt === null)) {
+    return true
+  }
   const { more: _more, lastAt: _lastAt, ...rest } = head
   const went = !!deps.autoSend && (await deps.autoSend({ ...rest, ...draft }).catch(() => false))
   if (went) {
     deps.taken?.(draft, true)
+    // Why (T2b): the head closes after this poll; the record keeps the next poll from sending it again.
+    if (head.route?.target && head.route.target !== 'new') {
+      deps.sendFirst?.recordSend(logKey, head.route.target, deps.now())
+    }
   }
   return went
 }
@@ -210,7 +239,9 @@ export async function pollHqSlackIntake(
   }
   const raised = deps.raised()
   const handled = deps.handled?.() ?? new Set<string>()
+  const routerClosed = deps.routerClosed?.() ?? new Set<string>()
   const answers = deps.answers?.() ?? []
+  const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const cards = new Map<string, HqIntake>()
   // Why: a mention has no mark to take away, so its card stays until the owner handles it — unless
   // it turned out to be the answer to a waiting, which has its own card.
@@ -221,6 +252,17 @@ export async function pollHqSlackIntake(
       intake?.pasted &&
       key.startsWith(HQ_ROUTER_KEY_PREFIX) &&
       deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS
+    ) {
+      cards.set(key, intake)
+      continue
+    }
+    // Why (router v3 T2b, Codex 03.12): a card the router closed by itself still heads its series — a
+    // quick read does not see its mark, and its tail would be routed apart.
+    if (
+      intake &&
+      routerClosed.has(key) &&
+      hqRouterSeriesRoute(intake) &&
+      deps.now() - (intake.lastAt ?? intake.at) <= seriesMs
     ) {
       cards.set(key, intake)
       continue
@@ -257,7 +299,6 @@ export async function pollHqSlackIntake(
     ...read.mentioned.filter((draft) => !answersWaiting(draft, answers))
   ].sort((a, b) => a.at - b.at)
   let guessed = 0
-  const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const autoSent: [string, HqIntake][] = []
   // Why (T1c live, 26.11): the sync leaves an open card with the same key as it was, so the upgraded
   // card says it replaces itself — its words and route are written in place, once.
@@ -300,20 +341,34 @@ export async function pollHqSlackIntake(
       ? undefined
       : [...cards.entries()].find(
           ([cardKey, card]) =>
-            !handled.has(cardKey) &&
             // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
             !draft.newMark &&
             !card.newMark &&
-            (sameBurst(card, draft) ||
-              (!!deps.route && sameThread(card, draft)) ||
-              hqIntakeSameSeries(card, draft, seriesMs))
+            (handled.has(cardKey)
+              ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
+                routerClosed.has(cardKey) &&
+                !!hqRouterSeriesRoute(card) &&
+                hqIntakeSameSeries(card, draft, seriesMs)
+              : sameBurst(card, draft) ||
+                (!!deps.route && sameThread(card, draft)) ||
+                hqIntakeSameSeries(card, draft, seriesMs))
         )
     // Why (router v3 T1, 03.12): a card a chat already took gives that chat the rest of the series; when
     // the chat does not take it, the message is a card of its own rather than lost in a closed one.
     const [cardKey, head] = burst ?? []
+    // Router v3 T2b (Codex 03.12): after a head the router closed, the message is a card of its own on the
+    // head's route — the same chat with no new routing, and «не моё» or Cancel still reach it.
+    const series = !!cardKey && handled.has(cardKey) && head ? hqRouterSeriesRoute(head) : null
     const taken = head?.sent || autoSent.some(([sentKey]) => sentKey === cardKey)
-    // Why (T1 review 3): a message already up as a card of its own stays that card.
-    if (burst && head && taken && (raised.has(key) || !(await followSeries(deps, head, draft)))) {
+    if (series) {
+      note('series of a closed card → its chat')
+    } else if (
+      // Why (T1 review 3): a message already up as a card of its own stays that card.
+      burst &&
+      head &&
+      taken &&
+      (raised.has(key) || !(await followSeries(deps, head, draft)))
+    ) {
       note('series: the chat did not take it')
     } else if (burst && cardKey && head) {
       cards.set(cardKey, folded(head, draft))
@@ -352,12 +407,13 @@ export async function pollHqSlackIntake(
       continue
     }
     const route =
-      deps.route && mark
+      series ??
+      (deps.route && mark
         ? await deps.route(draft, { mark: true }).catch((error: unknown) => {
             note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
             return null
           })
-        : null
+        : null)
     let card: HqIntake
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).

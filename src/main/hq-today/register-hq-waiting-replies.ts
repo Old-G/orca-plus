@@ -120,8 +120,8 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
-    markDelivered: (id: string, replyTs: string | undefined) =>
-      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs)
+    markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean) =>
+      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs, skipped)
   }
   // Custom build (hq-slack-intake): 👾-marked messages, read with the same token and name cache; a 👾
   // on an answer passes it like the answer card's Pass (router v2 T7).
@@ -151,9 +151,12 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
         ? passHqWaitingReply(passDeps, waitingId, shownTs(replyTs))
         : { ok: false, reason: 'gone' }
   )
-  ipcMain.handle('hqWaitingReply:skip', (_event, waitingId: unknown, replyTs: unknown) => {
-    if (typeof waitingId === 'string') {
-      skipHqWaitingReply(passDeps, waitingId, shownTs(replyTs))
+  ipcMain.handle(
+    'hqWaitingReply:skip',
+    (_event, waitingId: unknown, replyTs: unknown, delivered: unknown) => {
+      if (typeof waitingId === 'string') {
+        skipHqWaitingReply(passDeps, waitingId, shownTs(replyTs), delivered === true)
+      }
     }
-  })
+  )
 }

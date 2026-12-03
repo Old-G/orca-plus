@@ -8,7 +8,8 @@ export type HqWaitingReplyPassDeps = {
   listOpen: () => PulseWaiting[]
   /** True once the native chat took the turn, sent or queued. */
   deliver: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
-  markDelivered: (id: string, replyTs: string | undefined) => void
+  /** `skipped` (router v3 T2b): handled without reaching a chat. */
+  markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean) => void
   /** Custom build (hq-request-ledger): the live end of the chat's handoff chain. */
   liveChat?: (sessionId: string) => string
   /** Custom build (hq-cold-handoff, L3): a new chat that took the answer for a cold chat; null for none. */
@@ -69,12 +70,17 @@ export async function passHqWaitingReply(
   }
 }
 
+/** `delivered` (router v3 T2b): the owner sent the answer to a chat himself (Send to…, New chat). */
 export function skipHqWaitingReply(
   deps: HqWaitingReplyPassDeps,
   waitingId: string,
-  replyTs?: string
+  replyTs?: string,
+  delivered = false
 ): void {
-  if (pending(deps, waitingId, replyTs)) {
-    deps.markDelivered(waitingId, replyTs)
+  // Why (Codex r2): a Skip that landed while the owner's Send to… was in flight leaves the answer
+  // delivered-and-skipped; a real delivery still upgrades it, so it skips the pending check (the store guards).
+  if (delivered || pending(deps, waitingId, replyTs)) {
+    // Why (router v3 T2b): no chat has a skipped answer — a 👾 near it is not «Already in work».
+    deps.markDelivered(waitingId, replyTs, !delivered)
   }
 }

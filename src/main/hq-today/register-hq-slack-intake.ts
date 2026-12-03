@@ -28,7 +28,12 @@ import {
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
 import { guessHqIntake } from './hq-slack-intake-suggest'
-import { hqIntakeOwnerHandled, type HqSlackIntakeDeps } from './hq-slack-intake'
+import { hqAnswerThreadOf } from './hq-intake-answers'
+import {
+  hqIntakeOwnerHandled,
+  hqIntakeRouterClosed,
+  type HqSlackIntakeDeps
+} from './hq-slack-intake'
 import { hqIntakeOwnerPushes, startHqSlackIntake } from './hq-slack-intake-watch'
 import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
@@ -79,7 +84,8 @@ export function registerHqSlackIntake(
               authorSlackId: waiting.replyAuthorId ?? null,
               at,
               ts: waiting.replyTs,
-              waitingId: waiting.id
+              waitingId: waiting.id,
+              threadTs: hqAnswerThreadOf(waiting.replyLink)
             }
           ]
         : []
@@ -109,6 +115,13 @@ export function registerHqSlackIntake(
       ),
     handled: () =>
       hqIntakeOwnerHandled(
+        runtime.pulseListInbox(true, {
+          kind: HQ_INTAKE_KIND,
+          since: Date.now() - RAISED_LOOKBACK_MS
+        })
+      ),
+    routerClosed: () =>
+      hqIntakeRouterClosed(
         runtime.pulseListInbox(true, {
           kind: HQ_INTAKE_KIND,
           since: Date.now() - RAISED_LOOKBACK_MS

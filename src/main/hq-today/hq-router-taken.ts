@@ -1,6 +1,7 @@
 // Router v3 T1 (owner 03.12): a message a chat took by itself carries the owner's 🤖 in Slack (as ✅ does
 // for done work), a person's messages in a row in one thread or DM are one request, and «Send» to the chat
 // the router already gave the message does not send it again.
+import type { HqRoute } from '../../shared/hq-router'
 import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqRouterSend, HqRouterSendFirstDeps } from './hq-router-send-first'
 import { hqRouterLogKey } from './hq-intake-close-route'
@@ -65,6 +66,29 @@ export function hqIntakeSameSeries(
     next.at >= card.at &&
     next.at - (card.lastAt ?? card.at) <= windowMs
   )
+}
+
+/**
+ * Router v3 T2b (Codex 03.12): the route a series message takes after its head was closed by the router
+ * itself (`sent` in the bell: auto-sent by a bound thread, or sent first and done) — the head's chat, as a
+ * card of its own, so «не моё» and Cancel still reach it. Null for a head with no chat to follow.
+ */
+export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqRoute | null {
+  const route = card.route
+  if (!route) {
+    return null
+  }
+  if (card.sent?.done) {
+    return {
+      ...route,
+      target: card.sent.chat,
+      targetTitle: card.sent.title ?? route.targetTitle,
+      auto: false,
+      sendFirst: true
+    }
+  }
+  // Why: a 🆕 or a new-chat route started a chat of its own; its next message is not sent there blind.
+  return route.auto === true && route.how !== 'new-mark' && route.target !== 'new' ? route : null
 }
 
 /** The Slack messages a card stands for — its own and the series folded in; none for text or a note. */
