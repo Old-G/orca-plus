@@ -32,6 +32,12 @@ function worktreeOfSession(sessionId: string): string | null {
   return Object.keys(tabs).find((id) => tabs[id]?.some((tab) => tab.id === tabId)) ?? null
 }
 
+const newChatsInFlight = new Set<string>()
+
+function replyKey(ref: HqWaitingReplyRef): string {
+  return `${ref.waitingId}\u0000${ref.replyTs}`
+}
+
 /** Custom build (hq-request-ledger, 19.7): the chain's live end is closed — the owner picks between
  *  reopening it and a new chat of the project that gets the answer with its question. */
 function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: string): void {
@@ -61,11 +67,29 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
       },
       cancel: {
         label: translate('auto.hqWaitingReply.newChat', 'New chat'),
-        onClick: () =>
-          void startHqChatWithPrompt(worktreeId, prompt, `${ref.author}: answer`).then(
-            async (started) => {
+        onClick: () => {
+          // Why (Codex 03.12 r1): while a new chat's delivery is pending, a second click would
+          // start another chat with the same answer.
+          const key = replyKey(ref)
+          if (newChatsInFlight.has(key)) {
+            return
+          }
+          newChatsInFlight.add(key)
+          void startHqChatWithPrompt(worktreeId, prompt, `${ref.author}: answer`)
+            .then(async (started) => {
               if (!started.ok) {
                 toast.error(started.message)
+                return
+              }
+              // Why (Codex 03.12): the tab can appear before the prompt is accepted; the answer's
+              // card is closed only once the new chat confirms it took the answer.
+              if ((await started.delivered) !== true) {
+                toast.error(
+                  translate(
+                    'auto.hqWaitingReply.newChatNotTaken',
+                    'The new chat has not confirmed it took the answer — check it before sending again'
+                  )
+                )
                 return
               }
               // Why: the new chat has the answer; the card is handled, as after a pass.
@@ -73,8 +97,9 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
               toast.success(
                 translate('auto.hqWaitingReply.newChatStarted', 'A new chat took the answer')
               )
-            }
-          )
+            })
+            .finally(() => newChatsInFlight.delete(key))
+        }
       }
     }
   )
@@ -103,6 +128,10 @@ function reportPassed(ref: HqWaitingReplyRef, result: HqWaitingReplyPassResult):
 
 /** True once the chat took the answer. */
 export async function passHqWaitingReply(ref: HqWaitingReplyRef): Promise<boolean> {
+  // Why (Codex 03.12 r2): a new chat may still take this answer; Pass or Reopen now would send it twice.
+  if (newChatsInFlight.has(replyKey(ref))) {
+    return false
+  }
   const first = await window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
   if (!first.ok && first.reason === 'chat-closed' && first.liveSessionId && first.prompt) {
     offerClosedChat(ref, first.liveSessionId, first.prompt)
