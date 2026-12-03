@@ -114,16 +114,7 @@ function DockList({
     const element = scroller.current
     return element && newKeys ? observeHqPlusNewRows(element, markSeen) : undefined
   }, [newKeys, markSeen, feed])
-  return (
-    <HqPlusInbox
-      ref={scroller}
-      feed={feed}
-      filter="all"
-      part={part}
-      emptyText={part === 'approve' ? 'Nothing to approve' : ''}
-      ctx={ctx}
-    />
-  )
+  return <HqPlusInbox ref={scroller} feed={feed} filter="all" part={part} emptyText="" ctx={ctx} />
 }
 
 /** `dockFeed` must be built with the «All» filter: the waiting blocks do not follow the chip above. */
@@ -143,7 +134,13 @@ export function HqPlusBoardColumn({
   return (
     <div className="hqb-col">
       <HqPlusFold id="approve" title="Approve" count={counts.approve} keepMounted>
-        <DockList feed={dockFeed} part="approve" ctx={ctx} />
+        {/* Why: the list mounts only with a card, so its «seen» set starts full and the search finds the
+            feed's log first; the empty line is a plain paragraph. */}
+        {counts.approve > 0 ? (
+          <DockList feed={dockFeed} part="approve" ctx={ctx} />
+        ) : (
+          <p className="hqp-empty">Nothing to approve</p>
+        )}
       </HqPlusFold>
       <HqPlusFold id="activity" title="Activity">
         {activity}
