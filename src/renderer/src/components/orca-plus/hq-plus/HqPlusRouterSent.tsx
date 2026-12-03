@@ -56,6 +56,7 @@ export function HqPlusRouterSentActions({
   onOther: (other: Other) => Promise<void>
   onPick: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const title = sent.title ?? sent.chat
   // Router v3 T8: «OK» is the owner's word that it went right — the log gets `ok` and the thread stays there.
   const onOk = (): void =>
@@ -82,24 +83,24 @@ export function HqPlusRouterSentActions({
         className="hqp-opt"
         data-main="true"
         disabled={busy}
-        title={translate('auto.hqPlus.router.sentOkTip', 'It went to the right chat: {{chat}}', {
+        title={t('auto.hqPlus.router.sentOkTip', 'It went to the right chat: {{chat}}', {
           chat: title
         })}
         onClick={onOk}
       >
-        {translate('auto.hqPlus.router.sentOk', 'OK')}
+        {t('auto.hqPlus.router.sentOk', 'OK')}
       </button>
       <button type="button" className="hqp-opt" disabled={busy} onClick={onOpen}>
-        {translate('auto.hqPlus.router.openChat', 'Open chat')}
+        {t('auto.hqPlus.router.openChat', 'Open chat')}
       </button>
-      <span className="hqr-why">{translate('auto.hqPlus.router.wrongChat', 'Wrong chat:')}</span>
+      <span className="hqr-why">{t('auto.hqPlus.router.wrongChat', 'Wrong chat:')}</span>
       {hqPlusRouterOthers(card.intake).map((other) => (
         <button
           key={other.sessionId}
           type="button"
           className="hqp-opt"
           disabled={busy}
-          title={translate(
+          title={t(
             'auto.hqPlus.router.wrongChatTip',
             'Send it here; the chat that has it is told to ignore it'
           )}
@@ -109,19 +110,19 @@ export function HqPlusRouterSentActions({
         </button>
       ))}
       <button type="button" className="hqp-opt" disabled={busy} onClick={onPick}>
-        {translate('auto.hqPlus.router.other', 'Other chat…')}
+        {t('auto.hqPlus.router.other', 'Other chat…')}
       </button>
       <button
         type="button"
         className="hqp-opt"
         disabled={busy}
-        title={translate(
+        title={t(
           'auto.hqPlus.router.cancelTip',
           'Withdraw it: the chat that has it is told not to do it, or to stop if it began'
         )}
         onClick={onCancel}
       >
-        {translate('auto.hqPlus.router.cancel', 'Cancel')}
+        {t('auto.hqPlus.router.cancel', 'Cancel')}
       </button>
     </div>
   )
@@ -142,6 +143,7 @@ export function HqPlusRouterTakenActions({
   run: (work: () => Promise<void>) => void
   onPick: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const title = taken.title ?? taken.chat
   const at = new Date(taken.at).toTimeString().slice(0, 5)
   const onOpen = (): void =>
@@ -163,7 +165,7 @@ export function HqPlusRouterTakenActions({
   return (
     <>
       <p className="hqr-why">
-        {translate('auto.hqPlus.router.takenAt', 'Taken at {{at}} → {{chat}}', {
+        {t('auto.hqPlus.router.takenAt', 'Taken at {{at}} → {{chat}}', {
           at,
           chat: title.slice(0, 60)
         })}
@@ -171,7 +173,7 @@ export function HqPlusRouterTakenActions({
       {taken.report ? <p className="hqr-why">{taken.report.slice(0, 200)}</p> : null}
       <div className="hqr-acts">
         <button type="button" className="hqp-opt" data-main="true" disabled={busy} onClick={onOpen}>
-          {translate('auto.hqPlus.router.openChat', 'Open chat')}
+          {t('auto.hqPlus.router.openChat', 'Open chat')}
         </button>
         {permalink ? (
           <button
@@ -180,11 +182,11 @@ export function HqPlusRouterTakenActions({
             disabled={busy}
             onClick={() => void window.api.shell.openUrl(permalink)}
           >
-            {translate('auto.hqPlus.router.openSlack', 'Open in Slack')}
+            {t('auto.hqPlus.router.openSlack', 'Open in Slack')}
           </button>
         ) : null}
         <button type="button" className="hqp-opt" disabled={busy} onClick={onPick}>
-          {translate('auto.hqPlus.router.sendAnyway', 'Send to another chat anyway')}
+          {t('auto.hqPlus.router.sendAnyway', 'Send to another chat anyway')}
         </button>
       </div>
     </>
