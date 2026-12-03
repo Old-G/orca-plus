@@ -38,6 +38,7 @@ import {
 } from './pulse-router-outcomes'
 import type { PulseCore } from './pulse-core'
 import { routerSendsApi } from './pulse-router-sends'
+import { isClosed, placeOf } from './pulse-router-succession'
 import { routerPersonTopics } from './pulse-router-topics'
 
 const LEAD_ROLES = new Set(['lead', 'sublead'])
@@ -167,13 +168,6 @@ export function leadOfChat(core: PulseCore, sessionId: string): string | null {
   return lead ? liveChatOf(core, lead) : null
 }
 
-function isClosed(core: PulseCore, sessionId: string): boolean {
-  const row = core.db
-    .prepare('SELECT state, closed_at FROM sessions WHERE session_id = ?')
-    .get(sessionId)
-  return !!row && (row.state === 'closed' || row.closed_at != null)
-}
-
 /**
  * Custom build (router v2 T1, owner 28.11): the registry of a work — the chat carrying it now (its
  * handoffs and Lead→Lead hand-overs followed); once that chat is closed, the work's Lead; with no live
@@ -187,7 +181,10 @@ export function routerWorkTarget(
   const live = liveChatOf(core, work)
   const lead = leadOfChat(core, live)
   const liveLead = lead && lead !== live && !isClosed(core, lead) ? lead : null
-  return { chat: isClosed(core, live) ? null : live, lead: liveLead, chatTitle: title }
+  const chat = isClosed(core, live) ? null : live
+  // Router v3 T3: nothing of the work is open — the router may take the project's one live chat.
+  const place = chat || liveLead ? null : placeOf(core, live)
+  return { chat, lead: liveLead, chatTitle: title, ...(place ? { place } : {}) }
 }
 
 /** The work a footer's `w` id names: the session it cuts to, as the head of its chain. */
