@@ -73,8 +73,8 @@ export function HqPlusRouterNoTarget({
       return
     }
     // Why with the chat: the owner's choice binds the thread and goes into the router's log. A terminal
-    // chat has no session id but took the prompt all the same — the card closes, so a second press
-    // cannot start a second chat (Codex r2).
+    // chat has no session id; once its delivery is confirmed the card closes, so a second press cannot
+    // start a second chat (Codex r2, r3).
     await window.api.pulseBell.closeIntake(
       card.item.id,
       'sent',
