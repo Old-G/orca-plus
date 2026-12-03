@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   openHqChat: vi.fn(),
   toast: { error: vi.fn(), success: vi.fn() },
   rpc: vi.fn(async (): Promise<unknown> => ({ ok: false })),
-  refreshTabs: vi.fn(async () => undefined)
+  refreshTabs: vi.fn(async () => undefined),
+  tabs: {} as Record<string, { id: string }[]>
 }))
 
 vi.mock('sonner', () => ({ toast: mocks.toast }))
@@ -28,7 +29,7 @@ vi.mock('@/store', () => ({
   useAppStore: {
     getState: () => ({
       settings: {},
-      unifiedTabsByWorktree: {},
+      unifiedTabsByWorktree: mocks.tabs,
       setTabCustomLabel: mocks.setTabCustomLabel
     })
   }
@@ -67,7 +68,7 @@ vi.mock('./hq-chat-open', () => ({
 import { startHqChatWithPrompt } from './hq-ask-chat'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import { hqChatKey } from './hq-chat-list'
-import { tryOpenHqHistoryEntry } from './hq-history-open'
+import { openHqHistoryEntry, tryOpenHqHistoryEntry } from './hq-history-open'
 import { hqChatPicked } from './hq-chat-ask'
 import { RevealParams } from '../../../../../shared/rpc-contract/structured-agent-session/structured-agent-session-params'
 
@@ -77,6 +78,9 @@ const ownerTerminal = {}
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.targets.length = 0
+  for (const key of Object.keys(mocks.tabs)) {
+    delete mocks.tabs[key]
+  }
   mocks.targets.push({
     kind: 'structured-session',
     status: 'eligible',
@@ -257,6 +261,38 @@ describe('A closed chat brought back by a reply or the router (revive)', () => {
       { sessionId: 'sess-ann' },
       expect.anything()
     )
+  })
+
+  it('a slow History restore does not take over a newer pick or Ask HQ (Codex r3)', async () => {
+    const reopen = async (pickMeanwhile: boolean): Promise<void> => {
+      let answer: (value: unknown) => void = () => undefined
+      mocks.rpc.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve
+        })
+      )
+      mocks.refreshTabs.mockImplementationOnce(async () => {
+        mocks.tabs['wt-acme'] = [{ id: 'tab-ann' }]
+      })
+      const opening = openHqHistoryEntry({
+        worktreeId: 'wt-acme',
+        tabId: 'tab-ann',
+        sessionId: 'sess-ann'
+      })
+      await Promise.resolve()
+      if (pickMeanwhile) {
+        hqChatPicked()
+      }
+      answer({ ok: true, sessionId: 'sess-ann', workspaceId: 'wt-acme', agent: 'claude' })
+      await opening
+      delete mocks.tabs['wt-acme']
+    }
+    await reopen(true)
+    expect(mocks.openHqChat).not.toHaveBeenCalled()
+    await reopen(false)
+    expect(mocks.openHqChat).toHaveBeenCalledWith(hqChatKey('wt-acme', 'tab-ann'), {
+      byAsk: false
+    })
   })
 
   it('the host takes only `activate: false`', () => {

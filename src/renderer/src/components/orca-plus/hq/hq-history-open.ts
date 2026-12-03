@@ -12,6 +12,7 @@ import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-
 import type { HqHistoryEntry } from '../../../../../shared/hq-chat-history'
 import { hqChatKey } from './hq-chat-list'
 import { openHqChat } from './hq-chat-open'
+import { hqNewChatAsk } from './hq-chat-ask'
 
 export function isHqHistoryTabOpen(
   entry: Pick<HqHistoryEntry, 'worktreeId' | 'tabId'>,
@@ -33,7 +34,12 @@ type HqChatRef = Pick<HqHistoryEntry, 'worktreeId' | 'tabId' | 'sessionId'>
 
 /** Codex 02.12: `current` — a Lead fallback's ask; it opens nothing once the owner picked another chat.
  *  T6 (owner 03.12): `show: false` — bring a closed chat back to the list without opening it in HQ. */
-type HqOpenAsk = { current?: () => boolean; show?: boolean }
+type HqOpenAsk = {
+  current?: () => boolean
+  show?: boolean
+  /** T6 (Codex r3): the owner's own open, still his newest pick; a later pick or Ask HQ wins over a slow restore. */
+  newest?: () => boolean
+}
 
 function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   if (!entry.worktreeId || !entry.tabId) {
@@ -90,7 +96,9 @@ export async function tryOpenHqHistoryEntry(
       runtimeEnvironmentIdOrLocalUnlessTwin(useAppStore.getState(), entry.worktreeId)
     )
     await refreshStructuredSessionTabs(entry.worktreeId, host).catch(() => undefined)
-    if (openIfListed(entry, ask)) {
+    // Why: superseded meanwhile — the chat is back in the list, the owner's newer pick stays in front.
+    const superseded = ask.newest?.() === false
+    if (openIfListed(entry, superseded ? { ...ask, show: false } : ask)) {
       return 'opened'
     }
   }
@@ -101,7 +109,10 @@ export async function openHqHistoryEntry(
   entry: HqChatRef,
   { show = true }: { show?: boolean } = {}
 ): Promise<void> {
-  const outcome = await tryOpenHqHistoryEntry(entry, show ? {} : { show: false })
+  const outcome = await tryOpenHqHistoryEntry(
+    entry,
+    show ? { newest: hqNewChatAsk() } : { show: false }
+  )
   if (outcome === 'gone') {
     structuredSessionOpenFeedback.gone()
   } else if (outcome === 'host-cannot-open') {
