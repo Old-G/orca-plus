@@ -2,7 +2,11 @@
 // for done work), a person's messages in a row in one thread or DM are one request, and «Send» to the chat
 // the router already gave the message does not send it again.
 import type { HqRoute } from '../../shared/hq-router'
-import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_PROMPT_HEADS,
+  hqIntakeHasNoSlackMessage,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import type { HqRouterSend, HqRouterSendFirstDeps } from './hq-router-send-first'
 import { hqRouterLogKey } from './hq-intake-close-route'
 
@@ -132,12 +136,29 @@ export function hqRouterTakenMarker(deps: {
 
 /** The line a card's prompt names its own message by (hqIntakeSourceLines). */
 function namesCard(prompt: string, permalink: string): boolean {
-  // Why (T1 review): only the source lines above the quoted message — its words are someone else's text.
-  const lines = prompt.split('\n')
-  const quote = lines.indexOf('"""')
-  return lines
-    .slice(0, quote === -1 ? lines.length : quote)
-    .some((line) => line === `Message: ${permalink}` || line === `Source: ${permalink}`)
+  return sourceSection(prompt.split('\n')).some(
+    (line) => line === `Message: ${permalink}` || line === `Source: ${permalink}`
+  )
+}
+
+/**
+ * The prompt's source lines: from its last «From:» up to the quoted message.
+ * Why (T1 review): the quoted words are someone else's text. Why (Codex 03.12 r2): the owner's note above
+ * goes verbatim and may hold its own «"""», «From:» or «Message:» lines — the quoted message is the last
+ * «"""» pair (its text has none, `quotable`; nothing after it adds one), the real «From:» the last above it.
+ */
+function sourceSection(lines: readonly string[]): readonly string[] {
+  // Why (Codex 03.12 r4): only a card's forward has source lines — other prompts (comments, replies) quote
+  // someone else's words in blocks of their own.
+  if (!HQ_INTAKE_PROMPT_HEADS.some((head) => lines[0]?.startsWith(head))) {
+    return []
+  }
+  const quotes = lines.flatMap((line, index) => (line === '"""' ? [index] : []))
+  const open = quotes.length >= 2 ? quotes.at(-2) : quotes.at(-1)
+  const head = lines.slice(0, open ?? lines.length)
+  const from = head.findLastIndex((line) => line.startsWith('From: '))
+  // Why (Codex 03.12 r3): a prompt with no «From:» (a waiting reply) is no card's; its note is not a source.
+  return from === -1 ? [] : head.slice(from)
 }
 
 /**
