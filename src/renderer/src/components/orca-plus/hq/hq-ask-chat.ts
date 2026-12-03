@@ -61,7 +61,15 @@ export async function startHqChatWithPrompt(
   worktreeId: string,
   prompt: string,
   name: string
-): Promise<{ ok: true; chat: StructuredAgentSendTarget | null } | { ok: false; message: string }> {
+): Promise<
+  | {
+      ok: true
+      chat: StructuredAgentSendTarget | null
+      /** Router v3 T4 (Codex r3): whether the prompt reached the chat; null when the launch has no word. */
+      delivered: Promise<boolean> | null
+    }
+  | { ok: false; message: string }
+> {
   const before = agentPaneKeys(worktreeId)
   const launched = launchAgentInNewTabWithOutcome({
     requestId: createNonSecureContextUuid(),
@@ -85,7 +93,12 @@ export async function startHqChatWithPrompt(
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
     showHqAskChat(worktreeId, chat.tabId)
   }
-  return { ok: true, chat }
+  const delivered =
+    launched.promptDeliveryResult?.then(
+      (result) => result.delivered,
+      () => false
+    ) ?? null
+  return { ok: true, chat, delivered }
 }
 
 async function startHqAskChat(worktreeId: string, question: string): Promise<HqActionResult> {
