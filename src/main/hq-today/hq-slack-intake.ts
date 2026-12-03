@@ -159,6 +159,23 @@ function sameThread(card: HqIntake, draft: HqIntakeDraft): boolean {
   return cardRoot === draftRoot && !card.pasted
 }
 
+/** Router v3 T1: a series message after its card went to a chat — to the router's chat, or by itself. */
+async function followSeries(
+  deps: HqSlackIntakeDeps,
+  head: HqIntake,
+  draft: HqIntakeDraft
+): Promise<boolean> {
+  if (head.sent) {
+    return !!deps.sendFirst && hqRouterFollowSeries(head, draft, deps.sendFirst)
+  }
+  const { more: _more, lastAt: _lastAt, ...rest } = head
+  const went = !!deps.autoSend && (await deps.autoSend({ ...rest, ...draft }).catch(() => false))
+  if (went) {
+    deps.taken?.(draft, true)
+  }
+  return went
+}
+
 /** Returns the number of new guesses, -1 when nothing was read (no token).
  *  `quick` (router v2 T7): a pass for a pushed mark — the newest reactions only, no mentions. It is a
  *  partial read, so it closes no card; the half-minute pass still does the rest. */
@@ -287,27 +304,19 @@ export async function pollHqSlackIntake(
               (!!deps.route && sameThread(card, draft)) ||
               hqIntakeSameSeries(card, draft, seriesMs))
         )
-    if (burst) {
-      cards.set(burst[0], folded(burst[1], draft))
+    // Why (router v3 T1, 03.12): a card a chat already took gives that chat the rest of the series; when
+    // the chat does not take it, the message is a card of its own rather than lost in a closed one.
+    const [cardKey, head] = burst ?? []
+    const taken = head?.sent || autoSent.some(([sentKey]) => sentKey === cardKey)
+    if (burst && head && taken && !(await followSeries(deps, head, draft))) {
+      note('series: the chat did not take it')
+    } else if (burst && cardKey && head) {
+      cards.set(cardKey, folded(head, draft))
       // Why (T1 review): an open card keeps its old payload unless the sync is told it replaces itself.
-      if (raised.has(burst[0])) {
-        upgraded.add(burst[0])
+      if (raised.has(cardKey)) {
+        upgraded.add(cardKey)
       }
-      note('joined a card')
-      // Why (router v3 T1, 03.12): the chat that took the card gets the rest of the series, not a second card.
-      if (
-        burst[1].sent &&
-        deps.sendFirst &&
-        (await hqRouterFollowSeries(burst[1], draft, deps.sendFirst))
-      ) {
-        note(`series → ${burst[1].sent.chat}`)
-      } else if (autoSent.some(([sentKey]) => sentKey === burst[0]) && deps.autoSend) {
-        const { more: _more, lastAt: _lastAt, ...head } = burst[1]
-        if (await deps.autoSend({ ...head, ...draft }).catch(() => false)) {
-          deps.taken?.(draft, true)
-          note('series → sent by itself')
-        }
-      }
+      note(taken ? 'series → the chat that took it' : 'joined a card')
       continue
     }
     const known = kept ?? readHqIntake(raised.get(key) ?? null)

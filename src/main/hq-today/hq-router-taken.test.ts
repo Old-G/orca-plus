@@ -417,4 +417,28 @@ describe('router v3 T1: review fixes', () => {
     expect(folded.replaces).toBe(item.dedupeKey)
     expect(JSON.parse(folded.refId ?? '{}').more).toEqual([second.ts, third.ts])
   })
+
+  it('a series follow-up the chat does not take is a card of its own, not lost in the sent one', async () => {
+    const { taken, calls } = marks()
+    const first = dm('1796000000.000100', NOW - 3 * MIN)
+    const second = dm('1796000100.000100', NOW - 2 * MIN)
+    const synced: PulseBellInput[][] = []
+    await pollHqSlackIntake({
+      read: async (run) =>
+        run({
+          marked: async () => ({ drafts: [first, second], complete: true }),
+          mentioned: async () => []
+        }),
+      raised: () => new Map(),
+      guess: async () => ({ repoId: null, project: null, summary: 's' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW,
+      routerPreTrial: () => new Set(),
+      route: async () => route({ auto: true, how: 'thread' }),
+      autoSend: async (intake) => intake.ts === first.ts,
+      taken
+    })
+    expect(synced[0]).toHaveLength(2)
+    expect(calls).toEqual([`+${first.ts}`])
+  })
 })
