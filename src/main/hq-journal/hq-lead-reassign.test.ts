@@ -541,6 +541,77 @@ describe('orca hq reassign', () => {
     await expect(reassign.reassign({}, { from: 'hq/lead-payouts' })).rejects.toThrow('--to')
   })
 
+  describe('a chain that handed over in another project (hq-reassign-chain)', () => {
+    // claude_w3 (closed) handed over to claude_w3b in another project, so w3b got another address and
+    // hangs under w3; open claude_w1 started its own worker claude_w1x.
+    beforeEach(() => {
+      const extra = [
+        { sessionId: 'claude_w3b', address: 'acme-web/w-payouts-old-2', parent: 'claude_w3' },
+        { sessionId: 'claude_w1x', address: 'acme-web/w-payouts-sub', parent: 'claude_w1' }
+      ]
+      db.noteSessions(
+        extra.map((chat) => ({
+          sessionId: chat.sessionId,
+          address: chat.address,
+          agent: 'claude',
+          worktreeId: 'w',
+          workspace: 'acme',
+          project: 'acme-web',
+          state: 'working' as const,
+          contextPct: null,
+          parentSessionId: null,
+          taskRef: null,
+          at: 3
+        }))
+      )
+      for (const chat of extra) {
+        db.chats.link({
+          sessionId: chat.sessionId,
+          parentSessionId: chat.parent,
+          via: 'launch',
+          at: 3
+        })
+      }
+      const [model] = liveChats()
+      bare = extra.map((chat) => ({
+        ...model,
+        sessionId: chat.sessionId,
+        address: chat.address,
+        project: 'acme-web',
+        name: chat.sessionId,
+        state: 'done' as const,
+        tabOpen: true,
+        role: null
+      }))
+    })
+
+    it('moves the chat under a closed one with the team; an open chat keeps its own', async () => {
+      const result = await reassign.reassign({}, { from: 'hq/lead-payouts', to: 'hq/lead-billing' })
+      expect(result.moved.map((chat) => chat.sessionId).sort()).toEqual([
+        'claude_w1',
+        'claude_w2',
+        'claude_w3b'
+      ])
+      expect(parentOf('claude_w3b')).toBe('claude_l2')
+      expect(parentOf('claude_w1x')).toBe('claude_w1')
+    })
+
+    it('takes that chat by its own address with --chats', async () => {
+      const result = await reassign.reassign(
+        {},
+        { from: 'hq/lead-payouts', to: 'hq/lead-billing', chats: ['acme-web/w-payouts-old-2'] }
+      )
+      expect(result.moved.map((chat) => chat.sessionId)).toEqual(['claude_w3b'])
+      expect(parentOf('claude_w3b')).toBe('claude_l2')
+      await expect(
+        reassign.reassign(
+          {},
+          { from: 'hq/lead-payouts', to: 'hq/lead-billing', chats: ['acme-web/w-payouts-sub'] }
+        )
+      ).rejects.toThrow('acme-web/w-payouts-sub is not a chat of hq/lead-payouts')
+    })
+  })
+
   it('a chat moved twice reaches its Lead now from either old one; moving it back undoes it', async () => {
     await reassign.reassign({}, { from: 'hq/lead-payouts', to: 'hq/lead-billing' })
     await reassign.reassign({}, { from: 'hq/lead-billing', to: 'hq/lead-ops' })

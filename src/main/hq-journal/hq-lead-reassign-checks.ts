@@ -57,3 +57,33 @@ export function hqReassignCheckAsked(input: {
     }
   }
 }
+
+const TEAM_MAX_HOPS = 64
+
+/** Custom build (hq-reassign-chain, 03.12): a Lead's chats — the ones under it, and the ones under a
+ *  closed one of them. Why: a worker that handed over in another project gets a new address, so its next
+ *  chat hangs under the closed one, not under the Lead; it is still the Lead's. An open chat in between
+ *  (a sub-lead) keeps its own team. */
+export function hqReassignTeamOf(
+  parentOf: ReadonlyMap<string, string>,
+  lead: string,
+  open: (key: string) => boolean
+): string[] {
+  const team: string[] = []
+  const seen = new Set([lead])
+  let level = [lead]
+  for (let hop = 0; level.length && hop < TEAM_MAX_HOPS; hop += 1) {
+    const above = new Set(level)
+    level = []
+    for (const [key, up] of parentOf) {
+      if (above.has(up) && !seen.has(key)) {
+        seen.add(key)
+        team.push(key)
+        if (!open(key)) {
+          level.push(key)
+        }
+      }
+    }
+  }
+  return team
+}

@@ -23,7 +23,11 @@ import {
   hqReassignRef as refOf,
   hqReassignRows
 } from './hq-lead-reassign-notices'
-import { hqReassignCheckAsked, hqReassignNoLeadSides } from './hq-lead-reassign-checks'
+import {
+  hqReassignCheckAsked,
+  hqReassignTeamOf,
+  hqReassignNoLeadSides
+} from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen, hqReassignQuietOf } from './hq-lead-reassign-quiet'
 import { closeHqOldLeadTab, type HqOldLeadCloseDeps } from './hq-lead-reassign-close'
 
@@ -173,10 +177,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     const parentOf = parents()
     // Why: sorted, so a listing and a retry read the same.
     const children = from
-      ? [...parentOf.entries()]
-          .filter(([, up]) => up === from.key)
-          .map(([key]) => key)
-          .sort()
+      ? hqReassignTeamOf(parentOf, from.key, (key) => isOpen(live.get(newestOn(key)))).sort()
       : [...(asked ?? [])].sort()
     hqReassignCheckAsked({
       asked,
