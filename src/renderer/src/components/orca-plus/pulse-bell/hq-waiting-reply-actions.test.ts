@@ -89,10 +89,17 @@ describe('passHqWaitingReply', () => {
       cancel: { label: string; onClick: () => void }
     }
     expect([options.action.label, options.cancel.label]).toEqual(['Reopen', 'New chat'])
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null })
+    // Codex fix 03.12: a started chat whose prompt was not delivered keeps the answer's card.
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.skip).not.toHaveBeenCalled()
+    expect(mocks.error).toHaveBeenCalledTimes(1)
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledWith('wt2', 'Анна answered: Sun–Thu', 'Анна: answer')
+    expect(mocks.skip).toHaveBeenCalledTimes(1)
     // Router v3 T2b: the new chat has the answer — delivered, not skipped.
     expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true)
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'chat-closed' })
@@ -104,6 +111,39 @@ describe('passHqWaitingReply', () => {
       { worktreeId: 'wt2', sessionId: 's2', tabId: 'structured-agent-session-s2' },
       { show: true }
     )
+  })
+
+  it('starts one new chat per answer while its delivery is pending (Codex 03.12 r1)', async () => {
+    mocks.pass.mockResolvedValueOnce({
+      ok: false,
+      reason: 'chat-closed',
+      liveSessionId: 's2',
+      prompt: 'Анна answered: Sun–Thu'
+    })
+    await passHqWaitingReply(ref)
+    const options = mocks.offer.mock.calls.at(-1)?.[1] as { cancel: { onClick: () => void } }
+    let deliver: (value: boolean) => void = () => {}
+    mocks.start.mockResolvedValue({
+      ok: true,
+      chat: null,
+      delivered: new Promise<boolean>((resolve) => {
+        deliver = resolve
+      })
+    })
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    // Pass is held too while the new chat may still take the answer.
+    expect(await passHqWaitingReply(ref)).toBe(false)
+    expect(mocks.pass).toHaveBeenCalledTimes(1)
+    deliver(false)
+    await vi.advanceTimersByTimeAsync(0)
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    // A failed delivery lets the owner try again.
+    expect(mocks.start).toHaveBeenCalledTimes(2)
   })
 
   it('says so when the answer was already handled', async () => {
