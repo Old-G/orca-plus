@@ -18,4 +18,8 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('wake')) {
     db.exec('ALTER TABLE waitings ADD COLUMN wake INTEGER')
   }
+  // Router v3 T2b: 1 when the answer was marked handled without reaching a chat (Skip, a thanks).
+  if (!have.has('reply_skipped')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN reply_skipped INTEGER')
+  }
 }
