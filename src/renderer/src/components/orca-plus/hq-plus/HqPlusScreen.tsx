@@ -154,6 +154,7 @@ import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import { HqPlusMetro } from './HqPlusMetro'
 import { hqPlusLooseRows, hqPlusWorkView } from './hq-plus-work-view'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
+import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
@@ -605,11 +606,17 @@ export function HqPlusScreen(): React.JSX.Element {
     () => chatItems.filter((item) => !room || (roomOfRepo.get(item.repoId) ?? room) === room),
     [chatItems, room, roomOfRepo]
   )
-  const draftChats = useHqPlusDraftChats(roomChats)
+  // Why (Codex 03.12): drafts of every chat, so a Lead's worker from another room keeps its «draft» on the
+  // board; the column lists only the room's.
+  const allDraftChats = useHqPlusDraftChats(chatItems)
+  const draftChats = useMemo(() => {
+    const keys = new Set(roomChats.map((item) => item.key))
+    return allDraftChats.filter((draft) => keys.has(draft.item.key))
+  }, [allDraftChats, roomChats])
   // Custom build (hq-plus-draft-status, owner 01.12): Work marks a chat holding unsent words «draft».
   const draftOfKey = useMemo(
-    () => new Map(draftChats.map((draft) => [draft.item.key, draft.text])),
-    [draftChats]
+    () => new Map(allDraftChats.map((draft) => [draft.item.key, draft.text])),
+    [allDraftChats]
   )
   const sessionDrafts = useHqPlusSessionDrafts()
   const waits = useMemo<HqPlusWait[]>(
@@ -640,14 +647,12 @@ export function HqPlusScreen(): React.JSX.Element {
     }
     return cards
   }, [all])
-  const waitsOnThem = useMemo<HqPlusOtherWait[]>(
+  // Why (Codex 03.12): every room's, so a board row of a Lead's worker from another room shows whom it
+  // waits on; the rest of the screen reads the room's below.
+  const allWaitsOnThem = useMemo<HqPlusOtherWait[]>(
     () =>
       data.waits
-        .filter(
-          (wait) =>
-            wait.direction === 'on-them' &&
-            (!room || (wait.project && roomOfProject.get(wait.project) === room))
-        )
+        .filter((wait) => wait.direction === 'on-them')
         .sort((a, b) => a.createdAt - b.createdAt)
         .map((wait) => {
           const tags = readHqWaitingTags(wait.detail)
@@ -667,7 +672,14 @@ export function HqPlusScreen(): React.JSX.Element {
             answer: answerOfWaiting.get(wait.id) ?? null
           }
         }),
-    [data.waits, room, roomOfProject, names, answerOfWaiting]
+    [data.waits, names, answerOfWaiting]
+  )
+  const waitsOnThem = useMemo(
+    () =>
+      allWaitsOnThem.filter(
+        (wait) => !room || (!!wait.project && roomOfProject.get(wait.project) === room)
+      ),
+    [allWaitsOnThem, room, roomOfProject]
   )
   const slugOfRepo = useMemo(
     () =>
@@ -1636,14 +1648,26 @@ export function HqPlusScreen(): React.JSX.Element {
     if (layout !== 'work' && layout !== 'board' && layout !== 'metro') {
       return null
     }
+    // Custom build (hq-plus-board-any-room, lead 03.12): a Lead's workers by chat links, in any room.
+    const boardChats = hqPlusBoardChats({
+      items: chatItems,
+      room,
+      roomOfRepo,
+      links: data.chatLinks
+    })
     const view = hqPlusWorkView({
-      tree: hqPlusChatTree(roomChats, data.chatLinks),
+      tree: hqPlusChatTree(boardChats, data.chatLinks),
       links: data.chatLinks,
-      sessions: (data.sessions?.sessions ?? []).filter(
-        (session) => !room || session.workspace === room
-      ),
+      sessions: hqPlusBoardSessions({
+        sessions: data.sessions?.sessions ?? [],
+        room,
+        boardSessionIds: new Set(
+          boardChats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
+        ),
+        links: data.chatLinks
+      }),
       since: dayStart,
-      chats: roomChats,
+      chats: boardChats,
       order: runOrder.current
     })
     runOrder.current = view.runs.map((run) => run.key)
@@ -1651,14 +1675,14 @@ export function HqPlusScreen(): React.JSX.Element {
     if (layout !== 'board') {
       return view
     }
-    const loose = hqPlusLooseRows(view, roomChats)
+    const loose = hqPlusLooseRows(view, boardChats)
     // A loose chat that waits on the owner is in «Needs you» too, as one under a lead is.
     const needsYou = [
       ...view.needsYou,
       ...loose.filter((row) => row.item.group === 'needs').map((row) => row.item)
     ]
     return { ...view, needsYou, loose }
-  }, [layout, roomChats, data.chatLinks, data.sessions, room, dayStart])
+  }, [layout, chatItems, roomOfRepo, data.chatLinks, data.sessions, room, dayStart])
   // T5e: a board row's «+» opens a chat in the main checkout of the row's project.
   const newChatTargets = useHqPlusNewChatTargets(NO_IDS)
   const workActions: HqPlusWorkActions = {
@@ -1684,7 +1708,7 @@ export function HqPlusScreen(): React.JSX.Element {
     nameOf: (sessionId) => liveOf(sessionId)?.name ?? null,
     waitOf: (item) =>
       item.kind === 'chat'
-        ? (waitsOnThem.find((wait) => wait.sessionId === item.tab.entityId) ?? null)
+        ? (allWaitsOnThem.find((wait) => wait.sessionId === item.tab.entityId) ?? null)
         : null,
     draftOf: (item) => draftOfKey.get(item.key) ?? null,
     draftOfSession: (sessionId) => sessionDrafts.get(sessionId) ?? null
