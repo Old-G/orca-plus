@@ -308,7 +308,8 @@ export async function pollHqSlackIntake(
     // the chat does not take it, the message is a card of its own rather than lost in a closed one.
     const [cardKey, head] = burst ?? []
     const taken = head?.sent || autoSent.some(([sentKey]) => sentKey === cardKey)
-    if (burst && head && taken && !(await followSeries(deps, head, draft))) {
+    // Why (T1 review 3): a message already up as a card of its own stays that card.
+    if (burst && head && taken && (raised.has(key) || !(await followSeries(deps, head, draft)))) {
       note('series: the chat did not take it')
     } else if (burst && cardKey && head) {
       cards.set(cardKey, folded(head, draft))

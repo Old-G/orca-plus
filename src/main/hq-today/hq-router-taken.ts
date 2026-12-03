@@ -163,8 +163,10 @@ export async function hqRouterFollowSeries(
     return false
   }
   const key = hqRouterLogKey(next)
-  if (deps.sends(key).length > 0) {
-    return true
+  const before = deps.sends(key)
+  if (before.length > 0) {
+    // Why (T1 review 3): sent to another chat as a card of its own, it is not this chat's.
+    return before.some((send) => send.chat === chat && send.refusedAt === null)
   }
   const ready = await Promise.resolve(deps.candidate(chat)).catch(() => false)
   const at = deps.now()
