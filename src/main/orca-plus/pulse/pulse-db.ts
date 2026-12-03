@@ -172,8 +172,8 @@ export class PulseDb {
     }
     return replied
   }
-  markWaitingReplyDelivered(id: string, replyTs?: string) {
-    return markWaitingReplyDelivered(this.core, id, replyTs)
+  markWaitingReplyDelivered(id: string, replyTs?: string, skipped?: boolean) {
+    return markWaitingReplyDelivered(this.core, id, replyTs, skipped)
   }
   ingestLedgerSignal(signal: HqLedgerSignal) {
     return ingestLedgerSignal(this.core, signal)

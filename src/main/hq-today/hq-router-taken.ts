@@ -67,6 +67,21 @@ export function hqIntakeSameSeries(
   )
 }
 
+/** Router v3 T2b: the chat a card went to by its own route (a bound thread's auto-send), with no send
+ *  of the router's recorded for it; null for any other card. */
+function autoSentChat(card: Pick<HqIntake, 'route'>): string | null {
+  const route = card.route
+  return route?.auto === true && route.how !== 'new-mark' && route.target !== 'new'
+    ? route.target
+    : null
+}
+
+/** Router v3 T2b (Codex 03.12): a card the router closed by itself — auto-sent by its route, or sent
+ *  first and done in that chat. It is closed but no one handled it, so it still heads its series. */
+export function hqRouterClosedByItself(card: Pick<HqIntake, 'route' | 'sent'>): boolean {
+  return !!card.sent?.done || autoSentChat(card) !== null
+}
+
 /** The Slack messages a card stands for — its own and the series folded in; none for text or a note. */
 export function hqIntakeMessages(
   card: Pick<HqIntake, 'channel' | 'ts'> & { more?: readonly string[] }
@@ -158,7 +173,11 @@ export async function hqRouterFollowSeries(
   >
 ): Promise<boolean> {
   const live = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
-  const chat = live?.chat ?? (card.sent && !card.notMine?.length ? card.sent.chat : null)
+  const chat =
+    live?.chat ??
+    (card.sent && !card.notMine?.length ? card.sent.chat : null) ??
+    // Router v3 T2b: a head auto-sent by its route and closed since went to the route's chat.
+    autoSentChat(card)
   if (!chat) {
     return false
   }
