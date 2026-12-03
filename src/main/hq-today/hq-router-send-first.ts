@@ -301,7 +301,12 @@ export async function followNotMine(
     if (sent) {
       // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read
       // it as its own and moved on. A turn answers the message its #ref names, else the one sent last.
-      const answer = notMineTurn(sent, turns, (turn) => answersMessage(turn, logged, deps))
+      // Why (Codex 03.12): a series follow-up the chat got with its own #ref is folded into this card; a
+      // refusal naming it refuses the card, else the head settles while that message went nowhere.
+      const keys = [logged, ...(card.more ?? []).map((ts) => logKey({ channel: card.channel, ts }))]
+      const answer = notMineTurn(sent, turns, (turn) =>
+        keys.some((messageKey) => answersMessage(turn, messageKey, deps))
+      )
       if (!answer) {
         if (sent.chat !== card.sent.chat) {
           changed.set(key, current)

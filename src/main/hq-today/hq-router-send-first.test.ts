@@ -231,6 +231,24 @@ describe('router v2 T5: the middle zone', () => {
     expect(moved?.sent?.chat).toBe('b')
   })
 
+  it('a «не моё» naming a follow-up the chat got on its own moves the whole card on (Codex 03.12)', async () => {
+    const c = core()
+    logged(c, route())
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick } = wired(c, turns)
+    const head = await sendFirstCard(card(), deps)
+    const followTs = '1795000060.000100'
+    // The series follow-up went to the same chat with its own #ref, then was folded into the head.
+    const followKey = hqRouterLogKey({ channel: head.channel, ts: followTs })
+    deps.recordSend(followKey, 'a', NOW + 1_000)
+    const current = { ...head, more: [followTs] }
+    tick(60_000)
+    turns.push({ chat: 'a', at: NOW + 30_000, text: `не моё: #${hqRouterMessageRef(followKey)}` })
+    const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
+    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(moved?.sent?.chat).toBe('b')
+  })
+
   it('with no runner-up left the first «не моё» gives the card back', async () => {
     const c = core()
     logged(c, route({ alternatives: [] }))
