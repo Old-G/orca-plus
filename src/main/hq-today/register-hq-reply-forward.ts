@@ -12,6 +12,8 @@ import { runHqReopenChatOnDesktop } from './hq-request-on-desktop'
 import { passHqWaitingReply } from './hq-waiting-reply-pass'
 import { forwardingRecordReply, type HqReplyForwardDeps } from './hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+import { hqProjectLiveChat } from '../../shared/hq-router-succession'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 
 const WAKE_TRIES = 15
@@ -44,11 +46,40 @@ export function hqWakeChat(
   }
 }
 
+/** Why a day: a chat left idle longer is not «the live chat» an answer should land in unasked. */
+const PROJECT_CHAT_WINDOW_MS = 24 * 60 * 60_000
+
+/** Router v3 T3: the project's one live chat (a live lease, not handed on) for a waiting's answer. */
+function hqProjectChatFor(
+  runtime: OrcaRuntimeService,
+  waiting: PulseWaiting,
+  tried: readonly string[]
+): string | null {
+  const asker = waiting.agentSessionId ? runtime.pulseGetSession(waiting.agentSessionId) : null
+  const place = {
+    project: waiting.project ?? asker?.project ?? null,
+    worktreeId: waiting.worktreeId ?? asker?.worktreeId ?? null
+  }
+  const records = getStructuredAgentSessionHost()?.deps.store
+  const router = runtime.pulseRouter()
+  const live = runtime
+    .pulseListRecentSessions(Date.now() - PROJECT_CHAT_WINDOW_MS)
+    .filter(
+      (session) =>
+        session.closedAt === null &&
+        session.state !== 'closed' &&
+        Boolean(records?.getRecord(session.sessionId)?.lease.runtimeFence) &&
+        router.liveChat(session.sessionId) === session.sessionId
+    )
+  return hqProjectLiveChat(live, place, tried)?.sessionId ?? null
+}
+
 export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): HqReplyForwardDeps {
   const passDeps = {
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
     deliver: deliverWaitingReply,
-    liveChat: (sessionId: string) => runtime.pulseLiveSessionOf(sessionId),
+    // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
+    liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined) =>
@@ -57,7 +88,8 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
   return {
     mechanical: () => hqFeedMechanical(store.getSettings()),
     pass: (waitingId, replyTs, prompt) => passHqWaitingReply(passDeps, waitingId, replyTs, prompt),
-    liveChat: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
+    liveChat: (sessionId) => runtime.pulseRouter().liveChat(sessionId),
+    projectChat: (waiting, tried) => hqProjectChatFor(runtime, waiting, tried),
     // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
     leadOf: (sessionId) => {
       const lead = runtime.pulseRouter().leadOf(sessionId)
