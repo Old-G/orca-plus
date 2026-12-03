@@ -30,6 +30,7 @@ import {
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
 import { HqPlusBadges } from './HqPlusBadge'
 import { HqPlusRouterNotMine, HqPlusRouterSentActions } from './HqPlusRouterSent'
+import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
 import './hq-plus-router.css'
 
 /** The router's open cards, kept fresh with the bell. */
@@ -263,15 +264,13 @@ export function HqPlusRouterCardView({
               {translate('auto.hqPlus.router.send', 'Send')}
             </button>
           ) : (
-            <button
-              type="button"
-              className="hqp-opt"
-              data-main="true"
-              disabled={busy}
-              onClick={pick}
-            >
-              {translate('auto.hqPlus.router.pick', 'Pick a chat')}
-            </button>
+            <HqPlusRouterNoTarget
+              card={card}
+              busy={busy}
+              run={run}
+              onPick={pick}
+              prompt={promptFor}
+            />
           )}
           {hqPlusRouterOthers(intake).map((other) => (
             <button
