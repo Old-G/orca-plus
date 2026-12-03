@@ -45,6 +45,7 @@ import {
 import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
+import { hqIntakeAlreadyWith } from './hq-router-taken'
 
 const RAISED_LOOKBACK_MS = 8 * 24 * 60 * 60_000
 const ERROR_REPEAT_MS = 60 * 60_000
@@ -249,13 +250,26 @@ export function registerHqSlackIntake(
     markRead: (itemId) => void runtime.pulseMarkInboxRead(itemId),
     markDone: (itemId, action) => void runtime.pulseMarkInboxDone(itemId, action)
   }
-  ipcMain.handle('hqIntake:sendToSession', async (_event, sessionId: unknown, prompt: unknown) =>
-    typeof sessionId === 'string' && text(prompt)
-      ? (await deliverToNativeChat(sessionId, text(prompt), 'hq-slack-intake'))
-        ? { ok: true }
-        : { ok: false, reason: 'chat-closed' }
-      : { ok: false, reason: 'gone' }
-  )
+  ipcMain.handle('hqIntake:sendToSession', async (_event, sessionId: unknown, prompt: unknown) => {
+    if (typeof sessionId !== 'string' || !text(prompt)) {
+      return { ok: false, reason: 'gone' }
+    }
+    // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
+    // not a second copy in that chat; the card's close that follows records it.
+    const already = hqIntakeAlreadyWith(
+      text(prompt),
+      sessionId,
+      deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? []),
+      (key) => runtime.pulseRouter().sends(key)
+    )
+    if (already) {
+      console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
+      return { ok: true }
+    }
+    return (await deliverToNativeChat(sessionId, text(prompt), 'hq-slack-intake'))
+      ? { ok: true }
+      : { ok: false, reason: 'chat-closed' }
+  })
   registerHqRouterLink(store, runtime, cache)
   ipcMain.handle('hqIntake:later', (_event, itemId: unknown, project: unknown, note: unknown) =>
     keepHqIntakeInNotes(deps, text(itemId), { project: text(project) || null, note: text(note) })
@@ -311,6 +325,10 @@ export function registerHqSlackIntake(
         }
         if (key) {
           runtime.pulseNoteAttributionSkip(key)
+        }
+        // Router v3 T1: no chat has it now — the 🤖 comes off.
+        if (intake) {
+          routerDeps.taken?.(intake, false)
         }
         return closeHqIntake(deps, text(itemId), {
           action: 'skipped',
