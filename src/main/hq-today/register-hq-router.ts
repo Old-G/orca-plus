@@ -1,6 +1,7 @@
 // Custom build (hq-router, plan router T1, owner 26.11): the 👾 router wired to Orca+ — open chats from
 // the journal, crumbs and bound threads from Orca+'s records, Jev with the key from Orca+'s environment
 // (or the env file the settings name), the small Claude model as the fallback.
+/* eslint-disable max-lines -- Why: router v3 T1 adds the 🤖 and the series to a file at the limit; T2–T4 edit it in parallel, so it splits after they land */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ipcMain } from 'electron'
@@ -13,6 +14,7 @@ import {
 } from '../../shared/hq-slack-intake'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
+import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
@@ -73,6 +75,8 @@ export function hqRouterIntakeDeps(
   | 'cardRoute'
   | 'saveCardRoute'
   | 'sendFirst'
+  | 'taken'
+  | 'seriesMs'
 > {
   const on = (): boolean => (store.getSettings().hqRouter ?? 'trial') !== 'off'
   if (!on()) {
@@ -157,9 +161,16 @@ export function hqRouterIntakeDeps(
       })
     )
   }
+  const taken = hqRouterTakenDeps(() => store.getSettings())
   return {
     route,
-    sendFirst: hqRouterSendFirstDeps(runtime, () => store.getSettings().hqPath || null),
+    // Router v3 T1 (03.12): the 🤖 and the series window, both from the settings.
+    sendFirst: {
+      ...hqRouterSendFirstDeps(runtime, () => store.getSettings().hqPath || null),
+      taken
+    },
+    taken,
+    seriesMs: () => hqRouterSeriesMs(store.getSettings()),
     // Why (T7): a To work card is routed once; the router keeps the answer by the card's key.
     cardRoute: (key) => {
       const kept = runtime.pulseRouter().cardRoute(key)
