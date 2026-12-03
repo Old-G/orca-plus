@@ -15,6 +15,7 @@ import {
 } from '../workspace-selection/workspace-selector'
 import { CLAUDE_SUBSCRIPTION_SESSION_OPTION } from '../../shared/claude-subscriptions'
 import { linkLaunchedChat } from '../hq-chat-link'
+import { agentLaunchPresentation } from '../../shared/agent-launch/agent-launch-presentation'
 import { continuesOwnHandoff, handoffStartedByOrca } from '../hq-handoff-claim'
 import { claimHqTaskLock, withHqTaskLock } from '../hq-task-lock'
 
@@ -68,7 +69,8 @@ export const AGENT_LAUNCH_HANDLERS: Record<string, CommandHandler> = {
         launch,
         {
           target: { kind: 'existing', worktree },
-          presentation: flags.get('focus') === true ? 'focused' : 'background'
+          // Custom build (T6): --focus from an agent chat lists the chat without switching to it.
+          presentation: agentLaunchPresentation(flags.get('focus') === true)
         },
         capabilities,
         rawArgs

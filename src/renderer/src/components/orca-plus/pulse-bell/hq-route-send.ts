@@ -5,6 +5,8 @@ import { structuredAgentSessionTabId } from '../../../../../shared/agent-session
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { HqRouteChat } from './hq-route-targets'
+import { hqChatKey } from '../hq/hq-chat-list'
+import { openHqChat } from '../hq/hq-chat-open'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
 const REOPEN_TRIES = 15
@@ -17,12 +19,16 @@ export type HqRouteTarget =
 export type HqSendResult = { ok: true } | { ok: false; reason: 'gone' | 'no-chat' | 'chat-closed' }
 
 // Why lazy: reopening a chat pulls in the session-restore stack, needed only on a click.
-export async function openHqRouteChat(chat: {
-  worktreeId: string
-  sessionId: string
-}): Promise<void> {
+// T6 (owner 03.12): `show: false` brings the chat back to the list without taking the owner's open chat.
+export async function openHqRouteChat(
+  chat: { worktreeId: string; sessionId: string },
+  { show = true }: { show?: boolean } = {}
+): Promise<void> {
   const { openHqHistoryEntry } = await import('../hq/hq-history-open')
-  await openHqHistoryEntry({ ...chat, tabId: structuredAgentSessionTabId(chat.sessionId) })
+  await openHqHistoryEntry(
+    { ...chat, tabId: structuredAgentSessionTabId(chat.sessionId) },
+    { show }
+  )
 }
 
 function isHqRouteChatListed(chat: { worktreeId: string; sessionId: string }): boolean {
@@ -35,11 +41,13 @@ function isHqRouteChatListed(chat: { worktreeId: string; sessionId: string }): b
 /** Runs `send`; a closed chat is reopened and `send` tried again until it takes the turn. */
 export async function sendWithReopen(
   chat: { worktreeId: string; sessionId: string } | null,
-  send: () => Promise<HqSendResult>
+  send: () => Promise<HqSendResult>,
+  /** T6: true only for the owner's own «Reopen» click; otherwise what the owner looks at stays. */
+  { show = false }: { show?: boolean } = {}
 ): Promise<HqSendResult> {
   let result = await send()
   if (!result.ok && result.reason === 'chat-closed' && chat) {
-    await openHqRouteChat(chat)
+    await openHqRouteChat(chat, { show })
     for (let tries = 0; tries < REOPEN_TRIES && !result.ok; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, REOPEN_STEP_MS))
       result = await send()
@@ -62,7 +70,10 @@ export async function sendHqRoutePromptTo(
 ): Promise<{ sent: boolean; sessionId: string | null }> {
   if (target.kind === 'new') {
     const { startHqChatWithPrompt } = await import('../hq/hq-ask-chat')
-    const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name)
+    // Why (T6, owner 03.12): the new chat shows up in the list; the toast's Open is the owner's switch.
+    const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name, {
+      show: false
+    })
     // Why (Codex r3): a terminal chat has no session id — only the delivery says it took the prompt.
     const taken = started.ok && (started.chat !== null || (await started.delivered) !== false)
     if (!taken) {
@@ -73,8 +84,17 @@ export async function sendHqRoutePromptTo(
       )
       return { sent: false, sessionId: null }
     }
+    const opened = started.chat
     toast.success(
-      translate('auto.hqRoute.started', 'Started a new chat: {{name}}', { name: target.name })
+      translate('auto.hqRoute.started', 'Started a new chat: {{name}}', { name: target.name }),
+      opened
+        ? {
+            action: {
+              label: translate('auto.hqRoute.open', 'Open'),
+              onClick: () => openHqChat(hqChatKey(target.worktreeId, opened.tabId))
+            }
+          }
+        : undefined
     )
     return { sent: true, sessionId: started.chat?.sessionId ?? null }
   }
@@ -86,7 +106,7 @@ export async function sendHqRoutePromptTo(
   if (result.ok) {
     // Why: a closed chat with a live session takes the turn unseen; it comes back to the sidebar.
     if (where && !isHqRouteChatListed(where)) {
-      await openHqRouteChat(where).catch(() => undefined)
+      await openHqRouteChat(where, { show: false }).catch(() => undefined)
     }
     toast.success(translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: target.chat.title }))
     return { sent: true, sessionId: target.chat.sessionId }

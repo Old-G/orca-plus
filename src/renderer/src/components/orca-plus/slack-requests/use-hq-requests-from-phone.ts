@@ -70,8 +70,9 @@ export function useHqRequestsFromPhone(): void {
     })
     // Custom build (hq-plus-reports)
     const offReopen = window.api.hqProjects.onReopenChat?.((chat) => {
-      // Why: HQ+ brings back a chat another chat wrote to.
-      void openHqRouteChat(chat).catch(warn)
+      // Why: HQ+ brings back a chat another chat wrote to — to the list only (T6): no one asked
+      // the owner to look at it.
+      void openHqRouteChat(chat, { show: false }).catch(warn)
     })
     return () => {
       offRequest?.()
