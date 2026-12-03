@@ -197,3 +197,9 @@ export function readHqIntakeRefusals(raw: unknown): HqIntakeRefusal[] {
       : []
   })
 }
+
+/** The card's `taken` field as read from a saved card: `{ taken }`, or nothing when it has none. */
+export function hqIntakeTakenField(raw: unknown): { taken?: HqIntakeTaken } {
+  const taken = readHqIntakeTaken(raw)
+  return taken ? { taken } : {}
+}

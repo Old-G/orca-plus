@@ -10,7 +10,8 @@ import {
   hqRouterNotMineRef,
   type HqIntakeSent
 } from '../../shared/hq-router-send-first'
-import type { HqIntake, HqIntakeTaken } from '../../shared/hq-slack-intake'
+import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import type { HqIntakeAnswer } from './hq-intake-answers'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import type { HqRouterFinishedTurn, HqRouterSend } from './hq-router-send-first'
@@ -180,7 +181,8 @@ export function hqRouterTakenBy(
             !!answer.waitingId &&
             answer.ts !== draft.ts &&
             // Why (Codex 03.12): a waiting recorded with no place has a null channel; the DM still ties it.
-            (answer.channel === draft.channel || (answer.channel === null && draft.venue === 'dm')) &&
+            (answer.channel === draft.channel ||
+              (answer.channel === null && draft.venue === 'dm')) &&
             !!draft.authorSlackId &&
             answer.authorSlackId === draft.authorSlackId &&
             Math.abs(answer.at - draft.at) <= series &&

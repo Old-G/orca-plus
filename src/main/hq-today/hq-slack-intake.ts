@@ -11,9 +11,9 @@ import {
   hqIntakeBellItem,
   hqIntakeKey,
   readHqIntake,
-  type HqIntake,
-  type HqIntakeTaken
+  type HqIntake
 } from '../../shared/hq-slack-intake'
+import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import type { HqIntakeDraft, HqIntakeGuess } from './hq-slack-intake-suggest'

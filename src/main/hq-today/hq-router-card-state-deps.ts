@@ -1,7 +1,7 @@
 // Custom build (router v3 T2): A2 wired to Orca+ — the router's own sends, and the waitings whose answer
 // went to their chat, tell which 👾'd message a chat already has.
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import type { HqIntakeTaken } from '../../shared/hq-slack-intake'
+import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import type { HqIntakeAnswer } from './hq-intake-answers'
 import { hqRouterReportLine, hqRouterTakenBy } from './hq-router-card-state'
 import type { HqRouterSendFirstDeps } from './hq-router-send-first'
