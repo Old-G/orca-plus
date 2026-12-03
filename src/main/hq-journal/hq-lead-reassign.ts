@@ -26,6 +26,7 @@ import {
 import {
   hqReassignCheckAsked,
   hqReassignCheckBelowClosed,
+  hqReassignDistinct,
   hqReassignTeamOf,
   hqReassignNoLeadSides
 } from './hq-lead-reassign-checks'
@@ -167,15 +168,18 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     return parentOf
   }
 
-  /** Codex r1: a chat line is open while any chat on it is (an open tab whose handoff closed still leads). */
-  const lineOpen =
-    (live: Live) =>
-    (key: string): boolean =>
-      key.includes('/')
-        ? deps.pulse
-            .listSessionsByAddress(key)
-            .some((session) => isOpen(live.get(session.sessionId)))
-        : isOpen(live.get(key))
+  /** The chat that stands for a line: its newest (or the live end of its handoff), else an older open tab on
+   *  it (Codex r1/r2: an open tab whose handoff closed still leads, and is the one that moves). */
+  const chatOn = (key: string, live: Live): string => {
+    const newest = newestOn(key)
+    if (isOpen(live.get(newest)) || !key.includes('/')) {
+      return newest
+    }
+    const open = deps.pulse
+      .listSessionsByAddress(key)
+      .find((session) => isOpen(live.get(session.sessionId)))
+    return open?.sessionId ?? newest
+  }
 
   /** The old Lead's chats (with no old Lead, the asked chats that have none): which move, and which
    *  stay with why. */
@@ -187,8 +191,9 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
   ) => {
     const parentOf = parents()
     // Why: sorted, so a listing and a retry read the same.
+    const open = (key: string): boolean => isOpen(live.get(chatOn(key, live)))
     const children = from
-      ? hqReassignTeamOf(parentOf, from.key, lineOpen(live)).sort()
+      ? hqReassignDistinct(hqReassignTeamOf(parentOf, from.key, open), (key) => chatOn(key, live))
       : [...(asked ?? [])].sort()
     hqReassignCheckAsked({
       asked,
@@ -196,12 +201,14 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       children,
       leadOf: (key) => parentOf.get(key)
     })
-    hqReassignCheckBelowClosed({ asked, team: children, parentOf, open: lineOpen(live) })
+    // Why (Codex r2): a closed chat that stays (the new Lead is it or under it) takes no one along.
+    const stays = (key: string) => !!to && (key === to.key || under(parentOf, to.key, key))
+    hqReassignCheckBelowClosed({ asked, team: children, parentOf, open, stays })
     const quietOf = hqReassignQuietOf(deps.rowHolders, deps.pulse.liveSessionOf)
     const moved: (Spot & { quiet: string | null })[] = []
     const kept: HqLeadReassignResult['kept'] = []
     for (const key of children) {
-      const sessionId = newestOn(key)
+      const sessionId = chatOn(key, live)
       const chat = live.get(sessionId)
       const spot = {
         key,

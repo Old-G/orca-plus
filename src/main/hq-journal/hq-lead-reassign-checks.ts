@@ -100,12 +100,14 @@ export function hqReassignCheckBelowClosed(input: {
   team: readonly string[]
   parentOf: ReadonlyMap<string, string>
   open: (key: string) => boolean
+  /** A chat that does not move, whatever is asked. */
+  stays: (key: string) => boolean
 }): void {
   if (!input.asked) {
     return
   }
   for (const key of input.asked) {
-    if (input.open(key)) {
+    if (input.open(key) || input.stays(key)) {
       continue
     }
     const left = input.team.filter((other) => {
@@ -127,4 +129,23 @@ export function hqReassignCheckBelowClosed(input: {
       )
     }
   }
+}
+
+/** Codex r2: one move per chat — a line and the line that continued it in another project resolve to the
+ *  same chat; the first found (nearer the Lead) keeps it. Sorted, so a listing and a retry read the same. */
+export function hqReassignDistinct(
+  team: readonly string[],
+  chatOf: (key: string) => string
+): string[] {
+  const seen = new Set<string>()
+  return team
+    .filter((key) => {
+      const chat = chatOf(key)
+      if (seen.has(chat)) {
+        return false
+      }
+      seen.add(chat)
+      return true
+    })
+    .sort()
 }
