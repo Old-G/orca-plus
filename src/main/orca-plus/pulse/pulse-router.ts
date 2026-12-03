@@ -337,7 +337,7 @@ export function pulseRouter(core: () => PulseCore) {
     cancelAutoOutcome: (key: string, at: number): void => cancelAutoOutcome(core(), key, at),
     reopenAutoOutcome: (key: string, reason: string): void =>
       reopenAutoOutcome(core(), key, reason),
-    unmarkAutoRoute: (key: string): void => unmarkAutoRoute(core(), key),
+    unmarkAutoRoute: (key: string, auto = false): void => unmarkAutoRoute(core(), key, auto),
     autoSentTo: (key: string) => autoSentTo(core(), key),
     ownerClosedAuto: (key: string): boolean => ownerClosedAuto(core(), key),
     // Router not-mine loop (02.12): the router's own sends and refusals, by message.
