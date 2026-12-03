@@ -100,12 +100,12 @@ const fold = (name: string) => screen.getByRole('region', { name })
 const head = (name: string) => fold(name).querySelector('.hqb-fold-h') as HTMLButtonElement
 
 describe('Board column of folding blocks (hq-board-fold)', () => {
-  it('puts Activity on top, then Approve, Your move, Notes and the feed', () => {
+  it('puts Approve on top, then Activity, Your move, Notes and the feed', () => {
     column(mixed)
     const order = Array.from(document.querySelectorAll('.hqb-fold')).map((el) =>
       el.getAttribute('data-fold')
     )
-    expect(order).toEqual(['activity', 'approve', 'asks', 'notes', 'feed'])
+    expect(order).toEqual(['approve', 'activity', 'asks', 'notes', 'feed'])
     expect(screen.getByText('approve-card')).toBeTruthy()
     expect(hqPlusDockCount(mixed)).toBe(3)
   })
@@ -142,7 +142,7 @@ describe('Board column of folding blocks (hq-board-fold)', () => {
   it('says nothing waits when there is no Approve, question or note', () => {
     column(feedOf([card({})]))
     expect(screen.getByText('Nothing waits ✓')).toBeTruthy()
-    expect(screen.queryByRole('region', { name: 'Approve' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Approve' })).toBeTruthy()
   })
 
   it('keeps an Approve out of the feed window', () => {
