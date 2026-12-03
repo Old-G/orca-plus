@@ -297,9 +297,12 @@ export function markWaitingReplyDelivered(
 ): PulseWaiting | null {
   return core.transaction(() => {
     const existing = getWaiting(core, id)
+    // Why (router v3 T2b, Codex 03.12): a Pass that delivers after a Skip of the same answer still says
+    // a chat has it.
+    const upgrade = !skipped && existing?.replySkipped === true
     if (
       !existing?.repliedAt ||
-      existing.replyDeliveredAt !== null ||
+      (existing.replyDeliveredAt !== null && !upgrade) ||
       (replyTs !== undefined && existing.replyTs !== replyTs)
     ) {
       return null
