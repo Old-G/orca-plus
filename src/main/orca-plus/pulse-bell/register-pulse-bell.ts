@@ -381,7 +381,12 @@ export function registerPulseBell(
         .filter(
           (waiting) =>
             waiting.status !== 'open' && (waiting.resolvedAt ?? 0) > Date.now() - 3 * 86_400_000
-        )
+        ),
+    // Codex 03.12: claims survive a restart — an older comment a waiting took is in the change feed.
+    listClaims: () =>
+      runtime
+        .pulseListWaitingReplyClaims(Date.now() - 30 * 86_400_000)
+        .filter((claim) => claim.link.includes('app.clickup.com'))
   })
 
   let timer: ReturnType<typeof setTimeout> | null = null
