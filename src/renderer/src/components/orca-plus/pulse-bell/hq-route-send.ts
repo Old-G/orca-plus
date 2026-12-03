@@ -63,8 +63,14 @@ export async function sendHqRoutePromptTo(
   if (target.kind === 'new') {
     const { startHqChatWithPrompt } = await import('../hq/hq-ask-chat')
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name)
-    if (!started.ok) {
-      toast.error(started.message)
+    // Why (Codex r3): a terminal chat has no session id — only the delivery says it took the prompt.
+    const taken = started.ok && (started.chat !== null || (await started.delivered) !== false)
+    if (!taken) {
+      toast.error(
+        started.ok
+          ? translate('auto.hq.today.launchFailed', "Couldn't start Claude in HQ.")
+          : started.message
+      )
       return { sent: false, sessionId: null }
     }
     toast.success(
