@@ -66,6 +66,8 @@ export async function hqPassMarkedAnswers(
     passAnswer?: HqPassAnswer
     noteMark?: (key: string, outcome: string) => void
     now: () => number
+    /** Router v3 T1: the 🤖 on an answer passed to its waiting's chat. */
+    taken?: (message: { channel: string; ts: string }, on: boolean) => void
   },
   drafts: readonly HqIntakeDraft[],
   answers: readonly HqIntakeAnswer[],
@@ -91,6 +93,9 @@ export async function hqPassMarkedAnswers(
       .catch(() => 'failed' as const)
     if (pass === 'chat-closed' || pass === 'no-chat') {
       toRoute.add(draft.ts)
+    }
+    if (pass === 'passed') {
+      deps.taken?.(draft, true)
     }
     deps.noteMark?.(hqIntakeKey(draft), HQ_ANSWER_PASS_NOTE[pass])
   }
