@@ -124,7 +124,8 @@ export function hqRouterIntakeDeps(
         }
         for (const waiting of runtime.pulseListWaitings({ status: 'open', direction: 'on-them' })) {
           if (waiting.personId === person.id && waiting.agentSessionId) {
-            const chat = runtime.pulseLiveSessionOf(waiting.agentSessionId)
+            // Router v3 T3: a waiting follows its chat's handoffs and Lead handovers.
+            const chat = runtime.pulseRouter().liveChat(waiting.agentSessionId)
             out.set(chat, [...(out.get(chat) ?? []), waiting.title])
           }
         }
