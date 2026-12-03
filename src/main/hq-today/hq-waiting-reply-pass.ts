@@ -77,7 +77,9 @@ export function skipHqWaitingReply(
   replyTs?: string,
   delivered = false
 ): void {
-  if (pending(deps, waitingId, replyTs)) {
+  // Why (Codex r2): a Skip that landed while the owner's Send to… was in flight leaves the answer
+  // delivered-and-skipped; a real delivery still upgrades it, so it skips the pending check (the store guards).
+  if (delivered || pending(deps, waitingId, replyTs)) {
     // Why (router v3 T2b): no chat has a skipped answer — a 👾 near it is not «Already in work».
     deps.markDelivered(waitingId, replyTs, !delivered)
   }
