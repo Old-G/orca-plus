@@ -24,18 +24,21 @@ export function handedOverTo(core: PulseCore, sessionId: string): string | null 
 }
 
 /** The newest handover out of `sessionId` (its id or address), whatever came back after it. */
-function handoverOf(core: PulseCore, sessionId: string): { next: string; at: number } | null {
+function handoverOf(
+  core: PulseCore,
+  sessionId: string
+): { next: string; at: number; plan: boolean } | null {
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
     .get(sessionId)?.address
   const row = core.db
     .prepare(
-      `SELECT next, at FROM (
-         SELECT ref_id AS next, at FROM journal
+      `SELECT next, at, plan FROM (
+         SELECT ref_id AS next, at, 1 AS plan FROM journal
            WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
              AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id
          UNION ALL
-         SELECT to_session_id AS next, at FROM lead_handovers WHERE from_lead IN (?, ?)
+         SELECT to_session_id AS next, at, 0 AS plan FROM lead_handovers WHERE from_lead IN (?, ?)
        ) WHERE next != ? ORDER BY at DESC LIMIT 1`
     )
     .get(
@@ -46,18 +49,22 @@ function handoverOf(core: PulseCore, sessionId: string): { next: string; at: num
       typeof address === 'string' && address ? address : sessionId,
       sessionId
     )
-  return row ? { next: String(row.next), at: Number(row.at) } : null
+  return row ? { next: String(row.next), at: Number(row.at), plan: Number(row.plan) === 1 } : null
 }
 
 /**
  * The handover's successor moved chats back into `into` after it — a newer decision that cancels this
  * handover only (Codex 03.12 r3/r4: a return from an older successor leaves a newer handover in force).
+ * Only a plan's: a whole-team handover holds until `orca hq reassign` clears it (moveChatLead, r5).
  */
 function returned(
   core: PulseCore,
-  handover: { next: string; at: number },
+  handover: { next: string; at: number; plan: boolean },
   into: readonly string[]
 ): boolean {
+  if (!handover.plan) {
+    return false
+  }
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
     .get(handover.next)?.address
@@ -131,8 +138,8 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
 function newestHandover(
   core: PulseCore,
   chain: readonly string[]
-): { next: string; at: number } | null {
-  let newest: { next: string; at: number } | null = null
+): { next: string; at: number; plan: boolean } | null {
+  let newest: { next: string; at: number; plan: boolean } | null = null
   for (const id of chain) {
     const handover = handoverOf(core, id)
     if (handover && (!newest || handover.at >= newest.at)) {

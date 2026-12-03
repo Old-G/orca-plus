@@ -175,6 +175,22 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A')).toBe('C')
   })
 
+  it('a single chat moved to the old Lead leaves a whole-team handover in force (Codex 03.12 r5)', () => {
+    const c = core()
+    for (const id of ['A', 'B']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    teamHandover(c, 'A', 'B', 'B')
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A', 'W', 'A', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBe('B')
+    expect(liveChatOf(c, 'A')).toBe('B')
+  })
+
   it('a dry-run plan row («Would start…») moves nothing', () => {
     const c = core()
     session(c, 'L1')
