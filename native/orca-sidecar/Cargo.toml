@@ -29,6 +29,12 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
+# Why: stripping proc-macro dylibs (serde_derive) with the macOS 27 / Xcode
+# `strip` leaves a mis-aligned LINKEDIT string pool, dyld refuses to load them
+# and the release build fails. Strip only the final binary.
+[profile.release.build-override]
+strip = false
+
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 dbg_macro = "deny"
