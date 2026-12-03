@@ -44,6 +44,7 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     replyTs: optionalText(row, 'reply_ts'),
     repliedAt: optionalInteger(row, 'replied_at'),
     replyDeliveredAt: optionalInteger(row, 'reply_delivered_at'),
+    replySkipped: optionalInteger(row, 'reply_skipped') === 1,
     replyLink: optionalText(row, 'reply_link'),
     replyAuthorId: optionalText(row, 'reply_author_id')
   }
@@ -262,13 +263,14 @@ export function recordWaitingReply(
       replyTs: reply.ts,
       repliedAt: core.clock.now(),
       replyDeliveredAt: null,
+      replySkipped: false,
       replyLink: reply.link ?? null,
       replyAuthorId: reply.authorId ?? null
     }
     core.db
       .prepare(
         'UPDATE waitings SET detail = ?, reply = ?, reply_author = ?, reply_ts = ?, replied_at = ?, ' +
-          'reply_delivered_at = NULL, reply_link = ?, reply_author_id = ? WHERE id = ?'
+          'reply_delivered_at = NULL, reply_skipped = NULL, reply_link = ?, reply_author_id = ? WHERE id = ?'
       )
       .run(
         replied.detail,
@@ -285,11 +287,13 @@ export function recordWaitingReply(
   })
 }
 
-/** `replyTs`: only that answer counts as handled; a newer one that came meanwhile stays pending. */
+/** `replyTs`: only that answer counts as handled; a newer one that came meanwhile stays pending.
+ *  `skipped` (router v3 T2b): handled without reaching a chat — Skip, a thanks — so no chat has it. */
 export function markWaitingReplyDelivered(
   core: PulseCore,
   id: string,
-  replyTs?: string
+  replyTs?: string,
+  skipped = false
 ): PulseWaiting | null {
   return core.transaction(() => {
     const existing = getWaiting(core, id)
@@ -300,10 +304,14 @@ export function markWaitingReplyDelivered(
     ) {
       return null
     }
-    const delivered: PulseWaiting = { ...existing, replyDeliveredAt: core.clock.now() }
+    const delivered: PulseWaiting = {
+      ...existing,
+      replyDeliveredAt: core.clock.now(),
+      replySkipped: skipped
+    }
     core.db
-      .prepare('UPDATE waitings SET reply_delivered_at = ? WHERE id = ?')
-      .run(delivered.replyDeliveredAt, id)
+      .prepare('UPDATE waitings SET reply_delivered_at = ?, reply_skipped = ? WHERE id = ?')
+      .run(delivered.replyDeliveredAt, skipped ? 1 : null, id)
     core.emit('waiting.replyDelivered', 'waiting', id, delivered)
     return delivered
   })

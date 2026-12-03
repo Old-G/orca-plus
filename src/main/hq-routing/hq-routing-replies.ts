@@ -52,7 +52,8 @@ export type HqReplyRoutingDeps = {
     prompt: (waiting: PulseWaiting) => string
   ) => Promise<HqWaitingReplyPassResult>
   /** Custom build (hq-reply-owner-talk, owner 09.11): the answer handled with no card — a thanks. */
-  skip: (waitingId: string, replyTs: string) => void
+  /** `delivered` (router v3 T2b): a chat did get the answer (woken with it); else none has it. */
+  skip: (waitingId: string, replyTs: string, delivered?: boolean) => void
   /** The asking chat's thread, if it has one. */
   address: (sessionId: string) => string | null
   /** The person asked, by their Slack / ClickUp user ids. */
@@ -273,7 +274,7 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         : false
     if (woke) {
       // Why: `skip` is the same mark as a delivered answer; the chat has it now.
-      deps.skip(waiting.id, replyTs)
+      deps.skip(waiting.id, replyTs, true)
       const done = action(waiting, 'pass', {
         note: 'the closed chat was brought back',
         sessionId: live,
