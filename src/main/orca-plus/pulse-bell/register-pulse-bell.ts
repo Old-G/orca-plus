@@ -69,6 +69,8 @@ import { startHqWaitingBells } from '../../hq-today/hq-waiting-bells'
 import { getHqReplyRouting } from '../../hq-routing/hq-routing-replies'
 import { startShipRestartNotice } from '../ship-restart/ship-restart-notice'
 import { registerHqClickUpTriage } from '../../hq-today/register-hq-clickup-triage'
+import { hqRouterNoChatDeps } from '../../hq-today/hq-router-fallback-deps'
+import { provideHqRouterNoChat } from '../../hq-today/hq-router-fallback'
 import { registerHqMailIntake } from '../../hq-today/register-hq-mail-intake'
 import { startHqLedgerShadow } from '../../hq-today/hq-ledger-shadow'
 import { registerHqSlackLedger } from '../../hq-today/register-hq-slack-ledger'
@@ -225,6 +227,8 @@ export function registerPulseBell(
 
   // Custom build (hq-clickup-triage): task edits beyond comments, sorted by a small model.
   registerHqClickUpTriage(store, runtime, rateLimits)
+  // Router v3 T4: a 👾 with no live chat starts one by itself only while the limit has room.
+  provideHqRouterNoChat(hqRouterNoChatDeps(store, runtime, rateLimits))
 
   // Custom build (hq-waiting-replies): answers to what the chats wait for, offered back to those chats.
   registerHqWaitingReplies(store, runtime)
