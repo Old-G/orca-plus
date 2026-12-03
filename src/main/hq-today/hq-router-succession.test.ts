@@ -1,0 +1,329 @@
+// Router v3 T3 (owner 03.12): waitings and bound threads follow a handoff and a Lead handover (a plan's
+// new Lead, a whole team reassigned); the chain that finds a chat for an answer is closed → successor →
+// Lead → the project's one live chat. Case 03.12 11:36: an answer went to the Lead that had handed its
+// plan on, and that Lead passed it on again (two hops).
+import { afterEach, describe, expect, it } from 'vitest'
+import { PulseCore } from '../orca-plus/pulse/pulse-core'
+import {
+  liveChatOf,
+  routerBindingFor,
+  bindSentMessage
+} from '../orca-plus/pulse/pulse-router-graph'
+import { routerWorkTarget } from '../orca-plus/pulse/pulse-router'
+import { handedOverTo } from '../orca-plus/pulse/pulse-router-succession'
+import { hqProjectLiveChat } from '../../shared/hq-router-succession'
+import { hqRouteBySignals, type HqRouterChat, type HqRouterInput } from '../../shared/hq-router'
+import type { PulseWaiting } from '../../shared/pulse-types'
+import { withSendFirst } from './hq-router-auto-gate'
+import { forwardHqWaitingReply, type HqReplyForwardDeps } from './hq-reply-forward'
+
+const open: PulseCore[] = []
+function core(): PulseCore {
+  const c = new PulseCore(':memory:', { now: () => 1_000, newId: () => 'x' })
+  open.push(c)
+  return c
+}
+afterEach(() => {
+  for (const c of open.splice(0)) {
+    c.close()
+  }
+})
+
+function session(
+  c: PulseCore,
+  id: string,
+  extra: { address?: string; state?: string; project?: string; worktree?: string } = {}
+): void {
+  c.db
+    .prepare(
+      `INSERT INTO sessions (session_id, address, workspace, project, worktree_id, state, opened_at, last_activity_at, closed_at)
+       VALUES (?, ?, 'w', ?, ?, ?, 1, 1, ?)`
+    )
+    .run(
+      id,
+      extra.address ?? null,
+      extra.project ?? null,
+      extra.worktree ?? null,
+      extra.state ?? 'working',
+      extra.state === 'closed' ? 5 : null
+    )
+}
+const role = (c: PulseCore, id: string, r: string): void =>
+  void c.db.prepare('INSERT INTO chat_roles (session_id, role, at) VALUES (?, ?, 1)').run(id, r)
+const link = (c: PulseCore, id: string, parent: string): void =>
+  void c.db
+    .prepare(
+      "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'launch', 1)"
+    )
+    .run(id, parent)
+/** The sweep's row when a plan names a new Lead (hq-session-lead-handover). */
+function planHandover(c: PulseCore, from: string, to: string, at: number): void {
+  c.db
+    .prepare(
+      `INSERT INTO journal (id, at, workspace, kind, session_id, title, needs, ref_kind, ref_id, source, dedupe_key)
+       VALUES (?, ?, 'w', 'session.plan', ?, 'Lead handover', 'nobody', 'session', ?, 'test', ?)`
+    )
+    .run(`p-${from}-${to}`, at, from, to, `session.plan:lead-handover:${from}:${to}`)
+}
+function teamHandover(c: PulseCore, from: string, toAddress: string, to: string): void {
+  c.db
+    .prepare(
+      'INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES (?, ?, ?, 7)'
+    )
+    .run(from, toAddress, to)
+}
+
+describe('successors: Lead handovers', () => {
+  it('a plan that names a new Lead moves the old Lead’s work on, chained', () => {
+    const c = core()
+    for (const id of ['L10', 'L11', 'L12']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'L10', 'L11', 10)
+    planHandover(c, 'L11', 'L12', 20)
+    expect(handedOverTo(c, 'L10')).toBe('L11')
+    expect(liveChatOf(c, 'L10')).toBe('L12')
+    expect(liveChatOf(c, 'L12')).toBe('L12')
+  })
+
+  it('a dry-run plan row («Would start…») moves nothing', () => {
+    const c = core()
+    session(c, 'L1')
+    c.db
+      .prepare(
+        `INSERT INTO journal (id, at, workspace, kind, session_id, title, needs, ref_kind, ref_id, source, dedupe_key)
+         VALUES ('d', 5, 'w', 'session.plan', 'L1', 'Would start', 'nobody', 'session', 'L9', 'test', 'other')`
+      )
+      .run()
+    expect(liveChatOf(c, 'L1')).toBe('L1')
+  })
+
+  it('a whole team reassigned follows by the old Lead’s address or id', () => {
+    const c = core()
+    session(c, 'A', { address: 'chat/lead-acme' })
+    session(c, 'B', { address: 'chat/lead-acme-2' })
+    teamHandover(c, 'chat/lead-acme', 'chat/lead-acme-2', 'B')
+    expect(liveChatOf(c, 'A')).toBe('B')
+    const d = core()
+    session(d, 'A')
+    session(d, 'B')
+    teamHandover(d, 'A', 'chat/lead-acme-2', 'B')
+    expect(liveChatOf(d, 'A')).toBe('B')
+  })
+
+  it('launch, plan handover and reassign chain together and never loop', () => {
+    const c = core()
+    for (const id of ['L1', 'L2', 'L3']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    link(c, 'L2', 'L1')
+    planHandover(c, 'L2', 'L3', 5)
+    teamHandover(c, 'L3', 'chat/x', 'L1')
+    // L3 handed its team back to L1: L1 leads, from every chat of the loop.
+    for (const from of ['L1', 'L2', 'L3']) {
+      expect(liveChatOf(c, from)).toBe('L1')
+    }
+    // A Lead launched by A that handed its team back to A: A leads, from either side.
+    const e = core()
+    for (const id of ['A', 'B']) {
+      session(e, id, { address: `chat/${id}` })
+      role(e, id, 'lead')
+    }
+    link(e, 'B', 'A')
+    teamHandover(e, 'chat/B', 'chat/A', 'A')
+    expect(liveChatOf(e, 'A')).toBe('A')
+    expect(liveChatOf(e, 'B')).toBe('A')
+    const d = core()
+    for (const id of ['L1', 'L2', 'L3']) {
+      session(d, id)
+      role(d, id, 'lead')
+    }
+    link(d, 'L2', 'L1')
+    planHandover(d, 'L2', 'L3', 10)
+    expect(liveChatOf(d, 'L1')).toBe('L3')
+  })
+
+  it('a recorded handover wins over a Lead it launched; a Lead given chats back leads again', () => {
+    const c = core()
+    for (const id of ['A', 'B', 'C']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    link(c, 'C', 'A')
+    planHandover(c, 'A', 'B', 10)
+    expect(liveChatOf(c, 'A')).toBe('B')
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A', 'W', 'A', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBeNull()
+    // A chat moved to A from someone else does not undo A → B.
+    const d = core()
+    session(d, 'A')
+    session(d, 'B')
+    planHandover(d, 'A', 'B', 10)
+    d.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'none', 'A', 'W', 'A', 20)"
+      )
+      .run()
+    expect(handedOverTo(d, 'A')).toBe('B')
+  })
+
+  it('a thread bound to the old Lead goes to the Lead carrying the plan now', () => {
+    const c = core()
+    session(c, 'L10')
+    session(c, 'L11')
+    role(c, 'L10', 'lead')
+    role(c, 'L11', 'lead')
+    bindSentMessage(c, { channel: 'DANN', ts: '1.0', threadTs: null, sender: 'L10', at: 1 })
+    planHandover(c, 'L10', 'L11', 10)
+    expect(
+      routerBindingFor(c, { channel: 'DANN', threadTs: '1.0', linked: null, at: 20 })?.chat
+    ).toBe('L11')
+  })
+})
+
+describe('the chain: closed → successor → Lead → the project’s live chat', () => {
+  it('the work target names its place only when the work and its Lead are closed', () => {
+    const c = core()
+    session(c, 'W', { state: 'closed', project: 'acme', worktree: 'r::wt1' })
+    session(c, 'L', { state: 'closed' })
+    role(c, 'L', 'lead')
+    link(c, 'W', 'L')
+    expect(routerWorkTarget(c, 'W')).toMatchObject({
+      chat: null,
+      lead: null,
+      place: { project: 'acme', worktreeId: 'r::wt1' }
+    })
+    c.db
+      .prepare("UPDATE sessions SET state = 'working', closed_at = NULL WHERE session_id = 'L'")
+      .run()
+    expect(routerWorkTarget(c, 'W').lead).toBe('L')
+    expect(routerWorkTarget(c, 'W').place).toBeUndefined()
+  })
+
+  it('the project’s live chat: its worktree first, one only, never a chat already tried', () => {
+    const chats = [
+      { sessionId: 'a', project: 'acme', worktreeId: 'wt1' },
+      { sessionId: 'b', project: 'acme', worktreeId: 'wt2' },
+      { sessionId: 'c', project: 'bob', worktreeId: 'wt3' }
+    ]
+    expect(hqProjectLiveChat(chats, { project: 'acme', worktreeId: 'wt1' })?.sessionId).toBe('a')
+    expect(hqProjectLiveChat(chats, { project: 'acme', worktreeId: 'wt9' })).toBeNull()
+    expect(hqProjectLiveChat(chats, { project: 'acme' }, ['b'])?.sessionId).toBe('a')
+    expect(hqProjectLiveChat(chats, { project: 'bob' })?.sessionId).toBe('c')
+    expect(hqProjectLiveChat(chats, { project: null })).toBeNull()
+    // A waiting for project bob asked from acme's worktree stays in bob.
+    expect(hqProjectLiveChat(chats, { project: 'bob', worktreeId: 'wt1' })?.sessionId).toBe('c')
+  })
+
+  const chat = (id: string, extra: Partial<HqRouterChat> = {}): HqRouterChat => ({
+    sessionId: id,
+    title: `«${id}»`,
+    project: 'acme',
+    repoId: null,
+    worktreeId: null,
+    role: null,
+    leadId: null,
+    taskRef: null,
+    lastReport: null,
+    waitsOnAuthor: [],
+    lastActivityAt: 1,
+    state: 'open',
+    ...extra
+  })
+  const input = (chats: HqRouterChat[]): HqRouterInput => ({
+    text: 'ok, done',
+    author: 'Ann',
+    venue: 'Slack DM',
+    crumb: {
+      chat: null,
+      lead: null,
+      chatTitle: 'fix',
+      place: { project: 'acme', worktreeId: null }
+    },
+    boundChat: null,
+    history: [],
+    chats,
+    now: 10
+  })
+
+  it('a 👾 whose work and Lead closed goes to the project’s one open chat, never by itself', () => {
+    const route = hqRouteBySignals(input([chat('p1'), chat('x', { project: 'bob' })]))
+    expect(route).toMatchObject({ target: 'p1', how: 'crumb', auto: false, autoClass: null })
+    // A guess by project waits for the owner's «Send»: no send-first.
+    expect(withSendFirst(route!, true, {}).sendFirst).toBeUndefined()
+    const bound = hqRouteBySignals({ ...input([chat('p1'), chat('b1')]), boundChat: 'b1' })
+    expect(bound?.target).toBe('b1')
+    expect(hqRouteBySignals(input([chat('p1'), chat('p2')]))?.target).not.toBe('p1')
+    expect(hqRouteBySignals(input([chat('p1', { state: 'done' })]))?.how).not.toBe('crumb')
+  })
+
+  const waiting = (extra: Partial<PulseWaiting> = {}): PulseWaiting =>
+    ({
+      id: 'w1',
+      direction: 'on-them',
+      status: 'open',
+      title: 'Phone hours',
+      project: 'acme',
+      worktreeId: null,
+      personId: null,
+      agentSessionId: 'L10',
+      reply: 'Sun–Thu',
+      replyAuthor: 'Ann',
+      replyTs: '2.0',
+      replyLink: null,
+      repliedAt: 5,
+      replyDeliveredAt: null,
+      ...extra
+    }) as PulseWaiting
+
+  function forward(over: Partial<HqReplyForwardDeps>): HqReplyForwardDeps & { sent: string[] } {
+    const sent: string[] = []
+    return {
+      sent,
+      mechanical: () => true,
+      pass: async () => ({ ok: false, reason: 'chat-closed', liveSessionId: 'L11' }),
+      liveChat: (id) => id,
+      leadOf: () => null,
+      deliver: async (id) => {
+        sent.push(id)
+        return true
+      },
+      wake: async () => {
+        sent.push('wake')
+        return true
+      },
+      markDelivered: () => undefined,
+      chatName: (id) => id,
+      journal: () => undefined,
+      now: () => 10,
+      ...over
+    }
+  }
+
+  it('the successor closed: its Lead first, then the project’s live chat, reopening last', async () => {
+    const toLead = forward({ leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
+    expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
+    expect(toLead.sent).toEqual(['BOSS'])
+
+    let tried: readonly string[] = []
+    const toProject = forward({
+      projectChat: (_w, skip) => {
+        tried = skip
+        return 'P1'
+      }
+    })
+    expect(await forwardHqWaitingReply(toProject, waiting())).toBe('to-project')
+    expect(toProject.sent).toEqual(['P1'])
+    expect(tried).toEqual(expect.arrayContaining(['L10', 'L11']))
+
+    const none = forward({ projectChat: () => null })
+    expect(await forwardHqWaitingReply(none, waiting())).toBe('woken')
+    expect(none.sent).toEqual(['wake'])
+  })
+})

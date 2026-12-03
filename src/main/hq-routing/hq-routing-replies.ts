@@ -249,12 +249,18 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     if (passed.reason === 'chat-closed' && waiting.wake && waking.has(waiting.id)) {
       return action(waiting, 'wait', { note: 'its chat is being woken' })
     }
+    // Router v3 T3: the successor Pass resolved, not the Lead that handed its work on.
+    const live =
+      (passed.reason === 'chat-closed' ? passed.liveSessionId : undefined) ?? waiting.agentSessionId
     const woke =
       passed.reason === 'chat-closed' && waiting.wake && deps.wake
         ? await (async () => {
             waking.add(waiting.id)
             try {
-              return await deps.wake?.(waiting, passed.prompt ?? passPrompt(waiting))
+              return await deps.wake?.(
+                { ...waiting, agentSessionId: live },
+                passed.prompt ?? passPrompt(waiting)
+              )
             } catch (error: unknown) {
               deps.log(
                 `replies: waking the chat of ${waiting.id} failed: ${error instanceof Error ? error.message : String(error)}`
@@ -268,7 +274,11 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     if (woke) {
       // Why: `skip` is the same mark as a delivered answer; the chat has it now.
       deps.skip(waiting.id, replyTs)
-      const done = action(waiting, 'pass', { note: 'the closed chat was brought back' })
+      const done = action(waiting, 'pass', {
+        note: 'the closed chat was brought back',
+        sessionId: live,
+        address: live ? deps.address(live) : null
+      })
       await record(
         waiting,
         done,

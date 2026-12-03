@@ -76,6 +76,7 @@ export function withSendFirst(
     !route.auto &&
     route.how !== 'new-mark' &&
     route.target !== 'new' &&
+    route.askFirst !== true &&
     settings.hqRouterSendFirst !== false
   return middle ? { ...route, sendFirst: true } : route
 }
