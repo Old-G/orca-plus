@@ -78,10 +78,26 @@ export async function sendHqRoutePromptTo(
     // positive delivery says it took the prompt; otherwise the card stays for a retry.
     const taken = started.ok && (await started.delivered) === true
     if (!taken) {
+      if (!started.ok) {
+        toast.error(started.message)
+        return { sent: false, sessionId: null }
+      }
+      // Why (Codex 03.12 r1): the chat may exist with the prompt unsent — say so and let the owner
+      // look at it before starting another.
+      const shown = started.chat
       toast.error(
-        started.ok
-          ? translate('auto.hq.today.launchFailed', "Couldn't start Claude in HQ.")
-          : started.message
+        translate(
+          'auto.hqRoute.newChatNotTaken',
+          'The new chat did not confirm it took the prompt — open it and send again'
+        ),
+        shown
+          ? {
+              action: {
+                label: translate('auto.hqRoute.open', 'Open'),
+                onClick: () => openHqChat(hqChatKey(target.worktreeId, shown.tabId))
+              }
+            }
+          : undefined
       )
       return { sent: false, sessionId: null }
     }

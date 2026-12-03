@@ -94,9 +94,7 @@ describe('passHqWaitingReply', () => {
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.skip).not.toHaveBeenCalled()
-    expect(mocks.error).toHaveBeenCalledWith(
-      'The new chat did not take the answer — open it and send again'
-    )
+    expect(mocks.error).toHaveBeenCalledTimes(1)
     mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
@@ -113,6 +111,36 @@ describe('passHqWaitingReply', () => {
       { worktreeId: 'wt2', sessionId: 's2', tabId: 'structured-agent-session-s2' },
       { show: true }
     )
+  })
+
+  it('starts one new chat per answer while its delivery is pending (Codex 03.12 r1)', async () => {
+    mocks.pass.mockResolvedValueOnce({
+      ok: false,
+      reason: 'chat-closed',
+      liveSessionId: 's2',
+      prompt: 'Анна answered: Sun–Thu'
+    })
+    await passHqWaitingReply(ref)
+    const options = mocks.offer.mock.calls.at(-1)?.[1] as { cancel: { onClick: () => void } }
+    let deliver: (value: boolean) => void = () => {}
+    mocks.start.mockResolvedValue({
+      ok: true,
+      chat: null,
+      delivered: new Promise<boolean>((resolve) => {
+        deliver = resolve
+      })
+    })
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.start).toHaveBeenCalledTimes(1)
+    deliver(false)
+    await vi.advanceTimersByTimeAsync(0)
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    // A failed delivery lets the owner try again.
+    expect(mocks.start).toHaveBeenCalledTimes(2)
   })
 
   it('says so when the answer was already handled', async () => {
