@@ -352,6 +352,32 @@ describe('ClickUp waiting replies', () => {
     expect(recorded).toEqual([])
   })
 
+  it('after a restart, an older comment a waiting took stays its own though its link names a newer one (Codex 03.12)', async () => {
+    const link = (id: string) => `https://app.clickup.com/t/86abc1234?comment=${id}`
+    const { deps: d, recorded } = deps(
+      [
+        // w1 took 905 and later 907; its record names only 907 now.
+        waiting('clickup:DEV-18114', {
+          id: 'w1',
+          personId: 'p-anna',
+          replyTs: ((ASKED_AT + 120_000) / 1000).toFixed(6),
+          replyLink: link('907')
+        }),
+        waiting('clickup:DEV-18114', { id: 'w2', personId: 'p-anna', createdAt: ASKED_AT + 1_000 })
+      ],
+      [
+        comment('905', ASKED_AT + 60_000, 'anna', 'первое'),
+        comment('907', ASKED_AT + 120_000, 'anna', 'второе')
+      ]
+    )
+    const listClaims = () => [
+      { waitingId: 'w1', link: link('905') },
+      { waitingId: 'w1', link: link('907') }
+    ]
+    expect(await pollHqClickUpWaitingReplies({ ...d, listClaims })).toBe(0)
+    expect(recorded).toEqual([])
+  })
+
   it('claims a comment only once a waiting really took it', async () => {
     const { deps: d, recorded } = deps(
       [

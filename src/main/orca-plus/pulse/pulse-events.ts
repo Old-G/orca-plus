@@ -52,3 +52,21 @@ export function pruneEvents(core: PulseCore, beforeAt: number): number {
     Number(core.db.prepare('DELETE FROM events WHERE at < ?').run(beforeAt).changes)
   )
 }
+
+/** Custom build (Codex 03.12): every answer link a waiting took since `sinceAt`, oldest first — a waiting's
+ *  record names only its newest answer, so an older comment it took is found here after a restart. */
+export function listWaitingReplyClaims(
+  core: PulseCore,
+  sinceAt: number
+): { waitingId: string; link: string }[] {
+  return core.db
+    .prepare(
+      "SELECT entity_id, json_extract(payload, '$.replyLink') AS link FROM events " +
+        "WHERE kind = 'waiting.replied' AND at > ? ORDER BY seq"
+    )
+    .all(sinceAt)
+    .flatMap((row) => {
+      const link = row.link
+      return typeof link === 'string' && link ? [{ waitingId: text(row, 'entity_id'), link }] : []
+    })
+}

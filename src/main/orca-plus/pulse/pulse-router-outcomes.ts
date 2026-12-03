@@ -111,8 +111,9 @@ export function reconcileRouterOutcomes(core: PulseCore, now: number): number {
         at,
         reason: expired ? 'expired-after-a-week' : 'mark-removed-or-message-gone'
       })
-    } else if (item.done_action === 'sent') {
-      // Why: «sent» with no choice logged is the settle of a thread sent by itself.
+    } else if (item.done_action === 'router-sent' || item.done_action === 'sent') {
+      // Why: «sent» with no choice logged is the settle of a thread sent by itself — `router-sent` since
+      // Codex 03.12, plain `sent` before it.
       logOutcome(core, row.key, { outcome: 'auto', at, chosen: row.target })
     } else {
       logOutcome(core, row.key, { outcome: 'skipped', at, reason: item.done_action ?? 'closed' })

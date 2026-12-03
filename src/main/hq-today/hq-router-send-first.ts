@@ -168,12 +168,15 @@ function notMineTurn(
   turns: readonly HqRouterFinishedTurn[],
   answers: (turn: HqRouterFinishedTurn) => boolean
 ): { reason: string; at: number } | null {
+  // Why (Codex 03.12): the window bounds only a refusal without a #ref — one naming the message counts
+  // however late it came, as `hqRouterSentState` reads it, so the card is passed on, not stuck.
   const mine = turns
     .filter(
       (turn) =>
         turn.chat === sent.chat &&
         turn.at > sent.at &&
-        turn.at - sent.at <= HQ_ROUTER_NOT_MINE_WINDOW_MS
+        (turn.at - sent.at <= HQ_ROUTER_NOT_MINE_WINDOW_MS ||
+          hqRouterNotMineRef(turn.text) !== null)
     )
     .sort((a, b) => a.at - b.at)
   for (const turn of mine) {
@@ -298,7 +301,17 @@ export async function followNotMine(
     if (sent) {
       // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read
       // it as its own and moved on. A turn answers the message its #ref names, else the one sent last.
-      const answer = notMineTurn(sent, turns, (turn) => answersMessage(turn, logged, deps))
+      // Why (Codex 03.12): a series follow-up the chat got with its own #ref is folded into this card; a
+      // refusal naming it refuses the card, else the head settles while that message went nowhere.
+      const keys = [logged, ...(card.more ?? []).map((ts) => logKey({ channel: card.channel, ts }))]
+      const refusedKeys = new Set<string>()
+      const answer = notMineTurn(sent, turns, (turn) => {
+        const matched = keys.filter((messageKey) => answersMessage(turn, messageKey, deps))
+        for (const messageKey of matched) {
+          refusedKeys.add(messageKey)
+        }
+        return matched.length > 0
+      })
       if (!answer) {
         if (sent.chat !== card.sent.chat) {
           changed.set(key, current)
@@ -306,6 +319,12 @@ export async function followNotMine(
         continue
       }
       deps.recordRefusal(logged, sent.chat, answer.at, answer.reason)
+      // Why (Codex 03.12 r1): a declined follow-up keeps no live send to the chat that refused it.
+      for (const messageKey of refusedKeys) {
+        if (messageKey !== logged) {
+          deps.recordRefusal(messageKey, sent.chat, answer.at, answer.reason)
+        }
+      }
     }
     // Why (02.12 review): no chat has it now — a refusal just recorded, or one a poll recorded before it
     // stopped short of passing the message on (the saved card still names that chat).
