@@ -33,6 +33,7 @@ import {
 import type { TuiAgent } from '../../shared/agent-launch/catalog/tui-agent'
 import { parseCliAgent, readCliAgentLaunch } from '../agents/agent-launch-request'
 import { createWorktreeWithAgent } from './worktree-create-agent-launch'
+import { worktreeCreateActivation } from '../../shared/agent-launch/agent-launch-presentation'
 import { printLineageSummary, printSetParentLine } from './worktree-lineage-summary'
 import { resolveCreateParentFields, resolveSetParentFields } from './worktree-parent-fields'
 import { runWorktreePs } from './worktree-ps'
@@ -150,7 +151,12 @@ export const WORKTREE_HANDLERS: Record<string, CommandHandler> = {
       }
     }
     const linearIssueLink = getOptionalLinearIssueLinkFlag(flags, 'linear-issue')
-    const activate = flags.get('activate') === true || flags.get('run-hooks') === true
+    // Custom build (T6): from an agent chat the new worktree opens in the background, setup kept.
+    const activation = worktreeCreateActivation({
+      activate: flags.get('activate') === true,
+      runHooks: flags.get('run-hooks') === true
+    })
+    const activate = activation.activate
     const name = getRequiredStringFlag(flags, 'name')
     const repoTarget: CliRepoTarget = cwdContext.repoId
       ? { repo: `id:${cwdContext.repoId}` }
@@ -174,11 +180,13 @@ export const WORKTREE_HANDLERS: Record<string, CommandHandler> = {
       ...linearIssueLink,
       ...(linkedItems ? { linkedItems } : {}),
       comment: getOptionalStringFlag(flags, 'comment'),
-      runHooks: flags.get('run-hooks') === true,
+      runHooks: activation.runHooks,
       activate,
       // CLI activation targets its runtime's desktop, never unrelated paired viewers.
       ...(activate ? { navigation: 'host' as const } : {}),
-      ...(setupDecision ? { setupDecision } : {}),
+      ...(setupDecision || activation.setupDecision
+        ? { setupDecision: setupDecision ?? activation.setupDecision }
+        : {}),
       ...(await resolveCreateParentFields(client, {
         explicitParent,
         inferredParent: envParentWorkspace,
