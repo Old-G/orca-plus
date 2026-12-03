@@ -116,6 +116,12 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
      *  once with a «check first» instruction; «не моё» passes it on, «Wrong chat» on the card undoes it.
      *  Default on; false = the card waits for «Send» as before. */
     hqRouterSendFirst?: boolean
+    /** Router v3 T1 (owner 03.12): the Slack emoji name (no colons) the owner's token puts on a message a
+     *  chat took by itself, as ✅ marks done work — DMs too. Unset = `robot_face`; an empty string = off. */
+    hqRouterTakenMark?: string
+    /** Router v3 T1: one person's marked messages in one thread or DM, each within this many minutes of the
+     *  last, are one request — one card, one chat. Unset = 10; 0 = off. */
+    hqRouterSeriesMinutes?: number
     /** Custom build (quiet-hours): no phone or Slack alerts but urgent ones; unset or null = off. */
     orcaPlusQuietHours?: OrcaPlusQuietHours | null
     /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`

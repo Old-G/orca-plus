@@ -17,6 +17,7 @@ import {
 } from '../../shared/hq-router-send-first'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqRouterLogKey as logKey } from './hq-intake-close-route'
+import type { HqRouterTaken } from './hq-router-taken'
 
 /** A chat's finished turn: who, when, and its last message. */
 export type HqRouterFinishedTurn = { chat: string; at: number; text: string | null }
@@ -56,6 +57,8 @@ export type HqRouterSendFirstDeps = {
   /** False for a chat not to be offered any more: closed, handed off, or a Lead that passed its plan on. */
   candidate: (chat: string) => boolean | Promise<boolean>
   now: () => number
+  /** Router v3 T1: the 🤖 on the message once a chat took it, off when it is back with the owner. */
+  taken?: HqRouterTaken
 }
 
 type Route = NonNullable<HqIntake['route']>
@@ -151,6 +154,7 @@ export async function sendFirstCard(
     by: 'router'
   })
   note?.(`sent first → ${route.target}`)
+  deps.taken?.(card, true)
   return { ...card, sent: { chat: route.target, title: route.targetTitle, at } }
 }
 
@@ -254,6 +258,7 @@ async function passOn(
     key,
     refused.length >= HQ_ROUTER_NOT_MINE_MAX ? 'not-mine-twice' : 'not-mine-no-next'
   )
+  deps.taken?.(card, false)
   return back
 }
 
