@@ -30,4 +30,12 @@ describe('sendHqRoutePromptTo', () => {
     mocks.start.mockResolvedValueOnce({ ok: false, message: 'no' })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
   })
+
+  it('counts a terminal chat as sent only once its prompt is delivered (Codex r3)', async () => {
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
+    expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: true, sessionId: null })
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
+    expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
+    expect(mocks.toast.error).toHaveBeenCalledTimes(1)
+  })
 })
