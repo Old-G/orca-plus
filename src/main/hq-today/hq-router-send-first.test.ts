@@ -247,6 +247,8 @@ describe('router v2 T5: the middle zone', () => {
     const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
     expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
     expect(moved?.sent?.chat).toBe('b')
+    // The declined follow-up's own send is refused too, so it is not «Already in work» there.
+    expect(routerSendsOf(c, followKey).map((send) => send.refusedAt !== null)).toEqual([true])
   })
 
   it('with no runner-up left the first «не моё» gives the card back', async () => {

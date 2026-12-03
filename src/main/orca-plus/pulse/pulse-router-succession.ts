@@ -109,11 +109,12 @@ function newestHandover(
   let newest: { next: string; at: number } | null = null
   for (const id of chain) {
     const handover = handoverOf(core, id)
-    if (handover && !chain.includes(handover.next) && (!newest || handover.at >= newest.at)) {
+    if (handover && (!newest || handover.at >= newest.at)) {
       newest = handover
     }
   }
-  return newest
+  // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.
+  return newest && !chain.includes(newest.next) ? newest : null
 }
 
 /** Router v3 T3: where a work lived (its project and worktree), for the project's live chat; null for neither. */

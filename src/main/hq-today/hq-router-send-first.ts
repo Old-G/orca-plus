@@ -304,9 +304,14 @@ export async function followNotMine(
       // Why (Codex 03.12): a series follow-up the chat got with its own #ref is folded into this card; a
       // refusal naming it refuses the card, else the head settles while that message went nowhere.
       const keys = [logged, ...(card.more ?? []).map((ts) => logKey({ channel: card.channel, ts }))]
-      const answer = notMineTurn(sent, turns, (turn) =>
-        keys.some((messageKey) => answersMessage(turn, messageKey, deps))
-      )
+      const refusedKeys = new Set<string>()
+      const answer = notMineTurn(sent, turns, (turn) => {
+        const matched = keys.filter((messageKey) => answersMessage(turn, messageKey, deps))
+        for (const messageKey of matched) {
+          refusedKeys.add(messageKey)
+        }
+        return matched.length > 0
+      })
       if (!answer) {
         if (sent.chat !== card.sent.chat) {
           changed.set(key, current)
@@ -314,6 +319,12 @@ export async function followNotMine(
         continue
       }
       deps.recordRefusal(logged, sent.chat, answer.at, answer.reason)
+      // Why (Codex 03.12 r1): a declined follow-up keeps no live send to the chat that refused it.
+      for (const messageKey of refusedKeys) {
+        if (messageKey !== logged) {
+          deps.recordRefusal(messageKey, sent.chat, answer.at, answer.reason)
+        }
+      }
     }
     // Why (02.12 review): no chat has it now — a refusal just recorded, or one a poll recorded before it
     // stopped short of passing the message on (the saved card still names that chat).
