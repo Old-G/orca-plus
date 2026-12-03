@@ -1,6 +1,6 @@
 // Custom build (hq-board-fold, owner 02.12): the Board's column is a stack of folding blocks, as in an
-// editor's side bar — Activity on top, then what waits for the owner (Approve, Your move, Notes), then the
-// feed. No grip: a block folds to its title line and the open ones share the height. Approve is ONE block
+// editor's side bar — Approve on top (always there, «Nothing to approve» when empty: approve-first, owner
+// 03.12), then Activity, what else waits for the owner (Your move, Notes) and the feed. No grip: a block folds to its title line and the open ones share the height. Approve is ONE block
 // for every kind of card (outgoing messages, command permissions, merges…): open by default, folded only by
 // the owner's click (kept between restarts), never by a new card (approve-section, owner 02.12).
 import { useEffect, useRef, useState } from 'react'
@@ -67,6 +67,7 @@ export function HqPlusFold({
       className="hqb-fold"
       data-fold={id}
       data-open={open ? 'true' : 'false'}
+      data-empty={count === 0 ? 'true' : undefined}
       aria-label={title}
     >
       <button
@@ -113,7 +114,16 @@ function DockList({
     const element = scroller.current
     return element && newKeys ? observeHqPlusNewRows(element, markSeen) : undefined
   }, [newKeys, markSeen, feed])
-  return <HqPlusInbox ref={scroller} feed={feed} filter="all" part={part} emptyText="" ctx={ctx} />
+  return (
+    <HqPlusInbox
+      ref={scroller}
+      feed={feed}
+      filter="all"
+      part={part}
+      emptyText={part === 'approve' ? 'Nothing to approve' : ''}
+      ctx={ctx}
+    />
+  )
 }
 
 /** `dockFeed` must be built with the «All» filter: the waiting blocks do not follow the chip above. */
@@ -132,14 +142,12 @@ export function HqPlusBoardColumn({
   const nothingWaits = counts.approve + counts.asks + counts.notes === 0
   return (
     <div className="hqb-col">
+      <HqPlusFold id="approve" title="Approve" count={counts.approve} keepMounted>
+        <DockList feed={dockFeed} part="approve" ctx={ctx} />
+      </HqPlusFold>
       <HqPlusFold id="activity" title="Activity">
         {activity}
       </HqPlusFold>
-      {counts.approve > 0 ? (
-        <HqPlusFold id="approve" title="Approve" count={counts.approve} keepMounted>
-          <DockList feed={dockFeed} part="approve" ctx={ctx} />
-        </HqPlusFold>
-      ) : null}
       {counts.asks > 0 ? (
         <HqPlusFold id="asks" title="Your move" count={counts.asks}>
           <DockList feed={dockFeed} part="asks" ctx={ctx} />
