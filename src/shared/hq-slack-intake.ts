@@ -8,9 +8,13 @@ import { readHqRoute } from './hq-router-model'
 import {
   readHqIntakeRefusals,
   readHqIntakeSent,
+  readHqIntakeTaken,
   type HqIntakeRefusal,
-  type HqIntakeSent
+  type HqIntakeSent,
+  type HqIntakeTaken
 } from './hq-router-send-first'
+
+export type { HqIntakeTaken }
 
 export const HQ_INTAKE_KIND = 'hq-intake'
 /** `:space_invader:` — built into Slack and rare at work, so it never fires by accident. */
@@ -76,6 +80,8 @@ export type HqIntake = {
   notMine?: HqIntakeRefusal[]
   /** Router v3 T4: no live chat — «new chat in the project» or the HQ dispatcher, the router's pick first. */
   noChat?: HqRouterNoChat
+  /** Router v3 T2: a chat already has it — the card is «Already in work», it routes and sends nothing. */
+  taken?: HqIntakeTaken
   /** Custom build (hq-router): a Slack link, text or Notes line the owner put to the router, not a 👾 mark. */
   pasted?: boolean
   /** Orca+'s guess at the project, and what is being sent, in one line. */
@@ -240,6 +246,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
   const route = readHqRoute(Reflect.get(raw, 'route'))
   const sent = readHqIntakeSent(Reflect.get(raw, 'sent'))
   const notMine = readHqIntakeRefusals(Reflect.get(raw, 'notMine'))
+  const taken = readHqIntakeTaken(Reflect.get(raw, 'taken'))
   return {
     channel,
     ts,
@@ -266,6 +273,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...(sent ? { sent } : {}),
     ...(notMine.length > 0 ? { notMine } : {}),
     ...readHqRouterNoChat(Reflect.get(raw, 'noChat')),
+    ...(taken ? { taken } : {}),
     repoId: text(raw, 'repoId'),
     project: text(raw, 'project'),
     summary: text(raw, 'summary') ?? ''
