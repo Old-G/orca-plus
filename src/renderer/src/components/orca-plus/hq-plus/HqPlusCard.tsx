@@ -84,6 +84,7 @@ const DONE_ACTION: Record<string, [string, string]> = {
   gone: ['auto.hqPlus.done.gone', 'closed'],
   done: ['auto.hqPlus.done.done', 'done'],
   sent: ['auto.hqPlus.done.sent', 'sent to the chat'],
+  'router-sent': ['auto.hqPlus.done.routerSent', 'the chat took it'],
   skipped: ['auto.hqPlus.done.skipped', 'skipped']
 }
 
