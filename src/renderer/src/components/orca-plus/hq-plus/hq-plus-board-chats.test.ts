@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest'
+import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
+import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
+import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
+
+const chat = (
+  sessionId: string,
+  group: HqChatItem['group'],
+  at: number,
+  project = 'acme'
+): HqChatItem => {
+  const tab: Tab = {
+    id: structuredAgentSessionTabId(sessionId),
+    entityId: sessionId,
+    groupId: 'group-1',
+    worktreeId: `wt-${project}`,
+    contentType: 'agent-session',
+    agentSessionAgent: 'claude',
+    label: sessionId,
+    customLabel: null,
+    color: null,
+    sortOrder: 0,
+    createdAt: at
+  }
+  return {
+    kind: 'chat',
+    tab,
+    key: sessionId,
+    group,
+    displayState: 'idle',
+    agentType: 'claude',
+    card: null,
+    repoId: `repo-${project}`,
+    worktreeId: `wt-${project}`,
+    projectName: project,
+    worktreeName: 'main',
+    hostKind: 'local',
+    sortAt: at,
+    placedAt: at
+  }
+}
+
+const links = (
+  spawned: [child: string, parent: string, at?: number, via?: 'launch' | 'send'][],
+  continues: [next: string, from: string][] = []
+): HqChatLinksResult => ({
+  links: spawned.map(([sessionId, parentSessionId, at = 1, via = 'launch']) => ({
+    sessionId,
+    parentSessionId,
+    via,
+    at
+  })),
+  continues: continues.map(([sessionId, fromSessionId]) => ({ sessionId, fromSessionId }))
+})
+
+const keys = (items: readonly HqChatItem[]) => items.map((item) => item.key).sort()
+// HQ has no room; Acme's repos are in room acme; the owner's own repo in personal.
+const roomOfRepo = new Map([
+  ['repo-acme-tasks', 'acme'],
+  ['repo-acme-pm', 'acme'],
+  ['repo-own', 'personal']
+])
+
+describe('hqPlusBoardChats (lead board in any room)', () => {
+  const lead = chat('lead', 'done', 1, 'hq')
+  const w1 = chat('w1', 'done', 2, 'acme-tasks')
+  const w1b = chat('w1b', 'done', 3, 'acme-pm')
+  const other = chat('other', 'done', 4, 'acme-pm')
+  const mine = chat('mine', 'done', 5, 'own')
+  const items = [lead, w1, w1b, other, mine]
+  const chain = links([['w1', 'lead']], [['w1b', 'w1']])
+
+  it('lead in HQ with no room, worker in Acme, Personal open: the board shows the workers', () => {
+    expect(keys(hqPlusBoardChats({ items, room: 'personal', roomOfRepo, links: chain }))).toEqual([
+      'lead',
+      'mine',
+      'w1',
+      'w1b'
+    ])
+  })
+
+  it('a chat of another room under no chat of this room stays out; no links — the room only', () => {
+    expect(keys(hqPlusBoardChats({ items, room: 'personal', roomOfRepo, links: null }))).toEqual([
+      'lead',
+      'mine'
+    ])
+  })
+
+  it('all rooms and the workers own room are unchanged', () => {
+    expect(keys(hqPlusBoardChats({ items, room: null, roomOfRepo, links: chain }))).toHaveLength(5)
+    expect(keys(hqPlusBoardChats({ items, room: 'acme', roomOfRepo, links: chain }))).toEqual([
+      'lead',
+      'other',
+      'w1',
+      'w1b'
+    ])
+  })
+
+  it('after the Lead hands off and its old chat closes, its workers stay on the board', () => {
+    const lead2 = chat('lead2', 'done', 6, 'hq')
+    const handoff = links([['w1', 'lead']], [['lead2', 'lead']])
+    expect(
+      keys(
+        hqPlusBoardChats({ items: [lead2, w1, mine], room: 'personal', roomOfRepo, links: handoff })
+      )
+    ).toEqual(['lead2', 'mine', 'w1'])
+  })
+
+  it('a worker whose parent link sits on its continuation stays on the board', () => {
+    const relinked = links([['w1b', 'lead']], [['w1b', 'w1']])
+    expect(
+      keys(
+        hqPlusBoardChats({
+          items: [lead, w1b, mine],
+          room: 'personal',
+          roomOfRepo,
+          links: relinked
+        })
+      )
+    ).toEqual(['lead', 'mine', 'w1b'])
+  })
+
+  it('a Lead handed off to a chat of another room, its first chat still open: workers stay', () => {
+    const lead2 = chat('lead2', 'done', 6, 'acme-pm')
+    const handoff = links([['w1', 'lead']], [['lead2', 'lead']])
+    expect(
+      keys(
+        hqPlusBoardChats({
+          items: [lead, lead2, w1, mine],
+          room: 'personal',
+          roomOfRepo,
+          links: handoff
+        })
+      )
+    ).toEqual(['lead', 'lead2', 'mine', 'w1'])
+  })
+})
+
+describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
+  const sessions = [
+    { sessionId: 'own', workspace: 'personal' },
+    { sessionId: 'w1', workspace: 'acme' },
+    { sessionId: 'w2', workspace: 'acme' },
+    { sessionId: 'stray', workspace: 'acme' }
+  ]
+  const chain = links([
+    ['w1', 'lead'],
+    ['w2', 'w1']
+  ])
+
+  it('keeps the room and closed chats under a chat on the board, through closed ones', () => {
+    const ids = hqPlusBoardSessions({
+      sessions,
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: chain
+    }).map((session) => session.sessionId)
+    expect(ids).toEqual(['own', 'w1', 'w2'])
+  })
+
+  it('all rooms keep every session', () => {
+    expect(
+      hqPlusBoardSessions({ sessions, room: null, boardSessionIds: new Set(), links: chain })
+    ).toHaveLength(4)
+  })
+})
