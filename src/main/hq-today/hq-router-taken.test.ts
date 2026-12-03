@@ -381,6 +381,13 @@ describe('router v3 T1: review fixes', () => {
     ).toBeNull()
   })
 
+  it('an owner note with a standalone triple-quote line still finds the sent card (Codex 03.12)', async () => {
+    const c = core()
+    const sentCard = await sendFirstCard(card(), wired(c).deps)
+    const prompt = hqIntakePrompt(sentCard, { projectName: null, note: 'see:\n"""\nquoted' })
+    expect(hqIntakeAlreadyWith(prompt, 'a', [sentCard], (k) => routerSendsOf(c, k))).toBe(sentCard)
+  })
+
   it('a series follow-up to a card sent by itself in the same poll is sent too; a fold into an open card replaces it', async () => {
     const { taken, calls } = marks()
     const first = dm('1796000000.000100', NOW - 3 * MIN)

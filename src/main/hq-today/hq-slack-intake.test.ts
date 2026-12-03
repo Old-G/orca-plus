@@ -3,7 +3,13 @@ import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
 import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { PulseBellInput } from '../../shared/pulse-bell'
-import { hqIntakeOwnerHandled, pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
+import {
+  HQ_INTAKE_SETTLED_ACTION,
+  hqIntakeOwnerHandled,
+  hqIntakeRouterClosed,
+  pollHqSlackIntake,
+  type HqSlackIntakeDeps
+} from './hq-slack-intake'
 import { hqIntakeOfConversation } from './hq-ledger-cards'
 import {
   guessHqIntake,
@@ -222,6 +228,15 @@ describe('pollHqSlackIntake', () => {
         { dedupeKey: 'd', doneAt: null, doneAction: null }
       ])
     ).toEqual(new Set(['b', 'c']))
+  })
+
+  it('the owner’s Send is not a router settlement; the router’s own close is (Codex 03.12)', () => {
+    const items = [
+      { dedupeKey: 'owner', doneAt: 1, doneAction: 'sent' },
+      { dedupeKey: 'router', doneAt: 1, doneAction: HQ_INTAKE_SETTLED_ACTION }
+    ]
+    expect(hqIntakeRouterClosed(items)).toEqual(new Set(['router']))
+    expect(hqIntakeOwnerHandled(items)).toEqual(new Set(['owner', 'router']))
   })
 
   it('T1c: a failing route is noted, and the mark still gets its card', async () => {
