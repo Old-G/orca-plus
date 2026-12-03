@@ -148,7 +148,8 @@ function sourceSection(lines: readonly string[]): readonly string[] {
   const open = quotes.length >= 2 ? quotes.at(-2) : quotes.at(-1)
   const head = lines.slice(0, open ?? lines.length)
   const from = head.findLastIndex((line) => line.startsWith('From: '))
-  return from === -1 ? head : head.slice(from)
+  // Why (Codex 03.12 r3): a prompt with no «From:» (a waiting reply) is no card's; its note is not a source.
+  return from === -1 ? [] : head.slice(from)
 }
 
 /**
