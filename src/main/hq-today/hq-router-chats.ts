@@ -39,7 +39,8 @@ export function hqRouterChats(
       session.closedAt === null &&
       session.state !== 'closed' &&
       // Why: a chat that handed off sends its messages on; its successor is the one to offer.
-      runtime.pulseLiveSessionOf(session.sessionId) === session.sessionId &&
+      // Router v3 T3: nor a Lead whose plan or team went to another Lead.
+      router.liveChat(session.sessionId) === session.sessionId &&
       // Why (02.12): a Lead whose plan names another Lead now answers every message «не моё».
       !(planLeads && hqPlanLeadPassedOn(planLeads, session))
   )

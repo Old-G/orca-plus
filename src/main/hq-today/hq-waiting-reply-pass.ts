@@ -50,16 +50,15 @@ export async function passHqWaitingReply(
   passing.add(waitingId)
   try {
     // Custom build (hq-request-ledger): the chat that asked may have handed its work on — the
-    // answer goes to the chat that continues it, and back to the asker only if that one is closed.
+    // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
     const live = deps.liveChat?.(waiting.agentSessionId) ?? waiting.agentSessionId
     const cold = await deps
       .coldHandoff?.({ sessionId: live, work: prompt(waiting), from: null })
       .catch(() => null)
+    // Router v3 T3 (03.12): never back to the asker once it handed its work on — it only passed the
+    // answer on again (two hops); a successor that cannot take it is the caller's (its Lead, the project).
     const delivered =
-      Boolean(cold) ||
-      (live !== waiting.agentSessionId &&
-        (await deps.deliver({ ...waiting, agentSessionId: live }, prompt(waiting)))) ||
-      (await deps.deliver(waiting, prompt(waiting)))
+      Boolean(cold) || (await deps.deliver({ ...waiting, agentSessionId: live }, prompt(waiting)))
     if (!delivered) {
       return { ok: false, reason: 'chat-closed', liveSessionId: live, prompt: prompt(waiting) }
     }
