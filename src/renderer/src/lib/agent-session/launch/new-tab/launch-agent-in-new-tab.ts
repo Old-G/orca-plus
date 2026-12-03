@@ -122,6 +122,7 @@ function openAgentInNewTab(
       ...(args.focusIntent ? { focusIntent: args.focusIntent } : {}),
       ...(groupId ? { groupId } : {}),
       ...(beforeSurfaceOpen ? { beforeSurfaceOpen } : {}),
+      ...(activate === false ? { activate } : {}),
       ...(args.onStructuredHostDeclined ? { onHostDeclined: args.onStructuredHostDeclined } : {}),
       ...claudeSubscription.structuredArgs(agent, args.claudeSubscriptionId),
       // The host's "no" opens this same launch as a terminal, with the caller's arguments.
