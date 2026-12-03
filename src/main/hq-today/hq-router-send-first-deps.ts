@@ -11,6 +11,7 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import type { HqRouterSendFirstDeps } from './hq-router-send-first'
+import { HQ_ROUTER_IDLE_GRACE_MS } from './hq-router-card-state'
 
 /** Router not-mine loop (02.12): whether the router may still send this chat a message by itself. */
 export async function hqRouterChatTakesSends(
@@ -72,6 +73,16 @@ function hqRouterSendFirstDeps(
       runtime.pulseRouter().recordRefusal(key, chat, at, reason),
     lastSendTo: (chat, at) => runtime.pulseRouter().lastSendTo(chat, at),
     candidate: (chat) => hqRouterChatTakesSends(runtime, hqPath(), chat),
+    // Why (Codex 03.12): a queued turn may start before the state says so; fresh activity is busy too.
+    busy: (chat) => {
+      const session = runtime.pulseGetSession(chat)
+      return (
+        !!session &&
+        (session.state === 'working' ||
+          session.state === 'queued' ||
+          Date.now() - session.lastActivityAt < HQ_ROUTER_IDLE_GRACE_MS)
+      )
+    },
     now: Date.now
   }
 }
