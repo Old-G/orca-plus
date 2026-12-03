@@ -68,6 +68,17 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
                 toast.error(started.message)
                 return
               }
+              // Why (Codex 03.12): the tab can appear before the prompt is accepted; the answer's
+              // card is closed only once the new chat confirms it took the answer.
+              if ((await started.delivered) !== true) {
+                toast.error(
+                  translate(
+                    'auto.hqWaitingReply.newChatNotTaken',
+                    'The new chat did not take the answer — open it and send again'
+                  )
+                )
+                return
+              }
               // Why: the new chat has the answer; the card is handled, as after a pass.
               await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs, true)
               toast.success(

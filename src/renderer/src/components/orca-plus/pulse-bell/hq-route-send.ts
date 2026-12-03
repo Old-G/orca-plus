@@ -74,8 +74,9 @@ export async function sendHqRoutePromptTo(
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name, {
       show: false
     })
-    // Why (Codex r3): a terminal chat has no session id — only the delivery says it took the prompt.
-    const taken = started.ok && (started.chat !== null || (await started.delivered) !== false)
+    // Why (Codex 03.12): a new chat's tab appears before its first prompt is accepted — only a
+    // positive delivery says it took the prompt; otherwise the card stays for a retry.
+    const taken = started.ok && (await started.delivered) === true
     if (!taken) {
       toast.error(
         started.ok

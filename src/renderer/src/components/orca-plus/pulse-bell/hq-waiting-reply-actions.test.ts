@@ -89,10 +89,19 @@ describe('passHqWaitingReply', () => {
       cancel: { label: string; onClick: () => void }
     }
     expect([options.action.label, options.cancel.label]).toEqual(['Reopen', 'New chat'])
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null })
+    // Codex fix 03.12: a started chat whose prompt was not delivered keeps the answer's card.
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
+    options.cancel.onClick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.skip).not.toHaveBeenCalled()
+    expect(mocks.error).toHaveBeenCalledWith(
+      'The new chat did not take the answer — open it and send again'
+    )
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledWith('wt2', 'Анна answered: Sun–Thu', 'Анна: answer')
+    expect(mocks.skip).toHaveBeenCalledTimes(1)
     // Router v3 T2b: the new chat has the answer — delivered, not skipped.
     expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true)
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'chat-closed' })

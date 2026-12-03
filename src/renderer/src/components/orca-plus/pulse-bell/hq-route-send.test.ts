@@ -19,13 +19,17 @@ describe('sendHqRoutePromptTo', () => {
   })
 
   it('returns the new chat session id so the log names the real chat, not «new»', async () => {
-    mocks.start.mockResolvedValue({ ok: true, chat: { sessionId: 'sess-123' } })
+    mocks.start.mockResolvedValue({
+      ok: true,
+      chat: { sessionId: 'sess-123' },
+      delivered: Promise.resolve(true)
+    })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: true, sessionId: 'sess-123' })
     expect(await sendHqRoutePrompt(target, 'hi')).toBe(true)
   })
 
   it('has no session id when the new chat pane was not found, and none when the launch failed', async () => {
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null })
+    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: true, sessionId: null })
     mocks.start.mockResolvedValueOnce({ ok: false, message: 'no' })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
@@ -37,5 +41,15 @@ describe('sendHqRoutePromptTo', () => {
     mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
     expect(mocks.toast.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the card when the new chat tab is there but its prompt was not delivered (Codex fix 03.12)', async () => {
+    const chat = { sessionId: 'sess-9', tabId: 't9' }
+    mocks.start.mockResolvedValueOnce({ ok: true, chat, delivered: Promise.resolve(false) })
+    expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
+    mocks.start.mockResolvedValueOnce({ ok: true, chat, delivered: null })
+    expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
+    expect(mocks.toast.success).not.toHaveBeenCalled()
+    expect(mocks.toast.error).toHaveBeenCalledTimes(2)
   })
 })
