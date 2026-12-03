@@ -27,24 +27,77 @@ export function hqPlusBoardChats(input: {
     return inRoom
   }
   // Why (Codex 03.12): the same tree the board draws decides who is under whom — handoff lines, a
-  // closed parent passing its children up — so inclusion and rendering agree.
+  // closed parent passing its children up — so inclusion and rendering agree. A line (its head and the
+  // older chats after it) is on the board when any of its chats is in the room or it hangs under one.
   const keep = new Set(inRoom.map((item) => item.key))
+  const rows = hqPlusChatTree(items, links)
   const marked: boolean[] = []
-  for (const row of hqPlusChatTree(items, links)) {
-    if (row.earlier) {
-      // Why: an older chat of a line goes with the chat heading it.
-      if (marked[row.depth]) {
-        keep.add(row.item.key)
-      }
+  for (let at = 0; at < rows.length; at += 1) {
+    const head = rows[at]
+    if (head.earlier) {
       continue
     }
-    marked.length = row.depth
+    let end = at + 1
+    while (end < rows.length && rows[end].earlier) {
+      end += 1
+    }
+    const line = rows.slice(at, end)
+    marked.length = head.depth
     const mark =
-      hqPlusInRoom(row.item, room, roomOfRepo) || (row.depth > 0 && marked[row.depth - 1] === true)
+      (head.depth > 0 && marked[head.depth - 1] === true) ||
+      line.some((row) => hqPlusInRoom(row.item, room, roomOfRepo))
     marked.push(mark)
     if (mark) {
-      keep.add(row.item.key)
+      for (const row of line) {
+        keep.add(row.item.key)
+      }
     }
   }
   return items.filter((item) => keep.has(item.key))
+}
+
+const MAX_HOPS = 64
+
+/**
+ * The board's sessions for «Closed · active today»: the room's, and closed chats linked under a chat on
+ * the board — so a Lead's worker from another room closed from its card stays reopenable there.
+ */
+export function hqPlusBoardSessions<
+  S extends { sessionId: string; workspace: string | null }
+>(input: {
+  sessions: readonly S[]
+  room: string | null
+  boardSessionIds: ReadonlySet<string>
+  links: HqChatLinksResult | null
+}): S[] {
+  const { sessions, room, boardSessionIds, links } = input
+  if (!room) {
+    return [...sessions]
+  }
+  const previous = new Map(
+    (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
+  )
+  const parent = new Map<string, string>()
+  for (const link of [...(links?.links ?? [])].sort((a, b) => a.at - b.at)) {
+    if (!parent.has(link.sessionId) && link.sessionId !== link.parentSessionId) {
+      parent.set(link.sessionId, link.parentSessionId)
+    }
+  }
+  const underBoard = (sessionId: string): boolean => {
+    const seen = new Set([sessionId])
+    let current = sessionId
+    for (let hop = 0; hop < MAX_HOPS; hop += 1) {
+      const up = parent.get(current) ?? previous.get(current)
+      if (!up || seen.has(up)) {
+        return false
+      }
+      if (boardSessionIds.has(up)) {
+        return true
+      }
+      seen.add(up)
+      current = up
+    }
+    return false
+  }
+  return sessions.filter((session) => session.workspace === room || underBoard(session.sessionId))
 }

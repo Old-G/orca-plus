@@ -154,7 +154,7 @@ import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import { HqPlusMetro } from './HqPlusMetro'
 import { hqPlusLooseRows, hqPlusWorkView } from './hq-plus-work-view'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
-import { hqPlusBoardChats } from './hq-plus-board-chats'
+import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
@@ -1658,9 +1658,14 @@ export function HqPlusScreen(): React.JSX.Element {
     const view = hqPlusWorkView({
       tree: hqPlusChatTree(boardChats, data.chatLinks),
       links: data.chatLinks,
-      sessions: (data.sessions?.sessions ?? []).filter(
-        (session) => !room || session.workspace === room
-      ),
+      sessions: hqPlusBoardSessions({
+        sessions: data.sessions?.sessions ?? [],
+        room,
+        boardSessionIds: new Set(
+          boardChats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
+        ),
+        links: data.chatLinks
+      }),
       since: dayStart,
       chats: boardChats,
       order: runOrder.current

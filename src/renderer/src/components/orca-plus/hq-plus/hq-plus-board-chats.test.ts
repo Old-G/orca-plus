@@ -3,7 +3,7 @@ import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { HqChatItem } from '../hq/hq-chat-list'
-import { hqPlusBoardChats } from './hq-plus-board-chats'
+import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 
 const chat = (
   sessionId: string,
@@ -120,5 +120,49 @@ describe('hqPlusBoardChats (lead board in any room)', () => {
         })
       )
     ).toEqual(['lead', 'mine', 'w1b'])
+  })
+
+  it('a Lead handed off to a chat of another room, its first chat still open: workers stay', () => {
+    const lead2 = chat('lead2', 'done', 6, 'acme-pm')
+    const handoff = links([['w1', 'lead']], [['lead2', 'lead']])
+    expect(
+      keys(
+        hqPlusBoardChats({
+          items: [lead, lead2, w1, mine],
+          room: 'personal',
+          roomOfRepo,
+          links: handoff
+        })
+      )
+    ).toEqual(['lead', 'lead2', 'mine', 'w1'])
+  })
+})
+
+describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
+  const sessions = [
+    { sessionId: 'own', workspace: 'personal' },
+    { sessionId: 'w1', workspace: 'acme' },
+    { sessionId: 'w2', workspace: 'acme' },
+    { sessionId: 'stray', workspace: 'acme' }
+  ]
+  const chain = links([
+    ['w1', 'lead'],
+    ['w2', 'w1']
+  ])
+
+  it('keeps the room and closed chats under a chat on the board, through closed ones', () => {
+    const ids = hqPlusBoardSessions({
+      sessions,
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: chain
+    }).map((session) => session.sessionId)
+    expect(ids).toEqual(['own', 'w1', 'w2'])
+  })
+
+  it('all rooms keep every session', () => {
+    expect(
+      hqPlusBoardSessions({ sessions, room: null, boardSessionIds: new Set(), links: chain })
+    ).toHaveLength(4)
   })
 })
