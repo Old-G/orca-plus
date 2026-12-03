@@ -88,7 +88,7 @@ export async function sendHqRoutePromptTo(
       toast.error(
         translate(
           'auto.hqRoute.newChatNotTaken',
-          'The new chat did not confirm it took the prompt — open it and send again'
+          'The new chat has not confirmed it took the prompt — check it before sending again'
         ),
         shown
           ? {

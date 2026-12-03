@@ -135,6 +135,9 @@ describe('passHqWaitingReply', () => {
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledTimes(1)
+    // Pass is held too while the new chat may still take the answer.
+    expect(await passHqWaitingReply(ref)).toBe(false)
+    expect(mocks.pass).toHaveBeenCalledTimes(1)
     deliver(false)
     await vi.advanceTimersByTimeAsync(0)
     options.cancel.onClick()

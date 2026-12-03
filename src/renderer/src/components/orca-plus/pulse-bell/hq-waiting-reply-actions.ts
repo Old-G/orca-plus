@@ -87,7 +87,7 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
                 toast.error(
                   translate(
                     'auto.hqWaitingReply.newChatNotTaken',
-                    'The new chat did not take the answer — open it and send again'
+                    'The new chat has not confirmed it took the answer — check it before sending again'
                   )
                 )
                 return
@@ -128,6 +128,10 @@ function reportPassed(ref: HqWaitingReplyRef, result: HqWaitingReplyPassResult):
 
 /** True once the chat took the answer. */
 export async function passHqWaitingReply(ref: HqWaitingReplyRef): Promise<boolean> {
+  // Why (Codex 03.12 r2): a new chat may still take this answer; Pass or Reopen now would send it twice.
+  if (newChatsInFlight.has(replyKey(ref))) {
+    return false
+  }
   const first = await window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
   if (!first.ok && first.reason === 'chat-closed' && first.liveSessionId && first.prompt) {
     offerClosedChat(ref, first.liveSessionId, first.prompt)
