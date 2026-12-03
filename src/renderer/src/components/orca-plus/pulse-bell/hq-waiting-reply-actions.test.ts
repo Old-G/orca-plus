@@ -93,7 +93,8 @@ describe('passHqWaitingReply', () => {
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledWith('wt2', 'Анна answered: Sun–Thu', 'Анна: answer')
-    expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1')
+    // Router v3 T2b: the new chat has the answer — delivered, not skipped.
+    expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true)
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'chat-closed' })
     mocks.pass.mockResolvedValueOnce({ ok: true })
     options.action.onClick()
