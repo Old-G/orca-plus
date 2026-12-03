@@ -6,7 +6,10 @@ import { hqIntakeHasNoSlackMessage } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+import {
+  CLAUDE_BACKGROUND_READING_MAX_AGE_MS,
+  claudeBackgroundAllows
+} from '../claude-limit-guard/claude-background-gate'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
 
@@ -29,8 +32,17 @@ export function hqRouterNoChatDeps(
       if (!claudeBackgroundAllows('hq-router-no-chat')) {
         return null
       }
+      const reading = rateLimits.usageReading('claude')
+      // Why: an old or failed reading says nothing about the limit now.
+      if (
+        !reading ||
+        reading.status !== 'ok' ||
+        Date.now() - reading.updatedAt > CLAUDE_BACKGROUND_READING_MAX_AGE_MS
+      ) {
+        return null
+      }
       return claudeActiveFreePercent(
-        rateLimits.usageReading('claude'),
+        reading,
         settings.activeClaudeManagedAccountIdsByRuntime?.host ??
           settings.activeClaudeManagedAccountId ??
           null
@@ -63,6 +75,7 @@ export function hqRouterNoChatDeps(
     },
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),
+    markAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key, true),
     rewriteOutcome: (key, input) => runtime.pulseRouter().rewriteAutoOutcome(key, input),
     now: Date.now
   }

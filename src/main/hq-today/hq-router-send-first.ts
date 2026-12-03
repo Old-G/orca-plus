@@ -250,7 +250,7 @@ async function passOn(
     return null
   }
   const at = deps.now()
-  if (next && (await deps.deliver(next.sessionId, card).catch(() => false))) {
+  if (next && (await deps.deliver(next.sessionId, back).catch(() => false))) {
     deps.recordSend(key, next.sessionId, at)
     deps.rewriteOutcome(key, { chosen: next.sessionId, at, reason: 'not-mine', by: 'router' })
     return { ...back, sent: { chat: next.sessionId, title: next.title, at } }

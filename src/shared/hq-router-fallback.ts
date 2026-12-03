@@ -73,7 +73,10 @@ export function hqRouterTrailLines(intake: Pick<HqIntake, 'route' | 'sent' | 'no
     ...(intake.sent ? [`«${line(intake.sent.title ?? intake.sent.chat)}» (sent before)`] : [])
   ]
   return [
-    ...(route?.why ? [`Why here: ${line(route.why)}`] : []),
+    // Why: after a «не моё» the route's reason is the first pick's, not this chat's.
+    ...(route?.why
+      ? [`Why here: ${intake.notMine?.length ? 'runner-up after «не моё»' : line(route.why)}`]
+      : []),
     ...(passed.length > 0 ? [`Went through: ${passed.join(' → ')}`] : [])
   ].map((entry) => `Trail · ${entry}`)
 }
@@ -85,6 +88,7 @@ export function hqRouterDispatcherPrompt(forward: string): string {
     'Orca+ found no live chat for this message and no single project, so it opened you as the HQ dispatcher.',
     'Find the project and the chat that should carry it (`orca hq sessions --json`, the HQ wiki) and hand it there with `orca chat send`;',
     'no chat fits → start one with `orca agent launch` in that project; several projects → take it on as the Lead.',
+    'If Orca+ later tells you to ignore or cancel this message, pass that on to the chat you handed it to and stop that chat.',
     'Say in one line where it went.'
   ].join('\n')
 }

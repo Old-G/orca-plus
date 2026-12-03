@@ -2,6 +2,7 @@
 // clear) and «HQ dispatcher» (an HQ chat that finds the place itself), the router's pick first.
 import {
   hqRouterDispatcherPrompt,
+  hqRouterNoChatChoice,
   type HqRouterNoChat
 } from '../../../../../shared/hq-router-fallback'
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
@@ -42,7 +43,18 @@ export function HqPlusRouterNoTarget({
   /** The forward for a chat of this project (null = HQ). */
   prompt: (intake: HqIntake, projectName: string | null) => Promise<string>
 }): React.JSX.Element {
-  const noChat = card.intake.noChat ?? null
+  const repos = useAppStore((state) => state.repos)
+  const hqPath = useAppStore((state) => state.settings?.hqPath)
+  const route = card.intake.route
+  // Why: a pasted card never passes the poll's no-chat step; its «new» route gets the same pick here (manual only).
+  const noChat =
+    card.intake.noChat ??
+    (route?.target === 'new' && route.how !== 'new-mark'
+      ? hqRouterNoChatChoice(
+          [{ repoId: card.intake.repoId, project: card.intake.project }],
+          repos.find((repo) => !!hqPath && repo.path === hqPath)?.id ?? null
+        )
+      : null)
   const start = async (pick: HqRouterNoChat['pick']): Promise<void> => {
     const project = noChat?.project ?? null
     const where =
@@ -57,15 +69,22 @@ export function HqPlusRouterNoTarget({
       { kind: 'new', ...where },
       pick === 'hq' ? hqRouterDispatcherPrompt(forward) : forward
     )
-    if (sent.sent) {
-      // Why with the chat: the owner's choice binds the thread and goes into the router's log.
-      await window.api.pulseBell.closeIntake(
-        card.item.id,
-        'sent',
-        `Sent to «${where.name}»`,
-        sent.sessionId
+    if (!sent.sent) {
+      return
+    }
+    // Why: a terminal opened with no confirmed session is not a chat that took it — the card stays.
+    if (!sent.sessionId) {
+      throw new Error(
+        translate('auto.hqPlus.router.noSession', 'The chat did not confirm it took the message')
       )
     }
+    // Why with the chat: the owner's choice binds the thread and goes into the router's log.
+    await window.api.pulseBell.closeIntake(
+      card.item.id,
+      'sent',
+      `Sent to «${where.name}»`,
+      sent.sessionId
+    )
   }
   const options = noChat
     ? [

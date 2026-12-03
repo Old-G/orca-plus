@@ -51,12 +51,15 @@ const card = (extra: Partial<HqIntake> = {}): HqIntake => ({
 function deps(over: Partial<HqRouterNoChatDeps> = {}): HqRouterNoChatDeps & {
   started: { repoId: string | null; prompt: string }[]
   sent: [string, string][]
+  marked: string[]
 } {
   const started: { repoId: string | null; prompt: string }[] = []
   const sent: [string, string][] = []
+  const marked: string[] = []
   return {
     started,
     sent,
+    marked,
     autoOn: () => true,
     hqRepoId: () => 'repo-hq',
     gone: () => false,
@@ -66,8 +69,10 @@ function deps(over: Partial<HqRouterNoChatDeps> = {}): HqRouterNoChatDeps & {
       started.push({ repoId, prompt })
       return { sessionId: 'chat-new', title: repoId ? 'New chat in acme-shop' : 'HQ dispatcher' }
     },
-    sends: (key) => sent.filter(([k]) => k === key),
+    sends: (key) =>
+      sent.filter(([k]) => k === key).map(([, chat]) => ({ chat, at: 4_000, refusedAt: null })),
     recordSend: (key, chat) => sent.push([key, chat]),
+    markAuto: (key) => marked.push(key),
     rewriteOutcome: vi.fn(),
     now: () => 5_000,
     ...over
@@ -130,10 +135,23 @@ describe('applyNoChat', () => {
     expect(cards.get('k')?.sent).toMatchObject({ chat: 'chat-new', at: 5_000 })
     expect(cards.get('k')?.noChat?.pick).toBe('project')
     expect(taken).toHaveBeenCalledTimes(1)
-    // A poll whose card was never saved (still new, not raised) starts nothing more: router_sends has it.
+    expect(d.marked).toHaveLength(1)
+    expect(d.rewriteOutcome).toHaveBeenCalledTimes(1)
+    // A poll whose card was never saved (still new, not raised) starts nothing more: router_sends has it,
+    // and the card gets its `sent` back from that record instead of the buttons.
     cards.set('k', card())
     await run(cards, d)
     expect(d.started).toHaveLength(1)
+    expect(cards.get('k')?.sent).toMatchObject({ chat: 'chat-new', at: 4_000 })
+  })
+
+  it('an unknown or stale limit reading starts nothing', async () => {
+    const d = deps({ freePercent: () => null })
+    const cards = new Map([['k', card()]])
+    await run(cards, d)
+    expect(d.started).toHaveLength(0)
+    expect(d.marked).toHaveLength(0)
+    expect(cards.get('k')?.noChat).toBeDefined()
   })
 
   it('no project → the HQ dispatcher, with the dispatcher prompt', async () => {
@@ -141,7 +159,8 @@ describe('applyNoChat', () => {
     const cards = new Map([['k', card({ repoId: null, project: null })]])
     await run(cards, d)
     expect(d.started[0].repoId).toBeNull()
-    expect(d.started[0].prompt).toContain('HQ dispatcher')
+    expect(d.started[0].prompt.startsWith('Orca+')).toBe(true)
+    expect(d.started[0].prompt).toContain('orca chat send')
     expect(cards.get('k')?.sent?.title).toBe('HQ dispatcher')
   })
 
@@ -217,10 +236,25 @@ describe('trail in every forward', () => {
       notMine: [{ chat: 'chat-1', title: 'Billing', reason: 'not billing' }]
     })
     const prompt = hqIntakePrompt(forwarded, { projectName: 'acme-shop', note: '' })
-    expect(prompt).toContain('From: Ann')
-    expect(prompt).toContain('Message: https://acme.slack.com/archives/D1/p1000001')
-    expect(prompt).toContain('Trail · Why here: We asked them: «Acme invoice?»')
-    expect(prompt).toContain('Trail · Went through: «Billing» (not theirs: not billing)')
+    expect(prompt).toContain('https://acme.slack.com/archives/D1/p1000001')
+    expect(prompt).toContain('«Billing»')
+    expect(prompt).not.toContain('We asked them')
+  })
+
+  it('after a refusal the first pick reason is not repeated and the refusing chat is not «sent before»', () => {
+    const lines = hqRouterTrailLines({
+      route: route({ why: 'First pick reason' }),
+      notMine: [{ chat: 'chat-1', title: 'Billing', reason: '' }]
+    })
+    expect(lines.join('\n')).not.toContain('First pick reason')
+    expect(lines.join('\n')).not.toContain('sent before')
+    expect(lines.join('\n')).toContain('«Billing»')
+  })
+
+  it('with no refusal the route reason is the trail', () => {
+    expect(hqRouterTrailLines({ route: route({ why: 'First pick reason' }) }).join('\n')).toContain(
+      'First pick reason'
+    )
   })
 
   it('no route, nothing passed → no trail lines', () => {

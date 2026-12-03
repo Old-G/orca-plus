@@ -26,8 +26,11 @@ export type HqRouterNoChatDeps = {
     prompt: string,
     card: HqIntake
   ) => Promise<{ sessionId: string; title: string } | null>
-  sends: (key: string) => readonly unknown[]
+  /** The router's record of sends for this message (router_sends), oldest first. */
+  sends: (key: string) => readonly { chat: string; at: number; refusedAt: number | null }[]
   recordSend: (key: string, chat: string, at: number) => void
+  /** Marks the message's open log row as the router's own, so its outcome can be written. */
+  markAuto: (key: string) => void
   rewriteOutcome: (
     key: string,
     input: { chosen: string; at: number; reason: string; by: 'router' }
@@ -86,6 +89,7 @@ export async function startNoChat(
   }
   const key = hqRouterLogKey(card)
   deps.recordSend(key, started.sessionId, at)
+  deps.markAuto(key)
   deps.rewriteOutcome(key, {
     chosen: started.sessionId,
     at,
@@ -117,13 +121,21 @@ export async function applyNoChat(
       continue
     }
     const placed = withNoChat(card, deps)
+    // Why: a poll that started the chat but crashed before saving the card — the record has the send.
+    const earlier = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
+    if (earlier && placed.noChat) {
+      cards.set(key, { ...placed, sent: { chat: earlier.chat, title: null, at: earlier.at } })
+      if (raised.has(key)) {
+        upgraded.add(key)
+      }
+      continue
+    }
     let next = placed
     if (
       placed.noChat &&
       !raised.has(key) &&
       mayStartItself(placed) &&
       deps.autoOn() &&
-      deps.sends(hqRouterLogKey(card)).length === 0 &&
       hqRouterNoChatMayStart(deps.freePercent(), deps.minFree())
     ) {
       next = (await startNoChat(placed, deps)) ?? placed
