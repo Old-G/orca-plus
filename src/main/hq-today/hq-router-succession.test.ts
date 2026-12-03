@@ -120,6 +120,94 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A2')).toBe('A3')
   })
 
+  it('a Lead given chats back in its continued chat leads again (Codex 03.12 r2)', () => {
+    const c = core()
+    for (const id of ['A', 'A2', 'B']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    // B handed the work back to A's continuation A2, not to A itself.
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A2', 'W', 'A2', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBeNull()
+    expect(liveChatOf(c, 'A')).toBe('A2')
+    expect(liveChatOf(c, 'A2')).toBe('A2')
+  })
+
+  it('a return into the continued chat beats an older handover out of the chain (Codex 03.12 r3)', () => {
+    const c = core()
+    for (const id of ['A', 'A2', 'A3', 'B', 'C']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    planHandover(c, 'A2', 'C', 20)
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A2' WHERE session_id = 'A3'").run()
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'C', 'A3', 'W', 'A3', 30)"
+      )
+      .run()
+    expect(liveChatOf(c, 'A')).toBe('A3')
+    expect(liveChatOf(c, 'A2')).toBe('A3')
+  })
+
+  it('chats back from an older successor do not undo a newer handover to another Lead (Codex 03.12 r4)', () => {
+    const c = core()
+    for (const id of ['A', 'B', 'C']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    planHandover(c, 'A', 'C', 20)
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A', 'W', 'A', 30)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBe('C')
+    expect(liveChatOf(c, 'A')).toBe('C')
+  })
+
+  it('a single chat moved to the old Lead leaves a whole-team handover in force (Codex 03.12 r5)', () => {
+    const c = core()
+    for (const id of ['A', 'B']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    teamHandover(c, 'A', 'B', 'B')
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A', 'W', 'A', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBe('B')
+    expect(liveChatOf(c, 'A')).toBe('B')
+  })
+
+  it('a plan row and a whole-team handover for one move: a single chat back leaves the team handover (Codex 03.12 r6)', () => {
+    const c = core()
+    for (const id of ['A', 'B']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    teamHandover(c, 'A', 'B', 'B')
+    planHandover(c, 'A', 'B', 10)
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A', 'W', 'A', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBe('B')
+    expect(liveChatOf(c, 'A')).toBe('B')
+  })
+
   it('a dry-run plan row («Would start…») moves nothing', () => {
     const c = core()
     session(c, 'L1')

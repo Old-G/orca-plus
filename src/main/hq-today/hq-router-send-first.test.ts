@@ -251,6 +251,40 @@ describe('router v2 T5: the middle zone', () => {
     expect(routerSendsOf(c, followKey).map((send) => send.refusedAt !== null)).toEqual([true])
   })
 
+  it('every folded follow-up a chat refused is refused, the head moves on once (Codex 03.12 r2)', async () => {
+    const c = core()
+    logged(c, route())
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick } = wired(c, turns)
+    const head = await sendFirstCard(card(), deps)
+    const follows = ['1795000060.000100', '1795000070.000100']
+    const followKeys = follows.map((ts) => hqRouterLogKey({ channel: head.channel, ts }))
+    for (const followKey of followKeys) {
+      deps.recordSend(followKey, 'a', NOW + 1_000)
+    }
+    const current = { ...head, more: follows }
+    tick(60_000)
+    // Two turns, each refusing its own follow-up.
+    turns.push({
+      chat: 'a',
+      at: NOW + 30_000,
+      text: `не моё: #${hqRouterMessageRef(followKeys[0])}`
+    })
+    turns.push({
+      chat: 'a',
+      at: NOW + 40_000,
+      text: `не моё: #${hqRouterMessageRef(followKeys[1])}`
+    })
+    const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
+    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(moved?.sent?.chat).toBe('b')
+    // Each follow-up keeps the turn that refused it (Codex 03.12 r3).
+    expect(followKeys.map((followKey) => routerSendsOf(c, followKey)[0]?.refusedAt)).toEqual([
+      NOW + 30_000,
+      NOW + 40_000
+    ])
+  })
+
   it('with no runner-up left the first «не моё» gives the card back', async () => {
     const c = core()
     logged(c, route({ alternatives: [] }))
