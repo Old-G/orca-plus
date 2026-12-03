@@ -28,6 +28,7 @@ import {
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
 import { guessHqIntake } from './hq-slack-intake-suggest'
+import { hqAnswerThreadOf } from './hq-intake-answers'
 import { hqIntakeOwnerHandled, type HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqIntakeOwnerPushes, startHqSlackIntake } from './hq-slack-intake-watch'
 import { generateHqText } from './hq-task-questions'
@@ -79,7 +80,8 @@ export function registerHqSlackIntake(
               authorSlackId: waiting.replyAuthorId ?? null,
               at,
               ts: waiting.replyTs,
-              waitingId: waiting.id
+              waitingId: waiting.id,
+              threadTs: hqAnswerThreadOf(waiting.replyLink)
             }
           ]
         : []
