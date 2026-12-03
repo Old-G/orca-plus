@@ -1,0 +1,398 @@
+// Router v3 T2b: the edges Codex found after T2 — a skipped answer is not «Already in work» (1), two
+// threads of one DM are two requests (2), and a head the router closed by itself keeps its series (5).
+import { afterEach, describe, expect, it } from 'vitest'
+import type { HqRoute } from '../../shared/hq-router'
+import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
+import type { PulseBellInput } from '../../shared/pulse-bell'
+import { PulseCore } from '../orca-plus/pulse/pulse-core'
+import {
+  recordRouterRefusal,
+  recordRouterSend,
+  routerLastSendTo,
+  routerSendsOf
+} from '../orca-plus/pulse/pulse-router-sends'
+import {
+  addWaiting,
+  getWaiting,
+  listWaitings,
+  markWaitingReplyDelivered,
+  recordWaitingReply
+} from '../orca-plus/pulse/pulse-waitings'
+import { hqAnswerThreadOf, type HqIntakeAnswer } from './hq-intake-answers'
+import { hqRouterLogKey } from './hq-intake-close-route'
+import { hqRouterTakenBy } from './hq-router-card-state'
+import { hqRouterTakenOf } from './hq-router-card-state-deps'
+import type { HqRouterSendFirstDeps } from './hq-router-send-first'
+import { hqRouterClosedByItself } from './hq-router-taken'
+import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
+import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import { skipHqWaitingReply } from './hq-waiting-reply-pass'
+
+const NOW = Date.UTC(2026, 11, 3, 9)
+const MIN = 60_000
+const DM = 'D0AAAAAAAAA'
+const open: PulseCore[] = []
+afterEach(() => {
+  for (const c of open.splice(0)) {
+    c.close()
+  }
+})
+function core(): PulseCore {
+  let n = 0
+  const c = new PulseCore(':memory:', { now: () => NOW, newId: () => `id${++n}` })
+  open.push(c)
+  return c
+}
+
+const link = (ts: string, thread?: string): string =>
+  `https://acme.slack.com/archives/${DM}/p${ts.replace('.', '')}${
+    thread ? `?thread_ts=${thread}&cid=${DM}` : ''
+  }`
+
+/** Ann's DM to the owner, top level unless `threadTs` says otherwise. */
+function dm(ts: string, at: number, extra: Partial<HqIntakeDraft> = {}): HqIntakeDraft {
+  return {
+    channel: DM,
+    ts,
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: 'U1',
+    venue: 'dm',
+    text: `message ${ts}`,
+    links: [],
+    files: [],
+    permalink: link(ts),
+    at,
+    ...extra
+  }
+}
+
+const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
+  target: 'a',
+  targetTitle: 'A',
+  repoId: null,
+  project: null,
+  level: 'worker',
+  how: 'model',
+  why: 'Jev picked it',
+  auto: false,
+  alternatives: [],
+  confidence: 0.6,
+  model: 'Jev',
+  ...extra
+})
+
+function wired(c: PulseCore) {
+  const sent: { chat: string; card: HqIntake }[] = []
+  const used: Pick<
+    HqRouterSendFirstDeps,
+    'deliver' | 'sends' | 'recordSend' | 'recordRefusal' | 'lastSendTo' | 'candidate' | 'now'
+  > = {
+    deliver: async (chat, intake) => (sent.push({ chat, card: intake }), true),
+    sends: (key) => routerSendsOf(c, key),
+    recordSend: (key, chat, at) => recordRouterSend(c, key, chat, at),
+    recordRefusal: (key, chat, at, reason) => recordRouterRefusal(c, key, chat, at, reason),
+    lastSendTo: (chat, at) => routerLastSendTo(c, chat, at),
+    candidate: () => true,
+    now: () => NOW
+  }
+  // Why: the poll reads only these, and no finished turns — nothing settles or closes in these tests.
+  const deps = {
+    ...used,
+    finishedTurns: () => [],
+    sentBefore: () => null,
+    ownerClosed: () => false
+  } as unknown as HqRouterSendFirstDeps
+  return { deps, sent }
+}
+
+describe('router v3 T2b (1): a skipped answer is not «Already in work»', () => {
+  /** A waiting of chat-lead on Ann, answered in her DM a minute before the 👾. */
+  function answered(c: PulseCore) {
+    const waiting = addWaiting(c, {
+      direction: 'on-them',
+      title: 'Ann: the export',
+      source: 'slack',
+      agentSessionId: 'chat-lead'
+    })
+    recordWaitingReply(c, waiting.id, {
+      text: 'done',
+      author: 'Ann',
+      ts: '1796000000.000100',
+      link: link('1796000000.000100')
+    })
+    return waiting.id
+  }
+  const answer = (waitingId: string): HqIntakeAnswer => ({
+    channel: DM,
+    authorSlackId: 'U1',
+    at: NOW - 2 * MIN,
+    ts: '1796000000.000100',
+    waitingId,
+    threadTs: null
+  })
+  function takenOf(c: PulseCore, waitingId: string) {
+    const runtime = {
+      pulseListWaitings: (filter: Parameters<typeof listWaitings>[1]) => listWaitings(c, filter),
+      pulseRouter: () => ({ liveChat: (id: string) => id, chatName: (id: string) => `name ${id}` })
+    } as unknown as Parameters<typeof hqRouterTakenOf>[0]
+    return hqRouterTakenOf(runtime, wired(c).deps, () => [answer(waitingId)])!
+  }
+  const mark = dm('1796000100.000100', NOW - MIN)
+
+  it('Skip and a thanks mark the answer handled but skipped; a pass or a wake does not', () => {
+    const c = core()
+    const id = answered(c)
+    const marked: unknown[][] = []
+    skipHqWaitingReply(
+      {
+        listOpen: () => listWaitings(c, { status: 'open' }),
+        deliver: async () => true,
+        markDelivered: (...args) => {
+          marked.push(args)
+          markWaitingReplyDelivered(c, ...args)
+        }
+      },
+      id,
+      '1796000000.000100'
+    )
+    expect(marked).toEqual([[id, '1796000000.000100', true]])
+    expect(getWaiting(c, id)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: true })
+
+    const d = core()
+    const woken = answered(d)
+    markWaitingReplyDelivered(d, woken, '1796000000.000100')
+    expect(getWaiting(d, woken)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: false })
+  })
+
+  it('a newer answer clears the skip', () => {
+    const c = core()
+    const id = answered(c)
+    markWaitingReplyDelivered(c, id, '1796000000.000100', true)
+    recordWaitingReply(c, id, { text: 'one more', author: 'Ann', ts: '1796000050.000100' })
+    expect(getWaiting(c, id)).toMatchObject({ replyDeliveredAt: null, replySkipped: false })
+  })
+
+  it('A2 takes a 👾 near a passed answer as in work, near a skipped one not', () => {
+    const c = core()
+    const id = answered(c)
+    markWaitingReplyDelivered(c, id, '1796000000.000100', true)
+    expect(takenOf(c, id)(mark)).toBeNull()
+
+    const d = core()
+    const passed = answered(d)
+    markWaitingReplyDelivered(d, passed, '1796000000.000100')
+    expect(takenOf(d, passed)(mark)).toMatchObject({ chat: 'chat-lead', title: 'name chat-lead' })
+  })
+})
+
+describe('router v3 T2b (2): two threads of one DM are two requests', () => {
+  const base = {
+    sends: () => [],
+    passedTo: () => ({ chat: 'chat-lead', at: NOW - MIN }),
+    chatInfo: () => ({ title: 'Lead', report: null })
+  }
+  const answer = (ts: string, threadTs: string | null | undefined): HqIntakeAnswer => ({
+    channel: DM,
+    authorSlackId: 'U1',
+    at: NOW - 3 * MIN,
+    ts,
+    waitingId: 'w1',
+    threadTs
+  })
+  const run = (draft: HqIntakeDraft, a: HqIntakeAnswer) =>
+    hqRouterTakenBy(draft, { ...base, answers: [a] })
+
+  it('reads the thread from the answer link: a reply names it, a top-level message is null, no link unknown', () => {
+    expect(hqAnswerThreadOf(link('1796000300.000100', '1796000000.000100'))).toBe(
+      '1796000000.000100'
+    )
+    expect(hqAnswerThreadOf(link('1796000300.000100'))).toBeNull()
+    expect(hqAnswerThreadOf(null)).toBeUndefined()
+  })
+
+  it('an answer in one thread and a 👾 in another thread are apart', () => {
+    const inX = answer('1796000300.000100', '1796000000.000100')
+    const inY = dm('1796000400.000100', NOW - MIN, { threadTs: '1796000200.000100' })
+    expect(run(inY, inX)).toBeNull()
+    // Top level and a thread are apart too.
+    expect(run(dm('1796000400.000100', NOW - MIN), inX)).toBeNull()
+    expect(run(inY, answer('1796000300.000100', null))).toBeNull()
+  })
+
+  it('the same thread, or the top level twice, is one request', () => {
+    const inX = answer('1796000300.000100', '1796000000.000100')
+    expect(
+      run(dm('1796000400.000100', NOW - MIN, { threadTs: '1796000000.000100' }), inX)
+    ).toMatchObject({ chat: 'chat-lead' })
+    expect(
+      run(dm('1796000400.000100', NOW - MIN), answer('1796000300.000100', null))
+    ).toMatchObject({ chat: 'chat-lead' })
+  })
+
+  it('a thread root belongs to its thread and to the top level', () => {
+    // The 👾 is on the root of the thread the answer is in.
+    const root = dm('1796000000.000100', NOW - MIN, { threadTs: '1796000000.000100' })
+    expect(run(root, answer('1796000300.000100', '1796000000.000100'))).toMatchObject({
+      chat: 'chat-lead'
+    })
+    // The answer is the root of the thread the 👾 is in.
+    const reply = dm('1796000400.000100', NOW - MIN, { threadTs: '1796000300.000100' })
+    expect(run(reply, answer('1796000300.000100', null))).toMatchObject({ chat: 'chat-lead' })
+    // A root answer (thread_ts = its own ts) is at the top level too.
+    expect(
+      run(dm('1796000400.000100', NOW - MIN), answer('1796000300.000100', '1796000300.000100'))
+    ).toMatchObject({ chat: 'chat-lead' })
+  })
+
+  it('an answer with no link is taken as the same, as before', () => {
+    const inY = dm('1796000400.000100', NOW - MIN, { threadTs: '1796000200.000100' })
+    expect(run(inY, answer('1796000300.000100', undefined))).toMatchObject({ chat: 'chat-lead' })
+  })
+})
+
+describe('router v3 T2b (5): a head the router closed by itself keeps its series', () => {
+  const first = dm('1796000000.000100', NOW - 4 * MIN)
+  const second = dm('1796000100.000100', NOW - 2 * MIN)
+  const third = dm('1796000200.000100', NOW - MIN)
+
+  function poll(c: PulseCore) {
+    const { deps: sendFirst, sent } = wired(c)
+    const synced: PulseBellInput[][] = []
+    const routed: string[] = []
+    const autoSent: string[] = []
+    const deps = (
+      drafts: HqIntakeDraft[],
+      raised: Map<string, string | null>,
+      handled: Set<string>,
+      headRoute: HqRoute
+    ): HqSlackIntakeDeps => ({
+      read: async (run) =>
+        run({ marked: async () => ({ drafts, complete: true }), mentioned: async () => [] }),
+      raised: () => raised,
+      handled: () => handled,
+      guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW,
+      routerPreTrial: () => new Set(),
+      route: async (draft) => (routed.push(draft.ts), headRoute),
+      autoSend: async (intake) => (autoSent.push(intake.ts), true),
+      sendFirst,
+      seriesMs: () => 10 * MIN
+    })
+    return { deps, sent, synced, routed, autoSent }
+  }
+  const closedHead = (head: HqIntake) =>
+    [new Map([[hqIntakeKey(head), JSON.stringify(head)]]), new Set([hqIntakeKey(head)])] as const
+
+  it('knows a router-closed card: auto-sent by its route, or sent first and done', () => {
+    const card = (over: Partial<HqIntake>): HqIntake => ({
+      ...first,
+      repoId: null,
+      project: null,
+      summary: 's',
+      ...over
+    })
+    expect(hqRouterClosedByItself(card({ route: route({ auto: true, how: 'thread' }) }))).toBe(true)
+    expect(
+      hqRouterClosedByItself(
+        card({
+          route: route(),
+          sent: { chat: 'a', title: 'A', at: NOW, done: { at: NOW, report: 'ok' } }
+        })
+      )
+    ).toBe(true)
+    expect(hqRouterClosedByItself(card({ route: route() }))).toBe(false)
+    expect(hqRouterClosedByItself(card({ route: route({ sendFirst: true }) }))).toBe(false)
+    expect(
+      hqRouterClosedByItself(card({ route: route({ auto: true, how: 'new-mark', target: 'new' }) }))
+    ).toBe(false)
+  })
+
+  it('a head auto-sent and closed on an earlier poll takes its tail to the same chat once — no card, no route', async () => {
+    const c = core()
+    const p = poll(c)
+    const auto = route({ auto: true, how: 'thread' })
+    await pollHqSlackIntake(p.deps([first], new Map(), new Set(), auto))
+    expect(p.autoSent).toEqual([first.ts])
+    const head = JSON.parse(p.synced[0][0].refId ?? '{}') as HqIntake
+    const [raised, handled] = closedHead(head)
+
+    // A read that sees only the new mark, then one that sees both.
+    await pollHqSlackIntake(p.deps([second], raised, handled, auto))
+    await pollHqSlackIntake(p.deps([second, first], raised, handled, auto))
+    expect(p.routed).toEqual([first.ts])
+    expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', second.ts]])
+    expect(routerSendsOf(c, hqRouterLogKey(second)).map((s) => s.chat)).toEqual(['a'])
+    // No card for the tail, and the closed head is not rewritten.
+    for (const items of p.synced.slice(1)) {
+      expect(items.map((item) => item.dedupeKey)).toEqual([hqIntakeKey(first)])
+      expect(items.every((item) => item.replaces === undefined)).toBe(true)
+    }
+  })
+
+  it('a tail auto-sent in the same poll as its head is recorded, so the next poll does not send it again', async () => {
+    const c = core()
+    const p = poll(c)
+    const auto = route({ auto: true, how: 'thread' })
+    await pollHqSlackIntake(p.deps([first, second], new Map(), new Set(), auto))
+    expect(p.autoSent).toEqual([first.ts, second.ts])
+    expect(routerSendsOf(c, hqRouterLogKey(second)).map((s) => s.chat)).toEqual(['a'])
+
+    const head = JSON.parse(p.synced[0][0].refId ?? '{}') as HqIntake
+    const [raised, handled] = closedHead(head)
+    await pollHqSlackIntake(p.deps([first, second], raised, handled, auto))
+    expect(p.sent).toEqual([])
+    expect(p.autoSent).toEqual([first.ts, second.ts])
+  })
+
+  it('a head sent first and closed done takes its tail to its chat', async () => {
+    const c = core()
+    const p = poll(c)
+    const head: HqIntake = {
+      ...first,
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      route: route({ sendFirst: true }),
+      sent: { chat: 'a', title: 'A', at: NOW - 3 * MIN, done: { at: NOW - 2 * MIN, report: 'ok' } }
+    }
+    const [raised, handled] = closedHead(head)
+    await pollHqSlackIntake(p.deps([third, first], raised, handled, route()))
+    expect(p.routed).toEqual([])
+    expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', third.ts]])
+  })
+
+  it('a head the owner closed himself (no auto, not sent) leaves the tail a card of its own', async () => {
+    const c = core()
+    const p = poll(c)
+    const head: HqIntake = {
+      ...first,
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      route: route()
+    }
+    const [raised, handled] = closedHead(head)
+    await pollHqSlackIntake(p.deps([second, first], raised, handled, route()))
+    expect(p.routed).toEqual([second.ts])
+    expect(p.sent).toEqual([])
+    expect(p.synced[0].map((item) => item.dedupeKey)).toContain(hqIntakeKey(second))
+  })
+
+  it('past the series window the closed head lets the next mark be routed apart', async () => {
+    const c = core()
+    const p = poll(c)
+    const head: HqIntake = {
+      ...dm('1796000000.000100', NOW - 30 * MIN),
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      route: route({ auto: true, how: 'thread' })
+    }
+    const [raised, handled] = closedHead(head)
+    await pollHqSlackIntake(p.deps([third], raised, handled, route()))
+    expect(p.routed).toEqual([third.ts])
+    expect(p.sent).toEqual([])
+  })
+})
