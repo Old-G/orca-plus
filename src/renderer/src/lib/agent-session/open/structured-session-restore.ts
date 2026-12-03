@@ -5,7 +5,10 @@ import {
   type StructuredSessionOpenTarget
 } from '../../../../../shared/agent-session/view/open-structured-agent-session'
 import { unreachableOpenFailure } from '../../../../../shared/agent-session/view/structured-session-open-failure-detail'
-import { STRUCTURED_AGENT_SESSION_REVEAL_RUNTIME_CAPABILITY } from '../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
+import {
+  STRUCTURED_AGENT_SESSION_REVEAL_BACKGROUND_RUNTIME_CAPABILITY,
+  STRUCTURED_AGENT_SESSION_REVEAL_RUNTIME_CAPABILITY
+} from '../../../../../shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type { OrchestrationPartyLocationResult } from '../../../../../shared/orchestration/orchestration-caller-status'
 import {
@@ -103,6 +106,17 @@ export async function revealStructuredSession(target: {
       return 'host-cannot-open'
     }
   }
+  // Why (Codex 03.12): a paired host of this build keeps the chat unselected too; an older one refuses the
+  // key, so only a host that says it accepts it gets it.
+  const background =
+    target.activate === false &&
+    (host.kind !== 'environment' ||
+      (await runtimeEnvironmentSupportsCapability(
+        host.environmentId,
+        STRUCTURED_AGENT_SESSION_REVEAL_BACKGROUND_RUNTIME_CAPABILITY,
+        STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
+        target.admissionSignal
+      ).catch(() => false)))
   let result: AgentSessionRevealReply | undefined
   try {
     const request = callRuntimeRpc<AgentSessionRevealReply>(
@@ -112,8 +126,7 @@ export async function revealStructuredSession(target: {
       {
         sessionId: target.sessionId,
         ...(answersAsTeammateDevice(host) && { navigation: 'caller' }),
-        // Why: a paired host of an older build refuses unknown keys; only this build's host gets it.
-        ...(target.activate === false && host.kind !== 'environment' ? { activate: false } : {})
+        ...(background ? { activate: false } : {})
       },
       {
         timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
