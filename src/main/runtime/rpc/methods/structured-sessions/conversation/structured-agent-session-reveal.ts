@@ -141,7 +141,8 @@ export const STRUCTURED_AGENT_SESSION_REVEAL_METHODS = [
           capture: (surface) => {
             publication = surface
           },
-          activate: params.navigation !== 'caller',
+          // Custom build (T6): a revive nobody asked to look at publishes the tab unselected.
+          activate: params.navigation !== 'caller' && params.activate !== false,
           ...(params.navigation ? { navigation: params.navigation } : {})
         })
         check()
