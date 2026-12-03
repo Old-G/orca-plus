@@ -17,26 +17,24 @@ const PLAN_HANDOVER = 'session.plan:lead-handover:'
 
 /** The chat `sessionId`'s work was handed over to (plan or whole-team reassign), newest first; null for none. */
 export function handedOverTo(core: PulseCore, sessionId: string): string | null {
-  return handoverOf(core, sessionId)?.next ?? null
+  const handover = handoverOf(core, sessionId)
+  // Why: a Lead that got chats back from its successor after the sweep's handover leads again — also when
+  // they came back to the chat that continued it (Codex 03.12 r2: A → B, A continued as A2, B → A2).
+  const back = returnInto(core, [sessionId], liveChainOf(core, sessionId))
+  return handover && !(back && back.at >= handover.at) ? handover.next : null
 }
 
+/** The newest handover out of `sessionId` (its id or address), no matter what came back after it. */
 function handoverOf(core: PulseCore, sessionId: string): { next: string; at: number } | null {
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
     .get(sessionId)?.address
-  // Why the continuation chain (Codex 03.12 r2): the successor gives chats back to whichever chat carries
-  // the old Lead on now (A → A2), so a move into any of them undoes the handover.
-  const back = liveChainOf(core, sessionId)
   const row = core.db
     .prepare(
       `SELECT next, at FROM (
          SELECT ref_id AS next, at FROM journal
            WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
              AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id
-             -- Why: a Lead that got chats back from its successor after the sweep's handover leads again.
-             AND NOT EXISTS (SELECT 1 FROM chat_lead_moves m
-               WHERE m.to_session_id IN (${back.map(() => '?').join(', ')}) AND m.at > journal.at
-               AND m.from_lead IN (journal.ref_id, COALESCE((SELECT address FROM sessions WHERE session_id = journal.ref_id), journal.ref_id)))
          UNION ALL
          SELECT to_session_id AS next, at FROM lead_handovers WHERE from_lead IN (?, ?)
        ) WHERE next != ? ORDER BY at DESC LIMIT 1`
@@ -45,11 +43,33 @@ function handoverOf(core: PulseCore, sessionId: string): { next: string; at: num
       sessionId,
       PLAN_HANDOVER,
       sessionId,
-      ...back,
       sessionId,
       typeof address === 'string' && address ? address : sessionId,
       sessionId
     )
+  return row ? { next: String(row.next), at: Number(row.at) } : null
+}
+
+/**
+ * The newest move of chats back into `into` by a Lead that one of `from` handed its plan to before it: a
+ * decision of its own, newer than that handover (Codex 03.12 r3: it supersedes an older one too).
+ */
+function returnInto(
+  core: PulseCore,
+  from: readonly string[],
+  into: readonly string[]
+): { next: string; at: number } | null {
+  const marks = (ids: readonly string[]): string => ids.map(() => '?').join(', ')
+  const row = core.db
+    .prepare(
+      `SELECT m.to_session_id AS next, m.at AS at FROM chat_lead_moves m
+         JOIN journal j ON j.kind = 'session.plan' AND j.ref_kind = 'session' AND j.ref_id IS NOT NULL
+           AND j.session_id IN (${marks(from)}) AND j.dedupe_key = ? || j.session_id || ':' || j.ref_id
+           AND m.at > j.at
+           AND m.from_lead IN (j.ref_id, COALESCE((SELECT address FROM sessions WHERE session_id = j.ref_id), j.ref_id))
+       WHERE m.to_session_id IN (${marks(into)}) ORDER BY m.at DESC LIMIT 1`
+    )
+    .get(...from, PLAN_HANDOVER, ...into)
   return row ? { next: String(row.next), at: Number(row.at) } : null
 }
 
@@ -117,6 +137,11 @@ function newestHandover(
     if (handover && (!newest || handover.at >= newest.at)) {
       newest = handover
     }
+  }
+  // Why (Codex 03.12 r3): chats given back into the chain are the newest decision when they came last.
+  const back = newest ? returnInto(core, chain, chain) : null
+  if (newest && back && back.at >= newest.at) {
+    return null
   }
   // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.
   return newest && !chain.includes(newest.next) ? newest : null

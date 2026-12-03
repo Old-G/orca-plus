@@ -139,6 +139,25 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A2')).toBe('A2')
   })
 
+  it('a return into the continued chat beats an older handover out of the chain (Codex 03.12 r3)', () => {
+    const c = core()
+    for (const id of ['A', 'A2', 'A3', 'B', 'C']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    planHandover(c, 'A2', 'C', 20)
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A2' WHERE session_id = 'A3'").run()
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'C', 'A3', 'W', 'A3', 30)"
+      )
+      .run()
+    expect(liveChatOf(c, 'A')).toBe('A3')
+    expect(liveChatOf(c, 'A2')).toBe('A3')
+  })
+
   it('a dry-run plan row («Would start…») moves nothing', () => {
     const c = core()
     session(c, 'L1')
