@@ -15,56 +15,74 @@ function roleOf(core: PulseCore, sessionId: string): string | null {
 
 const PLAN_HANDOVER = 'session.plan:lead-handover:'
 
+type Handover = { next: string; at: number; plan: boolean }
+
 /** The chat `sessionId`'s work was handed over to (plan or whole-team reassign), newest first; null for none. */
 export function handedOverTo(core: PulseCore, sessionId: string): string | null {
-  const handover = handoverOf(core, sessionId)
-  // Why: a Lead that got chats back from its successor after the handover leads again — also when they
-  // came back to the chat that continued it (Codex 03.12 r2: A → B, A continued as A2, B → A2).
-  return handover && !returned(core, handover, liveChainOf(core, sessionId)) ? handover.next : null
-}
-
-/** The newest handover out of `sessionId` (its id or address), whatever came back after it. */
-function handoverOf(
-  core: PulseCore,
-  sessionId: string
-): { next: string; at: number; plan: boolean } | null {
-  const address = core.db
-    .prepare('SELECT address FROM sessions WHERE session_id = ?')
-    .get(sessionId)?.address
-  const row = core.db
-    .prepare(
-      `SELECT next, at, plan FROM (
-         SELECT ref_id AS next, at, 1 AS plan FROM journal
-           WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
-             AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id
-         UNION ALL
-         SELECT to_session_id AS next, at, 0 AS plan FROM lead_handovers WHERE from_lead IN (?, ?)
-       ) WHERE next != ? ORDER BY at DESC LIMIT 1`
-    )
-    .get(
-      sessionId,
-      PLAN_HANDOVER,
-      sessionId,
-      sessionId,
-      typeof address === 'string' && address ? address : sessionId,
-      sessionId
-    )
-  return row ? { next: String(row.next), at: Number(row.at), plan: Number(row.plan) === 1 } : null
+  // Why (Codex 03.12 r2): chats can come back to the chat that continued it (A → B, A continued as A2, B → A2).
+  return liveHandover(core, [sessionId], liveChainOf(core, sessionId))?.next ?? null
 }
 
 /**
- * The handover's successor moved chats back into `into` after it — a newer decision that cancels this
- * handover only (Codex 03.12 r3/r4: a return from an older successor leaves a newer handover in force).
- * Only a plan's: a whole-team handover holds until `orca hq reassign` clears it (moveChatLead, r5).
+ * The handover in force out of `from` (ids of one chain): the newest plan's, unless its successor gave chats
+ * back into `into` after it, or the newest whole-team one, whichever is newer.
+ * Why a returned plan does not fall back to an older plan (Codex 03.12 r3): the return is the newer decision.
+ * Why a whole-team handover outlives a return (r5/r6): `orca hq reassign` clears it on a real return
+ * (moveChatLead); one still recorded holds, also next to a plan row for the same move.
  */
-function returned(
+function liveHandover(
   core: PulseCore,
-  handover: { next: string; at: number; plan: boolean },
+  from: readonly string[],
   into: readonly string[]
-): boolean {
-  if (!handover.plan) {
-    return false
+): Handover | null {
+  let plan: Handover | null = null
+  let team: Handover | null = null
+  for (const id of from) {
+    for (const handover of handoversOf(core, id)) {
+      const slot = handover.plan ? plan : team
+      if (!slot || handover.at >= slot.at) {
+        if (handover.plan) {
+          plan = handover
+        } else {
+          team = handover
+        }
+      }
+    }
   }
+  const planInForce = plan && !returned(core, plan, into) ? plan : null
+  if (planInForce && team) {
+    return planInForce.at > team.at ? planInForce : team
+  }
+  return planInForce ?? team
+}
+
+/** The newest plan handover and the newest whole-team handover out of `sessionId` (its id or address). */
+function handoversOf(core: PulseCore, sessionId: string): Handover[] {
+  const address = core.db
+    .prepare('SELECT address FROM sessions WHERE session_id = ?')
+    .get(sessionId)?.address
+  const plan = core.db
+    .prepare(
+      `SELECT ref_id AS next, at FROM journal
+         WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
+           AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id AND ref_id != ?
+         ORDER BY at DESC LIMIT 1`
+    )
+    .get(sessionId, PLAN_HANDOVER, sessionId, sessionId)
+  const team = core.db
+    .prepare(
+      `SELECT to_session_id AS next, at FROM lead_handovers
+         WHERE from_lead IN (?, ?) AND to_session_id != ? ORDER BY at DESC LIMIT 1`
+    )
+    .get(sessionId, typeof address === 'string' && address ? address : sessionId, sessionId)
+  return [
+    ...(plan ? [{ next: String(plan.next), at: Number(plan.at), plan: true }] : []),
+    ...(team ? [{ next: String(team.next), at: Number(team.at), plan: false }] : [])
+  ]
+}
+
+/** The plan handover's successor moved chats back into `into` after it (r3/r4: only that successor). */
+function returned(core: PulseCore, handover: Handover, into: readonly string[]): boolean {
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
     .get(handover.next)?.address
@@ -135,21 +153,8 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
   return current
 }
 
-function newestHandover(
-  core: PulseCore,
-  chain: readonly string[]
-): { next: string; at: number; plan: boolean } | null {
-  let newest: { next: string; at: number; plan: boolean } | null = null
-  for (const id of chain) {
-    const handover = handoverOf(core, id)
-    if (handover && (!newest || handover.at >= newest.at)) {
-      newest = handover
-    }
-  }
-  // Why (Codex 03.12 r3): chats the newest handover's successor gave back into the chain cancel it.
-  if (newest && returned(core, newest, chain)) {
-    return null
-  }
+function newestHandover(core: PulseCore, chain: readonly string[]): Handover | null {
+  const newest = liveHandover(core, chain, chain)
   // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.
   return newest && !chain.includes(newest.next) ? newest : null
 }
