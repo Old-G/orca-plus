@@ -139,8 +139,9 @@ export function hqIntakeOwnerHandled(
   )
 }
 
-/** Router v3 T2b: the done action of a card the router closed by itself (`settle`). */
-export const HQ_INTAKE_SETTLED_ACTION = 'sent'
+/** Router v3 T2b: the done action of a card the router closed by itself (`settle`). Why (Codex 03.12):
+ *  its own marker — the owner's Send is `sent` too, and a later mark must not inherit a route he replaced. */
+export const HQ_INTAKE_SETTLED_ACTION = 'router-sent'
 
 /** Router v3 T2b: keys of cards the router closed by itself — `settle` marks them done as «sent». */
 export function hqIntakeRouterClosed(
