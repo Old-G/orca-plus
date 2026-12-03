@@ -30,7 +30,8 @@ export function hqRouterTakenOf(
       seriesMs: seriesMs?.(),
       passedTo: (waitingId) => {
         const waiting = waitings.get(waitingId)
-        return waiting?.agentSessionId && waiting.replyDeliveredAt !== null
+        // Why (router v3 T2b): a skipped answer (Skip, a thanks) reached no chat.
+        return waiting?.agentSessionId && waiting.replyDeliveredAt !== null && !waiting.replySkipped
           ? {
               // Why (Codex 03.12): the succession chain (T3) — a closed asker's answer went on to its heir.
               chat: runtime.pulseRouter().liveChat(waiting.agentSessionId),
