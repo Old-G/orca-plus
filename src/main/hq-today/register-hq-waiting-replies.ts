@@ -151,9 +151,12 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
         ? passHqWaitingReply(passDeps, waitingId, shownTs(replyTs))
         : { ok: false, reason: 'gone' }
   )
-  ipcMain.handle('hqWaitingReply:skip', (_event, waitingId: unknown, replyTs: unknown) => {
-    if (typeof waitingId === 'string') {
-      skipHqWaitingReply(passDeps, waitingId, shownTs(replyTs))
+  ipcMain.handle(
+    'hqWaitingReply:skip',
+    (_event, waitingId: unknown, replyTs: unknown, delivered: unknown) => {
+      if (typeof waitingId === 'string') {
+        skipHqWaitingReply(passDeps, waitingId, shownTs(replyTs), delivered === true)
+      }
     }
-  })
+  )
 }
