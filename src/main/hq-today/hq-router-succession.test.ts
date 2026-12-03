@@ -122,6 +122,16 @@ describe('successors: Lead handovers', () => {
     planHandover(c, 'L2', 'L3', 10)
     teamHandover(c, 'L3', 'chat/x', 'L1')
     expect(['L1', 'L2', 'L3']).toContain(liveChatOf(c, 'L1'))
+    // A Lead launched by A that handed its team back to A: A leads, from either side.
+    const e = core()
+    for (const id of ['A', 'B']) {
+      session(e, id, { address: `chat/${id}` })
+      role(e, id, 'lead')
+    }
+    link(e, 'B', 'A')
+    teamHandover(e, 'chat/B', 'chat/A', 'A')
+    expect(liveChatOf(e, 'A')).toBe('A')
+    expect(liveChatOf(e, 'B')).toBe('A')
     const d = core()
     for (const id of ['L1', 'L2', 'L3']) {
       session(d, id)
@@ -147,6 +157,17 @@ describe('successors: Lead handovers', () => {
       )
       .run()
     expect(handedOverTo(c, 'A')).toBeNull()
+    // A chat moved to A from someone else does not undo A → B.
+    const d = core()
+    session(d, 'A')
+    session(d, 'B')
+    planHandover(d, 'A', 'B', 10)
+    d.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'none', 'A', 'W', 'A', 20)"
+      )
+      .run()
+    expect(handedOverTo(d, 'A')).toBe('B')
   })
 
   it('a thread bound to the old Lead goes to the Lead carrying the plan now', () => {

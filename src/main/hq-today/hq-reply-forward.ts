@@ -172,7 +172,8 @@ export async function forwardHqWaitingReply(
   }
   // Router v3 T3: closed → successor → Lead → the project's live chat; reopening the closed one is last.
   const near = deps.projectChat?.(waiting, [waiting.agentSessionId, live, lead ?? ''])
-  if (near && (await deps.deliver(near, projectPrompt(deps.chatName(live), prompt)))) {
+  const elsewhere = hqWaitingReplyPrompt(waiting, { forwarded: true, askedElsewhere: true })
+  if (near && (await deps.deliver(near, projectPrompt(deps.chatName(live), elsewhere)))) {
     deps.markDelivered(waiting.id, replyTs)
     went(near)
     return 'to-project'

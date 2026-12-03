@@ -26,8 +26,9 @@ export function handedOverTo(core: PulseCore, sessionId: string): string | null 
          SELECT ref_id AS next, at FROM journal
            WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
              AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id
-             -- Why: a Lead that got chats back after the sweep's handover leads again.
-             AND NOT EXISTS (SELECT 1 FROM chat_lead_moves m WHERE m.to_session_id = journal.session_id AND m.at > journal.at)
+             -- Why: a Lead that got chats back from its successor after the sweep's handover leads again.
+             AND NOT EXISTS (SELECT 1 FROM chat_lead_moves m WHERE m.to_session_id = journal.session_id AND m.at > journal.at
+               AND m.from_lead IN (journal.ref_id, COALESCE((SELECT address FROM sessions WHERE session_id = journal.ref_id), journal.ref_id)))
          UNION ALL
          SELECT to_session_id AS next, at FROM lead_handovers WHERE from_lead IN (?, ?)
        ) WHERE next != ? ORDER BY at DESC LIMIT 1`
@@ -66,7 +67,11 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
   const seen = new Set([current])
   for (let hop = 0; hop < MAX_HOPS; hop += 1) {
     // Why a recorded handover first: a Lead it launched is weaker evidence (as hq-lead-of).
-    const next = handedOverTo(core, current) ?? launchedLeadOf(core, current)
+    const launched = launchedLeadOf(core, current)
+    // Why: a launched Lead that handed its work back to its launcher does not lead it.
+    const next =
+      handedOverTo(core, current) ??
+      (launched && handedOverTo(core, launched) !== current ? launched : null)
     if (!next || seen.has(next)) {
       break
     }

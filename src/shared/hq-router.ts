@@ -326,19 +326,6 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
         input.boundByChoice === true && !namesOther(bound.sessionId) ? 'thread-choice' : null
     })
   }
-  // Router v3 T3: the work and its Lead are closed and the thread is not bound — the project's one open
-  // chat, as a guess the owner confirms (no auto class, no send-first).
-  const place = input.crumb?.place
-  const near = place
-    ? hqProjectLiveChat(
-        input.chats.filter((chat) => (chat.state ?? 'open') === 'open'),
-        place
-      )
-    : null
-  if (near) {
-    const why = `Breadcrumb: ${input.crumb?.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} and its Lead are closed; the project's live chat ${quote(near.title)}`
-    return routeTo(near, 'crumb', why, short, { autoClass: null, askFirst: true })
-  }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
   if (asking.length === 1) {
     const [chat] = asking
@@ -378,6 +365,19 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       short,
       { autoClass: 'topic' }
     )
+  }
+  // Router v3 T3: the work and its Lead are closed and no exact signal fits — the project's one open
+  // chat, as a guess the owner confirms (no auto class, no send-first).
+  const place = input.crumb?.place
+  const near = place
+    ? hqProjectLiveChat(
+        input.chats.filter((chat) => (chat.state ?? 'open') === 'open'),
+        place
+      )
+    : null
+  if (near) {
+    const why = `Breadcrumb: ${input.crumb?.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} and its Lead are closed; the project's live chat ${quote(near.title)}`
+    return routeTo(near, 'crumb', why, short, { autoClass: null, askFirst: true })
   }
   return null
 }
