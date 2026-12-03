@@ -14,6 +14,17 @@ export type HqIntakeAnswer = {
   ts?: string | null
   /** Router v2 T7: the waiting this answers, so a 👾 on the answer can pass it to its chat. */
   waitingId?: string
+  /** Router v3 T2b: the thread the answer is in, null at the top level; undefined when not known. */
+  threadTs?: string | null
+}
+
+/** Router v3 T2b: the thread of an answer from its Slack link — a reply's link names `thread_ts`, a
+ *  top-level message's does not; undefined with no link. */
+export function hqAnswerThreadOf(link: string | null | undefined): string | null | undefined {
+  if (!link) {
+    return undefined
+  }
+  return /[?&]thread_ts=(\d+\.\d+)/.exec(link)?.[1] ?? null
 }
 
 /** The answer that is this very Slack message, by its own ts (the channel too when the waiting

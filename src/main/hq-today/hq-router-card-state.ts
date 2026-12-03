@@ -187,7 +187,8 @@ export function hqRouterTakenBy(
             answer.authorSlackId === draft.authorSlackId &&
             Math.abs(answer.at - draft.at) <= series &&
             // Why: a series is one DM; a channel answer does not say its thread, so it is never one.
-            draft.venue !== 'channel'
+            draft.venue !== 'channel' &&
+            sameDmThread(answer, draft)
         )
         .sort((a, b) => Math.abs(a.at - draft.at) - Math.abs(b.at - draft.at))
         .map((answer) => deps.passedTo(answer.waitingId ?? ''))
@@ -197,6 +198,20 @@ export function hqRouterTakenBy(
   }
   const info = deps.chatInfo(passed.chat)
   return { chat: passed.chat, title: info.title, at: passed.at, report: info.report }
+}
+
+/** Router v3 T2b (Codex 03.12): two asks in two threads of one DM are two requests. The top level is one
+ *  conversation, and a thread's root belongs both to it and to its thread. An answer whose thread is not
+ *  known (no link) is taken as the same, as before. */
+function sameDmThread(answer: HqIntakeAnswer, draft: HqIntakeDraft): boolean {
+  if (answer.threadTs === undefined) {
+    return true
+  }
+  const draftThread = draft.threadTs && draft.threadTs !== draft.ts ? draft.threadTs : null
+  const answerThread = answer.threadTs !== answer.ts ? answer.threadTs : null
+  return (
+    answerThread === draftThread || answerThread === draft.ts || draftThread === (answer.ts ?? null)
+  )
 }
 
 /** A2: the «Already in work» card for a 👾'd message a chat has — no route, so nothing sends it. */
