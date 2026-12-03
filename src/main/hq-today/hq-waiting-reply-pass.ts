@@ -70,13 +70,15 @@ export async function passHqWaitingReply(
   }
 }
 
+/** `delivered` (router v3 T2b): the owner sent the answer to a chat himself (Send to…, New chat). */
 export function skipHqWaitingReply(
   deps: HqWaitingReplyPassDeps,
   waitingId: string,
-  replyTs?: string
+  replyTs?: string,
+  delivered = false
 ): void {
   if (pending(deps, waitingId, replyTs)) {
     // Why (router v3 T2b): no chat has a skipped answer — a 👾 near it is not «Already in work».
-    deps.markDelivered(waitingId, replyTs, true)
+    deps.markDelivered(waitingId, replyTs, !delivered)
   }
 }
