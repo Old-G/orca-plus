@@ -323,16 +323,22 @@ export function hqIntakeSourceLines(intake: HqIntake): string[] {
   ]
 }
 
+/** The first words of a forward that carries a card's source lines (hqIntakePrompt, hqRequestTakePrompt). */
+export const HQ_INTAKE_PROMPT_HEADS = [
+  'Orca+ · the user sent you ',
+  'Orca+ · the user took a '
+] as const
+
 /** The turn a chat receives: the owner's note first, then the message as someone else's words. */
 export function hqIntakePrompt(
   intake: HqIntake,
   target: { projectName: string | null; note: string }
 ): string {
-  // Why (Codex 03.12): a standalone triple-quote line in the note would end the source block early and
-  // hide the card's «Message:» line from the Send dedupe (hqIntakeAlreadyWith).
-  const note = quotable(target.note.trim())
+  // Why (Codex 03.12 r2): the owner's note goes verbatim; the Send dedupe (hqIntakeAlreadyWith) reads the
+  // source lines from their own section, between the last «From:» and the quote block, not from the note.
+  const note = target.note.trim()
   return [
-    `Orca+ · the user sent you ${hqIntakeIsNote(intake) ? 'a line from their Notes' : hqIntakeIsPastedText(intake) ? 'a message' : 'a Slack message'} to take into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
+    `${HQ_INTAKE_PROMPT_HEADS[0]}${hqIntakeIsNote(intake) ? 'a line from their Notes' : hqIntakeIsPastedText(intake) ? 'a message' : 'a Slack message'} to take into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
     ...(note ? [`The user's note: ${note}`] : []),
     ...hqIntakeSourceLines(intake),
     // Router v3 T4: every forward carries its trail — why this chat, the chats it went through.
@@ -369,7 +375,7 @@ export function hqRequestTakePrompt(
 ): string {
   const note = target.note.trim()
   return [
-    `Orca+ · the user took a ${request.source} request into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
+    `${HQ_INTAKE_PROMPT_HEADS[1]}${request.source} request into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
     ...(note ? [`The user's note: ${note}`] : []),
     `From: ${oneLine(request.author) || 'unknown'} — ${request.source}`,
     ...(request.link ? [`Source: ${request.link}`] : []),
