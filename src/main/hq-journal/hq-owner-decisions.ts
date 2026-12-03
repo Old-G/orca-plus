@@ -19,7 +19,8 @@ const APPROVAL_OUTCOME: Record<NonNullable<PulseDecision['outcome']>, HqLadderOu
 }
 
 // Why: these close by themselves (synced away, replaced, read) — the owner decided nothing.
-const NOT_A_DECISION = new Set(['gone', 'open', 'replaced', 'superseded', 'seen'])
+// Why (Codex 03.12): `router-sent` is the router closing its own card, not the owner's press.
+const NOT_A_DECISION = new Set(['gone', 'open', 'replaced', 'superseded', 'seen', 'router-sent'])
 // Why: an agent finishing and Approve cards are counted elsewhere (Approve through its decisions).
 const NOT_COUNTED_KINDS = new Set(['agent-finished', 'outgoing-approval'])
 const REFUSED = /^(?:skip|skipped|dismiss|reject|rejected|not-now|not-needed|drop|dropped|cancel)$/
