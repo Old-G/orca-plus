@@ -27,7 +27,7 @@ function session(sessionId: string, extra: Partial<HqSession> = {}): HqSession {
 function runtime(sessions: HqSession[]): OrcaRuntimeService {
   return {
     pulseListJournal: () => [],
-    pulseRouter: () => ({ roleOf: () => null, leadOf: () => null }),
+    pulseRouter: () => ({ roleOf: () => null, leadOf: () => null, liveChat: (id: string) => id }),
     pulseListRecentSessions: () => sessions,
     pulseLiveSessionOf: (id: string) => id,
     openedAgentSessionRecordStore: () => null
