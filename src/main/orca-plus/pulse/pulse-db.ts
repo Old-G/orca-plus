@@ -60,7 +60,12 @@ import {
   noteDraftOwnerPost,
   type DraftOwnerPost
 } from './pulse-drafts'
-import { latestEventSeq, listEventsSince, pruneEvents } from './pulse-events'
+import {
+  latestEventSeq,
+  listEventsSince,
+  listWaitingReplyClaims,
+  pruneEvents
+} from './pulse-events'
 import { listFeed, listFeedWithoutPost, pruneFeed, setFeedPosts, upsertFeed } from './pulse-feed'
 import type { HqFeedItem, HqFeedQuery } from '../../../shared/hq-feed'
 import {
@@ -336,6 +341,10 @@ export class PulseDb {
 
   listEventsSince(afterSeq: number, limit?: number) {
     return listEventsSince(this.core, afterSeq, limit)
+  }
+
+  listWaitingReplyClaims(sinceAt: number) {
+    return listWaitingReplyClaims(this.core, sinceAt)
   }
   latestEventSeq() {
     return latestEventSeq(this.core)
