@@ -366,3 +366,55 @@ describe('router v3 T1: «Send» to the chat that already has it', () => {
     expect(hqIntakeAlreadyWith(prompt(card()), 'a', [card(), other], sends)).toBeNull()
   })
 })
+
+describe('router v3 T1: review fixes', () => {
+  it('a quoted «Message: <link>» in another card is not the sent card', async () => {
+    const c = core()
+    const sentCard = await sendFirstCard(card(), wired(c).deps)
+    const quoting = card({
+      ...dm('1796000900.000100', NOW),
+      text: `Message: ${sentCard.permalink}`
+    })
+    const prompt = hqIntakePrompt(quoting, { projectName: null, note: '' })
+    expect(
+      hqIntakeAlreadyWith(prompt, 'a', [sentCard, quoting], (k) => routerSendsOf(c, k))
+    ).toBeNull()
+  })
+
+  it('a series follow-up to a card sent by itself in the same poll is sent too; a fold into an open card replaces it', async () => {
+    const { taken, calls } = marks()
+    const first = dm('1796000000.000100', NOW - 3 * MIN)
+    const second = dm('1796000100.000100', NOW - 2 * MIN)
+    const autoSent: string[] = []
+    const synced: PulseBellInput[][] = []
+    const base = (
+      drafts: HqIntakeDraft[],
+      raised: Map<string, string | null>
+    ): HqSlackIntakeDeps => ({
+      read: async (run) =>
+        run({ marked: async () => ({ drafts, complete: true }), mentioned: async () => [] }),
+      raised: () => raised,
+      guess: async () => ({ repoId: null, project: null, summary: 's' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW,
+      routerPreTrial: () => new Set(),
+      route: async () => route({ auto: true, how: 'thread' }),
+      autoSend: async (intake) => (autoSent.push(intake.ts), true),
+      taken
+    })
+    await pollHqSlackIntake(base([first, second], new Map()))
+    expect(autoSent).toEqual([first.ts, second.ts])
+    expect(calls).toEqual([`+${first.ts}`, `+${second.ts}`])
+
+    // A card still open (not sent by itself) takes the next message in place.
+    const [item] = synced[0]
+    const third = dm('1796000200.000100', NOW - MIN)
+    await pollHqSlackIntake({
+      ...base([first, third], new Map([[item.dedupeKey ?? '', item.refId ?? null]])),
+      route: async () => route()
+    })
+    const folded = synced[1][0]
+    expect(folded.replaces).toBe(item.dedupeKey)
+    expect(JSON.parse(folded.refId ?? '{}').more).toEqual([second.ts, third.ts])
+  })
+})

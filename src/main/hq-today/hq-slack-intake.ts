@@ -289,6 +289,10 @@ export async function pollHqSlackIntake(
         )
     if (burst) {
       cards.set(burst[0], folded(burst[1], draft))
+      // Why (T1 review): an open card keeps its old payload unless the sync is told it replaces itself.
+      if (raised.has(burst[0])) {
+        upgraded.add(burst[0])
+      }
       note('joined a card')
       // Why (router v3 T1, 03.12): the chat that took the card gets the rest of the series, not a second card.
       if (
@@ -297,6 +301,12 @@ export async function pollHqSlackIntake(
         (await hqRouterFollowSeries(burst[1], draft, deps.sendFirst))
       ) {
         note(`series → ${burst[1].sent.chat}`)
+      } else if (autoSent.some(([sentKey]) => sentKey === burst[0]) && deps.autoSend) {
+        const { more: _more, lastAt: _lastAt, ...head } = burst[1]
+        if (await deps.autoSend({ ...head, ...draft }).catch(() => false)) {
+          deps.taken?.(draft, true)
+          note('series → sent by itself')
+        }
       }
       continue
     }

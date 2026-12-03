@@ -108,8 +108,11 @@ export function hqRouterTakenMarker(deps: {
 
 /** The line a card's prompt names its own message by (hqIntakeSourceLines). */
 function namesCard(prompt: string, permalink: string): boolean {
-  return prompt
-    .split('\n')
+  // Why (T1 review): only the source lines above the quoted message — its words are someone else's text.
+  const lines = prompt.split('\n')
+  const quote = lines.indexOf('"""')
+  return lines
+    .slice(0, quote === -1 ? lines.length : quote)
     .some((line) => line === `Message: ${permalink}` || line === `Source: ${permalink}`)
 }
 
