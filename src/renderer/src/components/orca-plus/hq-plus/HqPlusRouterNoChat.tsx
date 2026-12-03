@@ -72,13 +72,9 @@ export function HqPlusRouterNoTarget({
     if (!sent.sent) {
       return
     }
-    // Why: a terminal opened with no confirmed session is not a chat that took it — the card stays.
-    if (!sent.sessionId) {
-      throw new Error(
-        translate('auto.hqPlus.router.noSession', 'The chat did not confirm it took the message')
-      )
-    }
-    // Why with the chat: the owner's choice binds the thread and goes into the router's log.
+    // Why with the chat: the owner's choice binds the thread and goes into the router's log. A terminal
+    // chat has no session id but took the prompt all the same — the card closes, so a second press
+    // cannot start a second chat (Codex r2).
     await window.api.pulseBell.closeIntake(
       card.item.id,
       'sent',

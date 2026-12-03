@@ -88,7 +88,7 @@ export function hqRouterDispatcherPrompt(forward: string): string {
     'Orca+ found no live chat for this message and no single project, so it opened you as the HQ dispatcher.',
     'Find the project and the chat that should carry it (`orca hq sessions --json`, the HQ wiki) and hand it there with `orca chat send`;',
     'no chat fits → start one with `orca agent launch` in that project; several projects → take it on as the Lead.',
-    'If Orca+ later tells you to ignore or cancel this message, pass that on to the chat you handed it to and stop that chat.',
+    'If Orca+ later tells you to ignore or cancel this message, tell the chat you handed it to to drop this request only; stop a chat only if you started it for this message.',
     'Say in one line where it went.'
   ].join('\n')
 }
