@@ -18,6 +18,7 @@ import {
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqRouterLogKey as logKey } from './hq-intake-close-route'
 import type { HqRouterTaken } from './hq-router-taken'
+import { applyNoChat, hqRouterNoChatNow } from './hq-router-fallback'
 
 /** A chat's finished turn: who, when, and its last message. */
 export type HqRouterFinishedTurn = { chat: string; at: number; text: string | null }
@@ -249,7 +250,7 @@ async function passOn(
     return null
   }
   const at = deps.now()
-  if (next && (await deps.deliver(next.sessionId, card).catch(() => false))) {
+  if (next && (await deps.deliver(next.sessionId, back).catch(() => false))) {
     deps.recordSend(key, next.sessionId, at)
     deps.rewriteOutcome(key, { chosen: next.sessionId, at, reason: 'not-mine', by: 'router' })
     return { ...back, sent: { chat: next.sessionId, title: next.title, at } }
@@ -348,4 +349,6 @@ export async function applySendFirst(
     put(key, card)
     noteMark?.(key, card.sent ? `not mine → ${card.sent.chat}` : 'not mine → back to the card')
   }
+  // Router v3 T4: a card with no live chat gets «new chat in the project» / the HQ dispatcher.
+  await applyNoChat(cards, raised, upgraded, hqRouterNoChatNow(), noteMark, handled, deps.taken)
 }
