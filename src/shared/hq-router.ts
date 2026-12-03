@@ -128,6 +128,7 @@ export type HqRoute = {
   auto: boolean
   autoClass?: HqRouterAutoClass | null // T4: the exact signal's class; a model's pick has none
   sendFirst?: boolean // T5: the middle zone — a 👾 sent to its pick at once; «Wrong chat» undoes it
+  askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
   /** Two other open chats, best first (a «new» pick always shows them). */
   alternatives: {
     sessionId: string
@@ -317,18 +318,6 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       const work = chat && input.crumb.work && !namesOther(chat.sessionId) ? 'work-crumb' : null
       return routeTo(pick, 'crumb', why, others, { autoClass: work })
     }
-    // Router v3 T3: the work and its Lead are closed — the project's one open chat, never by itself.
-    const place = input.crumb.place
-    const near = place
-      ? hqProjectLiveChat(
-          input.chats.filter((chat) => (chat.state ?? 'open') === 'open'),
-          place
-        )
-      : null
-    if (near) {
-      const why = `Breadcrumb: ${input.crumb.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} and its Lead are closed; the project's live chat ${quote(near.title)}`
-      return routeTo(near, 'crumb', why, short, { autoClass: null })
-    }
   }
   const bound = input.boundChat ? byId.get(input.boundChat) : undefined
   if (bound) {
@@ -336,6 +325,19 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
       autoClass:
         input.boundByChoice === true && !namesOther(bound.sessionId) ? 'thread-choice' : null
     })
+  }
+  // Router v3 T3: the work and its Lead are closed and the thread is not bound — the project's one open
+  // chat, as a guess the owner confirms (no auto class, no send-first).
+  const place = input.crumb?.place
+  const near = place
+    ? hqProjectLiveChat(
+        input.chats.filter((chat) => (chat.state ?? 'open') === 'open'),
+        place
+      )
+    : null
+  if (near) {
+    const why = `Breadcrumb: ${input.crumb?.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} and its Lead are closed; the project's live chat ${quote(near.title)}`
+    return routeTo(near, 'crumb', why, short, { autoClass: null, askFirst: true })
   }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
   if (asking.length === 1) {

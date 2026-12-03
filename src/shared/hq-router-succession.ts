@@ -10,7 +10,7 @@ export type HqSuccessionChat = {
 }
 
 /**
- * The one live chat of the work's worktree, else of its project; null for none or more than one.
+ * The one live chat of the work's project, in its worktree first; null for none or more than one.
  * `chats` are live already (open, not handed on); `exclude` drops the chats the chain already tried.
  */
 export function hqProjectLiveChat<T extends HqSuccessionChat>(
@@ -19,14 +19,15 @@ export function hqProjectLiveChat<T extends HqSuccessionChat>(
   exclude: readonly (string | null | undefined)[] = []
 ): T | null {
   const skip = new Set(exclude.filter((id): id is string => !!id))
-  const live = chats.filter((chat) => !skip.has(chat.sessionId))
+  // Why the project first: a waiting may name another project than its chat's worktree.
+  const live = chats.filter(
+    (chat) => !skip.has(chat.sessionId) && (!place.project || chat.project === place.project)
+  )
   const only = (found: readonly T[]): T | null => (found.length === 1 ? found[0] : null)
-  if (place.worktreeId) {
-    const here = live.filter((chat) => chat.worktreeId === place.worktreeId)
-    // Why stop at two here: the project has at least those two as well.
-    if (here.length > 0) {
-      return only(here)
-    }
+  const here = place.worktreeId ? live.filter((chat) => chat.worktreeId === place.worktreeId) : []
+  // Why the worktree before the project: two chats there are a guess too, so the project adds nothing.
+  if (here.length > 0) {
+    return only(here)
   }
-  return place.project ? only(live.filter((chat) => chat.project === place.project)) : null
+  return place.project ? only(live) : null
 }

@@ -254,7 +254,12 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         ? await (async () => {
             waking.add(waiting.id)
             try {
-              return await deps.wake?.(waiting, passed.prompt ?? passPrompt(waiting))
+              // Router v3 T3: the successor Pass resolved, not the Lead that handed its work on.
+              const live = passed.liveSessionId ?? waiting.agentSessionId
+              return await deps.wake?.(
+                { ...waiting, agentSessionId: live },
+                passed.prompt ?? passPrompt(waiting)
+              )
             } catch (error: unknown) {
               deps.log(
                 `replies: waking the chat of ${waiting.id} failed: ${error instanceof Error ? error.message : String(error)}`
