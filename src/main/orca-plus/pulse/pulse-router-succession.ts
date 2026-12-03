@@ -24,6 +24,9 @@ function handoverOf(core: PulseCore, sessionId: string): { next: string; at: num
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
     .get(sessionId)?.address
+  // Why the continuation chain (Codex 03.12 r2): the successor gives chats back to whichever chat carries
+  // the old Lead on now (A → A2), so a move into any of them undoes the handover.
+  const back = liveChainOf(core, sessionId)
   const row = core.db
     .prepare(
       `SELECT next, at FROM (
@@ -31,7 +34,8 @@ function handoverOf(core: PulseCore, sessionId: string): { next: string; at: num
            WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
              AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id
              -- Why: a Lead that got chats back from its successor after the sweep's handover leads again.
-             AND NOT EXISTS (SELECT 1 FROM chat_lead_moves m WHERE m.to_session_id = journal.session_id AND m.at > journal.at
+             AND NOT EXISTS (SELECT 1 FROM chat_lead_moves m
+               WHERE m.to_session_id IN (${back.map(() => '?').join(', ')}) AND m.at > journal.at
                AND m.from_lead IN (journal.ref_id, COALESCE((SELECT address FROM sessions WHERE session_id = journal.ref_id), journal.ref_id)))
          UNION ALL
          SELECT to_session_id AS next, at FROM lead_handovers WHERE from_lead IN (?, ?)
@@ -41,6 +45,7 @@ function handoverOf(core: PulseCore, sessionId: string): { next: string; at: num
       sessionId,
       PLAN_HANDOVER,
       sessionId,
+      ...back,
       sessionId,
       typeof address === 'string' && address ? address : sessionId,
       sessionId

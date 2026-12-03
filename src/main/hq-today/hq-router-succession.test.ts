@@ -120,6 +120,25 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A2')).toBe('A3')
   })
 
+  it('a Lead given chats back in its continued chat leads again (Codex 03.12 r2)', () => {
+    const c = core()
+    for (const id of ['A', 'A2', 'B']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    // B handed the work back to A's continuation A2, not to A itself.
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A2', 'W', 'A2', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBeNull()
+    expect(liveChatOf(c, 'A')).toBe('A2')
+    expect(liveChatOf(c, 'A2')).toBe('A2')
+  })
+
   it('a dry-run plan row («Would start…») moves nothing', () => {
     const c = core()
     session(c, 'L1')
