@@ -1,6 +1,7 @@
 // Custom build (hq-router send first, router v2 T5, owner 28.11): a Router card the router already sent by
-// itself (the middle zone) — no «OK» since router v3 T2: it closes by itself once the chat is done; a runner-up or «Other chat…» is «Wrong chat»: the
-// message goes there and the chat that had it is told to ignore it. Chats that answered «не моё» are named.
+// itself (the middle zone) — it closes by itself once the chat is done (router v3 T2); «OK» closes it now and
+// tells the router it went right, «Open chat» shows where it went (router v3 T8, owner 03.12); a runner-up or
+// «Other chat…» is «Wrong chat»: the message goes there and the chat that had it is told to ignore it. Chats that answered «не моё» are named.
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
 import type { HqIntakeSent, HqIntakeTaken } from '../../../../../shared/hq-router-send-first'
 import { translate } from '@/i18n/i18n'
@@ -55,20 +56,51 @@ export function HqPlusRouterSentActions({
   onOther: (other: Other) => Promise<void>
   onPick: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const title = sent.title ?? sent.chat
+  // Router v3 T8: «OK» is the owner's word that it went right — the log gets `ok` and the thread stays there.
+  const onOk = (): void =>
+    run(() =>
+      window.api.pulseBell.closeIntake(card.item.id, 'sent', `Sent to «${title}»`, sent.chat)
+    )
+  // Router v3 T8: only shows the chat; the card stays until «OK» or the chat is done.
+  const onOpen = (): void =>
+    run(async () => {
+      const worktreeId = hqPlusRouterChatWorktree(
+        useAppStore.getState().unifiedTabsByWorktree,
+        sent.chat,
+        null
+      )
+      await openHqChatOrLeadLive({ worktreeId: worktreeId || null, sessionId: sent.chat }, null)
+    })
   // X1: not «OK» and not «Wrong chat» — the router's log gets `cancelled`, so it learns nothing from it.
   const onCancel = (): void =>
     run(() => window.api.pulseBell.closeIntake(card.item.id, 'cancelled', `Cancelled · «${title}»`))
   return (
     <div className="hqr-acts">
-      <span className="hqr-why">{translate('auto.hqPlus.router.wrongChat', 'Wrong chat:')}</span>
+      <button
+        type="button"
+        className="hqp-opt"
+        data-main="true"
+        disabled={busy}
+        title={t('auto.hqPlus.router.sentOkTip', 'It went to the right chat: {{chat}}', {
+          chat: title
+        })}
+        onClick={onOk}
+      >
+        {t('auto.hqPlus.router.sentOk', 'OK')}
+      </button>
+      <button type="button" className="hqp-opt" disabled={busy} onClick={onOpen}>
+        {t('auto.hqPlus.router.openChat', 'Open chat')}
+      </button>
+      <span className="hqr-why">{t('auto.hqPlus.router.wrongChat', 'Wrong chat:')}</span>
       {hqPlusRouterOthers(card.intake).map((other) => (
         <button
           key={other.sessionId}
           type="button"
           className="hqp-opt"
           disabled={busy}
-          title={translate(
+          title={t(
             'auto.hqPlus.router.wrongChatTip',
             'Send it here; the chat that has it is told to ignore it'
           )}
@@ -78,19 +110,19 @@ export function HqPlusRouterSentActions({
         </button>
       ))}
       <button type="button" className="hqp-opt" disabled={busy} onClick={onPick}>
-        {translate('auto.hqPlus.router.other', 'Other chat…')}
+        {t('auto.hqPlus.router.other', 'Other chat…')}
       </button>
       <button
         type="button"
         className="hqp-opt"
         disabled={busy}
-        title={translate(
+        title={t(
           'auto.hqPlus.router.cancelTip',
           'Withdraw it: the chat that has it is told not to do it, or to stop if it began'
         )}
         onClick={onCancel}
       >
-        {translate('auto.hqPlus.router.cancel', 'Cancel')}
+        {t('auto.hqPlus.router.cancel', 'Cancel')}
       </button>
     </div>
   )
@@ -111,6 +143,7 @@ export function HqPlusRouterTakenActions({
   run: (work: () => Promise<void>) => void
   onPick: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const title = taken.title ?? taken.chat
   const at = new Date(taken.at).toTimeString().slice(0, 5)
   const onOpen = (): void =>
@@ -132,7 +165,7 @@ export function HqPlusRouterTakenActions({
   return (
     <>
       <p className="hqr-why">
-        {translate('auto.hqPlus.router.takenAt', 'Taken at {{at}} → {{chat}}', {
+        {t('auto.hqPlus.router.takenAt', 'Taken at {{at}} → {{chat}}', {
           at,
           chat: title.slice(0, 60)
         })}
@@ -140,7 +173,7 @@ export function HqPlusRouterTakenActions({
       {taken.report ? <p className="hqr-why">{taken.report.slice(0, 200)}</p> : null}
       <div className="hqr-acts">
         <button type="button" className="hqp-opt" data-main="true" disabled={busy} onClick={onOpen}>
-          {translate('auto.hqPlus.router.openChat', 'Open chat')}
+          {t('auto.hqPlus.router.openChat', 'Open chat')}
         </button>
         {permalink ? (
           <button
@@ -149,11 +182,11 @@ export function HqPlusRouterTakenActions({
             disabled={busy}
             onClick={() => void window.api.shell.openUrl(permalink)}
           >
-            {translate('auto.hqPlus.router.openSlack', 'Open in Slack')}
+            {t('auto.hqPlus.router.openSlack', 'Open in Slack')}
           </button>
         ) : null}
         <button type="button" className="hqp-opt" disabled={busy} onClick={onPick}>
-          {translate('auto.hqPlus.router.sendAnyway', 'Send to another chat anyway')}
+          {t('auto.hqPlus.router.sendAnyway', 'Send to another chat anyway')}
         </button>
       </div>
     </>
