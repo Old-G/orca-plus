@@ -158,6 +158,11 @@ export class RuntimePulseCommands {
     return this.db().listWaitings(filter)
   }
 
+  /** Custom build (Codex 03.12): answer links waitings took since `sinceAt`; main's relay only. */
+  pulseListWaitingReplyClaims(sinceAt: number): { waitingId: string; link: string }[] {
+    return this.db().listWaitingReplyClaims(sinceAt)
+  }
+
   /** Custom build (hq-waiting-replies): main's reply relay only; no RPC method reaches these. */
   pulseRecordWaitingReply(id: string, reply: PulseWaitingReply): PulseWaiting | null {
     return this.db().recordWaitingReply(id, reply)
