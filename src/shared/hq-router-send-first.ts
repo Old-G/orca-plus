@@ -5,7 +5,13 @@
 // No runtime imports: main and the renderer both read it.
 
 /** A chat the router sent a card to by itself, and when. */
-export type HqIntakeSent = { chat: string; title: string | null; at: number }
+export type HqIntakeSent = {
+  chat: string
+  title: string | null
+  at: number
+  /** Router v3 T2: the chat finished its turn on it (not «не моё») — the card closes by itself. */
+  done?: { at: number; report: string }
+}
 
 /** A chat that answered «не моё», with its reason. */
 export type HqIntakeRefusal = { chat: string; title: string | null; reason: string }
@@ -144,7 +150,39 @@ export function readHqIntakeSent(raw: unknown): HqIntakeSent | null {
   }
   const chat = str(raw, 'chat')
   const at = Reflect.get(raw, 'at')
-  return chat && typeof at === 'number' ? { chat, title: str(raw, 'title'), at } : null
+  if (!chat || typeof at !== 'number') {
+    return null
+  }
+  const done: unknown = Reflect.get(raw, 'done')
+  const doneAt = done && typeof done === 'object' ? Reflect.get(done, 'at') : null
+  const report = done && typeof done === 'object' ? Reflect.get(done, 'report') : null
+  return {
+    chat,
+    title: str(raw, 'title'),
+    at,
+    ...(typeof doneAt === 'number'
+      ? { done: { at: doneAt, report: typeof report === 'string' ? report : '' } }
+      : {})
+  }
+}
+
+/** Router v3 T2: a chat that already has a 👾'd message, for the «Already in work» card. */
+export type HqIntakeTaken = {
+  chat: string
+  title: string | null
+  at: number
+  report: string | null
+}
+
+export function readHqIntakeTaken(raw: unknown): HqIntakeTaken | null {
+  if (!raw || typeof raw !== 'object') {
+    return null
+  }
+  const chat = str(raw, 'chat')
+  const at = Reflect.get(raw, 'at')
+  return chat && typeof at === 'number'
+    ? { chat, title: str(raw, 'title'), at, report: str(raw, 'report') }
+    : null
 }
 
 export function readHqIntakeRefusals(raw: unknown): HqIntakeRefusal[] {
@@ -158,4 +196,10 @@ export function readHqIntakeRefusals(raw: unknown): HqIntakeRefusal[] {
       ? [{ chat, title: str(entry, 'title'), reason: typeof reason === 'string' ? reason : '' }]
       : []
   })
+}
+
+/** The card's `taken` field as read from a saved card: `{ taken }`, or nothing when it has none. */
+export function hqIntakeTakenField(raw: unknown): { taken?: HqIntakeTaken } {
+  const taken = readHqIntakeTaken(raw)
+  return taken ? { taken } : {}
 }
