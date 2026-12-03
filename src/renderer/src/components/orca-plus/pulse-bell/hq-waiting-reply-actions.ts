@@ -52,8 +52,11 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
       action: {
         label: translate('auto.hqWaitingReply.reopen', 'Reopen'),
         onClick: () =>
-          void sendWithReopen({ worktreeId, sessionId: liveSessionId }, () =>
-            window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
+          // Why (T6): the owner's own click — the reopened chat is shown.
+          void sendWithReopen(
+            { worktreeId, sessionId: liveSessionId },
+            () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
+            { show: true }
           ).then((result) => reportPassed(ref, result))
       },
       cancel: {

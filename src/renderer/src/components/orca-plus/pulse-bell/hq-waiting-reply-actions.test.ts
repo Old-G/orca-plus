@@ -67,11 +67,11 @@ describe('passHqWaitingReply', () => {
     const passed = passHqWaitingReply(ref)
     await vi.advanceTimersByTimeAsync(3_000)
     expect(await passed).toBe(true)
-    expect(mocks.open).toHaveBeenCalledWith({
-      worktreeId: 'wt1',
-      sessionId: 's1',
-      tabId: 'structured-agent-session-s1'
-    })
+    // T6: the chat comes back to the list only; the owner's open chat stays.
+    expect(mocks.open).toHaveBeenCalledWith(
+      { worktreeId: 'wt1', sessionId: 's1', tabId: 'structured-agent-session-s1' },
+      { show: false }
+    )
     expect(mocks.pass).toHaveBeenCalledTimes(3)
   })
 
@@ -99,11 +99,11 @@ describe('passHqWaitingReply', () => {
     mocks.pass.mockResolvedValueOnce({ ok: true })
     options.action.onClick()
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(mocks.open).toHaveBeenCalledWith({
-      worktreeId: 'wt2',
-      sessionId: 's2',
-      tabId: 'structured-agent-session-s2'
-    })
+    // T6: the owner clicked Reopen — the chat is shown.
+    expect(mocks.open).toHaveBeenCalledWith(
+      { worktreeId: 'wt2', sessionId: 's2', tabId: 'structured-agent-session-s2' },
+      { show: true }
+    )
   })
 
   it('says so when the answer was already handled', async () => {
