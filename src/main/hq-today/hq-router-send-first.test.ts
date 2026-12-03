@@ -278,9 +278,11 @@ describe('router v2 T5: the middle zone', () => {
     const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
     expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
     expect(moved?.sent?.chat).toBe('b')
-    for (const followKey of followKeys) {
-      expect(routerSendsOf(c, followKey).map((send) => send.refusedAt !== null)).toEqual([true])
-    }
+    // Each follow-up keeps the turn that refused it (Codex 03.12 r3).
+    expect(followKeys.map((followKey) => routerSendsOf(c, followKey)[0]?.refusedAt)).toEqual([
+      NOW + 30_000,
+      NOW + 40_000
+    ])
   })
 
   it('with no runner-up left the first «не моё» gives the card back', async () => {
