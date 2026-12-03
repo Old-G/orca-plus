@@ -40,7 +40,7 @@ import {
   hqRouterTextDraft,
   routeHqIntake
 } from './hq-router'
-import type { HqSlackIntakeDeps } from './hq-slack-intake'
+import { HQ_INTAKE_SETTLED_ACTION, type HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqIntakeFallbackSummary, type HqIntakeDraft } from './hq-slack-intake-suggest'
 import { generateHqText } from './hq-task-questions'
 import { writeHqRouterLog } from './hq-router-log'
@@ -221,7 +221,7 @@ export function hqRouterIntakeDeps(
         .pulseListInbox(false, { kind: 'hq-intake' })
         .find((entry) => entry.dedupeKey === dedupeKey)
       if (item) {
-        runtime.pulseMarkInboxDone(item.id, 'sent')
+        runtime.pulseMarkInboxDone(item.id, HQ_INTAKE_SETTLED_ACTION)
         runtime.pulseRouter().reconcileOutcomes(Date.now())
       }
     }
