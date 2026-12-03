@@ -4,8 +4,10 @@
 // chat's task. Every message sent through Approve binds its Slack ts to the sending task, and the owner's
 // choice on a router card binds the thread; the router reads these bindings first. `router_log` keeps
 // what the router offered and what the owner chose — the week's evidence for sending by itself.
-import { liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
+import { liveChatOf } from './pulse-router-succession'
+
+export { liveChatOf }
 import { approvalOfCall, type HqAgentSend } from './pulse-sent'
 import { ROUTER_SENDS_TABLE } from './pulse-router-sends'
 
@@ -93,27 +95,6 @@ function leadBefore(core: PulseCore, sessionId: string): string | null {
     .get(sessionId)
   const parent = row ? String(row.parent_session_id) : null
   return parent && roleOf(core, parent) === role ? parent : null
-}
-
-/**
- * The chat carrying a task on now: handoffs forward, and a Lead's same-role Lead it launched
- * (the newest), until neither moves.
- */
-export function liveChatOf(core: PulseCore, sessionId: string): string {
-  let current = liveSessionOf(core, sessionId)
-  const role = roleOf(core, current)
-  for (let hop = 0; hop < MAX_HOPS && role && LEADS.has(role); hop += 1) {
-    const next = core.db
-      .prepare(
-        "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
-      )
-      .get(current, role)
-    if (!next || String(next.session_id) === current) {
-      break
-    }
-    current = liveSessionOf(core, String(next.session_id))
-  }
-  return current
 }
 
 /** The chats this one continued (handoffs), back to the first — the task's name. */
