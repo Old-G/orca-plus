@@ -66,7 +66,7 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
                 return
               }
               // Why: the new chat has the answer; the card is handled, as after a pass.
-              await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs)
+              await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs, true)
               toast.success(
                 translate('auto.hqWaitingReply.newChatStarted', 'A new chat took the answer')
               )
