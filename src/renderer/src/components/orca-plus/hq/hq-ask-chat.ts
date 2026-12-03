@@ -18,6 +18,7 @@ import type { StructuredAgentLaunchSettlement } from '@/lib/agent-session/launch
 import { useAppStore } from '@/store'
 import { getExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { hqChatKey } from './hq-chat-list'
+import { hqNewChatAsk } from './hq-chat-ask'
 import { openChatInShownHq, openHqChat } from './hq-chat-open'
 import {
   agentPaneKeys,
@@ -106,6 +107,9 @@ export async function startHqChatWithPrompt(
   | { ok: false; message: string }
 > {
   const before = agentPaneKeys(worktreeId)
+  // Why (T6, Codex r2): the chat shows only while it is the owner's newest ask; a chat he picks while
+  // this one is still starting keeps his selection.
+  const stillAsked = show ? hqNewChatAsk() : null
   const launched = launchAgentInNewTabWithOutcome({
     requestId: createNonSecureContextUuid(),
     agent: 'claude',
@@ -127,7 +131,7 @@ export async function startHqChatWithPrompt(
   if (chat) {
     // Why: otherwise the chat is named after its first prompt, skill prefix included.
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
-    if (show) {
+    if (stillAsked?.()) {
       showHqAskChat(worktreeId, chat.tabId)
     }
   }

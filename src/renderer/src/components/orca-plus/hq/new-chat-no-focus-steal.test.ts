@@ -68,6 +68,7 @@ import { startHqChatWithPrompt } from './hq-ask-chat'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import { hqChatKey } from './hq-chat-list'
 import { tryOpenHqHistoryEntry } from './hq-history-open'
+import { hqChatPicked } from './hq-chat-ask'
 import { RevealParams } from '../../../../../shared/rpc-contract/structured-agent-session/structured-agent-session-params'
 
 const fromChat = { ORCA_AGENT_SESSION_ID: 'sess-lead' }
@@ -156,6 +157,26 @@ describe('HQ+: a chat the router or a reply starts', () => {
     await startHqChatWithPrompt('wt-acme', 'hi', 'Acme chat')
     expect(mocks.launch).toHaveBeenCalledWith(expect.not.objectContaining({ activate: false }))
     expect(mocks.openShown).toHaveBeenCalledWith('wt-acme', 'tab-ann')
+  })
+
+  it('a chat the owner picks while his own new chat starts keeps his selection (Codex r2)', async () => {
+    let settle: (value: unknown) => void = () => undefined
+    mocks.launch.mockReturnValueOnce({
+      surface: { kind: 'host-published' },
+      structuredSettlement: new Promise((resolve) => {
+        settle = resolve
+      })
+    })
+    const started = startHqChatWithPrompt('wt-acme', 'hi', 'Acme chat')
+    await Promise.resolve()
+    hqChatPicked()
+    settle({ kind: 'structured', sessionId: 'sess-ann' })
+    await started
+    expect(mocks.setTabCustomLabel).toHaveBeenCalledWith('tab-ann', 'Acme chat', {
+      recordInteraction: false
+    })
+    expect(mocks.openShown).not.toHaveBeenCalled()
+    expect(mocks.openHqChat).not.toHaveBeenCalled()
   })
 
   it('«New chat in X» leaves the owner where they are; the toast’s Open is their switch', async () => {
