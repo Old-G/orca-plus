@@ -2,7 +2,11 @@
 // for done work), a person's messages in a row in one thread or DM are one request, and «Send» to the chat
 // the router already gave the message does not send it again.
 import type { HqRoute } from '../../shared/hq-router'
-import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_PROMPT_HEADS,
+  hqIntakeHasNoSlackMessage,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import type { HqRouterSend, HqRouterSendFirstDeps } from './hq-router-send-first'
 import { hqRouterLogKey } from './hq-intake-close-route'
 
@@ -144,6 +148,11 @@ function namesCard(prompt: string, permalink: string): boolean {
  * «"""» pair (its text has none, `quotable`; nothing after it adds one), the real «From:» the last above it.
  */
 function sourceSection(lines: readonly string[]): readonly string[] {
+  // Why (Codex 03.12 r4): only a card's forward has source lines — other prompts (comments, replies) quote
+  // someone else's words in blocks of their own.
+  if (!HQ_INTAKE_PROMPT_HEADS.some((head) => lines[0]?.startsWith(head))) {
+    return []
+  }
   const quotes = lines.flatMap((line, index) => (line === '"""' ? [index] : []))
   const open = quotes.length >= 2 ? quotes.at(-2) : quotes.at(-1)
   const head = lines.slice(0, open ?? lines.length)

@@ -418,6 +418,23 @@ describe('router v3 T1: review fixes', () => {
     expect(hqIntakeAlreadyWith(reply, 'a', [sentCard], (k) => routerSendsOf(c, k))).toBeNull()
   })
 
+  it('a prompt that is not a card’s forward names no card, whatever it quotes (Codex 03.12 r4)', async () => {
+    const c = core()
+    const sentCard = await sendFirstCard(card(), wired(c).deps)
+    const comments = [
+      'Orca+ · the owner passed you comments on «T».',
+      '"""',
+      `From: Bob`,
+      `Message: ${sentCard.permalink}`,
+      '"""',
+      'Ann (2026-12-03 10:00 UTC):',
+      '"""',
+      'ok',
+      '"""'
+    ].join('\n')
+    expect(hqIntakeAlreadyWith(comments, 'a', [sentCard], (k) => routerSendsOf(c, k))).toBeNull()
+  })
+
   it('a series follow-up to a card sent by itself in the same poll is sent too; a fold into an open card replaces it', async () => {
     const { taken, calls } = marks()
     const first = dm('1796000000.000100', NOW - 3 * MIN)
