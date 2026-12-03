@@ -43,7 +43,8 @@ export function hqRouterFeedbackDeps(runtime: OrcaRuntimeService): HqRouterFeedb
   return {
     journal: (input) => runtime.pulseRecordJournal([input]).added > 0,
     chatName: (sessionId) => runtime.pulseRouter().chatName(sessionId),
-    liveChat: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
+    // Router v3 T3: the chat the answer went to (handoffs and Lead handovers), as the forward does.
+    liveChat: (sessionId) => runtime.pulseRouter().liveChat(sessionId),
     ack: async (channel, ts) => {
       const result = await slackOwnerAck(channel, ts)
       // R5d: every outcome goes to hq-router.log — a missing-scope token used to leave no trace.
