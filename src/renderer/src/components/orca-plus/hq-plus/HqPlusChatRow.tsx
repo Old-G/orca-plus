@@ -1,7 +1,7 @@
 // Custom build (hq-plus-ui): one chat in HQ+'s Chats column — its project tile, state chip, title, age
 // and one line of what it waits for; in «By work» the project's name opens that line and a chat that
 // started others shows how many on its tile (hq-plus-work-view, owner 06.11).
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -12,6 +12,7 @@ import { HqPlusCloseChat, type HqPlusChatCloser } from './HqPlusCloseChat'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import { HqPlusRoleTag, hqPlusRoleTitle } from './HqPlusRoleTag'
 import type { HqChatRole } from '../../../../../shared/hq-chat-role'
+import { HqPlusRowRevealContext, hqPlusRevealOnMount } from './hq-plus-row-reveal'
 
 export type HqPlusTile = { letters: string; color: string | null }
 
@@ -82,8 +83,12 @@ export function HqPlusChatRow({
   const title = hqPlusRoleTitle(useHqChatTitle(item), role)
   const rowRef = useRef<HTMLButtonElement>(null)
   const clicked = useRef(false)
+  const revealed = useContext(HqPlusRowRevealContext)
   const [flash, setFlash] = useState(false)
   const mounted = useRef(false)
+  // T6 (Codex r1): the key this row last came into view as picked — dev StrictMode's replay of the
+  // effect is not a new pick and must not scroll the list again.
+  const pickedKey = useRef<string | null>(null)
   // Custom build (hq-plus-side-follow, owner 13.11): a chat opened on the right from elsewhere — a
   // feed card's «To work» / «Send to chat», Brain, a bell — scrolls into view here and glows once, so
   // the list shows which chat that is. A click on the row itself only marks it.
@@ -91,12 +96,21 @@ export function HqPlusChatRow({
     const first = !mounted.current
     mounted.current = true
     if (!picked) {
+      pickedKey.current = null
       return
     }
-    // Why: a row drawn already picked (HQ+ opened, the list regrouped, a new chat appeared) is
-    // brought into view without the glow, which would replay on every regroup.
+    if (pickedKey.current === item.key) {
+      return
+    }
+    pickedKey.current = item.key
+    const reveal = hqPlusRevealOnMount(revealed, item.key)
+    // Why: a row drawn already picked (HQ+ opened) is brought into view without the glow, which would
+    // replay on every regroup. T6 (owner 03.12): the same row remounted by a regroup (a new chat
+    // appeared) leaves the list where the owner scrolled it.
     if (first) {
-      rowRef.current?.scrollIntoView({ block: 'nearest' })
+      if (reveal) {
+        rowRef.current?.scrollIntoView({ block: 'nearest' })
+      }
       return
     }
     if (clicked.current) {
@@ -107,7 +121,7 @@ export function HqPlusChatRow({
     setFlash(true)
     const timer = window.setTimeout(() => setFlash(false), 1600)
     return () => window.clearTimeout(timer)
-  }, [picked])
+  }, [picked, item.key, revealed])
   const { chip, waitingFor, live } = useHqPlusChatChip(item, now)
   const projectName = project ?? item.projectName
   const preview = draft
