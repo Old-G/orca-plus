@@ -2,9 +2,13 @@
 // on a message whose 👾 task is done, and a reply he approved. Slack's «not allowed» answers (a token
 // from before reactions:write / chat:write, an ✅ already there) come back as a result, not a throw, so
 // they never mark the reader broken: his 👾 reads go on until he reconnects Slack.
+// Router v3 T1 (03.12): the 🤖 on a message a chat took by itself, and off when no chat has it any more.
 // Custom build (slack-owner-post, owner 30.11): an approved agent message is posted the same way, with
 // its footer in a context block, and the post's place comes back for the agent and the router.
-import type { SlackBlock, SlackOwnerPosted } from '../../shared/outgoing-approval/outgoing-slack-owner-post'
+import type {
+  SlackBlock,
+  SlackOwnerPosted
+} from '../../shared/outgoing-approval/outgoing-slack-owner-post'
 import { withSlackReader } from './slack-reader'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
 
@@ -27,7 +31,8 @@ function resultOf(
   if (code === 'missing_scope' || code === 'not_allowed_token_type') {
     return 'missing-scope'
   }
-  if (code === 'already_reacted') {
+  // Router v3 T1: taking off a reaction that is not there is the same as done.
+  if (code === 'already_reacted' || code === 'no_reaction') {
     return 'already'
   }
   console.warn(`[slack-owner] ${method} failed`, code ?? error)
@@ -84,7 +89,22 @@ export function slackOwnerAck(
   ts: string,
   request: Request = slackRequest
 ): Promise<SlackOwnerResult> {
-  return asOwner('reactions.add', { channel, timestamp: ts, name: 'white_check_mark' }, request)
+  return slackOwnerReaction(channel, ts, 'white_check_mark', true, request)
+}
+
+/** Router v3 T1: the owner's reaction `name` put on a message (`on`) or taken off it. */
+export function slackOwnerReaction(
+  channel: string,
+  ts: string,
+  name: string,
+  on: boolean,
+  request: Request = slackRequest
+): Promise<SlackOwnerResult> {
+  return asOwner(
+    on ? 'reactions.add' : 'reactions.remove',
+    { channel, timestamp: ts, name },
+    request
+  )
 }
 
 /** A message the owner approved, posted as him (into a thread when `threadTs` is set); with `blocks`
@@ -117,7 +137,7 @@ export async function slackOwnerSend(
     } catch (error) {
       // Why apart: only Slack's own refusal proves nothing was posted; sending again after a lost
       // answer could post the message twice.
-      if (!(error instanceof SlackApiError) || /^http_5/.test(error.code)) {
+      if (!(error instanceof SlackApiError) || error.code.startsWith('http_5')) {
         console.warn('[slack-owner] chat.postMessage unanswered', error)
         return { result: 'unsure', posted: null }
       }
