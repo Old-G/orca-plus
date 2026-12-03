@@ -18,13 +18,12 @@ const PLAN_HANDOVER = 'session.plan:lead-handover:'
 /** The chat `sessionId`'s work was handed over to (plan or whole-team reassign), newest first; null for none. */
 export function handedOverTo(core: PulseCore, sessionId: string): string | null {
   const handover = handoverOf(core, sessionId)
-  // Why: a Lead that got chats back from its successor after the sweep's handover leads again — also when
-  // they came back to the chat that continued it (Codex 03.12 r2: A → B, A continued as A2, B → A2).
-  const back = returnInto(core, [sessionId], liveChainOf(core, sessionId))
-  return handover && !(back && back.at >= handover.at) ? handover.next : null
+  // Why: a Lead that got chats back from its successor after the handover leads again — also when they
+  // came back to the chat that continued it (Codex 03.12 r2: A → B, A continued as A2, B → A2).
+  return handover && !returned(core, handover, liveChainOf(core, sessionId)) ? handover.next : null
 }
 
-/** The newest handover out of `sessionId` (its id or address), no matter what came back after it. */
+/** The newest handover out of `sessionId` (its id or address), whatever came back after it. */
 function handoverOf(core: PulseCore, sessionId: string): { next: string; at: number } | null {
   const address = core.db
     .prepare('SELECT address FROM sessions WHERE session_id = ?')
@@ -51,26 +50,28 @@ function handoverOf(core: PulseCore, sessionId: string): { next: string; at: num
 }
 
 /**
- * The newest move of chats back into `into` by a Lead that one of `from` handed its plan to before it: a
- * decision of its own, newer than that handover (Codex 03.12 r3: it supersedes an older one too).
+ * The handover's successor moved chats back into `into` after it — a newer decision that cancels this
+ * handover only (Codex 03.12 r3/r4: a return from an older successor leaves a newer handover in force).
  */
-function returnInto(
+function returned(
   core: PulseCore,
-  from: readonly string[],
+  handover: { next: string; at: number },
   into: readonly string[]
-): { next: string; at: number } | null {
-  const marks = (ids: readonly string[]): string => ids.map(() => '?').join(', ')
-  const row = core.db
+): boolean {
+  const address = core.db
+    .prepare('SELECT address FROM sessions WHERE session_id = ?')
+    .get(handover.next)?.address
+  return !!core.db
     .prepare(
-      `SELECT m.to_session_id AS next, m.at AS at FROM chat_lead_moves m
-         JOIN journal j ON j.kind = 'session.plan' AND j.ref_kind = 'session' AND j.ref_id IS NOT NULL
-           AND j.session_id IN (${marks(from)}) AND j.dedupe_key = ? || j.session_id || ':' || j.ref_id
-           AND m.at > j.at
-           AND m.from_lead IN (j.ref_id, COALESCE((SELECT address FROM sessions WHERE session_id = j.ref_id), j.ref_id))
-       WHERE m.to_session_id IN (${marks(into)}) ORDER BY m.at DESC LIMIT 1`
+      `SELECT 1 FROM chat_lead_moves WHERE at > ? AND from_lead IN (?, ?)
+         AND to_session_id IN (${into.map(() => '?').join(', ')}) LIMIT 1`
     )
-    .get(...from, PLAN_HANDOVER, ...into)
-  return row ? { next: String(row.next), at: Number(row.at) } : null
+    .get(
+      handover.at,
+      handover.next,
+      typeof address === 'string' && address ? address : handover.next,
+      ...into
+    )
 }
 
 /** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
@@ -138,9 +139,8 @@ function newestHandover(
       newest = handover
     }
   }
-  // Why (Codex 03.12 r3): chats given back into the chain are the newest decision when they came last.
-  const back = newest ? returnInto(core, chain, chain) : null
-  if (newest && back && back.at >= newest.at) {
+  // Why (Codex 03.12 r3): chats the newest handover's successor gave back into the chain cancel it.
+  if (newest && returned(core, newest, chain)) {
     return null
   }
   // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.

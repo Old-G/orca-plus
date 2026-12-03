@@ -158,6 +158,23 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A2')).toBe('A3')
   })
 
+  it('chats back from an older successor do not undo a newer handover to another Lead (Codex 03.12 r4)', () => {
+    const c = core()
+    for (const id of ['A', 'B', 'C']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    planHandover(c, 'A', 'C', 20)
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B', 'A', 'W', 'A', 30)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBe('C')
+    expect(liveChatOf(c, 'A')).toBe('C')
+  })
+
   it('a dry-run plan row («Would start…») moves nothing', () => {
     const c = core()
     session(c, 'L1')
