@@ -11,7 +11,7 @@ const REPORT_LOOKBACK_MS = 24 * 60 * 60_000
 
 /** The `taken` dep of the 👾 watch; undefined while the router is off (no send-first deps). */
 export function hqRouterTakenOf(
-  runtime: Pick<OrcaRuntimeService, 'pulseListWaitings' | 'pulseLiveSessionOf' | 'pulseRouter'>,
+  runtime: Pick<OrcaRuntimeService, 'pulseListWaitings' | 'pulseRouter'>,
   sendFirst: HqRouterSendFirstDeps | undefined,
   answers: () => readonly HqIntakeAnswer[],
   /** Router v3 T1's series setting. */
@@ -32,7 +32,8 @@ export function hqRouterTakenOf(
         const waiting = waitings.get(waitingId)
         return waiting?.agentSessionId && waiting.replyDeliveredAt !== null
           ? {
-              chat: runtime.pulseLiveSessionOf(waiting.agentSessionId),
+              // Why (Codex 03.12): the succession chain (T3) — a closed asker's answer went on to its heir.
+              chat: runtime.pulseRouter().liveChat(waiting.agentSessionId),
               at: waiting.replyDeliveredAt
             }
           : null
