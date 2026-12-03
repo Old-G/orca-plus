@@ -2,7 +2,7 @@
 // launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
-import { liveSessionOf } from './pulse-chat-chain'
+import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
 const MAX_HOPS = 32
@@ -67,13 +67,16 @@ function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
  * and (router v3 T3) a plan's or a reassign's Lead handover, until none moves.
  */
 export function liveChatOf(core: PulseCore, sessionId: string): string {
-  let current = liveSessionOf(core, sessionId)
-  const seen = new Set([current])
+  let chain = liveChainOf(core, sessionId)
+  let current = chain.at(-1) ?? sessionId
+  const seen = new Set(chain)
   // Why: in a loop of launches and hand-backs (A → B → C → A), the newest recorded handover names who leads.
   let handedTo: { chat: string; at: number } | null = null
   for (let hop = 0; hop < MAX_HOPS; hop += 1) {
     // Why a recorded handover first: a Lead it launched is weaker evidence (as hq-lead-of).
-    const handover = handoverOf(core, current)
+    // Why the whole chain (Codex 03.12): a Lead that handed its team on and was continued later keeps
+    // the handover on its old id or address; the newest one along the chain wins.
+    const handover = newestHandover(core, chain)
     const recorded = handover?.next ?? null
     const launched = recorded ? null : launchedLeadOf(core, current)
     // Why: a launched Lead that handed its work back to its launcher does not lead it.
@@ -90,10 +93,28 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
     if (seen.has(next) || seen.has(target)) {
       return handedTo?.chat ?? current
     }
-    current = target
-    seen.add(current)
+    chain = liveChainOf(core, next)
+    current = chain.at(-1) ?? target
+    for (const id of chain) {
+      seen.add(id)
+    }
   }
   return current
+}
+
+function newestHandover(
+  core: PulseCore,
+  chain: readonly string[]
+): { next: string; at: number } | null {
+  let newest: { next: string; at: number } | null = null
+  for (const id of chain) {
+    const handover = handoverOf(core, id)
+    if (handover && (!newest || handover.at >= newest.at)) {
+      newest = handover
+    }
+  }
+  // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.
+  return newest && !chain.includes(newest.next) ? newest : null
 }
 
 /** Router v3 T3: where a work lived (its project and worktree), for the project's live chat; null for neither. */

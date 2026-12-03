@@ -229,7 +229,8 @@ describe('card routes (T7)', () => {
       item('router:C:skip', 100, 200, 'skipped')
       item('hq-intake:C:open1', 100, null, null)
       route(c, 'slack:C:conv1', 'thread', 'x')
-      item('hq-intake:conv:abc:conv1', 100, 200, 'sent')
+      // Codex 03.12: the router's own close is `router-sent`; a legacy `sent` still counts.
+      item('hq-intake:conv:abc:conv1', 100, 200, 'router-sent')
       route(c, 'slack:C:old', 'thread', 'x')
       c.db.prepare("UPDATE router_log SET chosen = 'y' WHERE key = 'slack:C:old'").run()
       expect(reconcileRouterOutcomes(c, 1_000)).toBe(5)
