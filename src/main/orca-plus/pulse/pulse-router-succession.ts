@@ -1,0 +1,99 @@
+// Router v3 T3 (owner 03.12): a Lead's work outlives a handover. Besides a handoff and a same-role Lead it
+// launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
+// `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
+// Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
+import { liveSessionOf } from './pulse-chat-chain'
+import type { PulseCore } from './pulse-core'
+
+const MAX_HOPS = 32
+const LEADS = new Set(['lead', 'sublead'])
+
+function roleOf(core: PulseCore, sessionId: string): string | null {
+  const row = core.db.prepare('SELECT role FROM chat_roles WHERE session_id = ?').get(sessionId)
+  return row ? String(row.role) : null
+}
+
+const PLAN_HANDOVER = 'session.plan:lead-handover:'
+
+/** The chat `sessionId`'s work was handed over to (plan or whole-team reassign), newest first; null for none. */
+export function handedOverTo(core: PulseCore, sessionId: string): string | null {
+  const address = core.db
+    .prepare('SELECT address FROM sessions WHERE session_id = ?')
+    .get(sessionId)?.address
+  const row = core.db
+    .prepare(
+      `SELECT next, at FROM (
+         SELECT ref_id AS next, at FROM journal
+           WHERE kind = 'session.plan' AND session_id = ? AND ref_kind = 'session'
+             AND ref_id IS NOT NULL AND dedupe_key = ? || ? || ':' || ref_id
+         UNION ALL
+         SELECT to_session_id AS next, at FROM lead_handovers WHERE from_lead IN (?, ?)
+       ) WHERE next != ? ORDER BY at DESC LIMIT 1`
+    )
+    .get(
+      sessionId,
+      PLAN_HANDOVER,
+      sessionId,
+      sessionId,
+      typeof address === 'string' && address ? address : sessionId,
+      sessionId
+    )
+  return row ? String(row.next) : null
+}
+
+/** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
+function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
+  const role = roleOf(core, sessionId)
+  if (!role || !LEADS.has(role)) {
+    return null
+  }
+  const next = core.db
+    .prepare(
+      "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
+    )
+    .get(sessionId, role)
+  return next ? String(next.session_id) : null
+}
+
+/**
+ * The chat carrying a task on now: handoffs forward, a Lead's same-role Lead it launched (the newest),
+ * and (router v3 T3) a plan's or a reassign's Lead handover, until none moves.
+ */
+export function liveChatOf(core: PulseCore, sessionId: string): string {
+  let current = liveSessionOf(core, sessionId)
+  const seen = new Set([current])
+  for (let hop = 0; hop < MAX_HOPS; hop += 1) {
+    const next = launchedLeadOf(core, current) ?? handedOverTo(core, current)
+    if (!next || seen.has(next)) {
+      break
+    }
+    current = liveSessionOf(core, next)
+    if (seen.has(current)) {
+      break
+    }
+    seen.add(current)
+  }
+  return current
+}
+
+/** Router v3 T3: where a work lived (its project and worktree), for the project's live chat; null for neither. */
+export function placeOf(
+  core: PulseCore,
+  sessionId: string
+): { project: string | null; worktreeId: string | null } | null {
+  const row = core.db
+    .prepare('SELECT project, worktree_id FROM sessions WHERE session_id = ?')
+    .get(sessionId)
+  const project = typeof row?.project === 'string' && row.project ? row.project : null
+  const worktreeId =
+    typeof row?.worktree_id === 'string' && row.worktree_id ? row.worktree_id : null
+  return project || worktreeId ? { project, worktreeId } : null
+}
+
+/** The chat is closed (no tab to come back to). */
+export function isClosed(core: PulseCore, sessionId: string): boolean {
+  const row = core.db
+    .prepare('SELECT state, closed_at FROM sessions WHERE session_id = ?')
+    .get(sessionId)
+  return !!row && (row.state === 'closed' || row.closed_at != null)
+}

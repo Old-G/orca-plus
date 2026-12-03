@@ -4,6 +4,7 @@
 // chats. The card says why in words the code writes, never the model. Auto sends: hq-router-auto.
 import { hqRouterSingleLiveWork, type HqRouterAutoClass } from './hq-router-auto'
 import type { HqRouterCrumb } from './hq-router-crumb'
+import { hqProjectLiveChat } from './hq-router-succession'
 import type { HqSessionState } from './hq-journal'
 
 export const HQ_ROUTER_NEW = 'new'
@@ -315,6 +316,18 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
         : `Breadcrumb: ${input.crumb.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} is closed; its Lead ${quote(pick.title)}`
       const work = chat && input.crumb.work && !namesOther(chat.sessionId) ? 'work-crumb' : null
       return routeTo(pick, 'crumb', why, others, { autoClass: work })
+    }
+    // Router v3 T3: the work and its Lead are closed — the project's one open chat, never by itself.
+    const place = input.crumb.place
+    const near = place
+      ? hqProjectLiveChat(
+          input.chats.filter((chat) => (chat.state ?? 'open') === 'open'),
+          place
+        )
+      : null
+    if (near) {
+      const why = `Breadcrumb: ${input.crumb.chatTitle ? quote(input.crumb.chatTitle) : 'the work'} and its Lead are closed; the project's live chat ${quote(near.title)}`
+      return routeTo(near, 'crumb', why, short, { autoClass: null })
     }
   }
   const bound = input.boundChat ? byId.get(input.boundChat) : undefined
