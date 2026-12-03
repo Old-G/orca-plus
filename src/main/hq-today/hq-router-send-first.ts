@@ -57,6 +57,8 @@ export type HqRouterSendFirstDeps = {
   lastSendTo: (chat: string, at: number) => string | null
   /** False for a chat not to be offered any more: closed, handed off, or a Lead that passed its plan on. */
   candidate: (chat: string) => boolean | Promise<boolean>
+  /** Router v3 T2: the chat is mid-turn or has turns queued — a sent card is not done with it yet. */
+  busy?: (chat: string) => boolean
   now: () => number
   /** Router v3 T1: the 🤖 on the message once a chat took it, off when it is back with the owner. */
   taken?: HqRouterTaken

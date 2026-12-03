@@ -43,6 +43,8 @@ import {
   hqRouterLogKey
 } from './hq-intake-close-route'
 import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
+import { hqRouterTakenOf } from './hq-router-card-state-deps'
+import { hqRouterSeriesMs } from './hq-router-taken'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
 import { hqIntakeAlreadyWith } from './hq-router-taken'
@@ -65,6 +67,23 @@ export function registerHqSlackIntake(
 ): void {
   const people = () => runtime.pulseListPeople()
   const routerDeps = hqRouterIntakeDeps(store, runtime, cache)
+  const intakeAnswers = () =>
+    runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
+      const thread = parseSlackThreadRef(waiting.sourceRef)
+      const at = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : 0
+      // Why (T7): a question recorded with no place still has its answer's own ts, which ties it.
+      return at > Date.now() - RAISED_LOOKBACK_MS
+        ? [
+            {
+              channel: thread?.channel ?? null,
+              authorSlackId: waiting.replyAuthorId ?? null,
+              at,
+              ts: waiting.replyTs,
+              waitingId: waiting.id
+            }
+          ]
+        : []
+    })
   startHqSlackIntake({
     read: (run) =>
       withSlackReader((token, owner) => {
@@ -95,23 +114,7 @@ export function registerHqSlackIntake(
           since: Date.now() - RAISED_LOOKBACK_MS
         })
       ),
-    answers: () =>
-      runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
-        const thread = parseSlackThreadRef(waiting.sourceRef)
-        const at = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : 0
-        // Why (T7): a question recorded with no place still has its answer's own ts, which ties it.
-        return at > Date.now() - RAISED_LOOKBACK_MS
-          ? [
-              {
-                channel: thread?.channel ?? null,
-                authorSlackId: waiting.replyAuthorId ?? null,
-                at,
-                ts: waiting.replyTs,
-                waitingId: waiting.id
-              }
-            ]
-          : []
-      }),
+    answers: intakeAnswers,
     guess: (draft) =>
       guessHqIntake(draft, {
         pages: async () => {
@@ -171,6 +174,10 @@ export function registerHqSlackIntake(
     // Router v2 T7: the owner's 👾 / 🆕 pushed over Socket Mode starts a quick pass at once.
     pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark),
     passAnswer,
+    // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
+    inWork: hqRouterTakenOf(runtime, routerDeps.sendFirst, intakeAnswers, () =>
+      hqRouterSeriesMs(store.getSettings())
+    ),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: (message) => {
       const key = message.slice(0, 120)

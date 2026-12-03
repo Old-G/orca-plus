@@ -2,7 +2,7 @@
 // half minute and raised as «To work» in the bell. Removing the reaction closes one still open; one he
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
-/* eslint-disable max-lines -- Why: router v3 T1 adds the 🤖 and the series to a file at the limit; T2–T4 edit it in parallel, so it splits after they land */
+/* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
 import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
@@ -13,6 +13,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
+import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import type { HqIntakeDraft, HqIntakeGuess } from './hq-slack-intake-suggest'
@@ -30,6 +31,7 @@ import {
   hqRouterFollowSeries,
   type HqRouterTaken
 } from './hq-router-taken'
+import { hqRouterCloseDone, hqRouterTakenCard } from './hq-router-card-state'
 
 // Why: a mark older than this is an old reaction found on the first run, not a new request.
 export const HQ_INTAKE_WINDOW_MS = 7 * 24 * 60 * 60_000
@@ -114,6 +116,8 @@ export type HqSlackIntakeDeps = {
   passAnswer?: HqPassAnswer
   taken?: HqRouterTaken // router v3 T1: the 🤖 on a message a chat took by itself (auto, passed answer)
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
+  /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
+  inWork?: (draft: HqIntakeDraft) => HqIntakeTaken | null
 }
 
 /** Custom build (hq-router T1c, 26.11): keys the owner handled. A card the bell closed by itself
@@ -333,6 +337,20 @@ export async function pollHqSlackIntake(
       note('made before the trial')
       continue
     }
+    // Router v3 T2 (owner 03.12): a chat already has it — «Already in work», nothing routed or sent.
+    // Why (Codex 03.12): a mention card a 👾 upgrades is checked too, before it is routed and sent.
+    const inWork =
+      mark && !draft.newMark && (!known || upgrade) ? (deps.inWork?.(draft) ?? null) : null
+    if (inWork) {
+      cards.set(key, hqRouterTakenCard(draft, known ?? (await deps.guess(draft)), inWork))
+      if (upgrade) {
+        upgraded.add(key)
+      } else {
+        guessed += 1
+      }
+      note(`already in work → ${inWork.chat}`)
+      continue
+    }
     const route =
       deps.route && mark
         ? await deps.route(draft, { mark: true }).catch((error: unknown) => {
@@ -386,6 +404,10 @@ export async function pollHqSlackIntake(
   // answered «не моё» passes its card on or gives it back to the owner. Not a card he already handled
   // (02.12): its 👾 still on the message brought it back on every poll, frozen, and sent it again.
   await applySendFirst(cards, raised, upgraded, deps.sendFirst, deps.noteMark, handled)
+  // Router v3 T2 (owner 03.12): a card the router sent whose chat is done with it closes by itself.
+  if (deps.settle) {
+    autoSent.push(...hqRouterCloseDone(cards, handled, upgraded, deps.sendFirst, deps.noteMark))
+  }
   // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
   // own; the router gives each one, once.
   const routedLedger = await routeToWorkCards(deps, cards, ledger ?? [], handled, upgraded)
