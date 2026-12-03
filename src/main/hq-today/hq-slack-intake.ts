@@ -28,9 +28,11 @@ import { applySendFirst, type HqRouterSendFirstDeps } from './hq-router-send-fir
 import {
   HQ_ROUTER_SERIES_MINUTES,
   hqIntakeSameSeries,
+  hqRouterClosedByItself,
   hqRouterFollowSeries,
   type HqRouterTaken
 } from './hq-router-taken'
+import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqRouterCloseDone, hqRouterTakenCard } from './hq-router-card-state'
 
 // Why: a mark older than this is an old reaction found on the first run, not a new request.
@@ -163,19 +165,27 @@ function sameThread(card: HqIntake, draft: HqIntakeDraft): boolean {
   return cardRoot === draftRoot && !card.pasted
 }
 
-/** Router v3 T1: a series message after its card went to a chat — to the router's chat, or by itself. */
+/** Router v3 T1: a series message after its card went to a chat — to the router's chat, or by itself.
+ *  `closed` (T2b): the head was closed by the router on an earlier poll. */
 async function followSeries(
   deps: HqSlackIntakeDeps,
   head: HqIntake,
-  draft: HqIntakeDraft
+  draft: HqIntakeDraft,
+  closed: boolean
 ): Promise<boolean> {
-  if (head.sent) {
+  // Why (T2b): a closed head is not folded into again, so the series' sends keep the message from going
+  // twice on the next polls.
+  if (head.sent || closed) {
     return !!deps.sendFirst && hqRouterFollowSeries(head, draft, deps.sendFirst)
   }
   const { more: _more, lastAt: _lastAt, ...rest } = head
   const went = !!deps.autoSend && (await deps.autoSend({ ...rest, ...draft }).catch(() => false))
   if (went) {
     deps.taken?.(draft, true)
+    // Why (T2b): the head closes after this poll; the record keeps the next poll from sending it again.
+    if (head.route?.target && head.route.target !== 'new') {
+      deps.sendFirst?.recordSend(hqRouterLogKey(draft), head.route.target, deps.now())
+    }
   }
   return went
 }
@@ -211,6 +221,7 @@ export async function pollHqSlackIntake(
   const raised = deps.raised()
   const handled = deps.handled?.() ?? new Set<string>()
   const answers = deps.answers?.() ?? []
+  const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const cards = new Map<string, HqIntake>()
   // Why: a mention has no mark to take away, so its card stays until the owner handles it — unless
   // it turned out to be the answer to a waiting, which has its own card.
@@ -221,6 +232,17 @@ export async function pollHqSlackIntake(
       intake?.pasted &&
       key.startsWith(HQ_ROUTER_KEY_PREFIX) &&
       deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS
+    ) {
+      cards.set(key, intake)
+      continue
+    }
+    // Why (router v3 T2b, Codex 03.12): a card the router closed by itself still heads its series — a
+    // quick read does not see its mark, and its tail would be routed apart.
+    if (
+      intake &&
+      handled.has(key) &&
+      hqRouterClosedByItself(intake) &&
+      deps.now() - (intake.lastAt ?? intake.at) <= seriesMs
     ) {
       cards.set(key, intake)
       continue
@@ -257,7 +279,6 @@ export async function pollHqSlackIntake(
     ...read.mentioned.filter((draft) => !answersWaiting(draft, answers))
   ].sort((a, b) => a.at - b.at)
   let guessed = 0
-  const seriesMs = deps.route ? (deps.seriesMs?.() ?? HQ_ROUTER_SERIES_MINUTES * 60_000) : 0
   const autoSent: [string, HqIntake][] = []
   // Why (T1c live, 26.11): the sync leaves an open card with the same key as it was, so the upgraded
   // card says it replaces itself — its words and route are written in place, once.
@@ -300,25 +321,33 @@ export async function pollHqSlackIntake(
       ? undefined
       : [...cards.entries()].find(
           ([cardKey, card]) =>
-            !handled.has(cardKey) &&
             // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
             !draft.newMark &&
             !card.newMark &&
-            (sameBurst(card, draft) ||
-              (!!deps.route && sameThread(card, draft)) ||
-              hqIntakeSameSeries(card, draft, seriesMs))
+            (handled.has(cardKey)
+              ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
+                hqRouterClosedByItself(card) && hqIntakeSameSeries(card, draft, seriesMs)
+              : sameBurst(card, draft) ||
+                (!!deps.route && sameThread(card, draft)) ||
+                hqIntakeSameSeries(card, draft, seriesMs))
         )
     // Why (router v3 T1, 03.12): a card a chat already took gives that chat the rest of the series; when
     // the chat does not take it, the message is a card of its own rather than lost in a closed one.
     const [cardKey, head] = burst ?? []
-    const taken = head?.sent || autoSent.some(([sentKey]) => sentKey === cardKey)
+    const closed = !!cardKey && handled.has(cardKey)
+    const taken = head?.sent || closed || autoSent.some(([sentKey]) => sentKey === cardKey)
     // Why (T1 review 3): a message already up as a card of its own stays that card.
-    if (burst && head && taken && (raised.has(key) || !(await followSeries(deps, head, draft)))) {
+    if (
+      burst &&
+      head &&
+      taken &&
+      (raised.has(key) || !(await followSeries(deps, head, draft, closed)))
+    ) {
       note('series: the chat did not take it')
     } else if (burst && cardKey && head) {
       cards.set(cardKey, folded(head, draft))
       // Why (T1 review): an open card keeps its old payload unless the sync is told it replaces itself.
-      if (raised.has(cardKey)) {
+      if (raised.has(cardKey) && !closed) {
         upgraded.add(cardKey)
       }
       note(taken ? 'series → the chat that took it' : 'joined a card')
