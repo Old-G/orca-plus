@@ -122,6 +122,11 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Router v3 T1: one person's marked messages in one thread or DM, each within this many minutes of the
      *  last, are one request — one card, one chat. Unset = 10; 0 = off. */
     hqRouterSeriesMinutes?: number
+    /** Router v3 T4 (owner 03.12): a fresh 👾 with no live chat starts a new chat in its project (or the HQ
+     *  dispatcher) by itself while Claude's free limit is at least `hqRouterNoChatMinFree` percent
+     *  (default 40). Default on; false = the card offers both and waits. */
+    hqRouterNoChatAuto?: boolean
+    hqRouterNoChatMinFree?: number
     /** Custom build (quiet-hours): no phone or Slack alerts but urgent ones; unset or null = off. */
     orcaPlusQuietHours?: OrcaPlusQuietHours | null
     /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`
