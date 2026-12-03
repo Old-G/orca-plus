@@ -168,6 +168,15 @@ function notMineTurn(
   turns: readonly HqRouterFinishedTurn[],
   answers: (turn: HqRouterFinishedTurn) => boolean
 ): { reason: string; at: number } | null {
+  return notMineTurns(sent, turns, answers)[0] ?? null
+}
+
+/** Every «не моё» the sent chat answered since the send, oldest first. */
+function notMineTurns(
+  sent: NonNullable<HqIntake['sent']>,
+  turns: readonly HqRouterFinishedTurn[],
+  answers: (turn: HqRouterFinishedTurn) => boolean
+): { reason: string; at: number }[] {
   // Why (Codex 03.12): the window bounds only a refusal without a #ref — one naming the message counts
   // however late it came, as `hqRouterSentState` reads it, so the card is passed on, not stuck.
   const mine = turns
@@ -179,13 +188,14 @@ function notMineTurn(
           hqRouterNotMineRef(turn.text) !== null)
     )
     .sort((a, b) => a.at - b.at)
+  const refusals: { reason: string; at: number }[] = []
   for (const turn of mine) {
     const reason = hqRouterNotMine(turn.text)
     if (reason !== null && answers(turn)) {
-      return { reason, at: turn.at }
+      refusals.push({ reason, at: turn.at })
     }
   }
-  return null
+  return refusals
 }
 
 /** The «не моё» the sent chat answered since the send, or null while it has not (or took it). */
@@ -305,13 +315,15 @@ export async function followNotMine(
       // refusal naming it refuses the card, else the head settles while that message went nowhere.
       const keys = [logged, ...(card.more ?? []).map((ts) => logKey({ channel: card.channel, ts }))]
       const refusedKeys = new Set<string>()
-      const answer = notMineTurn(sent, turns, (turn) => {
+      // Why (Codex 03.12 r2): every refusal turn is read, not the first only — each declined follow-up
+      // gets its refusal; the head moves on once, by the oldest.
+      const answer = notMineTurns(sent, turns, (turn) => {
         const matched = keys.filter((messageKey) => answersMessage(turn, messageKey, deps))
         for (const messageKey of matched) {
           refusedKeys.add(messageKey)
         }
         return matched.length > 0
-      })
+      })[0]
       if (!answer) {
         if (sent.chat !== card.sent.chat) {
           changed.set(key, current)
