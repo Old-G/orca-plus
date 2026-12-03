@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqRouteNewMark } from '../../shared/hq-router'
+import { HQ_ROUTER_NOT_MINE_WINDOW_MS, hqRouterMessageRef } from '../../shared/hq-router-send-first'
 import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
@@ -207,6 +208,47 @@ describe('router v2 T5: the middle zone', () => {
     // The owner's «Send» on the card that came back writes the outcome as any card's.
     logChoice(c, KEY, 'c', NOW + 120_000)
     expect(row(c, KEY)).toMatchObject({ outcome: 'other', chosen: 'c', reason: 'not-mine-twice' })
+  })
+
+  it('a «не моё» naming this message by #ref passes it on however late it came (Codex 03.12)', async () => {
+    const c = core()
+    logged(c, route())
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick } = wired(c, turns)
+    const current = await sendFirstCard(card(), deps)
+    const late = HQ_ROUTER_NOT_MINE_WINDOW_MS + 60_000
+    tick(late + 1_000)
+    // A late refusal without a ref is not this message's; one naming its #ref is.
+    turns.push({ chat: 'a', at: NOW + late, text: 'не моё' })
+    expect((await followNotMine(new Map([['k', current]]), deps)).size).toBe(0)
+    turns.push({
+      chat: 'a',
+      at: NOW + late + 500,
+      text: `не моё: #${hqRouterMessageRef(KEY)} — не мой репо`
+    })
+    const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
+    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(moved?.sent?.chat).toBe('b')
+  })
+
+  it('a «не моё» naming a follow-up the chat got on its own moves the whole card on (Codex 03.12)', async () => {
+    const c = core()
+    logged(c, route())
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, sent, tick } = wired(c, turns)
+    const head = await sendFirstCard(card(), deps)
+    const followTs = '1795000060.000100'
+    // The series follow-up went to the same chat with its own #ref, then was folded into the head.
+    const followKey = hqRouterLogKey({ channel: head.channel, ts: followTs })
+    deps.recordSend(followKey, 'a', NOW + 1_000)
+    const current = { ...head, more: [followTs] }
+    tick(60_000)
+    turns.push({ chat: 'a', at: NOW + 30_000, text: `не моё: #${hqRouterMessageRef(followKey)}` })
+    const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
+    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(moved?.sent?.chat).toBe('b')
+    // The declined follow-up's own send is refused too, so it is not «Already in work» there.
+    expect(routerSendsOf(c, followKey).map((send) => send.refusedAt !== null)).toEqual([true])
   })
 
   it('with no runner-up left the first «не моё» gives the card back', async () => {

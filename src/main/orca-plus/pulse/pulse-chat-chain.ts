@@ -24,17 +24,25 @@ function successorsOf(core: PulseCore, sessionId: string): string[] {
 /** The live end of the handoff chain that starts at `sessionId` (itself when nothing continued it).
  *  A fork — two chats continuing one — follows the most recently active one. */
 export function liveSessionOf(core: PulseCore, sessionId: string): string {
-  const seen = new Set([sessionId])
+  return liveChainOf(core, sessionId).at(-1) ?? sessionId
+}
+
+/** Router v3 (Codex 03.12): every chat from `sessionId` to the live end of its handoff chain, in order —
+ *  a Lead handover recorded on an earlier chat of the chain still counts. */
+export function liveChainOf(core: PulseCore, sessionId: string): string[] {
+  const chain = [sessionId]
+  const seen = new Set(chain)
   let current = sessionId
   for (let hop = 0; hop < MAX_HOPS; hop += 1) {
     const next = successorsOf(core, current).filter((id) => !seen.has(id))
     if (next.length === 0) {
-      return current
+      return chain
     }
     current = next.length === 1 ? next[0] : mostRecentlyActive(core, next)
     seen.add(current)
+    chain.push(current)
   }
-  return current
+  return chain
 }
 
 function mostRecentlyActive(core: PulseCore, ids: readonly string[]): string {
