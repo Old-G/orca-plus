@@ -296,8 +296,11 @@ export function reopenAutoOutcome(core: PulseCore, key: string, reason: string):
 }
 
 /** Router v2 T5: the send-first did not go (the chat could not take it) — the card waits as before. */
-export function unmarkAutoRoute(core: PulseCore, key: string): void {
-  core.db.prepare('UPDATE router_log SET auto = 0 WHERE key = ? AND outcome IS NULL').run(key)
+// Router v3 T4: `auto = true` is the reverse — a no-chat start the router made by itself, so its outcome is written.
+export function unmarkAutoRoute(core: PulseCore, key: string, auto = false): void {
+  core.db
+    .prepare('UPDATE router_log SET auto = ? WHERE key = ? AND outcome IS NULL')
+    .run(auto ? 1 : 0, key)
 }
 
 /** Where the owner sent the card in the end. */
