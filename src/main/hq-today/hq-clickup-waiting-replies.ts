@@ -36,11 +36,18 @@ export type HqClickUpWaitingDeps = {
   mechanical?: () => boolean
   /** Codex 02.12: closed waitings that took an answer lately; the comment each took stays its own. */
   listTaken?: () => PulseWaiting[]
+  /** Codex 03.12: every answer link a waiting took lately, oldest first — kept across restarts, since a
+   *  waiting's record names only its newest answer. */
+  listClaims?: () => readonly { waitingId: string; link: string }[]
 }
 
 /** The comment id an answer's link names («…?comment=<id>»), null for none. */
+function commentIdOf(link: string | null): string | null {
+  return link ? (/[?&]comment=([^&#]+)/.exec(link)?.[1] ?? null) : null
+}
+
 function takenCommentId(waiting: PulseWaiting): string | null {
-  return waiting.replyLink ? (/[?&]comment=([^&#]+)/.exec(waiting.replyLink)?.[1] ?? null) : null
+  return commentIdOf(waiting.replyLink ?? null)
 }
 
 /** Codex 02.12 (as Slack's ownerCutOf): the owner's first comment in the question's place after the
@@ -152,6 +159,14 @@ export async function pollHqClickUpWaitingReplies(
   const viewer = await deps.viewer()
   // Why (Codex 02.12): a comment two waitings both see (same task, same person) goes to one; the one
   // that took it keeps it, and a claim is made before the answer is forwarded.
+  // Why first (Codex 03.12): the journal of answers taken keeps a claim its waiting's record lost to a
+  // newer answer; the first waiting to take a comment keeps it.
+  for (const claim of deps.listClaims?.() ?? []) {
+    const id = commentIdOf(claim.link)
+    if (id && !takenBy.has(id)) {
+      takenBy.set(id, claim.waitingId)
+    }
+  }
   for (const taken of [...(deps.listTaken?.() ?? []), ...deps.listOpen()]) {
     const id = takenCommentId(taken)
     if (id && !takenBy.has(id)) {
