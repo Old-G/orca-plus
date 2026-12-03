@@ -163,8 +163,12 @@ export class RuntimePulseCommands {
     return this.db().recordWaitingReply(id, reply)
   }
 
-  pulseMarkWaitingReplyDelivered(id: string, replyTs?: string): PulseWaiting | null {
-    return this.db().markWaitingReplyDelivered(id, replyTs)
+  pulseMarkWaitingReplyDelivered(
+    id: string,
+    replyTs?: string,
+    skipped?: boolean
+  ): PulseWaiting | null {
+    return this.db().markWaitingReplyDelivered(id, replyTs, skipped)
   }
 
   pulseAddDraft(input: PulseDraftInput): PulseAddResult<PulseDraft> {

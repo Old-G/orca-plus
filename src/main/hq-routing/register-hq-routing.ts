@@ -150,7 +150,8 @@ export function registerHqRouting(
     // from its handoff takes the answer as its work.
     wake: hqWakeChat(runtime, SENDER),
     // Custom build (hq-reply-owner-talk, owner 09.11): a thanks is handled as the card's Skip would.
-    skip: (waitingId, replyTs) => void runtime.pulseMarkWaitingReplyDelivered(waitingId, replyTs),
+    skip: (waitingId, replyTs, delivered) =>
+      void runtime.pulseMarkWaitingReplyDelivered(waitingId, replyTs, !delivered),
     address: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? null,
     asked: (personId) => {
       const person = runtime.pulseListPeople().find((entry) => entry.id === personId)
