@@ -60,7 +60,7 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   repoId: null,
   project: null,
   level: 'lead',
-  how: 'crumb',
+  how: 'ref', // T11: only a strong signal sends first
   why: 'Breadcrumb',
   auto: false,
   alternatives: [
