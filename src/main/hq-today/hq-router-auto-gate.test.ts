@@ -6,6 +6,7 @@ import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice, logOutcome, routerAutoRecords } from '../orca-plus/pulse/pulse-router-outcomes'
 import { routeHqIntake, type HqRouterDeps } from './hq-router'
 import { gateAndLogRoute, withAutoGate } from './hq-router-auto-gate'
+import { hqRouterSeriesRoute } from './hq-router-taken'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 const DAY = 24 * 60 * 60_000
@@ -72,6 +73,12 @@ describe('router v2 T4: the auto gate', () => {
     ).toBe(false)
   })
 
+  it('T11: a legacy head auto-sent by a weak route leaves its series nothing to inherit (Codex r2)', () => {
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'topic' }) })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'crumb' }) })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'ref' }) })).not.toBeNull()
+  })
+
   it('below 98% right stays on «Send»; the settings move the bar', () => {
     const c = core()
     decided(c, 'single-ref', 30, 29)
@@ -86,28 +93,28 @@ describe('router v2 T4: the auto gate', () => {
 
   it('counts only the window, and not skipped, gone or open cards', () => {
     const c = core()
-    decided(c, 'topic', 30, 30, NOW - 31 * DAY)
-    expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(false)
+    decided(c, 'question', 30, 30, NOW - 31 * DAY)
+    expect(withAutoGate(route({ autoClass: 'question' }), {}, router(c), NOW).auto).toBe(false)
     for (let i = 0; i < 40; i++) {
       logRoute(c, {
         key: `s${i}`,
         at: NOW - DAY,
-        how: 'topic',
+        how: 'question',
         target: 'a',
         top: ['a'],
         auto: false,
-        autoClass: 'topic'
+        autoClass: 'question'
       })
       if (i % 2 === 0) {
         logOutcome(c, `s${i}`, { outcome: i % 4 === 0 ? 'skipped' : 'gone', at: NOW })
       }
     }
-    expect(routerAutoRecords(c, NOW - 30 * DAY).get('topic')).toBeUndefined()
+    expect(routerAutoRecords(c, NOW - 30 * DAY).get('question')).toBeUndefined()
     // A week's window from the settings drops the old ones too.
-    decided(c, 'topic', 30, 30, NOW - 10 * DAY)
-    expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(true)
+    decided(c, 'question', 30, 30, NOW - 10 * DAY)
+    expect(withAutoGate(route({ autoClass: 'question' }), {}, router(c), NOW).auto).toBe(true)
     expect(
-      withAutoGate(route({ autoClass: 'topic' }), { hqRouterAuto: { days: 7 } }, router(c), NOW)
+      withAutoGate(route({ autoClass: 'question' }), { hqRouterAuto: { days: 7 } }, router(c), NOW)
         .auto
     ).toBe(false)
   })

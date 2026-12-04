@@ -9,6 +9,7 @@ import {
 } from '../../shared/hq-slack-intake'
 import type { HqRouterSend, HqRouterSendFirstDeps } from './hq-router-send-first'
 import { hqRouterLogKey } from './hq-intake-close-route'
+import { HQ_ROUTER_SEND_FIRST_HOWS } from './hq-router-auto-gate'
 
 /** The Slack emoji (no colons) for a message a chat took by itself; unset in the settings = this one. */
 export const HQ_ROUTER_TAKEN_EMOJI = 'robot_face'
@@ -92,7 +93,10 @@ export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqR
     }
   }
   // Why: a 🆕 or a new-chat route started a chat of its own; its next message is not sent there blind.
-  return route.auto === true && route.how !== 'new-mark' && route.target !== 'new' ? route : null
+  // Why (Codex r2, T11): a weak route an old build auto-sent (topic, crumb) hands its series nothing.
+  return route.auto === true && HQ_ROUTER_SEND_FIRST_HOWS.has(route.how) && route.target !== 'new'
+    ? route
+    : null
 }
 
 /** The Slack messages a card stands for — its own and the series folded in; none for text or a note. */
