@@ -18,7 +18,8 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { HqRouteForm } from '../pulse-bell/HqRouteForm'
 import { hqRouteTargetFor } from '../pulse-bell/hq-intake-toasts'
-import { sendHqRoutePrompt, sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
+import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
+import { sendHqWaitingReplyTo } from '../pulse-bell/hq-waiting-reply-reservation'
 import {
   HQ_ROUTE_NEW_CHAT,
   hqProjectChats,
@@ -290,11 +291,16 @@ export function HqPlusTakePanel({
     }
     const reply = request.reply
     if (reply) {
-      if (!(await sendHqRoutePrompt(target, replyPrompt(reply, text, { projectName, note })))) {
+      // Why (Codex 04.12): one reservation with Pass, Reopen and New chat; the waiting stays his.
+      if (
+        !(await sendHqWaitingReplyTo(
+          reply,
+          target,
+          replyPrompt(reply, text, { projectName, note })
+        ))
+      ) {
         return
       }
-      // Why: the answer reached the chat the owner picked; its card is done, the waiting stays his.
-      await window.api.pulseBell.skipWaitingReply(reply.waitingId, reply.replyTs, true)
       const sentTo =
         target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
       toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where: sentTo }))

@@ -9,16 +9,20 @@
 // answers only the message that chat got last, and a card the owner already handled is left alone.
 import {
   HQ_ROUTER_NOT_MINE_MAX,
-  HQ_ROUTER_NOT_MINE_WINDOW_MS,
-  hqRouterMessageRef,
   hqRouterNotMine,
-  hqRouterNotMineRef,
   type HqIntakeRefusal
 } from '../../shared/hq-router-send-first'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqRouterLogKey as logKey } from './hq-intake-close-route'
 import type { HqRouterTaken } from './hq-router-taken'
 import { applyNoChat, hqRouterNoChatNow } from './hq-router-fallback'
+import {
+  answersMessage,
+  followUpSends,
+  notMineTurn,
+  notMineTurns,
+  refuseLeftFollowUps
+} from './hq-router-follow-ups'
 
 /** A chat's finished turn: who, when, and its last message. */
 export type HqRouterFinishedTurn = { chat: string; at: number; text: string | null }
@@ -161,64 +165,12 @@ export async function sendFirstCard(
   return { ...card, sent: { chat: route.target, title: route.targetTitle, at } }
 }
 
-/** The «не моё» the sent chat answered since the send, with when; null while it has not (or took it).
- *  `answers` (02.12): whether a turn answers this message — the router sent that chat nothing newer. */
-function notMineTurn(
-  sent: NonNullable<HqIntake['sent']>,
-  turns: readonly HqRouterFinishedTurn[],
-  answers: (turn: HqRouterFinishedTurn) => boolean
-): { reason: string; at: number } | null {
-  return notMineTurns(sent, turns, answers)[0] ?? null
-}
-
-/** Every «не моё» the sent chat answered since the send, oldest first. */
-function notMineTurns(
-  sent: NonNullable<HqIntake['sent']>,
-  turns: readonly HqRouterFinishedTurn[],
-  answers: (turn: HqRouterFinishedTurn) => boolean
-): { reason: string; at: number }[] {
-  // Why (Codex 03.12): the window bounds only a refusal without a #ref — one naming the message counts
-  // however late it came, as `hqRouterSentState` reads it, so the card is passed on, not stuck.
-  const mine = turns
-    .filter(
-      (turn) =>
-        turn.chat === sent.chat &&
-        turn.at > sent.at &&
-        (turn.at - sent.at <= HQ_ROUTER_NOT_MINE_WINDOW_MS ||
-          hqRouterNotMineRef(turn.text) !== null)
-    )
-    .sort((a, b) => a.at - b.at)
-  const refusals: { reason: string; at: number }[] = []
-  for (const turn of mine) {
-    const reason = hqRouterNotMine(turn.text)
-    if (reason !== null && answers(turn)) {
-      refusals.push({ reason, at: turn.at })
-    }
-  }
-  return refusals
-}
-
 /** The «не моё» the sent chat answered since the send, or null while it has not (or took it). */
 export function notMineAnswer(
   sent: NonNullable<HqIntake['sent']>,
   turns: readonly HqRouterFinishedTurn[]
 ): string | null {
   return notMineTurn(sent, turns, () => true)?.reason ?? null
-}
-
-/** Whether a finished turn answers this message: by the #ref its «не моё» names; a refusal without one,
- *  when the router sent that chat nothing newer (02.12 — a queued second message is matched by its ref). */
-function answersMessage(
-  turn: HqRouterFinishedTurn,
-  key: string,
-  deps: HqRouterSendFirstDeps
-): boolean {
-  const ref = hqRouterNotMineRef(turn.text)
-  if (ref !== null) {
-    return ref === hqRouterMessageRef(key)
-  }
-  const last = deps.lastSendTo(turn.chat, turn.at)
-  return last === null || last === key
 }
 
 /** The runner-up to pass it on to: the route's alternatives in order, none tried before, still a candidate. */
@@ -291,7 +243,11 @@ export async function followNotMine(
   if (watched.length === 0) {
     return changed
   }
-  const since = Math.min(...watched.map(([, card]) => card.sent?.at ?? 0))
+  const followUps = new Map(watched.map(([key, card]) => [key, followUpSends(card, deps)] as const))
+  const since = Math.min(
+    ...watched.map(([, card]) => card.sent?.at ?? 0),
+    ...[...followUps.values()].flat().map((send) => send.at)
+  )
   const turns = deps.finishedTurns(since)
   // Why (ship review 02.12): every card's sends are known before any refusal is matched — after an upgrade
   // a «не моё» without a ref must see the newer message sent to that chat, whichever card comes first.
@@ -308,6 +264,7 @@ export async function followNotMine(
     // saved still names the chat it had before.
     const current = withSends(card, route, known.get(key) ?? deps.sends(logged))
     const sent = current.sent
+    refuseLeftFollowUps(followUps.get(key) ?? [], sent?.chat ?? null, turns, deps)
     if (sent) {
       // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read
       // it as its own and moved on. A turn answers the message its #ref names, else the one sent last.

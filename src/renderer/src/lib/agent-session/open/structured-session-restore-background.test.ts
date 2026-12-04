@@ -44,13 +44,15 @@ describe('revealStructuredSession on a paired host (Codex 03.12)', () => {
     expect(mocks.rpc.mock.calls[0]?.[2]).toEqual({ sessionId: 's1', activate: false })
   })
 
-  it('leaves the key out for an older host that does not', async () => {
+  it('leaves the chat closed on an older host, whose bare reveal would select it (Codex 04.12)', async () => {
     mocks.supports.mockImplementation(
       async (_env: string, capability: string) =>
         capability === STRUCTURED_AGENT_SESSION_REVEAL_RUNTIME_CAPABILITY
     )
-    await revealStructuredSession({ worktreeId: 'wt', sessionId: 's1', activate: false })
-    expect(mocks.rpc.mock.calls[0]?.[2]).toEqual({ sessionId: 's1' })
+    await expect(
+      revealStructuredSession({ worktreeId: 'wt', sessionId: 's1', activate: false })
+    ).resolves.toBe('background-unsupported')
+    expect(mocks.rpc).not.toHaveBeenCalled()
   })
 
   it('does not probe for a reveal the owner asked to see', async () => {

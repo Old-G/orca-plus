@@ -22,32 +22,58 @@ describe('sendHqRoutePromptTo', () => {
     mocks.start.mockResolvedValue({
       ok: true,
       chat: { sessionId: 'sess-123' },
-      delivered: Promise.resolve(true)
+      delivered: Promise.resolve(true),
+      sessionId: Promise.resolve('sess-123')
     })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: true, sessionId: 'sess-123' })
     expect(await sendHqRoutePrompt(target, 'hi')).toBe(true)
   })
 
   it('has no session id when the new chat pane was not found, and none when the launch failed', async () => {
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(true),
+      sessionId: Promise.resolve(null)
+    })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: true, sessionId: null })
     mocks.start.mockResolvedValueOnce({ ok: false, message: 'no' })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
   })
 
   it('counts a terminal chat as sent only once its prompt is delivered (Codex r3)', async () => {
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(true),
+      sessionId: Promise.resolve(null)
+    })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: true, sessionId: null })
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(false),
+      sessionId: Promise.resolve(null)
+    })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
     expect(mocks.toast.error).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the card when the new chat tab is there but its prompt was not delivered (Codex fix 03.12)', async () => {
     const chat = { sessionId: 'sess-9', tabId: 't9' }
-    mocks.start.mockResolvedValueOnce({ ok: true, chat, delivered: Promise.resolve(false) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat,
+      delivered: Promise.resolve(false),
+      sessionId: Promise.resolve(null)
+    })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
-    mocks.start.mockResolvedValueOnce({ ok: true, chat, delivered: null })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat,
+      delivered: null,
+      sessionId: Promise.resolve(null)
+    })
     expect(await sendHqRoutePromptTo(target, 'hi')).toEqual({ sent: false, sessionId: null })
     expect(mocks.toast.success).not.toHaveBeenCalled()
     expect(mocks.toast.error).toHaveBeenCalledTimes(2)
