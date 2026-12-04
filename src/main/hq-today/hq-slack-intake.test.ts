@@ -254,6 +254,25 @@ describe('pollHqSlackIntake', () => {
     expect(hqIntakeLegacyRouterClose(card, () => false)).toBe(false)
   })
 
+  it('an owner outcome in the router log outweighs a legacy `sent.done` (Codex r3)', () => {
+    const card = { channel: 'C1', ts: '1.000001' } as HqIntake
+    const done = { ...card, sent: { chat: 'a', title: null, at: 1, done: { at: 2, report: '' } } }
+    expect(
+      hqIntakeLegacyRouterClose(
+        done,
+        () => false,
+        () => true
+      )
+    ).toBe(false)
+    expect(
+      hqIntakeLegacyRouterClose(
+        done,
+        () => false,
+        () => false
+      )
+    ).toBe(true)
+  })
+
   it('T1c: a failing route is noted, and the mark still gets its card', async () => {
     const { deps, synced } = setup([draft('1792600000.000100')])
     const notes: string[] = []

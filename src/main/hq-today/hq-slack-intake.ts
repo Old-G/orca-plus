@@ -162,15 +162,18 @@ export function hqIntakeRouterClosed<
 }
 
 /** Codex 04.12: the old build's auto-close left `sent` — its card came back with `sent.done` (A5), or the
- *  router log settled it `auto` (no choice of the owner's logged before the close). */
+ *  router log settled it `auto` (no choice of the owner's logged before the close). `endedElsewhere`
+ *  (Codex r3): the owner's reroute or cancel in the log outweighs a stale `sent.done`. */
 export function hqIntakeLegacyRouterClose(
   intake: HqIntake | null,
-  autoSettled: (logKey: string) => boolean
+  autoSettled: (logKey: string) => boolean,
+  endedElsewhere: (logKey: string, chat: string) => boolean = () => false
 ): boolean {
   if (!intake) {
     return false
   }
-  return !!intake.sent?.done || autoSettled(hqRouterLogKey(intake))
+  const key = hqRouterLogKey(intake)
+  return autoSettled(key) || (!!intake.sent?.done && !endedElsewhere(key, intake.sent.chat))
 }
 
 /** Custom build (hq-router T1c, 26.11): a mention card still waiting with no route — the owner's 👾 on

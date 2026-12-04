@@ -132,8 +132,10 @@ export function registerHqSlackIntake(
           since: Date.now() - RAISED_LOOKBACK_MS
         }),
         (item) =>
-          hqIntakeLegacyRouterClose(readHqIntake(item.refId), (key) =>
-            runtime.pulseRouter().autoSettled(key)
+          hqIntakeLegacyRouterClose(
+            readHqIntake(item.refId),
+            (key) => runtime.pulseRouter().autoSettled(key),
+            (key, chat) => runtime.pulseRouter().endedElsewhere(key, chat)
           )
       ),
     answers: intakeAnswers,

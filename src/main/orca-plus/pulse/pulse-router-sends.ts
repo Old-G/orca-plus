@@ -76,6 +76,15 @@ export function routerLastSendTo(core: PulseCore, chat: string, at: number): str
 }
 
 /** The pulse router's part for these (pulse-router.ts). */
+/** Codex r3: the log says the card ended elsewhere than `chat` — the owner cancelled it or his reroute
+ *  («Wrong chat», another chat) chose another one — so a stale `sent.done` on the card is not his word. */
+export function routerEndedElsewhere(core: PulseCore, key: string, chat: string): boolean {
+  const row = core.db.prepare('SELECT chosen, outcome FROM router_log WHERE key = ?').get(key) as
+    | { chosen: string | null; outcome: string | null }
+    | undefined
+  return !!row && (row.outcome === 'cancelled' || (row.chosen !== null && row.chosen !== chat))
+}
+
 export function routerSendsApi(core: () => PulseCore) {
   return {
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
@@ -83,6 +92,7 @@ export function routerSendsApi(core: () => PulseCore) {
       recordRouterSend(core(), key, chat, at),
     recordRefusal: (key: string, chat: string, at: number, reason: string): void =>
       recordRouterRefusal(core(), key, chat, at, reason),
-    lastSendTo: (chat: string, at: number): string | null => routerLastSendTo(core(), chat, at)
+    lastSendTo: (chat: string, at: number): string | null => routerLastSendTo(core(), chat, at),
+    endedElsewhere: (key: string, chat: string): boolean => routerEndedElsewhere(core(), key, chat)
   }
 }
