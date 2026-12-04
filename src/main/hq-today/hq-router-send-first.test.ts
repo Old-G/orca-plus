@@ -53,8 +53,9 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   repoId: null,
   project: null,
   level: 'worker',
-  how: 'model',
-  why: 'Jev picked it',
+  // Why (T11): only a strong signal sends first; a model's pick waits for «Send».
+  how: 'ref',
+  why: 'DEV-1 in the message and the chat',
   auto: false,
   alternatives: [
     { sessionId: 'b', title: 'B', repoId: null },
@@ -151,6 +152,13 @@ describe('router v2 T5: the middle zone', () => {
     expect(withSendFirst(route(), false, {}).sendFirst).toBeUndefined()
     expect(withSendFirst(route(), true, { hqRouterSendFirst: false }).sendFirst).toBeUndefined()
     expect(withSendFirst(route({ auto: true }), true, {}).sendFirst).toBeUndefined()
+    // T11 (owner 04.12): only thread, question and ref send first; a guess waits for «Send».
+    for (const how of ['thread', 'question', 'ref'] as const) {
+      expect(withSendFirst(route({ how }), true, {}).sendFirst).toBe(true)
+    }
+    for (const how of ['model', 'fallback', 'topic', 'topics', 'crumb', 'none'] as const) {
+      expect(withSendFirst(route({ how }), true, {}).sendFirst).toBeUndefined()
+    }
   })
 
   it('sends to №1 with «check first» and writes outcome auto; a chat that cannot take it leaves the card waiting', async () => {
