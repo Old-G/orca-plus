@@ -143,17 +143,37 @@ export function hqIntakeOwnerHandled(
  *  its own marker — the owner's Send is `sent` too, and a later mark must not inherit a route he replaced. */
 export const HQ_INTAKE_SETTLED_ACTION = 'router-sent'
 
-/** Router v3 T2b: keys of cards the router closed by itself — `settle` marks them done as «sent». */
-export function hqIntakeRouterClosed(
-  items: readonly { dedupeKey: string | null; doneAt: number | null; doneAction: string | null }[]
-): Set<string> {
+/** Router v3 T2b: keys of cards the router closed by itself — `settle` marks them done as «sent».
+ *  `settledBefore` (Codex 04.12): a plain `sent` from before `router-sent` is the router's when its saved
+ *  evidence says so (see hqIntakeLegacyRouterClose); a manual Send is never. */
+export function hqIntakeRouterClosed<
+  T extends { dedupeKey: string | null; doneAt: number | null; doneAction: string | null }
+>(items: readonly T[], settledBefore: (item: T) => boolean = () => false): Set<string> {
   return new Set(
     items.flatMap((item) =>
-      item.dedupeKey && item.doneAt !== null && item.doneAction === HQ_INTAKE_SETTLED_ACTION
+      item.dedupeKey &&
+      item.doneAt !== null &&
+      (item.doneAction === HQ_INTAKE_SETTLED_ACTION ||
+        (item.doneAction === 'sent' && settledBefore(item)))
         ? [item.dedupeKey]
         : []
     )
   )
+}
+
+/** Codex 04.12: the old build's auto-close left `sent` — its card came back with `sent.done` (A5), or the
+ *  router log settled it `auto` (no choice of the owner's logged before the close). `endedElsewhere`
+ *  (Codex r3): the owner's reroute or cancel in the log outweighs a stale `sent.done`. */
+export function hqIntakeLegacyRouterClose(
+  intake: HqIntake | null,
+  autoSettled: (logKey: string) => boolean,
+  endedElsewhere: (logKey: string, chat: string) => boolean = () => false
+): boolean {
+  if (!intake) {
+    return false
+  }
+  const key = hqRouterLogKey(intake)
+  return autoSettled(key) || (!!intake.sent?.done && !endedElsewhere(key, intake.sent.chat))
 }
 
 /** Custom build (hq-router T1c, 26.11): a mention card still waiting with no route — the owner's 👾 on

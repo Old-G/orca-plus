@@ -26,6 +26,7 @@ import {
 import {
   autoSentTo,
   ownerClosedAuto,
+  routerAutoSettled,
   cancelAutoOutcome,
   logChoice,
   logOutcome,
@@ -340,6 +341,7 @@ export function pulseRouter(core: () => PulseCore) {
     unmarkAutoRoute: (key: string, auto = false): void => unmarkAutoRoute(core(), key, auto),
     autoSentTo: (key: string) => autoSentTo(core(), key),
     ownerClosedAuto: (key: string): boolean => ownerClosedAuto(core(), key),
+    autoSettled: (key: string): boolean => routerAutoSettled(core(), key),
     // Router not-mine loop (02.12): the router's own sends and refusals, by message.
     ...routerSendsApi(core),
     stats: (since: number) => routerStats(core(), since),
