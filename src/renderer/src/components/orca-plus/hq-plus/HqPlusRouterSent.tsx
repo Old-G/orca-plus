@@ -208,6 +208,16 @@ export function HqPlusRouterTakenActions({
   )
 }
 
+/** Router v3 T9: a card the router already delivered reads «✓ Delivered to …», not «→». */
+export function HqPlusRouterArrow({ intake }: { intake: HqIntake }): React.JSX.Element {
+  const delivered = Boolean(intake.sent && !intake.taken)
+  return (
+    <span className="hqr-arr" aria-hidden="true" data-sent={delivered ? 'true' : undefined}>
+      {delivered ? '✓' : '→'}
+    </span>
+  )
+}
+
 /** The card's «→» line: already in work, sent by itself (router v3 T9: «Delivered to «X» · HH:MM · working»,
  *  «done» once the chat finished its turn — T2), or the pick. */
 export function hqPlusRouterToLine(intake: HqIntake, target: string | null): string {

@@ -125,6 +125,7 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
     const moved = intake({ sent: { chat: 'chat-bob', title: 'Bob work', at: 3 } })
     const { action, chat } = hqIntakeCloseAction('ok', 'chat-ann', moved)
     expect({ action, chat }).toEqual({ action: 'sent', chat: 'chat-bob' })
+    expect(hqIntakeCloseAction('ok', 'chat-ann', moved).resolution).toBe('Sent to «Bob work»')
     const deliver = vi.fn(async (_chat: string, _prompt: string) => true)
     expect(await hqIntakeSentClose(moved, chat, { deliver, rewriteOutcome: vi.fn(), now: 5 })).toBe(
       'ok'
@@ -132,8 +133,13 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
     expect(deliver).not.toHaveBeenCalled()
     expect(hqIntakeCloseAction('sent', 'chat-ann', moved)).toEqual({
       action: 'sent',
-      chat: 'chat-ann'
+      chat: 'chat-ann',
+      resolution: null
     })
+  })
+
+  it('«Close» on a card no chat has any more leaves it open', () => {
+    expect(() => hqIntakeCloseAction('ok', 'chat-ann', intake())).toThrow(/stays open/)
   })
 
   it('another chat tells the chat that had it to ignore it', async () => {

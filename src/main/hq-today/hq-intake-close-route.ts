@@ -31,18 +31,23 @@ export function hqIntakeCloseRoute(
 
 /**
  * Router v3 T9: what «hqIntake:close» does with the owner's action. `ok` («Close» on a card the router sent
- * by itself) becomes `sent` to the chat that has it now — read in main, so a card the router moved after
- * the renderer drew it still never reroutes or tells anyone to ignore it.
+ * by itself) becomes `sent` to the chat that has it now, with a resolution naming that chat — read in main,
+ * so a card the router moved after the renderer drew it never reroutes or tells anyone to ignore it. A card
+ * no chat has any more throws: it stays open for the owner to pick.
  */
 export function hqIntakeCloseAction(
   action: unknown,
   sessionId: string,
   intake: HqIntake | null
-): { action: unknown; chat: string } {
+): { action: unknown; chat: string; resolution: string | null } {
   if (action !== 'ok') {
-    return { action, chat: sessionId }
+    return { action, chat: sessionId, resolution: null }
   }
-  return { action: 'sent', chat: intake?.sent?.chat ?? sessionId }
+  const sent = intake?.sent
+  if (!sent) {
+    throw new Error('No chat has this message now. The card stays open — pick a chat.')
+  }
+  return { action: 'sent', chat: sent.chat, resolution: `Sent to «${sent.title ?? sent.chat}»` }
 }
 
 /**
