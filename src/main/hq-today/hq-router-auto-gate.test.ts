@@ -60,6 +60,18 @@ describe('router v2 T4: the auto gate', () => {
     expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(false)
   })
 
+  it('T11: a weak route (topic, crumb) never sends by itself, whatever its class record', () => {
+    const c = core()
+    decided(c, 'topic', 30)
+    decided(c, 'work-crumb', 30)
+    expect(withAutoGate(route({ how: 'topic', autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(
+      false
+    )
+    expect(
+      withAutoGate(route({ how: 'crumb', autoClass: 'work-crumb' }), {}, router(c), NOW).auto
+    ).toBe(false)
+  })
+
   it('below 98% right stays on «Send»; the settings move the bar', () => {
     const c = core()
     decided(c, 'single-ref', 30, 29)
@@ -211,12 +223,12 @@ describe('router v2 T4: the auto gate', () => {
     expect(row()).toEqual({ how: 'question', auto: 0, auto_class: 'question' })
     // The 👾 on the same message: its route and send are what the log keeps.
     const marked = gateAndLogRoute(
-      route({ how: 'topic', autoClass: 'question' }),
+      route({ how: 'ref', autoClass: 'question' }),
       { ...base, mark: true, key: 'k' },
       NOW
     )
     expect(marked.auto).toBe(true)
-    expect(row()).toEqual({ how: 'topic', auto: 1, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
     // A decided card keeps its line.
     logChoice(c, 'k', 'a', NOW + 1)
     gateAndLogRoute(
@@ -224,7 +236,7 @@ describe('router v2 T4: the auto gate', () => {
       { ...base, mark: true, key: 'k' },
       NOW
     )
-    expect(row()).toEqual({ how: 'topic', auto: 1, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
   })
 
   it('work-crumb comes from our Approve binding only, and a text naming another chat’s task has no class', async () => {
