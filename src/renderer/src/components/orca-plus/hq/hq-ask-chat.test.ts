@@ -201,4 +201,33 @@ describe('a launch whose host answers late (Codex 04.12)', () => {
       vi.useRealTimers()
     }
   })
+
+  it('a late first launch never replaces the standing chat a newer question started (Codex r3)', async () => {
+    vi.useFakeTimers()
+    try {
+      let settleFirst: (value: unknown) => void = () => undefined
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: new Promise((resolve) => {
+          settleFirst = resolve
+        })
+      })
+      const first = askHq('wt-hq', 'first')
+      await vi.advanceTimersByTimeAsync(6_000)
+      await first
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: Promise.resolve({ kind: 'structured', sessionId: 's-second' })
+      })
+      const second = askHq('wt-hq', 'second')
+      await vi.advanceTimersByTimeAsync(6_000)
+      await second
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({ hqAskSessionId: 's-second' })
+      settleFirst({ kind: 'structured', sessionId: 's-first' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.updateSettings).not.toHaveBeenCalledWith({ hqAskSessionId: 's-first' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

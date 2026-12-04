@@ -175,7 +175,11 @@ export async function startHqChatWithPrompt(
   }
 }
 
+// Why: a launch that settles late must not replace the standing chat a newer question started.
+let hqAskLaunchToken = 0
+
 async function startHqAskChat(worktreeId: string, question: string): Promise<HqActionResult> {
+  const token = ++hqAskLaunchToken
   const started = await startHqChatWithPrompt(
     worktreeId,
     hqAskFirstPrompt(question),
@@ -183,7 +187,7 @@ async function startHqAskChat(worktreeId: string, question: string): Promise<HqA
   )
   if (started.ok) {
     void started.sessionId.then((sessionId) => {
-      if (sessionId) {
+      if (sessionId && token === hqAskLaunchToken) {
         void useAppStore.getState().updateSettings({ hqAskSessionId: sessionId })
       }
     })
