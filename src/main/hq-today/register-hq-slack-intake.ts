@@ -34,6 +34,7 @@ import { guessHqIntake } from './hq-slack-intake-suggest'
 import { hqAnswerThreadOf } from './hq-intake-answers'
 import {
   hqIntakeOwnerHandled,
+  hqIntakeLegacyRouterClose,
   hqIntakeRouterClosed,
   type HqSlackIntakeDeps
 } from './hq-slack-intake'
@@ -129,7 +130,11 @@ export function registerHqSlackIntake(
         runtime.pulseListInbox(true, {
           kind: HQ_INTAKE_KIND,
           since: Date.now() - RAISED_LOOKBACK_MS
-        })
+        }),
+        (item) =>
+          hqIntakeLegacyRouterClose(readHqIntake(item.refId), (key) =>
+            runtime.pulseRouter().autoSettled(key)
+          )
       ),
     answers: intakeAnswers,
     guess: (draft) =>
