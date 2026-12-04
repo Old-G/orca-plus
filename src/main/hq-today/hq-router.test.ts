@@ -132,7 +132,7 @@ describe('two marks (28.11)', () => {
     expect(chats).not.toHaveBeenCalled()
     expect(jev).not.toHaveBeenCalled()
   })
-  it('👾 never offers «new» to the model, and a «new» answer is a card to pick a chat', async () => {
+  it('👾 offers the model «new» = nothing fits (T11), and a «new» answer is a card to pick a chat', async () => {
     const bodies: Record<string, unknown>[] = []
     const route = await routeHqIntake(
       draft({ threadTs: null }),
@@ -145,20 +145,25 @@ describe('two marks (28.11)', () => {
     )
     const criteria = (bodies[0].questions as Record<string, { criteria: Record<string, string> }>)
       .target.criteria
-    expect(Object.keys(criteria)).not.toContain('new')
+    expect(Object.keys(criteria)).toContain('new')
     expect(route).toMatchObject({ how: 'model', auto: false })
     expect(route.target).toBe('new')
     expect(route.why).toContain('pick a chat')
   })
-  it('👾 prompts for the fallback model do not mention «new» either', async () => {
+  it('👾 prompts for the fallback model offer «new» and never ask for the closest chat (T11)', async () => {
     const fallback = vi.fn(async (_prompt: string) => ({
       ok: true as const,
       text: '{"target": 1}'
     }))
     const route = await routeHqIntake(draft({ threadTs: null }), deps({ fallback }))
-    expect(fallback.mock.calls[0][0]).not.toMatch(/"new"|or "new"/)
+    expect(fallback.mock.calls[0][0]).toMatch(/"new" when none clearly fits/)
+    expect(fallback.mock.calls[0][0]).not.toMatch(/closest chat/)
     expect(route.how).toBe('model')
     expect(route.target).not.toBe('new')
+
+    const none = vi.fn(async (_prompt: string) => ({ ok: true as const, text: '{"target": "new"}' }))
+    const nothing = await routeHqIntake(draft({ threadTs: null }), deps({ fallback: none }))
+    expect(nothing).toMatchObject({ target: 'new', how: 'model', auto: false })
   })
 })
 

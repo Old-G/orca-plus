@@ -47,8 +47,9 @@ export const HQ_ROUTER_RULES = [
 ].join(' ')
 
 /**
- * The rules of the 👾 mark (owner 28.11): it means work already going, so the model is never offered
- * «new» — a message that fits nothing becomes a card for the owner. New work is the 🆕 mark.
+ * The rules of the 👾 mark (owner 28.11): it means work already going. Router v3 T11 (owner 04.12): no
+ * weak guesses — «new» is the model's «nothing fits», and such a message becomes a card where the owner
+ * picks a chat or opens a new one; it is never sent to the closest chat. New work is the 🆕 mark.
  */
 export const HQ_ROUTER_RULES_ONGOING = [
   "You route a message to one of an engineering manager's open AI chats: Leads (head chats that run a goal",
@@ -58,8 +59,9 @@ export const HQ_ROUTER_RULES_ONGOING = [
   'Signals, strongest first: 1. A chat that waits on this person for exactly this question («waits:»).',
   '2. The same task id (DEV-…), MR, ticket, PR or system named in the message and in the chat.',
   '3. The chat whose current work the message is about. 4. A goal a Lead runs with no worker that fits —',
-  'that Lead. Pick the closest chat even when the match is weak.',
-  'A chat marked «done» finished its turn, «closed» has no tab: prefer an open chat that fits.'
+  'that Lead. 5. Nothing fits clearly: "new" — the manager picks the chat himself. Never pick a chat on a',
+  'weak or merely topical match. A chat marked «done» finished its turn, «closed» has no tab: prefer an',
+  'open chat that fits.'
 ].join(' ')
 
 /** The Decisions API body: one `choice` over the candidates' numbers and `new`. */
@@ -72,7 +74,8 @@ export function hqRouterJevBody(
   short.forEach((chat, index) => {
     criteria[String(index + 1)] = hqRouterCandidateLine(chat, short)
   })
-  // Why (owner 28.11): 👾 is work already going; «new» is the 🆕 mark's, never offered here.
+  // Why (T11, owner 04.12): «new» = nothing fits; the card asks the owner instead of a weak guess.
+  criteria[HQ_ROUTER_NEW] = 'None of these chats clearly fits'
   return {
     model,
     state: { incoming: input.text.slice(0, 3_500), venue: input.venue, from: input.author },
@@ -132,7 +135,7 @@ export function hqRouterFallbackPrompt(
     '"""',
     input.text.replace(/"{3,}/g, '″').slice(0, 3_500),
     '"""',
-    'Answer with JSON only: {"target": <chat number>, "alternatives": [<up to 2 other numbers>]}'
+    'Answer with JSON only: {"target": <chat number, or "new" when none clearly fits>, "alternatives": [<up to 2 chat numbers>]}'
   ].join('\n')
 }
 
@@ -195,8 +198,8 @@ export function hqRouteByModel(
       }
     )
   }
-  // Why (owner 28.11): the model never proposes «new» for a 👾; a `new` answer from an older model
-  // reads as no pick — the card asks the owner, who may start a chat by hand.
+  // Why (T11, owner 04.12): «new» is the model's «nothing fits» — the card asks the owner, who picks a
+  // chat or opens a new one by hand; nothing is sent.
   const how: HqRouteHow = answer ? 'model' : short.length > 0 ? 'fallback' : 'none'
   return {
     target: HQ_ROUTER_NEW,

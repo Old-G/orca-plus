@@ -1,5 +1,6 @@
 // Custom build (hq-slack-intake): which project a 👾-marked Slack message belongs to, and what it is in
-// one line — a link to a project's repository or its name in the text decides; otherwise the
+// one line — the channel's project in HQ's slack-channels.yaml (T11), then a link to a project's
+// repository or its name in the text decides; otherwise the
 // projects the author's open questions are about, then a small model reading the HQ project list.
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
@@ -95,11 +96,18 @@ export async function guessHqIntake(
   draft: HqIntakeDraft,
   deps: {
     pages: () => Promise<HqProjectPage[]>
+    /** T11: the project slug HQ's slack-channels.yaml gives the message's channel; null when unlisted. */
+    channelProject?: (channel: string) => Promise<string | null>
     authorProjects: (slackUserId: string) => string[]
     generate: (prompt: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
   }
 ): Promise<HqIntakeGuess> {
   const pages = await deps.pages().catch(() => [])
+  // Why (T11, owner 04.12): the owner's channel → project map is the surest hint — an alert names none.
+  const listed = await (deps.channelProject?.(draft.channel) ?? Promise.resolve(null)).catch(
+    () => null
+  )
+  const byChannel = listed ? (pages.find((page) => norm(page.slug) === norm(listed)) ?? null) : null
   const named = hqIntakeNamedProject(draft, pages)
   const authorProjects = draft.authorSlackId ? deps.authorProjects(draft.authorSlackId) : []
   const fromAuthor = pages.find((page) => page.slug === authorProjects[0]) ?? null
@@ -109,7 +117,7 @@ export async function guessHqIntake(
   const model = generated.ok
     ? parseHqIntakeSuggestion(generated.text, pages)
     : { page: null, summary: null }
-  const page = named ?? model.page ?? fromAuthor
+  const page = byChannel ?? named ?? model.page ?? fromAuthor
   return {
     repoId: page?.repoId ?? null,
     project: page?.slug ?? null,
