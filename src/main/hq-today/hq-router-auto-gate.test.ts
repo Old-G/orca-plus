@@ -79,6 +79,16 @@ describe('router v2 T4: the auto gate', () => {
     expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'ref' }) })).not.toBeNull()
   })
 
+  it('T11: a weak head that was sent and done hands its series nothing either (Codex r3)', () => {
+    const sent = { chat: 'chat-a', title: null, at: 1, done: { at: 2, report: '' } }
+    expect(hqRouterSeriesRoute({ route: route({ how: 'topic' }), sent })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'crumb' }), sent })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'ref' }), sent })).toMatchObject({
+      target: 'chat-a',
+      sendFirst: true
+    })
+  })
+
   it('below 98% right stays on «Send»; the settings move the bar', () => {
     const c = core()
     decided(c, 'single-ref', 30, 29)

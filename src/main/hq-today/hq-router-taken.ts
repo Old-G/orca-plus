@@ -80,7 +80,8 @@ export function hqIntakeSameSeries(
  */
 export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqRoute | null {
   const route = card.route
-  if (!route) {
+  // Why (Codex r2/r3, T11): a weak route (topic, crumb) hands its series nothing, sent and done or not.
+  if (!route || !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)) {
     return null
   }
   if (card.sent?.done) {
@@ -93,10 +94,7 @@ export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqR
     }
   }
   // Why: a 🆕 or a new-chat route started a chat of its own; its next message is not sent there blind.
-  // Why (Codex r2, T11): a weak route an old build auto-sent (topic, crumb) hands its series nothing.
-  return route.auto === true && HQ_ROUTER_SEND_FIRST_HOWS.has(route.how) && route.target !== 'new'
-    ? route
-    : null
+  return route.auto === true && route.target !== 'new' ? route : null
 }
 
 /** The Slack messages a card stands for — its own and the series folded in; none for text or a note. */
