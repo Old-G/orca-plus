@@ -20,7 +20,8 @@ export function hqRouterNoChatDeps(
 ): HqRouterNoChatDeps {
   const chats = newMarkChatDeps(store, runtime)
   return {
-    autoOn: () => store.getSettings().hqRouterNoChatAuto !== false,
+    // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
+    autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
     hqRepoId: () => {
       const hq = store.getSettings().hqPath
       return store.getRepos().find((repo) => !!hq && repo.path === hq)?.id ?? null

@@ -1,7 +1,8 @@
 // Router v3 T4 (owner 03.12): the poll's step for a 👾 with no live chat — the router found none (`new`),
 // or the chat it named is gone. The card gets the no-chat pick (a new chat in the project, else the HQ
-// dispatcher); a 👾 card new this poll starts it by itself while Claude's free limit is above the floor,
-// once — the router's own record of sends (router_sends) keeps a later poll from starting another.
+// dispatcher); with `hqRouterNoChatAuto` on (off by default since T11, owner 04.12), a 👾 card new this
+// poll starts it by itself while Claude's free limit is above the floor, once — the router's own record
+// of sends (router_sends) keeps a later poll from starting another.
 import {
   hqRouterDispatcherPrompt,
   hqRouterNoChatChoice,
