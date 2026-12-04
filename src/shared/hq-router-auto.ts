@@ -22,6 +22,12 @@ export const HQ_ROUTER_AUTO_CLASSES = [
  */
 export type HqRouterAutoClass = (typeof HQ_ROUTER_AUTO_CLASSES)[number]
 
+/** T11 (owner 04.12): guesses — a topic match or a crumb waits for «Send» whatever its record. */
+export const HQ_ROUTER_MANUAL_CLASSES: ReadonlySet<HqRouterAutoClass> = new Set([
+  'work-crumb',
+  'topic'
+])
+
 export function isHqRouterAutoClass(value: unknown): value is HqRouterAutoClass {
   return (HQ_ROUTER_AUTO_CLASSES as readonly unknown[]).includes(value)
 }
@@ -62,6 +68,8 @@ export type HqRouterAutoStatus = {
   right: number
   /** True: the class sends by itself now. */
   auto: boolean
+  /** T11: a weak class that never sends by itself. */
+  manual?: true
 }
 
 export function hqRouterAutoStatus(
@@ -72,6 +80,9 @@ export function hqRouterAutoStatus(
   const n = record?.n ?? 0
   const right = record?.right ?? 0
   // Why in basis points: right / n against 0.98 in floats can tip on a rounding error.
+  if (HQ_ROUTER_MANUAL_CLASSES.has(autoClass)) {
+    return { autoClass, n, right, auto: false, manual: true }
+  }
   const auto =
     n >= thresholds.minN && right * 10_000 >= Math.round(thresholds.minRight * 10_000) * n
   return { autoClass, n, right, auto }

@@ -81,22 +81,26 @@ function handoversOf(core: PulseCore, sessionId: string): Handover[] {
   ]
 }
 
-/** The plan handover's successor moved chats back into `into` after it (r3/r4: only that successor). */
+/** The plan handover's successor (or its continuation) moved chats back into `into` after it (r3/r4: only that successor). */
 function returned(core: PulseCore, handover: Handover, into: readonly string[]): boolean {
-  const address = core.db
-    .prepare('SELECT address FROM sessions WHERE session_id = ?')
-    .get(handover.next)?.address
+  // Why (Codex 04.12): B continued as B2 gives chats back as B2, by id or address.
+  const sources = new Set<string>()
+  for (const id of liveChainOf(core, handover.next)) {
+    sources.add(id)
+    const address = core.db
+      .prepare('SELECT address FROM sessions WHERE session_id = ?')
+      .get(id)?.address
+    if (typeof address === 'string' && address) {
+      sources.add(address)
+    }
+  }
+  const from = [...sources]
   return !!core.db
     .prepare(
-      `SELECT 1 FROM chat_lead_moves WHERE at > ? AND from_lead IN (?, ?)
+      `SELECT 1 FROM chat_lead_moves WHERE at > ? AND from_lead IN (${from.map(() => '?').join(', ')})
          AND to_session_id IN (${into.map(() => '?').join(', ')}) LIMIT 1`
     )
-    .get(
-      handover.at,
-      handover.next,
-      typeof address === 'string' && address ? address : handover.next,
-      ...into
-    )
+    .get(handover.at, ...from, ...into)
 }
 
 /** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
