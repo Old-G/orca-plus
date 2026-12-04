@@ -30,6 +30,22 @@ export function hqIntakeCloseRoute(
 }
 
 /**
+ * Router v3 T9: what «hqIntake:close» does with the owner's action. `ok` («Close» on a card the router sent
+ * by itself) becomes `sent` to the chat that has it now — read in main, so a card the router moved after
+ * the renderer drew it still never reroutes or tells anyone to ignore it.
+ */
+export function hqIntakeCloseAction(
+  action: unknown,
+  sessionId: string,
+  intake: HqIntake | null
+): { action: unknown; chat: string } {
+  if (action !== 'ok') {
+    return { action, chat: sessionId }
+  }
+  return { action: 'sent', chat: intake?.sent?.chat ?? sessionId }
+}
+
+/**
  * Router v2 T5: the owner closed a card the router had sent by itself. «OK» (the same chat) is his word
  * that it went right; another chat is «Wrong chat» — the chat that had it is told to ignore it. Either
  * way the auto row's outcome becomes his choice, which the T4 gate counts. Null for a card not sent so.

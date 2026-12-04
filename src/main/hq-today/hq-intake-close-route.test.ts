@@ -3,7 +3,12 @@ import type { HqIntake } from '../../shared/hq-slack-intake'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { bindChosenThread, logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice } from '../orca-plus/pulse/pulse-router-outcomes'
-import { hqIntakeCloseRoute, hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
+import {
+  hqIntakeCloseAction,
+  hqIntakeCloseRoute,
+  hqIntakeSentClose,
+  hqRouterLogKey
+} from './hq-intake-close-route'
 
 const intake = (extra: Partial<HqIntake> = {}): HqIntake => ({
   channel: 'D1',
@@ -99,7 +104,7 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
   const sentIntake = intake({ sent: { chat: 'chat-ann', title: 'Ann retro', at: 2 } })
 
   it('the same chat logs ok and sends nothing to any chat', async () => {
-    const deliver = vi.fn(async () => true)
+    const deliver = vi.fn(async (_chat: string, _prompt: string) => true)
     const rewriteOutcome = vi.fn()
     const result = await hqIntakeSentClose(sentIntake, 'chat-ann', {
       deliver,
@@ -116,8 +121,23 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
     })
   })
 
+  it('«Close» (`ok`) closes to the chat that has it now, even on a card drawn before a move', async () => {
+    const moved = intake({ sent: { chat: 'chat-bob', title: 'Bob work', at: 3 } })
+    const { action, chat } = hqIntakeCloseAction('ok', 'chat-ann', moved)
+    expect({ action, chat }).toEqual({ action: 'sent', chat: 'chat-bob' })
+    const deliver = vi.fn(async (_chat: string, _prompt: string) => true)
+    expect(await hqIntakeSentClose(moved, chat, { deliver, rewriteOutcome: vi.fn(), now: 5 })).toBe(
+      'ok'
+    )
+    expect(deliver).not.toHaveBeenCalled()
+    expect(hqIntakeCloseAction('sent', 'chat-ann', moved)).toEqual({
+      action: 'sent',
+      chat: 'chat-ann'
+    })
+  })
+
   it('another chat tells the chat that had it to ignore it', async () => {
-    const deliver = vi.fn(async () => true)
+    const deliver = vi.fn(async (_chat: string, _prompt: string) => true)
     const result = await hqIntakeSentClose(sentIntake, 'chat-bob', {
       deliver,
       rewriteOutcome: vi.fn(),

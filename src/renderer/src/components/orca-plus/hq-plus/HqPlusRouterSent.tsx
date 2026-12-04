@@ -61,12 +61,10 @@ export function HqPlusRouterSentActions({
   const t = useTranslate()
   const [more, setMore] = useState(false)
   const title = sent.title ?? sent.chat
-  // Router v3 T8/T9: «Close» is the old «OK» — the log gets `ok`, the thread stays there, nothing is sent
-  // (hqIntakeSentClose sends only when the chat differs from the one it went to).
+  // Router v3 T8/T9: «Close» is the old «OK» — the log gets `ok`, the thread stays there, nothing is sent.
+  // `ok`, not `sent`: main takes the chat that has it now, so a card drawn before a move never reroutes.
   const onClose = (): void =>
-    run(() =>
-      window.api.pulseBell.closeIntake(card.item.id, 'sent', `Sent to «${title}»`, sent.chat)
-    )
+    run(() => window.api.pulseBell.closeIntake(card.item.id, 'ok', `Sent to «${title}»`, sent.chat))
   // Router v3 T8: only shows the chat; the card stays until «Close» or the chat is done.
   const onOpen = (): void =>
     run(async () => {
@@ -134,10 +132,7 @@ export function HqPlusRouterSentActions({
             type="button"
             className="hqp-opt"
             disabled={busy}
-            title={t(
-              'auto.hqPlus.router.withdrawTip',
-              'The chat is told not to do it, or to stop'
-            )}
+            title={t('auto.hqPlus.router.withdrawTip', 'The chat is told not to do it, or to stop')}
             onClick={onWithdraw}
           >
             {t('auto.hqPlus.router.withdraw', 'Withdraw from chat')}
@@ -226,11 +221,15 @@ export function hqPlusRouterToLine(intake: HqIntake, target: string | null): str
     const state = sent.done
       ? translate('auto.hqPlus.router.sentDone', 'done')
       : translate('auto.hqPlus.router.sentWorking', 'working')
-    return translate('auto.hqPlus.router.delivered', 'Delivered to «{{chat}}» · {{at}} · {{state}}', {
-      chat: sent.title ?? sent.chat,
-      at: new Date(sent.at).toTimeString().slice(0, 5),
-      state
-    })
+    return translate(
+      'auto.hqPlus.router.delivered',
+      'Delivered to «{{chat}}» · {{at}} · {{state}}',
+      {
+        chat: sent.title ?? sent.chat,
+        at: new Date(sent.at).toTimeString().slice(0, 5),
+        state
+      }
+    )
   }
   if (!route) {
     return translate('auto.hqPlus.router.noRoute', 'no pick — choose a chat')

@@ -223,7 +223,11 @@ export function HqPlusRouterCardView({
       <p className="hqr-q">{intake.text}</p>
       <div className="hqr-to">
         {/* Router v3 T9: a card the router already delivered reads «✓ Delivered to …», not «→». */}
-        <span className="hqr-arr" aria-hidden="true" data-sent={sent && !taken ? 'true' : undefined}>
+        <span
+          className="hqr-arr"
+          aria-hidden="true"
+          data-sent={sent && !taken ? 'true' : undefined}
+        >
           {sent && !taken ? '✓' : '→'}
         </span>
         <span className="hqr-tt">{hqPlusRouterToLine(intake, target)}</span>
@@ -365,7 +369,7 @@ export function HqPlusRouter({
         <span className="hqr-h-s">
           {translate(
             'auto.hqPlus.router.summary',
-            '{{count}} to check · a 👾 goes to its chat at once; «Wrong chat» moves it',
+            '{{count}} to check · a 👾 goes to its chat at once; «Not right?» moves it',
             {
               count: cards.length
             }

@@ -38,8 +38,7 @@ function mount(): {
   const sendToSession = vi.fn(async () => true)
   const onOther = vi.fn(async () => undefined)
   ;(window as unknown as { api: unknown }).api = {
-    pulseBell: { closeIntake },
-    agentChat: { sendToSession }
+    pulseBell: { closeIntake, sendToSession }
   }
   render(
     <HqPlusRouterSentActions
@@ -76,7 +75,7 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
     expect(close.getAttribute('title')).toBe('Close the card. Nothing is sent.')
     fireEvent.click(close)
     expect(closeIntake).toHaveBeenCalledTimes(1)
-    expect(closeIntake).toHaveBeenCalledWith('item-1', 'sent', 'Sent to «Ann retro»', 'chat-ann')
+    expect(closeIntake).toHaveBeenCalledWith('item-1', 'ok', 'Sent to «Ann retro»', 'chat-ann')
     expect(sendToSession).not.toHaveBeenCalled()
     expect(onOther).not.toHaveBeenCalled()
     expect(openLive).not.toHaveBeenCalled()
