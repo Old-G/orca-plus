@@ -124,7 +124,8 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     hqRouterSeriesMinutes?: number
     /** Router v3 T4 (owner 03.12): a fresh 👾 with no live chat starts a new chat in its project (or the HQ
      *  dispatcher) by itself while Claude's free limit is at least `hqRouterNoChatMinFree` percent
-     *  (default 40). Default on; false = the card offers both and waits. */
+     *  (default 40). T11 (owner 04.12): default off — the card offers «New chat in X» and two near chats and
+     *  waits; true = starts by itself as in T4. */
     hqRouterNoChatAuto?: boolean
     hqRouterNoChatMinFree?: number
     /** Custom build (quiet-hours): no phone or Slack alerts but urgent ones; unset or null = off. */
