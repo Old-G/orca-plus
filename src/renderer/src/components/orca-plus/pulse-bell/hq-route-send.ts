@@ -113,7 +113,7 @@ export async function sendHqRoutePromptTo(
           }
         : undefined
     )
-    return { sent: true, sessionId: started.chat?.sessionId ?? null }
+    return { sent: true, sessionId: await started.sessionId }
   }
   // Why (hq-router T4): a chat the router picked may have no tab here; with no workspace it is not reopened.
   const where = target.chat.worktreeId ? target.chat : null

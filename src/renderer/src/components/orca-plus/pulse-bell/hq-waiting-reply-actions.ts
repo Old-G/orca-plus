@@ -89,7 +89,7 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
               ref.waitingId,
               ref.replyTs,
               true,
-              started.chat?.sessionId ?? null
+              await started.sessionId
             )
             toast.success(
               translate('auto.hqWaitingReply.newChatStarted', 'A new chat took the answer')

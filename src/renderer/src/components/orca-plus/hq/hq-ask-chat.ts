@@ -91,6 +91,24 @@ async function launchedChat(
   return sessionId ? (targets().find((target) => target.sessionId === sessionId) ?? null) : null
 }
 
+/** The launch's own session id once the host settles, however late; the chat found otherwise. */
+function launchedSessionId(
+  settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
+  chat: StructuredAgentSendTarget | null
+): Promise<string | null> {
+  const fallback = chat?.sessionId ?? null
+  if (!settlement) {
+    return Promise.resolve(fallback)
+  }
+  return settlement.then(
+    (settled) =>
+      (settled.kind === 'structured' || settled.kind === 'visibility-unknown'
+        ? settled.sessionId
+        : null) ?? fallback,
+    () => fallback
+  )
+}
+
 /** A new chat in the HQ workspace with the prompt and a short name, shown in HQ once its tab appears. */
 export async function startHqChatWithPrompt(
   worktreeId: string,
@@ -105,6 +123,8 @@ export async function startHqChatWithPrompt(
       chat: StructuredAgentSendTarget | null
       /** Router v3 T4 (Codex r3): whether the prompt reached the chat; null when the launch has no word. */
       delivered: Promise<boolean> | null
+      /** Codex r2 (04.12): the chat's session id for bookkeeping — waits for a late host, unlike `chat`. */
+      sessionId: Promise<string | null>
     }
   | { ok: false; message: string }
 > {
@@ -147,7 +167,12 @@ export async function startHqChatWithPrompt(
       (result) => result.delivered,
       () => false
     ) ?? null
-  return { ok: true, chat, delivered }
+  return {
+    ok: true,
+    chat,
+    delivered,
+    sessionId: launchedSessionId(launched.structuredSettlement, chat)
+  }
 }
 
 async function startHqAskChat(worktreeId: string, question: string): Promise<HqActionResult> {
@@ -156,8 +181,12 @@ async function startHqAskChat(worktreeId: string, question: string): Promise<HqA
     hqAskFirstPrompt(question),
     translate('auto.hq.ask.chatName', 'Ask HQ')
   )
-  if (started.ok && started.chat) {
-    void useAppStore.getState().updateSettings({ hqAskSessionId: started.chat.sessionId })
+  if (started.ok) {
+    void started.sessionId.then((sessionId) => {
+      if (sessionId) {
+        void useAppStore.getState().updateSettings({ hqAskSessionId: sessionId })
+      }
+    })
   }
   return started.ok ? { ok: true } : started
 }

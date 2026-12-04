@@ -180,4 +180,25 @@ describe('a launch whose host answers late (Codex 04.12)', () => {
       vi.useRealTimers()
     }
   })
+
+  it('still names the chat it started once the host settles after the wait (Codex r2)', async () => {
+    vi.useFakeTimers()
+    try {
+      let settle: (value: unknown) => void = () => undefined
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: new Promise((resolve) => {
+          settle = resolve
+        })
+      })
+      const late = startHqChatWithPrompt('wt-hq', 'p', 'n', { show: false })
+      await vi.advanceTimersByTimeAsync(6_000)
+      const started = await late
+      expect(started).toMatchObject({ ok: true, chat: null })
+      settle({ kind: 'structured', sessionId: 's-late' })
+      await expect(started.ok ? started.sessionId : null).resolves.toBe('s-late')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

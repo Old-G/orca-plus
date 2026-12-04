@@ -90,12 +90,22 @@ describe('passHqWaitingReply', () => {
     }
     expect([options.action.label, options.cancel.label]).toEqual(['Reopen', 'New chat'])
     // Codex fix 03.12: a started chat whose prompt was not delivered keeps the answer's card.
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(false),
+      sessionId: Promise.resolve(null)
+    })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.skip).not.toHaveBeenCalled()
     expect(mocks.error).toHaveBeenCalledTimes(1)
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(true),
+      sessionId: Promise.resolve(null)
+    })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledWith('wt2', 'Анна answered: Sun–Thu', 'Анна: answer')
@@ -131,7 +141,8 @@ describe('passHqWaitingReply', () => {
       chat: null,
       delivered: new Promise<boolean>((resolve) => {
         deliver = resolve
-      })
+      }),
+      sessionId: Promise.resolve(null)
     })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
