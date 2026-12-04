@@ -8,8 +8,9 @@ export type HqWaitingReplyPassDeps = {
   listOpen: () => PulseWaiting[]
   /** True once the native chat took the turn, sent or queued. */
   deliver: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
-  /** `skipped` (router v3 T2b): handled without reaching a chat. */
-  markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean) => void
+  /** `skipped` (router v3 T2b): handled without reaching a chat; `to`: the chat that took it, when not
+   *  the asker's line. */
+  markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) => void
   /** Custom build (hq-request-ledger): the live end of the chat's handoff chain. */
   liveChat?: (sessionId: string) => string
   /** Custom build (hq-cold-handoff, L3): a new chat that took the answer for a cold chat; null for none. */
@@ -70,17 +71,22 @@ export async function passHqWaitingReply(
   }
 }
 
-/** `delivered` (router v3 T2b): the owner sent the answer to a chat himself (Send to…, New chat). */
+/** `delivered` (router v3 T2b): the owner sent the answer to a chat himself (Send to…, New chat);
+ *  `to` is that chat, null when the launch did not name it. */
 export function skipHqWaitingReply(
   deps: HqWaitingReplyPassDeps,
   waitingId: string,
   replyTs?: string,
-  delivered = false
+  delivered: false | { to: string | null } = false
 ): void {
   // Why (Codex r2): a Skip that landed while the owner's Send to… was in flight leaves the answer
   // delivered-and-skipped; a real delivery still upgrades it, so it skips the pending check (the store guards).
-  if (delivered || pending(deps, waitingId, replyTs)) {
-    // Why (router v3 T2b): no chat has a skipped answer — a 👾 near it is not «Already in work».
-    deps.markDelivered(waitingId, replyTs, !delivered)
+  if (delivered && delivered.to) {
+    // Why (Codex 04.12): the chat the owner picked has it, not the asker — a 👾 nearby points there.
+    deps.markDelivered(waitingId, replyTs, false, delivered.to)
+  } else if (delivered || pending(deps, waitingId, replyTs)) {
+    // Why (router v3 T2b): no chat has a skipped answer — a 👾 near it is not «Already in work»; nor
+    // does one no chat is known to have.
+    deps.markDelivered(waitingId, replyTs, true)
   }
 }

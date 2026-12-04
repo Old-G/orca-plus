@@ -34,7 +34,10 @@ export function hqRouterTakenOf(
         return waiting?.agentSessionId && waiting.replyDeliveredAt !== null && !waiting.replySkipped
           ? {
               // Why (Codex 03.12): the succession chain (T3) — a closed asker's answer went on to its heir.
-              chat: runtime.pulseRouter().liveChat(waiting.agentSessionId),
+              // Codex 04.12: or the chat the owner sent it to himself.
+              chat: runtime
+                .pulseRouter()
+                .liveChat(waiting.replyDeliveredTo ?? waiting.agentSessionId),
               at: waiting.replyDeliveredAt
             }
           : null

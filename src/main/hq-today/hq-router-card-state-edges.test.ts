@@ -186,14 +186,19 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     const deps = {
       listOpen: () => listWaitings(c, { status: 'open' }),
       deliver: async () => true,
-      markDelivered: (waitingId: string, replyTs?: string, skipped?: boolean) => {
-        markWaitingReplyDelivered(c, waitingId, replyTs, skipped)
+      markDelivered: (waitingId: string, replyTs?: string, skipped?: boolean, to?: string) => {
+        markWaitingReplyDelivered(c, waitingId, replyTs, skipped, to)
       }
     }
     skipHqWaitingReply(deps, id, '1796000000.000100')
     expect(getWaiting(c, id)).toMatchObject({ replySkipped: true })
-    skipHqWaitingReply(deps, id, '1796000000.000100', true)
-    expect(getWaiting(c, id)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: false })
+    skipHqWaitingReply(deps, id, '1796000000.000100', { to: 'chat-9' })
+    // Codex 04.12: the chat the owner picked has it, not the asker.
+    expect(getWaiting(c, id)).toMatchObject({
+      replyDeliveredAt: NOW,
+      replySkipped: false,
+      replyDeliveredTo: 'chat-9'
+    })
   })
 
   it('a newer answer clears the skip', () => {
@@ -320,7 +325,10 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     return { deps, sent, synced, routed, autoSent }
   }
   const closedHead = (head: HqIntake) =>
-    [new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]]), new Set([hqIntakeKey(head)])] as const
+    [
+      new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]]),
+      new Set([hqIntakeKey(head)])
+    ] as const
 
   it('a router-closed head gives its route: a bound thread as is, a done send to its chat', () => {
     const card = (over: Partial<HqIntake>): HqIntake => ({

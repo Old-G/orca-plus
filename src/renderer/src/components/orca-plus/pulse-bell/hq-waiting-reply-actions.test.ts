@@ -101,7 +101,7 @@ describe('passHqWaitingReply', () => {
     expect(mocks.start).toHaveBeenCalledWith('wt2', 'Анна answered: Sun–Thu', 'Анна: answer')
     expect(mocks.skip).toHaveBeenCalledTimes(1)
     // Router v3 T2b: the new chat has the answer — delivered, not skipped.
-    expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true)
+    expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true, null)
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'chat-closed' })
     mocks.pass.mockResolvedValueOnce({ ok: true })
     options.action.onClick()
@@ -121,7 +121,10 @@ describe('passHqWaitingReply', () => {
       prompt: 'Анна answered: Sun–Thu'
     })
     await passHqWaitingReply(ref)
-    const options = mocks.offer.mock.calls.at(-1)?.[1] as { cancel: { onClick: () => void } }
+    const options = mocks.offer.mock.calls.at(-1)?.[1] as {
+      action: { onClick: () => void }
+      cancel: { onClick: () => void }
+    }
     let deliver: (value: boolean) => void = () => {}
     mocks.start.mockResolvedValue({
       ok: true,
@@ -135,8 +138,10 @@ describe('passHqWaitingReply', () => {
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledTimes(1)
-    // Pass is held too while the new chat may still take the answer.
+    // Pass and Reopen are held too while the new chat may still take the answer (Codex 04.12).
     expect(await passHqWaitingReply(ref)).toBe(false)
+    options.action.onClick()
+    await vi.advanceTimersByTimeAsync(0)
     expect(mocks.pass).toHaveBeenCalledTimes(1)
     deliver(false)
     await vi.advanceTimersByTimeAsync(0)
