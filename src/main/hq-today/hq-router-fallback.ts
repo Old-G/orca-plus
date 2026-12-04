@@ -9,7 +9,6 @@ import {
   hqRouterNoChatMayStart
 } from '../../shared/hq-router-fallback'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
-import { HQ_ROUTER_SEND_FIRST_HOWS } from './hq-router-auto-gate'
 import { hqRouterLogKey } from './hq-intake-close-route'
 
 export type HqRouterNoChatDeps = {
@@ -52,12 +51,9 @@ export function withNoChat(
   if (route.target !== 'new' && !deps.gone(route.target)) {
     return card
   }
-  // Why (T11, Codex): a guessed chat that is gone is no hint of the project — the card's own project
-  // (the channel's in HQ's slack-channels.yaml) decides; a strong signal's gone chat still counts.
-  const guessed = !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how) && card.repoId !== null
   const noChat = hqRouterNoChatChoice(
     [
-      ...(guessed ? [] : [{ repoId: route.repoId, project: route.project }]),
+      { repoId: route.repoId, project: route.project },
       { repoId: card.repoId, project: card.project }
     ],
     deps.hqRepoId()

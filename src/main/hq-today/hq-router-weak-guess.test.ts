@@ -150,12 +150,6 @@ describe('router T11: no weak guesses', () => {
       project: { repoId: 'repo-support', name: 'acme-support' }
     })
 
-    // A guessed chat that is gone: the channel's project still names the new chat.
-    const gone = new Map([['g', await cardFor('1')]])
-    await applyNoChat(gone, new Map(), new Set(), { ...deps, gone: () => true })
-    expect(gone.get('g')?.noChat).toMatchObject({ pick: 'project', project: { name: 'acme-support' } })
-    expect(start).not.toHaveBeenCalled()
-
     // The owner's explicit setting brings T4's start back.
     Object.assign(settings, { hqRouterNoChatAuto: true })
     expect(wired.autoOn()).toBe(true)
