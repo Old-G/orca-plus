@@ -42,6 +42,7 @@ import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
 import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
+  hqIntakeCloseAction,
   hqIntakeCloseRoute,
   hqIntakeSentCancel,
   hqIntakeSentClose,
@@ -316,13 +317,16 @@ export function registerHqSlackIntake(
   })
   ipcMain.handle(
     'hqIntake:close',
-    async (_event, itemId: unknown, action: unknown, resolution: unknown, sessionId: unknown) => {
-      // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat.
-      const chat = text(sessionId)
+    async (_event, itemId: unknown, asked: unknown, said: unknown, sessionId: unknown) => {
       const item = runtime
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
       const intake = item ? readHqIntake(item.refId) : null
+      // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
+      // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
+      const closing = hqIntakeCloseAction(asked, text(sessionId), intake)
+      const { action, chat } = closing
+      const resolution = closing.resolution ?? said
       const key = intake ? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}` : null
       // X1: «Cancel» on a card the router sent by itself — the chat is told not to do it, the log says
       // `cancelled` (not ok, not wrong: it must not teach the router), the card closes. A chat that
