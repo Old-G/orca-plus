@@ -222,8 +222,9 @@ export function HqPlusRouterCardView({
       </div>
       <p className="hqr-q">{intake.text}</p>
       <div className="hqr-to">
-        <span className="hqr-arr" aria-hidden="true">
-          →
+        {/* Router v3 T9: a card the router already delivered reads «✓ Delivered to …», not «→». */}
+        <span className="hqr-arr" aria-hidden="true" data-sent={sent && !taken ? 'true' : undefined}>
+          {sent && !taken ? '✓' : '→'}
         </span>
         <span className="hqr-tt">{hqPlusRouterToLine(intake, target)}</span>
         {route?.level === 'lead' && !intake.notMine ? <span className="hqr-lvl">LEAD</span> : null}

@@ -116,6 +116,9 @@
 .hqr-arr {
   color: var(--hqp-violet);
 }
+.hqr-arr[data-sent='true'] {
+  color: var(--hqp-green);
+}
 .hqr-tt {
   min-width: 0;
   overflow-wrap: anywhere;

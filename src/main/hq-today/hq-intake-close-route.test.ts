@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { bindChosenThread, logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice } from '../orca-plus/pulse/pulse-router-outcomes'
-import { hqIntakeCloseRoute, hqRouterLogKey } from './hq-intake-close-route'
+import { hqIntakeCloseRoute, hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
 
 const intake = (extra: Partial<HqIntake> = {}): HqIntake => ({
   channel: 'D1',
@@ -92,5 +92,39 @@ describe('hqIntakeCloseRoute', () => {
     } finally {
       c.close()
     }
+  })
+})
+
+describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent by itself)', () => {
+  const sentIntake = intake({ sent: { chat: 'chat-ann', title: 'Ann retro', at: 2 } })
+
+  it('the same chat logs ok and sends nothing to any chat', async () => {
+    const deliver = vi.fn(async () => true)
+    const rewriteOutcome = vi.fn()
+    const result = await hqIntakeSentClose(sentIntake, 'chat-ann', {
+      deliver,
+      rewriteOutcome,
+      now: 5
+    })
+    expect(result).toBe('ok')
+    expect(deliver).not.toHaveBeenCalled()
+    expect(rewriteOutcome).toHaveBeenCalledWith(hqRouterLogKey(sentIntake), {
+      chosen: 'chat-ann',
+      at: 5,
+      reason: 'ok',
+      by: 'owner'
+    })
+  })
+
+  it('another chat tells the chat that had it to ignore it', async () => {
+    const deliver = vi.fn(async () => true)
+    const result = await hqIntakeSentClose(sentIntake, 'chat-bob', {
+      deliver,
+      rewriteOutcome: vi.fn(),
+      now: 5
+    })
+    expect(result).toBe('wrong')
+    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(deliver.mock.calls[0][0]).toBe('chat-ann')
   })
 })
