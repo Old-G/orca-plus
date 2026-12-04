@@ -22,6 +22,12 @@ codegen-units = 1
 panic = "unwind"
 strip = true
 
+# Why: strip=true also strips proc-macro dylibs (thiserror-impl, serde_derive);
+# Xcode strip on newer macOS leaves a mis-aligned LINKEDIT that dyld refuses to
+# load (E0463). Keep build deps unstripped; the shipped binary stays stripped.
+[profile.release.build-override]
+strip = false
+
 [lints.clippy]
 all = { level = "warn", priority = -1 }
 dbg_macro = "deny"
