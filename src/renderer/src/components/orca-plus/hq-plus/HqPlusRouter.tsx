@@ -30,6 +30,7 @@ import {
 import { noteHqPlusTakeHint } from './hq-plus-take-hint'
 import { HqPlusBadges } from './HqPlusBadge'
 import {
+  HqPlusRouterArrow,
   HqPlusRouterNotMine,
   HqPlusRouterSentActions,
   HqPlusRouterTakenActions,
@@ -222,9 +223,7 @@ export function HqPlusRouterCardView({
       </div>
       <p className="hqr-q">{intake.text}</p>
       <div className="hqr-to">
-        <span className="hqr-arr" aria-hidden="true">
-          →
-        </span>
+        <HqPlusRouterArrow intake={intake} />
         <span className="hqr-tt">{hqPlusRouterToLine(intake, target)}</span>
         {route?.level === 'lead' && !intake.notMine ? <span className="hqr-lvl">LEAD</span> : null}
         {route?.project ? <span className="hqr-proj">{route.project}</span> : null}
@@ -364,7 +363,7 @@ export function HqPlusRouter({
         <span className="hqr-h-s">
           {translate(
             'auto.hqPlus.router.summary',
-            '{{count}} to check · a 👾 goes to its chat at once; «Wrong chat» moves it',
+            '{{count}} to check · a 👾 goes to its chat at once; «Not right?» shows other chats',
             {
               count: cards.length
             }

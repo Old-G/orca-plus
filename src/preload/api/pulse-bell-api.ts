@@ -33,7 +33,9 @@ export type PulseBellApi = {
   ) => Promise<{ ok: true } | { ok: false; error: string }>
   closeIntake: (
     itemId: string,
-    action: 'sent' | 'skipped' | 'cancelled',
+    /** `ok` (router v3 T9): «Close» on a card the router sent by itself — it stays with the chat that has
+     *  it now and nothing is sent anywhere. */
+    action: 'sent' | 'skipped' | 'cancelled' | 'ok',
     resolution: string,
     /** Custom build (hq-request-ledger): the chat that took it, so its thread stays with that chat. */
     sessionId?: string | null
