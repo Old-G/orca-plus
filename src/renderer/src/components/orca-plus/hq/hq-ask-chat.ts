@@ -65,7 +65,8 @@ const SETTLEMENT_WAIT_MS = 5_000
 async function launchedChat(
   worktreeId: string,
   settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
-  paneKey: string | null
+  paneKey: string | null,
+  surfaceTabId: string | null
 ): Promise<StructuredAgentSendTarget | null> {
   const targets = (): StructuredAgentSendTarget[] => structuredTargets(worktreeId)
   if (!settlement) {
@@ -79,14 +80,33 @@ async function launchedChat(
     })
   ])
   clearTimeout(timer)
+  // Why (Codex 04.12): the first new pane may be another chat opened meanwhile; only the launch's own tab counts.
   if (settled === 'late') {
-    return targets().find((target) => target.paneKey === paneKey) ?? null
+    return surfaceTabId ? (targets().find((target) => target.tabId === surfaceTabId) ?? null) : null
   }
   const sessionId =
     settled?.kind === 'structured' || settled?.kind === 'visibility-unknown'
       ? settled.sessionId
       : null
   return sessionId ? (targets().find((target) => target.sessionId === sessionId) ?? null) : null
+}
+
+/** The launch's own session id once the host settles, however late; the chat found otherwise. */
+function launchedSessionId(
+  settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
+  chat: StructuredAgentSendTarget | null
+): Promise<string | null> {
+  const fallback = chat?.sessionId ?? null
+  if (!settlement) {
+    return Promise.resolve(fallback)
+  }
+  return settlement.then(
+    (settled) =>
+      (settled.kind === 'structured' || settled.kind === 'visibility-unknown'
+        ? settled.sessionId
+        : null) ?? fallback,
+    () => fallback
+  )
 }
 
 /** A new chat in the HQ workspace with the prompt and a short name, shown in HQ once its tab appears. */
@@ -103,6 +123,8 @@ export async function startHqChatWithPrompt(
       chat: StructuredAgentSendTarget | null
       /** Router v3 T4 (Codex r3): whether the prompt reached the chat; null when the launch has no word. */
       delivered: Promise<boolean> | null
+      /** Codex r2 (04.12): the chat's session id for bookkeeping — waits for a late host, unlike `chat`. */
+      sessionId: Promise<string | null>
     }
   | { ok: false; message: string }
 > {
@@ -127,7 +149,12 @@ export async function startHqChatWithPrompt(
     }
   }
   const paneKey = await waitForNewAgentPane(worktreeId, before)
-  const chat = await launchedChat(worktreeId, launched.structuredSettlement, paneKey)
+  const chat = await launchedChat(
+    worktreeId,
+    launched.structuredSettlement,
+    paneKey,
+    'tabId' in launched.surface ? launched.surface.tabId : null
+  )
   if (chat) {
     // Why: otherwise the chat is named after its first prompt, skill prefix included.
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
@@ -140,17 +167,30 @@ export async function startHqChatWithPrompt(
       (result) => result.delivered,
       () => false
     ) ?? null
-  return { ok: true, chat, delivered }
+  return {
+    ok: true,
+    chat,
+    delivered,
+    sessionId: launchedSessionId(launched.structuredSettlement, chat)
+  }
 }
 
+// Why: a launch that settles late must not replace the standing chat a newer question started.
+let hqAskLaunchToken = 0
+
 async function startHqAskChat(worktreeId: string, question: string): Promise<HqActionResult> {
+  const token = ++hqAskLaunchToken
   const started = await startHqChatWithPrompt(
     worktreeId,
     hqAskFirstPrompt(question),
     translate('auto.hq.ask.chatName', 'Ask HQ')
   )
-  if (started.ok && started.chat) {
-    void useAppStore.getState().updateSettings({ hqAskSessionId: started.chat.sessionId })
+  if (started.ok) {
+    void started.sessionId.then((sessionId) => {
+      if (sessionId && token === hqAskLaunchToken) {
+        void useAppStore.getState().updateSettings({ hqAskSessionId: sessionId })
+      }
+    })
   }
   return started.ok ? { ok: true } : started
 }

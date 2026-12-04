@@ -19,11 +19,13 @@ export function formatHqRouterAuto(
     '',
     `Auto send (last ${days} days: n ≥ ${minN}, right ≥ ${Math.round(minRight * 1000) / 10}%)`,
     ...auto.classes.map((entry) => {
-      const status = entry.auto
-        ? `auto (${entry.right} of ${entry.n} right)`
-        : entry.n < minN
-          ? `gathering: n ${entry.n} of ${minN}`
-          : `waits on «Send»: ${entry.right} of ${entry.n} right (${percent(entry.right, entry.n)})`
+      const status = entry.manual
+        ? `manual only: waits on «Send» (${entry.right} of ${entry.n} right)`
+        : entry.auto
+          ? `auto (${entry.right} of ${entry.n} right)`
+          : entry.n < minN
+            ? `gathering: n ${entry.n} of ${minN}`
+            : `waits on «Send»: ${entry.right} of ${entry.n} right (${percent(entry.right, entry.n)})`
       return `${entry.autoClass.padEnd(width)}  ${status}`
     })
   ]

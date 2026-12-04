@@ -10,7 +10,7 @@ import {
   type HqLiveSession,
   type HqSweepAction
 } from '../../shared/hq-sessions'
-import type { HqReportStatus } from './hq-report-status'
+import { hqReportStatus, type HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
 
 /** Why: a launch's first sighting lands a moment after it; activity this close to the launch is no turn. */
@@ -179,6 +179,8 @@ function ownerCanClose(
   if (
     !said ||
     said.at < session.lastActivityAt - OWNER_REPORT_GRACE_MS ||
+    // Why (Codex 04.12): a short «BLOCKED: …» reply has no report row, the reply itself says it waits.
+    hqReportStatus(said.text) === 'waiting' ||
     !hqSaysCanClose(said.text)
   ) {
     return null
