@@ -45,15 +45,12 @@ function sortNodes(nodes: Node[]): Node[] {
     })
 }
 
-export function hqPlusChatTree(
-  items: readonly HqChatItem[],
-  links: HqChatLinksResult | null
-): HqPlusTreeRow[] {
+/** The handoff line a chat belongs to, named by its first chat: walks `continues` back. */
+export function hqPlusLineOf(links: HqChatLinksResult | null): (sessionId: string) => string {
   const previous = new Map(
     (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
   )
-  // Why: the line's first chat names the work; a handoff chain walks back to it.
-  const lineOf = (sessionId: string): string => {
+  return (sessionId) => {
     let current = sessionId
     const seen = new Set([current])
     for (let hop = 0; hop < MAX_HOPS; hop += 1) {
@@ -66,16 +63,16 @@ export function hqPlusChatTree(
     }
     return current
   }
-  const hopsOf = (sessionId: string): number => {
-    let hops = 0
-    for (let at = previous.get(sessionId); at && hops < MAX_HOPS; at = previous.get(at)) {
-      hops += 1
-    }
-    return hops
-  }
-  // Why: the earliest fact wins, as it does when a link is written.
+}
+
+/** Each line's parent chat: the earliest link from any chat of the line to a chat of another line. */
+export function hqPlusParentOfLine(
+  links: HqChatLinksResult | null,
+  lineOf: (sessionId: string) => string
+): { parentOfLine: Map<string, string>; launchedLines: Set<string> } {
   const parentOfLine = new Map<string, string>()
   const launchedLines = new Set<string>()
+  // Why: the earliest fact wins, as it does when a link is written.
   for (const link of [...(links?.links ?? [])].sort((a, b) => a.at - b.at)) {
     const line = lineOf(link.sessionId)
     // Why: a chat writing to its own continuation is one line, not a parent.
@@ -86,6 +83,25 @@ export function hqPlusChatTree(
       }
     }
   }
+  return { parentOfLine, launchedLines }
+}
+
+export function hqPlusChatTree(
+  items: readonly HqChatItem[],
+  links: HqChatLinksResult | null
+): HqPlusTreeRow[] {
+  const previous = new Map(
+    (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
+  )
+  const lineOf = hqPlusLineOf(links)
+  const hopsOf = (sessionId: string): number => {
+    let hops = 0
+    for (let at = previous.get(sessionId); at && hops < MAX_HOPS; at = previous.get(at)) {
+      hops += 1
+    }
+    return hops
+  }
+  const { parentOfLine, launchedLines } = hqPlusParentOfLine(links, lineOf)
 
   const nodeOfLine = new Map<string, Node>()
   const loose: Node[] = []

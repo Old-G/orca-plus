@@ -64,6 +64,8 @@ export type PulseWaiting = {
   replyDeliveredAt: number | null
   /** Router v3 T2b: the answer was marked handled without reaching a chat (Skip, a thanks). */
   replySkipped?: boolean
+  /** Codex 04.12: the chat the owner sent the answer to himself; null for the asker's line. */
+  replyDeliveredTo?: string | null
   /** Custom build (hq-reply-source-link): where the answer was said, when known. */
   replyLink?: string | null
   /** Custom build (hq-plus-person-replies): the Slack / ClickUp user id that said the whole answer;

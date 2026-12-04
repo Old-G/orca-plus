@@ -139,6 +139,25 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A2')).toBe('A2')
   })
 
+  it('chats back from the successor’s continuation return the plan too (Codex 04.12)', () => {
+    const c = core()
+    for (const id of ['A', 'A2', 'B', 'B2']) {
+      session(c, id)
+      role(c, id, 'lead')
+    }
+    planHandover(c, 'A', 'B', 10)
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'A' WHERE session_id = 'A2'").run()
+    c.db.prepare("UPDATE sessions SET parent_session_id = 'B' WHERE session_id = 'B2'").run()
+    // B continued as B2, and B2 gave the worker back to A2 by session id.
+    c.db
+      .prepare(
+        "INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'B2', 'A2', 'W', 'A2', 20)"
+      )
+      .run()
+    expect(handedOverTo(c, 'A')).toBeNull()
+    expect(liveChatOf(c, 'A')).toBe('A2')
+  })
+
   it('a return into the continued chat beats an older handover out of the chain (Codex 03.12 r3)', () => {
     const c = core()
     for (const id of ['A', 'A2', 'A3', 'B', 'C']) {

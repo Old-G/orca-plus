@@ -303,7 +303,7 @@ async function executeDesktopStructuredSession(
       return typeof outcome === 'object'
         ? outcome
         : {
-            reason: outcome === 'host-cannot-open' ? 'unsupported' : outcome,
+            reason: outcome === 'gone' || outcome === 'unreachable' ? outcome : 'unsupported',
             beforeEffects: outcome !== 'unreachable'
           }
     }

@@ -269,6 +269,14 @@ export function autoSentTo(core: PulseCore, key: string): { chat: string; at: nu
   return row ? { chat: row.chosen, at: row.chosen_at ?? 0 } : null
 }
 
+/** Codex 04.12: the router log settled this card `auto` — the router closed it, not the owner's Send. */
+export function routerAutoSettled(core: PulseCore, key: string): boolean {
+  return (
+    core.db.prepare("SELECT 1 FROM router_log WHERE key = ? AND outcome = 'auto'").get(key) !==
+    undefined
+  )
+}
+
 /** Router not-mine loop (02.12): the owner already closed this message the router sent by itself — «OK»,
  *  «Wrong chat» or «Cancel» — so the router sends it nowhere else. */
 export function ownerClosedAuto(core: PulseCore, key: string): boolean {

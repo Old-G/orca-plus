@@ -22,4 +22,8 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('reply_skipped')) {
     db.exec('ALTER TABLE waitings ADD COLUMN reply_skipped INTEGER')
   }
+  // Codex 04.12: the chat the owner sent the answer to, when not the asker's line.
+  if (!have.has('reply_delivered_to')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN reply_delivered_to TEXT')
+  }
 }
