@@ -47,6 +47,7 @@ import {
   askHq,
   hqAskChatName,
   startHqAskSession,
+  startHqChatWithPrompt,
   startHqStatusUpdate
 } from './hq-ask-chat'
 
@@ -151,5 +152,82 @@ describe('a launch the new-tab path refused (Codex 15.11)', () => {
     const started = await startHqStatusUpdate('wt-hq')
     expect(started).toMatchObject({ ok: false })
     expect(mocks.waitForPane).not.toHaveBeenCalled()
+  })
+})
+
+describe('a launch whose host answers late (Codex 04.12)', () => {
+  it('never takes another chat that opened meanwhile for it; its own tab when the surface names one', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.targets.push(chat('s-other', 'tab-new:leaf', 'tab-new'))
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: new Promise(() => undefined)
+      })
+      const late = startHqChatWithPrompt('wt-hq', 'p', 'n', { show: false })
+      await vi.advanceTimersByTimeAsync(6_000)
+      await expect(late).resolves.toMatchObject({ ok: true, chat: null })
+
+      mocks.targets.push(chat('s-mine', 'tab-mine:leaf', 'tab-mine'))
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'local-chat', tabId: 'tab-mine' },
+        structuredSettlement: new Promise(() => undefined)
+      })
+      const own = startHqChatWithPrompt('wt-hq', 'p', 'n', { show: false })
+      await vi.advanceTimersByTimeAsync(6_000)
+      await expect(own).resolves.toMatchObject({ ok: true, chat: { sessionId: 's-mine' } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('still names the chat it started once the host settles after the wait (Codex r2)', async () => {
+    vi.useFakeTimers()
+    try {
+      let settle: (value: unknown) => void = () => undefined
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: new Promise((resolve) => {
+          settle = resolve
+        })
+      })
+      const late = startHqChatWithPrompt('wt-hq', 'p', 'n', { show: false })
+      await vi.advanceTimersByTimeAsync(6_000)
+      const started = await late
+      expect(started).toMatchObject({ ok: true, chat: null })
+      settle({ kind: 'structured', sessionId: 's-late' })
+      await expect(started.ok ? started.sessionId : null).resolves.toBe('s-late')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a late first launch never replaces the standing chat a newer question started (Codex r3)', async () => {
+    vi.useFakeTimers()
+    try {
+      let settleFirst: (value: unknown) => void = () => undefined
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: new Promise((resolve) => {
+          settleFirst = resolve
+        })
+      })
+      const first = askHq('wt-hq', 'first')
+      await vi.advanceTimersByTimeAsync(6_000)
+      await first
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: Promise.resolve({ kind: 'structured', sessionId: 's-second' })
+      })
+      const second = askHq('wt-hq', 'second')
+      await vi.advanceTimersByTimeAsync(6_000)
+      await second
+      expect(mocks.updateSettings).toHaveBeenLastCalledWith({ hqAskSessionId: 's-second' })
+      settleFirst({ kind: 'structured', sessionId: 's-first' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(mocks.updateSettings).not.toHaveBeenCalledWith({ hqAskSessionId: 's-first' })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
