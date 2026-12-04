@@ -220,6 +220,23 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     markWaitingReplyDelivered(d, passed, '1796000000.000100')
     expect(takenOf(d, passed)(mark)).toMatchObject({ chat: 'chat-lead', title: 'name chat-lead' })
   })
+
+  it('a waiting with no asking chat is in work in the chat the owner picked (Codex r2)', () => {
+    const c = core()
+    const waiting = addWaiting(c, {
+      direction: 'on-them',
+      title: 'Ann: the export',
+      source: 'slack'
+    })
+    recordWaitingReply(c, waiting.id, {
+      text: 'done',
+      author: 'Ann',
+      ts: '1796000000.000100',
+      link: link('1796000000.000100')
+    })
+    markWaitingReplyDelivered(c, waiting.id, '1796000000.000100', false, 'chat-9')
+    expect(takenOf(c, waiting.id)(mark)).toMatchObject({ chat: 'chat-9' })
+  })
 })
 
 describe('router v3 T2b (2): two threads of one DM are two requests', () => {

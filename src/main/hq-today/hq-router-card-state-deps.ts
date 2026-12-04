@@ -31,13 +31,12 @@ export function hqRouterTakenOf(
       passedTo: (waitingId) => {
         const waiting = waitings.get(waitingId)
         // Why (router v3 T2b): a skipped answer (Skip, a thanks) reached no chat.
-        return waiting?.agentSessionId && waiting.replyDeliveredAt !== null && !waiting.replySkipped
+        // Codex 04.12: the chat the owner sent it to wins; the asker is only the fallback.
+        const to = waiting?.replyDeliveredTo ?? waiting?.agentSessionId
+        return to && waiting?.replyDeliveredAt != null && !waiting.replySkipped
           ? {
               // Why (Codex 03.12): the succession chain (T3) — a closed asker's answer went on to its heir.
-              // Codex 04.12: or the chat the owner sent it to himself.
-              chat: runtime
-                .pulseRouter()
-                .liveChat(waiting.replyDeliveredTo ?? waiting.agentSessionId),
+              chat: runtime.pulseRouter().liveChat(to),
               at: waiting.replyDeliveredAt
             }
           : null
