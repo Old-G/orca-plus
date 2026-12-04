@@ -195,6 +195,16 @@ describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
     expect(ids).toEqual(['own', 'w1', 'w2'])
   })
 
+  it('a closed continuation of a Lead on the board stays, from another room (Codex r2)', () => {
+    const ids = hqPlusBoardSessions({
+      sessions: [...sessions, { sessionId: 'lead2', workspace: 'acme' }],
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: links([['w1', 'lead2']], [['lead2', 'lead']])
+    }).map((session) => session.sessionId)
+    expect(ids).toEqual(['own', 'w1', 'lead2'])
+  })
+
   it('all rooms keep every session', () => {
     expect(
       hqPlusBoardSessions({ sessions, room: null, boardSessionIds: new Set(), links: chain })

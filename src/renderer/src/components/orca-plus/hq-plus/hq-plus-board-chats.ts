@@ -98,6 +98,10 @@ export function hqPlusBoardSessions<
   const boardLines = new Set([...boardSessionIds].map(lineOf))
   const underBoard = (sessionId: string): boolean => {
     let current = lineOf(sessionId)
+    // Why (Codex r2): a closed continuation of a chat on the board is on the board's own line.
+    if (boardLines.has(current)) {
+      return true
+    }
     const seen = new Set([current])
     for (let hop = 0; hop < MAX_HOPS; hop += 1) {
       const parent = parentOfLine.get(current)
