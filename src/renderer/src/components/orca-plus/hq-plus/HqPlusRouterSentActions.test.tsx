@@ -13,7 +13,7 @@ vi.mock('@/store', () => ({
   useAppStore: { getState: () => ({ unifiedTabsByWorktree: {} }) }
 }))
 
-import { HqPlusRouterSentActions } from './HqPlusRouterSent'
+import { HqPlusRouterSentActions, hqPlusRouterToLine } from './HqPlusRouterSent'
 import type { HqPlusRouterCard } from './hq-plus-router'
 
 const sent: HqIntakeSent = { chat: 'chat-ann', title: 'Ann retro', at: 1 }
@@ -29,39 +29,74 @@ const card = {
   } as unknown as HqIntake
 } as unknown as HqPlusRouterCard
 
-function mount(): { closeIntake: ReturnType<typeof vi.fn> } {
+function mount(): {
+  closeIntake: ReturnType<typeof vi.fn>
+  sendToChat: ReturnType<typeof vi.fn>
+  onOther: ReturnType<typeof vi.fn>
+} {
   const closeIntake = vi.fn(async () => undefined)
-  ;(window as unknown as { api: unknown }).api = { pulseBell: { closeIntake } }
+  const sendToChat = vi.fn(async () => true)
+  const onOther = vi.fn(async () => undefined)
+  ;(window as unknown as { api: unknown }).api = {
+    pulseBell: { closeIntake, sendToChat }
+  }
   render(
     <HqPlusRouterSentActions
       card={card}
       sent={sent}
       busy={false}
       run={(work) => void work()}
-      onOther={vi.fn(async () => undefined)}
+      onOther={onOther}
       onPick={vi.fn()}
     />
   )
-  return { closeIntake }
+  return { closeIntake, sendToChat, onOther }
 }
+
+const labels = (): (string | null)[] => screen.getAllByRole('button').map((b) => b.textContent)
 
 afterEach(() => {
   cleanup()
   openLive.mockClear()
 })
 
-describe('router v3 T8: a card the router sent by itself', () => {
-  it('shows OK, Open chat, then Wrong chat, Other chat…, Cancel', () => {
+describe('router v3 T8/T9: a card the router sent by itself', () => {
+  it('shows only Close and Open chat (plus the folded «Not right?»)', () => {
     mount()
-    const labels = screen.getAllByRole('button').map((b) => b.textContent)
-    expect(labels).toEqual(['OK', 'Open chat', 'Bob work', 'Other chat…', 'Cancel'])
+    expect(labels()).toEqual(['Close', 'Open chat', 'Not right?'])
+    expect(screen.getByRole('button', { name: 'Not right?' }).getAttribute('aria-expanded')).toBe(
+      'false'
+    )
   })
 
-  it('OK closes the card as the right pick: `sent` with the chat it went to', () => {
-    const { closeIntake } = mount()
-    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
-    expect(closeIntake).toHaveBeenCalledWith('item-1', 'sent', 'Sent to «Ann retro»', 'chat-ann')
+  it('Close closes the card as the right pick and sends nothing to any chat', () => {
+    const { closeIntake, sendToChat, onOther } = mount()
+    const close = screen.getByRole('button', { name: 'Close' })
+    expect(close.getAttribute('title')).toBe('Close the card. Nothing is sent.')
+    fireEvent.click(close)
+    expect(closeIntake).toHaveBeenCalledTimes(1)
+    expect(closeIntake).toHaveBeenCalledWith('item-1', 'ok', 'Sent to «Ann retro»', 'chat-ann')
+    expect(sendToChat).not.toHaveBeenCalled()
+    expect(onOther).not.toHaveBeenCalled()
     expect(openLive).not.toHaveBeenCalled()
+  })
+
+  it('Withdraw and the other chats show only after «Not right?»', () => {
+    const { closeIntake } = mount()
+    expect(screen.queryByRole('button', { name: 'Withdraw from chat' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Not right?' }))
+    expect(labels()).toEqual([
+      'Close',
+      'Open chat',
+      'Not right?',
+      'Send to «Bob work» instead',
+      'Other chat…',
+      'Withdraw from chat'
+    ])
+    const withdraw = screen.getByRole('button', { name: 'Withdraw from chat' })
+    expect(withdraw.getAttribute('title')).toBe('The chat is told not to do it, or to stop')
+    fireEvent.click(withdraw)
+    expect(closeIntake).toHaveBeenCalledWith('item-1', 'cancelled', 'Cancelled · «Ann retro»')
   })
 
   it('Open chat opens the chat it went to and leaves the card open', async () => {
@@ -70,5 +105,13 @@ describe('router v3 T8: a card the router sent by itself', () => {
     await vi.waitFor(() => expect(openLive).toHaveBeenCalledTimes(1))
     expect(openLive).toHaveBeenCalledWith({ worktreeId: null, sessionId: 'chat-ann' }, null)
     expect(closeIntake).not.toHaveBeenCalled()
+  })
+
+  it('the status line says where it went, when, and whether the chat is done', () => {
+    const at = new Date(2026, 11, 4, 9, 24).getTime()
+    const working = { ...card.intake, sent: { ...sent, at } } as HqIntake
+    expect(hqPlusRouterToLine(working, null)).toBe('Delivered to «Ann retro» · 09:24 · working')
+    const done = { ...card.intake, sent: { ...sent, at, done: { at, report: 'ok' } } } as HqIntake
+    expect(hqPlusRouterToLine(done, null)).toBe('Delivered to «Ann retro» · 09:24 · done')
   })
 })
