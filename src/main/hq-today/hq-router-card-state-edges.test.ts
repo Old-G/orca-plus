@@ -134,10 +134,10 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     waitingId,
     threadTs: null
   })
-  function takenOf(c: PulseCore, waitingId: string) {
+  function takenOf(c: PulseCore, waitingId: string, liveChat = (id: string) => id) {
     const runtime = {
       pulseListWaitings: (filter: Parameters<typeof listWaitings>[1]) => listWaitings(c, filter),
-      pulseRouter: () => ({ liveChat: (id: string) => id, chatName: (id: string) => `name ${id}` })
+      pulseRouter: () => ({ liveChat, chatName: (id: string) => `name ${id}` })
     } as unknown as Parameters<typeof hqRouterTakenOf>[0]
     return hqRouterTakenOf(runtime, wired(c).deps, () => [answer(waitingId)])!
   }
@@ -186,14 +186,19 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     const deps = {
       listOpen: () => listWaitings(c, { status: 'open' }),
       deliver: async () => true,
-      markDelivered: (waitingId: string, replyTs?: string, skipped?: boolean) => {
-        markWaitingReplyDelivered(c, waitingId, replyTs, skipped)
+      markDelivered: (waitingId: string, replyTs?: string, skipped?: boolean, to?: string) => {
+        markWaitingReplyDelivered(c, waitingId, replyTs, skipped, to)
       }
     }
     skipHqWaitingReply(deps, id, '1796000000.000100')
     expect(getWaiting(c, id)).toMatchObject({ replySkipped: true })
-    skipHqWaitingReply(deps, id, '1796000000.000100', true)
-    expect(getWaiting(c, id)).toMatchObject({ replyDeliveredAt: NOW, replySkipped: false })
+    skipHqWaitingReply(deps, id, '1796000000.000100', { to: 'chat-9' })
+    // Codex 04.12: the chat the owner picked has it, not the asker.
+    expect(getWaiting(c, id)).toMatchObject({
+      replyDeliveredAt: NOW,
+      replySkipped: false,
+      replyDeliveredTo: 'chat-9'
+    })
   })
 
   it('a newer answer clears the skip', () => {
@@ -214,6 +219,35 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     const passed = answered(d)
     markWaitingReplyDelivered(d, passed, '1796000000.000100')
     expect(takenOf(d, passed)(mark)).toMatchObject({ chat: 'chat-lead', title: 'name chat-lead' })
+  })
+
+  it('a waiting with no asking chat is in work in the chat the owner picked (Codex r2)', () => {
+    const c = core()
+    const waiting = addWaiting(c, {
+      direction: 'on-them',
+      title: 'Ann: the export',
+      source: 'slack'
+    })
+    recordWaitingReply(c, waiting.id, {
+      text: 'done',
+      author: 'Ann',
+      ts: '1796000000.000100',
+      link: link('1796000000.000100')
+    })
+    markWaitingReplyDelivered(c, waiting.id, '1796000000.000100', false, 'chat-9')
+    expect(takenOf(c, waiting.id)(mark)).toMatchObject({ chat: 'chat-9' })
+  })
+
+  it('the picked chat has the answer even after it handed off; only the asker follows succession (Codex r3)', () => {
+    const heir = (id: string) => `${id}-next`
+    const c = core()
+    const picked = answered(c)
+    markWaitingReplyDelivered(c, picked, '1796000000.000100', false, 'chat-9')
+    expect(takenOf(c, picked, heir)(mark)).toMatchObject({ chat: 'chat-9' })
+    const d = core()
+    const passed = answered(d)
+    markWaitingReplyDelivered(d, passed, '1796000000.000100')
+    expect(takenOf(d, passed, heir)(mark)).toMatchObject({ chat: 'chat-lead-next' })
   })
 })
 
@@ -320,7 +354,10 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     return { deps, sent, synced, routed, autoSent }
   }
   const closedHead = (head: HqIntake) =>
-    [new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]]), new Set([hqIntakeKey(head)])] as const
+    [
+      new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]]),
+      new Set([hqIntakeKey(head)])
+    ] as const
 
   it('a router-closed head gives its route: a bound thread as is, a done send to its chat', () => {
     const card = (over: Partial<HqIntake>): HqIntake => ({
@@ -335,7 +372,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     expect(
       hqRouterSeriesRoute(
         card({
-          route: route({ sendFirst: true }),
+          route: route({ sendFirst: true, how: 'question' }),
           sent: { chat: 'b', title: 'B', at: NOW, done: { at: NOW, report: 'ok' } }
         })
       )
@@ -409,7 +446,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       repoId: null,
       project: null,
       summary: 'Fix the export',
-      route: route({ sendFirst: true }),
+      route: route({ sendFirst: true, how: 'question' }),
       sent: { chat: 'a', title: 'A', at: NOW - 3 * MIN, done: { at: NOW - 2 * MIN, report: 'ok' } }
     }
     const [raised, handled] = closedHead(head)

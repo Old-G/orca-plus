@@ -115,7 +115,8 @@ describe('decideHqChatCleanup (A5)', () => {
       wait: { text: 'Не закрывай: жду Ann', at: T0 - 3 * HOUR },
       old: { text: 'Чат можно закрывать', at: T0 - 5 * HOUR },
       worker: { text: 'Чат можно закрывать', at: T0 - 3 * HOUR },
-      shown: { text: 'Чат можно закрывать', at: T0 - 3 * HOUR }
+      shown: { text: 'Чат можно закрывать', at: T0 - 3 * HOUR },
+      blocked: { text: 'BLOCKED: need access\nЧат можно закрывать', at: T0 - 3 * HOUR }
     }
     expect(
       ids({
@@ -129,6 +130,7 @@ describe('decideHqChatCleanup (A5)', () => {
           chat('keep', { role: null }),
           chat('asked', { role: null }),
           chat('wait', { role: null }),
+          chat('blocked', { role: null }),
           chat('old', { role: null }),
           chat('worker', { role: 'worker' }),
           chat('shown', { role: null, onScreen: true }),
