@@ -9,6 +9,7 @@ import {
   logOutcome,
   rewriteAutoOutcome
 } from './pulse-router-outcomes'
+import { routerEndedElsewhere } from './pulse-router-sends'
 
 const open: PulseCore[] = []
 let ids = 0
@@ -231,5 +232,22 @@ describe('router feedback R5c: the done report of a closed chat', () => {
 
   it('leaves out a chat that closed before the window', () => {
     expect(routerClosedCards(closedCase(), 9_950)).toEqual([])
+  })
+})
+
+describe('routerEndedElsewhere (Codex r3)', () => {
+  it('a «Wrong chat» reroute or a cancel ends the card elsewhere; the router own runner-up does not', () => {
+    const c = core()
+    const row = (key: string): void =>
+      logRoute(c, { key, at: 9_000, how: 'ref', target: 's1', top: ['s1', 's2'], auto: true })
+    row('a')
+    rewriteAutoOutcome(c, 'a', { chosen: 's2', at: 9_100, reason: 'not-mine', by: 'router' })
+    expect(routerEndedElsewhere(c, 'a', 's2')).toBe(false)
+    rewriteAutoOutcome(c, 'a', { chosen: 's3', at: 9_200, reason: 'wrong-chat', by: 'owner' })
+    expect(routerEndedElsewhere(c, 'a', 's2')).toBe(true)
+    row('b')
+    cancelAutoOutcome(c, 'b', 9_300)
+    expect(routerEndedElsewhere(c, 'b', 's1')).toBe(true)
+    expect(routerEndedElsewhere(c, 'none', 's1')).toBe(false)
   })
 })

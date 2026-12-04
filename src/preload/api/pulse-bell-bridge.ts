@@ -9,8 +9,8 @@ export const pulseBellApi = {
   syncKind: (kind, items) => ipcRenderer.invoke('pulseBell:syncKind', kind, items),
   passWaitingReply: (waitingId, replyTs) =>
     ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs),
-  skipWaitingReply: (waitingId, replyTs, delivered) =>
-    ipcRenderer.invoke('hqWaitingReply:skip', waitingId, replyTs, delivered),
+  skipWaitingReply: (waitingId, replyTs, delivered, to) =>
+    ipcRenderer.invoke('hqWaitingReply:skip', waitingId, replyTs, delivered, to ?? null),
   sendToChat: (sessionId, prompt) =>
     ipcRenderer.invoke('hqIntake:sendToSession', sessionId, prompt),
   intakeThread: (channel, threadTs) => ipcRenderer.invoke('hqIntake:thread', channel, threadTs),

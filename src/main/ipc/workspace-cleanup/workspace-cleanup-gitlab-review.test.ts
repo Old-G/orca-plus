@@ -126,7 +126,7 @@ function peekOf(entries: CachedBranchReview[]) {
   return () => entries
 }
 
-const repoStub = { path: '/Users/me/app', connectionId: null }
+const repoStub = { path: '/repo/app', connectionId: null }
 
 afterEach(() => {
   while (tempDirs.length > 0) {

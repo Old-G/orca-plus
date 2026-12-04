@@ -45,6 +45,7 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     repliedAt: optionalInteger(row, 'replied_at'),
     replyDeliveredAt: optionalInteger(row, 'reply_delivered_at'),
     replySkipped: optionalInteger(row, 'reply_skipped') === 1,
+    replyDeliveredTo: optionalText(row, 'reply_delivered_to'),
     replyLink: optionalText(row, 'reply_link'),
     replyAuthorId: optionalText(row, 'reply_author_id')
   }
@@ -264,13 +265,14 @@ export function recordWaitingReply(
       repliedAt: core.clock.now(),
       replyDeliveredAt: null,
       replySkipped: false,
+      replyDeliveredTo: null,
       replyLink: reply.link ?? null,
       replyAuthorId: reply.authorId ?? null
     }
     core.db
       .prepare(
         'UPDATE waitings SET detail = ?, reply = ?, reply_author = ?, reply_ts = ?, replied_at = ?, ' +
-          'reply_delivered_at = NULL, reply_skipped = NULL, reply_link = ?, reply_author_id = ? WHERE id = ?'
+          'reply_delivered_at = NULL, reply_skipped = NULL, reply_delivered_to = NULL, reply_link = ?, reply_author_id = ? WHERE id = ?'
       )
       .run(
         replied.detail,
@@ -293,7 +295,9 @@ export function markWaitingReplyDelivered(
   core: PulseCore,
   id: string,
   replyTs?: string,
-  skipped = false
+  skipped = false,
+  /** Codex 04.12: the chat that took it, when the owner sent it somewhere himself. */
+  to?: string
 ): PulseWaiting | null {
   return core.transaction(() => {
     const existing = getWaiting(core, id)
@@ -310,11 +314,14 @@ export function markWaitingReplyDelivered(
     const delivered: PulseWaiting = {
       ...existing,
       replyDeliveredAt: core.clock.now(),
-      replySkipped: skipped
+      replySkipped: skipped,
+      replyDeliveredTo: to ?? null
     }
     core.db
-      .prepare('UPDATE waitings SET reply_delivered_at = ?, reply_skipped = ? WHERE id = ?')
-      .run(delivered.replyDeliveredAt, skipped ? 1 : null, id)
+      .prepare(
+        'UPDATE waitings SET reply_delivered_at = ?, reply_skipped = ?, reply_delivered_to = ? WHERE id = ?'
+      )
+      .run(delivered.replyDeliveredAt, skipped ? 1 : null, to ?? null, id)
     core.emit('waiting.replyDelivered', 'waiting', id, delivered)
     return delivered
   })
