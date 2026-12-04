@@ -278,6 +278,39 @@ async function passOn(
   return back
 }
 
+type FollowUpSend = { key: string; chat: string; at: number }
+
+/** The live sends of a card's folded follow-ups (each one the router sent with its own #ref). */
+function followUpSends(card: HqIntake, deps: HqRouterSendFirstDeps): FollowUpSend[] {
+  return (card.more ?? []).flatMap((ts) => {
+    const key = logKey({ channel: card.channel, ts })
+    return deps
+      .sends(key)
+      .filter((send) => send.refusedAt === null)
+      .map((send) => ({ key, chat: send.chat, at: send.at }))
+  })
+}
+
+/** Why (Codex 04.12): a follow-up still live in a chat the head has left is refused by that chat's own
+ *  «не моё» — the head's chat is read below, so the refusal is not lost once the head moved on. */
+function refuseLeftFollowUps(
+  sends: readonly FollowUpSend[],
+  headChat: string | null,
+  turns: readonly HqRouterFinishedTurn[],
+  deps: HqRouterSendFirstDeps
+): void {
+  for (const send of sends) {
+    if (send.chat === headChat) {
+      continue
+    }
+    const sent = { chat: send.chat, title: null, at: send.at }
+    const refusal = notMineTurn(sent, turns, (turn) => answersMessage(turn, send.key, deps))
+    if (refusal) {
+      deps.recordRefusal(send.key, send.chat, refusal.at, refusal.reason)
+    }
+  }
+}
+
 /**
  * The open send-first cards after the chats' answers: a «не моё» passes the card to the runner-up, the
  * second one (or none left) gives it back to the owner. Returns the cards that changed, by key.
@@ -291,7 +324,11 @@ export async function followNotMine(
   if (watched.length === 0) {
     return changed
   }
-  const since = Math.min(...watched.map(([, card]) => card.sent?.at ?? 0))
+  const followUps = new Map(watched.map(([key, card]) => [key, followUpSends(card, deps)] as const))
+  const since = Math.min(
+    ...watched.map(([, card]) => card.sent?.at ?? 0),
+    ...[...followUps.values()].flat().map((send) => send.at)
+  )
   const turns = deps.finishedTurns(since)
   // Why (ship review 02.12): every card's sends are known before any refusal is matched — after an upgrade
   // a «не моё» without a ref must see the newer message sent to that chat, whichever card comes first.
@@ -308,6 +345,7 @@ export async function followNotMine(
     // saved still names the chat it had before.
     const current = withSends(card, route, known.get(key) ?? deps.sends(logged))
     const sent = current.sent
+    refuseLeftFollowUps(followUps.get(key) ?? [], sent?.chat ?? null, turns, deps)
     if (sent) {
       // Why (01.12): a chat that got two messages answered «не моё» to the newer one; the older card read
       // it as its own and moved on. A turn answers the message its #ref names, else the one sent last.
