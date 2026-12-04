@@ -70,7 +70,7 @@ describe('passHqWaitingReply', () => {
     // T6: the chat comes back to the list only; the owner's open chat stays.
     expect(mocks.open).toHaveBeenCalledWith(
       { worktreeId: 'wt1', sessionId: 's1', tabId: 'structured-agent-session-s1' },
-      { show: false }
+      { show: false, quiet: false }
     )
     expect(mocks.pass).toHaveBeenCalledTimes(3)
   })
@@ -90,18 +90,28 @@ describe('passHqWaitingReply', () => {
     }
     expect([options.action.label, options.cancel.label]).toEqual(['Reopen', 'New chat'])
     // Codex fix 03.12: a started chat whose prompt was not delivered keeps the answer's card.
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(false) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(false),
+      sessionId: Promise.resolve(null)
+    })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.skip).not.toHaveBeenCalled()
     expect(mocks.error).toHaveBeenCalledTimes(1)
-    mocks.start.mockResolvedValueOnce({ ok: true, chat: null, delivered: Promise.resolve(true) })
+    mocks.start.mockResolvedValueOnce({
+      ok: true,
+      chat: null,
+      delivered: Promise.resolve(true),
+      sessionId: Promise.resolve(null)
+    })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledWith('wt2', 'Анна answered: Sun–Thu', 'Анна: answer')
     expect(mocks.skip).toHaveBeenCalledTimes(1)
     // Router v3 T2b: the new chat has the answer — delivered, not skipped.
-    expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true)
+    expect(mocks.skip).toHaveBeenCalledWith('w1', '1.1', true, null)
     mocks.pass.mockResolvedValueOnce({ ok: false, reason: 'chat-closed' })
     mocks.pass.mockResolvedValueOnce({ ok: true })
     options.action.onClick()
@@ -109,7 +119,7 @@ describe('passHqWaitingReply', () => {
     // T6: the owner clicked Reopen — the chat is shown.
     expect(mocks.open).toHaveBeenCalledWith(
       { worktreeId: 'wt2', sessionId: 's2', tabId: 'structured-agent-session-s2' },
-      { show: true }
+      { show: true, quiet: false }
     )
   })
 
@@ -121,22 +131,28 @@ describe('passHqWaitingReply', () => {
       prompt: 'Анна answered: Sun–Thu'
     })
     await passHqWaitingReply(ref)
-    const options = mocks.offer.mock.calls.at(-1)?.[1] as { cancel: { onClick: () => void } }
+    const options = mocks.offer.mock.calls.at(-1)?.[1] as {
+      action: { onClick: () => void }
+      cancel: { onClick: () => void }
+    }
     let deliver: (value: boolean) => void = () => {}
     mocks.start.mockResolvedValue({
       ok: true,
       chat: null,
       delivered: new Promise<boolean>((resolve) => {
         deliver = resolve
-      })
+      }),
+      sessionId: Promise.resolve(null)
     })
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     options.cancel.onClick()
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.start).toHaveBeenCalledTimes(1)
-    // Pass is held too while the new chat may still take the answer.
+    // Pass and Reopen are held too while the new chat may still take the answer (Codex 04.12).
     expect(await passHqWaitingReply(ref)).toBe(false)
+    options.action.onClick()
+    await vi.advanceTimersByTimeAsync(0)
     expect(mocks.pass).toHaveBeenCalledTimes(1)
     deliver(false)
     await vi.advanceTimersByTimeAsync(0)

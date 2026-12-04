@@ -4,7 +4,8 @@
 // the Lead with no workers.
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import type { HqChatItem } from '../hq/hq-chat-list'
-import { hqPlusChatTree } from './hq-plus-chat-tree'
+import { hqChatSessionId } from '../hq/hq-chat-cleanup'
+import { hqPlusChatTree, hqPlusLineOf, hqPlusParentOfLine } from './hq-plus-chat-tree'
 
 /** A chat is in the room when its project's room is the room, or its project has none. */
 export function hqPlusInRoom(
@@ -53,7 +54,23 @@ export function hqPlusBoardChats(input: {
       }
     }
   }
-  return items.filter((item) => keep.has(item.key))
+  // Why (Codex 04.12): the tree leaves out a line with no open workers; its chats still go as one line,
+  // or closing the last worker drops a Lead's continuation from another room.
+  const lineOf = hqPlusLineOf(links)
+  const lineOfItem = (item: HqChatItem): string | null => {
+    const sessionId = item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+    return sessionId ? lineOf(sessionId) : null
+  }
+  const keptLines = new Set(
+    items.flatMap((item) => {
+      const line = keep.has(item.key) ? lineOfItem(item) : null
+      return line ? [line] : []
+    })
+  )
+  return items.filter((item) => {
+    const line = lineOfItem(item)
+    return keep.has(item.key) || (line !== null && keptLines.has(line))
+  })
 }
 
 const MAX_HOPS = 64
@@ -74,25 +91,29 @@ export function hqPlusBoardSessions<
   if (!room) {
     return [...sessions]
   }
-  const previous = new Map(
-    (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
-  )
-  const parent = new Map<string, string>()
-  for (const link of [...(links?.links ?? [])].sort((a, b) => a.at - b.at)) {
-    if (!parent.has(link.sessionId) && link.sessionId !== link.parentSessionId) {
-      parent.set(link.sessionId, link.parentSessionId)
-    }
-  }
+  // Why (Codex 04.12): handoff lines, as the tree draws them — a link on any chat of a line counts, and
+  // a chat on the board stands for its whole line.
+  const lineOf = hqPlusLineOf(links)
+  const { parentOfLine } = hqPlusParentOfLine(links, lineOf)
+  const boardLines = new Set([...boardSessionIds].map(lineOf))
   const underBoard = (sessionId: string): boolean => {
-    const seen = new Set([sessionId])
-    let current = sessionId
+    let current = lineOf(sessionId)
+    // Why (Codex r2): a closed continuation of a chat on the board is on the board's own line.
+    if (boardLines.has(current)) {
+      return true
+    }
+    const seen = new Set([current])
     for (let hop = 0; hop < MAX_HOPS; hop += 1) {
-      const up = parent.get(current) ?? previous.get(current)
-      if (!up || seen.has(up)) {
+      const parent = parentOfLine.get(current)
+      if (!parent) {
         return false
       }
-      if (boardSessionIds.has(up)) {
+      const up = lineOf(parent)
+      if (boardLines.has(up)) {
         return true
+      }
+      if (seen.has(up)) {
+        return false
       }
       seen.add(up)
       current = up
