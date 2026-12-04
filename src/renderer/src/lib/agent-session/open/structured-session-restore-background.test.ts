@@ -51,7 +51,7 @@ describe('revealStructuredSession on a paired host (Codex 03.12)', () => {
     )
     await expect(
       revealStructuredSession({ worktreeId: 'wt', sessionId: 's1', activate: false })
-    ).resolves.toBe('host-cannot-open')
+    ).resolves.toBe('background-unsupported')
     expect(mocks.rpc).not.toHaveBeenCalled()
   })
 
