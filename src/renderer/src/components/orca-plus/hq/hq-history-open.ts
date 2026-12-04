@@ -1,5 +1,7 @@
 // Custom build (hq-history): opening a History row in HQ — the chat itself while its tab is open, a
 // closed native chat brought back from its record first. HQ stays in front either way.
+import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
 import { structuredSessionOpenFeedback } from '@/lib/agent-session/open/activate-ai-vault-structured-session'
 import {
   refreshPairedStructuredSessionTab,
@@ -77,6 +79,7 @@ export type HqHistoryOpenOutcome =
   | 'no-record'
   | 'gone'
   | 'host-cannot-open'
+  | 'background-unsupported'
   | 'unavailable'
 
 /** Shows the chat, bringing a closed one back from its record; says why when it cannot, and shows nothing. */
@@ -99,7 +102,11 @@ export async function tryOpenHqHistoryEntry(
     sessionId: entry.sessionId,
     ...(ask.show === false ? { activate: false as const } : {})
   })
-  if (outcome === 'gone' || outcome === 'host-cannot-open') {
+  if (
+    outcome === 'gone' ||
+    outcome === 'host-cannot-open' ||
+    outcome === 'background-unsupported'
+  ) {
     return outcome
   }
   // Why: upstream's reveal now resolves to the opened target itself instead of 'revealed'.
@@ -121,7 +128,8 @@ export async function tryOpenHqHistoryEntry(
 
 export async function openHqHistoryEntry(
   entry: HqChatRef,
-  { show = true }: { show?: boolean } = {}
+  // Why (Codex r3): `quiet` — a list refresh after a confirmed send; nothing for the owner to do.
+  { show = true, quiet = false }: { show?: boolean; quiet?: boolean } = {}
 ): Promise<void> {
   const outcome = await tryOpenHqHistoryEntry(
     entry,
@@ -131,6 +139,20 @@ export async function openHqHistoryEntry(
     structuredSessionOpenFeedback.gone()
   } else if (outcome === 'host-cannot-open') {
     structuredSessionOpenFeedback.hostCannotOpen()
+  } else if (outcome === 'background-unsupported' && !quiet) {
+    // Why (Codex r2/r3 04.12): only the background reopen is missing on that host; Open still works.
+    toast.message(
+      translate(
+        'auto.hqHistoryOpen.noBackgroundOpen',
+        'The paired host can’t open this chat in the background. Open it to see it here.'
+      ),
+      {
+        action: {
+          label: translate('auto.hqHistoryOpen.open', 'Open'),
+          onClick: () => void openHqHistoryEntry(entry)
+        }
+      }
+    )
   } else if (outcome === 'unavailable') {
     structuredSessionOpenFeedback.unavailable()
   }

@@ -8,7 +8,8 @@ const DAY_MS = 24 * 60 * 60_000
 
 /**
  * Router v2 T4: a 🆕 keeps its own send; any other route sends by itself only when its class passes the
- * thresholds in the settings over the router log — a model's pick has no class and never does.
+ * thresholds in the settings over the router log — a model's pick has no class and never does, nor a
+ * weak route (T11).
  */
 export function withAutoGate(
   route: HqRoute,
@@ -19,7 +20,8 @@ export function withAutoGate(
   if (route.how === 'new-mark') {
     return route
   }
-  if (!route.autoClass || route.target === 'new') {
+  // Why (Codex 04.12): a weak route (topic, crumb) waits for «Send» whatever its class's record (T11).
+  if (!route.autoClass || route.target === 'new' || !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)) {
     return { ...route, auto: false }
   }
   const thresholds = hqRouterAutoThresholds(settings.hqRouterAuto)

@@ -38,6 +38,8 @@ export type StructuredSessionRevealOutcome =
   | StructuredSessionOpenFailure
   | 'gone'
   | 'host-cannot-open'
+  /** Custom build (Codex r2 04.12): the host opens it only in front — an explicit Open still works. */
+  | 'background-unsupported'
   | 'unreachable'
 
 /** The chat an open is for, when the source names one before the host answers. */
@@ -117,6 +119,10 @@ export async function revealStructuredSession(target: {
         STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
         target.admissionSignal
       ).catch(() => false)))
+  // Why (Codex 04.12): an older host's bare reveal selects the chat there; it stays closed for an explicit Open.
+  if (target.activate === false && !background) {
+    return 'background-unsupported'
+  }
   let result: AgentSessionRevealReply | undefined
   try {
     const request = callRuntimeRpc<AgentSessionRevealReply>(

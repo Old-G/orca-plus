@@ -11,6 +11,7 @@ import { useAppStore } from '@/store'
 import { startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { translate } from '@/i18n/i18n'
 import { openHqRouteChat, sendWithReopen } from './hq-route-send'
+import { withHqWaitingReplyReserved } from './hq-waiting-reply-reservation'
 
 function chatRef(ref: HqWaitingReplyRef) {
   return ref.worktreeId && ref.sessionId
@@ -30,12 +31,6 @@ function worktreeOfSession(sessionId: string): string | null {
   const tabId = structuredAgentSessionTabId(sessionId)
   const tabs = useAppStore.getState().unifiedTabsByWorktree
   return Object.keys(tabs).find((id) => tabs[id]?.some((tab) => tab.id === tabId)) ?? null
-}
-
-const newChatsInFlight = new Set<string>()
-
-function replyKey(ref: HqWaitingReplyRef): string {
-  return `${ref.waitingId}\u0000${ref.replyTs}`
 }
 
 /** Custom build (hq-request-ledger, 19.7): the chain's live end is closed — the owner picks between
@@ -58,48 +53,48 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
       action: {
         label: translate('auto.hqWaitingReply.reopen', 'Reopen'),
         onClick: () =>
-          // Why (T6): the owner's own click — the reopened chat is shown.
-          void sendWithReopen(
-            { worktreeId, sessionId: liveSessionId },
-            () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
-            { show: true }
-          ).then((result) => reportPassed(ref, result))
+          // Why (Codex 04.12): Reopen and New chat share one reservation — both must not take the answer.
+          void withHqWaitingReplyReserved(ref, null, () =>
+            // Why (T6): the owner's own click — the reopened chat is shown.
+            sendWithReopen(
+              { worktreeId, sessionId: liveSessionId },
+              () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
+              { show: true }
+            )
+          ).then((result) => result && reportPassed(ref, result))
       },
       cancel: {
         label: translate('auto.hqWaitingReply.newChat', 'New chat'),
-        onClick: () => {
-          // Why (Codex 03.12 r1): while a new chat's delivery is pending, a second click would
-          // start another chat with the same answer.
-          const key = replyKey(ref)
-          if (newChatsInFlight.has(key)) {
-            return
-          }
-          newChatsInFlight.add(key)
-          void startHqChatWithPrompt(worktreeId, prompt, `${ref.author}: answer`)
-            .then(async (started) => {
-              if (!started.ok) {
-                toast.error(started.message)
-                return
-              }
-              // Why (Codex 03.12): the tab can appear before the prompt is accepted; the answer's
-              // card is closed only once the new chat confirms it took the answer.
-              if ((await started.delivered) !== true) {
-                toast.error(
-                  translate(
-                    'auto.hqWaitingReply.newChatNotTaken',
-                    'The new chat has not confirmed it took the answer — check it before sending again'
-                  )
+        // Why (Codex 03.12 r1): while a new chat's delivery is pending, another click is ignored.
+        onClick: () =>
+          void withHqWaitingReplyReserved(ref, undefined, async () => {
+            const started = await startHqChatWithPrompt(worktreeId, prompt, `${ref.author}: answer`)
+            if (!started.ok) {
+              toast.error(started.message)
+              return
+            }
+            // Why (Codex 03.12): the tab can appear before the prompt is accepted; the answer's
+            // card is closed only once the new chat confirms it took the answer.
+            if ((await started.delivered) !== true) {
+              toast.error(
+                translate(
+                  'auto.hqWaitingReply.newChatNotTaken',
+                  'The new chat has not confirmed it took the answer — check it before sending again'
                 )
-                return
-              }
-              // Why: the new chat has the answer; the card is handled, as after a pass.
-              await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs, true)
-              toast.success(
-                translate('auto.hqWaitingReply.newChatStarted', 'A new chat took the answer')
               )
-            })
-            .finally(() => newChatsInFlight.delete(key))
-        }
+              return
+            }
+            // Why: the new chat has the answer; the card is handled, as after a pass.
+            await window.api.pulseBell.skipWaitingReply(
+              ref.waitingId,
+              ref.replyTs,
+              true,
+              await started.sessionId
+            )
+            toast.success(
+              translate('auto.hqWaitingReply.newChatStarted', 'A new chat took the answer')
+            )
+          })
       }
     }
   )
@@ -127,11 +122,12 @@ function reportPassed(ref: HqWaitingReplyRef, result: HqWaitingReplyPassResult):
 }
 
 /** True once the chat took the answer. */
-export async function passHqWaitingReply(ref: HqWaitingReplyRef): Promise<boolean> {
-  // Why (Codex 03.12 r2): a new chat may still take this answer; Pass or Reopen now would send it twice.
-  if (newChatsInFlight.has(replyKey(ref))) {
-    return false
-  }
+export function passHqWaitingReply(ref: HqWaitingReplyRef): Promise<boolean> {
+  // Why (Codex 03.12 r2): a new chat may still take this answer; Pass now would send it twice.
+  return withHqWaitingReplyReserved(ref, false, () => passReserved(ref))
+}
+
+async function passReserved(ref: HqWaitingReplyRef): Promise<boolean> {
   const first = await window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
   if (!first.ok && first.reason === 'chat-closed' && first.liveSessionId && first.prompt) {
     offerClosedChat(ref, first.liveSessionId, first.prompt)

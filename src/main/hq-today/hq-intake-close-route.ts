@@ -3,6 +3,7 @@
 // gets the owner's choice. Pasted text has no Slack thread; its choice is only logged.
 import { hqIntakeHasNoSlackMessage, type HqIntake } from '../../shared/hq-slack-intake'
 import { hqRouterCancelPrompt, hqRouterIgnorePrompt } from '../../shared/hq-router-send-first'
+import type { HqRouterSend } from './hq-router-send-first'
 
 export type HqIntakeCloseRouteDeps = {
   setConversationChat: (key: string, chat: string) => void
@@ -34,20 +35,47 @@ export function hqIntakeCloseRoute(
  * by itself) becomes `sent` to the chat that has it now, with a resolution naming that chat — read in main,
  * so a card the router moved after the renderer drew it never reroutes or tells anyone to ignore it. A card
  * no chat has any more throws: it stays open for the owner to pick.
+ * `sends` (Codex 04.12): the router's record (router_sends) decides who has it — a refusal recorded while
+ * the runner-up is looked for must not fall back to the card's stale `sent`; an empty record (a card from
+ * before router_sends) keeps the card's own.
  */
 export function hqIntakeCloseAction(
   action: unknown,
   sessionId: string,
-  intake: HqIntake | null
-): { action: unknown; chat: string; resolution: string | null } {
+  intake: HqIntake | null,
+  sends: readonly HqRouterSend[] = []
+): { action: unknown; chat: string; resolution: string | null; sent?: HqIntake['sent'] } {
   if (action !== 'ok') {
     return { action, chat: sessionId, resolution: null }
   }
-  const sent = intake?.sent
+  const sent = sends.length > 0 ? liveSend(intake, sends) : intake?.sent
   if (!sent) {
     throw new Error('No chat has this message now. The card stays open — pick a chat.')
   }
-  return { action: 'sent', chat: sent.chat, resolution: `Sent to «${sent.title ?? sent.chat}»` }
+  return {
+    action: 'sent',
+    chat: sent.chat,
+    resolution: `Sent to «${sent.title ?? sent.chat}»`,
+    sent
+  }
+}
+
+function liveSend(
+  intake: HqIntake | null,
+  sends: readonly HqRouterSend[]
+): HqIntake['sent'] | undefined {
+  const live = sends.findLast((send) => send.refusedAt === null)
+  if (!live) {
+    return undefined
+  }
+  const route = intake?.route
+  const title =
+    intake?.sent?.chat === live.chat
+      ? intake.sent.title
+      : route?.target === live.chat
+        ? route.targetTitle
+        : (route?.alternatives.find((other) => other.sessionId === live.chat)?.title ?? null)
+  return { chat: live.chat, title, at: live.at }
 }
 
 /**

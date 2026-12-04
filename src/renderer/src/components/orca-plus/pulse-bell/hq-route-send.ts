@@ -22,12 +22,12 @@ export type HqSendResult = { ok: true } | { ok: false; reason: 'gone' | 'no-chat
 // T6 (owner 03.12): `show: false` brings the chat back to the list without taking the owner's open chat.
 export async function openHqRouteChat(
   chat: { worktreeId: string; sessionId: string },
-  { show = true }: { show?: boolean } = {}
+  { show = true, quiet = false }: { show?: boolean; quiet?: boolean } = {}
 ): Promise<void> {
   const { openHqHistoryEntry } = await import('../hq/hq-history-open')
   await openHqHistoryEntry(
     { ...chat, tabId: structuredAgentSessionTabId(chat.sessionId) },
-    { show }
+    { show, quiet }
   )
 }
 
@@ -113,7 +113,7 @@ export async function sendHqRoutePromptTo(
           }
         : undefined
     )
-    return { sent: true, sessionId: started.chat?.sessionId ?? null }
+    return { sent: true, sessionId: await started.sessionId }
   }
   // Why (hq-router T4): a chat the router picked may have no tab here; with no workspace it is not reopened.
   const where = target.chat.worktreeId ? target.chat : null
@@ -123,7 +123,7 @@ export async function sendHqRoutePromptTo(
   if (result.ok) {
     // Why: a closed chat with a live session takes the turn unseen; it comes back to the sidebar.
     if (where && !isHqRouteChatListed(where)) {
-      await openHqRouteChat(where, { show: false }).catch(() => undefined)
+      await openHqRouteChat(where, { show: false, quiet: true }).catch(() => undefined)
     }
     toast.success(translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: target.chat.title }))
     return { sent: true, sessionId: target.chat.sessionId }
