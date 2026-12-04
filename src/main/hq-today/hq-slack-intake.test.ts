@@ -6,6 +6,7 @@ import type { PulseBellInput } from '../../shared/pulse-bell'
 import {
   HQ_INTAKE_SETTLED_ACTION,
   hqIntakeOwnerHandled,
+  hqIntakeLegacyRouterClose,
   hqIntakeRouterClosed,
   pollHqSlackIntake,
   type HqSlackIntakeDeps
@@ -237,6 +238,39 @@ describe('pollHqSlackIntake', () => {
     ]
     expect(hqIntakeRouterClosed(items)).toEqual(new Set(['router']))
     expect(hqIntakeOwnerHandled(items)).toEqual(new Set(['owner', 'router']))
+  })
+
+  it('a plain `sent` the old build wrote on its own auto-close still counts, a manual Send does not (Codex 04.12)', () => {
+    const items = [
+      { dedupeKey: 'owner', doneAt: 1, doneAction: 'sent', refId: 'owner-card' },
+      { dedupeKey: 'legacy', doneAt: 1, doneAction: 'sent', refId: 'legacy-card' }
+    ]
+    const settledBefore = (item: { refId?: string | null }) => item.refId === 'legacy-card'
+    expect(hqIntakeRouterClosed(items, settledBefore)).toEqual(new Set(['legacy']))
+    const card = { channel: 'C1', ts: '1.000001' } as HqIntake
+    const done = { ...card, sent: { chat: 'a', title: null, at: 1, done: { at: 2, report: '' } } }
+    expect(hqIntakeLegacyRouterClose(done, () => false)).toBe(true)
+    expect(hqIntakeLegacyRouterClose(card, (key) => key === 'slack:C1:1.000001')).toBe(true)
+    expect(hqIntakeLegacyRouterClose(card, () => false)).toBe(false)
+  })
+
+  it('an owner outcome in the router log outweighs a legacy `sent.done` (Codex r3)', () => {
+    const card = { channel: 'C1', ts: '1.000001' } as HqIntake
+    const done = { ...card, sent: { chat: 'a', title: null, at: 1, done: { at: 2, report: '' } } }
+    expect(
+      hqIntakeLegacyRouterClose(
+        done,
+        () => false,
+        () => true
+      )
+    ).toBe(false)
+    expect(
+      hqIntakeLegacyRouterClose(
+        done,
+        () => false,
+        () => false
+      )
+    ).toBe(true)
   })
 
   it('T1c: a failing route is noted, and the mark still gets its card', async () => {
