@@ -61,10 +61,21 @@ export function gateAndLogRoute(
 }
 
 /**
- * Router v2 T5 (owner 28.11): the middle zone — a 👾 whose route names a chat but did not pass the gate
- * (its class is still gathering, or a model picked) goes to that chat at once, with «check first»; on by
- * default, `hqRouterSendFirst: false` keeps the card waiting for «Send». A 🆕, a «new chat» pick and any
- * draft that is not a 👾 never do.
+ * Router v3 T11 (owner 04.12): the signals strong enough to send a 👾 before the owner looks — the thread
+ * a chat already works in, the question a chat asked, a task/MR/ticket both name. A model's pick, a topic
+ * match or a crumb is a guess: its card waits for «Send».
+ */
+export const HQ_ROUTER_SEND_FIRST_HOWS: ReadonlySet<HqRoute['how']> = new Set([
+  'thread',
+  'question',
+  'ref'
+])
+
+/**
+ * Router v2 T5 (owner 28.11): the middle zone — a 👾 whose route names a chat by a strong signal but did
+ * not pass the gate (its class is still gathering) goes to that chat at once, with «check first»; on by
+ * default, `hqRouterSendFirst: false` keeps the card waiting for «Send». A 🆕, a «new chat» pick, a guess
+ * (T11: model, topic, crumb, fallback) and any draft that is not a 👾 never do.
  */
 export function withSendFirst(
   route: HqRoute,
@@ -74,7 +85,7 @@ export function withSendFirst(
   const middle =
     mark &&
     !route.auto &&
-    route.how !== 'new-mark' &&
+    HQ_ROUTER_SEND_FIRST_HOWS.has(route.how) &&
     route.target !== 'new' &&
     route.askFirst !== true &&
     settings.hqRouterSendFirst !== false
