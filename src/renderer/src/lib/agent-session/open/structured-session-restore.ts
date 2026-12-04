@@ -116,6 +116,10 @@ export async function revealStructuredSession(target: {
         STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
         target.admissionSignal
       ).catch(() => false)))
+  // Why (Codex 04.12): an older host's bare reveal selects the chat there; it stays closed for an explicit Open.
+  if (target.activate === false && !background) {
+    return 'host-cannot-open'
+  }
   let result: AgentSessionRevealReply | undefined
   try {
     const request = callRuntimeRpc<AgentSessionRevealReply>(
