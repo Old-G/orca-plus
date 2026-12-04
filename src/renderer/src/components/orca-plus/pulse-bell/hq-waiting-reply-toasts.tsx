@@ -20,7 +20,8 @@ import { hqWaitingReplyPrompt } from '../../../../../shared/hq-waiting-replies'
 import { showMeasuredCustomToast } from '../measured-custom-toast'
 import { HqRouteForm } from './HqRouteForm'
 import { hqRouteTargetFor } from './hq-intake-toasts'
-import { sendHqRoutePrompt, type HqRouteTarget } from './hq-route-send'
+import type { HqRouteTarget } from './hq-route-send'
+import { sendHqWaitingReplyTo } from './hq-waiting-reply-reservation'
 import {
   HQ_ROUTE_NEW_CHAT,
   hqRepoOfWorktree,
@@ -137,7 +138,9 @@ function HqWaitingReplyToast({
       return
     }
     const ref = (asked ?? targets[0]).ref
-    const sent = await sendHqRoutePrompt(
+    // Why (Codex 04.12): Pass, Reopen or New chat may be delivering this answer; one chat takes it.
+    const sent = await sendHqWaitingReplyTo(
+      ref,
       target,
       hqWaitingReplyPrompt(
         {
@@ -152,8 +155,7 @@ function HqWaitingReplyToast({
       )
     )
     if (sent) {
-      // Why: the answer reached a chat; the card keeps the other questions it may also answer.
-      await window.api.pulseBell.skipWaitingReply(ref.waitingId, ref.replyTs, true)
+      // Why: the card keeps the other questions the answer may also answer.
       setNote('')
     }
   }

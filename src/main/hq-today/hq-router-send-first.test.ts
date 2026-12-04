@@ -293,6 +293,38 @@ describe('router v2 T5: the middle zone', () => {
     ])
   })
 
+  it('a follow-up the first chat refuses after the head moved on is refused there too (Codex 04.12)', async () => {
+    const c = core()
+    logged(c, route())
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps, tick } = wired(c, turns)
+    const head = await sendFirstCard(card(), deps)
+    const follows = ['1795000060.000100', '1795000070.000100']
+    const followKeys = follows.map((ts) => hqRouterLogKey({ channel: head.channel, ts }))
+    for (const followKey of followKeys) {
+      deps.recordSend(followKey, 'a', NOW + 1_000)
+    }
+    tick(60_000)
+    turns.push({
+      chat: 'a',
+      at: NOW + 30_000,
+      text: `не моё: #${hqRouterMessageRef(followKeys[0])}`
+    })
+    const moved = (await followNotMine(new Map([['k', { ...head, more: follows }]]), deps)).get('k')
+    expect(moved?.sent?.chat).toBe('b')
+    // The next poll: the first chat refuses the second follow-up; the head stays with the runner-up.
+    tick(60_000)
+    turns.push({
+      chat: 'a',
+      at: NOW + 90_000,
+      text: `не моё: #${hqRouterMessageRef(followKeys[1])}`
+    })
+    await followNotMine(new Map([['k', moved!]]), deps)
+    expect(routerSendsOf(c, followKeys[1])[0]?.refusedAt).toBe(NOW + 90_000)
+    expect(routerSendsOf(c, hqRouterLogKey(head)).map((send) => send.chat)).toEqual(['a', 'b'])
+    expect(routerSendsOf(c, hqRouterLogKey(head))[1]?.refusedAt).toBeNull()
+  })
+
   it('with no runner-up left the first «не моё» gives the card back', async () => {
     const c = core()
     logged(c, route({ alternatives: [] }))

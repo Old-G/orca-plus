@@ -136,6 +136,21 @@ describe('hqPlusBoardChats (lead board in any room)', () => {
       )
     ).toEqual(['lead', 'lead2', 'mine', 'w1'])
   })
+
+  it('that Lead keeps its continuation on the board after its last worker closes', () => {
+    const lead2 = chat('lead2', 'done', 6, 'acme-pm')
+    const handoff = links([['w1', 'lead']], [['lead2', 'lead']])
+    expect(
+      keys(
+        hqPlusBoardChats({
+          items: [lead, lead2, mine],
+          room: 'personal',
+          roomOfRepo,
+          links: handoff
+        })
+      )
+    ).toEqual(['lead', 'lead2', 'mine'])
+  })
 })
 
 describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
@@ -158,6 +173,36 @@ describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
       links: chain
     }).map((session) => session.sessionId)
     expect(ids).toEqual(['own', 'w1', 'w2'])
+  })
+
+  it('a closed worker linked to the old Lead stays when only its continuation is on the board', () => {
+    const ids = hqPlusBoardSessions({
+      sessions,
+      room: 'personal',
+      boardSessionIds: new Set(['lead2']),
+      links: links([['w1', 'lead']], [['lead2', 'lead']])
+    }).map((session) => session.sessionId)
+    expect(ids).toEqual(['own', 'w1'])
+  })
+
+  it('a closed worker stays when the link sits on its continuation', () => {
+    const ids = hqPlusBoardSessions({
+      sessions,
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: links([['w2', 'lead']], [['w2', 'w1']])
+    }).map((session) => session.sessionId)
+    expect(ids).toEqual(['own', 'w1', 'w2'])
+  })
+
+  it('a closed continuation of a Lead on the board stays, from another room (Codex r2)', () => {
+    const ids = hqPlusBoardSessions({
+      sessions: [...sessions, { sessionId: 'lead2', workspace: 'acme' }],
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: links([['w1', 'lead2']], [['lead2', 'lead']])
+    }).map((session) => session.sessionId)
+    expect(ids).toEqual(['own', 'w1', 'lead2'])
   })
 
   it('all rooms keep every session', () => {

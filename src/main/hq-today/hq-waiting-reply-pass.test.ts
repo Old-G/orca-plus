@@ -11,8 +11,12 @@ function setup(deliverResult = true) {
   const deps = {
     listOpen: () => db.listWaitings({ status: 'open' }),
     deliver,
-    markDelivered: (waitingId: string, replyTs: string | undefined) =>
-      void db.markWaitingReplyDelivered(waitingId, replyTs)
+    markDelivered: (
+      waitingId: string,
+      replyTs: string | undefined,
+      skipped?: boolean,
+      to?: string
+    ) => void db.markWaitingReplyDelivered(waitingId, replyTs, skipped, to)
   }
   const answered = (input: { agentSessionId?: string; paneKey?: string }) => {
     const waiting = db.addWaiting({
@@ -114,5 +118,12 @@ describe('passHqWaitingReply', () => {
     skipHqWaitingReply(deps, waiting.id)
     expect(deliver).not.toHaveBeenCalled()
     expect(db.getWaiting(waiting.id)?.replyDeliveredAt).toEqual(expect.any(Number))
+  })
+
+  it('claims no chat for an answer sent to a chat the launch did not name (Codex 04.12)', () => {
+    const { db, deps, answered } = setup()
+    const waiting = answered({ agentSessionId: 'chat-1' })
+    skipHqWaitingReply(deps, waiting.id, undefined, { to: null })
+    expect(db.getWaiting(waiting.id)?.replySkipped).toBe(true)
   })
 })

@@ -15,8 +15,14 @@ export type PulseBellApi = {
   /** Custom build (hq-reply-approve): hands a person's answer to the chat that waits for it. */
   /** `replyTs`: the answer the owner was shown; a newer one is not passed or skipped with it. */
   passWaitingReply: (waitingId: string, replyTs?: string) => Promise<HqWaitingReplyPassResult>
-  /** `delivered` (router v3 T2b): the answer went to a chat by the owner's hand, not skipped. */
-  skipWaitingReply: (waitingId: string, replyTs?: string, delivered?: boolean) => Promise<void>
+  /** `delivered` (router v3 T2b): the answer went to a chat by the owner's hand, not skipped;
+   *  `to`: that chat's session id, null when the launch did not name it. */
+  skipWaitingReply: (
+    waitingId: string,
+    replyTs?: string,
+    delivered?: boolean,
+    to?: string | null
+  ) => Promise<void>
   /** Custom build (hq-slack-intake): a prompt into a native chat; `chat-closed` when it has no live session. */
   sendToChat: (sessionId: string, prompt: string) => Promise<HqWaitingReplyPassResult>
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
