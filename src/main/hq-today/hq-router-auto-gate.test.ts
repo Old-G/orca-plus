@@ -6,6 +6,7 @@ import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice, logOutcome, routerAutoRecords } from '../orca-plus/pulse/pulse-router-outcomes'
 import { routeHqIntake, type HqRouterDeps } from './hq-router'
 import { gateAndLogRoute, withAutoGate } from './hq-router-auto-gate'
+import { hqRouterSeriesRoute } from './hq-router-taken'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 const DAY = 24 * 60 * 60_000
@@ -60,6 +61,34 @@ describe('router v2 T4: the auto gate', () => {
     expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(false)
   })
 
+  it('T11: a weak route (topic, crumb) never sends by itself, whatever its class record', () => {
+    const c = core()
+    decided(c, 'topic', 30)
+    decided(c, 'work-crumb', 30)
+    expect(withAutoGate(route({ how: 'topic', autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(
+      false
+    )
+    expect(
+      withAutoGate(route({ how: 'crumb', autoClass: 'work-crumb' }), {}, router(c), NOW).auto
+    ).toBe(false)
+  })
+
+  it('T11: a legacy head auto-sent by a weak route leaves its series nothing to inherit (Codex r2)', () => {
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'topic' }) })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'crumb' }) })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'ref' }) })).not.toBeNull()
+  })
+
+  it('T11: a weak head that was sent and done hands its series nothing either (Codex r3)', () => {
+    const sent = { chat: 'chat-a', title: null, at: 1, done: { at: 2, report: '' } }
+    expect(hqRouterSeriesRoute({ route: route({ how: 'topic' }), sent })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'crumb' }), sent })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'ref' }), sent })).toMatchObject({
+      target: 'chat-a',
+      sendFirst: true
+    })
+  })
+
   it('below 98% right stays on «Send»; the settings move the bar', () => {
     const c = core()
     decided(c, 'single-ref', 30, 29)
@@ -74,28 +103,28 @@ describe('router v2 T4: the auto gate', () => {
 
   it('counts only the window, and not skipped, gone or open cards', () => {
     const c = core()
-    decided(c, 'topic', 30, 30, NOW - 31 * DAY)
-    expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(false)
+    decided(c, 'question', 30, 30, NOW - 31 * DAY)
+    expect(withAutoGate(route({ autoClass: 'question' }), {}, router(c), NOW).auto).toBe(false)
     for (let i = 0; i < 40; i++) {
       logRoute(c, {
         key: `s${i}`,
         at: NOW - DAY,
-        how: 'topic',
+        how: 'question',
         target: 'a',
         top: ['a'],
         auto: false,
-        autoClass: 'topic'
+        autoClass: 'question'
       })
       if (i % 2 === 0) {
         logOutcome(c, `s${i}`, { outcome: i % 4 === 0 ? 'skipped' : 'gone', at: NOW })
       }
     }
-    expect(routerAutoRecords(c, NOW - 30 * DAY).get('topic')).toBeUndefined()
+    expect(routerAutoRecords(c, NOW - 30 * DAY).get('question')).toBeUndefined()
     // A week's window from the settings drops the old ones too.
-    decided(c, 'topic', 30, 30, NOW - 10 * DAY)
-    expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(true)
+    decided(c, 'question', 30, 30, NOW - 10 * DAY)
+    expect(withAutoGate(route({ autoClass: 'question' }), {}, router(c), NOW).auto).toBe(true)
     expect(
-      withAutoGate(route({ autoClass: 'topic' }), { hqRouterAuto: { days: 7 } }, router(c), NOW)
+      withAutoGate(route({ autoClass: 'question' }), { hqRouterAuto: { days: 7 } }, router(c), NOW)
         .auto
     ).toBe(false)
   })
@@ -211,12 +240,12 @@ describe('router v2 T4: the auto gate', () => {
     expect(row()).toEqual({ how: 'question', auto: 0, auto_class: 'question' })
     // The 👾 on the same message: its route and send are what the log keeps.
     const marked = gateAndLogRoute(
-      route({ how: 'topic', autoClass: 'question' }),
+      route({ how: 'ref', autoClass: 'question' }),
       { ...base, mark: true, key: 'k' },
       NOW
     )
     expect(marked.auto).toBe(true)
-    expect(row()).toEqual({ how: 'topic', auto: 1, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
     // A decided card keeps its line.
     logChoice(c, 'k', 'a', NOW + 1)
     gateAndLogRoute(
@@ -224,7 +253,7 @@ describe('router v2 T4: the auto gate', () => {
       { ...base, mark: true, key: 'k' },
       NOW
     )
-    expect(row()).toEqual({ how: 'topic', auto: 1, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
   })
 
   it('work-crumb comes from our Approve binding only, and a text naming another chat’s task has no class', async () => {
