@@ -331,10 +331,17 @@ export function registerHqSlackIntake(
       const item = runtime
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
-      const intake = item ? readHqIntake(item.refId) : null
+      const readIntake = item ? readHqIntake(item.refId) : null
       // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
       // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
-      const closing = hqIntakeCloseAction(asked, text(sessionId), intake)
+      const closing = hqIntakeCloseAction(
+        asked,
+        text(sessionId),
+        readIntake,
+        readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : []
+      )
+      // Why (Codex 04.12): the chat the router's record names, not the card's stale one.
+      const intake = readIntake && closing.sent ? { ...readIntake, sent: closing.sent } : readIntake
       const { action, chat } = closing
       const resolution = closing.resolution ?? said
       const key = intake ? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}` : null
