@@ -134,10 +134,10 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     waitingId,
     threadTs: null
   })
-  function takenOf(c: PulseCore, waitingId: string) {
+  function takenOf(c: PulseCore, waitingId: string, liveChat = (id: string) => id) {
     const runtime = {
       pulseListWaitings: (filter: Parameters<typeof listWaitings>[1]) => listWaitings(c, filter),
-      pulseRouter: () => ({ liveChat: (id: string) => id, chatName: (id: string) => `name ${id}` })
+      pulseRouter: () => ({ liveChat, chatName: (id: string) => `name ${id}` })
     } as unknown as Parameters<typeof hqRouterTakenOf>[0]
     return hqRouterTakenOf(runtime, wired(c).deps, () => [answer(waitingId)])!
   }
@@ -236,6 +236,18 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     })
     markWaitingReplyDelivered(c, waiting.id, '1796000000.000100', false, 'chat-9')
     expect(takenOf(c, waiting.id)(mark)).toMatchObject({ chat: 'chat-9' })
+  })
+
+  it('the picked chat has the answer even after it handed off; only the asker follows succession (Codex r3)', () => {
+    const heir = (id: string) => `${id}-next`
+    const c = core()
+    const picked = answered(c)
+    markWaitingReplyDelivered(c, picked, '1796000000.000100', false, 'chat-9')
+    expect(takenOf(c, picked, heir)(mark)).toMatchObject({ chat: 'chat-9' })
+    const d = core()
+    const passed = answered(d)
+    markWaitingReplyDelivered(d, passed, '1796000000.000100')
+    expect(takenOf(d, passed, heir)(mark)).toMatchObject({ chat: 'chat-lead-next' })
   })
 })
 
@@ -360,7 +372,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     expect(
       hqRouterSeriesRoute(
         card({
-          route: route({ sendFirst: true }),
+          route: route({ sendFirst: true, how: 'question' }),
           sent: { chat: 'b', title: 'B', at: NOW, done: { at: NOW, report: 'ok' } }
         })
       )
@@ -434,7 +446,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       repoId: null,
       project: null,
       summary: 'Fix the export',
-      route: route({ sendFirst: true }),
+      route: route({ sendFirst: true, how: 'question' }),
       sent: { chat: 'a', title: 'A', at: NOW - 3 * MIN, done: { at: NOW - 2 * MIN, report: 'ok' } }
     }
     const [raised, handled] = closedHead(head)
