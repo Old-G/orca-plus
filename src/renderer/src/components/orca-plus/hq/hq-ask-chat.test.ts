@@ -47,6 +47,7 @@ import {
   askHq,
   hqAskChatName,
   startHqAskSession,
+  startHqChatWithPrompt,
   startHqStatusUpdate
 } from './hq-ask-chat'
 
@@ -151,5 +152,32 @@ describe('a launch the new-tab path refused (Codex 15.11)', () => {
     const started = await startHqStatusUpdate('wt-hq')
     expect(started).toMatchObject({ ok: false })
     expect(mocks.waitForPane).not.toHaveBeenCalled()
+  })
+})
+
+describe('a launch whose host answers late (Codex 04.12)', () => {
+  it('never takes another chat that opened meanwhile for it; its own tab when the surface names one', async () => {
+    vi.useFakeTimers()
+    try {
+      mocks.targets.push(chat('s-other', 'tab-new:leaf', 'tab-new'))
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'host-published' },
+        structuredSettlement: new Promise(() => undefined)
+      })
+      const late = startHqChatWithPrompt('wt-hq', 'p', 'n', { show: false })
+      await vi.advanceTimersByTimeAsync(6_000)
+      await expect(late).resolves.toMatchObject({ ok: true, chat: null })
+
+      mocks.targets.push(chat('s-mine', 'tab-mine:leaf', 'tab-mine'))
+      mocks.launch.mockReturnValueOnce({
+        surface: { kind: 'local-chat', tabId: 'tab-mine' },
+        structuredSettlement: new Promise(() => undefined)
+      })
+      const own = startHqChatWithPrompt('wt-hq', 'p', 'n', { show: false })
+      await vi.advanceTimersByTimeAsync(6_000)
+      await expect(own).resolves.toMatchObject({ ok: true, chat: { sessionId: 's-mine' } })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

@@ -65,7 +65,8 @@ const SETTLEMENT_WAIT_MS = 5_000
 async function launchedChat(
   worktreeId: string,
   settlement: Promise<StructuredAgentLaunchSettlement> | undefined,
-  paneKey: string | null
+  paneKey: string | null,
+  surfaceTabId: string | null
 ): Promise<StructuredAgentSendTarget | null> {
   const targets = (): StructuredAgentSendTarget[] => structuredTargets(worktreeId)
   if (!settlement) {
@@ -79,8 +80,9 @@ async function launchedChat(
     })
   ])
   clearTimeout(timer)
+  // Why (Codex 04.12): the first new pane may be another chat opened meanwhile; only the launch's own tab counts.
   if (settled === 'late') {
-    return targets().find((target) => target.paneKey === paneKey) ?? null
+    return surfaceTabId ? (targets().find((target) => target.tabId === surfaceTabId) ?? null) : null
   }
   const sessionId =
     settled?.kind === 'structured' || settled?.kind === 'visibility-unknown'
@@ -127,7 +129,12 @@ export async function startHqChatWithPrompt(
     }
   }
   const paneKey = await waitForNewAgentPane(worktreeId, before)
-  const chat = await launchedChat(worktreeId, launched.structuredSettlement, paneKey)
+  const chat = await launchedChat(
+    worktreeId,
+    launched.structuredSettlement,
+    paneKey,
+    'tabId' in launched.surface ? launched.surface.tabId : null
+  )
   if (chat) {
     // Why: otherwise the chat is named after its first prompt, skill prefix included.
     useAppStore.getState().setTabCustomLabel(chat.tabId, name, { recordInteraction: false })
