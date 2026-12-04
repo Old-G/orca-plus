@@ -31,14 +31,14 @@ const card = {
 
 function mount(): {
   closeIntake: ReturnType<typeof vi.fn>
-  sendToSession: ReturnType<typeof vi.fn>
+  sendToChat: ReturnType<typeof vi.fn>
   onOther: ReturnType<typeof vi.fn>
 } {
   const closeIntake = vi.fn(async () => undefined)
-  const sendToSession = vi.fn(async () => true)
+  const sendToChat = vi.fn(async () => true)
   const onOther = vi.fn(async () => undefined)
   ;(window as unknown as { api: unknown }).api = {
-    pulseBell: { closeIntake, sendToSession }
+    pulseBell: { closeIntake, sendToChat }
   }
   render(
     <HqPlusRouterSentActions
@@ -50,7 +50,7 @@ function mount(): {
       onPick={vi.fn()}
     />
   )
-  return { closeIntake, sendToSession, onOther }
+  return { closeIntake, sendToChat, onOther }
 }
 
 const labels = (): (string | null)[] => screen.getAllByRole('button').map((b) => b.textContent)
@@ -70,13 +70,13 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
   })
 
   it('Close closes the card as the right pick and sends nothing to any chat', () => {
-    const { closeIntake, sendToSession, onOther } = mount()
+    const { closeIntake, sendToChat, onOther } = mount()
     const close = screen.getByRole('button', { name: 'Close' })
     expect(close.getAttribute('title')).toBe('Close the card. Nothing is sent.')
     fireEvent.click(close)
     expect(closeIntake).toHaveBeenCalledTimes(1)
     expect(closeIntake).toHaveBeenCalledWith('item-1', 'ok', 'Sent to «Ann retro»', 'chat-ann')
-    expect(sendToSession).not.toHaveBeenCalled()
+    expect(sendToChat).not.toHaveBeenCalled()
     expect(onOther).not.toHaveBeenCalled()
     expect(openLive).not.toHaveBeenCalled()
   })

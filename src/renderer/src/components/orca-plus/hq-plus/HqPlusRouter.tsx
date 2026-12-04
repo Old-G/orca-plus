@@ -363,7 +363,7 @@ export function HqPlusRouter({
         <span className="hqr-h-s">
           {translate(
             'auto.hqPlus.router.summary',
-            '{{count}} to check · a 👾 goes to its chat at once; «Not right?» moves it',
+            '{{count}} to check · a 👾 goes to its chat at once; «Not right?» shows other chats',
             {
               count: cards.length
             }
