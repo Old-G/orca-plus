@@ -128,7 +128,8 @@ export async function tryOpenHqHistoryEntry(
 
 export async function openHqHistoryEntry(
   entry: HqChatRef,
-  { show = true }: { show?: boolean } = {}
+  // Why (Codex r3): `quiet` — a list refresh after a confirmed send; nothing for the owner to do.
+  { show = true, quiet = false }: { show?: boolean; quiet?: boolean } = {}
 ): Promise<void> {
   const outcome = await tryOpenHqHistoryEntry(
     entry,
@@ -138,12 +139,12 @@ export async function openHqHistoryEntry(
     structuredSessionOpenFeedback.gone()
   } else if (outcome === 'host-cannot-open') {
     structuredSessionOpenFeedback.hostCannotOpen()
-  } else if (outcome === 'background-unsupported') {
-    // Why (Codex r2 04.12): only the background reopen is missing on that host; the owner's Open works.
+  } else if (outcome === 'background-unsupported' && !quiet) {
+    // Why (Codex r2/r3 04.12): only the background reopen is missing on that host; Open still works.
     toast.message(
       translate(
-        'auto.hqHistoryOpen.openToContinue',
-        'The chat is closed on the paired host — open it to continue'
+        'auto.hqHistoryOpen.noBackgroundOpen',
+        'The paired host can’t open this chat in the background. Open it to see it here.'
       ),
       {
         action: {
