@@ -15,6 +15,9 @@ import { parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { HQ_SLACK_CHANNELS_FILE, parseHqSlackChannels } from '../../shared/hq-slack-channels'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { withSlackReader } from '../slack/slack-reader'
 import {
@@ -134,6 +137,13 @@ export function registerHqSlackIntake(
         pages: async () => {
           const hqPath = store.getSettings().hqPath
           return hqPath ? listHqProjectPages(hqPath) : []
+        },
+        channelProject: async (channel) => {
+          const hqPath = store.getSettings().hqPath
+          const text = hqPath
+            ? await readFile(join(hqPath, HQ_SLACK_CHANNELS_FILE), 'utf8').catch(() => null)
+            : null
+          return parseHqSlackChannels(text)[channel] ?? null
         },
         authorProjects: (slackUserId) => {
           const person = people().find((entry) => entry.slackUserId === slackUserId)
