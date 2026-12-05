@@ -54,7 +54,8 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
       }
       continue
     }
-    const entry = inProjects ? /^\s+["']?([^"':\s]+)["']?:\s*(\S+)\s*$/.exec(line) : null
+    // Why any value (Codex 05.12): «billing:» or «billing: 2 x» is the project's own line, unreadable, not absent.
+    const entry = inProjects ? /^\s+["']?([^"':\s]+)["']?:\s*(.*?)\s*$/.exec(line) : null
     const level = entry ? readLevel(entry[2]) : null
     if (entry && level !== null) {
       config.projects[entry[1]] = level

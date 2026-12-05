@@ -61,8 +61,12 @@ describe('HQ autonomy levels', () => {
 
   // Codex 05.12: «billing: 2x» was read as no line at all, and codex_fix gave billing level 3.
   it('keeps a project with an unreadable own line at the default for a fixing chat', () => {
-    const config = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  billing: 2x')
+    const config = parseHqAutonomy(
+      'default: 1\ncodex_fix: 3\nprojects:\n  billing: 2x\n  payroll:\n  refunds: 2 x'
+    )
+    expect(config.unreadableProjects).toEqual(['billing', 'payroll', 'refunds'])
     expect(hqCodexFixLevelFor(config, 'billing')).toBe(1)
+    expect(hqCodexFixLevelFor(config, 'payroll')).toBe(1)
     expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(3)
   })
 
