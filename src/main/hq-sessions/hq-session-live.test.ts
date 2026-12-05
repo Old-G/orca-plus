@@ -78,6 +78,33 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     expect(read(false).find((session) => session.sessionId === 'idle')?.onScreen).toBe(false)
     expect(by.get('fresh')).toMatchObject({ project: 'kite', workspace: 'hobby', address: null })
   })
+
+  it('a chat a window reports shown stays shown with the window behind another app (05.12)', () => {
+    const live = hqLiveSessions({
+      sessions: [known('pane'), known('split'), known('side'), known('back'), known('closed')],
+      agents: [],
+      tabs: [
+        { sessionId: 'pane', worktreeId: 'w', lastFocusedAt: null, focused: true },
+        { sessionId: 'split', worktreeId: 'w', lastFocusedAt: null, focused: false },
+        { sessionId: 'side', worktreeId: 'w', lastFocusedAt: null, focused: false },
+        { sessionId: 'back', worktreeId: 'w', lastFocusedAt: null, focused: false }
+      ],
+      asking: new Set(),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: null, workspace: 'acme' }),
+      windowFocused: false,
+      shownChats: new Set(['pane', 'split', 'side', 'closed']),
+      now: NOW
+    })
+    const by = new Map(live.map((session) => [session.sessionId, session]))
+    expect(by.get('pane')).toMatchObject({ onScreen: false, shown: true })
+    expect(by.get('split')?.shown).toBe(true)
+    expect(by.get('side')?.shown).toBe(true)
+    expect(by.get('back')?.shown).toBeUndefined()
+    // A report for a chat with no open tab does not make it look open.
+    expect(by.get('closed')?.shown).toBeUndefined()
+  })
 })
 
 function open(sessionId: string, over: Partial<HqLiveSession> = {}): HqLiveSession {
