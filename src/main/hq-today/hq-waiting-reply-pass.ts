@@ -3,6 +3,7 @@
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import { hqWaitingReplyPrompt } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
+import type { HqAnswerPass } from './hq-intake-answers'
 
 export type HqWaitingReplyPassDeps = {
   listOpen: () => PulseWaiting[]
@@ -89,4 +90,25 @@ export function skipHqWaitingReply(
     // does one no chat is known to have.
     deps.markDelivered(waitingId, replyTs, true)
   }
+}
+
+/** Router v2 T7: what a 👾's pass of an answer came to. Fix 05.12: `gone` splits — `delivered` when the
+ *  answer had already reached its chat (a pass by Orca+ before the 👾; a skipped one reached none), so the
+ *  👾 is routed; a pass running at the same time stays `gone` and routes nothing. Judged by the waiting
+ *  read before this pass: a parallel pass (Pass in the card) that ends during it is not «before». */
+export function hqMarkedAnswerOutcome(
+  pass: HqWaitingReplyPassResult,
+  before: PulseWaiting | null,
+  replyTs: string
+): HqAnswerPass {
+  if (pass.ok) {
+    return 'passed'
+  }
+  const delivered =
+    pass.reason === 'gone' &&
+    !!before &&
+    before.replyDeliveredAt !== null &&
+    !before.replySkipped &&
+    before.replyTs === replyTs
+  return delivered ? 'delivered' : pass.reason
 }
