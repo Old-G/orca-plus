@@ -75,7 +75,8 @@ export function answersWaiting(
  *  Fix 05.12 (owner: «роутер не отработал»): a 👾 on an answer Orca+ had already passed to its chat
  *  before the mark is routed like any 👾 too — once. A 👾 that passed the answer itself, or met a pass
  *  running at that moment, is settled in `answerMarks` and never routed; so is every such 👾 the first
- *  complete read finds (made before this record existed). */
+ *  complete read finds (made before this record existed). Codex P1 05.12: one settled on a bound of its
+ *  time alone is decided again when Slack's push brings the exact time. */
 export async function hqPassMarkedAnswers(
   deps: {
     passAnswer?: HqPassAnswer
@@ -120,9 +121,14 @@ export async function hqPassMarkedAnswers(
       toRoute.add(draft.ts)
       continue
     }
-    if (known === 'settled') {
+    // Why (Codex P1 05.12): a 👾 settled on a bound of its time is decided again, once, when Slack's
+    // push brings the exact one after the read that settled it.
+    const again = known === 'settled' && (deps.sightings?.recheck(key) ?? false)
+    if (known === 'settled' && !again) {
       continue
     }
+    // Why before the pass: a push landing while it runs must still find the 👾 doubted.
+    const exact = deps.sightings?.exact(key) ?? false
     const pass = await deps
       .passAnswer(answer.waitingId, draft.ts, {
         channel: draft.channel,
@@ -141,6 +147,9 @@ export async function hqPassMarkedAnswers(
     if (pass === 'passed' || pass === 'gone') {
       marks?.mark(key, 'settled')
     }
+    if (pass === 'gone' && !exact) {
+      deps.sightings?.doubt(key)
+    }
     if (pass === 'delivered') {
       if (!marks) {
         deps.noteMark?.(key, HQ_ANSWER_PASS_NOTE.gone)
@@ -152,10 +161,17 @@ export async function hqPassMarkedAnswers(
         deps.noteMark?.(key, 'answer passed before, 👾 made before the record')
         continue
       }
-      marks.mark(key, 'routed')
+      if (again) {
+        marks.correct(key)
+      } else {
+        marks.mark(key, 'routed')
+      }
       toRoute.add(draft.ts)
     }
-    deps.noteMark?.(key, HQ_ANSWER_PASS_NOTE[pass])
+    deps.noteMark?.(
+      key,
+      again ? `${HQ_ANSWER_PASS_NOTE[pass]} (Slack's push, late)` : HQ_ANSWER_PASS_NOTE[pass]
+    )
   }
   // Why full, not complete (Codex P1): Slack may never let a read reach its oldest reaction, and the
   // marks past the pages read are never read later either.
@@ -173,12 +189,22 @@ export type HqMarkSightings = {
   observe: (keys: readonly string[], at: number, full: boolean) => void
   pushed: (key: string, at: number | null) => void
   madeAfter: (key: string) => number | null
+  /** True when `madeAfter` is Slack's own reaction time, not a bound. */
+  exact: (key: string) => boolean
+  /** Codex P1 05.12: a 👾 settled on a bound alone — the answer may have reached its chat after that
+   *  bound yet before the 👾. Slack can list the mark before its push lands; `recheck` lets the push decide. */
+  doubt: (key: string) => void
+  /** True once for a doubted 👾 whose exact time has come since. */
+  recheck: (key: string) => boolean
 }
 
 export function hqMarkSightings(): HqMarkSightings {
   let previous: { at: number; keys: Set<string> } | null = null
   const after = new Map<string, number | null>()
   const exact = new Map<string, number>()
+  // Why in memory: a push lands seconds after its mark, so a restart in between is the rare loss — the
+  // 👾 then stays settled, as before this fix.
+  const doubted = new Set<string>()
   return {
     observe: (keys, at, full) => {
       for (const key of keys) {
@@ -195,7 +221,10 @@ export function hqMarkSightings(): HqMarkSightings {
         exact.set(key, at)
       }
     },
-    madeAfter: (key) => exact.get(key) ?? after.get(key) ?? null
+    madeAfter: (key) => exact.get(key) ?? after.get(key) ?? null,
+    exact: (key) => exact.has(key),
+    doubt: (key) => void doubted.add(key),
+    recheck: (key) => exact.has(key) && doubted.delete(key)
   }
 }
 
@@ -205,7 +234,10 @@ export type HqAnswerMarkState = 'settled' | 'routed'
 export type HqAnswerMarks = {
   /** `settled`: a pass answered the 👾, never routed; `routed`: passed before the 👾, routed as one. */
   of: (key: string) => HqAnswerMarkState | null
+  /** The first state stays. */
   mark: (key: string, state: HqAnswerMarkState) => void
+  /** Codex P1 05.12: a 👾 settled on a bound of its time turned out made after the answer's delivery. */
+  correct: (key: string) => void
   /** False until the first complete read has settled the 👾s made before the record existed. */
   started: () => boolean
   start: () => void
