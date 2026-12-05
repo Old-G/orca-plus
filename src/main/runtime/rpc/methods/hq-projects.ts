@@ -21,8 +21,10 @@ import {
   HqPersonParams,
   HqRoomCreateParams,
   HqRoomUpdateParams,
-  HqRoomRemoveParams
+  HqRoomRemoveParams,
+  HqShownChatsParams
 } from '../../../../shared/rpc-contract/hq-projects-params'
+import { HQ_WEB_SHOWN_TTL_MS, hqShownChats } from '../../../hq-sessions/hq-shown-chats'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import {
   buildHqPeopleRows,
@@ -218,6 +220,21 @@ export const HQ_PROJECTS_METHODS = [
     permission: 'settings-write',
     params: HqSpaceKeyParams,
     handler: async (params) => setHqSpaceKey(params.space, params.kind, params.value)
+  }),
+  // Custom build (chat-kept-while-shown, web): what a paired web client shows, so cleanup leaves it open.
+  defineMethod({
+    name: 'hqProjects.shownChats',
+
+    permission: 'workspace',
+    params: HqShownChatsParams,
+    handler: async (params, { connectionId, clientId }) => {
+      hqShownChats.report(
+        `web:${connectionId ?? clientId ?? 'unknown'}`,
+        params.tabIds,
+        Date.now() + HQ_WEB_SHOWN_TTL_MS
+      )
+      return { ok: true as const }
+    }
   }),
   defineMethod({
     name: 'hqProjects.reportDecisionsOnDesktop',

@@ -7,6 +7,8 @@ import { useAppStore } from '@/store'
 import { renderedCodeChatTab, useCodeChatChoices } from './code-chat-panel-state'
 
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
+/** Well inside the Mac's three-minute hold of a web client's report. */
+const HQ_SHOWN_REPEAT_MS = 60_000
 
 /** The chat tabs in sight, sorted so an unchanged view sends nothing. */
 export function shownChatTabs(input: {
@@ -58,7 +60,16 @@ export function HqShownChatsReporter({
     if (!report) {
       return
     }
-    void report(key ? key.split('\n') : []).catch(() => {})
+    const send = (): void => {
+      void report(key ? key.split('\n') : []).catch(() => {})
+    }
+    send()
+    if (!key) {
+      return
+    }
+    // Why: a web client's report expires on the Mac unless repeated; a window's simply stays fresh.
+    const timer = setInterval(send, HQ_SHOWN_REPEAT_MS)
+    return () => clearInterval(timer)
   }, [key])
   // Why: a sign-in gate can replace the shell without a reload; what it showed is no longer in sight.
   useEffect(
