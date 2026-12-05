@@ -28,19 +28,13 @@ describe('HQ autonomy levels', () => {
   })
 
   it('falls back to 1 without a file and never grants a level it cannot read', () => {
-    expect(parseHqAutonomy(null)).toEqual({
-      defaultLevel: 1,
-      projects: {},
-      codexFix: null,
-      codexFixCap: 1
-    })
+    const none = { level: null, defaultLevel: null, projects: {} }
+    expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, projects: {}, codexFix: none })
+    expect(hqCodexFixLevelFor(parseHqAutonomy(null), 'acme-api')).toBe(1)
+    expect(hqCodexFixLevelFor(parseHqAutonomy('# nothing yet\n'), 'acme-api')).toBe(1)
     const config = parseHqAutonomy('default: 7\nprojects:\n  acme-pay: high\n  acme-api: 3')
-    expect(config).toEqual({
-      defaultLevel: 1,
-      projects: { 'acme-api': 3 },
-      codexFix: null,
-      codexFixCap: 1
-    })
+    expect(config).toEqual({ defaultLevel: 1, projects: { 'acme-api': 3 }, codexFix: null })
+    expect(hqAutonomyFor(config, 'constructor')).toBe(1)
   })
 
   // 05.12, owner: «если Codex всё починил — сразу выкатывать»; a zone another person merges stays listed.
@@ -61,20 +55,24 @@ describe('HQ autonomy levels', () => {
     expect(hqCodexFixLevelFor(spaced, 'billing')).toBe(2)
   })
 
-  // Codex 05.12, rounds 2–6: a line one reader takes and the other does not must never grant more.
-  it('gives a fixing chat no more than 1 when the file is not strictly valid', () => {
+  // Codex 05.12, rounds 2–8: a file one reader takes one way and another reader another way, a typo in a
+  // key or a bad level anywhere — the fixing chat asks before it opens, whatever the rest grants.
+  it('gives a fixing chat level 0 when the file is not strictly valid', () => {
     const broken = [
       'default: 1\ncodex_fix: 3\nprojects:\n  billing: 2x',
       'default: 1\ncodex_fix: 3\nprojects:\n  payroll:',
       'default: 1\ncodex_fix: 3\ncodex_fix: 1x',
       'default: 1\ncodex_fix: 3\nprojects:\n  - billing 2',
-      'default: 3\ncodex_fix: 3\nprojects:\n  billing: 2\n  refunds:\n    billing : 3'
+      'default: 3\ncodex_fix: 3\nprojects:\n  billing: 2\n  refunds:\n    billing : 3',
+      'default: 1\ncodex_fix: 3\nproject:\n  billing: 0',
+      'default: 1\ncodex_fix: 3\nprojects: { billing: 0, refunds: typo }'
     ]
     for (const text of broken) {
       const config = parseHqAutonomy(text)
       expect(config.codexFix).toBeNull()
-      expect(hqCodexFixLevelFor(config, 'acme-api')).toBeLessThanOrEqual(1)
-      expect(hqCodexFixLevelFor(config, 'billing')).toBeLessThanOrEqual(1)
+      expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(0)
+      expect(hqCodexFixLevelFor(config, 'billing')).toBe(0)
+      expect(hqCodexFixLevelFor(config, 'constructor')).toBe(0)
     }
   })
 
@@ -94,17 +92,6 @@ describe('HQ autonomy levels', () => {
     for (const text of refused) {
       expect(parseHqAutonomy(text).codexFix).toBeNull()
     }
-  })
-
-  // Codex 05.12, round 7: a typo elsewhere in the file must not lift `codex_fix: 0`.
-  it('keeps fixing chats at 0 on a refused file when codex_fix asks for 0 or cannot be read', () => {
-    const paused = parseHqAutonomy('default: 1\ncodex_fix: 0\nprojects:\n  billing: typo')
-    expect(paused.codexFix).toBeNull()
-    expect(hqCodexFixLevelFor(paused, 'acme-api')).toBe(0)
-    const unreadable = parseHqAutonomy('default: 1\ncodex_fix: zero\nprojects:\n  billing: 1')
-    expect(hqCodexFixLevelFor(unreadable, 'billing')).toBe(0)
-    const shipping = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  billing: typo')
-    expect(hqCodexFixLevelFor(shipping, 'acme-api')).toBe(1)
   })
 
   it('reads project entries only under projects:', () => {
