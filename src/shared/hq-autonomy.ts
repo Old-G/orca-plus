@@ -1,6 +1,6 @@
 // Custom build (hq-autonomy): how far an agent may go in a project without the owner — HQ's
 // autonomy.yaml, which the owner edits by hand. Production is never touched without a «да».
-import { isMap, isScalar, parseDocument, visit } from 'yaml'
+import { isMap, isScalar, isSeq, parseDocument, visit } from 'yaml'
 
 export const HQ_AUTONOMY_LEVELS = [0, 1, 2, 3] as const
 
@@ -67,9 +67,12 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
   return config
 }
 
-/** A level written as a bare digit 0–3: YAML would also take `03`, `0x3` or `3.0`, the line reader would not. */
+/**
+ * A level written as a bare digit 0–3: YAML would also take `03`, `0x3`, `3.0` or `!!int "3"`, the line
+ * reader would not (Codex 05.12, round 11: plain and untagged only).
+ */
 function strictLevel(node: unknown): HqAutonomyLevel | null {
-  return isScalar(node)
+  return isScalar(node) && node.type === 'PLAIN' && !node.tag
     ? (HQ_AUTONOMY_LEVELS.find((level) => level === node.value && String(level) === node.source) ??
         null)
     : null
@@ -102,6 +105,27 @@ function hasAlias(doc: ReturnType<typeof parseDocument>): boolean {
 /** Codex 05.12, round 8: `project:` for `projects:` must not drop every project's own line unnoticed. */
 const HQ_AUTONOMY_KEYS = new Set(['default', 'codex_fix', 'projects', 'remote_no_approve'])
 
+/** Codex 05.12, round 11: `projects:` indented under remote_no_approve by mistake must not vanish. */
+const HQ_REMOTE_KEYS = new Set(['hosts', 'containers', 'rm_paths', 'container_rm_paths', 'mktemp'])
+
+function remoteBlockOk(node: unknown): boolean {
+  if (isScalar(node) && node.value === null) {
+    return true
+  }
+  return (
+    isMap(node) &&
+    node.items.every((pair) => {
+      const key = keyAsWritten(pair.key)
+      const value = pair.value
+      return (
+        key !== null &&
+        HQ_REMOTE_KEYS.has(key) &&
+        (isScalar(value) || (isSeq(value) && value.items.every((item) => isScalar(item))))
+      )
+    })
+  )
+}
+
 /**
  * The whole file through a real YAML reader; null for anything but a map of the known keys with levels
  * where levels go. A missing or empty file is an empty map.
@@ -131,6 +155,8 @@ function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
       defaultLevel = strictLevel(pair.value)
     } else if (key === 'projects') {
       projects = pair.value
+    } else if (key === 'remote_no_approve' && !remoteBlockOk(pair.value)) {
+      return null
     }
   }
   if (level === null || defaultLevel === null) {

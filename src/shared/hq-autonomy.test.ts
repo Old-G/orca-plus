@@ -73,6 +73,8 @@ describe('HQ autonomy levels', () => {
       'default: 1\ncodex_fix: 3\nprojects:\n  "billing ": 0',
       'default: 2\nremote_no_approve:\n  containers: *-check, *-shadow',
       'default: 1\ncodex_fix: 3\nremote_no_approve:\n  containers: *-check',
+      'default: 1\ncodex_fix: 3\nremote_no_approve:\n  hosts: myserver\n  projects:\n    billing: 0',
+      'default: !!int "3"\ncodex_fix: 3',
       'default: 1\ncodex_fix: 3\nprojects: { billing: 0, refunds: typo }'
     ]
     for (const text of broken) {
