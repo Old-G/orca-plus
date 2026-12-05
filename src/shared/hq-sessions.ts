@@ -85,6 +85,12 @@ export type HqLiveSession = {
   ownerAt: number | null
   /** Custom build (hq-handoff-auto): on screen now — its tab is shown and Orca's window has focus. */
   onScreen: boolean
+  /**
+   * Custom build (chat-kept-while-shown, owner 05.12: «чат не закрывался, пока он открыт и активен в
+   * правом сайдбаре»): in sight now, window focus or not — the active tab of a pane in the open workspace,
+   * or the chat the right sidebar's Chat panel shows. Cleanup never closes it, however long it is quiet.
+   */
+  shown?: boolean
   /** Its tab is open; a closed chat lives in History and is brought back to continue. */
   tabOpen: boolean
   /** Custom build (hq-chat-roles): the role it was launched with; null for a chat launched without one. */
@@ -147,3 +153,8 @@ export type HqSessionsResult = {
 }
 
 export type HqMayCloseResult = { ok: true } | { ok: false; why: string }
+
+/** Custom build (chat-kept-while-shown): the owner can see the chat now, so no sweep closes it. */
+export function hqChatInSight(session: Pick<HqLiveSession, 'onScreen' | 'shown'>): boolean {
+  return session.onScreen || session.shown === true
+}
