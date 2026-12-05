@@ -28,4 +28,15 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
     expect(chats.has('claude_w', 1_000)).toBe(false)
     expect(chats.shown(2_000).size).toBe(0)
   })
+
+  it('never refuses a desktop window, whatever the web leases (Codex 05.12)', () => {
+    const chats = createHqShownChats()
+    const soon = Date.now() + 60_000
+    for (let i = 0; i < 40; i++) {
+      chats.report(`web:${i}`, [`structured-agent-session-claude_w${i}`], soon)
+    }
+    chats.report('window:1', ['structured-agent-session-claude_d'])
+    expect(chats.has('claude_d')).toBe(true)
+    expect(chats.has('claude_w39')).toBe(false)
+  })
 })

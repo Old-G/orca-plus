@@ -4,6 +4,7 @@
 // long they are quiet. Window focus does not matter; HQ, Settings and other pages over the panes hide them.
 import { useEffect } from 'react'
 import { useAppStore } from '@/store'
+import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { renderedCodeChatTab, useCodeChatChoices } from './code-chat-panel-state'
 
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
@@ -67,9 +68,9 @@ export function HqShownChatsReporter({
     if (!key) {
       return
     }
-    // Why: a web client's report expires on the Mac unless repeated; a window's simply stays fresh.
-    const timer = setInterval(send, HQ_SHOWN_REPEAT_MS)
-    return () => clearInterval(timer)
+    // Why: a web client's report expires on the Mac unless repeated; a window's simply stays fresh. A hidden
+    // browser tab stops renewing it and renews at once when shown again.
+    return installWindowVisibilityInterval({ run: send, intervalMs: HQ_SHOWN_REPEAT_MS })
   }, [key])
   // Why: a sign-in gate can replace the shell without a reload; what it showed is no longer in sight.
   useEffect(

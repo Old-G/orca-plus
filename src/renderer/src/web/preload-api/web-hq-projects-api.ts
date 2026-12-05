@@ -43,7 +43,8 @@ export function createWebHqProjectsApi(): Pick<PreloadApi, 'hqProjects' | 'click
       sendClickUpReply: (reply) => callRuntimeResult('hqProjects.sendClickUpReply', reply),
       // Custom build (chat-kept-while-shown): the Mac's cleanup leaves the chats shown here open.
       shownChats: async (tabIds) => {
-        await callRuntimeResult('hqProjects.shownChats', { tabIds })
+        // Why: the RPC takes up to 32; more would be refused whole.
+        await callRuntimeResult('hqProjects.shownChats', { tabIds: tabIds.slice(0, 32) })
       },
       settings: () => loadRuntimeHqSettings()
     }

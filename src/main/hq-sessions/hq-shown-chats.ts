@@ -19,7 +19,7 @@ export type HqShownChats = {
 
 /** A web client repeats its report every minute; three missed minutes and it no longer holds a chat. */
 export const HQ_WEB_SHOWN_TTL_MS = 3 * 60_000
-/** Viewers past this many are ignored; a few windows and phones is the real use. */
+/** Web leases past this many are ignored; a few phones and browsers is the real use. */
 const MAX_VIEWERS = 32
 
 /** More than a window could show; anything past it in a report is ignored. */
@@ -51,7 +51,13 @@ export function createHqShownChats(): HqShownChats {
       }
       if (ids.size === 0) {
         byViewer.delete(viewer)
-      } else if (byViewer.has(viewer) || byViewer.size < MAX_VIEWERS) {
+        return
+      }
+      // Why (Codex 05.12): only web leases count toward the cap, after the expired ones are gone, so a
+      // desktop window's report is never refused.
+      live(Date.now())
+      const leases = [...byViewer.values()].filter((entry) => entry.expiresAt !== null).length
+      if (expiresAt === undefined || byViewer.has(viewer) || leases < MAX_VIEWERS) {
         byViewer.set(viewer, { ids, expiresAt: expiresAt ?? null })
       }
     },
