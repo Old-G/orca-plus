@@ -20,6 +20,8 @@ export const PAIRED_DESKTOP_METHODS = [
   // Custom build (hq-reports): HQ's reports and the decisions on them.
   'hqProjects.reports',
   'hqProjects.reportDecisionsOnDesktop',
+  // Custom build (chat-kept-while-shown): the chats the phone shows, kept open by the Mac's cleanup.
+  'hqProjects.shownChats',
   // Custom build (hq-mobile-messenger): the rest of HQ's messenger on the phone, and its voice prompts.
   'hqProjects.chatList',
   'hqProjects.pinnedCounts',
