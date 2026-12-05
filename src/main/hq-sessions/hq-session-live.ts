@@ -84,6 +84,8 @@ export type HqLiveInputs = {
   placeOfWorktree: (worktreeId: string) => { project: string | null; workspace: string }
   /** Orca's window has focus; a shown tab in a window behind another app is not in front of him. */
   windowFocused: boolean
+  /** Custom build (chat-kept-while-shown): the chats a window shows now, as the windows report them. */
+  shownChats?: ReadonlySet<string>
   now: number
 }
 
@@ -122,6 +124,7 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       contextPct: inputs.contextPct.get(sessionId) ?? session?.contextPct ?? null,
       ownerAt: tab ? (tab.focused ? inputs.now : tab.lastFocusedAt) : null,
       onScreen: tab?.focused === true && inputs.windowFocused,
+      ...(tab && inputs.shownChats?.has(sessionId) === true ? { shown: true } : {}),
       tabOpen: tab !== null,
       role: inputs.role?.(sessionId) ?? null,
       ...(successor && successor !== sessionId ? { handedOffTo: successor } : {})
