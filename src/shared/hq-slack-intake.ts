@@ -73,6 +73,9 @@ export type HqIntake = {
   route?: HqRoute
   /** Custom build (hq-router two marks): the owner marked it 🆕, not 👾 — new work, never an existing chat. */
   newMark?: boolean
+  /** Codex P2 05.12: with `newMark`, the owner's 👾 is on the message too — the 🆕 hides it, the 👾's
+   *  timing still counts it as seen. */
+  intakeMark?: boolean
   /** Router v2 T5: the chat the router sent it to by itself (the middle zone); the card offers «Wrong chat». */
   sent?: HqIntakeSent
   /** Router v2 T5: chats that answered «не моё», in order. */
