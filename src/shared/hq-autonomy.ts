@@ -13,15 +13,19 @@ export const HQ_AUTONOMY_FALLBACK: HqAutonomyLevel = 1
 
 export type HqAutonomyConfig = {
   defaultLevel: HqAutonomyLevel
-  /**
-   * Custom build (hq-codex-fix-ship-all, owner 05.12): `codex_fix: N` — the level of a Codex fixing chat in a
-   * project the file does not list; null = the default.
-   */
-  codexFixLevel: HqAutonomyLevel | null
   /** By HQ project slug. */
   projects: Record<string, HqAutonomyLevel>
-  /** Custom build (hq-codex-fix-ship-all, Codex 05.12): projects listed with a level that cannot be read. */
-  unreadableProjects: string[]
+  /**
+   * Custom build (hq-codex-fix-ship-all, owner 05.12): what a Codex fixing chat may do, read by a strict YAML
+   * reader — `codex_fix: N` for projects not listed. Null when the file is not valid YAML of this shape; a
+   * fixing chat then gets no more than level 1 (Codex 05.12: a line read one way by the line reader and
+   * another way by YAML must never grant a fixing chat merge and deploy).
+   */
+  codexFix: {
+    level: HqAutonomyLevel | null
+    defaultLevel: HqAutonomyLevel | null
+    projects: Record<string, HqAutonomyLevel>
+  } | null
 }
 
 function readLevel(value: string): HqAutonomyLevel | null {
@@ -35,9 +39,8 @@ function readLevel(value: string): HqAutonomyLevel | null {
 export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
   const config: HqAutonomyConfig = {
     defaultLevel: HQ_AUTONOMY_FALLBACK,
-    codexFixLevel: null,
     projects: {},
-    unreadableProjects: []
+    codexFix: readStrictCodexFix(text)
   }
   let inProjects = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
@@ -45,62 +48,59 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
     if (!line.trim()) {
       continue
     }
-    const top = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
+    const top = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
     if (top) {
       inProjects = top[1] === 'projects' && top[2] === ''
-      const level = readLevel(top[2])
-      if (top[1] === 'default' && level !== null) {
+      const level = top[1] === 'default' ? readLevel(top[2]) : null
+      if (level !== null) {
         config.defaultLevel = level
       }
       continue
     }
-    if (!inProjects) {
-      continue
-    }
-    // Why any value: «billing:» or «billing: 2 x» is the project's own line, unreadable, not absent.
-    const entry = /^\s+["']?([^"':\s]+)["']?\s*:\s*(.*?)\s*$/.exec(line)
+    const entry = inProjects ? /^\s+["']?([^"':\s]+)["']?:\s*(\S+)\s*$/.exec(line) : null
     const level = entry ? readLevel(entry[2]) : null
     if (entry && level !== null) {
       config.projects[entry[1]] = level
-    } else if (entry) {
-      config.unreadableProjects.push(entry[1])
     }
   }
-  config.codexFixLevel = text ? strictCodexFix(text, config.projects) : null
   return config
 }
 
-/**
- * Custom build (hq-codex-fix-ship-all, Codex 05.12 rounds 2–5): codex_fix grants a fixing chat more than an
- * unlisted project's own level, so it holds only when a real YAML reader takes the whole file and agrees with
- * the line reader on every project line — a line read one way here and another there must not grant more.
- */
-function strictCodexFix(
-  text: string,
-  lineProjects: Record<string, HqAutonomyLevel>
-): HqAutonomyLevel | null {
+function strictLevel(value: unknown): HqAutonomyLevel | null | undefined {
+  return value === undefined
+    ? undefined
+    : (HQ_AUTONOMY_LEVELS.find((level) => level === value) ?? null)
+}
+
+/** The whole file through a real YAML reader; null for anything but a map with levels where levels go. */
+function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
   let doc: unknown
   try {
-    doc = parseYaml(text)
+    doc = text === null ? null : parseYaml(text)
   } catch {
     return null
   }
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
     return null
   }
-  const { codex_fix: value, projects } = doc as Record<string, unknown>
-  const level = HQ_AUTONOMY_LEVELS.find((candidate) => candidate === value) ?? null
-  if (
-    level === null ||
-    (projects != null && (typeof projects !== 'object' || Array.isArray(projects)))
-  ) {
+  const { codex_fix: fix, default: fallback, projects } = doc as Record<string, unknown>
+  const level = strictLevel(fix)
+  const defaultLevel = strictLevel(fallback)
+  if (level === null || defaultLevel === null) {
     return null
   }
-  const entries = Object.entries((projects ?? {}) as Record<string, unknown>)
-  const agree =
-    entries.length === Object.keys(lineProjects).length &&
-    entries.every(([slug, own]) => lineProjects[slug] === own)
-  return agree ? level : null
+  if (projects != null && (typeof projects !== 'object' || Array.isArray(projects))) {
+    return null
+  }
+  const own: Record<string, HqAutonomyLevel> = {}
+  for (const [slug, value] of Object.entries((projects ?? {}) as Record<string, unknown>)) {
+    const projectLevel = strictLevel(value)
+    if (projectLevel == null) {
+      return null
+    }
+    own[slug] = projectLevel
+  }
+  return { level: level ?? null, defaultLevel: defaultLevel ?? null, projects: own }
 }
 
 export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
@@ -110,17 +110,15 @@ export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonom
 /**
  * Custom build (hq-codex-fix-ship-all, owner 05.12: «если Codex всё починил — сразу выкатывать»): a Codex
  * fixing chat's level. The project's own line wins, so a zone another person merges stays below 3 by
- * being listed; an unlisted project takes `codex_fix`, else the default.
+ * being listed; an unlisted project takes `codex_fix`, else the default. A file the strict reader refuses
+ * gives a fixing chat no more than level 1.
  */
 export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
-  const own = config.projects[slug]
-  if (own !== undefined) {
-    return own
+  const strict = config.codexFix
+  if (!strict) {
+    return Math.min(hqAutonomyFor(config, slug), HQ_AUTONOMY_FALLBACK) as HqAutonomyLevel
   }
-  // Why (Codex 05.12): a typo in the project's own line must not turn it into an unlisted project at codex_fix.
-  return config.unreadableProjects.includes(slug)
-    ? config.defaultLevel
-    : (config.codexFixLevel ?? config.defaultLevel)
+  return strict.projects[slug] ?? strict.level ?? strict.defaultLevel ?? HQ_AUTONOMY_FALLBACK
 }
 
 /** Custom build (remote-own-work, plan 15.17): the agent's own deploys and cleanups on a server that

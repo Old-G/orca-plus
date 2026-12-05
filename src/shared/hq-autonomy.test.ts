@@ -20,30 +20,17 @@ describe('HQ autonomy levels', () => {
     )
     expect(config).toEqual({
       defaultLevel: 1,
-      codexFixLevel: null,
       projects: { billing: 0, 'orca-custom': 2 },
-      unreadableProjects: []
+      codexFix: { level: null, defaultLevel: 1, projects: { billing: 0, 'orca-custom': 2 } }
     })
     expect(hqAutonomyFor(config, 'billing')).toBe(0)
     expect(hqAutonomyFor(config, 'acme-api')).toBe(1)
   })
 
   it('falls back to 1 without a file and never grants a level it cannot read', () => {
-    expect(parseHqAutonomy(null)).toEqual({
-      defaultLevel: 1,
-      codexFixLevel: null,
-      projects: {},
-      unreadableProjects: []
-    })
-    const config = parseHqAutonomy(
-      'default: 7\ncodex_fix: all\nprojects:\n  acme-pay: high\n  acme-api: 3'
-    )
-    expect(config).toEqual({
-      defaultLevel: 1,
-      codexFixLevel: null,
-      projects: { 'acme-api': 3 },
-      unreadableProjects: ['acme-pay']
-    })
+    expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, projects: {}, codexFix: null })
+    const config = parseHqAutonomy('default: 7\nprojects:\n  acme-pay: high\n  acme-api: 3')
+    expect(config).toEqual({ defaultLevel: 1, projects: { 'acme-api': 3 }, codexFix: null })
   })
 
   // 05.12, owner: «если Codex всё починил — сразу выкатывать»; a zone another person merges stays listed.
@@ -51,40 +38,34 @@ describe('HQ autonomy levels', () => {
     const config = parseHqAutonomy(
       'default: 1\ncodex_fix: 3   # fixing chats ship\nprojects:\n  acme-hub: 2\n  kite: 0'
     )
-    expect(config.codexFixLevel).toBe(3)
     expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(3)
     expect(hqAutonomyFor(config, 'acme-api')).toBe(1)
     expect(hqCodexFixLevelFor(config, 'acme-hub')).toBe(2)
     expect(hqCodexFixLevelFor(config, 'kite')).toBe(0)
     expect(hqCodexFixLevelFor(parseHqAutonomy('default: 2'), 'acme-api')).toBe(2)
-  })
-
-  // Codex 05.12: «billing: 2x» was read as no line at all, and codex_fix gave billing level 3.
-  it('keeps a project with an unreadable own line at the default for a fixing chat', () => {
-    const config = parseHqAutonomy(
-      'default: 1\ncodex_fix: 3\nprojects:\n  billing: 2x\n  payroll:\n  refunds: 2 x'
-    )
-    expect(config.unreadableProjects).toEqual(['billing', 'payroll', 'refunds'])
-    expect(hqCodexFixLevelFor(config, 'billing')).toBe(1)
-    expect(hqCodexFixLevelFor(config, 'payroll')).toBe(1)
-    // Why 1: a file with a line it cannot read gives no fixing chat more than the default.
-    expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(1)
-    // «billing : 2» is valid YAML: read it, header included.
+    // Valid YAML the line reader skips still binds the fixing chat (Codex 05.12, rounds 4–6).
+    const inline = parseHqAutonomy('default: 3\ncodex_fix: 0\nprojects: { billing: 1 }')
+    expect(hqCodexFixLevelFor(inline, 'billing')).toBe(1)
+    expect(hqCodexFixLevelFor(inline, 'acme-api')).toBe(0)
     const spaced = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects :\n  billing : 2')
     expect(hqCodexFixLevelFor(spaced, 'billing')).toBe(2)
   })
 
-  it('withdraws codex_fix when it is set twice or a projects line cannot be read at all', () => {
-    const twice = parseHqAutonomy('default: 1\ncodex_fix: 3\ncodex_fix: 1x')
-    expect(twice.codexFixLevel).toBeNull()
-    expect(hqCodexFixLevelFor(twice, 'acme-api')).toBe(1)
-    const garbled = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  - billing 2')
-    expect(garbled.codexFixLevel).toBeNull()
-    expect(hqCodexFixLevelFor(garbled, 'billing')).toBe(1)
-    // Codex 05.12 round 5: valid YAML the line reader does not take must not drop the project's own line.
-    const inline = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects: { billing: 2 }')
-    expect(hqCodexFixLevelFor(inline, 'billing')).toBe(1)
-    expect(hqCodexFixLevelFor(inline, 'acme-api')).toBe(1)
+  // Codex 05.12, rounds 2–6: a line one reader takes and the other does not must never grant more.
+  it('gives a fixing chat no more than 1 when the file is not strictly valid', () => {
+    const broken = [
+      'default: 1\ncodex_fix: 3\nprojects:\n  billing: 2x',
+      'default: 1\ncodex_fix: 3\nprojects:\n  payroll:',
+      'default: 1\ncodex_fix: 3\ncodex_fix: 1x',
+      'default: 1\ncodex_fix: 3\nprojects:\n  - billing 2',
+      'default: 3\ncodex_fix: 3\nprojects:\n  billing: 2\n  refunds:\n    billing : 3'
+    ]
+    for (const text of broken) {
+      const config = parseHqAutonomy(text)
+      expect(config.codexFix).toBeNull()
+      expect(hqCodexFixLevelFor(config, 'acme-api')).toBeLessThanOrEqual(1)
+      expect(hqCodexFixLevelFor(config, 'billing')).toBeLessThanOrEqual(1)
+    }
   })
 
   it('reads project entries only under projects:', () => {
