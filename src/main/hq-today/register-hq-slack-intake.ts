@@ -95,6 +95,7 @@ export function registerHqSlackIntake(
           ]
         : []
     })
+  const sightings = hqMarkSightings()
   startHqSlackIntake({
     read: (run) =>
       withSlackReader((token, owner) => {
@@ -203,7 +204,7 @@ export function registerHqSlackIntake(
     // Custom build (hq-router): where each new mark goes and why; the trial sends only a bound thread.
     ...routerDeps,
     // Router v2 T7: the owner's 👾 / 🆕 pushed over Socket Mode starts a quick pass at once.
-    pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark),
+    pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark, sightings),
     passAnswer,
     answerMarks: {
       of: (key) => runtime.pulseRouter().answerMark(key),
@@ -211,7 +212,7 @@ export function registerHqSlackIntake(
       started: () => runtime.pulseRouter().answerMarksStarted(),
       start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
     },
-    sightings: hqMarkSightings(),
+    sightings,
     // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
     inWork: hqRouterTakenOf(runtime, routerDeps.sendFirst, intakeAnswers, () =>
       hqRouterSeriesMs(store.getSettings())
