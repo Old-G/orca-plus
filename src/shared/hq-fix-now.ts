@@ -1,5 +1,6 @@
 // Custom build (hq-fix-now-all): the line «Fix now» leaves under a Codex report — which chats it
 // opened, which projects wait, and which findings a chat already had, so it never just says «nothing».
+import { HQ_AUTONOMY_REFUSED_NOTE } from './hq-autonomy'
 import type { HqRouteHandled, HqRouteResult } from './hq-routing'
 
 /** The bell's done action of a report «Fix now» took; the rest of it is the result line. */
@@ -45,7 +46,7 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
   const parts = [
     opened.length > 0 ? `Opened ${chats(opened.length)}: ${names(opened)}` : null,
     continued.length > 0 ? `handed to today’s chat: ${names(continued)}` : null,
-    suggested.length > 0 ? `asks you first (autonomy 0): ${names(suggested)}` : null,
+    suggested.length > 0 ? `asks you first: ${notes(suggested)}` : null,
     waiting.length > 0 ? `waits: ${notes(waiting)}` : null,
     failed.length > 0 ? `did not start: ${notes(failed)}` : null,
     handled.length > 0 ? `already handled: ${handled.map(handledLabel).join(', ')}` : null
@@ -53,7 +54,11 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
   const text = parts.join(' · ')
   return {
     ok: opened.length + continued.length + suggested.length > 0,
-    complete: waiting.length === 0 && failed.length === 0,
+    // Why (Codex 05.12, round 17): a refused autonomy.yaml is fixed and retried, so the report stays open.
+    complete:
+      waiting.length === 0 &&
+      failed.length === 0 &&
+      !suggested.some((action) => action.note === HQ_AUTONOMY_REFUSED_NOTE),
     text: text.charAt(0).toUpperCase() + text.slice(1)
   }
 }
