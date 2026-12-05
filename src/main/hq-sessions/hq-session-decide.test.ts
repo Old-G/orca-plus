@@ -4,7 +4,7 @@ import {
   HQ_SESSION_HANDOFF_GRACE_MS,
   type HqLiveSession
 } from '../../shared/hq-sessions'
-import { decideHqDispatch, decideHqHandoff } from './hq-session-decide'
+import { decideHqDispatch, decideHqHandoff, decideHqLeadClose } from './hq-session-decide'
 
 const NOW = new Date(2026, 9, 24, 15, 0).getTime()
 const MIN = 60_000
@@ -153,5 +153,18 @@ describe('HQ+ session dispatcher: a chat that handed off (hq-handoff-parked)', (
       chat({ sessionId: 'claude_new', lastActivityAt: NOW - 5 * MIN, contextPct: 10 })
     ])
     expect(decision).toMatchObject({ kind: 'continue', sessionId: 'claude_new' })
+  })
+})
+
+describe('old Lead close after a handover (chat-kept-while-shown, 05.12)', () => {
+  const movedAt = NOW - 10 * 60_000
+  it('waits while the old Lead is in sight — sidebar, split or an unfocused window', () => {
+    expect(decideHqLeadClose({ session: chat({ shown: true }), movedAt, now: NOW })).toMatchObject({
+      close: false
+    })
+    expect(
+      decideHqLeadClose({ session: chat({ onScreen: true }), movedAt, now: NOW })
+    ).toMatchObject({ close: false })
+    expect(decideHqLeadClose({ session: chat(), movedAt, now: NOW })).toEqual({ close: true })
   })
 })

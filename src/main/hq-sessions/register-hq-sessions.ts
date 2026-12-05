@@ -34,7 +34,7 @@ import {
   hqChatTabs,
   type HqAgentSighting
 } from './hq-session-live'
-import { createHqSidebarChats } from './hq-sidebar-chats'
+import { hqShownChats } from './hq-shown-chats'
 
 const SWEEP_MS = 2 * 60_000
 const SENDER = 'hq-sessions'
@@ -103,20 +103,23 @@ export function registerHqSessions(
   // Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes, by their own switch.
   const cleanupMode = () =>
     store.getSettings().hqDispatcherCleanup ?? HQ_DISPATCHER_CLEANUP_DEFAULT_MODE
-  const sidebarChats = createHqSidebarChats()
-  const sidebarReporters = new Set<number>()
-  // Custom build (chat-kept-while-shown): each window says which chat its right sidebar shows.
-  ipcMain.handle('hqProjects:sidebarChats', (event, tabIds: unknown): void => {
+  const shownReporters = new Set<number>()
+  // Custom build (chat-kept-while-shown): each window says which chats it shows now.
+  ipcMain.handle('hqProjects:shownChats', (event, tabIds: unknown): void => {
     const sender = event.sender
     const windowId = sender.id
-    if (!sidebarReporters.has(windowId)) {
-      sidebarReporters.add(windowId)
+    if (!shownReporters.has(windowId)) {
+      shownReporters.add(windowId)
+      // Why: a reload or a crashed renderer shows nothing until the new page reports again.
+      const forget = (): void => hqShownChats.forget(windowId)
+      sender.on('did-navigate', forget)
+      sender.on('render-process-gone', forget)
       sender.once('destroyed', () => {
-        sidebarReporters.delete(windowId)
-        sidebarChats.forget(windowId)
+        shownReporters.delete(windowId)
+        forget()
       })
     }
-    sidebarChats.report(windowId, tabIds)
+    hqShownChats.report(windowId, tabIds)
   })
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,
@@ -163,7 +166,7 @@ export function registerHqSessions(
         sessions,
         agents: await agents(),
         tabs: hqChatTabs(store),
-        sidebarChats: sidebarChats.shown(),
+        shownChats: hqShownChats.shown(),
         asking,
         contextPct,
         name: (sessionId) => record(sessionId)?.conversationName?.trim() || null,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqSession } from '../../shared/hq-journal'
 import type { HqLiveSession } from '../../shared/hq-sessions'
-import { hqAddressOpenChats, hqChatSessionOf, hqChatTabs, hqLiveSessions } from './hq-session-live'
+import { hqAddressOpenChats, hqChatSessionOf, hqLiveSessions } from './hq-session-live'
 
 const NOW = new Date(2026, 9, 24, 15, 0).getTime()
 
@@ -79,37 +79,13 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     expect(by.get('fresh')).toMatchObject({ project: 'kite', workspace: 'hobby', address: null })
   })
 
-  it('a split pane’s active chat tab is shown in the open workspace, not in another one (05.12)', () => {
-    const tab = (n: string) => ({ id: `structured-agent-session-${n}` })
-    // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: hqChatTabs reads only these session fields
-    const store = {
-      getWorkspaceSession: () => ({
-        activeWorktreeId: 'w1',
-        unifiedTabs: { w1: [tab('left'), tab('right'), tab('behind')], w2: [tab('other')] },
-        tabGroups: {
-          w1: [
-            { id: 'g1', activeTabId: 'structured-agent-session-left' },
-            { id: 'g2', activeTabId: 'structured-agent-session-right' }
-          ],
-          w2: [{ id: 'g3', activeTabId: 'structured-agent-session-other' }]
-        },
-        activeGroupIdByWorktree: { w1: 'g1', w2: 'g3' }
-      })
-    } as unknown as Parameters<typeof hqChatTabs>[0]
-    const by = new Map(hqChatTabs(store).map((entry) => [entry.sessionId, entry]))
-    expect(by.get('left')).toMatchObject({ focused: true, shown: true })
-    expect(by.get('right')).toMatchObject({ focused: false, shown: true })
-    expect(by.get('behind')).toMatchObject({ focused: false, shown: false })
-    expect(by.get('other')).toMatchObject({ focused: false, shown: false })
-  })
-
-  it('a chat in sight stays shown with the window behind another app, and the sidebar counts (05.12)', () => {
+  it('a chat a window reports shown stays shown with the window behind another app (05.12)', () => {
     const live = hqLiveSessions({
       sessions: [known('pane'), known('split'), known('side'), known('back'), known('closed')],
       agents: [],
       tabs: [
-        { sessionId: 'pane', worktreeId: 'w', lastFocusedAt: null, focused: true, shown: true },
-        { sessionId: 'split', worktreeId: 'w', lastFocusedAt: null, focused: false, shown: true },
+        { sessionId: 'pane', worktreeId: 'w', lastFocusedAt: null, focused: true },
+        { sessionId: 'split', worktreeId: 'w', lastFocusedAt: null, focused: false },
         { sessionId: 'side', worktreeId: 'w', lastFocusedAt: null, focused: false },
         { sessionId: 'back', worktreeId: 'w', lastFocusedAt: null, focused: false }
       ],
@@ -118,7 +94,7 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
       name: () => null,
       placeOfWorktree: () => ({ project: null, workspace: 'acme' }),
       windowFocused: false,
-      sidebarChats: new Set(['side', 'closed']),
+      shownChats: new Set(['pane', 'split', 'side', 'closed']),
       now: NOW
     })
     const by = new Map(live.map((session) => [session.sessionId, session]))
@@ -126,7 +102,7 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     expect(by.get('split')?.shown).toBe(true)
     expect(by.get('side')?.shown).toBe(true)
     expect(by.get('back')?.shown).toBeUndefined()
-    // A sidebar report for a chat with no open tab does not make it look open.
+    // A report for a chat with no open tab does not make it look open.
     expect(by.get('closed')?.shown).toBeUndefined()
   })
 })
