@@ -111,8 +111,8 @@ export function hqLeadHandoverDeps(
       if (!worktreeId) {
         return false
       }
-      await closeHqNativeChat(runtime, sessionId, worktreeId)
-      return true
+      // Custom build (chat-kept-while-shown): the sweep's closes leave a chat in sight open.
+      return closeHqNativeChat(runtime, sessionId, worktreeId, { unlessShown: true })
     }
   }
 }
