@@ -60,5 +60,12 @@ export function HqShownChatsReporter({
     }
     void report(key ? key.split('\n') : []).catch(() => {})
   }, [key])
+  // Why: a sign-in gate can replace the shell without a reload; what it showed is no longer in sight.
+  useEffect(
+    () => () => {
+      void window.api?.hqProjects?.shownChats?.([]).catch(() => {})
+    },
+    []
+  )
   return null
 }

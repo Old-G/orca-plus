@@ -89,6 +89,8 @@ async function closeHandedOffChat(
   if (!offer.tabId?.startsWith(NATIVE_CHAT_TAB) || offer.tabId === launchedTabId) {
     return false
   }
+  // Custom build (chat-kept-while-shown): checked right before the journal notes the close, never after —
+  // a close the journal noted must happen, or HQ would count an open chat as closed (Codex 05.12).
   if (keepOpen?.()) {
     return false
   }
@@ -96,10 +98,6 @@ async function closeHandedOffChat(
   await getHqSessions()
     ?.mayClose(offer.tabId.slice(NATIVE_CHAT_TAB.length), 'handoff')
     .catch(() => null)
-  // Custom build (chat-kept-while-shown): the journal sync takes a while; a chat opened meanwhile stays.
-  if (keepOpen?.()) {
-    return false
-  }
   await closeClaudeHandedOffChat(
     {
       closeInRuntime: (worktreeSelector, tabId) =>
