@@ -1,5 +1,7 @@
 // Custom build (hq-autonomy): how far an agent may go in a project without the owner — HQ's
 // autonomy.yaml, which the owner edits by hand. Production is never touched without a «да».
+import { parse as parseYaml } from 'yaml'
+
 export const HQ_AUTONOMY_LEVELS = [0, 1, 2, 3] as const
 
 export type HqAutonomyLevel = (typeof HQ_AUTONOMY_LEVELS)[number]
@@ -38,11 +40,6 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
     unreadableProjects: []
   }
   let inProjects = false
-  // Why (Codex 05.12, rounds 2–4): codex_fix grants a fixing chat more than an unlisted project's own level,
-  // so a line this reader cannot read must withdraw it — never leave a listed project looking unlisted.
-  let codexFix: HqAutonomyLevel | null = null
-  let codexFixLines = 0
-  let doubtful = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
     const line = raw.replace(/\s+#.*$/, '').replace(/^#.*$/, '')
     if (!line.trim()) {
@@ -54,9 +51,6 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
       const level = readLevel(top[2])
       if (top[1] === 'default' && level !== null) {
         config.defaultLevel = level
-      } else if (top[1] === 'codex_fix') {
-        codexFixLines += 1
-        codexFix = level
       }
       continue
     }
@@ -70,12 +64,43 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
       config.projects[entry[1]] = level
     } else if (entry) {
       config.unreadableProjects.push(entry[1])
-    } else {
-      doubtful = true
     }
   }
-  config.codexFixLevel = codexFixLines === 1 && !doubtful ? codexFix : null
+  config.codexFixLevel = text ? strictCodexFix(text, config.projects) : null
   return config
+}
+
+/**
+ * Custom build (hq-codex-fix-ship-all, Codex 05.12 rounds 2–5): codex_fix grants a fixing chat more than an
+ * unlisted project's own level, so it holds only when a real YAML reader takes the whole file and agrees with
+ * the line reader on every project line — a line read one way here and another there must not grant more.
+ */
+function strictCodexFix(
+  text: string,
+  lineProjects: Record<string, HqAutonomyLevel>
+): HqAutonomyLevel | null {
+  let doc: unknown
+  try {
+    doc = parseYaml(text)
+  } catch {
+    return null
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    return null
+  }
+  const { codex_fix: value, projects } = doc as Record<string, unknown>
+  const level = HQ_AUTONOMY_LEVELS.find((candidate) => candidate === value) ?? null
+  if (
+    level === null ||
+    (projects != null && (typeof projects !== 'object' || Array.isArray(projects)))
+  ) {
+    return null
+  }
+  const entries = Object.entries((projects ?? {}) as Record<string, unknown>)
+  const agree =
+    entries.length === Object.keys(lineProjects).length &&
+    entries.every(([slug, own]) => lineProjects[slug] === own)
+  return agree ? level : null
 }
 
 export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {

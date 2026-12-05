@@ -67,7 +67,8 @@ describe('HQ autonomy levels', () => {
     expect(config.unreadableProjects).toEqual(['billing', 'payroll', 'refunds'])
     expect(hqCodexFixLevelFor(config, 'billing')).toBe(1)
     expect(hqCodexFixLevelFor(config, 'payroll')).toBe(1)
-    expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(3)
+    // Why 1: a file with a line it cannot read gives no fixing chat more than the default.
+    expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(1)
     // «billing : 2» is valid YAML: read it, header included.
     const spaced = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects :\n  billing : 2')
     expect(hqCodexFixLevelFor(spaced, 'billing')).toBe(2)
@@ -80,6 +81,10 @@ describe('HQ autonomy levels', () => {
     const garbled = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  - billing 2')
     expect(garbled.codexFixLevel).toBeNull()
     expect(hqCodexFixLevelFor(garbled, 'billing')).toBe(1)
+    // Codex 05.12 round 5: valid YAML the line reader does not take must not drop the project's own line.
+    const inline = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects: { billing: 2 }')
+    expect(hqCodexFixLevelFor(inline, 'billing')).toBe(1)
+    expect(hqCodexFixLevelFor(inline, 'acme-api')).toBe(1)
   })
 
   it('reads project entries only under projects:', () => {
