@@ -58,7 +58,9 @@ describe('the fixing chat at level 3', () => {
     expect(text).toContain(
       'orca hq report --address flowbridge/codex-fix-2026-11-25 --done "<что готово>" --ask "Влить и выкатить <MR>?"'
     )
-    expect(text).toMatch(/только если: правка трогает прод-БД .* или деньги/)
+    expect(text).toMatch(
+      /только если: уровень фиксера ниже 3 \(шаг 6\); правка трогает прод-БД .* или деньги/
+    )
     expect(text).toContain('после твоих починок пайплайн или ревью всё ещё красные')
   })
 
@@ -67,7 +69,10 @@ describe('the fixing chat at level 3', () => {
     const text = prompt('flowbridge', 3)
     expect(text).not.toMatch(/спроси[^\n]*выкатывает прод из CI/)
     expect(text).toContain('Вливание само катит прод из CI — это и есть выкатка')
-    expect(text).toContain('Задача трекера по этим коммитам')
+    expect(text).toContain(
+      'Выкатка проверена (для Orca+ — влито) — задачу трекера по этим коммитам'
+    )
+    expect(text).toContain('Не выкачено — задачу не закрывай')
     expect(text).toContain('Последней строкой — «Чат можно закрывать»')
   })
 
