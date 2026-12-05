@@ -99,7 +99,8 @@ export async function hqPassMarkedAnswers(
   const started = marks?.started() ?? false
   deps.sightings?.observe(
     drafts.map((draft) => hqIntakeKey(draft)),
-    read.at
+    read.at,
+    read.full
   )
   for (const draft of drafts) {
     const answer = hqAnswerOfMessage(draft, answers)
@@ -164,26 +165,37 @@ export async function hqPassMarkedAnswers(
   return toRoute
 }
 
-/** Fix 05.12 (Codex P1): a 👾 the previous read did not have was made after that read began — the
- *  only reaction time the reads give. Null for a mark the first read of a run already had. */
+/** Fix 05.12 (Codex P1): when a 👾 was made. Exact from Slack's push; else a lower bound — a mark the
+ *  previous full read lacked was made after that read began (reactions.list is newest first, so a capped
+ *  read lacks only marks older than all it read, which later reads never reach either). A quick read
+ *  proves no absence. Null for a mark the first full read of a run already had. */
 export type HqMarkSightings = {
-  observe: (keys: readonly string[], at: number) => void
+  observe: (keys: readonly string[], at: number, full: boolean) => void
+  pushed: (key: string, at: number | null) => void
   madeAfter: (key: string) => number | null
 }
 
 export function hqMarkSightings(): HqMarkSightings {
   let previous: { at: number; keys: Set<string> } | null = null
   const after = new Map<string, number | null>()
+  const exact = new Map<string, number>()
   return {
-    observe: (keys, at) => {
+    observe: (keys, at, full) => {
       for (const key of keys) {
         if (!after.has(key)) {
           after.set(key, previous && !previous.keys.has(key) ? previous.at : null)
         }
       }
-      previous = { at, keys: new Set(keys) }
+      if (full) {
+        previous = { at, keys: new Set(keys) }
+      }
     },
-    madeAfter: (key) => after.get(key) ?? null
+    pushed: (key, at) => {
+      if (at !== null) {
+        exact.set(key, at)
+      }
+    },
+    madeAfter: (key) => exact.get(key) ?? after.get(key) ?? null
   }
 }
 
