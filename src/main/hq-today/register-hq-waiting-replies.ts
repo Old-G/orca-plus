@@ -19,7 +19,11 @@ import {
 } from './hq-slack-waiting-replies'
 import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
-import { passHqWaitingReply, skipHqWaitingReply } from './hq-waiting-reply-pass'
+import {
+  hqMarkedAnswerOutcome,
+  passHqWaitingReply,
+  skipHqWaitingReply
+} from './hq-waiting-reply-pass'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
@@ -133,7 +137,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
       runtime.pulseListWaitings({ direction: 'on-them' }).find((entry) => entry.id === waitingId) ??
       null
     const pass = await passHqWaitingReply(passDeps, waitingId, replyTs)
-    const outcome = pass.ok ? 'passed' : pass.reason
+    const outcome = hqMarkedAnswerOutcome(pass, waiting, replyTs)
     if (place) {
       await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>
         console.warn('[hq-router] answer feedback failed:', error)
