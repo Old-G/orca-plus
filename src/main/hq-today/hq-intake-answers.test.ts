@@ -8,6 +8,7 @@ import {
   type HqAnswerPass,
   type HqIntakeAnswer
 } from './hq-intake-answers'
+import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import { hqMarkedAnswerOutcome } from './hq-waiting-reply-pass'
 
@@ -295,6 +296,50 @@ describe("hqPassMarkedAnswers: Slack's push lands after the read (Codex P1 05.12
     await poll([answerDraft], NOW, true)
     expect([...(await poll([answerDraft], NOW + 1_000, false))]).toEqual([TS])
     expect(marks.rows.get(KEY)).toBe('routed')
+  })
+})
+
+describe('hqPassMarkedAnswers: 👾 and 🆕 kept apart (Codex P2 05.12)', () => {
+  it('a 🆕-only message is no sighting of a 👾; a 👾 under a 🆕 is', async () => {
+    const sightings = hqMarkSightings()
+    const deps = {
+      passAnswer: async (): Promise<HqAnswerPass> => 'gone',
+      now: () => NOW,
+      sightings
+    }
+    const hidden = { ...answerDraft, ts: '1796400000.000200' }
+    await hqPassMarkedAnswers(
+      deps,
+      [
+        { ...answerDraft, newMark: true },
+        { ...hidden, newMark: true, intakeMark: true }
+      ],
+      answers,
+      WEEK,
+      { full: true, at: NOW - 60_000 }
+    )
+    await hqPassMarkedAnswers(deps, [answerDraft, hidden], answers, WEEK, { full: true, at: NOW })
+    // The 👾 came after the 🆕-only read: its bound is that read. The 👾 under the 🆕 was there all along.
+    expect(sightings.madeAfter(KEY)).toBe(NOW - 60_000)
+    expect(sightings.madeAfter(hqIntakeKey(hidden))).toBeNull()
+  })
+})
+
+describe('hqPassMarkedAnswers: a live 👾 during the record start (Codex P2 05.12)', () => {
+  it('a 👾 whose push proves it came after the delivery is routed even before the record starts', async () => {
+    const marks = memoryMarks(false)
+    const sightings = hqMarkSightings()
+    sightings.pushed(KEY, NOW - 10_000)
+    const routed = await hqPassMarkedAnswers(
+      { passAnswer: async () => 'delivered', now: () => NOW, answerMarks: marks, sightings },
+      [answerDraft],
+      answers,
+      WEEK,
+      { full: true, at: NOW }
+    )
+    expect([...routed]).toEqual([TS])
+    expect(marks.rows.get(KEY)).toBe('routed')
+    expect(marks.started()).toBe(true)
   })
 })
 

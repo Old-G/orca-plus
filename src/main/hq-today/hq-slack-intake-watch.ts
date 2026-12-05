@@ -53,7 +53,10 @@ export function hqIntakeOwnerPushes(
         marks: () => [HQ_INTAKE_EMOJI, hqRouterNewMarkName(store.getSettings())],
         kick,
         note: (push, lagMs) => {
-          sightings?.pushed(hqIntakeKey(push), push.at)
+          // Why (Codex P2 05.12): a pushed 🆕 is not the 👾's time.
+          if (push.reaction === HQ_INTAKE_EMOJI) {
+            sightings?.pushed(hqIntakeKey(push), push.at)
+          }
           noteMark?.(
             hqIntakeKey(push),
             lagMs === null ? 'pushed' : `pushed ${lagMs} ms after the mark`
