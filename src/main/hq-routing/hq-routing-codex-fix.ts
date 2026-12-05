@@ -1,7 +1,6 @@
 // Custom build (hq-plus-routing): which Codex findings get a fixing chat now — the evening's open
 // P0/P1 rows nobody took yet, one chat per project and day — and what that chat is told.
-import type { HqAutonomyConfig } from '../../shared/hq-autonomy'
-import { hqCodexFixLevelFor } from '../../shared/hq-autonomy'
+import { type HqAutonomyConfig, hqCodexFixLevelFor } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqThreadAddress } from '../../shared/hq-journal'
 import type { HqRouteAction, HqRouteHandled, HqRouting } from '../../shared/hq-routing'
@@ -244,13 +243,9 @@ const LEVEL_RULES: Readonly<Record<number, string>> = {
 /** Orca+ itself: its ship restarts the owner's app with every chat in it, so a fixing chat leaves it. */
 const ORCA_PLUS_PROJECT = 'orca-custom'
 
-/**
- * Custom build (hq-codex-fix-ships, owner 25.11): at level 3 a green head and a Codex review with no
- * blockers are enough — the chat merges and deploys by itself and says what it saw.
- * Custom build (hq-codex-fix-ship-all, owner 05.12: «всегда выкатывать, сразу на прод и закрывать задачи»):
- * a merge that deploys from CI is the deploy itself, the tracker task is closed in the same turn, and the
- * last line lets Orca+ close the chat; only the production database, money and a red head still wait.
- */
+/** Custom build (hq-codex-fix-ships 25.11, hq-codex-fix-ship-all 05.12, owner: «всегда выкатывать, сразу на прод и
+ *  закрывать задачи»): at level 3 a green head and Codex with no blockers are enough — the chat merges, deploys (a CI
+ *  deploy on merge is the deploy), closes its task and ends so Orca+ closes it; prod DB, money and red still ask. */
 function shipRules(project: string, address: string): string[] {
   const ask = `\`orca hq report --address ${address} --done "<что готово>" --ask "Влить и выкатить <MR>?" --options "да|нет"\``
   return [
@@ -264,7 +259,9 @@ function shipRules(project: string, address: string): string[] {
     project === ORCA_PLUS_PROJECT
       ? '7. Orca+ не выкатывай: выкатка перезапускает приложение владельца со всеми чатами; влитое уйдёт со следующей выкаткой — так и напиши в отчёте.'
       : '7. Сразу выкати по правилам проекта: сервис на сервере LH — по скиллу `lh-server-ssh` (до выкатки сверь сервер с origin/main, после — логи и здоровье сервиса). Вливание само катит прод из CI — это и есть выкатка: дождись джобы деплоя и проверь здоровье сервиса.',
-    '8. Выкатка проверена (для Orca+ — влито) — задачу трекера по этим коммитам (номер в коммите, ветке или MR) закрой в этом же ходу по правилам из CLAUDE.md: комментарий со ссылками на MR и выкатку, статус; чужую задачу — только комментарием. Не выкачено — задачу не закрывай, напиши в ней, что мешает.',
+    project === ORCA_PLUS_PROJECT
+      ? '8. Влито — задачу трекера по этим коммитам (номер в коммите, ветке или MR) закрой в этом же ходу по правилам из CLAUDE.md: комментарий со ссылкой на MR и строкой «выкатка — со следующей выкаткой Orca+», статус; чужую задачу — только комментарием.'
+      : '8. Выкатка проверена — задачу трекера по этим коммитам (номер в коммите, ветке или MR) закрой в этом же ходу по правилам из CLAUDE.md: комментарий со ссылками на MR и выкатку, статус; чужую задачу — только комментарием. Не выкачено — задачу не закрывай, напиши в ней, что мешает.',
     '9. Первой строкой итога: «Выкачено, проверено <что увидел>» или «Не выкачено: <почему>». Последней строкой — «Чат можно закрывать» (Orca+ закроет чат сама) или «Не закрывай: жду <что>».',
     `Не вливай и не выкатывай сам — спроси владельца ${ask} и остановись, только если: уровень фиксера ниже 3 (шаг 6); правка трогает прод-БД (миграции, запись в живые данные) или деньги (оплаты, списания, цены); после твоих починок пайплайн или ревью всё ещё красные.`,
     'Сообщения людям — только через Approve.'

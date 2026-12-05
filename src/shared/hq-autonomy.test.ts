@@ -21,18 +21,29 @@ describe('HQ autonomy levels', () => {
     expect(config).toEqual({
       defaultLevel: 1,
       codexFixLevel: null,
-      projects: { billing: 0, 'orca-custom': 2 }
+      projects: { billing: 0, 'orca-custom': 2 },
+      unreadableProjects: []
     })
     expect(hqAutonomyFor(config, 'billing')).toBe(0)
     expect(hqAutonomyFor(config, 'acme-api')).toBe(1)
   })
 
   it('falls back to 1 without a file and never grants a level it cannot read', () => {
-    expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, codexFixLevel: null, projects: {} })
+    expect(parseHqAutonomy(null)).toEqual({
+      defaultLevel: 1,
+      codexFixLevel: null,
+      projects: {},
+      unreadableProjects: []
+    })
     const config = parseHqAutonomy(
       'default: 7\ncodex_fix: all\nprojects:\n  acme-pay: high\n  acme-api: 3'
     )
-    expect(config).toEqual({ defaultLevel: 1, codexFixLevel: null, projects: { 'acme-api': 3 } })
+    expect(config).toEqual({
+      defaultLevel: 1,
+      codexFixLevel: null,
+      projects: { 'acme-api': 3 },
+      unreadableProjects: ['acme-pay']
+    })
   })
 
   // 05.12, owner: «если Codex всё починил — сразу выкатывать»; a zone another person merges stays listed.
@@ -46,6 +57,13 @@ describe('HQ autonomy levels', () => {
     expect(hqCodexFixLevelFor(config, 'acme-hub')).toBe(2)
     expect(hqCodexFixLevelFor(config, 'kite')).toBe(0)
     expect(hqCodexFixLevelFor(parseHqAutonomy('default: 2'), 'acme-api')).toBe(2)
+  })
+
+  // Codex 05.12: «billing: 2x» was read as no line at all, and codex_fix gave billing level 3.
+  it('keeps a project with an unreadable own line at the default for a fixing chat', () => {
+    const config = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  billing: 2x')
+    expect(hqCodexFixLevelFor(config, 'billing')).toBe(1)
+    expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(3)
   })
 
   it('reads project entries only under projects:', () => {

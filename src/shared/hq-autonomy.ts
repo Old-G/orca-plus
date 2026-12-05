@@ -18,6 +18,8 @@ export type HqAutonomyConfig = {
   codexFixLevel: HqAutonomyLevel | null
   /** By HQ project slug. */
   projects: Record<string, HqAutonomyLevel>
+  /** Custom build (hq-codex-fix-ship-all, Codex 05.12): projects listed with a level that cannot be read. */
+  unreadableProjects: string[]
 }
 
 function readLevel(value: string): HqAutonomyLevel | null {
@@ -32,7 +34,8 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
   const config: HqAutonomyConfig = {
     defaultLevel: HQ_AUTONOMY_FALLBACK,
     codexFixLevel: null,
-    projects: {}
+    projects: {},
+    unreadableProjects: []
   }
   let inProjects = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
@@ -55,6 +58,8 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
     const level = entry ? readLevel(entry[2]) : null
     if (entry && level !== null) {
       config.projects[entry[1]] = level
+    } else if (entry) {
+      config.unreadableProjects.push(entry[1])
     }
   }
   return config
@@ -70,7 +75,14 @@ export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonom
  * being listed; an unlisted project takes `codex_fix`, else the default.
  */
 export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
-  return config.projects[slug] ?? config.codexFixLevel ?? config.defaultLevel
+  const own = config.projects[slug]
+  if (own !== undefined) {
+    return own
+  }
+  // Why (Codex 05.12): a typo in the project's own line must not turn it into an unlisted project at codex_fix.
+  return config.unreadableProjects.includes(slug)
+    ? config.defaultLevel
+    : (config.codexFixLevel ?? config.defaultLevel)
 }
 
 /** Custom build (remote-own-work, plan 15.17): the agent's own deploys and cleanups on a server that

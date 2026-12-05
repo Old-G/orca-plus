@@ -69,9 +69,7 @@ describe('the fixing chat at level 3', () => {
     const text = prompt('flowbridge', 3)
     expect(text).not.toMatch(/спроси[^\n]*выкатывает прод из CI/)
     expect(text).toContain('Вливание само катит прод из CI — это и есть выкатка')
-    expect(text).toContain(
-      'Выкатка проверена (для Orca+ — влито) — задачу трекера по этим коммитам'
-    )
+    expect(text).toContain('Выкатка проверена — задачу трекера по этим коммитам')
     expect(text).toContain('Не выкачено — задачу не закрывай')
     expect(text).toContain('Последней строкой — «Чат можно закрывать»')
   })
@@ -80,6 +78,10 @@ describe('the fixing chat at level 3', () => {
     const text = prompt('orca-custom', 3)
     expect(text).toContain('Orca+ не выкатывай')
     expect(text).not.toContain('lh-server-ssh')
+    // Codex 05.12: merge-only, so the task closes on the merge and says the ship comes later.
+    expect(text).toContain('8. Влито — задачу трекера')
+    expect(text).toContain('«выкатка — со следующей выкаткой Orca+»')
+    expect(text).not.toContain('Не выкачено — задачу не закрывай')
   })
 
   it('below level 3 keeps production for the owner and does not merge', () => {
