@@ -4,7 +4,6 @@
 import { HQ_INTAKE_EMOJI, hqIntakeKey, hqRouterNewMarkName } from '../../shared/hq-slack-intake'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
-import type { Store } from '../persistence/loading-store/store'
 import { onSlackReactionPush, type SlackReactionPush } from '../slack/slack-reaction-push'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
@@ -41,7 +40,8 @@ export function hqIntakePushKick(deps: HqIntakePushDeps): (push: SlackReactionPu
 
 /** The owner's pushed marks for this Orca+, with a line in the router's mark log for each. */
 export function hqIntakeOwnerPushes(
-  store: Store,
+  /** Only the router fields the marks read. */
+  store: { getSettings: () => Parameters<typeof hqRouterNewMarkName>[0] },
   noteMark: ((key: string, outcome: string) => void) | undefined,
   /** Fix 05.12 (Codex P1): the push's reaction time, for a 👾 on an already passed answer. */
   sightings?: HqMarkSightings
