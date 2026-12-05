@@ -3,7 +3,11 @@
 // findings that chat's thread address — so a finding with an address is taken, one without is not.
 /* eslint-disable max-lines -- Why: one routing service over the Codex fix, the rule and the journal rows; split when it next grows */
 import { join } from 'node:path'
-import { HQ_AUTONOMY_FILE, parseHqAutonomy } from '../../shared/hq-autonomy'
+import {
+  HQ_AUTONOMY_FILE,
+  HQ_AUTONOMY_REFUSED_NOTE,
+  parseHqAutonomy
+} from '../../shared/hq-autonomy'
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_MAX_LIMIT,
@@ -152,7 +156,9 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       deps.pulse.record([
         actionRow(
           action,
-          `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
+          action.note === HQ_AUTONOMY_REFUSED_NOTE
+            ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml does not match its format, so fixing chats only ask — fix the file or open a fixing chat?`
+            : `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
           'owner:decide',
           `routing:codex-suggest:${action.project}:${hqLocalDay(now)}`
         )
