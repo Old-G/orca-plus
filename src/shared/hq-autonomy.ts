@@ -84,7 +84,10 @@ function strictLevel(node: unknown): HqAutonomyLevel | null {
  * key under YAML 1.1, and keys that are not plain values are refused.
  */
 function keyAsWritten(key: unknown): string | null {
-  return isScalar(key) && typeof key.source === 'string' && key.source !== '<<' ? key.source : null
+  // Why no tag (Codex 05.12, round 15): `!!binary projects` and `projects` are two keys to YAML, one here.
+  return isScalar(key) && !key.tag && typeof key.source === 'string' && key.source !== '<<'
+    ? key.source
+    : null
 }
 
 /** Codex 05.12, round 9: `"billing ": 0` matches no project, so a pause written that way is refused. */
