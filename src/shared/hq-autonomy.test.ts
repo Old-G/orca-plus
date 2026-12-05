@@ -68,6 +68,18 @@ describe('HQ autonomy levels', () => {
     expect(hqCodexFixLevelFor(config, 'billing')).toBe(1)
     expect(hqCodexFixLevelFor(config, 'payroll')).toBe(1)
     expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(3)
+    // «billing : 2» is valid YAML: read it, header included.
+    const spaced = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects :\n  billing : 2')
+    expect(hqCodexFixLevelFor(spaced, 'billing')).toBe(2)
+  })
+
+  it('withdraws codex_fix when it is set twice or a projects line cannot be read at all', () => {
+    const twice = parseHqAutonomy('default: 1\ncodex_fix: 3\ncodex_fix: 1x')
+    expect(twice.codexFixLevel).toBeNull()
+    expect(hqCodexFixLevelFor(twice, 'acme-api')).toBe(1)
+    const garbled = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  - billing 2')
+    expect(garbled.codexFixLevel).toBeNull()
+    expect(hqCodexFixLevelFor(garbled, 'billing')).toBe(1)
   })
 
   it('reads project entries only under projects:', () => {

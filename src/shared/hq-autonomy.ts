@@ -38,31 +38,43 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
     unreadableProjects: []
   }
   let inProjects = false
+  // Why (Codex 05.12, rounds 2–4): codex_fix grants a fixing chat more than an unlisted project's own level,
+  // so a line this reader cannot read must withdraw it — never leave a listed project looking unlisted.
+  let codexFix: HqAutonomyLevel | null = null
+  let codexFixLines = 0
+  let doubtful = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
     const line = raw.replace(/\s+#.*$/, '').replace(/^#.*$/, '')
     if (!line.trim()) {
       continue
     }
-    const top = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
+    const top = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(line)
     if (top) {
       inProjects = top[1] === 'projects' && top[2] === ''
       const level = readLevel(top[2])
-      if (level !== null && top[1] === 'default') {
+      if (top[1] === 'default' && level !== null) {
         config.defaultLevel = level
-      } else if (level !== null && top[1] === 'codex_fix') {
-        config.codexFixLevel = level
+      } else if (top[1] === 'codex_fix') {
+        codexFixLines += 1
+        codexFix = level
       }
       continue
     }
-    // Why any value (Codex 05.12): «billing:» or «billing: 2 x» is the project's own line, unreadable, not absent.
-    const entry = inProjects ? /^\s+["']?([^"':\s]+)["']?:\s*(.*?)\s*$/.exec(line) : null
+    if (!inProjects) {
+      continue
+    }
+    // Why any value: «billing:» or «billing: 2 x» is the project's own line, unreadable, not absent.
+    const entry = /^\s+["']?([^"':\s]+)["']?\s*:\s*(.*?)\s*$/.exec(line)
     const level = entry ? readLevel(entry[2]) : null
     if (entry && level !== null) {
       config.projects[entry[1]] = level
     } else if (entry) {
       config.unreadableProjects.push(entry[1])
+    } else {
+      doubtful = true
     }
   }
+  config.codexFixLevel = codexFixLines === 1 && !doubtful ? codexFix : null
   return config
 }
 
