@@ -8,6 +8,8 @@ import { useAppStore } from '@/store'
 export const CODE_CHAT_TAB = pluginPanelTabKey('orca-plus.code', 'chat')
 
 const chosenByWorktree = new Map<string, string>()
+/** Custom build (chat-kept-while-shown): the chat tab the panel renders now; null when none. */
+let renderedTab: string | null = null
 const listeners = new Set<() => void>()
 let version = 0
 
@@ -32,6 +34,20 @@ export function chooseCodeChat(worktreeId: string, key: string): void {
     return
   }
   chosenByWorktree.set(worktreeId, key)
+  changed()
+}
+
+export function renderedCodeChatTab(): string | null {
+  return renderedTab
+}
+
+/** Custom build (chat-kept-while-shown): the panel says which chat tab it renders, so the window can tell
+ *  HQ's cleanup to leave it open; read with renderedCodeChatTab, re-render with useCodeChatChoices. */
+export function setRenderedCodeChatTab(tabId: string | null): void {
+  if (renderedTab === tabId) {
+    return
+  }
+  renderedTab = tabId
   changed()
 }
 
