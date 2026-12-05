@@ -71,7 +71,11 @@ export function answersWaiting(
 /** Router v2 T7: the owner's 👾 on the answer itself is his «pass it on» — before, the mark gave way
  *  to the answer card and nothing went until he clicked it (28.11: a colleague's file sat there).
  *  Returns the ts of marked answers whose chat could not take them (closed): they are routed like
- *  any 👾 instead of waiting on the card. */
+ *  any 👾 instead of waiting on the card.
+ *  Fix 05.12 (owner: «роутер не отработал»): a 👾 on an answer Orca+ had already passed to its chat
+ *  before the mark is routed like any 👾 too — once. A 👾 that passed the answer itself, or met a pass
+ *  running at that moment, is settled in `answerMarks` and never routed; so is every such 👾 the first
+ *  complete read finds (made before this record existed). */
 export async function hqPassMarkedAnswers(
   deps: {
     passAnswer?: HqPassAnswer
@@ -79,12 +83,17 @@ export async function hqPassMarkedAnswers(
     now: () => number
     /** Router v3 T1: the 🤖 on an answer passed to its waiting's chat. */
     taken?: (message: { channel: string; ts: string }, on: boolean) => void
+    answerMarks?: HqAnswerMarks
   },
   drafts: readonly HqIntakeDraft[],
   answers: readonly HqIntakeAnswer[],
-  windowMs: number
+  windowMs: number,
+  /** False when older reactions went unread (a quick or cut-short read): no first-run record then. */
+  complete = false
 ): Promise<Set<string>> {
   const toRoute = new Set<string>()
+  const marks = deps.answerMarks
+  const started = marks?.started() ?? false
   for (const draft of drafts) {
     const answer = hqAnswerOfMessage(draft, answers)
     if (!answer?.waitingId || !deps.passAnswer || deps.now() - draft.at > windowMs) {
@@ -93,6 +102,17 @@ export async function hqPassMarkedAnswers(
     // Why: 🆕 asks for a new chat, whatever the message answers.
     if (draft.newMark) {
       toRoute.add(draft.ts)
+      continue
+    }
+    const key = hqIntakeKey(draft)
+    // Why (fix 05.12): a settled 👾 asks nothing more; a routed one stays a 👾 card with no second pass
+    // try (each try writes a feed line).
+    const known = marks?.of(key) ?? null
+    if (known === 'routed') {
+      toRoute.add(draft.ts)
+      continue
+    }
+    if (known === 'settled') {
       continue
     }
     const pass = await deps
@@ -108,12 +128,47 @@ export async function hqPassMarkedAnswers(
     if (pass === 'passed') {
       deps.taken?.(draft, true)
     }
-    deps.noteMark?.(hqIntakeKey(draft), HQ_ANSWER_PASS_NOTE[pass])
+    // Why: this 👾 is answered by its own pass, or by the one running now (Pass in the card, the bell).
+    if (pass === 'passed' || pass === 'gone') {
+      marks?.mark(key, 'settled')
+    }
+    if (pass === 'delivered') {
+      if (!marks) {
+        deps.noteMark?.(key, HQ_ANSWER_PASS_NOTE.gone)
+        continue
+      }
+      // Why: with no record yet, a delivered answer's 👾 may be one that passed it before this fix.
+      if (!started) {
+        marks.mark(key, 'settled')
+        deps.noteMark?.(key, 'answer passed before, 👾 made before the record')
+        continue
+      }
+      marks.mark(key, 'routed')
+      toRoute.add(draft.ts)
+    }
+    deps.noteMark?.(key, HQ_ANSWER_PASS_NOTE[pass])
+  }
+  if (marks && !started && complete) {
+    marks.start()
   }
   return toRoute
 }
 
-export type HqAnswerPass = 'passed' | 'gone' | 'chat-closed' | 'no-chat' | 'failed'
+/** Fix 05.12: what became of each 👾 on an answer (persisted, so a restart neither re-routes nor loses one). */
+export type HqAnswerMarkState = 'settled' | 'routed'
+
+export type HqAnswerMarks = {
+  /** `settled`: a pass answered the 👾, never routed; `routed`: passed before the 👾, routed as one. */
+  of: (key: string) => HqAnswerMarkState | null
+  mark: (key: string, state: HqAnswerMarkState) => void
+  /** False until the first complete read has settled the 👾s made before the record existed. */
+  started: () => boolean
+  start: () => void
+}
+
+/** `gone`: not passable now (a pass of it is running, or a newer answer took its place); `delivered`
+ *  (fix 05.12): the answer already reached its chat before this call. */
+export type HqAnswerPass = 'passed' | 'delivered' | 'gone' | 'chat-closed' | 'no-chat' | 'failed'
 
 /** Passes a marked answer to its waiting's chat; `place` is the marked message (R5a: its ✅ and thanks). */
 export type HqPassAnswer = (
@@ -125,6 +180,7 @@ export type HqPassAnswer = (
 const HQ_ANSWER_PASS_NOTE: Record<HqAnswerPass, string> = {
   passed: 'answer passed to the waiting chat',
   gone: 'answer passed before',
+  delivered: 'answer passed before the 👾, routed as a 👾',
   'chat-closed': 'answer: the waiting chat is closed, routed instead',
   'no-chat': 'answer: the waiting has no chat, routed instead',
   failed: 'answer not passed (error)'
