@@ -25,7 +25,8 @@ export function routerAnswerMarkOf(core: PulseCore, key: string): RouterAnswerMa
   return row?.state === 'settled' || row?.state === 'routed' ? row.state : null
 }
 
-/** The first state of a 👾 stays: a routed one is never settled later, nor the other way round. */
+/** The first state of a 👾 stays: a routed one is never settled later, nor the other way round (but
+ *  see correctRouterAnswerMark). */
 export function recordRouterAnswerMark(
   core: PulseCore,
   key: string,
@@ -37,11 +38,22 @@ export function recordRouterAnswerMark(
     .run(key, state, at)
 }
 
+/** Codex P1 05.12: the one exception — a 👾 settled on a bound of its time, which Slack's late push
+ *  shows was made after the answer had reached its chat, is routed after all. */
+export function correctRouterAnswerMark(core: PulseCore, key: string, at: number): void {
+  core.db
+    .prepare(
+      "UPDATE router_answer_marks SET state = 'routed', at = ? WHERE key = ? AND state = 'settled'"
+    )
+    .run(at, key)
+}
+
 export function routerAnswerMarksApi(core: () => PulseCore) {
   return {
     answerMark: (key: string): RouterAnswerMarkState | null => routerAnswerMarkOf(core(), key),
     recordAnswerMark: (key: string, state: RouterAnswerMarkState, at: number): void =>
       recordRouterAnswerMark(core(), key, state, at),
+    correctAnswerMark: (key: string, at: number): void => correctRouterAnswerMark(core(), key, at),
     answerMarksStarted: (): boolean =>
       core().db.prepare('SELECT 1 FROM router_answer_marks WHERE key = ?').get(STARTED_KEY) !==
       undefined,
