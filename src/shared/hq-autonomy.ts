@@ -132,7 +132,8 @@ function remoteBlockOk(node: unknown): boolean {
  */
 function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
   const doc = text === null ? null : parseDocument(text)
-  if (doc && (doc.errors.length > 0 || hasAlias(doc))) {
+  // Why warnings too (Codex 05.12, round 12): `projects: !!str {}` is a warning YAML recovers from as a map.
+  if (doc && (doc.errors.length > 0 || doc.warnings.length > 0 || hasAlias(doc))) {
     return null
   }
   if (!doc || doc.contents === null) {
