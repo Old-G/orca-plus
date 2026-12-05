@@ -11,6 +11,7 @@ import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../../shared/sidebar-list/fee
 import { DEFAULT_LAZY_RPC_METHOD_GROUPS } from './lazy-rpc-method-groups'
 import { PULSE_METHODS } from './pulse'
 import { HQ_PROJECTS_METHODS } from './hq-projects'
+import { HQ_SHOWN_CHATS_METHODS } from './hq-shown-chats-method'
 import { WEB_PUSH_METHODS } from './web-push'
 import { HQ_CLICKUP_REVIEW_METHODS } from './hq-clickup-review'
 import { HQ_JOURNAL_METHODS } from './hq-journal'
@@ -34,6 +35,7 @@ export const EAGER_SERVICE_RPC_METHODS = [
   ...(ORCA_SIDEBAR_INPUTS_IS_MAIN ? SIDEBAR_INPUT_METHODS : []),
   ...PULSE_METHODS,
   ...HQ_PROJECTS_METHODS,
+  ...HQ_SHOWN_CHATS_METHODS,
   ...WEB_PUSH_METHODS,
   ...HQ_CLICKUP_REVIEW_METHODS,
   ...HQ_JOURNAL_METHODS,
