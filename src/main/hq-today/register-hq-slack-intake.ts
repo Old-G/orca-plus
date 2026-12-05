@@ -31,7 +31,7 @@ import {
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
 import { guessHqIntake } from './hq-slack-intake-suggest'
-import { hqAnswerThreadOf } from './hq-intake-answers'
+import { hqAnswerThreadOf, hqMarkSightings } from './hq-intake-answers'
 import {
   hqIntakeOwnerHandled,
   hqIntakeLegacyRouterClose,
@@ -211,6 +211,7 @@ export function registerHqSlackIntake(
       started: () => runtime.pulseRouter().answerMarksStarted(),
       start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
     },
+    sightings: hqMarkSightings(),
     // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
     inWork: hqRouterTakenOf(runtime, routerDeps.sendFirst, intakeAnswers, () =>
       hqRouterSeriesMs(store.getSettings())
