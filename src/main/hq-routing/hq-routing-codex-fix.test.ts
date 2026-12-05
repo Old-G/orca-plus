@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseHqAutonomy } from '../../shared/hq-autonomy'
+import { HQ_AUTONOMY_REFUSED_NOTE, parseHqAutonomy } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqCodexFixFollowUp, hqCodexFixPrompt, planHqReportFix } from './hq-routing-codex-fix'
 
@@ -108,6 +108,20 @@ describe('the fixing chat level', () => {
     expect(actions.map((action) => [action.project, action.level])).toEqual([
       ['acme-api', 3],
       ['acme-hub', 2]
+    ])
+  })
+
+  // Codex 05.12, round 9: an unquoted `*-check` is not YAML; the owner sees why fixing chats only ask.
+  it('asks first and says the file is the reason when autonomy.yaml is not valid YAML', () => {
+    const { actions } = planHqReportFix({
+      now: Date.parse('2026-12-05T20:00:00'),
+      findings: [finding('e-1', 'acme-api')],
+      autonomy: parseHqAutonomy('default: 2\nremote_no_approve:\n  containers: *-check, *-shadow'),
+      today: new Map(),
+      settled: new Map()
+    })
+    expect(actions).toMatchObject([
+      { project: 'acme-api', kind: 'suggest', level: 0, note: HQ_AUTONOMY_REFUSED_NOTE }
     ])
   })
 })

@@ -84,6 +84,9 @@ function keyAsWritten(key: unknown): string | null {
   return isScalar(key) && typeof key.source === 'string' && key.source !== '<<' ? key.source : null
 }
 
+/** Codex 05.12, round 9: `"billing ": 0` matches no project, so a pause written that way is refused. */
+const HQ_PROJECT_SLUG = /^[A-Za-z0-9][\w.-]*$/
+
 /** Codex 05.12, round 8: `project:` for `projects:` must not drop every project's own line unnoticed. */
 const HQ_AUTONOMY_KEYS = new Set(['default', 'codex_fix', 'projects', 'remote_no_approve'])
 
@@ -128,7 +131,8 @@ function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
       return null
     }
     for (const pair of projects.items) {
-      const slug = keyAsWritten(pair.key)
+      const written = keyAsWritten(pair.key)
+      const slug = written !== null && HQ_PROJECT_SLUG.test(written) ? written : null
       const projectLevel = strictLevel(pair.value)
       // Why the own-key check: `"0123"` and `0123` are two keys to YAML and one slug to us.
       if (slug === null || projectLevel === null || Object.hasOwn(own, slug)) {
@@ -158,6 +162,23 @@ export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonom
  * being listed; an unlisted project takes `codex_fix`, else the default. A file the strict reader refuses
  * gives a fixing chat level 0: it asks before it opens.
  */
+/** Codex 05.12, round 9: fixing chats at 0 because the file is not valid YAML, not because the owner said 0. */
+export function hqCodexFixRefused(config: HqAutonomyConfig): boolean {
+  return config.codexFix === null
+}
+
+/** A level-0 suggestion's note when autonomy.yaml is not valid YAML (hqCodexFixRefused). */
+export const HQ_AUTONOMY_REFUSED_NOTE = 'autonomy.yaml refused'
+
+/** The fixing level and, for a level-0 suggestion, why it is 0. */
+export function hqCodexFixFor(
+  config: HqAutonomyConfig,
+  slug: string
+): { level: HqAutonomyLevel; note: string } {
+  const note = hqCodexFixRefused(config) ? HQ_AUTONOMY_REFUSED_NOTE : 'autonomy 0'
+  return { level: hqCodexFixLevelFor(config, slug), note }
+}
+
 export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
   const strict = config.codexFix
   if (!strict) {
@@ -202,8 +223,8 @@ function readList(value: string): string[] {
 
 /**
  * The `remote_no_approve:` block: `hosts`, `containers`, `rm_paths` and `container_rm_paths` as
- * comma-separated lists (plain YAML strings, so `*-check` stays valid YAML) and `mktemp: yes`. Unknown
- * keys are ignored.
+ * comma-separated lists and `mktemp: yes`. Unknown keys are ignored. The file must stay valid YAML for
+ * fixing chats (hqCodexFixRefused): a list starting with `*` goes in quotes, `"*-check, *-shadow"`.
  */
 export function parseHqRemoteNoApprove(text: string | null): HqRemoteNoApprove {
   const config: HqRemoteNoApprove = {

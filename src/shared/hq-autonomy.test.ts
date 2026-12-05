@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   hqAutonomyFor,
   hqCodexFixLevelFor,
+  hqCodexFixRefused,
   parseHqAutonomy,
   parseHqRemoteNoApprove
 } from './hq-autonomy'
@@ -53,6 +54,10 @@ describe('HQ autonomy levels', () => {
     expect(hqCodexFixLevelFor(inline, 'acme-api')).toBe(0)
     const spaced = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects :\n  billing : 2')
     expect(hqCodexFixLevelFor(spaced, 'billing')).toBe(2)
+    const quoted = parseHqAutonomy(
+      'default: 1\ncodex_fix: 3\nremote_no_approve:\n  containers: "*-check"'
+    )
+    expect(hqCodexFixRefused(quoted)).toBe(false)
   })
 
   // Codex 05.12, rounds 2–8: a file one reader takes one way and another reader another way, a typo in a
@@ -65,11 +70,13 @@ describe('HQ autonomy levels', () => {
       'default: 1\ncodex_fix: 3\nprojects:\n  - billing 2',
       'default: 3\ncodex_fix: 3\nprojects:\n  billing: 2\n  refunds:\n    billing : 3',
       'default: 1\ncodex_fix: 3\nproject:\n  billing: 0',
+      'default: 1\ncodex_fix: 3\nprojects:\n  "billing ": 0',
+      'default: 2\nremote_no_approve:\n  containers: *-check, *-shadow',
       'default: 1\ncodex_fix: 3\nprojects: { billing: 0, refunds: typo }'
     ]
     for (const text of broken) {
       const config = parseHqAutonomy(text)
-      expect(config.codexFix).toBeNull()
+      expect(hqCodexFixRefused(config)).toBe(true)
       expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(0)
       expect(hqCodexFixLevelFor(config, 'billing')).toBe(0)
       expect(hqCodexFixLevelFor(config, 'constructor')).toBe(0)

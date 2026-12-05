@@ -25,6 +25,8 @@ export type HqContextCardInput = {
   autonomy: number | null
   /** Custom build (hq-codex-fix-ship-all): a Codex fixing chat's level here; a fixing chat re-reads it before merging. */
   codexFix?: number | null
+  /** The fixing level is 0 because autonomy.yaml is not valid YAML (hqCodexFixRefused). */
+  codexFixRefused?: boolean
   page: { path: string; syncedAt: number | null } | null
   plan: { path: string; changedAt: number; plan: HqPlan } | null
   waitings: readonly PulseWaiting[]
@@ -199,7 +201,7 @@ export function buildHqContextCard(input: HqContextCardInput): string[] {
   )
   const head = [
     `# ${input.project}${input.title ? ` — ${oneLine(input.title, 70)}` : ''}`,
-    `комната: ${input.roomName ?? 'без комнаты'} · уровень автономии: ${input.autonomy ?? '?'}${input.codexFix === undefined ? '' : ` · фиксер Codex: ${input.codexFix ?? '?'}`} · статус: ${input.status ?? '?'}`,
+    `комната: ${input.roomName ?? 'без комнаты'} · уровень автономии: ${input.autonomy ?? '?'}${input.codexFix === undefined ? '' : ` · фиксер Codex: ${input.codexFix ?? '?'}${input.codexFixRefused ? ' (autonomy.yaml не читается как YAML)' : ''}`} · статус: ${input.status ?? '?'}`,
     input.page
       ? `страница: ${input.page.path}, синхронизирована ${hqAge(input.page.syncedAt, now)}${stale(input.page.syncedAt, HQ_PAGE_STALE_MS, now)}`
       : 'страницы проекта в HQ нет'

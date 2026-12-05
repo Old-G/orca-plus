@@ -1,6 +1,6 @@
 // Custom build (hq-plus-routing): which Codex findings get a fixing chat now — the evening's open
 // P0/P1 rows nobody took yet, one chat per project and day — and what that chat is told.
-import { type HqAutonomyConfig, hqCodexFixLevelFor } from '../../shared/hq-autonomy'
+import { type HqAutonomyConfig, hqCodexFixFor } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqThreadAddress } from '../../shared/hq-journal'
 import type { HqRouteAction, HqRouteHandled, HqRouting } from '../../shared/hq-routing'
@@ -115,7 +115,7 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
     project,
     workspace,
     findings: ids,
-    level: hqCodexFixLevelFor(input.autonomy, project),
+    level: hqCodexFixFor(input.autonomy, project).level,
     address: null,
     sessionId: null,
     note: `back after ${HQ_CODEX_FIX_MAX_ROUNDS} fixes — rethink the approach`
@@ -126,11 +126,11 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
   // Why: an unread limit must not hold the evening forever; it lets one fixing chat through, no more.
   let unreadAllowance = input.freePercent === null && input.today.size === 0 ? 1 : 0
   const fixActions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
-    const level = hqCodexFixLevelFor(input.autonomy, project)
+    const { level, note } = hqCodexFixFor(input.autonomy, project)
     const today = input.today.get(project)
     const base = { project, workspace, findings: ids, level }
     if (level === 0) {
-      return { ...base, kind: 'suggest', address: null, sessionId: null, note: 'autonomy 0' }
+      return { ...base, kind: 'suggest', address: null, sessionId: null, note }
     }
     if (today) {
       return { ...base, kind: 'continue', ...today, note: null }
@@ -203,11 +203,11 @@ export function planHqReportFix(input: {
     byProject.set(finding.project, group)
   }
   const actions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
-    const level = hqCodexFixLevelFor(input.autonomy, project)
+    const { level, note } = hqCodexFixFor(input.autonomy, project)
     const base = { project, workspace, findings: ids, level }
     const today = input.today.get(project)
     if (level === 0) {
-      return { ...base, kind: 'suggest', address: null, sessionId: null, note: 'autonomy 0' }
+      return { ...base, kind: 'suggest', address: null, sessionId: null, note }
     }
     return today
       ? { ...base, kind: 'continue', ...today, note: null }
@@ -258,7 +258,7 @@ function shipRules(project: string, address: string): string[] {
     `6. Перед вливанием и перед выкаткой перечитай уровень: \`orca hq context --project ${project}\` (вторая строка, «фиксер Codex: N»); нет этого поля или N ниже 3 — сам не вливай и не выкатывай, спроси владельца (ниже).`,
     project === ORCA_PLUS_PROJECT
       ? '7. Orca+ не выкатывай: выкатка перезапускает приложение владельца со всеми чатами; влитое уйдёт со следующей выкаткой — так и напиши в отчёте.'
-      : '7. Сразу выкати по правилам проекта: сервис на сервере LH — по скиллу `lh-server-ssh` (до выкатки сверь сервер с origin/main, после — логи и здоровье сервиса). Вливание само катит прод из CI — это и есть выкатка: дождись успешной джобы деплоя на прод — для влитого коммита или более нового, в котором он есть, — и проверь, что сервис отдаёт именно эту ревизию (sha/версия, логи, здоровье).',
+      : '7. Сразу выкати по правилам проекта: сервис на сервере LH — по скиллу `lh-server-ssh` (до выкатки сверь сервер с origin/main, после — логи, здоровье и что сервис отдаёт влитый коммит или более новый с ним: sha/версия). Вливание само катит прод из CI — это и есть выкатка: дождись успешной джобы деплоя на прод — для влитого коммита или более нового, в котором он есть, — и проверь, что сервис отдаёт именно эту ревизию (sha/версия, логи, здоровье).',
     project === ORCA_PLUS_PROJECT
       ? '8. Влито — задачу трекера по этим коммитам (номер в коммите, ветке или MR) закрой в этом же ходу по правилам из CLAUDE.md: комментарий со ссылкой на MR и строкой «выкатка — со следующей выкаткой Orca+», статус; чужую задачу — только комментарием.'
       : '8. Выкатка проверена — задачу трекера по этим коммитам (номер в коммите, ветке или MR) закрой в этом же ходу по правилам из CLAUDE.md: комментарий со ссылками на MR и выкатку, статус; чужую задачу — только комментарием. Не выкачено — задачу не закрывай, напиши в ней, что мешает.',

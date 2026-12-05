@@ -157,6 +157,9 @@ describe('hq context card', () => {
     writeFileSync(join(hq, 'autonomy.yaml'), 'default: 1\n')
     const lowered = (await service().context(inBilling)).lines.join('\n')
     expect(lowered).toContain('уровень автономии: 1 · фиксер Codex: 1 · статус')
+    writeFileSync(join(hq, 'autonomy.yaml'), 'default: 1\ncodex_fix: 3\nproject:\n  billing: 0\n')
+    const refused = (await service().context(inBilling)).lines.join('\n')
+    expect(refused).toContain('фиксер Codex: 0 (autonomy.yaml не читается как YAML) · статус')
   })
 
   it('names the step, the blocker and who we wait for, each block with its source; a stale page is marked', async () => {
