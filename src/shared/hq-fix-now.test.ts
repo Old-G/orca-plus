@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { HQ_AUTONOMY_REFUSED_NOTE } from './hq-autonomy'
 import type { HqRouteAction } from './hq-routing'
 import { hqFixNowSummary } from './hq-fix-now'
 
@@ -21,7 +22,7 @@ describe('«Fix now» result line', () => {
         actions: [
           action({}),
           action({ project: 'kite', kind: 'continue' }),
-          action({ project: 'zen', kind: 'suggest', sessionId: null }),
+          action({ project: 'zen', kind: 'suggest', sessionId: null, note: 'autonomy 0' }),
           action({ project: 'web', sessionId: null, note: 'no repo' })
         ],
         handled: [
@@ -37,8 +38,25 @@ describe('«Fix now» result line', () => {
       ok: true,
       // Why: web did not start, so the report stays open for another «Fix now».
       complete: false,
-      text: 'Opened 1 fixing chat: acme-api · handed to today’s chat: kite · asks you first (autonomy 0): zen · did not start: web (no repo) · already handled: orca-custom P1 (6fca74d8ee)'
+      text: 'Opened 1 fixing chat: acme-api · handed to today’s chat: kite · asks you first: zen (autonomy 0) · did not start: web (no repo) · already handled: orca-custom P1 (6fca74d8ee)'
     })
+  })
+
+  // Codex 05.12, round 17: the owner fixes the file and presses «Fix now» again.
+  it('names a refused autonomy.yaml and keeps the report open', () => {
+    expect(
+      hqFixNowSummary({
+        actions: [
+          action({
+            project: 'zen',
+            kind: 'suggest',
+            sessionId: null,
+            note: HQ_AUTONOMY_REFUSED_NOTE
+          })
+        ],
+        handled: []
+      })
+    ).toEqual({ ok: true, complete: false, text: 'Asks you first: zen (autonomy.yaml refused)' })
   })
 
   it('says so when nothing was left, and when the report has nothing at all', () => {
