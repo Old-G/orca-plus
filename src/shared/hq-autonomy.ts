@@ -11,6 +11,11 @@ export const HQ_AUTONOMY_FALLBACK: HqAutonomyLevel = 1
 
 export type HqAutonomyConfig = {
   defaultLevel: HqAutonomyLevel
+  /**
+   * Custom build (hq-codex-fix-ship-all, owner 05.12): `codex_fix: N` — the level of a Codex fixing chat in a
+   * project the file does not list; null = the default.
+   */
+  codexFixLevel: HqAutonomyLevel | null
   /** By HQ project slug. */
   projects: Record<string, HqAutonomyLevel>
 }
@@ -24,7 +29,11 @@ function readLevel(value: string): HqAutonomyLevel | null {
  * typo spoils only its own line; an unknown level keeps the default rather than granting more.
  */
 export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
-  const config: HqAutonomyConfig = { defaultLevel: HQ_AUTONOMY_FALLBACK, projects: {} }
+  const config: HqAutonomyConfig = {
+    defaultLevel: HQ_AUTONOMY_FALLBACK,
+    codexFixLevel: null,
+    projects: {}
+  }
   let inProjects = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
     const line = raw.replace(/\s+#.*$/, '').replace(/^#.*$/, '')
@@ -34,9 +43,11 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
     const top = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line)
     if (top) {
       inProjects = top[1] === 'projects' && top[2] === ''
-      const level = top[1] === 'default' ? readLevel(top[2]) : null
-      if (level !== null) {
+      const level = readLevel(top[2])
+      if (level !== null && top[1] === 'default') {
         config.defaultLevel = level
+      } else if (level !== null && top[1] === 'codex_fix') {
+        config.codexFixLevel = level
       }
       continue
     }
@@ -51,6 +62,15 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
 
 export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
   return config.projects[slug] ?? config.defaultLevel
+}
+
+/**
+ * Custom build (hq-codex-fix-ship-all, owner 05.12: «если Codex всё починил — сразу выкатывать»): a Codex
+ * fixing chat's level. The project's own line wins, so a zone another person merges stays below 3 by
+ * being listed; an unlisted project takes `codex_fix`, else the default.
+ */
+export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
+  return config.projects[slug] ?? config.codexFixLevel ?? config.defaultLevel
 }
 
 /** Custom build (remote-own-work, plan 15.17): the agent's own deploys and cleanups on a server that

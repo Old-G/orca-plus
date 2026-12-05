@@ -23,6 +23,8 @@ export type HqContextCardInput = {
   status: string | null
   roomName: string | null
   autonomy: number | null
+  /** Custom build (hq-codex-fix-ship-all): a Codex fixing chat's level here, when it differs from `autonomy`. */
+  codexFix?: number | null
   page: { path: string; syncedAt: number | null } | null
   plan: { path: string; changedAt: number; plan: HqPlan } | null
   waitings: readonly PulseWaiting[]
@@ -197,7 +199,7 @@ export function buildHqContextCard(input: HqContextCardInput): string[] {
   )
   const head = [
     `# ${input.project}${input.title ? ` — ${oneLine(input.title, 70)}` : ''}`,
-    `комната: ${input.roomName ?? 'без комнаты'} · уровень автономии: ${input.autonomy ?? '?'} · статус: ${input.status ?? '?'}`,
+    `комната: ${input.roomName ?? 'без комнаты'} · уровень автономии: ${input.autonomy ?? '?'}${input.codexFix != null && input.codexFix !== input.autonomy ? ` · фиксер Codex: ${input.codexFix}` : ''} · статус: ${input.status ?? '?'}`,
     input.page
       ? `страница: ${input.page.path}, синхронизирована ${hqAge(input.page.syncedAt, now)}${stale(input.page.syncedAt, HQ_PAGE_STALE_MS, now)}`
       : 'страницы проекта в HQ нет'

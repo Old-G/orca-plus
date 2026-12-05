@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { hqAutonomyFor, parseHqAutonomy, parseHqRemoteNoApprove } from './hq-autonomy'
+import {
+  hqAutonomyFor,
+  hqCodexFixLevelFor,
+  parseHqAutonomy,
+  parseHqRemoteNoApprove
+} from './hq-autonomy'
 
 describe('HQ autonomy levels', () => {
   it('reads the default and per-project levels, ignoring comments', () => {
@@ -13,15 +18,34 @@ describe('HQ autonomy levels', () => {
         '  # strata: 3'
       ].join('\n')
     )
-    expect(config).toEqual({ defaultLevel: 1, projects: { billing: 0, 'orca-custom': 2 } })
+    expect(config).toEqual({
+      defaultLevel: 1,
+      codexFixLevel: null,
+      projects: { billing: 0, 'orca-custom': 2 }
+    })
     expect(hqAutonomyFor(config, 'billing')).toBe(0)
     expect(hqAutonomyFor(config, 'acme-api')).toBe(1)
   })
 
   it('falls back to 1 without a file and never grants a level it cannot read', () => {
-    expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, projects: {} })
-    const config = parseHqAutonomy('default: 7\nprojects:\n  acme-pay: high\n  acme-api: 3')
-    expect(config).toEqual({ defaultLevel: 1, projects: { 'acme-api': 3 } })
+    expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, codexFixLevel: null, projects: {} })
+    const config = parseHqAutonomy(
+      'default: 7\ncodex_fix: all\nprojects:\n  acme-pay: high\n  acme-api: 3'
+    )
+    expect(config).toEqual({ defaultLevel: 1, codexFixLevel: null, projects: { 'acme-api': 3 } })
+  })
+
+  // 05.12, owner: «если Codex всё починил — сразу выкатывать»; a zone another person merges stays listed.
+  it('gives a Codex fixing chat the codex_fix level unless the project has its own line', () => {
+    const config = parseHqAutonomy(
+      'default: 1\ncodex_fix: 3   # fixing chats ship\nprojects:\n  acme-hub: 2\n  kite: 0'
+    )
+    expect(config.codexFixLevel).toBe(3)
+    expect(hqCodexFixLevelFor(config, 'acme-api')).toBe(3)
+    expect(hqAutonomyFor(config, 'acme-api')).toBe(1)
+    expect(hqCodexFixLevelFor(config, 'acme-hub')).toBe(2)
+    expect(hqCodexFixLevelFor(config, 'kite')).toBe(0)
+    expect(hqCodexFixLevelFor(parseHqAutonomy('default: 2'), 'acme-api')).toBe(2)
   })
 
   it('reads project entries only under projects:', () => {

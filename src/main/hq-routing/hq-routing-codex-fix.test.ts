@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { hqCodexFixFollowUp, hqCodexFixPrompt } from './hq-routing-codex-fix'
+import { parseHqAutonomy } from '../../shared/hq-autonomy'
+import type { HqJournalEntry } from '../../shared/hq-journal'
+import { hqCodexFixFollowUp, hqCodexFixPrompt, planHqReportFix } from './hq-routing-codex-fix'
 
 const prompt = (project: string, level: number): string =>
   hqCodexFixPrompt({
@@ -51,12 +53,22 @@ describe('the fixing chat at level 3', () => {
     expect(followUp(3)).toContain('Ответ не «slot renewed»')
   })
 
-  it('still asks the owner about deploying from CI, the production database and money', () => {
+  it('still asks the owner about the production database, money and a head that stays red', () => {
     const text = prompt('flowbridge', 3)
     expect(text).toContain(
       'orca hq report --address flowbridge/codex-fix-2026-11-25 --done "<что готово>" --ask "Влить и выкатить <MR>?"'
     )
-    expect(text).toMatch(/выкатывает прод из CI; правка трогает прод-БД .* или деньги/)
+    expect(text).toMatch(/только если: правка трогает прод-БД .* или деньги/)
+    expect(text).toContain('после твоих починок пайплайн или ревью всё ещё красные')
+  })
+
+  // 05.12, owner: «всегда выкатывать, сразу заливать на prod и закрывать задачи; чат — в done».
+  it('takes a deploy from CI on merge as the deploy, closes the task and lets Orca+ close the chat', () => {
+    const text = prompt('flowbridge', 3)
+    expect(text).not.toMatch(/спроси[^\n]*выкатывает прод из CI/)
+    expect(text).toContain('Вливание само катит прод из CI — это и есть выкатка')
+    expect(text).toContain('Задача трекера по этим коммитам')
+    expect(text).toContain('Последней строкой — «Чат можно закрывать»')
   })
 
   it('merges Orca+ but leaves its ship to the next one, since a ship restarts the app', () => {
@@ -70,5 +82,25 @@ describe('the fixing chat at level 3', () => {
     expect(text).toContain('не вливай')
     expect(text).toContain('только после «да» владельца')
     expect(text).not.toContain('lh-server-ssh')
+    expect(text).toContain('последней строкой «Чат можно закрывать»')
+  })
+})
+
+describe('the fixing chat level', () => {
+  const finding = (id: string, project: string): HqJournalEntry =>
+    ({ id, project, workspace: 'acme', address: null, title: `[P1] ${id}` }) as HqJournalEntry
+
+  it('comes from codex_fix for an unlisted project and from the project line when it has one', () => {
+    const { actions } = planHqReportFix({
+      now: Date.parse('2026-12-05T20:00:00'),
+      findings: [finding('e-1', 'acme-api'), finding('e-2', 'acme-hub')],
+      autonomy: parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  acme-hub: 2'),
+      today: new Map(),
+      settled: new Map()
+    })
+    expect(actions.map((action) => [action.project, action.level])).toEqual([
+      ['acme-api', 3],
+      ['acme-hub', 2]
+    ])
   })
 })
