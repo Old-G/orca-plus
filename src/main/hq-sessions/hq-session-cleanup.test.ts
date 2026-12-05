@@ -140,6 +140,24 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual(['mine:owner'])
   })
 
+  it('never closes a chat in sight — a pane or the right sidebar, window focused or not (05.12)', () => {
+    const said = { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR }
+    expect(
+      ids({
+        ...base,
+        launch: (id) => (id === 'side-worker' ? launched()() : null),
+        hasReport: () => true,
+        lastSaid: () => said,
+        sessions: [
+          chat('mine', { role: null }),
+          chat('side', { role: null, shown: true }),
+          chat('side-worker', { shown: true }),
+          chat('days', { role: null, shown: true, lastActivityAt: T0 - 72 * HOUR })
+        ]
+      })
+    ).toEqual(['mine:owner'])
+  })
+
   it('reads the closing line with markdown around it, «Не закрывай» anywhere keeps the chat (T1)', () => {
     expect(hqSaysCanClose('**Чат можно закрывать.**')).toBe(true)
     expect(hqSaysCanClose('Чат можно закрывать, но сначала …')).toBe(false)
