@@ -2,10 +2,13 @@
 // History by itself — only finished chats off every plan row, that the owner neither opened himself nor
 // is looking at: parked after a handoff, launched by another chat and quiet with a report, or launched
 // and never used. A close is the tab's ×; History brings the chat back.
+// Custom build (chat-kept-while-shown, 05.12): a chat in sight — a pane's active tab or the right sidebar's
+// Chat panel, window focused or not — never closes, however long it is quiet.
 import {
   HQ_CLEANUP_EMPTY_MS,
   HQ_CLEANUP_MAX_PER_SWEEP,
   HQ_CLEANUP_QUIET_MS,
+  hqChatInSight,
   type HqCleanupReason,
   type HqLiveSession,
   type HqSweepAction
@@ -40,7 +43,7 @@ export function hqOwnerCloseCandidate(
     session.tabOpen &&
     session.state === 'done' &&
     !session.midTurn &&
-    !session.onScreen &&
+    !hqChatInSight(session) &&
     session.worktreeId !== null &&
     now - session.lastActivityAt >= HQ_OWNER_CLOSE_AFTER_MS
   )
@@ -88,7 +91,7 @@ function closable(session: HqLiveSession, onRow: ReadonlySet<string>, now: numbe
     session.tabOpen &&
     session.state === 'done' &&
     !session.midTurn &&
-    !session.onScreen &&
+    !hqChatInSight(session) &&
     !hqOwnerIn(session, now) &&
     session.role !== 'lead' &&
     session.worktreeId !== null &&
