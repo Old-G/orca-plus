@@ -98,8 +98,9 @@ export async function hqPassMarkedAnswers(
   const toRoute = new Set<string>()
   const marks = deps.answerMarks
   const started = marks?.started() ?? false
+  // Why (Codex P2 05.12): the timing is the 👾's — a 🆕-only message is no sighting of one.
   deps.sightings?.observe(
-    drafts.map((draft) => hqIntakeKey(draft)),
+    drafts.filter((draft) => !draft.newMark || draft.intakeMark).map((draft) => hqIntakeKey(draft)),
     read.at,
     read.full
   )
@@ -155,8 +156,9 @@ export async function hqPassMarkedAnswers(
         deps.noteMark?.(key, HQ_ANSWER_PASS_NOTE.gone)
         continue
       }
-      // Why: with no record yet, a delivered answer's 👾 may be one that passed it before this fix.
-      if (!started) {
+      // Why: with no record yet, a delivered answer's 👾 may be one that passed it before this fix —
+      // unless Slack's push gave its exact time in this run (Codex P2 05.12): that 👾 is live.
+      if (!started && !exact) {
         marks.mark(key, 'settled')
         deps.noteMark?.(key, 'answer passed before, 👾 made before the record')
         continue
