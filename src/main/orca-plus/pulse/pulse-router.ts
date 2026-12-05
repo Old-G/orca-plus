@@ -337,8 +337,7 @@ export function pulseRouter(core: () => PulseCore) {
     rewriteAutoOutcome: (key: string, input: Parameters<typeof rewriteAutoOutcome>[2]): void =>
       rewriteAutoOutcome(core(), key, input),
     cancelAutoOutcome: (key: string, at: number): void => cancelAutoOutcome(core(), key, at),
-    reopenAutoOutcome: (key: string, reason: string): void =>
-      reopenAutoOutcome(core(), key, reason),
+    reopenAutoOutcome: (key: string, reason: string) => reopenAutoOutcome(core(), key, reason),
     unmarkAutoRoute: (key: string, auto = false): void => unmarkAutoRoute(core(), key, auto),
     autoSentTo: (key: string) => autoSentTo(core(), key),
     ownerClosedAuto: (key: string): boolean => ownerClosedAuto(core(), key),

@@ -84,16 +84,23 @@ export async function hqPassMarkedAnswers(
     /** Router v3 T1: the 🤖 on an answer passed to its waiting's chat. */
     taken?: (message: { channel: string; ts: string }, on: boolean) => void
     answerMarks?: HqAnswerMarks
+    /** Fix 05.12 (Codex P1): when each 👾 was made, as far as the reads tell. */
+    sightings?: HqMarkSightings
   },
   drafts: readonly HqIntakeDraft[],
   answers: readonly HqIntakeAnswer[],
   windowMs: number,
-  /** False when older reactions went unread (a quick or cut-short read): no first-run record then. */
-  complete = false
+  /** `full`: the regular read (all reaction pages it reads, even when Slack caps them), not a quick one
+   *  — the first one starts the record. `at`: when the read began. */
+  read: { full: boolean; at: number } = { full: false, at: 0 }
 ): Promise<Set<string>> {
   const toRoute = new Set<string>()
   const marks = deps.answerMarks
   const started = marks?.started() ?? false
+  deps.sightings?.observe(
+    drafts.map((draft) => hqIntakeKey(draft)),
+    read.at
+  )
   for (const draft of drafts) {
     const answer = hqAnswerOfMessage(draft, answers)
     if (!answer?.waitingId || !deps.passAnswer || deps.now() - draft.at > windowMs) {
@@ -119,7 +126,8 @@ export async function hqPassMarkedAnswers(
       .passAnswer(answer.waitingId, draft.ts, {
         channel: draft.channel,
         ts: draft.ts,
-        threadTs: draft.threadTs
+        threadTs: draft.threadTs,
+        markedAfter: deps.sightings?.madeAfter(key) ?? null
       })
       .catch(() => 'failed' as const)
     if (pass === 'chat-closed' || pass === 'no-chat') {
@@ -148,10 +156,35 @@ export async function hqPassMarkedAnswers(
     }
     deps.noteMark?.(key, HQ_ANSWER_PASS_NOTE[pass])
   }
-  if (marks && !started && complete) {
+  // Why full, not complete (Codex P1): Slack may never let a read reach its oldest reaction, and the
+  // marks past the pages read are never read later either.
+  if (marks && !started && read.full) {
     marks.start()
   }
   return toRoute
+}
+
+/** Fix 05.12 (Codex P1): a 👾 the previous read did not have was made after that read began — the
+ *  only reaction time the reads give. Null for a mark the first read of a run already had. */
+export type HqMarkSightings = {
+  observe: (keys: readonly string[], at: number) => void
+  madeAfter: (key: string) => number | null
+}
+
+export function hqMarkSightings(): HqMarkSightings {
+  let previous: { at: number; keys: Set<string> } | null = null
+  const after = new Map<string, number | null>()
+  return {
+    observe: (keys, at) => {
+      for (const key of keys) {
+        if (!after.has(key)) {
+          after.set(key, previous && !previous.keys.has(key) ? previous.at : null)
+        }
+      }
+      previous = { at, keys: new Set(keys) }
+    },
+    madeAfter: (key) => after.get(key) ?? null
+  }
 }
 
 /** Fix 05.12: what became of each 👾 on an answer (persisted, so a restart neither re-routes nor loses one). */
@@ -174,7 +207,13 @@ export type HqAnswerPass = 'passed' | 'delivered' | 'gone' | 'chat-closed' | 'no
 export type HqPassAnswer = (
   waitingId: string,
   replyTs: string,
-  place?: { channel: string; ts: string; threadTs: string | null }
+  place?: {
+    channel: string
+    ts: string
+    threadTs: string | null
+    /** Fix 05.12 (Codex P1): the 👾 was made after this time (ms); null when not known. */
+    markedAfter?: number | null
+  }
 ) => Promise<HqAnswerPass>
 
 const HQ_ANSWER_PASS_NOTE: Record<HqAnswerPass, string> = {

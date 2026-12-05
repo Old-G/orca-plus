@@ -21,6 +21,7 @@ import {
   answersWaiting,
   hqPassMarkedAnswers,
   type HqAnswerMarks,
+  type HqMarkSightings,
   type HqPassAnswer,
   type HqIntakeAnswer
 } from './hq-intake-answers'
@@ -121,6 +122,7 @@ export type HqSlackIntakeDeps = {
   passAnswer?: HqPassAnswer
   /** Fix 05.12: what became of each 👾 on an answer — settled by a pass, or routed (passed before it). */
   answerMarks?: HqAnswerMarks
+  sightings?: HqMarkSightings
   taken?: HqRouterTaken // router v3 T1: the 🤖 on a message a chat took by itself (auto, passed answer)
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
   /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
@@ -241,6 +243,7 @@ export async function pollHqSlackIntake(
   opts: { quick?: boolean } = {}
 ): Promise<number> {
   const ledger = deps.ledgerCards?.() ?? null
+  const readAt = deps.now()
   const read = await deps.read(async (api) => ({
     marked: opts.quick
       ? { ...(await api.marked({ quick: true })), complete: false }
@@ -319,7 +322,7 @@ export async function pollHqSlackIntake(
     read.marked.drafts,
     answers,
     HQ_INTAKE_WINDOW_MS,
-    read.marked.complete
+    { full: !opts.quick, at: readAt }
   )
   // Why (T7, owner 26.11): one message is one card — REPLY first, then a 👾 route, then a mention.
   const drafts = [

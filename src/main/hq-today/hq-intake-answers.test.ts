@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import {
+  hqMarkSightings,
   hqPassMarkedAnswers,
   type HqAnswerMarks,
   type HqAnswerMarkState,
@@ -50,7 +51,7 @@ function memoryMarks(started = true): HqAnswerMarks & { rows: Map<string, HqAnsw
   }
 }
 
-function run(pass: HqAnswerPass, marks: HqAnswerMarks, complete = true) {
+function run(pass: HqAnswerPass, marks: HqAnswerMarks, full = true) {
   const passAnswer = vi.fn(async () => pass)
   const taken = vi.fn()
   const notes: string[] = []
@@ -70,7 +71,7 @@ function run(pass: HqAnswerPass, marks: HqAnswerMarks, complete = true) {
         [answerDraft],
         answers,
         WEEK,
-        complete
+        { full, at: NOW }
       )
   }
 }
@@ -111,7 +112,7 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
     expect([...(await later.go())]).toEqual([])
   })
 
-  it('the first complete read settles the 👾s already on delivered answers, then the record starts', async () => {
+  it('the first full read settles the 👾s already on delivered answers, then the record starts', async () => {
     const marks = memoryMarks(false)
     const partial = run('delivered', marks, false)
     expect([...(await partial.go())]).toEqual([])
@@ -131,7 +132,7 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
       [fresh],
       [{ ...answers[0], ts: fresh.ts }],
       WEEK,
-      true
+      { full: true, at: NOW }
     )
     expect([...routed]).toEqual([fresh.ts])
   })
@@ -148,26 +149,57 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
   })
 })
 
+describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
+  it('a mark the previous read lacked was made after that read began; the first read knows none', () => {
+    const sightings = hqMarkSightings()
+    sightings.observe(['a'], 100)
+    expect(sightings.madeAfter('a')).toBeNull()
+    sightings.observe(['a', 'b'], 200)
+    expect(sightings.madeAfter('b')).toBe(100)
+    sightings.observe(['b'], 300)
+    expect(sightings.madeAfter('b')).toBe(100)
+    expect(sightings.madeAfter('c')).toBeNull()
+  })
+
+  it('passes the bound to the pass of each marked answer', async () => {
+    const sightings = hqMarkSightings()
+    const passAnswer = vi.fn(async (): Promise<HqAnswerPass> => 'gone')
+    const deps = { passAnswer, now: () => NOW, sightings }
+    await hqPassMarkedAnswers(deps, [], answers, WEEK, { full: true, at: NOW - 30_000 })
+    await hqPassMarkedAnswers(deps, [answerDraft], answers, WEEK, { full: true, at: NOW })
+    expect(passAnswer).toHaveBeenCalledWith(
+      answers[0].waitingId,
+      TS,
+      expect.objectContaining({ markedAfter: NOW - 30_000 })
+    )
+  })
+})
+
 describe('hqMarkedAnswerOutcome', () => {
   const waiting = (over: Partial<PulseWaiting>): PulseWaiting =>
     ({ id: 'w1', replyTs: TS, replyDeliveredAt: null, ...over }) as PulseWaiting
 
-  it('delivered only when the waiting had reached its chat before this pass', () => {
+  it('delivered only when the waiting had reached its chat before the 👾 was made', () => {
     const gone = { ok: false, reason: 'gone' } as const
-    expect(hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: NOW - 1000 }), TS)).toBe(
+    const after = NOW - 500
+    expect(hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: NOW - 1000 }), TS, after)).toBe(
       'delivered'
     )
+    // Codex P1: a pass that ended after the 👾 (and before this poll) answered that 👾.
+    expect(hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: NOW }), TS, after)).toBe('gone')
+    // When the 👾 was made is not known: nothing is routed.
+    expect(hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: NOW - 1000 }), TS)).toBe('gone')
     // A pass running in parallel: not delivered yet when read.
-    expect(hqMarkedAnswerOutcome(gone, waiting({}), TS)).toBe('gone')
+    expect(hqMarkedAnswerOutcome(gone, waiting({}), TS, after)).toBe('gone')
     // Skipped: reached no chat (Skip, a thanks, sent by the owner himself).
     expect(
-      hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: NOW, replySkipped: true }), TS)
+      hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: 1, replySkipped: true }), TS, after)
     ).toBe('gone')
     // A newer answer took its place.
     expect(
-      hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: NOW, replyTs: '1.2' }), TS)
+      hqMarkedAnswerOutcome(gone, waiting({ replyDeliveredAt: 1, replyTs: '1.2' }), TS, after)
     ).toBe('gone')
-    expect(hqMarkedAnswerOutcome(gone, null, TS)).toBe('gone')
+    expect(hqMarkedAnswerOutcome(gone, null, TS, after)).toBe('gone')
     expect(hqMarkedAnswerOutcome({ ok: true }, waiting({}), TS)).toBe('passed')
     expect(hqMarkedAnswerOutcome({ ok: false, reason: 'no-chat' }, waiting({}), TS)).toBe('no-chat')
   })
