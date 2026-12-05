@@ -6,6 +6,7 @@ import {
   HQ_SESSION_LEAD_HANDOVER_MAX_MS,
   HQ_SESSION_OWNER_IN_MS,
   HQ_SESSION_QUIET_MS,
+  hqChatInSight,
   type HqDispatchDecision,
   type HqLiveSession
 } from '../../shared/hq-sessions'
@@ -229,7 +230,8 @@ export function decideHqLeadClose(input: {
   if (input.now - input.movedAt < HQ_SESSION_LEAD_HANDOVER_GRACE_MS) {
     return { close: false, why: 'its chats moved a moment ago' }
   }
-  if (input.session.onScreen) {
+  // Custom build (chat-kept-while-shown): in the right sidebar or a split counts too, window focused or not.
+  if (hqChatInSight(input.session)) {
     return { close: false, why: 'the owner is looking at it' }
   }
   if (input.session.midTurn && input.now - input.movedAt < HQ_SESSION_LEAD_HANDOVER_MAX_MS) {
