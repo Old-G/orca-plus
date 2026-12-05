@@ -205,6 +205,12 @@ export function registerHqSlackIntake(
     // Router v2 T7: the owner's 👾 / 🆕 pushed over Socket Mode starts a quick pass at once.
     pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark),
     passAnswer,
+    answerMarks: {
+      of: (key) => runtime.pulseRouter().answerMark(key),
+      mark: (key, state) => runtime.pulseRouter().recordAnswerMark(key, state, Date.now()),
+      started: () => runtime.pulseRouter().answerMarksStarted(),
+      start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
+    },
     // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
     inWork: hqRouterTakenOf(runtime, routerDeps.sendFirst, intakeAnswers, () =>
       hqRouterSeriesMs(store.getSettings())

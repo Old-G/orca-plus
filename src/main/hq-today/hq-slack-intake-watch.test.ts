@@ -234,6 +234,75 @@ describe('a 👾 on an answer to a waiting (owner 28.11)', () => {
       'hq-intake:D0AAAAAAAAA:1795853360.712189'
     ])
   })
+  it('fix 05.12: a 👾 on an answer passed before the mark is routed like any 👾, once', async () => {
+    const answer = draft('1795853360.712189')
+    const raised = new Map<string, string | null>()
+    const { deps, synced } = watch([answer], raised)
+    deps.answers = () => [
+      {
+        channel: answer.channel,
+        authorSlackId: 'U1',
+        at: answer.at,
+        ts: answer.ts,
+        waitingId: 'w1'
+      }
+    ]
+    const passAnswer = vi.fn(async () => 'delivered' as const)
+    deps.passAnswer = passAnswer
+    const rows = new Map<string, 'settled' | 'routed'>()
+    deps.answerMarks = {
+      of: (key) => rows.get(key) ?? null,
+      mark: (key, state) => void rows.set(key, rows.get(key) ?? state),
+      started: () => true,
+      start: () => {}
+    }
+    const route = vi.fn(async () => null)
+    deps.route = route
+    await pollHqSlackIntake(deps)
+    expect(route).toHaveBeenCalledTimes(1)
+    expect(synced[0]?.map((card) => card.dedupeKey)).toEqual([
+      'hq-intake:D0AAAAAAAAA:1795853360.712189'
+    ])
+    // Why: the next poll sees its card up — no second route, no second pass try.
+    for (const item of synced[0] ?? []) {
+      raised.set(item.dedupeKey ?? '', item.refId ?? null)
+    }
+    await pollHqSlackIntake(deps)
+    expect(route).toHaveBeenCalledTimes(1)
+    expect(passAnswer).toHaveBeenCalledTimes(1)
+    expect(synced[1]?.map((card) => card.dedupeKey)).toEqual([
+      'hq-intake:D0AAAAAAAAA:1795853360.712189'
+    ])
+  })
+
+  it('fix 05.12: a 👾 that passed the answer itself is not routed on the next poll', async () => {
+    const answer = draft('1795853360.712189')
+    const { deps, synced } = watch([answer])
+    deps.answers = () => [
+      {
+        channel: answer.channel,
+        authorSlackId: 'U1',
+        at: answer.at,
+        ts: answer.ts,
+        waitingId: 'w1'
+      }
+    ]
+    const outcomes: ('passed' | 'delivered')[] = ['passed', 'delivered']
+    deps.passAnswer = async () => outcomes.shift() ?? 'delivered'
+    const rows = new Map<string, 'settled' | 'routed'>()
+    deps.answerMarks = {
+      of: (key) => rows.get(key) ?? null,
+      mark: (key, state) => void rows.set(key, rows.get(key) ?? state),
+      started: () => true,
+      start: () => {}
+    }
+    const route = vi.fn(async () => null)
+    deps.route = route
+    await pollHqSlackIntake(deps)
+    await pollHqSlackIntake(deps)
+    expect(route).not.toHaveBeenCalled()
+    expect(synced.map((items) => items.length)).toEqual([0, 0])
+  })
 })
 
 describe('startHqSlackIntake with pushes', () => {
