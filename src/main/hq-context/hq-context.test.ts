@@ -148,6 +148,20 @@ afterEach(() => {
 })
 
 describe('hq context card', () => {
+  // Why: a fixing chat re-reads its level here before merging (hq-routing-codex-fix, step 6).
+  it('always shows the Codex fixing chat level, from codex_fix or else the project', async () => {
+    writeFileSync(join(hq, 'autonomy.yaml'), 'default: 1\ncodex_fix: 3\n')
+    const raised = (await service().context(inBilling)).lines.join('\n')
+    expect(raised).toContain('уровень автономии: 1 · фиксер Codex: 3 · статус')
+    // Codex 05.12: with codex_fix removed the field stays, so a fixing chat reads 1 and stops.
+    writeFileSync(join(hq, 'autonomy.yaml'), 'default: 1\n')
+    const lowered = (await service().context(inBilling)).lines.join('\n')
+    expect(lowered).toContain('уровень автономии: 1 · фиксер Codex: 1 · статус')
+    writeFileSync(join(hq, 'autonomy.yaml'), 'default: 1\ncodex_fix: 3\nproject:\n  billing: 0\n')
+    const refused = (await service().context(inBilling)).lines.join('\n')
+    expect(refused).toContain('фиксер Codex: 0 (autonomy.yaml не по формату) · статус')
+  })
+
   it('names the step, the blocker and who we wait for, each block with its source; a stale page is marked', async () => {
     const card = await service().context(inBilling)
     const text = card.lines.join('\n')
