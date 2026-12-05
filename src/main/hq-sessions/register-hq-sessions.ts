@@ -111,7 +111,7 @@ export function registerHqSessions(
     if (!shownReporters.has(windowId)) {
       shownReporters.add(windowId)
       // Why: a reload or a crashed renderer shows nothing until the new page reports again.
-      const forget = (): void => hqShownChats.forget(windowId)
+      const forget = (): void => hqShownChats.forget(`window:${windowId}`)
       sender.on('did-navigate', forget)
       sender.on('render-process-gone', forget)
       sender.once('destroyed', () => {
@@ -119,7 +119,7 @@ export function registerHqSessions(
         forget()
       })
     }
-    hqShownChats.report(windowId, tabIds)
+    hqShownChats.report(`window:${windowId}`, tabIds)
   })
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,
