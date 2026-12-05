@@ -28,9 +28,19 @@ describe('HQ autonomy levels', () => {
   })
 
   it('falls back to 1 without a file and never grants a level it cannot read', () => {
-    expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, projects: {}, codexFix: null })
+    expect(parseHqAutonomy(null)).toEqual({
+      defaultLevel: 1,
+      projects: {},
+      codexFix: null,
+      codexFixCap: 1
+    })
     const config = parseHqAutonomy('default: 7\nprojects:\n  acme-pay: high\n  acme-api: 3')
-    expect(config).toEqual({ defaultLevel: 1, projects: { 'acme-api': 3 }, codexFix: null })
+    expect(config).toEqual({
+      defaultLevel: 1,
+      projects: { 'acme-api': 3 },
+      codexFix: null,
+      codexFixCap: 1
+    })
   })
 
   // 05.12, owner: «если Codex всё починил — сразу выкатывать»; a zone another person merges stays listed.
@@ -66,6 +76,35 @@ describe('HQ autonomy levels', () => {
       expect(hqCodexFixLevelFor(config, 'acme-api')).toBeLessThanOrEqual(1)
       expect(hqCodexFixLevelFor(config, 'billing')).toBeLessThanOrEqual(1)
     }
+  })
+
+  // Codex 05.12, round 7: YAML reads `0123` as 123; the project's own line must still hold.
+  it('keeps project keys as written and refuses keys YAML would rename or merge', () => {
+    const numeric = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  0123: 0\n  true: 2')
+    expect(hqCodexFixLevelFor(numeric, '0123')).toBe(0)
+    expect(hqCodexFixLevelFor(numeric, 'true')).toBe(2)
+    expect(hqCodexFixLevelFor(numeric, '123')).toBe(3)
+    expect(hqCodexFixLevelFor(numeric, 'constructor')).toBe(3)
+    const refused = [
+      'default: 1\ncodex_fix: 3\nprojects:\n  0123: 0\n  "0123": 3',
+      'default: 1\ncodex_fix: 3\nprojects:\n  billing: 03',
+      'default: 1\ncodex_fix: "3"',
+      '%YAML 1.1\n---\n<<: { codex_fix: 0 }\ndefault: 3'
+    ]
+    for (const text of refused) {
+      expect(parseHqAutonomy(text).codexFix).toBeNull()
+    }
+  })
+
+  // Codex 05.12, round 7: a typo elsewhere in the file must not lift `codex_fix: 0`.
+  it('keeps fixing chats at 0 on a refused file when codex_fix asks for 0 or cannot be read', () => {
+    const paused = parseHqAutonomy('default: 1\ncodex_fix: 0\nprojects:\n  billing: typo')
+    expect(paused.codexFix).toBeNull()
+    expect(hqCodexFixLevelFor(paused, 'acme-api')).toBe(0)
+    const unreadable = parseHqAutonomy('default: 1\ncodex_fix: zero\nprojects:\n  billing: 1')
+    expect(hqCodexFixLevelFor(unreadable, 'billing')).toBe(0)
+    const shipping = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects:\n  billing: typo')
+    expect(hqCodexFixLevelFor(shipping, 'acme-api')).toBe(1)
   })
 
   it('reads project entries only under projects:', () => {

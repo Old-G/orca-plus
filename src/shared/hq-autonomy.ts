@@ -1,6 +1,6 @@
 // Custom build (hq-autonomy): how far an agent may go in a project without the owner — HQ's
 // autonomy.yaml, which the owner edits by hand. Production is never touched without a «да».
-import { parse as parseYaml } from 'yaml'
+import { isMap, isScalar, parseDocument } from 'yaml'
 
 export const HQ_AUTONOMY_LEVELS = [0, 1, 2, 3] as const
 
@@ -26,6 +26,12 @@ export type HqAutonomyConfig = {
     defaultLevel: HqAutonomyLevel | null
     projects: Record<string, HqAutonomyLevel>
   } | null
+  /**
+   * Set when the strict reader refused the file: the most a fixing chat then gets — 1, or 0 when a
+   * `codex_fix` line asks for 0 or cannot be read (Codex 05.12, round 7: a typo elsewhere must not lift
+   * a pause).
+   */
+  codexFixCap?: HqAutonomyLevel
 }
 
 function readLevel(value: string): HqAutonomyLevel | null {
@@ -37,10 +43,12 @@ function readLevel(value: string): HqAutonomyLevel | null {
  * typo spoils only its own line; an unknown level keeps the default rather than granting more.
  */
 export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
+  const codexFix = readStrictCodexFix(text)
   const config: HqAutonomyConfig = {
     defaultLevel: HQ_AUTONOMY_FALLBACK,
     projects: {},
-    codexFix: readStrictCodexFix(text)
+    codexFix,
+    ...(codexFix ? {} : { codexFixCap: refusedCodexFixCap(text) })
   }
   let inProjects = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
@@ -66,41 +74,83 @@ export function parseHqAutonomy(text: string | null): HqAutonomyConfig {
   return config
 }
 
-function strictLevel(value: unknown): HqAutonomyLevel | null | undefined {
-  return value === undefined
-    ? undefined
-    : (HQ_AUTONOMY_LEVELS.find((level) => level === value) ?? null)
+/** A level written as a bare digit 0–3: YAML would also take `03`, `0x3` or `3.0`, the line reader would not. */
+function strictLevel(node: unknown): HqAutonomyLevel | null {
+  return isScalar(node)
+    ? (HQ_AUTONOMY_LEVELS.find((level) => level === node.value && String(level) === node.source) ??
+        null)
+    : null
+}
+
+/**
+ * A key as written. YAML reads `0123` as 123 and `true` as a boolean, the line reader reads both as
+ * text (Codex 05.12, round 7: `0123: 0` became `123` and the project's pause was missed). `<<`, a merge
+ * key under YAML 1.1, and keys that are not plain values are refused.
+ */
+function keyAsWritten(key: unknown): string | null {
+  return isScalar(key) && typeof key.source === 'string' && key.source !== '<<' ? key.source : null
 }
 
 /** The whole file through a real YAML reader; null for anything but a map with levels where levels go. */
 function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
-  let doc: unknown
-  try {
-    doc = text === null ? null : parseYaml(text)
-  } catch {
+  const doc = text === null ? null : parseDocument(text)
+  if (!doc || doc.errors.length > 0 || !isMap(doc.contents)) {
     return null
   }
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
-    return null
+  let level: HqAutonomyLevel | null | undefined
+  let defaultLevel: HqAutonomyLevel | null | undefined
+  let projects: unknown
+  for (const pair of doc.contents.items) {
+    const key = keyAsWritten(pair.key)
+    if (key === null) {
+      return null
+    }
+    if (key === 'codex_fix') {
+      level = strictLevel(pair.value)
+    } else if (key === 'default') {
+      defaultLevel = strictLevel(pair.value)
+    } else if (key === 'projects') {
+      projects = pair.value
+    }
   }
-  const { codex_fix: fix, default: fallback, projects } = doc as Record<string, unknown>
-  const level = strictLevel(fix)
-  const defaultLevel = strictLevel(fallback)
   if (level === null || defaultLevel === null) {
     return null
   }
-  if (projects != null && (typeof projects !== 'object' || Array.isArray(projects))) {
-    return null
-  }
-  const own: Record<string, HqAutonomyLevel> = {}
-  for (const [slug, value] of Object.entries((projects ?? {}) as Record<string, unknown>)) {
-    const projectLevel = strictLevel(value)
-    if (projectLevel == null) {
+  const own: Record<string, HqAutonomyLevel> = Object.create(null)
+  const empty = projects == null || (isScalar(projects) && projects.value === null)
+  if (!empty) {
+    if (!isMap(projects)) {
       return null
     }
-    own[slug] = projectLevel
+    for (const pair of projects.items) {
+      const slug = keyAsWritten(pair.key)
+      const projectLevel = strictLevel(pair.value)
+      // Why the own-key check: `"0123"` and `0123` are two keys to YAML and one slug to us.
+      if (slug === null || projectLevel === null || Object.hasOwn(own, slug)) {
+        return null
+      }
+      own[slug] = projectLevel
+    }
   }
   return { level: level ?? null, defaultLevel: defaultLevel ?? null, projects: own }
+}
+
+/**
+ * Codex 05.12, round 7: when the strict reader refuses the file, a `codex_fix` that asks for 0 still
+ * holds; a `codex_fix` line that cannot be read gives 0 too. Otherwise 1.
+ */
+function refusedCodexFixCap(text: string | null): HqAutonomyLevel {
+  let cap: HqAutonomyLevel = HQ_AUTONOMY_FALLBACK
+  for (const raw of (text ?? '').split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, '').replace(/^\s*#.*$/, '')
+    if (!line.includes('codex_fix')) {
+      continue
+    }
+    const value = /^\s*["']?codex_fix["']?\s*:\s*(\S+)\s*$/.exec(line)?.[1]
+    const level = value === undefined ? null : readLevel(value)
+    cap = Math.min(cap, level ?? 0) as HqAutonomyLevel
+  }
+  return cap
 }
 
 export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
@@ -111,14 +161,20 @@ export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonom
  * Custom build (hq-codex-fix-ship-all, owner 05.12: «если Codex всё починил — сразу выкатывать»): a Codex
  * fixing chat's level. The project's own line wins, so a zone another person merges stays below 3 by
  * being listed; an unlisted project takes `codex_fix`, else the default. A file the strict reader refuses
- * gives a fixing chat no more than level 1.
+ * gives a fixing chat no more than level 1, or 0 when its `codex_fix` asks for 0 (codexFixCap).
  */
 export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
   const strict = config.codexFix
   if (!strict) {
-    return Math.min(hqAutonomyFor(config, slug), HQ_AUTONOMY_FALLBACK) as HqAutonomyLevel
+    const cap = config.codexFixCap ?? HQ_AUTONOMY_FALLBACK
+    return Math.min(hqAutonomyFor(config, slug), cap) as HqAutonomyLevel
   }
-  return strict.projects[slug] ?? strict.level ?? strict.defaultLevel ?? HQ_AUTONOMY_FALLBACK
+  return (
+    (Object.hasOwn(strict.projects, slug) ? strict.projects[slug] : undefined) ??
+    strict.level ??
+    strict.defaultLevel ??
+    HQ_AUTONOMY_FALLBACK
+  )
 }
 
 /** Custom build (remote-own-work, plan 15.17): the agent's own deploys and cleanups on a server that
