@@ -150,15 +150,29 @@ describe('hqPassMarkedAnswers: a 👾 on an answer already passed (fix 05.12)', 
 })
 
 describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
-  it('a mark the previous read lacked was made after that read began; the first read knows none', () => {
+  it('a mark the previous full read lacked was made after it began; the first read knows none', () => {
     const sightings = hqMarkSightings()
-    sightings.observe(['a'], 100)
+    sightings.observe(['a'], 100, true)
     expect(sightings.madeAfter('a')).toBeNull()
-    sightings.observe(['a', 'b'], 200)
+    sightings.observe(['a', 'b'], 200, true)
     expect(sightings.madeAfter('b')).toBe(100)
-    sightings.observe(['b'], 300)
+    sightings.observe(['b'], 300, true)
     expect(sightings.madeAfter('b')).toBe(100)
     expect(sightings.madeAfter('c')).toBeNull()
+  })
+
+  it('a quick read proves no absence; a push gives the exact reaction time', () => {
+    const sightings = hqMarkSightings()
+    sightings.observe(['a'], 100, true)
+    sightings.observe([], 150, false)
+    sightings.observe(['a', 'b'], 200, true)
+    // Why: the quick read at 150 lacked `b`, but it reads one page — the bound stays the full read's.
+    expect(sightings.madeAfter('b')).toBe(100)
+    sightings.pushed('c', 170)
+    sightings.observe(['a', 'b', 'c'], 300, true)
+    expect(sightings.madeAfter('c')).toBe(170)
+    sightings.pushed('d', null)
+    expect(sightings.madeAfter('d')).toBeNull()
   })
 
   it('passes the bound to the pass of each marked answer', async () => {
