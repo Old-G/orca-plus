@@ -44,6 +44,11 @@ function memoryMarks(started = true): HqAnswerMarks & { rows: Map<string, HqAnsw
         rows.set(key, state)
       }
     },
+    correct: (key) => {
+      if (rows.get(key) === 'settled') {
+        rows.set(key, 'routed')
+      }
+    },
     started: () => on,
     start: () => {
       on = true
@@ -175,6 +180,18 @@ describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
     expect(sightings.madeAfter('d')).toBeNull()
   })
 
+  it('a doubted 👾 is rechecked once, only after its exact time comes', () => {
+    const sightings = hqMarkSightings()
+    sightings.doubt('a')
+    expect(sightings.recheck('a')).toBe(false)
+    sightings.pushed('a', 100)
+    expect(sightings.exact('a')).toBe(true)
+    expect(sightings.recheck('a')).toBe(true)
+    expect(sightings.recheck('a')).toBe(false)
+    sightings.pushed('b', 100)
+    expect(sightings.recheck('b')).toBe(false)
+  })
+
   it('passes the bound to the pass of each marked answer', async () => {
     const sightings = hqMarkSightings()
     const passAnswer = vi.fn(async (): Promise<HqAnswerPass> => 'gone')
@@ -186,6 +203,98 @@ describe('hqMarkSightings (Codex P1: when a 👾 was made)', () => {
       TS,
       expect.objectContaining({ markedAfter: NOW - 30_000 })
     )
+  })
+})
+
+describe("hqPassMarkedAnswers: Slack's push lands after the read (Codex P1 05.12)", () => {
+  // The answer reached its chat at DELIVERED, after the previous full read and before the 👾.
+  const PREVIOUS = NOW - 60_000
+  const DELIVERED = NOW - 40_000
+  const MARKED = NOW - 20_000
+  const passed = { ok: false, reason: 'gone' } as const
+  const waiting = { id: 'w1', replyTs: TS, replyDeliveredAt: DELIVERED } as PulseWaiting
+
+  function setup(delivered = DELIVERED) {
+    const sightings = hqMarkSightings()
+    const marks = memoryMarks()
+    const notes: string[] = []
+    const passAnswer = vi.fn(
+      async (_id: string, replyTs: string, place?: { markedAfter?: number | null }) =>
+        hqMarkedAnswerOutcome(
+          passed,
+          { ...waiting, replyDeliveredAt: delivered },
+          replyTs,
+          place?.markedAfter ?? null
+        )
+    )
+    const deps = {
+      passAnswer,
+      now: () => NOW,
+      noteMark: (_key: string, outcome: string) => void notes.push(outcome),
+      answerMarks: marks,
+      sightings
+    }
+    const poll = (drafts: HqIntakeDraft[], at: number, full: boolean) =>
+      hqPassMarkedAnswers(deps, drafts, answers, WEEK, { full, at })
+    return { sightings, marks, notes, passAnswer, poll }
+  }
+
+  it('a 👾 the read saw before its push is settled for now, then routed when the push shows it came after the answer', async () => {
+    const { sightings, marks, notes, passAnswer, poll } = setup()
+    await poll([], PREVIOUS, true)
+    // The read lists the 👾 before Socket Mode delivers it: its bound is the previous read, before the answer went.
+    expect([...(await poll([answerDraft], NOW, true))]).toEqual([])
+    expect(marks.rows.get(KEY)).toBe('settled')
+    sightings.pushed(KEY, MARKED)
+    // The push's quick read decides it again with Slack's own time.
+    expect([...(await poll([answerDraft], NOW + 1_000, false))]).toEqual([TS])
+    expect(marks.rows.get(KEY)).toBe('routed')
+    expect(notes).toEqual([
+      'answer passed before',
+      "answer passed before the 👾, routed as a 👾 (Slack's push, late)"
+    ])
+    // Routed stays a 👾 card, with no further pass try.
+    expect([...(await poll([answerDraft], NOW + 30_000, true))]).toEqual([TS])
+    expect(passAnswer).toHaveBeenCalledTimes(2)
+  })
+
+  it('a late push showing the 👾 came before the answer went keeps it settled, and it is not decided a third time', async () => {
+    const { sightings, marks, passAnswer, poll } = setup(MARKED + 5_000)
+    await poll([], PREVIOUS, true)
+    await poll([answerDraft], NOW, true)
+    sightings.pushed(KEY, MARKED)
+    expect([...(await poll([answerDraft], NOW + 1_000, false))]).toEqual([])
+    expect(marks.rows.get(KEY)).toBe('settled')
+    sightings.pushed(KEY, MARKED)
+    expect([...(await poll([answerDraft], NOW + 2_000, false))]).toEqual([])
+    expect(passAnswer).toHaveBeenCalledTimes(2)
+  })
+
+  it("a 👾 settled on Slack's exact time is final; one settled on a bound with no push asks nothing more", async () => {
+    const exact = setup(MARKED + 5_000)
+    exact.sightings.pushed(KEY, MARKED)
+    await exact.poll([answerDraft], NOW, true)
+    exact.sightings.pushed(KEY, MARKED)
+    await exact.poll([answerDraft], NOW + 1_000, false)
+    expect(exact.passAnswer).toHaveBeenCalledTimes(1)
+    const silent = setup()
+    await silent.poll([], PREVIOUS, true)
+    await silent.poll([answerDraft], NOW, true)
+    await silent.poll([answerDraft], NOW + 30_000, true)
+    expect(silent.passAnswer).toHaveBeenCalledTimes(1)
+    expect(silent.marks.rows.get(KEY)).toBe('settled')
+  })
+
+  it('a push landing while the pass runs still reopens the 👾', async () => {
+    const { sightings, marks, passAnswer, poll } = setup()
+    passAnswer.mockImplementationOnce(async () => {
+      sightings.pushed(KEY, MARKED)
+      return 'gone'
+    })
+    await poll([], PREVIOUS, true)
+    await poll([answerDraft], NOW, true)
+    expect([...(await poll([answerDraft], NOW + 1_000, false))]).toEqual([TS])
+    expect(marks.rows.get(KEY)).toBe('routed')
   })
 })
 
