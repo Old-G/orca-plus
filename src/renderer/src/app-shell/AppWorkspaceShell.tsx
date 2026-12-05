@@ -10,6 +10,7 @@ import { RightSidebar } from '@/components/right-sidebar/right-sidebar-preload'
 import { withTerminalWebglPrime } from '@/lib/pane-manager/terminal-rendering/terminal-webgl-chunk-prime'
 import Sidebar from '../components/sidebar/index'
 import { AppRail } from '../components/app-rail/AppRail'
+import { HqShownChatsReporter } from '../components/orca-plus/code-chat/HqShownChatsReporter'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import { FloatingTerminalToggleButton } from '../components/floating-terminal/trigger/FloatingTerminalToggleButton'
 import { TerminalWorkbenchContainer } from '../components/terminal/workbench/TerminalWorkbenchContainer'
@@ -318,6 +319,11 @@ export function AppWorkspaceShell(props: {
             </div>
           </div>
         </div>
+        {/* Custom build (chat-kept-while-shown): which chats this window shows, for HQ's cleanup. */}
+        <HqShownChatsReporter
+          workbenchVisible={layout.terminalWorkbenchVisible}
+          sidebarShown={layout.showRightSidebarControls}
+        />
         {/* Retain the shell for stable layout while heavy panels disconnect; tasks can unmount it. */}
         {shouldMountRightSidebar ? (
           <RightSidebarLazyHost layout={layout}>
