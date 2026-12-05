@@ -209,6 +209,7 @@ export function registerHqSlackIntake(
     answerMarks: {
       of: (key) => runtime.pulseRouter().answerMark(key),
       mark: (key, state) => runtime.pulseRouter().recordAnswerMark(key, state, Date.now()),
+      correct: (key) => runtime.pulseRouter().correctAnswerMark(key, Date.now()),
       started: () => runtime.pulseRouter().answerMarksStarted(),
       start: () => runtime.pulseRouter().startAnswerMarks(Date.now())
     },

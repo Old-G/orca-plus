@@ -25,4 +25,19 @@ describe('router_answer_marks', () => {
     // The start row is not a 👾 of its own.
     expect(api.answerMark('')).toBeNull()
   })
+
+  it('a late push corrects only a settled 👾 to routed (Codex P1 05.12)', () => {
+    const c = new PulseCore(':memory:', { now: () => 1_000, newId: () => 'x' })
+    open.push(c)
+    const api = routerAnswerMarksApi(() => c)
+    api.recordAnswerMark('hq-intake:C1:1.1', 'settled', 10)
+    api.correctAnswerMark('hq-intake:C1:1.1', 20)
+    expect(api.answerMark('hq-intake:C1:1.1')).toBe('routed')
+    api.correctAnswerMark('hq-intake:C1:2.2', 20)
+    expect(api.answerMark('hq-intake:C1:2.2')).toBeNull()
+    api.startAnswerMarks(30)
+    api.correctAnswerMark('', 40)
+    expect(api.answerMarksStarted()).toBe(true)
+    expect(api.answerMark('')).toBeNull()
+  })
 })
