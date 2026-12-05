@@ -155,3 +155,8 @@ export const HqRoomRemoveParams = z.object({ space: z.string().regex(HQ_SPACE_SL
 
 /** Custom build (hq-people): one person of HQ's People list, by its row key. */
 export const HqPersonParams = z.object({ key: z.string().min(1).max(200) })
+
+// Custom build (chat-kept-while-shown, web): the chat tabs a paired web client shows now.
+export const HqShownChatsParams = z.object({
+  tabIds: z.array(z.string().max(300)).max(32)
+})
