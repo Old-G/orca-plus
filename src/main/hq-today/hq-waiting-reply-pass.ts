@@ -93,13 +93,15 @@ export function skipHqWaitingReply(
 }
 
 /** Router v2 T7: what a 👾's pass of an answer came to. Fix 05.12: `gone` splits — `delivered` when the
- *  answer had already reached its chat (a pass by Orca+ before the 👾; a skipped one reached none), so the
- *  👾 is routed; a pass running at the same time stays `gone` and routes nothing. Judged by the waiting
- *  read before this pass: a parallel pass (Pass in the card) that ends during it is not «before». */
+ *  answer had reached its chat before the 👾 was made (a pass by Orca+; a skipped one reached none), so
+ *  the 👾 is routed; any other `gone` routes nothing. Codex P1: «before the 👾» is judged by the
+ *  reaction's lower bound `markedAfter`, not by this poll — a pass that ended between the 👾 and the
+ *  poll answered that 👾; with no bound known, nothing is routed. */
 export function hqMarkedAnswerOutcome(
   pass: HqWaitingReplyPassResult,
   before: PulseWaiting | null,
-  replyTs: string
+  replyTs: string,
+  markedAfter: number | null = null
 ): HqAnswerPass {
   if (pass.ok) {
     return 'passed'
@@ -108,6 +110,8 @@ export function hqMarkedAnswerOutcome(
     pass.reason === 'gone' &&
     !!before &&
     before.replyDeliveredAt !== null &&
+    markedAfter !== null &&
+    before.replyDeliveredAt < markedAfter &&
     !before.replySkipped &&
     before.replyTs === replyTs
   return delivered ? 'delivered' : pass.reason

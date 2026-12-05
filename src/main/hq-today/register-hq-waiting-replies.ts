@@ -137,7 +137,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
       runtime.pulseListWaitings({ direction: 'on-them' }).find((entry) => entry.id === waitingId) ??
       null
     const pass = await passHqWaitingReply(passDeps, waitingId, replyTs)
-    const outcome = hqMarkedAnswerOutcome(pass, waiting, replyTs)
+    const outcome = hqMarkedAnswerOutcome(pass, waiting, replyTs, place?.markedAfter ?? null)
     if (place) {
       await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>
         console.warn('[hq-router] answer feedback failed:', error)
