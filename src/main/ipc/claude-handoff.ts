@@ -35,6 +35,7 @@ import { getRuntimePathBasename } from '../../shared/file-access/cross-platform-
 import { splitWorktreeId } from '../../shared/worktree/id'
 import { getHqThreads } from '../hq-journal/hq-journal-threads'
 import type { HqChatRole } from '../../shared/hq-chat-role'
+import { hqShownChats } from '../hq-sessions/hq-shown-chats'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import {
   claudeHandoffSuccessorStarted,
@@ -82,10 +83,16 @@ function moveWaitingsToSuccessor(
 async function closeHandedOffChat(
   runtime: OrcaRuntimeService,
   offer: ClaudeHandoffSource,
-  launchedTabId: string | undefined
-): Promise<void> {
+  launchedTabId: string | undefined,
+  keepOpen?: () => boolean
+): Promise<boolean> {
   if (!offer.tabId?.startsWith(NATIVE_CHAT_TAB) || offer.tabId === launchedTabId) {
-    return
+    return false
+  }
+  // Custom build (chat-kept-while-shown): checked right before the journal notes the close, never after —
+  // a close the journal noted must happen, or HQ would count an open chat as closed (Codex 05.12).
+  if (keepOpen?.()) {
+    return false
   }
   // Custom build (hq-plus-sessions): the close is a step of the thread's life in the journal.
   await getHqSessions()
@@ -107,16 +114,25 @@ async function closeHandedOffChat(
     offer,
     launchedTabId
   )
+  return true
 }
 
-/** Custom build (hq-lead-handover, T2): the sweep closes an old Lead's chat the way a handoff does. */
+/** Custom build (hq-lead-handover, T2): the sweep closes an old Lead's chat the way a handoff does.
+ *  Custom build (chat-kept-while-shown): an automatic close (`unlessShown`) returns false and leaves the
+ *  chat open while a window shows it; one the owner asked for closes regardless. */
 export async function closeHqNativeChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
-  worktreeId: string
-): Promise<void> {
+  worktreeId: string,
+  options: { unlessShown?: boolean } = {}
+): Promise<boolean> {
   const tabId = `${NATIVE_CHAT_TAB}${sessionId}`
-  await closeHandedOffChat(runtime, { worktreeId, tabId, tabWorktreeId: worktreeId }, undefined)
+  return closeHandedOffChat(
+    runtime,
+    { worktreeId, tabId, tabWorktreeId: worktreeId },
+    undefined,
+    options.unlessShown ? () => hqShownChats.has(sessionId) : undefined
+  )
 }
 
 function handedOnRole(runtime: OrcaRuntimeService, sessionId: string): HqChatRole | null {

@@ -25,6 +25,7 @@ export const hqProjectsApi = {
   restoreSlackDraft: (ref) => ipcRenderer.invoke('hqProjects:restoreSlackDraft', ref),
   startClickUpReview: (ref) => ipcRenderer.invoke('hqProjects:startClickUpReview', ref),
   mayCloseChat: (ref) => ipcRenderer.invoke('hqProjects:mayCloseChat', ref),
+  shownChats: (tabIds) => ipcRenderer.invoke('hqProjects:shownChats', tabIds),
   draftClickUpReply: (ref) => ipcRenderer.invoke('hqProjects:draftClickUpReply', ref),
   sendClickUpReply: (reply) => ipcRenderer.invoke('hqProjects:sendClickUpReply', reply),
   onRunRequest: (listener) => {

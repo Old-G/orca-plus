@@ -1,6 +1,6 @@
 // Custom build (code-chat): the Code mode's «Chat» tab in the right sidebar — a live agent chat of
 // the open workspace beside its editor, picked from the workspace's chats.
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 import {
   Select,
@@ -16,7 +16,12 @@ import { pickHqChat, type HqChatItem } from '../hq/hq-chat-list'
 import { HqChatBody } from '../hq/HqChatPane'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import { useHqChatList } from '../hq/use-hq-chat-list'
-import { chooseCodeChat, chosenCodeChat, useCodeChatChoices } from './code-chat-panel-state'
+import {
+  chooseCodeChat,
+  chosenCodeChat,
+  setRenderedCodeChatTab,
+  useCodeChatChoices
+} from './code-chat-panel-state'
 
 function Notice({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -64,6 +69,11 @@ export default function CodeChatPanel(): React.JSX.Element {
         (group) => group.activeTabId === item.tab.id
       )
   )
+  const renderedTab = !inEditor && item?.kind === 'chat' ? item.tab.id : null
+  useEffect(() => {
+    setRenderedCodeChatTab(renderedTab)
+    return () => setRenderedCodeChatTab(null)
+  }, [renderedTab])
   if (!worktreeId || !item) {
     return (
       <Notice>{translate('auto.codeChat.empty', 'No agent chats in this workspace yet.')}</Notice>
