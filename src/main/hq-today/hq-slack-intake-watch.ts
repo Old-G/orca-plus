@@ -8,6 +8,7 @@ import type { Store } from '../persistence/loading-store/store'
 import { onSlackReactionPush, type SlackReactionPush } from '../slack/slack-reaction-push'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
+import type { HqMarkSightings } from './hq-intake-answers'
 
 // Why: no model is involved, and Slack allows about 20 reads a minute of each kind; 30 s uses two.
 const POLL_MS = 30_000
@@ -41,7 +42,9 @@ export function hqIntakePushKick(deps: HqIntakePushDeps): (push: SlackReactionPu
 /** The owner's pushed marks for this Orca+, with a line in the router's mark log for each. */
 export function hqIntakeOwnerPushes(
   store: Store,
-  noteMark: ((key: string, outcome: string) => void) | undefined
+  noteMark: ((key: string, outcome: string) => void) | undefined,
+  /** Fix 05.12 (Codex P1): the push's reaction time, for a 👾 on an already passed answer. */
+  sightings?: HqMarkSightings
 ): (kick: () => void) => () => void {
   return (kick) =>
     onSlackReactionPush(
@@ -49,11 +52,13 @@ export function hqIntakeOwnerPushes(
         owner: () => getSlackReaderMetadata()?.user.id ?? null,
         marks: () => [HQ_INTAKE_EMOJI, hqRouterNewMarkName(store.getSettings())],
         kick,
-        note: (push, lagMs) =>
+        note: (push, lagMs) => {
+          sightings?.pushed(hqIntakeKey(push), push.at)
           noteMark?.(
             hqIntakeKey(push),
             lagMs === null ? 'pushed' : `pushed ${lagMs} ms after the mark`
-          ),
+          )
+        },
         now: Date.now
       })
     )
