@@ -29,6 +29,9 @@ export type HqChatTab = {
   lastFocusedAt: number | null
   /** On screen now: the active tab of the active workspace. */
   focused: boolean
+  /** Custom build (chat-kept-while-shown): shown in a pane of the open workspace — the active tab of
+   *  any of its groups — whether or not Orca's window has focus. */
+  shown?: boolean
 }
 
 /** The native-chat tabs open in the workspace session, and which one is on screen. */
@@ -49,7 +52,10 @@ export function hqChatTabs(store: Pick<Store, 'getWorkspaceSession'>): HqChatTab
         sessionId,
         worktreeId,
         lastFocusedAt: tab.lastFocusedAt ?? null,
-        focused: session.activeWorktreeId === worktreeId && activeGroup?.activeTabId === tab.id
+        focused: session.activeWorktreeId === worktreeId && activeGroup?.activeTabId === tab.id,
+        shown:
+          session.activeWorktreeId === worktreeId &&
+          groups.some((group) => group.activeTabId === tab.id)
       })
     }
   }
@@ -84,6 +90,8 @@ export type HqLiveInputs = {
   placeOfWorktree: (worktreeId: string) => { project: string | null; workspace: string }
   /** Orca's window has focus; a shown tab in a window behind another app is not in front of him. */
   windowFocused: boolean
+  /** Custom build (chat-kept-while-shown): chats the right sidebar's Chat panel shows now. */
+  sidebarChats?: ReadonlySet<string>
   now: number
 }
 
@@ -122,6 +130,9 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       contextPct: inputs.contextPct.get(sessionId) ?? session?.contextPct ?? null,
       ownerAt: tab ? (tab.focused ? inputs.now : tab.lastFocusedAt) : null,
       onScreen: tab?.focused === true && inputs.windowFocused,
+      ...(tab && (tab.shown === true || inputs.sidebarChats?.has(sessionId) === true)
+        ? { shown: true }
+        : {}),
       tabOpen: tab !== null,
       role: inputs.role?.(sessionId) ?? null,
       ...(successor && successor !== sessionId ? { handedOffTo: successor } : {})

@@ -1,6 +1,6 @@
 // Custom build (code-chat): the Code mode's «Chat» tab in the right sidebar — a live agent chat of
 // the open workspace beside its editor, picked from the workspace's chats.
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { AgentStateDot } from '@/components/agent/status/AgentStateDot'
 import {
   Select,
@@ -17,6 +17,21 @@ import { HqChatBody } from '../hq/HqChatPane'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import { useHqChatList } from '../hq/use-hq-chat-list'
 import { chooseCodeChat, chosenCodeChat, useCodeChatChoices } from './code-chat-panel-state'
+
+/** Custom build (chat-kept-while-shown, owner 05.12): tells the main process which chat this sidebar shows,
+ *  so HQ's cleanup leaves it open while it is in sight; null when the panel shows none. */
+export function useReportSidebarChat(tabId: string | null): void {
+  useEffect(() => {
+    const report = window.api?.hqProjects?.sidebarChats
+    if (!report) {
+      return
+    }
+    void report(tabId ? [tabId] : []).catch(() => {})
+    return () => {
+      void report([]).catch(() => {})
+    }
+  }, [tabId])
+}
 
 function Notice({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -64,6 +79,8 @@ export default function CodeChatPanel(): React.JSX.Element {
         (group) => group.activeTabId === item.tab.id
       )
   )
+  const inSight = useAppStore((state) => state.rightSidebarOpen && state.activeView === 'terminal')
+  useReportSidebarChat(inSight && !inEditor && item?.kind === 'chat' ? item.tab.id : null)
   if (!worktreeId || !item) {
     return (
       <Notice>{translate('auto.codeChat.empty', 'No agent chats in this workspace yet.')}</Notice>

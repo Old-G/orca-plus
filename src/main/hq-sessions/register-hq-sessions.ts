@@ -34,6 +34,7 @@ import {
   hqChatTabs,
   type HqAgentSighting
 } from './hq-session-live'
+import { createHqSidebarChats } from './hq-sidebar-chats'
 
 const SWEEP_MS = 2 * 60_000
 const SENDER = 'hq-sessions'
@@ -102,6 +103,21 @@ export function registerHqSessions(
   // Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes, by their own switch.
   const cleanupMode = () =>
     store.getSettings().hqDispatcherCleanup ?? HQ_DISPATCHER_CLEANUP_DEFAULT_MODE
+  const sidebarChats = createHqSidebarChats()
+  const sidebarReporters = new Set<number>()
+  // Custom build (chat-kept-while-shown): each window says which chat its right sidebar shows.
+  ipcMain.handle('hqProjects:sidebarChats', (event, tabIds: unknown): void => {
+    const sender = event.sender
+    const windowId = sender.id
+    if (!sidebarReporters.has(windowId)) {
+      sidebarReporters.add(windowId)
+      sender.once('destroyed', () => {
+        sidebarReporters.delete(windowId)
+        sidebarChats.forget(windowId)
+      })
+    }
+    sidebarChats.report(windowId, tabIds)
+  })
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,
     enabled: () => store.getSettings().hqPlusJournalEnabled !== false,
@@ -147,6 +163,7 @@ export function registerHqSessions(
         sessions,
         agents: await agents(),
         tabs: hqChatTabs(store),
+        sidebarChats: sidebarChats.shown(),
         asking,
         contextPct,
         name: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
