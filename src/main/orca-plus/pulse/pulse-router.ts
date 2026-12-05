@@ -39,6 +39,7 @@ import {
 } from './pulse-router-outcomes'
 import type { PulseCore } from './pulse-core'
 import { routerSendsApi } from './pulse-router-sends'
+import { routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { isClosed, placeOf } from './pulse-router-succession'
 import { routerPersonTopics } from './pulse-router-topics'
 
@@ -344,6 +345,8 @@ export function pulseRouter(core: () => PulseCore) {
     autoSettled: (key: string): boolean => routerAutoSettled(core(), key),
     // Router not-mine loop (02.12): the router's own sends and refusals, by message.
     ...routerSendsApi(core),
+    // Fix 05.12: each 👾 on an answer — settled by a pass, or routed (the answer went before it).
+    ...routerAnswerMarksApi(core),
     stats: (since: number) => routerStats(core(), since),
     // R5a: the feed lines and thanks of router feedback.
     closedCards: (since: number) => routerClosedCards(core(), since),
