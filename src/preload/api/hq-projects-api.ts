@@ -80,6 +80,9 @@ export type HqProjectsApi = {
   /** Custom build (hq-plus-sessions): whether chat cleanup may close a chat — its last turn is in
    *  the HQ+ journal — noting the close; absent where the host keeps no journal. */
   mayCloseChat?: (ref: { sessionId: string }) => Promise<{ ok: true } | { ok: false; why: string }>
+  /** Custom build (chat-kept-while-shown): the chat tabs this window shows now (panes and the right
+   *  sidebar's Chat panel), so cleanup keeps them open; absent where the host runs no cleanup. */
+  shownChats?: (tabIds: string[]) => Promise<void>
   /** Custom build (hq-mobile): Do / Just reply a paired phone asked this window to run. */
   onRunRequest?: (
     listener: (request: { id: string; action: 'do' | 'answer' }) => void
