@@ -11,6 +11,7 @@ import {
 import {
   HQ_SESSION_HANDOFF_AUTO_GRACE_MS,
   HQ_SESSION_HANDOFF_GRACE_MS,
+  hqChatInSight,
   type HqSessionsResult,
   type HqSweepAction
 } from '../../shared/hq-sessions'
@@ -295,7 +296,7 @@ async function carryOutHqCleanup(
     !now ||
     now.state !== 'done' ||
     now.midTurn ||
-    now.onScreen ||
+    hqChatInSight(now) ||
     (action.reason === 'owner' && now.role !== null) ||
     hqOwnerIn(now, deps.now()) ||
     tooFresh
