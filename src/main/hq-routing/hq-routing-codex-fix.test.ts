@@ -112,7 +112,7 @@ describe('the fixing chat level', () => {
   })
 
   // Codex 05.12, round 9: an unquoted `*-check` is not YAML; the owner sees why fixing chats only ask.
-  it('asks first and says the file is the reason when autonomy.yaml is not valid YAML', () => {
+  it('asks first and says the file is the reason when autonomy.yaml does not match its format', () => {
     const { actions } = planHqReportFix({
       now: Date.parse('2026-12-05T20:00:00'),
       findings: [finding('e-1', 'acme-api')],

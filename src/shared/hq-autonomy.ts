@@ -1,6 +1,6 @@
 // Custom build (hq-autonomy): how far an agent may go in a project without the owner — HQ's
 // autonomy.yaml, which the owner edits by hand. Production is never touched without a «да».
-import { isMap, isScalar, parseDocument } from 'yaml'
+import { isMap, isScalar, parseDocument, visit } from 'yaml'
 
 export const HQ_AUTONOMY_LEVELS = [0, 1, 2, 3] as const
 
@@ -17,7 +17,7 @@ export type HqAutonomyConfig = {
   projects: Record<string, HqAutonomyLevel>
   /**
    * Custom build (hq-codex-fix-ship-all, owner 05.12): what a Codex fixing chat may do, read by a strict YAML
-   * reader — `codex_fix: N` for projects not listed. Null when the file is not valid YAML of this shape; a
+   * reader — `codex_fix: N` for projects not listed. Null when the file is not YAML of this shape; a
    * fixing chat then gets level 0 (Codex 05.12, rounds 2–8: a file one reader takes one way and another
    * reader another way must never grant a fixing chat more than the owner wrote). No file at all reads as
    * an empty one.
@@ -87,6 +87,18 @@ function keyAsWritten(key: unknown): string | null {
 /** Codex 05.12, round 9: `"billing ": 0` matches no project, so a pause written that way is refused. */
 const HQ_PROJECT_SLUG = /^[A-Za-z0-9][\w.-]*$/
 
+/** Codex 05.12, round 10: `*-check` unquoted is an alias YAML leaves unresolved without an error. */
+function hasAlias(doc: ReturnType<typeof parseDocument>): boolean {
+  let found = false
+  visit(doc, {
+    Alias: () => {
+      found = true
+      return visit.BREAK
+    }
+  })
+  return found
+}
+
 /** Codex 05.12, round 8: `project:` for `projects:` must not drop every project's own line unnoticed. */
 const HQ_AUTONOMY_KEYS = new Set(['default', 'codex_fix', 'projects', 'remote_no_approve'])
 
@@ -96,7 +108,7 @@ const HQ_AUTONOMY_KEYS = new Set(['default', 'codex_fix', 'projects', 'remote_no
  */
 function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
   const doc = text === null ? null : parseDocument(text)
-  if (doc && doc.errors.length > 0) {
+  if (doc && (doc.errors.length > 0 || hasAlias(doc))) {
     return null
   }
   if (!doc || doc.contents === null) {
@@ -162,12 +174,12 @@ export function hqAutonomyFor(config: HqAutonomyConfig, slug: string): HqAutonom
  * being listed; an unlisted project takes `codex_fix`, else the default. A file the strict reader refuses
  * gives a fixing chat level 0: it asks before it opens.
  */
-/** Codex 05.12, round 9: fixing chats at 0 because the file is not valid YAML, not because the owner said 0. */
+/** Codex 05.12, round 9: fixing chats at 0 because the file does not match its format, not because the owner said 0. */
 export function hqCodexFixRefused(config: HqAutonomyConfig): boolean {
   return config.codexFix === null
 }
 
-/** A level-0 suggestion's note when autonomy.yaml is not valid YAML (hqCodexFixRefused). */
+/** A level-0 suggestion's note when autonomy.yaml does not match its format (hqCodexFixRefused). */
 export const HQ_AUTONOMY_REFUSED_NOTE = 'autonomy.yaml refused'
 
 /** The fixing level and, for a level-0 suggestion, why it is 0. */
@@ -224,7 +236,7 @@ function readList(value: string): string[] {
 /**
  * The `remote_no_approve:` block: `hosts`, `containers`, `rm_paths` and `container_rm_paths` as
  * comma-separated lists and `mktemp: yes`. Unknown keys are ignored. The file must stay valid YAML for
- * fixing chats (hqCodexFixRefused): a list starting with `*` goes in quotes, `"*-check, *-shadow"`.
+ * fixing chats (hqCodexFixRefused): items starting with `*` go quoted in brackets, `["*-check", "*-shadow"]`.
  */
 export function parseHqRemoteNoApprove(text: string | null): HqRemoteNoApprove {
   const config: HqRemoteNoApprove = {

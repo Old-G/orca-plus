@@ -157,7 +157,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         actionRow(
           action,
           action.note === HQ_AUTONOMY_REFUSED_NOTE
-            ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml is not valid YAML, so fixing chats only ask — fix the file or open a fixing chat?`
+            ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml does not match its format, so fixing chats only ask — fix the file or open a fixing chat?`
             : `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
           'owner:decide',
           `routing:codex-suggest:${action.project}:${hqLocalDay(now)}`
