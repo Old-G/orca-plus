@@ -3,7 +3,13 @@
 // (`orca hq where`) and new rooms (`orca hq workspace add`). A chat reads and ticks only its own room.
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { HQ_AUTONOMY_FILE, hqAutonomyFor, parseHqAutonomy } from '../../shared/hq-autonomy'
+import {
+  HQ_AUTONOMY_FILE,
+  hqAutonomyFor,
+  hqCodexFixLevelFor,
+  hqCodexFixRefused,
+  parseHqAutonomy
+} from '../../shared/hq-autonomy'
 import {
   HQ_CONTEXT_KIND,
   HQ_PLANS_DIR,
@@ -156,6 +162,7 @@ export function createHqContextService(deps: HqContextDeps): HqContextService {
     if (pageText === null && planFile === null) {
       throw new Error(`HQ has neither projects/${project}.md nor a plan for ${project}.`)
     }
+    const autonomy = parseHqAutonomy(autonomyText)
     const fields = readHqProjectPageFields(pageText ?? '')
     const heading = /^# (.+)$/m.exec(pageText ?? '')?.[1]?.trim() ?? null
     const synced = Date.parse(fields.get('synced_at') ?? '')
@@ -185,7 +192,9 @@ export function createHqContextService(deps: HqContextDeps): HqContextService {
       title: heading?.startsWith(`${project} — `) ? heading.slice(project.length + 3) : heading,
       status: fields.get('status') ?? null,
       roomName,
-      autonomy: hqAutonomyFor(parseHqAutonomy(autonomyText), project),
+      autonomy: hqAutonomyFor(autonomy, project),
+      codexFix: hqCodexFixLevelFor(autonomy, project),
+      codexFixRefused: hqCodexFixRefused(autonomy),
       page:
         pageText === null
           ? null

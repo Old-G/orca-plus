@@ -1,7 +1,6 @@
 // Custom build (hq-plus-routing): which Codex findings get a fixing chat now — the evening's open
 // P0/P1 rows nobody took yet, one chat per project and day — and what that chat is told.
-import type { HqAutonomyConfig } from '../../shared/hq-autonomy'
-import { hqAutonomyFor } from '../../shared/hq-autonomy'
+import { type HqAutonomyConfig, hqCodexFixFor } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqThreadAddress } from '../../shared/hq-journal'
 import type { HqRouteAction, HqRouteHandled, HqRouting } from '../../shared/hq-routing'
@@ -116,7 +115,7 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
     project,
     workspace,
     findings: ids,
-    level: hqAutonomyFor(input.autonomy, project),
+    level: hqCodexFixFor(input.autonomy, project).level,
     address: null,
     sessionId: null,
     note: `back after ${HQ_CODEX_FIX_MAX_ROUNDS} fixes — rethink the approach`
@@ -127,11 +126,11 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
   // Why: an unread limit must not hold the evening forever; it lets one fixing chat through, no more.
   let unreadAllowance = input.freePercent === null && input.today.size === 0 ? 1 : 0
   const fixActions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
-    const level = hqAutonomyFor(input.autonomy, project)
+    const { level, note } = hqCodexFixFor(input.autonomy, project)
     const today = input.today.get(project)
     const base = { project, workspace, findings: ids, level }
     if (level === 0) {
-      return { ...base, kind: 'suggest', address: null, sessionId: null, note: 'autonomy 0' }
+      return { ...base, kind: 'suggest', address: null, sessionId: null, note }
     }
     if (today) {
       return { ...base, kind: 'continue', ...today, note: null }
@@ -204,11 +203,11 @@ export function planHqReportFix(input: {
     byProject.set(finding.project, group)
   }
   const actions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
-    const level = hqAutonomyFor(input.autonomy, project)
+    const { level, note } = hqCodexFixFor(input.autonomy, project)
     const base = { project, workspace, findings: ids, level }
     const today = input.today.get(project)
     if (level === 0) {
-      return { ...base, kind: 'suggest', address: null, sessionId: null, note: 'autonomy 0' }
+      return { ...base, kind: 'suggest', address: null, sessionId: null, note }
     }
     return today
       ? { ...base, kind: 'continue', ...today, note: null }
@@ -244,26 +243,27 @@ const LEVEL_RULES: Readonly<Record<number, string>> = {
 /** Orca+ itself: its ship restarts the owner's app with every chat in it, so a fixing chat leaves it. */
 const ORCA_PLUS_PROJECT = 'orca-custom'
 
-/**
- * Custom build (hq-codex-fix-ships, owner 25.11): at level 3 a green head and a Codex review with no
- * blockers are enough — the chat merges and deploys by itself and says what it saw; deploying from CI
- * on merge, the production database and money still wait for the owner's word.
- */
+/** Custom build (hq-codex-fix-ships 25.11, hq-codex-fix-ship-all 05.12, owner: «всегда выкатывать, сразу на прод и
+ *  закрывать задачи»): at level 3 a green head and Codex with no blockers are enough — the chat merges, deploys (a CI
+ *  deploy on merge is the deploy), closes its task and ends so Orca+ closes it; prod DB, money and red still ask. */
 function shipRules(project: string, address: string): string[] {
   const ask = `\`orca hq report --address ${address} --done "<что готово>" --ask "Влить и выкатить <MR>?" --options "да|нет"\``
   return [
     'Уровень проекта 3: вливаешь и выкатываешь сам, «да» владельца не ждёшь, когда всё зелёное:',
-    '1. Запушь ветку и открой MR/PR по правилам проекта.',
+    '1. Запушь ветку и открой MR/PR по правилам проекта; задачу трекера упоминай без закрывающих слов (Fixes/Closes) — её закрывает шаг 8 после проверки.',
     '2. Дождись пайплайна на голове MR в этом же ходу (until-цикл или Monitor); красный — почини или опиши в отчёте.',
     '3. Ревью второй моделью по скиллу `lh-review-close-mr` (Codex); блокеры — почини и повтори, до 3 кругов.',
     '4. Пайплайн на голове зелёный и у Codex нет блокеров — возьми merge-slot и сделай rebase (ниже).',
     `5. Rebase сдвинул голову — запушь её, дождись зелёного пайплайна (все обязательные проверки) на новой голове и повтори ревью Codex на ней; вливаешь только ту голову, что прошла пайплайн и ревью. Пока ждёшь, продлевай слот \`orca hq merge-slot take ${project}\` каждые 10 минут; перед вливанием — ещё раз. Ответ не «slot renewed» (слот у другого чата или взят заново после перерыва) — слот терялся, вернись к шагу 4 на свежей целевой ветке.`,
-    `6. Перед вливанием и перед выкаткой перечитай уровень: \`orca hq context --project ${project}\` (вторая строка); стал ниже 3 — сам не вливай и не выкатывай, спроси владельца (ниже).`,
+    `6. Перед вливанием и перед выкаткой перечитай уровень: \`orca hq context --project ${project}\` (вторая строка, «фиксер Codex: N»); нет этого поля или N ниже 3 — сам не вливай и не выкатывай, спроси владельца (ниже).`,
     project === ORCA_PLUS_PROJECT
       ? '7. Orca+ не выкатывай: выкатка перезапускает приложение владельца со всеми чатами; влитое уйдёт со следующей выкаткой — так и напиши в отчёте.'
-      : '7. Сразу выкати по правилам проекта: сервис на сервере LH — по скиллу `lh-server-ssh` (до выкатки сверь сервер с origin/main, после — логи и здоровье сервиса).',
-    '8. Первой строкой итога: «Выкачено, проверено <что увидел>» или «Не выкачено: <почему>».',
-    `Не вливай и не выкатывай сам — спроси владельца ${ask} и остановись, если: вливание само выкатывает прод из CI; правка трогает прод-БД (миграции, запись в живые данные) или деньги (оплаты, списания, цены); что-то в пайплайне или ревью красное.`,
+      : '7. Сразу выкати по правилам проекта: сервис на сервере LH — по скиллу `lh-server-ssh` (до выкатки сверь сервер с origin/main, после — логи, здоровье и что сервис отдаёт влитый коммит или более новый с ним, где фикс не откачен: sha/версия). Вливание само катит прод из CI — это и есть выкатка: дождись успешной джобы деплоя на прод — для влитого коммита или более нового, в котором он есть, — и проверь, что сервис отдаёт именно эту ревизию (sha/версия, логи, здоровье) и что фикс в ней есть, не откачен более поздним коммитом.',
+    project === ORCA_PLUS_PROJECT
+      ? '8. Влито — задачу трекера по этим коммитам (номер в коммите, ветке или MR), если фикс закрывает её целиком, закрой в этом же ходу по правилам из CLAUDE.md (не целиком — только комментарий о сделанном): комментарий со ссылкой на MR и строкой «выкатка — со следующей выкаткой Orca+», статус; чужую задачу — только комментарием.'
+      : '8. Выкатка проверена — задачу трекера по этим коммитам (номер в коммите, ветке или MR), если фикс закрывает её целиком, закрой в этом же ходу по правилам из CLAUDE.md (не целиком — только комментарий о сделанном): комментарий со ссылками на MR и выкатку, статус; чужую задачу — только комментарием. Не выкачено — задачу не закрывай, напиши в ней, что мешает.',
+    '9. Первой строкой итога: «Выкачено, проверено <что увидел>» или «Не выкачено: <почему>». Последней строкой — «Чат можно закрывать» (Orca+ закроет чат сама) или «Не закрывай: жду <что>».',
+    `Не вливай и не выкатывай сам — спроси владельца ${ask} и остановись, только если: уровень фиксера ниже 3 (шаг 6); правка или то, что уйдёт на прод вместе с ней, трогает прод-БД (миграции, запись в живые данные) или деньги (оплаты, списания, цены) — когда вливание или твоя выкатка катит прод, прямо перед ним прочитай сами изменения: весь \`git diff <ревизия, которую отдаёт прод>..<коммит, который уйдёт на прод>\`, не только сообщения коммитов, и что сделает сама джоба деплоя (миграции, запись в прод-БД) (не превью; цель сдвинулась после проверки — проверь заново; ревизию прода или этот коммит не установить — спроси; вливание, которое само катит прод, — только если провайдер откажет во вливании, когда голова или цель сдвинулись после проверки (GitLab: fast-forward merge с \`--sha\`; GitHub: обязательная актуальность ветки с целью и \`--match-head-commit\`); такой гарантии нет — спроси; выкатывают ровно проверенный sha, не ветку: деплой, который берёт ветку на момент запуска или иначе не привязан к этому sha, — спроси), а вливание без выкатки (Orca+) — только саму правку; после твоих починок пайплайн или ревью всё ещё красные.`,
     'Сообщения людям — только через Approve.'
   ]
 }
@@ -273,7 +273,8 @@ function levelRules(level: number, project: string, address: string): string[] {
     ? shipRules(project, address)
     : [
         LEVEL_RULES[level] ?? LEVEL_RULES[1] ?? '',
-        'Прод (деплой, живые данные, прод-флоу) и выкатку Orca+ не трогай — только после «да» владельца. Сообщения людям — только через Approve.'
+        'Прод (деплой, живые данные, прод-флоу) и выкатку Orca+ не трогай — только после «да» владельца. Сообщения людям — только через Approve.',
+        'Свою часть сделал — в итоге скажи, кто вливает и выкатывает, и последней строкой «Чат можно закрывать».'
       ]
 }
 
