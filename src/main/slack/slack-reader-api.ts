@@ -246,7 +246,8 @@ export function createSlackIntakeApi(
           })
         // Why 🆕 wins over 👾 on one message: the owner said it is new work.
         const newMark = newEmoji !== null && newEmoji !== '' && markedWith(newEmoji)
-        const marked = newMark || markedWith(HQ_INTAKE_EMOJI)
+        const intakeMark = markedWith(HQ_INTAKE_EMOJI)
+        const marked = newMark || intakeMark
         if (item.type !== 'message' || !channel || !ts || !marked) {
           continue
         }
@@ -270,7 +271,8 @@ export function createSlackIntakeApi(
             asString(message.permalink) ??
             (base ? slackMessageUrl(base, channel, ts, asString(message.thread_ts)) : null),
           at: Math.round(Number(ts) * 1000),
-          ...(newMark ? { newMark: true } : {})
+          ...(newMark ? { newMark: true } : {}),
+          ...(newMark && intakeMark ? { intakeMark: true } : {})
         })
       }
       return { drafts, complete: !cursor }
