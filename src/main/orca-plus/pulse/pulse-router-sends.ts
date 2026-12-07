@@ -3,6 +3,7 @@
 // lives in its bell item, which stops changing once the owner handles it; the router read that frozen card
 // every half minute and sent one message to the same chat 34 times (01.12). This table is what the router
 // trusts instead: a chat that got a message never gets it again, and a message goes to at most a few chats.
+import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 
 /** Part of ROUTER_TABLES (created on every open, no version bump). */
@@ -31,6 +32,14 @@ export function recordRouterSend(core: PulseCore, key: string, chat: string, at:
   core.db
     .prepare('INSERT OR IGNORE INTO router_sends (key, chat, at) VALUES (?, ?, ?)')
     .run(key, chat, at)
+  // Router v4 T2: dedupe keeps one send per message and chat, as the table does.
+  appendChatEvent(core, {
+    kind: 'router_send',
+    at,
+    sessionId: chat,
+    ref: key,
+    dedupe: `router_send:${key}:${chat}`
+  })
 }
 
 /** The chat's «не моё» for this message; the first one stays. */
@@ -41,13 +50,24 @@ export function recordRouterRefusal(
   at: number,
   reason: string
 ): void {
-  core.db
+  const refused = core.db
     .prepare(
       'INSERT INTO router_sends (key, chat, at, refused_at, reason) VALUES (?, ?, ?, ?, ?) ' +
         'ON CONFLICT (key, chat) DO UPDATE SET refused_at = excluded.refused_at, reason = excluded.reason ' +
         'WHERE router_sends.refused_at IS NULL'
     )
     .run(key, chat, at, at, reason)
+  if (refused.changes === 0) {
+    return
+  }
+  appendChatEvent(core, {
+    kind: 'router_refusal',
+    at,
+    sessionId: chat,
+    ref: key,
+    detail: { reason },
+    dedupe: `router_refusal:${key}:${chat}:${at}`
+  })
 }
 
 /** Every send of this message, oldest first. */

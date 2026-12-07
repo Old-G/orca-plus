@@ -3,6 +3,7 @@
 // thread address (a handoff keeps it), else by session id. Its own table, outside the schema steps:
 // no version bump, so the build before this one still opens the file.
 import { HQ_REASSIGN_NO_LEAD, type HqChatLink } from '../../../shared/hq-chat-links'
+import { leadMoveChatEvents } from './pulse-chat-events-writers'
 import type { PulseCore } from './pulse-core'
 
 export const CHAT_LEAD_MOVES_TABLE = `
@@ -97,15 +98,25 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
     const returns = core.db
       .prepare(
-        'SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR session_id = ? OR chat IN ' +
-          '(SELECT session_id FROM sessions WHERE address = ?)) AND (from_lead IN ' +
-          toNames.replaceAll('{col}', 'from_lead') +
-          ') LIMIT 1'
+        `SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR session_id = ? OR chat IN ` +
+          `(SELECT session_id FROM sessions WHERE address = ?)) AND (from_lead IN ` +
+          `${toNames.replaceAll('{col}', 'from_lead')}) LIMIT 1`
       )
-      .get(chat, input.sessionId, input.sessionId, chat, toLead, input.toSessionId, toLead, input.toSessionId)
+      .get(
+        chat,
+        input.sessionId,
+        input.sessionId,
+        chat,
+        toLead,
+        input.toSessionId,
+        toLead,
+        input.toSessionId
+      )
     if (returns || input.whole) {
       core.db
-        .prepare('DELETE FROM lead_handovers WHERE from_lead IN ' + toNames.replaceAll('{col}', 'from_lead'))
+        .prepare(
+          `DELETE FROM lead_handovers WHERE from_lead IN ${toNames.replaceAll('{col}', 'from_lead')}`
+        )
         .run(toLead, input.toSessionId, toLead, input.toSessionId)
     }
     if (input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD) {
@@ -122,7 +133,9 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       // put it back under that Lead. Its rows stay, pointing at no Lead: they still say which Leads it
       // had, so a Lead that takes it back is seen returning to its own chat (Codex 02.12).
       core.db
-        .prepare("UPDATE chat_lead_moves SET to_lead = ?, to_session_id = '', at = ? WHERE chat = ?")
+        .prepare(
+          "UPDATE chat_lead_moves SET to_lead = ?, to_session_id = '', at = ? WHERE chat = ?"
+        )
         .run(HQ_REASSIGN_NO_LEAD, input.at, chat)
       insert.run(chat, HQ_REASSIGN_NO_LEAD, HQ_REASSIGN_NO_LEAD, input.sessionId, '', input.at)
       return
@@ -142,6 +155,9 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
       .run(chat, toLead)
     insert.run(chat, fromLead, toLead, input.sessionId, input.toSessionId, input.at)
   })
+  const handover =
+    !!input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD
+  leadMoveChatEvents(core, { ...input, handover })
 }
 
 /** The chats of `chat`'s thread: `sessionId` and, by the thread address (`chat`, else the one

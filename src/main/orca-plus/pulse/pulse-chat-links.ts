@@ -16,6 +16,7 @@ import {
   withLeadMoves,
   type HqLeadMoveInput
 } from './pulse-chat-lead-moves'
+import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 import {
   setTaskLock,
@@ -81,6 +82,15 @@ export function linkChat(
         'ON CONFLICT(session_id) DO NOTHING'
     )
     .run(sessionId, parentSessionId, input.via, input.at)
+  if (result.changes > 0) {
+    appendChatEvent(core, {
+      kind: input.via === 'send' ? 'relay' : 'launch',
+      at: input.at,
+      sessionId,
+      otherSessionId: parentSessionId,
+      dedupe: `link:${sessionId}`
+    })
+  }
   return result.changes > 0
 }
 
