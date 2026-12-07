@@ -56,9 +56,18 @@ export async function carryOutHqCleanup(
         () => undefined
       )
     : undefined
+  // Why (Codex 07.12): a plan may name the chat as its Lead since the sweep read the plans. Read before the
+  // live state, so a turn that starts meanwhile is seen there.
+  const plans = await deps.planLeads().catch(() => null)
   // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
+  if (now && !hqHandedToLive(now, fresh) && (!plans || hqLeadsAPlan(plans, now))) {
+    deps.log(
+      `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
+    )
+    return
+  }
   let latest: { text: string; at: number } | null | undefined
   if (action.reason === 'owner') {
     latest = words
@@ -100,16 +109,6 @@ export async function carryOutHqCleanup(
   if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
     deps.log(`sweep: ${label} stays open: it waits for the owner`)
     return
-  }
-  // Why (Codex 07.12): a plan may name the chat as its Lead since the sweep read the plans.
-  if (!hqHandedToLive(now, fresh)) {
-    const plans = await deps.planLeads().catch(() => null)
-    if (!plans || hqLeadsAPlan(plans, now)) {
-      deps.log(
-        `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
-      )
-      return
-    }
   }
   // Why (Codex 07.12): the owner may have switched the cleanup to report / off while this sweep ran.
   if (deps.cleanupMode && deps.cleanupMode() !== 'on') {

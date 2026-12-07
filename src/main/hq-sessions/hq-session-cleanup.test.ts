@@ -162,6 +162,7 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(hqKeepsOpen('Готово.\nДальше: a / b?\nЧат можно закрывать')).toBe(true)
     expect(hqKeepsOpen('Готово.\nВыкатить сейчас?')).toBe(true)
     expect(hqKeepsOpen('Готово.\nВыкатить сейчас?**')).toBe(true)
+    expect(hqKeepsOpen('Выкатить сейчас? Могу сегодня.\nЧат можно закрывать')).toBe(true)
     expect(hqKeepsOpen('Вариант а / б, беру а.')).toBe(true)
     expect(hqKeepsOpen('Почему падало?\n1\n2\n3\n4\n5\n6\n7\n8\nЧат можно закрывать')).toBe(false)
     expect(hqKeepsOpen('A/B-тест и https://x.example/?q=1 готовы.\nЧат можно закрывать')).toBe(

@@ -35,7 +35,8 @@ const CAN_CLOSE_LINE = /^[^\p{L}]*Чат можно закрывать[^\p{L}]*$
 const KEEP_OPEN = /не закрывай/iu
 /** Why: a question to the owner sits at the end of a reply, before its closing lines. */
 const LAST_WORDS_LINES = 8
-const ENDS_ASKING = /\?[\s*_`)»"'.]*$/u
+// Why (Codex 07.12): «Выкатить сейчас? Могу сегодня.» asks too — a «?» ending a sentence, not a URL's «?q=».
+const ENDS_ASKING = /\?[*_`)»"'.]*(?:\s|$)/u
 // Why: the owner's choices are written «… : a / b?», «а / б / в» — one letter, spaced slashes.
 const FENCE = /^(`{3,}|~{3,})/u
 const OFFERS_CHOICE = /(?<![\p{L}\p{N}])\p{L}\s+\/\s+\p{L}(?![\p{L}\p{N}])/u
@@ -107,10 +108,17 @@ export function hqLeadsAPlan(refs: readonly HqPlanLeadRef[], session: HqLiveSess
   return refs.some((ref) => ref.current.some((word) => tokens.has(word)))
 }
 
-/** A plan's Lead line keeps the chat only as «(was: …)»: it handed its plan to the Lead it launched. */
-function passedPlanOn(refs: readonly HqPlanLeadRef[], session: HqLiveSession): boolean {
-  const tokens = tokensOf(session)
-  return refs.some((ref) => ref.was.some((word) => tokens.has(word)))
+/** One plan's Lead line names `lead` now and `from` as «(was: …)»: `from` handed that plan to `lead`. */
+function passedPlanTo(
+  refs: readonly HqPlanLeadRef[],
+  from: HqLiveSession,
+  lead: HqLiveSession
+): boolean {
+  const was = tokensOf(from)
+  const now = tokensOf(lead)
+  return refs.some(
+    (ref) => ref.was.some((word) => was.has(word)) && ref.current.some((word) => now.has(word))
+  )
 }
 
 export type HqChatLaunchRef = { by: string; at: number }
@@ -318,7 +326,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
         child.role === 'lead' &&
         parent &&
         input.planLeads &&
-        passedPlanOn(input.planLeads, parent)
+        passedPlanTo(input.planLeads, parent, child)
       ) &&
       parent?.handedOffTo !== child.sessionId &&
       (!child.address || child.address !== parent?.address)

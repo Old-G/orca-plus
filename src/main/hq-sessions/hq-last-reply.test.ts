@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const page = vi.hoisted(() => ({ items: [] as unknown[] | null, hasOlder: false }))
+const page = vi.hoisted(() => ({
+  items: [] as unknown[] | null,
+  hasOlder: false,
+  deep: null as unknown[] | null
+}))
 vi.mock('../runtime/orchestration/workers/archives/structured-worker-journal-page', () => ({
-  readStructuredJournalPage: async () =>
-    page.items ? { items: page.items, hasOlder: page.hasOlder } : null
+  readStructuredJournalPage: async (_sessionId: string, limit: number) =>
+    limit > 200 && page.deep
+      ? { items: page.deep, hasOlder: false }
+      : page.items
+        ? { items: page.items, hasOlder: page.hasOlder }
+        : null
 }))
 
 import { readHqLastReply } from './hq-last-reply'
@@ -20,6 +28,7 @@ describe('readHqLastReply (T1)', () => {
   beforeEach(() => {
     page.items = null
     page.hasOlder = false
+    page.deep = null
   })
 
   it('returns the whole last assistant text, long lines kept', async () => {
@@ -35,10 +44,17 @@ describe('readHqLastReply (T1)', () => {
     await expect(readHqLastReply('s')).rejects.toThrow()
   })
 
-  it("throws when the tail ends before the turn's prompt, so an earlier part cannot be checked", async () => {
+  it("throws when even the deeper tail ends before the turn's prompt, so an earlier part cannot be checked", async () => {
     page.items = [say(5, 'assistant', 'Чат можно закрывать')]
     page.hasOlder = true
     await expect(readHqLastReply('s')).rejects.toThrow(/longer than the journal tail/)
+  })
+
+  it('reads deeper when a long turn fills the first tail before its prompt (07.12)', async () => {
+    page.items = [say(5, 'assistant', 'Готово.')]
+    page.hasOlder = true
+    page.deep = [say(1, 'user', 'go'), say(5, 'assistant', 'Готово.')]
+    expect(await readHqLastReply('s')).toEqual({ text: 'Готово.', at: 5000 })
   })
 
   it('joins the parts of one reply, so a keep-open line in an earlier part is seen', async () => {
