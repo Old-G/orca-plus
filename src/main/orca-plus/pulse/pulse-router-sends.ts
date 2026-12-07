@@ -3,6 +3,7 @@
 // lives in its bell item, which stops changing once the owner handles it; the router read that frozen card
 // every half minute and sent one message to the same chat 34 times (01.12). This table is what the router
 // trusts instead: a chat that got a message never gets it again, and a message goes to at most a few chats.
+import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 
 /** Part of ROUTER_TABLES (created on every open, no version bump). */
@@ -31,6 +32,19 @@ export function recordRouterSend(core: PulseCore, key: string, chat: string, at:
   core.db
     .prepare('INSERT OR IGNORE INTO router_sends (key, chat, at) VALUES (?, ?, ?)')
     .run(key, chat, at)
+  appendRouterSendEvent(core, key, chat, at)
+}
+
+/** Router v4 T2: the send in the chat event log; dedupe keeps one per message and chat, as the table does.
+ *  A full-auto send writes only this (Codex r2) — its card's close and «не моё» read router_sends as before. */
+function appendRouterSendEvent(core: PulseCore, key: string, chat: string, at: number): void {
+  appendChatEvent(core, {
+    kind: 'router_send',
+    at,
+    sessionId: chat,
+    ref: key,
+    dedupe: `router_send:${key}:${chat}`
+  })
 }
 
 /** The chat's «не моё» for this message; the first one stays. */
@@ -41,13 +55,24 @@ export function recordRouterRefusal(
   at: number,
   reason: string
 ): void {
-  core.db
+  const refused = core.db
     .prepare(
       'INSERT INTO router_sends (key, chat, at, refused_at, reason) VALUES (?, ?, ?, ?, ?) ' +
         'ON CONFLICT (key, chat) DO UPDATE SET refused_at = excluded.refused_at, reason = excluded.reason ' +
         'WHERE router_sends.refused_at IS NULL'
     )
     .run(key, chat, at, at, reason)
+  if (refused.changes === 0) {
+    return
+  }
+  appendChatEvent(core, {
+    kind: 'router_refusal',
+    at,
+    sessionId: chat,
+    ref: key,
+    detail: { reason },
+    dedupe: `router_refusal:${key}:${chat}:${at}`
+  })
 }
 
 /** Every send of this message, oldest first. */
@@ -90,6 +115,8 @@ export function routerSendsApi(core: () => PulseCore) {
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
     recordSend: (key: string, chat: string, at: number): void =>
       recordRouterSend(core(), key, chat, at),
+    noteAutoSend: (key: string, chat: string, at: number): void =>
+      appendRouterSendEvent(core(), key, chat, at),
     recordRefusal: (key: string, chat: string, at: number, reason: string): void =>
       recordRouterRefusal(core(), key, chat, at, reason),
     lastSendTo: (chat: string, at: number): string | null => routerLastSendTo(core(), chat, at),

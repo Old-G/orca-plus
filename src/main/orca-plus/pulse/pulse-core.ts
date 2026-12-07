@@ -6,6 +6,9 @@ import { hardenSqliteDatabaseFiles } from '../../sqlite/harden-database-files'
 import type { PulseEntity } from '../../../shared/pulse-types'
 import { emitPulseChanged } from './pulse-change-events'
 import { migratePulseSchema } from './pulse-schema'
+import { ensureChatEvents } from './pulse-chat-events'
+import { journalChatEvent } from './pulse-chat-events-writers'
+import type { HqJournalEntry } from '../../../shared/hq-journal'
 
 export type PulseClock = {
   now: () => number
@@ -32,6 +35,8 @@ export class PulseCore {
     this.db.pragma('foreign_keys = ON')
     try {
       migratePulseSchema(this.db)
+      // Router v4 T2: the chat event log, a side table outside the version ladder (undo = DROP TABLE).
+      ensureChatEvents(this.db)
     } catch (error) {
       this.db.close()
       throw error
@@ -64,6 +69,10 @@ export class PulseCore {
     this.db
       .prepare('INSERT INTO events (at, kind, entity, entity_id, payload) VALUES (?, ?, ?, ?, ?)')
       .run(this.clock.now(), kind, entity, entityId, JSON.stringify(payload))
+    // Router v4 T2: a confirmed handoff or a close in the journal is also a chat event.
+    if (kind === 'journal.added') {
+      journalChatEvent(this, payload as HqJournalEntry)
+    }
   }
 
   close(): void {
