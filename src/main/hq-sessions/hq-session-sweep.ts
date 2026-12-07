@@ -139,6 +139,7 @@ export async function sweepHqSessions(
         // Why (hq-smart-close): without a reader nothing is held back by last words, as before.
         lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
         planLeads,
+        liveSessionOf: deps.liveSessionOf,
         now
       })
     )

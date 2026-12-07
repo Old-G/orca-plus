@@ -3,11 +3,7 @@
 // findings that chat's thread address — so a finding with an address is taken, one without is not.
 /* eslint-disable max-lines -- Why: one routing service over the Codex fix, the rule and the journal rows; split when it next grows */
 import { join } from 'node:path'
-import {
-  HQ_AUTONOMY_FILE,
-  HQ_AUTONOMY_REFUSED_NOTE,
-  parseHqAutonomy
-} from '../../shared/hq-autonomy'
+import { HQ_AUTONOMY_FILE, parseHqAutonomy, type HqAutonomyConfig } from '../../shared/hq-autonomy'
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_MAX_LIMIT,
@@ -49,6 +45,8 @@ export type HqRoutingDeps = {
   enabled: () => boolean
   hqPath: () => string | null
   readText: (path: string) => Promise<string | null>
+  /** Custom build (Codex 07.12 r2): HQ autonomy.yaml; an unreadable file is refused, only a missing one is absent. */
+  readAutonomy?: (path: string) => Promise<HqAutonomyConfig>
   pulse: Pick<HqJournalPulse, 'list' | 'record' | 'noteSessions'> & {
     /** Custom build (hq-chat-roles): a chat that could not be prepared gives its thread back. */
     releaseAddress: (sessionId: string, address: string, at: number) => boolean
@@ -85,6 +83,8 @@ export type HqRoutingService = {
 }
 
 export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
+  const readAutonomy =
+    deps.readAutonomy ?? (async (path: string) => parseHqAutonomy(await deps.readText(path)))
   const failedAt = new Map<string, number>()
   let running: Promise<HqRouteResult> | null = null
   const lateWork = createLateWork()
@@ -156,11 +156,12 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       deps.pulse.record([
         actionRow(
           action,
-          action.note === HQ_AUTONOMY_REFUSED_NOTE
+          action.refused
             ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml does not match its format, so fixing chats only ask — fix the file or open a fixing chat?`
             : `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
           'owner:decide',
-          `routing:codex-suggest:${action.project}:${hqLocalDay(now)}`
+          // Why apart (Codex 07.12, r2): a day's earlier «autonomy 0» card must not hide the refusal under its title.
+          `routing:${action.refused ? 'codex-refused' : 'codex-suggest'}:${action.project}:${hqLocalDay(now)}`
         )
       ])
       return action
@@ -327,7 +328,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     dryRun: boolean
   ): Promise<HqRouteResult> => {
     const now = deps.now()
-    const autonomy = parseHqAutonomy(await deps.readText(join(hqPath, HQ_AUTONOMY_FILE)))
+    const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     const rows = deps.pulse
       .list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
       .filter((row) => row.refId === report)
@@ -376,7 +377,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     if (routing.findings.length === 0) {
       return { dryRun, actions: [], problems: routing.problems }
     }
-    const autonomy = parseHqAutonomy(await deps.readText(join(hqPath, HQ_AUTONOMY_FILE)))
+    const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     const now = deps.now()
     const open = deps.pulse.list({
       kind: HQ_JOURNAL_KIND.reviewFinding,
