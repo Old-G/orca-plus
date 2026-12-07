@@ -46,7 +46,12 @@ export async function hqCloseCheck(
   return { ok: true, session }
 }
 
-function closeTitle(reason: HqCloseReason, session: HqSession | null, now: number): string {
+function closeTitle(
+  reason: HqCloseReason,
+  session: HqSession | null,
+  now: number,
+  why?: string
+): string {
   if (reason === 'handoff') {
     return `Closed to History: a new chat took ${session?.address ?? 'its work'} over`
   }
@@ -55,6 +60,10 @@ function closeTitle(reason: HqCloseReason, session: HqSession | null, now: numbe
   }
   if (reason === 'owner') {
     return 'Closed to History: its last turn ended «Чат можно закрывать»'
+  }
+  // Custom build (hq-smart-close, 07.12): a DONE row's or a DONE report's close says so, not «quiet 0 min».
+  if (reason === 'done' && why) {
+    return `Closed to History: ${why}`
   }
   if (!session) {
     return 'Closed to History'
@@ -69,7 +78,9 @@ export function hqRecordClose(
   journal: HqSessionJournal,
   sessionId: string,
   reason: HqCloseReason,
-  session: HqSession | null
+  session: HqSession | null,
+  /** Custom build (hq-smart-close): the sweep's own words for its close. */
+  why?: string
 ): void {
   deps.pulse.record([
     journal.row({
@@ -78,7 +89,7 @@ export function hqRecordClose(
       project: session?.project ?? null,
       address: session?.address ?? null,
       sessionId,
-      title: hqJournalTitle(closeTitle(reason, session, deps.now())),
+      title: hqJournalTitle(closeTitle(reason, session, deps.now(), why)),
       needs: 'nobody',
       status: 'done',
       refKind: 'session',
