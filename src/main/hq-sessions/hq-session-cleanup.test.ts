@@ -171,6 +171,9 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(hqKeepsOpen('DONE T3 · 2/3 строк, ок.')).toBe(false)
     expect(hqKeepsOpen('Готово:\n```\nreturn a / b\nok?\n```\nЧат можно закрывать')).toBe(false)
     expect(hqKeepsOpen('````md\n```\n````\nВыкатить?\nЧат можно закрывать')).toBe(true)
+    // Codex 07.12 r2: ``` opening a line can be an inline span; the question after it stays
+    expect(hqKeepsOpen('```npm run ship``` Ship now?\nЧат можно закрывать')).toBe(true)
+    expect(hqKeepsOpen('Готово.\n```ts\nconst ok = a / b\n```\nЧат можно закрывать')).toBe(false)
   })
 
   it('reads the closing line with markdown around it, «Не закрывай» anywhere keeps the chat (T1)', () => {
@@ -184,6 +187,14 @@ describe('decideHqChatCleanup (A5)', () => {
   it('closes a launch never used after 30 min, not a young one or one that worked', () => {
     const sessions = [chat('empty', { lastActivityAt: 0 })]
     expect(ids({ ...base, hasReport: () => false, sessions })).toEqual(['empty:empty'])
+    // Codex 07.12 r2: its reply read and empty closes it; a reply not read keeps it — a quick question
+    // in its first minutes leaves no activity the sweep sees
+    expect(ids({ ...base, hasReport: () => false, sessions, lastSaid: () => null })).toEqual([
+      'empty:empty'
+    ])
+    expect(ids({ ...base, hasReport: () => false, sessions, lastSaid: () => undefined })).toEqual(
+      []
+    )
     expect(
       ids({ ...base, hasReport: () => false, launch: launched(T0 - 10 * MIN), sessions })
     ).toEqual([])
@@ -377,6 +388,31 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(ids({ ...common, planLeads: passed, lastSaid: () => quietWords })).toEqual([
       'lead:quiet'
     ])
+    // Codex 07.12 r2: a Lead line that names only the earlier session of a chain names its successor too
+    const byOldId = [{ file: 'p.md', current: ['claude_oldlead'], was: [], text: '' }]
+    const liveSessionOf = (id: string) => (id === 'claude_oldlead' ? 'lead' : id)
+    const quietLead = {
+      ...base,
+      onRow: new Set<string>(),
+      launch,
+      sessions: closedWorkers,
+      planLeads: byOldId,
+      lastSaid: () => quietWords
+    }
+    expect(ids(quietLead)).toEqual(['lead:quiet'])
+    expect(ids({ ...quietLead, liveSessionOf })).toEqual([])
+    // and a plan handed to the new Lead's earlier session frees the chat that handed it
+    const passedOld = [
+      { file: 'p.md', current: ['claude_newlead0'], was: ['chat/lead-acme-9'], text: '' }
+    ]
+    expect(
+      ids({
+        ...common,
+        planLeads: passedOld,
+        liveSessionOf: (id) => (id === 'claude_newlead0' ? 'newlead' : id),
+        lastSaid: () => quietWords
+      })
+    ).toEqual(['lead:quiet'])
     // the plans unread: nothing closes
     expect(ids({ ...base, planLeads: null, sessions: [chat('quiet')] })).toEqual([])
     // with none of that it closes as before
@@ -479,6 +515,9 @@ describe('the sweep and the send (A5, L3)', () => {
   let launched: string[]
   let delivered: { sessionId: string; prompt: string }[]
   let service: HqSessionsService
+  let launchOf: (sessionId: string) => { by: string; at: number } | null
+  let planGate: Promise<void>
+  let onReply: (() => void) | null
 
   beforeEach(() => {
     db = new PulseDb(':memory:')
@@ -491,6 +530,10 @@ describe('the sweep and the send (A5, L3)', () => {
     lastReplies = null
     launched = []
     delivered = []
+    launchOf = (sessionId) =>
+      sessionId === 'mine' ? null : { by: 'claude_lead', at: T0 - 5 * HOUR }
+    planGate = Promise.resolve()
+    onReply = null
     service = createHqSessions({
       mode: () => 'off',
       enabled: () => true,
@@ -524,7 +567,10 @@ describe('the sweep and the send (A5, L3)', () => {
       },
       offers: () => [],
       startHandoff: async () => ({ ok: true }),
-      planLeads: async () => [],
+      planLeads: async () => {
+        await planGate
+        return []
+      },
       launchedBy: () => null,
       reassignLead: async () => ({ ok: true, moved: 0 }),
       closeChat: async (sessionId) => {
@@ -534,13 +580,15 @@ describe('the sweep and the send (A5, L3)', () => {
       cleanupMode: () => cleanup,
       planRowChats: () => new Set(['row', 'finished']),
       doneRowChats: async () => new Set(['finished']),
-      launchOf: (sessionId) =>
-        sessionId === 'mine' ? null : { by: 'claude_lead', at: T0 - 5 * HOUR },
+      launchOf: (sessionId) => launchOf(sessionId),
       coldChatHandoff: () => coldOn,
       contextTokens: async () => 150_000,
       sync: async () => {},
       now: () => T0,
-      lastReply: async () => (lastReplies ? (lastReplies.shift() ?? null) : reply),
+      lastReply: async () => {
+        onReply?.()
+        return lastReplies ? (lastReplies.shift() ?? null) : reply
+      },
       log: (line) => logged.push(line)
     })
   })
@@ -610,6 +658,59 @@ describe('the sweep and the send (A5, L3)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual([])
     expect(logged.some((line) => line.includes('no longer says it can close'))).toBe(true)
+  })
+
+  // Codex 07.12 r2: the close asks again who the chat coordinates, on the fresh snapshot.
+  it('keeps a chat whose launched chat opened after the sweep queued it', async () => {
+    db.recordJournal([report('boss', T0 - 3 * HOUR)])
+    live = [chat('boss', { role: null, address: 'chat/boss' })]
+    reply = { text: 'DONE · готово.', at: T0 - 3 * HOUR }
+    let reads = 0
+    onReply = () => {
+      reads += 1
+      if (reads === 2) {
+        live = [...live, chat('kid', { address: 'acme-api/kid', state: 'working', midTurn: true })]
+        launchOf = (id) => ({ by: id === 'kid' ? 'boss' : 'claude_lead', at: T0 - 5 * HOUR })
+      }
+    }
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(logged.some((line) => line.includes('coordinates chats it launched'))).toBe(true)
+  })
+
+  // Codex 07.12 r2: a launch that looks unused closes only on a reply read empty, never on a failed read.
+  it('keeps a seemingly unused launch whose reply cannot be read at the close', async () => {
+    live = [chat('empty', { lastActivityAt: 0 })]
+    reply = null
+    let reads = 0
+    onReply = () => {
+      reads += 1
+      if (reads === 2) {
+        throw new Error('the chat journal cannot be read')
+      }
+    }
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(logged.some((line) => line.includes('could not be read'))).toBe(true)
+  })
+
+  // Codex 07.12 r2: `orca hq sessions --cleanup on --run` during a timer sweep that read «report».
+  it('a run under a newly saved cleanup mode waits out the sweep in flight, then runs under it', async () => {
+    db.recordJournal([report('done1', T0 - 3 * HOUR)])
+    live = [chat('done1')]
+    cleanup = 'report'
+    let open = (): void => {}
+    planGate = new Promise((resolve) => {
+      open = resolve
+    })
+    const first = service.sweep({ run: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    cleanup = 'on'
+    const second = service.sweep({ run: true })
+    open()
+    await first
+    await second
+    expect(closed).toEqual(['done1'])
   })
 
   it("closes a DONE row's chat when its turn is over (B1)", async () => {

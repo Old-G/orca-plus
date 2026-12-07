@@ -58,7 +58,9 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
     complete:
       waiting.length === 0 &&
       failed.length === 0 &&
-      !suggested.some((action) => action.note === HQ_AUTONOMY_REFUSED_NOTE),
+      // Why `refused` (r2): a busy project's note replaces the refusal's.
+      // and an older host sends no `refused`, only the note (paired clients).
+      !suggested.some((action) => action.refused ?? action.note === HQ_AUTONOMY_REFUSED_NOTE),
     text: text.charAt(0).toUpperCase() + text.slice(1)
   }
 }

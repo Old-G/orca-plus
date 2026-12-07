@@ -52,6 +52,12 @@ function findCodeFences(markdown: string): [number, number][] {
   return fences
 }
 
+/** Custom build (hq-smart-close, Codex 07.12 r2): the [start, end) offsets of the text's fenced code blocks —
+ *  a ``` that opens an inline span is none. */
+export function markdownCodeFenceRanges(markdown: string): [number, number][] {
+  return /`{3}|~{3}/.test(markdown) ? findCodeFences(markdown) : []
+}
+
 /** Escape excessive unclosed openers so the parser cannot rescan the same prose quadratically. */
 export function guardMarkdownHtmlComments(
   markdown: string,

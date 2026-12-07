@@ -27,6 +27,7 @@ import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import { hqLadderReport, provideHqLadderReport } from './hq-ladder-report'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { hqWakeChat } from '../hq-today/register-hq-reply-forward'
+import { readHqAutonomyConfig } from './hq-autonomy-file'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 
 const EVERY_MS = 5 * 60_000
@@ -74,6 +75,7 @@ export function registerHqRouting(
     enabled: () => store.getSettings().hqPlusJournalEnabled !== false,
     hqPath,
     readText,
+    readAutonomy: (path) => readHqAutonomyConfig(path),
     pulse: {
       list: (query) => runtime.pulseListJournal(query),
       record: (inputs) => runtime.pulseRecordJournal(inputs),
