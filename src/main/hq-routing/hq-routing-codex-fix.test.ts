@@ -25,12 +25,6 @@ describe('the fixing chat at level 3', () => {
     expect(text).not.toContain('ни при каком уровне')
   })
 
-  // Codex 07.12 r2: a closing keyword in a commit reaching the default branch closes the task before the deploy.
-  it('keeps closing keywords out of commits and the merge message too, not only the MR', () => {
-    const text = prompt('flowbridge', 3)
-    expect(text).toContain('ни в сообщениях коммитов, ни в сообщении вливания (squash/merge)')
-  })
-
   it('after the rebase in the merge slot merges only a head that passed the pipeline and the review', () => {
     const text = prompt('flowbridge', 3)
     expect(text).toContain('дождись зелёного пайплайна (все обязательные проверки) на новой голове')

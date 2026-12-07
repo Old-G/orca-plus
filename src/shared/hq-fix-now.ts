@@ -1,5 +1,6 @@
 // Custom build (hq-fix-now-all): the line «Fix now» leaves under a Codex report — which chats it
 // opened, which projects wait, and which findings a chat already had, so it never just says «nothing».
+import { HQ_AUTONOMY_REFUSED_NOTE } from './hq-autonomy'
 import type { HqRouteHandled, HqRouteResult } from './hq-routing'
 
 /** The bell's done action of a report «Fix now» took; the rest of it is the result line. */
@@ -58,7 +59,8 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
       waiting.length === 0 &&
       failed.length === 0 &&
       // Why `refused` (r2): a busy project's note replaces the refusal's.
-      !suggested.some((action) => action.refused === true),
+      // and an older host sends no `refused`, only the note (paired clients).
+      !suggested.some((action) => action.refused ?? action.note === HQ_AUTONOMY_REFUSED_NOTE),
     text: text.charAt(0).toUpperCase() + text.slice(1)
   }
 }

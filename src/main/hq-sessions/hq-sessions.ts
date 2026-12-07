@@ -146,15 +146,17 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
       // Why: the timer and a manual run must not start one handoff twice.
       // Why the mode (Codex 07.12, r2): a sweep that began under another cleanup mode (`orca hq sessions
       // --cleanup on --run` right after a timer sweep in report) is waited out, then one runs under this one.
-      const mode = `${deps.enabled()}:${deps.cleanupMode?.() ?? 'off'}`
+      // Why passed in (r2): the sweep decides under the very mode it was deduplicated by.
+      const cleanup = deps.cleanupMode?.() ?? 'off'
+      const mode = `${deps.enabled()}:${cleanup}`
       if (sweeping && sweepingMode === mode) {
         return sweeping
       }
       const before = sweeping
       const next: Promise<HqSessionsResult> = (
         before
-          ? before.catch(() => undefined).then(() => sweepHqSessions(deps, journal, true))
-          : sweepHqSessions(deps, journal, true)
+          ? before.catch(() => undefined).then(() => sweepHqSessions(deps, journal, true, cleanup))
+          : sweepHqSessions(deps, journal, true, cleanup)
       ).finally(() => {
         if (sweeping === next) {
           sweeping = null

@@ -157,7 +157,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         actionRow(
           action,
           action.refused
-            ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml does not match its format, so fixing chats only ask — fix the file or open a fixing chat?`
+            ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml does not match its format or cannot be read, so fixing chats only ask — fix the file or open a fixing chat?`
             : `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
           'owner:decide',
           // Why apart (Codex 07.12, r2): a day's earlier «autonomy 0» card must not hide the refusal under its title.
