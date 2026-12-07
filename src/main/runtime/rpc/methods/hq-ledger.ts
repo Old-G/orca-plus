@@ -4,6 +4,7 @@ import { hqRouterAutoThresholds } from '../../../../shared/hq-router-auto'
 import { defineMethod } from '../core'
 import {
   HqAccuracyParams,
+  HqRouteExplainParams,
   HqAttributionSkipParams,
   HqAttributionTakeParams,
   HqConversationDoneParams,
@@ -11,6 +12,7 @@ import {
   HqConversationToWorkParams,
   HqConversationUnsentParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
+import { hqRouteExplainKey } from '../../../../shared/hq-route-explain'
 import { hqIntakeBellItem } from '../../../../shared/hq-slack-intake'
 import { hqIntakeOfConversation } from '../../../hq-today/hq-ledger-cards'
 import { HQ_SEND_TO_CHAT_MAX, hqRecordSentToChat } from '../../../hq-today/hq-ledger-sent-to-chat'
@@ -20,6 +22,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.conversationDone',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqConversationDoneParams,
     handler: (params, { runtime, caller }) => {
       // Why: Done is the owner's; only his own window or paired phone gives it, never the CLI or a chat.
@@ -45,6 +48,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.conversationUnsent',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqConversationUnsentParams,
     handler: (params, { runtime, caller }) => {
       // Why owner only: the people's words go on from here into a chat, and only his click sends them.
@@ -60,6 +64,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.conversationToWork',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqConversationToWorkParams,
     handler: (params, { runtime, caller }) => {
       if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
@@ -81,6 +86,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.conversationNotInWork',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqConversationNotInWorkParams,
     handler: (params, { runtime, caller }) => {
       if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
@@ -95,6 +101,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.attributionTake',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqAttributionTakeParams,
     handler: (params, { runtime, caller }) => {
       if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
@@ -108,6 +115,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.attributionSkip',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqAttributionSkipParams,
     handler: (params, { runtime, caller }) => {
       if (caller?.kind !== 'desktop' && caller?.kind !== 'paired-device') {
@@ -121,6 +129,7 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.accuracy',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqAccuracyParams,
     handler: (params, { runtime }) =>
       runtime.pulseAttributionAccuracy(Date.now() - (params.days ?? 14) * 24 * 60 * 60_000)
@@ -130,11 +139,29 @@ export const HQ_LEDGER_METHODS = [
     name: 'hq.routerStats',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqAccuracyParams,
     handler: (params, { runtime }) =>
       runtime.pulseRouterStats(
         params.days ?? 30,
         hqRouterAutoThresholds(runtime.requireStore().getSettings().hqRouterAuto)
       )
+  }),
+  // Router v4 T1: one 👾's chain — each signal as of the mark, the chat it points to, why, the outcome.
+  defineMethod({
+    name: 'hq.routeExplain',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: HqRouteExplainParams,
+    handler: (params, { runtime }) => {
+      const key = hqRouteExplainKey(params.target)
+      if (!key) {
+        throw new Error(
+          `Not a Slack message link or router key: ${params.target} (e.g. slack:C123:1796000000.000100)`
+        )
+      }
+      return runtime.pulseRouterExplain(key)
+    }
   })
 ]
