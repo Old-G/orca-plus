@@ -1,0 +1,114 @@
+// Custom build (router v4 T1, owner 08.12): the router's gold set — every 👾 in router_log with the chat
+// the owner's own outcome says was right, one JSON line per mark, for `router-offline-eval.mjs --replay`.
+//   sent / sent-first / auto / paste → the chat it went to (confirmed)
+//   other (the owner sent it elsewhere) → his chat; a chat opened after the mark → `new` (corrected / corrected-new)
+//   gone (mark removed, the answer went another way) → the chat the thread was sent to, if any (gone-bound)
+//   cancelled / skipped / open → no gold (kept with `gold: null`, never scored)
+// Chats the router sent it to that answered «not mine» go to `not`. Ids only — no message text: the replay
+// reads the text from the database. Reads the live file read-only.
+// Usage: node scripts/router-gold.mjs --out <gold.jsonl> [--db <orca-plus-pulse.db>] [--since <ISO date>]
+import { writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { LIVE_DB, norm } from './router-snapshot.mjs'
+
+const args = process.argv.slice(2)
+const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : null)
+const out = flag('--out')
+if (!out) {
+  throw new Error('usage: router-gold.mjs --out <gold.jsonl> [--db <path>] [--since <ISO date>]')
+}
+const since = flag('--since') ? Date.parse(flag('--since')) : 0
+const db = new DatabaseSync(flag('--db') ?? LIVE_DB, { readOnly: true })
+const one = (sql, ...params) => db.prepare(sql).get(...params)
+const all = (sql, ...params) => db.prepare(sql).all(...params)
+
+const openedAt = (id) =>
+  one(
+    'SELECT opened_at FROM sessions WHERE session_id = ? OR session_id = ? OR session_id = ?',
+    id,
+    `claude_${id.replaceAll('-', '_')}`,
+    `codex_${id.replaceAll('-', '_')}`
+  )?.opened_at ?? null
+// A chat the owner picked that did not exist at the mark: the right answer was «a new chat».
+const goldOf = (chat, at) => {
+  if (!chat || chat === 'new') {
+    return chat
+  }
+  const opened = openedAt(chat)
+  return opened !== null && opened > at ? 'new' : chat
+}
+
+const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
+const lines = []
+const tally = {}
+for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', since)) {
+  const [, channel, ts] = row.key.split(':')
+  const message = one(
+    'SELECT c.key, c.session_id, m.author_id, m.at FROM conversation_messages m JOIN conversations c ' +
+      'ON c.id = m.conversation_id WHERE m.ts = ? AND c.key LIKE ? LIMIT 1',
+    ts,
+    `slack:${channel}:%`
+  )
+  const conv = message?.key ?? null
+  const root = conv ? conv.split(':')[2] : null
+  let gold = null
+  let label = row.outcome ?? 'open'
+  let goldChat = null
+  if (row.how === 'new-mark') {
+    // A 🆕 is the owner's own word, not a route; the replay is of ongoing work.
+    label = 'new-mark'
+  } else if (row.outcome === 'other' && (row.reason ?? '').startsWith('not-mine')) {
+    // The router passed it to a runner-up after a «not mine» — no owner answer yet.
+    label = 'provisional'
+  } else if (row.chosen && (CONFIRMED.has(row.outcome) || row.outcome === 'other')) {
+    goldChat = norm(row.chosen)
+    gold = goldOf(goldChat, row.at)
+    label = row.outcome === 'other' ? (gold === 'new' ? 'corrected-new' : 'corrected') : 'confirmed'
+  } else if (row.outcome === 'gone') {
+    goldChat = norm(row.chosen ?? message?.session_id ?? null)
+    gold = goldOf(goldChat, row.at)
+    label = gold ? 'gone-bound' : 'gone'
+  }
+  const not = all(
+    'SELECT chat FROM router_sends WHERE key = ? AND refused_at IS NOT NULL',
+    row.key
+  ).map((send) => norm(send.chat))
+  tally[label] = (tally[label] ?? 0) + 1
+  lines.push(
+    JSON.stringify({
+      key: row.key,
+      at: row.at,
+      channel,
+      ts,
+      threadTs: root && root !== ts ? root : null,
+      conv,
+      authorId: message?.author_id ?? null,
+      msgAt: message?.at ?? null,
+      venue:
+        channel === 'note' || channel === 'text'
+          ? channel
+          : channel.startsWith('D')
+            ? 'dm'
+            : channel.startsWith('G')
+              ? 'group'
+              : 'channel',
+      logged: {
+        how: row.how,
+        target: norm(row.target),
+        top: JSON.parse(row.top ?? '[]').map(norm),
+        auto: row.auto === 1,
+        autoClass: row.auto_class ?? null,
+        outcome: row.outcome ?? null,
+        reason: row.reason ?? null
+      },
+      gold,
+      goldChat,
+      label,
+      not
+    })
+  )
+}
+writeFileSync(out, `${lines.join('\n')}\n`)
+console.log(`gold ${lines.length} marks → ${out}`)
+console.log(`by label ${JSON.stringify(tally)}`)
+console.log(`scored (gold set) ${lines.filter((line) => JSON.parse(line).gold).length}`)
