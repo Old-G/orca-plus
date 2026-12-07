@@ -79,7 +79,10 @@ FROM router_answer_marks WHERE key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*';
 INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, thread_ts, ref, source, detail, dedupe)
 SELECT created_at, 'mark', ${ch('dedupe_key', 11)}, ${tail('dedupe_key', 11)}, json_extract(ref_id, '$.threadTs'),
   dedupe_key, 'backfill:inbox',
-  json_object('mark', CASE WHEN json_extract(ref_id, '$.newMark') THEN 'new' ELSE 'intake' END),
+  json_object('mark', CASE WHEN json_extract(ref_id, '$.newMark') THEN 'new' ELSE 'intake' END,
+    'author', json_extract(ref_id, '$.author'), 'authorId', json_extract(ref_id, '$.authorSlackId'),
+    'venue', json_extract(ref_id, '$.venue'), 'msgAt', json_extract(ref_id, '$.at'),
+    'text', substr(json_extract(ref_id, '$.text'), 1, 2000)),
   'mark:' || substr(dedupe_key, 11)
 FROM inbox WHERE kind = 'hq-intake' AND dedupe_key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*'
   AND json_valid(ref_id) AND json_extract(ref_id, '$.via') IS NULL AND json_extract(ref_id, '$.pasted') IS NULL;

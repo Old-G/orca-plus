@@ -62,7 +62,13 @@ export function routerAnswerMarksApi(core: () => PulseCore) {
     startAnswerMarks: (at: number): void =>
       recordRouterAnswerMark(core(), STARTED_KEY, 'started', at),
     // Router v4 T2 (Codex r2): every 👾/🆕 the intake poll sees, whatever card it ends in.
-    markSeen: (key: string, at: number, mark: 'intake' | 'new', threadTs: string | null): void =>
-      appendMarkEvent(core(), key, at, { mark }, threadTs)
+    // T1's finding: the message itself (author, text) rides on the event, so a replay needs no other table.
+    markSeen: (
+      key: string,
+      at: number,
+      mark: 'intake' | 'new',
+      threadTs: string | null,
+      message: Record<string, unknown> = {}
+    ): void => appendMarkEvent(core(), key, at, { mark, ...message }, threadTs)
   }
 }
