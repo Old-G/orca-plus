@@ -361,6 +361,11 @@ export class RuntimePulseCommands {
     return this.db().router
   }
 
+  /** Router v4 T2: the append-only chat event log. */
+  pulseChatEvents(): PulseDb['chatEvents'] {
+    return this.db().chatEvents
+  }
+
   /** Custom build (hq-attribution-log): the owner sent a conversation to work from its card. */
   pulseNoteAttributionTake(take: HqAttributionTake): void {
     this.db().attribution.take(take)

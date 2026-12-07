@@ -127,6 +127,8 @@ export type HqSlackIntakeDeps = {
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
   /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
   inWork?: (draft: HqIntakeDraft) => HqIntakeTaken | null
+  /** Router v4 T2: a 👾 or 🆕 the poll saw, for the chat event log (one per message). */
+  markSeen?: (draft: HqIntakeDraft) => void
 }
 
 /** Custom build (hq-router T1c, 26.11): keys the owner handled. A card the bell closed by itself
@@ -359,6 +361,11 @@ export async function pollHqSlackIntake(
     if (deps.now() - draft.at > HQ_INTAKE_WINDOW_MS) {
       note('older than a week')
       continue
+    }
+    // Router v4 T2 (Codex r2): a reaction is in the chat event log whatever card it ends in («Already in
+    // work», folded into a thread's card); one left before the trial is not news.
+    if (mark && !preTrial?.has(key) && !(draft.newMark && newPreTrial?.has(key))) {
+      deps.markSeen?.(draft)
     }
     const kept = cards.get(key) ?? null
     if (kept && !(mark && routesMentionCard(deps, kept, key, handled))) {

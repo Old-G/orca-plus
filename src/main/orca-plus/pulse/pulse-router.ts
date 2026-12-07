@@ -329,8 +329,8 @@ export function pulseRouter(core: () => PulseCore) {
     bindChoice: (input: Parameters<typeof bindChosenThread>[1]): void =>
       bindChosenThread(core(), input),
     logRoute: (entry: RouterLogEntry): void => logRoute(core(), entry),
-    logChoice: (key: string, chosen: string, at: number): void =>
-      logChoice(core(), key, chosen, at),
+    logChoice: (key: string, chosen: string, at: number, by?: 'owner' | 'router'): void =>
+      logChoice(core(), key, chosen, at, by),
     logOutcome: (key: string, input: Parameters<typeof logOutcome>[2]): void =>
       logOutcome(core(), key, input),
     reconcileOutcomes: (now: number): number => reconcileRouterOutcomes(core(), now),
