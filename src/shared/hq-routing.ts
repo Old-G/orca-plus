@@ -65,6 +65,9 @@ export type HqRouteAction = {
   sessionId: string | null
   /** Why it waits, or what went wrong carrying it out. */
   note: string | null
+  /** Custom build (Codex 07.12, r2): a level-0 suggestion because HQ autonomy.yaml was refused, kept apart from
+   *  `note`, which a busy or failed start replaces. */
+  refused?: boolean
 }
 
 /** Custom build (hq-fix-now-all): a finding «Fix now» left alone — a chat already has it. */

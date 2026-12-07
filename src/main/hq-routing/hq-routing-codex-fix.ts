@@ -126,11 +126,11 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
   // Why: an unread limit must not hold the evening forever; it lets one fixing chat through, no more.
   let unreadAllowance = input.freePercent === null && input.today.size === 0 ? 1 : 0
   const fixActions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
-    const { level, note } = hqCodexFixFor(input.autonomy, project)
+    const { level, note, refused } = hqCodexFixFor(input.autonomy, project)
     const today = input.today.get(project)
     const base = { project, workspace, findings: ids, level }
     if (level === 0) {
-      return { ...base, kind: 'suggest', address: null, sessionId: null, note }
+      return { ...base, kind: 'suggest', address: null, sessionId: null, note, refused }
     }
     if (today) {
       return { ...base, kind: 'continue', ...today, note: null }
@@ -203,11 +203,11 @@ export function planHqReportFix(input: {
     byProject.set(finding.project, group)
   }
   const actions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
-    const { level, note } = hqCodexFixFor(input.autonomy, project)
+    const { level, note, refused } = hqCodexFixFor(input.autonomy, project)
     const base = { project, workspace, findings: ids, level }
     const today = input.today.get(project)
     if (level === 0) {
-      return { ...base, kind: 'suggest', address: null, sessionId: null, note }
+      return { ...base, kind: 'suggest', address: null, sessionId: null, note, refused }
     }
     return today
       ? { ...base, kind: 'continue', ...today, note: null }
@@ -250,7 +250,7 @@ function shipRules(project: string, address: string): string[] {
   const ask = `\`orca hq report --address ${address} --done "<что готово>" --ask "Влить и выкатить <MR>?" --options "да|нет"\``
   return [
     'Уровень проекта 3: вливаешь и выкатываешь сам, «да» владельца не ждёшь, когда всё зелёное:',
-    '1. Запушь ветку и открой MR/PR по правилам проекта; задачу трекера упоминай без закрывающих слов (Fixes/Closes) — её закрывает шаг 8 после проверки.',
+    '1. Запушь ветку и открой MR/PR по правилам проекта; задачу трекера упоминай без закрывающих слов (Fixes/Closes) — ни в MR/PR, ни в сообщениях коммитов, ни в сообщении вливания (squash/merge), даже если правила проекта их велят: такое слово закрывает задачу при вливании, до выкатки; её закрывает шаг 8 после проверки.',
     '2. Дождись пайплайна на голове MR в этом же ходу (until-цикл или Monitor); красный — почини или опиши в отчёте.',
     '3. Ревью второй моделью по скиллу `lh-review-close-mr` (Codex); блокеры — почини и повтори, до 3 кругов.',
     '4. Пайплайн на голове зелёный и у Codex нет блокеров — возьми merge-slot и сделай rebase (ниже).',

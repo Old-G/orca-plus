@@ -16,6 +16,7 @@ import {
   type HqLiveSession,
   type HqSweepAction
 } from '../../shared/hq-sessions'
+import { markdownCodeFenceRanges } from '../../shared/markdown/markdown-html-comment-guard'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import { hqReportStatus, type HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
@@ -38,7 +39,6 @@ const LAST_WORDS_LINES = 8
 // Why (Codex 07.12): «Выкатить сейчас? Могу сегодня.» asks too — a «?» ending a sentence, not a URL's «?q=».
 const ENDS_ASKING = /\?[*_`)»"'.]*(?:\s|$)/u
 // Why: the owner's choices are written «… : a / b?», «а / б / в» — one letter, spaced slashes.
-const FENCE = /^(`{3,}|~{3,})/u
 const OFFERS_CHOICE = /(?<![\p{L}\p{N}])\p{L}\s+\/\s+\p{L}(?![\p{L}\p{N}])/u
 
 /** Custom build (hq-smart-close, 07.12): the reply keeps its chat open — «Не закрывай» anywhere, or a question
@@ -48,26 +48,19 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   if (KEEP_OPEN.test(body)) {
     return true
   }
-  // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner; a fence ends only on a
-  // marker of its own kind at least as long.
-  let fence: string | null = null
-  const lines = body
+  // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner. The Markdown parser finds
+  // the fences (Codex 07.12, r2): ```x``` opening a line is an inline span, and the question after it stays.
+  let prose = ''
+  let from = 0
+  for (const [start, end] of markdownCodeFenceRanges(body)) {
+    prose += `${body.slice(from, start)}\n`
+    from = end
+  }
+  prose += body.slice(from)
+  const lines = prose
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => {
-      const marker = FENCE.exec(line)?.[1] ?? null
-      if (fence === null && marker) {
-        fence = marker
-        return false
-      }
-      if (fence !== null) {
-        if (marker && marker[0] === fence[0] && marker.length >= fence.length && line === marker) {
-          fence = null
-        }
-        return false
-      }
-      return line !== ''
-    })
+    .filter((line) => line !== '')
     .slice(-LAST_WORDS_LINES)
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }
@@ -102,23 +95,73 @@ function tokensOf(session: HqLiveSession): Set<string> {
   )
 }
 
-/** Custom build (hq-smart-close, 07.12): the plan's `Lead chat:` line names the chat as its Lead now. */
-export function hqLeadsAPlan(refs: readonly HqPlanLeadRef[], session: HqLiveSession): boolean {
+/** Follows a chat's handoffs to the chat that continues it now (`orca hq lead`'s resolution). */
+export type HqLiveSessionOf = (sessionId: string) => string
+
+/** The Lead line's words for its Lead now, each session also as the chat its handoffs led to. */
+function currentLeadWords(ref: HqPlanLeadRef, liveOf: HqLiveSessionOf | undefined): string[] {
+  return liveOf ? ref.current.flatMap((word) => [word, liveOf(word)]) : [...ref.current]
+}
+
+/** Custom build (hq-smart-close, 07.12): the plan's `Lead chat:` line names the chat as its Lead now.
+ *  Why `liveOf` (Codex 07.12, r2): a line that names only the Lead's earlier session names its successor too. */
+export function hqLeadsAPlan(
+  refs: readonly HqPlanLeadRef[],
+  session: HqLiveSession,
+  liveOf?: HqLiveSessionOf
+): boolean {
   const tokens = tokensOf(session)
-  return refs.some((ref) => ref.current.some((word) => tokens.has(word)))
+  return refs.some((ref) => currentLeadWords(ref, liveOf).some((word) => tokens.has(word)))
 }
 
 /** One plan's Lead line names `lead` now and `from` as «(was: …)»: `from` handed that plan to `lead`. */
 function passedPlanTo(
   refs: readonly HqPlanLeadRef[],
   from: HqLiveSession,
-  lead: HqLiveSession
+  lead: HqLiveSession,
+  liveOf: HqLiveSessionOf | undefined
 ): boolean {
   const was = tokensOf(from)
   const now = tokensOf(lead)
   return refs.some(
-    (ref) => ref.was.some((word) => was.has(word)) && ref.current.some((word) => now.has(word))
+    (ref) =>
+      ref.was.some((word) => was.has(word)) &&
+      currentLeadWords(ref, liveOf).some((word) => now.has(word))
   )
+}
+
+/** Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
+ *  a successor on its own thread and a Lead it handed its plan to («was: <it>» in the plan) are not its team.
+ *  The sweep asks it, and the close asks it again on a fresh snapshot (Codex 07.12, r2). */
+export function hqCoordinators(
+  sessions: readonly HqLiveSession[],
+  launch: (sessionId: string) => HqChatLaunchRef | null,
+  planLeads: readonly HqPlanLeadRef[] | null | undefined,
+  liveOf?: HqLiveSessionOf
+): Set<string> {
+  const byId = new Map(sessions.map((session) => [session.sessionId, session]))
+  const coordinators = new Set<string>()
+  for (const child of sessions) {
+    const by = launch(child.sessionId)?.by
+    const parent = by ? byId.get(by) : undefined
+    if (
+      by &&
+      by !== child.sessionId &&
+      child.tabOpen &&
+      child.state !== 'closed' &&
+      !(
+        child.role === 'lead' &&
+        parent &&
+        planLeads &&
+        passedPlanTo(planLeads, parent, child, liveOf)
+      ) &&
+      parent?.handedOffTo !== child.sessionId &&
+      (!child.address || child.address !== parent?.address)
+    ) {
+      coordinators.add(by)
+    }
+  }
+  return coordinators
 }
 
 export type HqChatLaunchRef = { by: string; at: number }
@@ -143,6 +186,8 @@ export type HqCleanupInput = {
   lastSaid?: (sessionId: string) => { text: string; at: number } | null | undefined
   /** Custom build (hq-smart-close, 07.12): the plans' `Lead chat:` lines; a chat named there is no one's to close. */
   planLeads?: readonly HqPlanLeadRef[] | null
+  /** The chat a session's handoffs led to; a Lead line naming an earlier session names it. */
+  liveSessionOf?: HqLiveSessionOf
   now: number
 }
 
@@ -264,8 +309,7 @@ function ownerCanClose(
 function heldBack(
   session: HqLiveSession,
   input: HqCleanupInput,
-  coordinators: ReadonlySet<string>,
-  reason: HqCleanupReason
+  coordinators: ReadonlySet<string>
 ): boolean {
   if (hqHandedToLive(session, input.sessions)) {
     return false
@@ -273,16 +317,17 @@ function heldBack(
   if (coordinators.has(session.sessionId)) {
     return true
   }
-  if (input.planLeads && hqLeadsAPlan(input.planLeads, session)) {
+  if (input.planLeads && hqLeadsAPlan(input.planLeads, session, input.liveSessionOf)) {
     return true
   }
   if (!input.lastSaid) {
     return false
   }
   const said = input.lastSaid(session.sessionId)
-  // Why: a chat whose reply was not read this sweep waits for the next one; a launch never used has none.
+  // Why: a chat whose reply was not read this sweep waits for the next one. Even a launch that looks never
+  // used (Codex 07.12, r2): a short question within its first minutes leaves no activity the sweep sees.
   if (said === undefined) {
-    return reason !== 'empty'
+    return true
   }
   return hqKeepsOpen(said?.text)
 }
@@ -299,8 +344,6 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
     doneRow?.has(id) === true || input.reportStatus?.(id) === 'done'
   const onRow = new Set([...input.onRow].filter((id) => !freed(id)))
   const byId = new Map(input.sessions.map((session) => [session.sessionId, session]))
-  const alive = (session: HqLiveSession | undefined): boolean =>
-    !!session && session.tabOpen && session.state !== 'closed'
   // Why (C4 3): who launched each chat now on a row. Custom build (hq-smart-close, 07.12): only a holder that
   // goes on with its launcher's thread — the same address, as a worker's or a Lead's successor does — took
   // the row over; a Lead that launched a worker onto another row handed nothing.
@@ -312,35 +355,19 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       handedRowTo.set(by, holder)
     }
   }
-  // Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
-  // a successor on its own thread and a Lead it handed its plan to («was: <it>» in the plan) are not its team.
-  const coordinators = new Set<string>()
-  for (const child of input.sessions) {
-    const by = input.launch(child.sessionId)?.by
-    const parent = by ? byId.get(by) : undefined
-    if (
-      by &&
-      by !== child.sessionId &&
-      alive(child) &&
-      !(
-        child.role === 'lead' &&
-        parent &&
-        input.planLeads &&
-        passedPlanTo(input.planLeads, parent, child)
-      ) &&
-      parent?.handedOffTo !== child.sessionId &&
-      (!child.address || child.address !== parent?.address)
-    ) {
-      coordinators.add(by)
-    }
-  }
+  const coordinators = hqCoordinators(
+    input.sessions,
+    input.launch,
+    input.planLeads,
+    input.liveSessionOf
+  )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
     if (!closable(session, onRow, input.now)) {
       continue
     }
     const verdict = reasonOf(session, input, handedRowTo)
-    if (verdict && session.worktreeId && !heldBack(session, input, coordinators, verdict.reason)) {
+    if (verdict && session.worktreeId && !heldBack(session, input, coordinators)) {
       found.push({
         kind: 'cleanup',
         sessionId: session.sessionId,

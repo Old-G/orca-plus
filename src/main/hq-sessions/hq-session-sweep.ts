@@ -11,6 +11,7 @@ import {
 import {
   HQ_SESSION_HANDOFF_AUTO_GRACE_MS,
   HQ_SESSION_HANDOFF_GRACE_MS,
+  type HqDispatcherCleanupMode,
   type HqSessionsResult,
   type HqSweepAction
 } from '../../shared/hq-sessions'
@@ -31,10 +32,26 @@ import {
 // Why: work handed to a thread a moment ago may still be on its way to a chat.
 const LOST_AFTER_MS = 15 * 60_000
 
+/** Why once per word (Codex 07.12, r2): every cleanup candidate asks every plan's Lead line, and each lookup
+ *  is a SQLite read; an address (with «/») is never a session id. */
+function onceEach(liveOf: (sessionId: string) => string): (word: string) => string {
+  const seen = new Map<string, string>()
+  return (word) => {
+    if (word.includes('/')) {
+      return word
+    }
+    const found = seen.get(word) ?? liveOf(word)
+    seen.set(word, found)
+    return found
+  }
+}
+
 export async function sweepHqSessions(
   deps: HqSessionsDeps,
   journal: HqSessionJournal,
-  run: boolean
+  run: boolean,
+  /** Custom build (Codex 07.12 r2): the cleanup mode the caller deduplicated this sweep by; read now when absent. */
+  cleanupMode?: HqDispatcherCleanupMode
 ): Promise<HqSessionsResult> {
   const mode = deps.mode()
   const now = deps.now()
@@ -119,7 +136,7 @@ export async function sweepHqSessions(
     })
   }
   // Custom build (hq-dispatcher-cleanup, A5): chats nobody needs open, by their own switch.
-  const cleanup = deps.enabled() ? (deps.cleanupMode?.() ?? 'off') : 'off'
+  const cleanup = deps.enabled() ? (cleanupMode ?? deps.cleanupMode?.() ?? 'off') : 'off'
   if (cleanup !== 'off' && deps.planRowChats && deps.launchOf) {
     const launchOf = deps.launchOf
     const said = await readOwnerReplies(deps, live, now)
@@ -139,6 +156,7 @@ export async function sweepHqSessions(
         // Why (hq-smart-close): without a reader nothing is held back by last words, as before.
         lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
         planLeads,
+        liveSessionOf: deps.liveSessionOf ? onceEach(deps.liveSessionOf) : undefined,
         now
       })
     )
