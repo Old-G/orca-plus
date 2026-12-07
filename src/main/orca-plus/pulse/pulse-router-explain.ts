@@ -38,6 +38,22 @@ function cardWhy(core: PulseCore, key: string): string | null {
   }
 }
 
+/** Our latest approved message in the thread before the mark (the binding under a later owner choice). */
+function approvedBefore(
+  core: PulseCore,
+  channel: string,
+  threadTs: string,
+  at: number
+): { task: string; chat: string; source: 'approve' | 'choice' } | null {
+  const row = core.db
+    .prepare(
+      "SELECT task, chat FROM router_bindings WHERE channel = ? AND thread_ts = ? AND source = 'approve' " +
+        'AND at <= ? ORDER BY at DESC LIMIT 1'
+    )
+    .get(channel, threadTs, at) as Row | undefined
+  return row ? { task: String(row.task), chat: String(row.chat), source: 'approve' } : null
+}
+
 /** A work's chat now, else its Lead (the registry the router reads). */
 function workChat(core: PulseCore, work: string): string | null {
   const target = routerWorkTarget(core, work)
@@ -75,7 +91,7 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
       .get(channel, `choice:${root}`) as Row | undefined
     const late = choiceAt && Number(choiceAt.at) > at
     const binding = late
-      ? null
+      ? approvedBefore(core, channel, root, at)
       : routerBindingFor(core, { channel, threadTs: root, linked: null, at })
     step(
       'thread',
@@ -83,7 +99,7 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
       binding
         ? `${binding.source === 'choice' ? 'the owner chose a chat for this thread' : 'our approved message in this thread'} → work ${binding.task.slice(0, 8)}`
         : late
-          ? 'the owner bound this thread only after the mark'
+          ? 'the owner bound this thread only after the mark; no approved message of ours before it'
           : 'no binding of this thread'
     )
     const thread = core.db

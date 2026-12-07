@@ -92,8 +92,10 @@ describe('routerExplain', () => {
     expect(result.found).toBe(true)
     expect(result.conversation).toBe('slack:D1:100.000001')
     const thread = result.steps.find((step) => step.signal === 'thread')
-    expect(thread?.candidate).toBeNull()
-    expect(thread?.why).toContain('after the mark')
+    // The later choice is skipped; our approved message before the mark still binds the thread.
+    expect(thread?.candidate).toBe('chat-a')
+    expect(thread?.why).toContain('our approved message')
+    expect(thread?.why).not.toContain('chat-b')
     expect(result.steps.find((step) => step.signal === 'crumb')?.candidate).toBe('chat-a')
     expect(result.logged?.how).toBe('crumb')
     expect(result.logged?.chosen).toBe('chat-b')

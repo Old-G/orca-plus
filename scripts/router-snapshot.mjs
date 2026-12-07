@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
 import { tsImport } from 'tsx/esm/api'
 
 export const LIVE_DB = join(homedir(), 'Library/Application Support/orca-plus/orca-plus-pulse.db')
@@ -35,7 +36,7 @@ const TABLES = [
   'router_answer_marks'
 ]
 // The journal is most rows; the router reads only handoffs and chat reports from it.
-const JOURNAL_KINDS = ['session.handoff', 'chat.report']
+const JOURNAL_KINDS = ['session.handoff', 'session.plan', 'chat.report']
 
 const NORM_COLUMNS = {
   sessions: ['session_id', 'parent_session_id'],
@@ -45,31 +46,36 @@ const NORM_COLUMNS = {
   chat_lead_moves: ['session_id', 'to_session_id'],
   conversation_messages: ['session_id'],
   conversations: ['session_id'],
-  waitings: ['agent_session_id']
+  waitings: ['agent_session_id'],
+  router_bindings: ['task', 'chat'],
+  router_sends: ['chat'],
+  router_log: ['target', 'chosen']
 }
 
 /** A PulseCore over a fresh copy of the router's tables; its folder goes when the process ends. */
 export async function routerSnapshot(source = LIVE_DB) {
   const dir = mkdtempSync(join(tmpdir(), 'router-v4-'))
   process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
-  // Why a watcher: a signal skips 'exit', and the copy holds people's messages.
-  spawn(
-    'sh',
-    [
-      '-c',
-      'while kill -0 "$1" 2>/dev/null; do sleep 2; done; rm -rf "$2"',
-      'watch',
-      `${process.pid}`,
-      dir
-    ],
-    { detached: true, stdio: 'ignore' }
-  ).unref()
+  // Why a watcher: a signal skips 'exit', and the copy holds people's messages (macOS / Linux only).
+  if (process.platform !== 'win32') {
+    spawn(
+      'sh',
+      [
+        '-c',
+        'while kill -0 "$1" 2>/dev/null; do sleep 2; done; rm -rf "$2"',
+        'watch',
+        `${process.pid}`,
+        dir
+      ],
+      { detached: true, stdio: 'ignore' }
+    ).unref()
+  }
   const path = join(dir, 'pulse.db')
   const { PulseCore } = await load('src/main/orca-plus/pulse/pulse-core.ts')
   const fresh = new PulseCore(path)
   fresh.close()
   const db = new DatabaseSync(path)
-  db.exec(`ATTACH DATABASE 'file:${encodeURI(source)}?mode=ro' AS src`)
+  db.prepare('ATTACH DATABASE ? AS src').run(`${pathToFileURL(source).href}?mode=ro`)
   db.exec('PRAGMA foreign_keys = OFF')
   const columnsOf = (schema, table) =>
     db

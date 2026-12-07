@@ -54,7 +54,13 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
   let gold = null
   let label = row.outcome ?? 'open'
   let goldChat = null
-  if (row.chosen && (CONFIRMED.has(row.outcome) || row.outcome === 'other')) {
+  if (row.how === 'new-mark') {
+    // A 🆕 is the owner's own word, not a route; the replay is of ongoing work.
+    label = 'new-mark'
+  } else if (row.outcome === 'other' && (row.reason ?? '').startsWith('not-mine')) {
+    // The router passed it to a runner-up after a «not mine» — no owner answer yet.
+    label = 'provisional'
+  } else if (row.chosen && (CONFIRMED.has(row.outcome) || row.outcome === 'other')) {
     goldChat = norm(row.chosen)
     gold = goldOf(goldChat, row.at)
     label = row.outcome === 'other' ? (gold === 'new' ? 'corrected-new' : 'corrected') : 'confirmed'
@@ -77,6 +83,7 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
       threadTs: root && root !== ts ? root : null,
       conv,
       authorId: message?.author_id ?? null,
+      msgAt: message?.at ?? null,
       venue:
         channel === 'note' || channel === 'text'
           ? channel

@@ -27,6 +27,8 @@ if (args.includes('--explain')) {
   }
   console.log(formatHqRouteExplain(routerExplain(core, key)))
   core.close()
+  // Why the callback: a piped stdout drains before the exit.
+  await new Promise((resolve) => process.stdout.write('', resolve))
   process.exit(0)
 }
 
@@ -39,11 +41,12 @@ const { liveChatOf, routerBindingFor, taskOfChat } = await load(
 const { routerPersonTopics } = await load('src/main/orca-plus/pulse/pulse-router-topics.ts')
 
 const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg)
-const cases = readFileSync(goldPath, 'utf8')
+const everyMark = readFileSync(goldPath, 'utf8')
   .split('\n')
   .filter(Boolean)
   .map((line) => JSON.parse(line))
-  .filter((c) => c.gold)
+const cases = everyMark.filter((c) => c.gold)
+const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
 
 const STRONG = new Set(['crumb', 'thread', 'ref', 'question'])
 const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
@@ -75,11 +78,9 @@ const asOf = (at, ownConv) => {
   // Why: a thread's chat is set when it is sent, maybe by this very mark; an earlier route of the same
   // thread the owner confirmed is the only «before» we know.
   if (ownConv) {
-    const earlier = db
-      .prepare(
-        "SELECT 1 FROM router_log WHERE key <> ? AND at < ? AND chosen IS NOT NULL AND outcome IN ('sent','sent-first','auto','paste') AND key LIKE ? LIMIT 1"
-      )
-      .get(`slack:${ownConv}`, at, `slack:${ownConv.split(':')[1]}:%`)
+    const earlier = everyMark.some(
+      (m) => m.conv === ownConv && m.at < at && CONFIRMED.has(m.logged.outcome)
+    )
     if (!earlier) {
       db.prepare('UPDATE conversations SET session_id = NULL WHERE key = ?').run(ownConv)
     }
@@ -101,7 +102,8 @@ const chatsAt = (at) =>
       const lead = pr.leadOfChat(core, s.session_id)
       return {
         sessionId: s.session_id,
-        title: s.address || s.session_id,
+        // Why the id in the title: the model stub maps an answer back by it, never by a title alone.
+        title: `${s.address || 'chat'} #${s.session_id}`,
         project: s.project,
         repoId: s.worktree_id?.split('::')[0] || null,
         worktreeId: s.worktree_id || null,
@@ -142,11 +144,16 @@ const debug = args.includes('--debug')
 for (const c of cases) {
   db.exec('SAVEPOINT mark')
   let route
+  let ok = false
   try {
     asOf(c.at, c.conv)
     const text = textOf(c)
     // The logged weak pick stands in for the model; its index on the replayed shortlist.
-    const recordedWeak = STRONG.has(c.logged.how) ? null : c.logged.target
+    // A logged fallback / none had no model answer: none here either.
+    const recordedWeak =
+      STRONG.has(c.logged.how) || c.logged.how === 'fallback' || c.logged.how === 'none'
+        ? null
+        : c.logged.target
     const answer = (short) => {
       const index = short.findIndex((chat) => chat.sessionId === recordedWeak)
       return recordedWeak === 'new' ? 'new' : index !== -1 ? String(index + 1) : null
@@ -164,7 +171,8 @@ for (const c of cases) {
         links: [...new Set(text.match(/https?:\/\/[^\s<>"')|]+/g) ?? [])],
         files: [],
         permalink: null,
-        at: c.at
+        // Why the message's own time: the live draft carries it; the log time is the routing moment.
+        at: c.msgAt ?? c.at
       },
       {
         chats: () => (lastShort = chatsAt(c.at)),
@@ -194,7 +202,9 @@ for (const c of cases) {
           const short = keys
             .filter((k) => k !== 'new')
             .map((k) =>
-              lastShort.find((chat) => body.questions.target.criteria[k].includes(chat.title))
+              lastShort.find((chat) =>
+                body.questions.target.criteria[k].includes(`#${chat.sessionId}`)
+              )
             )
             .filter(Boolean)
           const choice = answer(short)
@@ -205,11 +215,12 @@ for (const c of cases) {
       }
     )
   } finally {
+    // Why inside the snapshot: a later handoff may join two works that were apart at the mark.
+    ok = route ? sameWork(route.target, c.gold) : false
     db.exec('ROLLBACK TO mark')
     db.exec('RELEASE mark')
   }
   const how = route.how === 'none' ? 'fallback' : route.how
-  const ok = sameWork(route.target, c.gold)
   const kind = STRONG.has(how) ? 'strong' : 'weak'
   // Why gone apart: the thread's chat now is a weak gold (it may be a later send of the same thread);
   // the REPLAY line counts only the owner's own outcome (confirmed / corrected / corrected-new).
@@ -241,3 +252,4 @@ for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[
   console.log(`class ${name} n=${n} ok=${ok} share=${share(name)}`)
 }
 core.close()
+await new Promise((resolve) => process.stdout.write('', resolve))
