@@ -122,7 +122,13 @@ describe('the fixing chat level', () => {
       settled: new Map()
     })
     expect(actions).toMatchObject([
-      { project: 'acme-api', kind: 'suggest', level: 0, note: HQ_AUTONOMY_REFUSED_NOTE }
+      {
+        project: 'acme-api',
+        kind: 'suggest',
+        level: 0,
+        note: HQ_AUTONOMY_REFUSED_NOTE,
+        refused: true
+      }
     ])
   })
 })

@@ -57,6 +57,7 @@ export type HqSessionsService = {
 export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   const journal = createHqSessionJournal(deps)
   let sweeping: Promise<HqSessionsResult> | null = null
+  let sweepingMode = ''
 
   return {
     live: () => deps.live(),
@@ -143,12 +144,27 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         return sweepHqSessions(deps, journal, false)
       }
       // Why: the timer and a manual run must not start one handoff twice.
-      if (!sweeping) {
-        sweeping = sweepHqSessions(deps, journal, true).finally(() => {
-          sweeping = null
-        })
+      // Why the mode (Codex 07.12, r2): a sweep that began under another cleanup mode (`orca hq sessions
+      // --cleanup on --run` right after a timer sweep in report) is waited out, then one runs under this one.
+      // Why passed in (r2): the sweep decides under the very mode it was deduplicated by.
+      const cleanup = deps.cleanupMode?.() ?? 'off'
+      const mode = `${deps.enabled()}:${cleanup}`
+      if (sweeping && sweepingMode === mode) {
+        return sweeping
       }
-      return sweeping
+      const before = sweeping
+      const next: Promise<HqSessionsResult> = (
+        before
+          ? before.catch(() => undefined).then(() => sweepHqSessions(deps, journal, true, cleanup))
+          : sweepHqSessions(deps, journal, true, cleanup)
+      ).finally(() => {
+        if (sweeping === next) {
+          sweeping = null
+        }
+      })
+      sweeping = next
+      sweepingMode = mode
+      return next
     },
 
     mayClose: (sessionId, reason) => hqMayClose(deps, journal, sessionId, reason),

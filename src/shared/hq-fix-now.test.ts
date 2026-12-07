@@ -51,12 +51,31 @@ describe('«Fix now» result line', () => {
             project: 'zen',
             kind: 'suggest',
             sessionId: null,
-            note: HQ_AUTONOMY_REFUSED_NOTE
+            note: HQ_AUTONOMY_REFUSED_NOTE,
+            refused: true
           })
         ],
         handled: []
       })
     ).toEqual({ ok: true, complete: false, text: 'Asks you first: zen (autonomy.yaml refused)' })
+  })
+
+  // Codex 07.12 r2: a project still starting from the last pass replaces the note, not the refusal.
+  it('keeps the report open for a refusal whose note a busy project replaced', () => {
+    expect(
+      hqFixNowSummary({
+        actions: [
+          action({
+            project: 'zen',
+            kind: 'suggest',
+            sessionId: null,
+            note: 'still starting from the last pass',
+            refused: true
+          })
+        ],
+        handled: []
+      }).complete
+    ).toBe(false)
   })
 
   it('says so when nothing was left, and when the report has nothing at all', () => {

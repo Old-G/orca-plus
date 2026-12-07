@@ -212,13 +212,14 @@ export function hqCodexFixRefused(config: HqAutonomyConfig): boolean {
 /** A level-0 suggestion's note when autonomy.yaml does not match its format (hqCodexFixRefused). */
 export const HQ_AUTONOMY_REFUSED_NOTE = 'autonomy.yaml refused'
 
-/** The fixing level and, for a level-0 suggestion, why it is 0. */
+/** The fixing level and, for a level-0 suggestion, why it is 0 (`refused`: the file was refused). */
 export function hqCodexFixFor(
   config: HqAutonomyConfig,
   slug: string
-): { level: HqAutonomyLevel; note: string } {
-  const note = hqCodexFixRefused(config) ? HQ_AUTONOMY_REFUSED_NOTE : 'autonomy 0'
-  return { level: hqCodexFixLevelFor(config, slug), note }
+): { level: HqAutonomyLevel; note: string; refused: boolean } {
+  const refused = hqCodexFixRefused(config)
+  const note = refused ? HQ_AUTONOMY_REFUSED_NOTE : 'autonomy 0'
+  return { level: hqCodexFixLevelFor(config, slug), note, refused }
 }
 
 export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
