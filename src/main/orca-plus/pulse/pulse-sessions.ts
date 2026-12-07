@@ -2,6 +2,7 @@
 // each works in and when it was last seen. Written by the journal's adapters; no change event.
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { HQ_SESSION_STATES, type HqSession, type HqSessionInput } from '../../../shared/hq-journal'
+import { releaseChatEvent } from './pulse-chat-events-writers'
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 
@@ -111,6 +112,9 @@ export function releaseSessionAddress(
         'closed_at = COALESCE(closed_at, ?) WHERE session_id = ? AND address = ?'
     )
     .run(at, sessionId, address)
+  if (Number(result.changes) > 0) {
+    releaseChatEvent(core, sessionId, address, at)
+  }
   return Number(result.changes) > 0
 }
 
