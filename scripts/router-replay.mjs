@@ -1,0 +1,255 @@
+// Custom build (router v4 T1, owner 08.12): the current resolver (routeHqIntake) over the gold set, each
+// mark on the records as they were then — rows written after the mark are rolled back for its turn
+// (sessions opened later gone, closed later open again, bindings, links, moves, handovers, messages,
+// approvals and waitings after it gone). No model is called: a weak class (model / topics / fallback)
+// takes the pick the router logged for that mark. Plans' DONE rows and tabs are not read (all chats open).
+// Scored: the owner's outcome (confirmed / corrected / corrected-new); gone-bound apart. «no-ledger»: the
+// ledger never saw the message, so its thread and footers are unknown here.
+// Correct = the gold chat or one of its work (same task chain); `new` only matches `new`.
+// Prints `REPLAY strong=<share> weak=<share> n=<N>` and the share per class.
+// Usage: node scripts/router-offline-eval.mjs <gold.jsonl> --replay [--db <path>] [--debug]
+//        node scripts/router-offline-eval.mjs --explain <slack link|key> [--db <path>]
+import { readFileSync } from 'node:fs'
+import { load, routerSnapshot } from './router-snapshot.mjs'
+
+const args = process.argv.slice(2)
+const dbArg = args.includes('--db') ? args[args.indexOf('--db') + 1] : undefined
+const { core } = await routerSnapshot(dbArg)
+const db = core.db
+
+if (args.includes('--explain')) {
+  const { routerExplain } = await load('src/main/orca-plus/pulse/pulse-router-explain.ts')
+  const { formatHqRouteExplain, hqRouteExplainKey } = await load('src/shared/hq-route-explain.ts')
+  const input = args[args.indexOf('--explain') + 1] ?? ''
+  const key = hqRouteExplainKey(input)
+  if (!key) {
+    throw new Error(`not a Slack link or router key: ${input}`)
+  }
+  console.log(formatHqRouteExplain(routerExplain(core, key)))
+  core.close()
+  // Why the callback: a piped stdout drains before the exit.
+  await new Promise((resolve) => process.stdout.write('', resolve))
+  process.exit(0)
+}
+
+const { routeHqIntake } = await load('src/main/hq-today/hq-router.ts')
+const { hqRouterChatState } = await load('src/shared/hq-router.ts')
+const pr = await load('src/main/orca-plus/pulse/pulse-router.ts')
+const { liveChatOf, routerBindingFor, taskOfChat } = await load(
+  'src/main/orca-plus/pulse/pulse-router-graph.ts'
+)
+const { routerPersonTopics } = await load('src/main/orca-plus/pulse/pulse-router-topics.ts')
+
+const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg)
+const everyMark = readFileSync(goldPath, 'utf8')
+  .split('\n')
+  .filter(Boolean)
+  .map((line) => JSON.parse(line))
+const cases = everyMark.filter((c) => c.gold)
+const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
+
+const STRONG = new Set(['crumb', 'thread', 'ref', 'question'])
+const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
+// The records as of `at`: what was written later is undone for this mark only (rolled back after).
+const asOf = (at, ownConv) => {
+  const del = (table, col) => db.prepare(`DELETE FROM ${table} WHERE ${col} > ?`).run(at)
+  db.prepare('DELETE FROM sessions WHERE opened_at > ?').run(at)
+  db.prepare(
+    "UPDATE sessions SET closed_at = NULL, state = 'waiting' WHERE closed_at > ? OR (state = 'closed' AND last_activity_at > ?)"
+  ).run(at, at)
+  db.prepare('UPDATE sessions SET last_activity_at = ? WHERE last_activity_at > ?').run(at, at)
+  for (const [table, col] of [
+    ['chat_links', 'at'],
+    ['chat_roles', 'at'],
+    ['chat_lead_moves', 'at'],
+    ['lead_handovers', 'at'],
+    ['router_bindings', 'at'],
+    ['conversation_messages', 'at'],
+    ['conversations', 'created_at'],
+    ['decisions', 'decided_at'],
+    ['waitings', 'created_at'],
+    ['journal', 'at']
+  ]) {
+    del(table, col)
+  }
+  db.prepare("UPDATE waitings SET status = 'open', resolved_at = NULL WHERE resolved_at > ?").run(
+    at
+  )
+  // Why: a thread's chat is set when it is sent, maybe by this very mark; an earlier route of the same
+  // thread the owner confirmed is the only «before» we know.
+  if (ownConv) {
+    const earlier = everyMark.some(
+      (m) => m.conv === ownConv && m.at < at && CONFIRMED.has(m.logged.outcome)
+    )
+    if (!earlier) {
+      db.prepare('UPDATE conversations SET session_id = NULL WHERE key = ?').run(ownConv)
+    }
+  }
+}
+
+const chatsAt = (at) =>
+  db
+    // Why a month (as hqRouterChats): older chats are not offered.
+    .prepare(
+      "SELECT * FROM sessions WHERE closed_at IS NULL AND state <> 'closed' AND last_activity_at >= ?"
+    )
+    .all(at - 30 * 24 * 60 * 60_000)
+    .filter((s) => liveChatOf(core, s.session_id) === s.session_id)
+    .map((s) => {
+      const role = db
+        .prepare('SELECT role FROM chat_roles WHERE session_id = ?')
+        .get(s.session_id)?.role
+      const lead = pr.leadOfChat(core, s.session_id)
+      return {
+        sessionId: s.session_id,
+        // Why the id in the title: the model stub maps an answer back by it, never by a title alone.
+        title: `${s.address || 'chat'} #${s.session_id}`,
+        project: s.project,
+        repoId: s.worktree_id?.split('::')[0] || null,
+        worktreeId: s.worktree_id || null,
+        role: role && ROLES.has(role) ? role : null,
+        leadId: lead && lead !== s.session_id ? lead : null,
+        taskRef: s.task_ref,
+        lastReport: null,
+        waitsOnAuthor: [],
+        lastActivityAt: Math.min(s.last_activity_at, at),
+        finished: false,
+        state: hqRouterChatState(s.state, null)
+      }
+    })
+
+const textOf = (c) =>
+  c.conv
+    ? (db
+        .prepare(
+          'SELECT m.text FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.key = ? AND m.ts = ?'
+        )
+        .get(c.conv, c.ts)?.text ?? '')
+    : ''
+const threadOf = (conv, at) =>
+  db
+    .prepare(
+      'SELECT m.text FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.key = ? AND m.at <= ? ORDER BY m.at'
+    )
+    .all(conv, at)
+    .map((row) => row.text)
+
+const sameWork = (pick, gold) =>
+  !!pick &&
+  (pick === gold ||
+    (pick !== 'new' && gold !== 'new' && taskOfChat(core, pick) === taskOfChat(core, gold)))
+
+const tally = {}
+const debug = args.includes('--debug')
+for (const c of cases) {
+  db.exec('SAVEPOINT mark')
+  let route
+  let ok = false
+  try {
+    asOf(c.at, c.conv)
+    const text = textOf(c)
+    // The logged weak pick stands in for the model; its index on the replayed shortlist.
+    // A logged fallback / none had no model answer: none here either.
+    const recordedWeak =
+      STRONG.has(c.logged.how) || c.logged.how === 'fallback' || c.logged.how === 'none'
+        ? null
+        : c.logged.target
+    const answer = (short) => {
+      const index = short.findIndex((chat) => chat.sessionId === recordedWeak)
+      return recordedWeak === 'new' ? 'new' : index !== -1 ? String(index + 1) : null
+    }
+    let lastShort = []
+    route = await routeHqIntake(
+      {
+        channel: c.channel,
+        ts: c.ts,
+        threadTs: c.threadTs,
+        author: 'Ann',
+        authorSlackId: c.authorId,
+        venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
+        text,
+        links: [...new Set(text.match(/https?:\/\/[^\s<>"')|]+/g) ?? [])],
+        files: [],
+        permalink: null,
+        // Why the message's own time: the live draft carries it; the log time is the routing moment.
+        at: c.msgAt ?? c.at
+      },
+      {
+        chats: () => (lastShort = chatsAt(c.at)),
+        binding: (lookup) => routerBindingFor(core, lookup),
+        leadOf: (id) => pr.leadOfChat(core, id),
+        workTarget: (work) => pr.routerWorkTarget(core, work),
+        crumb: (lookup) => pr.routerCrumb(core, lookup),
+        boundChat: (key) => pr.routerBoundChat(core, key),
+        history: (id) => pr.routerAuthorHistory(core, id),
+        topics: (lookup) => routerPersonTopics(core, lookup),
+        thread: async (channel, threadTs) =>
+          c.conv === `slack:${channel}:${threadTs}` ? threadOf(c.conv, c.at) : null,
+        waitsOn: (slackUserId) => {
+          const out = new Map()
+          for (const w of db
+            .prepare(
+              "SELECT w.agent_session_id AS sid, w.title FROM waitings w JOIN people p ON p.id = w.person_id WHERE p.slack_user_id = ? AND w.direction = 'on-them' AND w.status = 'open' AND w.agent_session_id IS NOT NULL"
+            )
+            .all(slackUserId)) {
+            const chat = liveChatOf(core, w.sid)
+            out.set(chat, [...(out.get(chat) ?? []), w.title])
+          }
+          return out
+        },
+        jev: async (body) => {
+          const keys = Object.keys(body.questions.target.criteria)
+          const short = keys
+            .filter((k) => k !== 'new')
+            .map((k) =>
+              lastShort.find((chat) =>
+                body.questions.target.criteria[k].includes(`#${chat.sessionId}`)
+              )
+            )
+            .filter(Boolean)
+          const choice = answer(short)
+          return choice ? { answers: { target: { choice } } } : null
+        },
+        fallback: async () => ({ ok: false, error: 'replay: no model' }),
+        now: () => c.at
+      }
+    )
+  } finally {
+    // Why inside the snapshot: a later handoff may join two works that were apart at the mark.
+    ok = route ? sameWork(route.target, c.gold) : false
+    db.exec('ROLLBACK TO mark')
+    db.exec('RELEASE mark')
+  }
+  const how = route.how === 'none' ? 'fallback' : route.how
+  const kind = STRONG.has(how) ? 'strong' : 'weak'
+  // Why gone apart: the thread's chat now is a weak gold (it may be a later send of the same thread);
+  // the REPLAY line counts only the owner's own outcome (confirmed / corrected / corrected-new).
+  const owner = c.label !== 'gone-bound'
+  const ledger = c.conv ? 'ledger' : 'no-ledger'
+  for (const bucket of owner
+    ? [how, kind, 'all', `${kind}:${ledger}`]
+    : [`gone:${kind}`, 'gone:all']) {
+    tally[bucket] ??= { n: 0, ok: 0 }
+    tally[bucket].n += 1
+    tally[bucket].ok += ok ? 1 : 0
+  }
+  if (debug) {
+    console.log(
+      c.key,
+      c.label,
+      how,
+      ok ? 'OK' : 'MISS',
+      'gold',
+      c.gold.slice(0, 8),
+      'pick',
+      String(route.target).slice(0, 8)
+    )
+  }
+}
+const share = (b) => (tally[b]?.n ? (tally[b].ok / tally[b].n).toFixed(2) : 'n/a')
+console.log(`REPLAY strong=${share('strong')} weak=${share('weak')} n=${tally.all?.n ?? 0}`)
+for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[1].n)) {
+  console.log(`class ${name} n=${n} ok=${ok} share=${share(name)}`)
+}
+core.close()
+await new Promise((resolve) => process.stdout.write('', resolve))
