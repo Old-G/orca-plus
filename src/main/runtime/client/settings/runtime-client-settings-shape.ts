@@ -160,6 +160,8 @@ export type RuntimeClientSettingsUpdate = Pick<
   | 'prAutoRefresh'
   | 'newTabMenuLayout'
   | 'floatingTerminalNewTabMenuLayout'
+  // Custom build (hq-smart-close, 07.12): the sweep's chat cleanup mode, set from the CLI.
+  | 'hqDispatcherCleanup'
 > & {
   workspaceCleanupPolicy?: WorkspaceCleanupRulesInput
   hostNotifications?: Partial<HostNotificationSettings>

@@ -2,7 +2,7 @@
 // `Lead chat: <address> (<sessionId>) · started … · …` (`Sub-lead chat:` for a sub-lead). Workers read
 // the Lead's address there before each report, and the lead-guard hook finds the Lead by it, so a lead
 // change rewrites that line: the new Lead's address and session, the old one kept as «(was: …)».
-import { readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const LEAD_LINE = /^([\s*_>#-]*(?:sub-?lead|lead) chat:\s*)(.*)$/i
@@ -91,7 +91,18 @@ const PLAN_HEAD_CHARS = 6_000
 export async function hqReadPlanLeadRefs(hqPath: string): Promise<HqPlanLeadRef[]> {
   const runs = join(hqPath, 'runs')
   // Why throws: a plan not read could be the one that still names the old Lead; the sweep then decides nothing.
-  const names = await readdir(runs)
+  // Custom build (hq-smart-close, Codex 07.12): an HQ folder without runs/ has no plans; a plan that fails to
+  // read after the listing still throws.
+  const names = await readdir(runs).catch(async (error: unknown) => {
+    // Why (Codex 07.12): a missing HQ folder itself (a drive unplugged) is no «no plans» — stat throws then.
+    if (
+      (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' &&
+      (await stat(hqPath)).isDirectory()
+    ) {
+      return [] as string[]
+    }
+    throw error
+  })
   const refs: HqPlanLeadRef[] = []
   for (const name of names.filter((entry) => entry.endsWith('.md')).sort()) {
     const text = await readFile(join(runs, name), 'utf8')
