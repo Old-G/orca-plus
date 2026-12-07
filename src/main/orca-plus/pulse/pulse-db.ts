@@ -1,6 +1,8 @@
 // Custom build (pulse): orca-plus-pulse.db — one entry point over the record modules, for the
 // RPC, the CLI and the HQ mirror to share.
 /* eslint-disable max-lines -- Why: one entry point over every pulse record module, one line per method; split when it next grows */
+import { routerExplain } from './pulse-router-explain'
+import type { HqRouteExplainResult } from '../../../shared/hq-route-explain'
 import { basename, join, resolve } from 'node:path'
 import type {
   PulseApprovalOutcome,
@@ -136,6 +138,8 @@ export class PulseDb {
   readonly chats = pulseChats(() => this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)
+  // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.
+  readonly routerExplain = (key: string): HqRouteExplainResult => routerExplain(this.core, key)
 
   constructor(path: (string & {}) | ':memory:', clock: Partial<PulseClock> = {}) {
     this.core = new PulseCore(path, clock)
