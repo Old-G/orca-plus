@@ -125,10 +125,6 @@ export async function sweepHqSessions(
     const said = await readOwnerReplies(deps, live, now)
     // Why (hq-smart-close): unread plans could name a chat as their Lead; the cleanup then closes nothing.
     const planLeads = await deps.planLeads().catch((error: unknown) => {
-      // Why (Codex 07.12): an HQ folder without runs/ has no plans; any other failure closes nothing.
-      if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
-        return []
-      }
       deps.log(`sweep: cleanup skipped, the plans could not be read: ${String(error)}`)
       return null
     })

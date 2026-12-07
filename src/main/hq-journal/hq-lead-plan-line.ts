@@ -91,7 +91,14 @@ const PLAN_HEAD_CHARS = 6_000
 export async function hqReadPlanLeadRefs(hqPath: string): Promise<HqPlanLeadRef[]> {
   const runs = join(hqPath, 'runs')
   // Why throws: a plan not read could be the one that still names the old Lead; the sweep then decides nothing.
-  const names = await readdir(runs)
+  // Custom build (hq-smart-close, Codex 07.12): an HQ folder without runs/ has no plans; a plan that fails to
+  // read after the listing still throws.
+  const names = await readdir(runs).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+      return [] as string[]
+    }
+    throw error
+  })
   const refs: HqPlanLeadRef[] = []
   for (const name of names.filter((entry) => entry.endsWith('.md')).sort()) {
     const text = await readFile(join(runs, name), 'utf8')

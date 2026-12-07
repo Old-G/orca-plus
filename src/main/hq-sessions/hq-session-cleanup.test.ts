@@ -169,6 +169,7 @@ describe('decideHqChatCleanup (A5)', () => {
     )
     expect(hqKeepsOpen('DONE T3 · 2/3 строк, ок.')).toBe(false)
     expect(hqKeepsOpen('Готово:\n```\nreturn a / b\nok?\n```\nЧат можно закрывать')).toBe(false)
+    expect(hqKeepsOpen('````md\n```\n````\nВыкатить?\nЧат можно закрывать')).toBe(true)
   })
 
   it('reads the closing line with markdown around it, «Не закрывай» anywhere keeps the chat (T1)', () => {
@@ -355,6 +356,26 @@ describe('decideHqChatCleanup (A5)', () => {
         lastSaid: () => quietWords
       })
     ).toEqual([])
+    // a Lead it launched keeps it, unless the plan says it handed that Lead its plan («was: <it>»)
+    const withLead = [
+      ...closedWorkers,
+      chat('newlead', {
+        role: 'lead',
+        address: 'chat/lead-acme-10',
+        state: 'working',
+        midTurn: true
+      })
+    ]
+    const launchLead = (id: string) =>
+      id === 'newlead' ? { by: 'lead', at: T0 - HOUR } : launch(id)
+    const common = { ...base, onRow: new Set<string>(), launch: launchLead, sessions: withLead }
+    expect(ids({ ...common, lastSaid: () => quietWords })).toEqual([])
+    const passed = [
+      { file: 'p.md', current: ['chat/lead-acme-10'], was: ['chat/lead-acme-9'], text: '' }
+    ]
+    expect(ids({ ...common, planLeads: passed, lastSaid: () => quietWords })).toEqual([
+      'lead:quiet'
+    ])
     // the plans unread: nothing closes
     expect(ids({ ...base, planLeads: null, sessions: [chat('quiet')] })).toEqual([])
     // with none of that it closes as before

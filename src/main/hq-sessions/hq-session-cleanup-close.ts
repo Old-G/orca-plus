@@ -5,6 +5,7 @@ import { hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
 import {
   HQ_OWNER_CLOSE_AFTER_MS,
   hqHandedToLive,
+  hqLeadsAPlan,
   hqKeepsOpen,
   hqSaysCanClose
 } from './hq-session-cleanup'
@@ -76,10 +77,12 @@ export async function carryOutHqCleanup(
       return
     }
   }
-  // Why (T1): the reply read just now may be a newer turn's; its Stop hooks get their time too.
-  const tooFresh = latest
-    ? deps.now() - Math.max(latest.at, now?.lastActivityAt ?? 0) < HQ_OWNER_CLOSE_AFTER_MS
-    : false
+  // Why (T1): the reply read just now may be a newer turn's; its Stop hooks get their time too — every
+  // chat's but a handoff's (Codex 07.12), whose successor already runs.
+  const tooFresh =
+    action.reason !== 'parked' &&
+    deps.now() - Math.max(latest?.at ?? words?.at ?? 0, now?.lastActivityAt ?? 0) <
+      HQ_OWNER_CLOSE_AFTER_MS
   if (
     !now ||
     now.state !== 'done' ||
@@ -97,6 +100,16 @@ export async function carryOutHqCleanup(
   if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
     deps.log(`sweep: ${label} stays open: it waits for the owner`)
     return
+  }
+  // Why (Codex 07.12): a plan may name the chat as its Lead since the sweep read the plans.
+  if (!hqHandedToLive(now, fresh)) {
+    const plans = await deps.planLeads().catch(() => null)
+    if (!plans || hqLeadsAPlan(plans, now)) {
+      deps.log(
+        `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
+      )
+      return
+    }
   }
   // Why (Codex 07.12): the owner may have switched the cleanup to report / off while this sweep ran.
   if (deps.cleanupMode && deps.cleanupMode() !== 'on') {

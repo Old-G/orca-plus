@@ -37,6 +37,7 @@ const KEEP_OPEN = /не закрывай/iu
 const LAST_WORDS_LINES = 8
 const ENDS_ASKING = /\?[\s*_`)»"'.]*$/u
 // Why: the owner's choices are written «… : a / b?», «а / б / в» — one letter, spaced slashes.
+const FENCE = /^(`{3,}|~{3,})/u
 const OFFERS_CHOICE = /(?<![\p{L}\p{N}])\p{L}\s+\/\s+\p{L}(?![\p{L}\p{N}])/u
 
 /** Custom build (hq-smart-close, 07.12): the reply keeps its chat open — «Не закрывай» anywhere, or a question
@@ -46,17 +47,25 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   if (KEEP_OPEN.test(body)) {
     return true
   }
-  // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner.
-  let fenced = false
+  // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner; a fence ends only on a
+  // marker of its own kind at least as long.
+  let fence: string | null = null
   const lines = body
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => {
-      if (line.startsWith('```')) {
-        fenced = !fenced
+      const marker = FENCE.exec(line)?.[1] ?? null
+      if (fence === null && marker) {
+        fence = marker
         return false
       }
-      return line !== '' && !fenced
+      if (fence !== null) {
+        if (marker && marker[0] === fence[0] && marker.length >= fence.length && line === marker) {
+          fence = null
+        }
+        return false
+      }
+      return line !== ''
     })
     .slice(-LAST_WORDS_LINES)
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
@@ -84,14 +93,24 @@ export function hqHandedToLive(
   )
 }
 
-/** Custom build (hq-smart-close, 07.12): the plan's `Lead chat:` line names the chat as its Lead now. */
-function leadsAPlan(refs: readonly HqPlanLeadRef[], session: HqLiveSession): boolean {
-  const tokens = new Set(
+function tokensOf(session: HqLiveSession): Set<string> {
+  return new Set(
     [session.sessionId, session.sessionId.slice(0, 8), session.address].filter(
       (token): token is string => !!token
     )
   )
+}
+
+/** Custom build (hq-smart-close, 07.12): the plan's `Lead chat:` line names the chat as its Lead now. */
+export function hqLeadsAPlan(refs: readonly HqPlanLeadRef[], session: HqLiveSession): boolean {
+  const tokens = tokensOf(session)
   return refs.some((ref) => ref.current.some((word) => tokens.has(word)))
+}
+
+/** A plan's Lead line keeps the chat only as «(was: …)»: it handed its plan to the Lead it launched. */
+function passedPlanOn(refs: readonly HqPlanLeadRef[], session: HqLiveSession): boolean {
+  const tokens = tokensOf(session)
+  return refs.some((ref) => ref.was.some((word) => tokens.has(word)))
 }
 
 export type HqChatLaunchRef = { by: string; at: number }
@@ -246,7 +265,7 @@ function heldBack(
   if (coordinators.has(session.sessionId)) {
     return true
   }
-  if (input.planLeads && leadsAPlan(input.planLeads, session)) {
+  if (input.planLeads && hqLeadsAPlan(input.planLeads, session)) {
     return true
   }
   if (!input.lastSaid) {
@@ -286,7 +305,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
     }
   }
   // Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
-  // a successor on its own thread and a Lead it handed over to are not its team.
+  // a successor on its own thread and a Lead it handed its plan to («was: <it>» in the plan) are not its team.
   const coordinators = new Set<string>()
   for (const child of input.sessions) {
     const by = input.launch(child.sessionId)?.by
@@ -295,7 +314,12 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       by &&
       by !== child.sessionId &&
       alive(child) &&
-      child.role !== 'lead' &&
+      !(
+        child.role === 'lead' &&
+        parent &&
+        input.planLeads &&
+        passedPlanOn(input.planLeads, parent)
+      ) &&
       parent?.handedOffTo !== child.sessionId &&
       (!child.address || child.address !== parent?.address)
     ) {
