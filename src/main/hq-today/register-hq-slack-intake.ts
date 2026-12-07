@@ -70,6 +70,9 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
+/** Router v4 T2: the marked message's words kept on its chat event (local log, 60 days, as the inbox card). */
+const HQ_MARK_TEXT_MAX = 2000
+
 export function registerHqSlackIntake(
   store: Store,
   runtime: OrcaRuntimeService,
@@ -210,7 +213,19 @@ export function registerHqSlackIntake(
     markSeen: (draft) =>
       runtime
         .pulseRouter()
-        .markSeen(hqIntakeKey(draft), Date.now(), draft.newMark ? 'new' : 'intake', draft.threadTs),
+        .markSeen(
+          hqIntakeKey(draft),
+          Date.now(),
+          draft.newMark ? 'new' : 'intake',
+          draft.threadTs,
+          {
+            author: draft.author,
+            authorId: draft.authorSlackId,
+            venue: draft.venue,
+            msgAt: draft.at,
+            text: draft.text.slice(0, HQ_MARK_TEXT_MAX)
+          }
+        ),
     answerMarks: {
       of: (key) => runtime.pulseRouter().answerMark(key),
       mark: (key, state) => runtime.pulseRouter().recordAnswerMark(key, state, Date.now()),

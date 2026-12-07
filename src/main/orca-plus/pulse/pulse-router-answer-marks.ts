@@ -2,7 +2,7 @@
 // that passed the answer (or met a pass running then) is `settled` and never routed; a 👾 on an answer
 // Orca+ had passed before it is `routed` like any 👾, once. The Slack mark stays on the message for days,
 // so the half-minute poll needs this record to tell the two apart after the waiting shows «delivered».
-import { appendMarkEvent } from './pulse-chat-events'
+import { appendChatEvent, appendMarkEvent, slackPlaceOfKey } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 
 /** Part of ROUTER_TABLES (created on every open, no version bump). */
@@ -37,7 +37,19 @@ export function recordRouterAnswerMark(
   core.db
     .prepare('INSERT OR IGNORE INTO router_answer_marks (key, state, at) VALUES (?, ?, ?)')
     .run(key, state, at)
-  appendMarkEvent(core, key, at, { answer: state })
+  // Codex r4: what became of a 👾 on an answer is its own event; the sighting (with the message) is `mark`.
+  const place = slackPlaceOfKey(key)
+  if (place?.ts) {
+    appendChatEvent(core, {
+      kind: 'answer_mark',
+      at,
+      channel: place.channel,
+      ts: place.ts,
+      ref: key,
+      detail: { answer: state },
+      dedupe: `answer_mark:${place.channel}:${place.ts}`
+    })
+  }
 }
 
 /** Codex P1 05.12: the one exception — a 👾 settled on a bound of its time, which Slack's late push
@@ -62,7 +74,13 @@ export function routerAnswerMarksApi(core: () => PulseCore) {
     startAnswerMarks: (at: number): void =>
       recordRouterAnswerMark(core(), STARTED_KEY, 'started', at),
     // Router v4 T2 (Codex r2): every 👾/🆕 the intake poll sees, whatever card it ends in.
-    markSeen: (key: string, at: number, mark: 'intake' | 'new', threadTs: string | null): void =>
-      appendMarkEvent(core(), key, at, { mark }, threadTs)
+    // T1's finding: the message itself (author, text) rides on the event, so a replay needs no other table.
+    markSeen: (
+      key: string,
+      at: number,
+      mark: 'intake' | 'new',
+      threadTs: string | null,
+      message: Record<string, unknown> = {}
+    ): void => appendMarkEvent(core(), key, at, { mark, ...message }, threadTs)
   }
 }
