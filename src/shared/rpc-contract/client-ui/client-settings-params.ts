@@ -171,7 +171,9 @@ export const SettingsUpdate = lazyZodSchema(() =>
       workspaceCleanupPolicy: WorkspaceCleanupRulesParam.optional(),
       prAutoRefresh: z.enum(PR_AUTO_REFRESH_CADENCES).optional(),
       newTabMenuLayout: z.unknown().transform(normalizeNewTabMenuLayout).optional(),
-      floatingTerminalNewTabMenuLayout: z.unknown().transform(normalizeNewTabMenuLayout).optional()
+      floatingTerminalNewTabMenuLayout: z.unknown().transform(normalizeNewTabMenuLayout).optional(),
+      // Custom build (hq-smart-close, 07.12): the sweep's chat cleanup, switchable from the CLI.
+      hqDispatcherCleanup: z.enum(['off', 'report', 'on']).optional()
     })
     .strict()
     .default({})
