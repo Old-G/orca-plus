@@ -21,6 +21,7 @@ export const CHAT_EVENT_KINDS = [
   'lead_handover',
   'close',
   'mark',
+  'answer_mark',
   'route',
   'router_send',
   'router_refusal',
@@ -172,11 +173,17 @@ export function appendMarkEvent(
 ): void {
   const place = slackPlaceOfKey(key)
   // Codex r3: the intake poll sees the same reaction every half minute — a known one writes nothing.
-  const seen = place?.ts
-    ? core.db
-        .prepare('SELECT 1 FROM chat_events WHERE dedupe = ?')
-        .get(`mark:${place.channel}:${place.ts}`)
-    : undefined
+  let seen: unknown
+  try {
+    seen = place?.ts
+      ? core.db
+          .prepare('SELECT 1 FROM chat_events WHERE dedupe = ?')
+          .get(`mark:${place.channel}:${place.ts}`)
+      : undefined
+  } catch {
+    // Codex r4: no log table (its create failed) must not stop the poll that called this.
+    return
+  }
   if (!place?.ts || seen) {
     return
   }
