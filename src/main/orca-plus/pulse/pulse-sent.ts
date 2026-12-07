@@ -6,6 +6,7 @@
 import type { HqLedgerResult } from '../../../shared/hq-ledger'
 import type { PulseCore } from './pulse-core'
 import { ingestLedgerSignal } from './pulse-ledger'
+import { appendSendEvent } from './pulse-chat-events'
 
 export const HQ_SENT_READER = 'sent'
 
@@ -80,6 +81,15 @@ export function recordAgentSend(core: PulseCore, send: HqAgentSend): HqLedgerRes
   if (approval) {
     dropApprovalRow(core, approval.id, send.key)
   }
+  // Router v4 T2: the send, with the ts Slack returned, in the chat's event log.
+  appendSendEvent(core, {
+    key: send.key,
+    ts: send.ts,
+    at: send.at,
+    sessionId: send.sessionId,
+    decisionId: approval?.id ?? null,
+    detail: send.sessionId ? undefined : { claudeSessionId: send.call.sessionId }
+  })
   return ingestLedgerSignal(core, {
     key: send.key,
     ts: send.ts,

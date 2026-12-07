@@ -25,7 +25,8 @@ export function newMarkChatDeps(store: Store, runtime: OrcaRuntimeService): HqNe
       hqIntakeCloseRoute(card, sessionId, {
         setConversationChat: (key, chat) => runtime.pulseSetConversationChat(key, chat),
         bindChoice: (input) => router.bindChoice(input),
-        logChoice: (key, chat, at) => router.logChoice(key, chat, at),
+        // Router v4 T2: the router started this chat for the 🆕, so it is not the owner's choice.
+        logChoice: (key, chat, at) => router.logChoice(key, chat, at, 'router'),
         now: Date.now()
       })
     }
