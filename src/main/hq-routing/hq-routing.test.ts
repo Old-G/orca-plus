@@ -60,6 +60,7 @@ let delivered: { sessionId: string; prompt: string }[]
 let launchError: string | null
 let free: number | null
 let limitFails: boolean
+let files: Record<string, string>
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -78,7 +79,7 @@ beforeEach(() => {
       firm: true
     }))
   )
-  const files: Record<string, string> = {
+  files = {
     '/hq/routing.yaml': ROUTING,
     '/hq/autonomy.yaml': AUTONOMY,
     [`/hq/updates/${REPORT_NAME}`]: REPORT
@@ -274,6 +275,27 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       '[P1] Refund cap ignores partial refunds',
       '[P2] Log line repeats the amount'
     ])
+  })
+
+  // Codex 07.12 r2: a day's «autonomy 0» card must not hide a later autonomy.yaml refusal under its title.
+  it('a refusal after a level-0 suggestion the same day gets its own card', async () => {
+    clock = at(21, 40)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    files['/hq/autonomy.yaml'] = 'default: 1\nprojects:\n  kite: 0\nbogus: 1\n'
+    clock = at(21, 50)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    const titles = db
+      .listJournal({ project: 'kite' })
+      .map((row) => row.title)
+      .filter((title) => title.startsWith('Codex:'))
+    expect(titles.some((title) => title.includes('autonomy 0'))).toBe(true)
+    expect(titles.some((title) => title.includes('autonomy.yaml refused'))).toBe(true)
+    // one card to act on: the «autonomy 0» one is settled
+    const open = db
+      .listJournal({ project: 'kite', needs: 'owner:decide', status: 'open' })
+      .map((row) => row.title)
+    expect(open).toHaveLength(1)
+    expect(open[0]).toContain('autonomy.yaml refused')
   })
 
   it('«Fix now» opens a chat for minor findings alone, with the rules for merging alongside others', async () => {
