@@ -30,7 +30,7 @@ export function HqDispatcherCleanupSetting({
   const title = translate('auto.hq.dispatcherCleanup.settingTitle', 'Close finished agent chats')
   const description = translate(
     'auto.hq.dispatcherCleanup.settingDescription',
-    'Every two minutes chats nobody needs open close to History: one that handed off to a new chat, one another chat launched that is quiet 2 hours with its report in, and a launch never used for 30 minutes. Chats you opened, Leads, chats on a plan row, working or waiting ones and the one in front of you stay. Report only writes what it would close.'
+    "Every two minutes finished chats close to History: one that handed off to a new chat, a worker whose plan row is DONE or that reported DONE, a launched chat quiet 2 hours with its report in, a launch never used for 30 minutes, and your own chat whose last line says it can close. A chat whose last words ask you something or say «Не закрывай» stays, unless it handed off to a live chat. Leads, chats that launched chats still open, chats named as a plan's Lead, chats on a plan row, working ones and the one in front of you stay too. Report only writes what it would close."
   )
   return (
     <SearchableSetting

@@ -87,8 +87,13 @@ export type HqSessionsDeps = {
     /** Custom build (hq-handoff-once): the old Lead is not told — the handover tells it to stop. */
     quietOldLead?: boolean
   ) => Promise<{ ok: true; moved: number } | { ok: false; error: string }>
-  /** Closes the chat's tab like the tab's ×; it stays in History. */
-  closeChat: (sessionId: string, worktreeId: string | null) => Promise<boolean>
+  /** Closes the chat's tab like the tab's ×; it stays in History. Custom build (hq-smart-close): `recorded` —
+   *  the caller writes the journal's close row itself, so the close writes no «a new chat took … over». */
+  closeChat: (
+    sessionId: string,
+    worktreeId: string | null,
+    options?: { recorded?: boolean }
+  ) => Promise<boolean>
   /** Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes; absent, it closes nothing. */
   cleanupMode?: () => HqDispatcherCleanupMode
   /** The live chats on a plan row (row holders followed through their handoffs); null when unknown. */
