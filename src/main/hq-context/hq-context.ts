@@ -7,8 +7,7 @@ import {
   HQ_AUTONOMY_FILE,
   hqAutonomyFor,
   hqCodexFixLevelFor,
-  hqCodexFixRefused,
-  parseHqAutonomy
+  hqCodexFixRefused
 } from '../../shared/hq-autonomy'
 import {
   HQ_CONTEXT_KIND,
@@ -44,6 +43,7 @@ import {
   type HqRoomSources
 } from '../hq-journal/hq-journal-rooms'
 import { findHqPlanFile } from './hq-project-plan-file'
+import { readHqAutonomyConfig } from '../hq-routing/hq-autonomy-file'
 import { changedAt, hqContextPeople, readText } from './hq-context-sources'
 import type { HqOpenConversation } from '../orca-plus/pulse/pulse-ledger-open'
 import { buildHqContextCard, hqAgreements, hqSessionStartText } from './hq-context-card'
@@ -154,15 +154,15 @@ export function createHqContextService(deps: HqContextDeps): HqContextService {
   const card = async (project: string, roomName: string | null, sources: HqRoomSources) => {
     const root = hq()
     const pagePath = `projects/${project}.md`
-    const [pageText, planFile, autonomyText] = await Promise.all([
+    const [pageText, planFile, autonomy] = await Promise.all([
       readText(join(root, pagePath)),
       findHqPlanFile(root, project),
-      readText(join(root, HQ_AUTONOMY_FILE))
+      // Why (Codex 07.12, r2): an autonomy.yaml there but unreadable shows the fixing chat's refused level 0.
+      readHqAutonomyConfig(join(root, HQ_AUTONOMY_FILE))
     ])
     if (pageText === null && planFile === null) {
       throw new Error(`HQ has neither projects/${project}.md nor a plan for ${project}.`)
     }
-    const autonomy = parseHqAutonomy(autonomyText)
     const fields = readHqProjectPageFields(pageText ?? '')
     const heading = /^# (.+)$/m.exec(pageText ?? '')?.[1]?.trim() ?? null
     const synced = Date.parse(fields.get('synced_at') ?? '')
