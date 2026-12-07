@@ -319,6 +319,17 @@ export async function pollHqSlackIntake(
       cards.set(key, intake)
     }
   }
+  // Router v4 T2: a 👾 on an answer to a waiting may be passed (or fail) and never reach the loop below —
+  // its sighting goes in the chat event log first; the loop's own call then adds nothing.
+  for (const draft of read.marked.drafts) {
+    if (
+      !draft.newMark &&
+      deps.now() - draft.at <= HQ_INTAKE_WINDOW_MS &&
+      answersWaiting(draft, answers, { loose: false })
+    ) {
+      deps.markSeen?.(draft)
+    }
+  }
   const unpassed = await hqPassMarkedAnswers(
     deps,
     read.marked.drafts,
