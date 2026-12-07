@@ -31,6 +31,10 @@ export function hqLeadHandoverDeps(
     if (!launches) {
       const built = new Map<string, { by: string; at: number }>()
       for (const link of runtime.pulseChats().launchLinks()) {
+        // Why (hq-smart-close, 07.12): a chat that only sent another one a message did not launch it.
+        if (link.via !== 'launch') {
+          continue
+        }
         // Why first only: a chat's first launch link is the one that counts, as `list()`'s find() took it.
         if (!built.has(link.sessionId)) {
           built.set(link.sessionId, { by: link.parentSessionId, at: link.at })
@@ -107,12 +111,15 @@ export function hqLeadHandoverDeps(
         }
       }
     },
-    closeChat: async (sessionId, worktreeId) => {
+    closeChat: async (sessionId, worktreeId, options) => {
       if (!worktreeId) {
         return false
       }
       // Custom build (chat-kept-while-shown): the sweep's closes leave a chat in sight open.
-      return closeHqNativeChat(runtime, sessionId, worktreeId, { unlessShown: true })
+      return closeHqNativeChat(runtime, sessionId, worktreeId, {
+        unlessShown: true,
+        ...(options?.recorded ? { unrecorded: true } : {})
+      })
     }
   }
 }
