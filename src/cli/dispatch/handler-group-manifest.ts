@@ -76,6 +76,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'hq thread',
       'hq whoami',
       'hq route',
+      'hq route explain',
       'hq ladder',
       'hq accuracy',
       'hq router-stats',
