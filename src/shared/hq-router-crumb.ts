@@ -67,15 +67,17 @@ function flatten(text: string): string {
   )
 }
 
-const FOOTER = /↳\s?(.{0,400}?)\bref\s([0-9a-z]{6})\b(?:\s?·\s?(id|w)\s([0-9a-f]{8})\b)?/gi
+// Why \u escapes (router v4 T1): the orcad bundle refuses non-ASCII in a regex literal.
+const FOOTER =
+  /\u21B3\s?(.{0,400}?)\bref\s([0-9a-z]{6})\b(?:\s?\u00B7\s?(id|w)\s([0-9a-f]{8})\b)?/gi
 const TASK = /\b(DEV-\d{2,7})\b/i
 
 // Custom build (slack-owner-post, owner 30.11): a Slack footer opens with who wrote it, `via Claude · `.
-const VIA = /^\s*via\s[^·›«]{1,60}·\s*/i
+const VIA = /^\s*via\s[^\u00B7\u203A\u00AB]{1,60}\u00B7\s*/i
 
 function parseHead(raw: string): Omit<HqCrumbFooter, 'ref' | 'chatId' | 'workId'> {
   const head = raw.replace(VIA, '')
-  const quoted = /«([^»]+)»/.exec(head)
+  const quoted = /\u00AB([^\u00BB]+)\u00BB/.exec(head)
   const before = quoted ? head.slice(0, quoted.index) : head
   const after = quoted ? head.slice(quoted.index + quoted[0].length) : ''
   const task = TASK.exec(after)?.[1] ?? TASK.exec(before)?.[1] ?? null

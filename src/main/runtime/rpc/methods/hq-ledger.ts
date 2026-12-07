@@ -4,6 +4,7 @@ import { hqRouterAutoThresholds } from '../../../../shared/hq-router-auto'
 import { defineMethod } from '../core'
 import {
   HqAccuracyParams,
+  HqRouteExplainParams,
   HqAttributionSkipParams,
   HqAttributionTakeParams,
   HqConversationDoneParams,
@@ -11,6 +12,7 @@ import {
   HqConversationToWorkParams,
   HqConversationUnsentParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
+import { hqRouteExplainKey } from '../../../../shared/hq-route-explain'
 import { hqIntakeBellItem } from '../../../../shared/hq-slack-intake'
 import { hqIntakeOfConversation } from '../../../hq-today/hq-ledger-cards'
 import { HQ_SEND_TO_CHAT_MAX, hqRecordSentToChat } from '../../../hq-today/hq-ledger-sent-to-chat'
@@ -136,5 +138,21 @@ export const HQ_LEDGER_METHODS = [
         params.days ?? 30,
         hqRouterAutoThresholds(runtime.requireStore().getSettings().hqRouterAuto)
       )
+  }),
+  // Router v4 T1: one 👾's chain — each signal as of the mark, the chat it points to, why, the outcome.
+  defineMethod({
+    name: 'hq.routeExplain',
+
+    permission: 'workspace',
+    params: HqRouteExplainParams,
+    handler: (params, { runtime }) => {
+      const key = hqRouteExplainKey(params.target)
+      if (!key) {
+        throw new Error(
+          `Not a Slack message link or router key: ${params.target} (e.g. slack:C123:1796000000.000100)`
+        )
+      }
+      return runtime.pulseRouterExplain(key)
+    }
   })
 ]
