@@ -128,6 +128,9 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
      *  waits; true = starts by itself as in T4. */
     hqRouterNoChatAuto?: boolean
     hqRouterNoChatMinFree?: number
+    /** Router v4 T2: days the chat event log (`chat_events` in orca-plus-pulse.db) keeps a row; unset or
+     *  not a positive number = 60. */
+    hqChatEventsKeepDays?: number
     /** Custom build (quiet-hours): no phone or Slack alerts but urgent ones; unset or null = off. */
     orcaPlusQuietHours?: OrcaPlusQuietHours | null
     /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`
