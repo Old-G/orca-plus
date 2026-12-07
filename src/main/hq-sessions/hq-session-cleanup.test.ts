@@ -5,7 +5,7 @@ import { HQ_JOURNAL_KIND, type HqJournalInput } from '../../shared/hq-journal'
 import type { HqDispatcherCleanupMode, HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { decideHqColdChat } from './hq-cold-chat'
-import { decideHqChatCleanup, hqSaysCanClose } from './hq-session-cleanup'
+import { decideHqChatCleanup, hqKeepsOpen, hqSaysCanClose } from './hq-session-cleanup'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
 
 const MIN = 60_000
@@ -158,6 +158,21 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual(['mine:owner'])
   })
 
+  it('hears a question or a choice in the last lines, not in older ones (07.12)', () => {
+    expect(hqKeepsOpen('Готово.\nДальше: a / b?\nЧат можно закрывать')).toBe(true)
+    expect(hqKeepsOpen('Готово.\nВыкатить сейчас?')).toBe(true)
+    expect(hqKeepsOpen('Готово.\nВыкатить сейчас?**')).toBe(true)
+    expect(hqKeepsOpen('Выкатить сейчас? Могу сегодня.\nЧат можно закрывать')).toBe(true)
+    expect(hqKeepsOpen('Вариант а / б, беру а.')).toBe(true)
+    expect(hqKeepsOpen('Почему падало?\n1\n2\n3\n4\n5\n6\n7\n8\nЧат можно закрывать')).toBe(false)
+    expect(hqKeepsOpen('A/B-тест и https://x.example/?q=1 готовы.\nЧат можно закрывать')).toBe(
+      false
+    )
+    expect(hqKeepsOpen('DONE T3 · 2/3 строк, ок.')).toBe(false)
+    expect(hqKeepsOpen('Готово:\n```\nreturn a / b\nok?\n```\nЧат можно закрывать')).toBe(false)
+    expect(hqKeepsOpen('````md\n```\n````\nВыкатить?\nЧат можно закрывать')).toBe(true)
+  })
+
   it('reads the closing line with markdown around it, «Не закрывай» anywhere keeps the chat (T1)', () => {
     expect(hqSaysCanClose('**Чат можно закрывать.**')).toBe(true)
     expect(hqSaysCanClose('Чат можно закрывать, но сначала …')).toBe(false)
@@ -259,7 +274,12 @@ describe('decideHqChatCleanup (A5)', () => {
   it('closes the earlier chat of a chain once the next one holds the row (C4)', () => {
     const sessions = [
       chat('chat1', { lastActivityAt: T0 - 3 * MIN }),
-      chat('chat2', { lastActivityAt: T0 - 1 * MIN, state: 'working', midTurn: true }),
+      chat('chat2', {
+        address: 'acme-api/chat1',
+        lastActivityAt: T0 - 1 * MIN,
+        state: 'working',
+        midTurn: true
+      }),
       chat('sub', { role: 'sublead', lastActivityAt: T0 - 5 * MIN }),
       chat('boss', { role: 'lead' })
     ]
@@ -296,6 +316,127 @@ describe('decideHqChatCleanup (A5)', () => {
         sessions
       })
     ).toEqual([])
+  })
+
+  // hq-smart-close 07.12, live case 1: a Lead without a role launched two workers onto their own rows and
+  // was closed as «its plan row went on to <worker>» while it waited for their DONE.
+  it('keeps a Lead without a role that launched live workers, named in a plan, or waiting (07.12)', () => {
+    const sessions = [
+      chat('lead', { role: null, address: 'chat/lead-acme-9', lastActivityAt: T0 - 3 * HOUR }),
+      chat('w1', { address: 'acme-api/w1', state: 'working', midTurn: true }),
+      chat('w2', { address: 'acme-api/w2', state: 'working', midTurn: true })
+    ]
+    const launch = (id: string) =>
+      id === 'lead'
+        ? { by: 'boss', at: T0 - 5 * HOUR }
+        : id === 'w1' || id === 'w2'
+          ? { by: 'lead', at: T0 - 4 * HOUR }
+          : null
+    const onRow = new Set(['w1', 'w2'])
+    const said = { text: 'Не закрывай: жду DONE от T1, T2', at: T0 - 3 * HOUR }
+    expect(ids({ ...base, onRow, launch, sessions, lastSaid: () => said })).toEqual([])
+    // its workers' rows are no handover, its words alone keep it once they are closed
+    const closedWorkers = sessions.map((s) =>
+      s.sessionId === 'lead' ? s : { ...s, tabOpen: false, state: 'closed' as const }
+    )
+    expect(
+      ids({ ...base, onRow: new Set(), launch, sessions: closedWorkers, lastSaid: () => said })
+    ).toEqual([])
+    // the plan's `Lead chat:` line keeps it even with quiet words and no live workers
+    const planLeads = [
+      { file: 'p.md', current: ['`chat/lead-acme-9`', 'chat/lead-acme-9'], was: [], text: '' }
+    ]
+    const quietWords = { text: 'Сделано.', at: T0 - 3 * HOUR }
+    expect(
+      ids({
+        ...base,
+        onRow: new Set(),
+        launch,
+        sessions: closedWorkers,
+        planLeads,
+        lastSaid: () => quietWords
+      })
+    ).toEqual([])
+    // a Lead it launched keeps it, unless the plan says it handed that Lead its plan («was: <it>»)
+    const withLead = [
+      ...closedWorkers,
+      chat('newlead', {
+        role: 'lead',
+        address: 'chat/lead-acme-10',
+        state: 'working',
+        midTurn: true
+      })
+    ]
+    const launchLead = (id: string) =>
+      id === 'newlead' ? { by: 'lead', at: T0 - HOUR } : launch(id)
+    const common = { ...base, onRow: new Set<string>(), launch: launchLead, sessions: withLead }
+    expect(ids({ ...common, lastSaid: () => quietWords })).toEqual([])
+    const passed = [
+      { file: 'p.md', current: ['chat/lead-acme-10'], was: ['chat/lead-acme-9'], text: '' }
+    ]
+    expect(ids({ ...common, planLeads: passed, lastSaid: () => quietWords })).toEqual([
+      'lead:quiet'
+    ])
+    // the plans unread: nothing closes
+    expect(ids({ ...base, planLeads: null, sessions: [chat('quiet')] })).toEqual([])
+    // with none of that it closes as before
+    expect(
+      ids({
+        ...base,
+        onRow: new Set(),
+        launch,
+        sessions: closedWorkers,
+        lastSaid: () => quietWords
+      })
+    ).toEqual(['lead:quiet'])
+  })
+
+  // hq-smart-close 07.12, live case 2: an owner's chat (no Lead, only a `send` link) asked the owner a / b / c,
+  // and a hook appended «Чат можно закрывать»; it closed three minutes later.
+  it('keeps any chat whose last words ask the owner, unless it handed off to a live chat (07.12)', () => {
+    const asks = {
+      text: 'Страница готова.\nКак дальше: a) публикую / b) правлю / c) жду?\nВыбери: a / b / c\nЧат можно закрывать',
+      at: T0 - 3 * HOUR
+    }
+    expect(
+      ids({
+        ...base,
+        launch: () => null,
+        sessions: [chat('mine', { role: null })],
+        lastSaid: () => asks
+      })
+    ).toEqual([])
+    // a launched worker with a DONE line and a question stays; without the question it closes
+    expect(ids({ ...base, sessions: [chat('w')], lastSaid: () => asks })).toEqual([])
+    expect(
+      ids({
+        ...base,
+        sessions: [chat('w')],
+        lastSaid: () => ({ text: 'DONE T3 · влито, проверено.', at: T0 - 3 * HOUR })
+      })
+    ).toEqual(['w:quiet'])
+    // a reply not read yet closes nothing but a handoff
+    expect(ids({ ...base, sessions: [chat('w')], lastSaid: () => undefined })).toEqual([])
+    // a handoff to a live successor closes whatever its words; to a closed one, the words hold it
+    const keep = { text: 'Не закрывай: жду Ann', at: T0 - 3 * HOUR }
+    const handed = [
+      chat('old', { handedOffTo: 'new' }),
+      chat('new', { state: 'working', midTurn: true })
+    ]
+    expect(ids({ ...base, sessions: handed, lastSaid: () => keep })).toEqual(['old:parked'])
+    const gone = [
+      chat('old', { handedOffTo: 'new' }),
+      chat('new', { tabOpen: false, state: 'closed' })
+    ]
+    expect(ids({ ...base, sessions: gone, lastSaid: () => keep })).toEqual([])
+  })
+
+  it('an owner chat closes on «Чат можно закрывать» with no question (07.12)', () => {
+    const sessions = [chat('mine', { role: null })]
+    const done = { text: 'Выкачено, проверено.\nЧат можно закрывать', at: T0 - 3 * HOUR }
+    expect(ids({ ...base, launch: () => null, sessions, lastSaid: () => done })).toEqual([
+      'mine:owner'
+    ])
   })
 
   it('closes nothing when the plan rows are not known, and at most five a sweep', () => {
@@ -419,6 +560,26 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(result.actions.filter((action) => action.kind === 'cleanup')).toHaveLength(1)
     expect(closed).toEqual(['done1'])
     expect(db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose })).toHaveLength(1)
+  })
+
+  it('writes the real reason of its close, and keeps a chat whose newest reply asks the owner (07.12)', async () => {
+    db.recordJournal([report('done1', T0 - 3 * HOUR), report('asks', T0 - 3 * HOUR)])
+    live = [chat('done1')]
+    reply = { text: 'DONE · готово.', at: T0 - 3 * HOUR }
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['done1'])
+    const titles = db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose }).map((row) => row.title)
+    expect(titles).toHaveLength(1)
+    expect(titles[0]).toMatch(/^Closed to History/)
+    expect(titles[0]).not.toMatch(/took .* over/)
+    live = [chat('asks')]
+    lastReplies = [
+      { text: 'DONE · готово.', at: T0 - 3 * HOUR },
+      { text: 'Выкатить сейчас: a / b?', at: T0 - 3 * HOUR }
+    ]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['done1'])
+    expect(logged.some((line) => line.includes('its last reply waits for the owner'))).toBe(true)
   })
 
   it('owner chat closes in the sweep, reading the whole last reply, and logs hq-owner-autoclose (T1)', async () => {

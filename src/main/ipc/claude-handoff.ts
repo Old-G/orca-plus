@@ -84,7 +84,9 @@ async function closeHandedOffChat(
   runtime: OrcaRuntimeService,
   offer: ClaudeHandoffSource,
   launchedTabId: string | undefined,
-  keepOpen?: () => boolean
+  keepOpen?: () => boolean,
+  /** Custom build (hq-smart-close): the caller writes the journal's close row with its own reason. */
+  unrecorded?: boolean
 ): Promise<boolean> {
   if (!offer.tabId?.startsWith(NATIVE_CHAT_TAB) || offer.tabId === launchedTabId) {
     return false
@@ -95,13 +97,18 @@ async function closeHandedOffChat(
     return false
   }
   // Custom build (hq-plus-sessions): the close is a step of the thread's life in the journal.
-  await getHqSessions()
-    ?.mayClose(offer.tabId.slice(NATIVE_CHAT_TAB.length), 'handoff')
-    .catch(() => null)
+  if (!unrecorded) {
+    await getHqSessions()
+      ?.mayClose(offer.tabId.slice(NATIVE_CHAT_TAB.length), 'handoff')
+      .catch(() => null)
+  }
   await closeClaudeHandedOffChat(
     {
       closeInRuntime: (worktreeSelector, tabId) =>
-        runtime.closeMobileSessionTab(worktreeSelector, tabId, { reason: 'user' }),
+        runtime.closeMobileSessionTab(worktreeSelector, tabId, {
+          reason: 'user',
+          person: runtime.chatTabPerson(tabId.slice(NATIVE_CHAT_TAB.length))
+        }),
       closeInWindow: (tabId) => {
         const windows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed())
         for (const window of windows) {
@@ -124,14 +131,15 @@ export async function closeHqNativeChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
   worktreeId: string,
-  options: { unlessShown?: boolean } = {}
+  options: { unlessShown?: boolean; unrecorded?: boolean } = {}
 ): Promise<boolean> {
   const tabId = `${NATIVE_CHAT_TAB}${sessionId}`
   return closeHandedOffChat(
     runtime,
     { worktreeId, tabId, tabWorktreeId: worktreeId },
     undefined,
-    options.unlessShown ? () => hqShownChats.has(sessionId) : undefined
+    options.unlessShown ? () => hqShownChats.has(sessionId) : undefined,
+    options.unrecorded
   )
 }
 

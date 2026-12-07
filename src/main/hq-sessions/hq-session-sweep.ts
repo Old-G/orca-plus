@@ -11,17 +11,16 @@ import {
 import {
   HQ_SESSION_HANDOFF_AUTO_GRACE_MS,
   HQ_SESSION_HANDOFF_GRACE_MS,
-  hqChatInSight,
   type HqSessionsResult,
   type HqSweepAction
 } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
 import { carryOutHqDispatch } from './hq-session-act'
-import { decideHqChatCleanup, HQ_OWNER_CLOSE_AFTER_MS, hqSaysCanClose } from './hq-session-cleanup'
+import { decideHqChatCleanup } from './hq-session-cleanup'
+import { carryOutHqCleanup } from './hq-session-cleanup-close'
 import { readOwnerReplies } from './hq-owner-replies'
-import { hqCloseCheck, hqRecordClose } from './hq-session-close'
-import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
-import { decideHqDispatch, decideHqHandoff, hqOwnerIn } from './hq-session-decide'
+import { hqCleanupReportStatus } from './hq-session-no-report'
+import { decideHqDispatch, decideHqHandoff } from './hq-session-decide'
 import { carryOutHqLeadHandover, findHqLeadHandovers } from './hq-session-lead-handover'
 import {
   describeHqDispatch,
@@ -123,7 +122,12 @@ export async function sweepHqSessions(
   const cleanup = deps.enabled() ? (deps.cleanupMode?.() ?? 'off') : 'off'
   if (cleanup !== 'off' && deps.planRowChats && deps.launchOf) {
     const launchOf = deps.launchOf
-    const said = await readOwnerReplies(deps, live, launchOf, now)
+    const said = await readOwnerReplies(deps, live, now)
+    // Why (hq-smart-close): unread plans could name a chat as their Lead; the cleanup then closes nothing.
+    const planLeads = await deps.planLeads().catch((error: unknown) => {
+      deps.log(`sweep: cleanup skipped, the plans could not be read: ${String(error)}`)
+      return null
+    })
     actions.push(
       ...decideHqChatCleanup({
         sessions: live,
@@ -132,7 +136,9 @@ export async function sweepHqSessions(
         launch: (sessionId) => launchOf(sessionId),
         hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
         reportStatus: hqCleanupReportStatus(deps, journal, live),
-        lastSaid: (sessionId) => said.get(sessionId) ?? null,
+        // Why (hq-smart-close): without a reader nothing is held back by last words, as before.
+        lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
+        planLeads,
         now
       })
     )
@@ -242,84 +248,4 @@ export async function sweepHqSessions(
     }
   }
   return result
-}
-
-/** Custom build (hq-dispatcher-cleanup, A5): report mode writes «Would close …»; on closes the tab — the
- *  same check `mayClose` asks first, the journal row only once the tab is closed. */
-async function carryOutHqCleanup(
-  deps: HqSessionsDeps,
-  journal: HqSessionJournal,
-  action: Extract<HqSweepAction, { kind: 'cleanup' }>,
-  act: boolean
-): Promise<void> {
-  const label = action.address ?? action.sessionId
-  if (!act) {
-    await journal.plan(
-      `close ${label} to History: ${action.why}`,
-      action.address?.split('/')[0] ?? null,
-      action.address,
-      `${HQ_JOURNAL_KIND.sessionPlan}:cleanup:${action.sessionId}:${action.reason}`
-    )
-    return
-  }
-  // Why (C5 review 02.12): a DONE row's chat is queued with or without a turn report; asking for one here
-  // kept it open for good.
-  const reason =
-    action.reason === 'parked' ? 'handoff' : action.reason === 'quiet' ? 'cleanup' : action.reason
-  // Why (Codex 02.12): a DONE the chat sent while its row is open is checked as a quiet chat's report is.
-  const checked = await hqCloseCheck(
-    deps,
-    journal,
-    action.sessionId,
-    action.reported ? 'cleanup' : reason
-  )
-  if (!checked.ok) {
-    deps.log(`sweep: ${label} stays open: ${checked.why}`)
-    return
-  }
-  let latest: { text: string; at: number } | null | undefined
-  if (action.reason === 'owner') {
-    // Why: a newer reply since the snapshot («Не закрывай: жду …») or a new prompt keeps the chat open.
-    latest = await deps.lastReply?.(action.sessionId).catch(() => null)
-    if (!latest || !hqSaysCanClose(latest.text)) {
-      deps.log(`sweep: ${label} stays open: its last reply no longer says it can close`)
-      return
-    }
-  }
-  // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
-  const now = (await deps.live()).find((chat) => chat.sessionId === action.sessionId)
-  // Why (T1): the reply read just now may be a newer turn's; its Stop hooks get their time too.
-  const tooFresh = latest
-    ? deps.now() - Math.max(latest.at, now?.lastActivityAt ?? 0) < HQ_OWNER_CLOSE_AFTER_MS
-    : false
-  if (
-    !now ||
-    now.state !== 'done' ||
-    now.midTurn ||
-    hqChatInSight(now) ||
-    (action.reason === 'owner' && now.role !== null) ||
-    hqOwnerIn(now, deps.now()) ||
-    tooFresh
-  ) {
-    deps.log(`sweep: ${label} stays open: it is in use again`)
-    return
-  }
-  // Why (Codex 02.12): a NEEDS DECISION / BLOCKED that reached the journal since the sweep's read (the close
-  // check synced) keeps the chat open for the owner, whatever freed it.
-  if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
-    deps.log(`sweep: ${label} stays open: it waits for the owner`)
-    return
-  }
-  if (!(await deps.closeChat(action.sessionId, action.worktreeId))) {
-    deps.log(`sweep: ${label} could not be closed`)
-    return
-  }
-  hqRecordClose(deps, journal, action.sessionId, reason, checked.session)
-  if (action.reason === 'owner') {
-    // Why: S1 finds the build that carries this close by this line; it is a log string, never minified.
-    deps.log(`hq-owner-autoclose: closed ${label} to History: ${action.why}`)
-  }
-  if (action.noReport) {
-    await tellLeadNoReport(deps, action.sessionId, label)
-  }
 }
