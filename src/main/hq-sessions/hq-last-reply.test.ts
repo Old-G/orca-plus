@@ -5,13 +5,20 @@ const page = vi.hoisted(() => ({
   hasOlder: false,
   deep: null as unknown[] | null
 }))
+// Why: the reader pages back while `filled` says the turn start is not in; the mock's second page is `deep`.
 vi.mock('../runtime/orchestration/workers/archives/structured-worker-journal-page', () => ({
-  readStructuredJournalPage: async (_sessionId: string, limit: number) =>
-    limit > 200 && page.deep
-      ? { items: page.deep, hasOlder: false }
-      : page.items
-        ? { items: page.items, hasOlder: page.hasOlder }
-        : null
+  readStructuredLineageJournalPage: async (
+    _lineage: string[],
+    filled: (items: readonly unknown[]) => boolean
+  ) => {
+    if (!page.items) {
+      return null
+    }
+    if (page.hasOlder && page.deep && !filled(page.items)) {
+      return { items: [...page.deep, ...page.items], sessionIds: [], hasOlder: false }
+    }
+    return { items: page.items, sessionIds: [], hasOlder: page.hasOlder }
+  }
 }))
 
 import { readHqLastReply } from './hq-last-reply'
@@ -47,13 +54,13 @@ describe('readHqLastReply (T1)', () => {
   it("throws when even the deeper tail ends before the turn's prompt, so an earlier part cannot be checked", async () => {
     page.items = [say(5, 'assistant', 'Чат можно закрывать')]
     page.hasOlder = true
-    await expect(readHqLastReply('s')).rejects.toThrow(/longer than the journal tail/)
+    await expect(readHqLastReply('s')).rejects.toThrow(/longer than the journal read/)
   })
 
   it('reads deeper when a long turn fills the first tail before its prompt (07.12)', async () => {
     page.items = [say(5, 'assistant', 'Готово.')]
     page.hasOlder = true
-    page.deep = [say(1, 'user', 'go'), say(5, 'assistant', 'Готово.')]
+    page.deep = [say(1, 'user', 'go')]
     expect(await readHqLastReply('s')).toEqual({ text: 'Готово.', at: 5000 })
   })
 
