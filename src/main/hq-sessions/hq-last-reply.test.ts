@@ -35,10 +35,10 @@ describe('readHqLastReply (T1)', () => {
     await expect(readHqLastReply('s')).rejects.toThrow()
   })
 
-  it("is null when the tail ends before the turn's prompt, so an earlier part cannot be checked", async () => {
+  it("throws when the tail ends before the turn's prompt, so an earlier part cannot be checked", async () => {
     page.items = [say(5, 'assistant', 'Чат можно закрывать')]
     page.hasOlder = true
-    expect(await readHqLastReply('s')).toBeNull()
+    await expect(readHqLastReply('s')).rejects.toThrow(/longer than the journal tail/)
   })
 
   it('joins the parts of one reply, so a keep-open line in an earlier part is seen', async () => {

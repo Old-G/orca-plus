@@ -46,23 +46,27 @@ export async function carryOutHqCleanup(
     deps.log(`sweep: ${label} stays open: ${checked.why}`)
     return
   }
+  // Why: a newer reply since the snapshot («Не закрывай: жду …») or a new prompt keeps the chat open. Read
+  // before the live state below (Codex 07.12): a turn that starts while the journal is read is seen there.
+  // undefined: the journal could not be read, or its tail does not reach the last prompt.
+  const words = deps.lastReply
+    ? await deps.lastReply(action.sessionId).then(
+        (reply) => reply,
+        () => undefined
+      )
+    : undefined
   // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
   let latest: { text: string; at: number } | null | undefined
   if (action.reason === 'owner') {
-    // Why: a newer reply since the snapshot («Не закрывай: жду …») or a new prompt keeps the chat open.
-    latest = await deps.lastReply?.(action.sessionId).catch(() => null)
+    latest = words
     if (!latest || !hqSaysCanClose(latest.text)) {
       deps.log(`sweep: ${label} stays open: its last reply no longer says it can close`)
       return
     }
   } else if (deps.lastReply && !(now && hqHandedToLive(now, fresh))) {
     // Custom build (hq-smart-close, 07.12): any chat's newest words that wait for the owner keep it.
-    const words = await deps.lastReply(action.sessionId).then(
-      (reply) => reply,
-      () => undefined
-    )
     if (words === undefined && action.reason !== 'empty') {
       deps.log(`sweep: ${label} stays open: its last reply could not be read`)
       return
@@ -92,6 +96,11 @@ export async function carryOutHqCleanup(
   // check synced) keeps the chat open for the owner, whatever freed it.
   if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
     deps.log(`sweep: ${label} stays open: it waits for the owner`)
+    return
+  }
+  // Why (Codex 07.12): the owner may have switched the cleanup to report / off while this sweep ran.
+  if (deps.cleanupMode && deps.cleanupMode() !== 'on') {
+    deps.log(`sweep: ${label} stays open: the cleanup is no longer on`)
     return
   }
   // Why (hq-smart-close, 07.12): the close writes its own row with the real reason below; the tab close must

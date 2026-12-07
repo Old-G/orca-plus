@@ -10,8 +10,8 @@ const TAIL_ITEMS = 200
 
 export type HqLastReply = { text: string; at: number }
 
-/** The last assistant text and when it was seen; null when none is in the tail, the journal cannot be read,
- *  or a prompt came after it. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
+/** The last assistant text and when it was seen; null when the turn has none or a prompt came after it.
+ *  Throws when the journal cannot be read or its tail does not reach the turn's prompt. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
 export async function readHqLastReply(sessionId: string): Promise<HqLastReply | null> {
   const page = await readStructuredJournalPage(sessionId, TAIL_ITEMS)
   if (!page) {
@@ -45,8 +45,9 @@ export async function readHqLastReply(sessionId: string): Promise<HqLastReply | 
     }
   }
   // Why: a tail that ends before the turn's prompt may hide an earlier part saying «Не закрывай»; unverified stays open.
+  // Custom build (hq-smart-close, Codex 07.12): thrown, not null — null reads as «no reply», which closes a chat.
   if (!reachedPrompt && page.hasOlder) {
-    return null
+    throw new Error('the last turn is longer than the journal tail read')
   }
   return parts.length > 0 ? { text: parts.join('\n'), at } : null
 }

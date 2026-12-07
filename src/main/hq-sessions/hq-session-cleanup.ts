@@ -46,10 +46,18 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   if (KEEP_OPEN.test(body)) {
     return true
   }
+  // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner.
+  let fenced = false
   const lines = body
     .split('\n')
     .map((line) => line.trim())
-    .filter((line) => line !== '' && !line.startsWith('```'))
+    .filter((line) => {
+      if (line.startsWith('```')) {
+        fenced = !fenced
+        return false
+      }
+      return line !== '' && !fenced
+    })
     .slice(-LAST_WORDS_LINES)
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }

@@ -391,11 +391,14 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
   },
 
   'hq sessions': async ({ flags, client, json }) => {
-    // Custom build (hq-smart-close, 07.12): the cleanup mode from the CLI, through settings.update.
-    const cleanup = getOptionalStringFlag(flags, 'cleanup')
+    // Custom build (hq-sessions-find, A6+A7): filters apply here; with none, --json is the whole list as before.
+    const filter = hqSessionsFilterOfFlags(flags)
+    // Custom build (hq-smart-close, 07.12): the cleanup mode from the CLI, through settings.update; checked
+    // with the other flags before anything is saved or run.
+    const cleanup = flags.get('cleanup')
     if (cleanup !== undefined) {
       if (cleanup !== 'off' && cleanup !== 'report' && cleanup !== 'on') {
-        throw new Error(`--cleanup takes off, report or on, got "${cleanup}"`)
+        throw new Error(`--cleanup takes off, report or on, got "${String(cleanup)}"`)
       }
       await client.call('settings.update', { hqDispatcherCleanup: cleanup })
     }
@@ -403,8 +406,6 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       ...caller(),
       run: flags.get('run') === true
     })
-    // Custom build (hq-sessions-find, A6+A7): filters apply here; with none, --json is the whole list as before.
-    const filter = hqSessionsFilterOfFlags(flags)
     const filtered = hasHqSessionsFilter(filter)
     printResult(
       filtered ? { ...result, result: filterHqSessionsResult(result.result, filter) } : result,

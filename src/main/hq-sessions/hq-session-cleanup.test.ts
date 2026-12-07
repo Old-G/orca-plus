@@ -168,6 +168,7 @@ describe('decideHqChatCleanup (A5)', () => {
       false
     )
     expect(hqKeepsOpen('DONE T3 · 2/3 строк, ок.')).toBe(false)
+    expect(hqKeepsOpen('Готово:\n```\nreturn a / b\nok?\n```\nЧат можно закрывать')).toBe(false)
   })
 
   it('reads the closing line with markdown around it, «Не закрывай» anywhere keeps the chat (T1)', () => {
@@ -450,7 +451,6 @@ describe('the sweep and the send (A5, L3)', () => {
   let cleanup: HqDispatcherCleanupMode
   let coldOn: boolean
   let closed: string[]
-  let closedWith: unknown[]
   let logged: string[]
   let reply: { text: string; at: number } | null
   let lastReplies: { text: string; at: number }[] | null
@@ -464,7 +464,6 @@ describe('the sweep and the send (A5, L3)', () => {
     cleanup = 'on'
     coldOn = false
     closed = []
-    closedWith = []
     logged = []
     reply = null
     lastReplies = null
@@ -506,9 +505,8 @@ describe('the sweep and the send (A5, L3)', () => {
       planLeads: async () => [],
       launchedBy: () => null,
       reassignLead: async () => ({ ok: true, moved: 0 }),
-      closeChat: async (sessionId, _worktreeId, options) => {
+      closeChat: async (sessionId) => {
         closed.push(sessionId)
-        closedWith.push(options)
         return true
       },
       cleanupMode: () => cleanup,
@@ -548,7 +546,6 @@ describe('the sweep and the send (A5, L3)', () => {
     reply = { text: 'DONE · готово.', at: T0 - 3 * HOUR }
     await service.sweep({ run: true })
     expect(closed).toEqual(['done1'])
-    expect(closedWith).toEqual([{ recorded: true }])
     const titles = db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose }).map((row) => row.title)
     expect(titles).toHaveLength(1)
     expect(titles[0]).toMatch(/^Closed to History/)
