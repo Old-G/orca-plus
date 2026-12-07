@@ -32,10 +32,8 @@ export function logOutcome(
   input: { outcome: RouterOutcome; at: number; chosen?: string | null; reason?: string | null }
 ): void {
   const row = core.db
-    .prepare('SELECT target, outcome, chosen, auto FROM router_log WHERE key = ?')
-    .get(key) as
-    | { target: string; outcome: string | null; chosen: string | null; auto: number }
-    | undefined
+    .prepare('SELECT target, outcome, chosen FROM router_log WHERE key = ?')
+    .get(key) as { target: string; outcome: string | null; chosen: string | null } | undefined
   if (!row || row.outcome) {
     return
   }
@@ -67,8 +65,8 @@ export function logOutcome(
       target: row.target,
       reason: input.reason ?? null
     })
-    // Codex r2: a matched paste is the owner's pick, as the backfill reads it (a card the router did not send).
-    if (outcome === 'paste' && chosen && row.chosen === null && !row.auto) {
+    // Codex r2/r3: a matched paste is the owner's pick, as the backfill reads it — a reopened auto card too.
+    if (outcome === 'paste' && chosen && row.chosen === null) {
       ownerChoiceChatEvent(core, { key, chosen, at: input.at })
     }
   }

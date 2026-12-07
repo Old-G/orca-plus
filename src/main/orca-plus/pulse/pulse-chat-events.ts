@@ -171,7 +171,13 @@ export function appendMarkEvent(
   threadTs?: string | null
 ): void {
   const place = slackPlaceOfKey(key)
-  if (!place?.ts) {
+  // Codex r3: the intake poll sees the same reaction every half minute — a known one writes nothing.
+  const seen = place?.ts
+    ? core.db
+        .prepare('SELECT 1 FROM chat_events WHERE dedupe = ?')
+        .get(`mark:${place.channel}:${place.ts}`)
+    : undefined
+  if (!place?.ts || seen) {
     return
   }
   appendChatEvent(core, {

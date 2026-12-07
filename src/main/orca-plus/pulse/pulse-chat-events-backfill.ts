@@ -101,7 +101,7 @@ SELECT chosen_at, 'owner_choice', chosen, NULLIF(target, 'new'), ${slackCh('key'
   'backfill:router_log', json_object('fix', chosen <> target),
   'owner_choice:' || key || ':' || chosen || ':' || chosen_at
 FROM router_log WHERE chosen IS NOT NULL AND chosen_at IS NOT NULL
-  AND outcome IN ('sent', 'other', 'paste') AND (auto = 0 OR reason IN ('ok', 'wrong-chat'))
+  AND outcome IN ('sent', 'other', 'paste') AND (auto = 0 OR outcome = 'paste' OR reason IN ('ok', 'wrong-chat'))
   AND how <> 'new-mark';
 
 INSERT OR IGNORE INTO chat_events (at, kind, session_id, channel, ts, ref, source, dedupe)
