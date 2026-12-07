@@ -32,7 +32,12 @@ export function recordRouterSend(core: PulseCore, key: string, chat: string, at:
   core.db
     .prepare('INSERT OR IGNORE INTO router_sends (key, chat, at) VALUES (?, ?, ?)')
     .run(key, chat, at)
-  // Router v4 T2: dedupe keeps one send per message and chat, as the table does.
+  appendRouterSendEvent(core, key, chat, at)
+}
+
+/** Router v4 T2: the send in the chat event log; dedupe keeps one per message and chat, as the table does.
+ *  A full-auto send writes only this (Codex r2) — its card's close and «не моё» read router_sends as before. */
+function appendRouterSendEvent(core: PulseCore, key: string, chat: string, at: number): void {
   appendChatEvent(core, {
     kind: 'router_send',
     at,
@@ -110,6 +115,8 @@ export function routerSendsApi(core: () => PulseCore) {
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
     recordSend: (key: string, chat: string, at: number): void =>
       recordRouterSend(core(), key, chat, at),
+    noteAutoSend: (key: string, chat: string, at: number): void =>
+      appendRouterSendEvent(core(), key, chat, at),
     recordRefusal: (key: string, chat: string, at: number, reason: string): void =>
       recordRouterRefusal(core(), key, chat, at, reason),
     lastSendTo: (chat: string, at: number): string | null => routerLastSendTo(core(), chat, at),

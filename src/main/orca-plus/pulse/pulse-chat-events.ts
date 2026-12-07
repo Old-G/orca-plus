@@ -115,6 +115,10 @@ export function provideChatEventsKeepDays(read: () => number | null | undefined)
 export function appendChatEvent(core: PulseCore, event: ChatEventInput): void {
   const place = !event.channel && event.ref ? slackPlaceOfKey(event.ref) : null
   try {
+    // Codex r2: a reply's card key names the reply, not its thread; the root comes from an earlier event of
+    // the same message that knew it (the 👾 seen in intake, a route), so a lookup by thread finds it.
+    const threadTs =
+      event.threadTs || (place?.ts ? threadRootOf(core, place.channel, place.ts) : null)
     core.db
       .prepare(
         'INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, channel, ts, thread_ts, ' +
@@ -127,7 +131,7 @@ export function appendChatEvent(core: PulseCore, event: ChatEventInput): void {
         event.otherSessionId || null,
         event.channel || place?.channel || null,
         event.ts || place?.ts || null,
-        event.threadTs || null,
+        threadTs,
         event.ref || null,
         event.detail ? JSON.stringify(event.detail) : null,
         event.dedupe
@@ -142,18 +146,29 @@ export function appendChatEvent(core: PulseCore, event: ChatEventInput): void {
   }
 }
 
+function threadRootOf(core: PulseCore, channel: string, ts: string): string | null {
+  const row = core.db
+    .prepare(
+      'SELECT thread_ts FROM chat_events WHERE channel = ? AND ts = ? AND thread_ts IS NOT NULL LIMIT 1'
+    )
+    .get(channel, ts)
+  return typeof row?.thread_ts === 'string' ? row.thread_ts : null
+}
+
 /** Slack's place in a card or ledger key: `slack:<channel>:<ts>` (also `hq-intake:`). */
 export function slackPlaceOfKey(key: string): { channel: string; ts: string | null } | null {
   const match = /^(?:slack|hq-intake):([A-Z0-9]+):(\d+\.\d+)?$/.exec(key)
   return match ? { channel: match[1], ts: match[2] ?? null } : null
 }
 
-/** A 👾 seen on a Slack message: one per message, whichever card noticed it first. */
+/** A 👾 or 🆕 seen on a Slack message: one per message, whichever writer noticed it first; `threadTs` is
+ *  the thread root when the message is a reply. */
 export function appendMarkEvent(
   core: PulseCore,
   key: string,
   at: number,
-  detail?: Record<string, unknown>
+  detail?: Record<string, unknown>,
+  threadTs?: string | null
 ): void {
   const place = slackPlaceOfKey(key)
   if (!place?.ts) {
@@ -164,6 +179,7 @@ export function appendMarkEvent(
     at,
     channel: place.channel,
     ts: place.ts,
+    threadTs: threadTs ?? null,
     ref: key,
     detail: detail ?? null,
     dedupe: `mark:${place.channel}:${place.ts}`

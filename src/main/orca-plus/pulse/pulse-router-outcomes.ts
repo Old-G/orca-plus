@@ -5,7 +5,11 @@ import type { RouterClassStats } from '../../../shared/hq-router-stats'
 import type { PulseCore } from './pulse-core'
 import { taskOfTarget } from './pulse-router-graph'
 import { journalRouterOutcome } from './pulse-router-feed'
-import { outcomeChatEvent, ownerChoiceChatEvent } from './pulse-chat-events-writers'
+import {
+  outcomeChatEvent,
+  ownerChoiceChatEvent,
+  rewriteChatEvents
+} from './pulse-chat-events-writers'
 
 // Why 'sent-first' apart from 'auto' (T5 review): the middle zone's send is the router's guess, not the
 // owner's word — kept out of routerAutoRecords, so a gathering class never proves itself on its own sends.
@@ -27,8 +31,10 @@ export function logOutcome(
   key: string,
   input: { outcome: RouterOutcome; at: number; chosen?: string | null; reason?: string | null }
 ): void {
-  const row = core.db.prepare('SELECT target, outcome FROM router_log WHERE key = ?').get(key) as
-    | { target: string; outcome: string | null }
+  const row = core.db
+    .prepare('SELECT target, outcome, chosen, auto FROM router_log WHERE key = ?')
+    .get(key) as
+    | { target: string; outcome: string | null; chosen: string | null; auto: number }
     | undefined
   if (!row || row.outcome) {
     return
@@ -61,6 +67,10 @@ export function logOutcome(
       target: row.target,
       reason: input.reason ?? null
     })
+    // Codex r2: a matched paste is the owner's pick, as the backfill reads it (a card the router did not send).
+    if (outcome === 'paste' && chosen && row.chosen === null && !row.auto) {
+      ownerChoiceChatEvent(core, { key, chosen, at: input.at })
+    }
   }
   journalOutcome(core, key)
 }
@@ -246,20 +256,7 @@ export function rewriteAutoOutcome(
       input.by
     )
   if (written.changes > 0) {
-    const row = core.db.prepare('SELECT target, outcome FROM router_log WHERE key = ?').get(key)
-    const at = input.at
-    const target = String(row?.target ?? '')
-    outcomeChatEvent(core, {
-      key,
-      outcome: String(row?.outcome ?? ''),
-      at,
-      chosen: input.chosen,
-      target,
-      reason: input.reason
-    })
-    if (input.by === 'owner') {
-      ownerChoiceChatEvent(core, { key, chosen: input.chosen, at, reason: input.reason })
-    }
+    rewriteChatEvents(core, key, input)
   }
   journalOutcome(core, key)
 }
@@ -351,12 +348,19 @@ export function unmarkAutoRoute(core: PulseCore, key: string, auto = false): voi
     .run(auto ? 1 : 0, key)
 }
 
-/** Where the owner sent the card in the end. */
-export function logChoice(core: PulseCore, key: string, chosen: string, at: number): void {
+/** Where the card went in the end: the owner's pick, or (`router`) the chat a 🆕 started by itself — the
+ *  owner asked for a new chat, so it is no choice of his against the router's (Codex r2). */
+export function logChoice(
+  core: PulseCore,
+  key: string,
+  chosen: string,
+  at: number,
+  by: 'owner' | 'router' = 'owner'
+): void {
   const chose = core.db
     .prepare('UPDATE router_log SET chosen = ?, chosen_at = ? WHERE key = ? AND chosen IS NULL')
     .run(chosen, at, key)
-  if (chose.changes > 0) {
+  if (chose.changes > 0 && by === 'owner') {
     ownerChoiceChatEvent(core, { key, chosen, at })
   }
   // T0: «sent» when it went where the router offered, «other» when the owner picked another chat.

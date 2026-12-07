@@ -1,7 +1,9 @@
 // Router v4 T2: the one-time fill of chat_events from the tables that held these facts before it. Only
 // facts with evidence: a send needs the ledger row its Slack result wrote (a draft marked sent was only
 // released); a 👾 needs the reaction intake (an inbox card or an answer mark), not a route key, which a
-// pasted link has too; a Lead move table keeps only its latest state, so it fills one snapshot per chat.
+// pasted link has too, and a mention card shares its key (Codex r2); a handoff needs the journal row written
+// once the successor took the work, not a parent link reserved before; a 🆕's chat the router started is no
+// owner choice; a Lead move table keeps only its latest state, so it fills one snapshot per chat.
 
 /** Channel and message ts of a `<prefix>:<channel>:<ts>` key; `from` is the 1-based start after the prefix. */
 const ch = (col: string, from: number): string =>
@@ -19,7 +21,9 @@ INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, chann
 SELECT m.at, 'send', m.session_id, NULL,
   CASE WHEN c.key LIKE 'slack:%' THEN substr(c.key, 7, instr(substr(c.key, 7), ':') - 1) END,
   CASE WHEN c.key LIKE 'slack:%' THEN m.ts END,
-  CASE WHEN c.key LIKE 'slack:%' THEN NULLIF(substr(substr(c.key, 7), instr(substr(c.key, 7), ':') + 1), '') END,
+  CASE WHEN c.key LIKE 'slack:%' THEN COALESCE((SELECT b.thread_ts FROM router_bindings b
+    WHERE b.channel = substr(c.key, 7, instr(substr(c.key, 7), ':') - 1) AND b.ts = m.ts LIMIT 1),
+    NULLIF(substr(substr(c.key, 7), instr(substr(c.key, 7), ':') + 1), '')) END,
   c.key, 'backfill:conversation_messages',
   json_object('decisionId', m.decision_id, 'draftId', (SELECT d.draft_id FROM decisions d WHERE d.id = m.decision_id)),
   'send:' || CASE WHEN c.key LIKE 'slack:%' THEN substr(c.key, 7, instr(substr(c.key, 7), ':') - 1) ELSE c.key END || ':' || m.ts
@@ -40,10 +44,11 @@ INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, sourc
 SELECT at, 'handoff', session_id, ref_id, 'backfill:journal', 'handoff:' || session_id || ':' || ref_id
 FROM journal WHERE kind = 'session.handoff' AND session_id IS NOT NULL AND ref_id IS NOT NULL;
 
-INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, source, dedupe)
-SELECT opened_at, 'handoff', session_id, parent_session_id, 'backfill:sessions',
-  'handoff:' || session_id || ':' || parent_session_id
-FROM sessions WHERE parent_session_id IS NOT NULL;
+INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, source, detail, dedupe)
+SELECT at, 'handoff', session_id, ref_id, 'backfill:journal', json_object('seeded', 1),
+  'handoff:' || session_id || ':' || ref_id
+FROM journal WHERE kind = 'session.open' AND ref_kind = 'session' AND session_id IS NOT NULL
+  AND ref_id IS NOT NULL;
 
 INSERT OR IGNORE INTO chat_events (at, kind, session_id, ref, source, dedupe)
 SELECT at, 'close', session_id, id, 'backfill:journal', 'close:' || id
@@ -71,15 +76,18 @@ SELECT at, 'mark', ${ch('key', 11)}, ${tail('key', 11)}, key, 'backfill:router_a
   json_object('mark', 'intake', 'answer', state), 'mark:' || substr(key, 11)
 FROM router_answer_marks WHERE key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*';
 
-INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, ref, source, dedupe)
-SELECT created_at, 'mark', ${ch('dedupe_key', 11)}, ${tail('dedupe_key', 11)}, dedupe_key, 'backfill:inbox',
+INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, thread_ts, ref, source, detail, dedupe)
+SELECT created_at, 'mark', ${ch('dedupe_key', 11)}, ${tail('dedupe_key', 11)}, json_extract(ref_id, '$.threadTs'),
+  dedupe_key, 'backfill:inbox',
+  json_object('mark', CASE WHEN json_extract(ref_id, '$.newMark') THEN 'new' ELSE 'intake' END),
   'mark:' || substr(dedupe_key, 11)
-FROM inbox WHERE kind = 'hq-intake' AND dedupe_key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*';
+FROM inbox WHERE kind = 'hq-intake' AND dedupe_key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*'
+  AND json_valid(ref_id) AND json_extract(ref_id, '$.via') IS NULL AND json_extract(ref_id, '$.pasted') IS NULL;
 
 INSERT OR IGNORE INTO chat_events (at, kind, session_id, channel, ts, ref, source, detail, dedupe)
 SELECT at, 'route', NULLIF(target, 'new'), ${slackCh('key')}, ${slackTs('key')}, key, 'backfill:router_log',
   json_object('how', how, 'target', target, 'top', json(top), 'auto', auto, 'autoClass', auto_class),
-  'route:' || key || ':' || how || ':' || target
+  'route:' || key || ':' || how || ':' || target || ':' || auto || ':' || COALESCE(auto_class, '') || ':' || top
 FROM router_log;
 
 INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, channel, ts, ref, source, detail, dedupe)
@@ -93,7 +101,8 @@ SELECT chosen_at, 'owner_choice', chosen, NULLIF(target, 'new'), ${slackCh('key'
   'backfill:router_log', json_object('fix', chosen <> target),
   'owner_choice:' || key || ':' || chosen || ':' || chosen_at
 FROM router_log WHERE chosen IS NOT NULL AND chosen_at IS NOT NULL
-  AND outcome IN ('sent', 'other', 'paste') AND (auto = 0 OR reason IN ('ok', 'wrong-chat'));
+  AND outcome IN ('sent', 'other', 'paste') AND (auto = 0 OR reason IN ('ok', 'wrong-chat'))
+  AND how <> 'new-mark';
 
 INSERT OR IGNORE INTO chat_events (at, kind, session_id, channel, ts, ref, source, dedupe)
 SELECT at, 'router_send', chat, ${slackCh('key')}, ${slackTs('key')}, key, 'backfill:router_sends',

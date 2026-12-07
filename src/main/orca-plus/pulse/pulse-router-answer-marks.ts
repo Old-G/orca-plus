@@ -60,6 +60,9 @@ export function routerAnswerMarksApi(core: () => PulseCore) {
       core().db.prepare('SELECT 1 FROM router_answer_marks WHERE key = ?').get(STARTED_KEY) !==
       undefined,
     startAnswerMarks: (at: number): void =>
-      recordRouterAnswerMark(core(), STARTED_KEY, 'started', at)
+      recordRouterAnswerMark(core(), STARTED_KEY, 'started', at),
+    // Router v4 T2 (Codex r2): every 👾/🆕 the intake poll sees, whatever card it ends in.
+    markSeen: (key: string, at: number, mark: 'intake' | 'new', threadTs: string | null): void =>
+      appendMarkEvent(core(), key, at, { mark }, threadTs)
   }
 }

@@ -15,7 +15,7 @@ import { noteSessions, releaseSessionAddress } from './pulse-sessions'
 import { recordJournal } from './pulse-journal'
 import { recordAgentSend } from './pulse-sent'
 import { bindChosenThread, logRoute } from './pulse-router-graph'
-import { cancelAutoOutcome, logChoice } from './pulse-router-outcomes'
+import { cancelAutoOutcome, logChoice, logOutcome } from './pulse-router-outcomes'
 import { recordRouterRefusal, recordRouterSend } from './pulse-router-sends'
 import { recordRouterAnswerMark } from './pulse-router-answer-marks'
 import { PULSE_SCHEMA_VERSION } from './pulse-schema'
@@ -227,6 +227,37 @@ describe('chat events: live writers', () => {
     ])
   })
 
+  it('Codex r2: an ignored route write, a 🆕 chat the router started, a paste, a reply in a thread', () => {
+    const c = core()
+    const key = 'slack:C0ACME:1700000000.000510'
+    const route = { key, how: 'crumb', target: 'S1', top: ['S1'], auto: false }
+    // A reply's 👾 seen in intake carries its thread root; the route by the reply's key finds it.
+    logRoute(c, { ...route, at: 1, mark: 'intake', threadTs: '1700000000.000500' })
+    expect(chatEventsAtPlace(c, 'C0ACME', '1700000000.000500').map((e) => e.kind)).toEqual([
+      'mark',
+      'route'
+    ])
+    // Same target, new send: a new route event; the same snapshot again adds nothing.
+    logRoute(c, { ...route, at: 2, auto: true, replace: true })
+    logRoute(c, { ...route, at: 3, auto: true, replace: true })
+    // Closed card: router_log keeps its row, so no route event for the new target.
+    c.db.prepare("UPDATE router_log SET outcome = 'skipped', outcome_at = 4 WHERE key = ?").run(key)
+    logRoute(c, { ...route, at: 5, target: 'S9', top: ['S9'], replace: true })
+    expect(kinds(c)).toMatchObject({ mark: 1, route: 2 })
+    // 🆕: the router's own chat is no owner choice.
+    const fresh = 'slack:C0ACME:1700000000.000520'
+    logRoute(c, { key: fresh, at: 6, how: 'new-mark', target: 'new', top: ['new'], auto: true })
+    logChoice(c, fresh, 'N1', 7, 'router')
+    // A matched paste on a card the router did not send is the owner's pick.
+    const pasted = 'slack:C0ACME:1700000000.000530'
+    logRoute(c, { key: pasted, at: 8, how: 'crumb', target: 'S1', top: ['S1'], auto: false })
+    logOutcome(c, pasted, { outcome: 'paste', at: 9, chosen: 'S2' })
+    const choices = c.db
+      .prepare("SELECT ref, session_id FROM chat_events WHERE kind = 'owner_choice'")
+      .all()
+    expect(choices).toEqual([{ ref: pasted, session_id: 'S2' }])
+  })
+
   it('a cancelled auto-send stays in the history of the chat it went to', () => {
     const c = core()
     const key = 'slack:C0ACME:1700000000.000400'
@@ -292,7 +323,11 @@ describe('chat events: backfill', () => {
       'INSERT INTO drafts (id, kind, body, source, status, created_at, updated_at, payload) VALUES (\'d1\', \'message\', \'Thanks\', \'gate\', \'sent\', 8, 8, \'{"agent":"orca-plus","toolName":"mcp__claude_ai_Slack__slack_send_message","toolInput":{"channel_id":"C0ACME"}}\')'
     )
     run(
-      "INSERT INTO inbox (id, kind, title, dedupe_key, created_at) VALUES ('i1', 'hq-intake', 'Bob', 'hq-intake:C0ACME:1.000005', 4)"
+      'INSERT INTO inbox (id, kind, title, dedupe_key, created_at, ref_id) VALUES (\'i1\', \'hq-intake\', \'Bob\', \'hq-intake:C0ACME:1.000005\', 4, \'{"channel":"C0ACME","ts":"1.000005","threadTs":"1.000001"}\')'
+    )
+    // Codex r2: a plain mention's card shares the key shape — it is no reaction.
+    run(
+      'INSERT INTO inbox (id, kind, title, dedupe_key, created_at, ref_id) VALUES (\'i2\', \'hq-intake\', \'Bob\', \'hq-intake:C0ACME:1.000006\', 4, \'{"channel":"C0ACME","ts":"1.000006","via":"mention"}\')'
     )
     run(
       "INSERT INTO journal (id, at, workspace, kind, session_id, title, needs, source) VALUES ('j2', 9, 'w', 'session.close', 'W1b', 'Closed', 'nobody', 'test')"

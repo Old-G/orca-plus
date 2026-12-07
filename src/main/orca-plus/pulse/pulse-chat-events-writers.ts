@@ -2,15 +2,17 @@
 // Every event is written only for a fact the writer really stored (its own guard passed).
 import type { HqJournalEntry } from '../../../shared/hq-journal'
 import { HQ_JOURNAL_KIND } from '../../../shared/hq-journal'
-import { appendChatEvent, slackPlaceOfKey } from './pulse-chat-events'
+import { appendChatEvent, appendMarkEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 
-/** A journal row that is a chat fact: a confirmed handoff, or the chat's close at its real time. */
+/** A journal row that is a chat fact: a confirmed handoff, or the chat's close at its real time. A seeded
+ *  chat's open (Codex r2) is a handoff too: openHqChat writes it only once the successor took the work. */
 export function journalChatEvent(core: PulseCore, entry: HqJournalEntry): void {
   if (!entry.sessionId) {
     return
   }
-  if (entry.kind === HQ_JOURNAL_KIND.sessionHandoff && entry.refId) {
+  const seeded = entry.kind === HQ_JOURNAL_KIND.sessionOpen && entry.refKind === 'session'
+  if ((entry.kind === HQ_JOURNAL_KIND.sessionHandoff || seeded) && entry.refId) {
     appendChatEvent(core, {
       kind: 'handoff',
       at: entry.at,
@@ -45,7 +47,10 @@ export function releaseChatEvent(
   })
 }
 
-/** A route the router made; `mark` names the owner's reaction it answers (👾 or 🆕), none for a paste. */
+/** A route the router made; `mark` names the owner's reaction it answers (👾 or 🆕), none for a paste.
+ *  `written` (Codex r2): router_log kept the route — a write it ignored (a closed card) is no route, while
+ *  the reaction was still seen. One event per distinct route: a replacement that changes only the send or
+ *  the runners-up is a new one. */
 export function routeChatEvents(
   core: PulseCore,
   entry: {
@@ -57,19 +62,15 @@ export function routeChatEvents(
     auto: boolean
     autoClass?: string | null
     mark?: 'intake' | 'new' | null
-  }
+    threadTs?: string | null
+  },
+  written: boolean
 ): void {
-  const place = slackPlaceOfKey(entry.key)
-  if (entry.mark && place?.ts) {
-    appendChatEvent(core, {
-      kind: 'mark',
-      at: entry.at,
-      channel: place.channel,
-      ts: place.ts,
-      ref: entry.key,
-      detail: { mark: entry.mark },
-      dedupe: `mark:${place.channel}:${place.ts}`
-    })
+  if (entry.mark) {
+    appendMarkEvent(core, entry.key, entry.at, { mark: entry.mark }, entry.threadTs)
+  }
+  if (!written) {
+    return
   }
   appendChatEvent(core, {
     kind: 'route',
@@ -83,8 +84,22 @@ export function routeChatEvents(
       auto: entry.auto,
       autoClass: entry.autoClass ?? null
     },
-    dedupe: `route:${entry.key}:${entry.how}:${entry.target}`
+    threadTs: entry.threadTs ?? null,
+    dedupe: routeDedupe(entry)
   })
+}
+
+/** The backfill builds the same key from router_log's columns (`top` is the JSON it stored). */
+function routeDedupe(entry: {
+  key: string
+  how: string
+  target: string
+  top: readonly string[]
+  auto: boolean
+  autoClass?: string | null
+}): string {
+  const auto = entry.auto ? 1 : 0
+  return `route:${entry.key}:${entry.how}:${entry.target}:${auto}:${entry.autoClass ?? ''}:${JSON.stringify(entry.top)}`
 }
 
 /** How a card ended, beside the chat the router offered. */
@@ -161,5 +176,27 @@ export function leadMoveChatEvents(
       detail: { fromLead, toLead },
       dedupe: `lead_handover:${fromLead}:${toLead}:${at}`
     })
+  }
+}
+
+/** An auto row's outcome rewritten (the owner's OK / Wrong chat, or the router's runner-up): the outcome as
+ *  router_log now has it, and the owner's pick when it was his. */
+export function rewriteChatEvents(
+  core: PulseCore,
+  key: string,
+  input: { chosen: string; at: number; reason: string; by: 'router' | 'owner' }
+): void {
+  const row = core.db.prepare('SELECT target, outcome FROM router_log WHERE key = ?').get(key)
+  const { chosen, at, reason } = input
+  outcomeChatEvent(core, {
+    key,
+    outcome: String(row?.outcome ?? ''),
+    at,
+    chosen,
+    target: String(row?.target ?? ''),
+    reason
+  })
+  if (input.by === 'owner') {
+    ownerChoiceChatEvent(core, { key, chosen, at, reason })
   }
 }

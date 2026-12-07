@@ -302,6 +302,8 @@ export type RouterLogEntry = {
   replace?: boolean
   /** Router v4 T2: the owner's reaction the route answers — 👾 (`intake`) or 🆕 (`new`); none for a paste. */
   mark?: 'intake' | 'new' | null
+  /** Router v4 T2: the thread root of a marked reply, for the chat event log. */
+  threadTs?: string | null
 }
 
 const LOG_ROUTE_INSERT =
@@ -314,7 +316,7 @@ const LOG_ROUTE_REPLACE =
 
 /** What the router offered for a card; a later route of the same card keeps the first. */
 export function logRoute(core: PulseCore, entry: RouterLogEntry): void {
-  core.db
+  const written = core.db
     .prepare(entry.replace ? LOG_ROUTE_REPLACE : LOG_ROUTE_KEEP)
     .run(
       entry.key,
@@ -326,7 +328,7 @@ export function logRoute(core: PulseCore, entry: RouterLogEntry): void {
       taskOfTarget(core, entry.target),
       entry.autoClass ?? null
     )
-  routeChatEvents(core, entry)
+  routeChatEvents(core, entry, written.changes > 0)
 }
 
 /** The task a route's target chat carries; null for «new» or a target that is no chat. */
