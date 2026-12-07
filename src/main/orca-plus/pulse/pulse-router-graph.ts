@@ -10,6 +10,8 @@ import { liveChatOf } from './pulse-router-succession'
 export { liveChatOf }
 import { approvalOfCall, type HqAgentSend } from './pulse-sent'
 import { ROUTER_SENDS_TABLE } from './pulse-router-sends'
+import { appendChatEvent } from './pulse-chat-events'
+import { routeChatEvents } from './pulse-chat-events-writers'
 import { ROUTER_ANSWER_MARKS_TABLE } from './pulse-router-answer-marks'
 
 /** Why outside the versioned steps: added tables need no version bump (as chat_roles). */
@@ -215,6 +217,14 @@ export function bindChosenThread(
       input.chat,
       input.at
     )
+  appendChatEvent(core, {
+    kind: 'bind_choice',
+    at: input.at,
+    sessionId: input.chat,
+    channel: input.channel,
+    threadTs: input.threadTs,
+    dedupe: `bind_choice:${input.channel}:${input.threadTs}:${input.chat}:${input.at}`
+  })
 }
 
 function toBinding(
@@ -290,6 +300,10 @@ export type RouterLogEntry = {
   /** Router v2 T4: a 👾's route replaces an earlier one of the same card (its mention card's) while
    *  the card is open, so its class and send are what the log counts. */
   replace?: boolean
+  /** Router v4 T2: the owner's reaction the route answers — 👾 (`intake`) or 🆕 (`new`); none for a paste. */
+  mark?: 'intake' | 'new' | null
+  /** Router v4 T2: the thread root of a marked reply, for the chat event log. */
+  threadTs?: string | null
 }
 
 const LOG_ROUTE_INSERT =
@@ -302,7 +316,7 @@ const LOG_ROUTE_REPLACE =
 
 /** What the router offered for a card; a later route of the same card keeps the first. */
 export function logRoute(core: PulseCore, entry: RouterLogEntry): void {
-  core.db
+  const written = core.db
     .prepare(entry.replace ? LOG_ROUTE_REPLACE : LOG_ROUTE_KEEP)
     .run(
       entry.key,
@@ -314,6 +328,7 @@ export function logRoute(core: PulseCore, entry: RouterLogEntry): void {
       taskOfTarget(core, entry.target),
       entry.autoClass ?? null
     )
+  routeChatEvents(core, entry, written.changes > 0)
 }
 
 /** The task a route's target chat carries; null for «new» or a target that is no chat. */
