@@ -19,6 +19,7 @@ import type {
 } from '../../../shared/pulse-types'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import { pulseChats } from './pulse-chat-links'
+import { pulseChatEvents } from './pulse-chat-events'
 import { linkWaitingAnswer } from './pulse-ledger-answer'
 import { pulseLedgerShadow } from './pulse-ledger-answer-shadow'
 import {
@@ -138,6 +139,8 @@ export class PulseDb {
   readonly chats = pulseChats(() => this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)
+  /** Router v4 T2: the append-only log of what happened to each chat. */
+  readonly chatEvents = pulseChatEvents(() => this.core)
   // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.
   readonly routerExplain = (key: string): HqRouteExplainResult => routerExplain(this.core, key)
 

@@ -14,6 +14,7 @@ import { createHqThreads, provideHqThreads, type HqThreadsDeps } from './hq-jour
 import { hqDeliverLeadBatch, hqLeadBatchGiveUp, hqLeadBatchSession } from './hq-journal-send'
 import { createHqLeadBatch, HQ_LEAD_BATCH_FILE, parseHqLeadHeld } from './hq-lead-batch'
 import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
+import { registerHqChatEventsRetention } from './hq-chat-events-retention'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
@@ -88,7 +89,14 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       }
       return host.revealSession(sessionId)
     },
-    publish: (tab) => runtime.publishStructuredAgentSessionTab(tab)
+    // The chat's own stamp names whose Home the tab comes back to; a chat for no one gets none.
+    publish: async (tab) => {
+      const chatPerson = runtime.chatTabPersonOf(tab.sessionId)
+      if (chatPerson === 'no-one') {
+        return
+      }
+      await runtime.publishStructuredAgentSessionTab({ ...tab, person: chatPerson })
+    }
   })
   const enabled = (): boolean => store.getSettings().hqPlusJournalEnabled !== false
   const service = createHqJournalService({
@@ -261,6 +269,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     })
   )
   registerHqSessions(store, runtime, service)
+  registerHqChatEventsRetention(store)
   // Custom build (hq-lead-reassign): `orca hq reassign` hands a Lead's chats to another chat.
   provideHqLeadReassign(
     createHqLeadReassign({
