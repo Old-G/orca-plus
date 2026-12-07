@@ -158,7 +158,8 @@ export function hqRouterIntakeDeps(
         mark: opts?.mark === true,
         settings,
         router,
-        key: hqRouterLogKey(draft)
+        key: hqRouterLogKey(draft),
+        threadTs: draft.threadTs
       })
     )
   }
@@ -208,13 +209,20 @@ export function hqRouterIntakeDeps(
       if (route.how === 'new-mark') {
         return startHqNewMarkChat(intake, newMarkChatDeps(store, runtime))
       }
-      return route.target !== 'new'
-        ? deliverToNativeChat(
-            route.target,
-            hqIntakePrompt(intake, { projectName: route.project, note: '' }),
-            'hq-router'
-          )
-        : false
+      if (route.target === 'new') {
+        return false
+      }
+      const went = await deliverToNativeChat(
+        route.target,
+        hqIntakePrompt(intake, { projectName: route.project, note: '' }),
+        'hq-router'
+      )
+      // Router v4 T2 (Codex r2): a full-auto send is in the chat event log as the send-first one is;
+      // router_sends stays as it was (the close and «не моё» paths read it).
+      if (went) {
+        runtime.pulseRouter().noteAutoSend(hqRouterLogKey(intake), route.target, Date.now())
+      }
+      return went
     },
     settle: (dedupeKey) => {
       const item = runtime
