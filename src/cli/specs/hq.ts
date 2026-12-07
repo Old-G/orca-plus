@@ -113,6 +113,20 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
     notes: ["Without an address it shows this chat's own thread."]
   },
   {
+    // Custom build (router v4 T1, owner 08.12)
+    path: ['hq', 'route', 'explain'],
+    summary:
+      'Why one 👾 went where it went: each router signal as of the mark → the chat it points to → why, then the route and its outcome',
+    usage: 'orca hq route explain <slack-link|key> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'target'],
+    positionalArgs: ['target'],
+    notes: [
+      'key: slack:<channel>:<ts> (as in router_log), hq-intake:<channel>:<ts> or note:<id>; a Slack link to the marked message works too.',
+      "Signals are read from Orca+ records as they were at the mark; «bound» is the thread's chat now."
+    ],
+    examples: ['orca hq route explain https://acme.slack.com/archives/C0123ABCD/p1796000000000100']
+  },
+  {
     // Custom build (hq-router T0, owner 28.11)
     path: ['hq', 'router-stats'],
     summary:

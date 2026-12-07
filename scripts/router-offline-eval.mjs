@@ -4,6 +4,7 @@
 // the thread as the cases go by. Jev's answers are the bake-off's recorded ones (jev-1.13, 20 chats).
 // An answer counts when it lands in the owner's task or that task's Lead (or the reverse).
 // Usage: node scripts/router-offline-eval.mjs <cases_v2.jsonl> --graph [--db <orca-plus-pulse.db>]
+//        node scripts/router-offline-eval.mjs <gold.jsonl> --replay — router v4 (scripts/router-replay.mjs)
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -12,6 +13,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { tsImport } from 'tsx/esm/api'
 
 const args = process.argv.slice(2)
+// Router v4 T1: the gold-set replay and `--explain` live in their own file.
+if (args.includes('--replay') || args.includes('--explain')) {
+  await import('./router-replay.mjs')
+  process.exit(0)
+}
 const casesPath = args.find((arg) => !arg.startsWith('--'))
 if (!casesPath || !args.includes('--graph')) {
   throw new Error('usage: router-offline-eval.mjs <cases_v2.jsonl> --graph [--db <path>]')
