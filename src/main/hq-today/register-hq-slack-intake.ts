@@ -6,6 +6,7 @@ import {
   HQ_INTAKE_KIND,
   HQ_NOTE_CARD_KEY_PREFIX,
   hqIntakeBellItem,
+  hqIntakeKey,
   hqRouterNewMarkName,
   readHqIntake
 } from '../../shared/hq-slack-intake'
@@ -206,6 +207,10 @@ export function registerHqSlackIntake(
     // Router v2 T7: the owner's 👾 / 🆕 pushed over Socket Mode starts a quick pass at once.
     pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark, sightings),
     passAnswer,
+    markSeen: (draft) =>
+      runtime
+        .pulseRouter()
+        .markSeen(hqIntakeKey(draft), Date.now(), draft.newMark ? 'new' : 'intake', draft.threadTs),
     answerMarks: {
       of: (key) => runtime.pulseRouter().answerMark(key),
       mark: (key, state) => runtime.pulseRouter().recordAnswerMark(key, state, Date.now()),
