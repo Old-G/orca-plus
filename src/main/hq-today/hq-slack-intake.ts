@@ -323,6 +323,7 @@ export async function pollHqSlackIntake(
   // its sighting goes in the chat event log first; the loop's own call then adds nothing.
   for (const draft of read.marked.drafts) {
     if (
+      !draft.newMark &&
       deps.now() - draft.at <= HQ_INTAKE_WINDOW_MS &&
       answersWaiting(draft, answers, { loose: false })
     ) {

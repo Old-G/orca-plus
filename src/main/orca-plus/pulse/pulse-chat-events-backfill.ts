@@ -72,8 +72,8 @@ SELECT at, 'lead_handover', NULLIF(to_session_id, ''), 'backfill:lead_handovers'
 FROM lead_handovers;
 
 INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, ref, source, detail, dedupe)
-SELECT at, 'mark', ${ch('key', 11)}, ${tail('key', 11)}, key, 'backfill:router_answer_marks',
-  json_object('mark', 'intake', 'answer', state), 'mark:' || substr(key, 11)
+SELECT at, 'answer_mark', ${ch('key', 11)}, ${tail('key', 11)}, key, 'backfill:router_answer_marks',
+  json_object('answer', state), 'answer_mark:' || substr(key, 11)
 FROM router_answer_marks WHERE key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*';
 
 INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, thread_ts, ref, source, detail, dedupe)
@@ -82,7 +82,8 @@ SELECT created_at, 'mark', ${ch('dedupe_key', 11)}, ${tail('dedupe_key', 11)}, j
   json_object('mark', CASE WHEN json_extract(ref_id, '$.newMark') THEN 'new' ELSE 'intake' END,
     'author', json_extract(ref_id, '$.author'), 'authorId', json_extract(ref_id, '$.authorSlackId'),
     'venue', json_extract(ref_id, '$.venue'), 'msgAt', json_extract(ref_id, '$.at'),
-    'text', substr(json_extract(ref_id, '$.text'), 1, 2000)),
+    'text', substr(json_extract(ref_id, '$.text'), 1, 2000),
+    'textIsCard', json_type(ref_id, '$.more') IS NOT NULL),
   'mark:' || substr(dedupe_key, 11)
 FROM inbox WHERE kind = 'hq-intake' AND dedupe_key GLOB 'hq-intake:[A-Z0-9]*:[0-9]*.[0-9]*'
   AND json_valid(ref_id) AND json_extract(ref_id, '$.via') IS NULL AND json_extract(ref_id, '$.pasted') IS NULL;

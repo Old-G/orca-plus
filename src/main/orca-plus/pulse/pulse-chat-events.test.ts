@@ -206,6 +206,7 @@ describe('chat events: live writers', () => {
     bindChosenThread(c, { channel: 'C0ACME', threadTs: '1700000000.000300', chat: 'S2', at: 64 })
     expect(kinds(c)).toEqual({
       mark: 1,
+      answer_mark: 1,
       route: 2,
       router_send: 1,
       router_refusal: 1,
@@ -219,6 +220,7 @@ describe('chat events: live writers', () => {
     expect(chatEventsAtPlace(c, 'C0ACME', '1700000000.000300').map((e) => e.kind)).toEqual([
       'mark',
       'route',
+      'answer_mark',
       'router_send',
       'router_refusal',
       'owner_choice',
@@ -360,7 +362,8 @@ describe('chat events: backfill', () => {
       close: 1,
       lead_move: 1,
       lead_handover: 1,
-      mark: 2,
+      mark: 1,
+      answer_mark: 1,
       route: 2,
       outcome: 1,
       owner_choice: 1,
