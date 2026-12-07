@@ -17,7 +17,7 @@ import { recordAgentSend } from './pulse-sent'
 import { bindChosenThread, logRoute } from './pulse-router-graph'
 import { cancelAutoOutcome, logChoice, logOutcome } from './pulse-router-outcomes'
 import { recordRouterRefusal, recordRouterSend } from './pulse-router-sends'
-import { recordRouterAnswerMark } from './pulse-router-answer-marks'
+import { recordRouterAnswerMark, routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { PULSE_SCHEMA_VERSION } from './pulse-schema'
 import type { HqJournalInput, HqSessionInput } from '../../../shared/hq-journal'
 
@@ -206,6 +206,7 @@ describe('chat events: live writers', () => {
     bindChosenThread(c, { channel: 'C0ACME', threadTs: '1700000000.000300', chat: 'S2', at: 64 })
     expect(kinds(c)).toEqual({
       mark: 1,
+      answer_mark: 1,
       route: 2,
       router_send: 1,
       router_refusal: 1,
@@ -219,6 +220,7 @@ describe('chat events: live writers', () => {
     expect(chatEventsAtPlace(c, 'C0ACME', '1700000000.000300').map((e) => e.kind)).toEqual([
       'mark',
       'route',
+      'answer_mark',
       'router_send',
       'router_refusal',
       'owner_choice',
@@ -256,6 +258,23 @@ describe('chat events: live writers', () => {
       .prepare("SELECT ref, session_id FROM chat_events WHERE kind = 'owner_choice'")
       .all()
     expect(choices).toEqual([{ ref: pasted, session_id: 'S2' }])
+  })
+
+  it('a 👾 the intake saw keeps the message: thread root, author, text', () => {
+    const c = core()
+    const api = routerAnswerMarksApi(() => c)
+    api.markSeen('hq-intake:C0ACME:1700000000.000610', 5, 'intake', '1700000000.000600', {
+      author: 'Ann',
+      authorId: 'U0ANN',
+      text: 'Where is my box?'
+    })
+    api.markSeen('hq-intake:C0ACME:1700000000.000610', 6, 'intake', null)
+    const rows = chatEventsAtPlace(c, 'C0ACME', '1700000000.000600')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      ts: '1700000000.000610',
+      detail: { author: 'Ann', authorId: 'U0ANN', text: 'Where is my box?' }
+    })
   })
 
   it('a cancelled auto-send stays in the history of the chat it went to', () => {
@@ -323,7 +342,7 @@ describe('chat events: backfill', () => {
       'INSERT INTO drafts (id, kind, body, source, status, created_at, updated_at, payload) VALUES (\'d1\', \'message\', \'Thanks\', \'gate\', \'sent\', 8, 8, \'{"agent":"orca-plus","toolName":"mcp__claude_ai_Slack__slack_send_message","toolInput":{"channel_id":"C0ACME"}}\')'
     )
     run(
-      'INSERT INTO inbox (id, kind, title, dedupe_key, created_at, ref_id) VALUES (\'i1\', \'hq-intake\', \'Bob\', \'hq-intake:C0ACME:1.000005\', 4, \'{"channel":"C0ACME","ts":"1.000005","threadTs":"1.000001"}\')'
+      'INSERT INTO inbox (id, kind, title, dedupe_key, created_at, ref_id) VALUES (\'i1\', \'hq-intake\', \'Bob\', \'hq-intake:C0ACME:1.000005\', 4, \'{"channel":"C0ACME","ts":"1.000005","threadTs":"1.000001","author":"Bob","authorSlackId":"U0BOB","text":"Can you check the order?"}\')'
     )
     // Codex r2: a plain mention's card shares the key shape — it is no reaction.
     run(
@@ -343,7 +362,8 @@ describe('chat events: backfill', () => {
       close: 1,
       lead_move: 1,
       lead_handover: 1,
-      mark: 2,
+      mark: 1,
+      answer_mark: 1,
       route: 2,
       outcome: 1,
       owner_choice: 1,
@@ -351,6 +371,17 @@ describe('chat events: backfill', () => {
       router_refusal: 1,
       send: 1,
       bind_choice: 1
+    })
+    // T1's finding: the marked message itself is on the event — place, author, words.
+    const mark = c.db
+      .prepare("SELECT thread_ts, detail FROM chat_events WHERE kind = 'mark' AND ts = '1.000005'")
+      .get()
+    expect(mark?.thread_ts).toBe('1.000001')
+    expect(JSON.parse(String(mark?.detail))).toMatchObject({
+      mark: 'intake',
+      author: 'Bob',
+      authorId: 'U0BOB',
+      text: 'Can you check the order?'
     })
     const sends = c.db
       .prepare(
