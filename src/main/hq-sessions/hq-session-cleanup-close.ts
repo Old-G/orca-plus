@@ -4,6 +4,7 @@ import { HQ_JOURNAL_KIND } from '../../shared/hq-journal'
 import { hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
 import {
   HQ_OWNER_CLOSE_AFTER_MS,
+  hqCoordinators,
   hqHandedToLive,
   hqLeadsAPlan,
   hqKeepsOpen,
@@ -62,11 +63,21 @@ export async function carryOutHqCleanup(
   // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
-  if (now && !hqHandedToLive(now, fresh) && (!plans || hqLeadsAPlan(plans, now))) {
-    deps.log(
-      `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
-    )
-    return
+  if (now && !hqHandedToLive(now, fresh)) {
+    if (!plans || hqLeadsAPlan(plans, now, deps.liveSessionOf)) {
+      deps.log(
+        `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
+      )
+      return
+    }
+    // Why (Codex 07.12, r2): a chat it launched may have opened since the sweep's snapshot.
+    if (
+      deps.launchOf &&
+      hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf).has(action.sessionId)
+    ) {
+      deps.log(`sweep: ${label} stays open: it coordinates chats it launched`)
+      return
+    }
   }
   let latest: { text: string; at: number } | null | undefined
   if (action.reason === 'owner') {
@@ -76,8 +87,9 @@ export async function carryOutHqCleanup(
       return
     }
   } else if (deps.lastReply && !(now && hqHandedToLive(now, fresh))) {
-    // Custom build (hq-smart-close, 07.12): any chat's newest words that wait for the owner keep it.
-    if (words === undefined && action.reason !== 'empty') {
+    // Custom build (hq-smart-close, 07.12): any chat's newest words that wait for the owner keep it; words
+    // not read keep even a launch that looks unused (Codex 07.12, r2).
+    if (words === undefined) {
       deps.log(`sweep: ${label} stays open: its last reply could not be read`)
       return
     }
