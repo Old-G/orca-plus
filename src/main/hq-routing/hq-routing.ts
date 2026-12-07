@@ -153,15 +153,22 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
   ): Promise<HqRouteAction> => {
     const count = `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}`
     if (action.kind === 'suggest') {
+      const day = hqLocalDay(now)
+      const suggestKey = `routing:codex-suggest:${action.project}:${day}`
+      // Why apart (Codex 07.12, r2): a day's earlier «autonomy 0» card must not hide the refusal under its
+      // title; that card is settled, so one card stays to act on.
+      const stale = action.refused
+        ? deps.pulse.list({ dedupeKey: suggestKey, status: 'open', limit: 1 })
+        : []
       deps.pulse.record([
+        ...stale.map((row) => journalEntryAsInput(row, { status: 'done' })),
         actionRow(
           action,
           action.refused
-            ? `Codex: ${count} in ${action.project}; HQ autonomy.yaml does not match its format or cannot be read, so fixing chats only ask — fix the file or open a fixing chat?`
+            ? `Codex: ${count} in ${action.project}; autonomy.yaml refused (format or read) — fix it or open a fixing chat?`
             : `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
           'owner:decide',
-          // Why apart (Codex 07.12, r2): a day's earlier «autonomy 0» card must not hide the refusal under its title.
-          `routing:${action.refused ? 'codex-refused' : 'codex-suggest'}:${action.project}:${hqLocalDay(now)}`
+          action.refused ? `routing:codex-refused:${action.project}:${day}` : suggestKey
         )
       ])
       return action

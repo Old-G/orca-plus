@@ -289,7 +289,13 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       .map((row) => row.title)
       .filter((title) => title.startsWith('Codex:'))
     expect(titles.some((title) => title.includes('autonomy 0'))).toBe(true)
-    expect(titles.some((title) => title.includes('does not match its format'))).toBe(true)
+    expect(titles.some((title) => title.includes('autonomy.yaml refused'))).toBe(true)
+    // one card to act on: the «autonomy 0» one is settled
+    const open = db
+      .listJournal({ project: 'kite', needs: 'owner:decide', status: 'open' })
+      .map((row) => row.title)
+    expect(open).toHaveLength(1)
+    expect(open[0]).toContain('autonomy.yaml refused')
   })
 
   it('«Fix now» opens a chat for minor findings alone, with the rules for merging alongside others', async () => {
