@@ -391,6 +391,14 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
   },
 
   'hq sessions': async ({ flags, client, json }) => {
+    // Custom build (hq-smart-close, 07.12): the cleanup mode from the CLI, through settings.update.
+    const cleanup = getOptionalStringFlag(flags, 'cleanup')
+    if (cleanup !== undefined) {
+      if (cleanup !== 'off' && cleanup !== 'report' && cleanup !== 'on') {
+        throw new Error(`--cleanup takes off, report or on, got "${cleanup}"`)
+      }
+      await client.call('settings.update', { hqDispatcherCleanup: cleanup })
+    }
     const result = await client.call<HqSessionsResult>('hq.sessions', {
       ...caller(),
       run: flags.get('run') === true
