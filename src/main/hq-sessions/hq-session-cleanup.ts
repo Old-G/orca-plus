@@ -4,6 +4,9 @@
 // and never used. A close is the tab's ×; History brings the chat back.
 // Custom build (chat-kept-while-shown, 05.12): a chat in sight — a pane's active tab or the right sidebar's
 // Chat panel, window focused or not — never closes, however long it is quiet.
+// Custom build (hq-smart-close, owner 07.12: «чаты должны закрываться умно»): a chat's last words decide for
+// every chat — «Не закрывай» or a question to the owner keeps it, whatever freed it, unless it handed off to a
+// live successor; a chat that launched live chats or leads a plan is their coordinator and stays.
 import {
   HQ_CLEANUP_EMPTY_MS,
   HQ_CLEANUP_MAX_PER_SWEEP,
@@ -13,6 +16,7 @@ import {
   type HqLiveSession,
   type HqSweepAction
 } from '../../shared/hq-sessions'
+import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import { hqReportStatus, type HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
 
@@ -29,31 +33,92 @@ export const HQ_OWNER_CLOSE_AFTER_MS = 2 * 60_000
 const OWNER_REPORT_GRACE_MS = 2 * 60_000
 const CAN_CLOSE_LINE = /^[^\p{L}]*Чат можно закрывать[^\p{L}]*$/u
 const KEEP_OPEN = /не закрывай/iu
+/** Why: a question to the owner sits at the end of a reply, before its closing lines. */
+const LAST_WORDS_LINES = 8
+// Why (Codex 07.12): «Выкатить сейчас? Могу сегодня.» asks too — a «?» ending a sentence, not a URL's «?q=».
+const ENDS_ASKING = /\?[*_`)»"'.]*(?:\s|$)/u
+// Why: the owner's choices are written «… : a / b?», «а / б / в» — one letter, spaced slashes.
+const FENCE = /^(`{3,}|~{3,})/u
+const OFFERS_CHOICE = /(?<![\p{L}\p{N}])\p{L}\s+\/\s+\p{L}(?![\p{L}\p{N}])/u
 
-/** An owner's chat the sweep may read the last reply of: no role, nobody launched it, finished, off screen, and
- *  its turn ended long enough ago for the Stop hooks to be through. */
-export function hqOwnerCloseCandidate(
-  session: HqLiveSession,
-  launched: boolean,
-  now: number
-): boolean {
-  return (
-    session.role === null &&
-    !launched &&
-    session.tabOpen &&
-    session.state === 'done' &&
-    !session.midTurn &&
-    !hqChatInSight(session) &&
-    session.worktreeId !== null &&
-    now - session.lastActivityAt >= HQ_OWNER_CLOSE_AFTER_MS
-  )
+/** Custom build (hq-smart-close, 07.12): the reply keeps its chat open — «Не закрывай» anywhere, or a question
+ *  or an «a / b» choice in its last lines: it waits for the owner's answer, whatever line follows it. */
+export function hqKeepsOpen(text: string | null | undefined): boolean {
+  const body = text ?? ''
+  if (KEEP_OPEN.test(body)) {
+    return true
+  }
+  // Why (Codex 07.12): code in a fence (`return a / b`) is no question to the owner; a fence ends only on a
+  // marker of its own kind at least as long.
+  let fence: string | null = null
+  const lines = body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => {
+      const marker = FENCE.exec(line)?.[1] ?? null
+      if (fence === null && marker) {
+        fence = marker
+        return false
+      }
+      if (fence !== null) {
+        if (marker && marker[0] === fence[0] && marker.length >= fence.length && line === marker) {
+          fence = null
+        }
+        return false
+      }
+      return line !== ''
+    })
+    .slice(-LAST_WORDS_LINES)
+  return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }
 
 /** The reply's last line says the chat can close, and nothing in it asks to keep it open. */
 export function hqSaysCanClose(text: string | null | undefined): boolean {
   const body = text ?? ''
   const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
-  return CAN_CLOSE_LINE.test(last.trim()) && !KEEP_OPEN.test(body)
+  return CAN_CLOSE_LINE.test(last.trim()) && !hqKeepsOpen(body)
+}
+
+/** The chat handed off and its successor is alive: the only close its last words do not hold back. */
+export function hqHandedToLive(
+  session: HqLiveSession,
+  sessions: readonly HqLiveSession[]
+): boolean {
+  const next = session.handedOffTo
+  return (
+    !!next &&
+    sessions.some(
+      (candidate) =>
+        candidate.sessionId === next && candidate.tabOpen && candidate.state !== 'closed'
+    )
+  )
+}
+
+function tokensOf(session: HqLiveSession): Set<string> {
+  return new Set(
+    [session.sessionId, session.sessionId.slice(0, 8), session.address].filter(
+      (token): token is string => !!token
+    )
+  )
+}
+
+/** Custom build (hq-smart-close, 07.12): the plan's `Lead chat:` line names the chat as its Lead now. */
+export function hqLeadsAPlan(refs: readonly HqPlanLeadRef[], session: HqLiveSession): boolean {
+  const tokens = tokensOf(session)
+  return refs.some((ref) => ref.current.some((word) => tokens.has(word)))
+}
+
+/** One plan's Lead line names `lead` now and `from` as «(was: …)»: `from` handed that plan to `lead`. */
+function passedPlanTo(
+  refs: readonly HqPlanLeadRef[],
+  from: HqLiveSession,
+  lead: HqLiveSession
+): boolean {
+  const was = tokensOf(from)
+  const now = tokensOf(lead)
+  return refs.some(
+    (ref) => ref.was.some((word) => was.has(word)) && ref.current.some((word) => now.has(word))
+  )
 }
 
 export type HqChatLaunchRef = { by: string; at: number }
@@ -73,8 +138,11 @@ export type HqCleanupInput = {
    * at once, whatever its plan row says; «NEEDS DECISION» / «BLOCKED» keeps it open for the owner.
    */
   reportStatus?: (sessionId: string) => HqReportStatus | null
-  /** Custom build (hq-owner-autoclose, T1): the chat's last reply in the journal and when it ended. */
-  lastSaid?: (sessionId: string) => { text: string; at: number } | null
+  /** Custom build (hq-owner-autoclose, T1): the chat's last reply in the journal and when it ended; null when
+   *  it has none. Custom build (hq-smart-close): undefined — not read (yet) — closes nothing but a handoff. */
+  lastSaid?: (sessionId: string) => { text: string; at: number } | null | undefined
+  /** Custom build (hq-smart-close, 07.12): the plans' `Lead chat:` lines; a chat named there is no one's to close. */
+  planLeads?: readonly HqPlanLeadRef[] | null
   now: number
 }
 
@@ -191,9 +259,38 @@ function ownerCanClose(
   return { reason: 'owner', why: 'its last turn ended «Чат можно закрывать»' }
 }
 
+/** Custom build (hq-smart-close, 07.12): what keeps a chat the rules above would close. A handoff to a live
+ *  successor always closes; anything else stays for a coordinator, a plan's Lead, or last words that wait. */
+function heldBack(
+  session: HqLiveSession,
+  input: HqCleanupInput,
+  coordinators: ReadonlySet<string>,
+  reason: HqCleanupReason
+): boolean {
+  if (hqHandedToLive(session, input.sessions)) {
+    return false
+  }
+  if (coordinators.has(session.sessionId)) {
+    return true
+  }
+  if (input.planLeads && hqLeadsAPlan(input.planLeads, session)) {
+    return true
+  }
+  if (!input.lastSaid) {
+    return false
+  }
+  const said = input.lastSaid(session.sessionId)
+  // Why: a chat whose reply was not read this sweep waits for the next one; a launch never used has none.
+  if (said === undefined) {
+    return reason !== 'empty'
+  }
+  return hqKeepsOpen(said?.text)
+}
+
 /** The chats to close now, the quietest first, at most five. */
 export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
-  if (!input.onRow) {
+  // Why (hq-smart-close): plans not read could name a chat as their Lead — then nothing closes, as with rows.
+  if (!input.onRow || input.planLeads === null) {
     return []
   }
   const doneRow = input.doneRow
@@ -201,12 +298,40 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   const freed = (id: string): boolean =>
     doneRow?.has(id) === true || input.reportStatus?.(id) === 'done'
   const onRow = new Set([...input.onRow].filter((id) => !freed(id)))
-  // Why (C4 3): who launched each chat now on a row; a Lead launching its workers is not a handover.
+  const byId = new Map(input.sessions.map((session) => [session.sessionId, session]))
+  const alive = (session: HqLiveSession | undefined): boolean =>
+    !!session && session.tabOpen && session.state !== 'closed'
+  // Why (C4 3): who launched each chat now on a row. Custom build (hq-smart-close, 07.12): only a holder that
+  // goes on with its launcher's thread — the same address, as a worker's or a Lead's successor does — took
+  // the row over; a Lead that launched a worker onto another row handed nothing.
   const handedRowTo = new Map<string, string>()
   for (const holder of input.onRow) {
     const by = input.launch(holder)?.by
-    if (by && by !== holder) {
+    const address = byId.get(holder)?.address
+    if (by && by !== holder && address && address === byId.get(by)?.address) {
       handedRowTo.set(by, holder)
+    }
+  }
+  // Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
+  // a successor on its own thread and a Lead it handed its plan to («was: <it>» in the plan) are not its team.
+  const coordinators = new Set<string>()
+  for (const child of input.sessions) {
+    const by = input.launch(child.sessionId)?.by
+    const parent = by ? byId.get(by) : undefined
+    if (
+      by &&
+      by !== child.sessionId &&
+      alive(child) &&
+      !(
+        child.role === 'lead' &&
+        parent &&
+        input.planLeads &&
+        passedPlanTo(input.planLeads, parent, child)
+      ) &&
+      parent?.handedOffTo !== child.sessionId &&
+      (!child.address || child.address !== parent?.address)
+    ) {
+      coordinators.add(by)
     }
   }
   const found: (HqCleanupAction & { quietSince: number })[] = []
@@ -215,7 +340,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       continue
     }
     const verdict = reasonOf(session, input, handedRowTo)
-    if (verdict && session.worktreeId) {
+    if (verdict && session.worktreeId && !heldBack(session, input, coordinators, verdict.reason)) {
       found.push({
         kind: 'cleanup',
         sessionId: session.sessionId,
