@@ -226,6 +226,11 @@ export const HqAccuracyParams = z.object({
   days: OptionalPositiveInt
 })
 
+// Router v4 T1: `orca hq route explain <slack link|key>`.
+export const HqRouteExplainParams = z.object({
+  target: z.string().min(1)
+})
+
 // Custom build (hq-closed-loop): a background job's report — what it found, what it asks the owner,
 // what it did by itself. Not a chat, so no caller: the job names itself and, when it has one, the project.
 export const HqJobParams = z

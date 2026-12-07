@@ -30,6 +30,7 @@ import type {
   HqWhereResult
 } from '../../shared/hq-context'
 import type { CommandHandler } from '../dispatch/dispatch'
+import { formatHqRouteExplain, type HqRouteExplainResult } from '../../shared/hq-route-explain'
 import {
   getOptionalPositiveIntegerFlag,
   getOptionalStringFlag,
@@ -210,6 +211,13 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
   },
 
   // Custom build (hq-router T0, owner 28.11)
+  'hq route explain': async ({ flags, client, json }) => {
+    const result = await client.call<HqRouteExplainResult>('hq.routeExplain', {
+      target: getRequiredStringFlag(flags, 'target')
+    })
+    printResult(result, json, formatHqRouteExplain)
+  },
+
   'hq router-stats': async ({ flags, client, json }) => {
     const result = await client.call<HqRouterStats>('hq.routerStats', {
       days: getOptionalPositiveIntegerFlag(flags, 'days')

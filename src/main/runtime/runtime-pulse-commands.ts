@@ -11,6 +11,7 @@ import type { HqLedgerDmRule } from '../orca-plus/pulse/pulse-ledger-dm-rules'
 import type { HqFeedLedger, HqFeedMessage } from '../../shared/hq-feed-ledger'
 import type { HqAttributionAccuracy } from '../../shared/hq-attribution'
 import type { HqRouterStats } from '../../shared/hq-router-stats'
+import type { HqRouteExplainResult } from '../../shared/hq-route-explain'
 import {
   HQ_ROUTER_AUTO_DEFAULTS,
   hqRouterAutoStatuses,
@@ -387,6 +388,11 @@ export class RuntimePulseCommands {
   /** Custom build (hq-attribution-log): kept and changed guesses since a moment. */
   pulseAttributionAccuracy(since: number): HqAttributionAccuracy {
     return this.db().attribution.accuracy(since)
+  }
+
+  /** Custom build (router v4 T1): one 👾's chain — signal → chat → why → outcome. */
+  pulseRouterExplain(key: string): HqRouteExplainResult {
+    return this.db().routerExplain(key)
   }
 
   /** Custom build (hq-router T0): how the routed cards ended, per route class, over the last days. */
