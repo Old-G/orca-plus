@@ -3,23 +3,35 @@
 // last line of a long reply — and the last line is what says «Чат можно закрывать».
 import { agentSessionCurrentContextRows } from '../../shared/agent-session/conversation-context/agent-session-context-clear'
 import { isTextBlock } from '../../shared/native-chat/native-chat-types'
-import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
+import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { readStructuredLineageJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
 
-/** The newest items are enough: a reply is followed by at most a few rows (turn end, status). */
-const TAIL_ITEMS = 200
+/** Custom build (hq-smart-close, Codex 07.12): a long worker turn's tool rows fill one page before its prompt,
+ *  so the journal is paged back until a prompt or a /clear is in, at most this many rows. */
+const MAX_ITEMS = 2000
+
+function reachesTurnStart(items: readonly AgentJournalRenderItem[]): boolean {
+  const current = agentSessionCurrentContextRows(items)
+  return (
+    items.length >= MAX_ITEMS ||
+    current.sequence > 0 ||
+    current.items.some((item) => item.body.kind === 'message' && item.body.role === 'user')
+  )
+}
 
 export type HqLastReply = { text: string; at: number }
 
-/** The last assistant text and when it was seen; null when none is in the tail, the journal cannot be read,
- *  or a prompt came after it. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
+/** The last assistant text and when it was seen; null when the turn has none or a prompt came after it.
+ *  Throws when the journal cannot be read or its tail does not reach the turn's prompt. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
 export async function readHqLastReply(sessionId: string): Promise<HqLastReply | null> {
-  const page = await readStructuredJournalPage(sessionId, TAIL_ITEMS)
+  const page = await readStructuredLineageJournalPage([sessionId], reachesTurnStart)
   if (!page) {
     // Why: unreadable is not «no reply»: the caller tries again on the next sweep.
     throw new Error('the chat journal cannot be read')
   }
   // Why: rows before a /clear are another conversation; the reply is the assistant text after the last prompt.
-  const current = agentSessionCurrentContextRows(page.items).items
+  const context = agentSessionCurrentContextRows(page.items)
+  const current = context.items
   const messages = current
     .toSorted((a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0))
     .flatMap((item) => (item.body.kind === 'message' ? [{ item, body: item.body }] : []))
@@ -45,8 +57,10 @@ export async function readHqLastReply(sessionId: string): Promise<HqLastReply | 
     }
   }
   // Why: a tail that ends before the turn's prompt may hide an earlier part saying «Не закрывай»; unverified stays open.
-  if (!reachedPrompt && page.hasOlder) {
-    return null
+  // Custom build (hq-smart-close, Codex 07.12): thrown, not null — null reads as «no reply», which closes a chat;
+  // a /clear in the page bounds the turn as a prompt does.
+  if (!reachedPrompt && context.sequence === 0 && page.hasOlder) {
+    throw new Error('the last turn is longer than the journal read')
   }
   return parts.length > 0 ? { text: parts.join('\n'), at } : null
 }

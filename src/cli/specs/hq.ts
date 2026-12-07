@@ -302,10 +302,11 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
     summary:
       'The chats now — thread, state, context, the owner in it — and what the dispatcher would do',
     usage:
-      'orca hq sessions [--state <working|waiting|done|closed,…>] [--role <role>] [--project <text>] [--address <text>] [--name <text>] [--find <words>] [--limit <n>] [--run] [--json]',
+      'orca hq sessions [--state <working|waiting|done|closed,…>] [--role <role>] [--project <text>] [--address <text>] [--name <text>] [--find <words>] [--limit <n>] [--run] [--cleanup <off|report|on>] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'run',
+      'cleanup',
       'state',
       'role',
       'project',
@@ -319,7 +320,8 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
       '--find <words>: chats whose name, address, project or session id has every word — closed chats too (a closed chat is brought back from History: «Bring back chat» in HQ+). --state closed lists only closed ones.',
       '--state, --role, --project, --address, --name narrow by field (substring, case-insensitive; --state a comma list); --limit cuts the list. With any of them --json prints the filtered sessions; with none, --json is the whole list as before.',
       'Lists queued work that can go, handoffs nobody took up, and threads with open work but no chat.',
-      '--run carries it out now, as Orca+ does every two minutes when the dispatcher is on.'
+      '--run carries it out now, as Orca+ does every two minutes when the dispatcher is on.',
+      '--cleanup <off|report|on> sets «Close finished agent chats» first (report: only writes what it would close).'
     ],
     examples: [
       'orca hq sessions --find "orca lead"',
