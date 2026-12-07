@@ -201,7 +201,7 @@ export function buildHqContextCard(input: HqContextCardInput): string[] {
   )
   const head = [
     `# ${input.project}${input.title ? ` — ${oneLine(input.title, 70)}` : ''}`,
-    `комната: ${input.roomName?.replace(/\s+/g, ' ') ?? 'без комнаты'} · уровень автономии: ${input.autonomy ?? '?'}${input.codexFix === undefined ? '' : ` · фиксер Codex: ${input.codexFix ?? '?'}${input.codexFixRefused ? ' (autonomy.yaml не по формату)' : ''}`} · статус: ${input.status ?? '?'}`,
+    `комната: ${input.roomName?.replace(/\s+/g, ' ') ?? 'без комнаты'} · уровень автономии: ${input.autonomy ?? '?'}${input.codexFix === undefined ? '' : ` · фиксер Codex: ${input.codexFix ?? '?'}${input.codexFixRefused ? ' (autonomy.yaml не по формату или не читается)' : ''}`} · статус: ${input.status ?? '?'}`,
     input.page
       ? `страница: ${input.page.path}, синхронизирована ${hqAge(input.page.syncedAt, now)}${stale(input.page.syncedAt, HQ_PAGE_STALE_MS, now)}`
       : 'страницы проекта в HQ нет'
