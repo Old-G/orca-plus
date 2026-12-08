@@ -45,6 +45,13 @@ const anchorMode = args.includes('--anchor')
 const dumpPath = args.includes('--dump') ? args[args.indexOf('--dump') + 1] : null
 const dumped = []
 const { routerAnchorResolve } = await load('src/main/orca-plus/pulse/pulse-router-anchor.ts')
+// Router v4 T4: `--dispatch` — where the route is only a guess (WEAK), the dispatcher sends by the anchor
+// when its evidence holds, else the card stays. Scored on the owner's outcome only:
+// `REPLAY auto_precision=<right/sent> auto=<sent>/<owner marks> card=<weak marks left to the card>`.
+const dispatchMode = args.includes('--dispatch')
+const { routerDispatch } = await load('src/main/orca-plus/pulse/pulse-router-dispatch.ts')
+const WEAK = new Set(['fallback', 'none', 'model', 'topics', 'topic'])
+const dispatchTally = { sent: 0, right: 0, card: 0, whyNot: {} }
 
 const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg && arg !== dumpPath)
 const everyMark = readFileSync(goldPath, 'utf8')
@@ -168,7 +175,7 @@ for (const c of cases) {
     }
     let lastShort = []
     const resolved =
-      anchorMode || dumpPath
+      anchorMode || dumpPath || dispatchMode
         ? routerAnchorResolve(core, {
             channel: c.channel,
             ts: c.ts,
@@ -237,6 +244,25 @@ for (const c of cases) {
               now: () => c.at
             }
           )
+    if (dispatchMode && WEAK.has(route.how) && c.label !== 'gone-bound') {
+      const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
+      const call = routerDispatch(core, resolved, { at: c.msgAt ?? c.at, venue })
+      if (call.auto) {
+        dispatchTally.sent += 1
+        dispatchTally.right += sameWork(call.target, c.gold) ? 1 : 0
+        if (debug) {
+          console.log(
+            'DISPATCH',
+            c.key,
+            sameWork(call.target, c.gold) ? 'RIGHT' : 'WRONG',
+            call.why
+          )
+        }
+      } else {
+        dispatchTally.card += 1
+        dispatchTally.whyNot[call.whyNot] = (dispatchTally.whyNot[call.whyNot] ?? 0) + 1
+      }
+    }
     if (dumpPath) {
       const st = (id) =>
         id && id !== 'new'
@@ -339,6 +365,12 @@ if (anchorMode) {
   const answered = tally.anchor?.n ?? 0
   const all = tally.all?.n ?? 0
   console.log(`COVERAGE anchor=${answered}/${all} (${all ? (answered / all).toFixed(2) : 'n/a'})`)
+}
+if (dispatchMode) {
+  const { sent, right, card, whyNot } = dispatchTally
+  const precision = sent ? (right / sent).toFixed(2) : 'n/a'
+  console.log(`REPLAY auto_precision=${precision} auto=${sent}/${tally.all?.n ?? 0} card=${card}`)
+  console.log(`DISPATCH right=${right} card_why=${JSON.stringify(whyNot)}`)
 }
 for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[1].n)) {
   console.log(`class ${name} n=${n} ok=${ok} share=${share(name)}`)

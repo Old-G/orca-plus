@@ -12,7 +12,9 @@ import {
   hqIntakePrompt,
   type HqIntake
 } from '../../shared/hq-slack-intake'
-import type { HqRoute } from '../../shared/hq-router'
+import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
+import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
+import { HQ_ROUTER_DISPATCH_HOWS, hqRouterDispatchRoute } from './hq-router-dispatch'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
@@ -61,9 +63,9 @@ function readText(path: string): string | null {
 
 /** Router v4 T3b (owner 08.12 «давай А»): the anchor resolver's chat and «why here» for a 👾, logged as a
  *  hint beside the route; it never changes the route, and a failure only warns. */
-function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): void {
+function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAnchorHint | null {
   try {
-    runtime.pulseRouterAnchor().hint(
+    return runtime.pulseRouterAnchor().hint(
       {
         channel: draft.channel,
         ts: draft.ts,
@@ -76,6 +78,28 @@ function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): void
     )
   } catch (error) {
     console.warn('[hq-router] anchor hint failed', error)
+    return null
+  }
+}
+
+/** Router v4 T4: a guessed route replaced by the dispatcher's send by the anchor, when its evidence holds;
+ *  a failure keeps the guess (the card). */
+async function dispatchByAnchor(
+  runtime: OrcaRuntimeService,
+  draft: HqIntakeDraft,
+  hint: HqAnchorHint | null,
+  routed: HqRoute,
+  chats: () => Promise<HqRouterChat[]>
+): Promise<HqRoute> {
+  if (!hint?.ok || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how)) {
+    return routed
+  }
+  try {
+    const call = runtime.pulseRouterAnchor().dispatch(hint, { at: draft.at, venue: draft.venue })
+    return call.auto ? hqRouterDispatchRoute(routed, call, await chats()) : routed
+  } catch (error) {
+    console.warn('[hq-router] dispatch failed', error)
+    return routed
   }
 }
 
@@ -109,17 +133,18 @@ export function hqRouterIntakeDeps(
     }
     const key = hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
     const router = runtime.pulseRouter()
-    if (opts?.mark === true && !draft.newMark) {
-      noteAnchorHint(runtime, draft)
-    }
+    const hint = opts?.mark === true && !draft.newMark ? noteAnchorHint(runtime, draft) : null
+    let chatList: Promise<HqRouterChat[]> | null = null
+    // Why once: the dispatcher reads the same list the route was chosen from.
+    const chats = (): Promise<HqRouterChat[]> =>
+      (chatList ??= hqRouterChatsWithPlans(
+        runtime,
+        Date.now(),
+        hqChatTabIds(store),
+        store.getSettings().hqPath
+      ))
     const routed = routeHqIntake(draft, {
-      chats: () =>
-        hqRouterChatsWithPlans(
-          runtime,
-          Date.now(),
-          hqChatTabIds(store),
-          store.getSettings().hqPath
-        ),
+      chats,
       binding: (lookup) => router.binding(lookup),
       leadOf: (sessionId) => router.leadOf(sessionId),
       workTarget: (work) => router.workTarget(work),
@@ -176,15 +201,17 @@ export function hqRouterIntakeDeps(
       crumbs: settings.hqRouterCrumbs !== false,
       now: Date.now
     })
-    return routed.then((done) =>
-      gateAndLogRoute(done, {
-        mark: opts?.mark === true,
-        settings,
-        router,
-        key: hqRouterLogKey(draft),
-        threadTs: draft.threadTs
-      })
-    )
+    return routed
+      .then((done) => (hint ? dispatchByAnchor(runtime, draft, hint, done, chats) : done))
+      .then((done) =>
+        gateAndLogRoute(done, {
+          mark: opts?.mark === true,
+          settings,
+          router,
+          key: hqRouterLogKey(draft),
+          threadTs: draft.threadTs
+        })
+      )
   }
   const taken = hqRouterTakenDeps(() => store.getSettings())
   return {
