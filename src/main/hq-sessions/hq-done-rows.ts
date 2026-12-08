@@ -70,6 +70,29 @@ export async function hqReadDoneRowChats(
   return hqDoneRowChats(locks, (plan) => texts.get(plan) ?? null, liveSessionOf)
 }
 
+/** The DONE chats from plan texts already read (hqReadPlanTexts, by file name) — one snapshot with the Lead
+ *  lines (Codex 09.12). A locked plan missing from it throws: its worker is not taken for unfinished. */
+export function hqDoneRowChatsOf(
+  locks: readonly HqHeldRow[],
+  texts: ReadonlyMap<string, string>,
+  liveSessionOf: (sessionId: string) => string
+): Set<string> {
+  return hqDoneRowChats(
+    locks,
+    (plan) => {
+      if (!SAFE_PLAN.test(plan)) {
+        return null
+      }
+      const text = texts.get(`${plan}.md`)
+      if (text === undefined) {
+        throw new Error(`HQ plan ${plan} was not read`)
+      }
+      return text
+    },
+    liveSessionOf
+  )
+}
+
 /** Custom build (hq-chain-parent, C5): the last bullet under «Ход» of a plan row's file. */
 export function hqLastTurnLine(fileText: string): string | null {
   const after = fileText.split(/^## Ход\s*$/m)[1]

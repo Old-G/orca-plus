@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { hqPlanRowDone, hqPlanRows } from '../../shared/hq-plan-rows'
-import { hqDoneRowChats, hqReadDoneRowChats } from './hq-done-rows'
+import { hqDoneRowChats, hqDoneRowChatsOf, hqReadDoneRowChats } from './hq-done-rows'
 
 const PLAN = [
   '# LEAD · test',
@@ -98,5 +98,20 @@ describe('hqReadDoneRowChats (B1)', () => {
       (id) => id
     )
     expect([...done]).toEqual(['a'])
+  })
+})
+
+describe('hqDoneRowChatsOf (Codex 09.12: one snapshot with the Lead lines)', () => {
+  const lock = (plan: string, row: string, sessionId: string) => ({ plan, row, sessionId })
+  const name = '2026-12-01-lead-x'
+
+  it('frees a DONE row’s chat from texts already read', () => {
+    const texts = new Map([[`${name}.md`, PLAN]])
+    expect([...hqDoneRowChatsOf([lock(name, 'T1', 'a')], texts, (id) => id)]).toEqual(['a'])
+    expect([...hqDoneRowChatsOf([lock(name, 'T2', 'b')], texts, (id) => id)]).toEqual([])
+  })
+
+  it('throws when a locked plan is missing from the snapshot', () => {
+    expect(() => hqDoneRowChatsOf([lock(name, 'T1', 'a')], new Map(), (id) => id)).toThrow()
   })
 })

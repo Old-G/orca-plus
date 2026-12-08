@@ -3,10 +3,12 @@
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
   hqPlanLeadPassedOn,
+  hqPlanLeadRefsOf,
   hqReadPlanLeadRefs,
+  hqReadPlanTexts,
   type HqPlanLeadRef
 } from '../hq-journal/hq-lead-plan-line'
-import { hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
+import { hqDoneRowChatsOf, hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 /** Why a month: a chat left open a week is still where its thread's answer belongs (as the ledger). */
@@ -82,44 +84,21 @@ export async function hqRouterChatsWithPlans(
   if (!hqPath) {
     return hqRouterChats(runtime, now, tabs, null, null)
   }
-  const { finished, planLeads } = await hqRouterPlanReads(
-    () =>
-      hqReadDoneRowChats(
-        hqPath,
-        runtime.pulseChats().taskLocks(),
-        (id) => runtime.pulseLiveSessionOf(id),
-        strict
-      ),
-    () => hqReadPlanLeadRefs(hqPath),
-    strict
-  )
+  const locks = runtime.pulseChats().taskLocks()
+  const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
+  if (strict) {
+    // Why one read (Codex 09.12): the DONE rows and the Lead lines come from the same file contents, so
+    // neither is older than the other; a read that fails throws, so no send rests on it.
+    const texts = await hqReadPlanTexts(hqPath)
+    return hqRouterChats(
+      runtime,
+      now,
+      tabs,
+      hqDoneRowChatsOf(locks, texts, liveSessionOf),
+      hqPlanLeadRefsOf(texts)
+    )
+  }
+  const finished = await hqReadDoneRowChats(hqPath, locks, liveSessionOf).catch(() => null)
+  const planLeads = await hqReadPlanLeadRefs(hqPath).catch(() => null)
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
-}
-
-/** The DONE chats and the Lead lines, read one after the other. Strict (an automatic send): a read that
- *  fails throws, and both are read twice (Codex 09.12) — a row that went DONE or a `Lead chat:` line that
- *  changed during the other scan throws too, so no send rests on a snapshot older than the plans. */
-export async function hqRouterPlanReads(
-  readFinished: () => Promise<Set<string>>,
-  readLeads: () => Promise<HqPlanLeadRef[]>,
-  strict: boolean
-): Promise<{ finished: Set<string> | null; planLeads: HqPlanLeadRef[] | null }> {
-  if (!strict) {
-    return {
-      finished: await readFinished().catch(() => null),
-      planLeads: await readLeads().catch(() => null)
-    }
-  }
-  const finishedBefore = await readFinished()
-  const leadsBefore = await readLeads()
-  const finished = await readFinished()
-  const planLeads = await readLeads()
-  if (
-    finished.size !== finishedBefore.size ||
-    [...finished].some((id) => !finishedBefore.has(id)) ||
-    JSON.stringify(planLeads) !== JSON.stringify(leadsBefore)
-  ) {
-    throw new Error('HQ plans changed while the router read them')
-  }
-  return { finished, planLeads }
 }
