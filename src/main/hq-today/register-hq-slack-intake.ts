@@ -12,7 +12,7 @@ import {
 } from '../../shared/hq-slack-intake'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqJobRow } from '../hq-journal/hq-journal-jobs'
-import { parseSlackThreadRef } from '../../shared/hq-waiting-replies'
+import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
@@ -83,6 +83,10 @@ export function registerHqSlackIntake(
   const routerDeps = hqRouterIntakeDeps(store, runtime, cache)
   const intakeAnswers = () =>
     runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
+      // Why (hq-waiting-reactions): a reaction answer is no one's message; its ts is the owner's question.
+      if (isHqReactionReply(waiting)) {
+        return []
+      }
       const thread = parseSlackThreadRef(waiting.sourceRef)
       const at = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : 0
       // Why (T7): a question recorded with no place still has its answer's own ts, which ties it.

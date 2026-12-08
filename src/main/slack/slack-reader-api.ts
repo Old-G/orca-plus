@@ -6,6 +6,7 @@ import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
 import { HQ_INTAKE_EMOJI, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
 import { withSlackFooterBlock } from './slack-footer-block'
+import { readSlackReactions } from './slack-reactions-get'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
 
 // Why: a new DM appears rarely; one list per half hour keeps the watch to a call per thread.
@@ -151,7 +152,9 @@ export function createSlackReadApi(
     permalink: async (channel, ts) =>
       asString(
         (await slackRequest(token, 'chat.getPermalink', { channel, message_ts: ts })).permalink
-      )
+      ),
+    // Custom build (hq-waiting-reactions): who put which emoji on one message.
+    reactions: (channel, ts) => readSlackReactions(token, channel, ts)
   }
 }
 
