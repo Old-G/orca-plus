@@ -15,7 +15,12 @@ import { noteSessions, releaseSessionAddress } from './pulse-sessions'
 import { recordJournal } from './pulse-journal'
 import { recordAgentSend } from './pulse-sent'
 import { bindChosenThread, logRoute } from './pulse-router-graph'
-import { cancelAutoOutcome, logChoice, logOutcome } from './pulse-router-outcomes'
+import {
+  cancelAutoOutcome,
+  logChoice,
+  logOutcome,
+  rewriteAutoOutcome
+} from './pulse-router-outcomes'
 import { recordRouterRefusal, recordRouterSend } from './pulse-router-sends'
 import { recordRouterAnswerMark, routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { PULSE_SCHEMA_VERSION } from './pulse-schema'
@@ -294,6 +299,40 @@ describe('chat events: live writers', () => {
     c.db.prepare("UPDATE router_log SET chosen = 'S1', chosen_at = 2 WHERE key = ?").run(key)
     cancelAutoOutcome(c, key, 3)
     expect(chatEventsOf(c, 'S1').map((e) => e.kind)).toEqual(['route', 'outcome'])
+  })
+
+  it('a retried Wrong chat or Cancel adds no second outcome or owner choice (Codex 08.12)', () => {
+    const c = core()
+    const key = 'slack:C0ACME:1700000000.000500'
+    logRoute(c, {
+      key,
+      at: 1,
+      how: 'thread',
+      target: 'S1',
+      top: ['S1'],
+      auto: true,
+      mark: 'intake'
+    })
+    c.db.prepare("UPDATE router_log SET chosen = 'S1', chosen_at = 2 WHERE key = ?").run(key)
+    const fix = { chosen: 'S2', reason: 'wrong-chat', by: 'owner' as const }
+    rewriteAutoOutcome(c, key, { ...fix, at: 3 })
+    rewriteAutoOutcome(c, key, { ...fix, at: 4 })
+    const kinds = (kind: string) =>
+      c.db
+        .prepare('SELECT COUNT(*) AS n FROM chat_events WHERE kind = ? AND ref = ?')
+        .get(kind, key)?.n
+    expect(kinds('outcome')).toBe(1)
+    expect(kinds('owner_choice')).toBe(1)
+    const cancelled = 'slack:C0ACME:1700000000.000600'
+    logRoute(c, { key: cancelled, at: 1, how: 'thread', target: 'S1', top: ['S1'], auto: true })
+    c.db.prepare("UPDATE router_log SET chosen = 'S1', chosen_at = 2 WHERE key = ?").run(cancelled)
+    cancelAutoOutcome(c, cancelled, 3)
+    cancelAutoOutcome(c, cancelled, 4)
+    expect(
+      c.db
+        .prepare("SELECT COUNT(*) AS n FROM chat_events WHERE kind = 'outcome' AND ref = ?")
+        .get(cancelled)?.n
+    ).toBe(1)
   })
 })
 
