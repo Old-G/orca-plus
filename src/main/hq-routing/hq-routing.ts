@@ -289,7 +289,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     if (!(await deps.limit(launched.sessionId))) {
       // Why: left on the thread, the empty chat would be continued next time with full access.
       deps.pulse.releaseAddress(launched.sessionId, address, now)
-      return fail('the chat could not be switched to Auto')
+      return fail('the chat could not be switched to Full access')
     }
     await deps.nameChat(launched.sessionId, `${HQ_CODEX_FIX_CHAT_NAME} · ${workspace.name}`)
     const prompt = hqCodexFixPrompt({
