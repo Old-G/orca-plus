@@ -104,6 +104,10 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Custom build (hq-router two marks, 28.11): the Slack emoji name (no colons) of the second mark —
      *  🆕 = new work, a new chat starts by itself. Unset = `new`; an empty string turns the mark off. */
     hqRouterNewMark?: string
+    /** Custom build (hq-waiting-reactions, 08.12): emoji names (no colons, comma separated) that, put by the
+     *  person asked on the owner's question, answer it «ok». Unset = 👌 👍 ➕ ✅ ✔️ ☑️ and `done`/`ok`;
+     *  an empty string turns it off. */
+    hqWaitingAgreeReactions?: string
     /** Custom build (hq-router two marks): the 🆕 marks already there when it first ran; never started. */
     hqRouterNewPreTrial?: string[]
     /** Custom build (hq-router crumbs): footers carry the sending chat and the router reads them. Default on. */
