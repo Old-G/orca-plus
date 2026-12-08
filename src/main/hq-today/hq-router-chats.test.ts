@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqSession } from '../../shared/hq-journal'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import { hqRouterChats, hqRouterPlanReads } from './hq-router-chats'
 
 const NOW = 10_000_000_000
@@ -67,6 +68,19 @@ describe('hqRouterPlanReads (Codex 09.12: DONE read after the Lead lines)', () =
       return []
     }
     await expect(hqRouterPlanReads(async () => done, leads, true)).rejects.toThrow()
+  })
+
+  it('throws on a strict read when a Lead line changed during the DONE rescan', async () => {
+    let leads: HqPlanLeadRef[] = []
+    let reads = 0
+    const done = async () => {
+      reads += 1
+      if (reads === 2) {
+        leads = [{ file: 'p.md', current: ['b'], was: ['a'], text: '' }]
+      }
+      return new Set<string>()
+    }
+    await expect(hqRouterPlanReads(done, async () => leads, true)).rejects.toThrow()
   })
 
   it('keeps a strict read whose DONE rows held, and a soft read as one pass', async () => {

@@ -86,8 +86,8 @@ export async function hqRouterAnchorRecheck(
   target: string,
   deps: {
     text: string
-    /** The thread's messages, read again; null when the message has no thread. */
-    thread: (() => Promise<readonly string[]>) | null
+    /** The thread's messages, read again (null: no Slack reader); null when the message has no thread. */
+    thread: (() => Promise<readonly string[] | null>) | null
     chats: () => Promise<HqRouterChat[]>
     /** Whether the dispatcher, asked again, still sends to this target by itself. */
     dispatched: () => boolean
@@ -96,6 +96,10 @@ export async function hqRouterAnchorRecheck(
 ): Promise<boolean> {
   try {
     const thread = deps.thread ? await deps.thread() : []
+    // Why (Codex r1 09.12): a thread that could not be read is not an empty one.
+    if (thread === null) {
+      return false
+    }
     const chats = await deps.chats()
     if (!deps.dispatched()) {
       return false

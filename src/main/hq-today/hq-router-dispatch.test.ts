@@ -115,7 +115,7 @@ describe('hqRouterAnchorTarget (the recheck right before the send)', () => {
 
 describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', () => {
   const done = chat('a', { taskRef: 'DEV-101' })
-  const deps = (thread: (() => Promise<readonly string[]>) | null) => ({
+  const deps = (thread: (() => Promise<readonly string[] | null>) | null) => ({
     text: 'Thanks',
     thread,
     chats: async () => [done],
@@ -141,6 +141,15 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
 
   it('sends nothing when the dispatcher no longer picks the target', async () => {
     expect(await hqRouterAnchorRecheck('a', { ...deps(null), dispatched: () => false })).toBe(false)
+  })
+
+  it('sends nothing when the thread cannot be read for want of a Slack reader', async () => {
+    expect(
+      await hqRouterAnchorRecheck(
+        'a',
+        deps(async () => null)
+      )
+    ).toBe(false)
   })
 
   it('sends nothing when the thread or the chats cannot be read', async () => {

@@ -97,8 +97,8 @@ export async function hqRouterChatsWithPlans(
 }
 
 /** The DONE chats and the Lead lines, read one after the other. Strict (an automatic send): a read that
- *  fails throws, and the DONE rows are read again after the Lead lines (Codex 09.12) — a row that went DONE
- *  during that scan throws too, so no send rests on a snapshot older than the plans. */
+ *  fails throws, and both are read twice (Codex 09.12) — a row that went DONE or a `Lead chat:` line that
+ *  changed during the other scan throws too, so no send rests on a snapshot older than the plans. */
 export async function hqRouterPlanReads(
   readFinished: () => Promise<Set<string>>,
   readLeads: () => Promise<HqPlanLeadRef[]>,
@@ -110,10 +110,15 @@ export async function hqRouterPlanReads(
       planLeads: await readLeads().catch(() => null)
     }
   }
-  const before = await readFinished()
-  const planLeads = await readLeads()
+  const finishedBefore = await readFinished()
+  const leadsBefore = await readLeads()
   const finished = await readFinished()
-  if (finished.size !== before.size || [...finished].some((id) => !before.has(id))) {
+  const planLeads = await readLeads()
+  if (
+    finished.size !== finishedBefore.size ||
+    [...finished].some((id) => !finishedBefore.has(id)) ||
+    JSON.stringify(planLeads) !== JSON.stringify(leadsBefore)
+  ) {
     throw new Error('HQ plans changed while the router read them')
   }
   return { finished, planLeads }

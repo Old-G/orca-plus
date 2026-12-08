@@ -119,12 +119,12 @@ async function dispatchByAnchor(
   }
 }
 
-/** A Slack thread's messages, read with the owner's token — as the router reads them. */
+/** A Slack thread's messages, read with the owner's token — as the router reads them; null with no reader. */
 function readHqThread(
   cache: SlackReaderCache,
   channel: string,
   threadTs: string
-): Promise<string[]> {
+): Promise<string[] | null> {
   return withSlackReader(async (token, owner) => {
     const names = createSlackReadApi(token, owner, cache)
     const api = createSlackLedgerApi(
@@ -239,8 +239,9 @@ export function hqRouterIntakeDeps(
       history: (slackUserId) => router.authorHistory(slackUserId),
       topics: (lookup) => router.topics(lookup),
       thread: async (channel, threadTs) => {
-        threadText = await readHqThread(cache, channel, threadTs)
-        return threadText
+        const read = await readHqThread(cache, channel, threadTs)
+        threadText = read ?? []
+        return read
       },
       waitsOn: (slackUserId) => {
         const person = runtime.pulseListPeople().find((entry) => entry.slackUserId === slackUserId)
