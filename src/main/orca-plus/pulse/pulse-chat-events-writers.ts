@@ -4,6 +4,7 @@ import type { HqJournalEntry } from '../../../shared/hq-journal'
 import { HQ_JOURNAL_KIND } from '../../../shared/hq-journal'
 import { appendChatEvent, appendMarkEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
+import { routeFixChatEvent } from './pulse-router-fix'
 
 /** A journal row that is a chat fact: a confirmed handoff, or the chat's close at its real time. A seeded
  *  chat's open (Codex r2) is a handoff too: openHqChat writes it only once the successor took the work. */
@@ -144,6 +145,16 @@ export function ownerChoiceChatEvent(
     },
     dedupe: `owner_choice:${input.key}:${input.chosen}:${input.at}`
   })
+  // Router v4 T5: a pick other than the chat that had the card is also a lesson for the replay.
+  if (target !== null) {
+    routeFixChatEvent(core, {
+      key: input.key,
+      offered: target,
+      chosen: input.chosen,
+      at: input.at,
+      reason: input.reason ?? null
+    })
+  }
 }
 
 /** A Lead move as `moveChatLead` stored it, and the whole team's handover when it was one. */
