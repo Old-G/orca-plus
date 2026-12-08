@@ -48,8 +48,12 @@ function planLeadHandoverEvent(
   at: number
 ): void {
   // Why both Leads (Codex r1): B took over C's team earlier — that is no record of A handing over to B.
+  // Why the event log (Codex r2): lead_handovers is current state — a later hand-back drops the row.
   const logged = core.db
-    .prepare('SELECT 1 FROM lead_handovers WHERE to_session_id = ? AND from_lead IN (?, ?) LIMIT 1')
+    .prepare(
+      "SELECT 1 FROM chat_events WHERE kind = 'lead_handover' AND session_id = ? " +
+        "AND json_extract(detail, '$.fromLead') IN (?, ?) LIMIT 1"
+    )
     .get(to, from, fromAddress ?? from)
   if (logged) {
     return
