@@ -11,6 +11,7 @@ import { routerBoundChat, routerCrumb, routerWorkTarget } from './pulse-router'
 import { routerChatName } from './pulse-router-feed'
 import { liveChatOf, routerBindingFor, taskOfChat } from './pulse-router-graph'
 import { routerPersonTopics } from './pulse-router-topics'
+import { markedMessageOf } from './pulse-router-marked'
 
 type Row = Record<string, unknown>
 const str = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
@@ -70,11 +71,13 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
         'ON c.id = m.conversation_id WHERE m.ts = ? AND c.key LIKE ? LIMIT 1'
     )
     .get(ts, `slack:${channel}:%`) as Row | undefined
-  const at = log ? Number(log.at) : message ? Number(message.at) : null
+  // Codex 08.12: a 👾 the ledger never kept — its author, words and thread from the mark event.
+  const marked = message || !channel || !ts ? null : markedMessageOf(core, channel, ts)
+  const at = log ? Number(log.at) : message ? Number(message.at) : (marked?.msgAt ?? null)
   const conversation = str(message?.key)
   const root = conversation?.split(':')[2] ?? null
-  const threadTs = root && root !== ts ? root : null
-  const authorId = str(message?.author_id)
+  const threadTs = root && root !== ts ? root : (marked?.threadTs ?? null)
+  const authorId = str(message?.author_id) ?? marked?.authorId ?? null
   const steps: HqRouteExplainStep[] = []
   const ids = new Set<string>()
   const step = (signal: string, candidate: string | null, why: string): void => {
@@ -150,7 +153,7 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
           : `${chats.length} chats wait on the author — no single one`
     )
   }
-  const text = str(message?.text) ?? ''
+  const text = str(message?.text) ?? marked?.text ?? ''
   const refs = hqRouterRefs(text)
   if (refs.tasks.length + refs.mrs.length + refs.branches.length > 0) {
     const named = refs.tasks
@@ -236,10 +239,10 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
   return {
     key,
     // Codex T3b r1: a saved hint is a mark the router saw, even when routing then failed.
-    found: !!log || !!message || !!anchor,
+    found: !!log || !!message || !!anchor || !!marked,
     at,
     conversation,
-    author: str(message?.author),
+    author: str(message?.author) ?? marked?.author ?? null,
     steps,
     logged,
     sends,

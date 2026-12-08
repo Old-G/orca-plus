@@ -155,11 +155,29 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     if (action.kind === 'suggest') {
       const day = hqLocalDay(now)
       const suggestKey = `routing:codex-suggest:${action.project}:${day}`
-      // Why apart (Codex 07.12, r2): a day's earlier «autonomy 0» card must not hide the refusal under its
-      // title; that card is settled, so one card stays to act on.
-      const stale = action.refused
-        ? deps.pulse.list({ dedupeKey: suggestKey, status: 'open', limit: 1 })
-        : []
+      const refusedKey = `routing:codex-refused:${action.project}:${day}`
+      const [ownKey, otherKey] = action.refused
+        ? [refusedKey, suggestKey]
+        : [suggestKey, refusedKey]
+      // Why apart (Codex 07.12, r2; both ways since 08.12): the day's card of the other kind — «autonomy 0»
+      // or the refusal — is settled, so one card stays to act on. A card of this kind settled earlier today
+      // comes back under a new key (the old one would be a no-op write).
+      const todays = deps.pulse
+        .list({
+          kind: HQ_ROUTING_KIND.action,
+          source: HQ_ROUTING_SOURCE,
+          since: hqStartOfDay(now),
+          limit: HQ_JOURNAL_MAX_LIMIT
+        })
+        .filter((row) => row.needs === 'owner:decide')
+      const stale = todays.filter(
+        (row) => row.status === 'open' && row.dedupeKey?.startsWith(otherKey)
+      )
+      const own = todays.filter((row) => row.dedupeKey?.startsWith(ownKey))
+      const key =
+        stale.length > 0 && own.length > 0 && !own.some((row) => row.status === 'open')
+          ? `${ownKey}:after:${stale[0].id}`
+          : (own.find((row) => row.status === 'open')?.dedupeKey ?? ownKey)
       deps.pulse.record([
         ...stale.map((row) => journalEntryAsInput(row, { status: 'done' })),
         actionRow(
@@ -168,7 +186,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
             ? `Codex: ${count} in ${action.project}; autonomy.yaml refused (format or read) — fix it or open a fixing chat?`
             : `Codex: ${count} in ${action.project}; autonomy 0 — open a fixing chat?`,
           'owner:decide',
-          action.refused ? `routing:codex-refused:${action.project}:${day}` : suggestKey
+          key
         )
       ])
       return action
