@@ -59,6 +59,26 @@ function readText(path: string): string | null {
   }
 }
 
+/** Router v4 T3b (owner 08.12 «давай А»): the anchor resolver's chat and «why here» for a 👾, logged as a
+ *  hint beside the route; it never changes the route, and a failure only warns. */
+function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): void {
+  try {
+    runtime.pulseRouterAnchor().hint(
+      {
+        channel: draft.channel,
+        ts: draft.ts,
+        threadTs: draft.threadTs,
+        venue: draft.venue,
+        authorId: draft.authorSlackId,
+        at: draft.at
+      },
+      Date.now()
+    )
+  } catch (error) {
+    console.warn('[hq-router] anchor hint failed', error)
+  }
+}
+
 /** The router's part of the 👾 watch; empty while the router is off. */
 export function hqRouterIntakeDeps(
   store: Store,
@@ -89,6 +109,9 @@ export function hqRouterIntakeDeps(
     }
     const key = hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
     const router = runtime.pulseRouter()
+    if (opts?.mark === true && !draft.newMark) {
+      noteAnchorHint(runtime, draft)
+    }
     const routed = routeHqIntake(draft, {
       chats: () =>
         hqRouterChatsWithPlans(
