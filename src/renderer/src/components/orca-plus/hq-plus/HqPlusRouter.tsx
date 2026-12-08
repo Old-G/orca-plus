@@ -34,6 +34,7 @@ import {
   HqPlusRouterNotMine,
   HqPlusRouterSentActions,
   HqPlusRouterTakenActions,
+  HqPlusRouterWhy,
   hqPlusRouterToLine
 } from './HqPlusRouterSent'
 import { HqPlusRouterNoTarget } from './HqPlusRouterNoChat'
@@ -233,7 +234,7 @@ export function HqPlusRouterCardView({
           </span>
         ) : null}
       </div>
-      {route?.why ? <p className="hqr-why">{route.why}</p> : null}
+      <HqPlusRouterWhy intake={intake} />
       <HqPlusRouterNotMine intake={intake} />
       {taken ? (
         <HqPlusRouterTakenActions card={card} taken={taken} busy={busy} run={run} onPick={pick} />
@@ -363,7 +364,7 @@ export function HqPlusRouter({
         <span className="hqr-h-s">
           {translate(
             'auto.hqPlus.router.summary',
-            '{{count}} to check · a 👾 goes to its chat at once; «Not right?» shows other chats',
+            '{{count}} to check · a 👾 goes to its chat at once; «Wrong chat» shows other chats',
             {
               count: cards.length
             }

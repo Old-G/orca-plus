@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: router v4 T5 adds one route field to a file already over the limit; split the types out when it next grows */
 // Custom build (hq-router, plan router T1, owner 26.11): where a message the owner marked with 👾 (or
 // pasted as a link) goes, and why — exact signals in code first (a footer breadcrumb, a thread already
 // bound to a chat, a task / MR / branch the message names), then one model choice over eight open
@@ -138,6 +139,8 @@ export type HqRoute = {
     repoId: string | null
     worktreeId?: string | null
   }[]
+  /** Router v4 T5: the anchor resolver's hint for a 👾 — the chat it found (null: none) and its one-line chain. */
+  anchor?: { target: string | null; why: string }
   /** The model's share for its pick, when a model chose. */
   confidence: number | null
   /** Which model answered, when one did. */

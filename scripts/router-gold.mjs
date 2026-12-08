@@ -108,7 +108,30 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
     })
   )
 }
+// Router v4 T5: the owner's «Wrong chat» edits (chat_events route_fix) carry their own gold line, as of the
+// fix; a line made from router_log above for the same mark is replaced by it, so a learned edit is kept
+// even when the router row no longer says it (an auto-send rewritten, a row pruned).
+let fixed = 0
+try {
+  for (const event of all("SELECT detail FROM chat_events WHERE kind = 'route_fix' ORDER BY id")) {
+    const line = JSON.parse(event.detail ?? '{}').gold
+    if (!line?.key || (line.at ?? 0) < since) {
+      continue
+    }
+    const at = lines.findIndex((entry) => JSON.parse(entry).key === line.key)
+    if (at !== -1) {
+      lines[at] = JSON.stringify(line)
+    } else {
+      lines.push(JSON.stringify(line))
+    }
+    fixed += 1
+  }
+} catch {
+  // a database from before the chat event log has no route_fix
+}
 writeFileSync(out, `${lines.join('\n')}\n`)
 console.log(`gold ${lines.length} marks → ${out}`)
-console.log(`by label ${JSON.stringify(tally)}`)
+console.log(
+  `by label ${JSON.stringify(tally)}${fixed ? `; ${fixed} owner edits from route_fix` : ''}`
+)
 console.log(`scored (gold set) ${lines.filter((line) => JSON.parse(line).gold).length}`)

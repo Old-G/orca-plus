@@ -36,6 +36,25 @@ export function hqPlusRouterSendsTo(intake: HqIntake): string | null {
     : null
 }
 
+/** Router v4 T5: the one «why here» line of a card — the anchor resolver's chain when it found the very chat
+ *  the card points at (that is the proof), else the router's own why; when the anchor found another chat,
+ *  both, so the owner sees the disagreement. */
+export function hqPlusRouterWhyLine(intake: HqIntake): string | null {
+  const route = intake.route
+  if (!route) {
+    return null
+  }
+  const at = intake.sent?.chat ?? route.target
+  const anchor = route.anchor
+  if (!anchor?.why) {
+    return route.why || null
+  }
+  if (anchor.target && anchor.target === at) {
+    return anchor.why
+  }
+  return anchor.target ? `${route.why} · anchor: ${anchor.why}` : route.why || anchor.why
+}
+
 /** Router v2 T5: the runner-ups still worth offering — not the chat that has it, none that said «не моё». */
 export function hqPlusRouterOthers(
   intake: HqIntake
