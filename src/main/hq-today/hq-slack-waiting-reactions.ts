@@ -45,8 +45,8 @@ const QUESTION_AFTER_MS = 5_000
 const baseName = (name: string): string => name.split('::')[0] ?? name
 
 /** The owner's message that asked: a permalink names it; `slack:<channel>:<ts>` may name the thread
- *  the question was sent into, so it is the owner's newest message there around the waiting's start.
- *  Null when no such message is found — an old thread root's 👍 is not this question's answer. */
+ *  the question was sent into, so it is the owner's one message there around the waiting's start.
+ *  Null when no such message is found, or more than one — an old thread root's 👍 is not this question's answer. */
 async function questionTs(
   api: HqWaitingReactionApi,
   waiting: PulseWaiting,
@@ -64,10 +64,10 @@ async function questionTs(
     const oldest = slackTsAt(waiting.createdAt - QUESTION_BEFORE_MS)
     const latest = Number(slackTsAt(waiting.createdAt + QUESTION_AFTER_MS))
     const messages = await api.replies(place.channel, place.ts, oldest)
-    found =
-      messages
-        .filter((m) => !m.bot && m.user === api.owner && Number(m.ts) <= latest)
-        .sort((a, b) => Number(b.ts) - Number(a.ts))[0]?.ts ?? null
+    const asked = messages.filter((m) => !m.bot && m.user === api.owner && Number(m.ts) <= latest)
+    // Codex 08.12: two of the owner's messages there — two chats may have asked in this thread, and a
+    // 👍 on one is no answer to the other. The ref can't tell them apart, so none is taken.
+    found = asked.length === 1 ? asked[0].ts : null
   }
   if (found) {
     known.set(waiting.id, found)

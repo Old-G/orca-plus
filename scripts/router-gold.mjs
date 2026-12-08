@@ -1,6 +1,7 @@
 // Custom build (router v4 T1, owner 08.12): the router's gold set — every 👾 in router_log with the chat
 // the owner's own outcome says was right, one JSON line per mark, for `router-offline-eval.mjs --replay`.
-//   sent / sent-first / auto / paste → the chat it went to (confirmed)
+//   sent / paste → the chat it went to (confirmed)
+//   sent-first / auto → the router's own send, no owner's word: `router-sent`, no gold
 //   other (the owner sent it elsewhere) → his chat; a chat opened after the mark → `new` (corrected / corrected-new)
 //   gone (mark removed, the answer went another way) → the chat the thread was sent to, if any (gone-bound)
 //   cancelled / skipped / open → no gold (kept with `gold: null`, never scored)
@@ -38,7 +39,24 @@ const goldOf = (chat, at) => {
   return opened !== null && opened > at ? 'new' : chat
 }
 
-const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
+// Why not sent-first / auto (Codex 08.12): the router writes those by itself with no owner's word — a guess
+// scored against itself. They stay as `router-sent` lines with no gold until the owner answers.
+const CONFIRMED = new Set(['sent', 'paste'])
+const ROUTER_ONLY = new Set(['sent-first', 'auto'])
+// Codex 08.12: the marked message as the intake saw it (T2), for a 👾 the ledger never kept.
+const markOf = (channel, ts) => {
+  try {
+    const row = one(
+      "SELECT thread_ts, detail FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ? ORDER BY id LIMIT 1",
+      channel,
+      ts
+    )
+    const detail = row ? JSON.parse(row.detail ?? '{}') : null
+    return detail ? { ...detail, threadTs: row.thread_ts ?? null } : null
+  } catch {
+    return null // a database from before the chat event log
+  }
+}
 const lines = []
 for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', since)) {
   const [, channel, ts] = row.key.split(':')
@@ -50,6 +68,7 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
   )
   const conv = message?.key ?? null
   const root = conv ? conv.split(':')[2] : null
+  const marked = message ? null : markOf(channel, ts)
   let gold = null
   let label = row.outcome ?? 'open'
   let goldChat = null
@@ -59,6 +78,9 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
   } else if (row.outcome === 'other' && (row.reason ?? '').startsWith('not-mine')) {
     // The router passed it to a runner-up after a «not mine» — no owner answer yet.
     label = 'provisional'
+  } else if (ROUTER_ONLY.has(row.outcome)) {
+    goldChat = norm(row.chosen ?? null)
+    label = 'router-sent'
   } else if (row.chosen && (CONFIRMED.has(row.outcome) || row.outcome === 'other')) {
     goldChat = norm(row.chosen)
     gold = goldOf(goldChat, row.at)
@@ -78,10 +100,15 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
       at: row.at,
       channel,
       ts,
-      threadTs: root && root !== ts ? root : null,
+      threadTs:
+        root && root !== ts
+          ? root
+          : marked?.threadTs && marked.threadTs !== ts
+            ? marked.threadTs
+            : null,
       conv,
-      authorId: message?.author_id ?? null,
-      msgAt: message?.at ?? null,
+      authorId: message?.author_id ?? marked?.authorId ?? null,
+      msgAt: message?.at ?? marked?.msgAt ?? null,
       venue:
         channel === 'note' || channel === 'text'
           ? channel

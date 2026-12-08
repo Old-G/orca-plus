@@ -95,6 +95,42 @@ describe('recordAnchorHint', () => {
     expect(hint && !hint.ok && [...hint.candidates].sort()).toEqual(['chat-a', 'chat-b'])
   })
 
+  it('a DM mark counts as their word only when they wrote the marked message (Codex 08.12)', () => {
+    const mark = (c: PulseCore, ts: string, authorId: string): void =>
+      appendChatEvent(c, {
+        kind: 'mark',
+        at: 160_000,
+        channel: 'D1',
+        ts,
+        detail: { mark: 'intake', authorId },
+        dedupe: `mark:D1:${ts}`
+      })
+    // Their answer an hour later: the mark is well before its burst.
+    const dm = {
+      ...reply,
+      channel: 'D1',
+      ts: '3600.000001',
+      threadTs: null,
+      venue: 'dm' as const,
+      at: 3_600_000
+    }
+    const owners = core()
+    session(owners, 'chat-a', 'acme/w-ann-task')
+    session(owners, 'chat-b', 'acme/w-bob-task')
+    send(owners, 'chat-a', 'D1', '100.000001', null)
+    send(owners, 'chat-b', 'D1', '150.000001', null)
+    // The owner marked one of our own messages between the two sends: no word of theirs.
+    mark(owners, '120.000001', 'U0')
+    expect(recordAnchorHint(owners, dm, 5_000)).toMatchObject({ ok: false, reason: 'two-chats' })
+    const theirs = core()
+    session(theirs, 'chat-a', 'acme/w-ann-task')
+    session(theirs, 'chat-b', 'acme/w-bob-task')
+    send(theirs, 'chat-a', 'D1', '100.000001', null)
+    send(theirs, 'chat-b', 'D1', '150.000001', null)
+    mark(theirs, '120.000001', 'U1')
+    expect(recordAnchorHint(theirs, dm, 5_000)).toMatchObject({ ok: true, target: 'chat-b' })
+  })
+
   it('never throws: no log table → null and a warning', () => {
     const c = core()
     c.db.exec('DROP TABLE chat_events')

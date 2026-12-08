@@ -16,6 +16,20 @@ const slackTs = (col: string): string => `CASE WHEN ${SLACK_KEY(col)} THEN ${tai
 
 /** Fills the log once from the tables that already hold these facts, oldest state they kept. Each insert
  *  carries the dedupe key the live writer uses for the same fact, so a re-run or a live row adds nothing. */
+/** Codex 08.12: a plan's Lead handover on the Lead's own thread, from its journal row — unless a reassign
+ *  logged the same handover (same new chat, same old Lead by id or address). Also run on a database whose
+ *  log was made before this step (see ensureChatEvents). */
+export const CHAT_EVENTS_PLAN_HANDOVERS = `
+INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, source, detail, dedupe)
+SELECT j.at, 'lead_handover', j.ref_id, j.session_id, 'backfill:journal',
+  json_object('fromSession', j.session_id, 'planOnly', json('true')),
+  'lead_handover:plan:' || j.session_id || ':' || j.ref_id
+FROM journal j WHERE j.kind = 'session.plan' AND j.dedupe_key LIKE 'session.plan:lead-handover:%'
+  AND j.session_id IS NOT NULL AND j.ref_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM lead_handovers h WHERE h.to_session_id = j.ref_id
+    AND h.from_lead IN (j.session_id, COALESCE(j.address, j.session_id)));
+`
+
 export const CHAT_EVENTS_BACKFILL = `
 INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, channel, ts, thread_ts, ref, source, detail, dedupe)
 SELECT m.at, 'send', m.session_id, NULL,
@@ -70,6 +84,8 @@ SELECT at, 'lead_handover', NULLIF(to_session_id, ''), 'backfill:lead_handovers'
   json_object('fromLead', from_lead, 'toLead', to_lead, 'snapshot', 1),
   'lead_handover:' || from_lead || ':' || to_lead || ':' || at
 FROM lead_handovers;
+
+${CHAT_EVENTS_PLAN_HANDOVERS}
 
 INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, ref, source, detail, dedupe)
 SELECT at, 'answer_mark', ${ch('key', 11)}, ${tail('key', 11)}, key, 'backfill:router_answer_marks',
