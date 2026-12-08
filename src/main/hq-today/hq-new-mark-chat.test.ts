@@ -43,7 +43,7 @@ describe('startHqNewMarkChat', () => {
     expect(prompt).toContain('🆕')
     expect(d.bind).toHaveBeenCalledWith(intake, 'new-chat')
   })
-  it('the message goes in only after the chat is held to Auto', async () => {
+  it('the message goes in only after the chat is opened with Full access', async () => {
     const d = deps({ limit: vi.fn(async () => false) })
     expect(await startHqNewMarkChat(intake, d)).toBe(false)
     expect(d.deliver).not.toHaveBeenCalled()

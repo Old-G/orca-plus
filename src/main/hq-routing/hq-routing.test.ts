@@ -160,13 +160,13 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
   })
 
   // Custom build (hq-chat-roles): an empty chat left on the thread would be continued with full access.
-  it('gives the thread back when the fixing chat cannot be switched to Auto', async () => {
+  it('gives the thread back when the fixing chat cannot be switched to Full access', async () => {
     clock = at(21, 40)
     limitFails = true
     const result = await routing.run()
     expect(result.actions[0]).toMatchObject({
       project: 'acme-api',
-      note: 'the chat could not be switched to Auto'
+      note: 'the chat could not be switched to Full access'
     })
     expect(delivered).toEqual([])
     expect(db.getSession('claude_fix1')).toMatchObject({ address: null, state: 'closed' })
