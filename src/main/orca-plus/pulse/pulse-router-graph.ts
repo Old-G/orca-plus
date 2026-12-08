@@ -204,6 +204,14 @@ export function bindChosenThread(
   core: PulseCore,
   input: { channel: string; threadTs: string; chat: string; at: number }
 ): void {
+  // Codex r2 08.12: the same choice again (a retried Wrong chat) is no new fact — its time and its one
+  // bind_choice event stay.
+  const kept = core.db
+    .prepare('SELECT chat FROM router_bindings WHERE channel = ? AND ts = ?')
+    .get(input.channel, `choice:${input.threadTs}`)
+  if (kept && kept.chat === input.chat) {
+    return
+  }
   core.db
     .prepare(
       'INSERT OR REPLACE INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) ' +
