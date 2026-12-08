@@ -16,6 +16,7 @@ import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-fligh
 import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import { isSlackAuthError, SlackApiError } from '../slack/slack-request'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+import { hqWaitingReactionReply, type SlackReactedMessage } from './hq-slack-waiting-reactions'
 
 // Why: people answer in bursts of short messages; the answer is taken once they pause.
 export const HQ_SLACK_REPLY_QUIET_MS = 60_000
@@ -51,6 +52,8 @@ export type SlackReadApi = {
   userName: (userId: string) => Promise<string>
   /** Custom build (hq-reply-source-link): the message's link; null when Slack does not give one. */
   permalink: (channel: string, ts: string) => Promise<string | null>
+  /** Custom build (hq-waiting-reactions): reactions.get on one message; absent = reactions not read. */
+  reactions?: (channel: string, ts: string) => Promise<SlackReactedMessage | null>
 }
 
 export type HqSlackWaitingDeps = {
@@ -75,7 +78,13 @@ export type HqSlackWaitingDeps = {
    *  question's place counts, a shared one goes to the last question asked, a DM is watched only for a
    *  question asked there, and once the owner wrote after the answer it took, the talk is his. */
   mechanical?: () => boolean
+  /** Custom build (hq-waiting-reactions, 08.12): emoji names that, put by the person asked on the
+   *  question, answer it «ok». Absent or empty = reactions are not read. */
+  agreeReactions?: () => readonly string[]
 }
+
+// Why two weeks: a reaction comes late more often than text, but each open question costs a read a minute.
+export const HQ_SLACK_REACTION_WATCH_MS = 14 * 24 * 60 * 60_000
 
 type Watch = {
   waiting: PulseWaiting
@@ -273,9 +282,43 @@ export async function pollHqSlackWaitingReplies(
         }
       }
     }
-    return count
+    return count + (await recordReactionAnswers(deps, api))
   })
   return recorded ?? 0
+}
+
+/** Custom build (hq-waiting-reactions): open questions with no answer yet, answered «ok» by a reaction. */
+async function recordReactionAnswers(deps: HqSlackWaitingDeps, api: SlackReadApi): Promise<number> {
+  const agree = deps.agreeReactions?.() ?? []
+  const reactions = api.reactions
+  if (agree.length === 0 || !reactions) {
+    return 0
+  }
+  const now = deps.now()
+  let count = 0
+  // Why read again: the text pass above may have just given a waiting its answer.
+  for (const waiting of deps.listOpen()) {
+    if (now - waiting.createdAt > HQ_SLACK_REACTION_WATCH_MS) {
+      continue
+    }
+    try {
+      const reply = await hqWaitingReactionReply(
+        { ...deps, agreeReactions: () => agree },
+        { ...api, reactions },
+        waiting,
+        plainSlackText
+      )
+      if (reply && deps.recordReply(waiting.id, reply) !== null) {
+        count += 1
+      }
+    } catch (error) {
+      if (isTokenFailure(error)) {
+        throw error
+      }
+      console.warn(`[hq-slack-waiting] reading reactions of ${waiting.id} failed:`, error)
+    }
+  }
+  return count
 }
 
 /** A waiting's new messages since it last took one, once the person paused. */
@@ -422,8 +465,7 @@ async function gather(
   if (dm) {
     ownerInPlace.push(...(ownerTalk.ownerSaid.get(dm.channel) ?? []))
   }
-  const firstAnswer =
-    [...found.keys()].sort((a, b) => Number(a) - Number(b))[0] ?? null
+  const firstAnswer = [...found.keys()].sort((a, b) => Number(a) - Number(b))[0] ?? null
   const cut = deps.mechanical?.()
     ? ownerCutOf(waiting, ownerInPlace, ownerTalk.ownerCut, firstAnswer)
     : null
