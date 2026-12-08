@@ -83,6 +83,18 @@ describe('recordAnchorHint', () => {
     expect(hints(c)[0]).toMatchObject({ session_id: null, channel: 'C1' })
   })
 
+  it('two works writing to them in a DM → «two-chats» naming both chats', () => {
+    const c = core()
+    session(c, 'chat-a', 'acme/w-ann-task')
+    session(c, 'chat-b', 'acme/w-bob-task')
+    send(c, 'chat-a', 'D1', '100.000001', null)
+    send(c, 'chat-b', 'D1', '150.000001', null)
+    const dm = { ...reply, channel: 'D1', threadTs: null, venue: 'dm' as const }
+    const hint = recordAnchorHint(c, dm, 5_000)
+    expect(hint).toMatchObject({ ok: false, reason: 'two-chats' })
+    expect(hint && !hint.ok && [...hint.candidates].sort()).toEqual(['chat-a', 'chat-b'])
+  })
+
   it('never throws: no log table → null and a warning', () => {
     const c = core()
     c.db.exec('DROP TABLE chat_events')

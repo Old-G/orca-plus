@@ -75,10 +75,11 @@ function lastWordBefore(core: PulseCore, lookup: HqAnchorLookup): number | null 
         .get(`slack:${lookup.channel}:%`, lookup.authorId, lookup.at, lookup.ts)
     : undefined
   // Codex T3b r1: the cutoff in the query — a mark inside the burst must not hide an older one.
+  // r2: rounded like tsMs, so the mark MAX picks is never dropped by the filter below.
   const marked = core.db
     .prepare(
       "SELECT MAX(ts) AS ts FROM chat_events WHERE kind IN ('mark', 'answer_mark') AND channel = ? AND ts < ? " +
-        'AND CAST(ts AS REAL) * 1000 < ?'
+        'AND ROUND(CAST(ts AS REAL) * 1000) < ?'
     )
     .get(lookup.channel, lookup.ts, lookup.at)
   const times = [
@@ -181,8 +182,8 @@ export function routerAnchorResolve(core: PulseCore, given: HqAnchorLookup): HqA
       .map((s) => routerAnchorChain(core, s.session!, s.work))
     const works = new Set(chains.map((chain) => chain.live))
     if (works.size > 1) {
-      const targets = [...new Set(chains.map((chain) => chain.target))]
-      return none('two-chats', send ? placeOf(lookup.channel, send, via) : null, targets)
+      // Codex T3b r2: name the works' chats, not the Lead both may fall back to.
+      return none('two-chats', send ? placeOf(lookup.channel, send, via) : null, [...works])
     }
   }
   if (!send) {
