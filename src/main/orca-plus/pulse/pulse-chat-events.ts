@@ -27,7 +27,9 @@ export const CHAT_EVENT_KINDS = [
   'router_refusal',
   'outcome',
   'owner_choice',
-  'bind_choice'
+  'bind_choice',
+  // Router v4 T3b: the anchor resolver's candidate and chain for a 👾 — a hint, the route is unchanged.
+  'anchor_hint'
 ] as const
 export type ChatEventKind = (typeof CHAT_EVENT_KINDS)[number]
 
