@@ -26,11 +26,11 @@ export function hqRouterDispatchRoute(
   text: string,
   tabs: ReadonlySet<string> | null
 ): HqRoute {
-  if (!call?.auto || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how) || !tabs?.has(call.target)) {
+  if (!call?.auto || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how)) {
     return routed
   }
-  const chat = hqRouterEligible(text, chats).find((entry) => entry.sessionId === call.target)
-  if (!chat || chat.finished === true || chat.state === 'closed') {
+  const chat = hqRouterAnchorTarget(call.target, chats, text, tabs)
+  if (!chat) {
     return routed
   }
   const others = [
@@ -61,4 +61,20 @@ export function hqRouterDispatchRoute(
     confidence: null,
     model: null
   }
+}
+
+/** The anchor's target when it may still take a send by itself: a tab open now, a chat the router may
+ *  offer for this text, not finished or closed. Asked at the dispatch and again right before the send
+ *  (Codex 08.12): the card's guess runs a model in between, and the target may hand over or go DONE. */
+export function hqRouterAnchorTarget(
+  target: string,
+  chats: readonly HqRouterChat[],
+  text: string,
+  tabs: ReadonlySet<string> | null
+): HqRouterChat | null {
+  if (!tabs?.has(target)) {
+    return null
+  }
+  const chat = hqRouterEligible(text, chats).find((entry) => entry.sessionId === target)
+  return chat && chat.finished !== true && chat.state !== 'closed' ? chat : null
 }
