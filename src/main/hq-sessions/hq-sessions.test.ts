@@ -259,7 +259,7 @@ describe('HQ+ session dispatcher', () => {
   })
 
   // Custom build (hq-chat-roles): an empty chat left on the thread would be continued with full access.
-  it('gives the thread back when the new chat cannot be switched to Auto', async () => {
+  it('gives the thread back when the new chat cannot be switched to Full access', async () => {
     // Why seeded: a chat the old one cannot take is started from it, with its parent link.
     db.recordJournal([report('claude_old', clock - 2 * HOUR, 'Refund cap drafted')])
     live = [chat()]
@@ -268,7 +268,7 @@ describe('HQ+ session dispatcher', () => {
     limitFails = true
     await expect(
       service.dispatch({ cwd: '/w/api' }, { address: 'acme-api/refunds', prompt: 'Ship it' })
-    ).rejects.toThrow('could not be switched to Auto')
+    ).rejects.toThrow('could not be switched to Full access')
     expect(delivered).toEqual([])
     expect(db.getSession('claude_new1')).toMatchObject({
       address: null,

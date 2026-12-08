@@ -9,7 +9,7 @@ import type { HqJournalService } from '../hq-journal/hq-journal-service'
 import { getHqThreads } from '../hq-journal/hq-journal-threads'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
-import { launchHqBackgroundChat, limitHqChatToAuto } from '../hq-today/hq-background-chat'
+import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq-background-chat'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/claude-handoff'
@@ -219,7 +219,7 @@ export function registerHqSessions(
       return { worktreeId: kept ?? getRepoMainWorktreeId(repo), name: repo.displayName }
     },
     launch: (worktreeId) => launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId }),
-    limit: (sessionId) => limitHqChatToAuto(sessionId, SENDER),
+    limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER),
     nameChat: async (sessionId, name) => {
       await runtime
         .openedAgentSessionRecordStore()
