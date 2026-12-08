@@ -30,7 +30,9 @@ describe('outgoingWaitingFollowUp', () => {
       call({ channel_id: 'C0AAAAAAAAA', thread_ts: '1792184213.178000' }),
       'C0AAAAAAAAA'
     )
-    expect(text).toContain('--source-ref "slack:C0AAAAAAAAA:1792184213.178000"')
+    expect(text).toContain(
+      `--source-ref "https://slack.com/archives/C0AAAAAAAAA/p<the reply's ts from the tool result, digits only>?thread_ts=1792184213.178000"`
+    )
   })
 
   it('asks to wait on a ClickUp comment by its task and new comment id', () => {
