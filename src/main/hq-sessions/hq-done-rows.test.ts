@@ -111,7 +111,10 @@ describe('hqDoneRowChatsOf (Codex 09.12: one snapshot with the Lead lines)', () 
     expect([...hqDoneRowChatsOf([lock(name, 'T2', 'b')], texts, (id) => id)]).toEqual([])
   })
 
-  it('throws when a locked plan is missing from the snapshot', () => {
-    expect(() => hqDoneRowChatsOf([lock(name, 'T1', 'a')], new Map(), (id) => id)).toThrow()
+  it('holds back only the chat whose locked plan is missing, not every target (stale lock)', () => {
+    const texts = new Map([[`${name}.md`, PLAN]])
+    const stale = lock('2026-11-01-gone', 'T1', 'old')
+    const done = hqDoneRowChatsOf([stale, lock(name, 'T2', 'b')], texts, (id) => id)
+    expect([...done]).toEqual(['old'])
   })
 })

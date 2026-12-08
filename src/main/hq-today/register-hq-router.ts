@@ -67,19 +67,18 @@ function readText(path: string): string | null {
 
 /** Router v4 T3b (owner 08.12 «давай А»): the anchor resolver's chat and «why here» for a 👾, logged as a
  *  hint beside the route; it never changes the route, and a failure only warns. */
+const anchorLookup = (draft: HqIntakeDraft) => ({
+  channel: draft.channel,
+  ts: draft.ts,
+  threadTs: draft.threadTs,
+  venue: draft.venue,
+  authorId: draft.authorSlackId,
+  at: draft.at
+})
+
 function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAnchorHint | null {
   try {
-    return runtime.pulseRouterAnchor().hint(
-      {
-        channel: draft.channel,
-        ts: draft.ts,
-        threadTs: draft.threadTs,
-        venue: draft.venue,
-        authorId: draft.authorSlackId,
-        at: draft.at
-      },
-      Date.now()
-    )
+    return runtime.pulseRouterAnchor().hint(anchorLookup(draft), Date.now())
   } catch (error) {
     console.warn('[hq-router] anchor hint failed', error)
     return null
@@ -163,7 +162,11 @@ function anchorStillTakes(
     dispatched: () => {
       const call = runtime
         .pulseRouterAnchor()
-        .dispatch(noteAnchorHint(runtime, intake), { at: intake.at, venue: intake.venue })
+        // Why fresh (Codex 09.12): the hint kept from the mark predates sends made during the guess.
+        .dispatch(runtime.pulseRouterAnchor().fresh(anchorLookup(intake), Date.now()), {
+          at: intake.at,
+          venue: intake.venue
+        })
       return call.auto && call.target === target
     },
     tabs: () => hqChatTabIds(store)

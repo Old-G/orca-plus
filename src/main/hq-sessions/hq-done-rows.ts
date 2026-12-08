@@ -71,26 +71,25 @@ export async function hqReadDoneRowChats(
 }
 
 /** The DONE chats from plan texts already read (hqReadPlanTexts, by file name) — one snapshot with the Lead
- *  lines (Codex 09.12). A locked plan missing from it throws: its worker is not taken for unfinished. */
+ *  lines (Codex 09.12). A chat holding a row of a plan missing from it counts as done too: no automatic send
+ *  rests on an unread plan, and (Codex 09.12, stale locks) only that chat is held back, not every target. */
 export function hqDoneRowChatsOf(
   locks: readonly HqHeldRow[],
   texts: ReadonlyMap<string, string>,
   liveSessionOf: (sessionId: string) => string
 ): Set<string> {
-  return hqDoneRowChats(
+  const unread = locks
+    .filter((lock) => SAFE_PLAN.test(lock.plan) && !texts.has(`${lock.plan}.md`))
+    .map((lock) => liveSessionOf(lock.sessionId))
+  const done = hqDoneRowChats(
     locks,
-    (plan) => {
-      if (!SAFE_PLAN.test(plan)) {
-        return null
-      }
-      const text = texts.get(`${plan}.md`)
-      if (text === undefined) {
-        throw new Error(`HQ plan ${plan} was not read`)
-      }
-      return text
-    },
+    (plan) => (SAFE_PLAN.test(plan) ? (texts.get(`${plan}.md`) ?? null) : null),
     liveSessionOf
   )
+  for (const chat of unread) {
+    done.add(chat)
+  }
+  return done
 }
 
 /** Custom build (hq-chain-parent, C5): the last bullet under «Ход» of a plan row's file. */
