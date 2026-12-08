@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest'
+import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
+import { withAutoGate } from './hq-router-auto-gate'
+import { hqRouterDispatchRoute } from './hq-router-dispatch'
+
+const chat = (sessionId: string, extra: Partial<HqRouterChat> = {}): HqRouterChat => ({
+  sessionId,
+  title: `acme/${sessionId}`,
+  project: 'acme',
+  repoId: 'repo',
+  worktreeId: `wt-${sessionId}`,
+  role: 'worker',
+  leadId: null,
+  taskRef: null,
+  lastReport: null,
+  waitsOnAuthor: [],
+  lastActivityAt: 1,
+  state: 'done',
+  ...extra
+})
+
+const guess: HqRoute = {
+  target: 'new',
+  targetTitle: null,
+  repoId: null,
+  project: null,
+  level: 'new',
+  how: 'fallback',
+  why: 'A guess',
+  auto: false,
+  alternatives: [{ sessionId: 'b', title: 'acme/b', repoId: 'repo' }],
+  confidence: null,
+  model: null
+}
+const TABS = new Set(['a', 'b', 'c'])
+const send = { auto: true as const, target: 'a', why: 'Our message last in this DM came from «a»' }
+
+describe('hqRouterDispatchRoute', () => {
+  it('replaces a guess with the anchor’s chat, sent by itself, with the chain as why', () => {
+    const route = hqRouterDispatchRoute(guess, send, [chat('a'), chat('b')], '', TABS)
+    expect(route).toMatchObject({
+      target: 'a',
+      targetTitle: 'acme/a',
+      worktreeId: 'wt-a',
+      how: 'anchor',
+      auto: true,
+      level: 'worker',
+      why: send.why,
+      alternatives: [{ sessionId: 'b' }]
+    })
+  })
+
+  it('keeps the guess’s own pick among the alternatives', () => {
+    const model: HqRoute = { ...guess, how: 'model', target: 'c', targetTitle: 'acme/c' }
+    const route = hqRouterDispatchRoute(model, send, [chat('a'), chat('c')], '', TABS)
+    expect(route.alternatives.map((other) => other.sessionId)).toEqual(['c', 'b'])
+  })
+
+  it('keeps the guess when the dispatcher says card', () => {
+    expect(
+      hqRouterDispatchRoute(guess, { auto: false, whyNot: 'stale' }, [chat('a')], '', TABS)
+    ).toBe(guess)
+    expect(hqRouterDispatchRoute(guess, null, [chat('a')], '', TABS)).toBe(guess)
+  })
+
+  it('never replaces a strong route', () => {
+    const thread: HqRoute = { ...guess, how: 'thread', target: 'b' }
+    expect(hqRouterDispatchRoute(thread, send, [chat('a')], '', TABS)).toBe(thread)
+  })
+
+  it('keeps the card for a chat the router may not offer (no tab, finished, missing)', () => {
+    expect(hqRouterDispatchRoute(guess, send, [chat('a', { state: 'closed' })], '', TABS)).toBe(
+      guess
+    )
+    expect(hqRouterDispatchRoute(guess, send, [chat('a', { finished: true })], '', TABS)).toBe(
+      guess
+    )
+    expect(hqRouterDispatchRoute(guess, send, [chat('b')], '', TABS)).toBe(guess)
+  })
+
+  it('keeps the card when the target has no tab now or the tabs were not read', () => {
+    expect(hqRouterDispatchRoute(guess, send, [chat('a')], '', new Set(['b']))).toBe(guess)
+    expect(hqRouterDispatchRoute(guess, send, [chat('a')], '', null)).toBe(guess)
+  })
+
+  it('keeps the card for a done chat of another task than the one the text names', () => {
+    const other = chat('a', { taskRef: 'DEV-12345' })
+    expect(hqRouterDispatchRoute(guess, send, [other], 'about DEV-45678', TABS)).toBe(guess)
+    expect(hqRouterDispatchRoute(guess, send, [other], 'about DEV-12345', TABS).target).toBe('a')
+  })
+
+  it('the auto gate lets the dispatcher’s send through', () => {
+    const route = hqRouterDispatchRoute(guess, send, [chat('a')], '', TABS)
+    const gated = withAutoGate(route, {}, { autoRecords: () => new Map() })
+    expect(gated.auto).toBe(true)
+  })
+})
