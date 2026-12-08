@@ -122,3 +122,29 @@ export function removeOutgoingGateHook(configPath = getConfigPath()): void {
     writeHooksJson(configPath, { ...config, hooks })
   }
 }
+
+/** Custom build (hq-chats-full-access): whether Claude's settings hold the gate entry now. */
+export function outgoingGateHookPresent(configPath = getConfigPath()): boolean {
+  if (process.platform === 'win32') {
+    return false
+  }
+  const isGate = createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)
+  const entries: unknown = readHooksJson(configPath)?.hooks?.[PRE_TOOL_USE]
+  // Why: a hand-edited settings.json may hold anything here; an odd shape means no gate, not a throw.
+  return (
+    Array.isArray(entries) &&
+    entries.some(
+      (definition: unknown) =>
+        typeof definition === 'object' &&
+        definition !== null &&
+        Array.isArray(Reflect.get(definition, 'hooks')) &&
+        (Reflect.get(definition, 'hooks') as unknown[]).some(
+          (hook) =>
+            typeof hook === 'object' &&
+            hook !== null &&
+            typeof Reflect.get(hook, 'command') === 'string' &&
+            isGate(Reflect.get(hook, 'command') as string)
+        )
+    )
+  )
+}
