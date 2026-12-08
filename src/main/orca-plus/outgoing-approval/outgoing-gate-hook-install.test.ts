@@ -6,6 +6,7 @@ import {
   installOutgoingGateHook,
   OUTGOING_GATE_MATCHER,
   OUTGOING_GATE_TIMEOUT_SECONDS,
+  outgoingGateHookPresent,
   removeOutgoingGateHook,
   withOutgoingGateHook,
   withOutgoingSentHook
@@ -111,6 +112,15 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     ])
     removeOutgoingGateHook(config)
     expect(JSON.parse(readFileSync(config, 'utf8')).hooks).toEqual(userHooks.hooks)
+  })
+
+  it('counts the gate as present only while Claude runs hooks at all', () => {
+    const { config, script, sent } = tempSettings(JSON.stringify(userHooks))
+    installOutgoingGateHook(config, script, sent)
+    expect(outgoingGateHookPresent(config)).toBe(true)
+    const installed = JSON.parse(readFileSync(config, 'utf8'))
+    writeFileSync(config, JSON.stringify({ ...installed, disableAllHooks: true }))
+    expect(outgoingGateHookPresent(config)).toBe(false)
   })
 
   it('does not overwrite an unreadable settings file', () => {
