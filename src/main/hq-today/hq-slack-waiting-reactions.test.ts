@@ -140,6 +140,24 @@ describe('reaction answers (hq-waiting-reactions)', () => {
     expect(db.getWaiting(asked.id)?.replyTs).toBe(question)
   })
 
+  it('leaves a thread ref with two of the owner’s questions unanswered (Codex 08.12)', async () => {
+    const { db, deps, ask, react, threads, at } = setup()
+    const root = tsOf(ASKED_AT - 3 * DAY)
+    const first = tsOf(ASKED_AT - 2 * MIN)
+    const second = tsOf(ASKED_AT - MIN)
+    threads.push(
+      { ts: root, user: OWNER, text: 'Old topic', threadTs: root, bot: false },
+      { ts: first, user: OWNER, text: 'Sunday?', threadTs: root, bot: false },
+      { ts: second, user: OWNER, text: 'Lunch?', threadTs: root, bot: false }
+    )
+    // Two chats asked in one thread before this waiting was recorded: which one it is, the ref can't say.
+    const asked = ask(`slack:C0CHAN01:${root}`)
+    react(second, '+1', [ANNA])
+    at(ASKED_AT + 2 * MIN)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
+    expect(db.getWaiting(asked.id)?.replyTs).toBeNull()
+  })
+
   it('ignores reactions from others, the owner, other emoji, and on someone else’s message', async () => {
     const { db, deps, ask, react, threads } = setup()
     const own = tsOf(ASKED_AT - MIN)
