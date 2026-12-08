@@ -14,7 +14,11 @@ import {
 } from '../../shared/hq-slack-intake'
 import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
 import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
-import { HQ_ROUTER_DISPATCH_HOWS, hqRouterDispatchRoute } from './hq-router-dispatch'
+import {
+  HQ_ROUTER_DISPATCH_HOWS,
+  hqRouterAnchorTarget,
+  hqRouterDispatchRoute
+} from './hq-router-dispatch'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
@@ -112,6 +116,30 @@ async function dispatchByAnchor(
   } catch (error) {
     console.warn('[hq-router] dispatch failed', error)
     return routed
+  }
+}
+
+/** The dispatcher's target re-read right before its send: fresh chats and tabs; a failure sends nothing. */
+async function anchorStillTakes(
+  runtime: OrcaRuntimeService,
+  store: Store,
+  intake: HqIntake,
+  target: string
+): Promise<boolean> {
+  try {
+    const tabs = hqChatTabIds(store)
+    const chats = await hqRouterChatsWithPlans(
+      runtime,
+      Date.now(),
+      tabs,
+      store.getSettings().hqPath,
+      true
+    )
+    // Why the tabs again (Codex r1): a tab closed while the plans were read must not get the send.
+    return hqRouterAnchorTarget(target, chats, intake.text, hqChatTabIds(store)) !== null
+  } catch (error) {
+    console.warn('[hq-router] anchor recheck failed', error)
+    return false
   }
 }
 
@@ -294,6 +322,14 @@ export function hqRouterIntakeDeps(
         return startHqNewMarkChat(intake, newMarkChatDeps(store, runtime))
       }
       if (route.target === 'new') {
+        return false
+      }
+      // Why again (Codex 08.12): a new 👾 card's guess runs a model after the dispatch; the anchor's
+      // target may have handed over or gone DONE meanwhile — then no send, the card stays.
+      if (
+        route.how === 'anchor' &&
+        !(await anchorStillTakes(runtime, store, intake, route.target))
+      ) {
         return false
       }
       const went = await deliverToNativeChat(
