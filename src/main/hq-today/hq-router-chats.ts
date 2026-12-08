@@ -75,13 +75,18 @@ export async function hqRouterChatsWithPlans(
   runtime: OrcaRuntimeService,
   now: number,
   tabs: ReadonlySet<string> | null,
-  hqPath: string | null | undefined
+  hqPath: string | null | undefined,
+  /** Codex 08.12: for an automatic send — a plan that could not be read throws, so no send rests on it. */
+  strict = false
 ): Promise<HqRouterChat[]> {
+  const soft = <T>(read: Promise<T>): Promise<T | null> => (strict ? read : read.catch(() => null))
   const finished = hqPath
-    ? await hqReadDoneRowChats(hqPath, runtime.pulseChats().taskLocks(), (id) =>
-        runtime.pulseLiveSessionOf(id)
-      ).catch(() => null)
+    ? await soft(
+        hqReadDoneRowChats(hqPath, runtime.pulseChats().taskLocks(), (id) =>
+          runtime.pulseLiveSessionOf(id)
+        )
+      )
     : null
-  const planLeads = hqPath ? await hqReadPlanLeadRefs(hqPath).catch(() => null) : null
+  const planLeads = hqPath ? await soft(hqReadPlanLeadRefs(hqPath)) : null
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
 }
