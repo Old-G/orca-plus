@@ -212,17 +212,54 @@ describe('chat events: live writers', () => {
     // B took over another Lead's team before: no record of this handover, so it is logged.
     plan(moved, 'L5', 'L4', 61)
     expect(kinds(moved).lead_handover).toBe(2)
-    // A database whose log predates the step: the next open fills it, once.
+    // Codex r2: the handover history, not the current table — B handed the team back, so the reassign's
+    // row left lead_handovers, while its event stays; the plan row of that same move adds none.
+    moved.db.exec("DELETE FROM lead_handovers WHERE to_session_id = 'L4'")
+    plan(moved, 'L7', 'L4', 62, 'acme/lead-1')
+    expect(kinds(moved).lead_handover).toBe(2)
+    // A database whose log predates the step (no step mark): the next open fills it, once.
     const old = core()
     plan(old, 'L5', 'L6', 70)
     old.db.exec("DELETE FROM chat_events WHERE kind = 'lead_handover'")
+    old.db.exec('DROP TABLE chat_events_steps')
     ensureChatEvents(old.db)
     ensureChatEvents(old.db)
     expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])
+    // Codex r2: once filled, a pruned plan handover does not come back on the next open
+    old.db.exec("DELETE FROM chat_events WHERE kind = 'lead_handover'")
+    ensureChatEvents(old.db)
+    expect(chatEventsOf(old, 'L6')).toEqual([])
     // and the backfill of a fresh log finds it too
     old.db.exec('DELETE FROM chat_events')
     old.db.exec(CHAT_EVENTS_BACKFILL)
     expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])
+  })
+
+  it('a plan handover with no event log still records its journal row (Codex r3)', () => {
+    const c = core()
+    c.db.exec('DROP TABLE chat_events')
+    recordJournal(c, [
+      {
+        ...journalRow({ kind: 'session.plan', sessionId: 'L1', refId: 'L2', at: 50 }),
+        dedupeKey: 'session.plan:lead-handover:L1:L2'
+      }
+    ])
+    expect(
+      c.db.prepare("SELECT COUNT(*) AS n FROM journal WHERE kind = 'session.plan'").get()?.n
+    ).toBe(1)
+  })
+
+  it('a retried Wrong chat binds the thread once: no second bind_choice, the first time kept (Codex r2)', () => {
+    const c = core()
+    bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S2', at: 10 })
+    bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S2', at: 20 })
+    expect(kinds(c).bind_choice).toBe(1)
+    expect(
+      c.db.prepare("SELECT at FROM router_bindings WHERE ts = 'choice:1.000001'").get()?.at
+    ).toBe(10)
+    // another chat is a new choice
+    bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S3', at: 30 })
+    expect(kinds(c).bind_choice).toBe(2)
   })
 
   it('a 👾 once per message, the route, the router send and the owner fix', () => {

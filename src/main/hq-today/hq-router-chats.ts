@@ -82,8 +82,11 @@ export async function hqRouterChatsWithPlans(
   const soft = <T>(read: Promise<T>): Promise<T | null> => (strict ? read : read.catch(() => null))
   const finished = hqPath
     ? await soft(
-        hqReadDoneRowChats(hqPath, runtime.pulseChats().taskLocks(), (id) =>
-          runtime.pulseLiveSessionOf(id)
+        hqReadDoneRowChats(
+          hqPath,
+          runtime.pulseChats().taskLocks(),
+          (id) => runtime.pulseLiveSessionOf(id),
+          strict
         )
       )
     : null
