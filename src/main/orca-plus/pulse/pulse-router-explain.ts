@@ -6,6 +6,7 @@ import { hqRouterRefs } from '../../../shared/hq-router'
 import { parseHqCrumbs } from '../../../shared/hq-router-crumb'
 import type { HqRouteExplainResult, HqRouteExplainStep } from '../../../shared/hq-route-explain'
 import type { PulseCore } from './pulse-core'
+import { anchorHintOf } from './pulse-router-anchor-hint'
 import { routerBoundChat, routerCrumb, routerWorkTarget } from './pulse-router'
 import { routerChatName } from './pulse-router-feed'
 import { liveChatOf, routerBindingFor, taskOfChat } from './pulse-router-graph'
@@ -223,13 +224,19 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
           logged.target !== 'new' &&
           taskOfChat(core, logged.chosen) === taskOfChat(core, logged.target))
       : null
+  // Router v4 T3b: the anchor resolver's hint logged at the mark (none for a mark before T3b).
+  const anchor = channel && ts ? anchorHintOf(core, channel, ts) : null
+  if (anchor?.ok) {
+    ids.add(anchor.target)
+  }
   const names: Record<string, string> = {}
   for (const id of ids) {
     names[id] = routerChatName(core, id)
   }
   return {
     key,
-    found: !!log || !!message,
+    // Codex T3b r1: a saved hint is a mark the router saw, even when routing then failed.
+    found: !!log || !!message || !!anchor,
     at,
     conversation,
     author: str(message?.author),
@@ -237,6 +244,7 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
     logged,
     sends,
     sameWork,
-    names
+    names,
+    anchor
   }
 }
