@@ -211,6 +211,7 @@ describe('chat events: live writers', () => {
       router_send: 1,
       router_refusal: 1,
       owner_choice: 1,
+      route_fix: 1,
       outcome: 1,
       bind_choice: 1
     })
@@ -224,6 +225,7 @@ describe('chat events: live writers', () => {
       'router_send',
       'router_refusal',
       'owner_choice',
+      'route_fix',
       'outcome',
       'bind_choice'
     ])
