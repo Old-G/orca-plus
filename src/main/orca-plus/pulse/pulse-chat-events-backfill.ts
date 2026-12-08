@@ -71,6 +71,14 @@ SELECT at, 'lead_handover', NULLIF(to_session_id, ''), 'backfill:lead_handovers'
   'lead_handover:' || from_lead || ':' || to_lead || ':' || at
 FROM lead_handovers;
 
+INSERT OR IGNORE INTO chat_events (at, kind, session_id, other_session_id, source, detail, dedupe)
+SELECT j.at, 'lead_handover', j.ref_id, j.session_id, 'backfill:journal',
+  json_object('fromSession', j.session_id, 'planOnly', json('true')),
+  'lead_handover:plan:' || j.session_id || ':' || j.ref_id
+FROM journal j WHERE j.kind = 'session.plan' AND j.dedupe_key LIKE 'session.plan:lead-handover:%'
+  AND j.session_id IS NOT NULL AND j.ref_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM lead_handovers h WHERE h.to_session_id = j.ref_id);
+
 INSERT OR IGNORE INTO chat_events (at, kind, channel, ts, ref, source, detail, dedupe)
 SELECT at, 'answer_mark', ${ch('key', 11)}, ${tail('key', 11)}, key, 'backfill:router_answer_marks',
   json_object('answer', state), 'answer_mark:' || substr(key, 11)

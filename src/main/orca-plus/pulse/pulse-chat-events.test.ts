@@ -182,6 +182,40 @@ describe('chat events: live writers', () => {
     ])
   })
 
+  it('a plan-only Lead handover (same thread) leaves one lead_handover, live and from the backfill (Codex 08.12)', () => {
+    const plan = (c: PulseCore, from: string, to: string, at: number) =>
+      recordJournal(c, [
+        {
+          ...journalRow({ kind: 'session.plan', sessionId: from, refId: to, at }),
+          dedupeKey: `session.plan:lead-handover:${from}:${to}`
+        }
+      ])
+    const live = core()
+    plan(live, 'L1', 'L2', 50)
+    expect(chatEventsOf(live, 'L2').map((e) => [e.kind, e.at, e.detail])).toEqual([
+      ['lead_handover', 50, { fromSession: 'L1', planOnly: true }]
+    ])
+    // A reassign already logged this handover: the plan row adds none.
+    const moved = core()
+    moveChatLead(moved, {
+      chat: 'acme/w2',
+      sessionId: 'W2',
+      fromLead: 'acme/lead-1',
+      toLead: 'acme/lead-2',
+      toSessionId: 'L4',
+      at: 59,
+      whole: true
+    })
+    plan(moved, 'L3', 'L4', 60)
+    expect(kinds(moved).lead_handover).toBe(1)
+    // An upgraded database: the backfill finds it in the journal.
+    const old = core()
+    plan(old, 'L5', 'L6', 70)
+    old.db.exec('DELETE FROM chat_events')
+    old.db.exec(CHAT_EVENTS_BACKFILL)
+    expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])
+  })
+
   it('a 👾 once per message, the route, the router send and the owner fix', () => {
     const c = core()
     const key = 'slack:C0ACME:1700000000.000300'
