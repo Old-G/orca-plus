@@ -3,6 +3,7 @@
 /* eslint-disable max-lines -- Why: one entry point over every pulse record module, one line per method; split when it next grows */
 import { routerExplain } from './pulse-router-explain'
 import { anchorHintOf, recordAnchorHint, type HqAnchorHint } from './pulse-router-anchor-hint'
+import { routerDispatch, type HqDispatch } from './pulse-router-dispatch'
 import type { HqAnchorLookup } from './pulse-router-anchor'
 import type { HqRouteExplainResult } from '../../../shared/hq-route-explain'
 import { basename, join, resolve } from 'node:path'
@@ -149,7 +150,12 @@ export class PulseDb {
   readonly routerAnchor = {
     hint: (lookup: HqAnchorLookup, at: number): HqAnchorHint | null =>
       recordAnchorHint(this.core, lookup, at),
-    of: (channel: string, ts: string): HqAnchorHint | null => anchorHintOf(this.core, channel, ts)
+    of: (channel: string, ts: string): HqAnchorHint | null => anchorHintOf(this.core, channel, ts),
+    // Router v4 T4: the dispatcher's call on a hint — send by the anchor or leave the card.
+    dispatch: (
+      hint: HqAnchorHint | null,
+      answer: { at: number; venue: 'dm' | 'group' | 'channel' }
+    ): HqDispatch => routerDispatch(this.core, hint, answer)
   }
 
   constructor(path: (string & {}) | ':memory:', clock: Partial<PulseClock> = {}) {
