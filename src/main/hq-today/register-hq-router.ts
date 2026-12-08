@@ -135,7 +135,8 @@ async function anchorStillTakes(
       store.getSettings().hqPath,
       true
     )
-    return hqRouterAnchorTarget(target, chats, intake.text, tabs) !== null
+    // Why the tabs again (Codex r1): a tab closed while the plans were read must not get the send.
+    return hqRouterAnchorTarget(target, chats, intake.text, hqChatTabIds(store)) !== null
   } catch (error) {
     console.warn('[hq-router] anchor recheck failed', error)
     return false
