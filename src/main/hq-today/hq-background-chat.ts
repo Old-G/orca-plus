@@ -127,7 +127,10 @@ async function setHqChatPermission(
  * чатах при открытии — Full access»). Without the Approve gate hook messages to people would go out
  * unheld, so the chat stays in Auto then.
  */
-export async function openHqChatWithFullAccess(sessionId: string, caller: string): Promise<boolean> {
+export async function openHqChatWithFullAccess(
+  sessionId: string,
+  caller: string
+): Promise<boolean> {
   return setHqChatPermission(sessionId, caller, outgoingGateHookPresent() ? 'full-access' : 'auto')
 }
 

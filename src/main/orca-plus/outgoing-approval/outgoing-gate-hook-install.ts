@@ -129,8 +129,22 @@ export function outgoingGateHookPresent(configPath = getConfigPath()): boolean {
     return false
   }
   const isGate = createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)
-  return (readHooksJson(configPath)?.hooks?.[PRE_TOOL_USE] ?? []).some(
-    (definition) =>
-      Array.isArray(definition.hooks) && definition.hooks.some((hook) => isGate(hook.command))
+  const entries: unknown = readHooksJson(configPath)?.hooks?.[PRE_TOOL_USE]
+  // Why: a hand-edited settings.json may hold anything here; an odd shape means no gate, not a throw.
+  return (
+    Array.isArray(entries) &&
+    entries.some(
+      (definition: unknown) =>
+        typeof definition === 'object' &&
+        definition !== null &&
+        Array.isArray(Reflect.get(definition, 'hooks')) &&
+        (Reflect.get(definition, 'hooks') as unknown[]).some(
+          (hook) =>
+            typeof hook === 'object' &&
+            hook !== null &&
+            typeof Reflect.get(hook, 'command') === 'string' &&
+            isGate(Reflect.get(hook, 'command') as string)
+        )
+    )
   )
 }
