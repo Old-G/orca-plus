@@ -8,7 +8,7 @@ import type { RateLimitService } from '../rate-limits/service/rate-limit-service
 import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { launchHqBackgroundChat, limitHqChatToAuto } from '../hq-today/hq-background-chat'
+import { launchHqBackgroundChat, openHqChatWithFullAccess } from '../hq-today/hq-background-chat'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { createHqRouting, provideHqRouting } from './hq-routing'
 import { createHqMergeSlots, provideHqMergeSlots } from './hq-merge-slot'
@@ -93,7 +93,7 @@ export function registerHqRouting(
     },
     baseBranch,
     launch: (target) => launchHqBackgroundChat(runtime, { kind: 'new-worktree', ...target }),
-    limit: (sessionId) => limitHqChatToAuto(sessionId, SENDER),
+    limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER),
     nameChat: async (sessionId, name) => {
       await runtime
         .openedAgentSessionRecordStore()
