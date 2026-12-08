@@ -268,6 +268,15 @@ describe('router model step', () => {
     expect(readHqRoute(JSON.parse(JSON.stringify(route)))).toEqual(route)
     expect(readHqRoute({ target: 'a' })).toBeNull()
   })
+
+  it('keeps the anchor hint of a route (router v4 T5), and drops an unreadable one', () => {
+    const route = hqRouteByModel(input(), short, { pick: 'a', ranked: [], confidence: 0.5 }, 'Jev')
+    const hinted = { ...route, anchor: { target: 'a', why: 'our message came from «A»' } }
+    expect(readHqRoute(JSON.parse(JSON.stringify(hinted)))).toEqual(hinted)
+    const none = { ...route, anchor: { target: null, why: 'no answer: no-anchor' } }
+    expect(readHqRoute(JSON.parse(JSON.stringify(none)))).toEqual(none)
+    expect(readHqRoute({ ...route, anchor: { target: 'a' } })).toEqual(route)
+  })
 })
 
 describe('router v2 T4: auto classes on the signals', () => {
