@@ -135,6 +135,13 @@ async function anchorStillTakes(
       store.getSettings().hqPath,
       true
     )
+    // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
+    const call = runtime
+      .pulseRouterAnchor()
+      .dispatch(noteAnchorHint(runtime, intake), { at: intake.at, venue: intake.venue })
+    if (!call.auto || call.target !== target) {
+      return false
+    }
     // Why the tabs again (Codex r1): a tab closed while the plans were read must not get the send.
     return hqRouterAnchorTarget(target, chats, intake.text, hqChatTabIds(store)) !== null
   } catch (error) {

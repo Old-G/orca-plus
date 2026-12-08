@@ -129,7 +129,12 @@ export function outgoingGateHookPresent(configPath = getConfigPath()): boolean {
     return false
   }
   const isGate = createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)
-  const entries: unknown = readHooksJson(configPath)?.hooks?.[PRE_TOOL_USE]
+  const config = readHooksJson(configPath)
+  // Why (Codex 08.12): with every hook off Claude never asks the gate — Full access must stay off then.
+  if (config && Reflect.get(config, 'disableAllHooks') === true) {
+    return false
+  }
+  const entries: unknown = config?.hooks?.[PRE_TOOL_USE]
   // Why: a hand-edited settings.json may hold anything here; an odd shape means no gate, not a throw.
   return (
     Array.isArray(entries) &&
