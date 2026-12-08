@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { chatEventsOf } from './pulse-chat-events'
+import { appendMarkEvent, chatEventsOf } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
 import { logChoice } from './pulse-router-outcomes'
@@ -50,6 +50,26 @@ describe('route_fix: «Wrong chat» as a lesson (router v4 T5)', () => {
       goldChat: 'S2',
       label: 'corrected',
       not: []
+    })
+  })
+
+  it('a reply the ledger never kept takes its author and thread from the 👾 event (Codex 08.12)', () => {
+    const c = core()
+    appendMarkEvent(
+      c,
+      KEY,
+      55,
+      { mark: 'intake', authorId: 'U1', author: 'Ann', msgAt: 50, text: 'see DEV-1' },
+      '1700000000.000100'
+    )
+    route(c)
+    logChoice(c, KEY, 'S2', 70)
+    const [fix] = fixes(c, 'S2')
+    expect((fix.detail as { gold: Record<string, unknown> }).gold).toMatchObject({
+      conv: null,
+      threadTs: '1700000000.000100',
+      authorId: 'U1',
+      msgAt: 50
     })
   })
 

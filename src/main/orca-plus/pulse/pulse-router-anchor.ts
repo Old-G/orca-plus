@@ -76,12 +76,16 @@ function lastWordBefore(core: PulseCore, lookup: HqAnchorLookup): number | null 
     : undefined
   // Codex T3b r1: the cutoff in the query — a mark inside the burst must not hide an older one.
   // r2: rounded like tsMs, so the mark MAX picks is never dropped by the filter below.
-  const marked = core.db
-    .prepare(
-      "SELECT MAX(ts) AS ts FROM chat_events WHERE kind IN ('mark', 'answer_mark') AND channel = ? AND ts < ? " +
-        'AND ROUND(CAST(ts AS REAL) * 1000) < ?'
-    )
-    .get(lookup.channel, lookup.ts, lookup.at)
+  // Codex 08.12: only a mark on their own message is their word — the owner marking one of ours is not,
+  // and taking it would hide an earlier chat's send. A mark keeps its message's author on the `mark` event.
+  const marked = lookup.authorId
+    ? core.db
+        .prepare(
+          "SELECT MAX(ts) AS ts FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts < ? " +
+            "AND ROUND(CAST(ts AS REAL) * 1000) < ? AND json_extract(detail, '$.authorId') = ?"
+        )
+        .get(lookup.channel, lookup.ts, lookup.at, lookup.authorId)
+    : undefined
   const times = [
     typeof said?.at === 'number' ? said.at : null,
     typeof marked?.ts === 'string' ? tsMs(marked.ts) : null
