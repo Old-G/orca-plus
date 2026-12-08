@@ -64,11 +64,13 @@ const everyMark = readFileSync(goldPath, 'utf8')
 // Why the router's own sends apart (Codex 08.12): `sent-first` / `auto` are its guess, not the owner's word —
 // a gold file written before router-gold dropped them still has them as «confirmed».
 const ROUTER_ONLY = new Set(['sent-first', 'auto'])
-const cases = everyMark.filter(
-  (c) => c.gold && !(c.label === 'confirmed' && ROUTER_ONLY.has(c.logged?.outcome))
-)
-// What bound a thread to a chat: any send there, the router's own included.
-const BOUND = new Set(['sent', 'sent-first', 'auto', 'paste', 'other'])
+// Codex r2: an automatic new-chat start (`hqRouterNoChatAuto`) logs `other` with its own reason — no owner's
+// word either, unless his «Wrong chat» was laid over it (`fixed`).
+const ROUTER_REASONS = new Set(['no-chat-project', 'no-chat-hq'])
+const routerOnly = (c) =>
+  (c.label === 'confirmed' && ROUTER_ONLY.has(c.logged?.outcome)) ||
+  (!c.fixed && c.logged?.outcome === 'other' && ROUTER_REASONS.has(c.logged?.reason))
+const cases = everyMark.filter((c) => c.gold && !routerOnly(c))
 
 const STRONG = new Set(['crumb', 'thread', 'ref', 'question', 'anchor'])
 const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
@@ -98,23 +100,24 @@ const asOf = (at, ownConv) => {
   db.prepare("UPDATE waitings SET status = 'open', resolved_at = NULL WHERE resolved_at > ?").run(
     at
   )
-  // Why: a thread's chat is set when it is sent, maybe by this very mark. Codex 08.12: the binding as of
-  // `at` — the chat of the newest earlier mark of the thread sent before `at`, not the current value (a
-  // later choice or reassignment); none sent by then → no binding.
+  // Why: a thread's chat is set when it is sent, maybe by this very mark. Codex r2 08.12: rebuilt from the
+  // writes that set it, as of `at` (later ones are rolled back above) — the newest of our sent message with
+  // its chat (noteSendingChat) and the owner's choice for the thread (bindChosenThread); neither → none.
   if (ownConv) {
-    const keys = everyMark
-      .filter((m) => m.conv === ownConv && m.at < at && BOUND.has(m.logged.outcome))
-      .map((m) => m.key)
-    const bound = keys.length
-      ? db
-          .prepare(
-            `SELECT chosen FROM router_log WHERE key IN (${keys.map(() => '?').join(', ')}) AND chosen IS NOT NULL ` +
-              'AND COALESCE(chosen_at, outcome_at) <= ? ORDER BY COALESCE(chosen_at, outcome_at) DESC LIMIT 1'
-          )
-          .get(...keys, at)
-      : null
+    const [, channel, root] = ownConv.split(':')
+    const sent = db
+      .prepare(
+        "SELECT m.session_id AS chat, m.at FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.key = ? AND m.direction = 'out' AND m.session_id IS NOT NULL ORDER BY m.at DESC LIMIT 1"
+      )
+      .get(ownConv)
+    const chose = db
+      .prepare(
+        "SELECT chat, at FROM router_bindings WHERE channel = ? AND ts = ? AND source = 'choice'"
+      )
+      .get(channel, `choice:${root}`)
+    const newest = [sent, chose].filter(Boolean).sort((a, b) => b.at - a.at)[0]
     db.prepare('UPDATE conversations SET session_id = ? WHERE key = ?').run(
-      bound?.chosen && bound.chosen !== 'new' ? bound.chosen : null,
+      newest?.chat ?? null,
       ownConv
     )
   }
@@ -162,13 +165,21 @@ const markText = (c) => {
   return detail.textIsCard ? '' : (detail.text ?? '')
 }
 const textOf = (c) =>
-  c.conv
-    ? (db
+  (c.conv
+    ? db
         .prepare(
           'SELECT m.text FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.key = ? AND m.ts = ?'
         )
-        .get(c.conv, c.ts)?.text ?? '')
-    : markText(c)
+        .get(c.conv, c.ts)?.text
+    : null) ?? markText(c)
+// Codex r2: a marked reply the ledger never kept — its thread's conversation by the mark's root.
+const convOf = (c) =>
+  c.conv ??
+  (c.threadTs
+    ? (db
+        .prepare('SELECT key FROM conversations WHERE key = ?')
+        .get(`slack:${c.channel}:${c.threadTs}`)?.key ?? null)
+    : null)
 const threadOf = (conv, at) =>
   db
     .prepare(
@@ -190,7 +201,8 @@ for (const c of cases) {
   let anchorOf = null
   let ok = false
   try {
-    asOf(c.at, c.conv)
+    const conv = convOf(c)
+    asOf(c.at, conv)
     const text = textOf(c)
     // The logged weak pick stands in for the model; its index on the replayed shortlist.
     // A logged fallback / none had no model answer: none here either.
@@ -243,7 +255,7 @@ for (const c of cases) {
               history: (id) => pr.routerAuthorHistory(core, id),
               topics: (lookup) => routerPersonTopics(core, lookup),
               thread: async (channel, threadTs) =>
-                c.conv === `slack:${channel}:${threadTs}` ? threadOf(c.conv, c.at) : null,
+                conv === `slack:${channel}:${threadTs}` ? threadOf(conv, c.at) : null,
               waitsOn: (slackUserId) => {
                 const out = new Map()
                 for (const w of db
@@ -273,10 +285,7 @@ for (const c of cases) {
               now: () => c.at
             }
           )
-    const ownerDecided =
-      c.gold &&
-      c.label !== 'gone-bound' &&
-      !(c.label === 'confirmed' && ROUTER_ONLY.has(c.logged?.outcome))
+    const ownerDecided = c.gold && c.label !== 'gone-bound' && !routerOnly(c)
     dispatchTally.owner += dispatchMode && ownerDecided ? 1 : 0
     if (dispatchMode && WEAK.has(route.how) && ownerDecided) {
       const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
@@ -284,7 +293,7 @@ for (const c of cases) {
       // Why the live gate too: a send stands only if the router could offer the target for this text
       // (tabs are unknown in a replay: every candidate counts as having one).
       const candidates = chatsAt(c.at)
-      const text = [textOf(c) || '', ...(c.conv ? threadOf(c.conv, c.at) : [])].join('\n')
+      const text = [textOf(c) || '', ...(conv ? threadOf(conv, c.at) : [])].join('\n')
       const gated =
         call.auto &&
         hqRouterDispatchRoute(
