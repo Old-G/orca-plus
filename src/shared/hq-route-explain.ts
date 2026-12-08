@@ -1,5 +1,6 @@
 // Custom build (router v4 T1, owner 08.12): `orca hq route explain <slack link|key>` — one 👾's chain as
 // the router saw it at the moment of the mark: each signal, the chat it points to, why, and how it ended.
+import type { HqAnchorResolution } from './hq-router-anchor'
 
 export type HqRouteExplainStep = {
   /** crumb / thread / bound / question / ref / topic — the router's signal classes, in its order. */
@@ -38,6 +39,8 @@ export type HqRouteExplainResult = {
   sameWork: boolean | null
   /** Chat id → its name (address), for every id above. */
   names: Record<string, string>
+  /** Router v4 T3b: the anchor resolver's hint logged at the mark — a hint, not the route. */
+  anchor?: (HqAnchorResolution & { at: number }) | null
 }
 
 const SLACK_LINK = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/
@@ -82,6 +85,14 @@ export function formatHqRouteExplain(result: HqRouteExplainResult): string {
   lines.push('signals (as of the mark, in the router order):')
   for (const step of result.steps) {
     lines.push(`  ${step.signal.padEnd(8)} → ${name(step.candidate)}  · ${step.why}`)
+  }
+  const hint = result.anchor
+  if (hint) {
+    lines.push(
+      hint.ok
+        ? `  ${'anchor'.padEnd(8)} → ${name(hint.target)}${hint.revive ? ' (bring back)' : ''}  · ${hint.why}`
+        : `  ${'anchor'.padEnd(8)} → —  · no answer (${hint.reason}): ${hint.why}`
+    )
   }
   const log = result.logged
   if (!log) {
