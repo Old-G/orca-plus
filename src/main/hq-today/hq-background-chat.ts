@@ -1,5 +1,5 @@
 // Custom build (hq-clickup-review, hq-plus-routing): a Claude chat Orca+ starts by itself — opened
-// beside the owner's work, never in front of it, and held to Auto before any task goes in.
+// beside the owner's work, never in front of it, and opened with Full access before any task goes in (owner 08.12: «во всех таких чатах при открытии — Full access»).
 import { randomUUID } from 'node:crypto'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
@@ -40,7 +40,7 @@ function readLaunchedChat(
     : null
 }
 
-/** An empty Claude chat; the task goes in only after `limitHqChatToAuto`. */
+/** An empty Claude chat; the task goes in only after `openHqChatWithFullAccess`. */
 export async function launchHqBackgroundChat(
   runtime: OrcaRuntimeService,
   target: HqBackgroundChatTarget
@@ -87,14 +87,15 @@ export async function launchHqBackgroundChat(
   }
 }
 
-/** Saves Auto on the chat's record; its agent starts with it on the first send. */
-export async function limitHqChatToAuto(sessionId: string, caller: string): Promise<boolean> {
+/** Saves Full access on the chat's record; its agent starts with it on the first send. Why: Auto stopped
+ *  fixing chats at merge and deploy and made them ask the owner (08.12). */
+export async function openHqChatWithFullAccess(sessionId: string, caller: string): Promise<boolean> {
   const host = getStructuredAgentSessionHost()
   const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
   if (!host || !fence) {
     return false
   }
-  const fields = { key: AGENT_CHAT_PERMISSION_MODE_OPTION_ID, value: 'auto' }
+  const fields = { key: AGENT_CHAT_PERMISSION_MODE_OPTION_ID, value: 'full-access' }
   const result = await host
     .setOption(
       { callerKey: `trusted-local:${caller}:${sessionId}` },
@@ -113,5 +114,5 @@ export async function limitHqChatToAuto(sessionId: string, caller: string): Prom
       }
     )
     .catch(() => null)
-  return result?.ok === true && host.deps.store.getRecord(sessionId)?.permissionMode === 'auto'
+  return result?.ok === true && host.deps.store.getRecord(sessionId)?.permissionMode === 'full-access'
 }
