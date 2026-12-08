@@ -97,7 +97,7 @@ describe('«Разобрать»', () => {
     expect((await shown())[0]).toMatchObject({ kind: 'answer', description: 'Это to do.' })
   })
 
-  it('gives the chat no task when it cannot be switched to Full access', async () => {
+  it('gives the chat no task when it cannot be switched to Auto', async () => {
     await writeCards([card('c1')])
     const d = deps()
     d.limit.mockResolvedValue(false)

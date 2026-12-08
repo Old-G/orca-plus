@@ -125,7 +125,7 @@ async function launchReview(
     if (!(await deps.limit(launched.sessionId))) {
       return {
         ok: false,
-        error: 'The chat could not be switched to Full access, so Claude was not started.'
+        error: 'The chat could not be switched to Auto, so Claude was not started.'
       }
     }
     const prompt = hqClickUpReviewPrompt(card, taskId, workspace.name)

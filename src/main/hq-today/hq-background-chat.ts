@@ -1,5 +1,5 @@
 // Custom build (hq-clickup-review, hq-plus-routing): a Claude chat Orca+ starts by itself — opened
-// beside the owner's work, never in front of it, and opened with Full access before any task goes in (owner 08.12: «во всех таких чатах при открытии — Full access»).
+// beside the owner's work, never in front of it, its permission set before any task goes in.
 import { randomUUID } from 'node:crypto'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
@@ -8,6 +8,7 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { AGENT_CHAT_PERMISSION_MODE_OPTION_ID } from '../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import { structuredAgentSessionPayloadFingerprint } from '../../shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
+import { outgoingGateHookPresent } from '../orca-plus/outgoing-approval/outgoing-gate-hook-install'
 
 export type HqBackgroundChatTarget =
   | { kind: 'existing'; worktreeId: string }
@@ -87,15 +88,18 @@ export async function launchHqBackgroundChat(
   }
 }
 
-/** Saves Full access on the chat's record; its agent starts with it on the first send. Why: Auto stopped
- *  fixing chats at merge and deploy and made them ask the owner (08.12). */
-export async function openHqChatWithFullAccess(sessionId: string, caller: string): Promise<boolean> {
+/** Saves a permission mode on the chat's record; its agent starts with it on the first send. */
+async function setHqChatPermission(
+  sessionId: string,
+  caller: string,
+  mode: 'auto' | 'full-access'
+): Promise<boolean> {
   const host = getStructuredAgentSessionHost()
   const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
   if (!host || !fence) {
     return false
   }
-  const fields = { key: AGENT_CHAT_PERMISSION_MODE_OPTION_ID, value: 'full-access' }
+  const fields = { key: AGENT_CHAT_PERMISSION_MODE_OPTION_ID, value: mode }
   const result = await host
     .setOption(
       { callerKey: `trusted-local:${caller}:${sessionId}` },
@@ -114,5 +118,20 @@ export async function openHqChatWithFullAccess(sessionId: string, caller: string
       }
     )
     .catch(() => null)
-  return result?.ok === true && host.deps.store.getRecord(sessionId)?.permissionMode === 'full-access'
+  return result?.ok === true && host.deps.store.getRecord(sessionId)?.permissionMode === mode
+}
+
+/**
+ * Full access for a chat Orca+ opened for the owner's own work (Codex fixers, router, HQ launches).
+ * Why: Auto stopped fixing chats at merge and deploy and made them ask the owner (08.12, «во всех таких
+ * чатах при открытии — Full access»). Without the Approve gate hook messages to people would go out
+ * unheld, so the chat stays in Auto then.
+ */
+export async function openHqChatWithFullAccess(sessionId: string, caller: string): Promise<boolean> {
+  return setHqChatPermission(sessionId, caller, outgoingGateHookPresent() ? 'full-access' : 'auto')
+}
+
+/** Auto for a chat a third party can start (an automatic ClickUp review): its read-only rule is only a prompt. */
+export async function limitHqChatToAuto(sessionId: string, caller: string): Promise<boolean> {
+  return setHqChatPermission(sessionId, caller, 'auto')
 }

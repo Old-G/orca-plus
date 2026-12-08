@@ -22,7 +22,7 @@ import {
 } from './hq-clickup-review'
 import { notifyHqSlackScoutChanged } from './hq-slack-scout'
 import { generateHqText } from './hq-task-questions'
-import { launchHqBackgroundChat, openHqChatWithFullAccess } from './hq-background-chat'
+import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 
 // Why: sorting a handful of edits is a small model's job; the HQ text model stays for writing.
 const TRIAGE_MODEL = 'haiku'
@@ -51,7 +51,7 @@ function reviewDeps(
           }
         : launched
     },
-    limit: (sessionId) => openHqChatWithFullAccess(sessionId, 'hq-clickup-review'),
+    limit: (sessionId) => limitHqChatToAuto(sessionId, 'hq-clickup-review'),
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-clickup-review'),
     freePercent: () => {
       const settings = store.getSettings()
