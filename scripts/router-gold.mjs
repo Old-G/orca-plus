@@ -40,7 +40,6 @@ const goldOf = (chat, at) => {
 
 const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
 const lines = []
-const tally = {}
 for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', since)) {
   const [, channel, ts] = row.key.split(':')
   const message = one(
@@ -73,7 +72,6 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
     'SELECT chat FROM router_sends WHERE key = ? AND refused_at IS NOT NULL',
     row.key
   ).map((send) => norm(send.chat))
-  tally[label] = (tally[label] ?? 0) + 1
   lines.push(
     JSON.stringify({
       key: row.key,
@@ -108,7 +106,47 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
     })
   )
 }
+// Router v4 T5: the owner's «Wrong chat» edits (chat_events route_fix). Laid over the line made from
+// router_log above for the same mark — only the answer changes (gold, goldChat, label); the conversation, the
+// refusals and the outcome stay as the ledger says. A mark no longer in router_log takes the event's own line,
+// built by the same lookup. A 🆕 stays out of scoring: its event carries no gold line.
+let fixed = 0
+try {
+  for (const event of all("SELECT detail FROM chat_events WHERE kind = 'route_fix' ORDER BY id")) {
+    const line = JSON.parse(event.detail ?? '{}').gold
+    if (!line?.key || !line.gold || (line.at ?? 0) < since) {
+      continue
+    }
+    const at = lines.findIndex((entry) => JSON.parse(entry).key === line.key)
+    if (at === -1) {
+      lines.push(JSON.stringify(line))
+    } else {
+      const kept = JSON.parse(lines[at])
+      // A withdrawal or skip after the fix clears the answer: the ledger's later word wins (Codex r2).
+      if (kept.label === 'new-mark' || ['cancelled', 'skipped'].includes(kept.logged.outcome)) {
+        continue
+      }
+      lines[at] = JSON.stringify({
+        ...kept,
+        gold: goldOf(line.goldChat, kept.at),
+        goldChat: line.goldChat,
+        label: goldOf(line.goldChat, kept.at) === 'new' ? 'corrected-new' : 'corrected'
+      })
+    }
+    fixed += 1
+  }
+} catch {
+  // a database from before the chat event log has no route_fix
+}
 writeFileSync(out, `${lines.join('\n')}\n`)
 console.log(`gold ${lines.length} marks → ${out}`)
-console.log(`by label ${JSON.stringify(tally)}`)
+// Why from the rows: the owner's edits above relabel lines after the first count (Codex r2).
+const byLabel = {}
+for (const line of lines) {
+  const { label } = JSON.parse(line)
+  byLabel[label] = (byLabel[label] ?? 0) + 1
+}
+console.log(
+  `by label ${JSON.stringify(byLabel)}${fixed ? `; ${fixed} owner edits from route_fix` : ''}`
+)
 console.log(`scored (gold set) ${lines.filter((line) => JSON.parse(line).gold).length}`)

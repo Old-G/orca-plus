@@ -1,0 +1,86 @@
+// Custom build (hq-router): the route types — the router's input and the route it returns — split out of
+// hq-router.ts (router v4 T5, max-lines). hq-router.ts re-exports them; import from either.
+import type { HqRouterAutoClass } from './hq-router-auto'
+import type { HqRouterCrumb } from './hq-router-crumb'
+import type { HqRouterChat } from './hq-router'
+
+/**
+ * Router v2 T2 (owner 28.11): an open topic with the message's author — a work our recent message to them
+ * came from, our open waiting on them, or a chat the owner sent their message to — named by the chat
+ * that carries it now.
+ */
+export type HqRouterTopic = {
+  /** The chat to send to: the work's live chat, or its Lead once that closed. */
+  chat: string
+  work: string
+  /** Our last word on it (the question we asked), else theirs. */
+  text: string
+  at: number
+  source: 'message' | 'waiting' | 'choice'
+}
+
+export type HqRouterInput = {
+  text: string
+  author: string
+  venue: string
+  /** The chat a breadcrumb in the message (or the one it answers) resolves to. */
+  crumb: HqRouterCrumb | null
+  /** The chat this thread was already sent to; its live successor. */
+  boundChat: string | null
+  /** The owner's own «Send» bound the thread (router_bindings 'choice'): the thread-choice class.
+   *  A chat that only posted in the thread or was guessed to work on it is a hint, never auto. */
+  boundByChoice?: boolean
+  /** Chats the owner sent this author's messages to before, newest first. */
+  history: readonly string[]
+  chats: readonly HqRouterChat[]
+  /** Router v2 T2: the author's open topics, newest first — read only for a DM with no breadcrumb. */
+  topics?: readonly HqRouterTopic[]
+  now: number
+}
+
+export type HqRouteHow =
+  | 'crumb'
+  | 'thread'
+  | 'question'
+  | 'ref'
+  | 'model'
+  | 'fallback'
+  | 'none'
+  | 'new-mark'
+  | 'topic'
+  | 'topics'
+  /** Router v4 T4: the dispatcher sent a guess's 👾 by its anchor (our message they answer). */
+  | 'anchor'
+export type HqRouteLevel = 'worker' | 'lead' | 'new'
+
+export type HqRoute = {
+  /** A session id, or `new`. */
+  target: string
+  targetTitle: string | null
+  repoId: string | null
+  /** The chosen chat's worktree, to reopen it when it has no tab or no live session. */
+  worktreeId?: string | null
+  project: string | null
+  level: HqRouteLevel
+  how: HqRouteHow
+  /** Code-written, for the card: what the choice rests on. */
+  why: string
+  /** Sent without the owner's «Send»: a 🆕, or a class the router log has proved (router v2 T4). */
+  auto: boolean
+  autoClass?: HqRouterAutoClass | null // T4: the exact signal's class; a model's pick has none
+  sendFirst?: boolean // T5: the middle zone — a 👾 sent to its pick at once; «Wrong chat» undoes it
+  askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
+  /** Two other open chats, best first (a «new» pick always shows them). */
+  alternatives: {
+    sessionId: string
+    title: string
+    repoId: string | null
+    worktreeId?: string | null
+  }[]
+  /** Router v4 T5: the anchor resolver's hint for a 👾 — the chat it found (null: none) and its one-line chain. */
+  anchor?: { target: string | null; why: string }
+  /** The model's share for its pick, when a model chose. */
+  confidence: number | null
+  /** Which model answered, when one did. */
+  model: string | null
+}
