@@ -3,7 +3,7 @@ import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
+import { launchHqBackgroundChat, openHqChatWithFullAccess } from './hq-background-chat'
 import { hqIntakeCloseRoute } from './hq-intake-close-route'
 import type { HqNewMarkChatDeps } from './hq-new-mark-chat'
 
@@ -18,7 +18,7 @@ export function newMarkChatDeps(store: Store, runtime: OrcaRuntimeService): HqNe
       return repo ? { worktreeId: getRepoMainWorktreeId(repo), name: repo.displayName } : null
     },
     launch: (worktreeId) => launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId }),
-    limit: (sessionId) => limitHqChatToAuto(sessionId, 'hq-router'),
+    limit: (sessionId) => openHqChatWithFullAccess(sessionId, 'hq-router'),
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-router'),
     bind: (card, sessionId) => {
       const router = runtime.pulseRouter()
