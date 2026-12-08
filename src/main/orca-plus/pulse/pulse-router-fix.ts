@@ -6,6 +6,7 @@
 // It only records: the route, the send and the binding are not touched, and a failure warns.
 import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
+import { markedMessageOf } from './pulse-router-marked'
 
 /** The id as the gold set and the replay write it: no `claude_` / `codex_` prefix, dashes for underscores. */
 const norm = (id: string): string => id.replace(/^(claude|codex)_/, '').replaceAll('_', '-')
@@ -58,6 +59,8 @@ export function routeFixGoldLine(core: PulseCore, key: string, chosen: string): 
     .get(ts, `slack:${channel}:%`)
   const conv = message?.key ? String(message.key) : null
   const root = conv ? conv.split(':')[2] : null
+  // Codex 08.12: a reply the ledger never kept still has its author and thread on the 👾 event.
+  const marked = message ? null : markedMessageOf(core, channel, ts)
   const not = core.db
     .prepare('SELECT chat FROM router_sends WHERE key = ? AND refused_at IS NOT NULL')
     .all(key)
@@ -68,10 +71,10 @@ export function routeFixGoldLine(core: PulseCore, key: string, chosen: string): 
     at: Number(row.at),
     channel,
     ts,
-    threadTs: root && root !== ts ? root : null,
+    threadTs: root && root !== ts ? root : (marked?.threadTs ?? null),
     conv,
-    authorId: message?.author_id ? String(message.author_id) : null,
-    msgAt: message?.at != null ? Number(message.at) : null,
+    authorId: message?.author_id ? String(message.author_id) : (marked?.authorId ?? null),
+    msgAt: message?.at != null ? Number(message.at) : (marked?.msgAt ?? null),
     venue:
       channel === 'note' || channel === 'text'
         ? channel
