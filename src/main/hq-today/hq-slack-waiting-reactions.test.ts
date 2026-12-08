@@ -120,16 +120,20 @@ describe('reaction answers (hq-waiting-reactions)', () => {
     expect(db.getWaiting(asked.id)?.reply).toContain(':+1:')
   })
 
-  it('in an old thread takes the reaction on the new question, not an old 👍 on the root', async () => {
-    const { db, deps, ask, react, threads } = setup()
+  it('in an old thread takes the reaction on the new question, not the root or a later message', async () => {
+    const { db, deps, ask, react, threads, at } = setup()
     const root = tsOf(ASKED_AT - 3 * DAY)
     const question = tsOf(ASKED_AT - MIN)
     threads.push(
       { ts: root, user: OWNER, text: 'Old topic', threadTs: root, bot: false },
       { ts: question, user: OWNER, text: 'And Sunday?', threadTs: root, bot: false }
     )
+    const later = tsOf(ASKED_AT + MIN)
+    threads.push({ ts: later, user: OWNER, text: 'Also, lunch?', threadTs: root, bot: false })
     const asked = ask(`slack:C0CHAN01:${root}`)
     react(root, 'ok_hand', [ANNA])
+    react(later, '+1', [ANNA])
+    at(ASKED_AT + 2 * MIN)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
     react(question, 'white_check_mark', [ANNA])
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
@@ -209,6 +213,26 @@ describe('reaction answers (hq-waiting-reactions)', () => {
     at(ASKED_AT + 5 * MIN)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
     expect(db.getWaiting(asked.id)?.reply).toContain('Wait, Monday')
+  })
+
+  it('lets the reaction through once the text went to another question (mechanical feed)', async () => {
+    const { db, dm, deps, ask, react, at, setMechanical } = setup()
+    setMechanical()
+    const older = ask(`slack:DANNA01:${QUESTION_TS}`)
+    at(ASKED_AT + MIN)
+    const newer = ask(`slack:DANNA01:${tsOf(ASKED_AT + MIN - 1_000)}`, undefined, 'Release notes')
+    react(QUESTION_TS, 'ok_hand', [ANNA])
+    dm.push({
+      ts: tsOf(ASKED_AT + 2 * MIN),
+      user: ANNA,
+      text: 'Notes are ready',
+      threadTs: null,
+      bot: false
+    })
+    at(ASKED_AT + 4 * MIN)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(2)
+    expect(db.getWaiting(newer.id)?.reply).toContain('Notes are ready')
+    expect(db.getWaiting(older.id)?.replyAuthorId).toBe(ANNA)
   })
 
   it('reads nothing when the list is empty or the question is old', async () => {

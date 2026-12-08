@@ -491,10 +491,12 @@ async function gather(
     .filter((message) => cut === null || !newer(message.ts, cut))
     .sort((a, b) => Number(a.ts) - Number(b.ts))
   const last = messages.at(-1)
-  if (last && !waiting.replyTs) {
-    ownerTalk.pending?.add(waiting.id)
-  }
   if (!last || Number(last.ts) * 1000 > deps.now() - HQ_SLACK_REPLY_QUIET_MS) {
+    // Why only here: text past its quiet minute is judged now, and once it went to another question
+    // (or was judged off topic) it no longer holds this waiting's reaction back.
+    if (last && !waiting.replyTs) {
+      ownerTalk.pending?.add(waiting.id)
+    }
     return null
   }
   // Why kept when nothing is new: a waiting that already took these messages still owns them, so

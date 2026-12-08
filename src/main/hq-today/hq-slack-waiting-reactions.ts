@@ -36,9 +36,10 @@ export type HqWaitingReactionDeps = {
   agreeReactions: () => readonly string[]
 }
 
-// Why: the owner records a question right after sending it; one sent a day before is another one.
+// Why: the owner records a question right after sending it; one sent a day before is another one, and
+// one sent after the waiting was recorded is a later message (a few seconds allow for clock drift).
 const QUESTION_BEFORE_MS = 24 * 60 * 60_000
-const QUESTION_AFTER_MS = 5 * 60_000
+const QUESTION_AFTER_MS = 5_000
 
 /** Slack sends a skin tone as `+1::skin-tone-3`; the base name is what counts. */
 const baseName = (name: string): string => name.split('::')[0] ?? name
