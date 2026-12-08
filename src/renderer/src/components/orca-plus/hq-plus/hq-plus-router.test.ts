@@ -8,6 +8,7 @@ import {
   hqPlusRouterChatWorktree,
   hqPlusRouterOthers,
   hqPlusRouterSendsTo,
+  hqPlusRouterWhyLine,
   hqPlusWorktreeOfSession
 } from './hq-plus-router'
 
@@ -139,5 +140,53 @@ describe('router v2 T5: a card the router sent by itself', () => {
     // A card back after two «не моё»: «Send» does not go to the pick that refused.
     expect(hqPlusRouterSendsTo({ ...card, sent: undefined })).toBeNull()
     expect(hqPlusRouterSendsTo(intake({ route: route('S1') }))).toBe('S1')
+  })
+})
+
+describe('hqPlusRouterWhyLine (router v4 T5)', () => {
+  const withAnchor = (target: string, anchor: HqRoute['anchor']): HqIntake =>
+    intake({ route: { ...route(target), anchor } })
+
+  it('is the router’s own why when there is no hint', () => {
+    expect(hqPlusRouterWhyLine(intake({ route: route('a') }))).toBe('Ann wrote to this chat before')
+    expect(hqPlusRouterWhyLine(intake())).toBeNull()
+  })
+
+  it('is the anchor chain when it found the very chat the card points at', () => {
+    const why = 'our message came from «Export» → its work is «Export 2»'
+    expect(hqPlusRouterWhyLine(withAnchor('a', { target: 'a', why }))).toBe(why)
+  })
+
+  it('judges by the chat that has it once the router sent it', () => {
+    const base = withAnchor('a', { target: 'b', why: 'anchor chain' })
+    const sent = { ...base, sent: { chat: 'b', title: null, at: 2 } }
+    expect(hqPlusRouterWhyLine(sent)).toBe('anchor chain')
+  })
+
+  it('shows both when the anchor found another chat', () => {
+    expect(hqPlusRouterWhyLine(withAnchor('a', { target: 'b', why: 'anchor chain' }))).toBe(
+      'Ann wrote to this chat before · anchor: anchor chain'
+    )
+  })
+
+  it('keeps the router’s why when the anchor found nothing', () => {
+    expect(
+      hqPlusRouterWhyLine(withAnchor('a', { target: null, why: 'no answer: no-anchor' }))
+    ).toBe('Ann wrote to this chat before')
+  })
+
+  it('after a «not mine» the router’s why is labelled as its first pick', () => {
+    const moved = { ...intake({ route: route('a') }), sent: { chat: 'b', title: null, at: 2 } }
+    expect(hqPlusRouterWhyLine(moved)).toBe('first pick: Ann wrote to this chat before')
+  })
+
+  it('a refused offer with no runner-up is no proof of «here»', () => {
+    const refused = {
+      ...withAnchor('a', { target: 'a', why: 'anchor chain' }),
+      notMine: [{ chat: 'a', title: null, reason: 'not-mine' }]
+    }
+    expect(hqPlusRouterWhyLine(refused)).toBe(
+      'first pick: Ann wrote to this chat before · anchor: anchor chain'
+    )
   })
 })

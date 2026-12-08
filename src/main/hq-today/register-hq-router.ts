@@ -114,6 +114,15 @@ async function dispatchByAnchor(
   }
 }
 
+/** Router v4 T5: the hint T3b logged for this 👾 rides on its route, so the card can say «why here». Only
+ *  a note on the card — the pick, the class and what is sent stay as the router made them. No hint for a
+ *  🆕 or a non-mark: noteAnchorHint is not asked then. */
+function withAnchorHint(route: HqRoute, hint: HqAnchorHint | null): HqRoute {
+  return hint?.why
+    ? { ...route, anchor: { target: hint.ok ? hint.target : null, why: hint.why } }
+    : route
+}
+
 /** The router's part of the 👾 watch; empty while the router is off. */
 export function hqRouterIntakeDeps(
   store: Store,
@@ -220,7 +229,7 @@ export function hqRouterIntakeDeps(
         hint ? dispatchByAnchor(runtime, store, draft, hint, done, chats, threadText) : done
       )
       .then((done) =>
-        gateAndLogRoute(done, {
+        gateAndLogRoute(withAnchorHint(done, hint), {
           mark: opts?.mark === true,
           settings,
           router,
