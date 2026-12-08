@@ -120,7 +120,8 @@ export function routeFixChatEvent(
         reason: input.reason ?? null,
         gold: routeFixGoldLine(core, input.key, input.chosen)
       },
-      dedupe: `route_fix:${input.key}:${input.chosen}:${input.at}`
+      // Why no time: a retried «Wrong chat» to the same chat is the same correction (Codex r2).
+      dedupe: `route_fix:${input.key}:${was}:${input.chosen}`
     })
   } catch (error) {
     console.warn('[router-fix] route_fix failed', input.key, error)

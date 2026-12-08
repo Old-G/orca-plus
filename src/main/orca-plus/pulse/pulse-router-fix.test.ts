@@ -3,6 +3,7 @@ import { chatEventsOf } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
 import { logChoice } from './pulse-router-outcomes'
+import { routeFixChatEvent } from './pulse-router-fix'
 import { recordRouterRefusal, recordRouterSend } from './pulse-router-sends'
 import { noteSessions } from './pulse-sessions'
 
@@ -116,5 +117,13 @@ describe('route_fix: «Wrong chat» as a lesson (router v4 T5)', () => {
     logChoice(c, KEY, 'S2', 70)
     const detail = fixes(c, 'S2')[0]?.detail as { gold: unknown }
     expect(detail.gold).toBeNull()
+  })
+
+  it('a retried «Wrong chat» to the same chat is one fix', () => {
+    const c = core()
+    route(c)
+    logChoice(c, KEY, 'S2', 70)
+    routeFixChatEvent(c, { key: KEY, offered: 'S1', chosen: 'S2', at: 90 })
+    expect(fixes(c, 'S2')).toHaveLength(1)
   })
 })

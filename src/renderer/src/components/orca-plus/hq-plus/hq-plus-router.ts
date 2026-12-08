@@ -45,7 +45,9 @@ export function hqPlusRouterWhyLine(intake: HqIntake): string | null {
   if (!route) {
     return null
   }
-  const at = intake.sent?.chat ?? route.target
+  // Why notMine: a refused offer with no runner-up clears `sent`; the card then asks, it has no chat.
+  const refused = (intake.notMine ?? []).some((chat) => chat.chat === route.target)
+  const at = intake.sent?.chat ?? (refused ? null : route.target)
   const anchor = route.anchor?.why ? route.anchor : null
   if (anchor?.target && anchor.target === at) {
     return anchor.why

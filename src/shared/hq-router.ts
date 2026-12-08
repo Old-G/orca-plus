@@ -5,7 +5,13 @@
 import { hqRouterSingleLiveWork } from './hq-router-auto'
 import { hqProjectLiveChat } from './hq-router-succession'
 import type { HqSessionState } from './hq-journal'
-import type { HqRoute, HqRouterInput } from './hq-router-types'
+import type {
+  HqRoute,
+  HqRouteHow,
+  HqRouteLevel,
+  HqRouterInput,
+  HqRouterTopic
+} from './hq-router-types'
 
 export type {
   HqRoute,

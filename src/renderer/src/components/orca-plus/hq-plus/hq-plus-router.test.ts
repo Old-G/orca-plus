@@ -179,4 +179,14 @@ describe('hqPlusRouterWhyLine (router v4 T5)', () => {
     const moved = { ...intake({ route: route('a') }), sent: { chat: 'b', title: null, at: 2 } }
     expect(hqPlusRouterWhyLine(moved)).toBe('first pick: Ann wrote to this chat before')
   })
+
+  it('a refused offer with no runner-up is no proof of «here»', () => {
+    const refused = {
+      ...withAnchor('a', { target: 'a', why: 'anchor chain' }),
+      notMine: [{ chat: 'a', title: null, reason: 'not-mine' }]
+    }
+    expect(hqPlusRouterWhyLine(refused)).toBe(
+      'first pick: Ann wrote to this chat before · anchor: anchor chain'
+    )
+  })
 })

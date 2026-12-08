@@ -40,7 +40,6 @@ const goldOf = (chat, at) => {
 
 const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
 const lines = []
-const tally = {}
 for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', since)) {
   const [, channel, ts] = row.key.split(':')
   const message = one(
@@ -73,7 +72,6 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
     'SELECT chat FROM router_sends WHERE key = ? AND refused_at IS NOT NULL',
     row.key
   ).map((send) => norm(send.chat))
-  tally[label] = (tally[label] ?? 0) + 1
   lines.push(
     JSON.stringify({
       key: row.key,
@@ -124,7 +122,8 @@ try {
       lines.push(JSON.stringify(line))
     } else {
       const kept = JSON.parse(lines[at])
-      if (kept.label === 'new-mark') {
+      // A withdrawal or skip after the fix clears the answer: the ledger's later word wins (Codex r2).
+      if (kept.label === 'new-mark' || ['cancelled', 'skipped'].includes(kept.logged.outcome)) {
         continue
       }
       lines[at] = JSON.stringify({
@@ -141,7 +140,13 @@ try {
 }
 writeFileSync(out, `${lines.join('\n')}\n`)
 console.log(`gold ${lines.length} marks → ${out}`)
+// Why from the rows: the owner's edits above relabel lines after the first count (Codex r2).
+const byLabel = {}
+for (const line of lines) {
+  const { label } = JSON.parse(line)
+  byLabel[label] = (byLabel[label] ?? 0) + 1
+}
 console.log(
-  `by label ${JSON.stringify(tally)}${fixed ? `; ${fixed} owner edits from route_fix` : ''}`
+  `by label ${JSON.stringify(byLabel)}${fixed ? `; ${fixed} owner edits from route_fix` : ''}`
 )
 console.log(`scored (gold set) ${lines.filter((line) => JSON.parse(line).gold).length}`)
