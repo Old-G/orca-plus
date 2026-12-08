@@ -3,6 +3,7 @@ import { chatEventsOf } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
 import { logChoice } from './pulse-router-outcomes'
+import { recordRouterRefusal, recordRouterSend } from './pulse-router-sends'
 import { noteSessions } from './pulse-sessions'
 
 const open: PulseCore[] = []
@@ -17,11 +18,11 @@ afterEach(() => {
   }
 })
 const KEY = 'slack:C0ACME:1700000000.000300'
-const route = (c: PulseCore, target = 'S1'): void =>
+const route = (c: PulseCore, target = 'S1', how = 'crumb'): void =>
   logRoute(c, {
     key: KEY,
     at: 60,
-    how: 'crumb',
+    how,
     target,
     top: [target, 'S9'],
     auto: false,
@@ -38,7 +39,7 @@ describe('route_fix: «Wrong chat» as a lesson (router v4 T5)', () => {
     const [fix] = fixes(c, 'S2')
     expect(fix).toMatchObject({ sessionId: 'S2', otherSessionId: 'S1', ref: KEY })
     const detail = fix.detail as { was: string; chosen: string; gold: Record<string, unknown> }
-    expect(detail).toMatchObject({ was: 'S1', chosen: 'S2' })
+    expect(detail).toMatchObject({ was: 'S1', offered: 'S1', chosen: 'S2' })
     expect(detail.gold).toMatchObject({
       key: KEY,
       channel: 'C0ACME',
@@ -86,5 +87,34 @@ describe('route_fix: «Wrong chat» as a lesson (router v4 T5)', () => {
     const none = core()
     logChoice(none, KEY, 'S2', 70)
     expect(fixes(none, 'S2')).toEqual([])
+  })
+
+  it('after a «not mine» A→B the card is B’s: keeping B is no fix, moving it records B', () => {
+    const kept = core()
+    route(kept)
+    recordRouterSend(kept, KEY, 'S1', 61)
+    recordRouterRefusal(kept, KEY, 'S1', 62, 'not-mine')
+    recordRouterSend(kept, KEY, 'S3', 63)
+    logChoice(kept, KEY, 'S3', 70)
+    expect(fixes(kept, 'S3')).toEqual([])
+    const moved = core()
+    route(moved)
+    recordRouterSend(moved, KEY, 'S1', 61)
+    recordRouterRefusal(moved, KEY, 'S1', 62, 'not-mine')
+    recordRouterSend(moved, KEY, 'S3', 63)
+    logChoice(moved, KEY, 'S4', 70)
+    const [fix] = fixes(moved, 'S4')
+    expect(fix).toMatchObject({ otherSessionId: 'S3' })
+    const detail = fix.detail as { was: string; offered: string; gold: Record<string, unknown> }
+    expect(detail).toMatchObject({ was: 'S3', offered: 'S1' })
+    expect(detail.gold).toMatchObject({ gold: 'S4', not: ['S1'] })
+  })
+
+  it('a 🆕 is recorded but gives no gold line', () => {
+    const c = core()
+    route(c, 'new', 'new-mark')
+    logChoice(c, KEY, 'S2', 70)
+    const detail = fixes(c, 'S2')[0]?.detail as { gold: unknown }
+    expect(detail.gold).toBeNull()
   })
 })

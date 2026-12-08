@@ -145,11 +145,11 @@ export function ownerChoiceChatEvent(
     },
     dedupe: `owner_choice:${input.key}:${input.chosen}:${input.at}`
   })
-  // Router v4 T5: a pick other than the offered chat is also a lesson for the replay.
-  if (target !== null && input.chosen !== target) {
+  // Router v4 T5: a pick other than the chat that had the card is also a lesson for the replay.
+  if (target !== null) {
     routeFixChatEvent(core, {
       key: input.key,
-      was: target,
+      offered: target,
       chosen: input.chosen,
       at: input.at,
       reason: input.reason ?? null

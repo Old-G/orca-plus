@@ -2,7 +2,7 @@
 // itself (the middle zone) — it closes by itself once the chat is done (router v3 T2). Router v3 T9 (owner
 // 04.12): the card says plainly where it went; «Close» only closes it (nothing is sent anywhere) and «Open
 // chat» shows the chat. Everything that sends a message — another chat instead, «Other chat…», «Withdraw from
-// chat» — waits under a folded «Wrong chat». Chats that answered «не моё» are named.
+// chat» — waits under a folded «Not right?». Chats that answered «не моё» are named.
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
 import type { HqIntakeSent, HqIntakeTaken } from '../../../../../shared/hq-router-send-first'
 import { useState } from 'react'
@@ -21,11 +21,10 @@ type Other = NonNullable<HqIntake['route']>['alternatives'][number]
 
 /** Router v4 T5: the card's one «Why here» line — the anchor chain as proof, else the router's why. */
 export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Element | null {
+  const t = useTranslate()
   const why = hqPlusRouterWhyLine(intake)
   return why ? (
-    <p className="hqr-why">
-      {translate('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}
-    </p>
+    <p className="hqr-why">{t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}</p>
   ) : null
 }
 
@@ -114,7 +113,7 @@ export function HqPlusRouterSentActions({
           disabled={busy}
           onClick={() => setMore((open) => !open)}
         >
-          {t('auto.hqPlus.router.notRight', 'Wrong chat')}
+          {t('auto.hqPlus.router.notRight', 'Not right?')}
         </button>
       </div>
       {more ? (

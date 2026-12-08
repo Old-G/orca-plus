@@ -174,4 +174,9 @@ describe('hqPlusRouterWhyLine (router v4 T5)', () => {
       hqPlusRouterWhyLine(withAnchor('a', { target: null, why: 'no answer: no-anchor' }))
     ).toBe('Ann wrote to this chat before')
   })
+
+  it('after a «not mine» the router’s why is labelled as its first pick', () => {
+    const moved = { ...intake({ route: route('a') }), sent: { chat: 'b', title: null, at: 2 } }
+    expect(hqPlusRouterWhyLine(moved)).toBe('first pick: Ann wrote to this chat before')
+  })
 })

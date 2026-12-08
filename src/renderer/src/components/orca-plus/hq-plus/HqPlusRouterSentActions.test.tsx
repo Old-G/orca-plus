@@ -61,10 +61,10 @@ afterEach(() => {
 })
 
 describe('router v3 T8/T9: a card the router sent by itself', () => {
-  it('shows only Close and Open chat (plus the folded «Wrong chat»)', () => {
+  it('shows only Close and Open chat (plus the folded «Not right?»)', () => {
     mount()
-    expect(labels()).toEqual(['Close', 'Open chat', 'Wrong chat'])
-    expect(screen.getByRole('button', { name: 'Wrong chat' }).getAttribute('aria-expanded')).toBe(
+    expect(labels()).toEqual(['Close', 'Open chat', 'Not right?'])
+    expect(screen.getByRole('button', { name: 'Not right?' }).getAttribute('aria-expanded')).toBe(
       'false'
     )
   })
@@ -81,14 +81,14 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
     expect(openLive).not.toHaveBeenCalled()
   })
 
-  it('Withdraw and the other chats show only after «Wrong chat»', () => {
+  it('Withdraw and the other chats show only after «Not right?»', () => {
     const { closeIntake } = mount()
     expect(screen.queryByRole('button', { name: 'Withdraw from chat' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Wrong chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Not right?' }))
     expect(labels()).toEqual([
       'Close',
       'Open chat',
-      'Wrong chat',
+      'Not right?',
       'Send to «Bob work» instead',
       'Other chat…',
       'Withdraw from chat'

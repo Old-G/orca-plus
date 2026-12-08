@@ -37,22 +37,22 @@ export function hqPlusRouterSendsTo(intake: HqIntake): string | null {
 }
 
 /** Router v4 T5: the one «why here» line of a card — the anchor resolver's chain when it found the very chat
- *  the card points at (that is the proof), else the router's own why; when the anchor found another chat,
- *  both, so the owner sees the disagreement. */
+ *  that has the card (that is the proof), else the router's own why; when the anchor found another chat,
+ *  both, so the owner sees the disagreement. After a «not mine» the router's why is about its first pick,
+ *  not the chat that has the card now, so it says so (Codex r1). */
 export function hqPlusRouterWhyLine(intake: HqIntake): string | null {
   const route = intake.route
   if (!route) {
     return null
   }
   const at = intake.sent?.chat ?? route.target
-  const anchor = route.anchor
-  if (!anchor?.why) {
-    return route.why || null
-  }
-  if (anchor.target && anchor.target === at) {
+  const anchor = route.anchor?.why ? route.anchor : null
+  if (anchor?.target && anchor.target === at) {
     return anchor.why
   }
-  return anchor.target ? `${route.why} · anchor: ${anchor.why}` : route.why || anchor.why
+  const own = route.why ? (route.target === at ? route.why : `first pick: ${route.why}`) : ''
+  const found = anchor?.target ? `anchor: ${anchor.why}` : ''
+  return [own, found].filter(Boolean).join(' · ') || anchor?.why || null
 }
 
 /** Router v2 T5: the runner-ups still worth offering — not the chat that has it, none that said «не моё». */
