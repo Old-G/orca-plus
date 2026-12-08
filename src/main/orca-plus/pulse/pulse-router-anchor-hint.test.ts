@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { formatHqRouteExplain } from '../../../shared/hq-route-explain'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { anchorHintOf, recordAnchorHint } from './pulse-router-anchor-hint'
@@ -103,13 +102,8 @@ describe('recordAnchorHint', () => {
     expect(result.names['chat-a']).toBeTruthy()
     const none = core()
     recordAnchorHint(none, reply, 5_000)
-    none.db
-      .prepare(
-        "INSERT INTO router_log (key, at, how, target, top, auto) VALUES ('slack:C1:200.000001', 5000, 'model', 'new', '[]', 0)"
-      )
-      .run()
-    expect(formatHqRouteExplain(routerExplain(none, 'slack:C1:200.000001'))).toContain(
-      'anchor   → —  · no answer (no-anchor)'
-    )
+    const seen = routerExplain(none, 'slack:C1:200.000001')
+    expect(seen.found).toBe(true)
+    expect(seen.anchor).toMatchObject({ ok: false, reason: 'no-anchor' })
   })
 })

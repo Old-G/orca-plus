@@ -235,7 +235,8 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
   }
   return {
     key,
-    found: !!log || !!message,
+    // Codex T3b r1: a saved hint is a mark the router saw, even when routing then failed.
+    found: !!log || !!message || !!anchor,
     at,
     conversation,
     author: str(message?.author),

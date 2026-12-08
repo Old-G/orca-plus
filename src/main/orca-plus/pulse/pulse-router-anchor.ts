@@ -74,11 +74,13 @@ function lastWordBefore(core: PulseCore, lookup: HqAnchorLookup): number | null 
         )
         .get(`slack:${lookup.channel}:%`, lookup.authorId, lookup.at, lookup.ts)
     : undefined
+  // Codex T3b r1: the cutoff in the query — a mark inside the burst must not hide an older one.
   const marked = core.db
     .prepare(
-      "SELECT MAX(ts) AS ts FROM chat_events WHERE kind IN ('mark', 'answer_mark') AND channel = ? AND ts < ?"
+      "SELECT MAX(ts) AS ts FROM chat_events WHERE kind IN ('mark', 'answer_mark') AND channel = ? AND ts < ? " +
+        'AND CAST(ts AS REAL) * 1000 < ?'
     )
-    .get(lookup.channel, lookup.ts)
+    .get(lookup.channel, lookup.ts, lookup.at)
   const times = [
     typeof said?.at === 'number' ? said.at : null,
     typeof marked?.ts === 'string' ? tsMs(marked.ts) : null
@@ -107,7 +109,8 @@ function dmSends(core: PulseCore, lookup: HqAnchorLookup): Send[] {
   return rows.filter((send, index) => index === 0 || send.at > since)
 }
 
-type Resolved = { target: string; revive: boolean; chain: HqAnchorStep[] }
+/** `live`: the work's chat before the closed-chat fallback (its Lead or a revive) — one work, one live. */
+type Resolved = { target: string; revive: boolean; chain: HqAnchorStep[]; live: string }
 
 /** From the chat that sent our message to the chat that takes the answer now. */
 export function routerAnchorChain(
@@ -131,15 +134,15 @@ export function routerAnchorChain(
     chain.push({ kind: 'lead-handover', chat: live })
   }
   if (!isClosed(core, live)) {
-    return { target: live, revive: false, chain }
+    return { target: live, revive: false, chain, live }
   }
   const lead = leadOfChat(core, live)
   if (lead && lead !== live && !isClosed(core, lead)) {
     chain.push({ kind: 'lead', chat: lead })
-    return { target: lead, revive: false, chain }
+    return { target: lead, revive: false, chain, live }
   }
   chain.push({ kind: 'revive', chat: live })
-  return { target: live, revive: true, chain }
+  return { target: live, revive: true, chain, live }
 }
 
 /**
@@ -171,15 +174,14 @@ export function routerAnchorResolve(core: PulseCore, given: HqAnchorLookup): HqA
     via = 'dm'
     const sends = dmSends(core, lookup)
     send = sends[0] ?? null
-    // Why by the target, not the sender: a chat and its chat 2 writing to them are one work.
-    const targets = [
-      ...new Set(
-        sends
-          .filter((s) => s.session)
-          .map((s) => routerAnchorChain(core, s.session!, s.work).target)
-      )
-    ]
-    if (targets.length > 1) {
+    // Why by the work's live chat, not the sender: a chat and its chat 2 writing to them are one work.
+    // Codex T3b r1: not by the final target — two closed works under one Lead are still two works.
+    const chains = sends
+      .filter((s) => s.session)
+      .map((s) => routerAnchorChain(core, s.session!, s.work))
+    const works = new Set(chains.map((chain) => chain.live))
+    if (works.size > 1) {
+      const targets = [...new Set(chains.map((chain) => chain.target))]
       return none('two-chats', send ? placeOf(lookup.channel, send, via) : null, targets)
     }
   }
