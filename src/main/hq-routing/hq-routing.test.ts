@@ -298,6 +298,34 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(open[0]).toContain('autonomy.yaml refused')
   })
 
+  // Codex 08.12: the other way too — a fixed autonomy.yaml settles the refusal, whichever came first.
+  it('a valid level 0 after a refusal the same day leaves one card, the level-0 one', async () => {
+    const good = files['/hq/autonomy.yaml']
+    const openCards = () =>
+      db
+        .listJournal({ project: 'kite', needs: 'owner:decide', status: 'open' })
+        .map((row) => row.title)
+    files['/hq/autonomy.yaml'] = 'default: 1\nprojects:\n  kite: 0\nbogus: 1\n'
+    clock = at(21, 40)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    files['/hq/autonomy.yaml'] = good
+    clock = at(21, 50)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(openCards()).toHaveLength(1)
+    expect(openCards()[0]).toContain('autonomy 0')
+    // level 0 → refusal → level 0 again: the settled level-0 card comes back as a new one
+    files['/hq/autonomy.yaml'] = 'default: 1\nprojects:\n  kite: 0\nbogus: 1\n'
+    clock = at(22, 0)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(openCards()).toHaveLength(1)
+    expect(openCards()[0]).toContain('autonomy.yaml refused')
+    files['/hq/autonomy.yaml'] = good
+    clock = at(22, 10)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(openCards()).toHaveLength(1)
+    expect(openCards()[0]).toContain('autonomy 0')
+  })
+
   it('«Fix now» opens a chat for minor findings alone, with the rules for merging alongside others', async () => {
     clock = at(10, 0)
     const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })

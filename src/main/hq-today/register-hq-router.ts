@@ -98,7 +98,8 @@ async function dispatchByAnchor(
   }
   try {
     const call = runtime.pulseRouterAnchor().dispatch(hint, { at: draft.at, venue: draft.venue })
-    // Why the tabs again: the owner may have closed the target's tab while the model was thinking.
+    // Why the tabs and the chats again (Codex 08.12): while the model was thinking the owner may have
+    // closed the target's tab, its plan row may have gone DONE or its Lead handed over — a fresh list.
     return call.auto
       ? hqRouterDispatchRoute(
           routed,
@@ -157,7 +158,7 @@ export function hqRouterIntakeDeps(
     let chatList: Promise<HqRouterChat[]> | null = null
     // Why kept: the dispatcher checks the target against the same text the router read.
     let threadText: string[] = []
-    // Why once: the dispatcher reads the same list the route was chosen from.
+    // Why once: the router's own reads share one list; the dispatcher takes a fresh one (freshChats).
     const chats = (): Promise<HqRouterChat[]> =>
       (chatList ??= hqRouterChatsWithPlans(
         runtime,
@@ -165,6 +166,14 @@ export function hqRouterIntakeDeps(
         hqChatTabIds(store),
         store.getSettings().hqPath
       ))
+    const freshChats = (): Promise<HqRouterChat[]> =>
+      hqRouterChatsWithPlans(
+        runtime,
+        Date.now(),
+        hqChatTabIds(store),
+        store.getSettings().hqPath,
+        true
+      )
     const routed = routeHqIntake(draft, {
       chats,
       binding: (lookup) => router.binding(lookup),
@@ -226,7 +235,7 @@ export function hqRouterIntakeDeps(
     })
     return routed
       .then((done) =>
-        hint ? dispatchByAnchor(runtime, store, draft, hint, done, chats, threadText) : done
+        hint ? dispatchByAnchor(runtime, store, draft, hint, done, freshChats, threadText) : done
       )
       .then((done) =>
         gateAndLogRoute(withAnchorHint(done, hint), {

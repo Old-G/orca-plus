@@ -240,7 +240,9 @@ export function rewriteAutoOutcome(
         'reason = ?, chosen = ?, chosen_at = ?, chosen_task = ? WHERE key = ? AND auto = 1 ' +
         "AND COALESCE(outcome, '') != 'cancelled' " +
         // Why (ship review 02.12): the router's own write never replaces the owner's «OK» or «Wrong chat».
-        "AND (? = 'owner' OR COALESCE(reason, '') NOT IN ('ok', 'wrong-chat'))"
+        "AND (? = 'owner' OR COALESCE(reason, '') NOT IN ('ok', 'wrong-chat')) " +
+        // Codex 08.12: a retry (same chat, reason, outcome) is no new fact — no rewrite, so no new events.
+        "AND NOT (chosen IS ? AND reason IS ? AND outcome IS (CASE WHEN target = ? THEN ? ELSE 'other' END))"
     )
     .run(
       input.chosen,
@@ -251,7 +253,11 @@ export function rewriteAutoOutcome(
       input.at,
       taskOfTarget(core, input.chosen),
       key,
-      input.by
+      input.by,
+      input.chosen,
+      input.reason,
+      input.chosen,
+      input.by === 'owner' ? 'sent' : 'sent-first'
     )
   if (written.changes > 0) {
     rewriteChatEvents(core, key, input)
@@ -270,10 +276,11 @@ export function cancelAutoOutcome(core: PulseCore, key: string, at: number): voi
   const before = core.db.prepare('SELECT chosen, target FROM router_log WHERE key = ?').get(key) as
     | { chosen: string | null; target: string }
     | undefined
+  // Codex 08.12: a second Cancel is a retry — it changes no row, so it adds no second outcome event.
   const done = core.db
     .prepare(
       "UPDATE router_log SET outcome = 'cancelled', outcome_at = ?, reason = 'cancelled', chosen = NULL, " +
-        'chosen_at = NULL, chosen_task = NULL WHERE key = ? AND auto = 1'
+        "chosen_at = NULL, chosen_task = NULL WHERE key = ? AND auto = 1 AND outcome IS NOT 'cancelled'"
     )
     .run(at, key)
   if (done.changes === 0) {
