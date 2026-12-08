@@ -400,6 +400,11 @@ export class RuntimePulseCommands {
     return this.db().routerExplain(key)
   }
 
+  /** Router v4 T3b: the anchor resolver's hint for a 👾 — logged once per message, read back by T4/T5. */
+  pulseRouterAnchor(): PulseDb['routerAnchor'] {
+    return this.db().routerAnchor
+  }
+
   /** Custom build (hq-router T0): how the routed cards ended, per route class, over the last days. */
   pulseRouterStats(
     days: number,
