@@ -42,9 +42,21 @@ const { routerPersonTopics } = await load('src/main/orca-plus/pulse/pulse-router
 // Router v4 T3: `--anchor` asks the resolver without a model first; its answer is the strong class
 // `anchor`, and only a 👾 it leaves («no answer») goes on to the chain above as before.
 const anchorMode = args.includes('--anchor')
+const dumpPath = args.includes('--dump') ? args[args.indexOf('--dump') + 1] : null
+const dumped = []
 const { routerAnchorResolve } = await load('src/main/orca-plus/pulse/pulse-router-anchor.ts')
+// Router v4 T4: `--dispatch` — where the route is only a guess (WEAK), the dispatcher sends by the anchor
+// when its evidence holds, else the card stays. Scored on the owner's outcome only:
+// `REPLAY auto_precision=<right/sent> auto=<sent>/<owner-decided marks> card=<weak marks left to the card>`.
+const dispatchMode = args.includes('--dispatch')
+const { routerDispatch } = await load('src/main/orca-plus/pulse/pulse-router-dispatch.ts')
+const { hqRouterDispatchRoute } = await load('src/main/hq-today/hq-router-dispatch.ts')
+const WEAK = new Set(['fallback', 'none', 'model', 'topics', 'topic'])
+// Why `owner`: a mark the router itself sent (`auto`) has no owner's decision — its «gold» is the router's
+// own pick, so it is out of both the precision and the denominator.
+const dispatchTally = { sent: 0, right: 0, card: 0, owner: 0, whyNot: {} }
 
-const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg)
+const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg && arg !== dumpPath)
 const everyMark = readFileSync(goldPath, 'utf8')
   .split('\n')
   .filter(Boolean)
@@ -165,74 +177,170 @@ for (const c of cases) {
       return recordedWeak === 'new' ? 'new' : index !== -1 ? String(index + 1) : null
     }
     let lastShort = []
-    const resolved = anchorMode
-      ? routerAnchorResolve(core, {
-          channel: c.channel,
-          ts: c.ts,
-          threadTs: c.threadTs,
-          venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
-          authorId: c.authorId ?? null,
-          at: c.msgAt ?? c.at
-        })
-      : null
-    anchorOf = resolved
-    route = resolved?.ok
-      ? { how: 'anchor', target: resolved.target }
-      : await routeHqIntake(
-          {
+    const resolved =
+      anchorMode || dumpPath || dispatchMode
+        ? routerAnchorResolve(core, {
             channel: c.channel,
             ts: c.ts,
             threadTs: c.threadTs,
-            author: 'Ann',
-            authorSlackId: c.authorId,
             venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
-            text,
-            links: [...new Set(text.match(/https?:\/\/[^\s<>"')|]+/g) ?? [])],
-            files: [],
-            permalink: null,
-            // Why the message's own time: the live draft carries it; the log time is the routing moment.
+            authorId: c.authorId ?? null,
             at: c.msgAt ?? c.at
-          },
-          {
-            chats: () => (lastShort = chatsAt(c.at)),
-            binding: (lookup) => routerBindingFor(core, lookup),
-            leadOf: (id) => pr.leadOfChat(core, id),
-            workTarget: (work) => pr.routerWorkTarget(core, work),
-            crumb: (lookup) => pr.routerCrumb(core, lookup),
-            boundChat: (key) => pr.routerBoundChat(core, key),
-            history: (id) => pr.routerAuthorHistory(core, id),
-            topics: (lookup) => routerPersonTopics(core, lookup),
-            thread: async (channel, threadTs) =>
-              c.conv === `slack:${channel}:${threadTs}` ? threadOf(c.conv, c.at) : null,
-            waitsOn: (slackUserId) => {
-              const out = new Map()
-              for (const w of db
-                .prepare(
-                  "SELECT w.agent_session_id AS sid, w.title FROM waitings w JOIN people p ON p.id = w.person_id WHERE p.slack_user_id = ? AND w.direction = 'on-them' AND w.status = 'open' AND w.agent_session_id IS NOT NULL"
-                )
-                .all(slackUserId)) {
-                const chat = liveChatOf(core, w.sid)
-                out.set(chat, [...(out.get(chat) ?? []), w.title])
-              }
-              return out
+          })
+        : null
+    anchorOf = resolved
+    route =
+      resolved?.ok && anchorMode
+        ? { how: 'anchor', target: resolved.target }
+        : await routeHqIntake(
+            {
+              channel: c.channel,
+              ts: c.ts,
+              threadTs: c.threadTs,
+              author: 'Ann',
+              authorSlackId: c.authorId,
+              venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
+              text,
+              links: [...new Set(text.match(/https?:\/\/[^\s<>"')|]+/g) ?? [])],
+              files: [],
+              permalink: null,
+              // Why the message's own time: the live draft carries it; the log time is the routing moment.
+              at: c.msgAt ?? c.at
             },
-            jev: async (body) => {
-              const keys = Object.keys(body.questions.target.criteria)
-              const short = keys
-                .filter((k) => k !== 'new')
-                .map((k) =>
-                  lastShort.find((chat) =>
-                    body.questions.target.criteria[k].includes(`#${chat.sessionId}`)
+            {
+              chats: () => (lastShort = chatsAt(c.at)),
+              binding: (lookup) => routerBindingFor(core, lookup),
+              leadOf: (id) => pr.leadOfChat(core, id),
+              workTarget: (work) => pr.routerWorkTarget(core, work),
+              crumb: (lookup) => pr.routerCrumb(core, lookup),
+              boundChat: (key) => pr.routerBoundChat(core, key),
+              history: (id) => pr.routerAuthorHistory(core, id),
+              topics: (lookup) => routerPersonTopics(core, lookup),
+              thread: async (channel, threadTs) =>
+                c.conv === `slack:${channel}:${threadTs}` ? threadOf(c.conv, c.at) : null,
+              waitsOn: (slackUserId) => {
+                const out = new Map()
+                for (const w of db
+                  .prepare(
+                    "SELECT w.agent_session_id AS sid, w.title FROM waitings w JOIN people p ON p.id = w.person_id WHERE p.slack_user_id = ? AND w.direction = 'on-them' AND w.status = 'open' AND w.agent_session_id IS NOT NULL"
                   )
-                )
-                .filter(Boolean)
-              const choice = answer(short)
-              return choice ? { answers: { target: { choice } } } : null
-            },
-            fallback: async () => ({ ok: false, error: 'replay: no model' }),
-            now: () => c.at
-          }
-        )
+                  .all(slackUserId)) {
+                  const chat = liveChatOf(core, w.sid)
+                  out.set(chat, [...(out.get(chat) ?? []), w.title])
+                }
+                return out
+              },
+              jev: async (body) => {
+                const keys = Object.keys(body.questions.target.criteria)
+                const short = keys
+                  .filter((k) => k !== 'new')
+                  .map((k) =>
+                    lastShort.find((chat) =>
+                      body.questions.target.criteria[k].includes(`#${chat.sessionId}`)
+                    )
+                  )
+                  .filter(Boolean)
+                const choice = answer(short)
+                return choice ? { answers: { target: { choice } } } : null
+              },
+              fallback: async () => ({ ok: false, error: 'replay: no model' }),
+              now: () => c.at
+            }
+          )
+    const ownerDecided = c.gold && c.label !== 'gone-bound' && c.logged?.outcome !== 'auto'
+    dispatchTally.owner += dispatchMode && ownerDecided ? 1 : 0
+    if (dispatchMode && WEAK.has(route.how) && ownerDecided) {
+      const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
+      const call = routerDispatch(core, resolved, { at: c.msgAt ?? c.at, venue })
+      // Why the live gate too: a send stands only if the router could offer the target for this text
+      // (tabs are unknown in a replay: every candidate counts as having one).
+      const candidates = chatsAt(c.at)
+      const text = [textOf(c) || '', ...(c.conv ? threadOf(c.conv, c.at) : [])].join('\n')
+      const gated =
+        call.auto &&
+        hqRouterDispatchRoute(
+          route,
+          call,
+          candidates,
+          text,
+          new Set(candidates.map((chat) => chat.sessionId))
+        ).how === 'anchor'
+      if (call.auto && !gated) {
+        dispatchTally.card += 1
+        dispatchTally.whyNot.unoffered = (dispatchTally.whyNot.unoffered ?? 0) + 1
+      } else if (call.auto) {
+        dispatchTally.sent += 1
+        dispatchTally.right += sameWork(call.target, c.gold) ? 1 : 0
+        if (debug) {
+          console.log(
+            'DISPATCH',
+            c.key,
+            sameWork(call.target, c.gold) ? 'RIGHT' : 'WRONG',
+            call.why
+          )
+        }
+      } else {
+        dispatchTally.card += 1
+        dispatchTally.whyNot[call.whyNot] = (dispatchTally.whyNot[call.whyNot] ?? 0) + 1
+      }
+    }
+    if (dumpPath) {
+      const st = (id) =>
+        id && id !== 'new'
+          ? (db
+              .prepare(
+                'SELECT state, closed_at, last_activity_at, opened_at FROM sessions WHERE session_id = ?'
+              )
+              .get(id) ?? null)
+          : null
+      const msgAt = c.msgAt ?? c.at
+      const waits = c.authorId
+        ? db
+            .prepare(
+              "SELECT w.agent_session_id AS sid, w.created_at AS at FROM waitings w JOIN people p ON p.id = w.person_id WHERE p.slack_user_id = ? AND w.direction = 'on-them' AND w.status = 'open' AND w.agent_session_id IS NOT NULL"
+            )
+            .all(c.authorId)
+            .map((w) => {
+              const chat = liveChatOf(core, w.sid)
+              return {
+                chat,
+                age: msgAt - w.at,
+                good: sameWork(chat, c.gold),
+                anchorSame: resolved?.ok ? sameWork(chat, resolved.target) : null
+              }
+            })
+        : []
+      dumped.push({
+        waits,
+        textLen: (textOf(c) || '').length,
+        key: c.key,
+        label: c.label,
+        gold: c.gold,
+        venue: c.venue,
+        conv: !!c.conv,
+        threadTs: c.threadTs,
+        route: { how: route.how, target: route.target, ok: sameWork(route.target, c.gold) },
+        anchor: resolved
+          ? {
+              ok: resolved.ok,
+              reason: resolved.ok ? null : resolved.reason,
+              target: resolved.ok ? resolved.target : null,
+              revive: resolved.ok ? resolved.revive : null,
+              via: resolved.anchor?.via ?? null,
+              age: resolved.anchor ? msgAt - resolved.anchor.at : null,
+              replyToOurs: !!resolved.anchor && c.threadTs === resolved.anchor.ts,
+              chain: resolved.ok ? resolved.chain.map((x) => x.kind) : [],
+              cands: resolved.ok ? [] : resolved.candidates,
+              good: resolved.ok ? sameWork(resolved.target, c.gold) : null,
+              agree: resolved.ok ? sameWork(resolved.target, route.target) : null,
+              tstate: resolved.ok ? st(resolved.target) : null,
+              sender: resolved.ok ? st(resolved.chain[0].chat) : null,
+              senderId: resolved.ok ? resolved.chain[0].chat : null,
+              msgAt
+            }
+          : null
+      })
+    }
   } finally {
     // Why inside the snapshot: a later handoff may join two works that were apart at the mark.
     ok = route ? sameWork(route.target, c.gold) : false
@@ -279,8 +387,18 @@ if (anchorMode) {
   const all = tally.all?.n ?? 0
   console.log(`COVERAGE anchor=${answered}/${all} (${all ? (answered / all).toFixed(2) : 'n/a'})`)
 }
+if (dispatchMode) {
+  const { sent, right, card, owner, whyNot } = dispatchTally
+  const precision = sent ? (right / sent).toFixed(2) : 'n/a'
+  console.log(`REPLAY auto_precision=${precision} auto=${sent}/${owner} card=${card}`)
+  console.log(`DISPATCH right=${right} card_why=${JSON.stringify(whyNot)}`)
+}
 for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[1].n)) {
   console.log(`class ${name} n=${n} ok=${ok} share=${share(name)}`)
+}
+if (dumpPath) {
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(dumpPath, `${dumped.map((row) => JSON.stringify(row)).join('\n')}\n`)
 }
 core.close()
 await new Promise((resolve) => process.stdout.write('', resolve))

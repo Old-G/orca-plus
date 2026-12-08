@@ -260,7 +260,8 @@ export function readHqRoute(raw: unknown): HqRoute | null {
           'fallback',
           'new-mark',
           'topic',
-          'topics'
+          'topics',
+          'anchor'
         ] as const
       ).find((x) => x === how) ?? 'none',
     why,
