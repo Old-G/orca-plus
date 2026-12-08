@@ -168,7 +168,7 @@ describe('OutgoingApprovalGate', () => {
     )
     gate.decide(id, 'approved')
     expect(String(output(await gate.wait(id)).additionalContext)).toMatch(
-      /--source-ref "slack:D1:1700\.0001"/
+      /--source-ref "https:\/\/slack\.com\/archives\/D1\/p<[^>]+>\?thread_ts=1700\.0001"/
     )
     const comment = pendingId(
       gate.submit({
