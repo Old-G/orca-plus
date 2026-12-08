@@ -77,6 +77,24 @@ describe('routerDispatch', () => {
     expect(call).toMatchObject({ auto: true, target: 'lead-2' })
   })
 
+  it('leaves the card when the hint’s chat closed or handed over since the hint (Codex 08.12)', () => {
+    const closed = core()
+    session(closed, 'a', 'acme/w-ann-task', AT - 1_000, 'closed')
+    expect(routerDispatch(closed, hint([{ kind: 'anchor', chat: 'a' }]), dm)).toEqual({
+      auto: false,
+      whyNot: 'moved'
+    })
+    const handed = core()
+    session(handed, 'a', 'acme/w-ann-task', AT - 1_000)
+    session(handed, 'b', 'acme/w-zed-next', AT - 1_000)
+    // The model was still running when chat a handed its work on to chat b.
+    handed.db.prepare("UPDATE sessions SET parent_session_id = 'a' WHERE session_id = 'b'").run()
+    expect(routerDispatch(handed, hint([{ kind: 'anchor', chat: 'a' }]), dm)).toEqual({
+      auto: false,
+      whyNot: 'moved'
+    })
+  })
+
   it('leaves the card with no answer from the resolver', () => {
     const none: HqAnchorResolution = {
       ok: false,

@@ -61,8 +61,14 @@ const everyMark = readFileSync(goldPath, 'utf8')
   .split('\n')
   .filter(Boolean)
   .map((line) => JSON.parse(line))
-const cases = everyMark.filter((c) => c.gold)
-const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
+// Why the router's own sends apart (Codex 08.12): `sent-first` / `auto` are its guess, not the owner's word —
+// a gold file written before router-gold dropped them still has them as «confirmed».
+const ROUTER_ONLY = new Set(['sent-first', 'auto'])
+const cases = everyMark.filter(
+  (c) => c.gold && !(c.label === 'confirmed' && ROUTER_ONLY.has(c.logged?.outcome))
+)
+// What bound a thread to a chat: any send there, the router's own included.
+const BOUND = new Set(['sent', 'sent-first', 'auto', 'paste', 'other'])
 
 const STRONG = new Set(['crumb', 'thread', 'ref', 'question', 'anchor'])
 const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
@@ -92,15 +98,25 @@ const asOf = (at, ownConv) => {
   db.prepare("UPDATE waitings SET status = 'open', resolved_at = NULL WHERE resolved_at > ?").run(
     at
   )
-  // Why: a thread's chat is set when it is sent, maybe by this very mark; an earlier route of the same
-  // thread the owner confirmed is the only «before» we know.
+  // Why: a thread's chat is set when it is sent, maybe by this very mark. Codex 08.12: the binding as of
+  // `at` — the chat of the newest earlier mark of the thread sent before `at`, not the current value (a
+  // later choice or reassignment); none sent by then → no binding.
   if (ownConv) {
-    const earlier = everyMark.some(
-      (m) => m.conv === ownConv && m.at < at && CONFIRMED.has(m.logged.outcome)
+    const keys = everyMark
+      .filter((m) => m.conv === ownConv && m.at < at && BOUND.has(m.logged.outcome))
+      .map((m) => m.key)
+    const bound = keys.length
+      ? db
+          .prepare(
+            `SELECT chosen FROM router_log WHERE key IN (${keys.map(() => '?').join(', ')}) AND chosen IS NOT NULL ` +
+              'AND COALESCE(chosen_at, outcome_at) <= ? ORDER BY COALESCE(chosen_at, outcome_at) DESC LIMIT 1'
+          )
+          .get(...keys, at)
+      : null
+    db.prepare('UPDATE conversations SET session_id = ? WHERE key = ?').run(
+      bound?.chosen && bound.chosen !== 'new' ? bound.chosen : null,
+      ownConv
     )
-    if (!earlier) {
-      db.prepare('UPDATE conversations SET session_id = NULL WHERE key = ?').run(ownConv)
-    }
   }
 }
 
@@ -135,6 +151,16 @@ const chatsAt = (at) =>
       }
     })
 
+// Codex 08.12: a 👾 the ledger never kept — its words from the mark event (not a card's summary).
+const markText = (c) => {
+  const row = db
+    .prepare(
+      "SELECT detail FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ? LIMIT 1"
+    )
+    .get(c.channel, c.ts)
+  const detail = row ? JSON.parse(row.detail ?? '{}') : {}
+  return detail.textIsCard ? '' : (detail.text ?? '')
+}
 const textOf = (c) =>
   c.conv
     ? (db
@@ -142,7 +168,7 @@ const textOf = (c) =>
           'SELECT m.text FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.key = ? AND m.ts = ?'
         )
         .get(c.conv, c.ts)?.text ?? '')
-    : ''
+    : markText(c)
 const threadOf = (conv, at) =>
   db
     .prepare(
@@ -247,7 +273,10 @@ for (const c of cases) {
               now: () => c.at
             }
           )
-    const ownerDecided = c.gold && c.label !== 'gone-bound' && c.logged?.outcome !== 'auto'
+    const ownerDecided =
+      c.gold &&
+      c.label !== 'gone-bound' &&
+      !(c.label === 'confirmed' && ROUTER_ONLY.has(c.logged?.outcome))
     dispatchTally.owner += dispatchMode && ownerDecided ? 1 : 0
     if (dispatchMode && WEAK.has(route.how) && ownerDecided) {
       const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'

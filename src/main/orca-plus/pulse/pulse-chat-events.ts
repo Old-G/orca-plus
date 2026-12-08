@@ -8,7 +8,7 @@
 // Why a side table (no user_version bump, like chat_roles): the build before this one still opens the
 // file, and undoing it is `DROP TABLE chat_events` — no other table changes.
 import type { PulseCore } from './pulse-core'
-import { CHAT_EVENTS_BACKFILL } from './pulse-chat-events-backfill'
+import { CHAT_EVENTS_BACKFILL, CHAT_EVENTS_PLAN_HANDOVERS } from './pulse-chat-events-backfill'
 
 export { CHAT_EVENTS_BACKFILL }
 
@@ -79,6 +79,13 @@ export function ensureChatEvents(db: {
     db.exec(CHAT_EVENTS_TABLE)
     if (!had) {
       db.exec(CHAT_EVENTS_BACKFILL)
+    } else if (
+      !db
+        .prepare("SELECT 1 FROM chat_events WHERE dedupe LIKE 'lead_handover:plan:%' LIMIT 1")
+        .get()
+    ) {
+      // Codex 08.12: a log made before plan handovers were kept gets them once (INSERT OR IGNORE).
+      db.exec(CHAT_EVENTS_PLAN_HANDOVERS)
     }
     db.exec('RELEASE chat_events_init')
   } catch (error) {
