@@ -118,7 +118,9 @@ async function dispatchByAnchor(
  *  a note on the card — the pick, the class and what is sent stay as the router made them. No hint for a
  *  🆕 or a non-mark: noteAnchorHint is not asked then. */
 function withAnchorHint(route: HqRoute, hint: HqAnchorHint | null): HqRoute {
-  return hint?.why ? { ...route, anchor: { target: hint.ok ? hint.target : null, why: hint.why } } : route
+  return hint?.why
+    ? { ...route, anchor: { target: hint.ok ? hint.target : null, why: hint.why } }
+    : route
 }
 
 /** The router's part of the 👾 watch; empty while the router is off. */

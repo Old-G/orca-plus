@@ -104,7 +104,14 @@ export function routeFixChatEvent(
 ): void {
   try {
     const was = routeHolderOf(core, input.key, input.offered, input.at)
-    if (was === input.chosen) {
+    // Why the last fix: a retried «Wrong chat» to the same chat is no new correction, but B, C, then B
+    // again is (Codex r3) — so the time stays in the dedupe and only a repeat of the latest fix is dropped.
+    const last = core.db
+      .prepare(
+        "SELECT session_id FROM chat_events WHERE kind = 'route_fix' AND ref = ? ORDER BY id DESC LIMIT 1"
+      )
+      .get(input.key)
+    if (was === input.chosen || (last && String(last.session_id) === input.chosen)) {
       return
     }
     appendChatEvent(core, {
@@ -120,8 +127,7 @@ export function routeFixChatEvent(
         reason: input.reason ?? null,
         gold: routeFixGoldLine(core, input.key, input.chosen)
       },
-      // Why no time: a retried «Wrong chat» to the same chat is the same correction (Codex r2).
-      dedupe: `route_fix:${input.key}:${was}:${input.chosen}`
+      dedupe: `route_fix:${input.key}:${input.chosen}:${input.at}`
     })
   } catch (error) {
     console.warn('[router-fix] route_fix failed', input.key, error)
