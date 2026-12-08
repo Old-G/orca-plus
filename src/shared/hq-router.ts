@@ -110,6 +110,8 @@ export type HqRouteHow =
   | 'new-mark'
   | 'topic'
   | 'topics'
+  /** Router v4 T4: the dispatcher sent a guess's 👾 by its anchor (our message they answer). */
+  | 'anchor'
 export type HqRouteLevel = 'worker' | 'lead' | 'new'
 
 export type HqRoute = {
