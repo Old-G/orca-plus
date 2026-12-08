@@ -235,6 +235,19 @@ describe('chat events: live writers', () => {
     expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])
   })
 
+  it('a retried Wrong chat binds the thread once: no second bind_choice, the first time kept (Codex r2)', () => {
+    const c = core()
+    bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S2', at: 10 })
+    bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S2', at: 20 })
+    expect(kinds(c).bind_choice).toBe(1)
+    expect(
+      c.db.prepare("SELECT at FROM router_bindings WHERE ts = 'choice:1.000001'").get()?.at
+    ).toBe(10)
+    // another chat is a new choice
+    bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S3', at: 30 })
+    expect(kinds(c).bind_choice).toBe(2)
+  })
+
   it('a 👾 once per message, the route, the router send and the owner fix', () => {
     const c = core()
     const key = 'slack:C0ACME:1700000000.000300'
