@@ -144,6 +144,27 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     deps.pulse.record(findings.map((finding) => journalEntryAsInput(finding, { address })))
   }
 
+  /** The day's «autonomy 0» and refusal cards of a project, newest first. */
+  const autonomyCards = (project: string, now: number) => {
+    const day = hqLocalDay(now)
+    const suggestKey = `routing:codex-suggest:${project}:${day}`
+    const refusedKey = `routing:codex-refused:${project}:${day}`
+    const all = deps.pulse
+      .list({
+        kind: HQ_ROUTING_KIND.action,
+        source: HQ_ROUTING_SOURCE,
+        since: hqStartOfDay(now),
+        limit: HQ_JOURNAL_MAX_LIMIT
+      })
+      .filter(
+        (row) =>
+          row.needs === 'owner:decide' &&
+          (row.dedupeKey?.startsWith(suggestKey) || row.dedupeKey?.startsWith(refusedKey))
+      )
+      .sort((a, b) => b.at - a.at)
+    return { suggestKey, refusedKey, all }
+  }
+
   const carryOut = async (
     hqPath: string,
     action: HqRouteAction,
@@ -152,32 +173,34 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     manual: boolean
   ): Promise<HqRouteAction> => {
     const count = `${findings.length} ${findings.length === 1 ? 'finding' : 'findings'}`
+    const cards = autonomyCards(action.project, now)
+    // Why not rethink: it is planned before the level is read, refused file or not.
+    if (action.kind !== 'suggest' && action.kind !== 'rethink') {
+      // Codex r2 08.12: the file was accepted (a fixing chat may follow) — the day's refusal is settled.
+      const settled = cards.all.filter(
+        (row) => row.status === 'open' && row.dedupeKey?.startsWith(cards.refusedKey)
+      )
+      if (settled.length > 0) {
+        deps.pulse.record(settled.map((row) => journalEntryAsInput(row, { status: 'done' })))
+      }
+    }
     if (action.kind === 'suggest') {
-      const day = hqLocalDay(now)
-      const suggestKey = `routing:codex-suggest:${action.project}:${day}`
-      const refusedKey = `routing:codex-refused:${action.project}:${day}`
       const [ownKey, otherKey] = action.refused
-        ? [refusedKey, suggestKey]
-        : [suggestKey, refusedKey]
+        ? [cards.refusedKey, cards.suggestKey]
+        : [cards.suggestKey, cards.refusedKey]
       // Why apart (Codex 07.12, r2; both ways since 08.12): the day's card of the other kind — «autonomy 0»
-      // or the refusal — is settled, so one card stays to act on. A card of this kind settled earlier today
-      // comes back under a new key (the old one would be a no-op write).
-      const todays = deps.pulse
-        .list({
-          kind: HQ_ROUTING_KIND.action,
-          source: HQ_ROUTING_SOURCE,
-          since: hqStartOfDay(now),
-          limit: HQ_JOURNAL_MAX_LIMIT
-        })
-        .filter((row) => row.needs === 'owner:decide')
-      const stale = todays.filter(
+      // or the refusal — is settled, so one card stays to act on. When the day's last card is of the other
+      // kind (open or dismissed, Codex r2), this kind comes back under a new key — the old one would be a
+      // no-op write; otherwise the owner's own close of this kind stands.
+      const stale = cards.all.filter(
         (row) => row.status === 'open' && row.dedupeKey?.startsWith(otherKey)
       )
-      const own = todays.filter((row) => row.dedupeKey?.startsWith(ownKey))
+      const own = cards.all.filter((row) => row.dedupeKey?.startsWith(ownKey))
+      const last = cards.all[0]
+      const flipped = !!last && !last.dedupeKey?.startsWith(ownKey)
       const key =
-        stale.length > 0 && own.length > 0 && !own.some((row) => row.status === 'open')
-          ? `${ownKey}:after:${stale[0].id}`
-          : (own.find((row) => row.status === 'open')?.dedupeKey ?? ownKey)
+        own.find((row) => row.status === 'open')?.dedupeKey ??
+        (flipped && own.length > 0 ? `${ownKey}:after:${last.id}` : (own[0]?.dedupeKey ?? ownKey))
       deps.pulse.record([
         ...stale.map((row) => journalEntryAsInput(row, { status: 'done' })),
         actionRow(
