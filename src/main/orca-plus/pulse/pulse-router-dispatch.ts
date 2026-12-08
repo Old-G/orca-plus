@@ -8,6 +8,7 @@ import type { HqAnchorResolution, HqAnchorStepKind } from '../../../shared/hq-ro
 import type { PulseCore } from './pulse-core'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { optionalText } from './pulse-row-fields'
+import { isClosed, liveChatOf } from './pulse-router-succession'
 
 /** Our message older than this is not what they answer (T4 gold: the misses were 23.6 h and 37.3 h). */
 export const DISPATCH_MAX_AGE_MS = 12 * 60 * 60_000
@@ -27,6 +28,8 @@ export type HqDispatchWhyNot =
   | 'indirect'
   /** Another chat of the same work was active near the answer. */
   | 'contested'
+  /** The hint's chat closed or passed its work on (a handoff, a Lead handover) since the hint was made. */
+  | 'moved'
 
 export type HqDispatch =
   | { auto: true; target: string; why: string }
@@ -87,6 +90,10 @@ export function routerDispatch(
   }
   if (hint.revive || !hint.chain.every((step) => DIRECT.has(step.kind))) {
     return { auto: false, whyNot: 'indirect' }
+  }
+  // Codex 08.12: the hint was made before the model ran; the chat may have closed or handed over since.
+  if (isClosed(core, hint.target) || liveChatOf(core, hint.target) !== hint.target) {
+    return { auto: false, whyNot: 'moved' }
   }
   if (siblingsOf(core, hint.target, answer.at - DISPATCH_SIBLING_MS).length > 0) {
     return { auto: false, whyNot: 'contested' }
