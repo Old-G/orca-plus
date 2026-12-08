@@ -79,7 +79,8 @@ export function hqIntakeSameSeries(
  * card of its own, so «не моё» and Cancel still reach it. Null for a head with no chat to follow.
  */
 export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqRoute | null {
-  const route = card.route
+  // Router v4 T5 (Codex r2): the head's anchor proves the head, not the follow-up; it stays behind.
+  const route = card.route ? { ...card.route, anchor: undefined } : null
   // Why (Codex r2/r3, T11): a weak route (topic, crumb) hands its series nothing, sent and done or not.
   if (!route || !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)) {
     return null

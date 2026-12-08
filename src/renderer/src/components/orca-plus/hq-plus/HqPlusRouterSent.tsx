@@ -13,10 +13,20 @@ import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
 import {
   hqPlusRouterChatWorktree,
   hqPlusRouterOthers,
+  hqPlusRouterWhyLine,
   type HqPlusRouterCard
 } from './hq-plus-router'
 
 type Other = NonNullable<HqIntake['route']>['alternatives'][number]
+
+/** Router v4 T5: the card's one «Why here» line — the anchor chain as proof, else the router's why. */
+export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Element | null {
+  const t = useTranslate()
+  const why = hqPlusRouterWhyLine(intake)
+  return why ? (
+    <p className="hqr-why">{t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}</p>
+  ) : null
+}
 
 export function HqPlusRouterNotMine({ intake }: { intake: HqIntake }): React.JSX.Element | null {
   const t = useTranslate()
