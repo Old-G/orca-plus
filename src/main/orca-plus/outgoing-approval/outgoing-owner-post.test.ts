@@ -112,7 +112,7 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
       '{"message_link":"https://acme.slack.com/archives/D0ANN00002/p1792614868867139","message_context":{"message_ts":"1792614868.867139","channel_id":"D0ANN00002"}}'
     )
     expect(told.permissionDecisionReason).toContain(
-      '--source-ref "slack:D0ANN00002:1792614868.867139"'
+      `--source-ref "https://slack.com/archives/D0ANN00002/p<the reply's ts from the tool result, digits only>?thread_ts=1792614868.867139"`
     )
     expect(db.getDraft(id)?.status).toBe('sent')
     expect(log).toHaveBeenCalledWith('post', 'done', {
@@ -152,7 +152,7 @@ describe('Approve posts the agent’s Slack message as the owner', () => {
       text: 'Ann, ready.'
     })
     expect(told.permissionDecisionReason).toContain(
-      '--source-ref "slack:C0ACME0001:1792591322.829169"'
+      `--source-ref "https://slack.com/archives/C0ACME0001/p<the reply's ts from the tool result, digits only>?thread_ts=1792591322.829169"`
     )
   })
 
