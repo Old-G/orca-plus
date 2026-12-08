@@ -122,6 +122,29 @@ describe('routerExplain', () => {
     expect(result.steps.map((step) => step.signal)).toContain('ref')
   })
 
+  it('a marked reply the ledger never kept still reads its thread’s binding by the mark’s root (Codex r2)', () => {
+    const c = core()
+    session(c, 'chat-a', 'acme/w-ann-task', 10)
+    message(c, '100.000001', '100.000001', 50, 'out')
+    bindSentMessage(c, {
+      channel: 'D1',
+      ts: '100.000001',
+      threadTs: '100.000001',
+      sender: 'chat-a',
+      at: 50
+    })
+    appendMarkEvent(
+      c,
+      'slack:D1:300.000001',
+      305,
+      { mark: 'intake', authorId: 'U1', author: 'Ann', msgAt: 300, text: 'ok' },
+      '100.000001'
+    )
+    const result = routerExplain(c, 'slack:D1:300.000001')
+    expect(result.conversation).toBe('slack:D1:100.000001')
+    expect(result.steps.find((step) => step.signal === 'thread')?.candidate).toBe('chat-a')
+  })
+
   it('says so when neither the router nor the ledger saw the message', () => {
     const result = routerExplain(core(), 'slack:C9:1.000001')
     expect(result.found).toBe(false)

@@ -6,7 +6,8 @@
 // refuses it); old ones go after `hqChatEventsKeepDays` (default 60).
 //
 // Why a side table (no user_version bump, like chat_roles): the build before this one still opens the
-// file, and undoing it is `DROP TABLE chat_events` — no other table changes.
+// file, and undoing it is `DROP TABLE chat_events` (and its step marks, `chat_events_steps`) — no other
+// table changes.
 import type { PulseCore } from './pulse-core'
 import { CHAT_EVENTS_BACKFILL, CHAT_EVENTS_PLAN_HANDOVERS } from './pulse-chat-events-backfill'
 
@@ -62,6 +63,7 @@ CREATE INDEX IF NOT EXISTS chat_events_by_kind ON chat_events(kind, at);
 CREATE INDEX IF NOT EXISTS chat_events_by_at ON chat_events(at);
 CREATE TRIGGER IF NOT EXISTS chat_events_append_only BEFORE UPDATE ON chat_events
 BEGIN SELECT RAISE(ABORT, 'chat_events is append-only'); END;
+CREATE TABLE IF NOT EXISTS chat_events_steps (step TEXT PRIMARY KEY, at INTEGER NOT NULL);
 `
 
 /** Creates the log; on the first open that makes it, fills it from the older tables. One savepoint: an
@@ -79,12 +81,9 @@ export function ensureChatEvents(db: {
     db.exec(CHAT_EVENTS_TABLE)
     if (!had) {
       db.exec(CHAT_EVENTS_BACKFILL)
-    } else if (
-      !db
-        .prepare("SELECT 1 FROM chat_events WHERE dedupe LIKE 'lead_handover:plan:%' LIMIT 1")
-        .get()
-    ) {
-      // Codex 08.12: a log made before plan handovers were kept gets them once (INSERT OR IGNORE).
+    } else if (!db.prepare("SELECT 1 FROM chat_events_steps WHERE step = 'plan_handovers'").get()) {
+      // Codex 08.12: a log made before plan handovers were kept gets them once; the step mark (r2), not
+      // the rows, says it ran — retention may drop the rows.
       db.exec(CHAT_EVENTS_PLAN_HANDOVERS)
     }
     db.exec('RELEASE chat_events_init')
