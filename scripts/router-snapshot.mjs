@@ -5,14 +5,15 @@
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { tsImport } from 'tsx/esm/api'
 
 export const LIVE_DB = join(homedir(), 'Library/Application Support/orca-plus/orca-plus-pulse.db')
 
-const here = dirname(new URL(import.meta.url).pathname)
+// Why import.meta.dirname (Codex 08.12): a URL's pathname keeps %20 for a space and a /C:/ drive on Windows.
+const here = import.meta.dirname
 export const load = (path) => tsImport(join(here, '..', path), import.meta.url)
 
 export const norm = (id) =>
@@ -118,6 +119,14 @@ export async function routerSnapshot(source = LIVE_DB) {
     'src/main/orca-plus/pulse/pulse-chat-events-backfill.ts'
   )
   db.exec('DELETE FROM main.chat_events')
+  // Codex 08.12: the live 👾 events first — they keep the marked message (author, words, thread) the
+  // ledger may never have seen; the backfill's own mark rows for the same message are then skipped.
+  if (db.prepare("SELECT 1 FROM src.sqlite_master WHERE name = 'chat_events'").get()) {
+    db.exec(
+      'INSERT OR IGNORE INTO main.chat_events (at, kind, channel, ts, thread_ts, ref, source, detail, dedupe) ' +
+        "SELECT at, kind, channel, ts, thread_ts, ref, source, detail, dedupe FROM src.chat_events WHERE kind = 'mark'"
+    )
+  }
   db.exec(CHAT_EVENTS_BACKFILL)
   db.exec('COMMIT')
   db.exec('DETACH DATABASE src')

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
+import { appendMarkEvent } from './pulse-chat-events'
 import { bindChosenThread, bindSentMessage, logRoute } from './pulse-router-graph'
 import { logChoice } from './pulse-router-outcomes'
 import { routerExplain } from './pulse-router-explain'
@@ -105,6 +106,20 @@ describe('routerExplain', () => {
     expect(text).toContain('crumb    → acme/w-ann-task (chat-a)')
     expect(text).toContain('routed  crumb → acme/w-ann-task')
     expect(text).toContain('another work ✗')
+  })
+
+  it('a 👾 the ledger never kept: author and words from the mark event (Codex 08.12)', () => {
+    const c = core()
+    appendMarkEvent(
+      c,
+      'slack:C9:1.000002',
+      55,
+      { mark: 'intake', authorId: 'U1', author: 'Ann', msgAt: 50, text: 'see DEV-77' },
+      null
+    )
+    const result = routerExplain(c, 'slack:C9:1.000002')
+    expect(result).toMatchObject({ found: true, at: 50, author: 'Ann' })
+    expect(result.steps.map((step) => step.signal)).toContain('ref')
   })
 
   it('says so when neither the router nor the ledger saw the message', () => {
