@@ -235,6 +235,20 @@ describe('chat events: live writers', () => {
     expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])
   })
 
+  it('a plan handover with no event log still records its journal row (Codex r3)', () => {
+    const c = core()
+    c.db.exec('DROP TABLE chat_events')
+    recordJournal(c, [
+      {
+        ...journalRow({ kind: 'session.plan', sessionId: 'L1', refId: 'L2', at: 50 }),
+        dedupeKey: 'session.plan:lead-handover:L1:L2'
+      }
+    ])
+    expect(
+      c.db.prepare("SELECT COUNT(*) AS n FROM journal WHERE kind = 'session.plan'").get()?.n
+    ).toBe(1)
+  })
+
   it('a retried Wrong chat binds the thread once: no second bind_choice, the first time kept (Codex r2)', () => {
     const c = core()
     bindChosenThread(c, { channel: 'C0ACME', threadTs: '1.000001', chat: 'S2', at: 10 })
