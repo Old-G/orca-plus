@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
 import { withAutoGate } from './hq-router-auto-gate'
-import { hqRouterDispatchRoute } from './hq-router-dispatch'
+import { hqRouterAnchorTarget, hqRouterDispatchRoute } from './hq-router-dispatch'
 
 const chat = (sessionId: string, extra: Partial<HqRouterChat> = {}): HqRouterChat => ({
   sessionId,
@@ -93,5 +93,18 @@ describe('hqRouterDispatchRoute', () => {
     const route = hqRouterDispatchRoute(guess, send, [chat('a')], '', TABS)
     const gated = withAutoGate(route, {}, { autoRecords: () => new Map() })
     expect(gated.auto).toBe(true)
+  })
+})
+
+describe('hqRouterAnchorTarget (the recheck right before the send)', () => {
+  it('keeps a target that still has its tab and may take the text', () => {
+    expect(hqRouterAnchorTarget('a', [chat('a')], '', TABS)?.sessionId).toBe('a')
+  })
+
+  it('drops a target that went DONE, closed, lost its tab or left the list while the card was guessed', () => {
+    expect(hqRouterAnchorTarget('a', [chat('a', { finished: true })], '', TABS)).toBeNull()
+    expect(hqRouterAnchorTarget('a', [chat('a', { state: 'closed' })], '', TABS)).toBeNull()
+    expect(hqRouterAnchorTarget('a', [chat('a')], '', new Set(['b']))).toBeNull()
+    expect(hqRouterAnchorTarget('a', [chat('b')], '', TABS)).toBeNull()
   })
 })
