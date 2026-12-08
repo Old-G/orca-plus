@@ -79,17 +79,42 @@ export async function hqRouterChatsWithPlans(
   /** Codex 08.12: for an automatic send — a plan that could not be read throws, so no send rests on it. */
   strict = false
 ): Promise<HqRouterChat[]> {
-  const soft = <T>(read: Promise<T>): Promise<T | null> => (strict ? read : read.catch(() => null))
-  const finished = hqPath
-    ? await soft(
-        hqReadDoneRowChats(
-          hqPath,
-          runtime.pulseChats().taskLocks(),
-          (id) => runtime.pulseLiveSessionOf(id),
-          strict
-        )
-      )
-    : null
-  const planLeads = hqPath ? await soft(hqReadPlanLeadRefs(hqPath)) : null
+  if (!hqPath) {
+    return hqRouterChats(runtime, now, tabs, null, null)
+  }
+  const { finished, planLeads } = await hqRouterPlanReads(
+    () =>
+      hqReadDoneRowChats(
+        hqPath,
+        runtime.pulseChats().taskLocks(),
+        (id) => runtime.pulseLiveSessionOf(id),
+        strict
+      ),
+    () => hqReadPlanLeadRefs(hqPath),
+    strict
+  )
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
+}
+
+/** The DONE chats and the Lead lines, read one after the other. Strict (an automatic send): a read that
+ *  fails throws, and the DONE rows are read again after the Lead lines (Codex 09.12) — a row that went DONE
+ *  during that scan throws too, so no send rests on a snapshot older than the plans. */
+export async function hqRouterPlanReads(
+  readFinished: () => Promise<Set<string>>,
+  readLeads: () => Promise<HqPlanLeadRef[]>,
+  strict: boolean
+): Promise<{ finished: Set<string> | null; planLeads: HqPlanLeadRef[] | null }> {
+  if (!strict) {
+    return {
+      finished: await readFinished().catch(() => null),
+      planLeads: await readLeads().catch(() => null)
+    }
+  }
+  const before = await readFinished()
+  const planLeads = await readLeads()
+  const finished = await readFinished()
+  if (finished.size !== before.size || [...finished].some((id) => !before.has(id))) {
+    throw new Error('HQ plans changed while the router read them')
+  }
+  return { finished, planLeads }
 }

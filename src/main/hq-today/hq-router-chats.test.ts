@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HqSession } from '../../shared/hq-journal'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { hqRouterChats } from './hq-router-chats'
+import { hqRouterChats, hqRouterPlanReads } from './hq-router-chats'
 
 const NOW = 10_000_000_000
 
@@ -56,5 +56,39 @@ describe('router chats', () => {
   it('closes no chat when the tabs could not be read', () => {
     const chats = hqRouterChats(runtime([session('idle')]), NOW, null)
     expect(chats[0].state).toBe('done')
+  })
+})
+
+describe('hqRouterPlanReads (Codex 09.12: DONE read after the Lead lines)', () => {
+  it('throws on a strict read when a row went DONE during the Lead-plan scan', async () => {
+    let done = new Set<string>()
+    const leads = async () => {
+      done = new Set(['a'])
+      return []
+    }
+    await expect(hqRouterPlanReads(async () => done, leads, true)).rejects.toThrow()
+  })
+
+  it('keeps a strict read whose DONE rows held, and a soft read as one pass', async () => {
+    const done = new Set(['a'])
+    await expect(
+      hqRouterPlanReads(
+        async () => done,
+        async () => [],
+        true
+      )
+    ).resolves.toEqual({
+      finished: done,
+      planLeads: []
+    })
+    await expect(
+      hqRouterPlanReads(
+        async () => {
+          throw new Error('x')
+        },
+        async () => [],
+        false
+      )
+    ).resolves.toEqual({ finished: null, planLeads: [] })
   })
 })
