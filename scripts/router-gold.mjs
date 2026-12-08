@@ -43,6 +43,7 @@ const goldOf = (chat, at) => {
 // scored against itself. They stay as `router-sent` lines with no gold until the owner answers.
 const CONFIRMED = new Set(['sent', 'paste'])
 const ROUTER_ONLY = new Set(['sent-first', 'auto'])
+const ROUTER_REASONS = new Set(['no-chat-project', 'no-chat-hq'])
 // Codex 08.12: the marked message as the intake saw it (T2), for a 👾 the ledger never kept.
 const markOf = (channel, ts) => {
   try {
@@ -66,9 +67,15 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
     ts,
     `slack:${channel}:%`
   )
-  const conv = message?.key ?? null
-  const root = conv ? conv.split(':')[2] : null
   const marked = message ? null : markOf(channel, ts)
+  // Codex r2: a marked reply the ledger never kept — its thread's conversation by the mark's root.
+  const conv =
+    message?.key ??
+    (marked?.threadTs
+      ? (one('SELECT key FROM conversations WHERE key = ?', `slack:${channel}:${marked.threadTs}`)
+          ?.key ?? null)
+      : null)
+  const root = conv ? conv.split(':')[2] : null
   let gold = null
   let label = row.outcome ?? 'open'
   let goldChat = null
@@ -78,7 +85,11 @@ for (const row of all('SELECT * FROM router_log WHERE at >= ? ORDER BY at', sinc
   } else if (row.outcome === 'other' && (row.reason ?? '').startsWith('not-mine')) {
     // The router passed it to a runner-up after a «not mine» — no owner answer yet.
     label = 'provisional'
-  } else if (ROUTER_ONLY.has(row.outcome)) {
+  } else if (
+    ROUTER_ONLY.has(row.outcome) ||
+    // Codex r2: an automatic new-chat start logs `other` with its own reason — the router's, not his.
+    (row.outcome === 'other' && ROUTER_REASONS.has(row.reason ?? ''))
+  ) {
     goldChat = norm(row.chosen ?? null)
     label = 'router-sent'
   } else if (row.chosen && (CONFIRMED.has(row.outcome) || row.outcome === 'other')) {
@@ -146,7 +157,7 @@ try {
     }
     const at = lines.findIndex((entry) => JSON.parse(entry).key === line.key)
     if (at === -1) {
-      lines.push(JSON.stringify(line))
+      lines.push(JSON.stringify({ ...line, fixed: true }))
     } else {
       const kept = JSON.parse(lines[at])
       // A withdrawal or skip after the fix clears the answer: the ledger's later word wins (Codex r2).
@@ -157,7 +168,9 @@ try {
         ...kept,
         gold: goldOf(line.goldChat, kept.at),
         goldChat: line.goldChat,
-        label: goldOf(line.goldChat, kept.at) === 'new' ? 'corrected-new' : 'corrected'
+        label: goldOf(line.goldChat, kept.at) === 'new' ? 'corrected-new' : 'corrected',
+        // The owner's own edit: the replay keeps it even over a router-written outcome.
+        fixed: true
       })
     }
     fixed += 1
