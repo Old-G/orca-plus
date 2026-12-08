@@ -228,6 +228,18 @@ const str = (raw: object, key: string): string | null => {
   return typeof value === 'string' && value ? value : null
 }
 
+/** Router v4 T5: the anchor hint a stored route carries; anything unreadable is dropped. */
+function anchorField(raw: unknown): { anchor?: { target: string | null; why: string } } {
+  if (!raw || typeof raw !== 'object') {
+    return {}
+  }
+  const why = Reflect.get(raw, 'why')
+  const target = Reflect.get(raw, 'target')
+  return typeof why === 'string' && why
+    ? { anchor: { target: typeof target === 'string' && target ? target : null, why } }
+    : {}
+}
+
 /** A stored route back; null for anything else. */
 export function readHqRoute(raw: unknown): HqRoute | null {
   if (!raw || typeof raw !== 'object') {
@@ -267,6 +279,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     why,
     auto: Reflect.get(raw, 'auto') === true,
     ...(Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
+    ...anchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(Reflect.get(raw, 'autoClass'))
       ? { autoClass: Reflect.get(raw, 'autoClass') as HqRouterAutoClass }
       : {}),
