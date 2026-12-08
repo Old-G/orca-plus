@@ -52,14 +52,18 @@ export function hqDoneRowChats(
 export async function hqReadDoneRowChats(
   hqPath: string,
   locks: readonly HqHeldRow[],
-  liveSessionOf: (sessionId: string) => string
+  liveSessionOf: (sessionId: string) => string,
+  /** Codex r2 08.12: an automatic send's read — a locked plan that cannot be read throws, so its worker is
+   *  not taken for unfinished. */
+  strict = false
 ): Promise<Set<string>> {
   const texts = new Map<string, string | null>()
   for (const plan of new Set(locks.map((lock) => lock.plan))) {
+    const path = join(hqPath, 'runs', `${plan}.md`)
     texts.set(
       plan,
       SAFE_PLAN.test(plan)
-        ? await readFile(join(hqPath, 'runs', `${plan}.md`), 'utf8').catch(() => null)
+        ? await (strict ? readFile(path, 'utf8') : readFile(path, 'utf8').catch(() => null))
         : null
     )
   }
