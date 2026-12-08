@@ -74,7 +74,18 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
   // Codex 08.12: a 👾 the ledger never kept — its author, words and thread from the mark event.
   const marked = message || !channel || !ts ? null : markedMessageOf(core, channel, ts)
   const at = log ? Number(log.at) : message ? Number(message.at) : (marked?.msgAt ?? null)
-  const conversation = str(message?.key)
+  // Codex r2: the mark's thread root finds the ledger's conversation of the thread, its reply missing.
+  const markedConv =
+    !message && marked?.threadTs
+      ? str(
+          (
+            core.db
+              .prepare('SELECT key FROM conversations WHERE key = ?')
+              .get(`slack:${channel}:${marked.threadTs}`) as Row | undefined
+          )?.key
+        )
+      : null
+  const conversation = str(message?.key) ?? markedConv
   const root = conversation?.split(':')[2] ?? null
   const threadTs = root && root !== ts ? root : (marked?.threadTs ?? null)
   const authorId = str(message?.author_id) ?? marked?.authorId ?? null
@@ -94,9 +105,10 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
       .prepare("SELECT at FROM router_bindings WHERE channel = ? AND ts = ? AND source = 'choice'")
       .get(channel, `choice:${root}`) as Row | undefined
     const late = choiceAt && Number(choiceAt.at) > at
-    const binding = late
-      ? approvedBefore(core, channel, root, at)
-      : routerBindingFor(core, { channel, threadTs: root, linked: null, at })
+    const binding =
+      late && root !== null
+        ? approvedBefore(core, channel, root, at)
+        : routerBindingFor(core, { channel, threadTs: root, linked: null, at })
     step(
       'thread',
       binding ? (binding.source === 'approve' ? workChat(core, binding.task) : binding.chat) : null,
