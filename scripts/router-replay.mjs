@@ -39,6 +39,10 @@ const { liveChatOf, routerBindingFor, taskOfChat } = await load(
   'src/main/orca-plus/pulse/pulse-router-graph.ts'
 )
 const { routerPersonTopics } = await load('src/main/orca-plus/pulse/pulse-router-topics.ts')
+// Router v4 T3: `--anchor` asks the resolver without a model first; its answer is the strong class
+// `anchor`, and only a 👾 it leaves («no answer») goes on to the chain above as before.
+const anchorMode = args.includes('--anchor')
+const { routerAnchorResolve } = await load('src/main/orca-plus/pulse/pulse-router-anchor.ts')
 
 const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg)
 const everyMark = readFileSync(goldPath, 'utf8')
@@ -48,7 +52,7 @@ const everyMark = readFileSync(goldPath, 'utf8')
 const cases = everyMark.filter((c) => c.gold)
 const CONFIRMED = new Set(['sent', 'sent-first', 'auto', 'paste'])
 
-const STRONG = new Set(['crumb', 'thread', 'ref', 'question'])
+const STRONG = new Set(['crumb', 'thread', 'ref', 'question', 'anchor'])
 const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
 // The records as of `at`: what was written later is undone for this mark only (rolled back after).
 const asOf = (at, ownConv) => {
@@ -68,7 +72,8 @@ const asOf = (at, ownConv) => {
     ['conversations', 'created_at'],
     ['decisions', 'decided_at'],
     ['waitings', 'created_at'],
-    ['journal', 'at']
+    ['journal', 'at'],
+    ['chat_events', 'at']
   ]) {
     del(table, col)
   }
@@ -144,6 +149,7 @@ const debug = args.includes('--debug')
 for (const c of cases) {
   db.exec('SAVEPOINT mark')
   let route
+  let anchorOf = null
   let ok = false
   try {
     asOf(c.at, c.conv)
@@ -159,61 +165,74 @@ for (const c of cases) {
       return recordedWeak === 'new' ? 'new' : index !== -1 ? String(index + 1) : null
     }
     let lastShort = []
-    route = await routeHqIntake(
-      {
-        channel: c.channel,
-        ts: c.ts,
-        threadTs: c.threadTs,
-        author: 'Ann',
-        authorSlackId: c.authorId,
-        venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
-        text,
-        links: [...new Set(text.match(/https?:\/\/[^\s<>"')|]+/g) ?? [])],
-        files: [],
-        permalink: null,
-        // Why the message's own time: the live draft carries it; the log time is the routing moment.
-        at: c.msgAt ?? c.at
-      },
-      {
-        chats: () => (lastShort = chatsAt(c.at)),
-        binding: (lookup) => routerBindingFor(core, lookup),
-        leadOf: (id) => pr.leadOfChat(core, id),
-        workTarget: (work) => pr.routerWorkTarget(core, work),
-        crumb: (lookup) => pr.routerCrumb(core, lookup),
-        boundChat: (key) => pr.routerBoundChat(core, key),
-        history: (id) => pr.routerAuthorHistory(core, id),
-        topics: (lookup) => routerPersonTopics(core, lookup),
-        thread: async (channel, threadTs) =>
-          c.conv === `slack:${channel}:${threadTs}` ? threadOf(c.conv, c.at) : null,
-        waitsOn: (slackUserId) => {
-          const out = new Map()
-          for (const w of db
-            .prepare(
-              "SELECT w.agent_session_id AS sid, w.title FROM waitings w JOIN people p ON p.id = w.person_id WHERE p.slack_user_id = ? AND w.direction = 'on-them' AND w.status = 'open' AND w.agent_session_id IS NOT NULL"
-            )
-            .all(slackUserId)) {
-            const chat = liveChatOf(core, w.sid)
-            out.set(chat, [...(out.get(chat) ?? []), w.title])
+    const resolved = anchorMode
+      ? routerAnchorResolve(core, {
+          channel: c.channel,
+          ts: c.ts,
+          threadTs: c.threadTs,
+          venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
+          authorId: c.authorId ?? null,
+          at: c.msgAt ?? c.at
+        })
+      : null
+    anchorOf = resolved
+    route = resolved?.ok
+      ? { how: 'anchor', target: resolved.target }
+      : await routeHqIntake(
+          {
+            channel: c.channel,
+            ts: c.ts,
+            threadTs: c.threadTs,
+            author: 'Ann',
+            authorSlackId: c.authorId,
+            venue: c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel',
+            text,
+            links: [...new Set(text.match(/https?:\/\/[^\s<>"')|]+/g) ?? [])],
+            files: [],
+            permalink: null,
+            // Why the message's own time: the live draft carries it; the log time is the routing moment.
+            at: c.msgAt ?? c.at
+          },
+          {
+            chats: () => (lastShort = chatsAt(c.at)),
+            binding: (lookup) => routerBindingFor(core, lookup),
+            leadOf: (id) => pr.leadOfChat(core, id),
+            workTarget: (work) => pr.routerWorkTarget(core, work),
+            crumb: (lookup) => pr.routerCrumb(core, lookup),
+            boundChat: (key) => pr.routerBoundChat(core, key),
+            history: (id) => pr.routerAuthorHistory(core, id),
+            topics: (lookup) => routerPersonTopics(core, lookup),
+            thread: async (channel, threadTs) =>
+              c.conv === `slack:${channel}:${threadTs}` ? threadOf(c.conv, c.at) : null,
+            waitsOn: (slackUserId) => {
+              const out = new Map()
+              for (const w of db
+                .prepare(
+                  "SELECT w.agent_session_id AS sid, w.title FROM waitings w JOIN people p ON p.id = w.person_id WHERE p.slack_user_id = ? AND w.direction = 'on-them' AND w.status = 'open' AND w.agent_session_id IS NOT NULL"
+                )
+                .all(slackUserId)) {
+                const chat = liveChatOf(core, w.sid)
+                out.set(chat, [...(out.get(chat) ?? []), w.title])
+              }
+              return out
+            },
+            jev: async (body) => {
+              const keys = Object.keys(body.questions.target.criteria)
+              const short = keys
+                .filter((k) => k !== 'new')
+                .map((k) =>
+                  lastShort.find((chat) =>
+                    body.questions.target.criteria[k].includes(`#${chat.sessionId}`)
+                  )
+                )
+                .filter(Boolean)
+              const choice = answer(short)
+              return choice ? { answers: { target: { choice } } } : null
+            },
+            fallback: async () => ({ ok: false, error: 'replay: no model' }),
+            now: () => c.at
           }
-          return out
-        },
-        jev: async (body) => {
-          const keys = Object.keys(body.questions.target.criteria)
-          const short = keys
-            .filter((k) => k !== 'new')
-            .map((k) =>
-              lastShort.find((chat) =>
-                body.questions.target.criteria[k].includes(`#${chat.sessionId}`)
-              )
-            )
-            .filter(Boolean)
-          const choice = answer(short)
-          return choice ? { answers: { target: { choice } } } : null
-        },
-        fallback: async () => ({ ok: false, error: 'replay: no model' }),
-        now: () => c.at
-      }
-    )
+        )
   } finally {
     // Why inside the snapshot: a later handoff may join two works that were apart at the mark.
     ok = route ? sameWork(route.target, c.gold) : false
@@ -221,14 +240,16 @@ for (const c of cases) {
     db.exec('RELEASE mark')
   }
   const how = route.how === 'none' ? 'fallback' : route.how
-  const kind = STRONG.has(how) ? 'strong' : 'weak'
+  // Why with `--anchor` only the resolver is strong: the line is its share where it answered (T3 brief).
+  const kind = (anchorMode ? how === 'anchor' : STRONG.has(how)) ? 'strong' : 'weak'
   // Why gone apart: the thread's chat now is a weak gold (it may be a later send of the same thread);
   // the REPLAY line counts only the owner's own outcome (confirmed / corrected / corrected-new).
   const owner = c.label !== 'gone-bound'
   const ledger = c.conv ? 'ledger' : 'no-ledger'
+  const none = anchorOf && !anchorOf.ok ? [`none:${anchorOf.reason}`] : []
   for (const bucket of owner
-    ? [how, kind, 'all', `${kind}:${ledger}`]
-    : [`gone:${kind}`, 'gone:all']) {
+    ? [how, kind, 'all', `${kind}:${ledger}`, ...none]
+    : [`gone:${kind}`, 'gone:all', ...none.map((b) => `gone:${b}`)]) {
     tally[bucket] ??= { n: 0, ok: 0 }
     tally[bucket].n += 1
     tally[bucket].ok += ok ? 1 : 0
@@ -242,12 +263,22 @@ for (const c of cases) {
       'gold',
       c.gold.slice(0, 8),
       'pick',
-      String(route.target).slice(0, 8)
+      String(route.target).slice(0, 8),
+      anchorOf
+        ? (anchorOf.ok ? (anchorOf.revive ? 'revive ' : '') : `none:${anchorOf.reason} `) +
+            anchorOf.why
+        : ''
     )
   }
 }
 const share = (b) => (tally[b]?.n ? (tally[b].ok / tally[b].n).toFixed(2) : 'n/a')
 console.log(`REPLAY strong=${share('strong')} weak=${share('weak')} n=${tally.all?.n ?? 0}`)
+if (anchorMode) {
+  // Coverage: the share of the owner's 👾 the resolver answered without a model.
+  const answered = tally.anchor?.n ?? 0
+  const all = tally.all?.n ?? 0
+  console.log(`COVERAGE anchor=${answered}/${all} (${all ? (answered / all).toFixed(2) : 'n/a'})`)
+}
 for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[1].n)) {
   console.log(`class ${name} n=${n} ok=${ok} share=${share(name)}`)
 }

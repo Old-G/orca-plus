@@ -2,6 +2,8 @@
 // RPC, the CLI and the HQ mirror to share.
 /* eslint-disable max-lines -- Why: one entry point over every pulse record module, one line per method; split when it next grows */
 import { routerExplain } from './pulse-router-explain'
+import { anchorHintOf, recordAnchorHint, type HqAnchorHint } from './pulse-router-anchor-hint'
+import type { HqAnchorLookup } from './pulse-router-anchor'
 import type { HqRouteExplainResult } from '../../../shared/hq-route-explain'
 import { basename, join, resolve } from 'node:path'
 import type {
@@ -143,6 +145,12 @@ export class PulseDb {
   readonly chatEvents = pulseChatEvents(() => this.core)
   // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.
   readonly routerExplain = (key: string): HqRouteExplainResult => routerExplain(this.core, key)
+  // Router v4 T3b: the anchor resolver as a hint for each 👾, in the chat event log; the route is unchanged.
+  readonly routerAnchor = {
+    hint: (lookup: HqAnchorLookup, at: number): HqAnchorHint | null =>
+      recordAnchorHint(this.core, lookup, at),
+    of: (channel: string, ts: string): HqAnchorHint | null => anchorHintOf(this.core, channel, ts)
+  }
 
   constructor(path: (string & {}) | ':memory:', clock: Partial<PulseClock> = {}) {
     this.core = new PulseCore(path, clock)
