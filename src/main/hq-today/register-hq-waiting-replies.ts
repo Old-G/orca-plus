@@ -27,6 +27,7 @@ import {
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
 import { hqRouterAnswerFeedback } from './hq-router-feedback'
 import { hqRouterFeedbackDeps, startHqRouterDoneFeedback } from './hq-router-feedback-deps'
 
@@ -104,6 +105,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     recordReply,
     ...hqReplyJudges(store, runtime),
     mechanical: () => hqFeedMechanical(store.getSettings()),
+    agreeReactions: () => hqWaitingAgreeReactions(store.getSettings()),
     // Why three days: a closed question keeps the answer it took while that answer is fresh.
     // Custom build (hq-plus-cards): an open one that already took an answer keeps it too (28.10: the
     // same message reached a second, older question after the owner had handled the first card).
