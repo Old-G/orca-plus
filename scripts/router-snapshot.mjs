@@ -36,7 +36,14 @@ const TABLES = [
   'router_answer_marks'
 ]
 // The journal is most rows; the router reads only handoffs and chat reports from it.
-const JOURNAL_KINDS = ['session.handoff', 'session.plan', 'chat.report']
+// Router v4 T3: opens and closes too — the chat event log is filled from them below.
+const JOURNAL_KINDS = [
+  'session.handoff',
+  'session.plan',
+  'chat.report',
+  'session.open',
+  'session.close'
+]
 
 const NORM_COLUMNS = {
   sessions: ['session_id', 'parent_session_id'],
@@ -105,6 +112,13 @@ export async function routerSnapshot(source = LIVE_DB) {
       )
     }
   }
+  // Router v4 T3: the chat event log, filled from the copied tables (ids already in one spelling) — the
+  // live file may predate it, and its own rows would carry the old spelling.
+  const { CHAT_EVENTS_BACKFILL } = await load(
+    'src/main/orca-plus/pulse/pulse-chat-events-backfill.ts'
+  )
+  db.exec('DELETE FROM main.chat_events')
+  db.exec(CHAT_EVENTS_BACKFILL)
   db.exec('COMMIT')
   db.exec('DETACH DATABASE src')
   db.close()
