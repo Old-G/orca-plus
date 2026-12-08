@@ -2,7 +2,7 @@
 // pick, a topic, the fallback) goes to the anchor's chat by itself when the dispatcher found direct, fresh,
 // undisputed evidence (pulse-router-dispatch.ts); its «why here» is the anchor's chain. Otherwise the route
 // stays as it was — the owner's card.
-import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
+import { hqRouterEligible, type HqRoute, type HqRouterChat } from '../../shared/hq-router'
 import type { HqDispatch } from '../orca-plus/pulse/pulse-router-dispatch'
 
 /** The routes that are only a guess: the dispatcher may replace them. */
@@ -14,17 +14,22 @@ export const HQ_ROUTER_DISPATCH_HOWS: ReadonlySet<HqRoute['how']> = new Set([
   'topics'
 ])
 
-/** The anchor's route in place of a guess, or the guess as it was. The target must be an open chat the
- *  router may offer (a tab, its plan not all DONE) — a chat with no tab waits for «Send». */
+/** The anchor's route in place of a guess, or the guess as it was. The target must be a chat the router
+ *  itself may offer for this text (hqRouterEligible: its plan not all DONE, a done chat only for the task
+ *  the text names) and have a tab open now — `tabs` read at the send, a chat with no tab (or tabs not read)
+ *  waits for «Send». */
 export function hqRouterDispatchRoute(
   routed: HqRoute,
   call: HqDispatch | null,
-  chats: readonly HqRouterChat[]
+  chats: readonly HqRouterChat[],
+  /** The message and its thread, as the router read them. */
+  text: string,
+  tabs: ReadonlySet<string> | null
 ): HqRoute {
-  if (!call?.auto || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how)) {
+  if (!call?.auto || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how) || !tabs?.has(call.target)) {
     return routed
   }
-  const chat = chats.find((entry) => entry.sessionId === call.target)
+  const chat = hqRouterEligible(text, chats).find((entry) => entry.sessionId === call.target)
   if (!chat || chat.finished === true || chat.state === 'closed') {
     return routed
   }

@@ -86,17 +86,28 @@ function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAn
  *  a failure keeps the guess (the card). */
 async function dispatchByAnchor(
   runtime: OrcaRuntimeService,
+  store: Store,
   draft: HqIntakeDraft,
   hint: HqAnchorHint | null,
   routed: HqRoute,
-  chats: () => Promise<HqRouterChat[]>
+  chats: () => Promise<HqRouterChat[]>,
+  thread: readonly string[]
 ): Promise<HqRoute> {
   if (!hint?.ok || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how)) {
     return routed
   }
   try {
     const call = runtime.pulseRouterAnchor().dispatch(hint, { at: draft.at, venue: draft.venue })
-    return call.auto ? hqRouterDispatchRoute(routed, call, await chats()) : routed
+    // Why the tabs again: the owner may have closed the target's tab while the model was thinking.
+    return call.auto
+      ? hqRouterDispatchRoute(
+          routed,
+          call,
+          await chats(),
+          [draft.text, ...thread].join('\n'),
+          hqChatTabIds(store)
+        )
+      : routed
   } catch (error) {
     console.warn('[hq-router] dispatch failed', error)
     return routed
@@ -135,6 +146,8 @@ export function hqRouterIntakeDeps(
     const router = runtime.pulseRouter()
     const hint = opts?.mark === true && !draft.newMark ? noteAnchorHint(runtime, draft) : null
     let chatList: Promise<HqRouterChat[]> | null = null
+    // Why kept: the dispatcher checks the target against the same text the router read.
+    let threadText: string[] = []
     // Why once: the dispatcher reads the same list the route was chosen from.
     const chats = (): Promise<HqRouterChat[]> =>
       (chatList ??= hqRouterChatsWithPlans(
@@ -162,7 +175,8 @@ export function hqRouterIntakeDeps(
             (userId) => names.isBot(userId)
           )
           const messages = (await api.thread?.(channel, threadTs, channel.startsWith('D'))) ?? []
-          return messages.map((message) => message.text)
+          threadText = messages.map((message) => message.text)
+          return threadText
         }),
       waitsOn: (slackUserId) => {
         const person = runtime.pulseListPeople().find((entry) => entry.slackUserId === slackUserId)
@@ -202,7 +216,9 @@ export function hqRouterIntakeDeps(
       now: Date.now
     })
     return routed
-      .then((done) => (hint ? dispatchByAnchor(runtime, draft, hint, done, chats) : done))
+      .then((done) =>
+        hint ? dispatchByAnchor(runtime, store, draft, hint, done, chats, threadText) : done
+      )
       .then((done) =>
         gateAndLogRoute(done, {
           mark: opts?.mark === true,

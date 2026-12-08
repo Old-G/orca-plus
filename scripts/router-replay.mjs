@@ -47,11 +47,14 @@ const dumped = []
 const { routerAnchorResolve } = await load('src/main/orca-plus/pulse/pulse-router-anchor.ts')
 // Router v4 T4: `--dispatch` — where the route is only a guess (WEAK), the dispatcher sends by the anchor
 // when its evidence holds, else the card stays. Scored on the owner's outcome only:
-// `REPLAY auto_precision=<right/sent> auto=<sent>/<owner marks> card=<weak marks left to the card>`.
+// `REPLAY auto_precision=<right/sent> auto=<sent>/<owner-decided marks> card=<weak marks left to the card>`.
 const dispatchMode = args.includes('--dispatch')
 const { routerDispatch } = await load('src/main/orca-plus/pulse/pulse-router-dispatch.ts')
+const { hqRouterDispatchRoute } = await load('src/main/hq-today/hq-router-dispatch.ts')
 const WEAK = new Set(['fallback', 'none', 'model', 'topics', 'topic'])
-const dispatchTally = { sent: 0, right: 0, card: 0, whyNot: {} }
+// Why `owner`: a mark the router itself sent (`auto`) has no owner's decision — its «gold» is the router's
+// own pick, so it is out of both the precision and the denominator.
+const dispatchTally = { sent: 0, right: 0, card: 0, owner: 0, whyNot: {} }
 
 const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg && arg !== dumpPath)
 const everyMark = readFileSync(goldPath, 'utf8')
@@ -244,10 +247,28 @@ for (const c of cases) {
               now: () => c.at
             }
           )
-    if (dispatchMode && WEAK.has(route.how) && c.label !== 'gone-bound') {
+    const ownerDecided = c.gold && c.label !== 'gone-bound' && c.logged?.outcome !== 'auto'
+    dispatchTally.owner += dispatchMode && ownerDecided ? 1 : 0
+    if (dispatchMode && WEAK.has(route.how) && ownerDecided) {
       const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
       const call = routerDispatch(core, resolved, { at: c.msgAt ?? c.at, venue })
-      if (call.auto) {
+      // Why the live gate too: a send stands only if the router could offer the target for this text
+      // (tabs are unknown in a replay: every candidate counts as having one).
+      const candidates = chatsAt(c.at)
+      const text = [textOf(c) || '', ...(c.conv ? threadOf(c.conv, c.at) : [])].join('\n')
+      const gated =
+        call.auto &&
+        hqRouterDispatchRoute(
+          route,
+          call,
+          candidates,
+          text,
+          new Set(candidates.map((chat) => chat.sessionId))
+        ).how === 'anchor'
+      if (call.auto && !gated) {
+        dispatchTally.card += 1
+        dispatchTally.whyNot.unoffered = (dispatchTally.whyNot.unoffered ?? 0) + 1
+      } else if (call.auto) {
         dispatchTally.sent += 1
         dispatchTally.right += sameWork(call.target, c.gold) ? 1 : 0
         if (debug) {
@@ -367,9 +388,9 @@ if (anchorMode) {
   console.log(`COVERAGE anchor=${answered}/${all} (${all ? (answered / all).toFixed(2) : 'n/a'})`)
 }
 if (dispatchMode) {
-  const { sent, right, card, whyNot } = dispatchTally
+  const { sent, right, card, owner, whyNot } = dispatchTally
   const precision = sent ? (right / sent).toFixed(2) : 'n/a'
-  console.log(`REPLAY auto_precision=${precision} auto=${sent}/${tally.all?.n ?? 0} card=${card}`)
+  console.log(`REPLAY auto_precision=${precision} auto=${sent}/${owner} card=${card}`)
   console.log(`DISPATCH right=${right} card_why=${JSON.stringify(whyNot)}`)
 }
 for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[1].n)) {

@@ -24,14 +24,15 @@ function session(
   id: string,
   address: string,
   lastActivity: number,
-  state = 'working'
+  state = 'working',
+  taskRef: string | null = null
 ): void {
   c.db
     .prepare(
-      `INSERT INTO sessions (session_id, address, workspace, state, opened_at, last_activity_at)
-       VALUES (?, ?, 'w', ?, 10, ?)`
+      `INSERT INTO sessions (session_id, address, workspace, state, opened_at, last_activity_at, task_ref)
+       VALUES (?, ?, 'w', ?, 10, ?, ?)`
     )
-    .run(id, address, state, lastActivity)
+    .run(id, address, state, lastActivity, taskRef)
 }
 
 const AT = 100 * 60 * 60_000
@@ -132,6 +133,22 @@ describe('routerDispatch', () => {
     expect(call).toEqual({ auto: false, whyNot: 'contested' })
   })
 
+  it('a task number in the address is not a chat number; chat 2 of that task disputes it', () => {
+    const c = core()
+    session(c, 'chat-1', 'acme/w-dev-12345', AT)
+    session(c, 'chat-2', 'acme/w-dev-12345-2', AT - 60_000)
+    const call = routerDispatch(c, hint([{ kind: 'anchor', chat: 'chat-1' }]), dm)
+    expect(call).toEqual({ auto: false, whyNot: 'contested' })
+  })
+
+  it('a live chat with the same recorded task disputes it', () => {
+    const c = core()
+    session(c, 'chat-1', 'acme/w-ann', AT, 'working', 'DEV-1')
+    session(c, 'other', 'acme/w-bob', AT - 60_000, 'working', 'DEV-1')
+    const call = routerDispatch(c, hint([{ kind: 'anchor', chat: 'chat-1' }]), dm)
+    expect(call).toEqual({ auto: false, whyNot: 'contested' })
+  })
+
   it('a quiet or closed chat of the same work does not dispute it', () => {
     const c = core()
     session(c, 'chat-2', 'chat/lead-acme-restore-21', AT)
@@ -148,6 +165,8 @@ describe('dispatchAddressBase', () => {
     expect(dispatchAddressBase('chat/lead-acme-21')).toBe('chat/lead-acme')
     expect(dispatchAddressBase('chat/lead-acme-')).toBe('chat/lead-acme')
     expect(dispatchAddressBase('acme/w-ann')).toBe('acme/w-ann')
+    expect(dispatchAddressBase('acme/w-dev-12345')).toBe('acme/w-dev-12345')
+    expect(dispatchAddressBase('acme/w-dev-12345-2')).toBe('acme/w-dev-12345')
     expect(dispatchAddressBase(null)).toBeNull()
     expect(dispatchAddressBase('  ')).toBeNull()
   })

@@ -6,6 +6,8 @@
 // Read only.
 import type { HqAnchorResolution, HqAnchorStepKind } from '../../../shared/hq-router-anchor'
 import type { PulseCore } from './pulse-core'
+import type { SqliteRow } from '../../sqlite/sqlite-statement'
+import { optionalText } from './pulse-row-fields'
 
 /** Our message older than this is not what they answer (T4 gold: the misses were 23.6 h and 37.3 h). */
 export const DISPATCH_MAX_AGE_MS = 12 * 60 * 60_000
@@ -30,31 +32,39 @@ export type HqDispatch =
   | { auto: true; target: string; why: string }
   | { auto: false; whyNot: HqDispatchWhyNot }
 
-/** «lead-orca-…-3» and «lead-orca-…» are one work's chats (chat 2, chat 3). */
+/** «lead-orca-…-3» and «lead-orca-…» are one work's chats (chat 2, chat 3). Only a one- or two-digit
+ *  chat suffix is cut: «w-dev-12345» keeps its task number, so «w-dev-12345-2» is its chat 2. */
 export function dispatchAddressBase(address: string | null | undefined): string | null {
-  const base = address?.trim().replace(/-\d*$/, '')
+  const base = address?.trim().replace(/-\d{0,2}$/, '')
   return base ? base : null
 }
 
-/** The live chats of the target's work, other than it, active since `since`. */
+const text = (row: SqliteRow | undefined, column: string): string | null =>
+  (row ? optionalText(row, column)?.trim() : null) || null
+
+/** The live chats of the target's work, other than it, active since `since`: the same address base or the
+ *  same recorded task. */
 function siblingsOf(core: PulseCore, target: string, since: number): string[] {
-  const own = core.db.prepare('SELECT address FROM sessions WHERE session_id = ?').get(target) as
-    | { address?: unknown }
-    | undefined
-  const base = dispatchAddressBase(typeof own?.address === 'string' ? own.address : null)
-  if (!base) {
+  const own = core.db
+    .prepare('SELECT address, task_ref FROM sessions WHERE session_id = ?')
+    .get(target)
+  const base = dispatchAddressBase(text(own, 'address'))
+  const task = text(own, 'task_ref')
+  if (!base && !task) {
     return []
   }
-  return (
-    core.db
-      .prepare(
-        "SELECT session_id, address FROM sessions WHERE session_id <> ? AND closed_at IS NULL AND state <> 'closed' " +
-          'AND last_activity_at >= ? AND address LIKE ?'
-      )
-      .all(target, since, `${base}%`) as { session_id: string; address: string | null }[]
-  )
-    .filter((row) => dispatchAddressBase(row.address) === base)
-    .map((row) => row.session_id)
+  return core.db
+    .prepare(
+      "SELECT session_id, address, task_ref FROM sessions WHERE session_id <> ? AND closed_at IS NULL AND state <> 'closed' " +
+        'AND last_activity_at >= ?'
+    )
+    .all(target, since)
+    .filter(
+      (row) =>
+        (base !== null && dispatchAddressBase(text(row, 'address')) === base) ||
+        (task !== null && text(row, 'task_ref') === task)
+    )
+    .flatMap((row) => text(row, 'session_id') ?? [])
 }
 
 /**
