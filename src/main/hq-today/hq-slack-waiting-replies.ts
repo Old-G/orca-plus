@@ -8,6 +8,7 @@
 import { HQ_GITLAB_AUTHOR_ID } from '../../shared/hq-mr-watch'
 import {
   HQ_WAITING_REPLY_MAX,
+  isHqReactionReply,
   parseSlackThreadRef,
   slackTsAt
 } from '../../shared/hq-waiting-replies'
@@ -188,7 +189,9 @@ function ownerCutOf(
   }
   // Why the first answer read now too: the person, the owner and the person again can all land
   // between two reads, before the waiting took anything.
-  const took = waiting.replyTs ?? firstAnswer
+  // Why (hq-waiting-reactions): a reaction answer carries the question's ts, not a message's; the
+  // owner's follow-up before the reaction is not talk after an answer.
+  const took = (isHqReactionReply(waiting) ? null : waiting.replyTs) ?? firstAnswer
   if (!took || waiting.replyAuthorId === HQ_GITLAB_AUTHOR_ID) {
     return null
   }
@@ -206,7 +209,9 @@ export async function pollHqSlackWaitingReplies(
   deps: HqSlackWaitingDeps,
   handled = new Map<string, string>(),
   /** Custom build (hq-feed-mechanical): per waiting, the owner's first word after its answer. */
-  ownerCut = new Map<string, string>()
+  ownerCut = new Map<string, string>(),
+  /** Custom build (hq-waiting-reactions): per waiting, the ts of the owner's question in Slack. */
+  questions = new Map<string, string>()
 ): Promise<number> {
   const recorded = await deps.read(async (api) => {
     const watches = await watchesFor(deps, api, handled)
@@ -250,11 +255,14 @@ export async function pollHqSlackWaitingReplies(
       watches.flatMap(({ thread }) => (thread ? [`${thread.channel}:${thread.threadTs}`] : []))
     )
     const gathered: Gathered[] = []
+    // Why: a text answer still in its quiet minute decides before a reaction does.
+    const pending = new Set<string>()
     for (const watch of watches) {
       try {
         const found = await gather(deps, api, watch, dmMessages, taken, questionThreads, {
           ownerSaid,
-          ownerCut
+          ownerCut,
+          pending
         })
         if (found) {
           gathered.push(found)
@@ -282,13 +290,18 @@ export async function pollHqSlackWaitingReplies(
         }
       }
     }
-    return count + (await recordReactionAnswers(deps, api))
+    return count + (await recordReactionAnswers(deps, api, pending, questions))
   })
   return recorded ?? 0
 }
 
 /** Custom build (hq-waiting-reactions): open questions with no answer yet, answered «ok» by a reaction. */
-async function recordReactionAnswers(deps: HqSlackWaitingDeps, api: SlackReadApi): Promise<number> {
+async function recordReactionAnswers(
+  deps: HqSlackWaitingDeps,
+  api: SlackReadApi,
+  pending: ReadonlySet<string>,
+  questions: Map<string, string>
+): Promise<number> {
   const agree = deps.agreeReactions?.() ?? []
   const reactions = api.reactions
   if (agree.length === 0 || !reactions) {
@@ -298,7 +311,7 @@ async function recordReactionAnswers(deps: HqSlackWaitingDeps, api: SlackReadApi
   let count = 0
   // Why read again: the text pass above may have just given a waiting its answer.
   for (const waiting of deps.listOpen()) {
-    if (now - waiting.createdAt > HQ_SLACK_REACTION_WATCH_MS) {
+    if (now - waiting.createdAt > HQ_SLACK_REACTION_WATCH_MS || pending.has(waiting.id)) {
       continue
     }
     try {
@@ -306,7 +319,8 @@ async function recordReactionAnswers(deps: HqSlackWaitingDeps, api: SlackReadApi
         { ...deps, agreeReactions: () => agree },
         { ...api, reactions },
         waiting,
-        plainSlackText
+        plainSlackText,
+        questions
       )
       if (reply && deps.recordReply(waiting.id, reply) !== null) {
         count += 1
@@ -406,7 +420,11 @@ async function gather(
   dmMessages: Map<string, SlackReadMessage[]>,
   taken: readonly TakenRange[] = [],
   questionThreads: ReadonlySet<string> = new Set(),
-  ownerTalk: { ownerSaid: Map<string, string[]>; ownerCut: Map<string, string> } = {
+  ownerTalk: {
+    ownerSaid: Map<string, string[]>
+    ownerCut: Map<string, string>
+    pending?: Set<string>
+  } = {
     ownerSaid: new Map(),
     ownerCut: new Map()
   }
@@ -473,6 +491,9 @@ async function gather(
     .filter((message) => cut === null || !newer(message.ts, cut))
     .sort((a, b) => Number(a.ts) - Number(b.ts))
   const last = messages.at(-1)
+  if (last && !waiting.replyTs) {
+    ownerTalk.pending?.add(waiting.id)
+  }
   if (!last || Number(last.ts) * 1000 > deps.now() - HQ_SLACK_REPLY_QUIET_MS) {
     return null
   }
@@ -675,10 +696,11 @@ async function record(
 export function startHqSlackWaitingReplies(deps: HqSlackWaitingDeps): () => void {
   const handled = new Map<string, string>()
   const ownerCut = new Map<string, string>()
+  const questions = new Map<string, string>()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('Slack waiting replies')) {
-        await pollHqSlackWaitingReplies(deps, handled, ownerCut)
+        await pollHqSlackWaitingReplies(deps, handled, ownerCut, questions)
       }
     },
     (error) => console.warn('[hq-slack-waiting] poll failed:', error),

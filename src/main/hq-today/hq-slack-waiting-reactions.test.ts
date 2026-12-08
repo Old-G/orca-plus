@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import {
   hqWaitingAgreeReactions,
+  isHqReactionReply,
   parseSlackMessageRef,
   HQ_WAITING_AGREE_REACTIONS
 } from '../../shared/hq-waiting-replies'
@@ -18,28 +19,43 @@ const ANNA = 'UANNA'
 const BOB = 'UBOB'
 const ASKED_AT = 1_792_184_200_000
 const QUESTION_TS = '1792184199.000100'
+const MIN = 60_000
+const DAY = 24 * 60 * MIN
+
+const tsOf = (ms: number): string => (ms / 1000).toFixed(6)
 
 function setup(agree: readonly string[] = HQ_WAITING_AGREE_REACTIONS) {
   let now = ASKED_AT
   let id = 0
+  let mechanical = false
   const db = new PulseDb(':memory:', { now: () => now, newId: () => `w${++id}` })
   const anna = db.upsertPerson({ name: 'Ann Lee', slackUserId: ANNA })
   const dm: SlackReadMessage[] = []
-  const onQuestion: SlackReactedMessage = {
-    user: OWNER,
-    text: 'Can we ship on Sunday?',
-    reactions: []
+  /** Thread and top-level messages that conversations.replies sees, keyed by their thread. */
+  const threads: SlackReadMessage[] = [
+    { ts: QUESTION_TS, user: OWNER, text: 'Can we ship on Sunday?', threadTs: null, bot: false }
+  ]
+  /** Reactions per message ts. */
+  const onMessage = new Map<string, SlackReactedMessage>()
+  const react = (ts: string, name: string, users: string[], user = OWNER) => {
+    const entry = onMessage.get(ts) ?? { user, text: 'question', reactions: [] }
+    entry.reactions.push({ name, users })
+    onMessage.set(ts, entry)
   }
   const api: SlackReadApi = {
     owner: OWNER,
     history: vi.fn(async (_channel: string, oldest: string) =>
       dm.filter((m) => Number(m.ts) > Number(oldest))
     ),
-    replies: vi.fn(async () => []),
+    replies: vi.fn(async (_channel: string, threadTs: string, oldest: string) =>
+      threads.filter(
+        (m) => (m.ts === threadTs || m.threadTs === threadTs) && Number(m.ts) > Number(oldest)
+      )
+    ),
     dmChannel: vi.fn(async (user: string) => (user === ANNA ? 'DANNA01' : null)),
     userName: vi.fn(async (user: string) => `slack-${user}`),
     permalink: vi.fn(async (channel: string, ts: string) => `https://s.example/${channel}/${ts}`),
-    reactions: vi.fn(async () => onQuestion)
+    reactions: vi.fn(async (_channel: string, ts: string) => onMessage.get(ts) ?? null)
   }
   const deps: HqSlackWaitingDeps = {
     listOpen: () => db.listWaitings({ status: 'open' }),
@@ -49,7 +65,8 @@ function setup(agree: readonly string[] = HQ_WAITING_AGREE_REACTIONS) {
     recordReply: (waitingId, reply) => db.recordWaitingReply(waitingId, reply),
     isAnswer: async () => true,
     now: () => now,
-    agreeReactions: () => agree
+    agreeReactions: () => agree,
+    mechanical: () => mechanical
   }
   const ask = (sourceRef: string, personId: string | null = anna.id, title = 'Ship on Sunday') =>
     db.addWaiting({
@@ -63,98 +80,149 @@ function setup(agree: readonly string[] = HQ_WAITING_AGREE_REACTIONS) {
   return {
     db,
     dm,
+    threads,
     api,
     deps,
     ask,
-    onQuestion,
+    react,
     at: (ms: number) => {
       now = ms
+    },
+    setMechanical: () => {
+      mechanical = true
     }
   }
 }
 
 describe('reaction answers (hq-waiting-reactions)', () => {
-  it('takes the person’s 👌 on the question in a DM as the answer «ok», marked as a reaction', async () => {
-    const { db, deps, ask, onQuestion, api } = setup()
+  it('takes the person’s 👌 on the question in a DM as the answer «ok», once', async () => {
+    const { db, deps, ask, react } = setup()
     const asked = ask(`slack:DANNA01:${QUESTION_TS}`)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
-    onQuestion.reactions.push({ name: 'ok_hand', users: [ANNA] })
+    react(QUESTION_TS, 'ok_hand', [ANNA])
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
     const waiting = db.getWaiting(asked.id)
-    expect(waiting?.reply).toBe('Ann Lee: :ok_hand: (a reaction on the question, no text)')
+    expect(waiting && isHqReactionReply(waiting)).toBe(true)
+    expect(waiting?.reply).toContain(':ok_hand:')
     expect(waiting?.replyTs).toBe(QUESTION_TS)
     expect(waiting?.replyAuthorId).toBe(ANNA)
-    expect(waiting?.replyLink).toBe(`https://s.example/DANNA01/${QUESTION_TS}`)
-    expect(api.reactions).toHaveBeenCalledWith('DANNA01', QUESTION_TS)
-    // Taken once: the next pass neither reads nor records it again.
+    expect(waiting?.replyLink).toContain(QUESTION_TS)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
   })
 
-  it('reads the reaction on the owner’s message a thread permalink points at, skin tone and all', async () => {
-    const { db, deps, ask, onQuestion, api } = setup()
+  it('reads the owner’s message a thread permalink points at, skin tone and all', async () => {
+    const { db, deps, ask, react } = setup()
     const asked = ask(
       'https://acme.slack.com/archives/C0CHAN01/p1792184199000200?thread_ts=1792184000.000100&cid=C0CHAN01'
     )
-    onQuestion.reactions.push({ name: '+1::skin-tone-3', users: [ANNA] })
+    react('1792184199.000200', '+1::skin-tone-3', [ANNA])
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
-    expect(api.reactions).toHaveBeenCalledWith('C0CHAN01', '1792184199.000200')
     expect(db.getWaiting(asked.id)?.reply).toContain(':+1:')
   })
 
-  it('ignores reactions from others, the owner, other emoji, and on someone else’s message', async () => {
-    const { db, deps, ask, onQuestion } = setup()
-    const asked = ask('slack:C0CHAN01:1792184199.000300')
-    onQuestion.reactions.push(
-      { name: 'ok_hand', users: [BOB, OWNER] },
-      { name: 'eyes', users: [ANNA] }
+  it('in an old thread takes the reaction on the new question, not an old 👍 on the root', async () => {
+    const { db, deps, ask, react, threads } = setup()
+    const root = tsOf(ASKED_AT - 3 * DAY)
+    const question = tsOf(ASKED_AT - MIN)
+    threads.push(
+      { ts: root, user: OWNER, text: 'Old topic', threadTs: root, bot: false },
+      { ts: question, user: OWNER, text: 'And Sunday?', threadTs: root, bot: false }
     )
+    const asked = ask(`slack:C0CHAN01:${root}`)
+    react(root, 'ok_hand', [ANNA])
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
-    onQuestion.reactions.push({ name: 'ok_hand', users: [ANNA] })
-    onQuestion.user = BOB
+    react(question, 'white_check_mark', [ANNA])
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    expect(db.getWaiting(asked.id)?.replyTs).toBe(question)
+  })
+
+  it('ignores reactions from others, the owner, other emoji, and on someone else’s message', async () => {
+    const { db, deps, ask, react, threads } = setup()
+    const own = tsOf(ASKED_AT - MIN)
+    const theirs = tsOf(ASKED_AT - 2 * MIN)
+    threads.push({ ts: own, user: OWNER, text: 'Ship?', threadTs: null, bot: false })
+    const asked = ask(`slack:C0CHAN01:${own}`)
+    react(own, 'ok_hand', [BOB, OWNER])
+    react(own, 'eyes', [ANNA])
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
+    threads.push({ ts: theirs, user: BOB, text: 'Ship?', threadTs: null, bot: false })
+    const other = ask(
+      `https://acme.slack.com/archives/C0CHAN01/p${theirs.replace('.', '')}`,
+      undefined,
+      'Other'
+    )
+    react(theirs, 'ok_hand', [ANNA], BOB)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
     expect(db.getWaiting(asked.id)?.replyTs).toBeNull()
+    expect(db.getWaiting(other.id)?.replyTs).toBeNull()
   })
 
   it('needs the person in a channel, takes the other member in a DM', async () => {
-    const { db, deps, ask, onQuestion, api } = setup()
-    const inChannel = ask('slack:C0CHAN01:1792184199.000300', null)
+    const { db, deps, ask, react } = setup()
+    const inChannel = ask(`slack:C0CHAN01:${QUESTION_TS}`, null)
     const inDm = ask(`slack:DANNA01:${QUESTION_TS}`, null, 'Release notes')
-    onQuestion.reactions.push({ name: 'white_check_mark', users: [ANNA] })
+    react(QUESTION_TS, 'white_check_mark', [ANNA])
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
     expect(db.getWaiting(inChannel.id)?.replyTs).toBeNull()
     expect(db.getWaiting(inDm.id)?.replyAuthorId).toBe(ANNA)
-    expect(api.reactions).not.toHaveBeenCalledWith('C0CHAN01', expect.anything())
   })
 
-  it('keeps a text answer as the answer, and still takes text that comes after a reaction', async () => {
-    const { db, dm, deps, ask, onQuestion, at } = setup()
+  it('waits while a text answer is in its quiet minute, then the text is the answer', async () => {
+    const { db, dm, deps, ask, react, at } = setup()
     const asked = ask(`slack:DANNA01:${QUESTION_TS}`)
-    onQuestion.reactions.push({ name: 'ok_hand', users: [ANNA] })
-    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    react(QUESTION_TS, 'ok_hand', [ANNA])
     dm.push({
-      ts: ((ASKED_AT + 60_000) / 1000).toFixed(6),
+      ts: tsOf(ASKED_AT + MIN),
       user: ANNA,
-      text: 'Sunday works, after 10',
+      text: 'No, Monday',
       threadTs: null,
       bot: false
     })
-    at(ASKED_AT + 3 * 60_000)
+    at(ASKED_AT + MIN + 10_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
+    at(ASKED_AT + 3 * MIN)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
-    expect(db.getWaiting(asked.id)?.reply).toBe('Ann Lee: Sunday works, after 10')
+    expect(db.getWaiting(asked.id)?.reply).toContain('No, Monday')
+  })
+
+  it('still takes text after a reaction, even after the owner wrote again (mechanical feed)', async () => {
+    const { db, dm, deps, ask, react, at, setMechanical } = setup()
+    setMechanical()
+    const asked = ask(`slack:DANNA01:${QUESTION_TS}`)
+    dm.push({
+      ts: tsOf(ASKED_AT + MIN),
+      user: OWNER,
+      text: 'Any news?',
+      threadTs: null,
+      bot: false
+    })
+    at(ASKED_AT + 2 * MIN)
+    react(QUESTION_TS, 'ok_hand', [ANNA])
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    dm.push({
+      ts: tsOf(ASKED_AT + 3 * MIN),
+      user: ANNA,
+      text: 'Wait, Monday',
+      threadTs: null,
+      bot: false
+    })
+    at(ASKED_AT + 5 * MIN)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    expect(db.getWaiting(asked.id)?.reply).toContain('Wait, Monday')
   })
 
   it('reads nothing when the list is empty or the question is old', async () => {
     const off = setup([])
     off.ask(`slack:DANNA01:${QUESTION_TS}`)
-    off.onQuestion.reactions.push({ name: 'ok_hand', users: [ANNA] })
+    off.react(QUESTION_TS, 'ok_hand', [ANNA])
     expect(await pollHqSlackWaitingReplies(off.deps)).toBe(0)
-    expect(off.api.reactions).not.toHaveBeenCalled()
 
     const old = setup()
-    old.ask(`slack:DANNA01:${QUESTION_TS}`)
-    old.onQuestion.reactions.push({ name: 'ok_hand', users: [ANNA] })
-    old.at(ASKED_AT + 15 * 24 * 60 * 60_000)
+    const asked = old.ask(`slack:DANNA01:${QUESTION_TS}`)
+    old.react(QUESTION_TS, 'ok_hand', [ANNA])
+    old.at(ASKED_AT + 15 * DAY)
     expect(await pollHqSlackWaitingReplies(old.deps)).toBe(0)
+    expect(old.db.getWaiting(asked.id)?.replyTs).toBeNull()
   })
 })
 

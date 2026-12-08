@@ -40,6 +40,13 @@ export const HQ_WAITING_AGREE_REACTIONS = [
   'ok'
 ] as const
 
+/** The tail of an answer that is a reaction, not text — what tells the two apart afterwards. */
+export const HQ_REACTION_REPLY_MARK = '(a reaction on the question, no text)'
+
+export function isHqReactionReply(waiting: { reply?: string | null }): boolean {
+  return Boolean(waiting.reply?.endsWith(HQ_REACTION_REPLY_MARK))
+}
+
 /** The agree emoji names from settings (comma or space separated, colons allowed), or the default. */
 export function hqWaitingAgreeReactions(settings: { hqWaitingAgreeReactions?: string }): string[] {
   const raw = settings.hqWaitingAgreeReactions
