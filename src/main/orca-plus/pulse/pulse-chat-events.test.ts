@@ -183,10 +183,11 @@ describe('chat events: live writers', () => {
   })
 
   it('a plan-only Lead handover (same thread) leaves one lead_handover, live and from the backfill (Codex 08.12)', () => {
-    const plan = (c: PulseCore, from: string, to: string, at: number) =>
+    const plan = (c: PulseCore, from: string, to: string, at: number, address?: string) =>
       recordJournal(c, [
         {
           ...journalRow({ kind: 'session.plan', sessionId: from, refId: to, at }),
+          address: address ?? null,
           dedupeKey: `session.plan:lead-handover:${from}:${to}`
         }
       ])
@@ -206,11 +207,19 @@ describe('chat events: live writers', () => {
       at: 59,
       whole: true
     })
-    plan(moved, 'L3', 'L4', 60)
+    plan(moved, 'L3', 'L4', 60, 'acme/lead-1')
     expect(kinds(moved).lead_handover).toBe(1)
-    // An upgraded database: the backfill finds it in the journal.
+    // B took over another Lead's team before: no record of this handover, so it is logged.
+    plan(moved, 'L5', 'L4', 61)
+    expect(kinds(moved).lead_handover).toBe(2)
+    // A database whose log predates the step: the next open fills it, once.
     const old = core()
     plan(old, 'L5', 'L6', 70)
+    old.db.exec("DELETE FROM chat_events WHERE kind = 'lead_handover'")
+    ensureChatEvents(old.db)
+    ensureChatEvents(old.db)
+    expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])
+    // and the backfill of a fresh log finds it too
     old.db.exec('DELETE FROM chat_events')
     old.db.exec(CHAT_EVENTS_BACKFILL)
     expect(chatEventsOf(old, 'L6').map((e) => e.kind)).toEqual(['lead_handover'])

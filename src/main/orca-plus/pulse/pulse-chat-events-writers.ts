@@ -26,7 +26,7 @@ export function journalChatEvent(core: PulseCore, entry: HqJournalEntry): void {
     entry.refId &&
     entry.dedupeKey?.startsWith(`${HQ_JOURNAL_KIND.sessionPlan}:lead-handover:`)
   ) {
-    planLeadHandoverEvent(core, entry.sessionId, entry.refId, entry.at)
+    planLeadHandoverEvent(core, entry.sessionId, entry.address, entry.refId, entry.at)
   } else if (entry.kind === HQ_JOURNAL_KIND.sessionClose) {
     appendChatEvent(core, {
       kind: 'close',
@@ -40,10 +40,17 @@ export function journalChatEvent(core: PulseCore, entry: HqJournalEntry): void {
 
 /** Codex 08.12: a plan's Lead handover on the Lead's own thread moves no chats (no reassign), so only its
  *  journal row tells it. A reassign that already logged a handover to this chat makes it no new event. */
-function planLeadHandoverEvent(core: PulseCore, from: string, to: string, at: number): void {
+function planLeadHandoverEvent(
+  core: PulseCore,
+  from: string,
+  fromAddress: string | null,
+  to: string,
+  at: number
+): void {
+  // Why both Leads (Codex r1): B took over C's team earlier — that is no record of A handing over to B.
   const logged = core.db
-    .prepare('SELECT 1 FROM lead_handovers WHERE to_session_id = ? LIMIT 1')
-    .get(to)
+    .prepare('SELECT 1 FROM lead_handovers WHERE to_session_id = ? AND from_lead IN (?, ?) LIMIT 1')
+    .get(to, from, fromAddress ?? from)
   if (logged) {
     return
   }

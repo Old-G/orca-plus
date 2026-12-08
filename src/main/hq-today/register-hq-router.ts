@@ -167,7 +167,13 @@ export function hqRouterIntakeDeps(
         store.getSettings().hqPath
       ))
     const freshChats = (): Promise<HqRouterChat[]> =>
-      hqRouterChatsWithPlans(runtime, Date.now(), hqChatTabIds(store), store.getSettings().hqPath)
+      hqRouterChatsWithPlans(
+        runtime,
+        Date.now(),
+        hqChatTabIds(store),
+        store.getSettings().hqPath,
+        true
+      )
     const routed = routeHqIntake(draft, {
       chats,
       binding: (lookup) => router.binding(lookup),

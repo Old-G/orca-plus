@@ -44,8 +44,8 @@ export function markedMessageOf(
   return {
     author: str(detail.author),
     authorId: str(detail.authorId),
-    // Why: a card's text (`textIsCard`) is our summary, not the person's words.
-    text: detail.textIsCard === true ? null : str(detail.text),
+    // Why: a card's text (`textIsCard`, true live, 1 from the backfill) is our summary, not the person's words.
+    text: detail.textIsCard ? null : str(detail.text),
     threadTs: thread && thread !== ts ? thread : null,
     msgAt: typeof detail.msgAt === 'number' ? detail.msgAt : null
   }
