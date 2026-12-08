@@ -326,6 +326,41 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(openCards()[0]).toContain('autonomy 0')
   })
 
+  // Codex r2 08.12: the flip is read from the day's last card, open or not.
+  it('a refusal comes back after the owner dismissed the level-0 card that settled the first one', async () => {
+    const good = files['/hq/autonomy.yaml']
+    const bad = 'default: 1\nprojects:\n  kite: 0\nbogus: 1\n'
+    const openCards = () =>
+      db.listJournal({ project: 'kite', needs: 'owner:decide', status: 'open' })
+    files['/hq/autonomy.yaml'] = bad
+    clock = at(21, 40)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    files['/hq/autonomy.yaml'] = good
+    clock = at(21, 50)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    db.recordJournal(openCards().map((row) => journalEntryAsInput(row, { status: 'done' })))
+    files['/hq/autonomy.yaml'] = bad
+    clock = at(22, 0)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(openCards().map((row) => row.title)).toEqual([
+      expect.stringContaining('autonomy.yaml refused')
+    ])
+  })
+
+  // Codex r2 08.12: a repaired file that lets the project be fixed settles the refusal too.
+  it('a repaired autonomy.yaml at level 1 settles the day’s refusal card', async () => {
+    files['/hq/autonomy.yaml'] = 'default: 1\nprojects:\n  kite: 0\nbogus: 1\n'
+    clock = at(21, 40)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    files['/hq/autonomy.yaml'] = 'default: 1\nprojects:\n  kite: 1\n'
+    clock = at(21, 50)
+    await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    const open = db
+      .listJournal({ project: 'kite', needs: 'owner:decide', status: 'open' })
+      .map((row) => row.title)
+    expect(open.filter((title) => title.includes('autonomy.yaml refused'))).toEqual([])
+  })
+
   it('«Fix now» opens a chat for minor findings alone, with the rules for merging alongside others', async () => {
     clock = at(10, 0)
     const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })

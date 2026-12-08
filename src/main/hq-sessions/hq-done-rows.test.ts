@@ -77,6 +77,14 @@ describe('hqReadDoneRowChats (B1)', () => {
     }
   })
 
+  it('strict: a locked plan that cannot be read fails the read, not «not finished» (Codex r2 08.12)', async () => {
+    root = await mkdtemp(join(tmpdir(), 'hq-done-rows-'))
+    await mkdir(join(root, 'runs'))
+    const locks = [{ plan: '2026-11-29-gone', row: 'T1', sessionId: 'a' }]
+    await expect(hqReadDoneRowChats(root, locks, (id) => id)).resolves.toEqual(new Set())
+    await expect(hqReadDoneRowChats(root, locks, (id) => id, true)).rejects.toThrow()
+  })
+
   it('reads the plans from <hq>/runs and never a path outside it', async () => {
     root = await mkdtemp(join(tmpdir(), 'hq-done-rows-'))
     await mkdir(join(root, 'runs'))
