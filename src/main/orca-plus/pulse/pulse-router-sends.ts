@@ -3,6 +3,7 @@
 // lives in its bell item, which stops changing once the owner handles it; the router read that frozen card
 // every half minute and sent one message to the same chat 34 times (01.12). This table is what the router
 // trusts instead: a chat that got a message never gets it again, and a message goes to at most a few chats.
+import { AI_MARKS_TABLE, aiMarksApi } from './pulse-ai-marks'
 import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
 
@@ -17,7 +18,7 @@ CREATE TABLE IF NOT EXISTS router_sends (
   PRIMARY KEY (key, chat)
 );
 CREATE INDEX IF NOT EXISTS router_sends_by_chat ON router_sends(chat, at);
-`
+`.concat(AI_MARKS_TABLE) // Owner 09.12: which chat has which Slack message (🤖, ✅).
 
 /** One send of a message to a chat, and the chat's «не моё» when it answered so. */
 export type RouterSend = {
@@ -167,6 +168,7 @@ export function routerEndedElsewhere(core: PulseCore, key: string, chat: string)
 
 export function routerSendsApi(core: () => PulseCore) {
   return {
+    ...aiMarksApi(core),
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
     recordSend: (key: string, chat: string, at: number): void =>
       recordRouterSend(core(), key, chat, at),
