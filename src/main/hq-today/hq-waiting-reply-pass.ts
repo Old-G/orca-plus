@@ -39,6 +39,12 @@ export function hqWaitingRouterSent(
       parseSlackMessageRef(waiting.replyLink)?.channel ??
       parseSlackThreadRef(waiting.sourceRef)?.channel ??
       null
+    // Why every part (Codex 09.12): an answer of several messages the router sent only some of goes
+    // whole to the chat that asked — a repeat there costs less than a lost message.
+    const others = (waiting.replyParts ?? []).filter((ts) => ts !== waiting.replyTs)
+    if (others.some((ts) => sentMessage(channel, ts) === null)) {
+      return null
+    }
     return sentMessage(channel, waiting.replyTs)
   }
 }

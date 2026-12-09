@@ -349,12 +349,14 @@ export async function pollHqSlackIntake(
     ...read.mentioned.filter((draft) => !answersWaiting(draft, answers))
   ].sort((a, b) => a.at - b.at)
   // Why (owner 09.12, Codex): a thread the router sent by itself stays up until his OK, also when its
-  // message is then read as a person's answer — that answer is not passed again (it is with the chat).
+  // message is then read as a person's answer — that answer is not passed again (it is with the chat);
+  // so does one its chat gave back with «не моё», for his pick.
   const draftKeys = new Set(drafts.map((draft) => hqIntakeKey(draft)))
   for (const draft of read.marked.drafts) {
     const key = hqIntakeKey(draft)
     const intake = draftKeys.has(key) ? null : readHqIntake(raised.get(key) ?? null)
-    if (intake?.sent && intake.route?.auto === true && !handled.has(key) && !cards.has(key)) {
+    const routerHad = !!intake?.sent || (intake?.notMine?.length ?? 0) > 0
+    if (routerHad && intake?.route?.auto === true && !handled.has(key) && !cards.has(key)) {
       cards.set(key, intake)
     }
   }
