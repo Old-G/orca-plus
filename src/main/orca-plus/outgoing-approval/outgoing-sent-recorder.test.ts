@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runProcess } from '@orca/process-host'
 import { AgentHookServer } from '../../agent-hooks/server/agent-hook-server'
+import type { PulseCore } from '../pulse/pulse-core'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { createOutgoingGateRequestHandler, type OutgoingSentReport } from './outgoing-gate-http'
@@ -67,6 +68,38 @@ describe('recordOutgoingSent', () => {
       ).toBe(false)
     }
     expect(db.listLedgerConversations()).toEqual([])
+  })
+})
+
+describe('recordOutgoingSent: a reply in a thread took its root (🤖, owner 09.12)', () => {
+  it('hands the thread’s root and the sending chat to aiTakeReply', async () => {
+    const db = openDb()
+    const taken: unknown[] = []
+    const report = { hook: payload('slack-thread-reply'), agentSessionId: 'orca-session-ann' }
+    await recordOutgoingSent(
+      { ...deps(db), aiTakeReply: (root, chat) => void taken.push({ root, chat }) },
+      report
+    )
+    expect(taken).toEqual([
+      { root: { channel: 'C0ACME0001', ts: '1792591322.829169' }, chat: 'orca-session-ann' }
+    ])
+  })
+
+  it('not a top-level message, a send with no chat, nor a thread one of our chats began', async () => {
+    const db = openDb()
+    const taken: unknown[] = []
+    const take = { ...deps(db), aiTakeReply: (root: unknown) => void taken.push(root) }
+    await recordOutgoingSent(take, { hook: payload('slack-top-level'), agentSessionId: 's1' })
+    await recordOutgoingSent(take, { hook: payload('slack-thread-reply'), agentSessionId: null })
+    // Why the cast: the chat event log is pulse-internal; a chat's own root is one `send` row.
+    ;(db as unknown as { core: PulseCore }).core.db
+      .prepare(
+        `INSERT INTO chat_events (at, kind, session_id, channel, ts, source, dedupe)
+         VALUES (1, 'send', 's0', 'C0ACME0001', '1792591322.829169', 'test', 'own-root')`
+      )
+      .run()
+    await recordOutgoingSent(take, { hook: payload('slack-thread-reply'), agentSessionId: 's1' })
+    expect(taken).toEqual([])
   })
 })
 

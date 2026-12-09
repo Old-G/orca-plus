@@ -29,6 +29,7 @@ import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-
 import { hqWakeChat } from '../hq-today/register-hq-reply-forward'
 import { readHqAutonomyConfig } from './hq-autonomy-file'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
 
 const EVERY_MS = 5 * 60_000
 const SENDER = 'hq-routing'
@@ -143,7 +144,7 @@ export function registerHqRouting(
           coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
             (await getHqSessions()?.coldHandoff(request)) ?? null,
           markDelivered: (id, ts, skipped, to) =>
-            void runtime.pulseMarkWaitingReplyDelivered(id, ts, skipped, to),
+            void hqMarkAnswerDelivered(runtime, id, ts, skipped, to),
           // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
           routerSent: hqWaitingRouterSent((channel, ts) =>
             runtime.pulseRouter().sentMessage(channel, ts)
@@ -159,7 +160,7 @@ export function registerHqRouting(
     wake: hqWakeChat(runtime, SENDER),
     // Custom build (hq-reply-owner-talk, owner 09.11): a thanks is handled as the card's Skip would.
     skip: (waitingId, replyTs, delivered) =>
-      void runtime.pulseMarkWaitingReplyDelivered(waitingId, replyTs, !delivered),
+      void hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered),
     address: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? null,
     asked: (personId) => {
       const person = runtime.pulseListPeople().find((entry) => entry.id === personId)

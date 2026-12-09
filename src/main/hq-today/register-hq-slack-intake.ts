@@ -56,7 +56,8 @@ import {
 } from './hq-intake-close-route'
 import { hqSweepDraftOf, startHqRouterSweep } from './hq-router-sweep'
 import { hqRouterTakenOf } from './hq-router-card-state-deps'
-import { hqRouterSeriesMs } from './hq-router-taken'
+import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
+import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
 import { hqIntakeAlreadyWith } from './hq-router-taken'
@@ -240,9 +241,23 @@ export function registerHqSlackIntake(
     },
     sightings,
     // Router v3 T2: a 👾 on a message a chat already has raises «Already in work».
-    inWork: hqRouterTakenOf(runtime, routerDeps.sendFirst, intakeAnswers, () =>
-      hqRouterSeriesMs(store.getSettings())
+    inWork: hqRouterTakenOf(
+      runtime,
+      routerDeps.sendFirst,
+      intakeAnswers,
+      () => hqRouterSeriesMs(store.getSettings()),
+      // Owner 09.12: not sent again — the bell names the chat that has it and whether it finished.
+      (draft, taken, done) =>
+        void runtime.pulseRecordJournal([
+          hqAiAlreadyLine(draft, { chat: taken.chat, title: taken.title, done })
+        ])
     ),
+    // Why (Codex r2): only with the «Already in work» check on (the router on) — off, answers pass as before.
+    ...(routerDeps.sendFirst
+      ? {
+          aiHas: (draft: HqIntakeDraft) => !!runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts)
+        }
+      : {}),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: (message) => {
       const key = message.slice(0, 120)
@@ -431,6 +446,8 @@ export function registerHqSlackIntake(
           logChoice: (logKey, target, at) => router.logChoice(logKey, target, at),
           now: Date.now()
         })
+        // Owner 09.12: the owner's Send / New chat — the chat took the card's messages (🤖, ✅ on DONE).
+        hqAiMarks()?.take(hqIntakeMessages(intake), chat, 'owner')
       }
       // Router v2 T5: a card the router had sent by itself — «OK» or «Wrong chat» (a new chat comes with
       // no session id); the chat that had it ignores it, and the owner's chat is the outcome.
