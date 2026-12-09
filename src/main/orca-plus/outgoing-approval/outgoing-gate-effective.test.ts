@@ -1,9 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { outgoingGateEffective } from './outgoing-gate-effective'
+import { outgoingGateEffective, outgoingGatePlaces } from './outgoing-gate-effective'
 
+const placesOf = (launch: Parameters<typeof outgoingGatePlaces>[0]) =>
+  outgoingGatePlaces(launch, () => [])
 const dirs: string[] = []
 afterEach(() => {
   for (const dir of dirs.splice(0)) {
@@ -17,16 +19,20 @@ function file(name: string, content: unknown): string {
   writeFileSync(path, typeof content === 'string' ? content : JSON.stringify(content))
   return path
 }
-const gated = {
+// Why its own folder: the gate matcher knows the script by its agent-hooks path; kept for the whole file.
+const script = join(
+  mkdtempSync(join(tmpdir(), 'orca-gate-script-')),
+  'agent-hooks',
+  'outgoing-gate.sh'
+)
+mkdirSync(dirname(script), { recursive: true })
+writeFileSync(script, '#!/bin/sh\n')
+const gatedWith = (matcher: string, path = script) => ({
   hooks: {
-    PreToolUse: [
-      {
-        matcher: '*',
-        hooks: [{ type: 'command', command: '/bin/sh "/x/agent-hooks/outgoing-gate.sh"' }]
-      }
-    ]
+    PreToolUse: [{ matcher, hooks: [{ type: 'command', command: `/bin/sh "${path}"` }] }]
   }
-}
+})
+const gated = gatedWith('*')
 
 describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
   it('confirms the gate when every account has it and nothing turns hooks off', () => {
@@ -67,5 +73,99 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
     expect(outgoingGateEffective({ accounts, extra: [file('settings.json', '{ not json')] })).toBe(
       false
     )
+  })
+
+  it('keeps Auto when the gate entry skips Bash or its script is gone (Codex 09.12)', () => {
+    expect(
+      outgoingGateEffective({
+        accounts: [file('settings.json', gatedWith('Edit|Write'))],
+        extra: []
+      })
+    ).toBe(false)
+    expect(
+      outgoingGateEffective({
+        accounts: [file('settings.json', gatedWith('Bash|mcp__.*'))],
+        extra: []
+      })
+    ).toBe(true)
+    expect(
+      outgoingGateEffective({
+        accounts: [
+          file('settings.json', gatedWith('*', join(tmpdir(), 'gone', 'outgoing-gate.sh')))
+        ],
+        extra: []
+      })
+    ).toBe(false)
+  })
+
+  it('keeps Auto under a managed-only hook policy unless the managed settings run the gate', () => {
+    const accounts = [file('settings.json', gated)]
+    expect(
+      outgoingGateEffective({
+        accounts,
+        extra: [],
+        managed: file('managed-settings.json', { allowManagedHooksOnly: true })
+      })
+    ).toBe(false)
+    expect(
+      outgoingGateEffective({
+        accounts,
+        extra: [],
+        managed: file('managed-settings.json', { ...gated, allowManagedHooksOnly: true })
+      })
+    ).toBe(true)
+    expect(
+      outgoingGateEffective({
+        accounts,
+        extra: [],
+        managed: join(tmpdir(), 'none', 'managed-settings.json')
+      })
+    ).toBe(true)
+  })
+
+  it('keeps Auto when inline --settings turn hooks off or anything is unconfirmed', () => {
+    const accounts = [file('settings.json', gated)]
+    expect(
+      outgoingGateEffective({ accounts, extra: [], inline: [{ disableAllHooks: true }] })
+    ).toBe(false)
+    expect(
+      outgoingGateEffective({ accounts, extra: [], unconfirmed: 'the chat folder is unknown' })
+    ).toBe(false)
+  })
+})
+
+describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
+  // Why under tmpdir: an absolute, platform-native root (a drive letter on Windows).
+  const root = join(tmpdir(), 'orca-gate-places')
+  const project = join(root, 'acme')
+
+  it('reads the project, a --settings file, extra account folders and the platform’s managed file', () => {
+    const places = placesOf({
+      projectDir: project,
+      accountDirs: [join(root, '.claude-work'), null],
+      configuredArgs: ['--settings', join('conf', 'claude.json')]
+    })
+    expect(places.unconfirmed).toBeNull()
+    expect(places.accounts).toContain(join(root, '.claude-work', 'settings.json'))
+    expect(places.extra).toEqual([
+      join(project, '.claude', 'settings.json'),
+      join(project, '.claude', 'settings.local.json'),
+      join(project, 'conf', 'claude.json')
+    ])
+    expect(places.managed).toMatch(/managed-settings\.json$/)
+  })
+
+  it('takes inline --settings JSON and leaves the rest unconfirmed', () => {
+    expect(
+      placesOf({ projectDir: project, configuredArgs: ['--settings={"disableAllHooks":true}'] })
+        .inline
+    ).toEqual([{ disableAllHooks: true }])
+    expect(placesOf({ projectDir: null }).unconfirmed).toBeTruthy()
+    expect(
+      placesOf({ projectDir: project, configuredArgs: ['--settings', '{bad'] }).unconfirmed
+    ).toBeTruthy()
+    expect(
+      placesOf({ projectDir: project, configuredArgs: ['--settings'] }).unconfirmed
+    ).toBeTruthy()
   })
 })
