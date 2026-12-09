@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
-import { logOutcome } from './pulse-router-outcomes'
+import { cancelAutoOutcome, logOutcome, rewriteAutoOutcome } from './pulse-router-outcomes'
 import { recordRouterRefusal, recordRouterSend, routerSentMessage } from './pulse-router-sends'
 
 // Owner 09.12: the chat the router itself sent a Slack message to, read before a person's answer is passed.
@@ -62,5 +62,27 @@ describe('routerSentMessage', () => {
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000500.000100')).toBeNull()
     logOutcome(c, other, { outcome: 'auto', at: NOW, chosen: 'chat-c' })
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000500.000100')).toBe('chat-c')
+  })
+
+  it("the owner's Cancel leaves no chat with it; his «Wrong chat» names the chat he picked", () => {
+    const c = core()
+    const log = (key: string) => {
+      logRoute(c, { key, at: NOW, how: 'anchor', target: 'chat-a', top: ['chat-a'], auto: true })
+      recordRouterSend(c, key, 'chat-a', NOW)
+      logOutcome(c, key, { outcome: 'auto', at: NOW, chosen: 'chat-a' })
+    }
+    log(KEY)
+    cancelAutoOutcome(c, KEY, NOW + 1)
+    expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000000.000100')).toBeNull()
+
+    const wrong = 'slack:D0AAAAAAAAA:1796000700.000100'
+    log(wrong)
+    rewriteAutoOutcome(c, wrong, {
+      chosen: 'chat-b',
+      at: NOW + 1,
+      reason: 'wrong-chat',
+      by: 'owner'
+    })
+    expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000700.000100')).toBe('chat-b')
   })
 })

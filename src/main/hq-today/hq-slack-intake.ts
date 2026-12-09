@@ -348,6 +348,16 @@ export async function pollHqSlackIntake(
     ),
     ...read.mentioned.filter((draft) => !answersWaiting(draft, answers))
   ].sort((a, b) => a.at - b.at)
+  // Why (owner 09.12, Codex): a thread the router sent by itself stays up until his OK, also when its
+  // message is then read as a person's answer — that answer is not passed again (it is with the chat).
+  const draftKeys = new Set(drafts.map((draft) => hqIntakeKey(draft)))
+  for (const draft of read.marked.drafts) {
+    const key = hqIntakeKey(draft)
+    const intake = draftKeys.has(key) ? null : readHqIntake(raised.get(key) ?? null)
+    if (intake?.sent && intake.route?.auto === true && !handled.has(key) && !cards.has(key)) {
+      cards.set(key, intake)
+    }
+  }
   let guessed = 0
   const autoSent: [string, HqIntake][] = []
   // Why apart (owner 09.12): a thread sent by itself stays up as «✓ went to <chat>» until his OK; only a
@@ -429,7 +439,10 @@ export async function pollHqSlackIntake(
     ) {
       note('series: the chat did not take it')
     } else if (burst && cardKey && head) {
-      cards.set(cardKey, folded(head, draft))
+      // Why (Codex 09.12): a card that waits for his OK and takes one more message is working again.
+      const working =
+        taken && head.sent?.done ? { ...head, sent: { ...head.sent, done: undefined } } : head
+      cards.set(cardKey, folded(working, draft))
       // Why (T1 review): an open card keeps its old payload unless the sync is told it replaces itself.
       if (raised.has(cardKey)) {
         upgraded.add(cardKey)
@@ -512,8 +525,14 @@ export async function pollHqSlackIntake(
     }
     if (route?.auto && deps.autoSend && (await deps.autoSend(card).catch(() => false))) {
       // Why (owner 09.12): the card closed the moment it went, so he never saw the router work. It stays
-      // up with the chat it went to (Open chat, OK, Wrong chat, Cancel) until he closes it.
-      card = { ...card, sent: { chat: route.target, title: route.targetTitle, at: deps.now() } }
+      // up with the chat it went to (Open chat, OK, Wrong chat, Cancel) until he closes it. Its time is
+      // the send's own record (taken just before the turn went, Codex), so a quick turn still counts.
+      const at =
+        deps.sendFirst
+          ?.sends(hqRouterLogKey(card))
+          .findLast((send) => send.chat === route.target && send.refusedAt === null)?.at ??
+        deps.now()
+      card = { ...card, sent: { chat: route.target, title: route.targetTitle, at } }
       cards.set(key, card)
       autoSent.push([key, card])
       deps.taken?.(card, true)

@@ -112,6 +112,21 @@ export function routerSentMessage(
 ): string | null {
   const exact = channel ? `slack:${channel}:${ts}` : null
   const loose = `slack:%:${ts}`
+  // Why (Codex 09.12): the owner's word on the card outweighs the send — Cancel means no chat has it,
+  // «Wrong chat» means the chat he picked has it (a new chat is not known by id: none).
+  const owner = core.db
+    .prepare(
+      'SELECT outcome, reason, chosen FROM router_log WHERE key = ? OR (? IS NULL AND key LIKE ?) LIMIT 1'
+    )
+    .get(exact, exact, loose) as
+    | { outcome: string | null; reason: string | null; chosen: string | null }
+    | undefined
+  if (owner?.outcome === 'cancelled') {
+    return null
+  }
+  if (owner?.reason === 'wrong-chat') {
+    return owner.chosen && owner.chosen !== 'new' ? owner.chosen : null
+  }
   const sends = core.db
     .prepare(
       'SELECT chat, refused_at FROM router_sends WHERE (key = ? OR (? IS NULL AND key LIKE ?)) ' +
