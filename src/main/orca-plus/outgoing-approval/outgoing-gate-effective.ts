@@ -169,8 +169,6 @@ function argValues(args: readonly string[], name: string): (string | null)[] {
   return values
 }
 
-const CLAUDE_PROGRAM = /^claude(?:\.exe|\.cmd)?$/i
-
 /** An environment flag as Claude reads it: 1, true, yes or on. */
 function envOn(value: string | undefined): boolean {
   return /^(1|true|yes|on)$/i.test(value?.trim() ?? '')
@@ -226,10 +224,11 @@ export function outgoingGatePlaces(
   if (launch.prefixArgs === null) {
     problems.push('the configured Claude command cannot be read')
   }
-  // Why (Codex 09.12): a wrapper (npx, env, a script) may start Claude with hooks off or other settings;
-  // what it launches cannot be read, so only Claude itself is a launch we can confirm.
-  if (launch.program && !CLAUDE_PROGRAM.test(launch.program.split(/[\\/]/).pop() ?? '')) {
-    problems.push('the configured Claude command is a wrapper')
+  // Why (Codex 09.12): a configured command may be a wrapper — npx, env, a script, even one named claude
+  // or claude.cmd — that starts Claude with hooks off or other settings; what it launches cannot be read,
+  // so only Orca's own Claude launch is one the gate check can confirm.
+  if (launch.program) {
+    problems.push('a configured Claude command cannot be verified')
   }
   // Why (ship review 09.12): bare mode runs no hooks at all.
   if (args.includes('--bare') || envOn(env.CLAUDE_CODE_SIMPLE)) {
