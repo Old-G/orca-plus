@@ -28,9 +28,9 @@ import {
   hqLocalDay,
   hqReviewedCommits,
   hqStartOfDay,
-  planHqCodexFix,
-  planHqReportFix
+  planHqCodexFix
 } from './hq-routing-codex-fix'
+import { planHqReportFix } from './hq-routing-report-fix'
 import { parseHqRouting } from './hq-routing-rules'
 import { createLateWork, mapAtMost } from './hq-routing-pool'
 
@@ -369,7 +369,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     return mapAtMost(actions, CARRY_AT_ONCE, one)
   }
 
-  // Custom build (hq-fix-now-all): the owner pressed «Fix now» on a report — all of it, now.
+  // Custom build (hq-fix-now-p1-only): the owner pressed «Fix now» on a report — its P0/P1 findings, now.
   const runReport = async (
     hqPath: string,
     report: string,
@@ -377,10 +377,15 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
   ): Promise<HqRouteResult> => {
     const now = deps.now()
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
-    const rows = deps.pulse
-      .list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
-      .filter((row) => row.refId === report)
-      .toReversed()
+    // Why (Codex 09.12): the report's own rows, so newer reports never push its P1 rows past the limit;
+    // a read still cut at the limit keeps the report open.
+    const listed = deps.pulse.list({
+      kind: HQ_JOURNAL_KIND.reviewFinding,
+      refId: report,
+      limit: HQ_JOURNAL_MAX_LIMIT
+    })
+    const partial = listed.length >= HQ_JOURNAL_MAX_LIMIT
+    const rows = listed.filter((row) => row.refId === report).toReversed()
     const ids = new Set(rows.map((row) => row.id))
     const settled = new Map<string, string | null>()
     for (const row of deps.pulse.list({
@@ -391,7 +396,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         settled.set(row.refId, row.links.find((link) => link.kind === 'commit')?.id ?? null)
       }
     }
-    const { actions, handled } = planHqReportFix({
+    const { actions, handled, minorLeft } = planHqReportFix({
       now,
       findings: rows,
       autonomy,
@@ -399,12 +404,14 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       settled
     })
     if (dryRun) {
-      return { dryRun, actions, handled, problems: [] }
+      return { dryRun, actions, handled, minorLeft, partial, problems: [] }
     }
     return {
       dryRun,
       actions: await carryAll(hqPath, actions, rows, now, true),
       handled,
+      minorLeft,
+      partial,
       problems: []
     }
   }

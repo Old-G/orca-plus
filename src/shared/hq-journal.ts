@@ -131,6 +131,8 @@ export type HqJournalQuery = {
   source?: string
   /** Custom build (pulse-hot-indexes): the one row written under this key. */
   dedupeKey?: string
+  /** Custom build (hq-fix-now-p1-only): rows pointing at this ref, e.g. one Codex report's findings. */
+  refId?: string
   /** Oldest first, as a thread reads; newest first otherwise. */
   oldestFirst?: boolean
   /** Custom build (hq-plus-ask): rows holding every word of it, see hqJournalMatches. */
