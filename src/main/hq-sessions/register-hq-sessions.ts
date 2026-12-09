@@ -219,7 +219,7 @@ export function registerHqSessions(
       return { worktreeId: kept ?? getRepoMainWorktreeId(repo), name: repo.displayName }
     },
     launch: (worktreeId) => launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId }),
-    limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER),
+    limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER, { runtime, store }),
     nameChat: async (sessionId, name) => {
       await runtime
         .openedAgentSessionRecordStore()
