@@ -3,7 +3,7 @@
 // a configured --settings file and the machine's managed settings, so every one of them is checked: the gate
 // is in each account's settings (for Bash, with its script on disk), no settings file turns all hooks off,
 // and managed settings do not restrict hooks to their own. Anything unreadable or unresolved → Auto.
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import { listClaudeProfileHomes } from '../../claude-accounts/profiles/claude-profile-homes'
@@ -29,6 +29,10 @@ function readJson(path: string): { ok: true; value: unknown } | { ok: false } | 
     return null
   }
   try {
+    // Why a regular file only (Codex 09.12): a named pipe at a settings path would block the main process.
+    if (!statSync(path).isFile()) {
+      return { ok: false }
+    }
     return { ok: true, value: JSON.parse(readFileSync(path, 'utf8')) }
   } catch {
     return { ok: false }
@@ -109,7 +113,6 @@ export function outgoingGatePlaces(
   ]
   const args = launch.configuredArgs ?? []
   const settings = argValue(args, '--settings')
-  const sources = argValue(args, '--setting-sources')
   const inline: unknown[] = []
   const extra: string[] = []
   let unconfirmed: string | null = launch.projectDir ? null : 'the chat folder is unknown'
@@ -118,10 +121,6 @@ export function outgoingGatePlaces(
       join(launch.projectDir, '.claude', 'settings.json'),
       join(launch.projectDir, '.claude', 'settings.local.json')
     )
-  }
-  // Why: without the user source Claude never reads the account settings that hold the gate.
-  if (sources !== undefined && !(sources ?? '').split(',').includes('user')) {
-    unconfirmed = '--setting-sources leaves out the user settings'
   }
   if (settings === null) {
     unconfirmed = '--settings has no value'

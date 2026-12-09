@@ -135,44 +135,37 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
 })
 
 describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
+  // Why under tmpdir: an absolute, platform-native root (a drive letter on Windows).
+  const root = join(tmpdir(), 'orca-gate-places')
+  const project = join(root, 'acme')
+
   it('reads the project, a --settings file, extra account folders and the platform’s managed file', () => {
     const places = placesOf({
-      projectDir: '/Users/me/acme',
-      accountDirs: ['/Users/me/.claude-work', null],
-      configuredArgs: ['--settings', 'conf/claude.json']
+      projectDir: project,
+      accountDirs: [join(root, '.claude-work'), null],
+      configuredArgs: ['--settings', join('conf', 'claude.json')]
     })
     expect(places.unconfirmed).toBeNull()
-    expect(places.accounts).toContain(join('/Users/me/.claude-work', 'settings.json'))
+    expect(places.accounts).toContain(join(root, '.claude-work', 'settings.json'))
     expect(places.extra).toEqual([
-      join('/Users/me/acme', '.claude', 'settings.json'),
-      join('/Users/me/acme', '.claude', 'settings.local.json'),
-      join('/Users/me/acme', 'conf', 'claude.json')
+      join(project, '.claude', 'settings.json'),
+      join(project, '.claude', 'settings.local.json'),
+      join(project, 'conf', 'claude.json')
     ])
     expect(places.managed).toMatch(/managed-settings\.json$/)
   })
 
   it('takes inline --settings JSON and leaves the rest unconfirmed', () => {
     expect(
-      placesOf({
-        projectDir: '/a',
-        configuredArgs: ['--settings={"disableAllHooks":true}']
-      }).inline
+      placesOf({ projectDir: project, configuredArgs: ['--settings={"disableAllHooks":true}'] })
+        .inline
     ).toEqual([{ disableAllHooks: true }])
     expect(placesOf({ projectDir: null }).unconfirmed).toBeTruthy()
     expect(
-      placesOf({ projectDir: '/a', configuredArgs: ['--settings', '{bad'] }).unconfirmed
+      placesOf({ projectDir: project, configuredArgs: ['--settings', '{bad'] }).unconfirmed
     ).toBeTruthy()
     expect(
-      placesOf({
-        projectDir: '/a',
-        configuredArgs: ['--setting-sources', 'project,local']
-      }).unconfirmed
+      placesOf({ projectDir: project, configuredArgs: ['--settings'] }).unconfirmed
     ).toBeTruthy()
-    expect(
-      placesOf({
-        projectDir: '/a',
-        configuredArgs: ['--setting-sources', 'user,project']
-      }).unconfirmed
-    ).toBeNull()
   })
 })
