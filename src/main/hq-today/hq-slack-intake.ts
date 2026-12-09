@@ -127,6 +127,9 @@ export type HqSlackIntakeDeps = {
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
   /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
   inWork?: (draft: HqIntakeDraft) => HqIntakeTaken | null
+  /** Owner 09.12 (Codex): a chat already has this exact message (ai record) — no series follow or answer
+   *  pass sends it again; it goes on to the «Already in work» check. */
+  aiHas?: (draft: HqIntakeDraft) => boolean
   /** Router v4 T2: a 👾 or 🆕 the poll saw, for the chat event log (one per message). */
   markSeen?: (draft: HqIntakeDraft) => void
 }
@@ -217,6 +220,9 @@ async function followSeries(
   head: HqIntake,
   draft: HqIntakeDraft
 ): Promise<boolean> {
+  if (deps.aiHas?.(draft)) {
+    return false
+  }
   if (head.sent && deps.sendFirst) {
     return hqRouterFollowSeries(head, draft, deps.sendFirst)
   }
@@ -407,22 +413,26 @@ export async function pollHqSlackIntake(
       continue
     }
     // Why: a follow-up joins the card still waiting; once handled, it is news of its own.
-    const burst = kept
-      ? undefined
-      : [...cards.entries()].find(
-          ([cardKey, card]) =>
-            // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
-            !draft.newMark &&
-            !card.newMark &&
-            (handled.has(cardKey)
-              ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
-                routerClosed.has(cardKey) &&
-                !!hqRouterSeriesRoute(card) &&
-                hqIntakeSameSeries(card, draft, seriesMs)
-              : sameBurst(card, draft) ||
-                (!!deps.route && sameThread(card, draft)) ||
-                hqIntakeSameSeries(card, draft, seriesMs))
-        )
+    // Why (Codex r2 09.12): a message a chat already has folds into no card — it is «Already in work».
+    const burst =
+      kept || deps.aiHas?.(draft)
+        ? undefined
+        : [...cards.entries()].find(
+            ([cardKey, card]) =>
+              // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
+              !draft.newMark &&
+              !card.newMark &&
+              // Why (Codex r3 09.12): an «Already in work» card sends nothing — a new 👾 is routed itself.
+              !card.taken &&
+              (handled.has(cardKey)
+                ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
+                  routerClosed.has(cardKey) &&
+                  !!hqRouterSeriesRoute(card) &&
+                  hqIntakeSameSeries(card, draft, seriesMs)
+                : sameBurst(card, draft) ||
+                  (!!deps.route && sameThread(card, draft)) ||
+                  hqIntakeSameSeries(card, draft, seriesMs))
+          )
     // Why (router v3 T1, 03.12): a card a chat already took gives that chat the rest of the series; when
     // the chat does not take it, the message is a card of its own rather than lost in a closed one.
     const [cardKey, head] = burst ?? []

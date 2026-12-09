@@ -15,6 +15,7 @@ import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqProjectLiveChat } from '../../shared/hq-router-succession'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
+import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
@@ -83,7 +84,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
-      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs, skipped, to),
+      void hqMarkAnswerDelivered(runtime, id, replyTs, skipped, to),
     // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
     routerSent: hqWaitingRouterSent((channel, ts) =>
       runtime.pulseRouter().sentMessage(channel, ts)
