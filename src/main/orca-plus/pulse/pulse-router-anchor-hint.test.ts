@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
-import { anchorHintOf, recordAnchorHint } from './pulse-router-anchor-hint'
+import { anchorHintOf, freshAnchorHint, recordAnchorHint } from './pulse-router-anchor-hint'
 import { routerExplain } from './pulse-router-explain'
 
 const open: PulseCore[] = []
@@ -153,5 +153,22 @@ describe('recordAnchorHint', () => {
     const seen = routerExplain(none, 'slack:C1:200.000001')
     expect(seen.found).toBe(true)
     expect(seen.anchor).toMatchObject({ ok: false, reason: 'no-anchor' })
+  })
+})
+
+describe('freshAnchorHint', () => {
+  it('resolves again past the kept hint and logs nothing (the send-time recheck)', () => {
+    const c = core()
+    session(c, 'chat-a', 'acme/w-ann-task')
+    session(c, 'chat-b', 'acme/w-bob-task')
+    send(c, 'chat-a', 'C1', '100.000001', null)
+    const kept = recordAnchorHint(c, reply, 5_000)
+    expect(kept).toMatchObject({ ok: true, target: 'chat-a' })
+    // Another chat's send lands in the thread while the card is guessed, older than the 👾's message.
+    send(c, 'chat-b', 'C1', '150.000001', '100.000001')
+    expect(recordAnchorHint(c, reply, 9_000)).toEqual(kept)
+    const fresh = freshAnchorHint(c, reply, 9_000)
+    expect(fresh).not.toMatchObject({ ok: true, target: 'chat-a' })
+    expect(hints(c)).toHaveLength(1)
   })
 })
