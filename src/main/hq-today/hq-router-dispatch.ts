@@ -4,6 +4,7 @@
 // stays as it was — the owner's card.
 import { hqRouterEligible, type HqRoute, type HqRouterChat } from '../../shared/hq-router'
 import type { HqDispatch } from '../orca-plus/pulse/pulse-router-dispatch'
+import { HQ_INTAKE_TEXT_MAX, type HqIntake } from '../../shared/hq-slack-intake'
 
 /** The routes that are only a guess: the dispatcher may replace them. */
 export const HQ_ROUTER_DISPATCH_HOWS: ReadonlySet<HqRoute['how']> = new Set([
@@ -90,7 +91,8 @@ export async function hqRouterAnchorRecheck(
   target: string,
   deps: {
     text: string
-    /** The thread's messages, read again (null: no Slack reader); null when the message has no thread. */
+    /** The thread's messages as Slack has them now, the card's own among them (null: unreadable, or a
+     *  message of the card is missing); null when there is no thread to read — then `text` is checked. */
     thread: (() => Promise<readonly string[] | null>) | null
     chats: () => Promise<HqRouterChat[]>
     /** The chats as they are now, synchronously (hqRouterChatsNow): fresh state, the target's plans read
@@ -99,6 +101,8 @@ export async function hqRouterAnchorRecheck(
     /** Whether the dispatcher, asked again, still sends to this target by itself. */
     dispatched: () => boolean
     tabs: () => ReadonlySet<string> | null
+    /** The text the send will forward, from the thread's last read (Codex r3 on #172); absent: `text`. */
+    sent?: () => string | null
   }
 ): Promise<boolean> {
   try {
@@ -108,8 +112,19 @@ export async function hqRouterAnchorRecheck(
       return false
     }
     const chats = await deps.chats()
-    const text = [deps.text, ...thread].join('\n')
-    if (!deps.dispatched() || hqRouterAnchorTarget(target, chats, text, null, true) === null) {
+    // Why the snapshot alone (ship review 09.12 r5): the card's text predates any edit; an old task id in
+    // it could still qualify a done chat after Slack's message names another.
+    const text = deps.thread ? thread.join('\n') : deps.text
+    // Why the forwarded text as well (Codex r1, r3 on #172): it must name this target too — an edit in
+    // Slack must not pass a request the chat was never meant for. The card's copy stays a check.
+    const sent = deps.sent ? deps.sent() : deps.text
+    if (sent === null) {
+      return false
+    }
+    const texts = deps.thread ? [text, deps.text, sent] : [text]
+    const takes = (list: HqRouterChat[], tabs: ReadonlySet<string> | null, anyTab: boolean) =>
+      texts.every((entry) => hqRouterAnchorTarget(target, list, entry, tabs, anyTab) !== null)
+    if (!deps.dispatched() || !takes(chats, null, true)) {
       return false
     }
     // Why this order (ship review 09.12): the thread read again is the last await — a reply edited during the
@@ -121,12 +136,30 @@ export async function hqRouterAnchorRecheck(
       return false
     }
     const tabs = deps.tabs()
-    return (
-      deps.dispatched() &&
-      hqRouterAnchorTarget(target, deps.chatsNow(target, tabs), text, tabs) !== null
-    )
+    return deps.dispatched() && takes(deps.chatsNow(target, tabs), tabs, false)
   } catch (error) {
     console.warn('[hq-router] anchor recheck failed', error)
     return false
   }
+}
+
+/** The card as the send forwards it: its marked messages' text as the recheck last read them, each on one
+ *  line (security review on #172: a message's own line breaks must not fake a speaker line); null with no
+ *  read, and for a card holding the whole thread — its labeled thread is not rebuilt here, so it waits for
+ *  «Send». */
+export function hqIntakeWithSlackText(
+  intake: HqIntake,
+  read: { texts: readonly string[]; marked: readonly string[] } | null
+): HqIntake | null {
+  if (!read || intake.wholeThread) {
+    return null
+  }
+  const text = read.marked.map((entry) => entry.replace(/\s+/g, ' ').trim()).join('\n')
+  // Why (Codex r3 on #172): an edit in Slack may change the links and files the card lists; they are not
+  // re-extracted here, so an edited card waits for «Send» instead of forwarding stale links.
+  const flat = (value: string): string => value.replace(/\s+/g, ' ').trim()
+  if (flat(text) !== flat(intake.text)) {
+    return null
+  }
+  return { ...intake, text: text.slice(0, HQ_INTAKE_TEXT_MAX) }
 }
