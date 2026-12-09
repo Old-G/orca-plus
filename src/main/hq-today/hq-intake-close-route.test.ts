@@ -6,6 +6,7 @@ import { logChoice } from '../orca-plus/pulse/pulse-router-outcomes'
 import {
   hqIntakeCloseAction,
   hqIntakeCloseRoute,
+  hqIntakeFollowUpsLeft,
   hqIntakeSentClose,
   hqRouterLogKey
 } from './hq-intake-close-route'
@@ -164,5 +165,24 @@ describe('hqIntakeSentClose (router v3 T9: «Close» on a card the router sent b
     expect(result).toBe('wrong')
     expect(deliver).toHaveBeenCalledTimes(1)
     expect(deliver.mock.calls[0][0]).toBe('chat-ann')
+  })
+})
+
+describe('hqIntakeFollowUpsLeft (Codex 09.12)', () => {
+  it('marks each folded message refused by the chat that had the card; nothing for an unsent card', () => {
+    const refused: string[] = []
+    const refuse = (key: string, chat: string, reason: string) =>
+      void refused.push(`${key}|${chat}|${reason}`)
+    hqIntakeFollowUpsLeft(intake({ more: ['100.000003'] }), 'cancelled', refuse)
+    expect(refused).toEqual([])
+    hqIntakeFollowUpsLeft(
+      intake({ more: ['100.000003', '100.000004'], sent: { chat: 'a', title: 'A', at: 1 } }),
+      'wrong-chat',
+      refuse
+    )
+    expect(refused).toEqual([
+      'slack:D1:100.000003|a|wrong-chat',
+      'slack:D1:100.000004|a|wrong-chat'
+    ])
   })
 })

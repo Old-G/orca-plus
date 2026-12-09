@@ -21,6 +21,7 @@ import { generateHqText } from './hq-task-questions'
 import { startHqWaitingReplyRelay } from './hq-waiting-reply-relay'
 import {
   hqMarkedAnswerOutcome,
+  hqWaitingRouterSent,
   passHqWaitingReply,
   skipHqWaitingReply
 } from './hq-waiting-reply-pass'
@@ -127,7 +128,12 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
-      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs, skipped, to)
+      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs, skipped, to),
+    // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
+    routerSent: hqWaitingRouterSent((channel, ts) =>
+      runtime.pulseRouter().sentMessage(channel, ts)
+    ),
+    log: (message: string) => console.log('[hq-waiting-replies]', message)
   }
   // Custom build (hq-slack-intake): 👾-marked messages, read with the same token and name cache; a 👾
   // on an answer passes it like the answer card's Pass (router v2 T7).
