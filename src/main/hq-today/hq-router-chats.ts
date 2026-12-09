@@ -114,7 +114,7 @@ export async function hqRouterChatsWithPlans(
 export type HqRouterPlanScan = { texts: ReadonlyMap<string, string>; at: number }
 
 // Why a second of slack: a write in the same second as the scan's start is read again, not trusted.
-const MTIME_SLACK_MS = 1_000
+const CTIME_SLACK_MS = 1_000
 
 /** Lead lines as words only: a change in the plan's prose is not a change of its Lead. */
 function leadWords(name: string, text: string | undefined): string {
@@ -159,10 +159,11 @@ export function hqRouterChatsNow(
       [...ref.current, ...ref.was].some((word) => tokens.has(word))
     )
   const runs = join(hqPath, 'runs')
-  // Why mtimes (ship review 09.12 r2): a plan written after the scan began — even one that names the target
-  // only now — is read again; a stat is cheap, so the other plans are not read twice on the main thread.
+  // Why ctime (ship review 09.12 r2, Codex r2 on #169): a plan written or replaced after the scan began —
+  // even one that names the target only now — is read again. ctime, unlike mtime, no copy or sync tool can
+  // set back. A stat is cheap, so the other plans are not read twice on the main thread.
   const changed = hqPlanNamesSync(hqPath).filter(
-    (name) => !scanned.has(name) || statSync(join(runs, name)).mtimeMs >= scan.at - MTIME_SLACK_MS
+    (name) => !scanned.has(name) || statSync(join(runs, name)).ctimeMs >= scan.at - CTIME_SLACK_MS
   )
   // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); the other
   // names came from the runs/ listing itself.

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -174,6 +174,16 @@ describe('hqRouterChatsNow (ship review 09.12: the chats right before an anchor 
         hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scanOf({ [name]: before })),
         'lead'
       )
+    ).toBeUndefined()
+  })
+
+  it('reads a plan replaced after the scan began even when its mtime was set back (Codex r2 on #169)', () => {
+    const before = plan('идёт', 'Lead chat: `acme/other` (other)')
+    const root = hq(plan('идёт', 'Lead chat: `acme/other` (other) (was: `acme/lead`, 09.12)'))
+    utimesSync(join(root, 'runs', name), new Date(2020, 0, 1), new Date(2020, 0, 1))
+    const scan = scanOf({ [name]: before }, Date.now() - 30_000)
+    expect(
+      find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan), 'lead')
     ).toBeUndefined()
   })
 
