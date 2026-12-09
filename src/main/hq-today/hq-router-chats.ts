@@ -1,12 +1,13 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
   hqPlanHeadLeadRefs,
   hqPlanLeadPassedOn,
   hqPlanLeadRefsOf,
+  hqPlanNamesSync,
   hqReadPlanLeadRefs,
   hqReadPlanTexts,
   type HqPlanLeadRef
@@ -83,7 +84,7 @@ export async function hqRouterChatsWithPlans(
   hqPath: string | null | undefined,
   /** Codex 08.12: for an automatic send — a plan that could not be read throws, so no send rests on it. */
   strict = false,
-  /** The plan texts a strict read used (hqRouterTargetPlansHold checks them again). */
+  /** The plan texts a strict read used (hqRouterChatsNow checks them again). */
   onTexts?: (texts: ReadonlyMap<string, string>) => void
 ): Promise<HqRouterChat[]> {
   if (!hqPath) {
@@ -109,6 +110,12 @@ export async function hqRouterChatsWithPlans(
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
 }
 
+/** A strict plan scan's texts and when it started (hqRouterChatsNow reads again what changed after). */
+export type HqRouterPlanScan = { texts: ReadonlyMap<string, string>; at: number }
+
+// Why a second of slack: a write in the same second as the scan's start is read again, not trusted.
+const CTIME_SLACK_MS = 1_000
+
 /** Lead lines as words only: a change in the plan's prose is not a change of its Lead. */
 function leadWords(name: string, text: string | undefined): string {
   return JSON.stringify(
@@ -117,57 +124,83 @@ function leadWords(name: string, text: string | undefined): string {
 }
 
 /**
- * Ship review 09.12: the target's plans read again after the scan of every plan. The scan reads the files
- * one by one, so a row that went DONE or a Lead line rewritten after its file was read is not in `scanned`.
- * Only the target's evidence is read: the plans it holds rows of and the plans whose Lead lines name it.
- * true when they still say what the scan read; a read that fails throws.
+ * Ship review 09.12 (r2, r3): the router's chats as they are now, for the last check before an anchor's
+ * send — synchronous, so nothing changes between it and the send. The chats' state comes from the runtime
+ * again (a worker whose turn ended during the last Slack read is idle now). Plans read again: the target's
+ * own (its locked rows, the plans whose Lead lines named it), any plan new since the scan and any plan
+ * written after the scan began; the rest keep the scan's copy. When a plan read again changes a Lead line
+ * that names the target — before or after — the target is left out: its Lead role moved during the reads,
+ * so the message stays on the card. A read that fails throws.
  */
-export function hqRouterTargetPlansHold(
+export function hqRouterChatsNow(
   runtime: OrcaRuntimeService,
+  tabs: ReadonlySet<string> | null,
   hqPath: string | null | undefined,
   target: string,
-  scanned: ReadonlyMap<string, string> | null
-): boolean {
+  scan: HqRouterPlanScan | null
+): HqRouterChat[] {
   if (!hqPath) {
-    return true
+    return hqRouterChats(runtime, Date.now(), tabs, null, null)
   }
-  if (!scanned) {
-    return false
+  if (!scan) {
+    throw new Error('no plan scan to recheck against')
   }
+  const scanned = scan.texts
   const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
-  const locks = runtime
-    .pulseChats()
-    .taskLocks()
-    .filter((lock) => liveSessionOf(lock.sessionId) === target)
+  const locks = runtime.pulseChats().taskLocks()
   const address =
     runtime
       .pulseListRecentSessions(Date.now() - CHATS_WINDOW_MS)
       .find((session) => session.sessionId === target)?.address ?? null
   const tokens = new Set([target, target.slice(0, 8), address].filter((token) => !!token))
-  const leadFiles = [...scanned]
-    .filter(([name, text]) =>
-      hqPlanHeadLeadRefs(name, text).some((ref) =>
-        [...ref.current, ...ref.was].some((word) => tokens.has(word))
-      )
+  const namesTarget = (name: string, text: string | undefined): boolean =>
+    text !== undefined &&
+    hqPlanHeadLeadRefs(name, text).some((ref) =>
+      [...ref.current, ...ref.was].some((word) => tokens.has(word))
     )
-    .map(([name]) => name)
-  // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); a Lead
-  // plan's name came from the runs/ listing itself, so any plan the scan read is read again.
+  const runs = join(hqPath, 'runs')
+  // Why ctime (ship review 09.12 r2, Codex r2 on #169): a plan written or replaced after the scan began —
+  // even one that names the target only now — is read again. ctime, unlike mtime, no copy or sync tool can
+  // set back. A stat is cheap, so the other plans are not read twice on the main thread.
+  const changed = hqPlanNamesSync(hqPath).filter(
+    (name) => !scanned.has(name) || statSync(join(runs, name)).ctimeMs >= scan.at - CTIME_SLACK_MS
+  )
+  // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); the other
+  // names came from the runs/ listing itself.
   const names = new Set([
     ...locks
+      .filter((lock) => liveSessionOf(lock.sessionId) === target)
       .map((lock) => `${lock.plan}.md`)
       .filter((name) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}\.md$/.test(name)),
-    ...leadFiles
+    ...[...scanned].filter(([name, text]) => namesTarget(name, text)).map(([name]) => name),
+    ...changed
   ])
-  const fresh = new Map<string, string>()
+  const plans = new Map(scanned)
+  let leadMoved = false
   for (const name of names) {
-    // Why sync (Codex r3 on #166): nothing may run between this read and the send's last checks.
-    fresh.set(name, readFileSync(join(hqPath, 'runs', name), 'utf8'))
+    const path = join(runs, name)
+    // Why a regular file only (ship review 09.12): a named pipe here would block the main process.
+    if (!statSync(path).isFile()) {
+      throw new Error(`plan ${name} is not a regular file`)
+    }
+    const text = readFileSync(path, 'utf8')
+    const before = scanned.get(name)
+    // Why per plan (Codex r1 on #169): a Lead line rewritten without «(was: …)», or a handover of one of
+    // several plans, leaves hqPlanLeadPassedOn satisfied — the target's Lead role moved all the same.
+    if (
+      (namesTarget(name, before) || namesTarget(name, text)) &&
+      leadWords(name, before) !== leadWords(name, text)
+    ) {
+      leadMoved = true
+    }
+    plans.set(name, text)
   }
-  if (hqDoneRowChatsOf(locks, fresh, liveSessionOf).has(target)) {
-    return false
-  }
-  return leadFiles.every(
-    (name) => leadWords(name, scanned.get(name)) === leadWords(name, fresh.get(name))
+  const chats = hqRouterChats(
+    runtime,
+    Date.now(),
+    tabs,
+    hqDoneRowChatsOf(locks, plans, liveSessionOf),
+    hqPlanLeadRefsOf(plans)
   )
+  return leadMoved ? chats.filter((chat) => chat.sessionId !== target) : chats
 }
