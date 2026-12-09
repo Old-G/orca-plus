@@ -52,7 +52,7 @@ export type HqSlackLedgerReadApi = {
   name: (userId: string) => Promise<string>
   /** Custom build (hq-ledger-context): a thread whole, root first. */
   thread?: (channel: string, threadTs: string, dm: boolean) => Promise<HqSlackLedgerMessage[]>
-  /** Custom build (ship review 09.12): every page of a thread; null when it is longer than the pages read. */
+  /** Custom build (ship review 09.12): a thread whole in one page; null when it runs past one page. */
   threadComplete?: (
     channel: string,
     threadTs: string,
