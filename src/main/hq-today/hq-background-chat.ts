@@ -7,6 +7,11 @@ import { agentSessionAccountHomePath } from '../../shared/agent-session/lifecycl
 import { structuredAgentSettingsEnv } from '../runtime/agent-session/environment/structured-agent-launch-env'
 import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
 import { structuredAgentCommandPlan } from '../../shared/agent-launch/startup/tui-agent-launch-command-override'
+import { expandHomeArgs } from '../../shared/shell/command-resolution/node-cli-command-resolution'
+import {
+  claudeDiscoveryArgs,
+  claudeDiscoveryOptions
+} from '../claude/structured/launch/claude-discovery-options'
 import { getClaudeProfileRouter } from '../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { AGENT_LAUNCH_METHODS } from '../runtime/rpc/methods/agent-launch/agent-launch'
@@ -170,12 +175,24 @@ async function hqChatGateEffective(
   try {
     const settings = store.getSettings()
     const agentEnv = structuredAgentSettingsEnv('claude', settings)
+    const env = { ...process.env, ...agentEnv }
     // Why the command too (ship review 09.12): a configured `claude --settings x.json` reaches Claude like
-    // its launch arguments; a command that cannot be read leaves the launch unconfirmed.
+    // its launch arguments; a command that cannot be read leaves the launch unconfirmed. Its `~/` is
+    // expanded as the launcher does (Codex r1 09.12), or a `--settings ~/x.json` would be read elsewhere.
     const command = settings.agentCmdOverrides?.claude?.trim() ?? ''
+    const plan = command ? structuredAgentCommandPlan(command, process.platform) : null
     const prefixArgs = command
-      ? (structuredAgentCommandPlan(command, process.platform)?.prefixArgs ?? null)
+      ? plan
+        ? expandHomeArgs(plan.prefixArgs, env.HOME ?? env.USERPROFILE)
+        : null
       : []
+    // Why the filtered arguments (Codex r1 09.12): the launcher drops SDK-owned flags such as
+    // --setting-sources and passes its own, so the check reads what Claude really gets.
+    const configuredArgs = claudeDiscoveryArgs(
+      claudeDiscoveryOptions({
+        configuredArgs: structuredAgentConfiguredArgs('claude', settings)
+      })
+    )
     return outgoingGateEffective(
       outgoingGatePlaces({
         projectDir,
@@ -184,9 +201,9 @@ async function hqChatGateEffective(
           agentEnv.CLAUDE_CONFIG_DIR,
           getClaudeProfileRouter()?.systemDefaultHome()
         ],
-        configuredArgs: structuredAgentConfiguredArgs('claude', settings),
+        configuredArgs,
         prefixArgs,
-        env: { ...process.env, ...agentEnv }
+        env
       })
     )
   } catch (error) {

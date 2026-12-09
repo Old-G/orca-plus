@@ -157,6 +157,15 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     expect(withMatchers('mcp__.*')).toBe(false)
     expect(withMatchers('Bash', 'mcp__.*')).toBe(true)
     expect(withMatchers('*')).toBe(true)
+    expect(withMatchers('mcp__.*|Bash')).toBe(true)
+    // Codex r1 09.12: naming a few connector tools leaves the others (a Gmail send) ungated.
+    expect(
+      withMatchers(
+        'Bash|mcp__claude_ai_Slack__slack_send_message|mcp__clickup__clickup_create_task_comment|mcp__any__tool'
+      )
+    ).toBe(false)
+    expect(withMatchers('Bash|mcp__(?!x).*')).toBe(false)
+    expect(withMatchers('(Bash|mcp__.*)')).toBe(false)
   })
 
   it('counts only a gate that blocks: not async, not cut short, running this build’s script', () => {
@@ -177,6 +186,11 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     expect(withHook({ asyncRewake: true })).toBe(false)
     expect(withHook({ timeout: 30 })).toBe(false)
     expect(withHook({ type: 'prompt' })).toBe(false)
+    // Codex r1 09.12: a filter or argv form may skip the gate; no timeout means Claude's ten minutes.
+    expect(withHook({ if: 'Bash(git *)' })).toBe(false)
+    expect(withHook({ args: [] })).toBe(false)
+    expect(withHook({ timeout: undefined })).toBe(false)
+    expect(withHook({ type: undefined })).toBe(false)
     writeFileSync(script, '#!/bin/sh\nexit 0\n')
     expect(withHook({})).toBe(false)
   })

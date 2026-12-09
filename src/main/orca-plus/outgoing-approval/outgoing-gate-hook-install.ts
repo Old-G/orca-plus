@@ -124,29 +124,26 @@ export function removeOutgoingGateHook(configPath = getConfigPath()): void {
   }
 }
 
-// Why these names (Codex 09.12): the gate holds plain commands and outgoing connector calls alike, so a
-// matcher must send both kinds to it — a Bash-only entry lets a Slack or ClickUp send through.
-const GATED_TOOLS = [
-  'Bash',
-  'mcp__claude_ai_Slack__slack_send_message',
-  'mcp__clickup__clickup_create_task_comment',
-  'mcp__any__tool'
-]
+// Why whole kinds (Codex 09.12): the gate holds plain commands and every connector call alike, so an entry
+// must send all of Bash or all of `mcp__` to it — a Bash-only entry, or one naming a few tools, lets the
+// other sends through. Each kind is credited only for a matcher alternative known to cover all of it.
+type GatedKind = 'bash' | 'mcp'
+const KIND_ALTERNATIVES: Record<GatedKind, readonly string[]> = {
+  bash: ['Bash', '.*'],
+  mcp: ['mcp__.*', '.*']
+}
 
-/** Whether a hook matcher sends `tool` to its hooks, as Claude reads it: none or `*` is every tool,
- *  otherwise a regular expression over the tool name. */
-function matcherTakes(matcher: unknown, tool: string): boolean {
+/** Whether a hook matcher sends every tool of `kind` to its hooks, as Claude reads it: none or `*` is
+ *  every tool; otherwise a plain `|` list (no groups or escapes, so each part stands alone) holding an
+ *  alternative that covers the whole kind. */
+function matcherCovers(matcher: unknown, kind: GatedKind): boolean {
   if (matcher === undefined || matcher === '' || matcher === '*') {
     return true
   }
-  if (typeof matcher !== 'string') {
+  if (typeof matcher !== 'string' || /[()[\]{}\\^$]/.test(matcher)) {
     return false
   }
-  try {
-    return new RegExp(`^(?:${matcher})$`).test(tool)
-  } catch {
-    return false
-  }
+  return matcher.split('|').some((part) => KIND_ALTERNATIVES[kind].includes(part.trim()))
 }
 
 /** The script a gate command runs (`/bin/sh "<path>"`); null for any other shape. */
@@ -172,10 +169,18 @@ export function outgoingGateScriptIsCurrent(path: string): boolean {
   }
 }
 
-/** Whether one hook of an entry holds the tool call until the gate answers: a command hook that is not
- *  async (Claude does not wait for those), runs the gate script and may wait as long as the installed one. */
+// The fields of the entry withOutgoingGateHook writes; any other (`if`, `args`, `async`, `shell`…) may
+// skip the gate or change how Claude runs the command, so such a hook is not credited (Codex r1 09.12).
+const GATE_HOOK_FIELDS = new Set(['type', 'command', 'timeout'])
+
+/** Whether one hook of an entry holds every tool call until the gate answers: exactly the shape this build
+ *  installs — a command hook running the gate script through /bin/sh, with no other field, and a timeout
+ *  at least as long as the installed one. */
 function blockingGateHook(hook: unknown, isGateScript: (path: string) => boolean): boolean {
-  if (typeof hook !== 'object' || hook === null) {
+  if (typeof hook !== 'object' || hook === null || Array.isArray(hook)) {
+    return false
+  }
+  if (!Object.keys(hook).every((key) => GATE_HOOK_FIELDS.has(key))) {
     return false
   }
   const field = (name: string): unknown => Reflect.get(hook, name)
@@ -186,12 +191,11 @@ function blockingGateHook(hook: unknown, isGateScript: (path: string) => boolean
       ? gateScriptOf(command)
       : null
   return (
-    (field('type') === undefined || field('type') === 'command') &&
-    field('async') !== true &&
-    field('asyncRewake') !== true &&
-    // Why: a gate that times out is a non-blocking error to Claude, and the call goes through.
-    (timeout === undefined ||
-      (typeof timeout === 'number' && timeout >= OUTGOING_GATE_TIMEOUT_SECONDS)) &&
+    field('type') === 'command' &&
+    // Why required (Codex r1 09.12): without it Claude waits ten minutes (2.1.337), and a gate that times
+    // out is a non-blocking error to Claude, so the call goes through.
+    typeof timeout === 'number' &&
+    timeout >= OUTGOING_GATE_TIMEOUT_SECONDS &&
     script !== null &&
     isGateScript(script)
   )
@@ -234,8 +238,8 @@ export function outgoingGateHookPresent(
         blockingGateHook(hook, isGateScript)
       )
   )
-  // Why per tool: two entries may split the work (one for Bash, one for mcp__.*) and still cover both.
-  return GATED_TOOLS.every((tool) =>
-    gates.some((definition) => matcherTakes(Reflect.get(definition as object, 'matcher'), tool))
+  // Why per kind: two entries may split the work (one for Bash, one for mcp__.*) and still cover both.
+  return (['bash', 'mcp'] as const).every((kind) =>
+    gates.some((definition) => matcherCovers(Reflect.get(definition as object, 'matcher'), kind))
   )
 }

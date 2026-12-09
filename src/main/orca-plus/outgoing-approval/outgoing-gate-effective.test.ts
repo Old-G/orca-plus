@@ -35,7 +35,12 @@ mkdirSync(dirname(script), { recursive: true })
 writeFileSync(script, buildOutgoingGateScript())
 const gatedWith = (matcher: string, path = script) => ({
   hooks: {
-    PreToolUse: [{ matcher, hooks: [{ type: 'command', command: `/bin/sh "${path}"` }] }]
+    PreToolUse: [
+      {
+        matcher,
+        hooks: [{ type: 'command', command: `/bin/sh "${path}"`, timeout: 7 * 24 * 60 * 60 }]
+      }
+    ]
   }
 })
 const gated = gatedWith('*')
@@ -121,7 +126,7 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
     ).toBe(false)
   })
 
-  it('keeps Auto under a managed-only hook policy unless the managed settings run the gate', () => {
+  it('keeps Auto under a managed-only hook policy, even one that runs the gate (Codex r1 09.12)', () => {
     const accounts = [file('settings.json', gated)]
     expect(
       outgoingGateEffective({
@@ -136,7 +141,7 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
         extra: [],
         managed: managedOf({ ...gated, allowManagedHooksOnly: true })
       })
-    ).toBe(true)
+    ).toBe(false)
     expect(
       outgoingGateEffective({
         accounts,
@@ -156,18 +161,23 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
     expect(effective(managedOf({}, { '10-org.json': { allowManagedHooksOnly: true } }))).toBe(false)
     expect(
       effective(managedOf(undefined, { '10-org.json': { ...gated, allowManagedHooksOnly: true } }))
-    ).toBe(true)
+    ).toBe(false)
     expect(effective(managedOf({}, { '10-org.json': {} }))).toBe(true)
+    // Codex r1 09.12: Claude skips dot-files in the drop-in folder, so they change nothing here either.
+    expect(effective(managedOf({}, { '.10-org.json': { disableAllHooks: true } }))).toBe(true)
     expect(effective(managedOf({}, {}, file('com.anthropic.claudecode.plist', 'bplist')))).toBe(
       false
     )
   })
 
-  it('takes a working managed gate for every account, even under a managed-only launch', () => {
-    const managed = managedOf({ ...gated, allowManagedHooksOnly: true })
+  it('credits no managed gate: a server policy may replace the local one (Codex r1 09.12)', () => {
     expect(
-      outgoingGateEffective({ accounts: [file('settings.json', {})], extra: [], managed })
-    ).toBe(true)
+      outgoingGateEffective({
+        accounts: [file('settings.json', {})],
+        extra: [],
+        managed: managedOf(gated)
+      })
+    ).toBe(false)
     expect(
       outgoingGateEffective({
         accounts: [file('settings.json', gated)],
@@ -176,6 +186,24 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
         managedOnly: true
       })
     ).toBe(false)
+  })
+
+  it('reads the server-managed policy cached beside each account (Codex r1 09.12)', () => {
+    const account = (policy?: unknown) => {
+      const path = file('settings.json', gated)
+      if (policy !== undefined) {
+        writeFileSync(
+          join(dirname(path), 'remote-settings.json'),
+          typeof policy === 'string' ? policy : JSON.stringify(policy)
+        )
+      }
+      return outgoingGateEffective({ accounts: [path], extra: [] })
+    }
+    expect(account()).toBe(true)
+    expect(account({ disableDirectMcpSkills: true })).toBe(true)
+    expect(account({ allowManagedHooksOnly: true })).toBe(false)
+    expect(account({ disableAllHooks: true })).toBe(false)
+    expect(account('{ not json')).toBe(false)
   })
 
   it('keeps Auto when inline --settings turn hooks off or anything is unconfirmed', () => {
@@ -224,6 +252,10 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     ).toBeTruthy()
     expect(
       placesOf({ projectDir: project, configuredArgs: ['--settings'] }).unconfirmed
+    ).toBeTruthy()
+    // Codex r1 09.12: an unexpanded `~` reaches Claude as typed; where it reads that is not ours to guess.
+    expect(
+      placesOf({ projectDir: project, configuredArgs: ['--settings', '~/claude.json'] }).unconfirmed
     ).toBeTruthy()
   })
   it('reads the configured command’s own arguments and every --settings (ship review 09.12)', () => {

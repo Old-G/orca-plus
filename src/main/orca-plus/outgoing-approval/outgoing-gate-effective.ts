@@ -1,12 +1,12 @@
 // Custom build (hq-chats-full-access, Codex 09.12): Full access is safe only while Claude really runs the
 // Approve gate. A chat may start under any Claude account folder and also reads its project's settings,
 // a configured --settings file and the machine's managed settings (a file, its drop-in folder and a device
-// profile), so every one of them is checked: a working gate runs either from managed settings or from every
-// account, no settings file turns all hooks off, and nothing in the launch skips hooks (--bare) or keeps
-// only managed ones (a managed-only policy, --safe-mode, --setting-sources without user). Anything
-// unreadable or unresolved → Auto.
+// profile) and the server-managed policy cached in each account folder, so every one of them is checked:
+// every account runs a working gate, no settings file turns all hooks off, and nothing in the launch skips
+// hooks (--bare) or keeps only managed ones (a managed-only policy, --safe-mode, --setting-sources without
+// user). Anything unreadable or unresolved → Auto.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import { listClaudeProfileHomes } from '../../claude-accounts/profiles/claude-profile-homes'
 import {
@@ -56,51 +56,50 @@ function hooksOffOrUnread(path: string): boolean {
   return read !== null && (!read.ok || turnsHooksOff(read.value))
 }
 
-type ManagedRead = { ok: false } | { ok: true; files: string[]; values: unknown[] }
+/** Claude's server-managed policy, cached beside an account's settings.json (checked on 2.1.337). */
+const SERVER_POLICY_FILE = 'remote-settings.json'
 
-/** Every managed settings file Claude merges: the main file and the drop-in folder's *.json. A device
- *  profile (a binary plist we do not parse) or anything unreadable fails the read. */
-function readManaged(sources: ClaudeManagedSettingsSources | undefined): ManagedRead {
-  if (!sources) {
-    return { ok: true, files: [], values: [] }
-  }
-  // Why (ship review 09.12): a device profile may turn hooks off or keep only managed ones; unread → Auto.
-  if (sources.profiles.some((path) => existsSync(path))) {
-    return { ok: false }
-  }
-  const files: string[] = []
+/** Every managed settings object Claude may apply: the main file, the drop-in folder's visible *.json
+ *  (Claude skips dot-files there) and each account's cached server policy; null when a device profile (a
+ *  binary plist we do not parse) exists or anything is unreadable. */
+function readManaged(
+  sources: ClaudeManagedSettingsSources | undefined,
+  serverPolicies: readonly string[]
+): unknown[] | null {
   const values: unknown[] = []
   const take = (path: string): boolean => {
     const read = readJson(path)
-    if (read === null) {
-      return true
+    if (read !== null && read.ok) {
+      values.push(read.value)
     }
-    if (!read.ok) {
-      return false
-    }
-    files.push(path)
-    values.push(read.value)
-    return true
+    return read === null || read.ok
   }
-  if (!take(sources.file)) {
-    return { ok: false }
+  if (!serverPolicies.every(take)) {
+    return null
+  }
+  if (!sources) {
+    return values
+  }
+  // Why (ship review 09.12): a device profile may turn hooks off or keep only managed ones; unread → Auto.
+  if (sources.profiles.some((path) => existsSync(path)) || !take(sources.file)) {
+    return null
   }
   if (sources.dropIns && existsSync(sources.dropIns)) {
     try {
       if (!statSync(sources.dropIns).isDirectory()) {
-        return { ok: false }
+        return null
       }
       const names = readdirSync(sources.dropIns)
-        .filter((name) => name.endsWith('.json'))
+        .filter((name) => !name.startsWith('.') && name.endsWith('.json'))
         .sort()
       if (!names.every((name) => take(join(sources.dropIns as string, name)))) {
-        return { ok: false }
+        return null
       }
     } catch {
-      return { ok: false }
+      return null
     }
   }
-  return { ok: true, files, values }
+  return values
 }
 
 /** Whether every place a chat may read settings from keeps a working Approve gate running. */
@@ -108,24 +107,24 @@ export function outgoingGateEffective(places: OutgoingGatePlaces): boolean {
   if (places.unconfirmed || places.accounts.length === 0) {
     return false
   }
-  const managed = readManaged(places.managed)
+  const managed = readManaged(
+    places.managed,
+    places.accounts.map((path) => join(dirname(path), SERVER_POLICY_FILE))
+  )
   if (
-    !managed.ok ||
-    managed.values.some(turnsHooksOff) ||
+    managed === null ||
+    managed.some(turnsHooksOff) ||
     [...places.accounts, ...places.extra].some((path) => hooksOffOrUnread(path)) ||
     (places.inline ?? []).some(turnsHooksOff)
   ) {
     return false
   }
+  // Why only the accounts' gate (Codex r1 09.12): a server-managed policy replaces the local managed
+  // settings whole, so a gate found there may never run; a launch that keeps only managed hooks → Auto.
   const managedOnly =
     places.managedOnly === true ||
-    managed.values.some((value) => Reflect.get(value as object, 'allowManagedHooksOnly') === true)
-  // Why either source (ship review 09.12): managed hooks run beside the user's, so a gate there covers
-  // every account; under a managed-only launch it is the only gate that runs.
-  return (
-    managed.files.some((path) => outgoingGateHookPresent(path)) ||
-    (!managedOnly && places.accounts.every((path) => outgoingGateHookPresent(path)))
-  )
+    managed.some((value) => Reflect.get(value as object, 'allowManagedHooksOnly') === true)
+  return !managedOnly && places.accounts.every((path) => outgoingGateHookPresent(path))
 }
 
 /** Launch arguments before `--`, as Claude reads its own flags. */
@@ -203,6 +202,10 @@ export function outgoingGatePlaces(
   for (const settings of argValues(args, '--settings')) {
     if (settings === null) {
       problems.push('--settings has no value')
+    } else if (settings.startsWith('~')) {
+      // Why: the launcher expands `~/` only in the command's own arguments (done before this call); here
+      // Claude receives the `~` as typed, and how it reads it is not ours to guess.
+      problems.push('--settings path starts with ~')
     } else if (settings.trim().startsWith('{')) {
       try {
         inline.push(JSON.parse(settings))
