@@ -466,4 +466,17 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(await forwardHqWaitingReply(none, waiting())).toBe('woken')
     expect(none.sent).toEqual(['wake'])
   })
+
+  it('records the chat the answer reached, not the asker (owner 09.12: its 🤖 / ✅)', async () => {
+    const to: (string | undefined)[] = []
+    const markDelivered = (_id: string, _ts?: string, _skipped?: boolean, chat?: string) =>
+      void to.push(chat)
+    await forwardHqWaitingReply(
+      forward({ markDelivered, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) }),
+      waiting()
+    )
+    await forwardHqWaitingReply(forward({ markDelivered, projectChat: () => 'P1' }), waiting())
+    await forwardHqWaitingReply(forward({ markDelivered, projectChat: () => null }), waiting())
+    expect(to).toEqual(['BOSS', 'P1', 'L11'])
+  })
 })
