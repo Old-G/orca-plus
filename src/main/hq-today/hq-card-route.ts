@@ -74,9 +74,11 @@ export async function routeToWorkCards(
   cards: Map<string, HqIntake>,
   ledger: readonly HqIntake[],
   handled: ReadonlySet<string>,
-  upgraded: Set<string>
+  upgraded: Set<string>,
+  /** False in a Claude background pause (owner 09.12): saved routes stay on the cards, none is asked. */
+  ask = true
 ): Promise<HqIntake[]> {
-  const budget = { left: HQ_CARD_ROUTES_PER_POLL }
+  const budget = { left: ask ? HQ_CARD_ROUTES_PER_POLL : 0 }
   for (const [key, card] of cards) {
     if (card.via === 'mention' && !card.route && !card.conversationId && !handled.has(key)) {
       const route = await routeCardOnce(deps, key, card, budget)
