@@ -31,7 +31,9 @@ export type HqAiMarkRow = HqSlackMessage & {
 /** The pulse side (pulse-ai-marks.ts), through pulseRouter(). */
 export type HqAiMarksStore = {
   aiTaken: (input: HqSlackMessage & { chat: string; via: HqAiMarkVia; at: number }) => boolean
-  aiReleased: (input: HqSlackMessage & { chat?: string | null; at: number }) => void
+  aiReleased: (
+    input: HqSlackMessage & { chat?: string | null; keep?: string | null; at: number }
+  ) => void
   aiMarkOf: (channel: string, ts: string) => HqAiMarkRow | null
   aiMarksToFinish: (since: number) => HqAiMarkRow[]
   aiFinished: (input: HqSlackMessage & { chat: string; at: number }) => void
@@ -77,6 +79,11 @@ export function createHqAiMarks(deps: HqAiMarksDeps): HqAiMarks {
       for (const message of uniqueMessages(messages)) {
         let fresh = false
         try {
+          // Why (Codex 09.12): the owner's choice (Send, Wrong chat) is the one chat that has it now —
+          // the chat it was taken from gets no ✅ for it.
+          if (via === 'owner') {
+            deps.store().aiReleased({ ...message, keep: chat, at })
+          }
           fresh = deps.store().aiTaken({ ...message, chat, via, at })
         } catch (error) {
           warn(`[hq-ai-marks] not recorded: ${errorText(error)}`)

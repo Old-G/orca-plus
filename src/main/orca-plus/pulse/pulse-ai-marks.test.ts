@@ -132,6 +132,18 @@ describe('slack_ai_marks: which chat has which Slack message', () => {
     expect(aiMarksToFinish(c, 0)).toEqual([])
   })
 
+  it("`keep` ends every other chat's row — the owner moved the message to that one", () => {
+    const c = core()
+    session(c, 'a')
+    session(c, 'b')
+    take(c, 'a', 100)
+    take(c, 'b', 200)
+    releaseAiTaken(c, { channel: 'D1', ts: '111.1', keep: 'b', at: 210 })
+    close(c, 'a', 300)
+    expect(aiMarksToFinish(c, 0)).toEqual([])
+    expect(aiMarkOf(c, 'D1', '111.1')).toMatchObject({ chat: 'b' })
+  })
+
   it('knows a message our chat sent itself', () => {
     const c = core()
     expect(aiIsOwnSend(c, 'C1', '5.5')).toBe(false)

@@ -75,17 +75,26 @@ export function recordAiTaken(
   return Number(result.changes) > 0
 }
 
-/** No chat has the message now (Cancel, «не моё», a chat that gave it back): every live row ends. */
+/** No chat has the message now (Cancel, «не моё», a chat that gave it back): every live row ends.
+ *  `keep`: the one chat that still has it (the owner's Send / Wrong chat moved it there). */
 export function releaseAiTaken(
   core: PulseCore,
-  input: { channel: string; ts: string; chat?: string | null; at: number }
+  input: { channel: string; ts: string; chat?: string | null; keep?: string | null; at: number }
 ): void {
   core.db
     .prepare(
       'UPDATE slack_ai_marks SET off_at = ? WHERE channel = ? AND ts = ? AND off_at IS NULL ' +
-        'AND done_at IS NULL AND (? IS NULL OR chat = ?)'
+        'AND done_at IS NULL AND (? IS NULL OR chat = ?) AND (? IS NULL OR chat != ?)'
     )
-    .run(input.at, input.channel, input.ts, input.chat ?? null, input.chat ?? null)
+    .run(
+      input.at,
+      input.channel,
+      input.ts,
+      input.chat ?? null,
+      input.chat ?? null,
+      input.keep ?? null,
+      input.keep ?? null
+    )
 }
 
 /** The chat that has this message now — the newest live row; null when none. */

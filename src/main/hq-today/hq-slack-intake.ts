@@ -127,6 +127,9 @@ export type HqSlackIntakeDeps = {
   seriesMs?: () => number // router v3 T1: one person's marks in a thread or DM this close (ms) are one
   /** Router v3 T2: the chat that already has a 👾'd message (null when none) — its card is «Already in work». */
   inWork?: (draft: HqIntakeDraft) => HqIntakeTaken | null
+  /** Owner 09.12 (Codex): a chat already has this exact message (ai record) — no series follow or answer
+   *  pass sends it again; it goes on to the «Already in work» check. */
+  aiHas?: (draft: HqIntakeDraft) => boolean
   /** Router v4 T2: a 👾 or 🆕 the poll saw, for the chat event log (one per message). */
   markSeen?: (draft: HqIntakeDraft) => void
 }
@@ -217,6 +220,9 @@ async function followSeries(
   head: HqIntake,
   draft: HqIntakeDraft
 ): Promise<boolean> {
+  if (deps.aiHas?.(draft)) {
+    return false
+  }
   if (head.sent && deps.sendFirst) {
     return hqRouterFollowSeries(head, draft, deps.sendFirst)
   }
