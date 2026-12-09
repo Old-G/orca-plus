@@ -78,3 +78,38 @@ export function hqRouterAnchorTarget(
   const chat = hqRouterEligible(text, chats).find((entry) => entry.sessionId === target)
   return chat && chat.finished !== true && chat.state !== 'closed' ? chat : null
 }
+
+/** The recheck right before an anchor's send: fresh chats and tabs, and the same text the dispatch
+ *  checked — the message and its thread (Codex 09.12: a «Thanks» in a thread about another task must not
+ *  pass on the message alone). Any read that fails sends nothing. */
+export async function hqRouterAnchorRecheck(
+  target: string,
+  deps: {
+    text: string
+    /** The thread's messages, read again (null: no Slack reader); null when the message has no thread. */
+    thread: (() => Promise<readonly string[] | null>) | null
+    chats: () => Promise<HqRouterChat[]>
+    /** Whether the dispatcher, asked again, still sends to this target by itself. */
+    dispatched: () => boolean
+    tabs: () => ReadonlySet<string> | null
+  }
+): Promise<boolean> {
+  try {
+    const thread = deps.thread ? await deps.thread() : []
+    // Why (Codex r1 09.12): a thread that could not be read is not an empty one.
+    if (thread === null) {
+      return false
+    }
+    const chats = await deps.chats()
+    if (!deps.dispatched()) {
+      return false
+    }
+    // Why the tabs last (Codex r1): a tab closed while the plans were read must not get the send.
+    return (
+      hqRouterAnchorTarget(target, chats, [deps.text, ...thread].join('\n'), deps.tabs()) !== null
+    )
+  } catch (error) {
+    console.warn('[hq-router] anchor recheck failed', error)
+    return false
+  }
+}
