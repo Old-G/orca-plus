@@ -90,17 +90,17 @@ describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after
   it('holds while the worker’s row is still open as the scan read it', async () => {
     const root = hq(plan('идёт'))
     const scanned = new Map([[name, plan('идёт')]])
-    expect(
-      await hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)
-    ).toBe(true)
+    expect(hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)).toBe(
+      true
+    )
   })
 
   it('drops a worker whose row went DONE after the scan read its file', async () => {
     const root = hq(plan('DONE: PR #1 влит'))
     const scanned = new Map([[name, plan('идёт')]])
-    expect(
-      await hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)
-    ).toBe(false)
+    expect(hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)).toBe(
+      false
+    )
   })
 
   it('drops a Lead whose Lead line was rewritten after the scan, not one whose prose changed', async () => {
@@ -108,10 +108,10 @@ describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after
     const sessions = [session('lead', { address: 'acme/lead' })]
     const scanned = new Map([[name, plan('идёт')]])
     expect(
-      await hqRouterTargetPlansHold(withLocks(sessions), hq(plan('идёт', handed)), 'lead', scanned)
+      hqRouterTargetPlansHold(withLocks(sessions), hq(plan('идёт', handed)), 'lead', scanned)
     ).toBe(false)
     expect(
-      await hqRouterTargetPlansHold(
+      hqRouterTargetPlansHold(
         withLocks(sessions),
         hq(`${plan('идёт')}\nmore notes`),
         'lead',
@@ -128,12 +128,10 @@ describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after
       ['shtab.md', 'Lead chat: `acme/lead` (lead)\n']
     ])
     const sessions = [session('lead', { address: 'acme/lead' })]
-    expect(await hqRouterTargetPlansHold(withLocks(sessions), root, 'lead', scanned)).toBe(true)
+    expect(hqRouterTargetPlansHold(withLocks(sessions), root, 'lead', scanned)).toBe(true)
   })
 
   it('holds nothing without the scan’s texts', async () => {
-    expect(await hqRouterTargetPlansHold(withLocks([]), hq(plan('идёт')), 'worker', null)).toBe(
-      false
-    )
+    expect(hqRouterTargetPlansHold(withLocks([]), hq(plan('идёт')), 'worker', null)).toBe(false)
   })
 })

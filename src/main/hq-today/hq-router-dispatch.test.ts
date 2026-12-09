@@ -119,15 +119,13 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     text: 'Thanks',
     thread,
     chats: async () => [done],
-    plansHold: async () => true,
+    plansHold: () => true,
     dispatched: () => true,
     tabs: () => TABS
   })
 
   it('sends nothing when the target’s plans changed after the scan (ship review 09.12)', async () => {
-    expect(await hqRouterAnchorRecheck('a', { ...deps(null), plansHold: async () => false })).toBe(
-      false
-    )
+    expect(await hqRouterAnchorRecheck('a', { ...deps(null), plansHold: () => false })).toBe(false)
   })
 
   it('sends nothing when the thread changed while the plans were read', async () => {
@@ -153,32 +151,31 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     ).toBe(true)
   })
 
-  it('sends nothing when another chat wakes while the plans are read again', async () => {
+  it('sends nothing when another chat wakes during the thread’s second read', async () => {
     let contested = false
-    expect(
-      await hqRouterAnchorRecheck('a', {
-        ...deps(null),
-        plansHold: async () => {
-          contested = true
-          return true
-        },
-        dispatched: () => !contested
-      })
-    ).toBe(false)
-  })
-
-  it('sends nothing when a plan changes during the second thread read', async () => {
-    let reads = 0
-    let holds = true
     const thread = async () => {
-      if (++reads === 2) {
-        holds = false
-      }
+      contested = true
       return ['About DEV-101']
     }
     expect(
-      await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: async () => holds })
+      await hqRouterAnchorRecheck('a', { ...deps(thread), dispatched: () => !contested })
     ).toBe(false)
+  })
+
+  it('reads the target’s plans after the thread’s last read, not before', async () => {
+    let reads = 0
+    const thread = async () => {
+      reads++
+      return ['About DEV-101']
+    }
+    // The plans hold only once both thread reads are done: an earlier check would see false.
+    expect(await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: () => reads >= 2 })).toBe(
+      true
+    )
+    reads = 0
+    expect(await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: () => reads < 2 })).toBe(
+      false
+    )
   })
 
   it('sends nothing when the dispatcher no longer picks the target', async () => {

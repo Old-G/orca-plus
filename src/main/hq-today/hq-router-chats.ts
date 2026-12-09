@@ -1,6 +1,6 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
-import { readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
@@ -122,12 +122,12 @@ function leadWords(name: string, text: string | undefined): string {
  * Only the target's evidence is read: the plans it holds rows of and the plans whose Lead lines name it.
  * true when they still say what the scan read; a read that fails throws.
  */
-export async function hqRouterTargetPlansHold(
+export function hqRouterTargetPlansHold(
   runtime: OrcaRuntimeService,
   hqPath: string | null | undefined,
   target: string,
   scanned: ReadonlyMap<string, string> | null
-): Promise<boolean> {
+): boolean {
   if (!hqPath) {
     return true
   }
@@ -161,7 +161,8 @@ export async function hqRouterTargetPlansHold(
   ])
   const fresh = new Map<string, string>()
   for (const name of names) {
-    fresh.set(name, await readFile(join(hqPath, 'runs', name), 'utf8'))
+    // Why sync (Codex r3 on #166): nothing may run between this read and the send's last checks.
+    fresh.set(name, readFileSync(join(hqPath, 'runs', name), 'utf8'))
   }
   if (hqDoneRowChatsOf(locks, fresh, liveSessionOf).has(target)) {
     return false
