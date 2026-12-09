@@ -71,6 +71,13 @@ export const HqRouteParams = z.object({
   report: OptionalString
 })
 
+// Custom build (hq-fix-now-p1-only): «Fix now» on one report — its P0/P1 findings only. A method of its own,
+// so an older host, which would fix minor findings too, refuses it instead of starting chats.
+export const HqFixReportParams = z.object({
+  ...CallerFields,
+  report: z.string().min(1)
+})
+
 // Custom build (hq-plus-ladder): the trust ladder's counts since a moment.
 export const HqLadderParams = z.object({
   ...CallerFields,
