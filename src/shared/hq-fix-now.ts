@@ -59,9 +59,7 @@ function summarize(
     list.map((action) => `${action.project}${action.note ? ` (${action.note})` : ''}`).join(', ')
   if (result.actions.length === 0) {
     if (handled.length > 0) {
-      // Why (Codex 09.12): handled rows from an older build may be minor ones alone.
-      const serious = handled.some((item) => /^\[P[01]\]/.test(item.title))
-      const taken = `All ${serious ? 'P0/P1 ' : ''}findings already handled — ${handled.map(handledLabel).join(', ')}`
+      const taken = `All P0/P1 findings already handled — ${handled.map(handledLabel).join(', ')}`
       return {
         ok: true,
         complete: true,

@@ -82,12 +82,12 @@ describe('«Fix now» result line', () => {
     expect(
       hqFixNowSummary({
         actions: [],
-        handled: [{ project: 'kite', title: '[P2] Nit', address: 'kite/codex-fix', commit: null }]
+        handled: [{ project: 'kite', title: '[P1] Cap', address: 'kite/codex-fix', commit: null }]
       })
     ).toEqual({
       ok: true,
       complete: true,
-      text: 'All findings already handled — kite P2 (kite/codex-fix)'
+      text: 'All P0/P1 findings already handled — kite P1 (kite/codex-fix)'
     })
     expect(hqFixNowSummary({ actions: [], handled: [] })).toEqual({
       ok: false,

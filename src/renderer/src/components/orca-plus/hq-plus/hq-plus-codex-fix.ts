@@ -19,7 +19,15 @@ export async function runHqPlusCodexFix(
   const probe = report
     ? await hqPlusCall('hq.route', { report, ...(hqPath ? { callerCwd: hqPath } : {}) })
     : null
-  if (probe?.ok && typeof hqResultField(probe.result, 'minorLeft') !== 'number') {
+  // Why (Codex 09.12 r2): no answer means no proof the host takes P0/P1 only, so nothing is started.
+  if (probe && !probe.ok) {
+    return probe
+  }
+  const problems = probe ? hqResultField(probe.result, 'problems') : null
+  if (Array.isArray(problems) && problems.length > 0) {
+    return { ok: false, message: problems.map(String).join(' ') }
+  }
+  if (probe && typeof hqResultField(probe.result, 'minorLeft') !== 'number') {
     return {
       ok: false,
       message:

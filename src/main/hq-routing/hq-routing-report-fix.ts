@@ -28,7 +28,13 @@ export function planHqReportFix(input: {
     if (!finding.project) {
       continue
     }
+    const level = hqFindingLevel(finding)
+    const serious = level !== null && level <= 1
     if (finding.address !== null || input.settled.has(finding.id)) {
+      // Why (Codex 09.12): a minor one an older build took is not listed as a handled P0/P1.
+      if (!serious) {
+        continue
+      }
       handled.push({
         project: finding.project,
         title: finding.title,
@@ -37,8 +43,7 @@ export function planHqReportFix(input: {
       })
       continue
     }
-    const level = hqFindingLevel(finding)
-    if (level === null || level > 1) {
+    if (!serious) {
       minorLeft += 1
       continue
     }

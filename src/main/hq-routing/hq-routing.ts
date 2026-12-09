@@ -2,7 +2,7 @@
 // one «Codex: починить» chat per project in a fresh worktree, hands it the findings, and gives the
 // findings that chat's thread address — so a finding with an address is taken, one without is not.
 /* eslint-disable max-lines -- Why: one routing service over the Codex fix, the rule and the journal rows; split when it next grows */
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { HQ_AUTONOMY_FILE, parseHqAutonomy, type HqAutonomyConfig } from '../../shared/hq-autonomy'
 import {
   HQ_JOURNAL_KIND,
@@ -18,7 +18,6 @@ import {
   type HqRouteResult
 } from '../../shared/hq-routing'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
-import { hqCodexReviewTime } from '../hq-journal/hq-journal-codex-review'
 import type { HqJournalPulse } from '../hq-journal/hq-journal-collect'
 import type { HqBackgroundChatLaunch } from '../hq-today/hq-background-chat'
 import {
@@ -378,13 +377,12 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
   ): Promise<HqRouteResult> => {
     const now = deps.now()
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
-    // Why (Codex 09.12): newer reports must not push this one's P1 rows past the read's limit, so the
-    // read starts at the report's time; a read still cut at the limit keeps the report open.
-    const reportAt = hqCodexReviewTime(basename(report))
+    // Why (Codex 09.12): the report's own rows, so newer reports never push its P1 rows past the limit;
+    // a read still cut at the limit keeps the report open.
     const listed = deps.pulse.list({
       kind: HQ_JOURNAL_KIND.reviewFinding,
-      limit: HQ_JOURNAL_MAX_LIMIT,
-      ...(reportAt !== null ? { since: reportAt } : {})
+      refId: report,
+      limit: HQ_JOURNAL_MAX_LIMIT
     })
     const partial = listed.length >= HQ_JOURNAL_MAX_LIMIT
     const rows = listed.filter((row) => row.refId === report).toReversed()
