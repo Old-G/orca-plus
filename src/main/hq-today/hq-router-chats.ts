@@ -181,11 +181,12 @@ export function hqRouterChatsNow(
   // even one that names the target only now — is read again. ctime, unlike mtime, no copy or sync tool can
   // set back. A stat is cheap, so the other plans are not read twice on the main thread.
   const cutoff = scan.at - CTIME_SLACK_MS
-  // Why the link's own ctime too (ship review 09.12 r4): a plan that is a symlink retargeted after the scan
-  // at an older file keeps that file's ctime; the link itself is new. A regular file needs one stat.
+  // Why a symlink always (ship review 09.12 r4, r5): any link on a plan's chain may be retargeted at an
+  // older file, and no ctime the check sees need change; such plans are rare, so they are read again. A
+  // regular file needs one lstat.
   const touched = (path: string): boolean => {
     const own = lstatSync(path)
-    return own.ctimeMs >= cutoff || (own.isSymbolicLink() && statSync(path).ctimeMs >= cutoff)
+    return own.isSymbolicLink() || own.ctimeMs >= cutoff
   }
   // Why the resolved folder (Codex r1 on #170): runs/ reached through a symlink that now leads elsewhere is
   // a different set of plans altogether, however the link's own times read.
