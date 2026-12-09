@@ -53,8 +53,13 @@ export type HqSlackLedgerReadApi = {
   /** Custom build (hq-ledger-context): a thread whole, root first. */
   thread?: (channel: string, threadTs: string, dm: boolean) => Promise<HqSlackLedgerMessage[]>
   /** Custom build (ship review 09.12): a thread's texts, root first, whole in one page and with no lookup
-   *  after Slack's reply; null when it runs past one page. */
-  threadTextsComplete?: (channel: string, threadTs: string) => Promise<string[] | null>
+   *  after Slack's reply, and the texts of `markedTs` in their order (Codex r2 on #172: what a send
+   *  forwards); null when it runs past one page or lacks any of `markedTs`. */
+  threadTextsComplete?: (
+    channel: string,
+    threadTs: string,
+    markedTs?: readonly string[]
+  ) => Promise<{ texts: string[]; marked: string[] } | null>
   /** Custom build (hq-ledger-context): up to `limit` DM lines before `beforeTs`, not older than
    *  `since` (ms), oldest first. */
   dmBefore?: (
