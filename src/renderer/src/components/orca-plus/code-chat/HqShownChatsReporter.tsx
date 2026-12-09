@@ -2,10 +2,13 @@
 // сайдбаре»): tells the main process which chats this window shows now — every pane's active chat tab while
 // the workbench is on screen, and the right sidebar's Chat panel — so HQ's cleanup leaves them open, however
 // long they are quiet. Window focus does not matter; HQ, Settings and other pages over the panes hide them.
-import { useEffect } from 'react'
+// Custom build (chat-kept-while-shown, owner 10.12: a chat read in HQ closed under him after its handoff):
+// the chat HQ's messenger shows counts too, while HQ is the page in front.
+import { useEffect, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/store'
 import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { renderedCodeChatTab, useCodeChatChoices } from './code-chat-panel-state'
+import { shownHqChatTabId, subscribeShownHqChat } from '../hq/hq-chat-open'
 
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
 /** Well inside the Mac's three-minute hold of a web client's report. */
@@ -17,6 +20,8 @@ export function shownChatTabs(input: {
   paneTabs: readonly (string | null | undefined)[]
   sidebarVisible: boolean
   sidebarTab: string | null
+  /** The chat HQ's messenger shows; null when HQ is not the page in front. */
+  hqTab?: string | null
 }): string[] {
   const tabs = new Set<string>()
   if (input.workbenchVisible) {
@@ -28,6 +33,9 @@ export function shownChatTabs(input: {
   }
   if (input.sidebarVisible && input.sidebarTab?.startsWith(NATIVE_CHAT_TAB)) {
     tabs.add(input.sidebarTab)
+  }
+  if (input.hqTab?.startsWith(NATIVE_CHAT_TAB)) {
+    tabs.add(input.hqTab)
   }
   return [...tabs].sort()
 }
@@ -50,11 +58,14 @@ export function HqShownChatsReporter({
       : ''
   })
   const sidebarOpen = useAppStore((state) => state.rightSidebarOpen)
+  const hqInFront = useAppStore((state) => state.activeView === 'hq')
+  const hqTab = useSyncExternalStore(subscribeShownHqChat, shownHqChatTabId)
   const key = shownChatTabs({
     workbenchVisible,
     paneTabs: paneKey.split('\n'),
     sidebarVisible: sidebarShown && sidebarOpen,
-    sidebarTab: renderedCodeChatTab()
+    sidebarTab: renderedCodeChatTab(),
+    hqTab: hqInFront ? hqTab : null
   }).join('\n')
   useEffect(() => {
     const report = window.api?.hqProjects?.shownChats
