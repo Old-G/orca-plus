@@ -119,8 +119,20 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     text: 'Thanks',
     thread,
     chats: async () => [done],
+    plansHold: () => true,
     dispatched: () => true,
     tabs: () => TABS
+  })
+
+  it('sends nothing when the target’s plans changed after the scan (ship review 09.12)', async () => {
+    expect(await hqRouterAnchorRecheck('a', { ...deps(null), plansHold: () => false })).toBe(false)
+  })
+
+  it('sends nothing when the thread changed while the plans were read', async () => {
+    let reads = 0
+    const thread = async () =>
+      ++reads === 1 ? ['About DEV-101'] : ['About DEV-101', 'Now DEV-202']
+    expect(await hqRouterAnchorRecheck('a', deps(thread))).toBe(false)
   })
 
   it('drops a done target when the thread names another task, though the message alone does not', async () => {
@@ -137,6 +149,37 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
         deps(async () => ['About DEV-101'])
       )
     ).toBe(true)
+  })
+
+  it('sends nothing when another chat wakes during the thread’s second read', async () => {
+    let contested = false
+    let reads = 0
+    // The other chat wakes during the second read, after the first dispatcher check passed.
+    const thread = async () => {
+      if (++reads === 2) {
+        contested = true
+      }
+      return ['About DEV-101']
+    }
+    expect(
+      await hqRouterAnchorRecheck('a', { ...deps(thread), dispatched: () => !contested })
+    ).toBe(false)
+  })
+
+  it('reads the target’s plans after the thread’s last read, not before', async () => {
+    let reads = 0
+    const thread = async () => {
+      reads++
+      return ['About DEV-101']
+    }
+    // The plans hold only once both thread reads are done: an earlier check would see false.
+    expect(await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: () => reads >= 2 })).toBe(
+      true
+    )
+    reads = 0
+    expect(await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: () => reads < 2 })).toBe(
+      false
+    )
   })
 
   it('sends nothing when the dispatcher no longer picks the target', async () => {
