@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PulseBellInput } from '../../shared/pulse-bell'
+import {
+  provideClaudeBackgroundGate,
+  type ClaudeBackgroundGate
+} from '../claude-limit-guard/claude-background-gate'
 import { slackReactionPushOf, type SlackReactionPush } from '../slack/slack-reaction-push'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqIntakePushKick, startHqSlackIntake } from './hq-slack-intake-watch'
@@ -302,6 +306,41 @@ describe('a 👾 on an answer to a waiting (owner 28.11)', () => {
     await pollHqSlackIntake(deps)
     expect(route).not.toHaveBeenCalled()
     expect(synced.map((items) => items.length)).toEqual([0, 0])
+  })
+})
+
+describe('the Claude background pause (owner 09.12)', () => {
+  afterEach(() => {
+    provideClaudeBackgroundGate(null)
+    vi.useRealTimers()
+  })
+
+  it('still reads the owner’s 👾 and raises its card; mentions wait for the reset', async () => {
+    vi.useFakeTimers()
+    const asked: string[] = []
+    provideClaudeBackgroundGate({
+      allows: (job: string) => (asked.push(job), false)
+    } as unknown as ClaudeBackgroundGate)
+    const { deps, reads, synced } = watch([draft('1795850000.000100')])
+    const stop = startHqSlackIntake(deps)
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(reads).toEqual([{ quick: false, mentions: false }])
+    expect(synced.at(-1)?.length).toBe(1)
+    expect(asked).toContain('Slack mentions and card routes')
+    stop()
+  })
+
+  it('a poll told the pause holds routes no mention card', async () => {
+    const { hqIntakeBellItem } = await import('../../shared/hq-slack-intake')
+    const mention = { ...draft('1795849000.000100'), via: 'mention' as const }
+    const item = hqIntakeBellItem({ ...mention, repoId: 'r1', project: 'acme', summary: 'Ask' })
+    const { deps } = watch([], new Map([[item.dedupeKey, item.refId ?? null]]))
+    const routeCard = vi.fn(async () => null)
+    deps.route = routeCard
+    await pollHqSlackIntake(deps, { background: false })
+    expect(routeCard).not.toHaveBeenCalled()
+    await pollHqSlackIntake(deps)
+    expect(routeCard).toHaveBeenCalled()
   })
 })
 

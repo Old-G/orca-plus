@@ -1,6 +1,9 @@
 // Custom build (hq-slack-intake): runs the 👾 watch — a full pass every half minute, and (router v2
 // T7) a quick pass the moment Slack pushes the owner's own 👾 or 🆕 down the Socket Mode connection.
 // The half-minute pass stays as the insurance for a dropped socket and for removed marks.
+// The Claude background pause holds only the background part (owner 09.12): a 👾 is the owner's own
+// ask and the router picks its chat with Jev, so his marks reach the board in a pause too — the pause
+// had kept them off it for hours. Mentions and the routes of mention and ledger cards wait.
 import { HQ_INTAKE_EMOJI, hqIntakeKey, hqRouterNewMarkName } from '../../shared/hq-slack-intake'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
@@ -84,12 +87,13 @@ export function startHqSlackIntake(
     async () => {
       const quick = quickNext && fullDone && !fullWanted
       quickNext = false
-      if (claudeBackgroundAllows('Slack intake')) {
-        const read = await pollHqSlackIntake(deps, { quick })
-        if (!quick) {
-          fullWanted = false
-          fullDone ||= read >= 0
-        }
+      const read = await pollHqSlackIntake(deps, {
+        quick,
+        background: claudeBackgroundAllows('Slack mentions and card routes')
+      })
+      if (!quick) {
+        fullWanted = false
+        fullDone ||= read >= 0
       }
     },
     (error) => {
