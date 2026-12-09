@@ -87,8 +87,8 @@ export function hqPlanLeadPassedOn(
 // Why: the Lead line sits in the plan's first lines; the sweep reads this every two minutes.
 const PLAN_HEAD_CHARS = 6_000
 
-/** The Lead lines of every plan in `<hq>/runs`. */
-export async function hqReadPlanLeadRefs(hqPath: string): Promise<HqPlanLeadRef[]> {
+/** The full text of every plan in `<hq>/runs`, by file name. */
+export async function hqReadPlanTexts(hqPath: string): Promise<Map<string, string>> {
   const runs = join(hqPath, 'runs')
   // Why throws: a plan not read could be the one that still names the old Lead; the sweep then decides nothing.
   // Custom build (hq-smart-close, Codex 07.12): an HQ folder without runs/ has no plans; a plan that fails to
@@ -103,12 +103,21 @@ export async function hqReadPlanLeadRefs(hqPath: string): Promise<HqPlanLeadRef[
     }
     throw error
   })
-  const refs: HqPlanLeadRef[] = []
+  const texts = new Map<string, string>()
   for (const name of names.filter((entry) => entry.endsWith('.md')).sort()) {
-    const text = await readFile(join(runs, name), 'utf8')
-    refs.push(...hqPlanLeadRefs(name, text.slice(0, PLAN_HEAD_CHARS)))
+    texts.set(name, await readFile(join(runs, name), 'utf8'))
   }
-  return refs
+  return texts
+}
+
+/** The Lead lines of plan texts read by hqReadPlanTexts. */
+export function hqPlanLeadRefsOf(texts: ReadonlyMap<string, string>): HqPlanLeadRef[] {
+  return [...texts].flatMap(([name, text]) => hqPlanLeadRefs(name, text.slice(0, PLAN_HEAD_CHARS)))
+}
+
+/** The Lead lines of every plan in `<hq>/runs`. */
+export async function hqReadPlanLeadRefs(hqPath: string): Promise<HqPlanLeadRef[]> {
+  return hqPlanLeadRefsOf(await hqReadPlanTexts(hqPath))
 }
 
 /** The plan text with each Lead line naming `from` rewritten to `to`; null when none names it. */
