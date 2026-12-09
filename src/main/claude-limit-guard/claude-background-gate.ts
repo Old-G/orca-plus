@@ -17,8 +17,11 @@ import {
 import {
   claudeBackgroundOverridePath,
   overrideHolds,
+  overrideNotSaved,
+  overrideWithReset,
   readOverride,
-  writeOverride
+  writeOverride,
+  writeOverrideFile
 } from './claude-background-override'
 
 // Why: the usage service polls only while a window is watched; an evening job must not decide on a
@@ -65,7 +68,8 @@ export type ClaudeBackgroundGate = {
   refresh: () => void
   /** One line in the gate's log, for what happens around a pause (a catch-up run). */
   note: (line: string) => void
-  /** The owner turns the current pause off (background runs, the badge stays) or back on. */
+  /** The owner turns the current pause off (background runs, the badge stays) or back on. Throws when
+   *  the choice could not be saved: the pause stays as it was, and the badge says so. */
   setOverride: (on: boolean) => ClaudeBackgroundPause | null
 }
 
@@ -138,7 +142,12 @@ function waitForReading(
 function readPersistedPause(path: string): ClaudeBackgroundPauseFile | null {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as ClaudeBackgroundPauseFile
-    return parsed.paused === true && typeof parsed.weeklyPercent === 'number' ? parsed : null
+    // Why (Codex P2 09.12): after «Run anyway» the file says paused:false — the pause is still there,
+    // and the override file decides whether jobs run.
+    return (parsed.paused === true || parsed.overridden === true) &&
+      typeof parsed.weeklyPercent === 'number'
+      ? parsed
+      : null
   } catch {
     return null
   }
@@ -164,7 +173,7 @@ function persistedPause(
 
 export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): ClaudeBackgroundGate {
   let last: ClaudeBackgroundPause | null = null
-  const persisted = readPersistedPause(deps.statePath)
+  let persisted = readPersistedPause(deps.statePath)
   const overridePath = claudeBackgroundOverridePath(deps.statePath)
   let lastWritten = ''
   // Jobs that were held back in the current pause, so each says once that it stopped and once that it ran again.
@@ -206,17 +215,22 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
     const test = readTestReading(deps.testReadingPath)
     const reading = test ? testProviderReading(test, now) : deps.reading()
     const activeAccountId = deps.activeAccountId()
-    const live = claudeBackgroundPause({
-      reading,
-      inactive: test ? [] : deps.inactive(),
-      activeAccountId,
-      now
-    })
-    const raw = reading ? live : (live ?? persistedPause(persisted, activeAccountId, now))
-    const pause =
-      raw && overrideHolds(readOverride(overridePath), raw, now)
-        ? { ...raw, overridden: true }
-        : raw
+    const input = { reading, inactive: test ? [] : deps.inactive(), activeAccountId }
+    const live = claudeBackgroundPause({ ...input, now })
+    // Why (Codex P2 09.12): a «fetching» placeholder has no week; the pause saved before a restart holds.
+    const week = test !== null || Boolean(claudeSelectedAccountReading(input)?.weekly)
+    // Why (Codex P2 r2 09.12): a real reading retires the saved pause; a later error must not revive it.
+    if (week && persisted?.accountId === activeAccountId) {
+      persisted = null
+    }
+    const raw = week ? live : (live ?? persistedPause(persisted, activeAccountId, now))
+    const override = raw ? readOverride(overridePath) : null
+    const holds = raw !== null && overrideHolds(override, raw, now)
+    const adopted = holds && raw ? overrideWithReset(override, raw) : null
+    if (adopted) {
+      writeOverrideFile(overridePath, adopted)
+    }
+    const pause = raw && holds ? { ...raw, overridden: true } : raw
     const changed = !samePause(pause, last)
     if (changed) {
       log(
@@ -264,9 +278,13 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
     evaluate,
     note: log,
     setOverride: (on) => {
-      const pause = evaluate()
-      writeOverride(overridePath, on ? pause : null, deps.now())
-      return evaluate()
+      const saved = writeOverride(overridePath, on ? evaluate() : null, deps.now())
+      const next = evaluate()
+      if (!saved) {
+        log(overrideNotSaved(on))
+        throw new Error(overrideNotSaved(on))
+      }
+      return next
     },
     allows,
     admits: async (job) => {

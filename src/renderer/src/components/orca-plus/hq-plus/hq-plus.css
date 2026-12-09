@@ -175,6 +175,11 @@
   opacity: 0.5;
   cursor: default;
 }
+.hqp-bg-pause .hq-bg-pause-error {
+  color: var(--hqp-red);
+  margin-right: 6px;
+  text-decoration: none;
+}
 .hqp-sr {
   position: absolute;
   width: 1px;
