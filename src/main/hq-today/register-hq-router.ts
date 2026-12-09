@@ -17,7 +17,8 @@ import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
 import {
   HQ_ROUTER_DISPATCH_HOWS,
   hqRouterAnchorRecheck,
-  hqRouterDispatchRoute
+  hqRouterDispatchRoute,
+  hqIntakeWithSlackText
 } from './hq-router-dispatch'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
@@ -127,10 +128,29 @@ async function dispatchByAnchor(
 function readHqThread(
   cache: SlackReaderCache,
   channel: string,
-  threadTs: string,
-  /** Every page, null when incomplete — for the send-time recheck; routing reads the first page. */
-  whole = false
+  threadTs: string
 ): Promise<string[] | null> {
+  return withSlackReader(async (token, owner) => {
+    const names = createSlackReadApi(token, owner, cache)
+    const api = createSlackLedgerApi(
+      token,
+      owner,
+      async (userId) => names.userName(userId),
+      (userId) => names.isBot(userId)
+    )
+    const dm = channel.startsWith('D')
+    return ((await api.thread?.(channel, threadTs, dm)) ?? []).map((message) => message.text)
+  })
+}
+
+/** The send-time recheck's read: the whole thread in one snapshot and the card's own messages in it, as
+ *  Slack has them now; null when it runs past one page, lacks a message, or there is no reader. */
+function readHqThreadSnapshot(
+  cache: SlackReaderCache,
+  channel: string,
+  threadTs: string,
+  markedTs: readonly string[]
+): Promise<{ texts: string[]; marked: string[] } | null> {
   return withSlackReader(async (token, owner) => {
     const names = createSlackReadApi(token, owner, cache)
     const api = createSlackLedgerApi(
@@ -141,30 +161,38 @@ function readHqThread(
     )
     // Why the whole thread (ship review 09.12): a task named on a later page must count; a thread that
     // could not be read to its end sends nothing (null), as no reader does.
-    const dm = channel.startsWith('D')
-    if (!whole) {
-      return ((await api.thread?.(channel, threadTs, dm)) ?? []).map((message) => message.text)
-    }
-    return api.threadTextsComplete ? await api.threadTextsComplete(channel, threadTs) : null
+    return api.threadTextsComplete
+      ? await api.threadTextsComplete(channel, threadTs, markedTs)
+      : null
   })
 }
 
 /** The dispatcher's target re-read right before its send: fresh chats and tabs, and the message with its
  *  thread read again (Codex 09.12) — the text the dispatch checked; a failure sends nothing. */
-function anchorStillTakes(
+async function anchorStillTakes(
   runtime: OrcaRuntimeService,
   store: Store,
   cache: SlackReaderCache,
   intake: HqIntake,
   target: string
-): Promise<boolean> {
+): Promise<HqIntake | null> {
   const hqPath = store.getSettings().hqPath
   let scanned: HqRouterPlanScan | null = null
-  return hqRouterAnchorRecheck(target, {
+  // Why (Codex r2 on #172): the send forwards the card's messages as the recheck last read them, not the
+  // card's older copy — an edit («proceed» → «cancel») that still routes here must not forward the old ask.
+  let fresh: { texts: string[]; marked: string[] } | null = null
+  const takes = await hqRouterAnchorRecheck(target, {
     text: intake.text,
     // Why the message's own ts without a thread (ship review 09.12 r4): a reply may come under a root
-    // marked before it had one; Slack answers a root with no replies as a thread of one.
-    thread: () => readHqThread(cache, intake.channel, intake.threadTs ?? intake.ts, true),
+    // marked before it had one; Slack answers a root with no replies as a thread of one. Every message
+    // of the card must be in it (r5): the check reads their text as it is now, not the card's copy.
+    thread: async () => {
+      fresh = await readHqThreadSnapshot(cache, intake.channel, intake.threadTs ?? intake.ts, [
+        intake.ts,
+        ...(intake.more ?? [])
+      ])
+      return fresh?.texts ?? null
+    },
     chats: () => {
       // Why the start time and folder: a plan written once the scan began, or runs/ leading elsewhere, is
       // read again (or sends nothing) before the send.
@@ -174,7 +202,14 @@ function anchorStillTakes(
         scanned = { texts, at, runs }
       })
     },
-    chatsNow: (chat, tabs) => hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned),
+    chatsNow: (chat, tabs) => {
+      // Why (ship review 09.12 r5): HQ's folder changed during the reads — the plans checked are not the
+      // ones that decide now.
+      if (store.getSettings().hqPath !== hqPath) {
+        throw new Error('the HQ folder changed during the recheck')
+      }
+      return hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned)
+    },
     // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
     dispatched: () => {
       const call = runtime
@@ -186,8 +221,10 @@ function anchorStillTakes(
         })
       return call.auto && call.target === target
     },
-    tabs: () => hqChatTabIds(store)
+    tabs: () => hqChatTabIds(store),
+    sent: () => hqIntakeWithSlackText(intake, fresh)?.text ?? null
   })
+  return takes ? hqIntakeWithSlackText(intake, fresh) : null
 }
 
 /** Router v4 T5: the hint T3b logged for this 👾 rides on its route, so the card can say «why here». Only
@@ -365,15 +402,16 @@ export function hqRouterIntakeDeps(
       }
       // Why again (Codex 08.12): a new 👾 card's guess runs a model after the dispatch; the anchor's
       // target may have handed over or gone DONE meanwhile — then no send, the card stays.
-      if (
-        route.how === 'anchor' &&
-        !(await anchorStillTakes(runtime, store, cache, intake, route.target))
-      ) {
+      const sent =
+        route.how === 'anchor'
+          ? await anchorStillTakes(runtime, store, cache, intake, route.target)
+          : intake
+      if (!sent) {
         return false
       }
       const went = await deliverToNativeChat(
         route.target,
-        hqIntakePrompt(intake, { projectName: route.project, note: '' }),
+        hqIntakePrompt(sent, { projectName: route.project, note: '' }),
         'hq-router'
       )
       // Router v4 T2 (Codex r2): a full-auto send is in the chat event log as the send-first one is;
