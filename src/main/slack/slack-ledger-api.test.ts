@@ -46,23 +46,18 @@ describe('threadComplete', () => {
     )
   }
 
-  it('follows the cursor and returns every page', async () => {
-    const api = pages([
-      { messages: [reply('1.0', 'Thanks')], response_metadata: { next_cursor: 'c1' } },
-      { messages: [reply('2.0', 'About DEV-202')], response_metadata: { next_cursor: '' } }
-    ])
+  it('returns a thread that fits one page', async () => {
+    const api = pages([{ messages: [reply('1.0', 'Thanks'), reply('2.0', 'About DEV-202')] }])
     const read = await api.threadComplete?.('C1', '1.0', false)
     expect(read?.map((message) => message.text)).toEqual(['Thanks', 'About DEV-202'])
   })
 
-  it('reports a thread longer than the pages it reads as incomplete', async () => {
-    const api = pages(
-      Array.from({ length: 6 }, (_, i) => ({
-        messages: [reply(`${i}.0`, 'more')],
-        response_metadata: { next_cursor: `c${i + 1}` }
-      }))
-    )
-    expect(await api.threadComplete?.('C1', '0.0', false)).toBeNull()
+  it('reports a thread past one page as incomplete: its pages are no single snapshot', async () => {
+    const api = pages([
+      { messages: [reply('1.0', 'Thanks')], response_metadata: { next_cursor: 'c1' } },
+      { messages: [reply('2.0', 'About DEV-202')] }
+    ])
+    expect(await api.threadComplete?.('C1', '1.0', false)).toBeNull()
   })
 
   it('reports has_more without a cursor as incomplete', async () => {
