@@ -25,7 +25,7 @@ describe('slackSharedText', () => {
 })
 
 // Custom build (ship review 09.12): the router's recheck reads a thread to its end or not at all.
-describe('threadComplete', () => {
+describe('threadTextsComplete', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
@@ -38,35 +38,34 @@ describe('threadComplete', () => {
       return new Response(JSON.stringify({ ok: true, ...bodies[page] }))
     })
     vi.stubGlobal('fetch', fetch)
+    // Why throwing lookups (ship review 09.12 r4): nothing may be looked up after Slack's reply.
     return createSlackLedgerApi(
       'xoxp-test',
       'U0',
-      async () => 'Ann',
-      async () => false
+      async () => {
+        throw new Error('no name lookup in the recheck')
+      },
+      async () => {
+        throw new Error('no bot lookup in the recheck')
+      }
     )
   }
 
-  it('follows the cursor and returns every page', async () => {
-    const api = pages([
-      { messages: [reply('1.0', 'Thanks')], response_metadata: { next_cursor: 'c1' } },
-      { messages: [reply('2.0', 'About DEV-202')], response_metadata: { next_cursor: '' } }
-    ])
-    const read = await api.threadComplete?.('C1', '1.0', false)
-    expect(read?.map((message) => message.text)).toEqual(['Thanks', 'About DEV-202'])
+  it('returns a thread that fits one page', async () => {
+    const api = pages([{ messages: [reply('1.0', 'Thanks'), reply('2.0', 'About DEV-202')] }])
+    expect(await api.threadTextsComplete?.('C1', '1.0')).toEqual(['Thanks', 'About DEV-202'])
   })
 
-  it('reports a thread longer than the pages it reads as incomplete', async () => {
-    const api = pages(
-      Array.from({ length: 6 }, (_, i) => ({
-        messages: [reply(`${i}.0`, 'more')],
-        response_metadata: { next_cursor: `c${i + 1}` }
-      }))
-    )
-    expect(await api.threadComplete?.('C1', '0.0', false)).toBeNull()
+  it('reports a thread past one page as incomplete: its pages are no single snapshot', async () => {
+    const api = pages([
+      { messages: [reply('1.0', 'Thanks')], response_metadata: { next_cursor: 'c1' } },
+      { messages: [reply('2.0', 'About DEV-202')] }
+    ])
+    expect(await api.threadTextsComplete?.('C1', '1.0')).toBeNull()
   })
 
   it('reports has_more without a cursor as incomplete', async () => {
     const api = pages([{ messages: [reply('1.0', 'Thanks')], has_more: true }])
-    expect(await api.threadComplete?.('C1', '1.0', false)).toBeNull()
+    expect(await api.threadTextsComplete?.('C1', '1.0')).toBeNull()
   })
 })

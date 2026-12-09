@@ -98,32 +98,25 @@ export function createSlackLedgerApi(
       ).then((read) => read.filter((message): message is HqSlackLedgerMessage => message !== null))
     },
     // Custom build (ship review 09.12): the router's send-time recheck must see the whole thread — a task
-    // named on a later page counts; a thread past the pages read is reported as incomplete (null).
-    threadComplete: async (channel, threadTs, dm) => {
-      const entries: unknown[] = []
-      let cursor: string | undefined
-      for (let page = 0; page < LEDGER_PAGES; page++) {
-        const body = await slackRequest(token, 'conversations.replies', {
-          channel,
-          ts: threadTs,
-          limit: THREAD_LIMIT,
-          ...(cursor ? { cursor } : {})
-        })
-        entries.push(...(Array.isArray(body.messages) ? body.messages : []))
-        const meta = asSlackRecord(body.response_metadata)
-        cursor =
-          typeof meta.next_cursor === 'string' && meta.next_cursor ? meta.next_cursor : undefined
-        if (!cursor && body.has_more !== true) {
-          const read = await Promise.all(
-            entries.map((entry) => ledgerMessage(asSlackRecord(entry), channel, dm, threadTs))
-          )
-          return read.filter((message): message is HqSlackLedgerMessage => message !== null)
-        }
-        if (!cursor) {
-          return null
-        }
+    // named on a later page counts. Pages are not one snapshot (an edit to page one while page two is read
+    // is missed), so a thread past one page is incomplete (null) and its message stays on the card. Texts
+    // only (ship review 09.12 r4): no author lookup may stretch the time between Slack's snapshot and the
+    // checks that follow it.
+    threadTextsComplete: async (channel, threadTs) => {
+      const body = await slackRequest(token, 'conversations.replies', {
+        channel,
+        ts: threadTs,
+        limit: THREAD_LIMIT
+      })
+      const meta = asSlackRecord(body.response_metadata)
+      if (body.has_more === true || (typeof meta.next_cursor === 'string' && meta.next_cursor)) {
+        return null
       }
-      return null
+      const entries = Array.isArray(body.messages) ? body.messages : []
+      return entries
+        .map((entry) => asSlackRecord(entry))
+        .filter((entry) => asString(entry.ts) !== null)
+        .map((entry) => ledgerText(entry))
     },
     // Custom build (hq-ledger-context): the DM lines before a new talk, for understanding it.
     dmBefore: async (channel, beforeTs, since, limit) => {
@@ -144,6 +137,14 @@ export function createSlackLedgerApi(
     }
   }
 
+  /** A message's text as the ledger shows it: plain, with its footer block and any forward. */
+  function ledgerText(entry: Record<string, unknown>): string {
+    return withShared(
+      withSlackFooterBlock(plainSlackText(asString(entry.text) ?? ''), entry),
+      entry
+    )
+  }
+
   async function ledgerMessage(
     entry: Record<string, unknown>,
     channel: string,
@@ -161,7 +162,7 @@ export function createSlackLedgerApi(
       ts,
       threadTs: asString(entry.thread_ts) ?? threadTs,
       user,
-      text: withShared(withSlackFooterBlock(plainSlackText(raw), entry), entry),
+      text: ledgerText(entry),
       rawText: raw,
       permalink: null,
       dm,
