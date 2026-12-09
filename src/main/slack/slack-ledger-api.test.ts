@@ -53,7 +53,10 @@ describe('threadTextsComplete', () => {
 
   it('returns a thread that fits one page', async () => {
     const api = pages([{ messages: [reply('1.0', 'Thanks'), reply('2.0', 'About DEV-202')] }])
-    expect(await api.threadTextsComplete?.('C1', '1.0')).toEqual(['Thanks', 'About DEV-202'])
+    expect(await api.threadTextsComplete?.('C1', '1.0')).toEqual({
+      texts: ['Thanks', 'About DEV-202'],
+      marked: []
+    })
   })
 
   it('reports a thread past one page as incomplete: its pages are no single snapshot', async () => {
@@ -62,6 +65,15 @@ describe('threadTextsComplete', () => {
       { messages: [reply('2.0', 'About DEV-202')] }
     ])
     expect(await api.threadTextsComplete?.('C1', '1.0')).toBeNull()
+  })
+
+  it('returns nothing when a marked message is not in the snapshot (ship review 09.12 r5)', async () => {
+    const api = pages([{ messages: [reply('1.0', 'Thanks'), reply('2.0', 'About DEV-202')] }])
+    expect(await api.threadTextsComplete?.('C1', '1.0', ['2.0', '1.0'])).toEqual({
+      texts: ['Thanks', 'About DEV-202'],
+      marked: ['About DEV-202', 'Thanks']
+    })
+    expect(await api.threadTextsComplete?.('C1', '1.0', ['2.0', '3.0'])).toBeNull()
   })
 
   it('reports has_more without a cursor as incomplete', async () => {
