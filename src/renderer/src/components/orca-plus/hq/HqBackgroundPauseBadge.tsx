@@ -1,6 +1,7 @@
 // Custom build (claude-background-pause): HQ says when its background work is held off — the selected
 // Claude account passed 95% of its week, so automations, Slack/ClickUp/GitLab reading and the nightly
-// jobs wait for the reset and then start again by themselves.
+// jobs wait for the reset and then start again by themselves. «Run anyway» turns the pause off by hand
+// until that reset; the badge stays, struck through, with «Pause again».
 import { useEffect, useState } from 'react'
 import { getIntlLocale } from '@/i18n/i18n'
 import {
@@ -62,18 +63,49 @@ export function HqBackgroundPauseBadge({
   compact?: boolean
 }): React.JSX.Element | null {
   const pause = useClaudeBackgroundPause()
+  const [busy, setBusy] = useState(false)
   if (!pause) {
     return null
   }
   const until = formatBackgroundResume(pause.resumesAt)
+  const off = pause.overridden === true
+  const api = window.api?.claudeLimitGuard
+  const toggle = (): void => {
+    if (!api?.setBackgroundPauseOverride || busy) {
+      return
+    }
+    setBusy(true)
+    // Why: the main process broadcasts the new state; this only waits for it.
+    void api.setBackgroundPauseOverride(!off).finally(() => setBusy(false))
+  }
+  const limit = `Weekly Claude limit ${pause.weeklyPercent}% (pause from ${CLAUDE_BACKGROUND_PAUSE_PERCENT}%).`
   return (
     <span
       className={className}
       role="status"
       data-testid="hq-background-pause"
-      title={`Weekly Claude limit ${pause.weeklyPercent}% (pause from ${CLAUDE_BACKGROUND_PAUSE_PERCENT}%). Automations, Slack, ClickUp and GitLab reading and the nightly jobs start again by themselves after the reset.`}
+      data-overridden={off ? 'true' : undefined}
+      title={
+        off
+          ? `${limit} Pause turned off by hand: automations, Slack, ClickUp and GitLab reading and the nightly jobs run. It ends by itself at the reset.`
+          : `${limit} Automations, Slack, ClickUp and GitLab reading and the nightly jobs start again by themselves after the reset.`
+      }
     >
-      {compact ? `Paused · ${until}` : `Background paused until ${until}`}
+      <span className="hq-bg-pause-text">
+        {compact ? `Paused · ${until}` : `Background paused until ${until}`}
+      </span>
+      {off ? <span className="hq-bg-pause-state"> · off</span> : null}
+      {api?.setBackgroundPauseOverride ? (
+        <button
+          type="button"
+          className="hq-bg-pause-toggle"
+          data-testid="hq-background-pause-toggle"
+          disabled={busy}
+          onClick={toggle}
+        >
+          {off ? 'Pause again' : 'Run anyway'}
+        </button>
+      ) : null}
     </span>
   )
 }
