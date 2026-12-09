@@ -1,10 +1,13 @@
 // Custom build (outgoing-approval): keeps exactly one PreToolUse entry for the gate in Claude's user
 // settings and the script it runs in ~/.orca/agent-hooks, shared by every Orca+ instance like the status hook.
-import { existsSync } from 'node:fs'
+import { readFile, stat } from 'node:fs/promises'
 import { getConfigPath } from '../../claude/hooks/hook-settings'
 import { createManagedCommandMatcher } from '../../agent-hooks/installation/commands/managed-hook-command-matching'
 import { getSharedManagedScriptPath } from '../../agent-hooks/installation/scripts/managed-hook-script-path'
-import { readHooksJson } from '../../agent-hooks/installation/configuration/hooks-json-read'
+import {
+  parseHooksJsonText,
+  readHooksJson
+} from '../../agent-hooks/installation/configuration/hooks-json-read'
 import { writeHooksJson } from '../../agent-hooks/installation/configuration/hooks-json-write'
 import { writeManagedScript } from '../../agent-hooks/installation/scripts/managed-hook-script-write'
 import type {
@@ -58,7 +61,10 @@ export function withOutgoingGateHook(config: HooksConfig, scriptPath: string): H
       }
     ]
   }
-  return { ...config, hooks: { ...config.hooks, [PRE_TOOL_USE]: [...others, gate] } }
+  return {
+    ...config,
+    hooks: { ...config.hooks, [PRE_TOOL_USE]: [...others, gate] }
+  }
 }
 
 /** Custom build (hq-request-ledger): the config with one sent-recorder entry in PostToolUse. */
@@ -74,7 +80,10 @@ export function withOutgoingSentHook(config: HooksConfig, scriptPath: string): H
       }
     ]
   }
-  return { ...config, hooks: { ...config.hooks, [POST_TOOL_USE]: [...others, sent] } }
+  return {
+    ...config,
+    hooks: { ...config.hooks, [POST_TOOL_USE]: [...others, sent] }
+  }
 }
 
 export function installOutgoingGateHook(
@@ -124,20 +133,27 @@ export function removeOutgoingGateHook(configPath = getConfigPath()): void {
   }
 }
 
-/** Whether a hook matcher sends Bash to its hooks, as Claude reads it: none or `*` is every tool,
- *  otherwise a regular expression over the tool name. */
-function matcherTakesBash(matcher: unknown): boolean {
-  if (matcher === undefined || matcher === '' || matcher === '*') {
+// Why whole kinds (Codex 09.12): the gate holds plain commands and every connector call alike, so an entry
+// must send all of Bash or all of `mcp__` to it — a Bash-only entry, or one naming a few tools, lets the
+// other sends through. Only exact matcher strings known to cover a whole kind count (Codex r2 09.12: a
+// part of a longer expression may sit beside a broken one, and Claude then runs none of its hooks).
+type GatedKind = 'bash' | 'mcp'
+const MATCHER_KINDS: ReadonlyMap<string, readonly GatedKind[]> = new Map([
+  ['', ['bash', 'mcp']],
+  ['*', ['bash', 'mcp']],
+  ['.*', ['bash', 'mcp']],
+  ['Bash|mcp__.*', ['bash', 'mcp']],
+  ['mcp__.*|Bash', ['bash', 'mcp']],
+  ['Bash', ['bash']],
+  ['mcp__.*', ['mcp']]
+])
+
+/** Whether a hook matcher sends every tool of `kind` to its hooks: no matcher, or one of the exact forms. */
+function matcherCovers(matcher: unknown, kind: GatedKind): boolean {
+  if (matcher === undefined) {
     return true
   }
-  if (typeof matcher !== 'string') {
-    return false
-  }
-  try {
-    return new RegExp(`^(?:${matcher})$`).test('Bash')
-  } catch {
-    return false
-  }
+  return typeof matcher === 'string' && (MATCHER_KINDS.get(matcher)?.includes(kind) ?? false)
 }
 
 /** The script a gate command runs (`/bin/sh "<path>"`); null for any other shape. */
@@ -145,38 +161,110 @@ function gateScriptOf(command: string): string | null {
   return /^\/bin\/sh "([^"]+)"$/.exec(command.trim())?.[1] ?? null
 }
 
-/** Custom build (hq-chats-full-access): whether Claude's settings hold the gate entry now — for Bash, with
- *  its script on disk (Codex 09.12: a gate entry that never runs is no gate). */
-export function outgoingGateHookPresent(
+// Why a bound: the gate script is a few kilobytes; anything far larger is not ours and is not read whole.
+const GATE_SCRIPT_MAX_BYTES = 256 * 1024
+
+/** Whether `path` holds this build's gate script byte for byte (Codex 09.12: a script that merely exists may
+ *  approve everything). A regular file only: a named pipe would block the main process. */
+export async function outgoingGateScriptIsCurrent(path: string): Promise<boolean> {
+  try {
+    const info = await stat(path)
+    return (
+      info.isFile() &&
+      info.size <= GATE_SCRIPT_MAX_BYTES &&
+      (await readFile(path, 'utf8')) === buildOutgoingGateScript()
+    )
+  } catch {
+    return false
+  }
+}
+
+// The fields of the entry withOutgoingGateHook writes; any other (`if`, `args`, `async`, `shell`…) may
+// skip the gate or change how Claude runs the command, so such a hook is not credited (Codex r1 09.12).
+const GATE_HOOK_FIELDS = new Set(['type', 'command', 'timeout'])
+
+/** The gate script one hook of an entry runs while holding every tool call until the gate answers, or
+ *  null: exactly the shape this build installs — a command hook running the gate script through /bin/sh,
+ *  with no other field, and a timeout at least as long as the installed one. */
+function blockingGateScript(hook: unknown): string | null {
+  if (typeof hook !== 'object' || hook === null || Array.isArray(hook)) {
+    return null
+  }
+  // Why onFailure "block" (Codex r4 09.12): it only makes Claude hold the tool call when the hook fails.
+  const failsClosed = (key: string): boolean =>
+    key === 'onFailure' && Reflect.get(hook, key) === 'block'
+  if (!Object.keys(hook).every((key) => GATE_HOOK_FIELDS.has(key) || failsClosed(key))) {
+    return null
+  }
+  const field = (name: string): unknown => Reflect.get(hook, name)
+  const command = field('command')
+  const timeout = field('timeout')
+  const script =
+    typeof command === 'string' && createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)(command)
+      ? gateScriptOf(command)
+      : null
+  // Why the timeout is required (Codex r1 09.12): without it Claude waits ten minutes (2.1.337), and a
+  // gate that times out is a non-blocking error to Claude, so the call goes through.
+  const blocks =
+    field('type') === 'command' &&
+    typeof timeout === 'number' &&
+    timeout >= OUTGOING_GATE_TIMEOUT_SECONDS
+  return blocks ? script : null
+}
+
+/** Custom build (hq-chats-full-access): whether this settings file holds a working gate entry now — one
+ *  that takes Bash and connector calls, blocks until the gate answers and runs this build's gate script.
+ *  Absent, unreadable or not a regular file → false. Async (Codex r2 09.12): it runs on Electron main. */
+export async function outgoingGateHookPresent(
   configPath = getConfigPath(),
-  scriptExists: (path: string) => boolean = existsSync
-): boolean {
+  isGateScript: (path: string) => Promise<boolean> = outgoingGateScriptIsCurrent
+): Promise<boolean> {
   if (process.platform === 'win32') {
     return false
   }
-  const isGate = createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)
-  const config = readHooksJson(configPath)
+  let raw: string
+  try {
+    // Why stat first (ship review 09.12): a named pipe at the path would hang the read.
+    if (!(await stat(configPath)).isFile()) {
+      return false
+    }
+    raw = await readFile(configPath, 'utf8')
+  } catch {
+    return false
+  }
+  const config = parseHooksJsonText(raw)
   // Why (Codex 08.12): with every hook off Claude never asks the gate — Full access must stay off then.
   if (config && Reflect.get(config, 'disableAllHooks') === true) {
     return false
   }
   const entries: unknown = config?.hooks?.[PRE_TOOL_USE]
   // Why: a hand-edited settings.json may hold anything here; an odd shape means no gate, not a throw.
-  return (
-    Array.isArray(entries) &&
-    entries.some(
-      (definition: unknown) =>
-        typeof definition === 'object' &&
-        definition !== null &&
-        matcherTakesBash(Reflect.get(definition, 'matcher')) &&
-        Array.isArray(Reflect.get(definition, 'hooks')) &&
-        (Reflect.get(definition, 'hooks') as unknown[]).some((hook) => {
-          const command: unknown =
-            typeof hook === 'object' && hook !== null ? Reflect.get(hook, 'command') : null
-          const script =
-            typeof command === 'string' && isGate(command) ? gateScriptOf(command) : null
-          return script !== null && scriptExists(script)
-        })
-    )
+  if (!Array.isArray(entries)) {
+    return false
+  }
+  const scripts = new Map<string, Promise<boolean>>()
+  const runsGate = async (hook: unknown): Promise<boolean> => {
+    const script = blockingGateScript(hook)
+    if (script === null) {
+      return false
+    }
+    if (!scripts.has(script)) {
+      scripts.set(script, isGateScript(script))
+    }
+    return (await scripts.get(script)) === true
+  }
+  const gates: unknown[] = []
+  for (const definition of entries) {
+    const hooks: unknown =
+      typeof definition === 'object' && definition !== null
+        ? Reflect.get(definition, 'hooks')
+        : undefined
+    if (Array.isArray(hooks) && (await Promise.all(hooks.map(runsGate))).some(Boolean)) {
+      gates.push(definition)
+    }
+  }
+  // Why per kind: two entries may split the work (one for Bash, one for mcp__.*) and still cover both.
+  return (['bash', 'mcp'] as const).every((kind) =>
+    gates.some((definition) => matcherCovers(Reflect.get(definition as object, 'matcher'), kind))
   )
 }
