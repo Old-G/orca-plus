@@ -690,7 +690,8 @@ async function record(
       ts: newest.ts,
       link,
       authorId: authors.size === 1 && onlyAuthor ? onlyAuthor : null,
-      asked: asked ?? null
+      asked: asked ?? null,
+      parts: messages.map((message) => message.ts)
     }) !== null
   )
 }

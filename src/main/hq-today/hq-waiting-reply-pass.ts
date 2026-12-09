@@ -1,7 +1,12 @@
 // Custom build (hq-reply-approve): what the owner's buttons on an answer do — pass it to the chat
 // that waits, or skip it. Either way the answer counts as handled and leaves the bell.
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
-import { hqWaitingReplyPrompt } from '../../shared/hq-waiting-replies'
+import {
+  hqWaitingReplyPrompt,
+  isHqReactionReply,
+  parseSlackMessageRef,
+  parseSlackThreadRef
+} from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import type { HqAnswerPass } from './hq-intake-answers'
 
@@ -16,6 +21,30 @@ export type HqWaitingReplyPassDeps = {
   liveChat?: (sessionId: string) => string
   /** Custom build (hq-cold-handoff, L3): a new chat that took the answer for a cold chat; null for none. */
   coldHandoff?: (request: { sessionId: string; work: string; from: null }) => Promise<string | null>
+  /** Owner 09.12: the chat the router itself already sent this answer's Slack message to; null for none. */
+  routerSent?: (waiting: PulseWaiting) => string | null
+  log?: (message: string) => void
+}
+
+/** Owner 09.12: `routerSent` from the router's lookup — the answer's Slack message by the channel its link
+ *  (else the question's place) names. A reaction answer is no one's message and never matches. */
+export function hqWaitingRouterSent(
+  sentMessage: (channel: string | null, ts: string) => string | null
+): (waiting: PulseWaiting) => string | null {
+  return (waiting) => {
+    if (!waiting.replyTs || isHqReactionReply(waiting)) {
+      return null
+    }
+    const channel =
+      parseSlackMessageRef(waiting.replyLink)?.channel ??
+      parseSlackThreadRef(waiting.sourceRef)?.channel ??
+      null
+    // Why every part to one chat (Codex 09.12): an answer of several messages no one chat got whole goes
+    // whole to the chat that asked — a repeat there costs less than a lost message.
+    const chat = sentMessage(channel, waiting.replyTs)
+    const others = (waiting.replyParts ?? []).filter((ts) => ts !== waiting.replyTs)
+    return chat && others.every((ts) => sentMessage(channel, ts) === chat) ? chat : null
+  }
 }
 
 /** `replyTs`: the answer the owner was shown; a newer one waits for its own card. */
@@ -49,6 +78,15 @@ export async function passHqWaitingReply(
   }
   if (!waiting.agentSessionId) {
     return { ok: false, reason: 'no-chat' }
+  }
+  // Why (owner 09.12): the owner's 👾 sent this very message to a chat a minute before it was read as
+  // the answer, and the answer went again to the chat that asked — which started a second chat on it.
+  // The router's send stands: the answer is marked as reached that chat, its text goes nowhere again.
+  const sentTo = deps.routerSent?.(waiting) ?? null
+  if (sentTo) {
+    deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
+    deps.log?.(`${waiting.id} already sent by the router to ${sentTo}; not passed again`)
+    return { ok: true }
   }
   passing.add(waitingId)
   try {
