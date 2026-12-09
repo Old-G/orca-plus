@@ -325,9 +325,11 @@ export async function runHqPlusCodexFix(
   }
   const actions = hqResultField(ran.result, 'actions')
   const handled = hqResultField(ran.result, 'handled')
+  const minorLeft = hqResultField(ran.result, 'minorLeft')
   const summary = hqFixNowSummary({
     actions: Array.isArray(actions) ? actions : [],
-    handled: Array.isArray(handled) ? handled : []
+    handled: Array.isArray(handled) ? handled : [],
+    minorLeft: typeof minorLeft === 'number' ? minorLeft : 0
   })
   // Why: only a report-aware host answers with `handled`; an older one routed by time, not this report.
   if (report && !Array.isArray(handled)) {

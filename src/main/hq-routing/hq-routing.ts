@@ -28,9 +28,9 @@ import {
   hqLocalDay,
   hqReviewedCommits,
   hqStartOfDay,
-  planHqCodexFix,
-  planHqReportFix
+  planHqCodexFix
 } from './hq-routing-codex-fix'
+import { planHqReportFix } from './hq-routing-report-fix'
 import { parseHqRouting } from './hq-routing-rules'
 import { createLateWork, mapAtMost } from './hq-routing-pool'
 
@@ -369,7 +369,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     return mapAtMost(actions, CARRY_AT_ONCE, one)
   }
 
-  // Custom build (hq-fix-now-all): the owner pressed «Fix now» on a report — all of it, now.
+  // Custom build (hq-fix-now-p1-only): the owner pressed «Fix now» on a report — its P0/P1 findings, now.
   const runReport = async (
     hqPath: string,
     report: string,
@@ -391,7 +391,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         settled.set(row.refId, row.links.find((link) => link.kind === 'commit')?.id ?? null)
       }
     }
-    const { actions, handled } = planHqReportFix({
+    const { actions, handled, minorLeft } = planHqReportFix({
       now,
       findings: rows,
       autonomy,
@@ -399,12 +399,13 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       settled
     })
     if (dryRun) {
-      return { dryRun, actions, handled, problems: [] }
+      return { dryRun, actions, handled, minorLeft, problems: [] }
     }
     return {
       dryRun,
       actions: await carryAll(hqPath, actions, rows, now, true),
       handled,
+      minorLeft,
       problems: []
     }
   }
