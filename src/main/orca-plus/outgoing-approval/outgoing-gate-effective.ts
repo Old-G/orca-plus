@@ -206,6 +206,11 @@ export function outgoingGatePlaces(
   const inline: unknown[] = []
   const extra: string[] = []
   const problems: string[] = []
+  // Why (Codex r4 09.12): the SDK keeps an option value such as `--` attached to its flag, so in the
+  // rendered arguments a `--` may be a value, not the end of options; which flags follow it is unknown.
+  if ([...(launch.prefixArgs ?? []), ...(launch.configuredArgs ?? [])].includes('--')) {
+    problems.push('the arguments contain --')
+  }
   if (!launch.projectDir) {
     problems.push('the chat folder is unknown')
   } else {

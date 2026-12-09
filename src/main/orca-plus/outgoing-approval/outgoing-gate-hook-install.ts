@@ -190,7 +190,10 @@ function blockingGateScript(hook: unknown): string | null {
   if (typeof hook !== 'object' || hook === null || Array.isArray(hook)) {
     return null
   }
-  if (!Object.keys(hook).every((key) => GATE_HOOK_FIELDS.has(key))) {
+  // Why onFailure "block" (Codex r4 09.12): it only makes Claude hold the tool call when the hook fails.
+  const failsClosed = (key: string): boolean =>
+    key === 'onFailure' && Reflect.get(hook, key) === 'block'
+  if (!Object.keys(hook).every((key) => GATE_HOOK_FIELDS.has(key) || failsClosed(key))) {
     return null
   }
   const field = (name: string): unknown => Reflect.get(hook, name)

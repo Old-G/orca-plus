@@ -198,6 +198,9 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     }
     expect(await withHook({})).toBe(true)
     expect(await withHook({ async: true })).toBe(false)
+    // Codex r4 09.12: failing closed only makes the gate stricter.
+    expect(await withHook({ onFailure: 'block' })).toBe(true)
+    expect(await withHook({ onFailure: 'allow' })).toBe(false)
     expect(await withHook({ asyncRewake: true })).toBe(false)
     expect(await withHook({ timeout: 30 })).toBe(false)
     expect(await withHook({ type: 'prompt' })).toBe(false)

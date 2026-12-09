@@ -297,9 +297,14 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     const places = placesOf({
       projectDir: project,
       prefixArgs: ['--settings', join(root, 'cmd.json')],
-      configuredArgs: ['--settings={"model":"opus"}', '--', '--bare']
+      configuredArgs: ['--settings={"model":"opus"}']
     })
     expect(places.unconfirmed).toBeNull()
+    // Codex r4 09.12: a `--` may be an option value the SDK keeps attached, so the flags after it are unknown.
+    expect(
+      placesOf({ projectDir: project, configuredArgs: ['--x', '--', '--settings', 'off.json'] })
+        .unconfirmed
+    ).toBeTruthy()
     expect(places.extra).not.toContain(join(root, 'cmd.json'))
     expect(places.inline).toEqual([{ model: 'opus' }])
     const commandOnly = placesOf({
