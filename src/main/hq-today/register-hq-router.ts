@@ -24,7 +24,7 @@ import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
-import { hqRouterChatsWithPlans, hqRouterTargetPlansHold } from './hq-router-chats'
+import { hqRouterChatsNow, hqRouterChatsWithPlans, type HqRouterPlanScan } from './hq-router-chats'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { startHqNewMarkChat } from './hq-new-mark-chat'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
@@ -156,15 +156,18 @@ function anchorStillTakes(
 ): Promise<boolean> {
   const threadTs = intake.threadTs
   const hqPath = store.getSettings().hqPath
-  let scanned: ReadonlyMap<string, string> | null = null
+  let scanned: HqRouterPlanScan | null = null
   return hqRouterAnchorRecheck(target, {
     text: intake.text,
     thread: threadTs ? () => readHqThread(cache, intake.channel, threadTs, true) : null,
-    chats: () =>
-      hqRouterChatsWithPlans(runtime, Date.now(), hqChatTabIds(store), hqPath, true, (texts) => {
-        scanned = texts
-      }),
-    plansHold: (chat) => hqRouterTargetPlansHold(runtime, hqPath, chat, scanned),
+    chats: () => {
+      // Why the start time: a plan written once the scan began is read again before the send.
+      const at = Date.now()
+      return hqRouterChatsWithPlans(runtime, at, hqChatTabIds(store), hqPath, true, (texts) => {
+        scanned = { texts, at }
+      })
+    },
+    chatsNow: (chat, tabs) => hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned),
     // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
     dispatched: () => {
       const call = runtime
