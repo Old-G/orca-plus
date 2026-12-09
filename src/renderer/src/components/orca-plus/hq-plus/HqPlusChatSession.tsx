@@ -2,7 +2,8 @@
 // header; «History» swaps the chat for every chat of its project, open ones first, and a click opens it.
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
-import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqChatTabId, type HqChatItem } from '../hq/hq-chat-list'
+import { HqChatInView } from '../hq/hq-chat-in-view'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import { HqPlusRoleTag, hqPlusRoleTitle } from './HqPlusRoleTag'
 import type { HqChatRole } from '../../../../../shared/hq-chat-role'
@@ -184,6 +185,7 @@ export function HqPlusChatSession({
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col">
+          <HqChatInView tabId={hqChatTabId(item)} />
           <HqChatBody key={item.key} item={item} />
         </div>
       )}
