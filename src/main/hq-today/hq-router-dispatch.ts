@@ -143,15 +143,17 @@ export async function hqRouterAnchorRecheck(
   }
 }
 
-/** The card as the send forwards it: its messages' text as the recheck last read them (the whole thread for a
- *  card that holds the whole thread); null when there is no such read. */
+/** The card as the send forwards it: its marked messages' text as the recheck last read them, each on one
+ *  line (security review on #172: a message's own line breaks must not fake a speaker line); null with no
+ *  read, and for a card holding the whole thread — its labeled thread is not rebuilt here, so it waits for
+ *  «Send». */
 export function hqIntakeWithSlackText(
   intake: HqIntake,
   read: { texts: readonly string[]; marked: readonly string[] } | null
 ): HqIntake | null {
-  if (!read) {
+  if (!read || intake.wholeThread) {
     return null
   }
-  const text = (intake.wholeThread ? read.texts : read.marked).join('\n')
+  const text = read.marked.map((entry) => entry.replace(/\s+/g, ' ').trim()).join('\n')
   return { ...intake, text: text.slice(0, HQ_INTAKE_TEXT_MAX) }
 }
