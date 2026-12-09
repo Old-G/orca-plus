@@ -101,8 +101,9 @@ export function createSlackLedgerApi(
     // named on a later page counts. Pages are not one snapshot (an edit to page one while page two is read
     // is missed), so a thread past one page is incomplete (null) and its message stays on the card. Texts
     // only (ship review 09.12 r4): no author lookup may stretch the time between Slack's snapshot and the
-    // checks that follow it.
-    threadTextsComplete: async (channel, threadTs) => {
+    // checks that follow it. Every marked ts must be in the snapshot (ship review 09.12 r5): its text as
+    // Slack has it now decides, and a message deleted or outside this thread sends nothing.
+    threadTextsComplete: async (channel, threadTs, markedTs = []) => {
       const body = await slackRequest(token, 'conversations.replies', {
         channel,
         ts: threadTs,
@@ -112,11 +113,18 @@ export function createSlackLedgerApi(
       if (body.has_more === true || (typeof meta.next_cursor === 'string' && meta.next_cursor)) {
         return null
       }
-      const entries = Array.isArray(body.messages) ? body.messages : []
-      return entries
+      const entries = (Array.isArray(body.messages) ? body.messages : [])
         .map((entry) => asSlackRecord(entry))
         .filter((entry) => asString(entry.ts) !== null)
-        .map((entry) => ledgerText(entry))
+      const byTs = new Map(entries.map((entry) => [asString(entry.ts), ledgerText(entry)]))
+      const marked = markedTs.map((ts) => byTs.get(ts))
+      if (marked.some((text) => text === undefined)) {
+        return null
+      }
+      return {
+        texts: entries.map((entry) => ledgerText(entry)),
+        marked: marked.filter((text): text is string => text !== undefined)
+      }
     },
     // Custom build (hq-ledger-context): the DM lines before a new talk, for understanding it.
     dmBefore: async (channel, beforeTs, since, limit) => {
