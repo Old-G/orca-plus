@@ -239,11 +239,15 @@ async function followSeries(
 
 /** Returns the number of new guesses, -1 when nothing was read (no token).
  *  `quick` (router v2 T7): a pass for a pushed mark — the newest reactions only, no mentions. It is a
- *  partial read, so it closes no card; the half-minute pass still does the rest. */
+ *  partial read, so it closes no card; the half-minute pass still does the rest.
+ *  `background: false` (owner 09.12): the Claude background pause holds — the owner's own 👾 and 🆕 are
+ *  still read and routed, while mentions and new routes of mention and ledger cards wait for the reset
+ *  (the saved ones stay on their cards). */
 export async function pollHqSlackIntake(
   deps: HqSlackIntakeDeps,
-  opts: { quick?: boolean } = {}
+  opts: { quick?: boolean; background?: boolean } = {}
 ): Promise<number> {
+  const background = opts.background ?? true
   const ledger = deps.ledgerCards?.() ?? null
   const readAt = deps.now()
   const read = await deps.read(async (api) => ({
@@ -252,7 +256,7 @@ export async function pollHqSlackIntake(
       : await api.marked(),
     // Why: a token without search:read still serves the 👾 marks.
     mentioned:
-      ledger || opts.quick || deps.skipMentions?.()
+      ledger || opts.quick || !background || deps.skipMentions?.()
         ? []
         : await api.mentioned(deps.now() - HQ_MENTION_FRESH_MS).catch((error: unknown) => {
             console.warn(
@@ -517,7 +521,14 @@ export async function pollHqSlackIntake(
   }
   // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
   // own; the router gives each one, once.
-  const routedLedger = await routeToWorkCards(deps, cards, ledger ?? [], handled, upgraded)
+  const routedLedger = await routeToWorkCards(
+    deps,
+    cards,
+    ledger ?? [],
+    handled,
+    upgraded,
+    background
+  )
   // Why: a mark a partial read did not reach is not known to be gone.
   if (!read.marked.complete) {
     for (const [key, payload] of raised) {
