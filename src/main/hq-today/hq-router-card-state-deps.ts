@@ -15,16 +15,36 @@ export function hqRouterTakenOf(
   sendFirst: HqRouterSendFirstDeps | undefined,
   answers: () => readonly HqIntakeAnswer[],
   /** Router v3 T1's series setting. */
-  seriesMs?: () => number
+  seriesMs?: () => number,
+  /** Owner 09.12: a chat has it — the bell line «уже в <чат>, сделано|в работе». */
+  onAlready?: (draft: HqIntakeDraft, taken: HqIntakeTaken, done: boolean) => void
 ): ((draft: HqIntakeDraft) => HqIntakeTaken | null) | undefined {
   if (!sendFirst) {
     return undefined
   }
-  return (draft) => {
+  const chatInfo = (chat: string): Pick<HqIntakeTaken, 'title' | 'report'> => {
+    const last = sendFirst
+      .finishedTurns(sendFirst.now() - REPORT_LOOKBACK_MS)
+      .filter((turn) => turn.chat === chat)
+      .sort((a, b) => b.at - a.at)[0]
+    return {
+      title: runtime.pulseRouter().chatName(chat),
+      report: last ? hqRouterReportLine(last.text) || null : null
+    }
+  }
+  const takenBy = (draft: HqIntakeDraft): { taken: HqIntakeTaken; done: boolean } | null => {
+    // Owner 09.12: whatever way the chat got it (owner's Send, a passed answer, its reply in the thread).
+    const mark = runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts)
+    if (mark) {
+      return {
+        taken: { chat: mark.liveChat, at: mark.at, ...chatInfo(mark.liveChat) },
+        done: mark.doneAt !== null
+      }
+    }
     const waitings = new Map(
       runtime.pulseListWaitings({ direction: 'on-them' }).map((waiting) => [waiting.id, waiting])
     )
-    return hqRouterTakenBy(draft, {
+    const taken = hqRouterTakenBy(draft, {
       sends: sendFirst.sends,
       answers: answers(),
       seriesMs: seriesMs?.(),
@@ -42,16 +62,15 @@ export function hqRouterTakenOf(
           (waiting.agentSessionId ? runtime.pulseRouter().liveChat(waiting.agentSessionId) : null)
         return chat ? { chat, at: waiting.replyDeliveredAt } : null
       },
-      chatInfo: (chat) => {
-        const last = sendFirst
-          .finishedTurns(sendFirst.now() - REPORT_LOOKBACK_MS)
-          .filter((turn) => turn.chat === chat)
-          .sort((a, b) => b.at - a.at)[0]
-        return {
-          title: runtime.pulseRouter().chatName(chat),
-          report: last ? hqRouterReportLine(last.text) || null : null
-        }
-      }
+      chatInfo
     })
+    return taken ? { taken, done: false } : null
+  }
+  return (draft) => {
+    const found = takenBy(draft)
+    if (found) {
+      onAlready?.(draft, found.taken, found.done)
+    }
+    return found?.taken ?? null
   }
 }

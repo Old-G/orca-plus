@@ -372,3 +372,18 @@ describe('hqMarkedAnswerOutcome', () => {
     expect(hqMarkedAnswerOutcome({ ok: false, reason: 'no-chat' }, waiting({}), TS)).toBe('no-chat')
   })
 })
+
+describe('hqPassMarkedAnswers: a message a chat already has (owner 09.12)', () => {
+  it('is not passed again — it goes on to the «Already in work» check', async () => {
+    const passAnswer = vi.fn(async (): Promise<HqAnswerPass> => 'passed')
+    const toRoute = await hqPassMarkedAnswers(
+      { passAnswer, now: () => NOW, answerMarks: memoryMarks(), aiHas: () => true },
+      [answerDraft],
+      answers,
+      WEEK,
+      { full: true, at: NOW }
+    )
+    expect(passAnswer).not.toHaveBeenCalled()
+    expect([...toRoute]).toEqual([TS])
+  })
+})
