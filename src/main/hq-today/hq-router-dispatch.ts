@@ -70,9 +70,11 @@ export function hqRouterAnchorTarget(
   target: string,
   chats: readonly HqRouterChat[],
   text: string,
-  tabs: ReadonlySet<string> | null
+  tabs: ReadonlySet<string> | null,
+  /** Skip the tab check (the recheck asks the tabs last). */
+  anyTab = false
 ): HqRouterChat | null {
-  if (!tabs?.has(target)) {
+  if (!anyTab && !tabs?.has(target)) {
     return null
   }
   const chat = hqRouterEligible(text, chats).find((entry) => entry.sessionId === target)
@@ -81,7 +83,9 @@ export function hqRouterAnchorTarget(
 
 /** The recheck right before an anchor's send: fresh chats and tabs, and the same text the dispatch
  *  checked — the message and its thread (Codex 09.12: a «Thanks» in a thread about another task must not
- *  pass on the message alone). Any read that fails sends nothing. */
+ *  pass on the message alone). Any read that fails sends nothing. Ship review 09.12: the full scan of the
+ *  plans takes a while, so the target's own plans and the thread are read once more after it; a change in
+ *  either sends nothing. */
 export async function hqRouterAnchorRecheck(
   target: string,
   deps: {
@@ -89,6 +93,9 @@ export async function hqRouterAnchorRecheck(
     /** The thread's messages, read again (null: no Slack reader); null when the message has no thread. */
     thread: (() => Promise<readonly string[] | null>) | null
     chats: () => Promise<HqRouterChat[]>
+    /** The target's plans read again after the scan, synchronously: whether they still say what the scan
+     *  read. */
+    plansHold: (target: string) => boolean
     /** Whether the dispatcher, asked again, still sends to this target by itself. */
     dispatched: () => boolean
     tabs: () => ReadonlySet<string> | null
@@ -101,13 +108,24 @@ export async function hqRouterAnchorRecheck(
       return false
     }
     const chats = await deps.chats()
-    if (!deps.dispatched()) {
+    const text = [deps.text, ...thread].join('\n')
+    if (!deps.dispatched() || hqRouterAnchorTarget(target, chats, text, null, true) === null) {
       return false
     }
-    // Why the tabs last (Codex r1): a tab closed while the plans were read must not get the send.
-    return (
-      hqRouterAnchorTarget(target, chats, [deps.text, ...thread].join('\n'), deps.tabs()) !== null
-    )
+    // Why this order (ship review 09.12, Codex r3 on #166): the thread read again is the last await — a reply
+    // edited during the plan scan shows there; after it only synchronous checks run, so nothing can change
+    // between them and the send: the target's plans read again (a row gone DONE, a Lead line rewritten
+    // after the scan read its file), the dispatcher, the tabs.
+    const again = deps.thread ? await deps.thread() : []
+    if (again === null || again.join('\u0000') !== thread.join('\u0000')) {
+      return false
+    }
+    if (!deps.plansHold(target)) {
+      return false
+    }
+    // Why the dispatcher and the tabs again (Codex r1): another chat on the task woken, or a tab closed,
+    // during the reads must not let the send through.
+    return deps.dispatched() && hqRouterAnchorTarget(target, chats, text, deps.tabs()) !== null
   } catch (error) {
     console.warn('[hq-router] anchor recheck failed', error)
     return false
