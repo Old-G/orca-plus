@@ -101,6 +101,8 @@ export async function hqRouterAnchorRecheck(
     /** Whether the dispatcher, asked again, still sends to this target by itself. */
     dispatched: () => boolean
     tabs: () => ReadonlySet<string> | null
+    /** The text the send will forward, from the thread's last read (Codex r3 on #172); absent: `text`. */
+    sent?: () => string | null
   }
 ): Promise<boolean> {
   try {
@@ -113,9 +115,13 @@ export async function hqRouterAnchorRecheck(
     // Why the snapshot alone (ship review 09.12 r5): the card's text predates any edit; an old task id in
     // it could still qualify a done chat after Slack's message names another.
     const text = deps.thread ? thread.join('\n') : deps.text
-    // Why the card's text as well (Codex r1 on #172): the send forwards the card's copy, so it must still
-    // name this target too — an edit in Slack must not pass a request the chat was never meant for.
-    const texts = deps.thread ? [text, deps.text] : [text]
+    // Why the forwarded text as well (Codex r1, r3 on #172): it must name this target too — an edit in
+    // Slack must not pass a request the chat was never meant for. The card's copy stays a check.
+    const sent = deps.sent ? deps.sent() : deps.text
+    if (sent === null) {
+      return false
+    }
+    const texts = deps.thread ? [text, deps.text, sent] : [text]
     const takes = (list: HqRouterChat[], tabs: ReadonlySet<string> | null, anyTab: boolean) =>
       texts.every((entry) => hqRouterAnchorTarget(target, list, entry, tabs, anyTab) !== null)
     if (!deps.dispatched() || !takes(chats, null, true)) {

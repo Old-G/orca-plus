@@ -221,7 +221,8 @@ async function anchorStillTakes(
         })
       return call.auto && call.target === target
     },
-    tabs: () => hqChatTabIds(store)
+    tabs: () => hqChatTabIds(store),
+    sent: () => hqIntakeWithSlackText(intake, fresh)?.text ?? null
   })
   return takes ? hqIntakeWithSlackText(intake, fresh) : null
 }

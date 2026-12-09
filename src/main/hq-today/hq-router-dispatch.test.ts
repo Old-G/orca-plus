@@ -173,6 +173,13 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     ).toBe(false)
   })
 
+  it('checks the text the send forwards: a reply edited to another task under a root about this one (Codex r3 on #172)', async () => {
+    const base = { ...deps(async () => ['About DEV-101', 'Done']), text: 'Done' }
+    expect(await hqRouterAnchorRecheck('a', { ...base, sent: () => 'Done' })).toBe(true)
+    expect(await hqRouterAnchorRecheck('a', { ...base, sent: () => 'Now DEV-202' })).toBe(false)
+    expect(await hqRouterAnchorRecheck('a', { ...base, sent: () => null })).toBe(false)
+  })
+
   it('sends nothing when another chat wakes during the thread’s second read', async () => {
     let contested = false
     let reads = 0
