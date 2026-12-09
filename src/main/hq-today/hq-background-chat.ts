@@ -8,7 +8,10 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { AGENT_CHAT_PERMISSION_MODE_OPTION_ID } from '../../shared/agent-launch/permissions/agent-chat-permission-mode'
 import { structuredAgentSessionPayloadFingerprint } from '../../shared/agent-session/lifecycle/operations/structured-agent-session-mutation'
-import { outgoingGateHookPresent } from '../orca-plus/outgoing-approval/outgoing-gate-hook-install'
+import {
+  outgoingGateEffective,
+  outgoingGatePlaces
+} from '../orca-plus/outgoing-approval/outgoing-gate-effective'
 
 export type HqBackgroundChatTarget =
   | { kind: 'existing'; worktreeId: string }
@@ -131,7 +134,11 @@ export async function openHqChatWithFullAccess(
   sessionId: string,
   caller: string
 ): Promise<boolean> {
-  return setHqChatPermission(sessionId, caller, outgoingGateHookPresent() ? 'full-access' : 'auto')
+  // Why every place (Codex 09.12): the chat may run under any account folder and reads its project's settings.
+  const projectDir =
+    getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)?.launchDirectory ?? null
+  const gate = outgoingGateEffective(outgoingGatePlaces(projectDir))
+  return setHqChatPermission(sessionId, caller, gate ? 'full-access' : 'auto')
 }
 
 /** Auto for a chat a third party can start (an automatic ClickUp review): its read-only rule is only a prompt. */

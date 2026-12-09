@@ -16,7 +16,7 @@ import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
 import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
 import {
   HQ_ROUTER_DISPATCH_HOWS,
-  hqRouterAnchorTarget,
+  hqRouterAnchorRecheck,
   hqRouterDispatchRoute
 } from './hq-router-dispatch'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
@@ -67,19 +67,18 @@ function readText(path: string): string | null {
 
 /** Router v4 T3b (owner 08.12 «давай А»): the anchor resolver's chat and «why here» for a 👾, logged as a
  *  hint beside the route; it never changes the route, and a failure only warns. */
+const anchorLookup = (draft: HqIntakeDraft) => ({
+  channel: draft.channel,
+  ts: draft.ts,
+  threadTs: draft.threadTs,
+  venue: draft.venue,
+  authorId: draft.authorSlackId,
+  at: draft.at
+})
+
 function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAnchorHint | null {
   try {
-    return runtime.pulseRouterAnchor().hint(
-      {
-        channel: draft.channel,
-        ts: draft.ts,
-        threadTs: draft.threadTs,
-        venue: draft.venue,
-        authorId: draft.authorSlackId,
-        at: draft.at
-      },
-      Date.now()
-    )
+    return runtime.pulseRouterAnchor().hint(anchorLookup(draft), Date.now())
   } catch (error) {
     console.warn('[hq-router] anchor hint failed', error)
     return null
@@ -119,35 +118,59 @@ async function dispatchByAnchor(
   }
 }
 
-/** The dispatcher's target re-read right before its send: fresh chats and tabs; a failure sends nothing. */
-async function anchorStillTakes(
+/** A Slack thread's messages, read with the owner's token — as the router reads them; null with no reader. */
+function readHqThread(
+  cache: SlackReaderCache,
+  channel: string,
+  threadTs: string
+): Promise<string[] | null> {
+  return withSlackReader(async (token, owner) => {
+    const names = createSlackReadApi(token, owner, cache)
+    const api = createSlackLedgerApi(
+      token,
+      owner,
+      async (userId) => names.userName(userId),
+      (userId) => names.isBot(userId)
+    )
+    const messages = (await api.thread?.(channel, threadTs, channel.startsWith('D'))) ?? []
+    return messages.map((message) => message.text)
+  })
+}
+
+/** The dispatcher's target re-read right before its send: fresh chats and tabs, and the message with its
+ *  thread read again (Codex 09.12) — the text the dispatch checked; a failure sends nothing. */
+function anchorStillTakes(
   runtime: OrcaRuntimeService,
   store: Store,
+  cache: SlackReaderCache,
   intake: HqIntake,
   target: string
 ): Promise<boolean> {
-  try {
-    const tabs = hqChatTabIds(store)
-    const chats = await hqRouterChatsWithPlans(
-      runtime,
-      Date.now(),
-      tabs,
-      store.getSettings().hqPath,
-      true
-    )
+  const threadTs = intake.threadTs
+  return hqRouterAnchorRecheck(target, {
+    text: intake.text,
+    thread: threadTs ? () => readHqThread(cache, intake.channel, threadTs) : null,
+    chats: () =>
+      hqRouterChatsWithPlans(
+        runtime,
+        Date.now(),
+        hqChatTabIds(store),
+        store.getSettings().hqPath,
+        true
+      ),
     // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
-    const call = runtime
-      .pulseRouterAnchor()
-      .dispatch(noteAnchorHint(runtime, intake), { at: intake.at, venue: intake.venue })
-    if (!call.auto || call.target !== target) {
-      return false
-    }
-    // Why the tabs again (Codex r1): a tab closed while the plans were read must not get the send.
-    return hqRouterAnchorTarget(target, chats, intake.text, hqChatTabIds(store)) !== null
-  } catch (error) {
-    console.warn('[hq-router] anchor recheck failed', error)
-    return false
-  }
+    dispatched: () => {
+      const call = runtime
+        .pulseRouterAnchor()
+        // Why fresh (Codex 09.12): the hint kept from the mark predates sends made during the guess.
+        .dispatch(runtime.pulseRouterAnchor().fresh(anchorLookup(intake), Date.now()), {
+          at: intake.at,
+          venue: intake.venue
+        })
+      return call.auto && call.target === target
+    },
+    tabs: () => hqChatTabIds(store)
+  })
 }
 
 /** Router v4 T5: the hint T3b logged for this 👾 rides on its route, so the card can say «why here». Only
@@ -218,19 +241,11 @@ export function hqRouterIntakeDeps(
       boundChat: (conversationKey) => router.boundChat(conversationKey),
       history: (slackUserId) => router.authorHistory(slackUserId),
       topics: (lookup) => router.topics(lookup),
-      thread: async (channel, threadTs) =>
-        withSlackReader(async (token, owner) => {
-          const names = createSlackReadApi(token, owner, cache)
-          const api = createSlackLedgerApi(
-            token,
-            owner,
-            async (userId) => names.userName(userId),
-            (userId) => names.isBot(userId)
-          )
-          const messages = (await api.thread?.(channel, threadTs, channel.startsWith('D'))) ?? []
-          threadText = messages.map((message) => message.text)
-          return threadText
-        }),
+      thread: async (channel, threadTs) => {
+        const read = await readHqThread(cache, channel, threadTs)
+        threadText = read ?? []
+        return read
+      },
       waitsOn: (slackUserId) => {
         const person = runtime.pulseListPeople().find((entry) => entry.slackUserId === slackUserId)
         const out = new Map<string, string[]>()
@@ -335,7 +350,7 @@ export function hqRouterIntakeDeps(
       // target may have handed over or gone DONE meanwhile — then no send, the card stays.
       if (
         route.how === 'anchor' &&
-        !(await anchorStillTakes(runtime, store, intake, route.target))
+        !(await anchorStillTakes(runtime, store, cache, intake, route.target))
       ) {
         return false
       }
