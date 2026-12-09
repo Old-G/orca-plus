@@ -123,6 +123,18 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     expect(outgoingGateHookPresent(config)).toBe(false)
   })
 
+  it('counts the gate only for Bash and with its script on disk (Codex 09.12)', () => {
+    const { config, script, sent } = tempSettings(JSON.stringify(userHooks))
+    installOutgoingGateHook(config, script, sent)
+    expect(outgoingGateHookPresent(config, () => false)).toBe(false)
+    const installed = JSON.parse(readFileSync(config, 'utf8'))
+    for (const entry of installed.hooks.PreToolUse) {
+      entry.matcher = 'Edit'
+    }
+    writeFileSync(config, JSON.stringify(installed))
+    expect(outgoingGateHookPresent(config)).toBe(false)
+  })
+
   it('does not overwrite an unreadable settings file', () => {
     const { config, script, sent } = tempSettings('{ not json')
     expect(installOutgoingGateHook(config, script, sent)).toBe(false)
