@@ -217,8 +217,8 @@ async function followSeries(
   head: HqIntake,
   draft: HqIntakeDraft
 ): Promise<boolean> {
-  if (head.sent) {
-    return !!deps.sendFirst && hqRouterFollowSeries(head, draft, deps.sendFirst)
+  if (head.sent && deps.sendFirst) {
+    return hqRouterFollowSeries(head, draft, deps.sendFirst)
   }
   // Why (T2b, Codex 03.12): a message the router already sent goes nowhere twice.
   const logKey = hqRouterLogKey(draft)
@@ -350,6 +350,9 @@ export async function pollHqSlackIntake(
   ].sort((a, b) => a.at - b.at)
   let guessed = 0
   const autoSent: [string, HqIntake][] = []
+  // Why apart (owner 09.12): a thread sent by itself stays up as «✓ went to <chat>» until his OK; only a
+  // 🆕 and a send-first card the chat finished close by themselves.
+  const settled: [string, HqIntake][] = []
   // Why (T1c live, 26.11): the sync leaves an open card with the same key as it was, so the upgraded
   // card says it replaces itself — its words and route are written in place, once.
   const upgraded = new Set<string>()
@@ -485,6 +488,7 @@ export async function pollHqSlackIntake(
       note(`routed ${placed.how} → ${placed.project ?? 'HQ'}`)
       if (deps.autoSend && (await deps.autoSend(card).catch(() => false))) {
         autoSent.push([key, card])
+        settled.push([key, card])
         deps.taken?.(card, true)
       }
       continue
@@ -507,6 +511,10 @@ export async function pollHqSlackIntake(
       note(`routed ${route.how} → ${route.target}${upgrade ? ' (was a mention card)' : ''}`)
     }
     if (route?.auto && deps.autoSend && (await deps.autoSend(card).catch(() => false))) {
+      // Why (owner 09.12): the card closed the moment it went, so he never saw the router work. It stays
+      // up with the chat it went to (Open chat, OK, Wrong chat, Cancel) until he closes it.
+      card = { ...card, sent: { chat: route.target, title: route.targetTitle, at: deps.now() } }
+      cards.set(key, card)
       autoSent.push([key, card])
       deps.taken?.(card, true)
     }
@@ -517,7 +525,10 @@ export async function pollHqSlackIntake(
   await applySendFirst(cards, raised, upgraded, deps.sendFirst, deps.noteMark, handled)
   // Router v3 T2 (owner 03.12): a card the router sent whose chat is done with it closes by itself.
   if (deps.settle) {
-    autoSent.push(...hqRouterCloseDone(cards, handled, upgraded, deps.sendFirst, deps.noteMark))
+    const done = hqRouterCloseDone(cards, handled, upgraded, deps.sendFirst, deps.noteMark)
+    autoSent.push(...done)
+    // Why (owner 09.12): a thread sent by itself shows «done» in place and waits for his OK.
+    settled.push(...done.filter(([, card]) => card.route?.auto !== true))
   }
   // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
   // own; the router gives each one, once.
@@ -549,7 +560,7 @@ export async function pollHqSlackIntake(
     ),
     ...routedLedger.map((intake) => hqIntakeBellItem(intake))
   ])
-  for (const [key, card] of autoSent) {
+  for (const [key, card] of settled) {
     deps.settle?.(key, card)
   }
   return guessed

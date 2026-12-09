@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import { passHqWaitingReply, skipHqWaitingReply } from './hq-waiting-reply-pass'
+import {
+  hqWaitingRouterSent,
+  passHqWaitingReply,
+  skipHqWaitingReply
+} from './hq-waiting-reply-pass'
 
 function setup(deliverResult = true) {
   let tick = 1_792_184_214_000
@@ -34,6 +38,37 @@ function setup(deliverResult = true) {
 }
 
 describe('passHqWaitingReply', () => {
+  // Owner 09.12: his 👾 sent the message to a chat by itself (11:51:53); a minute later the same message
+  // was read as a person's answer and passed again to the chat that asked, which started a second chat.
+  it('an answer the router already sent to a chat is not passed again — marked as reached that chat', async () => {
+    const { db, deps, deliver, answered } = setup()
+    const waiting = answered({ agentSessionId: 'chat-asker' })
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184300.1', 'chat-routed', 1_792_184_310_000)
+    const log: string[] = []
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(
+      await passHqWaitingReply({ ...deps, routerSent, log: (m) => log.push(m) }, waiting.id)
+    ).toEqual({
+      ok: true
+    })
+    expect(deliver).not.toHaveBeenCalled()
+    const after = db.listWaitings({ direction: 'on-them' }).find((w) => w.id === waiting.id)
+    expect(after?.replyDeliveredAt).not.toBeNull()
+    expect(after?.replyDeliveredTo).toBe('chat-routed')
+    expect(log).toEqual([
+      `${waiting.id} already sent by the router to chat-routed; not passed again`
+    ])
+  })
+
+  it('an answer the router sent nowhere (or to another channel) still goes to the chat that asked', async () => {
+    const { db, deps, deliver, answered } = setup()
+    const waiting = answered({ agentSessionId: 'chat-asker' })
+    db.router.recordSend('slack:C0BBBBBBBBB:1792184300.1', 'chat-routed', 1_792_184_310_000)
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({ ok: true })
+    expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual(['chat-asker'])
+  })
+
   it('sends the answer to the chat that took over after a handoff, the asker only as a fallback', async () => {
     const { deps, deliver, answered } = setup()
     const waiting = answered({ agentSessionId: 'chat-old' })
