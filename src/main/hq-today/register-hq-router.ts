@@ -24,7 +24,12 @@ import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
-import { hqRouterChatsNow, hqRouterChatsWithPlans, type HqRouterPlanScan } from './hq-router-chats'
+import {
+  hqRouterChatsNow,
+  hqRouterChatsWithPlans,
+  hqRouterRunsDir,
+  type HqRouterPlanScan
+} from './hq-router-chats'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { startHqNewMarkChat } from './hq-new-mark-chat'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
@@ -140,8 +145,7 @@ function readHqThread(
     if (!whole) {
       return ((await api.thread?.(channel, threadTs, dm)) ?? []).map((message) => message.text)
     }
-    const messages = api.threadComplete ? await api.threadComplete(channel, threadTs, dm) : null
-    return messages ? messages.map((message) => message.text) : null
+    return api.threadTextsComplete ? await api.threadTextsComplete(channel, threadTs) : null
   })
 }
 
@@ -154,17 +158,20 @@ function anchorStillTakes(
   intake: HqIntake,
   target: string
 ): Promise<boolean> {
-  const threadTs = intake.threadTs
   const hqPath = store.getSettings().hqPath
   let scanned: HqRouterPlanScan | null = null
   return hqRouterAnchorRecheck(target, {
     text: intake.text,
-    thread: threadTs ? () => readHqThread(cache, intake.channel, threadTs, true) : null,
+    // Why the message's own ts without a thread (ship review 09.12 r4): a reply may come under a root
+    // marked before it had one; Slack answers a root with no replies as a thread of one.
+    thread: () => readHqThread(cache, intake.channel, intake.threadTs ?? intake.ts, true),
     chats: () => {
-      // Why the start time: a plan written once the scan began is read again before the send.
+      // Why the start time and folder: a plan written once the scan began, or runs/ leading elsewhere, is
+      // read again (or sends nothing) before the send.
       const at = Date.now()
+      const runs = hqPath ? hqRouterRunsDir(hqPath) : null
       return hqRouterChatsWithPlans(runtime, at, hqChatTabIds(store), hqPath, true, (texts) => {
-        scanned = { texts, at }
+        scanned = { texts, at, runs }
       })
     },
     chatsNow: (chat, tabs) => hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned),
