@@ -85,6 +85,10 @@ export type HqRouteResult = {
   actions: HqRouteAction[]
   /** Custom build (hq-fix-now-all): with a report given, its findings some chat already took. */
   handled?: HqRouteHandled[]
+  /** Custom build (hq-fix-now-p1-only): with a report given, its P2/P3 findings no chat took — left for the owner's ask. */
+  minorLeft?: number
+  /** Custom build (hq-fix-now-p1-only): the report's findings were read up to the journal's limit — some may be unseen. */
+  partial?: boolean
   /** Custom build (hq-plus-person-replies): answers passed on, or left for the owner, and why. */
   replies?: HqReplyRouteAction[]
   problems: string[]
