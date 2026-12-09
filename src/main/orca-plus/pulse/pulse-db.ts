@@ -2,7 +2,12 @@
 // RPC, the CLI and the HQ mirror to share.
 /* eslint-disable max-lines -- Why: one entry point over every pulse record module, one line per method; split when it next grows */
 import { routerExplain } from './pulse-router-explain'
-import { anchorHintOf, recordAnchorHint, type HqAnchorHint } from './pulse-router-anchor-hint'
+import {
+  anchorHintOf,
+  freshAnchorHint,
+  recordAnchorHint,
+  type HqAnchorHint
+} from './pulse-router-anchor-hint'
 import { routerDispatch, type HqDispatch } from './pulse-router-dispatch'
 import type { HqAnchorLookup } from './pulse-router-anchor'
 import type { HqRouteExplainResult } from '../../../shared/hq-route-explain'
@@ -151,6 +156,8 @@ export class PulseDb {
     hint: (lookup: HqAnchorLookup, at: number): HqAnchorHint | null =>
       recordAnchorHint(this.core, lookup, at),
     of: (channel: string, ts: string): HqAnchorHint | null => anchorHintOf(this.core, channel, ts),
+    fresh: (lookup: HqAnchorLookup, at: number): HqAnchorHint | null =>
+      freshAnchorHint(this.core, lookup, at),
     // Router v4 T4: the dispatcher's call on a hint — send by the anchor or leave the card.
     dispatch: (
       hint: HqAnchorHint | null,
