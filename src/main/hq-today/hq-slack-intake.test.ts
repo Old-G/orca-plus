@@ -163,7 +163,12 @@ describe('pollHqSlackIntake', () => {
     expect(await pollHqSlackIntake(deps)).toBe(2)
     expect(synced[0]).toHaveLength(2)
     expect(sent).toEqual(['1792600400.000100'])
-    expect(settled).toHaveLength(1)
+    // Owner 09.12: a thread sent by itself stays up with its chat until his OK — no settle.
+    expect(settled).toEqual([])
+    const went = synced[0]
+      .map((item) => JSON.parse(item.refId ?? '{}') as HqIntake)
+      .find((card) => card.ts === '1792600400.000100')
+    expect(went?.sent).toMatchObject({ chat: went?.route?.target })
     // Router v2 T4: a 👾's route is asked as a mark — the one kind the auto gate may let go by itself.
     expect(marks).toEqual([true, true])
   })

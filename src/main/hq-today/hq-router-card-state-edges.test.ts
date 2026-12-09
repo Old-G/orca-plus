@@ -428,14 +428,17 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     const p = poll(c)
     const auto = route({ auto: true, how: 'thread' })
     await pollHqSlackIntake(p.deps([first, second], new Map(), new Set(), auto))
-    expect(p.autoSent).toEqual([first.ts, second.ts])
+    // Owner 09.12: the head stays up with the chat it went to, so its tail follows it there.
+    expect(p.autoSent).toEqual([first.ts])
+    expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', second.ts]])
     expect(routerSendsOf(c, hqRouterLogKey(second)).map((s) => s.chat)).toEqual(['a'])
 
     const head = JSON.parse(p.synced[0][0].refId ?? '{}') as HqIntake
+    expect(head.sent).toMatchObject({ chat: 'a', at: NOW })
     const [raised, handled] = closedHead(head)
     await pollHqSlackIntake(p.deps([first, second], raised, handled, auto))
-    expect(p.sent).toEqual([])
-    expect(p.autoSent).toEqual([first.ts, second.ts])
+    expect(p.sent).toHaveLength(1)
+    expect(p.autoSent).toEqual([first.ts])
   })
 
   it('a head sent first and closed done takes its tail to its chat', async () => {
