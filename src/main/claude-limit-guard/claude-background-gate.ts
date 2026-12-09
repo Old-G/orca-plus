@@ -14,6 +14,12 @@ import {
   describeClaudeBackgroundPause,
   type ClaudeBackgroundPause
 } from '../../shared/claude-background-pause'
+import {
+  claudeBackgroundOverridePath,
+  overrideHolds,
+  readOverride,
+  writeOverride
+} from './claude-background-override'
 
 // Why: the usage service polls only while a window is watched; an evening job must not decide on a
 // reading from the afternoon.
@@ -24,10 +30,12 @@ export const CLAUDE_BACKGROUND_REFRESH_MS = 15 * 60_000
 
 /** What the launchd jobs read: written whenever the answer changes and on every refresh. */
 export type ClaudeBackgroundPauseFile = {
+  /** False while the owner has turned the pause off by hand — the jobs run. */
   paused: boolean
   weeklyPercent: number | null
   resumesAt: number | null
   accountId: string | null
+  overridden?: boolean
   checkedAt: number
 }
 
@@ -57,6 +65,8 @@ export type ClaudeBackgroundGate = {
   refresh: () => void
   /** One line in the gate's log, for what happens around a pause (a catch-up run). */
   note: (line: string) => void
+  /** The owner turns the current pause off (background runs, the badge stays) or back on. */
+  setOverride: (on: boolean) => ClaudeBackgroundPause | null
 }
 
 type TestReading = { weeklyPercent: number; resetsAt: number | null }
@@ -98,7 +108,8 @@ function samePause(a: ClaudeBackgroundPause | null, b: ClaudeBackgroundPause | n
       b !== null &&
       a.weeklyPercent === b.weeklyPercent &&
       a.resumesAt === b.resumesAt &&
-      a.accountId === b.accountId)
+      a.accountId === b.accountId &&
+      Boolean(a.overridden) === Boolean(b.overridden))
   )
 }
 
@@ -154,6 +165,7 @@ function persistedPause(
 export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): ClaudeBackgroundGate {
   let last: ClaudeBackgroundPause | null = null
   const persisted = readPersistedPause(deps.statePath)
+  const overridePath = claudeBackgroundOverridePath(deps.statePath)
   let lastWritten = ''
   // Jobs that were held back in the current pause, so each says once that it stopped and once that it ran again.
   const held = new Set<string>()
@@ -170,10 +182,11 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
 
   const writeState = (pause: ClaudeBackgroundPause | null): void => {
     const file: ClaudeBackgroundPauseFile = {
-      paused: pause !== null,
+      paused: pause !== null && !pause.overridden,
       weeklyPercent: pause?.weeklyPercent ?? null,
       resumesAt: pause?.resumesAt ?? null,
       accountId: pause?.accountId ?? null,
+      ...(pause?.overridden ? { overridden: true } : {}),
       checkedAt: deps.now()
     }
     const body = `${JSON.stringify(file, null, 2)}\n`
@@ -199,7 +212,11 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
       activeAccountId,
       now
     })
-    const pause = reading ? live : (live ?? persistedPause(persisted, activeAccountId, now))
+    const raw = reading ? live : (live ?? persistedPause(persisted, activeAccountId, now))
+    const pause =
+      raw && overrideHolds(readOverride(overridePath), raw, now)
+        ? { ...raw, overridden: true }
+        : raw
     const changed = !samePause(pause, last)
     if (changed) {
       log(
@@ -229,7 +246,7 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
 
   const allows = (job: string): boolean => {
     const pause = evaluate()
-    if (pause) {
+    if (pause && !pause.overridden) {
       if (!held.has(job)) {
         held.add(job)
         log(`skip ${job}: ${describeClaudeBackgroundPause(pause)}`)
@@ -246,6 +263,11 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
     current: () => last,
     evaluate,
     note: log,
+    setOverride: (on) => {
+      const pause = evaluate()
+      writeOverride(overridePath, on ? pause : null, deps.now())
+      return evaluate()
+    },
     allows,
     admits: async (job) => {
       const readAt = selectedReadingAt()

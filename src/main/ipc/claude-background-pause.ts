@@ -36,7 +36,8 @@ export function registerClaudeBackgroundPause(store: Store, rateLimits: RateLimi
   const userData = app.getPath('userData')
   const catchUpLaunchd = (): void => {
     // Why: elsewhere the jobs run from cron, whose next run is the catch-up.
-    if (process.platform !== 'darwin' || claudeBackgroundPauseNow()) {
+    const pause = claudeBackgroundPauseNow()
+    if (process.platform !== 'darwin' || (pause && !pause.overridden)) {
       return
     }
     void catchUpHeldLaunchdJobs({
@@ -53,7 +54,7 @@ export function registerClaudeBackgroundPause(store: Store, rateLimits: RateLimi
     onPauseChanged: (pause) => {
       // Why: the banner lifts at the reset itself, not at the next refresh.
       broadcast(pause)
-      if (!pause) {
+      if (!pause || pause.overridden) {
         catchUpLaunchd()
       }
     },
@@ -61,4 +62,8 @@ export function registerClaudeBackgroundPause(store: Store, rateLimits: RateLimi
     onRefresh: catchUpLaunchd
   })
   ipcMain.handle('claudeLimitGuard:backgroundPause', () => claudeBackgroundPauseNow())
+  // The owner's «run anyway» / «pause again» on the HQ badge; the change reaches every window by broadcast.
+  ipcMain.handle('claudeLimitGuard:setBackgroundPauseOverride', (_event, on: unknown) =>
+    gate.setOverride(on === true)
+  )
 }
