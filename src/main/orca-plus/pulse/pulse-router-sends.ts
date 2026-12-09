@@ -35,8 +35,7 @@ export function recordRouterSend(core: PulseCore, key: string, chat: string, at:
   appendRouterSendEvent(core, key, chat, at)
 }
 
-/** Router v4 T2: the send in the chat event log; dedupe keeps one per message and chat, as the table does.
- *  A full-auto send writes only this (Codex r2) — its card's close and «не моё» read router_sends as before. */
+/** Router v4 T2: the send in the chat event log; dedupe keeps one per message and chat, as the table does. */
 function appendRouterSendEvent(core: PulseCore, key: string, chat: string, at: number): void {
   appendChatEvent(core, {
     kind: 'router_send',
@@ -100,6 +99,62 @@ export function routerLastSendTo(core: PulseCore, chat: string, at: number): str
   return row?.key ?? null
 }
 
+/**
+ * Owner 09.12: the chat the router itself sent this Slack message to, null when it sent it nowhere — read
+ * before a person's answer is passed to the chat that waits, so one message never reaches two chats.
+ * router_sends decides when it has the message (a refused send does not count); else the chat event log's
+ * `router_send` (a full-auto send of the old build), else the router log's auto row that ended `auto`/`sent`. `channel` null: the message is matched by its ts.
+ */
+export function routerSentMessage(
+  core: PulseCore,
+  channel: string | null,
+  ts: string
+): string | null {
+  const exact = channel ? `slack:${channel}:${ts}` : null
+  const loose = `slack:%:${ts}`
+  // Why (Codex 09.12): the owner's word on the card outweighs the send — Cancel means no chat has it,
+  // «Wrong chat» means the chat he picked has it (a new chat is not known by id: none).
+  const owner = core.db
+    .prepare(
+      'SELECT outcome, reason, chosen FROM router_log WHERE key = ? OR (? IS NULL AND key LIKE ?) LIMIT 1'
+    )
+    .get(exact, exact, loose) as
+    | { outcome: string | null; reason: string | null; chosen: string | null }
+    | undefined
+  if (owner?.outcome === 'cancelled') {
+    return null
+  }
+  if (owner?.reason === 'wrong-chat') {
+    return owner.chosen && owner.chosen !== 'new' ? owner.chosen : null
+  }
+  const sends = core.db
+    .prepare(
+      'SELECT chat, refused_at FROM router_sends WHERE (key = ? OR (? IS NULL AND key LIKE ?)) ' +
+        'ORDER BY at DESC, rowid DESC'
+    )
+    .all(exact, exact, loose) as { chat: string; refused_at: number | null }[]
+  // Why: when the table has the message, it alone says who has it — a chat that answered «не моё» does not.
+  if (sends.length > 0) {
+    return sends.find((send) => send.refused_at === null)?.chat ?? null
+  }
+  const event = core.db
+    .prepare(
+      "SELECT session_id AS chat FROM chat_events WHERE kind = 'router_send' AND session_id IS NOT NULL " +
+        'AND (ref = ? OR (? IS NULL AND ref LIKE ?)) ORDER BY at DESC, id DESC LIMIT 1'
+    )
+    .get(exact, exact, loose) as { chat: string } | undefined
+  if (event) {
+    return event.chat
+  }
+  const logged = core.db
+    .prepare(
+      "SELECT chosen FROM router_log WHERE auto = 1 AND outcome IN ('auto', 'sent') AND chosen IS NOT NULL " +
+        'AND (key = ? OR (? IS NULL AND key LIKE ?)) LIMIT 1'
+    )
+    .get(exact, exact, loose) as { chosen: string } | undefined
+  return logged?.chosen ?? null
+}
+
 /** The pulse router's part for these (pulse-router.ts). */
 /** Codex r3: the log says the card ended elsewhere than `chat` — the owner cancelled it or his reroute
  *  («Wrong chat», another chat) chose another one — so a stale `sent.done` on the card is not his word. */
@@ -115,11 +170,11 @@ export function routerSendsApi(core: () => PulseCore) {
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
     recordSend: (key: string, chat: string, at: number): void =>
       recordRouterSend(core(), key, chat, at),
-    noteAutoSend: (key: string, chat: string, at: number): void =>
-      appendRouterSendEvent(core(), key, chat, at),
     recordRefusal: (key: string, chat: string, at: number, reason: string): void =>
       recordRouterRefusal(core(), key, chat, at, reason),
     lastSendTo: (chat: string, at: number): string | null => routerLastSendTo(core(), chat, at),
+    sentMessage: (channel: string | null, ts: string): string | null =>
+      routerSentMessage(core(), channel, ts),
     endedElsewhere: (key: string, chat: string): boolean => routerEndedElsewhere(core(), key, chat)
   }
 }
