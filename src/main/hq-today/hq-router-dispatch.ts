@@ -155,5 +155,11 @@ export function hqIntakeWithSlackText(
     return null
   }
   const text = read.marked.map((entry) => entry.replace(/\s+/g, ' ').trim()).join('\n')
+  // Why (Codex r3 on #172): an edit in Slack may change the links and files the card lists; they are not
+  // re-extracted here, so an edited card waits for «Send» instead of forwarding stale links.
+  const flat = (value: string): string => value.replace(/\s+/g, ' ').trim()
+  if (flat(text) !== flat(intake.text)) {
+    return null
+  }
   return { ...intake, text: text.slice(0, HQ_INTAKE_TEXT_MAX) }
 }
