@@ -31,6 +31,7 @@ import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqWaitingAgreeReactions } from '../../shared/hq-waiting-replies'
 import { hqRouterAnswerFeedback } from './hq-router-feedback'
 import { hqRouterFeedbackDeps, startHqRouterDoneFeedback } from './hq-router-feedback-deps'
+import { hqMarkAnswerDelivered, startHqAiMarks } from './hq-ai-marks-deps'
 
 /** The small model's two checks on a person's messages: whether they answer a question, and which of
  *  several open questions they answer. Shared by the reply reader and the ledger's answers. */
@@ -128,7 +129,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
-      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs, skipped, to),
+      void hqMarkAnswerDelivered(runtime, id, replyTs, skipped, to),
     // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
     routerSent: hqWaitingRouterSent((channel, ts) =>
       runtime.pulseRouter().sentMessage(channel, ts)
@@ -154,6 +155,8 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     return outcome
   })
   startHqRouterDoneFeedback(runtime)
+  // Owner 09.12: the 🤖 / ✅ on every Slack message a chat took, not only the router's own sends.
+  startHqAiMarks(store, runtime)
   const shownTs = (value: unknown): string | undefined =>
     typeof value === 'string' && value ? value : undefined
   ipcMain.handle(
