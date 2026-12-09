@@ -87,7 +87,7 @@ describe('«Fix now» result line', () => {
     ).toEqual({
       ok: true,
       complete: true,
-      text: 'All P0/P1 findings already handled — kite P2 (kite/codex-fix)'
+      text: 'All findings already handled — kite P2 (kite/codex-fix)'
     })
     expect(hqFixNowSummary({ actions: [], handled: [] })).toEqual({
       ok: false,
@@ -120,5 +120,11 @@ describe('«Fix now» result line', () => {
       complete: true,
       text: 'No P0/P1 — 74 minor findings left, fixed only on your request'
     })
+  })
+
+  it('keeps the report open when the journal read was cut at its limit', () => {
+    const summary = hqFixNowSummary({ actions: [], handled: [], minorLeft: 3, partial: true })
+    expect(summary.complete).toBe(false)
+    expect(summary.text).toContain('press Fix now again')
   })
 })

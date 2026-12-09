@@ -27,11 +27,25 @@ function minor(count: number): string {
  * `ok`: some chat took findings; `complete`: no P0/P1 is left waiting or failed to start. Minor findings
  * (P2/P3) never hold the report open — the owner asks for them in a chat (owner 09.12).
  */
-export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft'>): {
-  ok: boolean
-  complete: boolean
-  text: string
-} {
+export function hqFixNowSummary(
+  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft' | 'partial'>
+): FixNowSummary {
+  const summary = summarize(result)
+  // Why (Codex 09.12): a read cut at the journal's limit may have missed P0/P1 rows, so the report stays open.
+  return result.partial === true
+    ? {
+        ...summary,
+        complete: false,
+        text: `${summary.text} · the journal read was cut — press Fix now again`
+      }
+    : summary
+}
+
+type FixNowSummary = { ok: boolean; complete: boolean; text: string }
+
+function summarize(
+  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft'>
+): FixNowSummary {
   const handled = result.handled ?? []
   const minorLeft = result.minorLeft ?? 0
   const opened = result.actions.filter((action) => action.kind === 'open' && action.sessionId)
@@ -45,7 +59,9 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
     list.map((action) => `${action.project}${action.note ? ` (${action.note})` : ''}`).join(', ')
   if (result.actions.length === 0) {
     if (handled.length > 0) {
-      const taken = `All P0/P1 findings already handled — ${handled.map(handledLabel).join(', ')}`
+      // Why (Codex 09.12): handled rows from an older build may be minor ones alone.
+      const serious = handled.some((item) => /^\[P[01]\]/.test(item.title))
+      const taken = `All ${serious ? 'P0/P1 ' : ''}findings already handled — ${handled.map(handledLabel).join(', ')}`
       return {
         ok: true,
         complete: true,
