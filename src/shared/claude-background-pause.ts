@@ -19,6 +19,8 @@ export type ClaudeBackgroundPause = {
   /** When the weekly window resets and background work starts again; null when the reading has none. */
   resumesAt: number | null
   accountId: string | null
+  /** The owner turned this pause off by hand: the badge still shows it, background work runs. */
+  overridden?: boolean
 }
 
 /** The pause one reading calls for, or null when background work may run. */
@@ -74,5 +76,6 @@ export function claudeBackgroundPause(
 /** «paused 95%» line the gate logs; launchd scripts write the same words. */
 export function describeClaudeBackgroundPause(pause: ClaudeBackgroundPause): string {
   const until = pause.resumesAt === null ? 'unknown' : new Date(pause.resumesAt).toISOString()
-  return `paused ${CLAUDE_BACKGROUND_PAUSE_PERCENT}% (weekly ${pause.weeklyPercent}%, until ${until})`
+  const line = `paused ${CLAUDE_BACKGROUND_PAUSE_PERCENT}% (weekly ${pause.weeklyPercent}%, until ${until})`
+  return pause.overridden ? `${line}, turned off by hand` : line
 }
