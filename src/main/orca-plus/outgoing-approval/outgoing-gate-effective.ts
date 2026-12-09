@@ -183,6 +183,8 @@ export type OutgoingGateLaunch = {
   configuredArgs?: readonly string[]
   /** The configured Claude command's own arguments; null when a command is set but cannot be read. */
   prefixArgs?: readonly string[] | null
+  /** The configured command's program; absent or null when no command is configured. */
+  program?: string | null
   /** The launch environment as configured: the app's own with the agent's default env on top. */
   env?: Readonly<Record<string, string | undefined>>
 }
@@ -221,6 +223,12 @@ export function outgoingGatePlaces(
   }
   if (launch.prefixArgs === null) {
     problems.push('the configured Claude command cannot be read')
+  }
+  // Why (Codex 09.12): a configured command may be a wrapper — npx, env, a script, even one named claude
+  // or claude.cmd — that starts Claude with hooks off or other settings; what it launches cannot be read,
+  // so only Orca's own Claude launch is one the gate check can confirm.
+  if (launch.program) {
+    problems.push('a configured Claude command cannot be verified')
   }
   // Why (ship review 09.12): bare mode runs no hooks at all.
   if (args.includes('--bare') || envOn(env.CLAUDE_CODE_SIMPLE)) {
