@@ -120,6 +120,17 @@ describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after
     ).toBe(true)
   })
 
+  it('reads an undated Lead plan again and holds while it is unchanged', async () => {
+    const root = hq(plan('идёт'))
+    writeFileSync(join(root, 'runs', 'shtab.md'), 'Lead chat: `acme/lead` (lead)\n')
+    const scanned = new Map([
+      [name, plan('идёт')],
+      ['shtab.md', 'Lead chat: `acme/lead` (lead)\n']
+    ])
+    const sessions = [session('lead', { address: 'acme/lead' })]
+    expect(await hqRouterTargetPlansHold(withLocks(sessions), root, 'lead', scanned)).toBe(true)
+  })
+
   it('holds nothing without the scan’s texts', async () => {
     expect(await hqRouterTargetPlansHold(withLocks([]), hq(plan('идёт')), 'worker', null)).toBe(
       false

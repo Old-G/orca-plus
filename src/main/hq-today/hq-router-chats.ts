@@ -151,13 +151,17 @@ export async function hqRouterTargetPlansHold(
       )
     )
     .map(([name]) => name)
-  const names = new Set([...locks.map((lock) => `${lock.plan}.md`), ...leadFiles])
+  // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); a Lead
+  // plan's name came from the runs/ listing itself, so any plan the scan read is read again.
+  const names = new Set([
+    ...locks
+      .map((lock) => `${lock.plan}.md`)
+      .filter((name) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}\.md$/.test(name)),
+    ...leadFiles
+  ])
   const fresh = new Map<string, string>()
   for (const name of names) {
-    // Why only safe names: a lock's plan is never turned into a path otherwise (hq-done-rows).
-    if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}\.md$/.test(name)) {
-      fresh.set(name, await readFile(join(hqPath, 'runs', name), 'utf8'))
-    }
+    fresh.set(name, await readFile(join(hqPath, 'runs', name), 'utf8'))
   }
   if (hqDoneRowChatsOf(locks, fresh, liveSessionOf).has(target)) {
     return false

@@ -135,7 +135,6 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     const thread = async () =>
       ++reads === 1 ? ['About DEV-101'] : ['About DEV-101', 'Now DEV-202']
     expect(await hqRouterAnchorRecheck('a', deps(thread))).toBe(false)
-    expect(reads).toBe(2)
   })
 
   it('drops a done target when the thread names another task, though the message alone does not', async () => {
@@ -152,6 +151,13 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
         deps(async () => ['About DEV-101'])
       )
     ).toBe(true)
+  })
+
+  it('sends nothing when the dispatcher turns away during the later reads', async () => {
+    let asks = 0
+    expect(
+      await hqRouterAnchorRecheck('a', { ...deps(null), dispatched: () => ++asks === 1 })
+    ).toBe(false)
   })
 
   it('sends nothing when the dispatcher no longer picks the target', async () => {

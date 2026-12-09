@@ -107,27 +107,23 @@ export async function hqRouterAnchorRecheck(
       return false
     }
     const chats = await deps.chats()
-    if (!deps.dispatched()) {
+    const text = [deps.text, ...thread].join('\n')
+    if (!deps.dispatched() || hqRouterAnchorTarget(target, chats, text, null, true) === null) {
       return false
     }
-    if (
-      hqRouterAnchorTarget(target, chats, [deps.text, ...thread].join('\n'), null, true) === null
-    ) {
-      return false
-    }
-    // Why after the scan (ship review 09.12): a row that went DONE, or a Lead line rewritten, while later
-    // plans were still loading is not in the scan's copy; nor a thread reply edited meanwhile.
-    if (!(await deps.plansHold(target))) {
-      return false
-    }
+    // Why read again (ship review 09.12): a thread reply edited while the plans were read is not in `thread`.
     const again = deps.thread ? await deps.thread() : []
     if (again === null || again.join('\u0000') !== thread.join('\u0000')) {
       return false
     }
-    // Why the tabs last (Codex r1): a tab closed while the plans were read must not get the send.
-    return (
-      hqRouterAnchorTarget(target, chats, [deps.text, ...thread].join('\n'), deps.tabs()) !== null
-    )
+    // Why the target's plans last of the reads: a row that went DONE, or a Lead line rewritten, while the
+    // scan or the thread was read is not in the scan's copy.
+    if (!(await deps.plansHold(target))) {
+      return false
+    }
+    // Why the dispatcher and the tabs at the very end (Codex r1): another chat on the task woken, or a tab
+    // closed, during those reads must not let the send through.
+    return deps.dispatched() && hqRouterAnchorTarget(target, chats, text, deps.tabs()) !== null
   } catch (error) {
     console.warn('[hq-router] anchor recheck failed', error)
     return false
