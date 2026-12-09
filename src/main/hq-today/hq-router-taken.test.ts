@@ -253,6 +253,32 @@ describe('router v3 T1: a series of messages is one', () => {
     expect(JSON.stringify(synced[1])).toContain(third.ts)
   })
 
+  it('poll: a new 👾 after an «Already in work» card is routed itself, not folded into it (Codex r3)', async () => {
+    const root = dm('1796000000.000100', NOW - 5 * MIN)
+    const fresh = dm('1796000100.000100', NOW - 3 * MIN)
+    const synced: PulseBellInput[][] = []
+    const routed: string[] = []
+    await pollHqSlackIntake({
+      read: async (run) =>
+        run({
+          marked: async () => ({ drafts: [fresh, root], complete: true }),
+          mentioned: async () => []
+        }),
+      raised: () => new Map(),
+      guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW,
+      routerPreTrial: () => new Set(),
+      route: async (draft) => (routed.push(draft.ts), route()),
+      seriesMs: () => 10 * MIN,
+      aiHas: (draft) => draft.ts === root.ts,
+      inWork: (draft) =>
+        draft.ts === root.ts ? { chat: 'b', at: NOW - 4 * MIN, title: 'B', report: null } : null
+    })
+    expect(routed).toEqual([fresh.ts])
+    expect(synced[0]).toHaveLength(2)
+  })
+
   it('poll: with the series off the same two DM marks are two cards', async () => {
     const synced: PulseBellInput[][] = []
     await pollHqSlackIntake({

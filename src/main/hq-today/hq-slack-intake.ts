@@ -422,6 +422,8 @@ export async function pollHqSlackIntake(
               // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
               !draft.newMark &&
               !card.newMark &&
+              // Why (Codex r3 09.12): an «Already in work» card sends nothing — a new 👾 is routed itself.
+              !card.taken &&
               (handled.has(cardKey)
                 ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
                   routerClosed.has(cardKey) &&
