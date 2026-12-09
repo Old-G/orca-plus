@@ -26,4 +26,8 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('reply_delivered_to')) {
     db.exec('ALTER TABLE waitings ADD COLUMN reply_delivered_to TEXT')
   }
+  // Owner 09.12: every Slack message of an answer made of several, comma-separated; null for one.
+  if (!have.has('reply_parts')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN reply_parts TEXT')
+  }
 }

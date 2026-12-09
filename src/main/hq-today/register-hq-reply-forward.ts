@@ -9,7 +9,7 @@ import {
   deliverWaitingReply
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { runHqReopenChatOnDesktop } from './hq-request-on-desktop'
-import { passHqWaitingReply } from './hq-waiting-reply-pass'
+import { hqWaitingRouterSent, passHqWaitingReply } from './hq-waiting-reply-pass'
 import { forwardingRecordReply, type HqReplyForwardDeps } from './hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqProjectLiveChat } from '../../shared/hq-router-succession'
@@ -82,8 +82,13 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
       (await getHqSessions()?.coldHandoff(request)) ?? null,
-    markDelivered: (id: string, replyTs: string | undefined) =>
-      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs)
+    markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
+      void runtime.pulseMarkWaitingReplyDelivered(id, replyTs, skipped, to),
+    // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
+    routerSent: hqWaitingRouterSent((channel, ts) =>
+      runtime.pulseRouter().sentMessage(channel, ts)
+    ),
+    log: (message: string) => console.log('[hq-reply-forward]', message)
   }
   return {
     mechanical: () => hqFeedMechanical(store.getSettings()),

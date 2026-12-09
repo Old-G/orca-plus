@@ -71,6 +71,8 @@ export type PulseWaiting = {
   /** Custom build (hq-plus-person-replies): the Slack / ClickUp user id that said the whole answer;
    *  null when unknown or when several people's messages make it up. */
   replyAuthorId?: string | null
+  /** Owner 09.12: the ts of every Slack message the answer is made of; null for one. */
+  replyParts?: string[] | null
 }
 
 export type PulseWaitingReply = {
@@ -83,6 +85,8 @@ export type PulseWaitingReply = {
   /** Custom build (hq-plus-cards): the owner's message the answer replies to; kept as the waiting's
    *  detail when it has none, so the card can show what was asked. */
   asked?: string | null
+  /** Owner 09.12: the ts of every Slack message the answer is made of, when more than one. */
+  parts?: readonly string[]
 }
 
 export type PulseWaitingInput = {
