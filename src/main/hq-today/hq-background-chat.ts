@@ -223,6 +223,7 @@ async function hqChatGateEffective(
         ],
         configuredArgs,
         prefixArgs,
+        program: plan?.program ?? null,
         env
       })
     )
