@@ -1,6 +1,6 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
@@ -109,36 +109,28 @@ export async function hqRouterChatsWithPlans(
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
 }
 
-/** Lead lines as words only: a change in the plan's prose is not a change of its Lead. */
-function leadWords(name: string, text: string | undefined): string {
-  return JSON.stringify(
-    text === undefined ? null : hqPlanHeadLeadRefs(name, text).map((ref) => [ref.current, ref.was])
-  )
-}
-
 /**
- * Ship review 09.12: the target's plans read again after the scan of every plan. The scan reads the files
- * one by one, so a row that went DONE or a Lead line rewritten after its file was read is not in `scanned`.
- * Only the target's evidence is read: the plans it holds rows of and the plans whose Lead lines name it.
- * true when they still say what the scan read; a read that fails throws.
+ * Ship review 09.12 (r2): the router's chats as they are now, for the last check before an anchor's send —
+ * synchronous, so nothing changes between it and the send. The chats' state comes from the runtime again
+ * (a worker whose turn ended during the last Slack read is idle now); the plans are the scan's copy with the
+ * target's own plans (its locked rows, the plans whose Lead lines name it) and any plan new since the scan
+ * read again. A read that fails throws.
  */
-export function hqRouterTargetPlansHold(
+export function hqRouterChatsNow(
   runtime: OrcaRuntimeService,
+  tabs: ReadonlySet<string> | null,
   hqPath: string | null | undefined,
   target: string,
   scanned: ReadonlyMap<string, string> | null
-): boolean {
+): HqRouterChat[] {
   if (!hqPath) {
-    return true
+    return hqRouterChats(runtime, Date.now(), tabs, null, null)
   }
   if (!scanned) {
-    return false
+    throw new Error('no plan scan to recheck against')
   }
   const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
-  const locks = runtime
-    .pulseChats()
-    .taskLocks()
-    .filter((lock) => liveSessionOf(lock.sessionId) === target)
+  const locks = runtime.pulseChats().taskLocks()
   const address =
     runtime
       .pulseListRecentSessions(Date.now() - CHATS_WINDOW_MS)
@@ -151,23 +143,28 @@ export function hqRouterTargetPlansHold(
       )
     )
     .map(([name]) => name)
-  // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); a Lead
-  // plan's name came from the runs/ listing itself, so any plan the scan read is read again.
+  const runs = join(hqPath, 'runs')
+  // Why every new plan (ship review 09.12 r2): one written after the scan may name the target as a former Lead.
+  const added = readdirSync(runs).filter((name) => name.endsWith('.md') && !scanned.has(name))
+  // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); the other
+  // names came from the runs/ listing itself.
   const names = new Set([
     ...locks
+      .filter((lock) => liveSessionOf(lock.sessionId) === target)
       .map((lock) => `${lock.plan}.md`)
       .filter((name) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}\.md$/.test(name)),
-    ...leadFiles
+    ...leadFiles,
+    ...added
   ])
-  const fresh = new Map<string, string>()
+  const plans = new Map(scanned)
   for (const name of names) {
-    // Why sync (Codex r3 on #166): nothing may run between this read and the send's last checks.
-    fresh.set(name, readFileSync(join(hqPath, 'runs', name), 'utf8'))
+    plans.set(name, readFileSync(join(runs, name), 'utf8'))
   }
-  if (hqDoneRowChatsOf(locks, fresh, liveSessionOf).has(target)) {
-    return false
-  }
-  return leadFiles.every(
-    (name) => leadWords(name, scanned.get(name)) === leadWords(name, fresh.get(name))
+  return hqRouterChats(
+    runtime,
+    Date.now(),
+    tabs,
+    hqDoneRowChatsOf(locks, plans, liveSessionOf),
+    hqPlanLeadRefsOf(plans)
   )
 }
