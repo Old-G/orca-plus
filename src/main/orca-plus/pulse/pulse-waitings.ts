@@ -47,7 +47,8 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     replySkipped: optionalInteger(row, 'reply_skipped') === 1,
     replyDeliveredTo: optionalText(row, 'reply_delivered_to'),
     replyLink: optionalText(row, 'reply_link'),
-    replyAuthorId: optionalText(row, 'reply_author_id')
+    replyAuthorId: optionalText(row, 'reply_author_id'),
+    replyParts: optionalText(row, 'reply_parts')?.split(',') ?? null
   }
 }
 
@@ -256,6 +257,7 @@ export function recordWaitingReply(
     if (existing.replyTs !== null && Number(existing.replyTs) >= Number(reply.ts)) {
       return null
     }
+    const parts = reply.parts && reply.parts.length > 1 ? [...reply.parts] : null
     const replied: PulseWaiting = {
       ...existing,
       detail: withHqWaitingAsked(existing.detail, reply.asked),
@@ -267,12 +269,14 @@ export function recordWaitingReply(
       replySkipped: false,
       replyDeliveredTo: null,
       replyLink: reply.link ?? null,
-      replyAuthorId: reply.authorId ?? null
+      replyAuthorId: reply.authorId ?? null,
+      replyParts: parts
     }
     core.db
       .prepare(
         'UPDATE waitings SET detail = ?, reply = ?, reply_author = ?, reply_ts = ?, replied_at = ?, ' +
-          'reply_delivered_at = NULL, reply_skipped = NULL, reply_delivered_to = NULL, reply_link = ?, reply_author_id = ? WHERE id = ?'
+          'reply_delivered_at = NULL, reply_skipped = NULL, reply_delivered_to = NULL, reply_link = ?, reply_author_id = ?, ' +
+          'reply_parts = ? WHERE id = ?'
       )
       .run(
         replied.detail,
@@ -282,6 +286,7 @@ export function recordWaitingReply(
         replied.repliedAt,
         reply.link ?? null,
         reply.authorId ?? null,
+        parts?.join(',') ?? null,
         id
       )
     core.emit('waiting.replied', 'waiting', id, replied)

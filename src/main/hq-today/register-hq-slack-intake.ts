@@ -49,6 +49,7 @@ import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
   hqIntakeCloseAction,
   hqIntakeCloseRoute,
+  hqIntakeFollowUpsLeft,
   hqIntakeSentCancel,
   hqIntakeSentClose,
   hqRouterLogKey
@@ -410,6 +411,9 @@ export function registerHqSlackIntake(
         // Router v3 T1: no chat has it now — the 🤖 comes off.
         if (intake) {
           routerDeps.taken?.(intake, false)
+          hqIntakeFollowUpsLeft(intake, 'cancelled', (logKey, had, why) =>
+            runtime.pulseRouter().recordRefusal(logKey, had, Date.now(), why)
+          )
         }
         return closeHqIntake(deps, text(itemId), {
           action: 'skipped',
@@ -432,6 +436,11 @@ export function registerHqSlackIntake(
       // no session id); the chat that had it ignores it, and the owner's chat is the outcome.
       if (action === 'sent' && intake?.sent) {
         const router = runtime.pulseRouter()
+        if ((chat || 'new') !== intake.sent.chat) {
+          hqIntakeFollowUpsLeft(intake, 'wrong-chat', (logKey, had, why) =>
+            router.recordRefusal(logKey, had, Date.now(), why)
+          )
+        }
         void hqIntakeSentClose(intake, chat || 'new', {
           deliver: (wrong, prompt) => deliverToNativeChat(wrong, prompt, 'hq-router'),
           rewriteOutcome: (logKey, input) => router.rewriteAutoOutcome(logKey, input),
