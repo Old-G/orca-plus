@@ -79,6 +79,19 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual(['quiet:quiet', 'parked:parked'])
   })
 
+  // Owner 10.12: a chat he read in HQ closed 20 s after its handoff; a shown chat waits for the next sweep.
+  it('keeps a handed-off chat while it is shown, and closes it once it is not', () => {
+    const parked = { lastActivityAt: T0 - MIN, handedOffTo: 'next' }
+    const next = chat('next', { state: 'working', midTurn: true })
+    expect(ids({ ...base, sessions: [chat('parked', { ...parked, shown: true }), next] })).toEqual(
+      []
+    )
+    expect(
+      ids({ ...base, sessions: [chat('parked', { ...parked, onScreen: true }), next] })
+    ).toEqual([])
+    expect(ids({ ...base, sessions: [chat('parked', parked), next] })).toEqual(['parked:parked'])
+  })
+
   it('leaves working, waiting, closed, on-screen, owner-read, Lead and plan-row chats', () => {
     expect(
       ids({
