@@ -112,7 +112,12 @@ export async function hqRouterAnchorRecheck(
     // Why the snapshot alone (ship review 09.12 r5): the card's text predates any edit; an old task id in
     // it could still qualify a done chat after Slack's message names another.
     const text = deps.thread ? thread.join('\n') : deps.text
-    if (!deps.dispatched() || hqRouterAnchorTarget(target, chats, text, null, true) === null) {
+    // Why the card's text as well (Codex r1 on #172): the send forwards the card's copy, so it must still
+    // name this target too — an edit in Slack must not pass a request the chat was never meant for.
+    const texts = deps.thread ? [text, deps.text] : [text]
+    const takes = (list: HqRouterChat[], tabs: ReadonlySet<string> | null, anyTab: boolean) =>
+      texts.every((entry) => hqRouterAnchorTarget(target, list, entry, tabs, anyTab) !== null)
+    if (!deps.dispatched() || !takes(chats, null, true)) {
       return false
     }
     // Why this order (ship review 09.12): the thread read again is the last await — a reply edited during the
@@ -124,10 +129,7 @@ export async function hqRouterAnchorRecheck(
       return false
     }
     const tabs = deps.tabs()
-    return (
-      deps.dispatched() &&
-      hqRouterAnchorTarget(target, deps.chatsNow(target, tabs), text, tabs) !== null
-    )
+    return deps.dispatched() && takes(deps.chatsNow(target, tabs), tabs, false)
   } catch (error) {
     console.warn('[hq-router] anchor recheck failed', error)
     return false

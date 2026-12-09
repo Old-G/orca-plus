@@ -194,9 +194,7 @@ describe('hqRouterChatsNow (ship review 09.12: the chats right before an anchor 
         join(root, 'archive', 'older.md'),
         plan('идёт', 'Lead chat: `acme/other` (other) (was: `acme/lead`, 09.12)')
       )
-      // Why the wait: the older file's ctime must fall before the scan, past the second of slack.
-      await new Promise((done) => setTimeout(done, 1_100))
-      const scan = scanOf({ [name]: plan('идёт', 'Lead chat: `acme/other` (other)') }, Date.now())
+      const scan = scanOf({ [name]: plan('идёт', 'Lead chat: `acme/other` (other)') }, later())
       symlinkSync(join(root, 'archive', 'older.md'), join(root, 'runs', name))
       expect(find(chatsNow(withLocks(lead), root, 'lead', scan), 'lead')).toBeUndefined()
     }
@@ -218,9 +216,7 @@ describe('hqRouterChatsNow (ship review 09.12: the chats right before an anchor 
       )
       symlinkSync(join(root, 'archive', 'current.md'), join(root, 'link.md'))
       symlinkSync(join(root, 'link.md'), join(root, 'runs', name))
-      // Why the wait: every file and the plan's own link must be older than the scan, past the slack.
-      await new Promise((done) => setTimeout(done, 1_100))
-      const scan = scanOf({ [name]: plan('идёт', 'Lead chat: `acme/other` (other)') }, Date.now())
+      const scan = scanOf({ [name]: plan('идёт', 'Lead chat: `acme/other` (other)') }, later())
       rmSync(join(root, 'link.md'))
       symlinkSync(join(root, 'archive', 'older.md'), join(root, 'link.md'))
       expect(find(chatsNow(withLocks(lead), root, 'lead', scan), 'lead')).toBeUndefined()

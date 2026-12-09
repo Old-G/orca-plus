@@ -161,6 +161,16 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     ).toBe(false)
   })
 
+  it('sends nothing when the card’s own copy names another task than Slack’s edited text (Codex r1 on #172)', async () => {
+    // The card says DEV-202 and is what the send forwards; Slack's message was edited to «Thanks».
+    expect(
+      await hqRouterAnchorRecheck('a', {
+        ...deps(async () => ['Thanks']),
+        text: 'About DEV-202'
+      })
+    ).toBe(false)
+  })
+
   it('sends nothing when another chat wakes during the thread’s second read', async () => {
     let contested = false
     let reads = 0
