@@ -1,5 +1,6 @@
-// Custom build (hq-fix-now-all): the line «Fix now» leaves under a Codex report — which chats it
-// opened, which projects wait, and which findings a chat already had, so it never just says «nothing».
+// Custom build (hq-fix-now-all, hq-fix-now-p1-only): the line «Fix now» leaves under a Codex report — which
+// chats it opened, which projects wait, which findings a chat already had and how many minor ones it left,
+// so it never just says «nothing».
 import { HQ_AUTONOMY_REFUSED_NOTE } from './hq-autonomy'
 import type { HqRouteHandled, HqRouteResult } from './hq-routing'
 
@@ -18,13 +19,35 @@ function chats(count: number): string {
   return count === 1 ? '1 fixing chat' : `${count} fixing chats`
 }
 
-/** `ok`: some chat took findings; `complete`: none is left waiting or failed to start. */
-export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled'>): {
-  ok: boolean
-  complete: boolean
-  text: string
-} {
+function minor(count: number): string {
+  return `minor left: ${count} (fixed only on your request)`
+}
+
+/**
+ * `ok`: some chat took findings; `complete`: no P0/P1 is left waiting or failed to start. Minor findings
+ * (P2/P3) never hold the report open — the owner asks for them in a chat (owner 09.12).
+ */
+export function hqFixNowSummary(
+  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft' | 'partial'>
+): FixNowSummary {
+  const summary = summarize(result)
+  // Why (Codex 09.12): a read cut at the journal's limit may have missed P0/P1 rows, so the report stays open.
+  return result.partial === true
+    ? {
+        ...summary,
+        complete: false,
+        text: `${summary.text} · the journal read was cut — press Fix now again`
+      }
+    : summary
+}
+
+type FixNowSummary = { ok: boolean; complete: boolean; text: string }
+
+function summarize(
+  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft'>
+): FixNowSummary {
   const handled = result.handled ?? []
+  const minorLeft = result.minorLeft ?? 0
   const opened = result.actions.filter((action) => action.kind === 'open' && action.sessionId)
   const failed = result.actions.filter((action) => action.kind === 'open' && !action.sessionId)
   const continued = result.actions.filter((action) => action.kind === 'continue')
@@ -35,11 +58,19 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
   const notes = (list: typeof result.actions): string =>
     list.map((action) => `${action.project}${action.note ? ` (${action.note})` : ''}`).join(', ')
   if (result.actions.length === 0) {
-    return handled.length > 0
+    if (handled.length > 0) {
+      const taken = `All P0/P1 findings already handled — ${handled.map(handledLabel).join(', ')}`
+      return {
+        ok: true,
+        complete: true,
+        text: minorLeft > 0 ? `${taken} · ${minor(minorLeft)}` : taken
+      }
+    }
+    return minorLeft > 0
       ? {
           ok: true,
           complete: true,
-          text: `All findings already handled — ${handled.map(handledLabel).join(', ')}`
+          text: `No P0/P1 — ${minorLeft === 1 ? '1 minor finding' : `${minorLeft} minor findings`} left, fixed only on your request`
         }
       : { ok: false, complete: false, text: 'This report has no findings in the journal.' }
   }
@@ -49,7 +80,8 @@ export function hqFixNowSummary(result: Pick<HqRouteResult, 'actions' | 'handled
     suggested.length > 0 ? `asks you first: ${notes(suggested)}` : null,
     waiting.length > 0 ? `waits: ${notes(waiting)}` : null,
     failed.length > 0 ? `did not start: ${notes(failed)}` : null,
-    handled.length > 0 ? `already handled: ${handled.map(handledLabel).join(', ')}` : null
+    handled.length > 0 ? `already handled: ${handled.map(handledLabel).join(', ')}` : null,
+    minorLeft > 0 ? minor(minorLeft) : null
   ].filter((part): part is string => part !== null)
   const text = parts.join(' · ')
   return {
