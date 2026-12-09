@@ -6,6 +6,7 @@ import type { Store } from '../persistence/loading-store/store'
 import { agentSessionAccountHomePath } from '../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { structuredAgentSettingsEnv } from '../runtime/agent-session/environment/structured-agent-launch-env'
 import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
+import { structuredAgentCommandPlan } from '../../shared/agent-launch/startup/tui-agent-launch-command-override'
 import { getClaudeProfileRouter } from '../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { AGENT_LAUNCH_METHODS } from '../runtime/rpc/methods/agent-launch/agent-launch'
@@ -168,15 +169,24 @@ async function hqChatGateEffective(
       .catch(() => null))
   try {
     const settings = store.getSettings()
+    const agentEnv = structuredAgentSettingsEnv('claude', settings)
+    // Why the command too (ship review 09.12): a configured `claude --settings x.json` reaches Claude like
+    // its launch arguments; a command that cannot be read leaves the launch unconfirmed.
+    const command = settings.agentCmdOverrides?.claude?.trim() ?? ''
+    const prefixArgs = command
+      ? (structuredAgentCommandPlan(command, process.platform)?.prefixArgs ?? null)
+      : []
     return outgoingGateEffective(
       outgoingGatePlaces({
         projectDir,
         accountDirs: [
           agentSessionAccountHomePath(record.accountHome),
-          structuredAgentSettingsEnv('claude', settings).CLAUDE_CONFIG_DIR,
+          agentEnv.CLAUDE_CONFIG_DIR,
           getClaudeProfileRouter()?.systemDefaultHome()
         ],
-        configuredArgs: structuredAgentConfiguredArgs('claude', settings)
+        configuredArgs: structuredAgentConfiguredArgs('claude', settings),
+        prefixArgs,
+        env: { ...process.env, ...agentEnv }
       })
     )
   } catch (error) {

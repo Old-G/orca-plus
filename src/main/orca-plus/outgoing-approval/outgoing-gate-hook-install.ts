@@ -1,6 +1,6 @@
 // Custom build (outgoing-approval): keeps exactly one PreToolUse entry for the gate in Claude's user
 // settings and the script it runs in ~/.orca/agent-hooks, shared by every Orca+ instance like the status hook.
-import { existsSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { getConfigPath } from '../../claude/hooks/hook-settings'
 import { createManagedCommandMatcher } from '../../agent-hooks/installation/commands/managed-hook-command-matching'
 import { getSharedManagedScriptPath } from '../../agent-hooks/installation/scripts/managed-hook-script-path'
@@ -124,9 +124,18 @@ export function removeOutgoingGateHook(configPath = getConfigPath()): void {
   }
 }
 
-/** Whether a hook matcher sends Bash to its hooks, as Claude reads it: none or `*` is every tool,
+// Why these names (Codex 09.12): the gate holds plain commands and outgoing connector calls alike, so a
+// matcher must send both kinds to it — a Bash-only entry lets a Slack or ClickUp send through.
+const GATED_TOOLS = [
+  'Bash',
+  'mcp__claude_ai_Slack__slack_send_message',
+  'mcp__clickup__clickup_create_task_comment',
+  'mcp__any__tool'
+]
+
+/** Whether a hook matcher sends `tool` to its hooks, as Claude reads it: none or `*` is every tool,
  *  otherwise a regular expression over the tool name. */
-function matcherTakesBash(matcher: unknown): boolean {
+function matcherTakes(matcher: unknown, tool: string): boolean {
   if (matcher === undefined || matcher === '' || matcher === '*') {
     return true
   }
@@ -134,7 +143,7 @@ function matcherTakesBash(matcher: unknown): boolean {
     return false
   }
   try {
-    return new RegExp(`^(?:${matcher})$`).test('Bash')
+    return new RegExp(`^(?:${matcher})$`).test(tool)
   } catch {
     return false
   }
@@ -145,16 +154,67 @@ function gateScriptOf(command: string): string | null {
   return /^\/bin\/sh "([^"]+)"$/.exec(command.trim())?.[1] ?? null
 }
 
-/** Custom build (hq-chats-full-access): whether Claude's settings hold the gate entry now — for Bash, with
- *  its script on disk (Codex 09.12: a gate entry that never runs is no gate). */
+// Why a bound: the gate script is a few kilobytes; anything far larger is not ours and is not read whole.
+const GATE_SCRIPT_MAX_BYTES = 256 * 1024
+
+/** Whether `path` holds this build's gate script byte for byte (Codex 09.12: a script that merely exists may
+ *  approve everything). A regular file only: a named pipe would block the main process. */
+export function outgoingGateScriptIsCurrent(path: string): boolean {
+  try {
+    const stat = statSync(path)
+    return (
+      stat.isFile() &&
+      stat.size <= GATE_SCRIPT_MAX_BYTES &&
+      readFileSync(path, 'utf8') === buildOutgoingGateScript()
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Whether one hook of an entry holds the tool call until the gate answers: a command hook that is not
+ *  async (Claude does not wait for those), runs the gate script and may wait as long as the installed one. */
+function blockingGateHook(hook: unknown, isGateScript: (path: string) => boolean): boolean {
+  if (typeof hook !== 'object' || hook === null) {
+    return false
+  }
+  const field = (name: string): unknown => Reflect.get(hook, name)
+  const command = field('command')
+  const timeout = field('timeout')
+  const script =
+    typeof command === 'string' && createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)(command)
+      ? gateScriptOf(command)
+      : null
+  return (
+    (field('type') === undefined || field('type') === 'command') &&
+    field('async') !== true &&
+    field('asyncRewake') !== true &&
+    // Why: a gate that times out is a non-blocking error to Claude, and the call goes through.
+    (timeout === undefined ||
+      (typeof timeout === 'number' && timeout >= OUTGOING_GATE_TIMEOUT_SECONDS)) &&
+    script !== null &&
+    isGateScript(script)
+  )
+}
+
+/** Custom build (hq-chats-full-access): whether this settings file holds a working gate entry now — one
+ *  that takes Bash and connector calls, blocks until the gate answers and runs this build's gate script.
+ *  Absent, unreadable or not a regular file → false. */
 export function outgoingGateHookPresent(
   configPath = getConfigPath(),
-  scriptExists: (path: string) => boolean = existsSync
+  isGateScript: (path: string) => boolean = outgoingGateScriptIsCurrent
 ): boolean {
   if (process.platform === 'win32') {
     return false
   }
-  const isGate = createManagedCommandMatcher(OUTGOING_GATE_SCRIPT_FILE)
+  try {
+    // Why first (ship review 09.12): readHooksJson opens the path, and a named pipe would block here.
+    if (!statSync(configPath).isFile()) {
+      return false
+    }
+  } catch {
+    return false
+  }
   const config = readHooksJson(configPath)
   // Why (Codex 08.12): with every hook off Claude never asks the gate — Full access must stay off then.
   if (config && Reflect.get(config, 'disableAllHooks') === true) {
@@ -162,21 +222,20 @@ export function outgoingGateHookPresent(
   }
   const entries: unknown = config?.hooks?.[PRE_TOOL_USE]
   // Why: a hand-edited settings.json may hold anything here; an odd shape means no gate, not a throw.
-  return (
-    Array.isArray(entries) &&
-    entries.some(
-      (definition: unknown) =>
-        typeof definition === 'object' &&
-        definition !== null &&
-        matcherTakesBash(Reflect.get(definition, 'matcher')) &&
-        Array.isArray(Reflect.get(definition, 'hooks')) &&
-        (Reflect.get(definition, 'hooks') as unknown[]).some((hook) => {
-          const command: unknown =
-            typeof hook === 'object' && hook !== null ? Reflect.get(hook, 'command') : null
-          const script =
-            typeof command === 'string' && isGate(command) ? gateScriptOf(command) : null
-          return script !== null && scriptExists(script)
-        })
-    )
+  if (!Array.isArray(entries)) {
+    return false
+  }
+  const gates = entries.filter(
+    (definition: unknown) =>
+      typeof definition === 'object' &&
+      definition !== null &&
+      Array.isArray(Reflect.get(definition, 'hooks')) &&
+      (Reflect.get(definition, 'hooks') as unknown[]).some((hook) =>
+        blockingGateHook(hook, isGateScript)
+      )
+  )
+  // Why per tool: two entries may split the work (one for Bash, one for mcp__.*) and still cover both.
+  return GATED_TOOLS.every((tool) =>
+    gates.some((definition) => matcherTakes(Reflect.get(definition as object, 'matcher'), tool))
   )
 }

@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -123,7 +123,7 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     expect(outgoingGateHookPresent(config)).toBe(false)
   })
 
-  it('counts the gate only for Bash and with its script on disk (Codex 09.12)', () => {
+  it('counts the gate only with its script on disk and for Bash (Codex 09.12)', () => {
     const { config, script, sent } = tempSettings(JSON.stringify(userHooks))
     installOutgoingGateHook(config, script, sent)
     expect(outgoingGateHookPresent(config, () => false)).toBe(false)
@@ -133,6 +133,59 @@ describe.skipIf(process.platform === 'win32')('installOutgoingGateHook', () => {
     }
     writeFileSync(config, JSON.stringify(installed))
     expect(outgoingGateHookPresent(config)).toBe(false)
+  })
+
+  it('counts the gate only when it takes Bash and connector calls alike (ship review 09.12)', () => {
+    const { config, script, sent } = tempSettings('{}')
+    installOutgoingGateHook(config, script, sent)
+    const installed = JSON.parse(readFileSync(config, 'utf8'))
+    const gate = installed.hooks.PreToolUse.at(-1)
+    const withMatchers = (...matchers: string[]) => {
+      writeFileSync(
+        config,
+        JSON.stringify({
+          ...installed,
+          hooks: {
+            ...installed.hooks,
+            PreToolUse: matchers.map((matcher) => ({ ...gate, matcher }))
+          }
+        })
+      )
+      return outgoingGateHookPresent(config)
+    }
+    expect(withMatchers('Bash')).toBe(false)
+    expect(withMatchers('mcp__.*')).toBe(false)
+    expect(withMatchers('Bash', 'mcp__.*')).toBe(true)
+    expect(withMatchers('*')).toBe(true)
+  })
+
+  it('counts only a gate that blocks: not async, not cut short, running this build’s script', () => {
+    const { config, script, sent } = tempSettings('{}')
+    installOutgoingGateHook(config, script, sent)
+    const installed = JSON.parse(readFileSync(config, 'utf8'))
+    const gate = installed.hooks.PreToolUse.at(-1)
+    const withHook = (extra: Record<string, unknown>) => {
+      const hook = { ...gate.hooks[0], ...extra }
+      writeFileSync(
+        config,
+        JSON.stringify({ ...installed, hooks: { PreToolUse: [{ ...gate, hooks: [hook] }] } })
+      )
+      return outgoingGateHookPresent(config)
+    }
+    expect(withHook({})).toBe(true)
+    expect(withHook({ async: true })).toBe(false)
+    expect(withHook({ asyncRewake: true })).toBe(false)
+    expect(withHook({ timeout: 30 })).toBe(false)
+    expect(withHook({ type: 'prompt' })).toBe(false)
+    writeFileSync(script, '#!/bin/sh\nexit 0\n')
+    expect(withHook({})).toBe(false)
+  })
+
+  it('counts no gate in a settings path that is not a regular file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'orca-gate-install-'))
+    dirs.push(dir)
+    mkdirSync(join(dir, 'settings.json'))
+    expect(outgoingGateHookPresent(join(dir, 'settings.json'))).toBe(false)
   })
 
   it('does not overwrite an unreadable settings file', () => {
