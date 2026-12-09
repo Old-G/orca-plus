@@ -42,6 +42,21 @@ export function recordAnchorHint(
   }
 }
 
+/** The anchor resolved again as of now, logged nowhere (Codex 09.12): the send-time recheck must not trust
+ *  the hint kept from the mark — another chat may have sent in that conversation since. Null when unread. */
+export function freshAnchorHint(
+  core: PulseCore,
+  lookup: HqAnchorLookup,
+  at: number
+): HqAnchorHint | null {
+  try {
+    return { ...routerAnchorResolve(core, lookup), at }
+  } catch (error) {
+    console.warn('[router-anchor] fresh resolve failed', lookup.channel, lookup.ts, error)
+    return null
+  }
+}
+
 /** The hint logged for a message, or null (none yet, no log table, or an unreadable row). */
 export function anchorHintOf(core: PulseCore, channel: string, ts: string): HqAnchorHint | null {
   let row: Record<string, unknown> | undefined
