@@ -219,6 +219,66 @@ describe('router v3 T1: a series of messages is one', () => {
     expect(sent).toHaveLength(2)
   })
 
+  it('poll: a series message another chat already has is not followed to the series chat (owner 09.12)', async () => {
+    const c = core()
+    const { deps: sendFirst, sent } = wired(c)
+    const first = dm('1796000000.000100', NOW - 5 * MIN)
+    const third = dm('1796000200.000100', NOW - MIN)
+    let drafts = [first]
+    const synced: PulseBellInput[][] = []
+    const poll = (raised: Map<string, string | null>): HqSlackIntakeDeps => ({
+      read: async (run) =>
+        run({
+          marked: async () => ({ drafts, complete: true }),
+          mentioned: async () => []
+        }),
+      raised: () => raised,
+      guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW,
+      routerPreTrial: () => new Set(),
+      route: async () => route({ sendFirst: true }),
+      sendFirst,
+      seriesMs: () => 10 * MIN,
+      aiHas: (draft) => draft.ts === third.ts,
+      inWork: (draft) =>
+        draft.ts === third.ts ? { chat: 'b', at: NOW - 2 * MIN, title: 'B', report: null } : null
+    })
+    await pollHqSlackIntake(poll(new Map()))
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    const [item] = synced[0]
+    drafts = [third, first]
+    await pollHqSlackIntake(poll(new Map([[item.dedupeKey ?? '', item.refId ?? null]])))
+    expect(sent.map((s) => s.card.ts)).toEqual([first.ts])
+    expect(JSON.stringify(synced[1])).toContain(third.ts)
+  })
+
+  it('poll: a new 👾 after an «Already in work» card is routed itself, not folded into it (Codex r3)', async () => {
+    const root = dm('1796000000.000100', NOW - 5 * MIN)
+    const fresh = dm('1796000100.000100', NOW - 3 * MIN)
+    const synced: PulseBellInput[][] = []
+    const routed: string[] = []
+    await pollHqSlackIntake({
+      read: async (run) =>
+        run({
+          marked: async () => ({ drafts: [fresh, root], complete: true }),
+          mentioned: async () => []
+        }),
+      raised: () => new Map(),
+      guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW,
+      routerPreTrial: () => new Set(),
+      route: async (draft) => (routed.push(draft.ts), route()),
+      seriesMs: () => 10 * MIN,
+      aiHas: (draft) => draft.ts === root.ts,
+      inWork: (draft) =>
+        draft.ts === root.ts ? { chat: 'b', at: NOW - 4 * MIN, title: 'B', report: null } : null
+    })
+    expect(routed).toEqual([fresh.ts])
+    expect(synced[0]).toHaveLength(2)
+  })
+
   it('poll: with the series off the same two DM marks are two cards', async () => {
     const synced: PulseBellInput[][] = []
     await pollHqSlackIntake({

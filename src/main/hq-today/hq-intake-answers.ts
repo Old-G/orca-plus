@@ -87,6 +87,8 @@ export async function hqPassMarkedAnswers(
     answerMarks?: HqAnswerMarks
     /** Fix 05.12 (Codex P1): when each 👾 was made, as far as the reads tell. */
     sightings?: HqMarkSightings
+    /** Owner 09.12 (Codex): a chat already has this exact message — routed to «Already in work». */
+    aiHas?: (draft: HqIntakeDraft) => boolean
   },
   drafts: readonly HqIntakeDraft[],
   answers: readonly HqIntakeAnswer[],
@@ -126,6 +128,10 @@ export async function hqPassMarkedAnswers(
     // push brings the exact one after the read that settled it.
     const again = known === 'settled' && (deps.sightings?.recheck(key) ?? false)
     if (known === 'settled' && !again) {
+      continue
+    }
+    if (deps.aiHas?.(draft)) {
+      toRoute.add(draft.ts)
       continue
     }
     // Why before the pass: a push landing while it runs must still find the 👾 doubted.
