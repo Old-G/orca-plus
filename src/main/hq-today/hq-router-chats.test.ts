@@ -1,10 +1,10 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { HqSession } from '../../shared/hq-journal'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { hqRouterChats, hqRouterTargetPlansHold } from './hq-router-chats'
+import { hqRouterChats, hqRouterChatsNow } from './hq-router-chats'
 
 const NOW = 10_000_000_000
 
@@ -62,7 +62,7 @@ describe('router chats', () => {
   })
 })
 
-describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after the scan)', () => {
+describe('hqRouterChatsNow (ship review 09.12: the chats right before an anchor send)', () => {
   const name = '2026-12-01-lead-x.md'
   const plan = (status: string, lead = 'Lead chat: `acme/lead` (lead)') =>
     [
@@ -73,12 +73,22 @@ describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after
       '|---|---|---|---|---|---|---|',
       `| T1 | first | acme | worker | ${status} | 4 | \`run: true\` |`
     ].join('\n')
-  const hq = (text: string) => {
-    const root = mkdtempSync(join(tmpdir(), 'hq-plans-hold-'))
+  const hq = (text: string, files: Record<string, string> = {}) => {
+    const root = mkdtempSync(join(tmpdir(), 'hq-chats-now-'))
     mkdirSync(join(root, 'runs'))
     writeFileSync(join(root, 'runs', name), text)
+    for (const [file, content] of Object.entries(files)) {
+      writeFileSync(join(root, 'runs', file), content)
+    }
     return root
   }
+  // Why the two times: a scan that began long ago reads every plan again; one that began after the files
+  // were written keeps its own copy of them.
+  const scanOf = (texts: Record<string, string>, at = 0) => ({
+    texts: new Map(Object.entries(texts)),
+    at
+  })
+  const later = () => Date.now() + 60_000
   const withLocks = (sessions: HqSession[]) =>
     ({
       ...runtime(sessions),
@@ -86,52 +96,115 @@ describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after
         taskLocks: () => [{ plan: '2026-12-01-lead-x', row: 'T1', sessionId: 'worker' }]
       })
     }) as unknown as OrcaRuntimeService
+  const TABS = new Set(['worker', 'lead'])
+  const lead = [session('lead', { address: 'acme/lead' })]
+  const find = (chats: ReturnType<typeof hqRouterChatsNow>, id: string) =>
+    chats.find((chat) => chat.sessionId === id)
 
-  it('holds while the worker’s row is still open as the scan read it', async () => {
-    const root = hq(plan('идёт'))
-    const scanned = new Map([[name, plan('идёт')]])
-    expect(hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)).toBe(
-      true
+  it('keeps a worker unfinished while its row is open, and takes its state from now', () => {
+    const worker = find(
+      hqRouterChatsNow(
+        withLocks([session('worker', { state: 'working' })]),
+        TABS,
+        hq(plan('идёт')),
+        'worker',
+        scanOf({ [name]: plan('идёт') })
+      ),
+      'worker'
     )
+    expect(worker?.finished).toBe(false)
+    expect(worker?.state).toBe('open')
   })
 
-  it('drops a worker whose row went DONE after the scan read its file', async () => {
-    const root = hq(plan('DONE: PR #1 влит'))
-    const scanned = new Map([[name, plan('идёт')]])
-    expect(hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)).toBe(
-      false
+  it('finishes a worker whose row went DONE after the scan read its file', () => {
+    const chats = hqRouterChatsNow(
+      withLocks([session('worker')]),
+      TABS,
+      hq(plan('DONE: PR #1 влит')),
+      'worker',
+      scanOf({ [name]: plan('идёт') }, later())
     )
+    expect(find(chats, 'worker')?.finished).toBe(true)
   })
 
-  it('drops a Lead whose Lead line was rewritten after the scan, not one whose prose changed', async () => {
-    const handed = 'Lead chat: `acme/lead-2` (lead2) (was: `acme/lead`, 09.12)'
-    const sessions = [session('lead', { address: 'acme/lead' })]
-    const scanned = new Map([[name, plan('идёт')]])
+  it('drops a Lead whose Lead line changed after the scan, with or without «was», not one whose prose changed', () => {
+    const scan = scanOf({ [name]: plan('идёт') }, later())
+    for (const line of [
+      'Lead chat: `acme/lead-2` (lead2) (was: `acme/lead`, 09.12)',
+      'Lead chat: `acme/lead-2` (lead2)'
+    ]) {
+      expect(
+        find(hqRouterChatsNow(withLocks(lead), TABS, hq(plan('идёт', line)), 'lead', scan), 'lead')
+      ).toBeUndefined()
+    }
     expect(
-      hqRouterTargetPlansHold(withLocks(sessions), hq(plan('идёт', handed)), 'lead', scanned)
-    ).toBe(false)
-    expect(
-      hqRouterTargetPlansHold(
-        withLocks(sessions),
-        hq(`${plan('идёт')}\nmore notes`),
-        'lead',
-        scanned
+      find(
+        hqRouterChatsNow(withLocks(lead), TABS, hq(`${plan('идёт')}\nmore notes`), 'lead', scan),
+        'lead'
       )
-    ).toBe(true)
+    ).toBeDefined()
   })
 
-  it('reads an undated Lead plan again and holds while it is unchanged', async () => {
+  it('drops a Lead that handed over one of its two plans after the scan (Codex r1 on #169)', () => {
+    const other = '2026-12-02-lead-y.md'
+    const root = hq(plan('идёт', 'Lead chat: `acme/lead-2` (lead2) (was: `acme/lead`, 09.12)'), {
+      [other]: plan('идёт')
+    })
+    const scan = scanOf({ [name]: plan('идёт'), [other]: plan('идёт') }, later())
+    expect(
+      find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan), 'lead')
+    ).toBeUndefined()
+  })
+
+  it('reads a plan new since the scan that names the target as a former Lead', () => {
+    const root = hq(plan('идёт'), {
+      'shtab.md': 'Lead chat: `acme/lead-2` (lead2) (was: `acme/lead`, 09.12)\n'
+    })
+    const scan = scanOf({ [name]: plan('идёт') }, later())
+    expect(
+      find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan), 'lead')
+    ).toBeUndefined()
+  })
+
+  it('reads a plan written after the scan began that only now names the target', () => {
+    const before = plan('идёт', 'Lead chat: `acme/other` (other)')
+    const root = hq(plan('идёт', 'Lead chat: `acme/other` (other) (was: `acme/lead`, 09.12)'))
+    expect(
+      find(
+        hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scanOf({ [name]: before })),
+        'lead'
+      )
+    ).toBeUndefined()
+  })
+
+  it('reads a plan replaced after the scan began even when its mtime was set back (Codex r2 on #169)', () => {
+    const before = plan('идёт', 'Lead chat: `acme/other` (other)')
+    const root = hq(plan('идёт', 'Lead chat: `acme/other` (other) (was: `acme/lead`, 09.12)'))
+    utimesSync(join(root, 'runs', name), new Date(2020, 0, 1), new Date(2020, 0, 1))
+    const scan = scanOf({ [name]: before }, Date.now() - 30_000)
+    expect(
+      find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan), 'lead')
+    ).toBeUndefined()
+  })
+
+  it('takes an HQ folder without runs/ as no plans; a missing HQ folder throws', () => {
+    const root = mkdtempSync(join(tmpdir(), 'hq-chats-now-'))
+    expect(
+      find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scanOf({})), 'lead')
+    ).toBeDefined()
+    expect(() =>
+      hqRouterChatsNow(withLocks(lead), TABS, join(root, 'gone'), 'lead', scanOf({}))
+    ).toThrow(/ENOENT/)
+  })
+
+  it('throws on a plan that is not a regular file, and without the scan', () => {
     const root = hq(plan('идёт'))
-    writeFileSync(join(root, 'runs', 'shtab.md'), 'Lead chat: `acme/lead` (lead)\n')
-    const scanned = new Map([
-      [name, plan('идёт')],
-      ['shtab.md', 'Lead chat: `acme/lead` (lead)\n']
-    ])
-    const sessions = [session('lead', { address: 'acme/lead' })]
-    expect(hqRouterTargetPlansHold(withLocks(sessions), root, 'lead', scanned)).toBe(true)
-  })
-
-  it('holds nothing without the scan’s texts', async () => {
-    expect(hqRouterTargetPlansHold(withLocks([]), hq(plan('идёт')), 'worker', null)).toBe(false)
+    mkdirSync(join(root, 'runs', 'odd.md'))
+    expect(() =>
+      hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scanOf({ [name]: plan('идёт') }))
+    ).toThrow('not a regular file')
+    expect(() => hqRouterChatsNow(withLocks([]), TABS, hq(plan('идёт')), 'worker', null)).toThrow(
+      'no plan scan to recheck against'
+    )
   })
 })
