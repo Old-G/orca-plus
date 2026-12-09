@@ -139,3 +139,20 @@ export async function hqIntakeSentCancel(
   deps.cancelOutcome(hqRouterLogKey(intake), deps.now)
   return 'cancelled'
 }
+
+/** Codex 09.12: the owner's Cancel or «Wrong chat» covers the messages folded into the card too — each
+ *  one's send to the chat that had the card is marked refused, so no later lookup (a person's answer that
+ *  is one of them) counts that chat as having it. */
+export function hqIntakeFollowUpsLeft(
+  intake: HqIntake,
+  reason: string,
+  refuse: (key: string, chat: string, reason: string) => void
+): void {
+  const chat = intake.sent?.chat
+  if (!chat) {
+    return
+  }
+  for (const ts of intake.more ?? []) {
+    refuse(hqRouterLogKey({ channel: intake.channel, ts }), chat, reason)
+  }
+}
