@@ -15,35 +15,23 @@ export async function runHqPlusCodexFix(
   hqPath: string | null
 ): Promise<HqPlusResult> {
   const report = hqPlusReportOf(card)?.path ?? null
-  // Why (Codex 09.12): a host without `minorLeft` would open chats for minor findings too; a dry run asks first.
-  const probe = report
-    ? await hqPlusCall('hq.route', { report, ...(hqPath ? { callerCwd: hqPath } : {}) })
-    : null
-  // Why (Codex 09.12 r2): no answer means no proof the host takes P0/P1 only, so nothing is started.
-  if (probe && !probe.ok) {
-    return probe
-  }
-  const problems = probe ? hqResultField(probe.result, 'problems') : null
-  if (Array.isArray(problems) && problems.length > 0) {
-    return { ok: false, message: problems.map(String).join(' ') }
-  }
-  if (probe && typeof hqResultField(probe.result, 'minorLeft') !== 'number') {
-    return {
-      ok: false,
-      message:
-        'This Orca+ host is older and would fix minor findings too — update it, then press Fix now again.'
-    }
-  }
-  // Why: an older host drops `report`; `since` keeps its routing to this report's window.
-  const ran = await hqPlusCall('hq.route', {
-    run: true,
-    now: true,
-    since: (card.inbox?.createdAt ?? card.at) - FIX_WINDOW_MS,
-    ...(report ? { report } : {}),
-    ...(hqPath ? { callerCwd: hqPath } : {})
-  })
+  const caller = hqPath ? { callerCwd: hqPath } : {}
+  // Why (Codex 09.12): an older host would fix minor findings too; it has no `hq.fixReport` and refuses.
+  // Without a report the window of time stands in, as before.
+  const ran = report
+    ? await hqPlusCall('hq.fixReport', { report, ...caller })
+    : await hqPlusCall('hq.route', {
+        run: true,
+        now: true,
+        since: (card.inbox?.createdAt ?? card.at) - FIX_WINDOW_MS,
+        ...caller
+      })
   if (!ran.ok) {
     return ran
+  }
+  const problems = hqResultField(ran.result, 'problems')
+  if (Array.isArray(problems) && problems.length > 0) {
+    return { ok: false, message: problems.map(String).join(' ') }
   }
   const actions = hqResultField(ran.result, 'actions')
   const handled = hqResultField(ran.result, 'handled')
@@ -54,13 +42,6 @@ export async function runHqPlusCodexFix(
     minorLeft: typeof minorLeft === 'number' ? minorLeft : 0,
     partial: hqResultField(ran.result, 'partial') === true
   })
-  // Why: only a report-aware host answers with `handled`; an older one routed by time, not this report.
-  if (report && !Array.isArray(handled)) {
-    return {
-      ok: false,
-      message: `${summary.text}. This Orca+ host is older and fixed by time, not by this report — update it, then press Fix now again.`
-    }
-  }
   // Why: closing the report would hide findings no chat took up — a project waiting or not started.
   return summary.ok && summary.complete
     ? markHqPlusDone(card, `${HQ_FIX_NOW_DONE_PREFIX}${summary.text}`)
