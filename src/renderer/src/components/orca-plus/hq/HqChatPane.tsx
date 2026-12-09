@@ -19,7 +19,8 @@ import type { AgentType } from '../../../../../shared/agent-status/contracts/age
 import NativeChatView from '../../native-chat/NativeChatView'
 import { AgentTerminalPreview } from '../../dashboard/terminal-preview/AgentTerminalPreview'
 import { terminalPreviewUnavailableMessage } from '../../dashboard/terminal-preview/terminal-preview-unavailable-message'
-import type { HqChatItem } from './hq-chat-list'
+import { hqChatTabId, type HqChatItem } from './hq-chat-list'
+import { HqChatInView } from './hq-chat-in-view'
 import { HqChatAvatar, useHqChatTitle } from './HqChatAvatar'
 import { HqAgentMapButton } from './HqAgentMap'
 
@@ -150,6 +151,7 @@ export function HqChatPane({
         </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col">
+        <HqChatInView tabId={hqChatTabId(item)} />
         <HqChatBody key={item.key} item={item} />
       </div>
     </section>
