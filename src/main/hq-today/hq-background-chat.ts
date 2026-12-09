@@ -5,7 +5,15 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { agentSessionAccountHomePath } from '../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { structuredAgentSettingsEnv } from '../runtime/agent-session/environment/structured-agent-launch-env'
+import { resolveHostAgentBaseEnvironment } from '../runtime/agent-session/environment/structured-agent-shell-environment'
+import { overlayEnvironmentVariables } from '../../shared/shell/launch/environment-overlay'
 import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
+import { structuredAgentCommandPlan } from '../../shared/agent-launch/startup/tui-agent-launch-command-override'
+import { expandHomeArgs } from '../../shared/shell/command-resolution/node-cli-command-resolution'
+import {
+  claudeDiscoveryArgs,
+  claudeDiscoveryOptions
+} from '../claude/structured/launch/claude-discovery-options'
 import { getClaudeProfileRouter } from '../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { AGENT_LAUNCH_METHODS } from '../runtime/rpc/methods/agent-launch/agent-launch'
@@ -54,7 +62,10 @@ export async function launchHqBackgroundChat(
   runtime: OrcaRuntimeService,
   target: HqBackgroundChatTarget
 ): Promise<HqBackgroundChatLaunch> {
-  const dispatcher = new RpcDispatcher({ runtime, methods: AGENT_LAUNCH_METHODS })
+  const dispatcher = new RpcDispatcher({
+    runtime,
+    methods: AGENT_LAUNCH_METHODS
+  })
   const response = await dispatcher.dispatch({
     id: randomUUID(),
     authToken: '',
@@ -86,7 +97,10 @@ export async function launchHqBackgroundChat(
   }
   const worktreeId = chat.worktreeId ?? (target.kind === 'existing' ? target.worktreeId : null)
   if (!worktreeId) {
-    return { ok: false, error: 'The launch did not say which worktree the chat opened in.' }
+    return {
+      ok: false,
+      error: 'The launch did not say which worktree the chat opened in.'
+    }
   }
   return {
     ok: true,
@@ -168,21 +182,60 @@ async function hqChatGateEffective(
       .catch(() => null))
   try {
     const settings = store.getSettings()
-    return outgoingGateEffective(
+    const agentEnv = structuredAgentSettingsEnv('claude', settings)
+    // Why all three layers (Codex r2/r3 09.12): the spawn lays the login-shell environment and the agent
+    // overlay over the app's own process.env, so a hook switch set in any of them reaches Claude.
+    const env = overlayEnvironmentVariables(
+      overlayEnvironmentVariables(
+        cloneDefinedEnv(process.env),
+        await resolveHostAgentBaseEnvironment(settings),
+        process.platform
+      ),
+      agentEnv,
+      process.platform
+    )
+    // Why the command too (ship review 09.12): a configured `claude --settings x.json` reaches Claude like
+    // its launch arguments; a command that cannot be read leaves the launch unconfirmed. Its `~/` is
+    // expanded as the launcher does (Codex r1 09.12), or a `--settings ~/x.json` would be read elsewhere.
+    const command = settings.agentCmdOverrides?.claude?.trim() ?? ''
+    const plan = command ? structuredAgentCommandPlan(command, process.platform) : null
+    const prefixArgs = command
+      ? plan
+        ? expandHomeArgs(plan.prefixArgs, env.HOME ?? env.USERPROFILE)
+        : null
+      : []
+    // Why the filtered arguments (Codex r1 09.12): the launcher drops SDK-owned flags such as
+    // --setting-sources and passes its own, so the check reads what Claude really gets.
+    const configuredArgs = claudeDiscoveryArgs(
+      claudeDiscoveryOptions({
+        configuredArgs: structuredAgentConfiguredArgs('claude', settings)
+      })
+    )
+    return await outgoingGateEffective(
       outgoingGatePlaces({
         projectDir,
         accountDirs: [
           agentSessionAccountHomePath(record.accountHome),
-          structuredAgentSettingsEnv('claude', settings).CLAUDE_CONFIG_DIR,
+          // Why the agent override, not env (Codex r3 09.12): the launcher strips an inherited
+          // CLAUDE_CONFIG_DIR, so only the explicit per-agent one can name the account folder.
+          agentEnv?.CLAUDE_CONFIG_DIR,
           getClaudeProfileRouter()?.systemDefaultHome()
         ],
-        configuredArgs: structuredAgentConfiguredArgs('claude', settings)
+        configuredArgs,
+        prefixArgs,
+        env
       })
     )
   } catch (error) {
     console.warn('[hq-background-chat] Full access check failed; chat stays in Auto', error)
     return false
   }
+}
+
+function cloneDefinedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)
+  )
 }
 
 /** Auto for a chat a third party can start (an automatic ClickUp review): its read-only rule is only a prompt. */
