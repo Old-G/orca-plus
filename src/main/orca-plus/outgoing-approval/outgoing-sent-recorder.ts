@@ -5,6 +5,7 @@ import type { PulseDb } from '../pulse/pulse-db'
 import { outgoingSentMessages, readOutgoingSentHook, type RepoOfCwd } from './outgoing-sent-calls'
 import { repoOfGitRemote } from './outgoing-sent-glab'
 import type { OutgoingSentReport } from './outgoing-gate-http'
+import { hqAiTakeReply, hqThreadRootOfReply } from '../../hq-today/hq-ai-marks'
 
 export type OutgoingSentRecorderDeps = {
   db: () => PulseDb
@@ -12,6 +13,9 @@ export type OutgoingSentRecorderDeps = {
   /** The HQ project of the sending chat, by its workspace or folder; null when HQ knows none. */
   projectOf: (chat: { sessionId: string | null; cwd: string | null }) => Promise<string | null>
   now: () => number
+  /** Owner 09.12: a chat's reply in a thread took the thread's root — its 🤖 and, on DONE, its ✅.
+   *  Default: the app's ai record (hq-ai-marks). */
+  aiTakeReply?: (root: { channel: string; ts: string }, chat: string) => void
 }
 
 /** True when the call sent a message and it is in the ledger. */
@@ -51,6 +55,11 @@ export async function recordOutgoingSent(
         at: message.at ?? deps.now(),
         work: router.approvedWork({ sessionId: hook.sessionId, toolUseId: hook.toolUseId })
       })
+    }
+    // Owner 09.12: a reply in someone's thread — the chat took that message (not a thread it began).
+    const root = message.ts ? hqThreadRootOfReply(message.key, message.ts) : null
+    if (root && sessionId && !deps.db().router.aiIsOwnSend(root.channel, root.ts)) {
+      ;(deps.aiTakeReply ?? hqAiTakeReply)(root, sessionId)
     }
   }
   return true

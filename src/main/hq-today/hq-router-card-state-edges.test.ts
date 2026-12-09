@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
+import { aiMarkOf, finishAiMark, recordAiTaken } from '../orca-plus/pulse/pulse-ai-marks'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import {
   recordRouterRefusal,
@@ -134,12 +135,21 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     waitingId,
     threadTs: null
   })
-  function takenOf(c: PulseCore, waitingId: string, liveChat = (id: string) => id) {
+  function takenOf(
+    c: PulseCore,
+    waitingId: string,
+    liveChat = (id: string) => id,
+    onAlready?: Parameters<typeof hqRouterTakenOf>[4]
+  ) {
     const runtime = {
       pulseListWaitings: (filter: Parameters<typeof listWaitings>[1]) => listWaitings(c, filter),
-      pulseRouter: () => ({ liveChat, chatName: (id: string) => `name ${id}` })
+      pulseRouter: () => ({
+        liveChat,
+        chatName: (id: string) => `name ${id}`,
+        aiMarkOf: (channel: string, ts: string) => aiMarkOf(c, channel, ts)
+      })
     } as unknown as Parameters<typeof hqRouterTakenOf>[0]
-    return hqRouterTakenOf(runtime, wired(c).deps, () => [answer(waitingId)])!
+    return hqRouterTakenOf(runtime, wired(c).deps, () => [answer(waitingId)], undefined, onAlready)!
   }
   const mark = dm('1796000100.000100', NOW - MIN)
 
@@ -219,6 +229,27 @@ describe('router v3 T2b (1): a skipped answer is not «Already in work»', () =>
     const passed = answered(d)
     markWaitingReplyDelivered(d, passed, '1796000000.000100')
     expect(takenOf(d, passed)(mark)).toMatchObject({ chat: 'chat-lead', title: 'name chat-lead' })
+  })
+
+  it('owner 09.12: a 👾 on a message a chat took any way is «Already in work», with a bell line', () => {
+    const c = core()
+    const id = answered(c)
+    const bell: unknown[] = []
+    const onAlready: Parameters<typeof hqRouterTakenOf>[4] = (draft, taken, done) =>
+      void bell.push({ ts: draft.ts, chat: taken.chat, done })
+    // No answer passed near it; the chat replied in the 👾'd message's thread (the ai record).
+    expect(takenOf(c, id, undefined, onAlready)(mark)).toBeNull()
+    recordAiTaken(c, { channel: DM, ts: mark.ts, chat: 'chat-7', via: 'reply', at: NOW - MIN })
+    expect(takenOf(c, id, undefined, onAlready)(mark)).toMatchObject({
+      chat: 'chat-7',
+      title: 'name chat-7'
+    })
+    finishAiMark(c, { channel: DM, ts: mark.ts, chat: 'chat-7', at: NOW })
+    takenOf(c, id, undefined, onAlready)(mark)
+    expect(bell).toEqual([
+      { ts: mark.ts, chat: 'chat-7', done: false },
+      { ts: mark.ts, chat: 'chat-7', done: true }
+    ])
   })
 
   it('a waiting with no asking chat is in work in the chat the owner picked (Codex r2)', () => {

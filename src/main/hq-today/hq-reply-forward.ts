@@ -43,7 +43,8 @@ export type HqReplyForwardDeps = {
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
   /** Reopens the closed chat (or starts one from its handoff) with the prompt. */
   wake: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
-  markDelivered: (id: string, replyTs: string | undefined) => void
+  /** `to` (owner 09.12): the chat the answer reached when it is not the asker — its 🤖 / ✅ record. */
+  markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) => void
   /** The chat's name for the line: its address, or a short id. */
   chatName: (sessionId: string) => string
   journal: (rows: HqJournalInput[]) => void
@@ -166,7 +167,7 @@ export async function forwardHqWaitingReply(
   const prompt = passed.prompt ?? hqForwardedReplyPrompt(waiting)
   const lead = deps.leadOf(live)
   if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
-    deps.markDelivered(waiting.id, replyTs)
+    deps.markDelivered(waiting.id, replyTs, false, lead)
     went(lead)
     return 'to-lead'
   }
@@ -174,12 +175,12 @@ export async function forwardHqWaitingReply(
   const near = deps.projectChat?.(waiting, [waiting.agentSessionId, live, lead ?? ''])
   const elsewhere = hqWaitingReplyPrompt(waiting, { forwarded: true, askedElsewhere: true })
   if (near && (await deps.deliver(near, projectPrompt(deps.chatName(live), elsewhere)))) {
-    deps.markDelivered(waiting.id, replyTs)
+    deps.markDelivered(waiting.id, replyTs, false, near)
     went(near)
     return 'to-project'
   }
   if (await deps.wake({ ...waiting, agentSessionId: live }, prompt)) {
-    deps.markDelivered(waiting.id, replyTs)
+    deps.markDelivered(waiting.id, replyTs, false, live)
     went(live)
     return 'woken'
   }
