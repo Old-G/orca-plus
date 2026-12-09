@@ -70,13 +70,16 @@ export function HqBackgroundPauseBadge({
 }): React.JSX.Element | null {
   const pause = useClaudeBackgroundPause()
   const [busy, setBusy] = useState(false)
-  // Why (Codex P2 09.12): a choice the disk refused must not look taken.
-  const [error, setError] = useState<string | null>(null)
+  // Why (Codex P2 09.12): a choice the disk refused must not look taken — shown only while the pause it
+  // was about is the one on the badge.
+  const [error, setError] = useState<{ text: string; pause: string } | null>(null)
   if (!pause) {
     return null
   }
   const until = formatBackgroundResume(pause.resumesAt)
   const off = pause.overridden === true
+  const pauseKey = `${pause.accountId}|${pause.resumesAt}|${off}`
+  const errorText = error?.pause === pauseKey ? error.text : null
   const api = window.api?.claudeLimitGuard
   const toggle = (): void => {
     if (!api?.setBackgroundPauseOverride || busy) {
@@ -87,7 +90,9 @@ export function HqBackgroundPauseBadge({
     // Why: the main process broadcasts the new state; this only waits for it.
     void api
       .setBackgroundPauseOverride(!off)
-      .catch((failure: unknown) => setError(backgroundPauseSaveError(failure)))
+      .catch((failure: unknown) =>
+        setError({ text: backgroundPauseSaveError(failure), pause: pauseKey })
+      )
       .finally(() => setBusy(false))
   }
   const limit = `Weekly Claude limit ${pause.weeklyPercent}% (pause from ${CLAUDE_BACKGROUND_PAUSE_PERCENT}%).`
@@ -118,10 +123,10 @@ export function HqBackgroundPauseBadge({
           {off ? 'Pause again' : 'Run anyway'}
         </button>
       ) : null}
-      {error ? (
+      {errorText ? (
         <span className="hq-bg-pause-error" role="alert" data-testid="hq-background-pause-error">
           {' '}
-          · {error}
+          · {errorText}
         </span>
       ) : null}
     </span>

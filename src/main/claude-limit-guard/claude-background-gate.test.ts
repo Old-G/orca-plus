@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -221,14 +221,19 @@ describe('claude background gate: owner override', () => {
 
   it('codex P2 09.12: a choice the disk refuses throws and leaves the pause as it was', () => {
     const t = setup(reading(96))
-    t.gate.setOverride(true)
-    chmodSync(t.dir, 0o500)
-    try {
-      expect(() => t.gate.setOverride(false)).toThrow('Pause again could not be saved')
-      expect(t.gate.allows('Slack ledger')).toBe(true)
-    } finally {
-      chmodSync(t.dir, 0o700)
-    }
+    // A folder where the override file goes: the write fails on every platform, as root too.
+    mkdirSync(join(t.dir, 'claude-background-pause-override.json', 'x'), { recursive: true })
+    expect(() => t.gate.setOverride(true)).toThrow('Run anyway could not be saved')
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+    expect(existsSync(join(t.dir, 'claude-background-pause-override.json.tmp'))).toBe(false)
+  })
+
+  it('codex P2 09.12: a «fetching» reading after a restart keeps the saved pause and its override', () => {
+    const first = setup(reading(96))
+    first.gate.setOverride(true)
+    const restarted = setup({ ...reading(0), weekly: null, status: 'fetching' }, first.dir)
+    expect(restarted.gate.evaluate()).toMatchObject({ weeklyPercent: 96, overridden: true })
+    expect(restarted.state()).toMatchObject({ overridden: true, resumesAt: RESET })
   })
 
   it('does nothing without a pause', () => {

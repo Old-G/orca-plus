@@ -1,6 +1,6 @@
 // Custom build (claude-background-pause): the owner's «Run anyway» on the HQ badge — background work
 // runs despite the current pause until that pause's reset; the next week's pause stops work again.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { ClaudeBackgroundPause } from '../../shared/claude-background-pause'
 
@@ -78,21 +78,25 @@ export function overrideNotSaved(on: boolean): string {
     : 'Pause again could not be saved: background work keeps running.'
 }
 
-/** Writes the override file, or removes it (null); false when the disk refused. */
+/** Writes the override file whole or not at all (a full disk keeps the old one), or removes it (null);
+ *  false when the disk refused. */
 export function writeOverrideFile(
   path: string,
   file: ClaudeBackgroundOverrideFile | null
 ): boolean {
+  const temp = `${path}.tmp`
   try {
     if (file) {
       mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(path, `${JSON.stringify(file, null, 2)}\n`)
+      writeFileSync(temp, `${JSON.stringify(file, null, 2)}\n`)
+      renameSync(temp, path)
     } else {
       rmSync(path, { force: true })
     }
     return true
   } catch (error) {
     console.warn('[claude-background-pause] override write failed:', error)
+    rmSync(temp, { force: true, recursive: true })
     return false
   }
 }

@@ -215,13 +215,11 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
     const test = readTestReading(deps.testReadingPath)
     const reading = test ? testProviderReading(test, now) : deps.reading()
     const activeAccountId = deps.activeAccountId()
-    const live = claudeBackgroundPause({
-      reading,
-      inactive: test ? [] : deps.inactive(),
-      activeAccountId,
-      now
-    })
-    const raw = reading ? live : (live ?? persistedPause(persisted, activeAccountId, now))
+    const input = { reading, inactive: test ? [] : deps.inactive(), activeAccountId }
+    const live = claudeBackgroundPause({ ...input, now })
+    // Why (Codex P2 09.12): a «fetching» placeholder has no week; the pause saved before a restart holds.
+    const week = test !== null || Boolean(claudeSelectedAccountReading(input)?.weekly)
+    const raw = week ? live : (live ?? persistedPause(persisted, activeAccountId, now))
     const override = raw ? readOverride(overridePath) : null
     const holds = raw !== null && overrideHolds(override, raw, now)
     const adopted = holds && raw ? overrideWithReset(override, raw) : null

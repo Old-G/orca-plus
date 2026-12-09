@@ -241,7 +241,8 @@ async function followSeries(
  *  `quick` (router v2 T7): a pass for a pushed mark — the newest reactions only, no mentions. It is a
  *  partial read, so it closes no card; the half-minute pass still does the rest.
  *  `background: false` (owner 09.12): the Claude background pause holds — the owner's own 👾 and 🆕 are
- *  still read and routed, while mentions and the routes of mention and ledger cards wait for the reset. */
+ *  still read and routed, while mentions and new routes of mention and ledger cards wait for the reset
+ *  (the saved ones stay on their cards). */
 export async function pollHqSlackIntake(
   deps: HqSlackIntakeDeps,
   opts: { quick?: boolean; background?: boolean } = {}
@@ -520,9 +521,14 @@ export async function pollHqSlackIntake(
   }
   // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
   // own; the router gives each one, once.
-  const routedLedger = background
-    ? await routeToWorkCards(deps, cards, ledger ?? [], handled, upgraded)
-    : (ledger ?? [])
+  const routedLedger = await routeToWorkCards(
+    deps,
+    cards,
+    ledger ?? [],
+    handled,
+    upgraded,
+    background
+  )
   // Why: a mark a partial read did not reach is not known to be gone.
   if (!read.marked.complete) {
     for (const [key, payload] of raised) {
