@@ -12,6 +12,7 @@ import {
   HqMergeSlotParams,
   HqReportParams,
   HqRouteParams,
+  HqFixReportParams,
   HqLadderParams,
   HqLeadParams,
   HqBoardParams,
@@ -189,6 +190,20 @@ export const HQ_JOURNAL_METHODS = [
         since: params.since,
         report: params.report
       })
+    }
+  }),
+  // Custom build (hq-fix-now-p1-only): «Fix now» on a Codex report — P0/P1 only; older hosts lack it.
+  defineMethod({
+    name: 'hq.fixReport',
+
+    permission: 'workspace',
+    params: HqFixReportParams,
+    handler: async (params) => {
+      const routing = getHqRouting()
+      if (!routing) {
+        throw new Error('HQ+ routing is not available on this host.')
+      }
+      return routing.run({ dryRun: false, manual: true, report: params.report })
     }
   }),
   // Custom build (hq-plus-ladder): per kind of action, how the owner decided and the step it has.
