@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import { passHqWaitingReply, skipHqWaitingReply } from './hq-waiting-reply-pass'
+import {
+  hqWaitingRouterSent,
+  passHqWaitingReply,
+  skipHqWaitingReply
+} from './hq-waiting-reply-pass'
 
 function setup(deliverResult = true) {
   let tick = 1_792_184_214_000
@@ -34,6 +38,97 @@ function setup(deliverResult = true) {
 }
 
 describe('passHqWaitingReply', () => {
+  // Owner 09.12: his 👾 sent the message to a chat by itself (11:51:53); a minute later the same message
+  // was read as a person's answer and passed again to the chat that asked, which started a second chat.
+  it('an answer the router already sent to a chat is not passed again — marked as reached that chat', async () => {
+    const { db, deps, deliver, answered } = setup()
+    const waiting = answered({ agentSessionId: 'chat-asker' })
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184300.1', 'chat-routed', 1_792_184_310_000)
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({
+      ok: true
+    })
+    expect(deliver).not.toHaveBeenCalled()
+    const after = db.listWaitings({ direction: 'on-them' }).find((w) => w.id === waiting.id)
+    expect(after?.replyDeliveredAt).not.toBeNull()
+    expect(after?.replyDeliveredTo).toBe('chat-routed')
+  })
+
+  it('an answer of several messages the router sent only one of goes whole to the chat that asked', async () => {
+    const { db, deps, deliver } = setup()
+    const waiting = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      source: 'slack',
+      sourceRef: 'slack:D0AAAAAAAAA:1792184200.000100',
+      agentSessionId: 'chat-asker'
+    })
+    db.recordWaitingReply(waiting.id, {
+      text: 'Sun–Thu 9–18. Fri till 13.',
+      author: 'Anna',
+      ts: '1792184300.2',
+      parts: ['1792184300.1', '1792184300.2']
+    })
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184300.2', 'chat-routed', 1_792_184_310_000)
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({ ok: true })
+    expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual(['chat-asker'])
+
+    // Both parts sent by the router, but to two chats.
+    const again = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours 2',
+      source: 'slack',
+      sourceRef: 'slack:D0AAAAAAAAA:1792184200.000100',
+      agentSessionId: 'chat-asker'
+    })
+    db.recordWaitingReply(again.id, {
+      text: 'Sat closed. Sun from 9.',
+      author: 'Anna',
+      ts: '1792184400.2',
+      parts: ['1792184400.1', '1792184400.2']
+    })
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.1', 'chat-other', 1_792_184_410_000)
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.2', 'chat-routed', 1_792_184_420_000)
+    // Parts in two chats: no one chat has it whole — it goes to the asker.
+    expect(await passHqWaitingReply({ ...deps, routerSent }, again.id)).toEqual({ ok: true })
+    expect(deliver).toHaveBeenCalledTimes(2)
+    expect(
+      db.listWaitings({ direction: 'on-them' }).find((w) => w.id === again.id)?.replyParts
+    ).toEqual(['1792184400.1', '1792184400.2'])
+  })
+
+  it('an answer of several messages the router sent whole to one chat is not passed again', async () => {
+    const { db, deps, deliver } = setup()
+    const waiting = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      source: 'slack',
+      sourceRef: 'slack:D0AAAAAAAAA:1792184200.000100',
+      agentSessionId: 'chat-asker'
+    })
+    db.recordWaitingReply(waiting.id, {
+      text: 'Sat closed. Sun from 9.',
+      author: 'Anna',
+      ts: '1792184400.2',
+      parts: ['1792184400.1', '1792184400.2']
+    })
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.1', 'chat-routed', 1_792_184_410_000)
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.2', 'chat-routed', 1_792_184_420_000)
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({ ok: true })
+    expect(deliver).not.toHaveBeenCalled()
+  })
+
+  it('an answer the router sent nowhere (or to another channel) still goes to the chat that asked', async () => {
+    const { db, deps, deliver, answered } = setup()
+    const waiting = answered({ agentSessionId: 'chat-asker' })
+    db.router.recordSend('slack:C0BBBBBBBBB:1792184300.1', 'chat-routed', 1_792_184_310_000)
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({ ok: true })
+    expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual(['chat-asker'])
+  })
+
   it('sends the answer to the chat that took over after a handoff, the asker only as a fallback', async () => {
     const { deps, deliver, answered } = setup()
     const waiting = answered({ agentSessionId: 'chat-old' })
