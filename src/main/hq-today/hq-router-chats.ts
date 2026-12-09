@@ -3,10 +3,12 @@
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
   hqPlanLeadPassedOn,
+  hqPlanLeadRefsOf,
   hqReadPlanLeadRefs,
+  hqReadPlanTexts,
   type HqPlanLeadRef
 } from '../hq-journal/hq-lead-plan-line'
-import { hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
+import { hqDoneRowChatsOf, hqReadDoneRowChats } from '../hq-sessions/hq-done-rows'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 /** Why a month: a chat left open a week is still where its thread's answer belongs (as the ledger). */
@@ -79,17 +81,24 @@ export async function hqRouterChatsWithPlans(
   /** Codex 08.12: for an automatic send — a plan that could not be read throws, so no send rests on it. */
   strict = false
 ): Promise<HqRouterChat[]> {
-  const soft = <T>(read: Promise<T>): Promise<T | null> => (strict ? read : read.catch(() => null))
-  const finished = hqPath
-    ? await soft(
-        hqReadDoneRowChats(
-          hqPath,
-          runtime.pulseChats().taskLocks(),
-          (id) => runtime.pulseLiveSessionOf(id),
-          strict
-        )
-      )
-    : null
-  const planLeads = hqPath ? await soft(hqReadPlanLeadRefs(hqPath)) : null
+  if (!hqPath) {
+    return hqRouterChats(runtime, now, tabs, null, null)
+  }
+  const locks = runtime.pulseChats().taskLocks()
+  const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
+  if (strict) {
+    // Why one read (Codex 09.12): the DONE rows and the Lead lines come from the same file contents, so
+    // neither is older than the other; a read that fails throws, so no send rests on it.
+    const texts = await hqReadPlanTexts(hqPath)
+    return hqRouterChats(
+      runtime,
+      now,
+      tabs,
+      hqDoneRowChatsOf(locks, texts, liveSessionOf),
+      hqPlanLeadRefsOf(texts)
+    )
+  }
+  const finished = await hqReadDoneRowChats(hqPath, locks, liveSessionOf).catch(() => null)
+  const planLeads = await hqReadPlanLeadRefs(hqPath).catch(() => null)
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
 }
