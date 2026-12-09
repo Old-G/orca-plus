@@ -305,7 +305,8 @@ export function listJournal(core: PulseCore, query: HqJournalQuery = {}): HqJour
     ['address', query.address],
     ['session_id', query.sessionId],
     ['source', query.source],
-    ['dedupe_key', query.dedupeKey]
+    ['dedupe_key', query.dedupeKey],
+    ['ref_id', query.refId]
   ] as const) {
     if (value) {
       where.push(`${column} = ?`)
