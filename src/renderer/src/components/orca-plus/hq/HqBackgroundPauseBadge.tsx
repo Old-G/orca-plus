@@ -54,6 +54,12 @@ export function formatBackgroundResume(resumesAt: number | null): string {
   })
 }
 
+/** The main process's reason, without Electron's «Error invoking remote method …» prefix. */
+export function backgroundPauseSaveError(failure: unknown): string {
+  const text = failure instanceof Error ? failure.message : String(failure)
+  return text.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '')
+}
+
 export function HqBackgroundPauseBadge({
   className,
   compact = false
@@ -64,6 +70,8 @@ export function HqBackgroundPauseBadge({
 }): React.JSX.Element | null {
   const pause = useClaudeBackgroundPause()
   const [busy, setBusy] = useState(false)
+  // Why (Codex P2 09.12): a choice the disk refused must not look taken.
+  const [error, setError] = useState<string | null>(null)
   if (!pause) {
     return null
   }
@@ -75,8 +83,12 @@ export function HqBackgroundPauseBadge({
       return
     }
     setBusy(true)
+    setError(null)
     // Why: the main process broadcasts the new state; this only waits for it.
-    void api.setBackgroundPauseOverride(!off).finally(() => setBusy(false))
+    void api
+      .setBackgroundPauseOverride(!off)
+      .catch((failure: unknown) => setError(backgroundPauseSaveError(failure)))
+      .finally(() => setBusy(false))
   }
   const limit = `Weekly Claude limit ${pause.weeklyPercent}% (pause from ${CLAUDE_BACKGROUND_PAUSE_PERCENT}%).`
   return (
@@ -88,7 +100,7 @@ export function HqBackgroundPauseBadge({
       title={
         off
           ? `${limit} Pause turned off by hand: automations, Slack, ClickUp and GitLab reading and the nightly jobs run. It ends by itself at the reset.`
-          : `${limit} Automations, Slack, ClickUp and GitLab reading and the nightly jobs start again by themselves after the reset.`
+          : `${limit} Automations, Slack, ClickUp and GitLab reading and the nightly jobs start again by themselves after the reset. Your 👾 marks still reach the router.`
       }
     >
       <span className="hq-bg-pause-text">
@@ -105,6 +117,12 @@ export function HqBackgroundPauseBadge({
         >
           {off ? 'Pause again' : 'Run anyway'}
         </button>
+      ) : null}
+      {error ? (
+        <span className="hq-bg-pause-error" role="alert" data-testid="hq-background-pause-error">
+          {' '}
+          · {error}
+        </span>
       ) : null}
     </span>
   )

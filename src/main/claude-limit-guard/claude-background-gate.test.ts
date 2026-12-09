@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -184,6 +184,51 @@ describe('claude background gate: owner override', () => {
     t.gate.setOverride(true)
     const other = setup(reading(96), t.dir)
     expect(other.gate.allows('automation «Итоги дня»')).toBe(true)
+  })
+
+  it('codex P2 09.12: a restart after «Run anyway» keeps the pause and the override until a reading', () => {
+    const first = setup(reading(96))
+    first.gate.setOverride(true)
+    const restarted = setup(null, first.dir)
+    // The badge is there (struck through), jobs run, and the saved pause is not wiped.
+    expect(restarted.gate.evaluate()).toMatchObject({ weeklyPercent: 96, overridden: true })
+    expect(restarted.gate.allows('mail intake')).toBe(true)
+    expect(restarted.state()).toMatchObject({ paused: false, overridden: true, resumesAt: RESET })
+    // «Pause again» works before any reading too.
+    expect(restarted.gate.setOverride(false)?.overridden).toBeUndefined()
+    expect(restarted.gate.allows('mail intake')).toBe(false)
+  })
+
+  it('codex P2 09.12: «Run anyway» with no reset known holds when a refresh names it', () => {
+    const t = setup(reading(96, NOW, null))
+    t.gate.setOverride(true)
+    t.setNow(NOW + MIN)
+    t.setReading(reading(96, NOW + MIN, RESET))
+    expect(t.gate.allows('Slack ledger')).toBe(true)
+    // The reset is adopted: the next week's pause stops work again.
+    const next = RESET + 7 * 24 * 60 * MIN
+    t.setNow(RESET + 60 * MIN)
+    t.setReading(reading(96, RESET + 60 * MIN, next))
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+  })
+
+  it('codex P2 09.12: a dated override does not cover a pause with another reset before its own', () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    t.setReading(reading(96, NOW + MIN, RESET - 60 * MIN))
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+  })
+
+  it('codex P2 09.12: a choice the disk refuses throws and leaves the pause as it was', () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    chmodSync(t.dir, 0o500)
+    try {
+      expect(() => t.gate.setOverride(false)).toThrow('Pause again could not be saved')
+      expect(t.gate.allows('Slack ledger')).toBe(true)
+    } finally {
+      chmodSync(t.dir, 0o700)
+    }
   })
 
   it('does nothing without a pause', () => {
