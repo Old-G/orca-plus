@@ -129,7 +129,9 @@ function readHqThread(
   channel: string,
   threadTs: string,
   /** Every page, null when incomplete — for the send-time recheck; routing reads the first page. */
-  whole = false
+  whole = false,
+  /** With `whole`: the messages the snapshot must hold, or it is null. */
+  markedTs: readonly string[] = []
 ): Promise<string[] | null> {
   return withSlackReader(async (token, owner) => {
     const names = createSlackReadApi(token, owner, cache)
@@ -145,7 +147,9 @@ function readHqThread(
     if (!whole) {
       return ((await api.thread?.(channel, threadTs, dm)) ?? []).map((message) => message.text)
     }
-    return api.threadTextsComplete ? await api.threadTextsComplete(channel, threadTs) : null
+    return api.threadTextsComplete
+      ? await api.threadTextsComplete(channel, threadTs, markedTs)
+      : null
   })
 }
 
@@ -163,8 +167,13 @@ function anchorStillTakes(
   return hqRouterAnchorRecheck(target, {
     text: intake.text,
     // Why the message's own ts without a thread (ship review 09.12 r4): a reply may come under a root
-    // marked before it had one; Slack answers a root with no replies as a thread of one.
-    thread: () => readHqThread(cache, intake.channel, intake.threadTs ?? intake.ts, true),
+    // marked before it had one; Slack answers a root with no replies as a thread of one. Every message
+    // of the card must be in it (r5): the check reads their text as it is now, not the card's copy.
+    thread: () =>
+      readHqThread(cache, intake.channel, intake.threadTs ?? intake.ts, true, [
+        intake.ts,
+        ...(intake.more ?? [])
+      ]),
     chats: () => {
       // Why the start time and folder: a plan written once the scan began, or runs/ leading elsewhere, is
       // read again (or sends nothing) before the send.
@@ -174,7 +183,14 @@ function anchorStillTakes(
         scanned = { texts, at, runs }
       })
     },
-    chatsNow: (chat, tabs) => hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned),
+    chatsNow: (chat, tabs) => {
+      // Why (ship review 09.12 r5): HQ's folder changed during the reads — the plans checked are not the
+      // ones that decide now.
+      if (store.getSettings().hqPath !== hqPath) {
+        throw new Error('the HQ folder changed during the recheck')
+      }
+      return hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned)
+    },
     // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
     dispatched: () => {
       const call = runtime

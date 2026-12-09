@@ -151,6 +151,16 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     ).toBe(true)
   })
 
+  it('checks the thread as Slack has it now, not the card’s older copy of the message (ship review 09.12 r5)', async () => {
+    // The card still says DEV-101; Slack's message was edited to DEV-202 before both reads.
+    expect(
+      await hqRouterAnchorRecheck('a', {
+        ...deps(async () => ['About DEV-202']),
+        text: 'About DEV-101'
+      })
+    ).toBe(false)
+  })
+
   it('sends nothing when another chat wakes during the thread’s second read', async () => {
     let contested = false
     let reads = 0

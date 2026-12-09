@@ -64,6 +64,15 @@ describe('threadTextsComplete', () => {
     expect(await api.threadTextsComplete?.('C1', '1.0')).toBeNull()
   })
 
+  it('returns nothing when a marked message is not in the snapshot (ship review 09.12 r5)', async () => {
+    const api = pages([{ messages: [reply('1.0', 'Thanks'), reply('2.0', 'About DEV-202')] }])
+    expect(await api.threadTextsComplete?.('C1', '1.0', ['2.0'])).toEqual([
+      'Thanks',
+      'About DEV-202'
+    ])
+    expect(await api.threadTextsComplete?.('C1', '1.0', ['2.0', '3.0'])).toBeNull()
+  })
+
   it('reports has_more without a cursor as incomplete', async () => {
     const api = pages([{ messages: [reply('1.0', 'Thanks')], has_more: true }])
     expect(await api.threadTextsComplete?.('C1', '1.0')).toBeNull()

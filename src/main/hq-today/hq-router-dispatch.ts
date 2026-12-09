@@ -90,7 +90,8 @@ export async function hqRouterAnchorRecheck(
   target: string,
   deps: {
     text: string
-    /** The thread's messages, read again (null: no Slack reader); null when the message has no thread. */
+    /** The thread's messages as Slack has them now, the card's own among them (null: unreadable, or a
+     *  message of the card is missing); null when there is no thread to read — then `text` is checked. */
     thread: (() => Promise<readonly string[] | null>) | null
     chats: () => Promise<HqRouterChat[]>
     /** The chats as they are now, synchronously (hqRouterChatsNow): fresh state, the target's plans read
@@ -108,7 +109,9 @@ export async function hqRouterAnchorRecheck(
       return false
     }
     const chats = await deps.chats()
-    const text = [deps.text, ...thread].join('\n')
+    // Why the snapshot alone (ship review 09.12 r5): the card's text predates any edit; an old task id in
+    // it could still qualify a done chat after Slack's message names another.
+    const text = deps.thread ? thread.join('\n') : deps.text
     if (!deps.dispatched() || hqRouterAnchorTarget(target, chats, text, null, true) === null) {
       return false
     }
