@@ -30,8 +30,13 @@ describe('threadComplete', () => {
     vi.unstubAllGlobals()
   })
   const reply = (ts: string, text: string) => ({ ts, user: 'U1', text })
+  /** Page n answers only the cursor `c<n>` (none for the first), so a dropped cursor fails the test. */
   const pages = (bodies: Record<string, unknown>[]) => {
-    const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true, ...bodies.shift() })))
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const cursor = new URLSearchParams(String(init?.body ?? '')).get('cursor')
+      const page = cursor ? Number(cursor.slice(1)) : 0
+      return new Response(JSON.stringify({ ok: true, ...bodies[page] }))
+    })
     vi.stubGlobal('fetch', fetch)
     return createSlackLedgerApi(
       'xoxp-test',
@@ -43,7 +48,7 @@ describe('threadComplete', () => {
 
   it('follows the cursor and returns every page', async () => {
     const api = pages([
-      { messages: [reply('1.0', 'Thanks')], response_metadata: { next_cursor: 'c2' } },
+      { messages: [reply('1.0', 'Thanks')], response_metadata: { next_cursor: 'c1' } },
       { messages: [reply('2.0', 'About DEV-202')], response_metadata: { next_cursor: '' } }
     ])
     const read = await api.threadComplete?.('C1', '1.0', false)

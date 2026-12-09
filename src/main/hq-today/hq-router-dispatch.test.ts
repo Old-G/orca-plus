@@ -153,8 +153,12 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
 
   it('sends nothing when another chat wakes during the thread’s second read', async () => {
     let contested = false
+    let reads = 0
+    // The other chat wakes during the second read, after the first dispatcher check passed.
     const thread = async () => {
-      contested = true
+      if (++reads === 2) {
+        contested = true
+      }
       return ['About DEV-101']
     }
     expect(
