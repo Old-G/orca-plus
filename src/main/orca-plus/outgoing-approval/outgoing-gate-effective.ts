@@ -5,7 +5,7 @@
 // every account runs a working gate, no settings file turns all hooks off, and nothing in the launch skips
 // hooks (--bare) or keeps only managed ones (a managed-only policy, --safe-mode, --setting-sources without
 // user). Anything unreadable or unresolved → Auto.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import { listClaudeProfileHomes } from '../../claude-accounts/profiles/claude-profile-homes'
@@ -31,18 +31,24 @@ export type OutgoingGatePlaces = {
   unconfirmed?: string | null
 }
 
-function readJson(path: string): { ok: true; value: unknown } | { ok: false } | null {
-  if (!existsSync(path)) {
-    return null
-  }
+type JsonRead = { ok: true; value: unknown } | { ok: false } | null
+
+function absent(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
+/** A settings file's JSON: null when absent, not ok when unreadable or not a regular file. Async (Codex r2
+ *  09.12): sync reads on Electron main stall every window. */
+async function readJson(path: string): Promise<JsonRead> {
   try {
-    // Why a regular file only (Codex 09.12): a named pipe at a settings path would block the main process.
-    if (!statSync(path).isFile()) {
+    // Why a regular file only (Codex 09.12): a named pipe at a settings path would hang the read.
+    if (!(await stat(path)).isFile()) {
       return { ok: false }
     }
-    return { ok: true, value: JSON.parse(readFileSync(path, 'utf8')) }
-  } catch {
-    return { ok: false }
+    return { ok: true, value: JSON.parse(await readFile(path, 'utf8')) }
+  } catch (error) {
+    return absent(error) ? null : { ok: false }
   }
 }
 
@@ -51,70 +57,77 @@ function turnsHooksOff(value: unknown): boolean {
 }
 
 /** true: the file turns hooks off or cannot be read; false: absent, or read and hooks stay on. */
-function hooksOffOrUnread(path: string): boolean {
-  const read = readJson(path)
+async function hooksOffOrUnread(path: string): Promise<boolean> {
+  const read = await readJson(path)
   return read !== null && (!read.ok || turnsHooksOff(read.value))
 }
 
 /** Claude's server-managed policy, cached beside an account's settings.json (checked on 2.1.337). */
 const SERVER_POLICY_FILE = 'remote-settings.json'
 
-/** Every managed settings object Claude may apply: the main file, the drop-in folder's visible *.json
- *  (Claude skips dot-files there) and each account's cached server policy; null when a device profile (a
- *  binary plist we do not parse) exists or anything is unreadable. */
-function readManaged(
+/** The drop-in folder's files as Claude takes them: visible *.json, regular files or symlinks (Codex r1,
+ *  r2 09.12); null when the folder is absent, undefined when it cannot be listed. */
+async function dropInFiles(folder: string): Promise<string[] | null | undefined> {
+  try {
+    if (!(await stat(folder)).isDirectory()) {
+      return undefined
+    }
+    return (await readdir(folder, { withFileTypes: true }))
+      .filter(
+        (entry) =>
+          !entry.name.startsWith('.') &&
+          entry.name.endsWith('.json') &&
+          (entry.isFile() || entry.isSymbolicLink())
+      )
+      .map((entry) => join(folder, entry.name))
+      .sort()
+  } catch (error) {
+    return absent(error) ? null : undefined
+  }
+}
+
+/** Every managed settings object Claude may apply: the main file, the drop-in folder's files and each
+ *  account's cached server policy; null when a device profile (a binary plist we do not parse) exists or
+ *  anything is unreadable. */
+async function readManaged(
   sources: ClaudeManagedSettingsSources | undefined,
   serverPolicies: readonly string[]
-): unknown[] | null {
-  const values: unknown[] = []
-  const take = (path: string): boolean => {
-    const read = readJson(path)
-    if (read !== null && read.ok) {
-      values.push(read.value)
-    }
-    return read === null || read.ok
-  }
-  if (!serverPolicies.every(take)) {
-    return null
-  }
-  if (!sources) {
-    return values
-  }
+): Promise<unknown[] | null> {
+  const profiles = await Promise.all(
+    (sources?.profiles ?? []).map((path) => readJson(path).then((read) => read !== null))
+  )
   // Why (ship review 09.12): a device profile may turn hooks off or keep only managed ones; unread → Auto.
-  if (sources.profiles.some((path) => existsSync(path)) || !take(sources.file)) {
+  if (profiles.some(Boolean)) {
     return null
   }
-  if (sources.dropIns && existsSync(sources.dropIns)) {
-    try {
-      if (!statSync(sources.dropIns).isDirectory()) {
-        return null
-      }
-      const names = readdirSync(sources.dropIns)
-        .filter((name) => !name.startsWith('.') && name.endsWith('.json'))
-        .sort()
-      if (!names.every((name) => take(join(sources.dropIns as string, name)))) {
-        return null
-      }
-    } catch {
-      return null
-    }
+  const dropIns = sources?.dropIns ? await dropInFiles(sources.dropIns) : null
+  if (dropIns === undefined) {
+    return null
   }
-  return values
+  const paths = [...serverPolicies, ...(sources ? [sources.file] : []), ...(dropIns ?? [])]
+  const reads = await Promise.all(paths.map(readJson))
+  if (reads.some((read) => read !== null && !read.ok)) {
+    return null
+  }
+  return reads.flatMap((read) => (read?.ok ? [read.value] : []))
 }
 
 /** Whether every place a chat may read settings from keeps a working Approve gate running. */
-export function outgoingGateEffective(places: OutgoingGatePlaces): boolean {
+export async function outgoingGateEffective(places: OutgoingGatePlaces): Promise<boolean> {
   if (places.unconfirmed || places.accounts.length === 0) {
     return false
   }
-  const managed = readManaged(
-    places.managed,
-    places.accounts.map((path) => join(dirname(path), SERVER_POLICY_FILE))
-  )
+  const [managed, hooksOff] = await Promise.all([
+    readManaged(
+      places.managed,
+      places.accounts.map((path) => join(dirname(path), SERVER_POLICY_FILE))
+    ),
+    Promise.all([...places.accounts, ...places.extra].map(hooksOffOrUnread))
+  ])
   if (
     managed === null ||
     managed.some(turnsHooksOff) ||
-    [...places.accounts, ...places.extra].some((path) => hooksOffOrUnread(path)) ||
+    hooksOff.some(Boolean) ||
     (places.inline ?? []).some(turnsHooksOff)
   ) {
     return false
@@ -124,7 +137,11 @@ export function outgoingGateEffective(places: OutgoingGatePlaces): boolean {
   const managedOnly =
     places.managedOnly === true ||
     managed.some((value) => Reflect.get(value as object, 'allowManagedHooksOnly') === true)
-  return !managedOnly && places.accounts.every((path) => outgoingGateHookPresent(path))
+  if (managedOnly) {
+    return false
+  }
+  const gates = await Promise.all(places.accounts.map((path) => outgoingGateHookPresent(path)))
+  return gates.every(Boolean)
 }
 
 /** Launch arguments before `--`, as Claude reads its own flags. */
@@ -219,15 +236,17 @@ export function outgoingGatePlaces(
     }
   }
   // Why: without the user source Claude never loads the account's settings.json, where the gate lives.
+  // The last value is the one Claude keeps (Codex r2 09.12): the launcher appends its own list with user
+  // after the command's arguments. Every --settings value is still read: an extra one only adds caution.
   const sources = argValues(args, '--setting-sources')
-  const withoutUser = sources.some(
-    (value) =>
-      value === null ||
-      !value
+  const lastSources = sources.at(-1)
+  const withoutUser =
+    sources.includes(null) ||
+    (lastSources !== undefined &&
+      !(lastSources ?? '')
         .split(',')
         .map((part) => part.trim())
-        .includes('user')
-  )
+        .includes('user'))
   return {
     accounts,
     extra,

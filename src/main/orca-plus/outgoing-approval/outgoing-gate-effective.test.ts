@@ -38,7 +38,13 @@ const gatedWith = (matcher: string, path = script) => ({
     PreToolUse: [
       {
         matcher,
-        hooks: [{ type: 'command', command: `/bin/sh "${path}"`, timeout: 7 * 24 * 60 * 60 }]
+        hooks: [
+          {
+            type: 'command',
+            command: `/bin/sh "${path}"`,
+            timeout: 7 * 24 * 60 * 60
+          }
+        ]
       }
     ]
   }
@@ -63,61 +69,67 @@ function managedOf(main: unknown, dropIns: Record<string, unknown> = {}, profile
 }
 
 describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
-  it('confirms the gate when every account has it and nothing turns hooks off', () => {
+  it('confirms the gate when every account has it and nothing turns hooks off', async () => {
     const accounts = [file('settings.json', gated), file('settings.json', gated)]
-    expect(outgoingGateEffective({ accounts, extra: [join(tmpdir(), 'none', 'x.json')] })).toBe(
-      true
-    )
+    expect(
+      await outgoingGateEffective({
+        accounts,
+        extra: [join(tmpdir(), 'none', 'x.json')]
+      })
+    ).toBe(true)
   })
 
-  it('keeps Auto when one account lacks the gate or there are no accounts', () => {
+  it('keeps Auto when one account lacks the gate or there are no accounts', async () => {
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [file('settings.json', gated), file('settings.json', {})],
         extra: []
       })
     ).toBe(false)
-    expect(outgoingGateEffective({ accounts: [], extra: [] })).toBe(false)
+    expect(await outgoingGateEffective({ accounts: [], extra: [] })).toBe(false)
   })
 
-  it('keeps Auto when an account, the project or the managed settings turn all hooks off', () => {
+  it('keeps Auto when an account, the project or the managed settings turn all hooks off', async () => {
     const accounts = [file('settings.json', gated)]
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [file('settings.json', { ...gated, disableAllHooks: true })],
         extra: []
       })
     ).toBe(false)
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts,
         extra: [file('settings.local.json', { disableAllHooks: true })]
       })
     ).toBe(false)
   })
 
-  it('keeps Auto when a settings file it must read is unreadable', () => {
+  it('keeps Auto when a settings file it must read is unreadable', async () => {
     const accounts = [file('settings.json', gated)]
-    expect(outgoingGateEffective({ accounts, extra: [file('settings.json', '{ not json')] })).toBe(
-      false
-    )
+    expect(
+      await outgoingGateEffective({
+        accounts,
+        extra: [file('settings.json', '{ not json')]
+      })
+    ).toBe(false)
   })
 
-  it('keeps Auto when the gate entry skips Bash or its script is gone (Codex 09.12)', () => {
+  it('keeps Auto when the gate entry skips Bash or its script is gone (Codex 09.12)', async () => {
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [file('settings.json', gatedWith('Edit|Write'))],
         extra: []
       })
     ).toBe(false)
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [file('settings.json', gatedWith('Bash|mcp__.*'))],
         extra: []
       })
     ).toBe(true)
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [
           file('settings.json', gatedWith('*', join(tmpdir(), 'gone', 'outgoing-gate.sh')))
         ],
@@ -126,24 +138,24 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
     ).toBe(false)
   })
 
-  it('keeps Auto under a managed-only hook policy, even one that runs the gate (Codex r1 09.12)', () => {
+  it('keeps Auto under a managed-only hook policy, even one that runs the gate (Codex r1 09.12)', async () => {
     const accounts = [file('settings.json', gated)]
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts,
         extra: [],
         managed: managedOf({ allowManagedHooksOnly: true })
       })
     ).toBe(false)
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts,
         extra: [],
         managed: managedOf({ ...gated, allowManagedHooksOnly: true })
       })
     ).toBe(false)
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts,
         extra: [],
         managed: NO_MANAGED
@@ -151,35 +163,45 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
     ).toBe(true)
   })
 
-  it('reads the managed drop-in folder and a device profile (ship review 09.12)', () => {
+  it('reads the managed drop-in folder and a device profile (ship review 09.12)', async () => {
     const accounts = [file('settings.json', gated)]
     const effective = (managed: ReturnType<typeof managedOf>) =>
       outgoingGateEffective({ accounts, extra: [], managed })
-    expect(effective(managedOf(undefined, { '10-org.json': { disableAllHooks: true } }))).toBe(
-      false
-    )
-    expect(effective(managedOf({}, { '10-org.json': { allowManagedHooksOnly: true } }))).toBe(false)
     expect(
-      effective(managedOf(undefined, { '10-org.json': { ...gated, allowManagedHooksOnly: true } }))
+      await effective(managedOf(undefined, { '10-org.json': { disableAllHooks: true } }))
     ).toBe(false)
-    expect(effective(managedOf({}, { '10-org.json': {} }))).toBe(true)
-    // Codex r1 09.12: Claude skips dot-files in the drop-in folder, so they change nothing here either.
-    expect(effective(managedOf({}, { '.10-org.json': { disableAllHooks: true } }))).toBe(true)
-    expect(effective(managedOf({}, {}, file('com.anthropic.claudecode.plist', 'bplist')))).toBe(
+    expect(await effective(managedOf({}, { '10-org.json': { allowManagedHooksOnly: true } }))).toBe(
       false
     )
+    expect(
+      await effective(
+        managedOf(undefined, {
+          '10-org.json': { ...gated, allowManagedHooksOnly: true }
+        })
+      )
+    ).toBe(false)
+    expect(await effective(managedOf({}, { '10-org.json': {} }))).toBe(true)
+    // Codex r1 09.12: Claude skips dot-files in the drop-in folder, so they change nothing here either.
+    expect(await effective(managedOf({}, { '.10-org.json': { disableAllHooks: true } }))).toBe(true)
+    // Codex r2 09.12: a folder named *.json there is not a settings file to Claude either.
+    const withFolder = managedOf({})
+    mkdirSync(join(withFolder.dropIns, '20-folder.json'))
+    expect(await effective(withFolder)).toBe(true)
+    expect(
+      await effective(managedOf({}, {}, file('com.anthropic.claudecode.plist', 'bplist')))
+    ).toBe(false)
   })
 
-  it('credits no managed gate: a server policy may replace the local one (Codex r1 09.12)', () => {
+  it('credits no managed gate: a server policy may replace the local one (Codex r1 09.12)', async () => {
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [file('settings.json', {})],
         extra: [],
         managed: managedOf(gated)
       })
     ).toBe(false)
     expect(
-      outgoingGateEffective({
+      await outgoingGateEffective({
         accounts: [file('settings.json', gated)],
         extra: [],
         managed: NO_MANAGED,
@@ -188,7 +210,7 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
     ).toBe(false)
   })
 
-  it('reads the server-managed policy cached beside each account (Codex r1 09.12)', () => {
+  it('reads the server-managed policy cached beside each account (Codex r1 09.12)', async () => {
     const account = (policy?: unknown) => {
       const path = file('settings.json', gated)
       if (policy !== undefined) {
@@ -199,20 +221,28 @@ describe.skipIf(process.platform === 'win32')('outgoingGateEffective', () => {
       }
       return outgoingGateEffective({ accounts: [path], extra: [] })
     }
-    expect(account()).toBe(true)
-    expect(account({ disableDirectMcpSkills: true })).toBe(true)
-    expect(account({ allowManagedHooksOnly: true })).toBe(false)
-    expect(account({ disableAllHooks: true })).toBe(false)
-    expect(account('{ not json')).toBe(false)
+    expect(await account()).toBe(true)
+    expect(await account({ disableDirectMcpSkills: true })).toBe(true)
+    expect(await account({ allowManagedHooksOnly: true })).toBe(false)
+    expect(await account({ disableAllHooks: true })).toBe(false)
+    expect(await account('{ not json')).toBe(false)
   })
 
-  it('keeps Auto when inline --settings turn hooks off or anything is unconfirmed', () => {
+  it('keeps Auto when inline --settings turn hooks off or anything is unconfirmed', async () => {
     const accounts = [file('settings.json', gated)]
     expect(
-      outgoingGateEffective({ accounts, extra: [], inline: [{ disableAllHooks: true }] })
+      await outgoingGateEffective({
+        accounts,
+        extra: [],
+        inline: [{ disableAllHooks: true }]
+      })
     ).toBe(false)
     expect(
-      outgoingGateEffective({ accounts, extra: [], unconfirmed: 'the chat folder is unknown' })
+      await outgoingGateEffective({
+        accounts,
+        extra: [],
+        unconfirmed: 'the chat folder is unknown'
+      })
     ).toBe(false)
   })
 })
@@ -222,7 +252,7 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
   const root = join(tmpdir(), 'orca-gate-places')
   const project = join(root, 'acme')
 
-  it('reads the project, a --settings file, extra account folders and the platform’s managed file', () => {
+  it('reads the project, a --settings file, extra account folders and the platform’s managed file', async () => {
     const places = outgoingGatePlaces(
       {
         projectDir: project,
@@ -241,10 +271,12 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     expect(places.managed?.file).toMatch(/managed-settings\.json$/)
   })
 
-  it('takes inline --settings JSON and leaves the rest unconfirmed', () => {
+  it('takes inline --settings JSON and leaves the rest unconfirmed', async () => {
     expect(
-      placesOf({ projectDir: project, configuredArgs: ['--settings={"disableAllHooks":true}'] })
-        .inline
+      placesOf({
+        projectDir: project,
+        configuredArgs: ['--settings={"disableAllHooks":true}']
+      }).inline
     ).toEqual([{ disableAllHooks: true }])
     expect(placesOf({ projectDir: null }).unconfirmed).toBeTruthy()
     expect(
@@ -255,10 +287,13 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     ).toBeTruthy()
     // Codex r1 09.12: an unexpanded `~` reaches Claude as typed; where it reads that is not ours to guess.
     expect(
-      placesOf({ projectDir: project, configuredArgs: ['--settings', '~/claude.json'] }).unconfirmed
+      placesOf({
+        projectDir: project,
+        configuredArgs: ['--settings', '~/claude.json']
+      }).unconfirmed
     ).toBeTruthy()
   })
-  it('reads the configured command’s own arguments and every --settings (ship review 09.12)', () => {
+  it('reads the configured command’s own arguments and every --settings (ship review 09.12)', async () => {
     const places = placesOf({
       projectDir: project,
       prefixArgs: ['--settings', join(root, 'cmd.json')],
@@ -270,7 +305,7 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     expect(placesOf({ projectDir: project, prefixArgs: null }).unconfirmed).toBeTruthy()
   })
 
-  it('leaves a launch that runs no hooks unconfirmed: --bare, CLAUDE_CODE_SIMPLE', () => {
+  it('leaves a launch that runs no hooks unconfirmed: --bare, CLAUDE_CODE_SIMPLE', async () => {
     expect(placesOf({ projectDir: project, prefixArgs: ['--bare'] }).unconfirmed).toBeTruthy()
     expect(
       placesOf({ projectDir: project, env: { CLAUDE_CODE_SIMPLE: '1' } }).unconfirmed
@@ -280,7 +315,7 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     ).toBeNull()
   })
 
-  it('marks a launch that keeps only managed hooks: --safe-mode, CLAUDE_CODE_SAFE_MODE, no user source', () => {
+  it('marks a launch that keeps only managed hooks: --safe-mode, CLAUDE_CODE_SAFE_MODE, no user source', async () => {
     const only = (launch: Partial<Parameters<typeof outgoingGatePlaces>[0]>) =>
       placesOf({ projectDir: project, ...launch }).managedOnly
     expect(only({})).toBe(false)
@@ -288,5 +323,12 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     expect(only({ env: { CLAUDE_CODE_SAFE_MODE: 'true' } })).toBe(true)
     expect(only({ configuredArgs: ['--setting-sources', 'project,local'] })).toBe(true)
     expect(only({ configuredArgs: ['--setting-sources=user,project'] })).toBe(false)
+    // Codex r2 09.12: Claude keeps the last list, and the launcher appends its own with user.
+    expect(
+      only({
+        prefixArgs: ['--setting-sources', 'project'],
+        configuredArgs: ['--setting-sources=user,project,local']
+      })
+    ).toBe(false)
   })
 })

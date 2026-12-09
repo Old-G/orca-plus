@@ -5,6 +5,8 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { agentSessionAccountHomePath } from '../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
 import { structuredAgentSettingsEnv } from '../runtime/agent-session/environment/structured-agent-launch-env'
+import { resolveHostAgentBaseEnvironment } from '../runtime/agent-session/environment/structured-agent-shell-environment'
+import { overlayEnvironmentVariables } from '../../shared/shell/launch/environment-overlay'
 import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
 import { structuredAgentCommandPlan } from '../../shared/agent-launch/startup/tui-agent-launch-command-override'
 import { expandHomeArgs } from '../../shared/shell/command-resolution/node-cli-command-resolution'
@@ -60,7 +62,10 @@ export async function launchHqBackgroundChat(
   runtime: OrcaRuntimeService,
   target: HqBackgroundChatTarget
 ): Promise<HqBackgroundChatLaunch> {
-  const dispatcher = new RpcDispatcher({ runtime, methods: AGENT_LAUNCH_METHODS })
+  const dispatcher = new RpcDispatcher({
+    runtime,
+    methods: AGENT_LAUNCH_METHODS
+  })
   const response = await dispatcher.dispatch({
     id: randomUUID(),
     authToken: '',
@@ -92,7 +97,10 @@ export async function launchHqBackgroundChat(
   }
   const worktreeId = chat.worktreeId ?? (target.kind === 'existing' ? target.worktreeId : null)
   if (!worktreeId) {
-    return { ok: false, error: 'The launch did not say which worktree the chat opened in.' }
+    return {
+      ok: false,
+      error: 'The launch did not say which worktree the chat opened in.'
+    }
   }
   return {
     ok: true,
@@ -175,7 +183,13 @@ async function hqChatGateEffective(
   try {
     const settings = store.getSettings()
     const agentEnv = structuredAgentSettingsEnv('claude', settings)
-    const env = { ...process.env, ...agentEnv }
+    // Why the launcher's base (Codex r2 09.12): a chat inherits the captured login-shell environment, not
+    // the app's own, so a hook switch or HOME set only in the shell must be seen here too.
+    const env = overlayEnvironmentVariables(
+      await resolveHostAgentBaseEnvironment(settings),
+      agentEnv,
+      process.platform
+    )
     // Why the command too (ship review 09.12): a configured `claude --settings x.json` reaches Claude like
     // its launch arguments; a command that cannot be read leaves the launch unconfirmed. Its `~/` is
     // expanded as the launcher does (Codex r1 09.12), or a `--settings ~/x.json` would be read elsewhere.
@@ -193,12 +207,12 @@ async function hqChatGateEffective(
         configuredArgs: structuredAgentConfiguredArgs('claude', settings)
       })
     )
-    return outgoingGateEffective(
+    return await outgoingGateEffective(
       outgoingGatePlaces({
         projectDir,
         accountDirs: [
           agentSessionAccountHomePath(record.accountHome),
-          agentEnv.CLAUDE_CONFIG_DIR,
+          env.CLAUDE_CONFIG_DIR,
           getClaudeProfileRouter()?.systemDefaultHome()
         ],
         configuredArgs,
