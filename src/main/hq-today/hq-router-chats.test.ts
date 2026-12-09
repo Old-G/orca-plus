@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -186,6 +186,38 @@ describe('hqRouterChatsNow (ship review 09.12: the chats right before an anchor 
       find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan), 'lead')
     ).toBeUndefined()
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'reads a plan symlink retargeted after the scan at an older file (ship review 09.12 r4)',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'hq-chats-now-'))
+      mkdirSync(join(root, 'runs'))
+      mkdirSync(join(root, 'archive'))
+      writeFileSync(
+        join(root, 'archive', 'older.md'),
+        plan('идёт', 'Lead chat: `acme/other` (other) (was: `acme/lead`, 09.12)')
+      )
+      // Why the wait: the older file's ctime must fall before the scan, past the second of slack.
+      await new Promise((done) => setTimeout(done, 1_100))
+      const scan = scanOf({ [name]: plan('идёт', 'Lead chat: `acme/other` (other)') }, Date.now())
+      symlinkSync(join(root, 'archive', 'older.md'), join(root, 'runs', name))
+      expect(
+        find(hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan), 'lead')
+      ).toBeUndefined()
+    }
+  )
+
+  it.skipIf(process.platform === 'win32')(
+    'throws when runs/ is a symlink relinked after the scan',
+    () => {
+      const root = mkdtempSync(join(tmpdir(), 'hq-chats-now-'))
+      mkdirSync(join(root, 'plans'))
+      writeFileSync(join(root, 'plans', name), plan('идёт'))
+      const scan = scanOf({ [name]: plan('идёт') }, Date.now() - 100)
+      symlinkSync(join(root, 'plans'), join(root, 'runs'))
+      expect(() => hqRouterChatsNow(withLocks(lead), TABS, root, 'lead', scan)).toThrow('relinked')
+    }
+  )
 
   it('takes an HQ folder without runs/ as no plans; a missing HQ folder throws', () => {
     const root = mkdtempSync(join(tmpdir(), 'hq-chats-now-'))

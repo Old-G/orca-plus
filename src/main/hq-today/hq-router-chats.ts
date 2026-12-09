@@ -1,6 +1,6 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
-import { readFileSync, statSync } from 'node:fs'
+import { lstatSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
@@ -162,8 +162,18 @@ export function hqRouterChatsNow(
   // Why ctime (ship review 09.12 r2, Codex r2 on #169): a plan written or replaced after the scan began —
   // even one that names the target only now — is read again. ctime, unlike mtime, no copy or sync tool can
   // set back. A stat is cheap, so the other plans are not read twice on the main thread.
+  const cutoff = scan.at - CTIME_SLACK_MS
+  // Why the link's own ctime too (ship review 09.12 r4): a plan that is a symlink retargeted after the scan
+  // at an older file keeps that file's ctime; the link itself is new.
+  const touched = (path: string): boolean =>
+    lstatSync(path).ctimeMs >= cutoff || statSync(path).ctimeMs >= cutoff
+  // Why: runs/ itself as a symlink, retargeted during the reads, is a different set of plans altogether.
+  const runsLink = lstatSync(runs, { throwIfNoEntry: false })
+  if (runsLink?.isSymbolicLink() && runsLink.ctimeMs >= cutoff) {
+    throw new Error('runs/ was relinked after the plan scan')
+  }
   const changed = hqPlanNamesSync(hqPath).filter(
-    (name) => !scanned.has(name) || statSync(join(runs, name)).ctimeMs >= scan.at - CTIME_SLACK_MS
+    (name) => !scanned.has(name) || touched(join(runs, name))
   )
   // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); the other
   // names came from the runs/ listing itself.
