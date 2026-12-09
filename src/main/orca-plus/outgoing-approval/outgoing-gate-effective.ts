@@ -72,6 +72,10 @@ async function dropInFiles(folder: string): Promise<string[] | null | undefined>
     if (!(await stat(folder)).isDirectory()) {
       return undefined
     }
+  } catch (error) {
+    return absent(error) ? null : undefined
+  }
+  try {
     return (await readdir(folder, { withFileTypes: true }))
       .filter(
         (entry) =>
@@ -81,8 +85,9 @@ async function dropInFiles(folder: string): Promise<string[] | null | undefined>
       )
       .map((entry) => join(folder, entry.name))
       .sort()
-  } catch (error) {
-    return absent(error) ? null : undefined
+  } catch {
+    // Why (Codex r3 09.12): the folder exists, so a failed listing is unread, not absent.
+    return undefined
   }
 }
 
@@ -216,7 +221,13 @@ export function outgoingGatePlaces(
   if (args.includes('--bare') || envOn(env.CLAUDE_CODE_SIMPLE)) {
     problems.push('--bare runs no hooks')
   }
-  for (const settings of argValues(args, '--settings')) {
+  // Why only the last value (Codex r3 09.12): Claude keeps the last --settings; a missing operand anywhere
+  // still leaves the launch unconfirmed.
+  const settingsValues = argValues(args, '--settings')
+  if (settingsValues.includes(null)) {
+    problems.push('--settings has no value')
+  }
+  for (const settings of settingsValues.slice(-1)) {
     if (settings === null) {
       problems.push('--settings has no value')
     } else if (settings.startsWith('~')) {
@@ -237,7 +248,7 @@ export function outgoingGatePlaces(
   }
   // Why: without the user source Claude never loads the account's settings.json, where the gate lives.
   // The last value is the one Claude keeps (Codex r2 09.12): the launcher appends its own list with user
-  // after the command's arguments. Every --settings value is still read: an extra one only adds caution.
+  // after the command's arguments.
   const sources = argValues(args, '--setting-sources')
   const lastSources = sources.at(-1)
   const withoutUser =

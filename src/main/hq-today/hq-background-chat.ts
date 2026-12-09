@@ -183,10 +183,14 @@ async function hqChatGateEffective(
   try {
     const settings = store.getSettings()
     const agentEnv = structuredAgentSettingsEnv('claude', settings)
-    // Why the launcher's base (Codex r2 09.12): a chat inherits the captured login-shell environment, not
-    // the app's own, so a hook switch or HOME set only in the shell must be seen here too.
+    // Why all three layers (Codex r2/r3 09.12): the spawn lays the login-shell environment and the agent
+    // overlay over the app's own process.env, so a hook switch set in any of them reaches Claude.
     const env = overlayEnvironmentVariables(
-      await resolveHostAgentBaseEnvironment(settings),
+      overlayEnvironmentVariables(
+        cloneDefinedEnv(process.env),
+        await resolveHostAgentBaseEnvironment(settings),
+        process.platform
+      ),
       agentEnv,
       process.platform
     )
@@ -212,7 +216,9 @@ async function hqChatGateEffective(
         projectDir,
         accountDirs: [
           agentSessionAccountHomePath(record.accountHome),
-          env.CLAUDE_CONFIG_DIR,
+          // Why the agent override, not env (Codex r3 09.12): the launcher strips an inherited
+          // CLAUDE_CONFIG_DIR, so only the explicit per-agent one can name the account folder.
+          agentEnv?.CLAUDE_CONFIG_DIR,
           getClaudeProfileRouter()?.systemDefaultHome()
         ],
         configuredArgs,
@@ -224,6 +230,12 @@ async function hqChatGateEffective(
     console.warn('[hq-background-chat] Full access check failed; chat stays in Auto', error)
     return false
   }
+}
+
+function cloneDefinedEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined)
+  )
 }
 
 /** Auto for a chat a third party can start (an automatic ClickUp review): its read-only rule is only a prompt. */

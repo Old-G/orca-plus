@@ -293,16 +293,29 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
       }).unconfirmed
     ).toBeTruthy()
   })
-  it('reads the configured command’s own arguments and every --settings (ship review 09.12)', async () => {
+  it('reads the command’s arguments and only the last --settings, as Claude does (Codex r3 09.12)', async () => {
     const places = placesOf({
       projectDir: project,
       prefixArgs: ['--settings', join(root, 'cmd.json')],
       configuredArgs: ['--settings={"model":"opus"}', '--', '--bare']
     })
     expect(places.unconfirmed).toBeNull()
-    expect(places.extra).toContain(join(root, 'cmd.json'))
+    expect(places.extra).not.toContain(join(root, 'cmd.json'))
     expect(places.inline).toEqual([{ model: 'opus' }])
+    const commandOnly = placesOf({
+      projectDir: project,
+      prefixArgs: ['--settings', join(root, 'cmd.json')]
+    })
+    expect(commandOnly.extra).toContain(join(root, 'cmd.json'))
     expect(placesOf({ projectDir: project, prefixArgs: null }).unconfirmed).toBeTruthy()
+    // A missing last operand still leaves the launch unconfirmed.
+    expect(
+      placesOf({
+        projectDir: project,
+        prefixArgs: ['--settings', join(root, 'cmd.json')],
+        configuredArgs: ['--settings']
+      }).unconfirmed
+    ).toBeTruthy()
   })
 
   it('leaves a launch that runs no hooks unconfirmed: --bare, CLAUDE_CODE_SIMPLE', async () => {
