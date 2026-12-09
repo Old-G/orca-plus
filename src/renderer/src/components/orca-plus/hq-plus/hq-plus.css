@@ -134,14 +134,46 @@
 }
 /* Custom build (claude-background-pause): background work held off at 95% of the weekly limit. */
 .hqp-bg-pause {
+  display: inline-flex;
+  align-items: center;
   border: 1px solid color-mix(in srgb, var(--hqp-amber) 45%, transparent);
   background: color-mix(in srgb, var(--hqp-amber) 10%, transparent);
   color: var(--hqp-amber);
   border-radius: 999px;
-  padding: 3px 10px;
+  padding: 3px 4px 3px 10px;
   font-family: var(--hqp-mono);
   font-size: 11px;
   white-space: nowrap;
+}
+.hqp-bg-pause[data-overridden='true'] {
+  border-color: var(--hqp-line-2);
+  background: var(--hqp-soft);
+  color: var(--hqp-mute);
+}
+.hqp-bg-pause[data-overridden='true'] .hq-bg-pause-text {
+  text-decoration: line-through;
+}
+.hqp-bg-pause .hq-bg-pause-state {
+  color: var(--hqp-ice);
+  margin-right: 2px;
+}
+.hqp-bg-pause .hq-bg-pause-toggle {
+  margin-left: 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0 8px;
+  line-height: 16px;
+  cursor: pointer;
+}
+.hqp-bg-pause .hq-bg-pause-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.hqp-bg-pause .hq-bg-pause-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .hqp-sr {
   position: absolute;
