@@ -2,6 +2,7 @@
 // `Lead chat: <address> (<sessionId>) · started … · …` (`Sub-lead chat:` for a sub-lead). Workers read
 // the Lead's address there before each report, and the lead-guard hook finds the Lead by it, so a lead
 // change rewrites that line: the new Lead's address and session, the old one kept as «(was: …)».
+import { readdirSync, statSync } from 'node:fs'
 import { readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -108,6 +109,24 @@ export async function hqReadPlanTexts(hqPath: string): Promise<Map<string, strin
     texts.set(name, await readFile(join(runs, name), 'utf8'))
   }
   return texts
+}
+
+/** Custom build (ship review 09.12 r3): the plan file names in `<hq>/runs`, synchronously, by hqReadPlanTexts'
+ *  rule — an HQ folder without runs/ has no plans; a missing HQ folder itself throws. */
+export function hqPlanNamesSync(hqPath: string): string[] {
+  try {
+    return readdirSync(join(hqPath, 'runs'))
+      .filter((entry) => entry.endsWith('.md'))
+      .sort()
+  } catch (error) {
+    if (
+      (error as NodeJS.ErrnoException | null)?.code === 'ENOENT' &&
+      statSync(hqPath).isDirectory()
+    ) {
+      return []
+    }
+    throw error
+  }
 }
 
 /** The Lead lines of one plan file's text, from its head as the sweep reads it. */
