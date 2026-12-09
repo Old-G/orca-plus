@@ -13,5 +13,7 @@ export type ClaudeLimitGuardApi = {
   }) => Promise<{ ok: true } | { ok: false; reason: string }>
   /** Custom build (claude-background-pause): background work held off at 95% of the weekly limit. */
   backgroundPause: () => Promise<ClaudeBackgroundPause | null>
+  /** true: background runs despite the current pause (the badge stays, struck through); false: pause again. */
+  setBackgroundPauseOverride: (on: boolean) => Promise<ClaudeBackgroundPause | null>
   onBackgroundPauseChanged: (callback: (pause: ClaudeBackgroundPause | null) => void) => () => void
 }

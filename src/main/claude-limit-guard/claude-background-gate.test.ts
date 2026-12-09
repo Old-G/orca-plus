@@ -141,3 +141,55 @@ describe('claude background gate', () => {
     expect(claudeBackgroundAllows('y')).toBe(false)
   })
 })
+
+describe('claude background gate: owner override', () => {
+  it('lets jobs run while the pause is turned off by hand, keeps the badge, writes paused:false', async () => {
+    const t = setup(reading(96))
+    expect(await t.gate.admits('automation «Итоги дня»')).toBe(false)
+    const pause = t.gate.setOverride(true)
+    expect(pause).toMatchObject({ weeklyPercent: 96, resumesAt: RESET, overridden: true })
+    expect(t.gate.current()?.overridden).toBe(true)
+    expect(t.gate.allows('Slack ledger')).toBe(true)
+    expect(t.state()).toMatchObject({ paused: false, overridden: true, resumesAt: RESET })
+    expect(t.log()).toContain('turned off by hand')
+  })
+
+  it('pauses again on «Pause again»', () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    const pause = t.gate.setOverride(false)
+    expect(pause?.overridden).toBeUndefined()
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+    expect(t.state()).toMatchObject({ paused: true })
+  })
+
+  it('survives a reading that names the reset a few hundred ms later', () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    t.setReading(reading(97, NOW + MIN, RESET + 300))
+    expect(t.gate.allows('Slack ledger')).toBe(true)
+  })
+
+  it("does not carry over to the next week's pause", () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    const next = RESET + 7 * 24 * 60 * MIN
+    t.setNow(RESET + 60 * MIN)
+    t.setReading(reading(96, RESET + 60 * MIN, next))
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+  })
+
+  it('is read by a second gate on the same folder (desktop and orcad)', () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    const other = setup(reading(96), t.dir)
+    expect(other.gate.allows('automation «Итоги дня»')).toBe(true)
+  })
+
+  it('does nothing without a pause', () => {
+    const t = setup(reading(50))
+    expect(t.gate.setOverride(true)).toBeNull()
+    t.setReading(reading(96))
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+  })
+})
