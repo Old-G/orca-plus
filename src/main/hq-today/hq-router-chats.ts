@@ -1,7 +1,10 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
 import {
+  hqPlanHeadLeadRefs,
   hqPlanLeadPassedOn,
   hqPlanLeadRefsOf,
   hqReadPlanLeadRefs,
@@ -79,7 +82,9 @@ export async function hqRouterChatsWithPlans(
   tabs: ReadonlySet<string> | null,
   hqPath: string | null | undefined,
   /** Codex 08.12: for an automatic send — a plan that could not be read throws, so no send rests on it. */
-  strict = false
+  strict = false,
+  /** The plan texts a strict read used (hqRouterTargetPlansHold checks them again). */
+  onTexts?: (texts: ReadonlyMap<string, string>) => void
 ): Promise<HqRouterChat[]> {
   if (!hqPath) {
     return hqRouterChats(runtime, now, tabs, null, null)
@@ -90,6 +95,7 @@ export async function hqRouterChatsWithPlans(
     // Why one read (Codex 09.12): the DONE rows and the Lead lines come from the same file contents, so
     // neither is older than the other; a read that fails throws, so no send rests on it.
     const texts = await hqReadPlanTexts(hqPath)
+    onTexts?.(texts)
     return hqRouterChats(
       runtime,
       now,
@@ -101,4 +107,67 @@ export async function hqRouterChatsWithPlans(
   const finished = await hqReadDoneRowChats(hqPath, locks, liveSessionOf).catch(() => null)
   const planLeads = await hqReadPlanLeadRefs(hqPath).catch(() => null)
   return hqRouterChats(runtime, now, tabs, finished, planLeads)
+}
+
+/** Lead lines as words only: a change in the plan's prose is not a change of its Lead. */
+function leadWords(name: string, text: string | undefined): string {
+  return JSON.stringify(
+    text === undefined ? null : hqPlanHeadLeadRefs(name, text).map((ref) => [ref.current, ref.was])
+  )
+}
+
+/**
+ * Ship review 09.12: the target's plans read again after the scan of every plan. The scan reads the files
+ * one by one, so a row that went DONE or a Lead line rewritten after its file was read is not in `scanned`.
+ * Only the target's evidence is read: the plans it holds rows of and the plans whose Lead lines name it.
+ * true when they still say what the scan read; a read that fails throws.
+ */
+export function hqRouterTargetPlansHold(
+  runtime: OrcaRuntimeService,
+  hqPath: string | null | undefined,
+  target: string,
+  scanned: ReadonlyMap<string, string> | null
+): boolean {
+  if (!hqPath) {
+    return true
+  }
+  if (!scanned) {
+    return false
+  }
+  const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
+  const locks = runtime
+    .pulseChats()
+    .taskLocks()
+    .filter((lock) => liveSessionOf(lock.sessionId) === target)
+  const address =
+    runtime
+      .pulseListRecentSessions(Date.now() - CHATS_WINDOW_MS)
+      .find((session) => session.sessionId === target)?.address ?? null
+  const tokens = new Set([target, target.slice(0, 8), address].filter((token) => !!token))
+  const leadFiles = [...scanned]
+    .filter(([name, text]) =>
+      hqPlanHeadLeadRefs(name, text).some((ref) =>
+        [...ref.current, ...ref.was].some((word) => tokens.has(word))
+      )
+    )
+    .map(([name]) => name)
+  // Why two rules: a lock's plan name is turned into a path only in the dated shape (hq-done-rows); a Lead
+  // plan's name came from the runs/ listing itself, so any plan the scan read is read again.
+  const names = new Set([
+    ...locks
+      .map((lock) => `${lock.plan}.md`)
+      .filter((name) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9._-]{1,120}\.md$/.test(name)),
+    ...leadFiles
+  ])
+  const fresh = new Map<string, string>()
+  for (const name of names) {
+    // Why sync (Codex r3 on #166): nothing may run between this read and the send's last checks.
+    fresh.set(name, readFileSync(join(hqPath, 'runs', name), 'utf8'))
+  }
+  if (hqDoneRowChatsOf(locks, fresh, liveSessionOf).has(target)) {
+    return false
+  }
+  return leadFiles.every(
+    (name) => leadWords(name, scanned.get(name)) === leadWords(name, fresh.get(name))
+  )
 }
