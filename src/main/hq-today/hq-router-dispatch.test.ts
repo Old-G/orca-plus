@@ -119,13 +119,13 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     text: 'Thanks',
     thread,
     chats: async () => [done],
-    plansHold: () => true,
+    chatsNow: () => [done],
     dispatched: () => true,
     tabs: () => TABS
   })
 
   it('sends nothing when the target’s plans changed after the scan (ship review 09.12)', async () => {
-    expect(await hqRouterAnchorRecheck('a', { ...deps(null), plansHold: () => false })).toBe(false)
+    expect(await hqRouterAnchorRecheck('a', { ...deps(null), chatsNow: () => [] })).toBe(false)
   })
 
   it('sends nothing when the thread changed while the plans were read', async () => {
@@ -173,13 +173,33 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
       return ['About DEV-101']
     }
     // The plans hold only once both thread reads are done: an earlier check would see false.
-    expect(await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: () => reads >= 2 })).toBe(
-      true
-    )
+    expect(
+      await hqRouterAnchorRecheck('a', {
+        ...deps(thread),
+        chatsNow: () => (reads >= 2 ? [done] : [])
+      })
+    ).toBe(true)
     reads = 0
-    expect(await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: () => reads < 2 })).toBe(
-      false
-    )
+    expect(
+      await hqRouterAnchorRecheck('a', {
+        ...deps(thread),
+        chatsNow: () => (reads < 2 ? [done] : [])
+      })
+    ).toBe(false)
+  })
+
+  it('takes the target as it is after the last read: a turn that ended makes the other task count', async () => {
+    const busy = chat('a', { taskRef: 'DEV-101', state: 'open' })
+    const idle = chat('a', { taskRef: 'DEV-101', state: 'done' })
+    const thread = async () => ['About DEV-202']
+    const recheck = (now: HqRouterChat) =>
+      hqRouterAnchorRecheck('a', {
+        ...deps(thread),
+        chats: async () => [busy],
+        chatsNow: () => [now]
+      })
+    expect(await recheck(busy)).toBe(true)
+    expect(await recheck(idle)).toBe(false)
   })
 
   it('sends nothing when the dispatcher no longer picks the target', async () => {
