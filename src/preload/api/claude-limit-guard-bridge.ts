@@ -15,6 +15,8 @@ export const claudeLimitGuardApi = {
     return () => ipcRenderer.removeListener('claudeLimitGuard:stopsChanged', listener)
   },
   backgroundPause: () => ipcRenderer.invoke('claudeLimitGuard:backgroundPause'),
+  setBackgroundPauseOverride: (on) =>
+    ipcRenderer.invoke('claudeLimitGuard:setBackgroundPauseOverride', on),
   onBackgroundPauseChanged: (callback) => {
     const listener = (
       _event: Electron.IpcRendererEvent,
