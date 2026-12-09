@@ -93,7 +93,7 @@ export function registerHqRouting(
     },
     baseBranch,
     launch: (target) => launchHqBackgroundChat(runtime, { kind: 'new-worktree', ...target }),
-    limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER),
+    limit: (sessionId) => openHqChatWithFullAccess(sessionId, SENDER, { runtime, store }),
     nameChat: async (sessionId, name) => {
       await runtime
         .openedAgentSessionRecordStore()

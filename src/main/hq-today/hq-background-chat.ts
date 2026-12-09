@@ -2,6 +2,11 @@
 // beside the owner's work, never in front of it, its permission set before any task goes in.
 import { randomUUID } from 'node:crypto'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { Store } from '../persistence/loading-store/store'
+import { agentSessionAccountHomePath } from '../../shared/agent-session/lifecycle/accounts/agent-session-account-home'
+import { structuredAgentSettingsEnv } from '../runtime/agent-session/environment/structured-agent-launch-env'
+import { structuredAgentConfiguredArgs } from '../native-chat/agent-launch/structured-agent-configured-args'
+import { getClaudeProfileRouter } from '../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { RpcDispatcher } from '../runtime/rpc/dispatcher'
 import { AGENT_LAUNCH_METHODS } from '../runtime/rpc/methods/agent-launch/agent-launch'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -132,13 +137,52 @@ async function setHqChatPermission(
  */
 export async function openHqChatWithFullAccess(
   sessionId: string,
-  caller: string
+  caller: string,
+  context: HqFullAccessContext
 ): Promise<boolean> {
-  // Why every place (Codex 09.12): the chat may run under any account folder and reads its project's settings.
-  const projectDir =
-    getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)?.launchDirectory ?? null
-  const gate = outgoingGateEffective(outgoingGatePlaces(projectDir))
+  const gate = await hqChatGateEffective(sessionId, context)
   return setHqChatPermission(sessionId, caller, gate ? 'full-access' : 'auto')
+}
+
+export type HqFullAccessContext = {
+  runtime: Pick<OrcaRuntimeService, 'resolveRuntimeFileTarget'>
+  store: Pick<Store, 'getSettings'>
+}
+
+/** Whether the Approve gate runs for this chat's launch: its folder as the launcher resolves it (Codex
+ *  09.12: a worktree chat pins none and resolves its workspace), every account folder it may pick, and the
+ *  configured Claude arguments. Anything unresolved keeps Auto. */
+async function hqChatGateEffective(
+  sessionId: string,
+  { runtime, store }: HqFullAccessContext
+): Promise<boolean> {
+  const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
+  if (!record) {
+    return false
+  }
+  const projectDir =
+    record.launchDirectory ??
+    (await runtime
+      .resolveRuntimeFileTarget(`id:${record.location.workspaceId}`)
+      .then((target) => target.worktree.path || null)
+      .catch(() => null))
+  try {
+    const settings = store.getSettings()
+    return outgoingGateEffective(
+      outgoingGatePlaces({
+        projectDir,
+        accountDirs: [
+          agentSessionAccountHomePath(record.accountHome),
+          structuredAgentSettingsEnv('claude', settings).CLAUDE_CONFIG_DIR,
+          getClaudeProfileRouter()?.systemDefaultHome()
+        ],
+        configuredArgs: structuredAgentConfiguredArgs('claude', settings)
+      })
+    )
+  } catch (error) {
+    console.warn('[hq-background-chat] Full access check failed; chat stays in Auto', error)
+    return false
+  }
 }
 
 /** Auto for a chat a third party can start (an automatic ClickUp review): its read-only rule is only a prompt. */
