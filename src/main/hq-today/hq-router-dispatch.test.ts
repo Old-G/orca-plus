@@ -119,8 +119,23 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     text: 'Thanks',
     thread,
     chats: async () => [done],
+    plansHold: async () => true,
     dispatched: () => true,
     tabs: () => TABS
+  })
+
+  it('sends nothing when the target’s plans changed after the scan (ship review 09.12)', async () => {
+    expect(await hqRouterAnchorRecheck('a', { ...deps(null), plansHold: async () => false })).toBe(
+      false
+    )
+  })
+
+  it('sends nothing when the thread changed while the plans were read', async () => {
+    let reads = 0
+    const thread = async () =>
+      ++reads === 1 ? ['About DEV-101'] : ['About DEV-101', 'Now DEV-202']
+    expect(await hqRouterAnchorRecheck('a', deps(thread))).toBe(false)
+    expect(reads).toBe(2)
   })
 
   it('drops a done target when the thread names another task, though the message alone does not', async () => {
