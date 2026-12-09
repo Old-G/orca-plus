@@ -409,15 +409,21 @@ export function hqRouterIntakeDeps(
       if (!sent) {
         return false
       }
+      // Why the time before the send (Codex 09.12): a turn that ends while the tab is revealed still
+      // comes after the send, so the card's done and «не моё» see it.
+      const at = Date.now()
       const went = await deliverToNativeChat(
         route.target,
         hqIntakePrompt(sent, { projectName: route.project, note: '' }),
         'hq-router'
       )
-      // Router v4 T2 (Codex r2): a full-auto send is in the chat event log as the send-first one is;
-      // router_sends stays as it was (the close and «не моё» paths read it).
+      // Router v4 T2: a full-auto send is in the chat event log as the send-first one is. Since its card
+      // stays up (owner 09.12), it is in router_sends too — the card's OK, «не моё» and a waiting's
+      // answer read who has the message there — and its outcome is `auto` at once, as the settle wrote it.
       if (went) {
-        runtime.pulseRouter().noteAutoSend(hqRouterLogKey(intake), route.target, Date.now())
+        const key = hqRouterLogKey(intake)
+        runtime.pulseRouter().recordSend(key, route.target, at)
+        runtime.pulseRouter().logOutcome(key, { outcome: 'auto', at, chosen: route.target })
       }
       return went
     },
