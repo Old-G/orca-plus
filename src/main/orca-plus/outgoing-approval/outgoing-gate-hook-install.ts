@@ -1,5 +1,6 @@
 // Custom build (outgoing-approval): keeps exactly one PreToolUse entry for the gate in Claude's user
 // settings and the script it runs in ~/.orca/agent-hooks, shared by every Orca+ instance like the status hook.
+import { existsSync } from 'node:fs'
 import { getConfigPath } from '../../claude/hooks/hook-settings'
 import { createManagedCommandMatcher } from '../../agent-hooks/installation/commands/managed-hook-command-matching'
 import { getSharedManagedScriptPath } from '../../agent-hooks/installation/scripts/managed-hook-script-path'
@@ -123,8 +124,33 @@ export function removeOutgoingGateHook(configPath = getConfigPath()): void {
   }
 }
 
-/** Custom build (hq-chats-full-access): whether Claude's settings hold the gate entry now. */
-export function outgoingGateHookPresent(configPath = getConfigPath()): boolean {
+/** Whether a hook matcher sends Bash to its hooks, as Claude reads it: none or `*` is every tool,
+ *  otherwise a regular expression over the tool name. */
+function matcherTakesBash(matcher: unknown): boolean {
+  if (matcher === undefined || matcher === '' || matcher === '*') {
+    return true
+  }
+  if (typeof matcher !== 'string') {
+    return false
+  }
+  try {
+    return new RegExp(`^(?:${matcher})$`).test('Bash')
+  } catch {
+    return false
+  }
+}
+
+/** The script a gate command runs (`/bin/sh "<path>"`); null for any other shape. */
+function gateScriptOf(command: string): string | null {
+  return /^\/bin\/sh "([^"]+)"$/.exec(command.trim())?.[1] ?? null
+}
+
+/** Custom build (hq-chats-full-access): whether Claude's settings hold the gate entry now — for Bash, with
+ *  its script on disk (Codex 09.12: a gate entry that never runs is no gate). */
+export function outgoingGateHookPresent(
+  configPath = getConfigPath(),
+  scriptExists: (path: string) => boolean = existsSync
+): boolean {
   if (process.platform === 'win32') {
     return false
   }
@@ -142,14 +168,15 @@ export function outgoingGateHookPresent(configPath = getConfigPath()): boolean {
       (definition: unknown) =>
         typeof definition === 'object' &&
         definition !== null &&
+        matcherTakesBash(Reflect.get(definition, 'matcher')) &&
         Array.isArray(Reflect.get(definition, 'hooks')) &&
-        (Reflect.get(definition, 'hooks') as unknown[]).some(
-          (hook) =>
-            typeof hook === 'object' &&
-            hook !== null &&
-            typeof Reflect.get(hook, 'command') === 'string' &&
-            isGate(Reflect.get(hook, 'command') as string)
-        )
+        (Reflect.get(definition, 'hooks') as unknown[]).some((hook) => {
+          const command: unknown =
+            typeof hook === 'object' && hook !== null ? Reflect.get(hook, 'command') : null
+          const script =
+            typeof command === 'string' && isGate(command) ? gateScriptOf(command) : null
+          return script !== null && scriptExists(script)
+        })
     )
   )
 }
