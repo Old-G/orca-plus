@@ -17,10 +17,7 @@ import {
   openHqChat,
   rememberHqChat,
   rememberedHqChat,
-  rememberedHqChatByAsk,
-  setShownHqChatTab,
-  shownHqChatTabId,
-  subscribeShownHqChat
+  rememberedHqChatByAsk
 } from './hq-chat-open'
 
 beforeEach(() => {
@@ -62,21 +59,5 @@ describe('who asked HQ to open a chat (Codex 02.12)', () => {
     expect(pending()).toBe(true)
     openHqChat('k4')
     expect(pending()).toBe(false)
-  })
-})
-
-describe('the chat HQ shows (chat-kept-while-shown, owner 10.12)', () => {
-  it('tells subscribers when the shown chat changes, not when it is set again', () => {
-    const heard = vi.fn()
-    const off = subscribeShownHqChat(heard)
-    setShownHqChatTab({ worktreeId: 'w', tabId: 'structured-agent-session-a' })
-    setShownHqChatTab({ worktreeId: 'w', tabId: 'structured-agent-session-a' })
-    expect(shownHqChatTabId()).toBe('structured-agent-session-a')
-    setShownHqChatTab(null)
-    expect(shownHqChatTabId()).toBeNull()
-    off()
-    setShownHqChatTab({ worktreeId: 'w', tabId: 'structured-agent-session-b' })
-    expect(heard).toHaveBeenCalledTimes(2)
-    setShownHqChatTab(null)
   })
 })

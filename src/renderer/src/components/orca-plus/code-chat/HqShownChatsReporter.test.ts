@@ -41,7 +41,7 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
         paneTabs: [chat('a')],
         sidebarVisible: false,
         sidebarTab: null,
-        hqTab: chat('hq')
+        hqTabs: [chat('hq')]
       })
     ).toEqual([chat('hq')])
     expect(
@@ -50,7 +50,7 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
         paneTabs: [],
         sidebarVisible: false,
         sidebarTab: null,
-        hqTab: 'terminal-1'
+        hqTabs: ['terminal-1']
       })
     ).toEqual([])
   })

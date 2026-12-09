@@ -3,12 +3,12 @@
 // the workbench is on screen, and the right sidebar's Chat panel — so HQ's cleanup leaves them open, however
 // long they are quiet. Window focus does not matter; HQ, Settings and other pages over the panes hide them.
 // Custom build (chat-kept-while-shown, owner 10.12: a chat read in HQ closed under him after its handoff):
-// the chat HQ's messenger shows counts too, while HQ is the page in front.
+// the chats whose body HQ has on screen count too, while HQ is the page in front.
 import { useEffect, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/store'
 import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
 import { renderedCodeChatTab, useCodeChatChoices } from './code-chat-panel-state'
-import { shownHqChatTabId, subscribeShownHqChat } from '../hq/hq-chat-open'
+import { hqChatsInView, subscribeHqChatsInView } from '../hq/hq-chat-in-view'
 
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
 /** Well inside the Mac's three-minute hold of a web client's report. */
@@ -20,8 +20,8 @@ export function shownChatTabs(input: {
   paneTabs: readonly (string | null | undefined)[]
   sidebarVisible: boolean
   sidebarTab: string | null
-  /** The chat HQ's messenger shows; null when HQ is not the page in front. */
-  hqTab?: string | null
+  /** The chats whose body HQ shows; empty when HQ is not the page in front. */
+  hqTabs?: readonly string[]
 }): string[] {
   const tabs = new Set<string>()
   if (input.workbenchVisible) {
@@ -34,8 +34,10 @@ export function shownChatTabs(input: {
   if (input.sidebarVisible && input.sidebarTab?.startsWith(NATIVE_CHAT_TAB)) {
     tabs.add(input.sidebarTab)
   }
-  if (input.hqTab?.startsWith(NATIVE_CHAT_TAB)) {
-    tabs.add(input.hqTab)
+  for (const tab of input.hqTabs ?? []) {
+    if (tab.startsWith(NATIVE_CHAT_TAB)) {
+      tabs.add(tab)
+    }
   }
   return [...tabs].sort()
 }
@@ -59,13 +61,13 @@ export function HqShownChatsReporter({
   })
   const sidebarOpen = useAppStore((state) => state.rightSidebarOpen)
   const hqInFront = useAppStore((state) => state.activeView === 'hq')
-  const hqTab = useSyncExternalStore(subscribeShownHqChat, shownHqChatTabId)
+  const hqTabs = useSyncExternalStore(subscribeHqChatsInView, hqChatsInView)
   const key = shownChatTabs({
     workbenchVisible,
     paneTabs: paneKey.split('\n'),
     sidebarVisible: sidebarShown && sidebarOpen,
     sidebarTab: renderedCodeChatTab(),
-    hqTab: hqInFront ? hqTab : null
+    hqTabs: hqInFront && hqTabs ? hqTabs.split('\n') : []
   }).join('\n')
   useEffect(() => {
     const report = window.api?.hqProjects?.shownChats

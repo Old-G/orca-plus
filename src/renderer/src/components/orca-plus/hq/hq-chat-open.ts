@@ -16,29 +16,8 @@ export function rememberHqChat(key: string | null): void {
   rememberedKey = key
 }
 
-const shownListeners = new Set<() => void>()
-
 export function setShownHqChatTab(tab: { worktreeId: string; tabId: string } | null): void {
-  if (shown?.worktreeId === tab?.worktreeId && shown?.tabId === tab?.tabId) {
-    return
-  }
   shown = tab
-  for (const listener of shownListeners) {
-    listener()
-  }
-}
-
-/** Custom build (chat-kept-while-shown, owner 10.12): the tab of the chat HQ's messenger shows, or null;
- *  the window reports it to main so no automatic close takes a chat the owner reads in HQ. */
-export function shownHqChatTabId(): string | null {
-  return shown?.tabId ?? null
-}
-
-export function subscribeShownHqChat(listener: () => void): () => void {
-  shownListeners.add(listener)
-  return () => {
-    shownListeners.delete(listener)
-  }
 }
 
 /** The chat is open on HQ's screen right now, so news of it needs no toast. */
