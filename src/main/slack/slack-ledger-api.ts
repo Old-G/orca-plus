@@ -116,11 +116,15 @@ export function createSlackLedgerApi(
       const entries = (Array.isArray(body.messages) ? body.messages : [])
         .map((entry) => asSlackRecord(entry))
         .filter((entry) => asString(entry.ts) !== null)
-      const seen = new Set(entries.map((entry) => asString(entry.ts)))
-      if (!markedTs.every((ts) => seen.has(ts))) {
+      const byTs = new Map(entries.map((entry) => [asString(entry.ts), ledgerText(entry)]))
+      const marked = markedTs.map((ts) => byTs.get(ts))
+      if (marked.some((text) => text === undefined)) {
         return null
       }
-      return entries.map((entry) => ledgerText(entry))
+      return {
+        texts: entries.map((entry) => ledgerText(entry)),
+        marked: marked.filter((text): text is string => text !== undefined)
+      }
     },
     // Custom build (hq-ledger-context): the DM lines before a new talk, for understanding it.
     dmBefore: async (channel, beforeTs, since, limit) => {

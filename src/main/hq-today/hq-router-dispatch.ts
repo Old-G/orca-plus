@@ -4,6 +4,7 @@
 // stays as it was — the owner's card.
 import { hqRouterEligible, type HqRoute, type HqRouterChat } from '../../shared/hq-router'
 import type { HqDispatch } from '../orca-plus/pulse/pulse-router-dispatch'
+import { HQ_INTAKE_TEXT_MAX, type HqIntake } from '../../shared/hq-slack-intake'
 
 /** The routes that are only a guess: the dispatcher may replace them. */
 export const HQ_ROUTER_DISPATCH_HOWS: ReadonlySet<HqRoute['how']> = new Set([
@@ -134,4 +135,17 @@ export async function hqRouterAnchorRecheck(
     console.warn('[hq-router] anchor recheck failed', error)
     return false
   }
+}
+
+/** The card as the send forwards it: its messages' text as the recheck last read them (the whole thread for a
+ *  card that holds the whole thread); null when there is no such read. */
+export function hqIntakeWithSlackText(
+  intake: HqIntake,
+  read: { texts: readonly string[]; marked: readonly string[] } | null
+): HqIntake | null {
+  if (!read) {
+    return null
+  }
+  const text = (intake.wholeThread ? read.texts : read.marked).join('\n')
+  return { ...intake, text: text.slice(0, HQ_INTAKE_TEXT_MAX) }
 }

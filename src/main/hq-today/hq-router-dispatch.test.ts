@@ -4,8 +4,10 @@ import { withAutoGate } from './hq-router-auto-gate'
 import {
   hqRouterAnchorRecheck,
   hqRouterAnchorTarget,
-  hqRouterDispatchRoute
+  hqRouterDispatchRoute,
+  hqIntakeWithSlackText
 } from './hq-router-dispatch'
+import type { HqIntake } from '../../shared/hq-slack-intake'
 
 const chat = (sessionId: string, extra: Partial<HqRouterChat> = {}): HqRouterChat => ({
   sessionId,
@@ -252,5 +254,24 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
         }
       })
     ).toBe(false)
+  })
+})
+
+describe('hqIntakeWithSlackText (Codex r2 on #172: the send forwards what the recheck read)', () => {
+  const card = { text: 'Proceed with the rollout', wholeThread: false } as HqIntake
+  const read = { texts: ['Root', 'Cancel the rollout'], marked: ['Cancel the rollout'] }
+
+  it('forwards the marked messages as Slack has them now, not the card’s older copy', () => {
+    expect(hqIntakeWithSlackText(card, read)?.text).toBe('Cancel the rollout')
+  })
+
+  it('forwards the whole thread for a card that holds the whole thread', () => {
+    expect(hqIntakeWithSlackText({ ...card, wholeThread: true }, read)?.text).toBe(
+      'Root\nCancel the rollout'
+    )
+  })
+
+  it('sends nothing without a read', () => {
+    expect(hqIntakeWithSlackText(card, null)).toBeNull()
   })
 })
