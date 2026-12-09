@@ -20,7 +20,7 @@ import { HQ_ROUTING_FILE } from '../../shared/hq-routing'
 import { HQ_JOURNAL_UNASSIGNED } from '../../shared/hq-journal'
 import { onPulseChanged, emitPulseChanged } from '../orca-plus/pulse/pulse-change-events'
 import { deliverWaitingReply } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
+import { hqWaitingRouterSent, passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
 import { generateHqText } from '../hq-today/hq-task-questions'
 import { getHqJournalService } from '../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
@@ -142,7 +142,13 @@ export function registerHqRouting(
           liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
           coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
             (await getHqSessions()?.coldHandoff(request)) ?? null,
-          markDelivered: (id, ts) => void runtime.pulseMarkWaitingReplyDelivered(id, ts)
+          markDelivered: (id, ts, skipped, to) =>
+            void runtime.pulseMarkWaitingReplyDelivered(id, ts, skipped, to),
+          // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
+          routerSent: hqWaitingRouterSent((channel, ts) =>
+            runtime.pulseRouter().sentMessage(channel, ts)
+          ),
+          log: (message) => console.log('[hq-routing]', message)
         },
         waitingId,
         replyTs,
