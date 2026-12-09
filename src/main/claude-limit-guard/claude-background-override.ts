@@ -96,7 +96,12 @@ export function writeOverrideFile(
     return true
   } catch (error) {
     console.warn('[claude-background-pause] override write failed:', error)
-    rmSync(temp, { force: true, recursive: true })
+    // Why (Codex P2 r2 09.12): a failed cleanup is still «not saved», never an exception in evaluate.
+    try {
+      rmSync(temp, { force: true, recursive: true })
+    } catch {
+      // The next write replaces a leftover temp file.
+    }
     return false
   }
 }

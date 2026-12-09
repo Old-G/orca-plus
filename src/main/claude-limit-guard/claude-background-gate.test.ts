@@ -9,6 +9,7 @@ import {
   provideClaudeBackgroundGate,
   type ClaudeBackgroundGateDeps
 } from './claude-background-gate'
+import { writeOverrideFile } from './claude-background-override'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 
 const NOW = 1_790_590_000_000
@@ -234,6 +235,23 @@ describe('claude background gate: owner override', () => {
     const restarted = setup({ ...reading(0), weekly: null, status: 'fetching' }, first.dir)
     expect(restarted.gate.evaluate()).toMatchObject({ weeklyPercent: 96, overridden: true })
     expect(restarted.state()).toMatchObject({ overridden: true, resumesAt: RESET })
+  })
+
+  it('codex P2 r2 09.12: a reading under 95% retires the saved pause; a later failed reading keeps work on', () => {
+    const first = setup(reading(96))
+    first.gate.evaluate()
+    const restarted = setup(reading(80), first.dir)
+    expect(restarted.gate.allows('Slack ledger')).toBe(true)
+    restarted.setReading({ ...reading(0), weekly: null, status: 'error' })
+    expect(restarted.gate.allows('Slack ledger')).toBe(true)
+  })
+
+  it('codex P2 r2 09.12: an override the disk refuses, cleanup included, is «not saved», not an exception', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bg-gate-'))
+    // A file where the folder goes: the write and the temp cleanup both fail (ENOTDIR).
+    writeFileSync(join(dir, 'file'), 'x')
+    const path = join(dir, 'file', 'override.json')
+    expect(writeOverrideFile(path, { accountId: null, until: null, setAt: NOW })).toBe(false)
   })
 
   it('does nothing without a pause', () => {

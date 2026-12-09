@@ -173,7 +173,7 @@ function persistedPause(
 
 export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): ClaudeBackgroundGate {
   let last: ClaudeBackgroundPause | null = null
-  const persisted = readPersistedPause(deps.statePath)
+  let persisted = readPersistedPause(deps.statePath)
   const overridePath = claudeBackgroundOverridePath(deps.statePath)
   let lastWritten = ''
   // Jobs that were held back in the current pause, so each says once that it stopped and once that it ran again.
@@ -219,6 +219,10 @@ export function createClaudeBackgroundGate(deps: ClaudeBackgroundGateDeps): Clau
     const live = claudeBackgroundPause({ ...input, now })
     // Why (Codex P2 09.12): a «fetching» placeholder has no week; the pause saved before a restart holds.
     const week = test !== null || Boolean(claudeSelectedAccountReading(input)?.weekly)
+    // Why (Codex P2 r2 09.12): a real reading retires the saved pause; a later error must not revive it.
+    if (week && persisted?.accountId === activeAccountId) {
+      persisted = null
+    }
     const raw = week ? live : (live ?? persistedPause(persisted, activeAccountId, now))
     const override = raw ? readOverride(overridePath) : null
     const holds = raw !== null && overrideHolds(override, raw, now)
