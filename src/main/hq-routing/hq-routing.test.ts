@@ -230,7 +230,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect((await routing.run()).actions[0]).toMatchObject({ kind: 'open' })
   })
 
-  it('«Fix now» on a report takes every finding left — minor ones too — and names what a chat already has', async () => {
+  it('«Fix now» on a report takes the P0/P1 left, leaves minor ones and names what a chat already has', async () => {
     clock = at(21, 40)
     await routing.run()
     const [refund] = findings()
@@ -255,12 +255,15 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     ])
     clock = at(22, 10)
     const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    // Why (owner 09.12): the P2 left in acme-api is fixed only when the owner asks for it.
     expect(result.actions.map((action) => [action.project, action.kind])).toEqual([
-      ['acme-api', 'continue'],
       ['kite', 'suggest']
     ])
-    expect(delivered.at(-1)?.prompt).toContain('Log line repeats the amount')
-    expect(findings()[1]).toMatchObject({ address: 'acme-api/codex-fix-2026-10-24' })
+    expect(result.minorLeft).toBe(1)
+    expect(delivered.some((item) => item.prompt.includes('Log line repeats the amount'))).toBe(
+      false
+    )
+    expect(findings()[1]).toMatchObject({ address: null })
     expect(result.handled).toEqual([
       {
         project: 'acme-api',
@@ -272,9 +275,9 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     const again = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
     expect(again.actions.map((action) => action.kind)).toEqual(['suggest'])
     expect(again.handled?.map((item) => item.title)).toEqual([
-      '[P1] Refund cap ignores partial refunds',
-      '[P2] Log line repeats the amount'
+      '[P1] Refund cap ignores partial refunds'
     ])
+    expect(again.minorLeft).toBe(1)
   })
 
   // Codex 07.12 r2: a day's «autonomy 0» card must not hide a later autonomy.yaml refusal under its title.
@@ -361,17 +364,19 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(open.filter((title) => title.includes('autonomy.yaml refused'))).toEqual([])
   })
 
-  it('«Fix now» opens a chat for minor findings alone, with the rules for merging alongside others', async () => {
+  it('«Fix now» opens a chat for the P1 only, with the rules for merging alongside others', async () => {
     clock = at(10, 0)
     const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
     expect(result.actions.find((action) => action.project === 'acme-api')).toMatchObject({
       kind: 'open',
       findings: findings()
-        .filter((finding) => finding.project === 'acme-api')
+        .filter((finding) => finding.title.startsWith('[P1] Refund cap'))
         .map((finding) => finding.id)
     })
+    expect(result.minorLeft).toBe(1)
     const prompt = delivered[0]?.prompt ?? ''
-    expect(prompt).toContain('Log line repeats the amount')
+    expect(prompt).toContain('Refund cap ignores partial refunds')
+    expect(prompt).not.toContain('Log line repeats the amount')
     expect(prompt).toContain('orca hq merge-slot take acme-api')
     expect(prompt).toContain('orca hq merge-slot release acme-api')
   })
