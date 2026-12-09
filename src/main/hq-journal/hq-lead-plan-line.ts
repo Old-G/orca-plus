@@ -110,9 +110,14 @@ export async function hqReadPlanTexts(hqPath: string): Promise<Map<string, strin
   return texts
 }
 
+/** The Lead lines of one plan file's text, from its head as the sweep reads it. */
+export function hqPlanHeadLeadRefs(name: string, text: string): HqPlanLeadRef[] {
+  return hqPlanLeadRefs(name, text.slice(0, PLAN_HEAD_CHARS))
+}
+
 /** The Lead lines of plan texts read by hqReadPlanTexts. */
 export function hqPlanLeadRefsOf(texts: ReadonlyMap<string, string>): HqPlanLeadRef[] {
-  return [...texts].flatMap(([name, text]) => hqPlanLeadRefs(name, text.slice(0, PLAN_HEAD_CHARS)))
+  return [...texts].flatMap(([name, text]) => hqPlanHeadLeadRefs(name, text))
 }
 
 /** The Lead lines of every plan in `<hq>/runs`. */
