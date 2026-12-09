@@ -252,7 +252,12 @@ export function registerHqSlackIntake(
           hqAiAlreadyLine(draft, { chat: taken.chat, title: taken.title, done })
         ])
     ),
-    aiHas: (draft) => !!runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts),
+    // Why (Codex r2): only with the «Already in work» check on (the router on) — off, answers pass as before.
+    ...(routerDeps.sendFirst
+      ? {
+          aiHas: (draft: HqIntakeDraft) => !!runtime.pulseRouter().aiMarkOf(draft.channel, draft.ts)
+        }
+      : {}),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
     onError: (message) => {
       const key = message.slice(0, 120)
