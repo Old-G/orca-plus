@@ -74,7 +74,7 @@ describe('passHqWaitingReply', () => {
     expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({ ok: true })
     expect(deliver.mock.calls.map((call) => call[0].agentSessionId)).toEqual(['chat-asker'])
 
-    // Both parts sent by the router: nothing goes again.
+    // Both parts sent by the router, but to two chats.
     const again = db.addWaiting({
       direction: 'on-them',
       title: 'Phone hours 2',
@@ -88,13 +88,36 @@ describe('passHqWaitingReply', () => {
       ts: '1792184400.2',
       parts: ['1792184400.1', '1792184400.2']
     })
-    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.1', 'chat-routed', 1_792_184_410_000)
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.1', 'chat-other', 1_792_184_410_000)
     db.router.recordSend('slack:D0AAAAAAAAA:1792184400.2', 'chat-routed', 1_792_184_420_000)
+    // Parts in two chats: no one chat has it whole — it goes to the asker.
     expect(await passHqWaitingReply({ ...deps, routerSent }, again.id)).toEqual({ ok: true })
-    expect(deliver).toHaveBeenCalledTimes(1)
+    expect(deliver).toHaveBeenCalledTimes(2)
     expect(
       db.listWaitings({ direction: 'on-them' }).find((w) => w.id === again.id)?.replyParts
     ).toEqual(['1792184400.1', '1792184400.2'])
+  })
+
+  it('an answer of several messages the router sent whole to one chat is not passed again', async () => {
+    const { db, deps, deliver } = setup()
+    const waiting = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      source: 'slack',
+      sourceRef: 'slack:D0AAAAAAAAA:1792184200.000100',
+      agentSessionId: 'chat-asker'
+    })
+    db.recordWaitingReply(waiting.id, {
+      text: 'Sat closed. Sun from 9.',
+      author: 'Anna',
+      ts: '1792184400.2',
+      parts: ['1792184400.1', '1792184400.2']
+    })
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.1', 'chat-routed', 1_792_184_410_000)
+    db.router.recordSend('slack:D0AAAAAAAAA:1792184400.2', 'chat-routed', 1_792_184_420_000)
+    const routerSent = hqWaitingRouterSent((channel, ts) => db.router.sentMessage(channel, ts))
+    expect(await passHqWaitingReply({ ...deps, routerSent }, waiting.id)).toEqual({ ok: true })
+    expect(deliver).not.toHaveBeenCalled()
   })
 
   it('an answer the router sent nowhere (or to another channel) still goes to the chat that asked', async () => {
