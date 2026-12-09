@@ -24,7 +24,7 @@ import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
-import { hqRouterChatsWithPlans } from './hq-router-chats'
+import { hqRouterChatsWithPlans, hqRouterTargetPlansHold } from './hq-router-chats'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { startHqNewMarkChat } from './hq-new-mark-chat'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
@@ -122,7 +122,9 @@ async function dispatchByAnchor(
 function readHqThread(
   cache: SlackReaderCache,
   channel: string,
-  threadTs: string
+  threadTs: string,
+  /** Every page, null when incomplete — for the send-time recheck; routing reads the first page. */
+  whole = false
 ): Promise<string[] | null> {
   return withSlackReader(async (token, owner) => {
     const names = createSlackReadApi(token, owner, cache)
@@ -132,8 +134,14 @@ function readHqThread(
       async (userId) => names.userName(userId),
       (userId) => names.isBot(userId)
     )
-    const messages = (await api.thread?.(channel, threadTs, channel.startsWith('D'))) ?? []
-    return messages.map((message) => message.text)
+    // Why the whole thread (ship review 09.12): a task named on a later page must count; a thread that
+    // could not be read to its end sends nothing (null), as no reader does.
+    const dm = channel.startsWith('D')
+    if (!whole) {
+      return ((await api.thread?.(channel, threadTs, dm)) ?? []).map((message) => message.text)
+    }
+    const messages = api.threadComplete ? await api.threadComplete(channel, threadTs, dm) : null
+    return messages ? messages.map((message) => message.text) : null
   })
 }
 
@@ -147,17 +155,16 @@ function anchorStillTakes(
   target: string
 ): Promise<boolean> {
   const threadTs = intake.threadTs
+  const hqPath = store.getSettings().hqPath
+  let scanned: ReadonlyMap<string, string> | null = null
   return hqRouterAnchorRecheck(target, {
     text: intake.text,
-    thread: threadTs ? () => readHqThread(cache, intake.channel, threadTs) : null,
+    thread: threadTs ? () => readHqThread(cache, intake.channel, threadTs, true) : null,
     chats: () =>
-      hqRouterChatsWithPlans(
-        runtime,
-        Date.now(),
-        hqChatTabIds(store),
-        store.getSettings().hqPath,
-        true
-      ),
+      hqRouterChatsWithPlans(runtime, Date.now(), hqChatTabIds(store), hqPath, true, (texts) => {
+        scanned = texts
+      }),
+    plansHold: (chat) => hqRouterTargetPlansHold(runtime, hqPath, chat, scanned),
     // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
     dispatched: () => {
       const call = runtime

@@ -1,7 +1,10 @@
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { HqSession } from '../../shared/hq-journal'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { hqRouterChats } from './hq-router-chats'
+import { hqRouterChats, hqRouterTargetPlansHold } from './hq-router-chats'
 
 const NOW = 10_000_000_000
 
@@ -56,5 +59,79 @@ describe('router chats', () => {
   it('closes no chat when the tabs could not be read', () => {
     const chats = hqRouterChats(runtime([session('idle')]), NOW, null)
     expect(chats[0].state).toBe('done')
+  })
+})
+
+describe('hqRouterTargetPlansHold (ship review 09.12: the target’s plans after the scan)', () => {
+  const name = '2026-12-01-lead-x.md'
+  const plan = (status: string, lead = 'Lead chat: `acme/lead` (lead)') =>
+    [
+      '# LEAD · test',
+      lead,
+      '',
+      '| # | Task | Project | Chat | Status / waiting for | Budget $ | Check (pass/fail command) |',
+      '|---|---|---|---|---|---|---|',
+      `| T1 | first | acme | worker | ${status} | 4 | \`run: true\` |`
+    ].join('\n')
+  const hq = (text: string) => {
+    const root = mkdtempSync(join(tmpdir(), 'hq-plans-hold-'))
+    mkdirSync(join(root, 'runs'))
+    writeFileSync(join(root, 'runs', name), text)
+    return root
+  }
+  const withLocks = (sessions: HqSession[]) =>
+    ({
+      ...runtime(sessions),
+      pulseChats: () => ({
+        taskLocks: () => [{ plan: '2026-12-01-lead-x', row: 'T1', sessionId: 'worker' }]
+      })
+    }) as unknown as OrcaRuntimeService
+
+  it('holds while the worker’s row is still open as the scan read it', async () => {
+    const root = hq(plan('идёт'))
+    const scanned = new Map([[name, plan('идёт')]])
+    expect(hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)).toBe(
+      true
+    )
+  })
+
+  it('drops a worker whose row went DONE after the scan read its file', async () => {
+    const root = hq(plan('DONE: PR #1 влит'))
+    const scanned = new Map([[name, plan('идёт')]])
+    expect(hqRouterTargetPlansHold(withLocks([session('worker')]), root, 'worker', scanned)).toBe(
+      false
+    )
+  })
+
+  it('drops a Lead whose Lead line was rewritten after the scan, not one whose prose changed', async () => {
+    const handed = 'Lead chat: `acme/lead-2` (lead2) (was: `acme/lead`, 09.12)'
+    const sessions = [session('lead', { address: 'acme/lead' })]
+    const scanned = new Map([[name, plan('идёт')]])
+    expect(
+      hqRouterTargetPlansHold(withLocks(sessions), hq(plan('идёт', handed)), 'lead', scanned)
+    ).toBe(false)
+    expect(
+      hqRouterTargetPlansHold(
+        withLocks(sessions),
+        hq(`${plan('идёт')}\nmore notes`),
+        'lead',
+        scanned
+      )
+    ).toBe(true)
+  })
+
+  it('reads an undated Lead plan again and holds while it is unchanged', async () => {
+    const root = hq(plan('идёт'))
+    writeFileSync(join(root, 'runs', 'shtab.md'), 'Lead chat: `acme/lead` (lead)\n')
+    const scanned = new Map([
+      [name, plan('идёт')],
+      ['shtab.md', 'Lead chat: `acme/lead` (lead)\n']
+    ])
+    const sessions = [session('lead', { address: 'acme/lead' })]
+    expect(hqRouterTargetPlansHold(withLocks(sessions), root, 'lead', scanned)).toBe(true)
+  })
+
+  it('holds nothing without the scan’s texts', async () => {
+    expect(hqRouterTargetPlansHold(withLocks([]), hq(plan('идёт')), 'worker', null)).toBe(false)
   })
 })
