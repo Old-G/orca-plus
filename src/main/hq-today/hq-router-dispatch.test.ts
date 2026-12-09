@@ -153,10 +153,31 @@ describe('hqRouterAnchorRecheck (Codex 09.12: the thread the dispatch read)', ()
     ).toBe(true)
   })
 
-  it('sends nothing when the dispatcher turns away during the later reads', async () => {
-    let asks = 0
+  it('sends nothing when another chat wakes while the plans are read again', async () => {
+    let contested = false
     expect(
-      await hqRouterAnchorRecheck('a', { ...deps(null), dispatched: () => ++asks === 1 })
+      await hqRouterAnchorRecheck('a', {
+        ...deps(null),
+        plansHold: async () => {
+          contested = true
+          return true
+        },
+        dispatched: () => !contested
+      })
+    ).toBe(false)
+  })
+
+  it('sends nothing when a plan changes during the second thread read', async () => {
+    let reads = 0
+    let holds = true
+    const thread = async () => {
+      if (++reads === 2) {
+        holds = false
+      }
+      return ['About DEV-101']
+    }
+    expect(
+      await hqRouterAnchorRecheck('a', { ...deps(thread), plansHold: async () => holds })
     ).toBe(false)
   })
 

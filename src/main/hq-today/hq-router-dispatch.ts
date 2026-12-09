@@ -111,13 +111,16 @@ export async function hqRouterAnchorRecheck(
     if (!deps.dispatched() || hqRouterAnchorTarget(target, chats, text, null, true) === null) {
       return false
     }
-    // Why read again (ship review 09.12): a thread reply edited while the plans were read is not in `thread`.
+    // Why this order (ship review 09.12, Codex r2 on #166): the target's plans read again after the scan; the
+    // thread read again after that (a reply edited during the plan reads); then the plans once more — a
+    // local read of a few files — for a row gone DONE or a Lead line rewritten during the Slack request.
+    if (!(await deps.plansHold(target))) {
+      return false
+    }
     const again = deps.thread ? await deps.thread() : []
     if (again === null || again.join('\u0000') !== thread.join('\u0000')) {
       return false
     }
-    // Why the target's plans last of the reads: a row that went DONE, or a Lead line rewritten, while the
-    // scan or the thread was read is not in the scan's copy.
     if (!(await deps.plansHold(target))) {
       return false
     }
