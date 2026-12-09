@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,7 @@ import {
   provideClaudeBackgroundGate,
   type ClaudeBackgroundGateDeps
 } from './claude-background-gate'
+import { writeOverrideFile } from './claude-background-override'
 import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 
 const NOW = 1_790_590_000_000
@@ -184,6 +185,73 @@ describe('claude background gate: owner override', () => {
     t.gate.setOverride(true)
     const other = setup(reading(96), t.dir)
     expect(other.gate.allows('automation «Итоги дня»')).toBe(true)
+  })
+
+  it('codex P2 09.12: a restart after «Run anyway» keeps the pause and the override until a reading', () => {
+    const first = setup(reading(96))
+    first.gate.setOverride(true)
+    const restarted = setup(null, first.dir)
+    // The badge is there (struck through), jobs run, and the saved pause is not wiped.
+    expect(restarted.gate.evaluate()).toMatchObject({ weeklyPercent: 96, overridden: true })
+    expect(restarted.gate.allows('mail intake')).toBe(true)
+    expect(restarted.state()).toMatchObject({ paused: false, overridden: true, resumesAt: RESET })
+    // «Pause again» works before any reading too.
+    expect(restarted.gate.setOverride(false)?.overridden).toBeUndefined()
+    expect(restarted.gate.allows('mail intake')).toBe(false)
+  })
+
+  it('codex P2 09.12: «Run anyway» with no reset known holds when a refresh names it', () => {
+    const t = setup(reading(96, NOW, null))
+    t.gate.setOverride(true)
+    t.setNow(NOW + MIN)
+    t.setReading(reading(96, NOW + MIN, RESET))
+    expect(t.gate.allows('Slack ledger')).toBe(true)
+    // The reset is adopted: the next week's pause stops work again.
+    const next = RESET + 7 * 24 * 60 * MIN
+    t.setNow(RESET + 60 * MIN)
+    t.setReading(reading(96, RESET + 60 * MIN, next))
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+  })
+
+  it('codex P2 09.12: a dated override does not cover a pause with another reset before its own', () => {
+    const t = setup(reading(96))
+    t.gate.setOverride(true)
+    t.setReading(reading(96, NOW + MIN, RESET - 60 * MIN))
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+  })
+
+  it('codex P2 09.12: a choice the disk refuses throws and leaves the pause as it was', () => {
+    const t = setup(reading(96))
+    // A folder where the override file goes: the write fails on every platform, as root too.
+    mkdirSync(join(t.dir, 'claude-background-pause-override.json', 'x'), { recursive: true })
+    expect(() => t.gate.setOverride(true)).toThrow('Run anyway could not be saved')
+    expect(t.gate.allows('Slack ledger')).toBe(false)
+    expect(existsSync(join(t.dir, 'claude-background-pause-override.json.tmp'))).toBe(false)
+  })
+
+  it('codex P2 09.12: a «fetching» reading after a restart keeps the saved pause and its override', () => {
+    const first = setup(reading(96))
+    first.gate.setOverride(true)
+    const restarted = setup({ ...reading(0), weekly: null, status: 'fetching' }, first.dir)
+    expect(restarted.gate.evaluate()).toMatchObject({ weeklyPercent: 96, overridden: true })
+    expect(restarted.state()).toMatchObject({ overridden: true, resumesAt: RESET })
+  })
+
+  it('codex P2 r2 09.12: a reading under 95% retires the saved pause; a later failed reading keeps work on', () => {
+    const first = setup(reading(96))
+    first.gate.evaluate()
+    const restarted = setup(reading(80), first.dir)
+    expect(restarted.gate.allows('Slack ledger')).toBe(true)
+    restarted.setReading({ ...reading(0), weekly: null, status: 'error' })
+    expect(restarted.gate.allows('Slack ledger')).toBe(true)
+  })
+
+  it('codex P2 r2 09.12: an override the disk refuses, cleanup included, is «not saved», not an exception', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bg-gate-'))
+    // A file where the folder goes: the write and the temp cleanup both fail (ENOTDIR).
+    writeFileSync(join(dir, 'file'), 'x')
+    const path = join(dir, 'file', 'override.json')
+    expect(writeOverrideFile(path, { accountId: null, until: null, setAt: NOW })).toBe(false)
   })
 
   it('does nothing without a pause', () => {
