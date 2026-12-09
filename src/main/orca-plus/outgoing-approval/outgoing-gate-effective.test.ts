@@ -313,6 +313,17 @@ describe('outgoingGatePlaces (Codex 09.12: the launch as configured)', () => {
     })
     expect(commandOnly.extra).toContain(join(root, 'cmd.json'))
     expect(placesOf({ projectDir: project, prefixArgs: null }).unconfirmed).toBeTruthy()
+    // Codex 09.12: a configured command may be a wrapper, even one named claude — not checkable.
+    for (const program of [
+      'npx',
+      'env',
+      'claude',
+      '/opt/homebrew/bin/claude',
+      'C:\\bin\\claude.cmd'
+    ]) {
+      expect(placesOf({ projectDir: project, program, prefixArgs: [] }).unconfirmed).toBeTruthy()
+    }
+    expect(placesOf({ projectDir: project, program: null, prefixArgs: [] }).unconfirmed).toBeNull()
     // A missing last operand still leaves the launch unconfirmed.
     expect(
       placesOf({
