@@ -33,4 +33,25 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
       })
     ).toEqual([chat('a')])
   })
+
+  it('counts the chat HQ’s messenger shows while HQ covers the workbench (owner 10.12)', () => {
+    expect(
+      shownChatTabs({
+        workbenchVisible: false,
+        paneTabs: [chat('a')],
+        sidebarVisible: false,
+        sidebarTab: null,
+        hqTabs: [chat('hq')]
+      })
+    ).toEqual([chat('hq')])
+    expect(
+      shownChatTabs({
+        workbenchVisible: false,
+        paneTabs: [],
+        sidebarVisible: false,
+        sidebarTab: null,
+        hqTabs: ['terminal-1']
+      })
+    ).toEqual([])
+  })
 })
