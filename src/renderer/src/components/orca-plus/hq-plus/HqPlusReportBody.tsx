@@ -13,9 +13,9 @@ import {
   hqPlusReportOf,
   isHqCodexReview,
   markHqPlusDone,
-  runHqPlusCodexFix,
   sendHqPlusReport
 } from './hq-plus-actions'
+import { runHqPlusCodexFix } from './hq-plus-codex-fix'
 
 export function HqPlusReportCard({
   card,

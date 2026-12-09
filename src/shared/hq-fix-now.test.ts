@@ -82,17 +82,49 @@ describe('«Fix now» result line', () => {
     expect(
       hqFixNowSummary({
         actions: [],
-        handled: [{ project: 'kite', title: '[P2] Nit', address: 'kite/codex-fix', commit: null }]
+        handled: [{ project: 'kite', title: '[P1] Cap', address: 'kite/codex-fix', commit: null }]
       })
     ).toEqual({
       ok: true,
       complete: true,
-      text: 'All findings already handled — kite P2 (kite/codex-fix)'
+      text: 'All P0/P1 findings already handled — kite P1 (kite/codex-fix)'
     })
     expect(hqFixNowSummary({ actions: [], handled: [] })).toEqual({
       ok: false,
       complete: false,
       text: 'This report has no findings in the journal.'
     })
+  })
+
+  // Owner 09.12: «Fix now» fixes only P0/P1; the line says how many minor ones it left.
+  it('names the minor findings it left', () => {
+    expect(hqFixNowSummary({ actions: [action({})], handled: [], minorLeft: 9 })).toEqual({
+      ok: true,
+      complete: true,
+      text: 'Opened 1 fixing chat: acme-api · minor left: 9 (fixed only on your request)'
+    })
+    expect(
+      hqFixNowSummary({
+        actions: [],
+        handled: [{ project: 'kite', title: '[P1] Cap', address: 'kite/codex-fix', commit: null }],
+        minorLeft: 2
+      }).text
+    ).toBe(
+      'All P0/P1 findings already handled — kite P1 (kite/codex-fix) · minor left: 2 (fixed only on your request)'
+    )
+  })
+
+  it('closes a report of minor findings alone without opening a chat', () => {
+    expect(hqFixNowSummary({ actions: [], handled: [], minorLeft: 74 })).toEqual({
+      ok: true,
+      complete: true,
+      text: 'No P0/P1 — 74 minor findings left, fixed only on your request'
+    })
+  })
+
+  it('keeps the report open when the journal read was cut at its limit', () => {
+    const summary = hqFixNowSummary({ actions: [], handled: [], minorLeft: 3, partial: true })
+    expect(summary.complete).toBe(false)
+    expect(summary.text).toContain('press Fix now again')
   })
 })
