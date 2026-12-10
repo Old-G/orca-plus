@@ -16,6 +16,13 @@ const LINES_PER_CALL = 12
 /** Why: a day of the owner's lines fits in far fewer; a runaway stops finding, not the reading. */
 export const HQ_LEDGER_PROMISE_CALLS_PER_DAY = 80
 const LINE_CHARS = 500
+/** Why noTranscript (google-disconnect-forget): the ledger's lines include sent Gmail replies and the
+ *  letters before them, so a run that cannot drop its transcript does not run at all. */
+export const HQ_LEDGER_PROMISES_TEXT: {
+  emptyResultName: string
+  operation: 'hq-ledger-promises'
+  noTranscript: true
+} = { emptyResultName: 'ledger promises', operation: 'hq-ledger-promises', noTranscript: true }
 
 export type HqLedgerPromisesDeps = {
   enabled: () => boolean
