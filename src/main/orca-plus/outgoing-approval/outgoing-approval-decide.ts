@@ -69,7 +69,8 @@ export function standingRuleActionOf(draft: PulseDraft): StandingRuleAction | nu
         operation: call.operation,
         target: draft.target,
         draftKind: draft.kind,
-        editField: call.editField
+        editField: call.editField,
+        entityType: call.toolInput.entity_type
       }
     : null
 }
