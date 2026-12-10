@@ -12,6 +12,7 @@ export const HQ_JOB_METHODS = [
     name: 'hq.job',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqJobParams,
     handler: async (params, { runtime }) => {
       const service = getHqJournalService()
@@ -31,6 +32,7 @@ export const HQ_JOB_METHODS = [
     name: 'hq.jobReply',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqJobReplyParams,
     handler: (params, { runtime, caller }) => {
       // Why: an answer is the owner's; only his own window or paired phone gives it, never the CLI or a chat.
