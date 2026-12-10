@@ -2,7 +2,7 @@
 // `orca hq sessions`, a sweep every two minutes (queue, handoffs), and the close check chat cleanup
 // asks before it closes a chat.
 // Custom build (hq-handoff-auto): a new handoff also sweeps once its grace is over.
-import { hqChatRoleLeads } from '../../shared/hq-chat-role'
+import type { HqChatRole } from '../../shared/hq-chat-role'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -122,21 +122,26 @@ export function registerHqSessions(
     }
     hqShownChats.report(`window:${windowId}`, tabIds)
   })
-  // Custom build (hq-lead-always-shown): which open chats were launched as leads, for HQ's chat list.
-  ipcMain.handle('hqProjects:leadSessions', (_event, sessionIds: unknown): string[] => {
+  // Custom build (hq-lead-always-shown): the recorded roles of the open chats, for HQ's chat list.
+  ipcMain.handle('hqProjects:chatRoles', (_event, sessionIds: unknown): Record<string, HqChatRole> => {
+    const roles: Record<string, HqChatRole> = {}
     if (!Array.isArray(sessionIds)) {
-      return []
+      return roles
     }
-    return sessionIds.slice(0, 500).filter((sessionId): sessionId is string => {
+    for (const sessionId of sessionIds.slice(0, 5000)) {
       if (typeof sessionId !== 'string') {
-        return false
+        continue
       }
       try {
-        return hqChatRoleLeads(runtime.pulseChats().roleOf(sessionId))
+        const role = runtime.pulseChats().roleOf(sessionId)
+        if (role) {
+          roles[sessionId] = role
+        }
       } catch {
-        return false
+        // Why: a role the pulse store cannot read leaves the chat to its name, as before.
       }
-    })
+    }
+    return roles
   })
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,

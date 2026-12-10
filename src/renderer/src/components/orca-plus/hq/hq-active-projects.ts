@@ -72,7 +72,8 @@ export function splitHqActiveProjects(
         ? recent.slice(0, HQ_ACTIVE_PROJECT_CHATS)
         : (busy.has(repoId) && !kept.has(repoId)) || leadOnly.includes(repoId)
           ? []
-          : others.slice(0, 1)
+          : // Why from every quiet chat: a lead that is the latest already stands for its project.
+            quietChats.slice(0, 1).filter((item) => !projectLeads.includes(item))
     // Why outside the cap: the project's leads come in addition to its usual few chats.
     const chats = [...projectLeads, ...picked].sort((a, b) => b.sortAt - a.sortAt)
     // Why kept stays: its header holds New chat and Stop keeping even when no chat is left to list.
