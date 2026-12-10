@@ -3,14 +3,37 @@
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { HQ_MR_HOST } from '../../shared/hq-mr-watch'
+import type { HqLedgerSignal } from '../../shared/hq-ledger'
 import { parseHqScoutConfigValues } from '../../shared/hq-slack-scout'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { hqMrChatsOfBranch } from './hq-mr-chat'
-import { HQ_GITLAB_MR_NOTES_READER, startHqGitLabMrNotes } from './hq-gitlab-mr-notes'
+import {
+  HQ_GITLAB_MR_NOTES_READER,
+  hqMrTitleTasks,
+  startHqGitLabMrNotes,
+  type HqGitLabMrNote,
+  type HqGitLabOpenMr
+} from './hq-gitlab-mr-notes'
+import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
+import { hqExternalCards, hqTaskChatRoute } from './hq-external-card-deps'
 import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+
+function mrNoteSource(
+  mr: HqGitLabOpenMr,
+  note: HqGitLabMrNote,
+  signal: HqLedgerSignal
+): HqExternalSource {
+  return {
+    link: `${mr.url}#note_${note.id}`,
+    author: signal.author ?? note.authorName ?? note.authorUsername ?? 'Someone',
+    text: signal.text,
+    label: `!${String(mr.iid)} ${mr.title}`.trim(),
+    at: note.createdAt
+  }
+}
 
 function usernameOf(user: unknown): string | null {
   const name = user && typeof user === 'object' ? Reflect.get(user, 'username') : null
@@ -25,6 +48,8 @@ export function registerHqGitLabMrNotes(
   glabJson: (host: string, path: string) => Promise<unknown>
 ): void {
   let owner: string | null = null
+  // Owner 10.12: MR comments the small model already turned down for a «Where to?» card.
+  const judged = new Set<string>()
   // Why: a full page may have more MRs behind it; their cards must not close as if merged.
   let listCut = false
   const configList = async (name: string): Promise<string[]> =>
@@ -37,8 +62,8 @@ export function registerHqGitLabMrNotes(
       enabled: () =>
         hqFeedMechanical(store.getSettings()) || store.getSettings().hqLedger !== 'off',
       mechanical: () => hqFeedMechanical(store.getSettings()),
-      forward: (chat, mr, note, signal) =>
-        forwardHqMrNote(
+      forward: async (chat, mr, note, signal) => {
+        const passed = await forwardHqMrNote(
           {
             forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
             deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-mr-notes'),
@@ -57,7 +82,27 @@ export function registerHqGitLabMrNotes(
             text: signal.text,
             project: signal.project ?? null
           }
-        ),
+        )
+        const cards = hqExternalCards()
+        // Owner 10.12: «✓ went to <chat>» for the comment Orca+ passed.
+        if (passed && cards) {
+          await hqExternalSentCard(cards, mrNoteSource(mr, note, signal), chat, { via: 'forward' })
+        }
+        return passed
+      },
+      askNoChat: async (mr, note, signal) => {
+        const cards = hqExternalCards()
+        if (!cards) {
+          return
+        }
+        const source = mrNoteSource(mr, note, signal)
+        await hqExternalAskCard(
+          cards,
+          source,
+          hqTaskChatRoute(runtime, source.link, hqMrTitleTasks(mr.title)),
+          judged
+        )
+      },
       listOpenMrs: async (username) => {
         const lists = await Promise.all(
           (await configList('gitlab_groups')).map((group) =>

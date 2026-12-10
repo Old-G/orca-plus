@@ -21,8 +21,8 @@ export const HQ_CHAT_COMMAND_SPECS: CommandSpec[] = [
     path: ['chat', 'send'],
     summary: 'Hand a message to the open chat working on a thread',
     usage:
-      'orca chat send <project>/<task>|<session id>|lead <text> [--reply-to <journal id>] [--revive] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'address', 'text', 'reply-to', 'revive'],
+      'orca chat send <project>/<task>|<session id>|lead <text> [--reply-to <journal id>] [--source <url>] [--revive] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'address', 'text', 'reply-to', 'revive', 'source'],
     booleanFlags: ['revive'],
     positionalArgs: ['address', 'text'],
     notes: [
@@ -33,7 +33,9 @@ export const HQ_CHAT_COMMAND_SPECS: CommandSpec[] = [
       // Custom build (chat-send-live, A2)
       'Only an open chat takes it. A closed one is refused with the open chats of its project; --revive brings it back. An address with two open chats is refused too: send to one by its sessionId.',
       'A chat in the middle of its turn gets the message queued, when that turn ends.',
-      '--reply-to quotes the journal entry it answers, so the other chat sees what it replies to.'
+      '--reply-to quotes the journal entry it answers, so the other chat sees what it replies to.',
+      // Custom build (owner 10.12)
+      "--source <url> names the ClickUp comment, email, GitLab comment or Slack message the text passes on: the owner's Router shows «✓ went to <chat>» with it. Without it, chat-to-chat messages make no card."
     ]
   }
 ]
