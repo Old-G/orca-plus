@@ -67,4 +67,34 @@ describe('pulse people and HQ aliases', () => {
     expect(commands.pulseListPeople()[0].aliases).toBeUndefined()
     expect(commands.pulseUpsertPerson({ name: 'Zed Park' }).id).toBe(zed.id)
   })
+
+  it('finds the alias on a cold cache, with no refresh awaited', async () => {
+    const zed = commands.pulseUpsertPerson({ name: 'Zed Park' })
+    await mkdir(join(dir, 'people'), { recursive: true })
+    await writeFile(
+      join(dir, 'people', 'zed.md'),
+      `---\npulse_person_id: ${zed.id}\naliases:\n  - Zed Parker\n---\n# Zed\n`
+    )
+    setHqAliasesSource(() => dir)
+    // no await refreshHqPersonAliases(): the cache is cold
+    expect(commands.pulseUpsertPerson({ name: 'Zed Parker' }).id).toBe(zed.id)
+    expect(commands.pulseListPeople()).toHaveLength(1)
+  })
+
+  it('drops the aliases when the HQ folder changes', async () => {
+    const zed = commands.pulseUpsertPerson({ name: 'Zed Park' })
+    await pageFor(zed.id, ['Zed Parker'])
+    expect(commands.pulseListPeople()[0].aliases).toEqual(['Zed Parker'])
+    const other = await mkdtemp(join(tmpdir(), 'hq-aliases-other-'))
+    try {
+      let current = dir
+      setHqAliasesSource(() => current)
+      expect(commands.pulseListPeople()[0].aliases).toEqual(['Zed Parker'])
+      current = other
+      expect(commands.pulseListPeople()[0].aliases).toBeUndefined()
+      expect(commands.pulseUpsertPerson({ name: 'Zed Parker' }).id).not.toBe(zed.id)
+    } finally {
+      await rm(other, { recursive: true, force: true })
+    }
+  })
 })
