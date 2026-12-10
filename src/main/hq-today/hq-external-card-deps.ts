@@ -46,8 +46,13 @@ export function hqExternalCardDepsFor(
       }
       const result = await generateHqText(
         prompt,
-        // A letter's text leaves no Claude transcript: generateHqText runs every HQ call without one.
-        { emptyResultName: 'work check', operation: 'hq-slack-intake', model: 'haiku' },
+        // Why noTranscript: a letter's text must leave no Claude transcript the mailbox cleanup misses.
+        {
+          emptyResultName: 'work check',
+          operation: 'hq-slack-intake',
+          model: 'haiku',
+          noTranscript: true
+        },
         {
           settings: store.getSettings(),
           cwd: hqPath,

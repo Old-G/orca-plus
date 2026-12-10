@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  isAuxPrompt,
   isAuxTranscript,
   isAuxTranscriptHead,
   nextAuxSweepDelay,
@@ -70,7 +71,7 @@ describe('isAuxTranscriptHead', () => {
 })
 
 describe('isAuxTranscript', () => {
-  const opening = 'A new conversation started in Slack, does it belong to a chat?'
+  const opening = 'A new conversation started in Slack DM; its first message is from Ann.'
 
   it('proves a one-prompt claude -p run', () => {
     expect(isAuxTranscript(queued(opening))).toBe(true)
@@ -88,6 +89,26 @@ describe('isAuxTranscript', () => {
     expect(isAuxTranscript(queued(opening, 'sdk-cli', 'and now fix the bug'))).toBe(false)
     expect(isAuxTranscript(`${queued(opening)}\n{broken`)).toBe(false)
     expect(isAuxTranscript(owner)).toBe(false)
+  })
+})
+
+describe('isAuxPrompt', () => {
+  it('needs the fixed words after a place-naming opening', () => {
+    expect(
+      isAuxPrompt('A new conversation started in Slack DM; its first message is from Ann.')
+    ).toBe(true)
+    expect(
+      isAuxPrompt('A conversation in a Slack thread may wait on the user. Read the whole talk')
+    ).toBe(true)
+    expect(isAuxPrompt('A new conversation started in our repo, summarise it')).toBe(false)
+    expect(isAuxPrompt('A conversation in Slack\n; its first message is from Ann')).toBe(false)
+  })
+
+  it('knows the voice and ClickUp reply runs', () => {
+    expect(isAuxPrompt('Оформи надиктованное как короткую заметку-идею (Markdown).\nx')).toBe(true)
+    expect(
+      isAuxPrompt('Ты пишешь ответ владельца на последний комментарий в его задаче ClickUp.\nx')
+    ).toBe(true)
   })
 })
 
@@ -155,13 +176,17 @@ describe('sweepClaudeAuxTranscripts', () => {
     await transcript(
       '-hq',
       'person.jsonl',
-      queued('A new conversation started in Slack, does it belong?', 'cli'),
+      queued('A new conversation started in Slack DM; its first message is from Ann.', 'cli'),
       2 * hour
     )
     await transcript(
       '-hq',
       'two.jsonl',
-      queued('A new conversation started in Slack, does it belong?', 'sdk-cli', 'go on'),
+      queued(
+        'A new conversation started in Slack DM; its first message is from Ann.',
+        'sdk-cli',
+        'go on'
+      ),
       2 * hour
     )
     await symlink(
