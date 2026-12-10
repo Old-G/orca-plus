@@ -38,6 +38,8 @@ export type OutgoingSentContext = {
   hqProject?: string | null
   /** Custom build (router v2 T1): the work the owner bound it to on the card (a session id). */
   workId?: string | null
+  /** Custom build (HX T2c): the owner's «Always for this» rule that approved it without a card. */
+  standingRuleId?: string | null
 }
 
 export type OutgoingSentExtras = {
@@ -49,6 +51,7 @@ export type OutgoingSentExtras = {
   threadTs?: string | null
   hqProject?: string | null
   workId?: string | null
+  standingRuleId?: string | null
 }
 
 export function outgoingSentContext(
@@ -76,7 +79,8 @@ export function outgoingSentContext(
     footer: extras.footer ?? null,
     movedTo: extras.movedTo ?? null,
     hqProject: extras.hqProject ?? null,
-    ...(extras.workId ? { workId: extras.workId } : {})
+    ...(extras.workId ? { workId: extras.workId } : {}),
+    ...(extras.standingRuleId ? { standingRuleId: extras.standingRuleId } : {})
   }
 }
 
@@ -123,6 +127,7 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     movedTo:
       field('movedTo') === 'clickup' ? 'clickup' : field('movedTo') === 'slack' ? 'slack' : null,
     hqProject: field('hqProject'),
-    ...(field('workId') ? { workId: field('workId') } : {})
+    ...(field('workId') ? { workId: field('workId') } : {}),
+    ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {})
   }
 }

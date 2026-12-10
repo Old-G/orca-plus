@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
+import { matchStandingRule } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 
 const open: PulseDb[] = []
 
@@ -377,5 +378,85 @@ describe('OutgoingApprovalGate · owner post across a restart', () => {
     await settle()
     expect(db.draftOwnerPost(id)).toEqual({ state: 'declined' })
     expect(output(await restartedGate(db).wait(id)).permissionDecision).toBe('allow')
+  })
+})
+
+describe('HX T2c: «Always for this» standing rules', () => {
+  function ruled() {
+    const db = new PulseDb(':memory:')
+    open.push(db)
+    const rule = db.outgoingRules.add({
+      service: 'Slack',
+      operation: 'send message',
+      target: 'D1',
+      draftId: null
+    })
+    const gate = new OutgoingApprovalGate({
+      db: () => db,
+      now: () => 1_000_000,
+      holdMs: 10,
+      standingRule: (action) =>
+        matchStandingRule(action, db.outgoingRules.listLive(Date.now()), Date.now())
+    })
+    return { db, gate, rule }
+  }
+
+  function to(channel: string, toolUseId: string) {
+    const base = slackHook(toolUseId)
+    return { ...base, hook: { ...base.hook, tool_input: { channel_id: channel, message: 'Привет' } } }
+  }
+
+  it('holds the same message to the same addressee without a card, marked with the rule', () => {
+    const { gate, rule } = ruled()
+    const id = pendingId(gate.submit(to('D1', 'toolu_r1')))
+    expect(gate.pending().map((draft) => draft.id)).toEqual([id])
+    expect(gate.pendingCards()).toEqual([])
+    expect(gate.standingRuleOf(id)?.id).toBe(rule.id)
+  })
+
+  it('gives another addressee its card', () => {
+    const { gate } = ruled()
+    const id = pendingId(gate.submit(to('D2', 'toolu_r2')))
+    expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
+    expect(gate.standingRuleOf(id)).toBeNull()
+  })
+
+  it('never lets a rule cover a destructive call to the same target', () => {
+    const { gate } = ruled()
+    const base = slackHook('toolu_r3')
+    const id = pendingId(
+      gate.submit({
+        ...base,
+        hook: {
+          ...base.hook,
+          tool_name: 'mcp__claude_ai_Slack__slack_delete_message',
+          tool_input: { channel_id: 'D1', ts: '1792000000.000100' }
+        }
+      })
+    )
+    expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
+  })
+
+  it('shows the card again when the rule could not approve, and clears the mark on a decision', () => {
+    const { gate } = ruled()
+    const first = pendingId(gate.submit(to('D1', 'toolu_r4')))
+    gate.dropStandingRule(first)
+    expect(gate.pendingCards().map((draft) => draft.id)).toEqual([first])
+    const second = pendingId(gate.submit(to('D1', 'toolu_r5')))
+    gate.decide(second, 'approved')
+    expect(gate.standingRuleOf(second)).toBeNull()
+  })
+
+  it('keeps the card when reading the rules fails', () => {
+    const db = new PulseDb(':memory:')
+    open.push(db)
+    const gate = new OutgoingApprovalGate({
+      db: () => db,
+      standingRule: () => {
+        throw new Error('disk')
+      }
+    })
+    const id = pendingId(gate.submit(to('D1', 'toolu_r6')))
+    expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
   })
 })

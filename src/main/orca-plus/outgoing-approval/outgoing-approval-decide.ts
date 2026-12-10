@@ -23,6 +23,10 @@ import type {
   PulseWaiting
 } from '../../../shared/pulse-types'
 import { isSlackOwnerPostable } from '../../../shared/outgoing-approval/outgoing-slack-owner-post'
+import {
+  isStandingRuleEligible,
+  type StandingRuleAction
+} from '../../../shared/outgoing-approval/outgoing-standing-rules'
 import { GATE_OWN_FINGERPRINT, type OutgoingApprovalGate } from './outgoing-approval-gate'
 import type { MovedApprovals } from './outgoing-moved-approvals'
 
@@ -52,6 +56,37 @@ export type OutgoingDecideDeps = {
     decided: PulseDraft,
     release: { footer: string | null; threadTs: string | null }
   ) => Promise<string | null>
+  /** Custom build (HX T2c): keeps the owner's «Always for this» rule from an Approve. */
+  saveRule?: (rule: {
+    service: string
+    operation: string
+    target: string
+    draftId: string
+  }) => void
+}
+
+/** Custom build (HX T2c): the held call as a standing rule sees it. */
+export function standingRuleActionOf(draft: PulseDraft): StandingRuleAction | null {
+  const call = draft.call
+  return call
+    ? {
+        service: call.service,
+        operation: call.operation,
+        target: draft.target,
+        draftKind: draft.kind,
+        editField: call.editField
+      }
+    : null
+}
+
+/** Whether the card may offer «Always for this»: a plain message to a known addressee, not Orca+'s own. */
+export function offersStandingRule(draft: PulseDraft): boolean {
+  const action = standingRuleActionOf(draft)
+  return (
+    action !== null &&
+    !draft.fingerprint?.startsWith(GATE_OWN_FINGERPRINT) &&
+    isStandingRuleEligible(action)
+  )
 }
 
 /** The footer context with a work: its id; for a work not the sender's, that work's chat and Lead,
@@ -122,7 +157,11 @@ export function outgoingApprovalOptions(
 ): OutgoingApprovalOptions {
   const plan = deps.workPlan?.(draft) ?? null
   const work = workOptions(draft, context, plan, deps)
+  // Why a name only: the owner must see whom «Always» covers, and a bare id tells him nothing.
+  const always =
+    offersStandingRule(draft) && context.targetName ? { targetName: context.targetName } : null
   return {
+    always,
     work,
     source: context.source ?? null,
     footer:
@@ -155,7 +194,8 @@ export function decideOutgoingCall(
   id: string,
   outcome: PulseApprovalOutcome,
   editedText: string | undefined,
-  choice: OutgoingApprovalChoice
+  choice: OutgoingApprovalChoice,
+  by: { ruleId: string } | null = null
 ): { decided: PulseDraft; outcome: PulseApprovalOutcome } {
   const draft = deps.gate.pending().find((held) => held.id === id)
   const context = deps.context(id)
@@ -201,7 +241,8 @@ export function decideOutgoingCall(
         threadTs,
         movedTo: move?.to ?? null,
         hqProject: deps.projectOf?.({ worktreeId, sessionId, cwd: held.call?.cwd ?? null }) ?? null,
-        workId
+        workId,
+        standingRuleId: by?.ruleId ?? null
       })
     },
     {
@@ -216,6 +257,10 @@ export function decideOutgoingCall(
             : null
     }
   )
+  // Custom build (HX T2c): only a plain Approve keeps «Always» — an edit or a move is a one-off.
+  if (choice.always && draft && !by && !move && recorded === 'approved' && offersStandingRule(draft)) {
+    saveStandingRule(deps, draft)
+  }
   const agentSessionId = draft?.call?.agentSessionId
   if (move && movedText !== null && agentSessionId) {
     const taskUrl = move.task?.url ?? null
@@ -234,4 +279,39 @@ export function decideOutgoingCall(
     })
   }
   return { decided, outcome: recorded }
+}
+
+function saveStandingRule(deps: OutgoingDecideDeps, draft: PulseDraft): void {
+  const action = standingRuleActionOf(draft)
+  const target = action?.target?.trim()
+  if (!action || !target || !deps.saveRule) {
+    return
+  }
+  try {
+    deps.saveRule({
+      service: action.service,
+      operation: action.operation,
+      target,
+      draftId: draft.id
+    })
+  } catch (error) {
+    // Why not throw: the message is approved already; only the next card comes back.
+    console.warn('[outgoing-approval] «Always for this» rule not kept:', draft.id, error)
+  }
+}
+
+/** Custom build (HX T2c): whether a standing rule may approve this held call without his card. False
+ *  when it is no longer held, or the chat's task says the question belongs in ClickUp (team text rule) —
+ *  the card offers that move. The Approve itself goes through decideOutgoingCall with `by`, so the
+ *  footer is added as on any Approve. */
+export function standingRuleApplies(
+  deps: Pick<OutgoingDecideDeps, 'gate' | 'context'>,
+  id: string
+): boolean {
+  const draft = deps.gate.pending().find((held) => held.id === id)
+  return (
+    draft !== undefined &&
+    offersStandingRule(draft) &&
+    outgoingMove(draft, deps.context(id)?.task ?? null)?.to !== 'clickup'
+  )
 }
