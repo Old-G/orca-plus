@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { PulseDecision, PulsePerson } from '../../shared/pulse-types'
 import type { HqCommandResult } from '../hq-roster-sync/hq-roster-sync'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
@@ -227,7 +227,9 @@ async function writeWorks(
     }
   }
   const written: string[] = []
-  for (const card of db.works.list()) {
+  // Why: `works` is one table for every HQ the app has had; only this HQ's plans are mirrored here.
+  const prefix = `${runs}${sep}`
+  for (const card of db.works.list().filter((work) => work.planPath.startsWith(prefix))) {
     const target = await workPageFor(hq, card.key)
     if (!target || target.page === 'unsafe') {
       log(`no safe page for work ${card.key}; left as is`)
