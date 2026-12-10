@@ -227,4 +227,32 @@ describe('ClickUp comments in the ledger', () => {
     const third = await runHqClickUpLedgerReader(deps, second.state)
     expect(third.state).toEqual({ lastLookAt: 10_000_000 })
   })
+
+  // Owner 10.12: the mail about a tag can land after the pass that read past the comment's time.
+  it('a mailed task is read from an hour before its mail, not only from the last pass', async () => {
+    const ingested: string[] = []
+    const other = task({ id: 't2', customId: null, url: 'https://app.clickup.com/t/t2' })
+    const deps: HqClickUpLedgerDeps = {
+      listMyTasks: async () => [],
+      watchedTasks: () => ['t2'],
+      watchedSince: (ref) => (ref === 't2' ? 9_000_000 : null),
+      getTask: async () => ({ ...other, updatedAt: 9_100_000 }),
+      listComments: async () => [
+        comment('too-old', '@owner before', 8_000_000),
+        comment('c9', '@owner yes for all 3', 9_100_000)
+      ],
+      listReplies: async () => [],
+      viewer: async () => OWNER,
+      ownAccounts: async () => new Set(),
+      projectForList: () => null,
+      projectOfLinks: async () => null,
+      ingest: (signal) => {
+        ingested.push(signal.ts)
+        return { conversationId: 'c', step: 'new', added: true, waitingIds: [] }
+      },
+      now: () => 10_000_000
+    }
+    await runHqClickUpLedgerReader(deps, { lastLookAt: 9_900_000 })
+    expect(ingested).toEqual(['comment:c9'])
+  })
 })
