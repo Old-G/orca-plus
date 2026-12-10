@@ -89,6 +89,7 @@ import {
   syncInboxKind,
   type ListInboxOptions
 } from './pulse-inbox'
+import { setInboxCard } from './pulse-inbox-card'
 import {
   countJournal,
   getJournalEntry,
@@ -358,6 +359,9 @@ export class PulseDb {
   }
   setInboxBody(id: string, body: string): void {
     setInboxBody(this.core, id, body)
+  }
+  setInboxCard(id: string, change: { title: string; body: string | null; refId: string | null }) {
+    setInboxCard(this.core, id, change)
   }
 
   markInboxDone(id: string, action?: string) {

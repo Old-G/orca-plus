@@ -5,21 +5,48 @@ import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 
 afterEach(() => installHqAiMarks(null))
 
+const WAITING: PulseWaiting = {
+  id: 'w1',
+  direction: 'on-them',
+  personId: null,
+  project: null,
+  title: '',
+  detail: null,
+  source: 'slack',
+  sourceRef: null,
+  status: 'open',
+  dueAt: null,
+  resolution: null,
+  createdAt: 0,
+  resolvedAt: null,
+  agentSessionId: null,
+  paneKey: null,
+  worktreeId: null,
+  reply: null,
+  replyAuthor: null,
+  replyTs: null,
+  repliedAt: null,
+  replyDeliveredAt: null
+}
+
 function delivered(over: Partial<PulseWaiting>): PulseWaiting {
   return {
+    ...WAITING,
     sourceRef: 'slack:DAAAA0001:1700000000.000100',
     agentSessionId: 'asker',
+    title: 'Ship it today?',
     reply: 'yes',
     replyTs: '1700000100.000100',
     replyDeliveredAt: 3,
     ...over
-  } as PulseWaiting
+  }
 }
 
 describe('hqMarkAnswerDelivered: every answer pass puts the 🤖 on what it delivered', () => {
   function wire(result: PulseWaiting | null) {
     const take = vi.fn()
-    installHqAiMarks({ take } as unknown as HqAiMarks)
+    const marks: HqAiMarks = { take, release: () => {}, already: () => null, finish: async () => 0 }
+    installHqAiMarks(marks)
     const runtime = { pulseMarkWaitingReplyDelivered: vi.fn(() => result) }
     return { take, runtime }
   }
@@ -40,7 +67,11 @@ describe('hqMarkAnswerDelivered: every answer pass puts the 🤖 on what it deli
     expect(take).toHaveBeenCalledWith(
       [{ channel: 'DAAAA0001', ts: '1700000100.000100' }],
       'picked',
-      'answer'
+      'answer',
+      // Owner 10.12: the answer's words ride along for its Router card — no Slack read.
+      expect.objectContaining({ channel: 'DAAAA0001', ts: '1700000100.000100', text: 'yes' }),
+      // Owner 10.12: what the chat asked, for the work check («привет» gets no 🤖).
+      'Ship it today?'
     )
   })
 
