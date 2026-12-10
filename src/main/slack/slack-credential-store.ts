@@ -2,12 +2,12 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   CredentialDecryptionError,
-  readStoredCredentialToken,
   writeCredentialFileAtomic,
   writeEncryptedCredential
 } from '../credentials/integration-credential-file'
 import {
   credentialFileHasContentSync,
+  readStoredCredentialTokenSync,
   removeCredentialFilesInOrder
 } from '../credentials/custom-credential-file-sync'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
@@ -139,7 +139,7 @@ export function loadStoredSlackTokens(): SlackTokens | null {
     return null
   }
   try {
-    cachedTokens = parseTokens(readStoredCredentialToken('Slack', readFileSync(path)))
+    cachedTokens = parseTokens(readStoredCredentialTokenSync('Slack', readFileSync(path)))
     return cachedTokens
   } catch (error) {
     if (error instanceof CredentialDecryptionError) {
