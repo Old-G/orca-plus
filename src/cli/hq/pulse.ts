@@ -7,6 +7,7 @@ import type {
   PulseWaiting,
   PulseWaitingAdded
 } from '../../shared/pulse-types'
+import { matchPersonByName } from '../../shared/hq-pulse-snapshot'
 import type { CommandHandler } from '../dispatch/dispatch'
 import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import { printResult } from '../output/command-result-output'
@@ -43,22 +44,9 @@ async function listPeople(client: RuntimeClient): Promise<PulsePerson[]> {
   return (await client.call<PulsePerson[]>('pulse.listPeople')).result
 }
 
-/** An id, or a name matched case-insensitively — exact first, then a single partial match. */
+/** An id, or a name matched case-insensitively — name first, then an HQ alias, then a single partial match. */
 function findPerson(people: PulsePerson[], value: string): PulsePerson | 'ambiguous' | null {
-  const byId = people.find((person) => person.id === value)
-  if (byId) {
-    return byId
-  }
-  const needle = value.toLocaleLowerCase()
-  const exact = people.filter((person) => person.name.toLocaleLowerCase() === needle)
-  const candidates =
-    exact.length > 0
-      ? exact
-      : people.filter((person) => person.name.toLocaleLowerCase().includes(needle))
-  if (candidates.length > 1) {
-    return 'ambiguous'
-  }
-  return candidates[0] ?? null
+  return matchPersonByName(people, value)
 }
 
 async function personIdFlag(
@@ -73,8 +61,13 @@ async function personIdFlag(
   const people = await listPeople(client)
   const found = findPerson(people, value)
   if (found === 'ambiguous') {
+    const needle = value.toLocaleLowerCase()
     const names = people
-      .filter((p) => p.name.toLocaleLowerCase().includes(value.toLocaleLowerCase()))
+      .filter(
+        (p) =>
+          p.name.toLocaleLowerCase().includes(needle) ||
+          (p.aliases ?? []).some((alias) => alias.toLocaleLowerCase() === needle)
+      )
       .map((p) => `${p.name} (${p.id})`)
     throw new Error(`--person "${value}" matches several people: ${names.join(', ')}`)
   }

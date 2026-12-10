@@ -25,4 +25,12 @@ describe('resolveHqDmProjectRules', () => {
       unknown: ['Cid', 'Dee']
     })
   })
+
+  it('finds a person by an HQ alias too', () => {
+    const people = [{ name: 'Ann Lee', slackUserId: 'U_ANN', aliases: ['Annie L'] }]
+    expect(resolveHqDmProjectRules([{ people: ['annie l'], project: 'HQ' }], people)).toEqual({
+      rules: [{ slackUserId: 'U_ANN', project: 'HQ' }],
+      unknown: []
+    })
+  })
 })

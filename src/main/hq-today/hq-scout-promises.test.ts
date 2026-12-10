@@ -8,7 +8,7 @@ import type {
   PulseWaiting,
   PulseWaitingInput
 } from '../../shared/pulse-types'
-import { importHqScoutPromises } from './hq-scout-promises'
+import { hqPromisePerson, importHqScoutPromises } from './hq-scout-promises'
 
 const LINK_A = 'https://acme.slack.com/archives/D1/p1792000000000100'
 const LINK_B = 'https://acme.slack.com/archives/C2/p1792000000000200'
@@ -160,5 +160,32 @@ describe('importHqScoutPromises', () => {
     const d = deps('/nonexistent-hq-path', [], [])
     await importHqScoutPromises(d)
     expect(d.addWaiting).not.toHaveBeenCalled()
+  })
+})
+
+describe('hqPromisePerson', () => {
+  const zed = {
+    id: 'p-zed',
+    name: 'Zed Park',
+    slackUserId: null,
+    clickupUserId: null,
+    role: null,
+    notes: null,
+    aliases: ['Zed Parker'],
+    createdAt: 1,
+    updatedAt: 1
+  }
+
+  it('takes the person whose HQ alias is the name, without adding anyone', () => {
+    const upsertPerson = vi.fn()
+    expect(hqPromisePerson('zed parker', null, { listPeople: () => [zed], upsertPerson })).toBe(
+      'p-zed'
+    )
+    expect(upsertPerson).not.toHaveBeenCalled()
+  })
+
+  it('adds a person for a name nobody has', () => {
+    const upsertPerson = vi.fn(() => ({ ...zed, id: 'p-new' }))
+    expect(hqPromisePerson('Bob', null, { listPeople: () => [zed], upsertPerson })).toBe('p-new')
   })
 })
