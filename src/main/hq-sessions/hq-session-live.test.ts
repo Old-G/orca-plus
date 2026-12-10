@@ -295,7 +295,8 @@ describe('HX T1: one «closed» mark for a chat whose tab is gone', () => {
       idle: (sessionId) => sessionId !== 'running'
     })
     expect(notes.map((note) => note.sessionId)).toEqual(['gone'])
-    expect(notes[0]).toMatchObject({ state: 'closed', at: NOW - 3_600_000 })
+    // Why +1: a replayed sighting of the same finished turn is older and leaves the close (Codex r1).
+    expect(notes[0]).toMatchObject({ state: 'closed', at: NOW - 3_600_000 + 1 })
   })
 
   it('writes nothing before the tabs were read', () => {

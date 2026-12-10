@@ -12,9 +12,9 @@ export function agentChildWorkIsRunning(child: {
 }
 
 /** A session's running children, in store order: what the sidebar and the strip list. */
-export function structuredRunningChildWork(
-  views: readonly AgentChildWorkView[]
-): AgentChildWorkView[] {
+export function structuredRunningChildWork<
+  T extends Pick<AgentChildWorkView, 'id' | 'membership' | 'parentChildWorkId'>
+>(views: readonly T[]): T[] {
   const owners = settledOwnersOfLiveWork(
     views.map((view) => ({
       id: view.id,
