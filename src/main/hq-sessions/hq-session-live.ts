@@ -167,7 +167,8 @@ export function hqTabClosedNotes(input: {
     ) {
       continue
     }
-    notes.push({ ...session, state: 'closed', at: session.lastActivityAt })
+    // Why +1: a replayed sighting of the same finished turn (equal time) must not undo the close (Codex r1).
+    notes.push({ ...session, state: 'closed', at: session.lastActivityAt + 1 })
   }
   return notes
 }
