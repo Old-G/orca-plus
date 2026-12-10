@@ -27,6 +27,7 @@ import type {
 } from '../../../shared/pulse-types'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import { pulseChats } from './pulse-chat-links'
+import { pulseWorks } from './pulse-works'
 import { pulseChatEvents } from './pulse-chat-events'
 import { linkWaitingAnswer } from './pulse-ledger-answer'
 import { pulseLedgerShadow } from './pulse-ledger-answer-shadow'
@@ -147,6 +148,8 @@ export class PulseDb {
   readonly attribution = pulseAttribution(() => this.core)
   /** Custom build (hq-plus-chat-tree): handoff chains and which chat started which. */
   readonly chats = pulseChats(() => this.core)
+  /** Custom build (hx-work-card): one card per Lead plan, in the shade — read and rebuilt, never acted on. */
+  readonly works = pulseWorks(() => this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)
   /** Custom build (HX T2c): the owner's «Always for this» rules from Approve cards. */
