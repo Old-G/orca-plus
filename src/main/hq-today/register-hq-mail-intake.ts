@@ -42,8 +42,10 @@ import { registerHqGitLabMrNotes } from './register-hq-gitlab-mr-notes'
 import { startHqMailLedgerReader } from './hq-mail-ledger-reader'
 import { hqAskCardOfLetter } from './hq-external-card-deps'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
-import { registerHqMailForget } from './hq-mail-forget'
+import { hqMailboxGeneration, registerHqMailForget } from './hq-mail-forget'
 import { noteHqClickUpWatchedTask } from './hq-clickup-ledger-reader'
+import { startHqClickUpMailWatch } from './hq-clickup-mail-watch'
+import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { registerHqClickUpLedger } from './register-hq-clickup-ledger'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
@@ -227,8 +229,12 @@ function registerMailLetters(store: Store, runtime: OrcaRuntimeService): void {
       now: Date.now,
       onPoll: () => sweepOldMail()
     },
-    hqLedgerErrorReporter('hq-mail-ledger', 'Letters from people not read', (rows) =>
-      runtime.pulseRecordJournal(rows)
+    withHqRouterReaderError(
+      'mail',
+      'Letters from people not read',
+      hqLedgerErrorReporter('hq-mail-ledger', 'Letters from people not read', (rows) =>
+        runtime.pulseRecordJournal(rows)
+      )
     )
   )
   // Custom build (google-disconnect-forget): the mailbox's mail goes with its sign-in, and its text
@@ -335,4 +341,20 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
     onAdded: notifyHqSlackScoutChanged
   })
   registerMailLetters(store, runtime)
+  // Owner 10.12: the mechanical feed stops the intake above, so ClickUp's mail names tasks here instead.
+  startHqClickUpMailWatch({
+    enabled: () =>
+      !!store.getSettings().hqPath &&
+      hqFeedMechanical(store.getSettings()) &&
+      gmailAccount() !== null,
+    generation: hqMailboxGeneration,
+    listMailIds: listGmailMessageIds,
+    getMail: getGmailMail,
+    note: noteHqClickUpWatchedTask,
+    log: (ref, decision) => logHqRouterReader('clickup', ref, decision),
+    now: Date.now,
+    onError: withHqRouterReaderError('mail', 'ClickUp mail not read', (error) =>
+      console.warn('[hq-clickup-mail-watch] look failed:', error)
+    )
+  })
 }
