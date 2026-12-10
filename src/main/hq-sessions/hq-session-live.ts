@@ -163,6 +163,8 @@ export function hqTabClosedNotes(input: {
       chat.tabOpen ||
       chat.midTurn ||
       input.shown.has(chat.sessionId) ||
+      // Codex r2: a turn the journal has not caught up with yet would later undo the close.
+      chat.lastActivityAt > session.lastActivityAt ||
       !input.idle(chat.sessionId)
     ) {
       continue
