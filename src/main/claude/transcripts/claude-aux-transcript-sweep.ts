@@ -22,9 +22,8 @@ export const AUX_PROMPT_OPENINGS: readonly string[] = [
   // hq-today/hq-slack-waiting-replies.ts
   'A chat asked a person several questions in Slack',
   'A chat asked a person a question in Slack',
-  // hq-today/hq-ledger-drafts.ts
-  'A conversation in a direct message ',
-  'A conversation in a Slack thread ',
+  // hq-today/hq-ledger-drafts.ts (proved by AUX_PROMPT_CONTINUATIONS)
+  'A conversation in ',
   // shared/hq-reply-owner-talk.ts
   'An AI chat working on a task asked a person',
   // hq-today/hq-slack-intake-suggest.ts, shared/hq-router-model.ts
@@ -34,7 +33,7 @@ export const AUX_PROMPT_OPENINGS: readonly string[] = [
   'A chat asked a person something; the person answered',
   // hq-today/hq-ledger-promises.ts
   "The user's own messages to colleagues, today is",
-  // hq-today/hq-ledger-guess.ts, hq-today/hq-intake-decide.ts
+  // hq-today/hq-ledger-guess.ts, hq-today/hq-intake-decide.ts (proved by AUX_PROMPT_CONTINUATIONS)
   'A new conversation started in ',
   // shared/hq-mr-watch.ts
   'Which GitLab repository holds the code of this project',
@@ -46,8 +45,37 @@ export const AUX_PROMPT_OPENINGS: readonly string[] = [
   'A colleague wrote the engineering manager in Slack',
   // earlier versions of the reply and intake prompts, still on disk
   'In a work chat (Slack or ClickUp), one person asked',
-  'A person wrote these Slack messages to an AI chat'
+  'A person wrote these Slack messages to an AI chat',
+  // shared/hq-slack-request-prompts.ts (hqClickUpReplyPrompt)
+  'Ты пишешь ответ владельца на последний комментарий в его задаче ClickUp.',
+  // shared/hq-voice-prompts.ts (hqVoicePrompt, one per mode)
+  'Перепиши надиктованное в задание для ИИ-агента (Claude Code) по-русски.',
+  'Перепиши надиктованное в сообщение коллеге в Slack от лица владельца',
+  'Преврати надиктованное в описание новой задачи ClickUp (Markdown).',
+  'Оформи надиктованное как короткую заметку-идею (Markdown).'
 ]
+
+// Openings that name a place (`A conversation in ${where}`) are short enough for a stranger's
+// `claude -p` to share; there the fixed words after the place, in the first line, must follow too.
+const AUX_PROMPT_CONTINUATIONS: Readonly<Record<string, readonly string[]>> = {
+  'A conversation in ': [
+    ' may wait on the user. Read the whole talk',
+    ' waits on the user. Write his card'
+  ],
+  'A new conversation started in ': ['; its first message is from ', '; the message below is from ']
+}
+
+/** True when a whole first prompt is one Orca+ sends: its opening, and its fixed continuation if any. */
+export function isAuxPrompt(prompt: string): boolean {
+  const firstLine = prompt.split('\n', 1)[0]
+  return AUX_PROMPT_OPENINGS.some((opening) => {
+    if (!prompt.startsWith(opening)) {
+      return false
+    }
+    const continuations = AUX_PROMPT_CONTINUATIONS[opening]
+    return !continuations || continuations.some((words) => firstLine.includes(words))
+  })
+}
 
 // The first prompt sits in the first few hundred bytes (after the session-owner and route lines).
 const HEAD_BYTES = 8192
@@ -109,9 +137,7 @@ export function isAuxTranscript(text: string): boolean {
       prompts.push(prompt)
     }
   }
-  return (
-    prompts.length === 1 && AUX_PROMPT_OPENINGS.some((opening) => prompts[0].startsWith(opening))
-  )
+  return prompts.length === 1 && isAuxPrompt(prompts[0])
 }
 
 async function readHead(path: string): Promise<string> {
@@ -123,6 +149,14 @@ async function readHead(path: string): Promise<string> {
   } finally {
     await handle.close()
   }
+}
+
+// A file resumed or replaced while it was read is left for the next pass to judge again.
+function sameFile(
+  before: { ino: number; size: number; mtimeMs: number },
+  after: { ino: number; size: number; mtimeMs: number }
+): boolean {
+  return before.ino === after.ino && before.size === after.size && before.mtimeMs === after.mtimeMs
 }
 
 function isGone(error: unknown): boolean {
@@ -199,7 +233,8 @@ export async function sweepClaudeAuxTranscripts(input: {
           result.checked += 1
           if (
             isAuxTranscriptHead(await readHead(path)) &&
-            isAuxTranscript(await readFile(path, 'utf8'))
+            isAuxTranscript(await readFile(path, 'utf8')) &&
+            sameFile(info, await stat(path))
           ) {
             await unlink(path)
             result.removed += 1
