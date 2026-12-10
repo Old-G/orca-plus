@@ -17,6 +17,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.connect',
 
     permission: 'accounts-admin',
+    share: 'not-shared',
     params: Connect,
     handler: async (params, { runtime }) => runtime.clickupConnect(params.apiToken.trim())
   }),
@@ -24,6 +25,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.disconnect',
 
     permission: 'accounts-admin',
+    share: 'not-shared',
     params: null,
     handler: async (_params, { runtime }) => runtime.clickupDisconnect()
   }),
@@ -31,6 +33,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.status',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async (_params, { runtime }) => runtime.clickupStatus()
   }),
@@ -38,6 +41,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.testConnection',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async (_params, { runtime }) => runtime.clickupTestConnection()
   }),
@@ -45,6 +49,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.selectWorkspace',
 
     permission: 'accounts-admin',
+    share: 'not-shared',
     params: SelectWorkspace,
     handler: async (params, { runtime }) =>
       runtime.clickupSelectWorkspace(params.workspaceId.trim())
@@ -53,6 +58,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.listTasks',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: ListTasks,
     handler: async (params, { runtime }) => runtime.clickupListTasks(params?.filter, params?.limit)
   }),
@@ -60,6 +66,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.searchTasks',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: SearchTasks,
     handler: async (params, { runtime, signal }) =>
       runtime.clickupSearchTasks(params.query, params.filter, params.limit, signal)
@@ -68,6 +75,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.getTask',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: TaskRef,
     handler: async (params, { runtime }) => runtime.clickupGetTask(params.taskId.trim())
   }),
@@ -75,6 +83,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.taskComments',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: TaskRef,
     handler: async (params, { runtime }) => runtime.clickupTaskComments(params.taskId.trim())
   }),
@@ -82,6 +91,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.updateTaskStatus',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: TaskStatusUpdate,
     handler: async (params, { runtime }) =>
       runtime.clickupUpdateTaskStatus(params.taskId.trim(), params.status)
@@ -90,6 +100,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.updateTaskTimeEstimate',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: TaskTimeEstimateUpdate,
     handler: async (params, { runtime }) =>
       runtime.clickupUpdateTaskTimeEstimate(params.taskId.trim(), params.hours)
@@ -98,6 +109,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.addTaskComment',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: TaskComment,
     handler: async (params, { runtime }) =>
       runtime.clickupAddTaskComment(params.taskId.trim(), params.body)
@@ -106,6 +118,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.listSpaces',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async (_params, { runtime }) => runtime.clickupListSpaces()
   }),
@@ -113,6 +126,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.listLists',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: SpaceRef,
     handler: async (params, { runtime }) => runtime.clickupListLists(params.spaceId.trim())
   }),
@@ -120,6 +134,7 @@ export const CLICKUP_METHODS = [
     name: 'clickup.listStatuses',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: ListRef,
     handler: async (params, { runtime }) => runtime.clickupListStatuses(params.listId.trim())
   })
