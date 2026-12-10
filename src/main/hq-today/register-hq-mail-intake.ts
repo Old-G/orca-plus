@@ -107,8 +107,8 @@ const GUESS_MODEL = 'haiku'
 function ledgerGuess(
   store: Store,
   runtime: OrcaRuntimeService,
-  /** A letter's text leaves no transcript behind: generateHqText runs without one (google-disconnect-forget). */
-  input: HqLedgerGuessInput
+  /** Custom build (google-disconnect-forget): noTranscript — a letter's text leaves no transcript behind. */
+  input: HqLedgerGuessInput & { noTranscript?: true }
 ): Promise<HqLedgerGuess | null> {
   const hq = store.getSettings().hqPath
   if (!hq) {
@@ -120,7 +120,12 @@ function ledgerGuess(
     generate: (prompt) =>
       generateHqText(
         prompt,
-        { emptyResultName: 'ledger guess', operation: 'hq-ledger-guess', model: GUESS_MODEL },
+        {
+          emptyResultName: 'ledger guess',
+          operation: 'hq-ledger-guess',
+          model: GUESS_MODEL,
+          noTranscript: input.noTranscript
+        },
         {
           settings: store.getSettings(),
           cwd: hq,
@@ -217,7 +222,8 @@ function registerMailLetters(store: Store, runtime: OrcaRuntimeService): void {
           dm: signal.forOwner,
           where: signal.forOwner ? 'an email to the user' : 'an email the user is copied on',
           text: `Subject: ${letter.subject}\n\n${signal.text}`,
-          links: []
+          links: [],
+          noTranscript: true
         }),
       setGuess: (id, guess) => runtime.pulseSetLedgerGuess(id, guess),
       now: Date.now,
