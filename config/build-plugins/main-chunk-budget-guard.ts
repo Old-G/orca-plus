@@ -116,7 +116,10 @@ const SESSION_SCANNER_CLOSURE_BUDGETS: Readonly<
   'session-search-worker-entry': 1024 * 1024,
   'agent-identity-worker-entry': 1024 * 1024,
   'orchestration-reader-entry': 1024 * 1024,
-  'worktree-catalog-worker-entry': 1024 * 1024,
+  // Custom build (c6-input-lag, claude-subscriptions): carries the shared zod-free worker
+  // chunks; Orca+'s cached `SELECT *` option (sync-database) and linked ~/.claude entries
+  // (codex-home-paths) there put it 762 bytes over 1024 KiB (10.12 sync).
+  'worktree-catalog-worker-entry': 1032 * 1024,
   // Carries the shared packed-worker-zodfree bucket, which grew ~15 KB with the GitHub cache writer
   // (#60825: 2.86 s of sync SQLite off main); splitting that bucket per consumer is the real lever.
   'profile-state-writer-worker-entry': 1040 * 1024,
