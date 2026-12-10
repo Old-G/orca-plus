@@ -42,7 +42,8 @@ const gate: ClaudeBackgroundGate = {
   allows: () => !paused,
   admits: async () => !paused,
   refresh: () => {},
-  note: (line) => notes.push(line)
+  note: (line) => notes.push(line),
+  setOverride: () => null
 }
 
 async function setup() {
