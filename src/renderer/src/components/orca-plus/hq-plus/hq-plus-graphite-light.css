@@ -1,0 +1,26 @@
+/* Custom build (graphite-light, owner 10.12): HQ+ under «Графит светлый». HQ+ paints from its own --hqp-*
+   tokens, so here they follow the app's graphite tokens from main.css (.graphite-light) — nothing new is
+   picked, only mapped. Accent colours (ice, amber, red, green) stay whatever the HQ+ palette says.
+   :root.dark.graphite-light out-ranks hq-plus.css (.hq-plus) and hq-plus-palette.css
+   (html[data-hqp-palette]:not(.light) .hq-plus); .hq-plus-pop is the menus that portal out of HQ+. */
+:root.dark.graphite-light .hq-plus,
+:root.dark.graphite-light .hq-plus-pop {
+  --hqp-bg: var(--background);
+  --hqp-bg-2: var(--sidebar);
+  --hqp-card: var(--card);
+  --hqp-node: var(--card);
+  --hqp-soft: color-mix(in srgb, var(--foreground) 5%, transparent);
+  --hqp-soft-2: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --hqp-line: var(--border);
+  --hqp-line-2: color-mix(in srgb, var(--foreground) 28%, transparent);
+  --hqp-fg: var(--foreground);
+  --hqp-hi: var(--foreground);
+  --hqp-mute: var(--muted-foreground);
+  --hqp-faint: color-mix(in srgb, var(--muted-foreground) 90%, var(--background));
+  --hqp-rel: var(--hqp-faint);
+  --hqp-axis: var(--hqp-faint);
+  --hqp-edge: var(--hqp-line);
+  --hqp-open-move: linear-gradient(var(--card), var(--card));
+  --hqp-open-ap: linear-gradient(var(--card), var(--card));
+  --hqp-open-report: linear-gradient(var(--card), var(--card));
+}
