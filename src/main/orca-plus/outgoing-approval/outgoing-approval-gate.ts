@@ -4,6 +4,10 @@
 import { classifyOutgoingToolCall } from '../../../shared/outgoing-approval/outgoing-action-classifier'
 import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
+import type {
+  OutgoingStandingRule,
+  StandingRuleAction
+} from '../../../shared/outgoing-approval/outgoing-standing-rules'
 import { withOutgoingFooter } from '../../../shared/outgoing-approval/outgoing-footer'
 import { outgoingWaitingFollowUp } from '../../../shared/outgoing-approval/outgoing-waiting-prompt'
 import type { PulseApprovalOutcome, PulseDraft } from '../../../shared/pulse-types'
@@ -54,6 +58,8 @@ type GateDeps = {
   onChanged?: () => void
   /** Custom build (clickup-untagged-nudge): why to hand a call back once, or null to judge it as usual. */
   nudge?: (toolName: string, toolInput: Record<string, unknown>) => string | null
+  /** Custom build (HX T2c): the owner's «Always for this» rule this call falls under, or null. */
+  standingRule?: (action: StandingRuleAction) => OutgoingStandingRule | null
 }
 
 const DEFAULT_HOLD_MS = 25_000
@@ -135,6 +141,9 @@ export class OutgoingApprovalGate {
   // Why (slack-owner-post): while Orca+ posts an approved call itself, its hook waits — an answer then
   // would let the agent send the same message a second time.
   private readonly posting = new Map<string, Promise<void>>()
+  // Custom build (HX T2c): held calls an «Always for this» rule approves once they are named — no card
+  // in the bell meanwhile; a call whose auto-approve fails is dropped from here and gets its card.
+  private readonly ruled = new Map<string, OutgoingStandingRule>()
 
   constructor(private readonly deps: GateDeps) {
     this.now = deps.now ?? Date.now
@@ -190,6 +199,10 @@ export class OutgoingApprovalGate {
     })
     this.lastSeen.set(record.id, this.now())
     if (created) {
+      const rule = this.ruleFor(action)
+      if (rule) {
+        this.ruled.set(record.id, rule)
+      }
       this.deps.onChanged?.()
     }
     return this.replyFor(record)
@@ -240,6 +253,7 @@ export class OutgoingApprovalGate {
       outcome === 'edited' ? editedText : undefined,
       describe?.(draft) ?? null
     )
+    this.ruled.delete(id)
     if (release) {
       this.releases.set(id, release)
     }
@@ -266,6 +280,23 @@ export class OutgoingApprovalGate {
     }
     this.release(id)
     return decided
+  }
+
+  /** Custom build (HX T2c): the rule that approves this held call without a card, if any. */
+  standingRuleOf(id: string): OutgoingStandingRule | null {
+    return this.ruled.get(id) ?? null
+  }
+
+  /** The call keeps its card after all (the rule could not approve it). */
+  dropStandingRule(id: string): void {
+    if (this.ruled.delete(id)) {
+      this.deps.onChanged?.()
+    }
+  }
+
+  /** Held calls that show a card: pending ones no standing rule is about to approve. */
+  pendingCards(): PulseDraft[] {
+    return this.pending().filter((draft) => !this.ruled.has(draft.id))
   }
 
   pending(): PulseDraft[] {
@@ -297,6 +328,7 @@ export class OutgoingApprovalGate {
       if ((this.lastSeen.get(draft.id) ?? this.startedAt) < cutoff) {
         this.deps.db().abandonDraft(draft.id)
         this.abandoned.add(draft.id)
+        this.ruled.delete(draft.id)
         this.lastSeen.delete(draft.id)
         this.release(draft.id)
         dropped += 1
@@ -362,6 +394,16 @@ export class OutgoingApprovalGate {
               (this.abandoned.has(draft.id) ? ABANDONED_REASON : REJECTED_REASON)
           )
         }
+    }
+  }
+
+  /** A rule lookup that fails keeps the card: the owner decides as usual. */
+  private ruleFor(action: StandingRuleAction): OutgoingStandingRule | null {
+    try {
+      return this.deps.standingRule?.(action) ?? null
+    } catch (error) {
+      console.warn('[outgoing-approval] standing rule lookup failed; the call keeps its card:', error)
+      return null
     }
   }
 
