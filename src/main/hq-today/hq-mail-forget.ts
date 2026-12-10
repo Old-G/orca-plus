@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { HQ_MAIL_STATE_FILE, HQ_SLACK_SCOUT_DIR } from '../../shared/hq-slack-scout'
 import { onGmailDisconnected } from '../gmail/gmail-api'
 import { HQ_MAIL_KEEP_MS, type HqMailForgetResult } from '../orca-plus/pulse/pulse-ledger-forget'
+import type { HqExternalCardDeps } from './hq-external-card'
 
 /** How often quiet mail threads are checked for the 30 days. */
 const MAIL_FORGET_EVERY_MS = 6 * 60 * 60_000
@@ -15,6 +16,16 @@ let mailboxGeneration = 0
 /** Changes on every disconnect. */
 export const hqMailboxGeneration = (): number => mailboxGeneration
 let forgetWrites = 0
+
+/** A letter's card adds nothing once the mailbox went while its work check ran (google-disconnect-forget). */
+export function hqMailCardsUntilDisconnect(deps: HqExternalCardDeps): HqExternalCardDeps {
+  const mailbox = hqMailboxGeneration()
+  return {
+    ...deps,
+    add: (item) => (hqMailboxGeneration() === mailbox ? deps.add(item) : undefined),
+    rewrite: (id, item) => (hqMailboxGeneration() === mailbox ? deps.rewrite(id, item) : undefined)
+  }
+}
 
 /** The intake's mail ids go; when it last looked stays, so a new sign-in does not re-read old notices. */
 export async function forgetHqMailIntakeSeen(hqPath: string): Promise<void> {

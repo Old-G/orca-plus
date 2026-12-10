@@ -152,6 +152,18 @@ describe('«Where to?» for an item no chat has', () => {
     expect(route({})).toBeNull()
   })
 
+  it('DEV-12 never picks the chat or waiting of DEV-123', () => {
+    const fake = runtime({ waitingChat: 's1', sessionTask: 'DEV-123' })
+    expect(
+      hqTaskChatRoute(
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a fake with only the fields hqTaskChatRoute reads
+        fake as unknown as Parameters<typeof hqTaskChatRoute>[0],
+        'https://app.clickup.com/t/31632516/DEV-12',
+        ['DEV-12']
+      )
+    ).toBeNull()
+  })
+
   it('a letter from a person gets the same card, without a suggestion', async () => {
     const b = board()
     await hqExternalAskCard(

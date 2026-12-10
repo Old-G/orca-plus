@@ -8,6 +8,7 @@ import { hqAiTakenCard, type HqAiCardDeps } from './hq-ai-marks-card'
 import { hqAiSlackCards } from './hq-ai-marks-deps'
 import { hqExternalSentCard, type HqExternalCardDeps } from './hq-external-card'
 import { hqExternalCards } from './hq-external-card-deps'
+import { hqMailCardsUntilDisconnect } from './hq-mail-forget'
 
 export type HqAgentSourceInput = {
   source: string
@@ -46,7 +47,8 @@ export async function raiseHqAgentSourceCard(
     })
   }
   const ref = hqExternalRefOfLink(input.source)
-  const external = deps.external()
+  const live = deps.external()
+  const external = live && ref?.channel === 'gmail' ? hqMailCardsUntilDisconnect(live) : live
   if (!ref) {
     return 'no-ref'
   }

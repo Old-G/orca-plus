@@ -13,6 +13,7 @@ import { hqExternalAskCard } from './hq-external-card'
 import { hqExternalSentCard, hqMechanicalRoute, type HqExternalCardDeps } from './hq-external-card'
 import { generateHqText } from './hq-task-questions'
 import { hqGmailThreadLink } from './hq-mail-ledger-reader'
+import { hqMailCardsUntilDisconnect } from './hq-mail-forget'
 
 let installed: { store: Store; deps: HqExternalCardDeps } | null = null
 
@@ -37,7 +38,13 @@ export function hqExternalCardDepsFor(
       }
       const result = await generateHqText(
         prompt,
-        { emptyResultName: 'work check', operation: 'hq-slack-intake', model: 'haiku' },
+        // Why noTranscript: a letter's text must leave no Claude transcript the mailbox cleanup misses.
+        {
+          emptyResultName: 'work check',
+          operation: 'hq-slack-intake',
+          model: 'haiku',
+          noTranscript: true
+        },
         {
           settings: store.getSettings(),
           cwd: hqPath,
@@ -66,9 +73,10 @@ export function hqExternalCards(): HqExternalCardDeps | null {
 /** A ClickUp / GitLab / mail answer to a waiting reached its chat: «✓ went to <chat>». Slack answers have
  *  their own card (hq-ai-marks). */
 export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void {
-  const deps = hqExternalCards()
+  const live = hqExternalCards()
   const link = waiting.replyLink || waiting.sourceRef || ''
   const service = hqSourceService(link)
+  const deps = live && service === 'gmail' ? hqMailCardsUntilDisconnect(live) : live
   if (!deps || !service || service === 'slack' || !waiting.reply) {
     return
   }
@@ -98,16 +106,22 @@ export function hqTaskChatRoute(
   link: string | null,
   taskIds: readonly string[]
 ): HqRoute | null {
-  const ids = taskIds.map((id) => id.toLowerCase())
+  // Why whole ids: DEV-12 must not pick the chat of DEV-123.
+  const ids = taskIds.map(
+    (id) =>
+      new RegExp(`(^|[^a-z0-9])${id.toLowerCase().replace(/[^a-z0-9]/g, '\\$&')}($|[^a-z0-9])`)
+  )
   const names = (value: string | null | undefined): boolean =>
-    !!value && ids.some((id) => value.toLowerCase().includes(id))
+    !!value && ids.some((id) => id.test(value.toLowerCase()))
+  const prefixOf = (ref: string): boolean =>
+    !!link && link.startsWith(ref) && !/^[a-z0-9]/i.test(link.slice(ref.length))
   const waiting = runtime
     .pulseListWaitings({ direction: 'on-them' })
     .find(
       (entry) =>
         entry.status === 'open' &&
         entry.agentSessionId &&
-        ((link && entry.sourceRef && link.startsWith(entry.sourceRef)) ||
+        ((entry.sourceRef && prefixOf(entry.sourceRef)) ||
           names(entry.sourceRef) ||
           names(entry.title))
     )
@@ -156,7 +170,9 @@ export function hqAskCardOfSignal(
   link: string | null,
   taskIds: readonly string[]
 ): HqLedgerResult {
-  const cards = hqExternalCards()
+  const live = hqExternalCards()
+  const cards =
+    live && link && hqSourceService(link) === 'gmail' ? hqMailCardsUntilDisconnect(live) : live
   const now = Date.now()
   if (!cards || !link || !signal.forOwner || signal.fromOwner || now - signal.at > ASK_FRESH_MS) {
     return NOT_INGESTED

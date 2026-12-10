@@ -33,7 +33,11 @@ const answeredByEvents = (letters: string) =>
       AND (entity_id, json_extract(payload, '$.replyTs')) IN
         (SELECT w.id, l.ts FROM waitings w JOIN (${letters}) l ON l.conversation_id = w.conversation_id)`
 
-export type HqMailForgetResult = { conversations: number; messages: number }
+/** Router cards of a letter (hq-external-card) are keyed `hq-intake:gmail:<message id>`; the card holds the
+ *  letter's text, subject and sender. */
+const MAIL_CARD_KEY = 'hq-intake:gmail:%'
+
+export type HqMailForgetResult = { conversations: number; messages: number; cards?: number }
 
 /**
  * `before` absent: every mail thread (the mailbox was disconnected). `before` set: threads with nothing
@@ -58,9 +62,9 @@ export function forgetLedgerMail(core: PulseCore, before?: number): HqMailForget
     if (before !== undefined) {
       messages += forgetOldLetters(core, before)
     }
-    return { conversations: quiet.length, messages }
+    return { conversations: quiet.length, messages, cards: forgetMailCards(core, before) }
   })
-  if (result.conversations > 0 || result.messages > 0) {
+  if (result.conversations > 0 || result.messages > 0 || (result.cards ?? 0) > 0) {
     // Why: the WAL still holds the old pages until it is folded into the file.
     core.db.pragma('wal_checkpoint(TRUNCATE)')
   }
@@ -131,4 +135,24 @@ function forgetOldLetters(core: PulseCore, before: number): number {
       .prepare(`DELETE FROM conversation_messages WHERE (conversation_id, ts) IN (${old})`)
       .run(MAIL_KEY, before).changes
   )
+}
+
+/** Owner 10.12 (router cards): a letter's Router card goes whole, open or closed, with its event
+ *  snapshots — all of them on a disconnect, those older than `before` on the 30-day sweep. */
+function forgetMailCards(core: PulseCore, before?: number): number {
+  const ids = core.db
+    .prepare(
+      before === undefined
+        ? 'SELECT id FROM inbox WHERE dedupe_key LIKE ?'
+        : 'SELECT id FROM inbox WHERE dedupe_key LIKE ? AND created_at < ?'
+    )
+    .all(...(before === undefined ? [MAIL_CARD_KEY] : [MAIL_CARD_KEY, before]))
+    .map((row) => String(row.id))
+  for (const id of ids) {
+    core.db.prepare("DELETE FROM events WHERE entity = 'inbox' AND entity_id = ?").run(id)
+    core.db.prepare('DELETE FROM inbox WHERE id = ?').run(id)
+    // Why: the open Router list refreshes on an inbox event; this one carries no letter.
+    core.emit('inbox.updated', 'inbox', id, { id, removed: true })
+  }
+  return ids.length
 }
