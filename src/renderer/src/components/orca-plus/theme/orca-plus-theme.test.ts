@@ -8,7 +8,7 @@ import { hqPlusRootClass } from '../hq-plus/hq-plus-theme'
 function fakeDeps(state: { dark: boolean; auto: string }) {
   const applied: string[] = []
   const deps: ThemeDeps = {
-    apply: (theme) => {
+    apply: (theme, _graphiteLight) => {
       applied.push(theme)
       state.dark = theme === 'dark'
     },
@@ -67,6 +67,12 @@ describe('theme modes per platform', () => {
   })
 
   it('keeps battery and the rest everywhere', () => {
-    expect(orcaPlusThemeModes('win32')).toEqual(['dark', 'paper', 'auto-battery', 'auto-system'])
+    expect(orcaPlusThemeModes('win32')).toEqual([
+      'dark',
+      'paper',
+      'graphite-light',
+      'auto-battery',
+      'auto-system'
+    ])
   })
 })

@@ -23,6 +23,11 @@ import {
   pluginTerminalFor,
   terminalThemeUpdate
 } from '../../../plugins/state/plugin-theme-apply'
+import {
+  appearanceThemeChoice,
+  appearanceThemeUpdate,
+  type AppearanceThemeChoice
+} from '../../../../../../shared/orca-plus-graphite-light'
 import { findCodeEditorTheme } from '@/lib/editor/appearance/code-editor-theme'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { requestPluginBrowse } from '@/store/plugins/navigation/plugin-preview-request'
@@ -133,12 +138,14 @@ export function AppearanceThemeControl({
           {browseThemesLabel(t)}
         </Button>
       )}
-      <SettingsSegmentedControl
+      <SettingsSegmentedControl<AppearanceThemeChoice>
         ariaLabel={label}
-        value={settings.theme}
-        onChange={(theme) => {
-          updateSettings({ theme })
-          applyTheme(theme)
+        value={appearanceThemeChoice(settings)}
+        onChange={(choice) => {
+          // Custom build (graphite-light): Graphite light is Dark plus a flag; other picks clear it.
+          const update = appearanceThemeUpdate(choice)
+          updateSettings(update)
+          applyTheme(update.theme)
         }}
         options={[
           {
@@ -152,6 +159,10 @@ export function AppearanceThemeControl({
           {
             value: 'light',
             label: t('auto.components.settings.AppearancePane.fd89b5487c', 'Light')
+          },
+          {
+            value: 'graphite-light',
+            label: t('auto.orcaPlus.theme.graphiteLight', 'Graphite light')
           }
         ]}
       />
