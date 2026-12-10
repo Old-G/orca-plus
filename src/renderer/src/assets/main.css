@@ -661,6 +661,79 @@
   --strip-border: color-mix(in srgb, var(--foreground) 6%, transparent);
 }
 
+/* Custom build (graphite-light, owner 10.12): «Графит светлый» — Dark repainted in mid greys. It stays
+   a dark theme (class `dark` + `graphite-light` on <html>, orca-plus-graphite-light.ts), so code
+   highlighting, the terminal, icons and diffs keep their dark versions. `.graphite-light .dark` also
+   covers roots that force `dark` on themselves (HQ+, chat pop-outs), which would reset these tokens.
+   The twelve --graphite-* values are the palette; everything else here is derived from them. */
+.graphite-light.dark,
+.graphite-light .dark {
+  --graphite-window: #333333;
+  --graphite-sidebar: #2a2a2a;
+  --graphite-chat: #363636;
+  --graphite-card: #404040;
+  --graphite-user: #444444;
+  --graphite-selection: #4b4b4b;
+  --graphite-border: #474747;
+  --graphite-text: #eeeeee;
+  --graphite-muted-text: #b0b0b0;
+  --graphite-primary: #e8e8e8;
+  --graphite-primary-text: #1c1c1c;
+  --graphite-code: #2c2c2c;
+  --background: var(--graphite-window);
+  --foreground: var(--graphite-text);
+  --editor-surface: var(--graphite-code);
+  --card: var(--graphite-card);
+  --card-foreground: var(--graphite-text);
+  --popover: var(--graphite-card);
+  --popover-foreground: var(--graphite-text);
+  --floating-surface: color-mix(in srgb, var(--graphite-card) 94%, transparent);
+  --dialog-surface: color-mix(in srgb, var(--graphite-card) 97%, transparent);
+  --floating-border-default: color-mix(in srgb, var(--graphite-text) 16%, transparent);
+  --menu-border-default: var(--graphite-border);
+  --menu-separator-default: var(--graphite-border);
+  --primary: var(--graphite-primary);
+  --primary-foreground: var(--graphite-primary-text);
+  --secondary: color-mix(in srgb, var(--graphite-card) 50%, var(--graphite-selection));
+  --secondary-foreground: var(--graphite-text);
+  --muted: color-mix(in srgb, var(--graphite-card) 50%, var(--graphite-selection));
+  --muted-foreground: var(--graphite-muted-text);
+  --accent: var(--graphite-selection);
+  --accent-foreground: var(--graphite-text);
+  --border: var(--graphite-border);
+  --input: color-mix(in srgb, var(--graphite-text) 12%, var(--graphite-border));
+  --ring: color-mix(in srgb, var(--graphite-text) 45%, var(--graphite-window));
+  --brand-mark-foreground: var(--graphite-window);
+  --worktree-sidebar: var(--graphite-sidebar);
+  --worktree-sidebar-foreground: var(--graphite-text);
+  --worktree-sidebar-accent: var(--graphite-selection);
+  --worktree-sidebar-accent-foreground: var(--graphite-text);
+  --worktree-sidebar-border: var(--graphite-border);
+  --worktree-sidebar-section-divider: var(--graphite-border);
+  --worktree-sidebar-ring: var(--ring);
+  --sidebar: var(--graphite-sidebar);
+  --sidebar-foreground: var(--graphite-text);
+  --sidebar-accent: var(--graphite-selection);
+  --sidebar-accent-foreground: var(--graphite-text);
+  --sidebar-border: var(--graphite-border);
+  --sidebar-ring: var(--ring);
+  --tab-strip-divider: var(--graphite-border);
+  --strip-border: var(--graphite-border);
+  --app-canvas: var(--tab-bar, var(--graphite-window));
+  --toolbar-field: var(--muted);
+  /* Chat: the canvas is --background mixed toward --foreground, so the mix that lands on
+     --graphite-chat is (0x36 - 0x33) / (0xee - 0x33) ≈ 1.6%. Surfaces with their own hook take the
+     palette directly. Faint text at full strength: the stock 83% falls under 4.5:1 here. */
+  --chat-canvas-mix: 1.6%;
+  --chat-faint-mix: 100%;
+  --chat-user-message: var(--graphite-user);
+  --chat-code-block: var(--graphite-code);
+  --chat-inline-code-mix: 0%;
+  --chat-inline-code-base: var(--graphite-code);
+  --chat-composer-mix: 0%;
+  --chat-composer-base: var(--graphite-card);
+}
+
 /* Status and diff colors follow the chat scheme without copying the app palette. */
 :root,
 .native-chat-appearance[data-native-chat-scheme='light'] {

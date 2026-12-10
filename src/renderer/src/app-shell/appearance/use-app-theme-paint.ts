@@ -16,6 +16,10 @@ import {
 } from './document-theme'
 import { browserColorProbe } from './plugin-theme-tokens'
 import {
+  applyGraphiteLightClass,
+  isGraphiteLight
+} from '../../../../shared/orca-plus-graphite-light'
+import {
   resolvePaintedTheme,
   synthesizeTerminalAppTheme,
   type TerminalAppTheme
@@ -83,6 +87,12 @@ export function useAppThemePaint(): AppThemePaintState {
   const pluginThemesLoaded = usePluginThemeStore((s) => s.loaded)
   const ready = matchTerminal || pluginThemesLoaded
   const appPainted = useRef<Readonly<Record<string, string>>>({})
+  // Custom build (graphite-light): the class only recolours `.dark`, so it can follow the flag alone.
+  const graphiteLight = useAppStore((s) => isGraphiteLight(s.settings))
+
+  useEffect(() => {
+    applyGraphiteLightClass(document.documentElement, graphiteLight)
+  }, [graphiteLight])
 
   useEffect(() => {
     if (theme) {
@@ -118,6 +128,7 @@ export function useAppThemePaint(): AppThemePaintState {
 export function applyStartupAppTheme(settings: GlobalSettings | null): void {
   const painted = resolvePaintedTheme(settings)
   applyDocumentTheme(painted, { disableTransitions: false })
+  applyGraphiteLightClass(document.documentElement, isGraphiteLight(settings))
   const cached = readCachedPluginAppTheme()
   const requestedDark = resolveDocumentTheme(settings?.theme ?? 'system')
   const selected = requestedDark ? settings?.pluginAppThemeDark : settings?.pluginAppThemeLight
