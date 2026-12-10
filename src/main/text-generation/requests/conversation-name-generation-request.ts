@@ -12,6 +12,22 @@ import type {
   SpawnSourceControlAgent
 } from '../source-control-text-generation-types'
 
+// Custom build (aux-transcripts): naming a chat is one throwaway `claude -p`; its transcript (one
+// per chat ever named) is read by nobody, so Claude is told not to write it.
+const NO_SESSION_PERSISTENCE = '--no-session-persistence'
+
+export function conversationNameAgentArgs(
+  params: Pick<ResolvedSourceControlAiGenerationParams, 'agentId' | 'agentArgs'>
+): string | undefined {
+  if (params.agentId !== 'claude') {
+    return params.agentArgs
+  }
+  const args = params.agentArgs?.trim() ?? ''
+  return args.split(/\s+/).includes(NO_SESSION_PERSISTENCE)
+    ? args
+    : `${args} ${NO_SESSION_PERSISTENCE}`.trim()
+}
+
 export async function generateConversationName(input: {
   context: ConversationNameContext
   params: ResolvedSourceControlAiGenerationParams
@@ -24,6 +40,7 @@ export async function generateConversationName(input: {
 
   const result = await runGenerationRequest({
     ...input,
+    params: { ...params, agentArgs: conversationNameAgentArgs(params) },
     prompt,
     operation: 'conversation-name'
   })
