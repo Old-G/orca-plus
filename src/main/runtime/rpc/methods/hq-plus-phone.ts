@@ -9,6 +9,7 @@ export const HQ_PLUS_PHONE_METHODS = [
     name: 'hqProjects.askHqOnDesktop',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqAskOnDesktopParams,
     handler: async (params) => runHqAskOnDesktop(params.text)
   })
