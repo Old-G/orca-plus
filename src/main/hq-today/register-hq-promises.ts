@@ -5,7 +5,7 @@ import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
-import { startHqLedgerPromises } from './hq-ledger-promises'
+import { HQ_LEDGER_PROMISES_TEXT, startHqLedgerPromises } from './hq-ledger-promises'
 import { hqPromisePerson, startHqScoutPromises } from './hq-scout-promises'
 import { generateHqText } from './hq-task-questions'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
@@ -29,7 +29,8 @@ export function startHqPromises(store: Store, runtime: OrcaRuntimeService): void
   const promises = () => runtime.pulseAttribution().promises
   startHqLedgerPromises(
     {
-      enabled: () => ledgerOn() && hqLedgerReads(store.getSettings()) && !!store.getSettings().hqPath,
+      enabled: () =>
+        ledgerOn() && hqLedgerReads(store.getSettings()) && !!store.getSettings().hqPath,
       ownLines: (afterRow, since, limit) => promises().ownLines(afterRow, since, limit),
       lookedUpTo: () => promises().lookedUpTo(),
       looked: (upTo) => promises().looked(upTo),
@@ -42,7 +43,7 @@ export function startHqPromises(store: Store, runtime: OrcaRuntimeService): void
         return hqPath
           ? generateHqText(
               prompt,
-              { emptyResultName: 'ledger promises', operation: 'hq-ledger-promises', model: MODEL },
+              { ...HQ_LEDGER_PROMISES_TEXT, model: MODEL },
               {
                 settings: store.getSettings(),
                 cwd: hqPath,
