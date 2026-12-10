@@ -130,7 +130,7 @@ export function renderWorkBlock(card: PulseWorkCard): string {
   const lines = [
     WORK_BLOCK[0],
     `- **State:** ${card.state} — ${oneLine(card.stateWhy)}`,
-    `- **Goal (${goal.source}):** ${oneLine(goal.text)}${goal.link ? ` ([link](${goal.link}))` : ''}`,
+    `- **Goal (${goal.source}):** ${oneLine(goal.text)}${goal.link ? ` ([link](${oneLine(goal.link)}))` : ''}`,
     `- **Plan:** ${oneLine(card.planPath)}`,
     ...list(
       'Rows',
@@ -148,7 +148,7 @@ export function renderWorkBlock(card: PulseWorkCard): string {
       'Said',
       card.saidTo,
       (s) =>
-        `${localDay(s.at)} → ${oneLine(s.to)}: ${oneLine(s.text)}${s.link ? ` ([link](${s.link}))` : ''}`
+        `${localDay(s.at)} → ${oneLine(s.to)}: ${oneLine(s.text)}${s.link ? ` ([link](${oneLine(s.link)}))` : ''}`
     ),
     ...list('Owner did', card.ownerDid, (d) => `${oneLine(d.what)}${when(d.at)}`),
     WORK_BLOCK[1]
@@ -178,7 +178,9 @@ export function replaceWorkBlock(page: string, block: string): string | null {
   if (start === -1 || end === -1) {
     return null
   }
-  return page.slice(0, start) + block + page.slice(end + WORK_BLOCK[1].length)
+  // Why: a page checked out with CRLF keeps its line endings.
+  const fitted = page.includes('\r\n') ? block.replace(/\r?\n/g, '\r\n') : block
+  return page.slice(0, start) + fitted + page.slice(end + WORK_BLOCK[1].length)
 }
 
 /** The whole page of one work: a fresh page, or the existing one with only our block swapped. */
