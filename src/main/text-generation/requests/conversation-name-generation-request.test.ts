@@ -1,10 +1,10 @@
 // Custom build (aux-transcripts)
 import { describe, expect, it } from 'vitest'
 import type { CommitMessageGenerationTarget } from '../source-control-text-generation-types'
+import { refusedNoSessionPersistence } from '../failures/no-session-persistence'
 import {
   conversationNameAgentArgs,
-  generateConversationName,
-  refusedNoSessionPersistence
+  generateConversationName
 } from './conversation-name-generation-request'
 
 describe('conversationNameAgentArgs', () => {
