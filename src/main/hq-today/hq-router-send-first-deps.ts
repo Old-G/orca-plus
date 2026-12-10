@@ -2,6 +2,7 @@
 // chat's native session, «не моё» is read from the chats' finished turns, outcomes go to router_log.
 // Router not-mine loop (02.12): sends and refusals go to router_sends; a chat is sent a message only while
 // it is open, not handed off, and not a Lead whose plan names another Lead now.
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import { readHqFinishedChat } from '../../shared/hq-chat-history'
 import { hqRouterMessageRef, hqRouterSendFirstPrompt } from '../../shared/hq-router-send-first'
 import { hqIntakePrompt } from '../../shared/hq-slack-intake'
@@ -20,7 +21,7 @@ export async function hqRouterChatTakesSends(
   chat: string
 ): Promise<boolean> {
   const session = runtime.pulseGetSession(chat)
-  if (!session || session.closedAt !== null || session.state === 'closed') {
+  if (!session || hqSessionClosed(session)) {
     return false
   }
   // Why: a chat that handed off sends its messages on; its successor is the one to offer.
