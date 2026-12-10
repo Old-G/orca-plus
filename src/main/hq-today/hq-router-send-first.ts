@@ -239,7 +239,9 @@ export async function followNotMine(
   deps: HqRouterSendFirstDeps
 ): Promise<Map<string, HqIntake>> {
   const changed = new Map<string, HqIntake>()
-  const watched = [...cards.entries()].filter(([, card]) => card.sent && card.route)
+  // Why (Codex 10.12, P1): a card a chat took by itself (aiVia) went nowhere through the router — its
+  // chat's «не моё» passes nothing on.
+  const watched = [...cards.entries()].filter(([, card]) => card.sent && card.route && !card.aiVia)
   if (watched.length === 0) {
     return changed
   }
