@@ -5,6 +5,7 @@ import type { Store } from '../../persistence/loading-store/store'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import { bindChatRoleLookupToRuntime } from '../../orca-plus/chat-roles/chat-role-env'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
+import { registerHqPulseMirror } from '../../hq-pulse-mirror/register-hq-pulse-mirror'
 import { installClaudeBackgroundGate } from '../../claude-limit-guard/claude-background-gate-host'
 
 export function installOrcadOrcaPlusHost(
@@ -15,6 +16,8 @@ export function installOrcadOrcaPlusHost(
   registerCleanup: (cleanup: () => void) => void
 ): void {
   bindChatRoleLookupToRuntime(runtime)
+  // HX T2f: work cards and HQ/works follow pulse writes and HQ/runs here too, no window needed.
+  registerHqPulseMirror(store)
   if (!rateLimits) {
     return
   }
