@@ -3,6 +3,7 @@
 // while its chat (followed through handoffs) is open. A launch is three calls — claim, then bind the
 // started chat, or release on failure — and a claimed row stays «starting» until then, so two launches
 // a second apart cannot both pass. Same notion of «open» as `orca chat send` (A2): the open chat tabs.
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import { randomUUID } from 'node:crypto'
 import type { HqSession } from '../../shared/hq-journal'
 import type { HqTaskClaimResult, HqTaskHolder, HqTaskKey } from '../../shared/hq-task-lock'
@@ -58,7 +59,7 @@ export function createHqTaskLock(deps: HqTaskLockDeps): HqTaskLock {
       return open.has(sessionId)
     }
     const session = deps.getSession(sessionId)
-    return session ? session.closedAt === null : now() - heldAt < HQ_TASK_UNSEEN_HOLDER_MS
+    return session ? !hqSessionClosed(session) : now() - heldAt < HQ_TASK_UNSEEN_HOLDER_MS
   }
 
   const pendingOf = (key: HqTaskKey): Starting | null => {
