@@ -8,6 +8,7 @@ export const HQ_SECRET_PUT_METHOD = defineMethod({
   name: 'hq.secretPut',
 
   permission: 'workspace',
+  share: 'not-shared',
   params: HqSecretPutParams,
   handler: async ({ name, project, ...caller }) => {
     const service = getSecretPutService()
