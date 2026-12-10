@@ -28,6 +28,8 @@ export const PulseUpsertPersonParams = z.object({
 
 export const PulseListPeopleParams = z.object({ query: OptionalString }).optional()
 
+export const PulseGetWorkParams = z.object({ key: requiredString('Work key is required') })
+
 export const PulseAddWaitingParams = z.object({
   direction: z.enum(['on-me', 'on-them']),
   title: requiredString('Waiting title is required'),
