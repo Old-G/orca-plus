@@ -15,7 +15,7 @@ import type { HqAiMarkVia, HqSlackMessage } from './hq-ai-marks'
 import { hqAnswerThreadOf } from './hq-intake-answers'
 import { hqIntakeFallbackSummary, type HqIntakeDraft } from './hq-slack-intake-suggest'
 
-export type HqAiCardVia = Extract<HqAiMarkVia, 'answer' | 'reply'>
+export type HqAiCardVia = Extract<HqAiMarkVia, 'answer' | 'reply'> | 'agent'
 
 export type HqAiCardDeps = {
   /** Open cards of the intake kind. */
@@ -40,6 +40,8 @@ export type HqAiCardInput = {
   draft?: HqIntakeDraft
   /** The Slack thread the messages are in (a passed answer's); null at the top level. */
   threadTs?: string | null
+  /** Owner 10.12: the chat that passed it on (`orca chat send --source`). */
+  from?: string | null
 }
 
 export type HqAiCardOutcome = 'added' | 'updated' | 'kept' | 'unread'
@@ -99,7 +101,7 @@ export async function hqAiTakenCard(
     if (card.sent || card.taken || !cardMessages(card).every((ts) => tsSet.has(ts))) {
       return 'kept'
     }
-    deps.rewrite(item.id, hqIntakeBellItem({ ...card, sent, aiVia: input.via }))
+    deps.rewrite(item.id, hqIntakeBellItem({ ...card, sent, aiVia: input.via, ...fromOf(input) }))
     return 'updated'
   }
   const draft =
@@ -116,10 +118,15 @@ export async function hqAiTakenCard(
     project: null,
     summary: hqIntakeFallbackSummary(draft.text),
     sent,
-    aiVia: input.via
+    aiVia: input.via,
+    ...fromOf(input)
   }
   deps.add(hqIntakeBellItem(card))
   return 'added'
+}
+
+function fromOf(input: HqAiCardInput): Pick<HqIntake, 'forwardedBy'> {
+  return input.from ? { forwardedBy: input.from } : {}
 }
 
 function venueOf(channel: string): HqIntake['venue'] {
