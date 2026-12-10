@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  ensureHqPersonAliases,
   refreshHqPersonAliases,
   resetHqPersonAliasesForTest,
   setHqAliasesSource
@@ -68,7 +69,7 @@ describe('pulse people and HQ aliases', () => {
     expect(commands.pulseUpsertPerson({ name: 'Zed Park' }).id).toBe(zed.id)
   })
 
-  it('finds the alias on a cold cache, with no refresh awaited', async () => {
+  it('finds the alias on a cold cache once the first read is awaited', async () => {
     const zed = commands.pulseUpsertPerson({ name: 'Zed Park' })
     await mkdir(join(dir, 'people'), { recursive: true })
     await writeFile(
@@ -76,7 +77,8 @@ describe('pulse people and HQ aliases', () => {
       `---\npulse_person_id: ${zed.id}\naliases:\n  - Zed Parker\n---\n# Zed\n`
     )
     setHqAliasesSource(() => dir)
-    // no await refreshHqPersonAliases(): the cache is cold
+    // the cache is cold: a request awaits the first read, as the RPC methods do
+    await ensureHqPersonAliases()
     expect(commands.pulseUpsertPerson({ name: 'Zed Parker' }).id).toBe(zed.id)
     expect(commands.pulseListPeople()).toHaveLength(1)
   })
@@ -89,8 +91,10 @@ describe('pulse people and HQ aliases', () => {
     try {
       let current = dir
       setHqAliasesSource(() => current)
+      await ensureHqPersonAliases()
       expect(commands.pulseListPeople()[0].aliases).toEqual(['Zed Parker'])
       current = other
+      await ensureHqPersonAliases()
       expect(commands.pulseListPeople()[0].aliases).toBeUndefined()
       expect(commands.pulseUpsertPerson({ name: 'Zed Parker' }).id).not.toBe(zed.id)
     } finally {

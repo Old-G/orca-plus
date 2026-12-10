@@ -1,13 +1,8 @@
 // Custom build (hq-aliases): other names of a person live on their HQ page (`aliases:`), not in the
 // pulse database (a new column would need a migration an older build cannot open). They are mixed
 // into people on read, from a copy of the pages that is at most a minute old.
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { HQ_PEOPLE_DIR } from '../../shared/hq-people'
 import type { PulsePerson } from '../../shared/pulse-types'
-import { PERSON_ID_KEY, readFrontValue } from '../hq-pulse-mirror/hq-pulse-pages'
 import { readHqPeopleFiles } from './hq-people'
-import { readHqPersonDossier } from './hq-person-dossier'
 
 const FRESH_MS = 60_000
 
@@ -74,58 +69,31 @@ export function refreshHqPersonAliases(): Promise<void> {
   return run
 }
 
-/** Cold-cache read, in one go: the same pages, aliases only. Never throws. */
-function readAliasesSync(hqPath: string): Map<string, string[]> {
-  const next = new Map<string, string[]>()
-  const dir = join(hqPath, HQ_PEOPLE_DIR)
-  let names: string[] = []
-  try {
-    names = readdirSync(dir)
-  } catch {
-    return next
-  }
-  for (const name of names.filter((entry) => entry.endsWith('.md'))) {
-    try {
-      const markdown = readFileSync(join(dir, name), 'utf8')
-      const personId = readFrontValue(markdown, PERSON_ID_KEY)
-      const aliases = readHqPersonDossier(markdown)
-        .aliases.map((alias) => alias.trim())
-        .filter(Boolean)
-      if (personId && aliases.length > 0) {
-        next.set(personId, aliases)
-      }
-    } catch {
-      // one unreadable page does not hide the others
-    }
-  }
-  return next
-}
-
-function warmUpSync(): void {
-  try {
-    const hqPath = hqPathOf()
-    byPerson = hqPath ? readAliasesSync(hqPath) : new Map()
-    loadedFor = hqPath
-    loadedAt = Date.now()
-    // Why: no folder is a settled answer too; the next setHqAliasesSource makes it cold again.
-    warm = true
-  } catch (error) {
-    console.warn('[hq-aliases] cold read failed:', error instanceof Error ? error.message : error)
-  }
-}
-
-/** The people with `aliases` filled from the cache; a cold cache is read now, a stale one for the next call. */
-export function withHqAliases(people: PulsePerson[]): PulsePerson[] {
+/** Drops what was read from another folder than the one set now (the setting can change later). */
+function dropIfFolderChanged(): void {
   if (warm && hqPathOf() !== loadedFor) {
-    // The HQ folder changed under us: nothing read from the old one is kept.
     byPerson = new Map()
     warm = false
+    loadedAt = 0
     generation += 1
     loading = null
   }
+}
+
+/**
+ * Waits for the first read of the pages (or the first after the folder changed). Pulse requests that
+ * match people by name await it, so a person added right after start still meets their alias.
+ */
+export async function ensureHqPersonAliases(): Promise<void> {
+  dropIfFolderChanged()
   if (!warm) {
-    warmUpSync()
+    await refreshHqPersonAliases()
   }
+}
+
+/** The people with `aliases` filled from the cache; a cold or stale cache is read for the next call (requests await `ensureHqPersonAliases` first). */
+export function withHqAliases(people: PulsePerson[]): PulsePerson[] {
+  dropIfFolderChanged()
   if (Date.now() - loadedAt > FRESH_MS) {
     void refreshHqPersonAliases()
   }
