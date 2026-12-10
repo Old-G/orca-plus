@@ -51,7 +51,8 @@ export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]
 
 // Why: Google mail is forgotten on disconnect / after 30 days (pulse-ledger-forget); a card is a copy that
 // purge would never reach, so no letter text, subject or link goes into it.
-const MAIL_KEY = 'gmail:%'
+// Why 'gmail%': a forgotten thread is renamed to `gmail-removed:<id>` and must stay out too.
+const MAIL_KEY = 'gmail%'
 const MAIL_REF = 'slack:gmail:%'
 const MAIL_TITLE = 'Mail thread'
 
@@ -75,8 +76,9 @@ function goalOf(
   const byAuthor = authors.length > 0 ? ` AND author IN (${placeholders(authors.length)})` : ''
   const found = core.db
     .prepare(
-      "SELECT link FROM conversation_messages WHERE direction = 'out' AND instr(text, ?) > 0" +
-        `${byAuthor} ORDER BY at LIMIT 1`
+      'SELECT m.link FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id ' +
+        `WHERE m.direction = 'out' AND c.key NOT LIKE '${MAIL_KEY}' AND instr(m.text, ?) > 0` +
+        `${byAuthor.replace('author', 'm.author')} ORDER BY m.at LIMIT 1`
     )
     .get(quote, ...authors)
   return found
