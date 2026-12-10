@@ -3,8 +3,6 @@
 // It decides nothing and wakes no one: it reads the old tables and writes only `works` (no pulse event).
 // The work ↔ chat link is inferred from the plan (Lead line, Chat cells) and agent_session_id; owner
 // 10.12 (Lead decision 1): no new columns in old tables, open waitings no work claims are listed apart.
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   parseHqWorkPlan,
   type HqWorkPlan,
@@ -15,6 +13,7 @@ import { hqPlanRowDone } from '../../../shared/hq-plan-rows'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalText, text } from './pulse-row-fields'
 import { workChats } from './pulse-work-chats'
+import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 // Why a floor: «1 а» or «да» is in half the owner's messages — a match would prove nothing.
@@ -33,26 +32,10 @@ export type PulseWorksOptions = {
 export type PulseWorksSyncResult = {
   written: number
   unchanged: number
+  /** Keys of the plans that built a card in this pass. */
+  keys: string[]
   /** Open on-them waitings no work's chats claim — «без работы». */
   withoutWork: { waitingId: string; title: string; agentSessionId: string | null }[]
-}
-
-/** The Lead plans in `runsDir` (top level only; folders hold the rows' files). */
-export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]> {
-  const names = (await readdir(runsDir)).filter((name) => name.endsWith('.md'))
-  // Why: one plan that cannot be read (removed mid-scan, no access) must not stop the other cards.
-  const files = await Promise.all(
-    names.map(async (name): Promise<HqWorkPlanFile | null> => {
-      const path = join(runsDir, name)
-      try {
-        const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
-        return { key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
-      } catch {
-        return null
-      }
-    })
-  )
-  return files.filter((file): file is HqWorkPlanFile => file !== null)
 }
 
 // Why: Google mail is forgotten on disconnect / after 30 days (pulse-ledger-forget); a card is a copy that
@@ -268,18 +251,20 @@ export function syncWorks(
   let written = 0
   core.transaction(() => {
     const now = core.clock.now()
-    const current = core.db.prepare('SELECT card FROM works WHERE key = ?')
+    const current = core.db.prepare('SELECT card, gone_at FROM works WHERE key = ?')
+    // Why gone_at = NULL: a plan that comes back (renamed back, restored) is live again.
     const upsert = core.db.prepare(
       'INSERT INTO works (key, title, plan_path, goal_text, goal_source, state, state_why, card, ' +
-        'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET ' +
+        'created_at, updated_at, gone_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL) ' +
+        'ON CONFLICT(key) DO UPDATE SET ' +
         'title = excluded.title, plan_path = excluded.plan_path, goal_text = excluded.goal_text, ' +
         'goal_source = excluded.goal_source, state = excluded.state, state_why = excluded.state_why, ' +
-        'card = excluded.card, updated_at = excluded.updated_at'
+        'card = excluded.card, updated_at = excluded.updated_at, gone_at = NULL'
     )
     for (const card of cards) {
       const json = JSON.stringify(card)
       const stored = current.get(card.key)
-      if (stored && stored.card === json) {
+      if (stored && stored.card === json && stored.gone_at === null) {
         continue
       }
       upsert.run(
@@ -297,7 +282,12 @@ export function syncWorks(
       written++
     }
   })
-  return { written, unchanged: cards.length - written, withoutWork: withoutWork(core, claimed) }
+  return {
+    written,
+    unchanged: cards.length - written,
+    keys: cards.map((card) => card.key),
+    withoutWork: withoutWork(core, claimed)
+  }
 }
 
 function parseCard(row: Record<string, unknown>): PulseWorkCard {
@@ -310,13 +300,32 @@ export function pulseWorks(core: () => PulseCore) {
   return {
     sync: (files: readonly HqWorkPlanFile[], options?: PulseWorksOptions) =>
       syncWorks(core(), files, options),
-    syncFromRuns: async (runsDir: string, options?: PulseWorksOptions) =>
-      syncWorks(core(), await readHqWorkPlans(runsDir), options),
+    syncFromRuns: async (
+      runsDir: string,
+      options?: PulseWorksOptions
+    ): Promise<PulseWorksSyncResult & { gone: number }> => {
+      const files = await readHqWorkPlans(runsDir)
+      const result = syncWorks(core(), files, options)
+      return { ...result, gone: await retireGoneWorks(core(), runsDir, files, result.keys) }
+    },
+    /** A live work; a gone one (plan removed or renamed) reads as none. */
     get: (key: string): PulseWorkCard | null => {
-      const row = core().db.prepare('SELECT card FROM works WHERE key = ?').get(key)
+      const row = core()
+        .db.prepare('SELECT card FROM works WHERE key = ? AND gone_at IS NULL')
+        .get(key)
       return row ? parseCard(row) : null
     },
+    /** The live works, newest first. */
     list: (): PulseWorkCard[] =>
-      core().db.prepare('SELECT card FROM works ORDER BY updated_at DESC, key').all().map(parseCard)
+      core()
+        .db.prepare('SELECT card FROM works WHERE gone_at IS NULL ORDER BY updated_at DESC, key')
+        .all()
+        .map(parseCard),
+    /** The works whose plan is gone, with when that was seen — for their pages only. */
+    listGone: (): { card: PulseWorkCard; goneAt: number }[] =>
+      core()
+        .db.prepare('SELECT card, gone_at FROM works WHERE gone_at IS NOT NULL ORDER BY key')
+        .all()
+        .map((row) => ({ card: parseCard(row), goneAt: integer(row, 'gone_at') }))
   }
 }

@@ -123,9 +123,6 @@ vi.mock('../../hq-project-pages/register-hq-project-pages', () => ({
   registerHqProjectPagesHandlers: vi.fn()
 }))
 vi.mock('../../hq-today/hq-morning-briefing', () => ({ startHqMorningBriefing: vi.fn() }))
-vi.mock('../../hq-pulse-mirror/register-hq-pulse-mirror', () => ({
-  registerHqPulseMirror: vi.fn()
-}))
 vi.mock('../../orca-plus/pulse-bell/register-pulse-bell', () => ({ registerPulseBell: vi.fn() }))
 vi.mock('../../orca-plus/theme-auto/theme-auto', () => ({ registerThemeAuto: vi.fn() }))
 vi.mock('../../hq-journal/register-hq-journal', () => ({ registerHqJournal: vi.fn() }))
