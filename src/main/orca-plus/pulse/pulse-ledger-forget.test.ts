@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { HqLedgerSignal } from '../../../shared/hq-ledger'
 import { PulseCore } from './pulse-core'
 import { addInboxItem } from './pulse-inbox'
+import { addWaiting } from './pulse-waitings'
 import { ingestLedgerSignal } from './pulse-ledger'
 import { LEDGER_DRAFT_EVENT } from './pulse-ledger-draft'
 import {
@@ -213,10 +214,18 @@ describe('forgetLedgerMail', () => {
       }).record.id
     const mail = card('hq-intake:gmail:letter:m1', 'Secret letter text')
     const clickup = card('hq-intake:clickup:task:DEV-1:c1', 'ClickUp words')
+    // «Later → Notes» on the letter's card copies the letter into a waiting.
+    addWaiting(core, {
+      direction: 'on-me',
+      title: 'Secret letter text',
+      source: 'intake',
+      sourceRef: 'slack:gmail:letter:m1'
+    })
     const text = () =>
       JSON.stringify([
         core.db.prepare('SELECT * FROM inbox').all(),
-        core.db.prepare("SELECT * FROM events WHERE entity = 'inbox'").all()
+        core.db.prepare('SELECT * FROM waitings').all(),
+        core.db.prepare("SELECT * FROM events WHERE entity IN ('inbox', 'waiting')").all()
       ])
 
     // Younger than 30 days: kept by the sweep.

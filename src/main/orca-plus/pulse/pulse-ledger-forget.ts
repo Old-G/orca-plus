@@ -37,6 +37,9 @@ const answeredByEvents = (letters: string) =>
  *  letter's text, subject and sender. */
 const MAIL_CARD_KEY = 'hq-intake:gmail:%'
 
+/** «Later → Notes» on a letter's card keeps a waiting with `source_ref` `slack:gmail:<message id>`. */
+const MAIL_NOTE_REF = 'slack:gmail:%'
+
 export type HqMailForgetResult = { conversations: number; messages: number; cards?: number }
 
 /**
@@ -137,22 +140,43 @@ function forgetOldLetters(core: PulseCore, before: number): number {
   )
 }
 
-/** Owner 10.12 (router cards): a letter's Router card goes whole, open or closed, with its event
- *  snapshots — all of them on a disconnect, those older than `before` on the 30-day sweep. */
+/** Owner 10.12 (router cards): a letter's Router card goes whole, open or closed, and so does the Notes
+ *  line «Later» made of it (it copies the letter) — each with its event snapshots; all of them on a
+ *  disconnect, those older than `before` on the 30-day sweep. */
 function forgetMailCards(core: PulseCore, before?: number): number {
+  const cards = forgetRows(core, 'inbox', 'dedupe_key', MAIL_CARD_KEY, before)
+  forgetRows(core, 'waiting', 'source_ref', MAIL_NOTE_REF, before)
+  return cards
+}
+
+function forgetRows(
+  core: PulseCore,
+  entity: 'inbox' | 'waiting',
+  column: 'dedupe_key' | 'source_ref',
+  pattern: string,
+  before?: number
+): number {
+  const table = entity === 'inbox' ? 'inbox' : 'waitings'
   const ids = core.db
     .prepare(
-      before === undefined
-        ? 'SELECT id FROM inbox WHERE dedupe_key LIKE ?'
-        : 'SELECT id FROM inbox WHERE dedupe_key LIKE ? AND created_at < ?'
+      `SELECT id FROM ${table} WHERE ${column} LIKE ?${before === undefined ? '' : ' AND created_at < ?'}`
     )
-    .all(...(before === undefined ? [MAIL_CARD_KEY] : [MAIL_CARD_KEY, before]))
+    .all(...(before === undefined ? [pattern] : [pattern, before]))
     .map((row) => String(row.id))
+  if (ids.length === 0) {
+    return 0
+  }
+  const marks = ids.map(() => '?').join(', ')
+  // Why the kind range: events are indexed by kind first, so this is no scan of the whole log.
+  core.db
+    .prepare(
+      `DELETE FROM events WHERE kind >= ? AND kind < ? AND entity = ? AND entity_id IN (${marks})`
+    )
+    .run(`${entity}.`, `${entity}/`, entity, ...ids)
+  core.db.prepare(`DELETE FROM ${table} WHERE id IN (${marks})`).run(...ids)
   for (const id of ids) {
-    core.db.prepare("DELETE FROM events WHERE entity = 'inbox' AND entity_id = ?").run(id)
-    core.db.prepare('DELETE FROM inbox WHERE id = ?').run(id)
-    // Why: the open Router list refreshes on an inbox event; this one carries no letter.
-    core.emit('inbox.updated', 'inbox', id, { id, removed: true })
+    // Why: the open lists refresh on an event; this one carries no letter.
+    core.emit(`${entity}.updated`, entity, id, { id, removed: true })
   }
   return ids.length
 }
