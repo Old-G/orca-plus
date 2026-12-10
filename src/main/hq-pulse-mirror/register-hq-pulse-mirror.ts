@@ -1,12 +1,12 @@
 // Custom build (hq-pulse-mirror): follows pulse writes into HQ's decisions/ and people/.
-import { existsSync, watch, type FSWatcher } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { app } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import { runProcess } from '@orca/process-host'
 import { onPulseChanged } from '../orca-plus/pulse/pulse-change-events'
 import { PulseDb, pulseDbPath } from '../orca-plus/pulse/pulse-db'
 import { createHqPulseMirror } from './hq-pulse-mirror'
+import { createRunsWatcher } from './runs-watcher'
 
 const GIT_TIMEOUT_MS = 60_000
 
@@ -30,26 +30,10 @@ export function registerHqPulseMirror(store: Store): void {
   })
   onPulseChanged(() => mirror.schedule())
   // Why: a plan edited in HQ/runs is no pulse write; without a watch its card would stay stale.
-  let watched: string | null = null
-  let watcher: FSWatcher | null = null
-  const watchRuns = (): void => {
-    const hq = store.getSettings().hqPath?.trim()
-    const runs = hq ? join(hq, 'runs') : null
-    if (runs === watched) {
-      return
-    }
-    watcher?.close()
-    watcher = null
-    watched = runs
-    if (runs && existsSync(runs)) {
-      try {
-        watcher = watch(runs, () => mirror.schedule())
-        watcher.on('error', () => watcher?.close())
-      } catch {
-        watcher = null
-      }
-    }
-  }
+  const watchRuns = createRunsWatcher({
+    hqPath: () => store.getSettings().hqPath,
+    onChange: () => mirror.schedule()
+  })
   watchRuns()
   // Why: the HQ folder can be set after launch; every pulse write re-checks the watch.
   onPulseChanged(watchRuns)
