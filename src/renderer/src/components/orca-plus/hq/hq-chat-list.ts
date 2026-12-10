@@ -11,6 +11,7 @@ import {
   type DashboardWorkspace
 } from '../../../../../shared/agent-status/presentation/dashboard-snapshot'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
+import { hqChatLeadRoleFromName, type HqChatRole } from '../../../../../shared/hq-chat-role'
 
 export type HqChatGroup = 'needs' | 'working' | 'done' | 'quiet'
 
@@ -46,6 +47,22 @@ export function hqChatKey(worktreeId: string, tabId: string): string {
 /** Custom build (hq-stable-chat-order): newest place first; what a chat does never moves it (owner 25.11). */
 export function compareHqChatPlacement(a: HqChatItem, b: HqChatItem): number {
   return b.placedAt - a.placedAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
+}
+
+/** Custom build (hq-lead-always-shown, owner 10.12): the lead role a chat's own name announces
+ *  («LEAD · …», «SUB-LEAD · …»), for a lead launched without a recorded role. */
+export function hqChatLeadRoleByName(item: HqChatItem): HqChatRole | null {
+  const names =
+    item.kind === 'chat'
+      ? [item.tab.customLabel, item.tab.label, item.card?.conversationName]
+      : [item.card.conversationName]
+  for (const name of names) {
+    const role = hqChatLeadRoleFromName(name)
+    if (role) {
+      return role
+    }
+  }
+  return null
 }
 
 /** The tab a chat lives in; a terminal's agents may share it with their split panes. */

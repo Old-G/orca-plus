@@ -3,7 +3,11 @@
 // list the classic HQ shows, so a chat started a second ago is there), and three plain numbers.
 import { Fragment, useRef } from 'react'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
-import { hqChatRoleLabel, type HqChatRole } from '../../../../../shared/hq-chat-role'
+import {
+  hqChatRoleLabel,
+  hqChatRoleLeads,
+  type HqChatRole
+} from '../../../../../shared/hq-chat-role'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
 import { HqPlusChatsBySwitch, useHqPlusChatsBy } from './HqPlusChatsBy'
 import type { HqPlusScreenStats } from '../../../../../shared/hq-plus-screen'
@@ -128,7 +132,8 @@ export function HqPlusSide({
   const treeRows = byWork
     ? hqPlusChatTree(
         [...chats.marked, ...chats.projects.flatMap((project) => project.items)],
-        chatLinks
+        chatLinks,
+        (item) => hqChatRoleLeads(roleOf(item))
       )
     : []
   // Custom build (hq-plus-chat-tree, owner 05.11): below the trees, every other chat by project.
@@ -203,8 +208,13 @@ export function HqPlusSide({
             const role = roleOf(entry.item)
             const lead = top && (entry.children > 0 || role === 'lead' || role === 'sublead')
             const before = treeRows[index - 1]
-            const loneStart =
-              top && !lead && !(before?.depth === 0 && !before.earlier && before.children === 0)
+            // Why the lead check: a lone lead heads its own tree, not the group of chats whose lead is closed.
+            const beforeLone =
+              before?.depth === 0 &&
+              !before.earlier &&
+              before.children === 0 &&
+              !hqChatRoleLeads(roleOf(before.item))
+            const loneStart = top && !lead && !beforeLone
             return (
               <Fragment key={entry.item.key}>
                 {lead ? (

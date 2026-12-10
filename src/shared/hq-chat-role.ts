@@ -42,6 +42,24 @@ export function hqChatRoleAddressPrefix(role: HqChatRole): string {
 // Why a separator is required: «W · task» is a label, «Write the tests» is not.
 const LEADING_LABEL = /^\s*(?:lead|sub-?lead|w|worker|review)\s*[·:|]\s*/i
 
+// Why only lead labels: a lead launched without `--role` (a handoff, a hand-typed prompt) is still
+// named «LEAD · …», and HQ keeps it on view by that name (owner 10.12).
+const LEAD_LABEL = /^\s*(sub-?)?lead\s*[·:|]/i
+
+/** A lead or a sub-lead: a chat HQ keeps on view while it is open. */
+export function hqChatRoleLeads(role: HqChatRole | null | undefined): boolean {
+  return role === 'lead' || role === 'sublead'
+}
+
+/** The lead role a chat's name announces — «LEAD · …» or «SUB-LEAD · …» — else null. */
+export function hqChatLeadRoleFromName(name: string | null | undefined): HqChatRole | null {
+  const match = LEAD_LABEL.exec(name ?? '')
+  if (!match) {
+    return null
+  }
+  return match[1] ? 'sublead' : 'lead'
+}
+
 /** A chat name without a leading role label («W · », «LEAD · », «Sub-lead: »). */
 export function hqStripRoleLabel(name: string): string {
   return name.replace(LEADING_LABEL, '')

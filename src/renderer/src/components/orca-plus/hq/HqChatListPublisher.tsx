@@ -1,11 +1,12 @@
 // Custom build (hq-mobile-messenger): keeps the Mac's copy of HQ's chat list fresh for the phone,
 // which has no dashboard of its own. Renders nothing; lives at the app root, apart from App's renders.
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNow } from '@/lib/window-activity/use-now'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store'
+import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { splitHqActiveProjects } from './hq-active-projects'
-import { groupHqChats } from './hq-chat-list'
+import { groupHqChats, hqChatLeadRoleByName, type HqChatItem } from './hq-chat-list'
 import { buildHqChatWire } from './hq-chat-wire-build'
 import { useHqChatList, useHqProjectColor } from './use-hq-chat-list'
 
@@ -19,11 +20,46 @@ function Publisher(): null {
   const now = useNow(NOW_TICK_MS)
   const kept = useAppStore((state) => state.settings?.hqKeptProjectIds) ?? NO_KEPT
   const generatedTitles = useAppStore((state) => state.settings?.tabAutoGenerateTitle === true)
+  // Custom build (hq-lead-always-shown): the open chats launched as leads, by their recorded role.
+  const sessionIds = useMemo(
+    () =>
+      items
+        .flatMap((item) => {
+          const sessionId = item.kind === 'chat' ? item.tab.entityId || null : null
+          return sessionId ? [sessionId] : []
+        })
+        .sort()
+        .join('\n'),
+    [items]
+  )
+  const [roles, setRoles] = useState<Readonly<Record<string, HqChatRole>>>({})
+  // Why `now`: a reassign can make an open worker the lead with no tab change; the tick rereads roles.
+  useEffect(() => {
+    let live = true
+    const ids = sessionIds ? sessionIds.split('\n') : []
+    void window.api.hqProjects
+      .chatRoles?.(ids)
+      ?.then((next) => {
+        if (live) {
+          setRoles(next)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [sessionIds, now])
   const wire = useMemo(() => {
-    const split = splitHqActiveProjects(items, kept, now)
+    // Why the name only as a fallback: a chat launched as a worker stays one whatever its title says.
+    const isLead = (item: HqChatItem): boolean => {
+      const sessionId = item.kind === 'chat' ? item.tab.entityId || null : null
+      const recorded = sessionId ? roles[sessionId] : undefined
+      return hqChatRoleLeads(recorded ?? hqChatLeadRoleByName(item))
+    }
+    const split = splitHqActiveProjects(items, kept, now, undefined, isLead)
     const groups = { ...groupHqChats(items), quiet: split.quiet }
-    return buildHqChatWire(groups, split.active, colorFor, generatedTitles)
-  }, [items, kept, now, colorFor, generatedTitles])
+    return buildHqChatWire(groups, split.active, colorFor, generatedTitles, isLead)
+  }, [items, kept, now, colorFor, generatedTitles, roles])
   useEffect(() => {
     const timer = setTimeout(() => {
       void window.api.hqProjects.publishChatList?.(wire)?.catch(() => undefined)
