@@ -15,8 +15,9 @@ import {
   type HqGitLabMrNote,
   type HqGitLabOpenMr
 } from './hq-gitlab-mr-notes'
+import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { hqExternalAskCard, hqExternalSentCard, type HqExternalSource } from './hq-external-card'
-import { hqExternalCards, hqTaskChatRoute } from './hq-external-card-deps'
+import { HQ_ASK_OUTCOME, hqExternalCards, hqTaskChatRoute } from './hq-external-card-deps'
 import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
@@ -91,17 +92,19 @@ export function registerHqGitLabMrNotes(
         return passed
       },
       askNoChat: async (mr, note, signal) => {
+        const source = mrNoteSource(mr, note, signal)
         const cards = hqExternalCards()
         if (!cards) {
+          logHqRouterReader('gitlab', source.link, 'skip: router off')
           return
         }
-        const source = mrNoteSource(mr, note, signal)
-        await hqExternalAskCard(
+        const outcome = await hqExternalAskCard(
           cards,
           source,
           hqTaskChatRoute(runtime, source.link, hqMrTitleTasks(mr.title)),
           judged
         )
+        logHqRouterReader('gitlab', source.link, HQ_ASK_OUTCOME[outcome])
       },
       listOpenMrs: async (username) => {
         const lists = await Promise.all(
@@ -145,8 +148,12 @@ export function registerHqGitLabMrNotes(
       warn: (message, detail) => console.warn(`[hq-gitlab-mr-notes] ${message}\n${detail}`),
       now: Date.now
     },
-    hqLedgerErrorReporter('hq-gitlab-mr-notes', 'GitLab MR comments not read', (rows) =>
-      runtime.pulseRecordJournal(rows)
+    withHqRouterReaderError(
+      'gitlab',
+      'GitLab MR comments not read',
+      hqLedgerErrorReporter('hq-gitlab-mr-notes', 'GitLab MR comments not read', (rows) =>
+        runtime.pulseRecordJournal(rows)
+      )
     )
   )
 }
