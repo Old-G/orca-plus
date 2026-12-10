@@ -34,6 +34,7 @@ import {
   hqRouterFollowSeries,
   type HqRouterTaken
 } from './hq-router-taken'
+import { hqKeepLiveAiCards } from './hq-ai-marks-card'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqRouterCloseDone, hqRouterTakenCard } from './hq-router-card-state'
 
@@ -295,6 +296,17 @@ export async function pollHqSlackIntake(
       cards.set(key, intake)
       continue
     }
+    // Why (owner 10.12): a card for a message a chat took by itself (answer, reply) has no mark behind it;
+    // it stays up, like a pasted one, until the owner closes it.
+    if (
+      intake?.aiVia &&
+      intake.sent &&
+      !handled.has(key) &&
+      deps.now() - intake.sent.at <= HQ_INTAKE_WINDOW_MS
+    ) {
+      cards.set(key, intake)
+      continue
+    }
     // Why (router v3 T2b, Codex 03.12): a card the router closed by itself still heads its series — a
     // quick read does not see its mark, and its tail would be routed apart.
     if (
@@ -424,6 +436,9 @@ export async function pollHqSlackIntake(
               !card.newMark &&
               // Why (Codex r3 09.12): an «Already in work» card sends nothing — a new 👾 is routed itself.
               !card.taken &&
+              // Why (Codex 10.12, P1): a card a chat took by itself only shows where it went; a new 👾 in
+              // its thread is routed itself, not sent on to that chat.
+              !card.aiVia &&
               (handled.has(cardKey)
                 ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
                   routerClosed.has(cardKey) &&
@@ -559,7 +574,7 @@ export async function pollHqSlackIntake(
     const done = hqRouterCloseDone(cards, handled, upgraded, deps.sendFirst, deps.noteMark)
     autoSent.push(...done)
     // Why (owner 09.12): a thread sent by itself shows «done» in place and waits for his OK.
-    settled.push(...done.filter(([, card]) => card.route?.auto !== true))
+    settled.push(...done.filter(([, card]) => card.route?.auto !== true && !card.aiVia))
   }
   // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
   // own; the router gives each one, once.
@@ -585,6 +600,7 @@ export async function pollHqSlackIntake(
       }
     }
   }
+  hqKeepLiveAiCards(cards, raised, deps.raised(), handled)
   deps.sync(HQ_INTAKE_KIND, [
     ...[...cards.entries()].map(([key, intake]) =>
       upgraded.has(key) ? { ...hqIntakeBellItem(intake), replaces: key } : hqIntakeBellItem(intake)
