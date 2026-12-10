@@ -60,7 +60,9 @@ export const AUX_PROMPT_OPENINGS: readonly string[] = [
 const AUX_PROMPT_CONTINUATIONS: Readonly<Record<string, readonly string[]>> = {
   'A conversation in ': [
     ' may wait on the user. Read the whole talk',
-    ' waits on the user. Write his card'
+    ' waits on the user. Write his card',
+    // earlier draft prompt (ae14b7cd957..66388bed272), still on disk
+    ' waits on the user. Say what kind of message'
   ],
   'A new conversation started in ': ['; its first message is from ', '; the message below is from ']
 }
