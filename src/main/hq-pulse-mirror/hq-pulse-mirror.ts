@@ -1,5 +1,7 @@
 // Custom build (hq-pulse-mirror): pulse decisions, people and work cards reach HQ as Markdown, so an agent
 // answering in HQ reads them like any other page. Committed only when HQ was clean before.
+import { createHash } from 'node:crypto'
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PulseDecision, PulsePerson } from '../../shared/pulse-types'
@@ -164,25 +166,82 @@ function writePeople(
   return written
 }
 
-function writeWorks(hq: string, db: PulseDb, log: (message: string) => void): string[] {
+const hashOf = (key: string): string => createHash('sha1').update(key).digest('hex').slice(0, 8)
+
+type WorkPage = { text: string | null } | 'unsafe'
+
+/** The page's text (null: no such file); 'unsafe' when the path is a link or not a plain file. */
+async function readWorkPage(file: string): Promise<WorkPage> {
+  try {
+    const info = await lstat(file)
+    return info.isFile() ? { text: await readFile(file, 'utf8') } : 'unsafe'
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+      ? { text: null }
+      : 'unsafe'
+  }
+}
+
+/** The page of a work: its own file, or — when another key holds the name — a hashed sibling. */
+async function workPageFor(
+  hq: string,
+  key: string
+): Promise<{ rel: string; page: WorkPage } | null> {
+  const base = workFileName(key)
+  for (const name of [base, `${base}-${hashOf(key)}`]) {
+    const rel = `works/${name}.md`
+    const page = await readWorkPage(join(hq, rel))
+    if (page === 'unsafe') {
+      return null
+    }
+    if (page.text === null || readFrontValue(page.text, WORK_KEY_KEY) === key) {
+      return { rel, page }
+    }
+  }
+  return null
+}
+
+async function writeWorks(
+  hq: string,
+  db: PulseDb,
+  log: (message: string) => void
+): Promise<string[]> {
+  const dir = join(hq, 'works')
+  // Why: a link at works/ or at a page could point out of HQ; nothing is written through one.
+  await mkdir(dir, { recursive: true })
+  if (!(await lstat(dir)).isDirectory()) {
+    log('works/ is not a plain folder; work pages skipped')
+    return []
+  }
+  const runs = join(hq, 'runs')
+  if (
+    await stat(runs).then(
+      () => true,
+      () => false
+    )
+  ) {
+    try {
+      await db.works.syncFromRuns(runs)
+    } catch (error) {
+      log(`work cards not refreshed: ${String(error)}`)
+    }
+  }
   const written: string[] = []
   for (const card of db.works.list()) {
-    const rel = `works/${workFileName(card.key)}.md`
-    const file = join(hq, rel)
-    const old = existsSync(file) ? readFileSync(file, 'utf8') : null
-    // Why: two keys can share a file name; the page belongs to the first one that wrote it.
-    if (old !== null && readFrontValue(old, WORK_KEY_KEY) !== card.key) {
-      log(`${rel} belongs to another page; left as is`)
+    const target = await workPageFor(hq, card.key)
+    if (!target || target.page === 'unsafe') {
+      log(`no safe page for work ${card.key}; left as is`)
       continue
     }
+    const old = target.page.text
     const next = renderWorkPage(card, old)
     if (next === null) {
-      log(`${rel} has no orca-pulse markers; left as is`)
+      log(`${target.rel} has no orca-pulse markers; left as is`)
       continue
     }
     if (next !== old) {
-      writeFileSync(file, next)
-      written.push(rel)
+      await writeFile(join(hq, target.rel), next)
+      written.push(target.rel)
     }
   }
   return written
@@ -203,12 +262,11 @@ export function createHqPulseMirror(deps: HqPulseMirrorDeps) {
     const committable = status.code === 0 && status.stdout.trim() === ''
     mkdirSync(join(hq, 'decisions'), { recursive: true })
     mkdirSync(join(hq, 'people'), { recursive: true })
-    mkdirSync(join(hq, 'works'), { recursive: true })
     const people = db.listPeople()
     const paths = personPaths(hq, people)
     const decisions = writeDecisions(hq, db, people, paths)
     const pages = writePeople(hq, db, people, paths, deps.log)
-    const works = writeWorks(hq, db, deps.log)
+    const works = await writeWorks(hq, db, deps.log)
     if (decisions.length === 0 && pages.length === 0 && works.length === 0) {
       return 'unchanged'
     }

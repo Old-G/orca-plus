@@ -1,6 +1,3 @@
-import { protectIncoming } from '../../../hq-today/hq-incoming-hold'
-import { HQ_INTAKE_KIND, readHqIntake } from '../../../../shared/hq-slack-intake'
-import { sameIntakeUpdate } from '../../../hq-today/hq-intake-close-route'
 import { defineMethod } from '../core'
 import { getHqProjectPagesService } from '../../../hq-project-pages/hq-project-pages-service'
 import { listHqProjectPages } from '../../../hq-project-pages/hq-project-pages'
@@ -32,6 +29,7 @@ import {
   PulseUpsertPersonParams
 } from '../../../../shared/rpc-contract/pulse-params'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
+import { HQ_INTAKE_KIND } from '../../../../shared/hq-slack-intake'
 import { HQ_WAITING_REPLY_KIND } from '../../../../shared/hq-waiting-reply-bell'
 
 // Custom build (pulse): records behind Orca+'s headquarters views. No method here approves a
@@ -46,7 +44,7 @@ export const PULSE_METHODS = [
     params: null,
     handler: async (_params, { runtime }) => {
       await ensureHqPersonAliases()
-      return runtime.pulseSnapshotOffMain()
+      return runtime.pulseSnapshot()
     }
   }),
   defineMethod({
@@ -221,7 +219,7 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListDraftsParams,
-    handler: async (params, { runtime }) => runtime.pulseReadDrafts(params?.status)
+    handler: async (params, { runtime }) => runtime.pulseListDrafts(params?.status)
   }),
   defineMethod({
     name: 'pulse.logDecision',
@@ -267,16 +265,8 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListInboxParams,
-    handler: async (params, { runtime }) => {
-      if (params?.id !== undefined) {
-        const item = runtime.pulseGetSeenInboxItem(params.id)
-        return item ? [item] : []
-      }
-      return runtime.pulseReadInbox(params?.includeDone, {
-        kind: params?.kind,
-        since: params?.since
-      })
-    }
+    handler: async (params, { runtime }) =>
+      runtime.pulseListInbox(params?.includeDone, { kind: params?.kind, since: params?.since })
   }),
   defineMethod({
     name: 'pulse.markInboxRead',
@@ -285,8 +275,7 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseInboxItemRef,
-    handler: async (params, { runtime }) =>
-      runtime.pulseMarkInboxRead(params.id, params.confirmedRef)
+    handler: async (params, { runtime }) => runtime.pulseMarkInboxRead(params.id)
   }),
   defineMethod({
     name: 'pulse.markInboxDone',
@@ -297,17 +286,11 @@ export const PULSE_METHODS = [
     params: PulseInboxItemRef,
     handler: async (params, { runtime }) => {
       // Why: closing an approval card over RPC would hide a held call without deciding it.
-      const item = runtime.pulseGetInboxItem(params.id) ?? undefined
-      if (protectIncoming(item) || item?.kind === OUTGOING_APPROVAL_BELL_KIND) {
+      const item = runtime.pulseListInbox(true).find((entry) => entry.id === params.id)
+      if (item?.kind === OUTGOING_APPROVAL_BELL_KIND) {
         throw new Error('Approval cards close only when the owner decides them in Orca+.')
       }
-      if (
-        item?.kind === HQ_INTAKE_KIND &&
-        !sameIntakeUpdate(readHqIntake(item.refId), readHqIntake(params.confirmedRef ?? null))
-      ) {
-        throw new Error('The request changed. Refresh the card before closing it.')
-      }
-      return runtime.pulseMarkSeenInboxDone(params.id, params.action, params.confirmedRef)
+      return runtime.pulseMarkInboxDone(params.id, params.action)
     }
   })
 ]
