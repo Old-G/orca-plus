@@ -1,6 +1,7 @@
 // Custom build (pulse): the runtime face of orca-plus-pulse.db for the pulse.* RPC. The database
 // opens on first use, so a user who never touches these features never gets the file.
 /* eslint-disable max-lines -- Why: the runtime face of every pulse method, one line each; split when it next grows */
+import type { PulseWorkCard } from '../../shared/hq-work-plan'
 import type { HqLedgerAnswer, HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import type { HqConversationRow, HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import type { HqLedgerCardRow } from '../orca-plus/pulse/pulse-ledger-cards'
@@ -191,6 +192,10 @@ export class RuntimePulseCommands {
 
   pulseAddDraft(input: PulseDraftInput): PulseAddResult<PulseDraft> {
     return this.db().addDraft(input)
+  }
+
+  pulseListWorks(): PulseWorkCard[] {
+    return this.db().works.list()
   }
 
   pulseListDrafts(status?: PulseDraftStatus): PulseDraft[] {

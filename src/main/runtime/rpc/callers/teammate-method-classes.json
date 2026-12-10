@@ -1298,6 +1298,7 @@
     "pulse.listInbox",
     "pulse.listPeople",
     "pulse.listWaitings",
+    "pulse.listWorks",
     "pulse.logDecision",
     "pulse.markInboxDone",
     "pulse.markInboxRead",
