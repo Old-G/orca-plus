@@ -87,7 +87,9 @@ describe('«✓ went to <chat>» for an item Orca+ passed on', () => {
 
   it('no card when the small model fails', async () => {
     const b = board(() => null)
-    expect(await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })).toBe('not-work')
+    expect(await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })).toBe(
+      'check-failed'
+    )
     expect(b.items).toEqual([])
   })
 
