@@ -8,7 +8,7 @@ export type HqResolvedDmRule = { slackUserId: string; project: string }
 /** Each named person's Slack id with the rule's project; the first rule naming a person wins. */
 export function resolveHqDmProjectRules(
   rules: readonly HqDmProjectRule[],
-  people: readonly Pick<PulsePerson, 'name' | 'slackUserId'>[]
+  people: readonly Pick<PulsePerson, 'name' | 'slackUserId' | 'aliases'>[]
 ): { rules: HqResolvedDmRule[]; unknown: string[] } {
   const resolved = new Map<string, string>()
   const unknown: string[] = []
@@ -17,7 +17,9 @@ export function resolveHqDmProjectRules(
       const wanted = named.toLocaleLowerCase()
       const person = people.find(
         (candidate) =>
-          candidate.slackUserId === named || candidate.name.toLocaleLowerCase() === wanted
+          candidate.slackUserId === named ||
+          candidate.name.toLocaleLowerCase() === wanted ||
+          (candidate.aliases ?? []).some((alias) => alias.trim().toLocaleLowerCase() === wanted)
       )
       // Why: a Slack id names the DM by itself, known to people or not.
       const slackUserId = person?.slackUserId ?? (/^[UW][A-Z0-9]+$/.test(named) ? named : null)
