@@ -598,4 +598,88 @@ describe('router v2 T5: the middle zone', () => {
     await pollHqSlackIntake(poll(new Map([[item.dedupeKey, item.refId ?? null]])))
     expect(settled).toEqual([item.dedupeKey])
   })
+
+  it('poll: a card a chat took by itself (answer/reply) stays up with no 👾 and never closes by itself on done (owner 10.12)', async () => {
+    const c = core()
+    const turns: HqRouterFinishedTurn[] = []
+    const { deps: sendFirst, sent, tick } = wired(c, turns)
+    const taken: HqIntake = {
+      ...draft('1795000000.000100'),
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      sent: { chat: 'a', title: 'A', at: NOW },
+      aiVia: 'answer'
+    }
+    const item = hqIntakeBellItem(taken)
+    const synced: PulseBellInput[][] = []
+    const settled: string[] = []
+    const autoSent: string[] = []
+    let handled = new Set<string>()
+    const poll = (): HqSlackIntakeDeps => ({
+      read: async (run) =>
+        run({ marked: async () => ({ drafts: [], complete: true }), mentioned: async () => [] }),
+      raised: () => new Map([[item.dedupeKey, item.refId ?? null]]),
+      handled: () => handled,
+      guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW + 15 * 60_000,
+      routerPreTrial: () => new Set(),
+      route: async () => route(),
+      autoSend: async (intake) => (autoSent.push(intake.ts), true),
+      settle: (key) => void settled.push(key),
+      sendFirst
+    })
+    tick(15 * 60_000)
+    turns.push({ chat: 'a', at: NOW + 30_000, text: 'Passed it on.' })
+    await pollHqSlackIntake(poll())
+    expect(synced[0].map((entry) => entry.dedupeKey)).toContain(item.dedupeKey)
+    expect(settled).toEqual([])
+    expect(sent).toEqual([])
+    expect(autoSent).toEqual([])
+    // Closed by the owner: it does not come back.
+    handled = new Set([item.dedupeKey])
+    await pollHqSlackIntake(poll())
+    expect(synced[1].map((entry) => entry.dedupeKey)).not.toContain(item.dedupeKey)
+  })
+
+  it('poll: a new 👾 in the thread of a card a chat took by itself is routed itself, not sent on to that chat (Codex 10.12)', async () => {
+    const c = core()
+    const { deps: sendFirst, sent } = wired(c)
+    const taken: HqIntake = {
+      ...draft('1795000000.000100'),
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      sent: { chat: 'a', title: 'A', at: NOW },
+      aiVia: 'reply'
+    }
+    const item = hqIntakeBellItem(taken)
+    const reply = draft('1795000100.000100', { threadTs: '1795000000.000100' })
+    const synced: PulseBellInput[][] = []
+    const autoSent: string[] = []
+    const routed: string[] = []
+    await pollHqSlackIntake({
+      read: async (run) =>
+        run({
+          marked: async () => ({ drafts: [reply], complete: true }),
+          mentioned: async () => []
+        }),
+      raised: () => new Map([[item.dedupeKey, item.refId ?? null]]),
+      guess: async () => ({ repoId: null, project: null, summary: 'Fix the export' }),
+      sync: (_kind, items) => void synced.push([...items]),
+      now: () => NOW + 60_000,
+      routerPreTrial: () => new Set(),
+      route: async (intake) => (routed.push(intake.ts), route({ sendFirst: false })),
+      autoSend: async (intake) => (autoSent.push(intake.ts), true),
+      settle: () => undefined,
+      sendFirst
+    })
+    expect(autoSent).toEqual([])
+    expect(sent).toEqual([])
+    expect(routed).toEqual([reply.ts])
+    const keys = synced[0].map((entry) => entry.dedupeKey)
+    expect(keys).toContain(item.dedupeKey)
+    expect(keys).toHaveLength(2)
+  })
 })

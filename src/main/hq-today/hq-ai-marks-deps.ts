@@ -4,6 +4,12 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { slackOwnerAck, slackOwnerReaction } from '../slack/slack-owner-actions'
+import { createSlackReaderCache, type SlackReaderCache } from '../slack/slack-reader-api'
+import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
+import { hqAiTakenCard, hqAnswerCardDraft, type HqAiCardDeps } from './hq-ai-marks-card'
+import { readHqSlackMessageDraft } from './hq-slack-message-draft'
+import { hqAiPickWorth, type HqAiWorthDeps } from './hq-ai-marks-worth'
+import { generateHqText } from './hq-task-questions'
 import {
   createHqAiMarks,
   hqAiMarks,
@@ -19,7 +25,60 @@ const DONE_CHECK_MS = 60_000
 // Why a day: a chat closed while Orca+ was off still gets its ✅; a ✅ Slack refused for a day is dropped.
 const DONE_SINCE_MS = 24 * 60 * 60_000
 
-export function hqAiMarksFor(store: Store, runtime: OrcaRuntimeService): HqAiMarks {
+/** Owner 10.12: the Router card of a message a chat took by itself — only while the router is on. */
+export function hqAiCardDeps(runtime: OrcaRuntimeService, cache: SlackReaderCache): HqAiCardDeps {
+  return {
+    openCards: () => runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND }),
+    add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
+    rewrite: (id, item) =>
+      runtime.pulseSetInboxCard(id, {
+        title: item.title,
+        body: item.body ?? null,
+        refId: item.refId ?? null
+      }),
+    chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
+    readDraft: (message, threadTs) => readHqSlackMessageDraft(cache, { ...message, threadTs }),
+    now: Date.now,
+    warn: (message) => console.warn(message)
+  }
+}
+
+/** Owner 10.12: the small model that tells a message giving the chat work from «привет» / «сделаем». */
+export function hqAiWorthDeps(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  cache: SlackReaderCache
+): HqAiWorthDeps {
+  return {
+    readText: async (message, threadTs) =>
+      (await readHqSlackMessageDraft(cache, { ...message, threadTs }))?.text ?? null,
+    ask: async (prompt) => {
+      const hqPath = store.getSettings().hqPath
+      if (!hqPath) {
+        return null
+      }
+      const result = await generateHqText(
+        prompt,
+        { emptyResultName: 'work check', operation: 'hq-slack-intake', model: 'haiku' },
+        {
+          settings: store.getSettings(),
+          cwd: hqPath,
+          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+        }
+      )
+      return result.ok ? result.text : null
+    },
+    warn: (message) => console.warn(message)
+  }
+}
+
+export function hqAiMarksFor(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  cache: SlackReaderCache = createSlackReaderCache()
+): HqAiMarks {
+  const cardDeps = hqAiCardDeps(runtime, cache)
+  const worthDeps = hqAiWorthDeps(store, runtime, cache)
   return createHqAiMarks({
     store: () => runtime.pulseRouter(),
     takenName: () => hqRouterTakenMarkName(store.getSettings()),
@@ -29,13 +88,26 @@ export function hqAiMarksFor(store: Store, runtime: OrcaRuntimeService): HqAiMar
       logHqRouterSlackOwner('ack', result, { channel, ts })
       return result
     },
-    now: Date.now
+    now: Date.now,
+    worth: (input) => hqAiPickWorth(worthDeps, input),
+    card: (input) => {
+      if (store.getSettings().hqRouter === 'off') {
+        return
+      }
+      void hqAiTakenCard(cardDeps, input).catch((error: unknown) =>
+        console.warn('[hq-ai-marks] card not raised:', error)
+      )
+    }
   })
 }
 
 /** Installs the app's record and, once a minute, puts the ✅ on what the chats finished. */
-export function startHqAiMarks(store: Store, runtime: OrcaRuntimeService): () => void {
-  const marks = hqAiMarksFor(store, runtime)
+export function startHqAiMarks(
+  store: Store,
+  runtime: OrcaRuntimeService,
+  cache?: SlackReaderCache
+): () => void {
+  const marks = hqAiMarksFor(store, runtime, cache)
   installHqAiMarks(marks)
   let running = false
   const tick = (): void => {
@@ -64,8 +136,15 @@ export function hqAiTakeAnswer(delivered: PulseWaiting | null): void {
     return
   }
   const chat = hqWaitingAnswerChat(delivered)
-  if (chat) {
-    hqAiMarks()?.take(hqWaitingAnswerMessages(delivered), chat, 'answer')
+  const messages = hqWaitingAnswerMessages(delivered)
+  if (chat && messages[0]) {
+    hqAiMarks()?.take(
+      messages,
+      chat,
+      'answer',
+      hqAnswerCardDraft(delivered, messages[0]),
+      delivered.title
+    )
   }
 }
 
