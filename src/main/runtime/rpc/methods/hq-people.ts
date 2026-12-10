@@ -18,6 +18,7 @@ export const HQ_PEOPLE_METHODS = [
     name: 'hq.person',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqPersonLookupParams,
     handler: async (params, { runtime }) => {
       const sources = await peopleSources(runtime)
@@ -37,6 +38,7 @@ export const HQ_PEOPLE_METHODS = [
     name: 'hq.who',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqWhoParams,
     handler: async (params, { runtime }) => {
       const sources = await peopleSources(runtime)
