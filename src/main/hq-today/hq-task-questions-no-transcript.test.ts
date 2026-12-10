@@ -19,6 +19,7 @@ vi.mock('../text-generation/agent-generation-request', () => ({
 }))
 
 const { generateHqText } = await import('./hq-task-questions')
+const { HQ_LEDGER_PROMISES_TEXT } = await import('./hq-ledger-promises')
 
 const deps = {
   settings: getDefaultSettings('/Users/me'),
@@ -31,16 +32,13 @@ beforeEach(() => {
   runs.answers = []
 })
 
-describe('an HQ run on Google user data', () => {
-  it('leaves no transcript, and other runs keep theirs', async () => {
-    await generateHqText(
-      'q',
-      { emptyResultName: 'guess', operation: 'hq-ledger-guess', noTranscript: true },
-      deps
-    )
+describe('an HQ run leaves no transcript', () => {
+  it('passes --no-session-persistence on every run, once', async () => {
     await generateHqText('q', { emptyResultName: 'guess', operation: 'hq-ledger-guess' }, deps)
-    expect(runs.args[0]).toContain('--no-session-persistence')
-    expect(runs.args[1]).not.toContain('--no-session-persistence')
+    await generateHqText('q', { emptyResultName: 'posts', operation: 'hq-feed-posts' }, deps)
+    for (const args of runs.args) {
+      expect(args?.split(/\s+/).filter((a) => a === '--no-session-persistence')).toHaveLength(1)
+    }
 
     const planned = planCommitMessageGeneration(
       { agentId: 'claude', model: 'haiku', agentArgs: runs.args[0] },
@@ -52,7 +50,7 @@ describe('an HQ run on Google user data', () => {
     expect(planned.plan.args).toContain('--no-session-persistence')
   })
 
-  it('keeps it off on a lean run and on the full retry after a lean refusal', async () => {
+  it('keeps it on a lean run and on the full retry after a lean refusal', async () => {
     runs.answers = [
       {
         success: false,
@@ -62,12 +60,62 @@ describe('an HQ run on Google user data', () => {
     ]
     const result = await generateHqText(
       'q',
-      { emptyResultName: 'gist', operation: 'hq-slack-intake', noTranscript: true },
+      { emptyResultName: 'gist', operation: 'hq-slack-intake' },
       deps
     )
     expect(result).toEqual({ ok: true, text: 'ok' })
     expect(runs.args).toHaveLength(2)
     expect(runs.args[0]).toContain('--no-chrome')
+    expect(runs.args.every((args) => args?.includes('--no-session-persistence'))).toBe(true)
+  })
+
+  it('runs once without the flag on a CLI that refuses it, but never for a letter', async () => {
+    const refused = {
+      success: false,
+      error: 'refused',
+      failureOutput: {
+        exitCode: 1,
+        stderr: "error: unknown option '--no-session-persistence'",
+        stdout: ''
+      }
+    }
+    runs.answers = [refused]
+    const posts = await generateHqText(
+      'q',
+      { emptyResultName: 'posts', operation: 'hq-feed-posts' },
+      deps
+    )
+    expect(posts).toEqual({ ok: true, text: 'ok' })
+    expect(runs.args.map((args) => args?.includes('--no-session-persistence'))).toEqual([
+      true,
+      false
+    ])
+
+    runs.args = []
+    runs.answers = [refused]
+    const letter = await generateHqText(
+      'q',
+      { emptyResultName: 'guess', operation: 'hq-ledger-guess', noTranscript: true },
+      deps
+    )
+    expect(letter).toEqual({ ok: false, error: 'refused' })
+    expect(runs.args).toHaveLength(1)
+  })
+
+  it('never runs the promises finder without the flag: its lines carry Gmail letters', async () => {
+    const refused = {
+      success: false,
+      error: 'refused',
+      failureOutput: {
+        exitCode: 1,
+        stderr: "error: unknown option '--no-session-persistence'",
+        stdout: ''
+      }
+    }
+    runs.answers = [refused, refused, refused]
+    const result = await generateHqText('q', { ...HQ_LEDGER_PROMISES_TEXT, model: 'sonnet' }, deps)
+    expect(result).toEqual({ ok: false, error: 'refused' })
+    expect(runs.args.length).toBeGreaterThan(0)
     expect(runs.args.every((args) => args?.includes('--no-session-persistence'))).toBe(true)
   })
 })
