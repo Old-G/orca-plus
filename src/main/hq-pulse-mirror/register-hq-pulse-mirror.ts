@@ -6,6 +6,7 @@ import { runProcess } from '@orca/process-host'
 import { onPulseChanged } from '../orca-plus/pulse/pulse-change-events'
 import { PulseDb, pulseDbPath } from '../orca-plus/pulse/pulse-db'
 import { createHqPulseMirror } from './hq-pulse-mirror'
+import { createRunsWatcher } from './runs-watcher'
 
 const GIT_TIMEOUT_MS = 60_000
 
@@ -28,6 +29,14 @@ export function registerHqPulseMirror(store: Store): void {
     log: (message) => console.log('[hq-pulse-mirror]', message)
   })
   onPulseChanged(() => mirror.schedule())
+  // Why: a plan edited in HQ/runs is no pulse write; without a watch its card would stay stale.
+  const watchRuns = createRunsWatcher({
+    hqPath: () => store.getSettings().hqPath,
+    onChange: () => mirror.schedule()
+  })
+  watchRuns()
+  // Why: the HQ folder can be set after launch; every pulse write re-checks the watch.
+  onPulseChanged(watchRuns)
   // Why: catch up on writes that landed while HQ was unset or the app was closed mid-run.
   mirror.schedule()
 }

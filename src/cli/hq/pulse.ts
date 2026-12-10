@@ -10,6 +10,7 @@ import type {
 import { matchPersonByName } from '../../shared/hq-pulse-snapshot'
 import type { CommandHandler } from '../dispatch/dispatch'
 import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
+import { PULSE_WORK_HANDLERS } from './pulse-work'
 import { printResult } from '../output/command-result-output'
 import type { RuntimeClient } from '../runtime/client'
 import {
@@ -127,6 +128,7 @@ const DRAFT_FROM_CHAT =
   'a minute to connect. `orca pulse draft add` is for scripts that run without a chat.'
 
 export const PULSE_HANDLERS: Record<string, CommandHandler> = {
+  ...PULSE_WORK_HANDLERS,
   'pulse wait add': async ({ flags, client, json }) => {
     const result = await client.call<PulseWaitingAdded>('pulse.addWaiting', {
       direction: requiredDirection(flags),

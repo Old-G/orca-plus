@@ -18,6 +18,7 @@ import {
   PulseReopenWaitingParams,
   PulseEventsParams,
   PulseFeedParams,
+  PulseGetWorkParams,
   PulseInboxItemRef,
   PulseListDecisionsParams,
   PulseListDraftsParams,
@@ -180,6 +181,23 @@ export const PULSE_METHODS = [
     share: 'not-shared',
     params: PulseAddDraftParams,
     handler: async (params, { runtime }) => runtime.pulseAddDraft(params)
+  }),
+  defineMethod({
+    name: 'pulse.getWork',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: PulseGetWorkParams,
+    handler: async (params, { runtime }) => runtime.pulseGetWork(params.key)
+  }),
+  defineMethod({
+    // Custom build (hx-work-mirror): the work cards, read-only.
+    name: 'pulse.listWorks',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: async (_params, { runtime }) => runtime.pulseListWorks()
   }),
   defineMethod({
     name: 'pulse.listDrafts',

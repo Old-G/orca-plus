@@ -1,7 +1,9 @@
-// Custom build (hq-pulse-mirror): pulse decisions and people reach HQ as Markdown, so an agent
+// Custom build (hq-pulse-mirror): pulse decisions, people and work cards reach HQ as Markdown, so an agent
 // answering in HQ reads them like any other page. Committed only when HQ was clean before.
+import { createHash } from 'node:crypto'
+import { lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type { PulseDecision, PulsePerson } from '../../shared/pulse-types'
 import type { HqCommandResult } from '../hq-roster-sync/hq-roster-sync'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
@@ -12,6 +14,9 @@ import {
   newPersonPage,
   PERSON_ID_KEY,
   pageSlug,
+  renderWorkPage,
+  WORK_KEY_KEY,
+  workFileName,
   readFrontValue,
   renderDecisionPage,
   renderPersonBlock,
@@ -161,6 +166,89 @@ function writePeople(
   return written
 }
 
+const hashOf = (key: string): string => createHash('sha1').update(key).digest('hex').slice(0, 8)
+
+type WorkPage = { text: string | null } | 'unsafe'
+
+/** The page's text (null: no such file); 'unsafe' when the path is a link or not a plain file. */
+async function readWorkPage(file: string): Promise<WorkPage> {
+  try {
+    const info = await lstat(file)
+    return info.isFile() ? { text: await readFile(file, 'utf8') } : 'unsafe'
+  } catch (error) {
+    return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+      ? { text: null }
+      : 'unsafe'
+  }
+}
+
+/** The page of a work: its own file, or — when another key holds the name — a hashed sibling. */
+async function workPageFor(
+  hq: string,
+  key: string
+): Promise<{ rel: string; page: WorkPage } | null> {
+  const base = workFileName(key)
+  for (const name of [base, `${base}-${hashOf(key)}`]) {
+    const rel = `works/${name}.md`
+    const page = await readWorkPage(join(hq, rel))
+    if (page === 'unsafe') {
+      return null
+    }
+    if (page.text === null || readFrontValue(page.text, WORK_KEY_KEY) === key) {
+      return { rel, page }
+    }
+  }
+  return null
+}
+
+async function writeWorks(
+  hq: string,
+  db: PulseDb,
+  log: (message: string) => void
+): Promise<string[]> {
+  const dir = join(hq, 'works')
+  // Why: a link at works/ or at a page could point out of HQ; nothing is written through one.
+  await mkdir(dir, { recursive: true })
+  if (!(await lstat(dir)).isDirectory()) {
+    log('works/ is not a plain folder; work pages skipped')
+    return []
+  }
+  const runs = join(hq, 'runs')
+  if (
+    await stat(runs).then(
+      () => true,
+      () => false
+    )
+  ) {
+    try {
+      await db.works.syncFromRuns(runs)
+    } catch (error) {
+      log(`work cards not refreshed: ${String(error)}`)
+    }
+  }
+  const written: string[] = []
+  // Why: `works` is one table for every HQ the app has had; only this HQ's plans are mirrored here.
+  const prefix = `${runs}${sep}`
+  for (const card of db.works.list().filter((work) => work.planPath.startsWith(prefix))) {
+    const target = await workPageFor(hq, card.key)
+    if (!target || target.page === 'unsafe') {
+      log(`no safe page for work ${card.key}; left as is`)
+      continue
+    }
+    const old = target.page.text
+    const next = renderWorkPage(card, old)
+    if (next === null) {
+      log(`${target.rel} has no orca-pulse markers; left as is`)
+      continue
+    }
+    if (next !== old) {
+      await writeFile(join(hq, target.rel), next)
+      written.push(target.rel)
+    }
+  }
+  return written
+}
+
 export function createHqPulseMirror(deps: HqPulseMirrorDeps) {
   const runOnce = async (): Promise<HqPulseMirrorOutcome> => {
     const hq = deps.hqPath()?.trim()
@@ -180,15 +268,16 @@ export function createHqPulseMirror(deps: HqPulseMirrorDeps) {
     const paths = personPaths(hq, people)
     const decisions = writeDecisions(hq, db, people, paths)
     const pages = writePeople(hq, db, people, paths, deps.log)
-    if (decisions.length === 0 && pages.length === 0) {
+    const works = await writeWorks(hq, db, deps.log)
+    if (decisions.length === 0 && pages.length === 0 && works.length === 0) {
       return 'unchanged'
     }
     if (!committable) {
       deps.log('HQ had uncommitted changes; pulse pages written but not committed')
       return 'left-uncommitted'
     }
-    const message = `chore(pulse): decisions +${decisions.length}, people ${pages.length}`
-    const add = await deps.git(['add', '--', ...decisions, ...pages], hq)
+    const message = `chore(pulse): decisions +${decisions.length}, people ${pages.length}, works ${works.length}`
+    const add = await deps.git(['add', '--', ...decisions, ...pages, ...works], hq)
     const commit = add.code === 0 ? await deps.git(['commit', '-q', '-m', message], hq) : add
     if (commit.code !== 0) {
       deps.log(`HQ commit failed: ${commit.stderr.trim()}`)
