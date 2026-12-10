@@ -7,6 +7,7 @@
 // prompt openings below.
 import { open, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { CLAUDE_HEADLESS_ENTRYPOINT } from '../../../shared/agent-launch/startup/claude-chat-entrypoint'
 import { CONVERSATION_NAME_PROMPT_OPENING } from '../../../shared/text-generation/text-task-prompt-openings'
 
 /** The first words of every prompt Orca+ sends to a throwaway `claude -p`, as they reach disk. */
@@ -52,8 +53,6 @@ export const AUX_PROMPT_OPENINGS: readonly string[] = [
 const HEAD_BYTES = 8192
 // A run still writing is never touched.
 export const AUX_SWEEP_MIN_AGE_MS = 60 * 60 * 1000
-// Only the entrypoint of a headless `claude -p`; people's chats carry `cli` or `orca`.
-const AUX_ENTRYPOINT = 'sdk-cli'
 const FIRST_PROMPT = /"content":(?:"|\[\{"type":"text","text":")/
 
 // The file's text is JSON: quotes, backslashes and newlines in an opening are escaped there.
@@ -102,7 +101,7 @@ export function isAuxTranscript(text: string): boolean {
     if (record.type !== 'user') {
       continue
     }
-    if (record.entrypoint !== AUX_ENTRYPOINT) {
+    if (record.entrypoint !== CLAUDE_HEADLESS_ENTRYPOINT) {
       return false
     }
     const prompt = promptText(record.message?.content)
@@ -127,7 +126,7 @@ async function readHead(path: string): Promise<string> {
 }
 
 function isGone(error: unknown): boolean {
-  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
 type DirEntry = { name: string; dir: boolean; file: boolean }
@@ -236,10 +235,12 @@ type SweepState = { checkedThrough: Record<string, number> }
 
 async function readState(path: string): Promise<SweepState> {
   try {
-    const saved = JSON.parse(await readFile(path, 'utf8')) as { checkedThrough?: unknown }
+    const saved: unknown = JSON.parse(await readFile(path, 'utf8'))
+    const stored =
+      saved && typeof saved === 'object' && 'checkedThrough' in saved ? saved.checkedThrough : null
     const marks: Record<string, number> = {}
-    if (saved.checkedThrough && typeof saved.checkedThrough === 'object') {
-      for (const [root, at] of Object.entries(saved.checkedThrough)) {
+    if (stored && typeof stored === 'object') {
+      for (const [root, at] of Object.entries(stored)) {
         if (typeof at === 'number' && Number.isFinite(at)) {
           marks[root] = at
         }
