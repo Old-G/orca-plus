@@ -100,6 +100,9 @@ describe('isAuxPrompt', () => {
     expect(
       isAuxPrompt('A conversation in a Slack thread may wait on the user. Read the whole talk')
     ).toBe(true)
+    expect(
+      isAuxPrompt('A conversation in a Slack DM waits on the user. Say what kind of message it is')
+    ).toBe(true)
     expect(isAuxPrompt('A new conversation started in our repo, summarise it')).toBe(false)
     expect(isAuxPrompt('A conversation in Slack\n; its first message is from Ann')).toBe(false)
   })
