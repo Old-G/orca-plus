@@ -6,28 +6,18 @@ import {
 import type { ResolvedSourceControlAiGenerationParams } from '../../../shared/source-control/ai/source-control-ai-operation-resolution'
 import { captureAgentGenerationFailureOutput } from '../failures/agent-failure-output'
 import { runGenerationRequest } from '../agent-generation-request'
+import {
+  NO_SESSION_PERSISTENCE,
+  refusedNoSessionPersistence
+} from '../failures/no-session-persistence'
 import type {
   CommitMessageGenerationTarget,
   GenerateConversationNameResult,
-  InternalTextGenerationResult,
   SpawnSourceControlAgent
 } from '../source-control-text-generation-types'
 
 // Custom build (aux-transcripts): naming a chat is one throwaway `claude -p`; its transcript (one
 // per chat ever named) is read by nobody, so Claude is told not to write it.
-const NO_SESSION_PERSISTENCE = '--no-session-persistence'
-const NO_SESSION_PERSISTENCE_REFUSAL = `unknown option '${NO_SESSION_PERSISTENCE}'`
-
-/** A Claude CLI too old for the flag refuses the whole run; naming then goes on without it. */
-export function refusedNoSessionPersistence(result: InternalTextGenerationResult): boolean {
-  return (
-    !result.success &&
-    [result.error, result.failureOutput?.stderr, result.failureOutput?.stdout].some((text) =>
-      text?.includes(NO_SESSION_PERSISTENCE_REFUSAL)
-    )
-  )
-}
-
 export function conversationNameAgentArgs(
   params: Pick<ResolvedSourceControlAiGenerationParams, 'agentId' | 'agentArgs'>
 ): string | undefined {

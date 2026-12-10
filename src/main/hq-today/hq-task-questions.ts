@@ -13,15 +13,21 @@ import { resolveCommitMessageSettings as resolveTextGenerationParams } from '../
 import { spawnSourceControlAgent } from '../text-generation/execution/source-control-agent-launch'
 import { runGenerationRequest } from '../text-generation/agent-generation-request'
 import { CLAUDE_TEXT_GENERATION_TOOLS } from '../../shared/text-generation/launch/claude-background-run-isolation'
+import {
+  NO_SESSION_PERSISTENCE,
+  refusedNoSessionPersistence,
+  withoutNoSessionPersistence
+} from '../text-generation/failures/no-session-persistence'
 import { HQ_LEAN_ARGS, HQ_LEAN_OPERATIONS, shouldRetryLeanRunInFull } from './hq-background-lean'
 
 const FALLBACK_MODEL = 'sonnet'
 // Why: tools would let text in the task read files or reach the network on this Mac. Text
 // generation now grants Read/Grep/Glob itself, and repeated --tools add up, so the deny rule
 // (which outranks every allow) is what keeps the run tool-less.
-// Custom build (aux-transcripts): --no-session-persistence — no HQ run leaves a transcript. Nobody
-// reads it (the answer is stdout), and a letter's text (google-disconnect-forget) must not outlive a disconnect.
-const NO_TOOLS_ARGS = `--tools "" --disallowedTools ${CLAUDE_TEXT_GENERATION_TOOLS.join(',')} --strict-mcp-config --no-session-persistence`
+// Custom build (aux-transcripts): --no-session-persistence — no HQ run leaves a transcript; nobody
+// reads it (the answer is stdout). A CLI too old for the flag gets one retry without it, except a
+// run marked noTranscript (google-disconnect-forget): a letter's text must not outlive a disconnect.
+const NO_TOOLS_ARGS = `--tools "" --disallowedTools ${CLAUDE_TEXT_GENERATION_TOOLS.join(',')} --strict-mcp-config ${NO_SESSION_PERSISTENCE}`
 
 /** Claude, with the model and command the user set for PR texts when that agent is Claude. */
 export function hqTaskQuestionsParams(
@@ -66,6 +72,9 @@ export async function generateHqText(
       | 'hq-effort-pick'
     /** Custom build (hq-clickup-triage): a cheaper model than the one set for HQ text. */
     model?: string
+    /** Custom build (google-disconnect-forget): the input is Google user data — never run it with a
+     *  transcript, even on a CLI that refuses --no-session-persistence. */
+    noTranscript?: true
   },
   deps: HqTextGenerationDeps
 ): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
@@ -96,6 +105,12 @@ export async function generateHqText(
       reason.slice(0, 200)
     )
     result = await run(params.agentArgs)
+  }
+  if (!what.noTranscript && refusedNoSessionPersistence(result)) {
+    console.warn(
+      `[hq] ${what.operation}: CLI has no ${NO_SESSION_PERSISTENCE}, running once without it`
+    )
+    result = await run(withoutNoSessionPersistence(params.agentArgs))
   }
   return result.success
     ? { ok: true, text: result.rawOutput.trim() }

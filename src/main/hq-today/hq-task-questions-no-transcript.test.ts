@@ -67,4 +67,37 @@ describe('an HQ run leaves no transcript', () => {
     expect(runs.args[0]).toContain('--no-chrome')
     expect(runs.args.every((args) => args?.includes('--no-session-persistence'))).toBe(true)
   })
+
+  it('runs once without the flag on a CLI that refuses it, but never for a letter', async () => {
+    const refused = {
+      success: false,
+      error: 'refused',
+      failureOutput: {
+        exitCode: 1,
+        stderr: "error: unknown option '--no-session-persistence'",
+        stdout: ''
+      }
+    }
+    runs.answers = [refused]
+    const posts = await generateHqText(
+      'q',
+      { emptyResultName: 'posts', operation: 'hq-feed-posts' },
+      deps
+    )
+    expect(posts).toEqual({ ok: true, text: 'ok' })
+    expect(runs.args.map((args) => args?.includes('--no-session-persistence'))).toEqual([
+      true,
+      false
+    ])
+
+    runs.args = []
+    runs.answers = [refused]
+    const letter = await generateHqText(
+      'q',
+      { emptyResultName: 'guess', operation: 'hq-ledger-guess', noTranscript: true },
+      deps
+    )
+    expect(letter).toEqual({ ok: false, error: 'refused' })
+    expect(runs.args).toHaveLength(1)
+  })
 })
