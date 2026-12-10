@@ -27,7 +27,10 @@ export const HqChatWireItemSchema = z.object({
   /** Custom build (hq-plus-phone): the native chat's session, as HQ+'s feed names it; absent from older Macs. */
   sessionId: z.string().max(200).nullable().optional(),
   /** Custom build (hq-stable-chat-order): when the chat took its place; absent from older Macs. */
-  placedAt: z.number().optional()
+  placedAt: z.number().optional(),
+  /** Custom build (hq-lead-always-shown): an open lead, listed with its project however quiet; absent from
+   *  older Macs. */
+  lead: z.boolean().optional()
 })
 export type HqChatWireItem = z.infer<typeof HqChatWireItemSchema>
 
