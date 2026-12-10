@@ -110,6 +110,7 @@ import {
 import type { HqJournalInput, HqJournalQuery, HqSessionInput } from '../../../shared/hq-journal'
 import { getPerson, listPeople, upsertPerson } from './pulse-people'
 import { pulseRouter } from './pulse-router'
+import { pulseOutgoingRules } from './pulse-outgoing-rules'
 import { replaceLedgerDmRules, type HqLedgerDmRule } from './pulse-ledger-dm-rules'
 import {
   addWaiting,
@@ -148,6 +149,8 @@ export class PulseDb {
   readonly chats = pulseChats(() => this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)
+  /** Custom build (HX T2c): the owner's «Always for this» rules from Approve cards. */
+  readonly outgoingRules = pulseOutgoingRules(() => this.core)
   /** Router v4 T2: the append-only log of what happened to each chat. */
   readonly chatEvents = pulseChatEvents(() => this.core)
   // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.
