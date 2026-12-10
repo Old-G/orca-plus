@@ -112,7 +112,7 @@ export function HqBackgroundPauseBadge({
         {compact ? `Paused · ${until}` : `Background paused until ${until}`}
       </span>
       {off ? <span className="hq-bg-pause-state"> · off</span> : null}
-      {api?.setBackgroundPauseOverride ? (
+      {typeof api?.setBackgroundPauseOverride === 'function' ? (
         <button
           type="button"
           className="hq-bg-pause-toggle"
