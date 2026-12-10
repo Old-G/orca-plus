@@ -40,7 +40,7 @@ function setup(initial: AgentSessionRecord, title: string | null = 'Корзин
   const store = {
     getRecord: vi.fn(() => current),
     compareAndSetConversationName: vi.fn(
-      async (_id: string, name: string | null, expected: string | null) => {
+      async (_id: string, name: string | null, expected: string | null = null) => {
         if ((current.conversationName ?? null) !== expected) {
           return null
         }
