@@ -199,7 +199,7 @@ export class OutgoingApprovalGate {
     })
     this.lastSeen.set(record.id, this.now())
     if (created) {
-      const rule = this.ruleFor(action)
+      const rule = this.ruleFor({ ...action, entityType: toolInput.entity_type })
       if (rule) {
         this.ruled.set(record.id, rule)
       }
@@ -402,7 +402,10 @@ export class OutgoingApprovalGate {
     try {
       return this.deps.standingRule?.(action) ?? null
     } catch (error) {
-      console.warn('[outgoing-approval] standing rule lookup failed; the call keeps its card:', error)
+      console.warn(
+        '[outgoing-approval] standing rule lookup failed; the call keeps its card:',
+        error
+      )
       return null
     }
   }
