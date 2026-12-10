@@ -79,6 +79,23 @@ export function standingRuleActionOf(draft: PulseDraft): StandingRuleAction | nu
     : null
 }
 
+/** Whom «Always for this» covers, as the card names it; null when the owner could not tell. A ClickUp
+ *  comment's rule is its task id (owner 11.12) — the card shows the id, and the task's name beside it
+ *  when the chat's task is that one. */
+function standingRuleTargetName(draft: PulseDraft, context: OutgoingApprovalContext): string | null {
+  if (draft.kind === 'clickup-comment') {
+    const id = draft.target?.trim()
+    if (!id) {
+      return null
+    }
+    const task = context.task
+    const same = task && (task.id === id || Boolean(task.url?.includes(id)))
+    return same && task?.name ? `task ${id} · ${task.name}` : `task ${id}`
+  }
+  // Why not «a group DM»: every group DM is named so; the owner could not tell which one he allows.
+  return context.targetName && context.targetName !== 'a group DM' ? context.targetName : null
+}
+
 /** Whether the card may offer «Always for this»: a plain message to a known addressee, not Orca+'s own. */
 export function offersStandingRule(draft: PulseDraft): boolean {
   const action = standingRuleActionOf(draft)
@@ -158,8 +175,7 @@ export function outgoingApprovalOptions(
   const plan = deps.workPlan?.(draft) ?? null
   const work = workOptions(draft, context, plan, deps)
   // Why a name only: the owner must see whom «Always» covers, and a bare id tells him nothing.
-  // Why not «a group DM»: every group DM is named so; the owner could not tell which one he allows.
-  const name = context.targetName && context.targetName !== 'a group DM' ? context.targetName : null
+  const name = standingRuleTargetName(draft, context)
   const always = offersStandingRule(draft) && name ? { targetName: name } : null
   return {
     always,
