@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNow } from '@/lib/window-activity/use-now'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store'
-import { hqChatRoleLeads } from '../../../../../shared/hq-chat-role'
+import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { splitHqActiveProjects } from './hq-active-projects'
 import { hqChatSessionId } from './hq-chat-cleanup'
 import { groupHqChats, hqChatLeadRoleByName, type HqChatItem } from './hq-chat-list'
@@ -33,34 +33,34 @@ function Publisher(): null {
         .join('\n'),
     [items]
   )
-  const [leadSessions, setLeadSessions] = useState<ReadonlySet<string>>(() => new Set())
+  const [roles, setRoles] = useState<Readonly<Record<string, HqChatRole>>>({})
+  // Why `now`: a reassign can make an open worker the lead with no tab change; the tick rereads roles.
   useEffect(() => {
     let live = true
     const ids = sessionIds ? sessionIds.split('\n') : []
     void window.api.hqProjects
-      .leadSessions?.(ids)
-      ?.then((leads) => {
+      .chatRoles?.(ids)
+      ?.then((next) => {
         if (live) {
-          setLeadSessions(new Set(leads))
+          setRoles(next)
         }
       })
       .catch(() => undefined)
     return () => {
       live = false
     }
-  }, [sessionIds])
+  }, [sessionIds, now])
   const wire = useMemo(() => {
+    // Why the name only as a fallback: a chat launched as a worker stays one whatever its title says.
     const isLead = (item: HqChatItem): boolean => {
       const sessionId = item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
-      return (
-        (sessionId !== null && leadSessions.has(sessionId)) ||
-        hqChatRoleLeads(hqChatLeadRoleByName(item))
-      )
+      const recorded = sessionId ? roles[sessionId] : undefined
+      return hqChatRoleLeads(recorded ?? hqChatLeadRoleByName(item))
     }
     const split = splitHqActiveProjects(items, kept, now, undefined, isLead)
     const groups = { ...groupHqChats(items), quiet: split.quiet }
     return buildHqChatWire(groups, split.active, colorFor, generatedTitles, isLead)
-  }, [items, kept, now, colorFor, generatedTitles, leadSessions])
+  }, [items, kept, now, colorFor, generatedTitles, roles])
   useEffect(() => {
     const timer = setTimeout(() => {
       void window.api.hqProjects.publishChatList?.(wire)?.catch(() => undefined)
