@@ -87,7 +87,8 @@ describe('hq task progress', () => {
       '# C7\n\n## Ход\n- 13:00 старт\n- 14:05 PR открыт · https://github.com/acme/api/pull/9\n'
     )
     expect(await readFile(join(t.hq, 'runs', `${PLAN}.md`), 'utf8')).toBe(t.planText)
-    expect(await readdir(join(t.hq, 'runs'))).toEqual([PLAN, `${PLAN}.md`])
+    // readdir order depends on the file system (ext4 on CI hashes names), so compare sorted
+    expect((await readdir(join(t.hq, 'runs'))).sort()).toEqual([PLAN, `${PLAN}.md`])
   })
   it('creates the row file when the chat has not, and does not repeat an event', async () => {
     const t = await setup()
