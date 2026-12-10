@@ -182,6 +182,15 @@ export const PULSE_METHODS = [
     handler: async (params, { runtime }) => runtime.pulseAddDraft(params)
   }),
   defineMethod({
+    // Custom build (hx-work-mirror): the work cards, read-only.
+    name: 'pulse.listWorks',
+
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: async (_params, { runtime }) => runtime.pulseListWorks()
+  }),
+  defineMethod({
     name: 'pulse.listDrafts',
 
     permission: 'workspace',

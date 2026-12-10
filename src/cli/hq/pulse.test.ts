@@ -342,3 +342,48 @@ describe('orca pulse — people found by an HQ alias', () => {
     await expect(show.done).rejects.toThrow(/several people/)
   })
 })
+
+describe('orca pulse work', () => {
+  const card = (key: string, state: 'going' | 'waiting' | 'done') => ({
+    key,
+    title: `Acme ${key}`,
+    planPath: `/runs/${key}.md`,
+    goal: { text: 'ship it', source: 'lead', link: null },
+    state,
+    stateWhy: 'why',
+    chats: [],
+    rows: [{ id: 'T1', status: 'DONE', done: true }],
+    waitingOn: [{ waitingId: 'w1', person: 'Ann', title: 'Contract', since: 1_800_000_000_000 }],
+    decided: ['base branch custom'],
+    saidTo: [],
+    ownerDid: []
+  })
+  const replies = {
+    'pulse.listWorks': [card('a', 'going'), card('b', 'done'), card('c', 'waiting')]
+  }
+
+  it('lists works without the finished ones, and all of them on request', async () => {
+    const open = run('pulse work list', {}, replies)
+    await open.done
+    expect(open.printed.join('\n')).toContain('a  [going]')
+    expect(open.printed.join('\n')).not.toContain('[done]')
+    const all = run('pulse work list', { state: 'all' }, replies)
+    await all.done
+    expect(all.printed.join('\n')).toContain('b  [done]')
+    const waiting = run('pulse work list', { state: 'waiting' }, replies)
+    await waiting.done
+    expect(waiting.printed.join('\n')).toBe('c  [waiting]  Acme c — why')
+  })
+
+  it('shows one work by key and fails on an unknown key', async () => {
+    const show = run('pulse work show', { key: 'c' }, replies)
+    await show.done
+    const text = show.printed.join('\n')
+    expect(text).toContain('Acme c  c')
+    expect(text).toContain('[x] T1 — DONE')
+    expect(text).toContain('Ann — Contract (since 2027-01-15)')
+    await expect(run('pulse work show', { key: 'zzz' }, replies).done).rejects.toThrow(
+      'No work with key "zzz"'
+    )
+  })
+})
