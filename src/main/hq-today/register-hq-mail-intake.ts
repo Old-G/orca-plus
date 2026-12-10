@@ -38,7 +38,8 @@ import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { HQ_GITLAB_TODO_READER, startHqGitLabTodoReader } from './hq-gitlab-todo-reader'
 import { hqMrChatOfBranch } from './hq-mr-chat'
 import { registerHqGitLabMrNotes } from './register-hq-gitlab-mr-notes'
-import { startHqMailLedgerReader } from './hq-mail-ledger-reader'
+import { hqGmailThreadLink, startHqMailLedgerReader } from './hq-mail-ledger-reader'
+import { hqAskCardOfSignal } from './hq-external-card-deps'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import { registerHqMailForget } from './hq-mail-forget'
 import { noteHqClickUpWatchedTask } from './hq-clickup-ledger-reader'
@@ -196,13 +197,25 @@ function registerGitLabTodos(
 /** Custom build (hq-ledger-sources): letters from people (the intake reads only notices) into the ledger. */
 function registerMailLetters(store: Store, runtime: OrcaRuntimeService): void {
   let sweepOldMail = (): void => {}
+  const judgedLetters = new Set<string>()
   const reader = startHqMailLedgerReader(
     {
-      enabled: () => hqLedgerReads(store.getSettings()) && gmailAccount() !== null,
+      // Owner 10.12: the mechanical feed reads letters too — for «Where to?» cards only, no ledger.
+      enabled: () =>
+        (hqLedgerReads(store.getSettings()) || hqFeedMechanical(store.getSettings())) &&
+        gmailAccount() !== null,
       owner: gmailAccount,
       listRefs: listGmailMessageRefs,
       getLetter: getGmailLetter,
-      ingest: (signal) => runtime.pulseIngestLedger(signal),
+      ingest: (signal) => {
+        if (hqLedgerReads(store.getSettings())) {
+          return runtime.pulseIngestLedger(signal)
+        }
+        const owner = gmailAccount()
+        // Why the letter's id: one card per letter, not per thread — a later letter is its own.
+        const link = owner ? hqGmailThreadLink(owner, signal.ts) : null
+        return hqAskCardOfSignal(runtime, signal, judgedLetters, link, [])
+      },
       lastDirection: (key) => runtime.pulseLastLedgerDirection(key),
       guess: (letter, signal) =>
         ledgerGuess(store, runtime, {

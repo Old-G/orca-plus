@@ -3,6 +3,8 @@
 // router would send it, why, and how sure. «Send» hands it to that chat; another chat is one click (its
 // two runner-ups) or the full picker. One model call per message in main, nothing remembered between
 // them. Since T5 (owner 28.11) a 👾 goes to its pick at once and its card offers «Wrong chat».
+import { hqExternalServiceName, hqIsExternalChannel } from '../../../../../shared/hq-intake-external'
+import { hqPlusSourceLabel } from './hq-plus-source-label'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -103,6 +105,11 @@ function sourceOf(card: HqPlusRouterCard): string {
   }
   if (hqIntakeIsNote(intake)) {
     return translate('auto.hqPlus.router.fromNote', 'Notes')
+  }
+  // Owner 10.12: «ClickUp · DEV-123: title», «Mail · subject», «GitLab · !12 title».
+  if (hqIsExternalChannel(intake.channel)) {
+    const from = intake.forwardedBy ? ` · from «${intake.forwardedBy}»` : ''
+    return `${hqExternalServiceName(intake.channel)}${intake.source ? ` · ${intake.source}` : ''}${from}`
   }
   const via = intake.pasted ? translate('auto.hqPlus.router.fromLink', 'Link') : '👾 Slack'
   return `${via} · ${hqIntakeVenueLabel(intake)}`
@@ -218,7 +225,7 @@ export function HqPlusRouterCardView({
             className="hqr-link"
             onClick={() => void window.api.shell.openUrl(intake.permalink ?? '')}
           >
-            {translate('auto.hqIntake.openSlack', 'Open in Slack')}
+            {hqPlusSourceLabel(intake.permalink)}
           </button>
         ) : null}
       </div>

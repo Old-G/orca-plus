@@ -19,6 +19,7 @@ import {
   type HqAiMarks
 } from './hq-ai-marks'
 import { logHqRouterSlackOwner } from './hq-router-log'
+import { hqExternalAnswerCard, installHqExternalCards } from './hq-external-card-deps'
 import { hqRouterTakenMarkName } from './hq-router-taken'
 
 const DONE_CHECK_MS = 60_000
@@ -109,6 +110,7 @@ export function startHqAiMarks(
 ): () => void {
   const marks = hqAiMarksFor(store, runtime, cache)
   installHqAiMarks(marks)
+  const uninstallExternal = installHqExternalCards(store, runtime)
   let running = false
   const tick = (): void => {
     if (running) {
@@ -127,6 +129,7 @@ export function startHqAiMarks(
   return () => {
     clearInterval(timer)
     installHqAiMarks(null)
+    uninstallExternal()
   }
 }
 
@@ -137,6 +140,10 @@ export function hqAiTakeAnswer(delivered: PulseWaiting | null): void {
   }
   const chat = hqWaitingAnswerChat(delivered)
   const messages = hqWaitingAnswerMessages(delivered)
+  // Owner 10.12: a ClickUp / GitLab / mail answer gets its own «✓ went to» card.
+  if (chat && !messages[0]) {
+    hqExternalAnswerCard(delivered, chat)
+  }
   if (chat && messages[0]) {
     hqAiMarks()?.take(
       messages,

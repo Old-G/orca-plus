@@ -3,6 +3,7 @@
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
@@ -303,6 +304,17 @@ export async function pollHqSlackIntake(
       intake.sent &&
       !handled.has(key) &&
       deps.now() - intake.sent.at <= HQ_INTAKE_WINDOW_MS
+    ) {
+      cards.set(key, intake)
+      continue
+    }
+    // Owner 10.12: a ClickUp / mail / GitLab card (hq-external-card) has no Slack message behind it; it
+    // stays up until the owner closes it.
+    if (
+      intake &&
+      hqIsExternalChannel(intake.channel) &&
+      !handled.has(key) &&
+      deps.now() - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS
     ) {
       cards.set(key, intake)
       continue

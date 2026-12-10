@@ -1,0 +1,171 @@
+// Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
+// pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
+// the router is on.
+import type { PulseWaiting } from '../../shared/pulse-types'
+import { hqSourceService } from '../../shared/hq-source-link'
+import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
+import type { Store } from '../persistence/loading-store/store'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { HqRoute } from '../../shared/hq-router'
+import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
+import { ASK_FRESH_MS } from './hq-gitlab-mr-notes'
+import { hqExternalAskCard } from './hq-external-card'
+import {
+  hqExternalSentCard,
+  hqMechanicalRoute,
+  type HqExternalCardDeps
+} from './hq-external-card'
+import { generateHqText } from './hq-task-questions'
+
+let installed: { store: Store; deps: HqExternalCardDeps } | null = null
+
+export function hqExternalCardDepsFor(store: Store, runtime: OrcaRuntimeService): HqExternalCardDeps {
+  return {
+    cards: (includeDone) => runtime.pulseListInbox(includeDone, { kind: HQ_INTAKE_KIND }),
+    add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
+    rewrite: (id, item) =>
+      runtime.pulseSetInboxCard(id, {
+        title: item.title,
+        body: item.body ?? null,
+        refId: item.refId ?? null
+      }),
+    chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
+    ask: async (prompt) => {
+      const hqPath = store.getSettings().hqPath
+      if (!hqPath) {
+        return null
+      }
+      const result = await generateHqText(
+        prompt,
+        { emptyResultName: 'work check', operation: 'hq-slack-intake', model: 'haiku' },
+        {
+          settings: store.getSettings(),
+          cwd: hqPath,
+          getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
+        }
+      )
+      return result.ok ? result.text : null
+    },
+    now: Date.now,
+    warn: (message) => console.warn(message)
+  }
+}
+
+export function installHqExternalCards(store: Store, runtime: OrcaRuntimeService): () => void {
+  installed = { store, deps: hqExternalCardDepsFor(store, runtime) }
+  return () => {
+    installed = null
+  }
+}
+
+/** The cards' deps while the router is on; null off or before install. */
+export function hqExternalCards(): HqExternalCardDeps | null {
+  return installed && installed.store.getSettings().hqRouter !== 'off' ? installed.deps : null
+}
+
+/** A ClickUp / GitLab / mail answer to a waiting reached its chat: «✓ went to <chat>». Slack answers have
+ *  their own card (hq-ai-marks). */
+export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void {
+  const deps = hqExternalCards()
+  const link = waiting.replyLink || waiting.sourceRef || ''
+  const service = hqSourceService(link)
+  if (!deps || !service || service === 'slack' || !waiting.reply) {
+    return
+  }
+  void hqExternalSentCard(
+    deps,
+    {
+      link,
+      author: waiting.replyAuthor || 'Someone',
+      text: waiting.reply,
+      label: waiting.title || null,
+      at: waiting.repliedAt ?? 0
+    },
+    chat,
+    { via: 'forward', question: waiting.title }
+  ).catch((error: unknown) => console.warn('[hq-external-card] answer card not raised:', error))
+}
+
+const RECENT_CHATS_MS = 14 * 24 * 60 * 60_000
+
+/** Owner 10.12: the chat a «Where to?» card suggests, without a model — the chat that waits on the task,
+ *  else a live chat that names it (its task, its address). Null when nothing names it. */
+export function hqTaskChatRoute(
+  runtime: Pick<
+    OrcaRuntimeService,
+    'pulseListWaitings' | 'pulseListRecentSessions' | 'pulseRouter' | 'pulseGetSession'
+  >,
+  link: string | null,
+  taskIds: readonly string[]
+): HqRoute | null {
+  const ids = taskIds.map((id) => id.toLowerCase())
+  const names = (value: string | null | undefined): boolean =>
+    !!value && ids.some((id) => value.toLowerCase().includes(id))
+  const waiting = runtime
+    .pulseListWaitings({ direction: 'on-them' })
+    .find(
+      (entry) =>
+        entry.status === 'open' &&
+        entry.agentSessionId &&
+        ((link && entry.sourceRef && link.startsWith(entry.sourceRef)) ||
+          names(entry.sourceRef) ||
+          names(entry.title))
+    )
+  const route = (chat: string, why: string): HqRoute => {
+    const session = runtime.pulseGetSession(chat)
+    return hqMechanicalRoute(
+      { chat, title: runtime.pulseRouter().chatName(chat), project: session?.project ?? null },
+      why
+    )
+  }
+  if (waiting?.agentSessionId) {
+    return route(waiting.agentSessionId, `it waits on this: «${waiting.title.slice(0, 80)}»`)
+  }
+  if (ids.length === 0) {
+    return null
+  }
+  const chat = runtime
+    .pulseListRecentSessions(Date.now() - RECENT_CHATS_MS)
+    .find(
+      (session) =>
+        session.closedAt === null && (names(session.taskRef) || names(session.address))
+    )
+  return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
+}
+
+// Why `added: false`: a reader counts only what reached the ledger; a card is not that.
+const NOT_INGESTED: HqLedgerResult = { conversationId: '', step: 'new', added: false, waitingIds: [] }
+
+/** Owner 10.12 (mechanical feed): a fresh ClickUp comment or letter for the owner that no waiting took →
+ *  «Where to?». Stands in for the ledger's ingest; reaches no ledger. */
+export function hqAskCardOfSignal(
+  runtime: Pick<
+    OrcaRuntimeService,
+    | 'pulseListWaitings'
+    | 'pulseListRecentSessions'
+    | 'pulseRouter'
+    | 'pulseGetSession'
+    | 'pulseListWaitingReplyClaims'
+  >,
+  signal: HqLedgerSignal,
+  judged: Set<string>,
+  link: string | null,
+  taskIds: readonly string[]
+): HqLedgerResult {
+  const cards = hqExternalCards()
+  const now = Date.now()
+  if (!cards || !link || !signal.forOwner || signal.fromOwner || now - signal.at > ASK_FRESH_MS) {
+    return NOT_INGESTED
+  }
+  // Why: an answer a waiting took goes to its chat by itself and gets «✓ went to» there.
+  if (runtime.pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS).some((claim) => claim.link === link)) {
+    return NOT_INGESTED
+  }
+  void hqExternalAskCard(
+    cards,
+    { link, author: signal.author ?? 'Someone', text: signal.text, label: signal.title, at: signal.at },
+    hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
+    judged
+  ).catch((error: unknown) => console.warn('[hq-external-card] card not raised:', error))
+  return NOT_INGESTED
+}

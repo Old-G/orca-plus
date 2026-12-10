@@ -1,5 +1,6 @@
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
 /* eslint-disable max-lines -- Why: custom build (X1) adds the cancel branch to a file that was past the limit already; split it when it next grows */
+import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { ipcMain } from 'electron'
 import {
@@ -47,6 +48,7 @@ import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
 import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
+  closeHqExternalIntake,
   hqIntakeCloseAction,
   hqIntakeCloseRoute,
   hqIntakeFollowUpsLeft,
@@ -396,6 +398,18 @@ export function registerHqSlackIntake(
         readIntake,
         readIntake && asked === 'ok' ? runtime.pulseRouter().sends(hqRouterLogKey(readIntake)) : []
       )
+      // Owner 10.12: a ClickUp / mail / GitLab card — no Slack message, no router log, no 🤖 to move.
+      if (readIntake && hqIsExternalChannel(readIntake.channel)) {
+        return closeHqExternalIntake(
+          readIntake,
+          { ...closing, resolution: closing.resolution ?? (text(said) || null) },
+          {
+          deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+          close: (input) =>
+            closeHqIntake(deps, text(itemId), input)
+          }
+        )
+      }
       // Why (Codex 04.12): the chat the router's record names, not the card's stale one.
       const intake = readIntake && closing.sent ? { ...readIntake, sent: closing.sent } : readIntake
       const { action, chat } = closing
