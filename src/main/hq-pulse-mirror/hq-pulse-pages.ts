@@ -114,7 +114,9 @@ export function workFileName(key: string): string {
     : pageSlug(key, 'work')
 }
 
-const oneLine = (value: string): string => value.replace(/\s+/g, ' ').trim()
+// Why '<!--': a value that quotes a marker must not end or fake our block.
+const oneLine = (value: string): string =>
+  value.replace(/\s+/g, ' ').replace(/<!--/g, '<!- -').trim()
 
 function when(ms: number | null): string {
   return ms === null ? '' : ` · ${localDay(ms)}`
@@ -129,7 +131,7 @@ export function renderWorkBlock(card: PulseWorkCard): string {
     WORK_BLOCK[0],
     `- **State:** ${card.state} — ${oneLine(card.stateWhy)}`,
     `- **Goal (${goal.source}):** ${oneLine(goal.text)}${goal.link ? ` ([link](${goal.link}))` : ''}`,
-    `- **Plan:** ${card.planPath}`,
+    `- **Plan:** ${oneLine(card.planPath)}`,
     ...list(
       'Rows',
       card.rows,
@@ -187,8 +189,8 @@ export function renderWorkPage(card: PulseWorkCard, existing: string | null = nu
 
 /** A top-level frontmatter value written by this module (a JSON-quoted string). */
 export function readFrontValue(page: string, key: string): string | null {
-  const front = /^---\n([\s\S]*?)\n---/.exec(page)
-  const line = front?.[1].split('\n').find((entry) => entry.startsWith(`${key}:`))
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(page)
+  const line = front?.[1].split(/\r?\n/).find((entry) => entry.startsWith(`${key}:`))
   if (!line) {
     return null
   }
