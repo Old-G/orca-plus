@@ -23,6 +23,7 @@ export const HQ_CLICKUP_REVIEW_METHODS = [
     name: 'hqProjects.startClickUpReview',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftRefParams,
     handler: async (params) => service().start(params.id)
   }),
@@ -30,6 +31,7 @@ export const HQ_CLICKUP_REVIEW_METHODS = [
     name: 'hqProjects.replyClickUpReview',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqClickUpReviewReplyParams,
     handler: async (params) => service().reply(params)
   })
