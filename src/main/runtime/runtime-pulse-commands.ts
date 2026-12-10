@@ -214,6 +214,14 @@ export class RuntimePulseCommands {
     this.db().setInboxBody(id, body)
   }
 
+  /** Custom build (hq-ai-marks card): an open card's words and payload, rewritten in place. */
+  pulseSetInboxCard(
+    id: string,
+    change: { title: string; body: string | null; refId: string | null }
+  ): void {
+    this.db().setInboxCard(id, change)
+  }
+
   pulseMarkInboxDone(id: string, action?: string): PulseInboxItem {
     return this.db().markInboxDone(id, action)
   }
