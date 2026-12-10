@@ -65,7 +65,8 @@ export function hqPlusPhoneLiveChats(
         room: hqPlusPhoneRoomOf(spaces, { repoId: item.repoId, project: item.projectName }),
         title: item.title || item.projectName,
         at: item.sortAt,
-        activeAt: item.group === 'quiet' ? null : item.sortAt
+        // Custom build (hq-lead-always-shown): an open lead listed with its project is still a quiet chat.
+        activeAt: item.group === 'quiet' || item.lead === true ? null : item.sortAt
       }
     ]
   })
