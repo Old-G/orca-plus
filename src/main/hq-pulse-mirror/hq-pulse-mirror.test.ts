@@ -176,6 +176,75 @@ describe('HQ pulse mirror', () => {
     expect(git.some((args) => args[0] === 'commit')).toBe(false)
   })
 
+  describe('work cards', () => {
+    const planText = [
+      '# LEAD · Acme rollout',
+      "Lead chat: chat/lead-acme (aaaaaaaa) · started 2026-12-10 · Ann's go: «ship the acme rollout this week» (note)",
+      '',
+      '| # | Task | Project | Chat | Status / waiting for | Budget $ | Check |',
+      '|---|---|---|---|---|---|---|',
+      '| T1 | Scout | acme | ? | DONE | 5 | x |',
+      '| T2 | Build | acme | ? | идёт | 5 | x |',
+      '',
+      '## Decisions',
+      '- 10.12 Lead: base branch custom',
+      ''
+    ].join('\n')
+    const sync = (db: PulseDb, text = planText, key = '2026-12-10-acme') =>
+      db.works.sync([{ key, path: `/runs/${key}.md`, text, mtime: Date.now() }])
+
+    it('writes a page per work, commits it, and rewrites nothing when the card is unchanged', async () => {
+      const { hq, db, git, mirror } = setup()
+      sync(db)
+      expect(await mirror.runNow()).toBe('committed')
+      const page = read(hq, 'works/2026-12-10-acme.md')
+      expect(page).toContain('pulse_work_key: "2026-12-10-acme"')
+      expect(page).toContain('# Acme rollout')
+      expect(page).toContain('<!-- orca-pulse:work -->')
+      expect(page).toContain('- **Goal (lead):** ship the acme rollout this week')
+      expect(page).toContain('[x] T1 — DONE')
+      expect(page).toContain('[ ] T2 — идёт')
+      expect(git.at(-2)).toEqual(['add', '--', 'works/2026-12-10-acme.md'])
+      git.length = 0
+      expect(await mirror.runNow()).toBe('unchanged')
+    })
+
+    it('replaces only the marked block and keeps the owner text outside it', async () => {
+      const { hq, db, mirror } = setup()
+      sync(db)
+      await mirror.runNow()
+      const file = 'works/2026-12-10-acme.md'
+      const edited = read(hq, file).replace('# Acme rollout\n', '# Acme rollout\nOwner intro.\n')
+      writeFileSync(join(hq, file), `${edited}Owner outro.\n`)
+      sync(db, planText.replace('| идёт |', '| DONE |'))
+      expect(await mirror.runNow()).toBe('committed')
+      const page = read(hq, file)
+      expect(page).toContain('Owner intro.')
+      expect(page).toContain('Owner outro.')
+      expect(page).toContain('[x] T2 — DONE')
+      expect(page.match(/orca-pulse:work/g)).toHaveLength(1)
+    })
+
+    it('leaves a page without markers, or one that belongs to another key, alone', async () => {
+      const { hq, db, mirror } = setup()
+      mkdirSync(join(hq, 'works'))
+      writeFileSync(join(hq, 'works/by-hand.md'), '# by hand\n')
+      writeFileSync(join(hq, 'works/other.md'), '---\npulse_work_key: "x"\n---\n# other\n')
+      sync(db, planText, 'by-hand')
+      sync(db, planText, 'other')
+      expect(await mirror.runNow()).toBe('unchanged')
+      expect(read(hq, 'works/by-hand.md')).toBe('# by hand\n')
+      expect(read(hq, 'works/other.md')).toContain('# other')
+    })
+
+    it('never lets a key leave the works folder', async () => {
+      const { hq, db, mirror } = setup()
+      sync(db, planText, '..')
+      await mirror.runNow()
+      expect(readdirSync(join(hq, 'works'))).toEqual(['work.md'])
+    })
+  })
+
   it('does nothing without an HQ folder or a pulse database', async () => {
     expect(await setup({ hq: null }).mirror.runNow()).toBe('off')
     expect(await setup({ hq: '/nonexistent/hq' }).mirror.runNow()).toBe('off')
