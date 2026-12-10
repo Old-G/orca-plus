@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../credentials/integration-credential-file', () => ({
   writeEncryptedCredential: (_service: string, path: string, value: string) =>
-    writeFileSync(path, `sealed:${value}`),
-  readStoredCredentialToken: (_service: string, raw: Buffer) =>
+    writeFileSync(path, `sealed:${value}`)
+}))
+vi.mock('../credentials/custom-credential-file-sync', () => ({
+  readStoredCredentialTokenSync: (_service: string, raw: Buffer) =>
     raw.toString().replace(/^sealed:/, '')
 }))
 vi.mock('../orca-profiles/profile-storage-paths', () => ({
