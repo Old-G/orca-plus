@@ -194,6 +194,10 @@ export class RuntimePulseCommands {
     return this.db().addDraft(input)
   }
 
+  pulseGetWork(key: string): PulseWorkCard | null {
+    return this.db().works.get(key)
+  }
+
   pulseListWorks(): PulseWorkCard[] {
     return this.db().works.list()
   }
