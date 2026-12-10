@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  hqChatLeadRoleFromName,
   hqChatRoleLabel,
   hqChatRoleTask,
   hqStripRoleLabel,
@@ -39,5 +40,15 @@ describe('chat roles (hq-chat-roles)', () => {
     expect(hqChatAddress('acme', null, 'claude_1234abcd', { role: 'worker' })).toBe(
       'acme/w-1234abcd'
     )
+  })
+
+  it('reads a lead role from a chat name', () => {
+    expect(hqChatLeadRoleFromName('LEAD · Launch')).toBe('lead')
+    expect(hqChatLeadRoleFromName('Lead: plan')).toBe('lead')
+    expect(hqChatLeadRoleFromName('SUB-LEAD · part')).toBe('sublead')
+    expect(hqChatLeadRoleFromName('sublead | part')).toBe('sublead')
+    expect(hqChatLeadRoleFromName('W · task')).toBeNull()
+    expect(hqChatLeadRoleFromName('Leading question')).toBeNull()
+    expect(hqChatLeadRoleFromName(null)).toBeNull()
   })
 })
