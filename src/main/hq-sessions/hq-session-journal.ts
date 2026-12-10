@@ -52,6 +52,8 @@ export type HqSessionsDeps = {
     /** Custom build (hq-chat-roles): a chat that could not be prepared gives its thread back. */
     releaseAddress: (sessionId: string, address: string, at: number) => boolean
   }
+  /** HX T1 (owner 10.12): why a chat may not close now (its subagents still run); the host's roster when absent. */
+  subagentsHold?: (sessionId: string) => string | null
   /** Every chat now; the context share is read only for chats on `addresses`. */
   live: (addresses?: readonly string[]) => Promise<HqLiveSession[]>
   /** `orca chat send`: into the thread's chat, bringing a closed one back. */

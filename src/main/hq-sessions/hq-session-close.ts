@@ -9,6 +9,7 @@ import {
 } from '../../shared/hq-journal'
 import type { HqMayCloseResult } from '../../shared/hq-sessions'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
+import { hqSubagentsHold } from './hq-live-subagents'
 
 // Why: a finished turn's report reaches the journal within one sync; older than this it is missing.
 const REPORT_GRACE_MS = 2 * 60_000
@@ -27,6 +28,11 @@ export async function hqCloseCheck(
 ): Promise<{ ok: true; session: HqSession | null } | { ok: false; why: string }> {
   await deps.sync().catch(() => undefined)
   const session = deps.pulse.getSession(sessionId)
+  // HX T1 (owner 10.12): any reason, a handoff too — running subagents' results would be lost.
+  const held = (deps.subagentsHold ?? hqSubagentsHold)(sessionId)
+  if (held) {
+    return { ok: false, why: held }
+  }
   // Why: a handoff's chat is closed the moment its successor starts; its handoff file is the report.
   if (reason !== 'handoff') {
     const live = (await deps.live()).find((candidate) => candidate.sessionId === sessionId)
