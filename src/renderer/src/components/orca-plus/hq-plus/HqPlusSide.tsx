@@ -208,8 +208,13 @@ export function HqPlusSide({
             const role = roleOf(entry.item)
             const lead = top && (entry.children > 0 || role === 'lead' || role === 'sublead')
             const before = treeRows[index - 1]
-            const loneStart =
-              top && !lead && !(before?.depth === 0 && !before.earlier && before.children === 0)
+            // Why the lead check: a lone lead heads its own tree, not the group of chats whose lead is closed.
+            const beforeLone =
+              before?.depth === 0 &&
+              !before.earlier &&
+              before.children === 0 &&
+              !hqChatRoleLeads(roleOf(before.item))
+            const loneStart = top && !lead && !beforeLone
             return (
               <Fragment key={entry.item.key}>
                 {lead ? (

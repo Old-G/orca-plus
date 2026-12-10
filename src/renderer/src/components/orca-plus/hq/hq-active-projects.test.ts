@@ -169,6 +169,14 @@ describe('splitHqActiveProjects', () => {
       expect(active.map((project) => project.items.map((item) => item.key))).toEqual([['lead']])
     })
 
+    it('lets a lead that is its project\'s latest chat stand for it, the old worker staying quiet', () => {
+      const lead = named(chat('lead', 'a', NOW - 1 * DAY), 'LEAD · plan')
+      const items = [lead, chat('w', 'a', NOW - 9 * DAY)]
+      const { active, quiet } = splitHqActiveProjects(items, [], NOW)
+      expect(active.map((project) => project.items.map((item) => item.key))).toEqual([['lead']])
+      expect(quiet.map((item) => item.key)).toEqual(['w'])
+    })
+
     it('keeps the latest chat of a project active on its own beside an old lead', () => {
       const lead = named(chat('lead', 'a', NOW - 10 * DAY), 'LEAD · plan')
       const items = [lead, chat('w', 'a', NOW - 1 * DAY)]
