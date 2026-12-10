@@ -1,7 +1,10 @@
 // Custom build (outgoing-footer, outgoing-venue): the owner's answer to a held call as the card gave
 // it — with or without the footer, into a thread, or moved to the task or to Slack — turned into the
 // gate's decision and the history's record.
-import type { OutgoingApprovalContext } from '../../../shared/outgoing-approval/outgoing-approval-bell'
+import {
+  outgoingTargetTaskLabel,
+  type OutgoingApprovalContext
+} from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import type {
   OutgoingApprovalChoice,
   OutgoingApprovalOptions,
@@ -57,12 +60,7 @@ export type OutgoingDecideDeps = {
     release: { footer: string | null; threadTs: string | null }
   ) => Promise<string | null>
   /** Custom build (HX T2c): keeps the owner's «Always for this» rule from an Approve. */
-  saveRule?: (rule: {
-    service: string
-    operation: string
-    target: string
-    draftId: string
-  }) => void
+  saveRule?: (rule: { service: string; operation: string; target: string; draftId: string }) => void
 }
 
 /** Custom build (HX T2c): the held call as a standing rule sees it. */
@@ -159,7 +157,14 @@ export function outgoingApprovalOptions(
   const work = workOptions(draft, context, plan, deps)
   // Why a name only: the owner must see whom «Always» covers, and a bare id tells him nothing.
   // Why not «a group DM»: every group DM is named so; the owner could not tell which one he allows.
-  const name = context.targetName && context.targetName !== 'a group DM' ? context.targetName : null
+  // Why the task name for a ClickUp comment (HX T2e): ClickUp names no addressee, only the task; the
+  // label is shown only when the looked-up task is the comment's own, and the rule keeps the task id.
+  const name =
+    context.targetName && context.targetName !== 'a group DM'
+      ? context.targetName
+      : draft.kind === 'clickup-comment'
+        ? outgoingTargetTaskLabel(draft, context.task)
+        : null
   const always = offersStandingRule(draft) && name ? { targetName: name } : null
   return {
     always,
@@ -249,7 +254,9 @@ export function decideOutgoingCall(
     {
       footer,
       threadTs,
-      ...(ownerPost ? { post: (decided: PulseDraft) => ownerPost(decided, { footer, threadTs }) } : {}),
+      ...(ownerPost
+        ? { post: (decided: PulseDraft) => ownerPost(decided, { footer, threadTs }) }
+        : {}),
       denyReason:
         move && movedText !== null
           ? outgoingMoveReason(move, movedText)
@@ -259,7 +266,14 @@ export function decideOutgoingCall(
     }
   )
   // Custom build (HX T2c): only a plain Approve keeps «Always» — an edit or a move is a one-off.
-  if (choice.always && draft && !by && !move && recorded === 'approved' && offersStandingRule(draft)) {
+  if (
+    choice.always &&
+    draft &&
+    !by &&
+    !move &&
+    recorded === 'approved' &&
+    offersStandingRule(draft)
+  ) {
     saveStandingRule(deps, draft)
   }
   const agentSessionId = draft?.call?.agentSessionId

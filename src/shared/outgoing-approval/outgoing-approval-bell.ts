@@ -72,18 +72,25 @@ export function outgoingApprovalHeadChannel(head: string): string | null {
   return /^([A-Za-z][\w-]*) ·/.exec(head)?.[1]?.toLowerCase() ?? null
 }
 
+/** «task «name»» when the looked-up task is the very one the call writes to (draft.target), else null. */
+export function outgoingTargetTaskLabel(
+  draft: PulseDraft,
+  task: OutgoingTaskRef | null | undefined
+): string | null {
+  // Why: ClickUp may answer a native id with the task's custom id; its link ends with the native one.
+  const linked = task?.url?.split(/[?#]/)[0]?.split('/').findLast(Boolean)
+  const isTarget = Boolean(draft.target) && (task?.id === draft.target || linked === draft.target)
+  const name = task?.name?.trim()
+  return name && isTarget ? `task «${name}»` : null
+}
+
 /** The card's first line: what, to whom, in which thread, from which chat. */
 export function outgoingApprovalHead(
   draft: PulseDraft,
   context: OutgoingApprovalContext = {}
 ): string {
   // Custom build (approve-slack-names): a ClickUp comment names its task, not the task's bare id.
-  const task = context.task
-  // Why: ClickUp may answer a native id with the task's custom id; its link ends with the native one.
-  const linked = task?.url?.split(/[?#]/)[0]?.split('/').findLast(Boolean)
-  const isTarget = Boolean(draft.target) && (task?.id === draft.target || linked === draft.target)
-  const taskName = task?.name && isTarget ? `task «${task.name}»` : null
-  const target = context.targetName ?? taskName ?? draft.target
+  const target = context.targetName ?? outgoingTargetTaskLabel(draft, context.task) ?? draft.target
   const inThread = readInputString(draft.call?.toolInput, 'thread_ts')
   const thread = inThread
     ? context.replyingTo

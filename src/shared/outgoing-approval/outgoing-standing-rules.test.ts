@@ -46,6 +46,25 @@ describe('matchStandingRule', () => {
   })
 })
 
+describe('HX T2e: a ClickUp comment rule', () => {
+  const taskRule = { ...rule, service: 'ClickUp', operation: 'create comment', target: 'DEV-1' }
+  const comment: StandingRuleAction = {
+    service: 'ClickUp',
+    operation: 'create comment',
+    target: 'DEV-1',
+    draftKind: 'clickup-comment',
+    editField: 'comment_text'
+  }
+
+  it('matches the same task id and no other task, whatever its name', () => {
+    expect(matchStandingRule(comment, [taskRule], NOW)?.id).toBe('r1')
+    expect(matchStandingRule({ ...comment, target: 'DEV-2' }, [taskRule], NOW)).toBeNull()
+    // A rule kept by a name instead of an id never matches a call, which always names the id.
+    const byName = { ...taskRule, target: 'task «Fix login»' }
+    expect(matchStandingRule(comment, [byName], NOW)).toBeNull()
+  })
+})
+
 describe('isStandingRuleEligible', () => {
   it('keeps destructive, prod and non-message calls out', () => {
     expect(isStandingRuleEligible(send)).toBe(true)

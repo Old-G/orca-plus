@@ -324,3 +324,42 @@ describe('HX T2c: the rule is checked again before it approves', () => {
     expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
   })
 })
+
+describe('HX T2e: «Always for this» on a ClickUp comment goes by the task id', () => {
+  function comment(toolUseId: string, entityId: string) {
+    const env = setup()
+    const saved: unknown[] = []
+    const deps = {
+      ...env.deps,
+      saveRule: (rule: unknown) => {
+        saved.push(rule)
+      }
+    }
+    const id = env.submit(
+      'mcp__claude_ai_ClickUp__clickup_create_comment',
+      { entity_id: entityId, comment_text: `[@Петя](#user_mention#81344), ${text}` },
+      toolUseId
+    )
+    return { ...env, deps, saved, id, draft: env.gate.pending()[0] }
+  }
+
+  it('offers it with the task name and keeps the rule on the task id', () => {
+    const { deps, saved, id, draft } = comment('c1', 'DEV-18114')
+    expect(outgoingApprovalOptions(draft, { task }, deps).always).toEqual({
+      targetName: 'task «Эталоны»'
+    })
+    decideOutgoingCall(deps, id, 'approved', undefined, { always: true })
+    expect(saved).toEqual([
+      { service: 'ClickUp', operation: 'create comment', target: 'DEV-18114', draftId: id }
+    ])
+  })
+
+  it('does not offer it when the looked-up task is another one or has no name', () => {
+    const { deps, draft } = comment('c2', 'DEV-2')
+    expect(outgoingApprovalOptions(draft, { task }, deps).always).toBeNull()
+    expect(outgoingApprovalOptions(draft, {}, deps).always).toBeNull()
+    expect(
+      outgoingApprovalOptions(draft, { task: { id: 'DEV-2', url: null, name: null } }, deps).always
+    ).toBeNull()
+  })
+})
