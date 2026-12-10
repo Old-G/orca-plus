@@ -1,7 +1,7 @@
 // Custom build (hq-plus-sessions): what each chat is doing now, put together from the journal's
 // sessions, the agents' live status, the open tabs and what the owner last looked at.
 import { hqChatAddress, type HqSession, type HqSessionInput } from '../../shared/hq-journal'
-import type { HqLiveSession } from '../../shared/hq-sessions'
+import { hqSessionClosed, type HqLiveSession } from '../../shared/hq-sessions'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import type { Store } from '../persistence/loading-store/store'
 
@@ -131,6 +131,48 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
     })
   }
   return live.sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+}
+
+/**
+ * HX T1 (owner 10.12): the one «closed» mark. A chat whose tab is gone — closed by hand or any path
+ * that skipped the sweep's close — is written `closed` in the sessions table, so every reader of that
+ * table sees what HQ+'s live view sees. Only once the tabs were read, never mid-turn, never a chat a
+ * window shows, and only a native chat whose agent no longer runs (`idle`); a terminal agent has no
+ * native tab to miss. At its last activity, no journal line: the next finished turn writes `done` newer.
+ */
+export function hqTabClosedNotes(input: {
+  sessions: readonly HqSession[]
+  live: readonly HqLiveSession[]
+  /** The tabs were read and list some; else every chat would read as closed. */
+  tabsRead: boolean
+  /** The chats a window shows now, with a tab or without (the right sidebar). */
+  shown: ReadonlySet<string>
+  /** A native chat whose agent process is gone; false for a running one or no native chat. */
+  idle: (sessionId: string) => boolean
+}): HqSessionInput[] {
+  if (!input.tabsRead) {
+    return []
+  }
+  const known = new Map(input.sessions.map((session) => [session.sessionId, session]))
+  const notes: HqSessionInput[] = []
+  for (const chat of input.live) {
+    const session = known.get(chat.sessionId)
+    if (
+      !session ||
+      hqSessionClosed(session) ||
+      chat.tabOpen ||
+      chat.midTurn ||
+      input.shown.has(chat.sessionId) ||
+      // Codex r2: a turn the journal has not caught up with yet would later undo the close.
+      chat.lastActivityAt > session.lastActivityAt ||
+      !input.idle(chat.sessionId)
+    ) {
+      continue
+    }
+    // Why +1: a replayed sighting of the same finished turn (equal time) must not undo the close (Codex r1).
+    notes.push({ ...session, state: 'closed', at: session.lastActivityAt + 1 })
+  }
+  return notes
 }
 
 /**

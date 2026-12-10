@@ -6,6 +6,7 @@ import type { HqCaller } from '../hq-journal/hq-journal-rooms'
 import { hqNewChatPrompt } from './hq-session-prompts'
 import { hqWorkKey, type HqSessionJournal, type HqSessionsDeps } from './hq-session-journal'
 import { isHqNotDelivered } from '../hq-journal/hq-journal-send'
+import { hqSubagentsHold } from './hq-live-subagents'
 
 /** Custom build (hq-handoff-once, owner 27.11): threads a new chat is being opened on right now. */
 const opening = new Set<string>()
@@ -18,9 +19,12 @@ export type HqDispatchDone = {
 
 /** A new chat on this thread is already opening; the caller queues the work for it instead. */
 export class HqChatOpeningError extends Error {
-  constructor(address: string) {
-    super(`A new chat on ${address} is already opening.`)
+  /** HX T1: why the new chat waits — the work is queued with it. */
+  readonly why: string
+  constructor(address: string, why = 'its new chat is still opening') {
+    super(`A new chat on ${address} waits: ${why}.`)
     this.name = 'HqChatOpeningError'
+    this.why = why
   }
 }
 
@@ -119,6 +123,12 @@ async function openHqChat(
   project: string
 ): Promise<HqDispatchDone> {
   const seed = decision.seedFrom ? deps.pulse.getSession(decision.seedFrom) : null
+  // HX T1 (Codex r1): no new chat on the thread while the old one's subagents run — their results land there.
+  const held = decision.seedFrom ? (deps.subagentsHold ?? hqSubagentsHold)(decision.seedFrom) : null
+  if (held) {
+    // Codex r2: queued like a chat still opening, so the sweep retries once they finish.
+    throw new HqChatOpeningError(decision.address, `the old chat's ${held}`)
+  }
   const target = await deps.workspaceFor(project, seed?.worktreeId ?? null)
   if (!target) {
     throw new Error(`Project ${project} is not open in Orca+.`)

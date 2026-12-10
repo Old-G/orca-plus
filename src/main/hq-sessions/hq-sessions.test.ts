@@ -120,6 +120,7 @@ beforeEach(() => {
   notStarted = []
   closed = []
   detaches = []
+  held = null
   service = createHqSessions({
     mode: () => mode,
     enabled: () => journalOn,
@@ -134,6 +135,7 @@ beforeEach(() => {
       releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at)
     },
     live: async () => live,
+    subagentsHold: () => held,
     send: async (_caller, message) => {
       if (sendFails === 'after-delivery') {
         throw new Error('The message was delivered but not recorded.')
@@ -196,6 +198,8 @@ beforeEach(() => {
 
 afterEach(() => db.close())
 
+// HX T1: the subagents the host says still run in the chat under check.
+let held: string | null = null
 const rows = (kind: string) => db.listJournal({ kind, oldestFirst: true })
 
 describe('HQ+ session dispatcher', () => {
@@ -521,6 +525,22 @@ describe('HQ+ session dispatcher', () => {
       closedAt: clock - 13 * HOUR,
       lastActivityAt: clock - 13 * HOUR
     })
+  })
+
+  it('keeps a chat whose subagents still run, for a cleanup and a handoff alike (HX T1)', async () => {
+    noteOld(clock - 13 * HOUR)
+    db.recordJournal([report('claude_old', clock - 13 * HOUR, 'Refund cap merged')])
+    live = []
+    held = '2 subagents still running'
+    for (const reason of ['cleanup', 'handoff'] as const) {
+      expect(await service.mayClose('claude_old', reason)).toEqual({
+        ok: false,
+        why: '2 subagents still running'
+      })
+    }
+    expect(rows(HQ_JOURNAL_KIND.sessionClose)).toEqual([])
+    held = null
+    expect(await service.mayClose('claude_old', 'cleanup')).toEqual({ ok: true })
   })
 
   // Custom build (hq-lead-handover, T2): the old Lead of a plan closes itself.

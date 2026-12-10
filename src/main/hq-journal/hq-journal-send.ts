@@ -3,6 +3,7 @@
 // middle of its turn gets it queued for when the turn ends; a closed chat is brought back first.
 // A Lead's messages from other chats are held and go in one turn (hq-lead-batch).
 // Custom build (chat-send-live, A2): the CLI reaches an open chat only — a closed one on --revive.
+// HX T1 (owner 10.12): a closed Lead is always brought back — a report to it never bounces.
 // Custom build (hq-lead-of, A1): `lead` is the Lead of the sender's plan.
 import {
   HQ_JOURNAL_ALL_ROOMS,
@@ -10,6 +11,7 @@ import {
   hqJournalTitle,
   type HqSession
 } from '../../shared/hq-journal'
+import { HQ_SEND_TO_LEAD } from '../../shared/hq-lead-of'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqCallerScope } from './hq-journal-rooms'
 import type { HqThreads, HqThreadsDeps } from './hq-journal-threads'
@@ -199,13 +201,20 @@ export function createHqSend(
       spot = await locate(live, onClosed)
     }
     const { to, byId, known, placed, target } = spot
+    // Custom build (HX T1, owner 10.12): a report or a message to a Lead always arrives — a closed Lead
+    // is brought back (its successor was already picked above), never refused for want of `--revive`.
+    const toLead =
+      message.address.trim().toLowerCase() === HQ_SEND_TO_LEAD ||
+      tookOver !== null ||
+      isLead(target.sessionId)
+    const closedMode: HqSendOnClosed = toLead ? 'revive' : onClosed
     // Why: a session id Orca+ never saw gets «No open chat <id>» below, not a closed chat of a guessed project.
     if (!byId || known) {
       hqRefuseClosed(
         liveDeps,
         target,
         byId ? (known?.address ?? to) : to,
-        onClosed,
+        closedMode,
         (text) => new HqNotDeliveredError(text)
       )
     }
@@ -248,7 +257,7 @@ export function createHqSend(
     } else if (!cold) {
       const prior = batch?.take(address) ?? null
       const outgoing = prior ? hqLeadBatchPrompt([...prior.prompts, prompt], prior.since) : prompt
-      const sent = await deliverOrReopen(deps, target, outgoing, onClosed === 'revive').catch(
+      const sent = await deliverOrReopen(deps, target, outgoing, closedMode === 'revive').catch(
         (error: unknown) => {
           if (prior) {
             batch?.restore(prior)
@@ -268,7 +277,7 @@ export function createHqSend(
         throw new HqNotDeliveredError(
           byId && !known && !worktreeId
             ? `No open chat ${to}; \`orca hq sessions --json\` lists the chats.`
-            : hqNotTakenText(address, onClosed)
+            : hqNotTakenText(address, closedMode)
         )
       }
     }
