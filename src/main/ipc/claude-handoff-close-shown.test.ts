@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
-  mayClose: vi.fn(async () => ({ ok: true }))
+  mayClose: vi.fn(async () => ({ ok: true })),
+  held: null as string | null
 }))
 
 vi.mock('electron', () => ({
@@ -13,6 +14,9 @@ vi.mock('electron', () => ({
   BrowserWindow: {
     getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: mocks.send } }]
   }
+}))
+vi.mock('../hq-sessions/hq-live-subagents', () => ({
+  hqSubagentsHold: () => mocks.held
 }))
 vi.mock('../hq-sessions/hq-sessions', () => ({
   getHqSessions: () => ({ mayClose: mocks.mayClose })
@@ -31,6 +35,7 @@ const TAB = 'structured-agent-session-old'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.held = null
   hqShownChats.forget('window:1')
 })
 
@@ -53,5 +58,13 @@ describe('closeHqNativeChat while the chat is shown', () => {
     hqShownChats.report('window:1', [TAB])
     expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(true)
     expect(mocks.send).toHaveBeenCalledWith('claudeHandoff:closeChat', TAB)
+  })
+
+  it('no close, the owner’s either, while the chat’s subagents run (HX T1)', async () => {
+    hqShownChats.report('window:1', [])
+    mocks.held = '1 subagent still running'
+    expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(false)
+    expect(mocks.mayClose).not.toHaveBeenCalled()
+    expect(mocks.send).not.toHaveBeenCalled()
   })
 })
