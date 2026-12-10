@@ -154,10 +154,27 @@ describe('splitHqActiveProjects', () => {
         { needs: [], working: [], done: [], quiet },
         active,
         () => '#000',
-        false
+        false,
+        (item) => item.key === 'lead' || item.key === 'sub'
       )
       expect(wire.find((row) => row.key === 'lead')?.group).toBe('active')
       expect(wire.find((row) => row.key === 'sub')?.group).toBe('active')
+      expect(wire.find((row) => row.key === 'lead')?.lead).toBe(true)
+      expect(wire.find((row) => row.key === 'n0')?.lead).toBeUndefined()
+    })
+
+    it('lists a lead known by its recorded role, whatever its name', () => {
+      const lead = chat('lead', 'hq', NOW - 10 * DAY)
+      const { active } = splitHqActiveProjects([lead], [], NOW, undefined, (item) => item === lead)
+      expect(active.map((project) => project.items.map((item) => item.key))).toEqual([['lead']])
+    })
+
+    it('keeps the latest chat of a project active on its own beside an old lead', () => {
+      const lead = named(chat('lead', 'a', NOW - 10 * DAY), 'LEAD · plan')
+      const items = [lead, chat('w', 'a', NOW - 1 * DAY)]
+      const { active, quiet } = splitHqActiveProjects(items, [], NOW)
+      expect(active.map((project) => project.items.map((item) => item.key))).toEqual([['w', 'lead']])
+      expect(quiet).toEqual([])
     })
 
     it('keeps an old lead on view with its project, which would have gone quiet', () => {

@@ -88,7 +88,9 @@ export function hqPlusParentOfLine(
 
 export function hqPlusChatTree(
   items: readonly HqChatItem[],
-  links: HqChatLinksResult | null
+  links: HqChatLinksResult | null,
+  /** Custom build (hq-lead-always-shown): a lead heads its own tree before it starts any chat. */
+  isLead: (item: HqChatItem) => boolean = () => false
 ): HqPlusTreeRow[] {
   const previous = new Map(
     (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
@@ -232,7 +234,7 @@ export function hqPlusChatTree(
   // started stays here when that chat is closed, on its own: it moving down to its project read as
   // closed with its parent (owner 05.11). One a closed chat only wrote to goes back to its project.
   for (const root of sortNodes(roots)) {
-    if (root.children.length > 0 || orphans.has(root)) {
+    if (root.children.length > 0 || orphans.has(root) || isLead(root.head)) {
       walk(root, 0)
     }
   }

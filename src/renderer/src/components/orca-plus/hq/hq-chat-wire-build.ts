@@ -36,7 +36,9 @@ export function buildHqChatWire(
   groups: { needs: HqChatItem[]; working: HqChatItem[]; done: HqChatItem[]; quiet: HqChatItem[] },
   active: readonly HqActiveProject[],
   colorFor: (projectId: string) => string,
-  generatedTitles: boolean
+  generatedTitles: boolean,
+  /** Custom build (hq-lead-always-shown): the open leads, flagged so the phone's map keeps them. */
+  isLead: (item: HqChatItem) => boolean = () => false
 ): HqChatWireItem[] {
   const wire = (item: HqChatItem, group: HqChatWireItem['group']): HqChatWireItem => ({
     key: item.key,
@@ -57,7 +59,8 @@ export function buildHqChatWire(
     sortAt: item.sortAt,
     color: colorFor(item.repoId),
     sessionId: item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null,
-    placedAt: item.placedAt
+    placedAt: item.placedAt,
+    ...(isLead(item) ? { lead: true } : {})
   })
   return [
     ...groups.needs.map((item) => wire(item, 'needs')),

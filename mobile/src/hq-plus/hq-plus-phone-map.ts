@@ -31,6 +31,10 @@ export const HQP_CHAT_STATE_LABEL: Record<HqPlusMapChatState, string> = {
 }
 
 export function hqPlusPhoneChatState(item: HqChatWireItem): HqPlusMapChatState | null {
+  // Custom build (hq-lead-always-shown): an open lead rides in «active» instead of Quiet; the map keeps it.
+  if (item.group === 'active' && item.lead === true) {
+    return 'quiet'
+  }
   return CHAT_STATE[item.group] ?? null
 }
 

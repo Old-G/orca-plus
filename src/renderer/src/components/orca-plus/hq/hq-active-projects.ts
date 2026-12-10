@@ -1,5 +1,6 @@
 // Custom build (hq-chats): the projects the owner works in now keep their latest chats on view in
 // HQ after they are read, instead of sinking into Quiet with every older chat.
+import { hqChatRoleLeads } from '../../../../../shared/hq-chat-role'
 import { hqChatLeadRoleByName, type HqChatItem } from './hq-chat-list'
 
 export const HQ_ACTIVE_PROJECT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000
@@ -30,7 +31,7 @@ export function splitHqActiveProjects(
   /** Custom build (hq-marked-chats): chats listed elsewhere; they still count as activity. */
   hidden: ReadonlySet<string> = new Set(),
   /** Custom build (hq-lead-always-shown): an open lead or sub-lead chat, listed however quiet or old. */
-  isLead: (item: HqChatItem) => boolean = (item) => hqChatLeadRoleByName(item) !== null
+  isLead: (item: HqChatItem) => boolean = (item) => hqChatRoleLeads(hqChatLeadRoleByName(item))
 ): { active: HqActiveProject[]; quiet: HqChatItem[] } {
   const lastActivity = new Map<string, number>()
   const names = new Map<string, string>()
@@ -69,7 +70,7 @@ export function splitHqActiveProjects(
     const picked =
       recent.length > 0
         ? recent.slice(0, HQ_ACTIVE_PROJECT_CHATS)
-        : (busy.has(repoId) && !kept.has(repoId)) || projectLeads.length > 0
+        : (busy.has(repoId) && !kept.has(repoId)) || leadOnly.includes(repoId)
           ? []
           : others.slice(0, 1)
     // Why outside the cap: the project's leads come in addition to its usual few chats.
