@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { approveByStandingRule } from './outgoing-standing-rule-flow'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
 import {
@@ -298,5 +299,28 @@ describe('HX T2c: «Always for this» on Approve', () => {
     const { deps, send } = withRules()
     const id = send('a6')
     expect(standingRuleApplies({ ...deps, context: () => ({ task }) }, id)).toBe(false)
+  })
+})
+
+describe('HX T2c: the rule is checked again before it approves', () => {
+  it('gives the card back when the rule was removed while the call was being named', () => {
+    const { db, gate, deps, submit } = setup()
+    const rule = db.outgoingRules.add({
+      service: 'Slack',
+      operation: 'send message',
+      target: 'D0AAAAAAAAA',
+      draftId: null
+    })
+    const id = submit(
+      'mcp__claude_ai_Slack__slack_send_message',
+      { channel_id: 'D0AAAAAAAAA', message: text },
+      'x1'
+    )
+    db.outgoingRules.remove(rule.id)
+    const decide = vi.fn()
+    const ctx = { ...deps, context: () => ({}) }
+    approveByStandingRule({ db: () => db, decideDeps: ctx, gate, decide }, id, rule)
+    expect(decide).not.toHaveBeenCalled()
+    expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
   })
 })

@@ -158,8 +158,9 @@ export function outgoingApprovalOptions(
   const plan = deps.workPlan?.(draft) ?? null
   const work = workOptions(draft, context, plan, deps)
   // Why a name only: the owner must see whom «Always» covers, and a bare id tells him nothing.
-  const always =
-    offersStandingRule(draft) && context.targetName ? { targetName: context.targetName } : null
+  // Why not «a group DM»: every group DM is named so; the owner could not tell which one he allows.
+  const name = context.targetName && context.targetName !== 'a group DM' ? context.targetName : null
+  const always = offersStandingRule(draft) && name ? { targetName: name } : null
   return {
     always,
     work,
