@@ -135,5 +135,22 @@ export const PULSE_COMMAND_SPECS: CommandSpec[] = [
     usage: 'orca pulse person show <id|name> [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'person'],
     positionalArgs: ['person']
+  },
+  {
+    // Custom build (hx-work-mirror)
+    path: ['pulse', 'work', 'list'],
+    summary: 'List the work cards: key, state and goal, most recently changed first',
+    usage: 'orca pulse work list [--state <going|waiting|done|all>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'state'],
+    notes: ['Without --state, finished works (done) are left out.']
+  },
+  {
+    // Custom build (hx-work-mirror)
+    path: ['pulse', 'work', 'show'],
+    summary: 'Show one work card: goal, rows, who it waits on, what was decided and said',
+    usage: 'orca pulse work show <key> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'key'],
+    positionalArgs: ['key'],
+    notes: ['<key> is the plan file name in HQ/runs without .md; the card is read-only.']
   }
 ]
