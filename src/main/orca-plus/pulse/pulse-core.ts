@@ -7,7 +7,7 @@ import type { PulseEntity } from '../../../shared/pulse-types'
 import { emitPulseChanged } from './pulse-change-events'
 import { migratePulseSchema } from './pulse-schema'
 import { ensureChatEvents } from './pulse-chat-events'
-import { WORKS_TABLE } from './pulse-works-table'
+import { ensureWorksTable } from './pulse-works-table'
 import { journalChatEvent } from './pulse-chat-events-writers'
 import type { HqJournalEntry } from '../../../shared/hq-journal'
 
@@ -39,7 +39,7 @@ export class PulseCore {
       // Router v4 T2: the chat event log, a side table outside the version ladder (undo = DROP TABLE).
       ensureChatEvents(this.db)
       // hx-work-card T2: the work cards, a side table too (undo = DROP TABLE works).
-      this.db.exec(WORKS_TABLE)
+      ensureWorksTable(this.db)
     } catch (error) {
       this.db.close()
       throw error
