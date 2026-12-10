@@ -11,6 +11,7 @@ export type ThemeAuto = OrcaPlusThemeAutoMode
 export type OrcaPlusThemeMode =
   | 'dark'
   | 'paper'
+  | 'graphite-light'
   | 'auto-battery'
   | 'auto-brightness'
   | 'auto-system'
@@ -18,6 +19,7 @@ export type OrcaPlusThemeMode =
 export const ORCA_PLUS_THEME_MODES: readonly OrcaPlusThemeMode[] = [
   'dark',
   'paper',
+  'graphite-light',
   'auto-brightness',
   'auto-battery',
   'auto-system'
@@ -31,13 +33,20 @@ export function orcaPlusThemeModes(platform: NodeJS.Platform): readonly OrcaPlus
     : ORCA_PLUS_THEME_MODES.filter((mode) => mode !== 'auto-brightness')
 }
 
-/** What the menu shows as picked, from the stock setting and main's Auto. */
-export function themeModeOf(theme: AppTheme, auto: ThemeAuto): OrcaPlusThemeMode {
+/** What the menu shows as picked, from the stock setting, main's Auto and Graphite light. */
+export function themeModeOf(
+  theme: AppTheme,
+  auto: ThemeAuto,
+  graphiteLight = false
+): OrcaPlusThemeMode {
   if (auto === 'battery') {
     return 'auto-battery'
   }
   if (auto === 'brightness') {
     return 'auto-brightness'
+  }
+  if (theme === 'dark' && graphiteLight) {
+    return 'graphite-light'
   }
   return theme === 'system' ? 'auto-system' : theme === 'light' ? 'paper' : 'dark'
 }
@@ -51,6 +60,7 @@ export function autoForMode(mode: OrcaPlusThemeMode): ThemeAuto {
 export function themeForMode(mode: OrcaPlusThemeMode): AppTheme | null {
   switch (mode) {
     case 'dark':
+    case 'graphite-light':
       return 'dark'
     case 'paper':
       return 'light'
