@@ -1,6 +1,7 @@
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSourceService } from '../../shared/hq-source-link'
 import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
@@ -141,7 +142,7 @@ export function hqTaskChatRoute(
   const chat = runtime
     .pulseListRecentSessions(Date.now() - RECENT_CHATS_MS)
     .find(
-      (session) => session.closedAt === null && (names(session.taskRef) || names(session.address))
+      (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
     )
   return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }

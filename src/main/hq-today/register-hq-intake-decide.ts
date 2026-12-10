@@ -2,6 +2,7 @@
 // conversation's place — the larger model's whole decision (project, chat, whose move, certainty, why)
 // with the open chats, the author's open questions and the owner's past corrections in view; the small
 // model's guess when the day's decisions are spent or the larger one gave nothing usable.
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
@@ -44,7 +45,7 @@ export function hqIntakeDecider(
     }
     return runtime
       .pulseListRecentSessions(since)
-      .filter((session) => session.closedAt === null && session.state !== 'closed')
+      .filter((session) => !hqSessionClosed(session))
       .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt)
       .map((session) => ({
         sessionId: session.sessionId,
