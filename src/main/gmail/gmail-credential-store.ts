@@ -3,10 +3,10 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  readStoredCredentialToken,
   writeCredentialFileAtomic,
   writeEncryptedCredential
 } from '../credentials/integration-credential-file'
+import { readStoredCredentialTokenSync } from '../credentials/custom-credential-file-sync'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 
 export type GmailClient = { clientId: string; clientSecret: string }
@@ -53,7 +53,7 @@ export function loadGmailClient(): GmailClient | null {
   if (!existsSync(clientPath())) {
     return null
   }
-  const text = readStoredCredentialToken('Gmail', readFileSync(clientPath()))
+  const text = readStoredCredentialTokenSync('Gmail', readFileSync(clientPath()))
   try {
     const raw: unknown = text ? JSON.parse(text) : null
     const clientId: unknown = raw && typeof raw === 'object' ? Reflect.get(raw, 'clientId') : null
@@ -89,7 +89,7 @@ export function gmailAccount(): string | null {
 /** Throws CredentialDecryptionError when the keychain refuses. */
 export function loadGmailRefreshToken(): string | null {
   if (cachedToken === null && existsSync(tokenPath())) {
-    cachedToken = readStoredCredentialToken('Gmail', readFileSync(tokenPath()))
+    cachedToken = readStoredCredentialTokenSync('Gmail', readFileSync(tokenPath()))
   }
   return cachedToken
 }
