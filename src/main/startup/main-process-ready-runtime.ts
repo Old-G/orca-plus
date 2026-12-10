@@ -229,4 +229,8 @@ export async function initializeReadyRuntimeServices(): Promise<void> {
     native: desktopCoreNative(store),
     registerCleanup: (cleanup) => app.once('will-quit', cleanup)
   })
+  // Custom build (hx-work-mirror, HX T2f): the HQ mirror and the work cards follow pulse writes and
+  // HQ/runs in every mode, `orca serve` too — it used to start only with the first window.
+  const { registerHqPulseMirror } = await import('../hq-pulse-mirror/register-hq-pulse-mirror')
+  registerHqPulseMirror(store)
 }

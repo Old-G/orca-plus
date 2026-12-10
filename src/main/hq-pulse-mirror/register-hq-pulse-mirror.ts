@@ -1,7 +1,7 @@
 // Custom build (hq-pulse-mirror): follows pulse writes into HQ's decisions/ and people/.
 import { existsSync } from 'node:fs'
-import { app } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { runProcess } from '@orca/process-host'
 import { onPulseChanged } from '../orca-plus/pulse/pulse-change-events'
 import { PulseDb, pulseDbPath } from '../orca-plus/pulse/pulse-db'
@@ -10,8 +10,15 @@ import { createRunsWatcher } from './runs-watcher'
 
 const GIT_TIMEOUT_MS = 60_000
 
-export function registerHqPulseMirror(store: Store): void {
-  const path = pulseDbPath(app.getPath('userData'))
+let registered = false
+
+/** Starts the mirror once per process, with or without a window (HX T2f: headless `orca serve`, desktop or orcad). */
+export function registerHqPulseMirror(store: Pick<Store, 'getSettings'>): void {
+  if (registered) {
+    return
+  }
+  registered = true
+  const path = pulseDbPath(getAppEnvironment().getPath('userData'))
   let db: PulseDb | null = null
   const mirror = createHqPulseMirror({
     hqPath: () => store.getSettings().hqPath ?? null,
