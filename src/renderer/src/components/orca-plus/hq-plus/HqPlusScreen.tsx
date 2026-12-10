@@ -45,7 +45,7 @@ import {
 } from '../../../../../shared/hq-plus-river-graph'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatRole } from '../../../../../shared/hq-chat-role'
-import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
 import { translate } from '@/i18n/i18n'
@@ -895,8 +895,10 @@ export function HqPlusScreen(): React.JSX.Element {
       ? (data.sessions?.sessions.find((session) => session.sessionId === sessionId) ?? null)
       : null
   // Custom build (hq-chat-roles): the role a listed chat was launched with, for its tag in HQ+.
+  // Custom build (hq-lead-always-shown): a lead launched without a role is known by its «LEAD ·» name.
   const roleOfChat = (item: HqChatItem): HqChatRole | null =>
-    item.kind === 'chat' ? (liveOf(item.tab.entityId)?.role ?? null) : null
+    (item.kind === 'chat' ? (liveOf(item.tab.entityId)?.role ?? null) : null) ??
+    hqChatLeadRoleByName(item)
   const showChat = (key: string): void => {
     hqPlusPickChat({ setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab }, key)
     acknowledgeHqChat(chatItems.find((item) => item.key === key))
