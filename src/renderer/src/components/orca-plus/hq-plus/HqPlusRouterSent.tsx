@@ -3,6 +3,7 @@
 // 04.12): the card says plainly where it went; «Close» only closes it (nothing is sent anywhere) and «Open
 // chat» shows the chat. Everything that sends a message — another chat instead, «Other chat…», «Withdraw from
 // chat» — waits under a folded «Not right?». Chats that answered «не моё» are named.
+import { hqPlusSourceLabel } from './hq-plus-source-label'
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
 import type { HqIntakeSent, HqIntakeTaken } from '../../../../../shared/hq-router-send-first'
 import { useState } from 'react'
@@ -207,7 +208,7 @@ export function HqPlusRouterTakenActions({
             disabled={busy}
             onClick={() => void window.api.shell.openUrl(permalink)}
           >
-            {t('auto.hqPlus.router.openSlack', 'Open in Slack')}
+            {hqPlusSourceLabel(permalink)}
           </button>
         ) : null}
         <button type="button" className="hqp-opt" disabled={busy} onClick={onPick}>
