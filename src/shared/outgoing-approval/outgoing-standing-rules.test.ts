@@ -56,5 +56,8 @@ describe('isStandingRuleEligible', () => {
     expect(isStandingRuleEligible({ ...send, draftKind: 'clickup-task' })).toBe(false)
     expect(isStandingRuleEligible({ ...send, editField: null })).toBe(false)
     expect(isStandingRuleEligible({ ...send, draftKind: 'clickup-comment' })).toBe(true)
+    const comment = { ...send, draftKind: 'clickup-comment' as const }
+    expect(isStandingRuleEligible({ ...comment, entityType: 'task' })).toBe(true)
+    expect(isStandingRuleEligible({ ...comment, entityType: 'list' })).toBe(false)
   })
 })
