@@ -1,5 +1,6 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { hqRouterChatState, type HqRouterChat } from '../../shared/hq-router'
@@ -42,8 +43,7 @@ export function hqRouterChats(
   const router = runtime.pulseRouter()
   const open = runtime.pulseListRecentSessions(since).filter(
     (session) =>
-      session.closedAt === null &&
-      session.state !== 'closed' &&
+      !hqSessionClosed(session) &&
       // Why: a chat that handed off sends its messages on; its successor is the one to offer.
       // Router v3 T3: nor a Lead whose plan or team went to another Lead.
       router.liveChat(session.sessionId) === session.sessionId &&

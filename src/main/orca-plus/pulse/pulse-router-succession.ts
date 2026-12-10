@@ -2,6 +2,7 @@
 // launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
+import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
@@ -182,5 +183,11 @@ export function isClosed(core: PulseCore, sessionId: string): boolean {
   const row = core.db
     .prepare('SELECT state, closed_at FROM sessions WHERE session_id = ?')
     .get(sessionId)
-  return !!row && (row.state === 'closed' || row.closed_at != null)
+  return (
+    !!row &&
+    hqSessionClosed({
+      state: String(row.state),
+      closedAt: row.closed_at == null ? null : Number(row.closed_at)
+    })
+  )
 }
