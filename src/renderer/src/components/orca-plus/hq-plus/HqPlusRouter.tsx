@@ -3,6 +3,7 @@
 // router would send it, why, and how sure. «Send» hands it to that chat; another chat is one click (its
 // two runner-ups) or the full picker. One model call per message in main, nothing remembered between
 // them. Since T5 (owner 28.11) a 👾 goes to its pick at once and its card offers «Wrong chat».
+import { hqPlusExternalSource, hqPlusSourceLabel } from './hq-plus-source-label'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -105,7 +106,7 @@ function sourceOf(card: HqPlusRouterCard): string {
     return translate('auto.hqPlus.router.fromNote', 'Notes')
   }
   const via = intake.pasted ? translate('auto.hqPlus.router.fromLink', 'Link') : '👾 Slack'
-  return `${via} · ${hqIntakeVenueLabel(intake)}`
+  return hqPlusExternalSource(intake) ?? `${via} · ${hqIntakeVenueLabel(intake)}`
 }
 
 function sureOf(intake: HqIntake): { label: string; tone: 'sure' | 'mid' | 'low' } | null {
@@ -218,7 +219,7 @@ export function HqPlusRouterCardView({
             className="hqr-link"
             onClick={() => void window.api.shell.openUrl(intake.permalink ?? '')}
           >
-            {translate('auto.hqIntake.openSlack', 'Open in Slack')}
+            {hqPlusSourceLabel(intake.permalink)}
           </button>
         ) : null}
       </div>

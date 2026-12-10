@@ -5,6 +5,7 @@
 // holds it yet, so the card's «Send to chat» has its chat picked. Nothing reaches a chat by itself —
 // except in the mechanical feed (hq-feed-mechanical, 02.12): there a comment skips the ledger and goes
 // straight to the chat on the MR's branch; with no such chat, nothing happens.
+/* eslint-disable max-lines -- Why: the file was past the limit before owner 10.12's «Where to?» branch; split the chat lookup out when it next grows */
 import type { HqMrChatDeps } from './hq-mr-chat'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
@@ -215,6 +216,8 @@ export type HqGitLabMrNotesDeps = {
     note: HqGitLabMrNote,
     signal: HqLedgerSignal
   ) => Promise<unknown>
+  /** Owner 10.12: a comment for the owner whose MR has no chat — a «Where to?» card. */
+  askNoChat?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal) => Promise<unknown>
   /** Codex 02.12: a comment already went to a chat — skipped before the fresh chat lookup. */
   wasForwarded?: (noteId: HqGitLabMrNote['id']) => boolean
   /** One MR's comments could not be read; the others went on. */
@@ -230,6 +233,9 @@ export type HqGitLabMrNotesState = {
   /** An MR whose comments could not be read, with the time its unread comments start from. */
   retry?: Map<string, number>
 }
+
+/** Owner 10.12: how fresh an MR comment without a chat must be for a «Where to?» card. */
+export const ASK_FRESH_MS = 12 * 60 * 60_000
 
 /** Why half an hour: finding a branch's chat lists every worktree; a chat rarely changes sooner. */
 const CHAT_KEEP_MS = 30 * 60_000
@@ -332,20 +338,26 @@ export async function runHqGitLabMrNotes(
         deps.ingest(signal)
       }
     }
-    if (!project || !mr.sourceBranch) {
-      continue
-    }
-    const key = hqPlaceKey(mr.url)
-    const chat = await chatOf(project, mr.sourceBranch, toForward.length > 0)
-    if (chat) {
-      for (const { note, signal } of toForward) {
-        // Why caught: one comment a chat could not take must not stop the MRs after it.
+    const chat =
+      project && mr.sourceBranch
+        ? await chatOf(project, mr.sourceBranch, toForward.length > 0)
+        : null
+    for (const { note, signal } of toForward) {
+      // Why caught: one comment a chat could not take must not stop the MRs after it.
+      if (chat) {
         await deps
           .forward?.(chat, mr, note, signal)
           .catch((error: unknown) => deps.warn?.('MR comment not forwarded', String(error)))
+      } else if (now - note.createdAt <= ASK_FRESH_MS) {
+        // Owner 10.12: no chat has the branch — the owner picks one; only fresh comments, so a first
+        // look back does not raise a pile of old ones.
+        await deps
+          .askNoChat?.(mr, note, signal)
+          .catch((error: unknown) => deps.warn?.('MR comment card not raised', String(error)))
       }
     }
-    if (!chat || !key) {
+    const key = hqPlaceKey(mr.url)
+    if (!project || !mr.sourceBranch || !chat || !key) {
       continue
     }
     // Why only when none holds it: the chat the owner picked, or one that wrote there, stays; an MR

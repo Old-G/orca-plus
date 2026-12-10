@@ -4,6 +4,7 @@
 import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './hq-router-fallback'
 /* eslint-disable max-lines -- Why: router v3 T2 and T4 each add a card field to a file at the limit; split the reader out when it next grows */
 import type { PulseBellInput } from './pulse-bell'
+import { hqExternalServiceName, hqIsExternalChannel } from './hq-intake-external'
 import type { HqRoute } from './hq-router'
 import { readHqRoute } from './hq-router-model'
 import {
@@ -85,7 +86,12 @@ export type HqIntake = {
   taken?: HqIntakeTaken // router v3 T2: a chat already has it — «Already in work», nothing routed or sent
   /** Owner 10.12: a chat took the message by itself — a person's answer passed to it, or its own reply in
    *  the thread — and `sent` names it; the card stays up until the owner closes it. */
-  aiVia?: 'answer' | 'reply'
+  aiVia?: HqIntakeAiVia
+  /** Owner 10.12 (router cards external): what a ClickUp / mail / GitLab card stands for, in a line —
+   *  «DEV-123: title», a letter's subject, «!12 title». */
+  source?: string
+  /** Owner 10.12: the chat that passed it on itself (`orca chat send --source`). */
+  forwardedBy?: string
   /** Custom build (hq-router): a Slack link, text or Notes line the owner put to the router, not a 👾 mark. */
   pasted?: boolean
   /** Orca+'s guess at the project, and what is being sent, in one line. */
@@ -93,6 +99,10 @@ export type HqIntake = {
   project: string | null
   summary: string
 }
+
+/** How a chat got a card it took by itself: a person's answer, its own Slack reply, Orca+ forwarding a
+ *  ClickUp / mail / GitLab item, or an agent's `orca chat send --source`. */
+export type HqIntakeAiVia = 'answer' | 'reply' | 'forward' | 'agent'
 
 export function hqIntakeKey(
   intake: Pick<HqIntake, 'channel' | 'ts'> & { pasted?: boolean }
@@ -122,9 +132,11 @@ export function hqIntakeIsNote(intake: Pick<HqIntake, 'channel'>): boolean {
   return intake.channel === HQ_NOTE_CHANNEL
 }
 
-/** A card with no Slack message behind it: pasted text or a Notes line. */
+/** A card with no Slack message behind it: pasted text, a Notes line or a ClickUp / mail / GitLab item. */
 export function hqIntakeHasNoSlackMessage(intake: Pick<HqIntake, 'channel'>): boolean {
-  return hqIntakeIsPastedText(intake) || hqIntakeIsNote(intake)
+  return (
+    hqIntakeIsPastedText(intake) || hqIntakeIsNote(intake) || hqIsExternalChannel(intake.channel)
+  )
 }
 
 /** Custom build (hq-router T4, owner 26.11): a Router card — a 👾 mark, a pasted link or pasted text —
@@ -146,6 +158,9 @@ export function hqIntakeVenueLabel(
   }
   if (intake.channel === HQ_NOTE_CHANNEL) {
     return 'Notes line'
+  }
+  if (intake.channel && hqIsExternalChannel(intake.channel)) {
+    return hqExternalServiceName(intake.channel)
   }
   if (intake.venue === 'dm') {
     return `DM from ${intake.author}`
@@ -199,10 +214,14 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
     }
   }
   const nobody = hqIntakeNobodyTookLine(intake)
+  const external = hqIsExternalChannel(intake.channel)
   return {
     kind: HQ_INTAKE_KIND,
-    title:
-      intake.via === 'mention'
+    title: external
+      ? intake.sent
+        ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
+        : `Where to? ${intake.author}`
+      : intake.via === 'mention'
         ? `To work: ${intake.author} mentioned you`
         : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
@@ -278,6 +297,8 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...readHqRouterNoChat(Reflect.get(raw, 'noChat')),
     ...hqIntakeTakenField(Reflect.get(raw, 'taken')),
     ...readAiVia(text(raw, 'aiVia')),
+    ...(text(raw, 'source') ? { source: text(raw, 'source') ?? '' } : {}),
+    ...(text(raw, 'forwardedBy') ? { forwardedBy: text(raw, 'forwardedBy') ?? '' } : {}),
     repoId: text(raw, 'repoId'),
     project: text(raw, 'project'),
     summary: text(raw, 'summary') ?? ''
@@ -285,8 +306,10 @@ export function readHqIntake(refId: string | null): HqIntake | null {
 }
 
 /** A card a chat took by itself (hq-ai-marks card): how it got there. */
-function readAiVia(value: string | null): { aiVia?: 'answer' | 'reply' } {
-  return value === 'answer' || value === 'reply' ? { aiVia: value } : {}
+function readAiVia(value: string | null): { aiVia?: HqIntakeAiVia } {
+  return value === 'answer' || value === 'reply' || value === 'forward' || value === 'agent'
+    ? { aiVia: value }
+    : {}
 }
 
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point
@@ -319,6 +342,14 @@ export function hqIntakeThreadLink(
 /** Where it came from, in lines a person and an agent both read. */
 export function hqIntakeSourceLines(intake: HqIntake): string[] {
   const thread = hqIntakeThreadLink(intake.permalink, intake.threadTs)
+  if (hqIsExternalChannel(intake.channel)) {
+    return [
+      `From: ${oneLine(intake.author)} — ${hqExternalServiceName(intake.channel)}, ${when(intake.at)}`,
+      ...(intake.source ? [`About: ${oneLine(intake.source)}`] : []),
+      ...(intake.permalink ? [`Source: ${intake.permalink}`] : []),
+      ...(intake.links.length > 0 ? [`Links: ${intake.links.join(' ')}`] : [])
+    ]
+  }
   if (hqIntakeHasNoSlackMessage(intake)) {
     return [
       `From: ${oneLine(intake.author)} — ${hqIntakeIsNote(intake) ? "a line in the user's Notes" : 'text the user pasted into the router'}, ${when(intake.at)}`,
@@ -341,6 +372,23 @@ export const HQ_INTAKE_PROMPT_HEADS = [
   'Orca+ · the user took a '
 ] as const
 
+const EXTERNAL_WHAT = {
+  clickup: 'a ClickUp comment',
+  gmail: 'an email',
+  gitlab: 'a GitLab comment'
+}
+
+function hqIntakeWhat(intake: HqIntake): string {
+  if (hqIsExternalChannel(intake.channel)) {
+    return EXTERNAL_WHAT[intake.channel]
+  }
+  return hqIntakeIsNote(intake)
+    ? 'a line from their Notes'
+    : hqIntakeIsPastedText(intake)
+      ? 'a message'
+      : 'a Slack message'
+}
+
 /** The turn a chat receives: the owner's note first, then the message as someone else's words. */
 export function hqIntakePrompt(
   intake: HqIntake,
@@ -350,7 +398,7 @@ export function hqIntakePrompt(
   // source lines from their own section, between the last «From:» and the quote block, not from the note.
   const note = target.note.trim()
   return [
-    `${HQ_INTAKE_PROMPT_HEADS[0]}${hqIntakeIsNote(intake) ? 'a line from their Notes' : hqIntakeIsPastedText(intake) ? 'a message' : 'a Slack message'} to take into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
+    `${HQ_INTAKE_PROMPT_HEADS[0]}${hqIntakeWhat(intake)} to take into work${target.projectName ? ` (project ${oneLine(target.projectName)})` : ''}.`,
     ...(note ? [`The user's note: ${note}`] : []),
     ...hqIntakeSourceLines(intake),
     // Router v3 T4: every forward carries its trail — why this chat, the chats it went through.

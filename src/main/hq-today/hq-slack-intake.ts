@@ -3,6 +3,7 @@
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
@@ -307,6 +308,11 @@ export async function pollHqSlackIntake(
       cards.set(key, intake)
       continue
     }
+    // Owner 10.12: a ClickUp / mail / GitLab card (hq-external-card) is kept from the live rows at the
+    // end (hqKeepLiveExternalCards), never from this snapshot.
+    if (intake && hqIsExternalChannel(intake.channel)) {
+      continue
+    }
     // Why (router v3 T2b, Codex 03.12): a card the router closed by itself still heads its series — a
     // quick read does not see its mark, and its tail would be routed apart.
     if (
@@ -600,7 +606,9 @@ export async function pollHqSlackIntake(
       }
     }
   }
-  hqKeepLiveAiCards(cards, raised, deps.raised(), handled)
+  const live = deps.raised()
+  hqKeepLiveAiCards(cards, raised, live, handled)
+  hqKeepLiveExternalCards(cards, live, handled, deps.now())
   deps.sync(HQ_INTAKE_KIND, [
     ...[...cards.entries()].map(([key, intake]) =>
       upgraded.has(key) ? { ...hqIntakeBellItem(intake), replaces: key } : hqIntakeBellItem(intake)
@@ -611,6 +619,33 @@ export async function pollHqSlackIntake(
     deps.settle?.(key, card)
   }
   return guessed
+}
+
+/** Owner 10.12: ClickUp / mail / GitLab cards (hq-external-card) have no Slack message behind them; each
+ *  stays up until the owner closes it. Taken from the rows as they are now — Codex 10.12: a card the
+ *  mailbox cleanup removed mid-poll must not come back, one a reader added mid-poll must not go. */
+export function hqKeepLiveExternalCards(
+  cards: Map<string, HqIntake>,
+  live: ReadonlyMap<string, string | null>,
+  handled: ReadonlySet<string>,
+  now: number
+): void {
+  for (const [key, card] of cards) {
+    if (hqIsExternalChannel(card.channel)) {
+      cards.delete(key)
+    }
+  }
+  for (const [key, payload] of live) {
+    const intake = readHqIntake(payload)
+    if (
+      intake &&
+      hqIsExternalChannel(intake.channel) &&
+      !handled.has(key) &&
+      now - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS
+    ) {
+      cards.set(key, intake)
+    }
+  }
 }
 
 export type { HqIntakeAnswer }

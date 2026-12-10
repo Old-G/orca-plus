@@ -30,6 +30,7 @@ import { HQ_SECRET_PUT_METHOD } from './hq-secret-put-method'
 import { HQ_PLUS_FEED_WINDOW_MS, type HqPlusScreenStats } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_WORK_KINDS, hqPlusLaneSlotMs } from '../../../../shared/hq-plus-river-graph'
 import { getHqBoard } from '../../../hq-journal/hq-board'
+import { hqChatSendSourceCard } from '../../../hq-today/hq-agent-source-card'
 import { getHqThreads, type HqThreads } from '../../../hq-journal/hq-journal-threads'
 import { getHqJournalService, type HqJournalService } from '../../../hq-journal/hq-journal-service'
 import { getHqRouting } from '../../../hq-routing/hq-routing'
@@ -136,13 +137,17 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: ChatSendParams,
-    handler: async (params) =>
-      threads().send(callerOf(params), {
+    handler: async (params) => {
+      const result = await threads().send(callerOf(params), {
         address: params.address,
         text: params.text,
         replyTo: params.replyTo,
         onClosed: params.onClosed
       })
+      // Custom build (owner 10.12): an agent passed a ClickUp / mail / GitLab / Slack item on — a card.
+      void hqChatSendSourceCard(params, result.sessionId)
+      return result
+    }
   }),
   // Custom build (hq-lead-of, A1)
   defineMethod({
