@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { HqMail } from '../../shared/hq-mail-events'
-import { watchHqClickUpMail, type HqClickUpMailWatchDeps } from './hq-clickup-mail-watch'
+import {
+  hqClickUpMailQuery,
+  watchHqClickUpMail,
+  type HqClickUpMailWatchDeps
+} from './hq-clickup-mail-watch'
 
 const NOW = 10_000_000_000
 
@@ -58,5 +62,12 @@ describe('ClickUp mail watch (mechanical feed)', () => {
     })
     expect(noted).toEqual([])
     expect(queries[0]).toContain(`after:${Math.floor((NOW - 60_000 - 30 * 60_000) / 1000)}`)
+  })
+
+  // Codex P1 (PR #185): ClickUp also mails from per-task addresses; a fixed sender list never found them.
+  it('asks Gmail for every clickup.com sender, per-task addresses included', () => {
+    const query = hqClickUpMailQuery(NOW)
+    expect(query).toContain('from:clickup.com')
+    expect(query).not.toContain('gitlab')
   })
 })

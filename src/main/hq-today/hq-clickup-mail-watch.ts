@@ -5,13 +5,18 @@
 // note those tasks for the reader — no cards, no model, no files.
 import { hqMailEvent, type HqMail } from '../../shared/hq-mail-events'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
-import { hqMailQuery } from './hq-mail-intake'
 
 /** Why a day: the reader keeps a mailed task three days; a restart should still see today's tags. */
 const FIRST_LOOK_MS = 24 * 60 * 60_000
 /** Why: Gmail's `after:` is coarse and a mail can be indexed late; seen ids stop repeats. */
 const OVERLAP_MS = 30 * 60_000
 const SEEN_MAX = 1000
+
+/** ClickUp mail since `since` (ms). Why the bare domain: Gmail's `from:` matches part of the address, so
+ *  it also takes the per-task senders (`<id>@tasks.clickup.com`) that a fixed address list misses. */
+export function hqClickUpMailQuery(since: number): string {
+  return `after:${Math.floor(since / 1000)} from:clickup.com`
+}
 
 export type HqClickUpMailWatchState = { lastCheckAt: number | null; seen: string[] }
 
@@ -33,7 +38,9 @@ export async function watchHqClickUpMail(
   const now = deps.now()
   const since = state.lastCheckAt === null ? now - FIRST_LOOK_MS : state.lastCheckAt - OVERLAP_MS
   const seen = new Set(state.seen)
-  const ids = (await deps.listMailIds(hqMailQuery(since), SEEN_MAX)).filter((id) => !seen.has(id))
+  const ids = (await deps.listMailIds(hqClickUpMailQuery(since), SEEN_MAX)).filter(
+    (id) => !seen.has(id)
+  )
   for (const id of ids.toReversed()) {
     const mail = await deps.getMail(id)
     seen.add(id)
