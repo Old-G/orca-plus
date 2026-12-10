@@ -1,10 +1,13 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import Database from '../../sqlite/sync-database'
 import { PulseCore } from './pulse-core'
+import { PulseDb } from './pulse-db'
 import { forgetLedgerMail } from './pulse-ledger-forget'
-import { readHqWorkPlans, syncWorks, type HqWorkPlanFile } from './pulse-works'
+import { syncWorks, type HqWorkPlanFile } from './pulse-works'
+import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { hqChatRefs, parseHqWorkPlan } from '../../../shared/hq-work-plan'
 
 const NOW = 1_800_000_000_000
@@ -355,5 +358,102 @@ describe('syncWorks', () => {
     const files = await readHqWorkPlans(dir)
     expect(files.map((f) => f.key).sort()).toEqual(['2026-12-10-acme', 'notes'])
     expect(syncWorks(c, files).written).toBe(1)
+  })
+})
+
+describe('works · gone plans (HX T2f)', () => {
+  function setup() {
+    const dir = mkdtempSync(join(tmpdir(), 'works-gone-'))
+    dirs.push(dir)
+    let now = NOW
+    const db = new PulseDb(':memory:', { now: () => now, newId: () => 'x' })
+    return {
+      dir,
+      db,
+      tick: () => (now += 1000),
+      keys: () =>
+        db.works
+          .list()
+          .map((card) => card.key)
+          .sort(),
+      rows: () =>
+        // Why the cast: the raw rows sit behind PulseDb's private core.
+        (db as unknown as { core: PulseCore }).core.db
+          .prepare('SELECT key, gone_at FROM works ORDER BY key')
+          .all()
+    }
+  }
+
+  it('marks a removed or renamed plan gone, keeps its row, and leaves it out of list and get', async () => {
+    const { dir, db, tick, keys, rows } = setup()
+    writeFileSync(join(dir, 'a.md'), plan())
+    writeFileSync(join(dir, 'b.md'), plan())
+    await db.works.syncFromRuns(dir)
+    expect(keys()).toEqual(['a', 'b'])
+    tick()
+    rmSync(join(dir, 'b.md'))
+    renameSync(join(dir, 'a.md'), join(dir, 'c.md'))
+    const result = await db.works.syncFromRuns(dir)
+    expect(result.gone).toBe(2)
+    expect(keys()).toEqual(['c'])
+    expect(db.works.get('a')).toBeNull()
+    expect(db.works.get('c')?.key).toBe('c')
+    expect(rows()).toEqual([
+      { key: 'a', gone_at: NOW + 1000 },
+      { key: 'b', gone_at: NOW + 1000 },
+      { key: 'c', gone_at: null }
+    ])
+    expect(db.works.listGone().map((work) => work.card.key)).toEqual(['a', 'b'])
+    expect((await db.works.syncFromRuns(dir)).gone).toBe(0)
+    db.close()
+  })
+
+  it('marks a file that is no Lead plan any more, and brings the card back with its plan', async () => {
+    const { dir, db, keys } = setup()
+    writeFileSync(join(dir, 'a.md'), plan())
+    await db.works.syncFromRuns(dir)
+    writeFileSync(join(dir, 'a.md'), '# Notes\nno lead here')
+    expect((await db.works.syncFromRuns(dir)).gone).toBe(1)
+    expect(keys()).toEqual([])
+    writeFileSync(join(dir, 'a.md'), plan())
+    await db.works.syncFromRuns(dir)
+    expect(keys()).toEqual(['a'])
+    expect(db.works.listGone()).toEqual([])
+    db.close()
+  })
+
+  it('keeps the row of a plan that exists but was not read in this pass', async () => {
+    const c = core()
+    const dir = mkdtempSync(join(tmpdir(), 'works-unread-'))
+    dirs.push(dir)
+    const path = join(dir, 'a.md')
+    writeFileSync(path, plan())
+    const files = await readHqWorkPlans(dir)
+    syncWorks(c, files)
+    // An unreadable plan is simply missing from `files`; the file itself is still there.
+    expect(await retireGoneWorks(c, dir, [], [])).toBe(0)
+    rmSync(path)
+    expect(await retireGoneWorks(c, dir, [], [])).toBe(1)
+  })
+
+  it('adds gone_at to a works table made before it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'works-old-'))
+    dirs.push(dir)
+    const path = join(dir, 'pulse.db')
+    const old = new Database(path)
+    old.exec(
+      'CREATE TABLE works (key TEXT PRIMARY KEY, title TEXT NOT NULL, plan_path TEXT NOT NULL, ' +
+        'goal_text TEXT NOT NULL, goal_source TEXT NOT NULL, state TEXT NOT NULL, ' +
+        'state_why TEXT NOT NULL, card TEXT NOT NULL, created_at INTEGER NOT NULL, ' +
+        'updated_at INTEGER NOT NULL)'
+    )
+    old.close()
+    const c = new PulseCore(path, { now: () => NOW })
+    open.push(c)
+    const columns = c.db
+      .prepare('PRAGMA table_info(works)')
+      .all()
+      .map((row) => row.name)
+    expect(columns).toContain('gone_at')
   })
 })
