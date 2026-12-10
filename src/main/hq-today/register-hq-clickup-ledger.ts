@@ -1,6 +1,6 @@
 // Custom build (hq-clickup-ledger, owner 03.11, plan stage 20.4): the ClickUp reader of the request
 // ledger, wired to the ClickUp API, the HQ project pages and the pulse database.
-import { hqLedgerReads } from '../../shared/hq-feed-mode'
+import { hqFeedMechanical, hqLedgerReads } from '../../shared/hq-feed-mode'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -21,13 +21,24 @@ import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqClickUpListProjects } from './hq-clickup-list-projects'
 import { hqClickUpWatchedTasks, startHqClickUpLedgerReader } from './hq-clickup-ledger-reader'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
+import { hqAskCardOfSignal } from './hq-external-card-deps'
 import { hqIntakeNamedProject } from './hq-slack-intake-suggest'
+
+/** The task a ClickUp signal's title names («DEV-123: title»). */
+function clickUpTaskOf(title: string): string[] {
+  const task = /^([A-Z]+-\d+):/.exec(title)?.[1]
+  return task ? [task] : []
+}
 
 export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeService): () => void {
   let forList: (listId: string | null) => string | null = () => null
+  const judged = new Set<string>()
   return startHqClickUpLedgerReader(
     {
-      enabled: () => hqLedgerReads(store.getSettings()) && !!store.getSettings().hqPath,
+      // Owner 10.12: the mechanical feed reads too — for «Where to?» cards only, no ledger, no model guess.
+      enabled: () =>
+        (hqLedgerReads(store.getSettings()) || hqFeedMechanical(store.getSettings())) &&
+        !!store.getSettings().hqPath,
       listMyTasks: async () => {
         // Why here: the owner may bind a list to a project between passes.
         const hq = store.getSettings().hqPath
@@ -58,7 +69,10 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
               ?.slug ?? null)
           : null
       },
-      ingest: (signal) => runtime.pulseIngestLedger(signal),
+      ingest: (signal) =>
+        hqLedgerReads(store.getSettings())
+          ? runtime.pulseIngestLedger(signal)
+          : hqAskCardOfSignal(runtime, signal, judged, signal.link, clickUpTaskOf(signal.title)),
       now: Date.now
     },
     // Why: a reader failing in silence leaves the conversations stale with no word anywhere.
