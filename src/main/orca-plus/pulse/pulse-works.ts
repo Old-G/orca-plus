@@ -40,13 +40,19 @@ export type PulseWorksSyncResult = {
 /** The Lead plans in `runsDir` (top level only; folders hold the rows' files). */
 export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]> {
   const names = (await readdir(runsDir)).filter((name) => name.endsWith('.md'))
-  return Promise.all(
-    names.map(async (name) => {
+  // Why: one plan that cannot be read (removed mid-scan, no access) must not stop the other cards.
+  const files = await Promise.all(
+    names.map(async (name): Promise<HqWorkPlanFile | null> => {
       const path = join(runsDir, name)
-      const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
-      return { key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
+      try {
+        const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
+        return { key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
+      } catch {
+        return null
+      }
     })
   )
+  return files.filter((file): file is HqWorkPlanFile => file !== null)
 }
 
 // Why: Google mail is forgotten on disconnect / after 30 days (pulse-ledger-forget); a card is a copy that
