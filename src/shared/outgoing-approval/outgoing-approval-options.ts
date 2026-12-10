@@ -35,6 +35,8 @@ export type OutgoingApprovalOptions = {
   work?: OutgoingWorkOptions | null
   /** Custom build (hq-approve-source, U5): the message this one answers, for «What came in». */
   source?: OutgoingSourceMessage | null
+  /** Custom build (HX T2c): «Always for this (30 days)» is offered — the addressee by name. */
+  always?: { targetName: string } | null
 }
 
 export const NO_OUTGOING_APPROVAL_OPTIONS: OutgoingApprovalOptions = {
@@ -42,7 +44,8 @@ export const NO_OUTGOING_APPROVAL_OPTIONS: OutgoingApprovalOptions = {
   move: null,
   threads: [],
   work: null,
-  source: null
+  source: null,
+  always: null
 }
 
 export type OutgoingApprovalChoice = {
@@ -56,6 +59,8 @@ export type OutgoingApprovalChoice = {
   note?: string
   /** Custom build (router v2 T1): the work the owner bound the message to on the card. */
   workId?: string
+  /** Custom build (HX T2c): with Approve, the same action to the same addressee skips the card 30 days. */
+  always?: boolean
 }
 
 const NOTE_MAX = 1000
@@ -70,7 +75,9 @@ export function readOutgoingApprovalChoice(value: unknown): OutgoingApprovalChoi
   const threadTs = read('threadTs')
   const note = read('note')
   const workId = read('workId')
+  const always = read('always')
   return {
+    ...(always === true ? { always } : {}),
     ...(typeof workId === 'string' && /^[\w-]{8,80}$/.test(workId) ? { workId } : {}),
     ...(typeof note === 'string' && note.trim() ? { note: note.trim().slice(0, NOTE_MAX) } : {}),
     ...(typeof footer === 'boolean' ? { footer } : {}),
