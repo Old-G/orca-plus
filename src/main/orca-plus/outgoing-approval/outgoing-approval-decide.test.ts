@@ -326,6 +326,7 @@ describe('HX T2c: the rule is checked again before it approves', () => {
 })
 
 describe('HX T2e: «Always for this» on a ClickUp comment goes by the task id', () => {
+  const native = { id: 'DEV-18114', url: 'https://app.clickup.com/t/86abc1234', name: 'Эталоны' }
   function comment(toolUseId: string, entityId: string) {
     const env = setup()
     const saved: unknown[] = []
@@ -343,23 +344,24 @@ describe('HX T2e: «Always for this» on a ClickUp comment goes by the task id',
     return { ...env, deps, saved, id, draft: env.gate.pending()[0] }
   }
 
-  it('offers it with the task name and keeps the rule on the task id', () => {
-    const { deps, saved, id, draft } = comment('c1', 'DEV-18114')
-    expect(outgoingApprovalOptions(draft, { task }, deps).always).toEqual({
-      targetName: 'task «Эталоны»'
+  it('offers it with the task name and id and keeps the rule on the task id', () => {
+    const { deps, saved, id, draft } = comment('c1', '86abc1234')
+    expect(outgoingApprovalOptions(draft, { task: native }, deps).always).toEqual({
+      targetName: 'task «Эталоны» · 86abc1234'
     })
     decideOutgoingCall(deps, id, 'approved', undefined, { always: true })
     expect(saved).toEqual([
-      { service: 'ClickUp', operation: 'create comment', target: 'DEV-18114', draftId: id }
+      { service: 'ClickUp', operation: 'create comment', target: '86abc1234', draftId: id }
     ])
   })
 
-  it('does not offer it when the looked-up task is another one or has no name', () => {
-    const { deps, draft } = comment('c2', 'DEV-2')
-    expect(outgoingApprovalOptions(draft, { task }, deps).always).toBeNull()
+  it('does not offer it for another task, a task without a name, or a custom id', () => {
+    const { deps, draft } = comment('c2', '86xyz9876')
+    expect(outgoingApprovalOptions(draft, { task: native }, deps).always).toBeNull()
     expect(outgoingApprovalOptions(draft, {}, deps).always).toBeNull()
-    expect(
-      outgoingApprovalOptions(draft, { task: { id: 'DEV-2', url: null, name: null } }, deps).always
-    ).toBeNull()
+    const unnamed = { id: '86xyz9876', url: null, name: null }
+    expect(outgoingApprovalOptions(draft, { task: unnamed }, deps).always).toBeNull()
+    const custom = comment('c3', 'DEV-18114')
+    expect(outgoingApprovalOptions(custom.draft, { task }, custom.deps).always).toBeNull()
   })
 })

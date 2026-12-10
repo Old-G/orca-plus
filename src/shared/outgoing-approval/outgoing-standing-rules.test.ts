@@ -47,21 +47,22 @@ describe('matchStandingRule', () => {
 })
 
 describe('HX T2e: a ClickUp comment rule', () => {
-  const taskRule = { ...rule, service: 'ClickUp', operation: 'create comment', target: 'DEV-1' }
   const comment: StandingRuleAction = {
     service: 'ClickUp',
     operation: 'create comment',
-    target: 'DEV-1',
+    target: '86abc1234',
     draftKind: 'clickup-comment',
     editField: 'comment_text'
   }
 
-  it('matches the same task id and no other task, whatever its name', () => {
-    expect(matchStandingRule(comment, [taskRule], NOW)?.id).toBe('r1')
-    expect(matchStandingRule({ ...comment, target: 'DEV-2' }, [taskRule], NOW)).toBeNull()
-    // A rule kept by a name instead of an id never matches a call, which always names the id.
-    const byName = { ...taskRule, target: 'task «Fix login»' }
-    expect(matchStandingRule(comment, [byName], NOW)).toBeNull()
+  it('is kept only for a native task id: a custom id may repeat in another workspace', () => {
+    expect(isStandingRuleEligible(comment)).toBe(true)
+    expect(isStandingRuleEligible({ ...comment, target: 'DEV-1' })).toBe(false)
+    expect(
+      isStandingRuleEligible({ ...comment, target: 'https://app.clickup.com/t/86abc1234' })
+    ).toBe(false)
+    const custom = { ...rule, service: 'ClickUp', operation: 'create comment', target: 'DEV-1' }
+    expect(matchStandingRule({ ...comment, target: 'DEV-1' }, [custom], NOW)).toBeNull()
   })
 })
 
@@ -74,6 +75,8 @@ describe('isStandingRuleEligible', () => {
     expect(isStandingRuleEligible({ ...send, draftKind: 'other' })).toBe(false)
     expect(isStandingRuleEligible({ ...send, draftKind: 'clickup-task' })).toBe(false)
     expect(isStandingRuleEligible({ ...send, editField: null })).toBe(false)
-    expect(isStandingRuleEligible({ ...send, draftKind: 'clickup-comment' })).toBe(true)
+    expect(
+      isStandingRuleEligible({ ...send, draftKind: 'clickup-comment', target: '86abc1234' })
+    ).toBe(true)
   })
 })

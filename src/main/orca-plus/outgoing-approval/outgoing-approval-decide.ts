@@ -159,12 +159,13 @@ export function outgoingApprovalOptions(
   // Why not «a group DM»: every group DM is named so; the owner could not tell which one he allows.
   // Why the task name for a ClickUp comment (HX T2e): ClickUp names no addressee, only the task; the
   // label is shown only when the looked-up task is the comment's own, and the rule keeps the task id.
+  // Why the id beside it: two tasks may share a title, and the rule covers one id.
+  const taskLabel =
+    draft.kind === 'clickup-comment' ? outgoingTargetTaskLabel(draft, context.task) : null
   const name =
     context.targetName && context.targetName !== 'a group DM'
       ? context.targetName
-      : draft.kind === 'clickup-comment'
-        ? outgoingTargetTaskLabel(draft, context.task)
-        : null
+      : taskLabel && `${taskLabel} · ${draft.target}`
   const always = offersStandingRule(draft) && name ? { targetName: name } : null
   return {
     always,

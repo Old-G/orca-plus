@@ -1,6 +1,7 @@
 // Custom build (outgoing-standing-rules, HX T2c, owner 10.12): «Always for this» on an Approve card — the
 // same action to the same addressee goes on without a card for 30 days. Only plain messages qualify:
 // a delete, a push, a shell or HTTP call, or a call without an addressee always keeps its card.
+import { parseClickUpTaskReference } from '../clickup-task-reference'
 import type { PulseDraftKind } from '../pulse-types'
 
 export const STANDING_RULE_DAYS = 30
@@ -38,10 +39,18 @@ function cleanTarget(target: string | null): string | null {
   return trimmed ? trimmed : null
 }
 
+/** Why native only (HX T2e): a custom id (DEV-1) is unique only inside its workspace, and Orca+ cannot
+ *  see which workspace the ClickUp tool posts to; a native task id names one task everywhere. */
+function isNativeClickUpTask(target: string): boolean {
+  return /^[0-9a-z]+$/.test(target) && parseClickUpTaskReference(target)?.custom === false
+}
+
 /** Whether «Always for this» may be offered for (and later match) this action. */
 export function isStandingRuleEligible(action: StandingRuleAction): boolean {
+  const target = cleanTarget(action.target)
   return (
-    cleanTarget(action.target) !== null &&
+    target !== null &&
+    (action.draftKind !== 'clickup-comment' || isNativeClickUpTask(target)) &&
     action.editField !== null &&
     RULE_KINDS.has(action.draftKind) &&
     Boolean(action.service) &&
