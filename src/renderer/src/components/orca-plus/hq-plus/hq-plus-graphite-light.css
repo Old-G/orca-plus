@@ -16,7 +16,7 @@
   --hqp-fg: var(--foreground);
   --hqp-hi: var(--foreground);
   --hqp-mute: var(--muted-foreground);
-  --hqp-faint: color-mix(in srgb, var(--muted-foreground) 90%, var(--background));
+  --hqp-faint: var(--muted-foreground);
   --hqp-rel: var(--hqp-faint);
   --hqp-axis: var(--hqp-faint);
   --hqp-edge: var(--hqp-line);
