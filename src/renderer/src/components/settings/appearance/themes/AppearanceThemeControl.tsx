@@ -27,6 +27,7 @@ import {
   appearanceThemeUpdate,
   type AppearanceThemeChoice
 } from '../../../../../../shared/orca-plus-graphite-light'
+import { setThemeAuto } from '../../../orca-plus/theme/orca-plus-theme-mode'
 import { findCodeEditorTheme } from '@/lib/editor/appearance/code-editor-theme'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { requestPluginBrowse } from '@/store/plugins/navigation/plugin-preview-request'
@@ -143,6 +144,9 @@ export function AppearanceThemeControl({
         onChange={(choice) => {
           // Custom build (graphite-light): Graphite light is Dark plus a flag; other picks clear it.
           const update = appearanceThemeUpdate(choice)
+          // Why Auto off: a fixed pick here is final, as in the HQ+ menu; Orca+'s battery/brightness
+          // Auto (main, theme-auto.ts) would otherwise flip the theme back (owner 10.12).
+          setThemeAuto('off')
           updateSettings(update)
           applyTheme(update.theme)
         }}
