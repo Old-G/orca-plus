@@ -3,11 +3,11 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import {
   credentialFileHasContentSync,
+  readStoredCredentialTokenSync,
   removeCredentialFilesInOrder
 } from '../credentials/custom-credential-file-sync'
 import {
   CredentialDecryptionError,
-  readStoredCredentialToken,
   writeCredentialFileAtomic,
   writeEncryptedCredential
 } from '../credentials/integration-credential-file'
@@ -120,7 +120,7 @@ export function loadStoredClickUpToken(): string | null {
     return null
   }
   try {
-    const token = readStoredCredentialToken('ClickUp', readFileSync(path))
+    const token = readStoredCredentialTokenSync('ClickUp', readFileSync(path))
     cachedToken = token?.trim() || null
     return cachedToken
   } catch (error) {
