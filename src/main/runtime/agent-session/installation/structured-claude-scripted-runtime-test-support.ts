@@ -251,6 +251,7 @@ export function createScriptedClaudeRuntime(sessionIds: readonly string[]) {
         logger: createStructuredAgentSessionLogger(),
         stateDirectory: directory,
         hostId: 'local',
+        teammateHomeBots: () => [],
         claimKeyId: 'key-1',
         resolveWorkspacePath: async () => directory,
         resolveClaudeCommand: () => ({ command: '/usr/local/bin/claude', prefixArgs: [] }),
