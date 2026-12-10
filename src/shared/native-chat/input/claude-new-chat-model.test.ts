@@ -48,9 +48,10 @@ describe('a new Claude chat with no model named (chat-default-model)', () => {
   it('starts on Opus with the values saved for Opus, not on the saved Fable at its effort', () => {
     const opusAsSaved = { model: CLAUDE_NEW_CHAT_MODEL, effort: 'medium', fastMode: 'false' }
     expect(resolveStructuredLaunchSeedOptions(SAVED_FABLE, 'claude')).toEqual(opusAsSaved)
-    // The seed a create and the pickers read, with the permission default beside the selection.
+    // The seed a create reads: since upstream #59594 it holds only Settings > Agents defaults and the
+    // permission default, never the saved selection, so the saved Fable cannot reach a new chat.
     const seed = structuredLaunchSeedOptions({ nativeChatSessionOptions: SAVED_FABLE }, 'claude')
-    expect(seed).toMatchObject(opusAsSaved)
+    expect(seed?.model).toBeUndefined()
     expect(Object.values(seed ?? {}).some((value) => /fable|xhigh/u.test(value))).toBe(false)
   })
 
