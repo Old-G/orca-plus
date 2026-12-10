@@ -31,16 +31,13 @@ beforeEach(() => {
   runs.answers = []
 })
 
-describe('an HQ run on Google user data', () => {
-  it('leaves no transcript, and other runs keep theirs', async () => {
-    await generateHqText(
-      'q',
-      { emptyResultName: 'guess', operation: 'hq-ledger-guess', noTranscript: true },
-      deps
-    )
+describe('an HQ run leaves no transcript', () => {
+  it('passes --no-session-persistence on every run, once', async () => {
     await generateHqText('q', { emptyResultName: 'guess', operation: 'hq-ledger-guess' }, deps)
-    expect(runs.args[0]).toContain('--no-session-persistence')
-    expect(runs.args[1]).not.toContain('--no-session-persistence')
+    await generateHqText('q', { emptyResultName: 'posts', operation: 'hq-feed-posts' }, deps)
+    for (const args of runs.args) {
+      expect(args?.split(/\s+/).filter((a) => a === '--no-session-persistence')).toHaveLength(1)
+    }
 
     const planned = planCommitMessageGeneration(
       { agentId: 'claude', model: 'haiku', agentArgs: runs.args[0] },
@@ -52,7 +49,7 @@ describe('an HQ run on Google user data', () => {
     expect(planned.plan.args).toContain('--no-session-persistence')
   })
 
-  it('keeps it off on a lean run and on the full retry after a lean refusal', async () => {
+  it('keeps it on a lean run and on the full retry after a lean refusal', async () => {
     runs.answers = [
       {
         success: false,
@@ -62,7 +59,7 @@ describe('an HQ run on Google user data', () => {
     ]
     const result = await generateHqText(
       'q',
-      { emptyResultName: 'gist', operation: 'hq-slack-intake', noTranscript: true },
+      { emptyResultName: 'gist', operation: 'hq-slack-intake' },
       deps
     )
     expect(result).toEqual({ ok: true, text: 'ok' })
