@@ -9,6 +9,11 @@ const FRESH_MS = 60_000
 let hqPathOf: () => string | null = () => null
 let byPerson = new Map<string, string[]>()
 let loadedAt = 0
+// Why: until the pages were read once for the current folder the cache is cold, and a synchronous
+// caller (a person added right after start) must not see "no aliases".
+let warm = false
+// The folder the cache was read from: the getter is set once, the setting can change later.
+let loadedFor: string | null = null
 let loading: Promise<void> | null = null
 // Why: a read that began before the folder changed must not overwrite the newer one.
 let generation = 0
@@ -17,6 +22,10 @@ let generation = 0
 export function setHqAliasesSource(hqPath: () => string | null): void {
   hqPathOf = hqPath
   loadedAt = 0
+  warm = false
+  loadedFor = null
+  // Why: aliases of the old folder's people must not outlive the folder.
+  byPerson = new Map()
   generation += 1
   loading = null
   void refreshHqPersonAliases()
@@ -28,9 +37,11 @@ export function refreshHqPersonAliases(): Promise<void> {
     return loading
   }
   const mine = generation
+  let loadedForNext: string | null = null
   const run = (async () => {
     try {
       const hqPath = hqPathOf()
+      loadedForNext = hqPath
       const next = new Map<string, string[]>()
       if (hqPath) {
         for (const page of (await readHqPeopleFiles(hqPath)).pages) {
@@ -42,6 +53,8 @@ export function refreshHqPersonAliases(): Promise<void> {
       }
       if (mine === generation) {
         byPerson = next
+        loadedFor = loadedForNext
+        warm = true
       }
     } catch (error) {
       console.warn('[hq-aliases] read failed:', error instanceof Error ? error.message : error)
@@ -56,8 +69,31 @@ export function refreshHqPersonAliases(): Promise<void> {
   return run
 }
 
-/** The people with `aliases` filled from the cache; a stale cache is refreshed for the next call. */
+/** Drops what was read from another folder than the one set now (the setting can change later). */
+function dropIfFolderChanged(): void {
+  if (warm && hqPathOf() !== loadedFor) {
+    byPerson = new Map()
+    warm = false
+    loadedAt = 0
+    generation += 1
+    loading = null
+  }
+}
+
+/**
+ * Waits for the first read of the pages (or the first after the folder changed). Pulse requests that
+ * match people by name await it, so a person added right after start still meets their alias.
+ */
+export async function ensureHqPersonAliases(): Promise<void> {
+  dropIfFolderChanged()
+  if (!warm) {
+    await refreshHqPersonAliases()
+  }
+}
+
+/** The people with `aliases` filled from the cache; a cold or stale cache is read for the next call (requests await `ensureHqPersonAliases` first). */
 export function withHqAliases(people: PulsePerson[]): PulsePerson[] {
+  dropIfFolderChanged()
   if (Date.now() - loadedAt > FRESH_MS) {
     void refreshHqPersonAliases()
   }
@@ -75,6 +111,8 @@ export function resetHqPersonAliasesForTest(): void {
   hqPathOf = () => null
   byPerson = new Map()
   loadedAt = 0
+  warm = false
+  loadedFor = null
   loading = null
   generation += 1
 }
