@@ -60,7 +60,9 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'pulse draft add',
       'pulse draft list',
       'pulse review reply',
-      'pulse person show'
+      'pulse person show',
+      'pulse work list',
+      'pulse work show'
     ],
     load: async () => (await import('../hq/pulse.js')).PULSE_HANDLERS
   },
