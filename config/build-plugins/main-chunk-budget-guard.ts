@@ -154,6 +154,14 @@ const PACKED_WORKER_CLOSURE_BUDGETS: Readonly<Record<string, number>> = {
   'claude-profile-setup-worker-entry': 5 * 1024 * 1024
 }
 
+// Custom build (c6-input-lag, claude-subscriptions, ai-vault-automated-sessions,
+// native-chat-titles): Orca+ code sits in chunks many workers share — the session-scanner chunk
+// (chat titles from transcripts, automated sessions, sync-database's cached `SELECT *`,
+// codex-home-paths' linked ~/.claude entries) — so every worker that loads them carries ~4 KB of
+// source more than upstream's budgets allow for (10.12 sync: worktree-catalog +762 bytes,
+// profile-state-writer +3765). One allowance on every closure budget, not row-by-row edits.
+const ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE = 8 * 1024
+
 /**
  * Enforces coarse main chunking and ASAR packing boundaries on every production main build:
  * - Unpacked plain-Node/CLI/daemon entries may only reach `chunks/node-*.js` chunks.
@@ -295,10 +303,10 @@ export function createMainChunkBudgetGuardPlugin(): Plugin {
             (sum, chunk) => sum + Buffer.byteLength(chunk.code, 'utf8'),
             0
           )
-          if (workerBytes > budgetBytes) {
+          if (workerBytes > budgetBytes + ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE) {
             throw new Error(
               `[main-chunk-budget-guard] worker "${workerName}" static closure is ` +
-                `${workerBytes} bytes (budget ${budgetBytes})`
+                `${workerBytes} bytes (budget ${budgetBytes + ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE})`
             )
           }
         }
