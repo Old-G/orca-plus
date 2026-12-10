@@ -3,7 +3,7 @@
 // It decides nothing and wakes no one: it reads the old tables and writes only `works` (no pulse event).
 // The work ↔ chat link is inferred from the plan (Lead line, Chat cells) and agent_session_id; owner
 // 10.12 (Lead decision 1): no new columns in old tables, open waitings no work claims are listed apart.
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   parseHqWorkPlan,
@@ -38,19 +38,22 @@ export type PulseWorksSyncResult = {
 }
 
 /** The Lead plans in `runsDir` (top level only; folders hold the rows' files). */
-export function readHqWorkPlans(runsDir: string): HqWorkPlanFile[] {
-  return readdirSync(runsDir)
-    .filter((name) => name.endsWith('.md'))
-    .map((name) => {
+export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]> {
+  const names = (await readdir(runsDir)).filter((name) => name.endsWith('.md'))
+  return Promise.all(
+    names.map(async (name) => {
       const path = join(runsDir, name)
-      return {
-        key: name.slice(0, -3),
-        path,
-        text: readFileSync(path, 'utf8'),
-        mtime: statSync(path).mtimeMs
-      }
+      const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
+      return { key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
     })
+  )
 }
+
+// Why: Google mail is forgotten on disconnect / after 30 days (pulse-ledger-forget); a card is a copy that
+// purge would never reach, so no letter text, subject or link goes into it.
+const MAIL_KEY = 'gmail:%'
+const MAIL_REF = 'slack:gmail:%'
+const MAIL_TITLE = 'Mail thread'
 
 function placeholders(count: number): string {
   return Array.from({ length: count }, () => '?').join(', ')
@@ -95,8 +98,10 @@ function waitingsOf(core: PulseCore, chats: string[]): WorkWaitings {
   const rows = core.db
     .prepare(
       'SELECT w.id, w.direction, w.status, w.title, w.created_at, w.sent_text, w.sent_at, ' +
-        'p.name AS person, d.title AS decision_title, d.outcome, d.decided_at ' +
+        'p.name AS person, d.title AS decision_title, d.outcome, d.decided_at, ' +
+        `(gc.key LIKE '${MAIL_KEY}' OR w.source_ref LIKE '${MAIL_REF}') AS is_mail ` +
         'FROM waitings w LEFT JOIN people p ON p.id = w.person_id ' +
+        'LEFT JOIN conversations gc ON gc.id = w.conversation_id ' +
         'LEFT JOIN decisions d ON d.id = w.decision_id ' +
         `WHERE w.agent_session_id IN (${placeholders(chats.length)}) ORDER BY w.created_at, w.rowid`
     )
@@ -107,11 +112,11 @@ function waitingsOf(core: PulseCore, chats: string[]): WorkWaitings {
       result.open.push({
         waitingId: text(row, 'id'),
         person,
-        title: text(row, 'title'),
+        title: row.is_mail ? MAIL_TITLE : text(row, 'title'),
         since: integer(row, 'created_at')
       })
     }
-    const sent = optionalText(row, 'sent_text')
+    const sent = row.is_mail ? null : optionalText(row, 'sent_text')
     if (sent) {
       result.said.push({
         to: person ?? text(row, 'title'),
@@ -140,7 +145,7 @@ function ledgerSaid(core: PulseCore, chats: string[]): PulseWorkCard['saidTo'] {
     .prepare(
       'SELECT c.title, m.text, m.at, m.link FROM conversation_messages m ' +
         'JOIN conversations c ON c.id = m.conversation_id ' +
-        `WHERE m.direction = 'out' AND c.session_id IN (${placeholders(chats.length)}) ORDER BY m.at`
+        `WHERE m.direction = 'out' AND c.key NOT LIKE '${MAIL_KEY}' AND c.session_id IN (${placeholders(chats.length)}) ORDER BY m.at`
     )
     .all(...chats)
     .map((row) => ({
@@ -297,8 +302,8 @@ export function pulseWorks(core: () => PulseCore) {
   return {
     sync: (files: readonly HqWorkPlanFile[], options?: PulseWorksOptions) =>
       syncWorks(core(), files, options),
-    syncFromRuns: (runsDir: string, options?: PulseWorksOptions) =>
-      syncWorks(core(), readHqWorkPlans(runsDir), options),
+    syncFromRuns: async (runsDir: string, options?: PulseWorksOptions) =>
+      syncWorks(core(), await readHqWorkPlans(runsDir), options),
     get: (key: string): PulseWorkCard | null => {
       const row = core().db.prepare('SELECT card FROM works WHERE key = ?').get(key)
       return row ? parseCard(row) : null
