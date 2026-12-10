@@ -2,7 +2,9 @@
 // checks) each left a transcript in ~/.claude/projects — ~11k files, ~1.9 GB, read by nobody: the
 // answer is the run's stdout. New runs pass --no-session-persistence; this removes the ones already
 // written, and any an older CLI still writes. People's chats are never matched: a file goes only
-// when its first prompt starts with one of Orca+'s own fixed prompt openings below.
+// when it holds exactly one prompt, sent by `claude -p` (entrypoint sdk-cli — a person's terminal
+// chat is `cli`, an Orca+ native chat `orca`), and that prompt opens with one of Orca+'s own fixed
+// prompt openings below.
 import { open, readdir, readFile, realpath, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CONVERSATION_NAME_PROMPT_OPENING } from '../../../shared/text-generation/text-task-prompt-openings'
@@ -36,19 +38,28 @@ export const AUX_PROMPT_OPENINGS: readonly string[] = [
   // shared/hq-mr-watch.ts
   'Which GitLab repository holds the code of this project',
   // shared/hq-clickup-triage.ts
-  'Ты разбираешь изменения в задачах ClickUp'
+  'Ты разбираешь изменения в задачах ClickUp',
+  // shared/hq-triage.ts (hqTaskQuestionsPrompt)
+  'Ты помогаешь владельцу разобрать задачу из ClickUp',
+  // shared/hq-router-topics.ts
+  'A colleague wrote the engineering manager in Slack',
+  // earlier versions of the reply and intake prompts, still on disk
+  'In a work chat (Slack or ClickUp), one person asked',
+  'A person wrote these Slack messages to an AI chat'
 ]
 
 // The first prompt sits in the first few hundred bytes (after the session-owner and route lines).
 const HEAD_BYTES = 8192
 // A run still writing is never touched.
 export const AUX_SWEEP_MIN_AGE_MS = 60 * 60 * 1000
+// Only the entrypoint of a headless `claude -p`; people's chats carry `cli` or `orca`.
+const AUX_ENTRYPOINT = 'sdk-cli'
 const FIRST_PROMPT = /"content":(?:"|\[\{"type":"text","text":")/
 
 // The file's text is JSON: quotes, backslashes and newlines in an opening are escaped there.
 const ESCAPED_OPENINGS = AUX_PROMPT_OPENINGS.map((opening) => JSON.stringify(opening).slice(1, -1))
 
-/** True when the transcript's first prompt is one of Orca+'s own throwaway runs. */
+/** Cheap first look: the transcript's first prompt opens like one of Orca+'s own runs. */
 export function isAuxTranscriptHead(head: string): boolean {
   const match = FIRST_PROMPT.exec(head)
   if (!match) {
@@ -56,6 +67,52 @@ export function isAuxTranscriptHead(head: string): boolean {
   }
   const prompt = head.slice(match.index + match[0].length)
   return ESCAPED_OPENINGS.some((opening) => prompt.startsWith(opening))
+}
+
+function promptText(content: unknown): string | null {
+  if (typeof content === 'string') {
+    return content
+  }
+  if (!Array.isArray(content)) {
+    return null
+  }
+  const texts = content
+    .filter(
+      (part): part is { type: 'text'; text: string } =>
+        !!part && part.type === 'text' && typeof part.text === 'string'
+    )
+    .map((part) => part.text)
+  return texts.length > 0 ? texts.join('\n') : null
+}
+
+/** Proof from the whole file: one prompt only, sent by `claude -p`, opening like an Orca+ run. */
+export function isAuxTranscript(text: string): boolean {
+  const prompts: string[] = []
+  for (const line of text.split('\n')) {
+    if (!line.trim()) {
+      continue
+    }
+    let record: { type?: unknown; entrypoint?: unknown; message?: { content?: unknown } }
+    try {
+      record = JSON.parse(line)
+    } catch {
+      // A line that is not JSON proves nothing: keep the file.
+      return false
+    }
+    if (record.type !== 'user') {
+      continue
+    }
+    if (record.entrypoint !== AUX_ENTRYPOINT) {
+      return false
+    }
+    const prompt = promptText(record.message?.content)
+    if (prompt !== null) {
+      prompts.push(prompt)
+    }
+  }
+  return (
+    prompts.length === 1 && AUX_PROMPT_OPENINGS.some((opening) => prompts[0].startsWith(opening))
+  )
 }
 
 async function readHead(path: string): Promise<string> {
@@ -69,28 +126,41 @@ async function readHead(path: string): Promise<string> {
   }
 }
 
-async function listDir(path: string): Promise<{ name: string; dir: boolean; file: boolean }[]> {
+function isGone(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
+}
+
+type DirEntry = { name: string; dir: boolean; file: boolean }
+
+async function listDir(path: string): Promise<DirEntry[] | null> {
   try {
     const entries = await readdir(path, { withFileTypes: true })
     return entries.map((e) => ({ name: e.name, dir: e.isDirectory(), file: e.isFile() }))
-  } catch {
-    return []
+  } catch (error) {
+    return isGone(error) ? [] : null
   }
 }
 
-export type AuxSweepResult = { checked: number; removed: number; bytes: number }
+export type AuxSweepResult = {
+  checked: number
+  removed: number
+  bytes: number
+  /** Real root folder → files changed up to this time are judged; absent when the pass missed some. */
+  checkedThrough: Record<string, number>
+}
 
 /** Removes `<root>/<project>/<session>.jsonl` files of Orca+'s own runs, changed in [since, now - minAge]. */
 export async function sweepClaudeAuxTranscripts(input: {
   roots: readonly string[]
-  since: number
+  /** Per real root folder: files changed before this were judged by an earlier pass. */
+  since: Readonly<Record<string, number>>
   now: number
   minAgeMs?: number
   /** Yields between files so a first pass over tens of thousands never blocks the main process. */
   pause?: () => Promise<void>
 }): Promise<AuxSweepResult> {
   const until = input.now - (input.minAgeMs ?? AUX_SWEEP_MIN_AGE_MS)
-  const result: AuxSweepResult = { checked: 0, removed: 0, bytes: 0 }
+  const result: AuxSweepResult = { checked: 0, removed: 0, bytes: 0, checkedThrough: {} }
   // Account homes share one `projects` folder through symlinks; each real folder is walked once.
   const roots = new Set<string>()
   for (const root of input.roots) {
@@ -100,70 +170,126 @@ export async function sweepClaudeAuxTranscripts(input: {
     }
   }
   for (const root of roots) {
-    for (const project of await listDir(root)) {
+    const since = input.since[root] ?? 0
+    // Any folder or file this pass could not judge keeps the root's mark where it was.
+    let complete = true
+    const projects = await listDir(root)
+    if (!projects) {
+      continue
+    }
+    for (const project of projects) {
       if (!project.dir) {
         continue
       }
       const folder = join(root, project.name)
-      for (const entry of await listDir(folder)) {
+      const entries = await listDir(folder)
+      if (!entries) {
+        complete = false
+        continue
+      }
+      for (const entry of entries) {
         if (!entry.file || !entry.name.endsWith('.jsonl')) {
           continue
         }
         const path = join(folder, entry.name)
         try {
           const info = await stat(path)
-          if (info.mtimeMs < input.since || info.mtimeMs > until) {
+          if (info.mtimeMs < since || info.mtimeMs > until) {
             continue
           }
           result.checked += 1
-          if (isAuxTranscriptHead(await readHead(path))) {
+          if (
+            isAuxTranscriptHead(await readHead(path)) &&
+            isAuxTranscript(await readFile(path, 'utf8'))
+          ) {
             await unlink(path)
             result.removed += 1
             result.bytes += info.size
           }
-        } catch {
-          // Gone or unreadable meanwhile: the next pass sees it again or not at all.
+        } catch (error) {
+          if (!isGone(error)) {
+            complete = false
+          }
         }
         if (input.pause && result.checked % 200 === 0) {
           await input.pause()
         }
       }
     }
+    if (complete) {
+      result.checkedThrough[root] = until
+    }
   }
   return result
 }
 
 const FIRST_DELAY_MS = 5 * 60 * 1000
-const EVERY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+const MAX_DELAY_MS = 7 * DAY_MS
 
-/** Sweeps 5 minutes after start and then daily; each pass only reads files changed since the last. */
+/** Next wait: a day after a pass that removed files, otherwise twice the last wait, up to a week. */
+export function nextAuxSweepDelay(lastDelayMs: number, removed: number): number {
+  return removed > 0 ? DAY_MS : Math.min(Math.max(lastDelayMs, DAY_MS / 2) * 2, MAX_DELAY_MS)
+}
+
+type SweepState = { checkedThrough: Record<string, number> }
+
+async function readState(path: string): Promise<SweepState> {
+  try {
+    const saved = JSON.parse(await readFile(path, 'utf8')) as { checkedThrough?: unknown }
+    const marks: Record<string, number> = {}
+    if (saved.checkedThrough && typeof saved.checkedThrough === 'object') {
+      for (const [root, at] of Object.entries(saved.checkedThrough)) {
+        if (typeof at === 'number' && Number.isFinite(at)) {
+          marks[root] = at
+        }
+      }
+    }
+    return { checkedThrough: marks }
+  } catch {
+    return { checkedThrough: {} }
+  }
+}
+
+/** Sweeps 5 minutes after start, then backs off: a day after removals, doubling to a week when idle. */
 export function startClaudeAuxTranscriptSweep(deps: {
   roots: () => readonly string[]
   statePath: () => string
   now?: () => number
 }): () => void {
   const now = deps.now ?? Date.now
-  let running = false
-  const pass = async (): Promise<void> => {
-    if (running) {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let delay = DAY_MS / 2
+
+  const schedule = (ms: number): void => {
+    if (stopped) {
       return
     }
-    running = true
+    timer = setTimeout(() => void pass(), ms)
+    timer.unref?.()
+  }
+
+  const pass = async (): Promise<void> => {
+    let removed = 0
     try {
       const statePath = deps.statePath()
-      const saved = await readFile(statePath, 'utf8')
-        .then((text) => Number(JSON.parse(text).checkedThrough))
-        .catch(() => 0)
-      const at = now()
+      const state = await readState(statePath)
       const result = await sweepClaudeAuxTranscripts({
         roots: deps.roots(),
-        since: Number.isFinite(saved) ? saved : 0,
-        now: at,
+        since: state.checkedThrough,
+        now: now(),
         pause: () => new Promise((resolve) => setImmediate(resolve))
       })
+      removed = result.removed
       await writeFile(
         statePath,
-        JSON.stringify({ checkedThrough: at - AUX_SWEEP_MIN_AGE_MS, ...result })
+        JSON.stringify({
+          checkedThrough: { ...state.checkedThrough, ...result.checkedThrough },
+          checked: result.checked,
+          removed: result.removed,
+          bytes: result.bytes
+        })
       )
       if (result.removed > 0) {
         console.info(
@@ -173,15 +299,16 @@ export function startClaudeAuxTranscriptSweep(deps: {
     } catch (error) {
       console.warn('[aux-transcripts] sweep failed:', error)
     } finally {
-      running = false
+      delay = nextAuxSweepDelay(delay, removed)
+      schedule(delay)
     }
   }
-  const first = setTimeout(() => void pass(), FIRST_DELAY_MS)
-  const daily = setInterval(() => void pass(), EVERY_MS)
-  first.unref?.()
-  daily.unref?.()
+
+  schedule(FIRST_DELAY_MS)
   return () => {
-    clearTimeout(first)
-    clearInterval(daily)
+    stopped = true
+    if (timer) {
+      clearTimeout(timer)
+    }
   }
 }
