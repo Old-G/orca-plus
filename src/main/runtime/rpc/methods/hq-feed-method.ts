@@ -17,6 +17,7 @@ export const HQ_FEED_METHOD = defineMethod({
   name: 'hq.feed',
 
   permission: 'workspace',
+  share: 'not-shared',
   params: HqFeedParams,
   handler: async (params, { runtime }) => {
     const recent = runtime.pulseListJournal({
