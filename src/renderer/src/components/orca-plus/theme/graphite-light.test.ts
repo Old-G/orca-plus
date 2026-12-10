@@ -131,8 +131,8 @@ describe('Graphite light palette (main.css)', () => {
       user: '#444444',
       selection: '#4b4b4b',
       border: '#474747',
-      text: '#eeeeee',
-      'muted-text': '#b0b0b0',
+      text: '#f5f5f5',
+      'muted-text': '#d0d0d0',
       primary: '#e8e8e8',
       'primary-text': '#1c1c1c',
       code: '#2c2c2c'
