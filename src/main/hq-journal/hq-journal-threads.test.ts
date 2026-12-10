@@ -450,6 +450,18 @@ describe('HQ+ threads: a send reaches an open chat (chat-send-live, A2)', () => 
     expect(reopened).toEqual(['claude_web'])
   })
 
+  it('brings a closed Lead back without --revive: a report to it never bounces (HX T1)', async () => {
+    at('claude_web', 'acme-api/lead-payouts')
+    db.chats.setRole({ sessionId: 'claude_web', role: 'lead', at: 1 })
+    const byAddress = await live().send(
+      { sessionId: 'claude_kite' },
+      { address: 'acme-api/lead-payouts', text: 'DONE', onClosed: 'refuse' }
+    )
+    expect(byAddress).toMatchObject({ sessionId: 'claude_web', reopened: true })
+    expect(reopened).toEqual(['claude_web'])
+    expect(delivered.map((d) => d.sessionId)).toEqual(['claude_web'])
+  })
+
   it('takes the one open chat of an address over a newer closed one', async () => {
     at('claude_api', 'acme-api/refund-limits')
     at('claude_old', 'acme-api/refund-limits')
