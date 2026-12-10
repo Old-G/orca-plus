@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (HX T2c) wires «Always for this» rules into this wiring file; the rule flow itself lives in outgoing-standing-rule-flow.ts */
 // Custom build (outgoing-approval): wires the gate into the hook server, the bell and the renderer.
 // The gate opens its own connection to orca-plus-pulse.db so approving a draft never joins the runtime
 // surface that RPC and the CLI reach.
@@ -44,6 +45,7 @@ import {
   outgoingApprovalOptions,
   type OutgoingDecideDeps
 } from './outgoing-approval-decide'
+import { approveByStandingRule, standingRuleLookup } from './outgoing-standing-rule-flow'
 import { MovedApprovals } from './outgoing-moved-approvals'
 import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
@@ -170,9 +172,11 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   const syncBell = (): void => {
     try {
       const pending = gate.pending()
+      // Custom build (HX T2c): a call an «Always for this» rule approves gets no card.
+      const cards = gate.pendingCards()
       runtime.pulseSyncInboxKind(
         OUTGOING_APPROVAL_BELL_KIND,
-        pending.map((draft) => outgoingApprovalBellItem(draft, contexts.get(draft.id)))
+        cards.map((draft) => outgoingApprovalBellItem(draft, contexts.get(draft.id)))
       )
       const live = new Set(pending.map((draft) => draft.id))
       for (const id of contexts.keys()) {
@@ -207,8 +211,11 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
             contexts.set(draft.id, await withTimeout(describeOutgoingDraft(draft, sources), {}))
             // Custom build (outgoing-venue): the text the owner moved here was approved already.
             const fulfils = moved.take(draft)
+            const rule = gate.standingRuleOf(draft.id)
             if (fulfils) {
               decide(draft.id, 'approved', undefined, { footer: fulfils.footer })
+            } else if (rule) {
+              approveByStandingRule({ decideDeps, gate, decide }, draft.id, rule)
             }
           }
         }
@@ -220,7 +227,9 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   const gate = new OutgoingApprovalGate({
     db: pulseDb,
     onChanged: describeThenSync,
-    nudge: untaggedClickUpNudge(() => pulseDb().listPeople())
+    nudge: untaggedClickUpNudge(() => pulseDb().listPeople()),
+    // Custom build (HX T2c): the owner's «Always for this» rules.
+    standingRule: standingRuleLookup(pulseDb)
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.
@@ -241,15 +250,18 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     workPlan: works.planOf,
     workLeadName: works.leadName,
     // Custom build (slack-owner-post): an approved Slack send goes out as the owner, footer small and grey.
-    ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent })
+    ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent }),
+    saveRule: (rule) => pulseDb().outgoingRules.add(rule)
   }
   function decide(
     id: string,
     outcome: PulseApprovalOutcome,
     text: string | undefined,
-    choice: OutgoingApprovalChoice
+    choice: OutgoingApprovalChoice,
+    by: { ruleId: string } | null = null
   ): void {
-    const { decided, outcome: recorded } = decideOutgoingCall(decideDeps, id, outcome, text, choice)
+    const result = decideOutgoingCall(decideDeps, id, outcome, text, choice, by)
+    const { decided, outcome: recorded } = result
     if (isOwnGateDraft(decided)) {
       const release = gate.takeOwnRelease(id)
       if (recorded !== 'rejected') {
