@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- Why: one handler per `orca pulse` command; split when it next grows */
 // Custom build (pulse): `orca pulse …` over the pulse.* RPC.
 import type {
   PulseAddResult,
@@ -9,9 +8,9 @@ import type {
   PulseWaitingAdded
 } from '../../shared/pulse-types'
 import { matchPersonByName } from '../../shared/hq-pulse-snapshot'
-import type { PulseWorkCard } from '../../shared/hq-work-plan'
 import type { CommandHandler } from '../dispatch/dispatch'
 import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
+import { PULSE_WORK_HANDLERS } from './pulse-work'
 import { printResult } from '../output/command-result-output'
 import type { RuntimeClient } from '../runtime/client'
 import {
@@ -19,8 +18,6 @@ import {
   formatDraftList,
   formatPersonShow,
   formatWaitingList,
-  formatWorkList,
-  formatWorkShow,
   matchesDecisionQuery,
   type PulsePersonShow
 } from '../pulse-format'
@@ -131,6 +128,7 @@ const DRAFT_FROM_CHAT =
   'a minute to connect. `orca pulse draft add` is for scripts that run without a chat.'
 
 export const PULSE_HANDLERS: Record<string, CommandHandler> = {
+  ...PULSE_WORK_HANDLERS,
   'pulse wait add': async ({ flags, client, json }) => {
     const result = await client.call<PulseWaitingAdded>('pulse.addWaiting', {
       direction: requiredDirection(flags),
@@ -317,25 +315,5 @@ export const PULSE_HANDLERS: Record<string, CommandHandler> = {
       decisions: decisions.result.filter((d) => d.personId === person.id).slice(0, 10)
     }
     printResult({ ...waitings, result: show }, json, (s) => formatPersonShow(s, Date.now()))
-  },
-
-  // Custom build (hx-work-mirror): the work cards, read-only.
-  'pulse work list': async ({ flags, client, json }) => {
-    const state = oneOfFlag(flags, 'state', ['going', 'waiting', 'done', 'all'] as const)
-    const response = await client.call<PulseWorkCard[]>('pulse.listWorks')
-    const shown = response.result.filter((card) =>
-      state === undefined ? card.state !== 'done' : state === 'all' || card.state === state
-    )
-    printResult({ ...response, result: shown }, json, formatWorkList)
-  },
-
-  'pulse work show': async ({ flags, client, json }) => {
-    const key = getRequiredStringFlag(flags, 'key')
-    const response = await client.call<PulseWorkCard[]>('pulse.listWorks')
-    const card = response.result.find((candidate) => candidate.key === key)
-    if (!card) {
-      throw new Error(`No work with key "${key}"; see \`orca pulse work list --state all\``)
-    }
-    printResult({ ...response, result: card }, json, formatWorkShow)
   }
 }

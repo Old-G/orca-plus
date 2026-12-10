@@ -1293,6 +1293,7 @@
     "pulse.closeWaiting",
     "pulse.events",
     "pulse.feed",
+    "pulse.getWork",
     "pulse.listDecisions",
     "pulse.listDrafts",
     "pulse.listInbox",

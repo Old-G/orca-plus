@@ -152,7 +152,12 @@ export function formatPersonShow(show: PulsePersonShow, now: number): string {
   return lines.join('\n')
 }
 
-const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10)
+// Local day, as the HQ work pages name it.
+const day = (ms: number): string => {
+  const date = new Date(ms)
+  const pad = (value: number): string => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
 const flat = (value: string): string => value.replace(/\s+/g, ' ').trim()
 
 export function formatWorkList(cards: PulseWorkCard[]): string {
