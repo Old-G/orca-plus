@@ -4,6 +4,7 @@ import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqSpace } from '../../../src/shared/hq-spaces'
 import {
   hqPlusPhoneBreakName,
+  hqPlusPhoneChatState,
   hqPlusPhoneChatTabId,
   hqPlusPhoneDays,
   hqPlusPhoneMapRooms,
@@ -128,6 +129,13 @@ describe('hqPlusPhoneMapRooms', () => {
     expect(rooms.map((room) => room.slug)).toEqual(['acme', 'home'])
     expect(rooms[1].model.projects.map((project) => project.slug)).toEqual(['notes'])
     expect(rooms[1].model.projects[0]).toMatchObject({ you: 1, chats: 1 })
+  })
+})
+
+describe('an open lead (hq-lead-always-shown)', () => {
+  it('keeps a lead listed with its active project on the map, and leaves other active rows off', () => {
+    expect(hqPlusPhoneChatState(chat({ key: 'lead', group: 'active', lead: true }))).toBe('quiet')
+    expect(hqPlusPhoneChatState(chat({ key: 'other', group: 'active' }))).toBeNull()
   })
 })
 
