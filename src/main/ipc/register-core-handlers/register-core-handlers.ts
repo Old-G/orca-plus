@@ -1,4 +1,6 @@
 import { app } from 'electron'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { registerAppHandlers } from '../app'
 import { registerWslDistroUnregisteredHandler } from '../wsl/wsl-distro-unregistered-handler'
 import { canCreateWslHostService } from '../wsl/wsl-host-service-availability'
@@ -28,6 +30,8 @@ import { registerHqRosterSync } from '../../hq-roster-sync/register-hq-roster-sy
 import { registerHqGroupChatHandlers } from '../../hq-group-chat/register-hq-group-chat'
 import { registerHqProjectPagesHandlers } from '../../hq-project-pages/register-hq-project-pages'
 import { startHqMorningBriefing } from '../../hq-today/hq-morning-briefing'
+import { startClaudeAuxTranscriptSweep } from '../../claude/transcripts/claude-aux-transcript-sweep'
+import { claudeProfileHistoryDirs } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { registerHqPulseMirror } from '../../hq-pulse-mirror/register-hq-pulse-mirror'
 import { registerPulseBell } from '../../orca-plus/pulse-bell/register-pulse-bell'
 import { registerThemeAuto } from '../../orca-plus/theme-auto/theme-auto'
@@ -180,6 +184,14 @@ export async function registerCoreHandlers(
       listInbox: () => runtime.pulseListInbox(true),
       addInboxItem: (input) => void runtime.pulseAddInboxItem(input),
       markInboxDone: (id, action) => void runtime.pulseMarkInboxDone(id, action)
+    })
+    // Custom build (aux-transcripts): transcripts of Orca+'s own `claude -p` runs are removed daily.
+    startClaudeAuxTranscriptSweep({
+      roots: () => [
+        join(homedir(), '.claude', 'projects'),
+        ...claudeProfileHistoryDirs('projects')
+      ],
+      statePath: () => join(app.getPath('userData'), 'claude-aux-transcript-sweep.json')
     })
     registerOutgoingApproval(runtime)
     registerWebPush(runtime, () => store.getSettings())

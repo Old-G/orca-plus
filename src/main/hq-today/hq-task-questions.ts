@@ -19,7 +19,9 @@ const FALLBACK_MODEL = 'sonnet'
 // Why: tools would let text in the task read files or reach the network on this Mac. Text
 // generation now grants Read/Grep/Glob itself, and repeated --tools add up, so the deny rule
 // (which outranks every allow) is what keeps the run tool-less.
-const NO_TOOLS_ARGS = `--tools "" --disallowedTools ${CLAUDE_TEXT_GENERATION_TOOLS.join(',')} --strict-mcp-config`
+// Custom build (aux-transcripts): --no-session-persistence — no HQ run leaves a transcript. Nobody
+// reads it (the answer is stdout), and a letter's text (google-disconnect-forget) must not outlive a disconnect.
+const NO_TOOLS_ARGS = `--tools "" --disallowedTools ${CLAUDE_TEXT_GENERATION_TOOLS.join(',')} --strict-mcp-config --no-session-persistence`
 
 /** Claude, with the model and command the user set for PR texts when that agent is Claude. */
 export function hqTaskQuestionsParams(
@@ -64,17 +66,13 @@ export async function generateHqText(
       | 'hq-effort-pick'
     /** Custom build (hq-clickup-triage): a cheaper model than the one set for HQ text. */
     model?: string
-    /** Custom build (google-disconnect-forget): the run leaves no transcript on disk — its input is
-     *  Google user data, which Orca+ must not keep past a disconnect. */
-    noTranscript?: true
   },
   deps: HqTextGenerationDeps
 ): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const base = hqTaskQuestionsParams(deps.settings)
   const params = {
     ...base,
-    ...(what.model ? { model: what.model } : {}),
-    ...(what.noTranscript ? { agentArgs: `${base.agentArgs} --no-session-persistence` } : {})
+    ...(what.model ? { model: what.model } : {})
   }
   const target = await resolveGenerationTarget(deps.cwd, params.agentId, deps)
   if (!target) {
