@@ -429,6 +429,7 @@ it('unchanged repeat skips and expired refused waits do O(1) history passes with
       },
       runs: writer,
       wakeGateDelayMs: 0,
+      isActive: () => true,
       inLane: (_id, operation) => operation(),
       resolveTarget: () => ({ ok: false, error }),
       describeRefusal: async () => ({ error }),
