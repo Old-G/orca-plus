@@ -19,6 +19,7 @@ export const HQ_CHAT_LINK_METHODS = [
     name: 'hq.linkChat',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqLinkChatParams,
     handler: async (params, { runtime }) => {
       const caller = params.callerSessionId
@@ -56,6 +57,7 @@ export const HQ_CHAT_LINK_METHODS = [
     name: 'hq.chatLinks',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqChatLinksParams,
     handler: async (_params, { runtime }) => runtime.pulseChats().list()
   }),
@@ -64,6 +66,7 @@ export const HQ_CHAT_LINK_METHODS = [
     name: 'hq.liveChat',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqLiveChatParams,
     handler: async ({ key, sessionId }, { runtime }) => ({
       sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId })
@@ -74,6 +77,7 @@ export const HQ_CHAT_LINK_METHODS = [
     name: 'hq.handoffClaim',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqHandoffClaimParams,
     handler: async ({ callerSessionId }) =>
       callerSessionId
@@ -85,6 +89,7 @@ export const HQ_CHAT_LINK_METHODS = [
     name: 'hq.taskLock',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqTaskLockParams,
     handler: async ({ action, plan, row, ticket, sessionId, callerSessionId }) => {
       const lock = getHqTaskLock()
@@ -111,6 +116,7 @@ export const HQ_CHAT_LINK_METHODS = [
     name: 'hq.reassign',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqReassignParams,
     handler: async ({ callerSessionId, callerWorktreeId, callerCwd, ...request }) => {
       const service = getHqLeadReassign()
