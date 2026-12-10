@@ -154,6 +154,19 @@ const PACKED_WORKER_CLOSURE_BUDGETS: Readonly<Record<string, number>> = {
   'claude-profile-setup-worker-entry': 5 * 1024 * 1024
 }
 
+// Custom build (c6-input-lag, claude-subscriptions, ai-vault-automated-sessions,
+// native-chat-titles): Orca+ code sits in chunks many workers share — e.g. the session-scanner
+// chunk (chat titles from transcripts, automated sessions, sync-database's cached `SELECT *`,
+// codex-home-paths' linked ~/.claude entries) — so every worker that loads them is bigger than
+// upstream's budgets allow for (10.12 sync: worktree-catalog +762 bytes,
+// profile-state-writer +3765, codex-project-trust +8800). One allowance on the 1 MiB-and-up
+// budgets instead of row-by-row edits; the small lightweight-worker budgets stay upstream's.
+const ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE = 16 * 1024
+
+function orcaPlusWorkerClosureBudget(budgetBytes: number): number {
+  return budgetBytes >= 1024 * 1024 ? budgetBytes + ORCA_PLUS_WORKER_CLOSURE_ALLOWANCE : budgetBytes
+}
+
 /**
  * Enforces coarse main chunking and ASAR packing boundaries on every production main build:
  * - Unpacked plain-Node/CLI/daemon entries may only reach `chunks/node-*.js` chunks.
@@ -280,7 +293,9 @@ export function createMainChunkBudgetGuardPlugin(): Plugin {
       }
 
       if (options.minify !== 'dce-only') {
-        for (const [workerName, budgetBytes] of [
+        // Custom build: every worker over budget in one error, so a sync's CI run shows them all.
+        const overBudget: string[] = []
+        for (const [workerName, upstreamBudgetBytes] of [
           ...Object.entries(LIGHTWEIGHT_WORKER_CLOSURE_BUDGETS),
           ...Object.entries(WATCHDOG_WORKER_CLOSURE_BUDGETS),
           ...Object.entries(SESSION_SCANNER_CLOSURE_BUDGETS),
@@ -295,12 +310,16 @@ export function createMainChunkBudgetGuardPlugin(): Plugin {
             (sum, chunk) => sum + Buffer.byteLength(chunk.code, 'utf8'),
             0
           )
+          const budgetBytes = orcaPlusWorkerClosureBudget(upstreamBudgetBytes)
           if (workerBytes > budgetBytes) {
-            throw new Error(
+            overBudget.push(
               `[main-chunk-budget-guard] worker "${workerName}" static closure is ` +
                 `${workerBytes} bytes (budget ${budgetBytes})`
             )
           }
+        }
+        if (overBudget.length > 0) {
+          throw new Error(overBudget.join('\n'))
         }
       }
 
