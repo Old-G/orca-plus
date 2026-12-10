@@ -89,7 +89,14 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       }
       return host.revealSession(sessionId)
     },
-    publish: (tab) => runtime.publishStructuredAgentSessionTab(tab)
+    // The chat's own stamp names whose Home the tab comes back to; a chat for no one gets none.
+    publish: async (tab) => {
+      const chatPerson = runtime.chatTabPersonOf(tab.sessionId)
+      if (chatPerson === 'no-one') {
+        return
+      }
+      await runtime.publishStructuredAgentSessionTab({ ...tab, person: chatPerson })
+    }
   })
   const enabled = (): boolean => store.getSettings().hqPlusJournalEnabled !== false
   const service = createHqJournalService({
