@@ -9,6 +9,7 @@ import {
   parseHqScoutPromises,
   type HqScoutPromise
 } from '../../shared/hq-promises'
+import { findPersonByName } from '../../shared/hq-pulse-snapshot'
 import { HQ_SLACK_SCOUT_DIR } from '../../shared/hq-slack-scout'
 import type {
   PulsePerson,
@@ -50,8 +51,8 @@ export function hqPromisePerson(
   if (bySlack) {
     return bySlack.id
   }
-  const lower = name.toLocaleLowerCase()
-  const byName = people.find((person) => person.name.toLocaleLowerCase() === lower)
+  // Why: a name the owner's HQ page lists as an alias is the same person (hq-aliases).
+  const byName = findPersonByName(people, name)
   if (byName) {
     return byName.id
   }
