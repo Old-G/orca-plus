@@ -27,6 +27,7 @@ export const WEB_PUSH_METHODS = [
     name: 'webPush.publicKey',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => ({ publicKey: service().publicKey() })
   }),
@@ -34,6 +35,7 @@ export const WEB_PUSH_METHODS = [
     name: 'webPush.status',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async (_params, context) => ({
       subscribed: service().isSubscribed(callerDevice(context))
@@ -43,6 +45,7 @@ export const WEB_PUSH_METHODS = [
     name: 'webPush.subscribe',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: WebPushSubscribeParams,
     handler: async (params, context) => {
       service().subscribe(callerDevice(context), params)
@@ -53,6 +56,7 @@ export const WEB_PUSH_METHODS = [
     name: 'webPush.unsubscribe',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: null,
     handler: async (_params, context) => ({
       unsubscribed: service().unsubscribe(callerDevice(context))
@@ -62,6 +66,7 @@ export const WEB_PUSH_METHODS = [
     name: 'webPush.test',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: null,
     handler: async (_params, context) => ({
       result: await service().sendToDevice(callerDevice(context), {
