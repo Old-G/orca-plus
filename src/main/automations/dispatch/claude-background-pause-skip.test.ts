@@ -19,7 +19,8 @@ function gate(paused: boolean): ClaudeBackgroundGate {
     allows: () => !paused,
     admits: async () => !paused,
     refresh: () => {},
-    note: () => {}
+    note: () => {},
+    setOverride: () => null
   }
 }
 
