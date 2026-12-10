@@ -96,6 +96,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.events',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqEventsParams,
     handler: async (params) =>
       journal().events({
@@ -116,6 +117,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.report',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqReportParams,
     handler: async ({ callerSessionId, callerWorktreeId, callerCwd, ...report }) =>
       threads().report(callerOf({ callerSessionId, callerWorktreeId, callerCwd }), report)
@@ -124,6 +126,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.thread',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqThreadParams,
     handler: async (params) => threads().thread(callerOf(params), params.address)
   }),
@@ -131,6 +134,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'chat.send',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: ChatSendParams,
     handler: async (params) =>
       threads().send(callerOf(params), {
@@ -145,6 +149,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.lead',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqLeadParams,
     handler: async (params) => threads().lead(callerOf(params), params.plan)
   }),
@@ -152,6 +157,7 @@ export const HQ_JOURNAL_METHODS = [
   defineMethod({
     name: 'hq.board',
     permission: 'workspace',
+    share: 'not-shared',
     params: HqBoardParams,
     handler: async (params) => {
       const board = getHqBoard()
@@ -165,6 +171,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.whoami',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqWhoamiParams,
     handler: async (params) =>
       journal().whoami({
@@ -178,6 +185,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.route',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqRouteParams,
     handler: async (params) => {
       const routing = getHqRouting()
@@ -197,6 +205,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.fixReport',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqFixReportParams,
     handler: async (params) => {
       const routing = getHqRouting()
@@ -211,6 +220,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.ladder',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqLadderParams,
     handler: async (params) => {
       const report = getHqLadderReport()
@@ -225,6 +235,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.mergeSlot',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqMergeSlotParams,
     handler: async ({ project, action, ...caller }) => {
       const slots = getHqMergeSlots()
@@ -254,6 +265,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.taskEvent',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqTaskEventParams,
     handler: async ({ event, link, note, ...caller }) => {
       const progress = getHqTaskProgress()
@@ -275,6 +287,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.settle',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSettleParams,
     handler: async ({ callerSessionId, callerWorktreeId, callerCwd, ...input }) =>
       threads().settle(callerOf({ callerSessionId, callerWorktreeId, callerCwd }), input)
@@ -284,6 +297,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.context',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqContextParams,
     handler: async (params) =>
       params.sessionStart
@@ -294,6 +308,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.step',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqStepParams,
     handler: async (params) =>
       context().step(callerOf(params), {
@@ -306,6 +321,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.where',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqWhereParams,
     handler: async (params) => context().where(params.question)
   }),
@@ -313,6 +329,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.workspaceAdd',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqWorkspaceAddParams,
     // Custom build (hq-rooms): a room made here is a sidebar group too, as from HQ+'s «+».
     handler: async (
@@ -328,6 +345,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.dispatch',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqDispatchParams,
     handler: async (params) =>
       sessions().dispatch(callerOf(params), {
@@ -344,6 +362,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.conversationProject',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqConversationProjectParams,
     handler: async (params, { runtime }) => {
       runtime.pulseSetLedgerProject(params.key, params.project)
@@ -356,6 +375,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.skipOwner',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSkipOwnerParams,
     handler: async (params, { runtime }) => {
       const entry = runtime.pulseGetJournalEntry(params.id)
@@ -371,6 +391,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.screenStats',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqFeedParams,
     handler: async (params, { runtime }): Promise<HqPlusScreenStats> => {
       const stats = getHqPlusStats()
@@ -391,6 +412,7 @@ export const HQ_JOURNAL_METHODS = [
     name: 'hq.sessions',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSessionsParams,
     handler: async (params) => sessions().sweep({ run: params.run === true })
   })
