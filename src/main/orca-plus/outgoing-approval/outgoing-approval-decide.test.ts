@@ -324,3 +324,33 @@ describe('HX T2c: the rule is checked again before it approves', () => {
     expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
   })
 })
+
+describe('HX T2c: «Always» for a ClickUp comment is by task id', () => {
+  it('offers it with the task id, and the name when it is the chat’s task; saves the id', () => {
+    const { gate, deps, submit } = setup()
+    const saved: unknown[] = []
+    const id = submit(
+      'mcp__clickup__clickup_create_comment',
+      { task_id: 'DEV-18114', comment_text: '[@Ann](#user_mention#42) глянь, пожалуйста' },
+      'c1'
+    )
+    const draft = gate.pending()[0]
+    expect(draft.kind).toBe('clickup-comment')
+    expect(outgoingApprovalOptions(draft, { task }, deps).always).toEqual({
+      targetName: 'task DEV-18114 · Эталоны'
+    })
+    expect(outgoingApprovalOptions(draft, {}, deps).always).toEqual({
+      targetName: 'task DEV-18114'
+    })
+    decideOutgoingCall(
+      { ...deps, saveRule: (rule) => saved.push(rule) },
+      id,
+      'approved',
+      undefined,
+      { always: true }
+    )
+    expect(saved).toEqual([
+      { service: 'clickup', operation: 'create comment', target: 'DEV-18114', draftId: id }
+    ])
+  })
+})
