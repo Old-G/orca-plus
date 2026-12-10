@@ -3,7 +3,8 @@
 // reads file names only, so it never asks the keychain.
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
-import { readStoredCredentialToken, writeEncryptedCredential } from '../credentials/integration-credential-file'
+import { writeEncryptedCredential } from '../credentials/integration-credential-file'
+import { readStoredCredentialTokenSync } from '../credentials/custom-credential-file-sync'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import {
   HQ_SPACE_KEY_KINDS,
@@ -69,6 +70,6 @@ export function readHqSpaceKey(
 ): string | null {
   const path = keyPath(root, space, kind)
   return HQ_SPACE_SLUG.test(space) && existsSync(path)
-    ? readStoredCredentialToken('Workspace', readFileSync(path))
+    ? readStoredCredentialTokenSync('Workspace', readFileSync(path))
     : null
 }
