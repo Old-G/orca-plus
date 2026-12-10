@@ -294,3 +294,51 @@ describe('orca pulse decision list', () => {
     await expect(run('pulse decision list', { limit: '0' }).done).rejects.toThrow('--limit')
   })
 })
+
+describe('orca pulse — people found by an HQ alias', () => {
+  const withAlias = [
+    ...people,
+    {
+      id: 'p-zed',
+      name: 'Zed Park',
+      slackUserId: null,
+      clickupUserId: null,
+      role: null,
+      notes: null,
+      aliases: ['Zed Parker'],
+      createdAt: 1,
+      updatedAt: 1
+    }
+  ]
+
+  it('wait add takes the person with that alias and creates nobody', async () => {
+    const add = run(
+      'pulse wait add',
+      { direction: 'on-them', title: 'Contract', person: 'Zed Parker' },
+      { 'pulse.listPeople': withAlias }
+    )
+    await add.done
+    expect(paramsOf(add.calls, 'pulse.addWaiting')).toMatchObject({ personId: 'p-zed' })
+    expect(add.calls.some((c) => c.method === 'pulse.upsertPerson')).toBe(false)
+  })
+
+  it('person show finds them by alias', async () => {
+    const show = run(
+      'pulse person show',
+      { person: 'zed parker' },
+      { 'pulse.listPeople': withAlias, 'pulse.listDecisions': [], 'pulse.listWaitings': [] }
+    )
+    await show.done
+    expect(paramsOf(show.calls, 'pulse.listWaitings')).toMatchObject({ personId: 'p-zed' })
+  })
+
+  it('two people with the same alias stay ambiguous', async () => {
+    const twin = { ...withAlias[3], id: 'p-twin', name: 'Twin' }
+    const show = run(
+      'pulse person show',
+      { person: 'Zed Parker' },
+      { 'pulse.listPeople': [...withAlias, twin] }
+    )
+    await expect(show.done).rejects.toThrow(/several people/)
+  })
+})
