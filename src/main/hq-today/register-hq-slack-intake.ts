@@ -31,7 +31,7 @@ import {
   keepHqIntakeInNotes,
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
-import { guessHqIntake } from './hq-slack-intake-suggest'
+import { guessHqIntake, type HqIntakeDraft } from './hq-slack-intake-suggest'
 import { hqAnswerThreadOf, hqMarkSightings } from './hq-intake-answers'
 import {
   hqIntakeOwnerHandled,
