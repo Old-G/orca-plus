@@ -4,12 +4,12 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  readStoredCredentialToken,
   writeCredentialFileAtomic,
   writeEncryptedCredential
 } from '../credentials/integration-credential-file'
 import {
   credentialFileHasContentSync,
+  readStoredCredentialTokenSync,
   removeCredentialFilesInOrder
 } from '../credentials/custom-credential-file-sync'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
@@ -82,7 +82,7 @@ export function loadSlackReaderToken(): string | null {
   if (!existsSync(secretPath())) {
     return null
   }
-  cachedToken = asString(readStoredCredentialToken('Slack', readFileSync(secretPath())))
+  cachedToken = asString(readStoredCredentialTokenSync('Slack', readFileSync(secretPath())))
   return cachedToken
 }
 
