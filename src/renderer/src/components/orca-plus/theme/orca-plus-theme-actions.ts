@@ -3,6 +3,7 @@
 // as deps so tests drive them without a window or a store.
 import { applyDocumentTheme } from '@/app-shell/appearance/document-theme'
 import { useAppStore } from '@/store'
+import { applyGraphiteLightClass } from '../../../../../shared/orca-plus-graphite-light'
 import {
   autoForMode,
   setThemeAuto,
@@ -13,15 +14,17 @@ import {
 } from './orca-plus-theme-mode'
 
 export type ThemeDeps = {
-  apply: (theme: AppTheme) => void
+  /** graphiteLight (custom build graphite-light): Dark in mid greys; any other fixed mode clears it. */
+  apply: (theme: AppTheme, graphiteLight: boolean) => void
   setAuto: (auto: ThemeAuto) => void
 }
 
 export const themeDeps: ThemeDeps = {
-  apply: (theme) => {
+  apply: (theme, graphiteLight) => {
     // Why paint too: the store writes through IPC first, and the click should flip at once.
     applyDocumentTheme(theme)
-    void useAppStore.getState().updateSettings({ theme })
+    applyGraphiteLightClass(document.documentElement, graphiteLight)
+    void useAppStore.getState().updateSettings({ theme, orcaPlusGraphiteLight: graphiteLight })
   },
   setAuto: setThemeAuto
 }
@@ -30,6 +33,6 @@ export function setOrcaPlusThemeMode(mode: OrcaPlusThemeMode, deps: ThemeDeps = 
   deps.setAuto(autoForMode(mode))
   const theme = themeForMode(mode)
   if (theme) {
-    deps.apply(theme)
+    deps.apply(theme, mode === 'graphite-light')
   }
 }
