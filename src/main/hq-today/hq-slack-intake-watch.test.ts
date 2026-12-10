@@ -257,6 +257,7 @@ describe('a 👾 on an answer to a waiting (owner 28.11)', () => {
     deps.answerMarks = {
       of: (key) => rows.get(key) ?? null,
       mark: (key, state) => void rows.set(key, rows.get(key) ?? state),
+      correct: (key) => void (rows.get(key) === 'settled' && rows.set(key, 'routed')),
       started: () => true,
       start: () => {}
     }
@@ -297,6 +298,7 @@ describe('a 👾 on an answer to a waiting (owner 28.11)', () => {
     deps.answerMarks = {
       of: (key) => rows.get(key) ?? null,
       mark: (key, state) => void rows.set(key, rows.get(key) ?? state),
+      correct: (key) => void (rows.get(key) === 'settled' && rows.set(key, 'routed')),
       started: () => true,
       start: () => {}
     }
