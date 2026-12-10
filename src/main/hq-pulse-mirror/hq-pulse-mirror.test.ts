@@ -17,6 +17,8 @@ import { createHqPulseMirror, type HqPulseMirrorDeps } from './hq-pulse-mirror'
 // Made-up people and decisions; the HQ is a throwaway folder.
 const dirs: string[] = []
 const dbs: PulseDb[] = []
+const hqs = new Map<PulseDb, string>()
+const hqOf = (db: PulseDb): string => hqs.get(db) ?? ''
 
 function setup(options: { dirty?: boolean; hq?: string | null; db?: PulseDb | null } = {}) {
   const hq = mkdtempSync(join(tmpdir(), 'orca-hq-pulse-'))
@@ -31,6 +33,7 @@ function setup(options: { dirty?: boolean; hq?: string | null; db?: PulseDb | nu
       : options.db
   if (db) {
     dbs.push(db)
+    hqs.set(db, hq)
   }
   const git: string[][] = []
   const deps: HqPulseMirrorDeps = {
@@ -191,8 +194,9 @@ describe('HQ pulse mirror', () => {
       '- 10.12 Lead: base branch custom',
       ''
     ].join('\n')
+    // Cards live under the test HQ's runs/, as syncFromRuns would put them.
     const sync = (db: PulseDb, text = planText, key = '2026-12-10-acme') =>
-      db.works.sync([{ key, path: `/runs/${key}.md`, text, mtime: Date.now() }])
+      db.works.sync([{ key, path: join(hqOf(db), 'runs', `${key}.md`), text, mtime: Date.now() }])
 
     it('writes a page per work, commits it, and rewrites nothing when the card is unchanged', async () => {
       const { hq, db, git, mirror } = setup()
@@ -243,6 +247,23 @@ describe('HQ pulse mirror', () => {
       expect(read(hq, 'works/other.md')).not.toContain('orca-pulse')
     })
 
+    it('mirrors only the plans of this HQ and keeps CRLF pages in CRLF', async () => {
+      const { hq, db, mirror } = setup()
+      db.works.sync([
+        { key: 'old-hq', path: '/other-hq/runs/old-hq.md', text: planText, mtime: Date.now() }
+      ])
+      sync(db)
+      await mirror.runNow()
+      expect(readdirSync(join(hq, 'works'))).toEqual(['2026-12-10-acme.md'])
+      const file = 'works/2026-12-10-acme.md'
+      writeFileSync(join(hq, file), read(hq, file).replace(/\n/g, '\r\n'))
+      sync(db, planText.replace('| идёт |', '| DONE |'))
+      expect(await mirror.runNow()).toBe('committed')
+      const page = read(hq, file)
+      expect(page).toContain('[x] T2 — DONE')
+      expect(page.replace(/\r\n/g, '')).not.toContain('\n')
+    })
+
     it('reads the Lead plans from HQ/runs on its own', async () => {
       const { hq, mirror } = setup()
       mkdirSync(join(hq, 'runs'))
@@ -267,7 +288,7 @@ describe('HQ pulse mirror', () => {
       db.works.sync([
         {
           key: 'acme',
-          path: '/runs/acme.md',
+          path: join(hq, 'runs', 'acme.md'),
           text: planText.replace('| идёт |', '| ждём Ann |'),
           mtime: Date.now()
         }
