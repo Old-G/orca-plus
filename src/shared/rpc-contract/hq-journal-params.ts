@@ -51,7 +51,10 @@ export const ChatSendParams = z.object({
   replyTo: OptionalString,
   /** Custom build (chat-send-live, A2): a closed chat is brought back (`revive`, the default) or the
    *  send is refused (`refuse`, the CLI without --revive). */
-  onClosed: z.enum(['revive', 'refuse']).optional()
+  onClosed: z.enum(['revive', 'refuse']).optional(),
+  /** Custom build (owner 10.12): the ClickUp / Gmail / GitLab / Slack link the message passes on — the
+   *  Router gets a «✓ went to <chat>» card for it. */
+  source: OptionalString
 })
 
 // Custom build (hq-lead-of, A1): `orca hq lead` — the Lead of the caller's plan, or of `plan`.

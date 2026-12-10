@@ -1,6 +1,7 @@
 // Custom build (hq-plus-ui-v2): what each row of HQ+'s feed is at a glance — the owner's move, a chat,
 // a report, something that came in from Slack / ClickUp / mail, or background news — and the badges
 // that say so. The same badge marks the row in the left column and its card in the feed.
+import { hqIsExternalChannel } from './hq-intake-external'
 import { HQ_JOURNAL_KIND } from './hq-journal'
 import { PULSE_BELL_KIND } from './pulse-bell'
 import { HQ_SLACK_REQUEST_BELL_KIND, readHqSlackRequestRef } from './hq-slack-request-bell'
@@ -139,6 +140,10 @@ export function hqPlusLook(item: HqPlusLogItem): HqPlusLook {
     // Custom build (hq-router T4, owner 26.11): a 👾 mark or a paste is a Router card.
     const intake = readHqIntake(item.inbox?.refId ?? null)
     if (intake && hqIntakeIsRouterCard(intake)) {
+      // Owner 10.12: a ClickUp / mail / GitLab card wears its service's badge.
+      if (hqIsExternalChannel(intake.channel)) {
+        return look('inbox', [ROUTER, SOURCE_BADGE[intake.channel]], intake.channel)
+      }
       return look(
         'inbox',
         hqIntakeHasNoSlackMessage(intake) ? [ROUTER] : [ROUTER, SOURCE_BADGE.slack],
