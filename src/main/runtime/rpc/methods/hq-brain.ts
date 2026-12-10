@@ -9,6 +9,7 @@ export const HQ_BRAIN_METHODS = [
     name: 'hq.brain',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqBrainParams,
     handler: async (params) => {
       const brain = getHqBrain()
