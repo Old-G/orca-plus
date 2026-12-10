@@ -1,6 +1,7 @@
 // Custom build (hq-feed-mechanical, owner 02.12): the live wiring of the mechanical feed's answer
 // forwarding — the chat that asked, its lead, or the closed chat brought back — shared by the Slack,
 // ClickUp and MR answer readers so each records an answer the same way.
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -67,8 +68,7 @@ function hqProjectChatFor(
     .pulseListRecentSessions(Date.now() - PROJECT_CHAT_WINDOW_MS)
     .filter(
       (session) =>
-        session.closedAt === null &&
-        session.state !== 'closed' &&
+        !hqSessionClosed(session) &&
         Boolean(records?.getRecord(session.sessionId)?.lease.runtimeFence) &&
         router.liveChat(session.sessionId) === session.sessionId
     )
@@ -99,8 +99,8 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
     leadOf: (sessionId) => {
       const lead = runtime.pulseRouter().leadOf(sessionId)
-      const state = lead ? runtime.pulseGetSession(lead)?.state : undefined
-      return lead && state && state !== 'closed' ? lead : null
+      const session = lead ? runtime.pulseGetSession(lead) : null
+      return lead && session && !hqSessionClosed(session) ? lead : null
     },
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, SENDER),
     wake: hqWakeChat(runtime, SENDER),

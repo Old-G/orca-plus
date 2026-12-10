@@ -1,5 +1,6 @@
 // Custom build (hq-plus-context): the project card a chat reads on start — at most 60 lines, every
 // block naming where it comes from and how old that source is, so a stale line is never taken for news.
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import {
   HQ_CONTEXT_MAX_LINES,
   HQ_ROOM_CONTEXT_MAX_LINES,
@@ -197,7 +198,7 @@ export function buildHqContextCard(input: HqContextCardInput): string[] {
   const { now } = input
   const open = input.waitings.filter((waiting) => waiting.status === 'open')
   const live = input.sessions.filter(
-    (session) => session.state !== 'closed' && now - session.lastActivityAt < LIVE_SESSION_MS
+    (session) => !hqSessionClosed(session) && now - session.lastActivityAt < LIVE_SESSION_MS
   )
   const head = [
     `# ${input.project}${input.title ? ` — ${oneLine(input.title, 70)}` : ''}`,

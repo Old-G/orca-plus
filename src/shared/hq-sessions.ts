@@ -10,6 +10,12 @@ export const HQ_SESSION_DISPATCH_DEFAULT_MODE: HqSessionDispatchMode = 'report'
 
 export const HQ_SESSION_SOURCE = 'hq-sessions'
 
+/** HX T1 (owner 10.12): the one test of «closed» for a sessions row — every reader of the table asks
+ *  this, so a chat closed by any path (sweep, handoff, a tab closed by hand) reads closed everywhere. */
+export function hqSessionClosed(session: { state: string; closedAt: number | null }): boolean {
+  return session.state === 'closed' || session.closedAt !== null
+}
+
 /** A chat this full of context is not continued; a new one takes the thread over. */
 export const HQ_SESSION_CONTINUE_BELOW_PCT = 60
 /** A chat this quiet is not continued either. */
