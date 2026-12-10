@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
+import { forgetLedgerMail } from './pulse-ledger-forget'
 import { readHqWorkPlans, syncWorks, type HqWorkPlanFile } from './pulse-works'
 import { hqChatRefs, parseHqWorkPlan } from '../../../shared/hq-work-plan'
 
@@ -192,6 +193,29 @@ describe('syncWorks · Gmail', () => {
       waitingId: 'w-mail',
       title: 'Mail thread'
     })
+  })
+})
+
+describe('syncWorks · Gmail purge', () => {
+  it('keeps the text of a forgotten Gmail thread and its link out of the card', () => {
+    const c = core()
+    session(c, LEAD, 'chat/lead-acme')
+    session(c, WORKER, 'chat/w-t1')
+    outMessage(c, 'conv-mail', WORKER, 'Secret letter body')
+    c.db
+      .prepare(
+        "UPDATE conversations SET key = 'gmail:t1', title = 'Secret subject' WHERE id = 'conv-mail'"
+      )
+      .run()
+    waiting(c, 'w-mail', { session: WORKER, sent: 'Secret reply text' })
+    c.db.prepare("UPDATE waitings SET conversation_id = 'conv-mail' WHERE id = 'w-mail'").run()
+
+    forgetLedgerMail(c)
+    syncWorks(c, [file(plan({ go: 'Secret letter body' }))])
+
+    const stored = String(c.db.prepare('SELECT card FROM works').get()?.card)
+    expect(stored).not.toMatch(/Secret/)
+    expect(JSON.parse(stored).goal.source).toBe('lead')
   })
 })
 
