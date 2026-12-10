@@ -155,6 +155,26 @@ vi.mock('./components/native-chat/selection-quotes/AddToChatPointMenuHost', () =
 vi.mock('./lib/workspace/activation/active-worktree-removal-successor', () => ({
   installActiveWorktreeRemovalSuccessor: () => () => {}
 }))
+// Custom build (Orca+ app hooks): App also mounts the Orca+ hooks and surfaces
+// below; they read window.api namespaces this stub does not supply.
+vi.mock('./app-shell/use-custom-css', () => ({ useCustomCss: () => {} }))
+vi.mock('./app-shell/use-custom-appearance-theme', () => ({ useCustomAppearanceTheme: () => {} }))
+vi.mock('./app-shell/use-custom-appearance-background', () => ({
+  useCustomAppearanceBackground: () => {}
+}))
+vi.mock('./app-shell/use-claude-handoff-offers', () => ({ useClaudeHandoffOffers: () => {} }))
+vi.mock('./app-shell/use-strata-status-refresh', () => ({ useStrataStatusRefresh: () => {} }))
+vi.mock('./app-shell/use-claude-limit-guard', () => ({ useClaudeLimitGuard: () => {} }))
+vi.mock('./components/orca-plus/pulse-bell/use-pulse-bell-toasts', () => ({
+  usePulseBellToasts: () => {}
+}))
+vi.mock('./components/orca-plus/hq/use-hq-night-shift', () => ({ useHqNightShift: () => {} }))
+vi.mock('./components/orca-plus/hq/HqChatListPublisher', () => ({
+  HqChatListPublisher: () => null
+}))
+vi.mock('./components/orca-plus/secret-put/SecretPutDialog', () => ({
+  SecretPutDialog: () => null
+}))
 
 import App from './App'
 
