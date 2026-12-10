@@ -1,8 +1,6 @@
 // Custom build (outgoing-approval): wires the gate into the hook server, the bell and the renderer.
 // The gate opens its own connection to orca-plus-pulse.db so approving a draft never joins the runtime
 // surface that RPC and the CLI reach.
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { ipcMain } from 'electron'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import {
@@ -14,14 +12,10 @@ import type { PulseApprovalOutcome, PulseDraft } from '../../../shared/pulse-typ
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { readHqSlackScoutIndex } from '../../hq-today/hq-slack-scout-index'
-import { HQ_SLACK_SCOUT_CONFIG_FILE, HQ_SLACK_SCOUT_DIR } from '../../../shared/hq-slack-scout'
-import { HQ_AUTONOMY_FILE, parseHqRemoteNoApprove } from '../../../shared/hq-autonomy'
-import { setRemoteNoApprove } from '../../../shared/outgoing-approval/outgoing-remote-own-rules'
-import {
-  parseOwnerPreviewProjects,
-  setOwnerPreviewProjects
-} from '../../../shared/outgoing-approval/outgoing-owner-telegram-rules'
 import { PulseDb, pulseDbPath } from '../pulse/pulse-db'
+import { outgoingApprovalHqPath } from './outgoing-approval-hq-config'
+
+export { bindOutgoingApprovalHqPath } from './outgoing-approval-hq-config'
 import {
   NO_OUTGOING_APPROVAL_OPTIONS,
   readOutgoingApprovalChoice,
@@ -44,6 +38,7 @@ import {
   outgoingApprovalOptions,
   type OutgoingDecideDeps
 } from './outgoing-approval-decide'
+import { approveByStandingRule, standingRuleLookup } from './outgoing-standing-rule-flow'
 import { MovedApprovals } from './outgoing-moved-approvals'
 import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
@@ -61,45 +56,8 @@ const OUTCOMES: readonly PulseApprovalOutcome[] = ['approved', 'edited', 'reject
 type DecidedListener = (decided: PulseDraft, outcome: PulseApprovalOutcome) => void
 const decidedListeners = new Set<DecidedListener>()
 
-let hqPath: () => string | null = () => null
-
-/** Custom build (outgoing-approval-target): where the Slack scout's files are, for naming DMs. */
-const HQ_CONFIG_REFRESH_MS = 60_000
-
-function refreshOwnerPreviewProjects(): void {
-  const root = hqPath()
-  let config = ''
-  try {
-    config = root
-      ? readFileSync(join(root, HQ_SLACK_SCOUT_DIR, HQ_SLACK_SCOUT_CONFIG_FILE), 'utf8')
-      : ''
-  } catch {
-    // No HQ config: no project previews pass without a card.
-  }
-  setOwnerPreviewProjects(parseOwnerPreviewProjects(config))
-}
-
-/** Custom build (remote-own-work, plan 15.17): the owner's own server work that needs no card. */
-function refreshRemoteNoApprove(): void {
-  const root = hqPath()
-  let text: string | null = null
-  try {
-    text = root ? readFileSync(join(root, HQ_AUTONOMY_FILE), 'utf8') : null
-  } catch {
-    // No autonomy.yaml: every server delete keeps its card.
-  }
-  setRemoteNoApprove(parseHqRemoteNoApprove(text))
-}
-
-export function bindOutgoingApprovalHqPath(read: () => string | null): void {
-  hqPath = read
-  const refresh = (): void => {
-    refreshOwnerPreviewProjects()
-    refreshRemoteNoApprove()
-  }
-  refresh()
-  setInterval(refresh, HQ_CONFIG_REFRESH_MS).unref?.()
-}
+/** Custom build (HX T2c): the fallback of a naming that failed or timed out, told apart by identity. */
+const UNNAMED: OutgoingApprovalContext = Object.freeze({})
 
 function withTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
   return Promise.race([
@@ -134,7 +92,7 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     // Custom build (approve-slack-names): what Slack cannot name, the ledger may.
     slackName: slackOrLedgerName(peerName),
     scout: async () => {
-      const path = hqPath()
+      const path = outgoingApprovalHqPath()
       return path ? readHqSlackScoutIndex(path) : null
     },
     chatName: (id) =>
@@ -170,9 +128,11 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   const syncBell = (): void => {
     try {
       const pending = gate.pending()
+      // Custom build (HX T2c): a call an «Always for this» rule approves gets no card.
+      const cards = gate.pendingCards()
       runtime.pulseSyncInboxKind(
         OUTGOING_APPROVAL_BELL_KIND,
-        pending.map((draft) => outgoingApprovalBellItem(draft, contexts.get(draft.id)))
+        cards.map((draft) => outgoingApprovalBellItem(draft, contexts.get(draft.id)))
       )
       const live = new Set(pending.map((draft) => draft.id))
       for (const id of contexts.keys()) {
@@ -201,15 +161,29 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     describing = describing
       .then(async () => {
         for (const draft of gate.pending()) {
-          if (!contexts.has(draft.id)) {
+          const namedNow = !contexts.has(draft.id)
+          if (namedNow) {
             // Why: the owner decides synchronously; the rooms are read while his card appears.
             await projects.read({ sessionId: draft.call?.agentSessionId ?? null })
-            contexts.set(draft.id, await withTimeout(describeOutgoingDraft(draft, sources), {}))
+            const named = await withTimeout(describeOutgoingDraft(draft, sources), UNNAMED)
+            contexts.set(draft.id, named)
+            // Custom build (HX T2c): a call not named in time may have a task it belongs to — card.
+            if (named === UNNAMED) {
+              gate.dropStandingRule(draft.id)
+            }
             // Custom build (outgoing-venue): the text the owner moved here was approved already.
             const fulfils = moved.take(draft)
             if (fulfils) {
               decide(draft.id, 'approved', undefined, { footer: fulfils.footer })
             }
+          }
+          // Why: only a call named just now is known to have no task; one the slow sweep named
+          // earlier may predate its chat's task, so it gets its card rather than hang without one.
+          const rule = gate.standingRuleOf(draft.id)
+          if (rule && namedNow) {
+            approveByStandingRule({ decideDeps, gate, decide, db: pulseDb }, draft.id, rule)
+          } else if (rule) {
+            gate.dropStandingRule(draft.id)
           }
         }
       })
@@ -220,7 +194,9 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
   const gate = new OutgoingApprovalGate({
     db: pulseDb,
     onChanged: describeThenSync,
-    nudge: untaggedClickUpNudge(() => pulseDb().listPeople())
+    nudge: untaggedClickUpNudge(() => pulseDb().listPeople()),
+    // Custom build (HX T2c): the owner's «Always for this» rules.
+    standingRule: standingRuleLookup(pulseDb)
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.
@@ -241,15 +217,18 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     workPlan: works.planOf,
     workLeadName: works.leadName,
     // Custom build (slack-owner-post): an approved Slack send goes out as the owner, footer small and grey.
-    ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent })
+    ownerPost: (decided, release) => postApprovedAsOwner(decided, release, { record: recordSent }),
+    saveRule: (rule) => pulseDb().outgoingRules.add(rule)
   }
   function decide(
     id: string,
     outcome: PulseApprovalOutcome,
     text: string | undefined,
-    choice: OutgoingApprovalChoice
+    choice: OutgoingApprovalChoice,
+    by: { ruleId: string } | null = null
   ): void {
-    const { decided, outcome: recorded } = decideOutgoingCall(decideDeps, id, outcome, text, choice)
+    const result = decideOutgoingCall(decideDeps, id, outcome, text, choice, by)
+    const { decided, outcome: recorded } = result
     if (isOwnGateDraft(decided)) {
       const release = gate.takeOwnRelease(id)
       if (recorded !== 'rejected') {

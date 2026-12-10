@@ -1,7 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { approveByStandingRule } from './outgoing-standing-rule-flow'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
-import { decideOutgoingCall, outgoingApprovalOptions } from './outgoing-approval-decide'
+import {
+  decideOutgoingCall,
+  outgoingApprovalOptions,
+  standingRuleApplies
+} from './outgoing-approval-decide'
 import { MovedApprovals } from './outgoing-moved-approvals'
 
 const open: PulseDb[] = []
@@ -228,5 +233,94 @@ describe('decideOutgoingCall', () => {
     expect(() =>
       decideOutgoingCall(withWork, odd, 'approved', undefined, { workId: 'cccccccc-0000' })
     ).toThrow(/cannot be bound/)
+  })
+})
+
+describe('HX T2c: «Always for this» on Approve', () => {
+  function withRules() {
+    const env = setup()
+    const saved: unknown[] = []
+    const deps = {
+      ...env.deps,
+      context: () => ({ chatName: 'Ядро acme-agents', targetName: 'DM with Ann' }),
+      saveRule: (rule: unknown) => {
+        saved.push(rule)
+      }
+    }
+    const send = (toolUseId: string) =>
+      env.submit(
+        'mcp__claude_ai_Slack__slack_send_message',
+        { channel_id: 'D0AAAAAAAAA', message: text },
+        toolUseId
+      )
+    return { ...env, deps, saved, send }
+  }
+
+  it('offers it with the addressee by name and keeps the rule on a plain Approve', () => {
+    const { gate, deps, saved, send } = withRules()
+    const id = send('a1')
+    const draft = gate.pending()[0]
+    expect(outgoingApprovalOptions(draft, deps.context(), deps).always).toEqual({
+      targetName: 'DM with Ann'
+    })
+    decideOutgoingCall(deps, id, 'approved', undefined, { always: true })
+    expect(saved).toEqual([
+      { service: 'Slack', operation: 'send message', target: 'D0AAAAAAAAA', draftId: id }
+    ])
+  })
+
+  it('does not offer it without a name for the addressee', () => {
+    const { gate, deps, send } = withRules()
+    send('a2')
+    const draft = gate.pending()[0]
+    expect(outgoingApprovalOptions(draft, {}, deps).always).toBeNull()
+  })
+
+  it('keeps no rule on Reject or Edit', () => {
+    const { deps, saved, send } = withRules()
+    decideOutgoingCall(deps, send('a3'), 'rejected', undefined, { always: true })
+    decideOutgoingCall(deps, send('a4'), 'edited', 'Другой текст', { always: true })
+    expect(saved).toEqual([])
+  })
+
+  it('approves by the rule with the footer and names the rule in the journal', () => {
+    const { db, gate, deps, saved, send } = withRules()
+    const id = send('a5')
+    expect(standingRuleApplies(deps, id)).toBe(true)
+    decideOutgoingCall(deps, id, 'approved', undefined, {}, { ruleId: 'rule-1' })
+    expect(gate.pending()).toEqual([])
+    expect(saved).toEqual([])
+    const [decision] = db.listDecisions()
+    expect(decision.sentContext).toMatchObject({ standingRuleId: 'rule-1' })
+    expect(decision.sentContext?.footer).toBeTruthy()
+  })
+
+  it('leaves the card when the chat’s task says the question belongs in ClickUp', () => {
+    const { deps, send } = withRules()
+    const id = send('a6')
+    expect(standingRuleApplies({ ...deps, context: () => ({ task }) }, id)).toBe(false)
+  })
+})
+
+describe('HX T2c: the rule is checked again before it approves', () => {
+  it('gives the card back when the rule was removed while the call was being named', () => {
+    const { db, gate, deps, submit } = setup()
+    const rule = db.outgoingRules.add({
+      service: 'Slack',
+      operation: 'send message',
+      target: 'D0AAAAAAAAA',
+      draftId: null
+    })
+    const id = submit(
+      'mcp__claude_ai_Slack__slack_send_message',
+      { channel_id: 'D0AAAAAAAAA', message: text },
+      'x1'
+    )
+    db.outgoingRules.remove(rule.id)
+    const decide = vi.fn()
+    const ctx = { ...deps, context: () => ({}) }
+    approveByStandingRule({ db: () => db, decideDeps: ctx, gate, decide }, id, rule)
+    expect(decide).not.toHaveBeenCalled()
+    expect(gate.pendingCards().map((draft) => draft.id)).toEqual([id])
   })
 })

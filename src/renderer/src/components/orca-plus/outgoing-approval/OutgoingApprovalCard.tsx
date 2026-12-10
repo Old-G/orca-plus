@@ -21,6 +21,7 @@ import { useOutgoingApprovalOptions } from './use-outgoing-approval-options'
 import { OutgoingApprovalVenue } from './OutgoingApprovalVenue'
 import { OutgoingApprovalSource } from './OutgoingApprovalSource'
 import { OutgoingApprovalWork } from './OutgoingApprovalWork'
+import { OutgoingApprovalAlways } from './OutgoingApprovalAlways'
 import { useSteadyClick } from './use-steady-click'
 import type { OutgoingApprovalChoice } from '../../../../../shared/outgoing-approval/outgoing-approval-options'
 import { hqSpaceStripeStyle, useHqSpaces } from '../hq/use-hq-spaces'
@@ -46,6 +47,8 @@ export function OutgoingApprovalDecision({
   const [threadTs, setThreadTs] = useState<string | null>(null)
   // Custom build (router v2 T1): the work the owner picked on the card; null keeps the card's own.
   const [workId, setWorkId] = useState<string | null>(null)
+  // Custom build (HX T2c): «Always for this», kept only with a plain Approve.
+  const [always, setAlways] = useState(false)
   const options = useOutgoingApprovalOptions(item.refId)
   const footer =
     (workId ? options.work?.choices.find((choice) => choice.id === workId)?.footer : null) ??
@@ -162,7 +165,7 @@ export function OutgoingApprovalDecision({
               size="xs"
               variant="secondary"
               disabled={busy}
-              onClick={() => decide('approved')}
+              onClick={() => decide('approved', undefined, always ? { always: true } : {})}
             >
               {translate('auto.pulseBell.action.approve', 'Approve')}
             </Button>
@@ -229,6 +232,12 @@ export function OutgoingApprovalDecision({
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{footer}</span>
         </label>
       ) : null}
+      <OutgoingApprovalAlways
+        always={options.always}
+        checked={always}
+        busy={busy}
+        onChange={setAlways}
+      />
       <OutgoingApprovalWork
         work={options.work}
         selected={workId}
