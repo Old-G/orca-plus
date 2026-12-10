@@ -30,6 +30,7 @@ import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
 import { hqForwardingRecordReply } from '../../hq-today/register-hq-reply-forward'
 import { startHqScoutContext } from '../../hq-today/hq-scout-context'
+import { setHqAliasesSource } from '../../hq-today/hq-people-aliases'
 import { startHqPeopleSync } from '../../hq-today/hq-people'
 import { startHqSlackDigest } from '../../hq-today/hq-slack-digest'
 import { bindAgentFinishedInbox, clearAgentFinished } from './pulse-bell-agent-finished'
@@ -333,6 +334,7 @@ export function registerPulseBell(
   // Custom build (hq-open-loops): who waits on whom in Slack and ClickUp, found without a model.
   startHqOpenLoops(store, runtime)
   // Custom build (hq-people): pulse people get their Slack/ClickUp ids and role from HQ's org matrix.
+  setHqAliasesSource(() => store.getSettings().hqPath ?? null)
   startHqPeopleSync({
     hqPath: () => store.getSettings().hqPath ?? null,
     listPeople: () => runtime.pulseListPeople(),

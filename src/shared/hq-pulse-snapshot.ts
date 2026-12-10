@@ -6,7 +6,7 @@ import {
 } from './outgoing-approval/outgoing-sent-context'
 import type { PulseApprovalOutcome, PulseDecision, PulsePerson, PulseWaiting } from './pulse-types'
 
-export type HqPerson = Pick<PulsePerson, 'id' | 'name'>
+export type HqPerson = Pick<PulsePerson, 'id' | 'name' | 'aliases'>
 export type HqWaiting = Pick<
   PulseWaiting,
   'id' | 'direction' | 'title' | 'personId' | 'project' | 'dueAt' | 'createdAt'
@@ -64,7 +64,13 @@ function readList<T>(snapshot: object, key: string, read: (record: object) => T 
 function readPerson(record: object): HqPerson | null {
   const id = field(record, 'id')
   const name = field(record, 'name')
-  return typeof id === 'string' && typeof name === 'string' ? { id, name } : null
+  if (typeof id !== 'string' || typeof name !== 'string') {
+    return null
+  }
+  const aliases = field(record, 'aliases')
+  return Array.isArray(aliases)
+    ? { id, name, aliases: aliases.filter((alias): alias is string => typeof alias === 'string') }
+    : { id, name }
 }
 
 function readWaiting(record: object): HqWaiting | null {
@@ -173,8 +179,47 @@ function personKey(name: string): string {
   return name.trim().toLocaleLowerCase()
 }
 
-/** The person already known by this name, ignoring case and surrounding spaces. */
-export function findPersonByName(people: readonly HqPerson[], name: string): HqPerson | null {
+/** Custom build (hq-aliases): one place that finds a person by what someone typed.
+ *  Order: id, name, alias (HQ page), then a single partial match in a name. Two people on the same
+ *  step is `'ambiguous'`; a name beats an alias, so a nickname never overrides a real name. */
+export function matchPersonByName<T extends Pick<HqPerson, 'id' | 'name' | 'aliases'>>(
+  people: readonly T[],
+  value: string
+): T | 'ambiguous' | null {
+  const byId = people.find((person) => person.id === value)
+  if (byId) {
+    return byId
+  }
+  const key = personKey(value)
+  if (key === '') {
+    return null
+  }
+  const steps: ((person: T) => boolean)[] = [
+    (person) => personKey(person.name) === key,
+    (person) => (person.aliases ?? []).some((alias) => personKey(alias) === key),
+    (person) => personKey(person.name).includes(key)
+  ]
+  for (const step of steps) {
+    const found = people.filter(step)
+    if (found.length > 1) {
+      return 'ambiguous'
+    }
+    if (found[0]) {
+      return found[0]
+    }
+  }
+  return null
+}
+
+/** The person already known by this name or alias; a partial or doubtful match is not one. */
+export function findPersonByName<T extends HqPerson>(people: readonly T[], name: string): T | null {
   const key = personKey(name)
-  return people.find((person) => personKey(person.name) === key) ?? null
+  const named = people.filter((person) => personKey(person.name) === key)
+  if (named.length > 0) {
+    return named[0]
+  }
+  const aliased = people.filter((person) =>
+    (person.aliases ?? []).some((alias) => personKey(alias) === key)
+  )
+  return aliased.length === 1 ? aliased[0] : null
 }
