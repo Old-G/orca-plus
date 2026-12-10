@@ -22406,6 +22406,8 @@
       "sendEdited": "Send edited",
       "cancelEdit": "Cancel",
       "footer": "Add the footer",
+      "always": "Always for this (30 days)",
+      "alwaysTo": "Always for this (30 days) · {{name}} — Approve sends the next ones without a card",
       "threads": "Threads this chat already has here",
       "intoThread": "Into a thread:",
       "workChoices": "The work an answer to this message goes to",

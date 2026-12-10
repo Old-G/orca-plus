@@ -161,7 +161,8 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     describing = describing
       .then(async () => {
         for (const draft of gate.pending()) {
-          if (!contexts.has(draft.id)) {
+          const namedNow = !contexts.has(draft.id)
+          if (namedNow) {
             // Why: the owner decides synchronously; the rooms are read while his card appears.
             await projects.read({ sessionId: draft.call?.agentSessionId ?? null })
             const named = await withTimeout(describeOutgoingDraft(draft, sources), UNNAMED)
@@ -176,12 +177,16 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
               decide(draft.id, 'approved', undefined, { footer: fulfils.footer })
             }
           }
-          // Why outside the guard: the slow naming sweep may have named a ruled call first.
+          // Why: only a call named just now is known to have no task; one the slow sweep named
+          // earlier may predate its chat's task, so it gets its card rather than hang without one.
           const rule = gate.standingRuleOf(draft.id)
-          if (rule) {
+          if (rule && namedNow) {
             approveByStandingRule({ decideDeps, gate, decide, db: pulseDb }, draft.id, rule)
+          } else if (rule) {
+            gate.dropStandingRule(draft.id)
           }
         }
+      })
       .catch((error: unknown) => console.warn('[outgoing-approval] naming failed:', error))
       .then(syncBell)
       .then(nameUnnamedLater)
