@@ -16,6 +16,9 @@ export function buildPosixClaudeVSCodeHookGuardLines(): string[] {
   return [`if [ "\${${CLAUDE_ENTRYPOINT_ENV}-}" = "${CLAUDE_VSCODE_ENTRYPOINT}" ]; then exit 0; fi`]
 }
 
+// Custom build (aux-transcripts): the entrypoint a headless `claude -p` records in its transcript.
+export const CLAUDE_HEADLESS_ENTRYPOINT = 'sdk-cli'
+
 /** Only structured chats own this identity; other Claude processes retain their CLI default. */
 export function withOrcaClaudeChatEntrypoint(
   env: Readonly<Record<string, string>>,
