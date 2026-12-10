@@ -23,8 +23,9 @@ export type HqWorkPlan = {
 
 const LEAD_LINE = /^Lead chat:[ \t]*(.*)$/m
 // Why any name: the format names the owner ("<Name>'s go"), and the owner is a setting, not code.
-const GO_QUOTE = /\p{L}+['’]s go:\s*«([^»]+)»/u
-const CLOSED = /^(?:\*\*)?(?:Статус|Status)(?:\*\*)?:\s*(?:ЗАКРЫТ|CLOSED|DONE)|ПЛАН ЗАКРЫТ/imu
+const GO_QUOTE = /\p{L}+['\u2019]s go:\s*\u00ab([^\u00bb]+)\u00bb/u
+const CLOSED =
+  /^(?:\*\*)?(?:\u0421\u0442\u0430\u0442\u0443\u0441|Status)(?:\*\*)?:\s*(?:\u0417\u0410\u041a\u0420\u042b\u0422|CLOSED|DONE)|\u041f\u041b\u0410\u041d \u0417\u0410\u041a\u0420\u042b\u0422(?![\p{L}\p{N}])/imu
 const SESSION_REF = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?\b/g
 const ADDRESS = /(?<![\w./-])[\w.-]+\/[\w.-]+/g
 
@@ -42,12 +43,14 @@ function titleOf(text: string, key: string): string {
   if (!heading) {
     return key
   }
-  return heading.replace(/^LEAD[ \t]*·[ \t]*/i, '').trim() || key
+  return heading.replace(/^LEAD[ \t]*\u00b7[ \t]*/i, '').trim() || key
 }
 
 function decisionsOf(text: string): string[] {
   const lines = text.split('\n')
-  const start = lines.findIndex((line) => /^##[ \t]+(?:Decisions|Решения)\b/iu.test(line))
+  const start = lines.findIndex((line) =>
+    /^##[ \t]+(?:Decisions|\u0420\u0435\u0448\u0435\u043d\u0438\u044f)(?![\p{L}\p{N}])/iu.test(line)
+  )
   if (start === -1) {
     return []
   }
@@ -71,7 +74,7 @@ export function parseHqWorkPlan(key: string, text: string): HqWorkPlan | null {
     return null
   }
   const leadValue = lead[1].trim()
-  const leadPaused = /^(?:нет|none|—|-)(?![\p{L}\p{N}])/iu.test(leadValue)
+  const leadPaused = /^(?:\u043d\u0435\u0442|none|\u2014|-)(?![\p{L}\p{N}])/iu.test(leadValue)
   const refs = leadPaused ? { sessionRefs: [], addresses: [] } : hqChatRefs(leadValue)
   return {
     key,
