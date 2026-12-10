@@ -214,6 +214,21 @@ describe('HQ pulse mirror', () => {
       expect(await mirror.runNow()).toBe('unchanged')
     })
 
+    it('marks the page of a gone plan and makes no page for a gone plan without one (HX T2f)', async () => {
+      const { hq, db, mirror } = setup()
+      mkdirSync(join(hq, 'runs'))
+      writeFileSync(join(hq, 'runs', '2026-12-10-acme.md'), planText)
+      writeFileSync(join(hq, 'runs', '2026-12-10-beta.md'), planText)
+      expect(await mirror.runNow()).toBe('committed')
+      rmSync(join(hq, 'works', '2026-12-10-beta.md'))
+      rmSync(join(hq, 'runs', '2026-12-10-acme.md'))
+      rmSync(join(hq, 'runs', '2026-12-10-beta.md'))
+      expect(await mirror.runNow()).toBe('committed')
+      expect(read(hq, 'works/2026-12-10-acme.md')).toContain('- **Plan gone:** ')
+      expect(existsSync(join(hq, 'works', '2026-12-10-beta.md'))).toBe(false)
+      expect(db.works.list()).toEqual([])
+    })
+
     it('replaces only the marked block and keeps the owner text outside it', async () => {
       const { hq, db, mirror } = setup()
       sync(db)

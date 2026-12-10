@@ -123,12 +123,18 @@ function when(ms: number | null): string {
 }
 
 /** Our part of a work page: goal, state, rows, waitings, decisions, what was said and done. */
-export function renderWorkBlock(card: PulseWorkCard): string {
+export function renderWorkBlock(card: PulseWorkCard, goneAt: number | null = null): string {
   const goal = card.goal
   const list = <T>(title: string, items: T[], line: (item: T) => string): string[] =>
     items.length > 0 ? [`- **${title}:**`, ...items.map((item) => `  - ${line(item)}`)] : []
   const lines = [
     WORK_BLOCK[0],
+    // Why: a page of a removed or renamed plan must not read as a live work.
+    ...(goneAt === null
+      ? []
+      : [
+          `- **Plan gone:** ${localDay(goneAt)} — the plan file was removed, renamed or moved; this card is no longer updated`
+        ]),
     `- **State:** ${card.state} — ${oneLine(card.stateWhy)}`,
     `- **Goal (${goal.source}):** ${oneLine(goal.text)}${goal.link ? ` ([link](${oneLine(goal.link)}))` : ''}`,
     `- **Plan:** ${oneLine(card.planPath)}`,
@@ -184,8 +190,12 @@ export function replaceWorkBlock(page: string, block: string): string | null {
 }
 
 /** The whole page of one work: a fresh page, or the existing one with only our block swapped. */
-export function renderWorkPage(card: PulseWorkCard, existing: string | null = null): string | null {
-  const block = renderWorkBlock(card)
+export function renderWorkPage(
+  card: PulseWorkCard,
+  existing: string | null = null,
+  goneAt: number | null = null
+): string | null {
+  const block = renderWorkBlock(card, goneAt)
   return existing === null ? newWorkPage(card, block) : replaceWorkBlock(existing, block)
 }
 

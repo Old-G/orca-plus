@@ -229,14 +229,22 @@ async function writeWorks(
   const written: string[] = []
   // Why: `works` is one table for every HQ the app has had; only this HQ's plans are mirrored here.
   const prefix = `${runs}${sep}`
-  for (const card of db.works.list().filter((work) => work.planPath.startsWith(prefix))) {
+  const works = [
+    ...db.works.list().map((card) => ({ card, goneAt: null })),
+    // Why: a gone plan's page is marked once and kept; no page is made for it.
+    ...db.works.listGone()
+  ].filter((work) => work.card.planPath.startsWith(prefix))
+  for (const { card, goneAt } of works) {
     const target = await workPageFor(hq, card.key)
     if (!target || target.page === 'unsafe') {
       log(`no safe page for work ${card.key}; left as is`)
       continue
     }
     const old = target.page.text
-    const next = renderWorkPage(card, old)
+    if (old === null && goneAt !== null) {
+      continue
+    }
+    const next = renderWorkPage(card, old, goneAt)
     if (next === null) {
       log(`${target.rel} has no orca-pulse markers; left as is`)
       continue
