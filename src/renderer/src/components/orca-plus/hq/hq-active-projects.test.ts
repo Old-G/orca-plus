@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
-import { splitHqActiveProjects } from './hq-active-projects'
+import { HQ_ACTIVE_PROJECT_CHATS, splitHqActiveProjects } from './hq-active-projects'
 import type { HqChatGroup, HqChatItem } from './hq-chat-list'
+import { buildHqChatWire } from './hq-chat-wire-build'
 
 const DAY = 24 * 60 * 60 * 1000
 const NOW = 100 * DAY
@@ -131,5 +132,51 @@ describe('splitHqActiveProjects', () => {
     const { active, quiet } = splitHqActiveProjects(items, [], NOW)
     expect(active).toEqual([])
     expect(quiet).toEqual([])
+  })
+
+  describe('an open lead (owner 10.12)', () => {
+    const named = (item: HqChatItem, label: string): HqChatItem =>
+      item.kind === 'chat' ? { ...item, tab: { ...item.tab, label } } : item
+
+    it('lists a read lead past the cap of its busy project, and on the phone outside Quiet', () => {
+      const lead = named(chat('lead', 'hq', NOW - 60 * 60 * 1000), 'LEAD · Launch the agent')
+      const sub = named(chat('sub', 'hq', NOW - 2 * 60 * 60 * 1000), 'SUB-LEAD: part two')
+      const newer = Array.from({ length: HQ_ACTIVE_PROJECT_CHATS + 3 }, (_, index) =>
+        chat(`n${index}`, 'hq', NOW - (index + 1) * 1000)
+      )
+      const items = [lead, sub, ...newer]
+      const { active, quiet } = splitHqActiveProjects(items, [], NOW)
+      const listed = active.flatMap((project) => project.items.map((item) => item.key))
+      expect(listed).toEqual(expect.arrayContaining(['lead', 'sub']))
+      expect(listed).toHaveLength(HQ_ACTIVE_PROJECT_CHATS + 2)
+      expect(quiet.map((item) => item.key)).not.toContain('lead')
+      const wire = buildHqChatWire(
+        { needs: [], working: [], done: [], quiet },
+        active,
+        () => '#000',
+        false
+      )
+      expect(wire.find((row) => row.key === 'lead')?.group).toBe('active')
+      expect(wire.find((row) => row.key === 'sub')?.group).toBe('active')
+    })
+
+    it('keeps an old lead on view with its project, which would have gone quiet', () => {
+      const lead = named(chat('lead', 'old', NOW - 10 * DAY), 'LEAD · Long plan')
+      const items = [lead, chat('other', 'old', NOW - 11 * DAY)]
+      const { active, quiet } = splitHqActiveProjects(items, [], NOW)
+      expect(active.map((project) => [project.repoId, project.items.map((i) => i.key)])).toEqual([
+        ['old', ['lead']]
+      ])
+      expect(quiet.map((item) => item.key)).toEqual(['other'])
+    })
+
+    it('does not take «Leading» or a worker for a lead', () => {
+      const items = [
+        named(chat('w', 'x', NOW - 10 * DAY), 'W · task'),
+        named(chat('word', 'x', NOW - 11 * DAY), 'Leading question')
+      ]
+      const { active } = splitHqActiveProjects(items, [], NOW)
+      expect(active).toEqual([])
+    })
   })
 })
