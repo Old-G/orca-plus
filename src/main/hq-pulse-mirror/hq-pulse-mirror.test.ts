@@ -5,6 +5,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -225,16 +226,80 @@ describe('HQ pulse mirror', () => {
       expect(page.match(/orca-pulse:work/g)).toHaveLength(1)
     })
 
-    it('leaves a page without markers, or one that belongs to another key, alone', async () => {
+    it('leaves a page without markers, or one that belongs to another key, untouched', async () => {
       const { hq, db, mirror } = setup()
       mkdirSync(join(hq, 'works'))
-      writeFileSync(join(hq, 'works/by-hand.md'), '# by hand\n')
+      writeFileSync(
+        join(hq, 'works/by-hand.md'),
+        '---\npulse_work_key: "by-hand"\n---\n# by hand\n'
+      )
       writeFileSync(join(hq, 'works/other.md'), '---\npulse_work_key: "x"\n---\n# other\n')
       sync(db, planText, 'by-hand')
       sync(db, planText, 'other')
-      expect(await mirror.runNow()).toBe('unchanged')
-      expect(read(hq, 'works/by-hand.md')).toBe('# by hand\n')
+      await mirror.runNow()
+      expect(read(hq, 'works/by-hand.md')).toContain('# by hand')
+      expect(read(hq, 'works/by-hand.md')).not.toContain('orca-pulse')
       expect(read(hq, 'works/other.md')).toContain('# other')
+      expect(read(hq, 'works/other.md')).not.toContain('orca-pulse')
+    })
+
+    it('reads the Lead plans from HQ/runs on its own', async () => {
+      const { hq, mirror } = setup()
+      mkdirSync(join(hq, 'runs'))
+      writeFileSync(join(hq, 'runs/2026-12-10-acme.md'), planText)
+      expect(await mirror.runNow()).toBe('committed')
+      expect(read(hq, 'works/2026-12-10-acme.md')).toContain('# Acme rollout')
+    })
+
+    it('gives a colliding key its own page and keeps updating both', async () => {
+      const { hq, db, mirror } = setup()
+      const both = () => {
+        sync(db, planText, 'acme')
+        sync(db, planText.replace('| идёт |', '| DONE |'), 'acme!')
+      }
+      both()
+      await mirror.runNow()
+      const keys = () =>
+        readdirSync(join(hq, 'works'))
+          .map((name) => /pulse_work_key: "(.*)"/.exec(read(hq, `works/${name}`))?.[1])
+          .sort()
+      expect(keys()).toEqual(['acme', 'acme!'])
+      db.works.sync([
+        {
+          key: 'acme',
+          path: '/runs/acme.md',
+          text: planText.replace('| идёт |', '| ждём Ann |'),
+          mtime: Date.now()
+        }
+      ])
+      expect(await mirror.runNow()).toBe('committed')
+      expect(keys()).toEqual(['acme', 'acme!'])
+    })
+
+    it('does not write through a link, and a quoted marker does not split the block', async () => {
+      const { hq, db, mirror } = setup()
+      const outside = mkdtempSync(join(tmpdir(), 'orca-hq-outside-'))
+      dirs.push(outside)
+      mkdirSync(join(hq, 'works'))
+      symlinkSync(join(outside, 'x.md'), join(hq, 'works/linked.md'))
+      sync(db, planText, 'linked')
+      sync(
+        db,
+        planText.replace('base branch custom', 'say <!-- /orca-pulse:end --> twice'),
+        'quoted'
+      )
+      await mirror.runNow()
+      expect(existsSync(join(outside, 'x.md'))).toBe(false)
+      await mirror.runNow()
+      const page = read(hq, 'works/quoted.md')
+      expect(page.split('<!-- /orca-pulse:end -->')).toHaveLength(2)
+      sync(
+        db,
+        planText.replace('base branch custom', 'say <!-- /orca-pulse:end --> thrice'),
+        'quoted'
+      )
+      await mirror.runNow()
+      expect(read(hq, 'works/quoted.md').match(/orca-pulse:work -->/g)).toHaveLength(1)
     })
 
     it('never lets a key leave the works folder', async () => {
