@@ -128,7 +128,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         const queued: HqDispatchDecision = {
           kind: 'queue',
           address: decision.address,
-          why: 'its new chat is still opening'
+          why: error.why
         }
         return result(
           true,
