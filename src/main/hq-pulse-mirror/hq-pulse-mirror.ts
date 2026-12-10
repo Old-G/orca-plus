@@ -1,4 +1,4 @@
-// Custom build (hq-pulse-mirror): pulse decisions and people reach HQ as Markdown, so an agent
+// Custom build (hq-pulse-mirror): pulse decisions, people and work cards reach HQ as Markdown, so an agent
 // answering in HQ reads them like any other page. Committed only when HQ was clean before.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,6 +12,9 @@ import {
   newPersonPage,
   PERSON_ID_KEY,
   pageSlug,
+  renderWorkPage,
+  WORK_KEY_KEY,
+  workFileName,
   readFrontValue,
   renderDecisionPage,
   renderPersonBlock,
@@ -161,6 +164,30 @@ function writePeople(
   return written
 }
 
+function writeWorks(hq: string, db: PulseDb, log: (message: string) => void): string[] {
+  const written: string[] = []
+  for (const card of db.works.list()) {
+    const rel = `works/${workFileName(card.key)}.md`
+    const file = join(hq, rel)
+    const old = existsSync(file) ? readFileSync(file, 'utf8') : null
+    // Why: two keys can share a file name; the page belongs to the first one that wrote it.
+    if (old !== null && readFrontValue(old, WORK_KEY_KEY) !== card.key) {
+      log(`${rel} belongs to another page; left as is`)
+      continue
+    }
+    const next = renderWorkPage(card, old)
+    if (next === null) {
+      log(`${rel} has no orca-pulse markers; left as is`)
+      continue
+    }
+    if (next !== old) {
+      writeFileSync(file, next)
+      written.push(rel)
+    }
+  }
+  return written
+}
+
 export function createHqPulseMirror(deps: HqPulseMirrorDeps) {
   const runOnce = async (): Promise<HqPulseMirrorOutcome> => {
     const hq = deps.hqPath()?.trim()
@@ -176,19 +203,21 @@ export function createHqPulseMirror(deps: HqPulseMirrorDeps) {
     const committable = status.code === 0 && status.stdout.trim() === ''
     mkdirSync(join(hq, 'decisions'), { recursive: true })
     mkdirSync(join(hq, 'people'), { recursive: true })
+    mkdirSync(join(hq, 'works'), { recursive: true })
     const people = db.listPeople()
     const paths = personPaths(hq, people)
     const decisions = writeDecisions(hq, db, people, paths)
     const pages = writePeople(hq, db, people, paths, deps.log)
-    if (decisions.length === 0 && pages.length === 0) {
+    const works = writeWorks(hq, db, deps.log)
+    if (decisions.length === 0 && pages.length === 0 && works.length === 0) {
       return 'unchanged'
     }
     if (!committable) {
       deps.log('HQ had uncommitted changes; pulse pages written but not committed')
       return 'left-uncommitted'
     }
-    const message = `chore(pulse): decisions +${decisions.length}, people ${pages.length}`
-    const add = await deps.git(['add', '--', ...decisions, ...pages], hq)
+    const message = `chore(pulse): decisions +${decisions.length}, people ${pages.length}, works ${works.length}`
+    const add = await deps.git(['add', '--', ...decisions, ...pages, ...works], hq)
     const commit = add.code === 0 ? await deps.git(['commit', '-q', '-m', message], hq) : add
     if (commit.code !== 0) {
       deps.log(`HQ commit failed: ${commit.stderr.trim()}`)
