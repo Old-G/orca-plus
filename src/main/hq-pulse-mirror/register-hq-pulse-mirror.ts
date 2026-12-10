@@ -10,7 +10,14 @@ import { createRunsWatcher } from './runs-watcher'
 
 const GIT_TIMEOUT_MS = 60_000
 
+let registered = false
+
+/** Starts the mirror once per process, with or without a window (HX T2f: headless `orca serve`). */
 export function registerHqPulseMirror(store: Store): void {
+  if (registered) {
+    return
+  }
+  registered = true
   const path = pulseDbPath(app.getPath('userData'))
   let db: PulseDb | null = null
   const mirror = createHqPulseMirror({
