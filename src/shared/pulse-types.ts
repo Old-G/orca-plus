@@ -11,6 +11,8 @@ export type PulsePerson = {
   clickupUserId: string | null
   role: string | null
   notes: string | null
+  /** Custom build (hq-aliases): other names from the person's HQ page. Added on read, never stored. */
+  aliases?: string[]
   createdAt: number
   updatedAt: number
 }

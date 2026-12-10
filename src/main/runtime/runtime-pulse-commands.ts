@@ -39,6 +39,8 @@ import type {
   PulseWaitingReply,
   PulseWaitingStatus
 } from '../../shared/pulse-types'
+import { findPersonByName } from '../../shared/hq-pulse-snapshot'
+import { withHqAliases } from '../hq-today/hq-people-aliases'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import type { HqFeedItem, HqFeedQuery } from '../../shared/hq-feed'
 import type {
@@ -87,7 +89,7 @@ export class RuntimePulseCommands {
   pulseSnapshot(): PulseSnapshot {
     const db = this.db()
     return {
-      people: db.listPeople(),
+      people: withHqAliases(db.listPeople()),
       waitings: db.listWaitings({ status: 'open' }),
       drafts: db.listDrafts('pending'),
       // Custom build (hq-sent-history): older approvals get where they went from their card.
@@ -128,11 +130,20 @@ export class RuntimePulseCommands {
   }
 
   pulseUpsertPerson(input: PulsePersonInput): PulsePerson {
-    return this.db().upsertPerson(input)
+    const db = this.db()
+    // Custom build (hq-aliases): a bare name that is already someone's name or HQ alias is that
+    // person, not a new row (and not a rename).
+    if (!input.id && !input.slackUserId && !input.clickupUserId) {
+      const known = findPersonByName(withHqAliases(db.listPeople()), input.name)
+      if (known) {
+        return known
+      }
+    }
+    return db.upsertPerson(input)
   }
 
   pulseListPeople(query?: string): PulsePerson[] {
-    return this.db().listPeople(query)
+    return withHqAliases(this.db().listPeople(query))
   }
 
   pulseAddWaiting(input: PulseWaitingInput): PulseWaitingAdded {
