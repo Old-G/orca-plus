@@ -25,6 +25,8 @@ export type StandingRuleAction = {
   draftKind: PulseDraftKind
   /** A call without editable text is not a message (a command, a raw request). */
   editField: string | null
+  /** A ClickUp comment's `entity_type` (task, list, view…); absent means a task. */
+  entityType?: unknown
 }
 
 const RULE_KINDS: ReadonlySet<PulseDraftKind> = new Set(['message', 'clickup-comment'])
@@ -47,7 +49,12 @@ export function isStandingRuleEligible(action: StandingRuleAction): boolean {
     Boolean(action.service) &&
     Boolean(action.operation) &&
     !NEVER_SERVICES.test(action.service.trim()) &&
-    !NEVER_OPERATIONS.test(action.operation)
+    !NEVER_OPERATIONS.test(action.operation) &&
+    // Why: a ClickUp comment's rule is its task id (owner 11.12); a list or view comment is not one.
+    (action.draftKind !== 'clickup-comment' ||
+      action.entityType === undefined ||
+      action.entityType === null ||
+      action.entityType === 'task')
   )
 }
 
