@@ -83,6 +83,9 @@ export type HqIntake = {
   /** Router v3 T4: no live chat — «new chat in the project» or the HQ dispatcher, the router's pick first. */
   noChat?: HqRouterNoChat
   taken?: HqIntakeTaken // router v3 T2: a chat already has it — «Already in work», nothing routed or sent
+  /** Owner 10.12: a chat took the message by itself — a person's answer passed to it, or its own reply in
+   *  the thread — and `sent` names it; the card stays up until the owner closes it. */
+  aiVia?: 'answer' | 'reply'
   /** Custom build (hq-router): a Slack link, text or Notes line the owner put to the router, not a 👾 mark. */
   pasted?: boolean
   /** Orca+'s guess at the project, and what is being sent, in one line. */
@@ -274,10 +277,16 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...(notMine.length > 0 ? { notMine } : {}),
     ...readHqRouterNoChat(Reflect.get(raw, 'noChat')),
     ...hqIntakeTakenField(Reflect.get(raw, 'taken')),
+    ...readAiVia(text(raw, 'aiVia')),
     repoId: text(raw, 'repoId'),
     project: text(raw, 'project'),
     summary: text(raw, 'summary') ?? ''
   }
+}
+
+/** A card a chat took by itself (hq-ai-marks card): how it got there. */
+function readAiVia(value: string | null): { aiVia?: 'answer' | 'reply' } {
+  return value === 'answer' || value === 'reply' ? { aiVia: value } : {}
 }
 
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point
