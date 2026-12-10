@@ -110,7 +110,11 @@ export async function hqExternalSentCard(
   deps: HqExternalCardDeps,
   source: HqExternalSource,
   chat: string,
-  options: { via: Extract<HqIntakeAiVia, 'forward' | 'agent'>; question?: string | null; from?: string | null }
+  options: {
+    via: Extract<HqIntakeAiVia, 'forward' | 'agent'>
+    question?: string | null
+    from?: string | null
+  }
 ): Promise<HqExternalCardOutcome> {
   const intake = hqExternalIntake(source)
   if (!intake) {

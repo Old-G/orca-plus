@@ -1,0 +1,258 @@
+// Owner 10.12: Router cards for ClickUp, mail and GitLab — «✓ went to <chat>» and «Where to?».
+import { describe, expect, it } from 'vitest'
+import type { PulseBellInput } from '../../shared/pulse-bell'
+import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import type { HqAiCardDeps } from './hq-ai-marks-card'
+import { hqChatSendSourceCard, raiseHqAgentSourceCard } from './hq-agent-source-card'
+import {
+  hqExternalAskCard,
+  hqExternalSentCard,
+  type HqExternalCardDeps,
+  type HqExternalSource
+} from './hq-external-card'
+import { hqTaskChatRoute } from './hq-external-card-deps'
+
+const CLICKUP = 'https://app.clickup.com/t/31632516/DEV-123?comment=900'
+const GITLAB = 'https://gitlab.com/acme/app/-/merge_requests/12#note_77'
+const GMAIL = 'https://mail.google.com/mail/?authuser=owner%40acme.example#all/letter-1'
+
+type Item = PulseBellInput & { id: string; done: boolean }
+
+/** A card board and a small model that answers «work» unless the text is small talk. */
+function board(model: (prompt: string) => string | null = workUnlessThanks) {
+  const items: Item[] = []
+  const asked: string[] = []
+  const deps: HqExternalCardDeps = {
+    cards: (includeDone) =>
+      items
+        .filter((item) => includeDone || !item.done)
+        .map((item) => ({
+          id: item.id,
+          refId: item.refId ?? null,
+          dedupeKey: item.dedupeKey ?? null
+        })),
+    add: (item) => items.push({ ...item, id: `i${items.length}`, done: false }),
+    rewrite: (id, item) => {
+      const index = items.findIndex((entry) => entry.id === id)
+      items[index] = { ...items[index]!, ...item }
+    },
+    chatTitle: (chat) => (chat === 's1' ? 'DEV-123 chat' : chat === 'lead' ? 'Lead chat' : null),
+    ask: async (prompt) => {
+      asked.push(prompt)
+      return model(prompt)
+    },
+    now: () => 5_000
+  }
+  const card = (index = 0): HqIntake => readHqIntake(items[index]?.refId ?? null)!
+  return { deps, items, asked, card }
+}
+
+function workUnlessThanks(prompt: string): string {
+  const said = /1\. """([\s\S]*?)"""/.exec(prompt)?.[1] ?? ''
+  return /спасибо|^ok\b/i.test(said) ? '{"work": null}' : '{"work": 1}'
+}
+
+const source = (over: Partial<HqExternalSource> = {}): HqExternalSource => ({
+  link: CLICKUP,
+  author: 'Bob',
+  text: 'The export breaks on empty rows, please fix',
+  label: 'DEV-123: export',
+  at: 1_000,
+  ...over
+})
+
+describe('«✓ went to <chat>» for an item Orca+ passed on', () => {
+  it('a ClickUp answer to a waiting gets a card with its chat and the DEV link', async () => {
+    const b = board()
+    expect(
+      await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward', question: 'Why?' })
+    ).toBe('added')
+    const card = b.card()
+    expect(card.sent).toMatchObject({ chat: 's1', title: 'DEV-123 chat' })
+    expect(card.channel).toBe('clickup')
+    expect(card.permalink).toBe(CLICKUP)
+    expect(card.source).toBe('DEV-123: export')
+    expect(card.aiVia).toBe('forward')
+    expect(b.items[0]!.title).toBe('✓ Bob → DEV-123 chat')
+    expect(b.asked[0]).toContain('ClickUp comments')
+  })
+
+  it('«спасибо» makes no card (the delivery itself is not the card’s business)', async () => {
+    const b = board()
+    expect(
+      await hqExternalSentCard(b.deps, source({ text: 'спасибо!' }), 's1', { via: 'forward' })
+    ).toBe('not-work')
+    expect(b.items).toEqual([])
+  })
+
+  it('no card when the small model fails', async () => {
+    const b = board(() => null)
+    expect(await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })).toBe('not-work')
+    expect(b.items).toEqual([])
+  })
+
+  it('an MR comment gets a GitLab card', async () => {
+    const b = board()
+    await hqExternalSentCard(b.deps, source({ link: GITLAB, label: '!12 timeout' }), 's1', {
+      via: 'forward'
+    })
+    expect(b.card()).toMatchObject({ channel: 'gitlab', ts: 'note:77', source: '!12 timeout' })
+    expect(b.asked[0]).toContain('GitLab comments')
+  })
+
+  it('the same comment again makes no second card', async () => {
+    const b = board()
+    await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })
+    expect(await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })).toBe('kept')
+    expect(b.items).toHaveLength(1)
+  })
+})
+
+describe('«Where to?» for an item no chat has', () => {
+  const runtime = (over: { waitingChat?: string; sessionTask?: string } = {}) => ({
+    pulseListWaitings: () =>
+      over.waitingChat
+        ? [
+            {
+              status: 'open',
+              agentSessionId: over.waitingChat,
+              sourceRef: 'https://app.clickup.com/t/31632516/DEV-123',
+              title: 'Asked Bob about the export'
+            }
+          ]
+        : [],
+    pulseListRecentSessions: () =>
+      over.sessionTask
+        ? [{ sessionId: 's2', closedAt: null, taskRef: over.sessionTask, address: 'app/export' }]
+        : [],
+    pulseRouter: () => ({ chatName: (chat: string) => `chat ${chat}` }),
+    pulseGetSession: () => ({ project: 'app' })
+  })
+  const route = (over: Parameters<typeof runtime>[0]) =>
+    hqTaskChatRoute(
+      runtime(over) as unknown as Parameters<typeof hqTaskChatRoute>[0],
+      'https://app.clickup.com/t/31632516/DEV-123',
+      ['DEV-123']
+    )
+
+  it('a ClickUp tag gets a card with the chat that waits on the task as its suggestion', async () => {
+    const b = board()
+    expect(await hqExternalAskCard(b.deps, source(), route({ waitingChat: 's1' }), new Set())).toBe(
+      'added'
+    )
+    const card = b.card()
+    expect(card.sent).toBeUndefined()
+    expect(card.route).toMatchObject({ target: 's1', auto: false, model: null })
+    expect(b.items[0]!.title).toBe('Where to? Bob')
+  })
+
+  it('suggests a live chat that names the task when nothing waits, and none when nothing names it', () => {
+    expect(route({ sessionTask: 'DEV-123' })).toMatchObject({ target: 's2', project: 'app' })
+    expect(route({})).toBeNull()
+  })
+
+  it('a letter from a person gets the same card, without a suggestion', async () => {
+    const b = board()
+    await hqExternalAskCard(
+      b.deps,
+      source({ link: GMAIL, label: 'Invoice for March', text: 'Please send the invoice' }),
+      null,
+      new Set()
+    )
+    expect(b.card()).toMatchObject({ channel: 'gmail', ts: 'letter:letter-1', venue: 'dm' })
+    expect(b.card().route).toBeUndefined()
+    expect(b.asked[0]).toContain('emails')
+  })
+
+  it('never a second card for one source — open or closed — and the model is not asked twice', async () => {
+    const b = board()
+    const judged = new Set<string>()
+    await hqExternalAskCard(b.deps, source(), null, judged)
+    b.items[0]!.done = true
+    expect(await hqExternalAskCard(b.deps, source(), null, judged)).toBe('kept')
+    const thanks = source({ link: `${CLICKUP}1`, text: 'спасибо' })
+    await hqExternalAskCard(b.deps, thanks, null, judged)
+    await hqExternalAskCard(b.deps, thanks, null, judged)
+    expect(b.items).toHaveLength(1)
+    expect(b.asked).toHaveLength(2)
+  })
+
+  it('a «Where to?» card learns its chat when the item is passed on later', async () => {
+    const b = board()
+    await hqExternalAskCard(b.deps, source(), null, new Set())
+    expect(await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })).toBe('updated')
+    expect(b.items).toHaveLength(1)
+    expect(b.card().sent?.chat).toBe('s1')
+  })
+})
+
+describe('orca chat send --source', () => {
+  const slackBoard = () => {
+    const added: PulseBellInput[] = []
+    const deps: HqAiCardDeps = {
+      openCards: () => [],
+      add: (item) => added.push(item),
+      rewrite: () => {},
+      chatTitle: (chat) => (chat === 'lead' ? 'Lead chat' : null),
+      readDraft: async (message) => ({
+        ...message,
+        threadTs: null,
+        author: 'Ann',
+        authorSlackId: 'U1',
+        venue: 'channel',
+        text: 'Please look at the refund',
+        links: [],
+        files: [],
+        permalink: 'https://acme.slack.com/archives/C0123ABCD/p1111111111222222',
+        at: 1
+      }),
+      now: () => 5_000
+    }
+    return { deps, added }
+  }
+
+  it('a ClickUp link gets «✓ went to» with the chat that sent it', async () => {
+    const b = board()
+    await hqChatSendSourceCard(
+      { source: CLICKUP, text: 'Bob asks to fix the export', callerSessionId: 'lead' },
+      's1',
+      { slack: () => null, external: () => b.deps }
+    )
+    expect(b.card()).toMatchObject({
+      channel: 'clickup',
+      aiVia: 'agent',
+      forwardedBy: 'Lead chat',
+      source: 'DEV-123',
+      sent: { chat: 's1' }
+    })
+  })
+
+  it('a Slack link gets the Slack card, via the agent', async () => {
+    const slack = slackBoard()
+    expect(
+      await raiseHqAgentSourceCard(
+        {
+          source: 'https://acme.slack.com/archives/C0123ABCD/p1111111111222222',
+          text: 'Ann asks about the refund',
+          chat: 's1',
+          fromSession: 'lead'
+        },
+        { slack: () => slack.deps, external: () => null }
+      )
+    ).toBe('added')
+    expect(readHqIntake(slack.added[0]!.refId ?? null)).toMatchObject({
+      aiVia: 'agent',
+      forwardedBy: 'Lead chat',
+      sent: { chat: 's1' }
+    })
+  })
+
+  it('no --source, no card; a link of another site, no card', async () => {
+    const b = board()
+    const deps = { slack: () => null, external: () => b.deps }
+    expect(hqChatSendSourceCard({ text: 'lead to worker' }, 's1', deps)).toBeNull()
+    await hqChatSendSourceCard({ source: 'https://example.com/x', text: 'hi' }, 's1', deps)
+    expect(b.items).toEqual([])
+    expect(b.asked).toEqual([])
+  })
+})

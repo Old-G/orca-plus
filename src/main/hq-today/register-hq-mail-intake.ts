@@ -1,5 +1,6 @@
 // Custom build (hq-mail-intake): the mail intake's live sources — Gmail, ClickUp, GitLab through glab
 // and the pulse waitings — bound once at startup, with Settings' Gmail IPC.
+/* eslint-disable max-lines -- Why: owner 10.12 adds the mechanical feed's letter cards to a file at the limit; split the readers out when it next grows */
 import { hqCardReadersRun, hqFeedMechanical, hqLedgerReads } from '../../shared/hq-feed-mode'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -38,8 +39,8 @@ import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { HQ_GITLAB_TODO_READER, startHqGitLabTodoReader } from './hq-gitlab-todo-reader'
 import { hqMrChatOfBranch } from './hq-mr-chat'
 import { registerHqGitLabMrNotes } from './register-hq-gitlab-mr-notes'
-import { hqGmailThreadLink, startHqMailLedgerReader } from './hq-mail-ledger-reader'
-import { hqAskCardOfSignal } from './hq-external-card-deps'
+import { startHqMailLedgerReader } from './hq-mail-ledger-reader'
+import { hqAskCardOfLetter } from './hq-external-card-deps'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import { registerHqMailForget } from './hq-mail-forget'
 import { noteHqClickUpWatchedTask } from './hq-clickup-ledger-reader'
@@ -207,15 +208,10 @@ function registerMailLetters(store: Store, runtime: OrcaRuntimeService): void {
       owner: gmailAccount,
       listRefs: listGmailMessageRefs,
       getLetter: getGmailLetter,
-      ingest: (signal) => {
-        if (hqLedgerReads(store.getSettings())) {
-          return runtime.pulseIngestLedger(signal)
-        }
-        const owner = gmailAccount()
-        // Why the letter's id: one card per letter, not per thread — a later letter is its own.
-        const link = owner ? hqGmailThreadLink(owner, signal.ts) : null
-        return hqAskCardOfSignal(runtime, signal, judgedLetters, link, [])
-      },
+      ingest: (signal) =>
+        hqLedgerReads(store.getSettings())
+          ? runtime.pulseIngestLedger(signal)
+          : hqAskCardOfLetter(runtime, signal, judgedLetters, gmailAccount()),
       lastDirection: (key) => runtime.pulseLastLedgerDirection(key),
       guess: (letter, signal) =>
         ledgerGuess(store, runtime, {

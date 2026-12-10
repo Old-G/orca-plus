@@ -102,6 +102,14 @@ export function hqAiMarksFor(
   })
 }
 
+let slackCards: { store: Store; deps: HqAiCardDeps } | null = null
+
+/** Owner 10.12: the Slack «✓ went to» card's deps for `orca chat send --source`; null while the router is
+ *  off or before startup. */
+export function hqAiSlackCards(): HqAiCardDeps | null {
+  return slackCards && slackCards.store.getSettings().hqRouter !== 'off' ? slackCards.deps : null
+}
+
 /** Installs the app's record and, once a minute, puts the ✅ on what the chats finished. */
 export function startHqAiMarks(
   store: Store,
@@ -111,6 +119,7 @@ export function startHqAiMarks(
   const marks = hqAiMarksFor(store, runtime, cache)
   installHqAiMarks(marks)
   const uninstallExternal = installHqExternalCards(store, runtime)
+  slackCards = { store, deps: hqAiCardDeps(runtime, cache ?? createSlackReaderCache()) }
   let running = false
   const tick = (): void => {
     if (running) {
@@ -130,6 +139,7 @@ export function startHqAiMarks(
     clearInterval(timer)
     installHqAiMarks(null)
     uninstallExternal()
+    slackCards = null
   }
 }
 

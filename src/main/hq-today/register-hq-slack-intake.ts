@@ -404,9 +404,8 @@ export function registerHqSlackIntake(
           readIntake,
           { ...closing, resolution: closing.resolution ?? (text(said) || null) },
           {
-          deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
-          close: (input) =>
-            closeHqIntake(deps, text(itemId), input)
+            deliver: (chatId, prompt) => deliverToNativeChat(chatId, prompt, 'hq-router'),
+            close: (input) => closeHqIntake(deps, text(itemId), input)
           }
         )
       }

@@ -10,16 +10,16 @@ import type { HqRoute } from '../../shared/hq-router'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ASK_FRESH_MS } from './hq-gitlab-mr-notes'
 import { hqExternalAskCard } from './hq-external-card'
-import {
-  hqExternalSentCard,
-  hqMechanicalRoute,
-  type HqExternalCardDeps
-} from './hq-external-card'
+import { hqExternalSentCard, hqMechanicalRoute, type HqExternalCardDeps } from './hq-external-card'
 import { generateHqText } from './hq-task-questions'
+import { hqGmailThreadLink } from './hq-mail-ledger-reader'
 
 let installed: { store: Store; deps: HqExternalCardDeps } | null = null
 
-export function hqExternalCardDepsFor(store: Store, runtime: OrcaRuntimeService): HqExternalCardDeps {
+export function hqExternalCardDepsFor(
+  store: Store,
+  runtime: OrcaRuntimeService
+): HqExternalCardDeps {
   return {
     cards: (includeDone) => runtime.pulseListInbox(includeDone, { kind: HQ_INTAKE_KIND }),
     add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
@@ -127,14 +127,18 @@ export function hqTaskChatRoute(
   const chat = runtime
     .pulseListRecentSessions(Date.now() - RECENT_CHATS_MS)
     .find(
-      (session) =>
-        session.closedAt === null && (names(session.taskRef) || names(session.address))
+      (session) => session.closedAt === null && (names(session.taskRef) || names(session.address))
     )
   return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }
 
 // Why `added: false`: a reader counts only what reached the ledger; a card is not that.
-const NOT_INGESTED: HqLedgerResult = { conversationId: '', step: 'new', added: false, waitingIds: [] }
+const NOT_INGESTED: HqLedgerResult = {
+  conversationId: '',
+  step: 'new',
+  added: false,
+  waitingIds: []
+}
 
 /** Owner 10.12 (mechanical feed): a fresh ClickUp comment or letter for the owner that no waiting took →
  *  «Where to?». Stands in for the ledger's ingest; reaches no ledger. */
@@ -158,14 +162,34 @@ export function hqAskCardOfSignal(
     return NOT_INGESTED
   }
   // Why: an answer a waiting took goes to its chat by itself and gets «✓ went to» there.
-  if (runtime.pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS).some((claim) => claim.link === link)) {
+  if (
+    runtime.pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS).some((claim) => claim.link === link)
+  ) {
     return NOT_INGESTED
   }
   void hqExternalAskCard(
     cards,
-    { link, author: signal.author ?? 'Someone', text: signal.text, label: signal.title, at: signal.at },
+    {
+      link,
+      author: signal.author ?? 'Someone',
+      text: signal.text,
+      label: signal.title,
+      at: signal.at
+    },
     hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
     judged
   ).catch((error: unknown) => console.warn('[hq-external-card] card not raised:', error))
   return NOT_INGESTED
+}
+
+/** The mechanical feed's letter reader: a letter from a person → «Where to?», one card per letter (its id,
+ *  not the thread's — a later letter is its own). */
+export function hqAskCardOfLetter(
+  runtime: Parameters<typeof hqAskCardOfSignal>[0],
+  signal: HqLedgerSignal,
+  judged: Set<string>,
+  owner: string | null
+): HqLedgerResult {
+  const link = owner ? hqGmailThreadLink(owner, signal.ts) : null
+  return hqAskCardOfSignal(runtime, signal, judged, link, [])
 }

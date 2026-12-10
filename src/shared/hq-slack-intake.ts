@@ -134,7 +134,9 @@ export function hqIntakeIsNote(intake: Pick<HqIntake, 'channel'>): boolean {
 
 /** A card with no Slack message behind it: pasted text, a Notes line or a ClickUp / mail / GitLab item. */
 export function hqIntakeHasNoSlackMessage(intake: Pick<HqIntake, 'channel'>): boolean {
-  return hqIntakeIsPastedText(intake) || hqIntakeIsNote(intake) || hqIsExternalChannel(intake.channel)
+  return (
+    hqIntakeIsPastedText(intake) || hqIntakeIsNote(intake) || hqIsExternalChannel(intake.channel)
+  )
 }
 
 /** Custom build (hq-router T4, owner 26.11): a Router card — a 👾 mark, a pasted link or pasted text —
@@ -370,7 +372,11 @@ export const HQ_INTAKE_PROMPT_HEADS = [
   'Orca+ · the user took a '
 ] as const
 
-const EXTERNAL_WHAT = { clickup: 'a ClickUp comment', gmail: 'an email', gitlab: 'a GitLab comment' }
+const EXTERNAL_WHAT = {
+  clickup: 'a ClickUp comment',
+  gmail: 'an email',
+  gitlab: 'a GitLab comment'
+}
 
 function hqIntakeWhat(intake: HqIntake): string {
   if (hqIsExternalChannel(intake.channel)) {

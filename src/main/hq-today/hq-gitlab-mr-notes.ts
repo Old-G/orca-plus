@@ -5,6 +5,7 @@
 // holds it yet, so the card's «Send to chat» has its chat picked. Nothing reaches a chat by itself —
 // except in the mechanical feed (hq-feed-mechanical, 02.12): there a comment skips the ledger and goes
 // straight to the chat on the MR's branch; with no such chat, nothing happens.
+/* eslint-disable max-lines -- Why: the file was past the limit before owner 10.12's «Where to?» branch; split the chat lookup out when it next grows */
 import type { HqMrChatDeps } from './hq-mr-chat'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
