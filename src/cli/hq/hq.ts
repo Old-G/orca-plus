@@ -178,7 +178,9 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       text: getRequiredStringFlag(flags, 'text'),
       replyTo: getOptionalStringFlag(flags, 'reply-to'),
       // Custom build (chat-send-live, A2): an agent reaches an open chat; a closed one only on --revive.
-      onClosed: flags.get('revive') === true ? 'revive' : 'refuse'
+      onClosed: flags.get('revive') === true ? 'revive' : 'refuse',
+      // Custom build (owner 10.12): what the message passes on — a «✓ went to» card in the Router.
+      source: getOptionalStringFlag(flags, 'source')
     })
     // Custom build (hq-organism, B1): a message held for a Lead should open with its status.
     const hint =

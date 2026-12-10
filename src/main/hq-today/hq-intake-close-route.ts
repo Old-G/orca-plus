@@ -156,3 +156,45 @@ export function hqIntakeFollowUpsLeft(
     refuse(hqRouterLogKey({ channel: intake.channel, ts }), chat, reason)
   }
 }
+
+/** Owner 10.12: closing a ClickUp / mail / GitLab card (hq-external-card). «Cancel» tells the chat that got
+ *  it not to act on it; «Wrong chat» tells the old chat to leave it; nothing goes to Slack or the router's
+ *  log — Orca+ forwarded it by the source's own rule, not by a router guess. */
+export async function closeHqExternalIntake(
+  intake: HqIntake,
+  closing: { action: unknown; chat: string; resolution: string | null },
+  deps: {
+    deliver: (chat: string, prompt: string) => Promise<boolean>
+    close: (input: { action: 'sent' | 'skipped'; resolution: string }) => void
+  }
+): Promise<void> {
+  const noLog = (): void => {}
+  if (closing.action === 'cancelled') {
+    const result = await hqIntakeSentCancel(intake, {
+      deliver: deps.deliver,
+      cancelOutcome: noLog,
+      now: Date.now()
+    })
+    if (result !== 'cancelled') {
+      throw new Error(
+        result === 'undelivered'
+          ? 'The chat could not take the cancel — it is closed or not running. The card stays open.'
+          : 'Only a card that went to a chat can be cancelled.'
+      )
+    }
+    deps.close({ action: 'skipped', resolution: closing.resolution ?? 'Cancelled' })
+    return
+  }
+  const sent = closing.action === 'sent'
+  if (sent && intake.sent && closing.chat && closing.chat !== intake.sent.chat) {
+    await hqIntakeSentClose(intake, closing.chat, {
+      deliver: deps.deliver,
+      rewriteOutcome: noLog,
+      now: Date.now()
+    }).catch((error: unknown) => console.warn('[hq-external-card] wrong chat not told', error))
+  }
+  deps.close({
+    action: sent ? 'sent' : 'skipped',
+    resolution: closing.resolution ?? (sent ? 'Handled' : 'Skipped')
+  })
+}

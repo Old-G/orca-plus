@@ -282,3 +282,43 @@ describe('pieces', () => {
     })
   })
 })
+
+// Owner 10.12: a comment on the owner's MR that no chat has → a «Where to?» card, fresh ones only.
+describe('MR comment without a chat asks where to', () => {
+  const asking = (over: Partial<HqGitLabMrNotesDeps> & { notes?: unknown[] }) => {
+    const asked: string[] = []
+    const sent: string[] = []
+    const run = deps({
+      mechanical: () => true,
+      forward: async (chat) => {
+        sent.push(chat)
+      },
+      askNoChat: async (_mr, comment) => {
+        asked.push(String(comment.id))
+      },
+      ...over
+    })
+    return { run, asked, sent }
+  }
+
+  it('asks when no chat works on the branch, and forwards when one does', async () => {
+    const none = asking({ chatOfBranch: async () => null, chatsOfBranch: async () => [] })
+    await runHqGitLabMrNotes(none.run.deps, { cursor: 0 })
+    expect(none.asked).toEqual(['100'])
+    expect(none.sent).toEqual([])
+    const one = asking({})
+    await runHqGitLabMrNotes(one.run.deps, { cursor: 0 })
+    expect(one.asked).toEqual([])
+    expect(one.sent).toEqual(['chat-1'])
+  })
+
+  it('does not ask about a comment older than half a day', async () => {
+    const old = asking({
+      notes: [note({ id: 5, created_at: iso(13 * 60) })],
+      chatOfBranch: async () => null,
+      chatsOfBranch: async () => []
+    })
+    await runHqGitLabMrNotes(old.run.deps, { cursor: 0 })
+    expect(old.asked).toEqual([])
+  })
+})
