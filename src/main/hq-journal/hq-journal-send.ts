@@ -204,7 +204,9 @@ export function createHqSend(
     // Custom build (HX T1, owner 10.12): a report or a message to a Lead always arrives — a closed Lead
     // is brought back (its successor was already picked above), never refused for want of `--revive`.
     const toLead =
-      message.address.trim().toLowerCase() === HQ_SEND_TO_LEAD || isLead(target.sessionId)
+      message.address.trim().toLowerCase() === HQ_SEND_TO_LEAD ||
+      tookOver !== null ||
+      isLead(target.sessionId)
     const closedMode: HqSendOnClosed = toLead ? 'revive' : onClosed
     // Why: a session id Orca+ never saw gets «No open chat <id>» below, not a closed chat of a guessed project.
     if (!byId || known) {
