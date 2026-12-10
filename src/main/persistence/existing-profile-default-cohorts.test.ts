@@ -511,7 +511,9 @@ describe('existing-profile default cohorts', () => {
     (_name, prepareProfile) => {
       prepareProfile()
       updateAgentHookSettingsFromProfileState(offlineLocation(), false)
-      expect(createStore().getUI().sortBy).toBe('recent')
+      // Custom build (stable-chat-order): Orca+ moves the default Recent to Manual once on load, and
+      // the offline hooks write leaves that move to the first load as it does for any new profile.
+      expect(createStore().getUI().sortBy).toBe('manual')
     }
   )
 
