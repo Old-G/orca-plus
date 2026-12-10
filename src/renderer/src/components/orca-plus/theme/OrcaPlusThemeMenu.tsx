@@ -1,4 +1,4 @@
-// Custom build (paper-theme): HQ+'s theme menu next to Brain — Dark, Paper, Auto: Paper at low brightness (owner 07.11,
+// Custom build (paper-theme): HQ+'s theme menu next to Brain — Dark, Paper, Graphite light (owner 10.12), Auto: Paper at low brightness (owner 07.11,
 // macOS only), Auto: Paper on battery, Auto: follow macOS (owner, 06.11; «follow system» elsewhere). The pill shows the icon of what is on screen now.
 import { Moon, Sun } from 'lucide-react'
 import {
@@ -12,6 +12,7 @@ import { useDocumentDarkTheme } from '@/hooks/theme/use-document-dark-theme'
 import { translate } from '@/i18n/i18n'
 import { getShortcutPlatform } from '@/lib/keyboard/shortcut-platform'
 import { useAppStore } from '@/store'
+import { isGraphiteLight } from '../../../../../shared/orca-plus-graphite-light'
 import { setOrcaPlusThemeMode } from './orca-plus-theme-actions'
 import {
   orcaPlusThemeModes,
@@ -26,6 +27,8 @@ export function orcaPlusThemeModeLabel(mode: OrcaPlusThemeMode): string {
       return translate('auto.orcaPlus.theme.dark', 'Dark')
     case 'paper':
       return translate('auto.orcaPlus.theme.paper', 'Paper')
+    case 'graphite-light':
+      return translate('auto.orcaPlus.theme.graphiteLight', 'Graphite light')
     case 'auto-brightness':
       return translate('auto.orcaPlus.theme.autoBrightness', 'Auto: Paper at low brightness')
     case 'auto-battery':
@@ -39,9 +42,10 @@ export function orcaPlusThemeModeLabel(mode: OrcaPlusThemeMode): string {
 
 export function OrcaPlusThemeMenu(): React.JSX.Element {
   const theme = useAppStore((s) => s.settings?.theme ?? 'system')
+  const graphiteLight = useAppStore((s) => isGraphiteLight(s.settings))
   const auto = useThemeAuto()
   const dark = useDocumentDarkTheme()
-  const mode = themeModeOf(theme, auto)
+  const mode = themeModeOf(theme, auto, graphiteLight)
   const label = translate('auto.orcaPlus.theme.menu', 'Theme: {{mode}}', {
     mode: orcaPlusThemeModeLabel(mode)
   })
