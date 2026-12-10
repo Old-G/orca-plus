@@ -16,6 +16,7 @@ import {
 import type { HqJournalInput } from '../../shared/hq-journal'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import type { SlackOwnerResult } from '../slack/slack-owner-actions'
+import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
 export type HqAiMarkVia = 'router' | 'owner' | 'answer' | 'reply'
 export type HqSlackMessage = { channel: string; ts: string }
@@ -50,11 +51,37 @@ export type HqAiMarksDeps = {
   ack: (channel: string, ts: string) => Promise<SlackOwnerResult>
   now: () => number
   warn?: (message: string) => void
+  /** Owner 10.12: the Router card for messages a chat took by itself (answer, reply) that are news. */
+  card?: (input: {
+    messages: HqSlackMessage[]
+    chat: string
+    via: 'answer' | 'reply'
+    draft?: HqIntakeDraft
+    threadTs?: string | null
+  }) => void
+  /** Owner 10.12: of the messages a chat took by itself (answer, reply), the one that gives it work —
+   *  only that one gets the 🤖, the record and the card; null — none does, or the check failed. */
+  worth?: (input: {
+    messages: HqSlackMessage[]
+    question: string | null
+    firstText: string | null
+    /** The Slack thread the messages are in (a passed answer's); null at the top level. */
+    threadTs: string | null
+  }) => Promise<HqSlackMessage | null>
 }
 
 export type HqAiMarks = {
-  /** A chat took these messages: recorded, and the 🤖 put on each one that is news. */
-  take: (messages: readonly HqSlackMessage[], chat: string, via: HqAiMarkVia) => void
+  /** A chat took these messages: recorded, and the 🤖 put on each one that is news; returns those.
+   *  `draft`: the first message's words when the caller has them (a passed answer's), for its card.
+   *  `question`: what the chat asked (a passed answer's waiting), for the work check. With `worth` set,
+   *  an answer or reply is checked first and taken later — this returns [] for it. */
+  take: (
+    messages: readonly HqSlackMessage[],
+    chat: string,
+    via: HqAiMarkVia,
+    draft?: HqIntakeDraft,
+    question?: string | null
+  ) => HqSlackMessage[]
   /** No chat has them now (Cancel, «не моё»): the record ends; the 🤖 is the caller's. */
   release: (messages: readonly HqSlackMessage[]) => void
   /** Which chat has this message, and whether it finished it; null when no chat has it. */
@@ -70,31 +97,115 @@ const FINAL: ReadonlySet<SlackOwnerResult> = new Set(['done', 'already', 'missin
 
 export function createHqAiMarks(deps: HqAiMarksDeps): HqAiMarks {
   const warn = (message: string): void => (deps.warn ?? console.warn)(message)
-  return {
-    take: (messages, chat, via) => {
-      if (!chat || chat === 'new') {
-        return
+  /** The 🤖 on each message a chat just took and, for one it took by itself, the Router card. */
+  const markNews = (
+    news: readonly HqSlackMessage[],
+    chat: string,
+    via: HqAiMarkVia,
+    draft?: HqIntakeDraft,
+    threadTs: string | null = null
+  ): void => {
+    const name = news.length > 0 ? deps.takenName() : null
+    for (const message of news) {
+      if (name) {
+        void deps
+          .react(message.channel, message.ts, name, true)
+          .catch((error: unknown) => warn(`[hq-ai-marks] 🤖 not set: ${errorText(error)}`))
       }
-      const at = deps.now()
-      for (const message of uniqueMessages(messages)) {
-        let fresh = false
-        try {
-          // Why (Codex 09.12): the owner's choice (Send, Wrong chat) is the one chat that has it now —
-          // the chat it was taken from gets no ✅ for it.
-          if (via === 'owner') {
-            deps.store().aiReleased({ ...message, keep: chat, at })
+    }
+    // Why (owner 10.12): the 🤖 was in Slack and the router was empty — a message a chat took by
+    // itself gets its card too; the router's own sends and the owner's already have one.
+    if (news.length > 0 && (via === 'answer' || via === 'reply')) {
+      try {
+        deps.card?.({ messages: [...news], chat, via, ...(draft ? { draft } : {}), threadTs })
+      } catch (error) {
+        warn(`[hq-ai-marks] card not raised: ${errorText(error)}`)
+      }
+    }
+  }
+  const takeNow = (
+    messages: readonly HqSlackMessage[],
+    chat: string,
+    via: HqAiMarkVia,
+    draft?: HqIntakeDraft
+  ): HqSlackMessage[] => {
+    const at = deps.now()
+    const news: HqSlackMessage[] = []
+    for (const message of uniqueMessages(messages)) {
+      let fresh = false
+      try {
+        // Why (Codex 09.12): the owner's choice (Send, Wrong chat) is the one chat that has it now —
+        // the chat it was taken from gets no ✅ for it.
+        if (via === 'owner') {
+          deps.store().aiReleased({ ...message, keep: chat, at })
+        }
+        fresh = deps.store().aiTaken({ ...message, chat, via, at })
+      } catch (error) {
+        warn(`[hq-ai-marks] not recorded: ${errorText(error)}`)
+      }
+      if (fresh) {
+        news.push(message)
+      }
+    }
+    markNews(news, chat, via, draft)
+    return news
+  }
+  // Why (Codex 10.12): the record is written at once — a 👾 while the check runs must see the chat has
+  // it, and the take time is the delivery's; the check then puts the 🤖 and the card on the one message
+  // with work and closes the record of the rest without a ✅ — kept, not released (Codex r4): a 👾 later
+  // must still see the chat has them, or the router would send them again.
+  const takeChecked = (
+    worth: NonNullable<HqAiMarksDeps['worth']>,
+    messages: readonly HqSlackMessage[],
+    chat: string,
+    via: 'answer' | 'reply',
+    draft: HqIntakeDraft | undefined,
+    question: string | null
+  ): HqSlackMessage[] => {
+    const at = deps.now()
+    const news = uniqueMessages(messages).filter((message) => {
+      try {
+        return deps.store().aiTaken({ ...message, chat, via, at })
+      } catch (error) {
+        warn(`[hq-ai-marks] not recorded: ${errorText(error)}`)
+        return false
+      }
+    })
+    if (news.length === 0) {
+      return []
+    }
+    const threadTs = draft?.threadTs ?? null
+    void worth({ messages: news, question, firstText: draft?.text ?? null, threadTs })
+      .catch(() => null)
+      .then((pick) => {
+        for (const message of news) {
+          if (pick && message.channel === pick.channel && message.ts === pick.ts) {
+            continue
           }
-          fresh = deps.store().aiTaken({ ...message, chat, via, at })
-        } catch (error) {
-          warn(`[hq-ai-marks] not recorded: ${errorText(error)}`)
+          try {
+            deps.store().aiFinished({ ...message, chat, at: deps.now() })
+          } catch (error) {
+            warn(`[hq-ai-marks] close not recorded: ${errorText(error)}`)
+          }
         }
-        const name = fresh ? deps.takenName() : null
-        if (name) {
-          void deps
-            .react(message.channel, message.ts, name, true)
-            .catch((error: unknown) => warn(`[hq-ai-marks] 🤖 not set: ${errorText(error)}`))
+        if (pick) {
+          markNews([pick], chat, via, draft && draft.ts === pick.ts ? draft : undefined, threadTs)
         }
+      })
+      .catch((error: unknown) => warn(`[hq-ai-marks] not checked: ${errorText(error)}`))
+    return news
+  }
+  return {
+    take: (messages, chat, via, draft, question) => {
+      if (!chat || chat === 'new') {
+        return []
       }
+      // Why (owner 10.12): «Привет» / «сегодня сделаем» got a 🤖 and a card — a message a chat took by
+      // itself is marked only when it gives the chat work; the router's and the owner's stay as they are.
+      if (deps.worth && (via === 'answer' || via === 'reply')) {
+        return takeChecked(deps.worth, messages, chat, via, draft, question ?? null)
+      }
+      return takeNow(messages, chat, via, draft)
     },
     release: (messages) => {
       const at = deps.now()
@@ -139,7 +250,12 @@ export function hqAiAlreadyWith(
  *  to open. Once per message and state — a poll that sees the same 👾 again writes nothing. */
 export function hqAiAlreadyLine(
   place: HqSlackMessage,
-  already: { chat: string; title: string | null; done: boolean; project?: string | null }
+  already: {
+    chat: string
+    title: string | null
+    done: boolean
+    project?: string | null
+  }
 ): HqJournalInput {
   const state = already.done ? 'сделано' : 'в работе'
   const title = `уже в ${already.title || 'чате'}, ${state}`
@@ -175,7 +291,10 @@ export function hqWaitingAnswerMessages(waiting: PulseWaiting): HqSlackMessage[]
   if (!channel) {
     return []
   }
-  return [waiting.replyTs, ...(waiting.replyParts ?? [])].map((ts) => ({ channel, ts }))
+  return [waiting.replyTs, ...(waiting.replyParts ?? [])].map((ts) => ({
+    channel,
+    ts
+  }))
 }
 
 /** The chat a delivered answer reached: the one it was sent to, else the chat that asked. */
