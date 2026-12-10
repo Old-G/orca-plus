@@ -102,6 +102,50 @@ vi.mock('./lazy-secondary-ipc-handlers', () => ({ registerLazySecondaryIpcHandle
 vi.mock('./lazy-setup-ipc-handlers', () => ({ registerLazySetupIpcHandlers: vi.fn() }))
 vi.mock('../wsl/wsl-move-driver-wiring', () => ({ registerWslMoveWiring: vi.fn() }))
 vi.mock('../wsl/wsl-drive-project-handlers', () => ({ registerWslDriveProjectHandlers: vi.fn() }))
+// Custom build (Orca+ registrars): registerCoreHandlers also wires the Orca+ handlers
+// below; stubbed like the upstream registrars above.
+vi.mock('../lsp', () => ({ registerLspHandlers: vi.fn() }))
+vi.mock('../../claude-ide/claude-ide-integration', () => ({
+  registerClaudeIdeIntegration: vi.fn()
+}))
+vi.mock('../clickup', () => ({ registerClickUpHandlers: vi.fn() }))
+vi.mock('../slack', () => ({ registerSlackHandlers: vi.fn() }))
+vi.mock('../claude-handoff', () => ({ registerClaudeHandoffHandlers: vi.fn() }))
+vi.mock('../claude-limit-guard', () => ({ registerClaudeLimitGuardHandlers: vi.fn() }))
+vi.mock('../claude-background-pause', () => ({ registerClaudeBackgroundPause: vi.fn() }))
+vi.mock('../claude-subscriptions', () => ({ registerClaudeSubscriptionHandlers: vi.fn() }))
+vi.mock('../strata', () => ({ registerStrataHandlers: vi.fn() }))
+vi.mock('../../hq-roster-sync/register-hq-roster-sync', () => ({ registerHqRosterSync: vi.fn() }))
+vi.mock('../../hq-group-chat/register-hq-group-chat', () => ({
+  registerHqGroupChatHandlers: vi.fn()
+}))
+vi.mock('../../hq-project-pages/register-hq-project-pages', () => ({
+  registerHqProjectPagesHandlers: vi.fn()
+}))
+vi.mock('../../hq-today/hq-morning-briefing', () => ({ startHqMorningBriefing: vi.fn() }))
+vi.mock('../../hq-pulse-mirror/register-hq-pulse-mirror', () => ({
+  registerHqPulseMirror: vi.fn()
+}))
+vi.mock('../../orca-plus/pulse-bell/register-pulse-bell', () => ({ registerPulseBell: vi.fn() }))
+vi.mock('../../orca-plus/theme-auto/theme-auto', () => ({ registerThemeAuto: vi.fn() }))
+vi.mock('../../hq-journal/register-hq-journal', () => ({ registerHqJournal: vi.fn() }))
+vi.mock('../../secret-put/register-secret-put', () => ({ registerSecretPut: vi.fn() }))
+vi.mock('../../secret-put/secret-put-window-bridge', () => ({
+  setTrustedSecretPutWebContentsId: vi.fn()
+}))
+vi.mock('../../orca-plus/worktree-sweep/register-chat-close-worktree-sweep', () => ({
+  registerChatCloseWorktreeSweep: vi.fn()
+}))
+vi.mock('../../hq-routing/register-hq-routing', () => ({ registerHqRouting: vi.fn() }))
+vi.mock('../../orca-plus/outgoing-approval/register-outgoing-approval', () => ({
+  registerOutgoingApproval: vi.fn()
+}))
+vi.mock('../../orca-plus/web-push/register-web-push', () => ({ registerWebPush: vi.fn() }))
+vi.mock('../custom-css', () => ({ registerCustomCssHandlers: vi.fn() }))
+vi.mock('../custom-appearance-background', () => ({
+  registerCustomAppearanceBackgroundHandlers: vi.fn()
+}))
+vi.mock('../vscode-themes', () => ({ registerVscodeThemeHandlers: vi.fn() }))
 
 it('registers the channel a window uses to report an unregistered WSL distro', async () => {
   const stub = {
