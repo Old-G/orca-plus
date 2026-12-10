@@ -36,6 +36,7 @@ import {
   type HqAgentSighting
 } from './hq-session-live'
 import { hqShownChats } from './hq-shown-chats'
+import { hqNoteTabClosed } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
 const SENDER = 'hq-sessions'
@@ -164,10 +165,11 @@ export function registerHqSessions(
           contextPct.set(session.sessionId, pct)
         }
       }
+      const tabs = hqChatTabs(store)
       const seen = hqLiveSessions({
         sessions,
         agents: await agents(),
-        tabs: hqChatTabs(store),
+        tabs,
         shownChats: hqShownChats.shown(),
         asking,
         contextPct,
@@ -198,6 +200,13 @@ export function registerHqSessions(
       if (notes.length > 0) {
         runtime.pulseNoteSessions(notes)
       }
+      // HX T1 (owner 10.12): a chat whose tab is gone is written closed, the one mark readers use.
+      hqNoteTabClosed(runtime.pulseNoteSessions.bind(runtime), {
+        sessions,
+        live: seen,
+        tabs,
+        shown: hqShownChats.shown()
+      })
       return live
     },
     send: async (caller, message) => {
