@@ -43,7 +43,14 @@ export type HqExternalCardDeps = {
   warn?: (message: string) => void
 }
 
-export type HqExternalCardOutcome = 'added' | 'updated' | 'kept' | 'not-work' | 'no-ref'
+/** `check-failed`: the small model did not answer (no card, asked again on the next read). */
+export type HqExternalCardOutcome =
+  | 'added'
+  | 'updated'
+  | 'kept'
+  | 'not-work'
+  | 'check-failed'
+  | 'no-ref'
 
 const WHERE = { clickup: 'ClickUp comments', gmail: 'emails', gitlab: 'GitLab comments' } as const
 
@@ -135,10 +142,11 @@ export async function hqExternalSentCard(
     return 'updated'
   }
   const work = await isWork(deps, intake, options.question ?? null)
-  if (work !== true) {
-    if (work === null) {
-      deps.warn?.(`[hq-external-card] work check failed: no card for ${source.link}`)
-    }
+  if (work === null) {
+    deps.warn?.(`[hq-external-card] work check failed: no card for ${source.link}`)
+    return 'check-failed'
+  }
+  if (!work) {
     return 'not-work'
   }
   deps.add(hqIntakeBellItem({ ...intake, ...extra }))
@@ -165,7 +173,7 @@ export async function hqExternalAskCard(
   const work = await isWork(deps, intake, null)
   if (work === null) {
     deps.warn?.(`[hq-external-card] work check failed: no card for ${source.link}`)
-    return 'not-work'
+    return 'check-failed'
   }
   judged.add(key)
   if (!work) {
