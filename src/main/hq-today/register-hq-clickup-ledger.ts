@@ -19,8 +19,13 @@ import {
 } from '../clickup/clickup-tasks'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqClickUpListProjects } from './hq-clickup-list-projects'
-import { hqClickUpWatchedTasks, startHqClickUpLedgerReader } from './hq-clickup-ledger-reader'
+import {
+  hqClickUpWatchedSince,
+  hqClickUpWatchedTasks,
+  startHqClickUpLedgerReader
+} from './hq-clickup-ledger-reader'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
+import { withHqRouterReaderError } from './hq-router-reader-log'
 import { hqAskCardOfSignal } from './hq-external-card-deps'
 import { hqIntakeNamedProject } from './hq-slack-intake-suggest'
 
@@ -48,6 +53,7 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
         return listClickUpTasks({ scope: 'mine', includeDone: true }, 50)
       },
       watchedTasks: () => hqClickUpWatchedTasks(Date.now()),
+      watchedSince: hqClickUpWatchedSince,
       getTask: getClickUpTask,
       listComments: listClickUpTaskComments,
       listReplies: listClickUpCommentReplies,
@@ -76,8 +82,12 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
       now: Date.now
     },
     // Why: a reader failing in silence leaves the conversations stale with no word anywhere.
-    hqLedgerErrorReporter('hq-clickup-ledger', 'ClickUp comments not read', (rows) =>
-      runtime.pulseRecordJournal(rows)
+    withHqRouterReaderError(
+      'clickup',
+      'ClickUp comments not read',
+      hqLedgerErrorReporter('hq-clickup-ledger', 'ClickUp comments not read', (rows) =>
+        runtime.pulseRecordJournal(rows)
+      )
     )
   )
 }
