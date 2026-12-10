@@ -41,9 +41,13 @@ export async function closeHandedOffChat(
   }
   // Custom build (hq-plus-sessions): the close is a step of the thread's life in the journal.
   if (!unrecorded) {
-    await getHqSessions()
+    const checked = await getHqSessions()
       ?.mayClose(offer.tabId.slice(NATIVE_CHAT_TAB.length), 'handoff')
       .catch(() => null)
+    // HX T1 (Codex r1): subagents that started while the journal synced deny the close; the tab stays.
+    if (checked && !checked.ok) {
+      return false
+    }
   }
   await closeClaudeHandedOffChat(
     {
