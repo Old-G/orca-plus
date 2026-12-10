@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { HqSession } from '../../shared/hq-journal'
 import type { HqLiveSession } from '../../shared/hq-sessions'
-import { hqAddressOpenChats, hqChatSessionOf, hqLiveSessions } from './hq-session-live'
+import {
+  hqAddressOpenChats,
+  hqChatSessionOf,
+  hqLiveSessions,
+  hqTabClosedNotes
+} from './hq-session-live'
+import { hqSessionClosed } from '../../shared/hq-sessions'
 
 const NOW = new Date(2026, 9, 24, 15, 0).getTime()
 
@@ -248,5 +254,65 @@ describe('HQ+ session dispatcher: a parked chat (hq-handoff-parked)', () => {
     })
     expect(live.find((chat) => chat.sessionId === 'old')?.handedOffTo).toBe('new')
     expect(live.find((chat) => chat.sessionId === 'new')).not.toHaveProperty('handedOffTo')
+  })
+})
+
+describe('HX T1: one «closed» mark for a chat whose tab is gone', () => {
+  const tab = (sessionId: string) => ({
+    sessionId,
+    worktreeId: 'r-api::/w/api',
+    lastFocusedAt: null,
+    focused: false
+  })
+  const sessions = [
+    known('gone'),
+    known('open'),
+    known('busy'),
+    known('shown'),
+    known('running'),
+    known('already', { state: 'closed', closedAt: NOW - 7_200_000 })
+  ]
+  const live = (tabs: ReturnType<typeof tab>[]) =>
+    hqLiveSessions({
+      sessions,
+      agents: [{ sessionId: 'busy', state: 'working', updatedAt: NOW - 1_000 }],
+      tabs,
+      shownChats: new Set(['shown']),
+      asking: new Set(),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: 'acme-api', workspace: 'acme' }),
+      windowFocused: true,
+      now: NOW
+    })
+
+  it('marks closed only a quiet native chat with no tab and no running agent, at its last activity', () => {
+    const notes = hqTabClosedNotes({
+      sessions,
+      live: live([tab('open')]),
+      tabsRead: true,
+      shown: new Set(['shown']),
+      idle: (sessionId) => sessionId !== 'running'
+    })
+    expect(notes.map((note) => note.sessionId)).toEqual(['gone'])
+    expect(notes[0]).toMatchObject({ state: 'closed', at: NOW - 3_600_000 })
+  })
+
+  it('writes nothing before the tabs were read', () => {
+    expect(
+      hqTabClosedNotes({
+        sessions,
+        live: live([]),
+        tabsRead: false,
+        shown: new Set(),
+        idle: () => true
+      })
+    ).toEqual([])
+  })
+
+  it('reads a row closed by state or by closedAt alike', () => {
+    expect(hqSessionClosed({ state: 'closed', closedAt: null })).toBe(true)
+    expect(hqSessionClosed({ state: 'done', closedAt: 5 })).toBe(true)
+    expect(hqSessionClosed({ state: 'done', closedAt: null })).toBe(false)
   })
 })

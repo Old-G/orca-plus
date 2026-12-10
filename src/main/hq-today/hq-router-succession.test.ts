@@ -446,13 +446,19 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     }
   }
 
-  it('the successor closed: its Lead first, then the project’s live chat, reopening last', async () => {
-    const toLead = forward({ leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
+  it('the successor closed: the asker is woken first; its Lead, then the project’s chat only when it cannot be (HX T1)', async () => {
+    const woken = forward({ leadOf: () => 'BOSS', projectChat: () => 'P1' })
+    expect(await forwardHqWaitingReply(woken, waiting())).toBe('woken')
+    expect(woken.sent).toEqual(['wake'])
+
+    const noWake = async (): Promise<boolean> => false
+    const toLead = forward({ wake: noWake, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
     expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
     expect(toLead.sent).toEqual(['BOSS'])
 
     let tried: readonly string[] = []
     const toProject = forward({
+      wake: noWake,
       projectChat: (_w, skip) => {
         tried = skip
         return 'P1'
@@ -462,9 +468,9 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(toProject.sent).toEqual(['P1'])
     expect(tried).toEqual(expect.arrayContaining(['L10', 'L11']))
 
-    const none = forward({ projectChat: () => null })
-    expect(await forwardHqWaitingReply(none, waiting())).toBe('woken')
-    expect(none.sent).toEqual(['wake'])
+    const none = forward({ wake: noWake, projectChat: () => null })
+    expect(await forwardHqWaitingReply(none, waiting())).toBe('kept')
+    expect(none.sent).toEqual([])
   })
 
   it('records the chat the answer reached, not the asker (owner 09.12: its 🤖 / ✅)', async () => {
@@ -472,10 +478,17 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     const markDelivered = (_id: string, _ts?: string, _skipped?: boolean, chat?: string) =>
       void to.push(chat)
     await forwardHqWaitingReply(
-      forward({ markDelivered, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) }),
+      forward({
+        markDelivered,
+        wake: async () => false,
+        leadOf: (id) => (id === 'L11' ? 'BOSS' : null)
+      }),
       waiting()
     )
-    await forwardHqWaitingReply(forward({ markDelivered, projectChat: () => 'P1' }), waiting())
+    await forwardHqWaitingReply(
+      forward({ markDelivered, wake: async () => false, projectChat: () => 'P1' }),
+      waiting()
+    )
     await forwardHqWaitingReply(forward({ markDelivered, projectChat: () => null }), waiting())
     expect(to).toEqual(['BOSS', 'P1', 'L11'])
   })
