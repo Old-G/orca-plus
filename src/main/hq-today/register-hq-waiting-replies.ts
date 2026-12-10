@@ -156,7 +156,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   })
   startHqRouterDoneFeedback(runtime)
   // Owner 09.12: the 🤖 / ✅ on every Slack message a chat took, not only the router's own sends.
-  startHqAiMarks(store, runtime)
+  startHqAiMarks(store, runtime, cache)
   const shownTs = (value: unknown): string | undefined =>
     typeof value === 'string' && value ? value : undefined
   ipcMain.handle(
