@@ -299,6 +299,20 @@ describe('HX T1: one «closed» mark for a chat whose tab is gone', () => {
     expect(notes[0]).toMatchObject({ state: 'closed', at: NOW - 3_600_000 + 1 })
   })
 
+  it('waits while the journal has not caught up with the chat’s last turn (Codex r2)', () => {
+    const behind = live([tab('open')]).map((chat) =>
+      chat.sessionId === 'gone' ? { ...chat, lastActivityAt: chat.lastActivityAt + 60_000 } : chat
+    )
+    const notes = hqTabClosedNotes({
+      sessions,
+      live: behind,
+      tabsRead: true,
+      shown: new Set(['shown']),
+      idle: (sessionId) => sessionId !== 'running'
+    })
+    expect(notes).toEqual([])
+  })
+
   it('writes nothing before the tabs were read', () => {
     expect(
       hqTabClosedNotes({
