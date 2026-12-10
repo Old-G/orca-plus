@@ -1,6 +1,6 @@
 // Custom build (hq-feed-mechanical, owner 02.12): in the mechanical feed a person's answer to a waiting
-// goes straight to the chat that asked — no REPLY card, no model reading it first. A closed chat: its
-// lead gets the answer, else the chat is brought back. Each pass leaves a router.outcome line
+// goes straight to the chat that asked — no REPLY card, no model reading it first. A closed chat is
+// brought back first (HX T1, owner 10.12); only when it cannot be, its lead, then the project's live chat. Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
 import {
   HQ_JOURNAL_ALL_ROOMS,
@@ -125,7 +125,7 @@ export function hqReplyForwardRow(
 
 function leadPrompt(chatName: string, prompt: string): string {
   return [
-    `Orca+ · the chat ${chatName} that asked this is closed; you are its lead, so its answer comes to you.`,
+    `Orca+ · the chat ${chatName} that asked this is closed and could not be reopened; you are its lead, so its answer comes to you.`,
     'Carry it on yourself or hand it to the chat that does the work now.',
     '',
     prompt
@@ -165,24 +165,25 @@ export async function forwardHqWaitingReply(
   }
   const live = passed.liveSessionId ?? deps.liveChat(waiting.agentSessionId)
   const prompt = passed.prompt ?? hqForwardedReplyPrompt(waiting)
+  // HX T1 (owner 10.12): the chat that asked is woken first — it holds the work's memory; its Lead, then
+  // the project's one live chat, only when it cannot be brought back.
+  if (await deps.wake({ ...waiting, agentSessionId: live }, prompt)) {
+    deps.markDelivered(waiting.id, replyTs, false, live)
+    went(live)
+    return 'woken'
+  }
   const lead = deps.leadOf(live)
   if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
     deps.markDelivered(waiting.id, replyTs, false, lead)
     went(lead)
     return 'to-lead'
   }
-  // Router v3 T3: closed → successor → Lead → the project's live chat; reopening the closed one is last.
   const near = deps.projectChat?.(waiting, [waiting.agentSessionId, live, lead ?? ''])
   const elsewhere = hqWaitingReplyPrompt(waiting, { forwarded: true, askedElsewhere: true })
   if (near && (await deps.deliver(near, projectPrompt(deps.chatName(live), elsewhere)))) {
     deps.markDelivered(waiting.id, replyTs, false, near)
     went(near)
     return 'to-project'
-  }
-  if (await deps.wake({ ...waiting, agentSessionId: live }, prompt)) {
-    deps.markDelivered(waiting.id, replyTs, false, live)
-    went(live)
-    return 'woken'
   }
   return 'kept'
 }
