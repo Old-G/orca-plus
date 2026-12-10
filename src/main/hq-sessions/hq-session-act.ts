@@ -6,6 +6,7 @@ import type { HqCaller } from '../hq-journal/hq-journal-rooms'
 import { hqNewChatPrompt } from './hq-session-prompts'
 import { hqWorkKey, type HqSessionJournal, type HqSessionsDeps } from './hq-session-journal'
 import { isHqNotDelivered } from '../hq-journal/hq-journal-send'
+import { hqSubagentsHold } from './hq-live-subagents'
 
 /** Custom build (hq-handoff-once, owner 27.11): threads a new chat is being opened on right now. */
 const opening = new Set<string>()
@@ -119,6 +120,11 @@ async function openHqChat(
   project: string
 ): Promise<HqDispatchDone> {
   const seed = decision.seedFrom ? deps.pulse.getSession(decision.seedFrom) : null
+  // HX T1 (Codex r1): no new chat on the thread while the old one's subagents run — their results land there.
+  const held = decision.seedFrom ? (deps.subagentsHold ?? hqSubagentsHold)(decision.seedFrom) : null
+  if (held) {
+    throw new Error(`${decision.address}: ${held}; a new chat waits until they finish.`)
+  }
   const target = await deps.workspaceFor(project, seed?.worktreeId ?? null)
   if (!target) {
     throw new Error(`Project ${project} is not open in Orca+.`)
