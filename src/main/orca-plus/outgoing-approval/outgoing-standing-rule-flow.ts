@@ -25,6 +25,7 @@ export function standingRuleLookup(
 
 export function approveByStandingRule(
   deps: {
+    db: () => PulseDb
     decideDeps: OutgoingDecideDeps
     gate: OutgoingApprovalGate
     decide: (
@@ -39,7 +40,9 @@ export function approveByStandingRule(
   rule: OutgoingStandingRule
 ): void {
   try {
-    if (standingRuleApplies(deps.decideDeps, id)) {
+    // Why again: the call waited for its names; the rule may have expired or been removed meanwhile.
+    const live = deps.db().outgoingRules.get(rule.id)
+    if (live && live.expiresAt > Date.now() && standingRuleApplies(deps.decideDeps, id)) {
       deps.decide(id, 'approved', undefined, {}, { ruleId: rule.id })
       console.info(`[outgoing-approval] ${id} auto-approved by rule ${rule.id}`)
       return
