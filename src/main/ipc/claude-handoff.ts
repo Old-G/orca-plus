@@ -105,7 +105,10 @@ async function closeHandedOffChat(
   await closeClaudeHandedOffChat(
     {
       closeInRuntime: (worktreeSelector, tabId) =>
-        runtime.closeMobileSessionTab(worktreeSelector, tabId, { reason: 'user' }),
+        runtime.closeMobileSessionTab(worktreeSelector, tabId, {
+          reason: 'user',
+          person: runtime.chatTabPerson(tabId.slice(NATIVE_CHAT_TAB.length))
+        }),
       closeInWindow: (tabId) => {
         const windows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed())
         for (const window of windows) {
