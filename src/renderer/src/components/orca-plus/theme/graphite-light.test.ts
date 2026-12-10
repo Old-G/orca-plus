@@ -156,7 +156,7 @@ describe('Graphite light palette (main.css)', () => {
         4.5
       )
     }
-    for (const surface of ['window', 'sidebar', 'chat', 'card', 'code']) {
+    for (const surface of ['window', 'sidebar', 'chat', 'card', 'user', 'selection', 'code']) {
       expect(
         contrast(palette['muted-text'], palette[surface]),
         `muted on ${surface}`
