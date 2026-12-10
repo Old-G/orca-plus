@@ -149,12 +149,49 @@ describe('parseHqWorkPlan', () => {
     expect(paused).toMatchObject({ leadPaused: true, leadAddress: null, closed: true })
   })
 
+  it('reads bullets under a Russian Decisions heading and ignores a future «close the plan»', () => {
+    const text =
+      'Lead chat: chat/lead-acme\n\n## \u0420\u0435\u0448\u0435\u043d\u0438\u044f\n- Ann: ok\n\n\u041f\u043b\u0430\u043d \u0437\u0430\u043a\u0440\u044b\u0442\u044c \u043f\u043e\u0441\u043b\u0435 T2\n'
+    const parsed = parseHqWorkPlan('k', text)
+    expect(parsed?.decisions).toEqual(['Ann: ok'])
+    expect(parsed?.closed).toBe(false)
+  })
+
   it('takes session ids and addresses from a Chat cell', () => {
     expect(hqChatRefs(`orca-custom/w-t2 (${WORKER})`)).toEqual({
       sessionRefs: [WORKER],
       addresses: ['orca-custom/w-t2']
     })
     expect(hqChatRefs('? (eb74bfbc)')).toEqual({ sessionRefs: ['eb74bfbc'], addresses: [] })
+  })
+})
+
+describe('syncWorks · Gmail', () => {
+  it('keeps letter text, subject and links of Gmail threads out of the stored card', () => {
+    const c = core()
+    session(c, LEAD, 'chat/lead-acme')
+    session(c, WORKER, 'chat/w-t1')
+    outMessage(c, 'conv-mail', WORKER, 'Secret letter body')
+    c.db
+      .prepare(
+        "UPDATE conversations SET key = 'gmail:t1', title = 'Secret subject' WHERE id = 'conv-mail'"
+      )
+      .run()
+    waiting(c, 'w-mail', { session: WORKER, sent: 'Secret reply text' })
+    c.db
+      .prepare(
+        "UPDATE waitings SET source_ref = 'slack:gmail:m1', title = 'Secret subject' WHERE id = 'w-mail'"
+      )
+      .run()
+
+    syncWorks(c, [file(plan())])
+
+    const stored = String(c.db.prepare('SELECT card FROM works').get()?.card)
+    expect(stored).not.toMatch(/Secret|x\/conv-mail/)
+    expect(JSON.parse(stored).waitingOn[0]).toMatchObject({
+      waitingId: 'w-mail',
+      title: 'Mail thread'
+    })
   })
 })
 
@@ -284,14 +321,14 @@ describe('syncWorks', () => {
     })
   })
 
-  it('reads only the top-level Lead plans of a runs folder', () => {
+  it('reads only the top-level Lead plans of a runs folder', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'works-'))
     dirs.push(dir)
     writeFileSync(join(dir, '2026-12-10-acme.md'), plan())
     writeFileSync(join(dir, 'notes.md'), '# Notes\n')
     writeFileSync(join(dir, 'notes.txt'), 'x')
     const c = core()
-    const files = readHqWorkPlans(dir)
+    const files = await readHqWorkPlans(dir)
     expect(files.map((f) => f.key).sort()).toEqual(['2026-12-10-acme', 'notes'])
     expect(syncWorks(c, files).written).toBe(1)
   })
