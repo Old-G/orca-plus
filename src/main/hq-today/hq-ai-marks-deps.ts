@@ -19,6 +19,7 @@ import {
   type HqAiMarks
 } from './hq-ai-marks'
 import { logHqRouterSlackOwner } from './hq-router-log'
+import { hqExternalAnswerCard, installHqExternalCards } from './hq-external-card-deps'
 import { hqRouterTakenMarkName } from './hq-router-taken'
 
 const DONE_CHECK_MS = 60_000
@@ -101,6 +102,14 @@ export function hqAiMarksFor(
   })
 }
 
+let slackCards: { store: Store; deps: HqAiCardDeps } | null = null
+
+/** Owner 10.12: the Slack «✓ went to» card's deps for `orca chat send --source`; null while the router is
+ *  off or before startup. */
+export function hqAiSlackCards(): HqAiCardDeps | null {
+  return slackCards && slackCards.store.getSettings().hqRouter !== 'off' ? slackCards.deps : null
+}
+
 /** Installs the app's record and, once a minute, puts the ✅ on what the chats finished. */
 export function startHqAiMarks(
   store: Store,
@@ -109,6 +118,8 @@ export function startHqAiMarks(
 ): () => void {
   const marks = hqAiMarksFor(store, runtime, cache)
   installHqAiMarks(marks)
+  const uninstallExternal = installHqExternalCards(store, runtime)
+  slackCards = { store, deps: hqAiCardDeps(runtime, cache ?? createSlackReaderCache()) }
   let running = false
   const tick = (): void => {
     if (running) {
@@ -127,6 +138,8 @@ export function startHqAiMarks(
   return () => {
     clearInterval(timer)
     installHqAiMarks(null)
+    uninstallExternal()
+    slackCards = null
   }
 }
 
@@ -137,6 +150,10 @@ export function hqAiTakeAnswer(delivered: PulseWaiting | null): void {
   }
   const chat = hqWaitingAnswerChat(delivered)
   const messages = hqWaitingAnswerMessages(delivered)
+  // Owner 10.12: a ClickUp / GitLab / mail answer gets its own «✓ went to» card.
+  if (chat && !messages[0]) {
+    hqExternalAnswerCard(delivered, chat)
+  }
   if (chat && messages[0]) {
     hqAiMarks()?.take(
       messages,

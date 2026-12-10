@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
-import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import {
@@ -8,6 +8,7 @@ import {
   hqIntakeOwnerHandled,
   hqIntakeLegacyRouterClose,
   hqIntakeRouterClosed,
+  hqKeepLiveExternalCards,
   pollHqSlackIntake,
   type HqSlackIntakeDeps
 } from './hq-slack-intake'
@@ -735,5 +736,32 @@ describe('T7: one message, one card; every To work card gets a route once', () =
     deps.autoSend = async (card) => (sent.push(card.ts), true)
     await pollHqSlackIntake(deps)
     expect(sent).toEqual([a.ts, b.ts])
+  })
+})
+
+describe('hqKeepLiveExternalCards', () => {
+  const external = (ts: string, text: string): HqIntake => ({
+    channel: 'gmail',
+    ts,
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: null,
+    venue: 'dm',
+    text,
+    links: [],
+    files: [],
+    permalink: `https://mail.google.com/mail/#all/${ts}`,
+    at: NOW,
+    repoId: null,
+    project: null,
+    summary: text
+  })
+  it('keeps the live external cards only — a purged one does not come back, a new one stays', () => {
+    const purged = external('letter:m1', 'Purged letter')
+    const added = external('letter:m2', 'New letter')
+    const cards = new Map([[hqIntakeKey(purged), purged]])
+    const live = new Map([[hqIntakeKey(added), JSON.stringify(added)]])
+    hqKeepLiveExternalCards(cards, live, new Set(), NOW)
+    expect([...cards.keys()]).toEqual([hqIntakeKey(added)])
   })
 })

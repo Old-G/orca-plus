@@ -13,7 +13,8 @@ vi.mock('../gmail/gmail-api', () => ({
   }
 }))
 
-const { forgetHqMailIntakeSeen, registerHqMailForget } = await import('./hq-mail-forget')
+const { forgetHqMailIntakeSeen, hqMailCardsUntilDisconnect, registerHqMailForget } =
+  await import('./hq-mail-forget')
 const { collectHqMailIntake } = await import('./hq-mail-intake')
 
 const NOW = Date.parse('2026-11-25T12:00:00Z')
@@ -131,6 +132,41 @@ describe('an intake pass in flight at a disconnect', () => {
         lastCheckAt: NOW,
         seen: []
       })
+    } finally {
+      forget.stop()
+      log.mockRestore()
+    }
+  })
+})
+
+describe('hqMailCardsUntilDisconnect', () => {
+  it("a letter's card checked while the mailbox went adds nothing", () => {
+    const added: string[] = []
+    const deps = {
+      cards: () => [],
+      add: (item: { title: string }) => void added.push(item.title),
+      rewrite: (_id: string, item: { title: string }) => void added.push(`re ${item.title}`),
+      chatTitle: () => null,
+      ask: async () => null,
+      now: () => NOW
+    }
+    const before = hqMailCardsUntilDisconnect(deps)
+    before.add({ kind: 'hq-intake', title: 'kept' })
+    const forget = registerHqMailForget({
+      hqPath: () => null,
+      forgetLedgerMail: () => ({ conversations: 0, messages: 0 }),
+      resetReader: () => {},
+      now: () => NOW
+    })
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      for (const listener of gmail.listeners) {
+        listener()
+      }
+      before.add({ kind: 'hq-intake', title: 'dropped' })
+      before.rewrite('x', { kind: 'hq-intake', title: 'dropped' })
+      hqMailCardsUntilDisconnect(deps).add({ kind: 'hq-intake', title: 'after' })
+      expect(added).toEqual(['kept', 'after'])
     } finally {
       forget.stop()
       log.mockRestore()

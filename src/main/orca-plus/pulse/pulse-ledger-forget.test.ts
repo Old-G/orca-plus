@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { HqLedgerSignal } from '../../../shared/hq-ledger'
 import { PulseCore } from './pulse-core'
+import { addInboxItem } from './pulse-inbox'
+import { addWaiting } from './pulse-waitings'
 import { ingestLedgerSignal } from './pulse-ledger'
 import { LEDGER_DRAFT_EVENT } from './pulse-ledger-draft'
 import {
@@ -122,7 +124,7 @@ describe('forgetLedgerMail', () => {
       })
     )
 
-    expect(forgetLedgerMail(core)).toEqual({ conversations: 1, messages: 1 })
+    expect(forgetLedgerMail(core)).toEqual({ conversations: 1, messages: 1, cards: 0 })
     expect(
       core.db.prepare("SELECT COUNT(*) AS n FROM events WHERE entity_id LIKE '%thread-a%'").get()
     ).toEqual({ n: 0 })
@@ -161,7 +163,7 @@ describe('forgetLedgerMail', () => {
     // Another place's conversation is untouched.
     expect(dump(core, slack.conversationId)).toContain('Slack words')
     // A second pass finds nothing left to forget.
-    expect(forgetLedgerMail(core)).toEqual({ conversations: 0, messages: 0 })
+    expect(forgetLedgerMail(core)).toEqual({ conversations: 0, messages: 0, cards: 0 })
   })
 
   it('after 30 days forgets a quiet thread whole and old letters of a thread still going', () => {
@@ -186,7 +188,7 @@ describe('forgetLedgerMail', () => {
     answered(core, 'wait-old', going.conversationId, 'old', 'Old answer')
     answered(core, 'wait-new', going.conversationId, 'new', 'Fresh answer')
 
-    expect(forgetLedgerMail(core, cutoff)).toEqual({ conversations: 1, messages: 2 })
+    expect(forgetLedgerMail(core, cutoff)).toEqual({ conversations: 1, messages: 2, cards: 0 })
 
     expect(dump(core, quiet.conversationId)).not.toContain('Secret letter text')
     const left = dump(core, going.conversationId)
@@ -199,5 +201,44 @@ describe('forgetLedgerMail', () => {
     expect(
       core.db.prepare('SELECT title FROM conversations WHERE id = ?').get(going.conversationId)
     ).toEqual({ title: TRIMMED_MAIL_TITLE })
+  })
+
+  it("removes a letter's Router cards with their events: all on disconnect, old ones after 30 days", () => {
+    const core = openCore()
+    const card = (key: string, text: string) =>
+      addInboxItem(core, {
+        kind: 'hq-intake',
+        title: 'Where to? Ann Lee',
+        refId: JSON.stringify({ channel: key.split(':')[1], text }),
+        dedupeKey: key
+      }).record.id
+    const mail = card('hq-intake:gmail:letter:m1', 'Secret letter text')
+    const clickup = card('hq-intake:clickup:task:DEV-1:c1', 'ClickUp words')
+    // «Later → Notes» on the letter's card copies the letter into a waiting.
+    addWaiting(core, {
+      direction: 'on-me',
+      title: 'Secret letter text',
+      source: 'intake',
+      sourceRef: 'slack:gmail:letter:m1'
+    })
+    const text = () =>
+      JSON.stringify([
+        core.db.prepare('SELECT * FROM inbox').all(),
+        core.db.prepare('SELECT * FROM waitings').all(),
+        core.db.prepare("SELECT * FROM events WHERE entity IN ('inbox', 'waiting')").all()
+      ])
+
+    // Younger than 30 days: kept by the sweep.
+    expect(forgetLedgerMail(core, NOW - HQ_MAIL_KEEP_MS).cards).toBe(0)
+    expect(text()).toContain('Secret letter text')
+
+    expect(forgetLedgerMail(core).cards).toBe(1)
+    expect(text()).not.toContain('Secret letter text')
+    expect(text()).toContain('ClickUp words')
+    expect(core.db.prepare('SELECT id FROM inbox').all()).toEqual([{ id: clickup }])
+    expect(mail).not.toBe(clickup)
+    // A card older than 30 days goes on the sweep.
+    card('hq-intake:gmail:letter:m2', 'Old letter')
+    expect(forgetLedgerMail(core, NOW + 1).cards).toBe(1)
   })
 })
