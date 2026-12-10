@@ -1,3 +1,4 @@
+import type { HqChatRole } from '../../shared/hq-chat-role'
 import type {
   HqProjectDiagramResult,
   HqProjectMapResult,
@@ -83,9 +84,9 @@ export type HqProjectsApi = {
   /** Custom build (chat-kept-while-shown): the chat tabs this window shows now (panes and the right
    *  sidebar's Chat panel), so cleanup keeps them open; absent where the host runs no cleanup. */
   shownChats?: (tabIds: string[]) => Promise<void>
-  /** Custom build (hq-lead-always-shown): the chats of these sessions launched as a lead or a sub-lead;
+  /** Custom build (hq-lead-always-shown): the recorded role of each of these sessions that has one;
    *  absent where the host keeps no chat roles. */
-  leadSessions?: (sessionIds: string[]) => Promise<string[]>
+  chatRoles?: (sessionIds: string[]) => Promise<Record<string, HqChatRole>>
   /** Custom build (hq-mobile): Do / Just reply a paired phone asked this window to run. */
   onRunRequest?: (
     listener: (request: { id: string; action: 'do' | 'answer' }) => void
