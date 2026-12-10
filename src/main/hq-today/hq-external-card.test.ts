@@ -130,6 +130,7 @@ describe('«Where to?» for an item no chat has', () => {
   })
   const route = (over: Parameters<typeof runtime>[0]) =>
     hqTaskChatRoute(
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a fake with only the fields hqTaskChatRoute reads
       runtime(over) as unknown as Parameters<typeof hqTaskChatRoute>[0],
       'https://app.clickup.com/t/31632516/DEV-123',
       ['DEV-123']

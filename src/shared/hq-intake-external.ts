@@ -8,7 +8,7 @@ export const HQ_EXTERNAL_CHANNELS = ['clickup', 'gmail', 'gitlab'] as const
 export type HqExternalChannel = (typeof HQ_EXTERNAL_CHANNELS)[number]
 
 export function hqIsExternalChannel(channel: string): channel is HqExternalChannel {
-  return (HQ_EXTERNAL_CHANNELS as readonly string[]).includes(channel)
+  return HQ_EXTERNAL_CHANNELS.some((known) => known === channel)
 }
 
 const SERVICE_NAME: Record<HqExternalChannel, string> = {

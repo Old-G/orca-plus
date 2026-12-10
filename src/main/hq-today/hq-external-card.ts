@@ -14,7 +14,7 @@ import {
   type HqIntake,
   type HqIntakeAiVia
 } from '../../shared/hq-slack-intake'
-import { hqExternalRefOfLink } from '../../shared/hq-intake-external'
+import { hqExternalRefOfLink, hqIsExternalChannel } from '../../shared/hq-intake-external'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqAiWorthPrompt, parseHqAiWorth } from './hq-ai-marks-worth'
 import { hqIntakeFallbackSummary } from './hq-slack-intake-suggest'
@@ -82,7 +82,7 @@ async function isWork(
   if (!intake.text.trim()) {
     return false
   }
-  const where = WHERE[intake.channel as keyof typeof WHERE] ?? 'messages'
+  const where = hqIsExternalChannel(intake.channel) ? WHERE[intake.channel] : 'messages'
   const output = await deps.ask(hqAiWorthPrompt(question, [intake.text], where)).catch(() => null)
   return output === null ? null : parseHqAiWorth(output, 1) === 0
 }
