@@ -31,6 +31,15 @@ export function noteHqClickUpWatchedTask(ref: string, at: number): void {
   watched.set(ref, Math.max(at, watched.get(ref) ?? 0))
 }
 
+/** Why an hour: ClickUp's mail can come after the reader's pass over that comment's time. */
+const WATCHED_BEFORE_MS = 60 * 60_000
+
+/** Where a mailed task's comments are read from: an hour before its newest mail. */
+export function hqClickUpWatchedSince(ref: string): number | null {
+  const at = watched.get(ref)
+  return at === undefined ? null : at - WATCHED_BEFORE_MS
+}
+
 export function hqClickUpWatchedTasks(now: number): string[] {
   for (const [ref, at] of watched) {
     if (at < now - WATCHED_KEEP_MS) {
@@ -45,6 +54,9 @@ export type HqClickUpLedgerDeps = {
   listMyTasks: () => Promise<ClickUpTaskSummary[]>
   /** Tasks known from ClickUp's mail: tagged, watching, his own. */
   watchedTasks: () => string[]
+  /** Owner 10.12: a mailed task's comments are read from shortly before its mail, not only from the
+   *  last pass — the mail can land after the pass that read past the comment. */
+  watchedSince?: (ref: string) => number | null
   getTask: (ref: string) => Promise<ClickUpTask | null>
   listComments: (taskId: string) => Promise<ClickUpComment[]>
   listReplies: (commentId: string) => Promise<ClickUpComment[]>
@@ -181,11 +193,12 @@ export async function runHqClickUpLedgerReader(
     read.add(ref)
     delete tries[ref]
     const { task, all } = talk
-    if (!task || (task.updatedAt ?? now) < since) {
+    const from = Math.min(since, deps.watchedSince?.(ref) ?? since)
+    if (!task || (task.updatedAt ?? now) < from) {
       continue
     }
     const fresh = clickUpCommentsOldestFirst(all).filter(
-      (comment) => (comment.createdAt ?? 0) >= since
+      (comment) => (comment.createdAt ?? 0) >= from
     )
     const forList = deps.projectForList(task.listId)
     for (const comment of fresh) {
