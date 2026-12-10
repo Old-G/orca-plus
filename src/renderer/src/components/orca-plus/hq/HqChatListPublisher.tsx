@@ -6,7 +6,6 @@ import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { useAppStore } from '@/store'
 import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { splitHqActiveProjects } from './hq-active-projects'
-import { hqChatSessionId } from './hq-chat-cleanup'
 import { groupHqChats, hqChatLeadRoleByName, type HqChatItem } from './hq-chat-list'
 import { buildHqChatWire } from './hq-chat-wire-build'
 import { useHqChatList, useHqProjectColor } from './use-hq-chat-list'
@@ -26,7 +25,7 @@ function Publisher(): null {
     () =>
       items
         .flatMap((item) => {
-          const sessionId = item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+          const sessionId = item.kind === 'chat' ? item.tab.entityId || null : null
           return sessionId ? [sessionId] : []
         })
         .sort()
@@ -53,7 +52,7 @@ function Publisher(): null {
   const wire = useMemo(() => {
     // Why the name only as a fallback: a chat launched as a worker stays one whatever its title says.
     const isLead = (item: HqChatItem): boolean => {
-      const sessionId = item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+      const sessionId = item.kind === 'chat' ? item.tab.entityId || null : null
       const recorded = sessionId ? roles[sessionId] : undefined
       return hqChatRoleLeads(recorded ?? hqChatLeadRoleByName(item))
     }
