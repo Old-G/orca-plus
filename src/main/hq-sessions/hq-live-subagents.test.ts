@@ -1,14 +1,13 @@
 // HX T1 (owner 10.12): which child work holds a chat open.
 import { describe, expect, it } from 'vitest'
-import type { AgentChildWorkView } from '../../shared/agent-status/child-work/agent-status-child-work-view'
-import { hqLiveSubagentCount, hqSubagentsHold } from './hq-live-subagents'
+import { hqLiveSubagentCount, hqSubagentsHold, type HqChildWork } from './hq-live-subagents'
 
 const child = (
   id: string,
-  kind: AgentChildWorkView['kind'],
-  state: AgentChildWorkView['state'],
-  membership: AgentChildWorkView['membership'] = 'live'
-): AgentChildWorkView => ({ id, kind, state, membership }) as unknown as AgentChildWorkView
+  kind: HqChildWork['kind'],
+  state: HqChildWork['state'],
+  membership: HqChildWork['membership'] = 'live'
+): HqChildWork => ({ id, kind, state, membership })
 
 describe('hqLiveSubagentCount', () => {
   it('counts running subagents and workflows, not commands, monitors, finished or settled ones', () => {
