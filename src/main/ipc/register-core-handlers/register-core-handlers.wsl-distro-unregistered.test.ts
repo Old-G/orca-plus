@@ -123,9 +123,6 @@ vi.mock('../../hq-project-pages/register-hq-project-pages', () => ({
   registerHqProjectPagesHandlers: vi.fn()
 }))
 vi.mock('../../hq-today/hq-morning-briefing', () => ({ startHqMorningBriefing: vi.fn() }))
-vi.mock('../../claude/transcripts/claude-aux-transcript-sweep', () => ({
-  startClaudeAuxTranscriptSweep: vi.fn()
-}))
 vi.mock('../../hq-pulse-mirror/register-hq-pulse-mirror', () => ({
   registerHqPulseMirror: vi.fn()
 }))
