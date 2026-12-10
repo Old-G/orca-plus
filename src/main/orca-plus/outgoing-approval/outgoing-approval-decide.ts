@@ -57,12 +57,7 @@ export type OutgoingDecideDeps = {
     release: { footer: string | null; threadTs: string | null }
   ) => Promise<string | null>
   /** Custom build (HX T2c): keeps the owner's «Always for this» rule from an Approve. */
-  saveRule?: (rule: {
-    service: string
-    operation: string
-    target: string
-    draftId: string
-  }) => void
+  saveRule?: (rule: { service: string; operation: string; target: string; draftId: string }) => void
 }
 
 /** Custom build (HX T2c): the held call as a standing rule sees it. */
@@ -82,7 +77,10 @@ export function standingRuleActionOf(draft: PulseDraft): StandingRuleAction | nu
 /** Whom «Always for this» covers, as the card names it; null when the owner could not tell. A ClickUp
  *  comment's rule is its task id (owner 11.12) — the card shows the id, and the task's name beside it
  *  when the chat's task is that one. */
-function standingRuleTargetName(draft: PulseDraft, context: OutgoingApprovalContext): string | null {
+function standingRuleTargetName(
+  draft: PulseDraft,
+  context: OutgoingApprovalContext
+): string | null {
   if (draft.kind === 'clickup-comment') {
     const id = draft.target?.trim()
     if (!id) {
@@ -265,7 +263,9 @@ export function decideOutgoingCall(
     {
       footer,
       threadTs,
-      ...(ownerPost ? { post: (decided: PulseDraft) => ownerPost(decided, { footer, threadTs }) } : {}),
+      ...(ownerPost
+        ? { post: (decided: PulseDraft) => ownerPost(decided, { footer, threadTs }) }
+        : {}),
       denyReason:
         move && movedText !== null
           ? outgoingMoveReason(move, movedText)
@@ -275,7 +275,14 @@ export function decideOutgoingCall(
     }
   )
   // Custom build (HX T2c): only a plain Approve keeps «Always» — an edit or a move is a one-off.
-  if (choice.always && draft && !by && !move && recorded === 'approved' && offersStandingRule(draft)) {
+  if (
+    choice.always &&
+    draft &&
+    !by &&
+    !move &&
+    recorded === 'approved' &&
+    offersStandingRule(draft)
+  ) {
     saveStandingRule(deps, draft)
   }
   const agentSessionId = draft?.call?.agentSessionId
