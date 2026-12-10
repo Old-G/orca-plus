@@ -9,6 +9,7 @@ export const HQ_SHOWN_CHATS_METHODS = [
     name: 'hqProjects.shownChats',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqShownChatsParams,
     handler: async (params, { connectionId, clientId }) => {
       hqShownChats.report(
