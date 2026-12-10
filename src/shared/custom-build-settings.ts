@@ -140,6 +140,9 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`
      *  («Графит» dark, «Бумага» light). Unset = classic. */
     hqPlusPalette?: 'classic' | 'graphite'
+    /** Custom build (graphite-light, owner 10.12): «Графит светлый» — Dark painted in mid greys (main.css
+     *  `.graphite-light`). Only takes effect while the theme is dark; unset or false = stock themes. */
+    orcaPlusGraphiteLight?: boolean
     /** Custom build (hq-decor): `calm` takes the glows, background spots, gradient edges, capitals and the
      *  duplicate Approve bar off HQ+; unset = `full`, the look HQ+ always had. */
     hqPlusDecor?: 'full' | 'calm'
