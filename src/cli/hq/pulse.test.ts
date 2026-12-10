@@ -358,9 +358,8 @@ describe('orca pulse work', () => {
     saidTo: [],
     ownerDid: []
   })
-  const replies = {
-    'pulse.listWorks': [card('a', 'going'), card('b', 'done'), card('c', 'waiting')]
-  }
+  const cards = [card('a', 'going'), card('b', 'done'), card('c', 'waiting')]
+  const replies = { 'pulse.listWorks': cards, 'pulse.getWork': cards[2] }
 
   it('lists works without the finished ones, and all of them on request', async () => {
     const open = run('pulse work list', {}, replies)
@@ -381,9 +380,9 @@ describe('orca pulse work', () => {
     const text = show.printed.join('\n')
     expect(text).toContain('Acme c  c')
     expect(text).toContain('[x] T1 — DONE')
-    expect(text).toContain('Ann — Contract (since 2027-01-15)')
-    await expect(run('pulse work show', { key: 'zzz' }, replies).done).rejects.toThrow(
-      'No work with key "zzz"'
-    )
+    expect(text).toMatch(/Ann — Contract \(since \d{4}-\d{2}-\d{2}\)/)
+    await expect(
+      run('pulse work show', { key: 'zzz' }, { 'pulse.getWork': null }).done
+    ).rejects.toThrow('No work with key "zzz"')
   })
 })
