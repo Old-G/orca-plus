@@ -38,7 +38,8 @@ async function keywordColor(scheme: SyntaxColorScheme): Promise<string | undefin
   }
   const token = highlighter('const a = 1', scheme)
     .lines.flat()
-    .find((candidate) => candidate.content === 'const')
+    // @pierre/highlights keeps the trailing space in the keyword's token: `const `.
+    .find((candidate) => candidate.content.trim() === 'const')
   return token?.color?.toLowerCase()
 }
 
