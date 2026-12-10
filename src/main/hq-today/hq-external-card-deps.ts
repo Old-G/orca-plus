@@ -10,7 +10,14 @@ import type { HqRoute } from '../../shared/hq-router'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ASK_FRESH_MS } from './hq-gitlab-mr-notes'
 import { hqExternalAskCard } from './hq-external-card'
-import { hqExternalSentCard, hqMechanicalRoute, type HqExternalCardDeps } from './hq-external-card'
+import {
+  hqExternalSentCard,
+  hqMechanicalRoute,
+  type HqExternalCardDeps,
+  type HqExternalCardOutcome
+} from './hq-external-card'
+import { logHqRouterReader, type HqRouterReaderSource } from './hq-router-reader-log'
+import { HQ_CLICKUP_LEDGER_READER } from './hq-clickup-ledger-reader'
 import { generateHqText } from './hq-task-questions'
 import { hqGmailThreadLink } from './hq-mail-ledger-reader'
 import { hqMailCardsUntilDisconnect } from './hq-mail-forget'
@@ -170,18 +177,37 @@ export function hqAskCardOfSignal(
   link: string | null,
   taskIds: readonly string[]
 ): HqLedgerResult {
+  const source: HqRouterReaderSource =
+    signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
+  const subject = link ?? `${signal.key} ${signal.ts}`
+  const skip = (why: string): HqLedgerResult => {
+    logHqRouterReader(source, subject, `skip: ${why}`)
+    return NOT_INGESTED
+  }
   const live = hqExternalCards()
   const cards =
     live && link && hqSourceService(link) === 'gmail' ? hqMailCardsUntilDisconnect(live) : live
   const now = Date.now()
-  if (!cards || !link || !signal.forOwner || signal.fromOwner || now - signal.at > ASK_FRESH_MS) {
-    return NOT_INGESTED
+  if (signal.fromOwner) {
+    return skip('the owner’s own')
+  }
+  if (!signal.forOwner) {
+    return skip('not for the owner')
+  }
+  if (now - signal.at > ASK_FRESH_MS) {
+    return skip('older than 12 h')
+  }
+  if (!link) {
+    return skip('no link')
+  }
+  if (!cards) {
+    return skip('router off or mailbox disconnected')
   }
   // Why: an answer a waiting took goes to its chat by itself and gets «✓ went to» there.
   if (
     runtime.pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS).some((claim) => claim.link === link)
   ) {
-    return NOT_INGESTED
+    return skip('a waiting took it')
   }
   void hqExternalAskCard(
     cards,
@@ -194,8 +220,23 @@ export function hqAskCardOfSignal(
     },
     hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
     judged
-  ).catch((error: unknown) => console.warn('[hq-external-card] card not raised:', error))
+  )
+    .then((outcome) => logHqRouterReader(source, subject, HQ_ASK_OUTCOME[outcome]))
+    .catch((error: unknown) => {
+      logHqRouterReader(source, subject, `error: card not raised: ${String(error).slice(0, 120)}`)
+      console.warn('[hq-external-card] card not raised:', error)
+    })
   return NOT_INGESTED
+}
+
+/** A «Where to?» outcome as a router-log decision. */
+export const HQ_ASK_OUTCOME: Record<HqExternalCardOutcome, string> = {
+  added: 'card: Where to?',
+  updated: 'card: updated',
+  kept: 'skip: a card exists or the model said no before',
+  'not-work': 'skip: the model said not work',
+  'check-failed': 'skip: the model check failed (asked again next pass)',
+  'no-ref': 'skip: no source link'
 }
 
 /** The mechanical feed's letter reader: a letter from a person → «Where to?», one card per letter (its id,
