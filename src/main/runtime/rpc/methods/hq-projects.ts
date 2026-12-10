@@ -75,6 +75,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.list',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => service().list()
   }),
@@ -82,6 +83,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.wikiTree',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => service().wikiTree()
   }),
@@ -89,6 +91,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.wikiPage',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqWikiPageParams,
     handler: async (params) => service().wikiPage(params.path)
   }),
@@ -97,6 +100,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.reports',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => service().reports()
   }),
@@ -105,6 +109,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.chatList',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => readHqChatList()
   }),
@@ -113,6 +118,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.pinnedCounts',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqPinnedCountsParams,
     handler: async (params, { runtime }) =>
       readHqPinnedCounts(runtime, service(), Date.now(), params?.space)
@@ -122,6 +128,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.spaces',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => {
       const hqPath = service().settings().hqPath
@@ -133,6 +140,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.people',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async (_params, { runtime }) => ({
       ok: true,
@@ -143,6 +151,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.person',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqPersonParams,
     handler: async (params, { runtime }) => {
       const sources = await peopleSources(runtime)
@@ -158,6 +167,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.markPinnedSeen',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqPinnedSeenParams,
     handler: async (params) => markHqPinnedSeen(service(), params.id, Date.now())
   }),
@@ -167,6 +177,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.roomCreate',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: HqRoomCreateParams,
     handler: async (params, { runtime }) => {
       const hqPath = service().settings().hqPath
@@ -182,6 +193,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.roomUpdate',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: HqRoomUpdateParams,
     handler: async (params, { runtime }) => {
       const hqPath = service().settings().hqPath
@@ -196,6 +208,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.roomRemove',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: HqRoomRemoveParams,
     handler: async (params, { runtime }) => {
       const hqPath = service().settings().hqPath
@@ -209,6 +222,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.spaceKeys',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => listHqSpaceKeys()
   }),
@@ -216,6 +230,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.setSpaceKey',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: HqSpaceKeyParams,
     handler: async (params) => setHqSpaceKey(params.space, params.kind, params.value)
   }),
@@ -223,6 +238,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.reportDecisionsOnDesktop',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqReportDecisionsParams,
     handler: async (params) => runHqReportDecisionsOnDesktop(params.path, params.text)
   }),
@@ -230,6 +246,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.projectDiagram',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqProjectDiagramParams,
     handler: async (params) => service().projectDiagram(params.repoId)
   }),
@@ -237,6 +254,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.reviews',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqReviewsParams,
     handler: async (params) => service().reviews(params?.refresh === true)
   }),
@@ -244,6 +262,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.gitState',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqGitStateParams,
     handler: async (params) => service().gitState(params.paths)
   }),
@@ -251,6 +270,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.map',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => service().map()
   }),
@@ -258,6 +278,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.draftTaskQuestions',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqDraftTaskQuestionsParams,
     handler: async (params) => service().draftTaskQuestions(params)
   }),
@@ -266,6 +287,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.voiceRewrite',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqVoiceRewriteParams,
     handler: async (params) => service().voiceRewrite(params)
   }),
@@ -273,6 +295,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.saveIdea',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqVoiceIdeaParams,
     handler: async (params) => service().saveIdea(params.text)
   }),
@@ -280,6 +303,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.createVoiceTask',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqVoiceIdeaParams,
     handler: async (params) => service().createVoiceTask(params.text)
   }),
@@ -287,6 +311,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.slackDrafts',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => service().slackDrafts()
   }),
@@ -294,6 +319,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.rejectSlackDraft',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftRefParams,
     handler: async (params) => service().rejectSlackDraft(params.id)
   }),
@@ -301,6 +327,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.createSlackDraftTask',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftCreateParams,
     handler: async (params) => service().createSlackDraftTask(params)
   }),
@@ -308,6 +335,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.answerSlackDraft',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftRefParams,
     handler: async (params) => service().answerSlackDraft(params.id)
   }),
@@ -315,6 +343,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.editSlackDraft',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftEditParams,
     handler: async (params) => service().editSlackDraft(params)
   }),
@@ -322,6 +351,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.takeSlackDraft',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftRefParams,
     handler: async (params) => service().takeSlackDraft(params.id)
   }),
@@ -329,6 +359,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.restoreSlackDraft',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftRefParams,
     handler: async (params) => service().restoreSlackDraft(params.id)
   }),
@@ -336,6 +367,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.runRequestOnDesktop',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqRequestOnDesktopParams,
     handler: async (params) => runHqRequestOnDesktop(params.id, params.action)
   }),
@@ -343,6 +375,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.runBellActionOnDesktop',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqBellActionOnDesktopParams,
     handler: async (params, { runtime }) => {
       const item = runtime.pulseListInbox(true).find((entry) => entry.id === params.itemId)
@@ -360,6 +393,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.draftClickUpReply',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqSlackDraftRefParams,
     handler: async (params) => service().draftClickUpReply(params.id)
   }),
@@ -367,6 +401,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.sendClickUpReply',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: HqClickUpReplyParams,
     handler: async (params) => service().sendClickUpReply(params)
   }),
@@ -374,6 +409,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.settings',
 
     permission: 'workspace',
+    share: 'not-shared',
     params: null,
     handler: async () => service().settings()
   }),
@@ -381,6 +417,7 @@ export const HQ_PROJECTS_METHODS = [
     name: 'hqProjects.updateSettings',
 
     permission: 'settings-write',
+    share: 'not-shared',
     params: HqUpdateSettingsParams,
     handler: async (params) => service().updateSettings(params)
   })
