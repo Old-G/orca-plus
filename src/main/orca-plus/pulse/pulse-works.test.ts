@@ -201,7 +201,7 @@ describe('syncWorks · Gmail purge', () => {
     const c = core()
     session(c, LEAD, 'chat/lead-acme')
     session(c, WORKER, 'chat/w-t1')
-    outMessage(c, 'conv-mail', WORKER, 'Secret letter body')
+    outMessage(c, 'conv-mail', WORKER, 'Quoted letter wording here')
     c.db
       .prepare(
         "UPDATE conversations SET key = 'gmail:t1', title = 'Secret subject' WHERE id = 'conv-mail'"
@@ -211,7 +211,7 @@ describe('syncWorks · Gmail purge', () => {
     c.db.prepare("UPDATE waitings SET conversation_id = 'conv-mail' WHERE id = 'w-mail'").run()
 
     forgetLedgerMail(c)
-    syncWorks(c, [file(plan({ go: 'Secret letter body' }))])
+    syncWorks(c, [file(plan({ go: 'Quoted letter wording here' }))])
 
     const stored = String(c.db.prepare('SELECT card FROM works').get()?.card)
     expect(stored).not.toMatch(/Secret/)
