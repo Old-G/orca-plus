@@ -9,12 +9,24 @@ import { runGenerationRequest } from '../agent-generation-request'
 import type {
   CommitMessageGenerationTarget,
   GenerateConversationNameResult,
+  InternalTextGenerationResult,
   SpawnSourceControlAgent
 } from '../source-control-text-generation-types'
 
 // Custom build (aux-transcripts): naming a chat is one throwaway `claude -p`; its transcript (one
 // per chat ever named) is read by nobody, so Claude is told not to write it.
 const NO_SESSION_PERSISTENCE = '--no-session-persistence'
+const NO_SESSION_PERSISTENCE_REFUSAL = `unknown option '${NO_SESSION_PERSISTENCE}'`
+
+/** A Claude CLI too old for the flag refuses the whole run; naming then goes on without it. */
+export function refusedNoSessionPersistence(result: InternalTextGenerationResult): boolean {
+  return (
+    !result.success &&
+    [result.error, result.failureOutput?.stderr, result.failureOutput?.stdout].some((text) =>
+      text?.includes(NO_SESSION_PERSISTENCE_REFUSAL)
+    )
+  )
+}
 
 export function conversationNameAgentArgs(
   params: Pick<ResolvedSourceControlAiGenerationParams, 'agentId' | 'agentArgs'>
@@ -38,12 +50,18 @@ export async function generateConversationName(input: {
   const { context, params } = input
   const prompt = renderConversationNamePrompt(context, params)
 
-  const result = await runGenerationRequest({
-    ...input,
-    params: { ...params, agentArgs: conversationNameAgentArgs(params) },
-    prompt,
-    operation: 'conversation-name'
-  })
+  const agentArgs = conversationNameAgentArgs(params)
+  const request = (args: string | undefined) =>
+    runGenerationRequest({
+      ...input,
+      params: { ...params, agentArgs: args },
+      prompt,
+      operation: 'conversation-name'
+    })
+  let result = await request(agentArgs)
+  if (agentArgs !== params.agentArgs && refusedNoSessionPersistence(result)) {
+    result = await request(params.agentArgs)
+  }
   if (!result.success) {
     return result
   }
