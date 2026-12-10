@@ -19,6 +19,7 @@ import {
 import type { HqChatLinkVia } from '../../shared/hq-chat-links'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import { HQ_ROUTING_KIND, type HqSettleResult } from '../../shared/hq-routing'
+import { findPersonByName } from '../../shared/hq-pulse-snapshot'
 import type { PulsePerson, PulsePersonInput } from '../../shared/pulse-types'
 import { hqJournalLink, journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsPulseBase } from './hq-journal-collect'
@@ -119,9 +120,7 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
   const personNeeds = (value: string): string => {
     const wanted = value.replace(/^person:/, '').trim()
     const people = deps.pulse.listPeople()
-    const found =
-      people.find((person) => person.id === wanted) ??
-      people.find((person) => person.name.toLowerCase() === wanted.toLowerCase())
+    const found = people.find((person) => person.id === wanted) ?? findPersonByName(people, wanted)
     return `person:${(found ?? deps.pulse.upsertPerson({ name: wanted })).id}`
   }
 
