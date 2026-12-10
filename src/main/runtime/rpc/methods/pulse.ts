@@ -1,6 +1,7 @@
 import { defineMethod } from '../core'
 import { getHqProjectPagesService } from '../../../hq-project-pages/hq-project-pages-service'
 import { listHqProjectPages } from '../../../hq-project-pages/hq-project-pages'
+import { ensureHqPersonAliases } from '../../../hq-today/hq-people-aliases'
 import { hqWaitingProject } from '../../../hq-today/hq-waiting-project'
 import {
   isOwnPulseWakeChat,
@@ -39,7 +40,10 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: null,
-    handler: async (_params, { runtime }) => runtime.pulseSnapshot()
+    handler: async (_params, { runtime }) => {
+      await ensureHqPersonAliases()
+      return runtime.pulseSnapshot()
+    }
   }),
   defineMethod({
     name: 'pulse.events',
@@ -63,7 +67,10 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseUpsertPersonParams,
-    handler: async (params, { runtime }) => runtime.pulseUpsertPerson(params)
+    handler: async (params, { runtime }) => {
+      await ensureHqPersonAliases()
+      return runtime.pulseUpsertPerson(params)
+    }
   }),
   defineMethod({
     name: 'pulse.listPeople',
@@ -71,7 +78,10 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListPeopleParams,
-    handler: async (params, { runtime }) => runtime.pulseListPeople(params?.query)
+    handler: async (params, { runtime }) => {
+      await ensureHqPersonAliases()
+      return runtime.pulseListPeople(params?.query)
+    }
   }),
   defineMethod({
     name: 'pulse.addWaiting',
