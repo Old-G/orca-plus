@@ -169,7 +169,7 @@ describe('splitHqActiveProjects', () => {
       expect(active.map((project) => project.items.map((item) => item.key))).toEqual([['lead']])
     })
 
-    it('lets a lead that is its project\'s latest chat stand for it, the old worker staying quiet', () => {
+    it("lets a lead that is its project's latest chat stand for it, the old worker staying quiet", () => {
       const lead = named(chat('lead', 'a', NOW - 1 * DAY), 'LEAD · plan')
       const items = [lead, chat('w', 'a', NOW - 9 * DAY)]
       const { active, quiet } = splitHqActiveProjects(items, [], NOW)
@@ -181,7 +181,9 @@ describe('splitHqActiveProjects', () => {
       const lead = named(chat('lead', 'a', NOW - 10 * DAY), 'LEAD · plan')
       const items = [lead, chat('w', 'a', NOW - 1 * DAY)]
       const { active, quiet } = splitHqActiveProjects(items, [], NOW)
-      expect(active.map((project) => project.items.map((item) => item.key))).toEqual([['w', 'lead']])
+      expect(active.map((project) => project.items.map((item) => item.key))).toEqual([
+        ['w', 'lead']
+      ])
       expect(quiet).toEqual([])
     })
 
