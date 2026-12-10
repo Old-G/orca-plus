@@ -19,9 +19,12 @@ export type HqDispatchDone = {
 
 /** A new chat on this thread is already opening; the caller queues the work for it instead. */
 export class HqChatOpeningError extends Error {
-  constructor(address: string) {
-    super(`A new chat on ${address} is already opening.`)
+  /** HX T1: why the new chat waits — the work is queued with it. */
+  readonly why: string
+  constructor(address: string, why = 'its new chat is still opening') {
+    super(`A new chat on ${address} waits: ${why}.`)
     this.name = 'HqChatOpeningError'
+    this.why = why
   }
 }
 
@@ -123,7 +126,8 @@ async function openHqChat(
   // HX T1 (Codex r1): no new chat on the thread while the old one's subagents run — their results land there.
   const held = decision.seedFrom ? (deps.subagentsHold ?? hqSubagentsHold)(decision.seedFrom) : null
   if (held) {
-    throw new Error(`${decision.address}: ${held}; a new chat waits until they finish.`)
+    // Codex r2: queued like a chat still opening, so the sweep retries once they finish.
+    throw new HqChatOpeningError(decision.address, `the old chat's ${held}`)
   }
   const target = await deps.workspaceFor(project, seed?.worktreeId ?? null)
   if (!target) {
