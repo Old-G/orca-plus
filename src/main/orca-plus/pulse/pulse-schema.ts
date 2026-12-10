@@ -246,6 +246,16 @@ CREATE TABLE ledger_rules (
   project TEXT NOT NULL,
   at INTEGER NOT NULL
 );
+-- Custom build (HX T2c): «Always for this» on an Approve card; undo = DROP TABLE outgoing_rules.
+CREATE TABLE IF NOT EXISTS outgoing_rules (
+  id TEXT PRIMARY KEY,
+  service TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  target TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  created_from_draft TEXT
+);
 `
 
 // Custom build (hq-request-ledger): which chat sent an outgoing message, and the approval it went out
