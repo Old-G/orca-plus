@@ -59,6 +59,12 @@ const shape = (rows: ReturnType<typeof hqPlusChatTree>): string[] =>
   rows.map((row) => `${'  '.repeat(row.depth)}${row.item.key}`)
 
 describe('HQ+ «By work» tree', () => {
+  it('heads a tree with a lead that started no chat yet (hq-lead-always-shown)', () => {
+    const items = [chat('lead', 'quiet', 10, 'hq'), chat('other', 'quiet', 20, 'hq')]
+    expect(shape(hqPlusChatTree(items, null))).toEqual([])
+    expect(shape(hqPlusChatTree(items, null, (item) => item.key === 'lead'))).toEqual(['lead'])
+  })
+
   it('puts chats a chat started under it, across projects, and the rest beside', () => {
     const rows = hqPlusChatTree(
       [

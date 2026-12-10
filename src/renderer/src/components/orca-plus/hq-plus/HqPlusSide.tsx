@@ -3,7 +3,11 @@
 // list the classic HQ shows, so a chat started a second ago is there), and three plain numbers.
 import { Fragment, useRef } from 'react'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
-import { hqChatRoleLabel, type HqChatRole } from '../../../../../shared/hq-chat-role'
+import {
+  hqChatRoleLabel,
+  hqChatRoleLeads,
+  type HqChatRole
+} from '../../../../../shared/hq-chat-role'
 import { hqPlusChatTree } from './hq-plus-chat-tree'
 import { HqPlusChatsBySwitch, useHqPlusChatsBy } from './HqPlusChatsBy'
 import type { HqPlusScreenStats } from '../../../../../shared/hq-plus-screen'
@@ -128,7 +132,8 @@ export function HqPlusSide({
   const treeRows = byWork
     ? hqPlusChatTree(
         [...chats.marked, ...chats.projects.flatMap((project) => project.items)],
-        chatLinks
+        chatLinks,
+        (item) => hqChatRoleLeads(roleOf(item))
       )
     : []
   // Custom build (hq-plus-chat-tree, owner 05.11): below the trees, every other chat by project.
