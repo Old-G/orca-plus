@@ -105,9 +105,10 @@ export function routerExplain(core: PulseCore, key: string): HqRouteExplainResul
       .prepare("SELECT at FROM router_bindings WHERE channel = ? AND ts = ? AND source = 'choice'")
       .get(channel, `choice:${root}`) as Row | undefined
     const late = choiceAt && Number(choiceAt.at) > at
-    const binding = late
-      ? approvedBefore(core, channel, root, at)
-      : routerBindingFor(core, { channel, threadTs: root, linked: null, at })
+    const binding =
+      late && root !== null
+        ? approvedBefore(core, channel, root, at)
+        : routerBindingFor(core, { channel, threadTs: root, linked: null, at })
     step(
       'thread',
       binding ? (binding.source === 'approve' ? workChat(core, binding.task) : binding.chat) : null,
