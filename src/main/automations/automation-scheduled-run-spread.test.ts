@@ -246,6 +246,7 @@ describe('runOnceDue expiry without a deadline', () => {
         foldEvent: async () => null
       },
       wakeGateDelayMs: 0,
+      isActive: () => true,
       inLane: (_id, operation) => operation(),
       resolveTarget: () =>
         refusal
