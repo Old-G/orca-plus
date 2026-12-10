@@ -19,6 +19,7 @@ vi.mock('../text-generation/agent-generation-request', () => ({
 }))
 
 const { generateHqText } = await import('./hq-task-questions')
+const { HQ_LEDGER_PROMISES_TEXT } = await import('./hq-ledger-promises')
 
 const deps = {
   settings: getDefaultSettings('/Users/me'),
@@ -99,5 +100,22 @@ describe('an HQ run leaves no transcript', () => {
     )
     expect(letter).toEqual({ ok: false, error: 'refused' })
     expect(runs.args).toHaveLength(1)
+  })
+
+  it('never runs the promises finder without the flag: its lines carry Gmail letters', async () => {
+    const refused = {
+      success: false,
+      error: 'refused',
+      failureOutput: {
+        exitCode: 1,
+        stderr: "error: unknown option '--no-session-persistence'",
+        stdout: ''
+      }
+    }
+    runs.answers = [refused, refused, refused]
+    const result = await generateHqText('q', { ...HQ_LEDGER_PROMISES_TEXT, model: 'sonnet' }, deps)
+    expect(result).toEqual({ ok: false, error: 'refused' })
+    expect(runs.args.length).toBeGreaterThan(0)
+    expect(runs.args.every((args) => args?.includes('--no-session-persistence'))).toBe(true)
   })
 })
