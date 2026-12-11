@@ -87,8 +87,11 @@ export async function forgetHqRouterLogMail(
   let text: string
   try {
     text = await readFile(path, 'utf-8')
-  } catch {
-    return
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return
+    }
+    throw error
   }
   const kept = hqRouterLogWithoutMail(text, all)
   if (kept !== text) {
