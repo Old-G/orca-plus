@@ -27,7 +27,7 @@ describe('hqFixerStartOf', () => {
     expect(hqFixerStartOf([startFailed(5), prompt(4, 'the task')])).toEqual({
       state: 'failed',
       prompt: 'the task',
-      lastAgentAt: null
+      answered: []
     })
   })
 
@@ -94,7 +94,7 @@ describe('hqFixerStartOf', () => {
     expect(out).toMatchObject([{ findings: ['a', 'b'], state: 'unconfirmed' }])
   })
 
-  it('a follow-up is unconfirmed until the agent wrote after it, even in a chat that started', async () => {
+  it('a follow-up is unconfirmed until the agent wrote after the message that carries it', async () => {
     const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
       ({
         status: 'open',
@@ -106,16 +106,19 @@ describe('hqFixerStartOf', () => {
         ...over
       }) as HqJournalEntry
     const rows = [
-      entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 }),
-      entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:50`, body: 'b', at: 50 })
+      entry({ dedupeKey: 'routing:codex-fix:s1', body: 'e-a', at: 1 }),
+      entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:50`, body: 'e-b', at: 50 })
     ]
-    const run = (lastAgentAt: number) =>
+    const reply = (sequence: number) =>
+      item(sequence, { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text: 'ok' }] })
+    const tool = (sequence: number) => item(sequence, { kind: 'tool-call', name: 'Bash' })
+    const run = (items: AgentJournalRenderItem[]) =>
       hqRetryStartFailed(
         {
           list: () => rows,
           record: () => {},
           findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
-          fixerStart: async () => ({ state: 'started', prompt: 'x', lastAgentAt }),
+          fixerStart: async () => hqFixerStartOf(items),
           redeliver: async () => true,
           log: () => {}
         },
@@ -124,7 +127,15 @@ describe('hqFixerStartOf', () => {
         true,
         true
       )
-    expect(await run(10)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
-    expect(await run(60)).toEqual([])
+    const task = prompt(2, '- e-a · first')
+    // Why (Codex 12.12): a busy chat queues the follow-up; the earlier turn keeps writing after it was handed.
+    expect(await run([task, reply(3), tool(60), reply(70)])).toMatchObject([
+      { findings: ['e-b'], state: 'unconfirmed' }
+    ])
+    // Taken from the queue but not answered yet.
+    expect(await run([task, reply(3), tool(60), prompt(80, '- e-b · more')])).toMatchObject([
+      { findings: ['e-b'], state: 'unconfirmed' }
+    ])
+    expect(await run([task, reply(3), tool(60), prompt(80, '- e-b · more'), tool(81)])).toEqual([])
   })
 })
