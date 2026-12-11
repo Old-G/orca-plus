@@ -16,6 +16,7 @@ export const HQ_FIX_START_GAP_MS = 5 * 60_000
 const LOOK_BACK_MS = 2 * 24 * 60 * 60_000
 const LAUNCH_KEY = 'routing:codex-fix:'
 const RETRY_KEY = 'routing:codex-fix-retry:'
+const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
 
 export type HqFixerStart = {
@@ -70,6 +71,11 @@ export type HqFixStartRetryDeps = {
   findingsById: (ids: readonly string[]) => HqJournalEntry[]
   fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
   redeliver: (sessionId: string, prompt: string) => Promise<boolean>
+  /** The task for the chat now: today's level, the open findings. Null (with why) when it cannot be built. */
+  buildPrompt?: (
+    launch: HqJournalEntry,
+    findings: HqJournalEntry[]
+  ) => Promise<{ prompt: string } | { skip: string }>
   log: (message: string) => void
   /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
   allowed?: (project: string) => boolean
@@ -109,7 +115,9 @@ export async function hqRetryStartFailed(
   deps: HqFixStartRetryDeps,
   now: number,
   limit: number,
-  dryRun: boolean
+  dryRun: boolean,
+  /** The report's Fix now also lists chats whose start is not confirmed yet. */
+  includePending = false
 ): Promise<HqRouteStartFailed[]> {
   const rows = deps.list({
     kind: HQ_ROUTING_KIND.action,
@@ -141,10 +149,23 @@ export async function hqRetryStartFailed(
       continue
     }
     // Why: findings the chat (or the owner) already closed need no second start.
-    if (!deps.findingsById(ids).some((finding) => finding.status === 'open')) {
+    const openFindings = deps.findingsById(ids).filter((finding) => finding.status === 'open')
+    if (openFindings.length === 0) {
       continue
     }
     const start = await deps.fixerStart(sessionId).catch(() => null)
+    if (includePending && start?.state === 'pending') {
+      out.push({
+        project: launch.project ?? '',
+        address: launch.address,
+        sessionId,
+        findings: ids,
+        attempts: retries.get(sessionId)?.length ?? 0,
+        state: 'unconfirmed',
+        nextAt: null
+      })
+      continue
+    }
     if (start?.state !== 'failed') {
       continue
     }
@@ -156,7 +177,7 @@ export async function hqRetryStartFailed(
       findings: ids,
       attempts: tried.length
     }
-    if (tried.length >= HQ_FIX_START_RETRIES || !start.prompt) {
+    if (tried.length >= HQ_FIX_START_RETRIES) {
       if (!dryRun && !gaveUp.has(sessionId)) {
         deps.record([
           row(
@@ -181,6 +202,30 @@ export async function hqRetryStartFailed(
       out.push({ ...base, state: 'due', nextAt })
       continue
     }
+    // Why (Codex 12.12): the old prompt carries the old level; the task is built again for today's one.
+    const built = deps.buildPrompt
+      ? await deps.buildPrompt(launch, openFindings).catch((): { skip: string } => ({
+          skip: 'the prompt could not be built'
+        }))
+      : start.prompt
+        ? { prompt: start.prompt }
+        : { skip: 'the chat has no first prompt' }
+    if ('skip' in built) {
+      if (!dryRun) {
+        deps.record([
+          row(
+            launch,
+            `Codex: retry for ${launch.address} skipped — ${built.skip}`,
+            'nobody',
+            `${SKIP_KEY}${sessionId}:${Math.floor(now / HQ_FIX_START_GAP_MS)}`,
+            now
+          )
+        ])
+        deps.log(`routing: ${launch.address} retry skipped: ${built.skip}`)
+      }
+      out.push({ ...base, state: 'waiting', nextAt: now + HQ_FIX_START_GAP_MS })
+      continue
+    }
     const attempt = tried.length + 1
     // Why: the attempt counts even when the send is refused, so a chat that cannot take input still ends in a card.
     deps.record([
@@ -192,7 +237,7 @@ export async function hqRetryStartFailed(
         now
       )
     ])
-    const sent = await deps.redeliver(sessionId, start.prompt).catch(() => false)
+    const sent = await deps.redeliver(sessionId, built.prompt).catch(() => false)
     deps.log(
       `routing: ${launch.address} did not start; retry ${attempt} ${sent ? 'sent' : 'refused'}`
     )
