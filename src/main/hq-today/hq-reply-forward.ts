@@ -1,7 +1,7 @@
 // Custom build (hq-feed-mechanical, owner 02.12): in the mechanical feed a person's answer to a waiting
 // goes straight to the chat that asked — no REPLY card, no model reading it first. A closed chat is
 // reopened first (HX T1, owner 10.12); only when it cannot be, its lead, then the project's live chat,
-// and last a new chat from its handoff (T14, Codex 11.12). Each pass leaves a router.outcome line
+// and last a new chat from its handoff (T14, Codex 11.12) — one order for every entry, deliverToClosedAsker. Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
 import {
   HQ_JOURNAL_ALL_ROOMS,
@@ -169,36 +169,56 @@ export async function forwardHqWaitingReply(
   }
   const live = passed.liveSessionId ?? deps.liveChat(waiting.agentSessionId)
   const prompt = passed.prompt ?? hqForwardedReplyPrompt(waiting)
-  // HX T1 (owner 10.12): the chat that asked is reopened first — it holds the work's memory; its Lead,
-  // then the project's one live chat, only when it cannot be. T14 (Codex 11.12): a new chat from its
-  // handoff comes last — before, it was launched inside the wake and the open Lead was never tried.
+  const took = await deliverToClosedAsker(deps, waiting, live, prompt)
+  if (!took) {
+    return 'kept'
+  }
+  // Why the chat that took it: the 🤖 / ✅ record and «ушло» name the chat that actually got the answer.
+  deps.markDelivered(waiting.id, replyTs, false, took.to)
+  went(took.to)
+  return took.how
+}
+
+/** Where an answer to a closed asker went: the asker reopened, its Lead, the project's chat, a new chat. */
+export type HqClosedAskerDelivery = {
+  how: 'woken' | 'to-lead' | 'to-project' | 'replaced'
+  to: string
+}
+
+/** What the one delivery order needs. */
+export type HqClosedAskerDeps = Pick<
+  HqReplyForwardDeps,
+  'leadOf' | 'projectChat' | 'deliver' | 'reopen' | 'replace' | 'chatName'
+>
+
+/**
+ * T14c (Codex 11.12, third repeat of fallback-order-inversion): the one order an answer takes when the
+ * chat that asked is closed — every entry (mechanical feed, full-feed router `--wake`) goes through it,
+ * none starts a chat any other way. HX T1 (owner 10.12): the asker reopened first — it holds the work's
+ * memory; then its open Lead, then the project's one live chat; a new chat from its handoff only last.
+ * `live` is the live end of the asker's handoff chain. Marks nothing: the caller records where it went.
+ */
+export async function deliverToClosedAsker(
+  deps: HqClosedAskerDeps,
+  waiting: PulseWaiting,
+  live: string,
+  prompt: string
+): Promise<HqClosedAskerDelivery | null> {
   const asker = { ...waiting, agentSessionId: live }
   if (await deps.reopen(asker, prompt)) {
-    deps.markDelivered(waiting.id, replyTs, false, live)
-    went(live)
-    return 'woken'
+    return { how: 'woken', to: live }
   }
   const lead = deps.leadOf(live)
   if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
-    deps.markDelivered(waiting.id, replyTs, false, lead)
-    went(lead)
-    return 'to-lead'
+    return { how: 'to-lead', to: lead }
   }
-  const near = deps.projectChat?.(waiting, [waiting.agentSessionId, live, lead ?? ''])
+  const near = deps.projectChat?.(waiting, [waiting.agentSessionId ?? '', live, lead ?? ''])
   const elsewhere = hqWaitingReplyPrompt(waiting, { forwarded: true, askedElsewhere: true })
   if (near && (await deps.deliver(near, projectPrompt(deps.chatName(live), elsewhere)))) {
-    deps.markDelivered(waiting.id, replyTs, false, near)
-    went(near)
-    return 'to-project'
+    return { how: 'to-project', to: near }
   }
-  // Why the new chat's id: the 🤖 / ✅ record and «ушло» name the chat that actually got the answer.
   const replacement = await deps.replace?.(asker, prompt)
-  if (replacement) {
-    deps.markDelivered(waiting.id, replyTs, false, replacement)
-    went(replacement)
-    return 'replaced'
-  }
-  return 'kept'
+  return replacement ? { how: 'replaced', to: replacement } : null
 }
 
 /**
