@@ -275,6 +275,15 @@ export function hqCodexFixPrompt(input: {
   ].join('\n')
 }
 
+/** The first line of a follow-up: the router knows its own message by it. */
+export const HQ_FIX_FOLLOW_UP_HEAD =
+  'Orca+ · ещё находки Codex по этому проекту — тот же порядок: решить, починить с тестом, закрыть `orca hq settle`.'
+
+/** Whether a user message is the router's follow-up carrying this finding. */
+export function hqIsFollowUpOf(text: string, findingId: string): boolean {
+  return text.startsWith(HQ_FIX_FOLLOW_UP_HEAD) && text.includes(`\n- ${findingId} · `)
+}
+
 export function hqCodexFixFollowUp(input: {
   findings: readonly HqJournalEntry[]
   commits: readonly string[]
@@ -283,7 +292,7 @@ export function hqCodexFixFollowUp(input: {
   level: number
 }): string {
   return [
-    'Orca+ · ещё находки Codex по этому проекту — тот же порядок: решить, починить с тестом, закрыть `orca hq settle`.',
+    HQ_FIX_FOLLOW_UP_HEAD,
     // Why (Codex 25.11): the owner may have changed the level since the first message; this one wins.
     `Уровень проекта сейчас ${input.level}, это важнее первого сообщения:`,
     ...levelRules(input.level, input.project, input.address),

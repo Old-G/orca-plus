@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { HqJournalEntry } from '../../shared/hq-journal'
+import { HQ_FIX_FOLLOW_UP_HEAD } from './hq-routing-codex-fix'
 import { HQ_FIX_MORE_KEY, hqFixerStartOf, hqRetryStartFailed } from './hq-routing-start-retry'
 
 const item = (sequence: number, body: unknown): AgentJournalRenderItem =>
@@ -112,11 +113,15 @@ describe('hqFixerStartOf', () => {
     const reply = (sequence: number) =>
       item(sequence, { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text: 'ok' }] })
     const tool = (sequence: number) => item(sequence, { kind: 'tool-call', name: 'Bash' })
-    const run = (items: AgentJournalRenderItem[]) =>
+    const turn = (sequence: number) => item(sequence, { kind: 'turn' })
+    const followUp = (sequence: number) =>
+      prompt(sequence, `${HQ_FIX_FOLLOW_UP_HEAD}\nУровень 3\n"""\n- e-b · more\n"""`)
+    const recorded: HqJournalEntry[] = []
+    const run = (items: AgentJournalRenderItem[], dryRun = true) =>
       hqRetryStartFailed(
         {
-          list: () => rows,
-          record: () => {},
+          list: () => [...rows, ...recorded],
+          record: (inputs) => recorded.push(...(inputs as HqJournalEntry[])),
           findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
           fixerStart: async () => hqFixerStartOf(items),
           redeliver: async () => true,
@@ -124,18 +129,23 @@ describe('hqFixerStartOf', () => {
         },
         100,
         500,
-        true,
+        dryRun,
         true
       )
     const task = prompt(2, '- e-a · first')
+    const unconfirmed = [{ findings: ['e-b'], state: 'unconfirmed' }]
     // Why (Codex 12.12): a busy chat queues the follow-up; the earlier turn keeps writing after it was handed.
-    expect(await run([task, reply(3), tool(60), reply(70)])).toMatchObject([
-      { findings: ['e-b'], state: 'unconfirmed' }
-    ])
-    // Taken from the queue but not answered yet.
-    expect(await run([task, reply(3), tool(60), prompt(80, '- e-b · more')])).toMatchObject([
-      { findings: ['e-b'], state: 'unconfirmed' }
-    ])
-    expect(await run([task, reply(3), tool(60), prompt(80, '- e-b · more'), tool(81)])).toEqual([])
+    expect(await run([task, reply(3), tool(60), reply(70)])).toMatchObject(unconfirmed)
+    // Taken from the queue, but only the turn row so far.
+    expect(await run([task, reply(3), followUp(80), turn(81)])).toMatchObject(unconfirmed)
+    // Someone else's message naming the finding is not the router's follow-up.
+    expect(await run([task, reply(3), prompt(60, 'is e-b a dup?'), reply(61)])).toMatchObject(
+      unconfirmed
+    )
+    expect(await run([task, reply(3), followUp(80), tool(81)])).toEqual([])
+    expect(recorded).toEqual([])
+    // Once answered it is kept: a long turn may push the message out of the page read later.
+    expect(await run([task, reply(3), followUp(80), tool(81)], false)).toEqual([])
+    expect(await run([tool(500), tool(501)])).toEqual([])
   })
 })

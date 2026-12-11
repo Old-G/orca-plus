@@ -38,7 +38,7 @@ const SENDER = 'hq-routing'
 // Why: a new answer is judged soon after it lands, not on the next five-minute tick.
 const REPLY_DEBOUNCE_MS = 3_000
 // Custom build (hq-fix-start-retry): a chat that never started has a handful of rows; a started one shows its reply here.
-const START_PAGE = 50
+const START_PAGE = 200
 const REOPEN_TRIES = 15
 
 async function readText(path: string): Promise<string | null> {

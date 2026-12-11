@@ -1,9 +1,9 @@
 // Custom build (hq-fix-start-retry, owner 11.12): a «Codex: починить» chat whose Claude never started
 // (startFailed, no reply) is not a chat working on its findings. The next passes hand it the same task
 // again, a few times with a pause, then put a card before the owner instead of leaving the rows silent.
-import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { isTextBlock } from '../../shared/native-chat/native-chat-types'
 import type { HqJournalEntry, HqJournalInput } from '../../shared/hq-journal'
+import { hqIsFollowUpOf } from './hq-routing-codex-fix'
+import type { HqFixerStart } from './hq-routing-fixer-start'
 import {
   HQ_ROUTING_KIND,
   HQ_ROUTING_SOURCE,
@@ -20,68 +20,11 @@ export const HQ_FIX_MORE_KEY = 'routing:codex-fix-more:'
 const MORE_KEY = HQ_FIX_MORE_KEY
 const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
+/** A follow-up the agent answered: kept, since a long turn pushes its message out of the journal page read. */
+const SEEN_KEY = 'routing:codex-fix-seen:'
 
-export type HqFixerStart = {
-  state: 'started' | 'failed' | 'pending'
-  /** The chat's first prompt — the task to hand it again. */
-  prompt: string | null
-  /**
-   * The user messages the agent wrote after, in journal order. A follow-up counts as seen only when the
-   * message carrying its findings is here: a queued one enters the journal when its own turn takes it.
-   */
-  answered: string[]
-}
-
-function failureKind(body: AgentJournalRenderItem['body']): string | null {
-  if (body.kind !== 'status') {
-    return null
-  }
-  const failure = (body as { failure?: { kind?: unknown } }).failure
-  return typeof failure?.kind === 'string' ? failure.kind : null
-}
-
-/** Both start failures of the native journal: Claude never reached the chat, or exited before it was ready. */
-function isStartFailure(kind: string | null): boolean {
-  return kind === 'startFailed' || kind === 'providerStartFailed'
-}
-
-/** Started once the agent wrote anything; failed when a start failure is the last word after the last prompt. */
-export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixerStart {
-  const sorted = items.toSorted(
-    (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
-  )
-  let prompt: string | null = null
-  let failedSinceLastPrompt = false
-  let started = false
-  const answered: string[] = []
-  let unanswered: string[] = []
-  for (const item of sorted) {
-    const { body } = item
-    if (body.kind === 'message' && body.role === 'user') {
-      const text = body.blocks
-        .filter(isTextBlock)
-        .map((block) => block.text)
-        .join('\n')
-      prompt ??= text
-      unanswered.push(text)
-      failedSinceLastPrompt = false
-      continue
-    }
-    if (body.kind === 'turn' || body.kind === 'tool-call' || body.kind === 'message') {
-      started = true
-      answered.push(...unanswered)
-      unanswered = []
-      continue
-    }
-    if (isStartFailure(failureKind(body))) {
-      failedSinceLastPrompt = true
-    }
-  }
-  if (started) {
-    return { state: 'started', prompt, answered }
-  }
-  return { state: failedSinceLastPrompt ? 'failed' : 'pending', prompt, answered }
-}
+export type { HqFixerStart } from './hq-routing-fixer-start'
+export { hqFixerStartOf } from './hq-routing-fixer-start'
 
 export type HqFixStartRetryDeps = {
   list: (query: { kind: string; source: string; since: number; limit: number }) => HqJournalEntry[]
@@ -147,8 +90,12 @@ export async function hqRetryStartFailed(
   const gaveUp = new Set<string>()
   // Why (Codex 12.12): findings handed to a chat later ride on it too — its start decides theirs.
   const more = new Map<string, { ids: string[]; at: number }[]>()
+  const seen = new Set<string>()
   for (const entry of rows) {
     const key = entry.dedupeKey ?? ''
+    if (entry.sessionId && key.startsWith(SEEN_KEY)) {
+      seen.add(key)
+    }
     if (entry.sessionId && key.startsWith(MORE_KEY)) {
       more.set(entry.sessionId, [
         ...(more.get(entry.sessionId) ?? []),
@@ -187,9 +134,29 @@ export async function hqRetryStartFailed(
       // writes; only a reply after the message that carries the finding says the agent has it.
       if (includePending) {
         const answered = start.answered ?? []
-        const unseen = (more.get(sessionId) ?? [])
-          .flatMap((group) => group.ids)
-          .filter((id) => !answered.some((text) => text.includes(id)))
+        const unseen: string[] = []
+        for (const group of more.get(sessionId) ?? []) {
+          const seenKey = `${SEEN_KEY}${sessionId}:${group.at}`
+          if (seen.has(seenKey)) {
+            continue
+          }
+          const missing = group.ids.filter(
+            (id) => !answered.some((text) => hqIsFollowUpOf(text, id))
+          )
+          if (missing.length > 0) {
+            unseen.push(...missing)
+          } else if (!dryRun) {
+            deps.record([
+              row(
+                launch,
+                `Codex: the chat on ${launch.address} took the follow-up`,
+                'nobody',
+                seenKey,
+                now
+              )
+            ])
+          }
+        }
         const stillOpen = deps
           .findingsById(unseen)
           .filter((finding) => finding.status === 'open')
