@@ -4,6 +4,7 @@ import type { HqReplyRule } from '../../shared/hq-reply-routing'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
+import { deliverToClosedAsker } from '../hq-today/hq-reply-forward'
 import { createHqReplyRouting, HQ_REPLY_HOLD_MS } from './hq-routing-replies'
 
 const DM = 'slack:D0AAAAAAAAA:1792184200.000100'
@@ -140,7 +141,7 @@ describe('a --wake waiting', () => {
       ...routingDeps(),
       wake: async (waiting, prompt) => {
         woken.push({ sessionId: waiting.agentSessionId ?? null, prompt })
-        return wake
+        return wake ? { how: 'woken' as const, to: waiting.agentSessionId ?? '' } : null
       }
     })
   }
@@ -197,7 +198,7 @@ describe('a --wake waiting', () => {
       wake: async () => {
         calls += 1
         await gate
-        return true
+        return { how: 'woken' as const, to: 'chat-1' }
       }
     })
     answered('The orders live in the reporting replica.', { wake: true })
@@ -208,6 +209,54 @@ describe('a --wake waiting', () => {
     release()
     await first
     expect(calls).toBe(1)
+  })
+
+  // T14c (Codex 11.12, third repeat): the full feed goes by the one delivery order — never reopen-or-new.
+  it('the asker closed and its Lead open: the answer goes to the Lead, no new chat (T14c)', async () => {
+    const order: string[] = []
+    const marked: { skipped?: boolean; to?: string }[] = []
+    const replies = createHqReplyRouting({
+      ...routingDeps(),
+      skip: (_id, _ts, done, to) => void marked.push({ skipped: !done, to }),
+      address: (sessionId) => (sessionId === 'lead-1' ? 'acme/lead-orders' : null),
+      wake: (waiting, prompt) =>
+        deliverToClosedAsker(
+          {
+            reopen: async () => {
+              order.push('reopen')
+              return false
+            },
+            leadOf: (id) => (id === 'chat-1' ? 'lead-1' : null),
+            deliver: async (id) => {
+              order.push(`deliver:${id}`)
+              return true
+            },
+            projectChat: () => {
+              order.push('project')
+              return 'P1'
+            },
+            replace: async () => {
+              order.push('replace')
+              return 'NEW1'
+            },
+            chatName: (id) => id
+          },
+          waiting,
+          waiting.agentSessionId ?? '',
+          prompt
+        )
+    })
+    chatOpen = false
+    answered('The orders live in the reporting replica.', { wake: true })
+    const actions = await replies.route(null, { dryRun: false })
+    expect(actions.map((action) => [action.kind, action.sessionId])).toEqual([['pass', 'lead-1']])
+    expect(order).toEqual(['reopen', 'deliver:lead-1'])
+    expect(marked).toEqual([{ skipped: false, to: 'lead-1' }])
+    expect(
+      decisions()
+        .map((row) => row.title)
+        .join('\n')
+    ).toContain('went to acme/lead-orders (--wake)')
   })
 
   it('money in the answer is a card even for --wake', async () => {
