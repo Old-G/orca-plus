@@ -38,7 +38,7 @@ describe('«Fix now» result line', () => {
       ok: true,
       // Why: web did not start, so the report stays open for another «Fix now».
       complete: false,
-      text: 'Opened 1 fixing chat: acme-api · handed to today’s chat: kite · asks you first: zen (autonomy 0) · did not start: web (no repo) · already handled: orca-custom P1 (6fca74d8ee)'
+      text: 'Opened 1 fixing chat: acme-api (start not confirmed yet — press Fix now again) · handed to today’s chat: kite · asks you first: zen (autonomy 0) · did not start: web (no repo) · already handled: orca-custom P1 (6fca74d8ee)'
     })
   })
 
@@ -100,8 +100,8 @@ describe('«Fix now» result line', () => {
   it('names the minor findings it left', () => {
     expect(hqFixNowSummary({ actions: [action({})], handled: [], minorLeft: 9 })).toEqual({
       ok: true,
-      complete: true,
-      text: 'Opened 1 fixing chat: acme-api · minor left: 9 (fixed only on your request)'
+      complete: false,
+      text: 'Opened 1 fixing chat: acme-api (start not confirmed yet — press Fix now again) · minor left: 9 (fixed only on your request)'
     })
     expect(
       hqFixNowSummary({
