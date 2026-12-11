@@ -21,7 +21,7 @@ import { logHqRouterReader, type HqRouterReaderSource } from './hq-router-reader
 import { HQ_CLICKUP_LEDGER_READER } from './hq-clickup-ledger-reader'
 import { generateHqText } from './hq-task-questions'
 import { hqGmailThreadLink } from './hq-mail-ledger-reader'
-import { hqMailCardsUntilDisconnect } from './hq-mail-forget'
+import { hqMailboxGeneration, hqMailCardsUntilDisconnect } from './hq-mail-forget'
 
 let installed: { store: Store; deps: HqExternalCardDeps } | null = null
 
@@ -186,6 +186,13 @@ export function hqAskCardOfSignal(
     logHqRouterReader(source, subject, `skip: ${why}`)
     return NOT_INGESTED
   }
+  // Why (T13): a letter checked while its mailbox went writes no line back after the disconnect's cleanup.
+  const mailbox = hqMailboxGeneration()
+  const log = (decision: string): void => {
+    if (source !== 'mail' || hqMailboxGeneration() === mailbox) {
+      logHqRouterReader(source, subject, decision)
+    }
+  }
   const live = hqExternalCards()
   const cards =
     live && link && hqSourceService(link) === 'gmail' ? hqMailCardsUntilDisconnect(live) : live
@@ -223,9 +230,9 @@ export function hqAskCardOfSignal(
     hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
     judged
   )
-    .then((outcome) => logHqRouterReader(source, subject, HQ_ASK_OUTCOME[outcome]))
+    .then((outcome) => log(HQ_ASK_OUTCOME[outcome]))
     .catch((error: unknown) => {
-      logHqRouterReader(source, subject, `error: card not raised: ${String(error).slice(0, 120)}`)
+      log(`error: card not raised: ${String(error).slice(0, 120)}`)
       console.warn('[hq-external-card] card not raised:', error)
     })
   return NOT_INGESTED
