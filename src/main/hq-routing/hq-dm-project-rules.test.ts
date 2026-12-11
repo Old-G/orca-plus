@@ -33,4 +33,33 @@ describe('resolveHqDmProjectRules', () => {
       unknown: []
     })
   })
+
+  it("puts a Slack id and an exact name before an earlier person's alias", () => {
+    const people = [
+      { name: 'Zed', slackUserId: 'U_ZED', aliases: ['Ann Lee', 'u_bob', 'U0NEW'] },
+      { name: 'Ann Lee', slackUserId: 'U_ANN' },
+      { name: 'Bob', slackUserId: 'U_BOB' }
+    ]
+    expect(
+      resolveHqDmProjectRules([{ people: ['ann lee', 'U_BOB', 'U0NEW'], project: 'HQ' }], people)
+    ).toEqual({
+      rules: [
+        { slackUserId: 'U_ANN', project: 'HQ' },
+        { slackUserId: 'U_BOB', project: 'HQ' },
+        { slackUserId: 'U0NEW', project: 'HQ' }
+      ],
+      unknown: []
+    })
+  })
+
+  it('places nobody by an alias two people share', () => {
+    const people = [
+      { name: 'Ann Lee', slackUserId: 'U_ANN', aliases: ['A.'] },
+      { name: 'Al Roe', slackUserId: 'U_AL', aliases: ['a.'] }
+    ]
+    expect(resolveHqDmProjectRules([{ people: ['A.'], project: 'HQ' }], people)).toEqual({
+      rules: [],
+      unknown: ['A.']
+    })
+  })
 })
