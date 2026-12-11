@@ -249,7 +249,7 @@ export function hqCodexFixPrompt(input: {
     ...(finding.body ? finding.body.split('\n').map((line) => `  ${line}`) : [])
   ])
   return [
-    `Orca+ · Codex: починить — ${input.projectName}`,
+    `${HQ_FIX_TASK_HEAD}${input.projectName}`,
     '',
     `Ревью Codex нашло в коммитах проекта замечания. Нить: ${input.address}. Ты в отдельном worktree от ветки, где лежат эти коммиты.`,
     '',
@@ -279,9 +279,14 @@ export function hqCodexFixPrompt(input: {
 export const HQ_FIX_FOLLOW_UP_HEAD =
   'Orca+ · ещё находки Codex по этому проекту — тот же порядок: решить, починить с тестом, закрыть `orca hq settle`.'
 
-/** Whether a user message is the router's follow-up carrying this finding. */
-export function hqIsFollowUpOf(text: string, findingId: string): boolean {
-  return text.startsWith(HQ_FIX_FOLLOW_UP_HEAD) && text.includes(`\n- ${findingId} · `)
+const HQ_FIX_TASK_HEAD = 'Orca+ · Codex: починить — '
+
+/** Whether a user message is the router's own task carrying this finding: a follow-up, or a start retry. */
+export function hqIsRoutedTaskOf(text: string, findingId: string): boolean {
+  return (
+    (text.startsWith(HQ_FIX_FOLLOW_UP_HEAD) || text.startsWith(HQ_FIX_TASK_HEAD)) &&
+    text.includes(`\n- ${findingId} · `)
+  )
 }
 
 export function hqCodexFixFollowUp(input: {

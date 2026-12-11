@@ -2,7 +2,7 @@
 // (startFailed, no reply) is not a chat working on its findings. The next passes hand it the same task
 // again, a few times with a pause, then put a card before the owner instead of leaving the rows silent.
 import type { HqJournalEntry, HqJournalInput } from '../../shared/hq-journal'
-import { hqIsFollowUpOf } from './hq-routing-codex-fix'
+import { hqIsRoutedTaskOf } from './hq-routing-codex-fix'
 import type { HqFixerStart } from './hq-routing-fixer-start'
 import {
   HQ_ROUTING_KIND,
@@ -131,47 +131,47 @@ export async function hqRetryStartFailed(
     const start = await deps.fixerStart(sessionId).catch(() => null)
     if (start?.state === 'started') {
       // Why (Codex 12.12): a follow-up sent to a busy chat waits in its queue while the earlier turn still
-      // writes; only a reply after the message that carries the finding says the agent has it.
-      if (includePending) {
-        const answered = start.answered ?? []
-        const unseen: string[] = []
-        for (const group of more.get(sessionId) ?? []) {
-          const seenKey = `${SEEN_KEY}${sessionId}:${group.at}`
-          if (seen.has(seenKey)) {
-            continue
-          }
-          const missing = group.ids.filter(
-            (id) => !answered.some((text) => hqIsFollowUpOf(text, id))
-          )
-          if (missing.length > 0) {
-            unseen.push(...missing)
-          } else if (!dryRun) {
-            deps.record([
-              row(
-                launch,
-                `Codex: the chat on ${launch.address} took the follow-up`,
-                'nobody',
-                seenKey,
-                now
-              )
-            ])
-          }
+      // writes; only a reply after the message that carries the finding says the agent has it. Every pass
+      // that may write keeps what it saw, so a long turn cannot push it out of the page read later.
+      const answered = start.answered ?? []
+      const unseen: string[] = []
+      for (const group of more.get(sessionId) ?? []) {
+        const seenKey = `${SEEN_KEY}${sessionId}:${group.at}`
+        if (seen.has(seenKey)) {
+          continue
         }
-        const stillOpen = deps
-          .findingsById(unseen)
-          .filter((finding) => finding.status === 'open')
-          .map((finding) => finding.id)
-        if (stillOpen.length > 0) {
-          out.push({
-            project: launch.project ?? '',
-            address: launch.address,
-            sessionId,
-            findings: stillOpen,
-            attempts: retries.get(sessionId)?.length ?? 0,
-            state: 'unconfirmed',
-            nextAt: null
-          })
+        const missing = group.ids.filter(
+          (id) => !answered.some((text) => hqIsRoutedTaskOf(text, id))
+        )
+        if (missing.length > 0) {
+          unseen.push(...missing)
+        } else if (!dryRun) {
+          // Why (Codex 12.12): no address, so the mark never reads as a fixing chat opened today.
+          deps.record([
+            row(
+              { ...launch, address: null },
+              `Codex: the chat ${sessionId} took the follow-up`,
+              'nobody',
+              seenKey,
+              now
+            )
+          ])
         }
+      }
+      const stillOpen = deps
+        .findingsById(unseen)
+        .filter((finding) => finding.status === 'open')
+        .map((finding) => finding.id)
+      if (includePending && stillOpen.length > 0) {
+        out.push({
+          project: launch.project ?? '',
+          address: launch.address,
+          sessionId,
+          findings: stillOpen,
+          attempts: retries.get(sessionId)?.length ?? 0,
+          state: 'unconfirmed',
+          nextAt: null
+        })
       }
       continue
     }

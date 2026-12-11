@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { HqJournalEntry } from '../../shared/hq-journal'
-import { HQ_FIX_FOLLOW_UP_HEAD } from './hq-routing-codex-fix'
+import { HQ_FIX_FOLLOW_UP_HEAD, hqCodexFixPrompt } from './hq-routing-codex-fix'
 import { HQ_FIX_MORE_KEY, hqFixerStartOf, hqRetryStartFailed } from './hq-routing-start-retry'
 
 const item = (sequence: number, body: unknown): AgentJournalRenderItem =>
@@ -117,7 +117,7 @@ describe('hqFixerStartOf', () => {
     const followUp = (sequence: number) =>
       prompt(sequence, `${HQ_FIX_FOLLOW_UP_HEAD}\nУровень 3\n"""\n- e-b · more\n"""`)
     const recorded: HqJournalEntry[] = []
-    const run = (items: AgentJournalRenderItem[], dryRun = true) =>
+    const run = (items: AgentJournalRenderItem[], dryRun = true, includePending = true) =>
       hqRetryStartFailed(
         {
           list: () => [...rows, ...recorded],
@@ -130,7 +130,7 @@ describe('hqFixerStartOf', () => {
         100,
         500,
         dryRun,
-        true
+        includePending
       )
     const task = prompt(2, '- e-a · first')
     const unconfirmed = [{ findings: ['e-b'], state: 'unconfirmed' }]
@@ -144,8 +144,19 @@ describe('hqFixerStartOf', () => {
     )
     expect(await run([task, reply(3), followUp(80), tool(81)])).toEqual([])
     expect(recorded).toEqual([])
-    // Once answered it is kept: a long turn may push the message out of the page read later.
-    expect(await run([task, reply(3), followUp(80), tool(81)], false)).toEqual([])
+    // A start retry carries the finding in the full task; answered, it counts too.
+    const retryTask = hqCodexFixPrompt({
+      projectName: 'p',
+      project: 'p',
+      address: 'p/fix',
+      level: 3,
+      findings: [entry({ id: 'e-b', title: 'more' })],
+      commits: []
+    })
+    expect(await run([task, reply(3), prompt(80, retryTask), tool(81)])).toEqual([])
+    // Once answered it is kept, by the background pass too: a long turn may push the message out of the page.
+    expect(await run([task, reply(3), followUp(80), tool(81)], false, false)).toEqual([])
+    expect(recorded).toMatchObject([{ dedupeKey: 'routing:codex-fix-seen:s1:50', address: null }])
     expect(await run([tool(500), tool(501)])).toEqual([])
   })
 })
