@@ -7,6 +7,7 @@ import { HQ_MAIL_STATE_FILE, HQ_SLACK_SCOUT_DIR } from '../../shared/hq-slack-sc
 import { onGmailDisconnected } from '../gmail/gmail-api'
 import { HQ_MAIL_KEEP_MS, type HqMailForgetResult } from '../orca-plus/pulse/pulse-ledger-forget'
 import type { HqExternalCardDeps } from './hq-external-card'
+import { forgetHqRouterLogMail, forgetHqRouterMailbox } from './hq-router-reader-log'
 
 /** How often quiet mail threads are checked for the 30 days. */
 const MAIL_FORGET_EVERY_MS = 6 * 60 * 60_000
@@ -75,6 +76,9 @@ export type HqMailForgetDeps = {
   /** Drops the mail reader's cursor and ids. */
   resetReader: () => void
   now: () => number
+  /** Takes the mailbox's lines out of logs/hq-router.log; `all` on a disconnect, else only lines that
+   *  carry a Gmail link or id. Defaults to hq-router.log in the logs directory. */
+  forgetRouterLog?: (all: boolean) => Promise<void>
 }
 
 /** Forgets the mailbox's mail on a disconnect. `sweepQuiet` forgets old mail text at most every 6 h;
@@ -83,9 +87,20 @@ export function registerHqMailForget(deps: HqMailForgetDeps): {
   stop: () => void
   sweepQuiet: () => void
 } {
+  const forgetRouterLog =
+    deps.forgetRouterLog ??
+    ((all: boolean) => (all ? forgetHqRouterMailbox() : forgetHqRouterLogMail(false)))
+  const forgetLog = (all: boolean): void => {
+    void forgetRouterLog(all).catch((error: unknown) =>
+      console.warn('[hq-mail-ledger] could not clean the router log:', error)
+    )
+  }
+  // Why (T13): lines written before the router log stopped naming letters leave on the first start.
+  forgetLog(false)
   const stopListening = onGmailDisconnected(() => {
     mailboxGeneration += 1
     deps.resetReader()
+    forgetLog(true)
     const { conversations } = deps.forgetLedgerMail()
     console.log(`[hq-mail-ledger] mailbox disconnected: ${conversations} mail thread(s) forgotten`)
     const hq = deps.hqPath()
