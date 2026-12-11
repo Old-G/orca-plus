@@ -434,7 +434,7 @@ describe('the chain: closed → successor → Lead → the project’s live chat
         sent.push(id)
         return true
       },
-      wake: async () => {
+      reopen: async () => {
         sent.push('wake')
         return true
       },
@@ -452,13 +452,13 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(woken.sent).toEqual(['wake'])
 
     const noWake = async (): Promise<boolean> => false
-    const toLead = forward({ wake: noWake, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
+    const toLead = forward({ reopen: noWake, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
     expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
     expect(toLead.sent).toEqual(['BOSS'])
 
     let tried: readonly string[] = []
     const toProject = forward({
-      wake: noWake,
+      reopen: noWake,
       projectChat: (_w, skip) => {
         tried = skip
         return 'P1'
@@ -468,7 +468,7 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(toProject.sent).toEqual(['P1'])
     expect(tried).toEqual(expect.arrayContaining(['L10', 'L11']))
 
-    const none = forward({ wake: noWake, projectChat: () => null })
+    const none = forward({ reopen: noWake, projectChat: () => null })
     expect(await forwardHqWaitingReply(none, waiting())).toBe('kept')
     expect(none.sent).toEqual([])
   })
@@ -480,16 +480,52 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     await forwardHqWaitingReply(
       forward({
         markDelivered,
-        wake: async () => false,
+        reopen: async () => false,
         leadOf: (id) => (id === 'L11' ? 'BOSS' : null)
       }),
       waiting()
     )
     await forwardHqWaitingReply(
-      forward({ markDelivered, wake: async () => false, projectChat: () => 'P1' }),
+      forward({ markDelivered, reopen: async () => false, projectChat: () => 'P1' }),
       waiting()
     )
     await forwardHqWaitingReply(forward({ markDelivered, projectChat: () => null }), waiting())
     expect(to).toEqual(['BOSS', 'P1', 'L11'])
+  })
+
+  it('a new chat from the handoff only after the asker, its Lead and the project chat; it is named (T14)', async () => {
+    const order: string[] = []
+    const replace = async (): Promise<string | null> => {
+      order.push('replace')
+      return 'NEW1'
+    }
+    const reopen = async (): Promise<boolean> => {
+      order.push('reopen')
+      return false
+    }
+    const toLead = forward({ reopen, replace, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
+    expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
+    expect(order).toEqual(['reopen'])
+    expect(toLead.sent).toEqual(['BOSS'])
+
+    order.length = 0
+    const to: (string | undefined)[] = []
+    const rows: { sessionId: string | null; title: string }[] = []
+    const replaced = forward({
+      reopen,
+      replace,
+      projectChat: () => null,
+      markDelivered: (_id, _ts, _skipped, chat) => void to.push(chat),
+      journal: (input) => void rows.push(...input)
+    })
+    expect(await forwardHqWaitingReply(replaced, waiting())).toBe('replaced')
+    expect(order).toEqual(['reopen', 'replace'])
+    expect(to).toEqual(['NEW1'])
+    expect(rows).toHaveLength(1)
+    expect(rows[0].sessionId).toBe('NEW1')
+    expect(rows[0].title).toContain('ушло: NEW1')
+
+    const nothing = forward({ reopen, replace: async () => null, projectChat: () => null })
+    expect(await forwardHqWaitingReply(nothing, waiting())).toBe('kept')
   })
 })
