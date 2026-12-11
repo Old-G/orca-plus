@@ -29,6 +29,7 @@ import {
   HQ_CODEX_FIX_MAX_ROUNDS,
   hqCodexFixFollowUp,
   hqCodexFixPrompt,
+  hqFindingLevel,
   hqFixRounds,
   hqLocalDay,
   hqReviewedCommits,
@@ -37,6 +38,7 @@ import {
 } from './hq-routing-codex-fix'
 import { planHqReportFix } from './hq-routing-report-fix'
 import {
+  HQ_FIX_MORE_KEY,
   HQ_FIX_START_RETRIES,
   hqRetryStartFailed,
   type HqFixerStart
@@ -328,7 +330,12 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       ) {
         take(findings, action.address)
         deps.pulse.record([
-          actionRow(action, `Codex: ${count} more handed to ${action.address}`, 'nobody', null)
+          actionRow(
+            action,
+            `Codex: ${count} more handed to ${action.address}`,
+            'nobody',
+            `${HQ_FIX_MORE_KEY}${action.sessionId}:${now}`
+          )
         ])
         return action
       }
@@ -491,7 +498,13 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       settled,
       unstarted: unstarted.ids
     })
-    const startFailedRows = unstarted.list.filter((item) => item.findings.some((id) => ids.has(id)))
+    // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0/P1 is unconfirmed.
+    const seriousIds = new Set(
+      rows.filter((row) => (hqFindingLevel(row) ?? 9) <= 1).map((row) => row.id)
+    )
+    const startFailedRows = unstarted.list.filter((item) =>
+      item.findings.some((id) => (item.state === 'unconfirmed' ? seriousIds : ids).has(id))
+    )
     if (dryRun) {
       return {
         dryRun,

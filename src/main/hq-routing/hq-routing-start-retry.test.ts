@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { hqFixerStartOf } from './hq-routing-start-retry'
+import type { HqJournalEntry } from '../../shared/hq-journal'
+import { HQ_FIX_MORE_KEY, hqFixerStartOf, hqRetryStartFailed } from './hq-routing-start-retry'
 
 const item = (sequence: number, body: unknown): AgentJournalRenderItem =>
   ({
@@ -51,5 +52,44 @@ describe('hqFixerStartOf', () => {
       failure: { kind: 'providerStartFailed' }
     })
     expect(hqFixerStartOf([prompt(4, 'the task'), exited]).state).toBe('failed')
+  })
+
+  it('findings handed to a chat later are tracked with its start, and an inconclusive recheck resends nothing', async () => {
+    const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
+      ({
+        status: 'open',
+        at: 0,
+        project: 'p',
+        address: 'p/fix',
+        sessionId: 's1',
+        body: '',
+        ...over
+      }) as HqJournalEntry
+    const rows = [
+      entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 }),
+      entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:2`, body: 'b', at: 2 })
+    ]
+    const states = ['failed', 'pending']
+    const sent: string[] = []
+    const out = await hqRetryStartFailed(
+      {
+        list: () => rows,
+        record: () => {},
+        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+        fixerStart: async () => ({ state: states.shift() as 'failed' | 'pending', prompt: 'x' }),
+        redeliver: async (_sid, prompt) => {
+          sent.push(prompt)
+          return true
+        },
+        buildPrompt: async () => ({ prompt: 'task' }),
+        log: () => {}
+      },
+      10 * 60_000,
+      500,
+      false,
+      true
+    )
+    expect(sent).toEqual([])
+    expect(out).toMatchObject([{ findings: ['a', 'b'], state: 'unconfirmed' }])
   })
 })
