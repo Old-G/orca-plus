@@ -20,7 +20,8 @@ import {
   HQ_ROUTING_KIND,
   HQ_ROUTING_SOURCE,
   type HqRouteAction,
-  type HqRouteResult
+  type HqRouteResult,
+  type HqRouteStartFailed
 } from '../../shared/hq-routing'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
 import type { HqJournalPulse } from '../hq-journal/hq-journal-collect'
@@ -37,6 +38,7 @@ import {
 } from './hq-routing-codex-fix'
 import { planHqReportFix } from './hq-routing-report-fix'
 import {
+  HQ_FIX_START_GAP_MS,
   HQ_FIX_START_RETRIES,
   hqRetryStartFailed,
   type HqFixerStart
@@ -82,6 +84,8 @@ export type HqRoutingDeps = {
   fixerStart?: (sessionId: string) => Promise<HqFixerStart | null>
   /** Hands a chat that never started its task again; defaults to `deliver`. */
   redeliver?: (sessionId: string, prompt: string) => Promise<boolean>
+  /** A just-opened chat's start, after a short wait for its first word; defaults to `fixerStart`. */
+  fixerStartSettled?: (sessionId: string) => Promise<HqFixerStart | null>
   now: () => number
   log: (message: string) => void
 }
@@ -183,6 +187,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
 
   /** Custom build (hq-fix-start-retry): fixing chats that never started, each sent its task again when due. */
   const startFailed = async (
+    hqPath: string,
     now: number,
     dryRun: boolean,
     autonomy: HqAutonomyConfig,
@@ -207,6 +212,22 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
             .filter((row) => wanted.has(row.id))
         },
         allowed: (project) => hqCodexFixLevelFor(autonomy, project) > 0,
+        // Why (Codex 12.12): the task goes again at the level the project has now, like a follow-up.
+        promptFor: async (launch, findings) => {
+          const project = launch.project ?? ''
+          const workspace = await deps.workspaceFor(project)
+          if (!workspace || !launch.address) {
+            return null
+          }
+          return hqCodexFixPrompt({
+            projectName: workspace.name,
+            project,
+            address: launch.address,
+            level: hqCodexFixLevelFor(autonomy, project),
+            findings,
+            commits: await commitsOf(hqPath, findings)
+          })
+        },
         scope,
         fixerStart,
         redeliver: deps.redeliver ?? deps.deliver,
@@ -436,6 +457,43 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     return mapAtMost(actions, CARRY_AT_ONCE, one)
   }
 
+  /**
+   * Codex 12.12: a send is admitted before Claude starts, so «opened» is not «working». The chats this
+   * «Fix now» handed findings to that failed to start keep the report open; the router retries them.
+   */
+  const justFailed = async (
+    carried: readonly HqRouteAction[],
+    now: number
+  ): Promise<HqRouteStartFailed[]> => {
+    const check = deps.fixerStartSettled ?? deps.fixerStart
+    if (!check) {
+      return []
+    }
+    const sent = carried.filter(
+      (action) =>
+        (action.kind === 'open' || action.kind === 'continue') && action.sessionId && !action.note
+    )
+    const failed = await Promise.all(
+      sent.map(async (action) => {
+        const start = await check(action.sessionId ?? '').catch(() => null)
+        return start?.state === 'failed'
+          ? [
+              {
+                project: action.project,
+                address: action.address,
+                sessionId: action.sessionId ?? '',
+                findings: action.findings,
+                attempts: 0,
+                state: 'waiting' as const,
+                nextAt: now + HQ_FIX_START_GAP_MS
+              }
+            ]
+          : []
+      })
+    )
+    return failed.flat()
+  }
+
   // Custom build (hq-fix-now-p1-only): the owner pressed «Fix now» on a report — its P0/P1 findings, now.
   const runReport = async (
     hqPath: string,
@@ -463,7 +521,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         settled.set(row.refId, row.links.find((link) => link.kind === 'commit')?.id ?? null)
       }
     }
-    const unstarted = await startFailed(now, dryRun, autonomy, ids)
+    const unstarted = await startFailed(hqPath, now, dryRun, autonomy, ids)
     const { actions, handled, minorLeft } = planHqReportFix({
       now,
       findings: rows,
@@ -484,13 +542,14 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         problems: unstarted.problems
       }
     }
+    const carried = await carryAll(hqPath, actions, rows, now, true)
     return {
       dryRun,
-      actions: await carryAll(hqPath, actions, rows, now, true),
+      actions: carried,
       handled,
       minorLeft,
       partial,
-      startFailed: startFailedRows,
+      startFailed: [...startFailedRows, ...(await justFailed(carried, now))],
       problems: unstarted.problems
     }
   }
@@ -513,7 +572,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     }
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     const now = deps.now()
-    const unstarted = await startFailed(now, dryRun, autonomy)
+    const unstarted = await startFailed(hqPath, now, dryRun, autonomy)
     const problems = [...routing.problems, ...unstarted.problems]
     const open = deps.pulse.list({
       kind: HQ_JOURNAL_KIND.reviewFinding,

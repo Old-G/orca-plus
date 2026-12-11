@@ -4,6 +4,7 @@ import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { codexReviewJournal } from '../hq-journal/hq-journal-codex-review'
 import { journalEntryAsInput, type HqJournalPlacer } from '../hq-journal/hq-journal-adapters'
 import { parseHqAutonomy } from '../../shared/hq-autonomy'
+import { hqFixNowSummary } from '../../shared/hq-fix-now'
 import { hqFindingKey, hqReviewedCommits, planHqCodexFix } from './hq-routing-codex-fix'
 import { parseHqRouting } from './hq-routing-rules'
 import { createHqRouting, type HqRoutingService } from './hq-routing'
@@ -440,7 +441,8 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(first.startFailed).toMatchObject([
       { project: 'acme-api', sessionId: 'claude_fix1', attempts: 1, state: 'retried' }
     ])
-    expect(delivered.at(-1)).toEqual({ sessionId: 'claude_fix1', prompt: 'the original task' })
+    // The task is built again (Codex 12.12: at today's level), not the chat's first words.
+    expect(delivered.at(-1)).toEqual({ sessionId: 'claude_fix1', prompt: delivered[0]?.prompt })
 
     // «Fix now» does not list it as handled: no chat is working on it.
     clock = at(21, 47)
@@ -473,6 +475,44 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     await routing.run()
     expect(delivered).toHaveLength(4)
     expect(card()).toHaveLength(1)
+  })
+
+  // Codex 12.12: the owner lowered the level after the launch — the retry must not carry the old rules.
+  it('a retried task carries the level the project has now', async () => {
+    files['/hq/autonomy.yaml'] = 'default: 2\nprojects:\n  kite: 0\n'
+    clock = at(21, 40)
+    await routing.run()
+    expect(delivered[0]?.prompt).toContain('Уровень проекта 2')
+    starts.claude_fix1 = { state: 'failed', prompt: delivered[0]?.prompt ?? null }
+    files['/hq/autonomy.yaml'] = AUTONOMY
+    clock = at(21, 46)
+    await routing.run()
+    expect(delivered).toHaveLength(2)
+    expect(delivered[1]?.prompt).toContain('Уровень проекта 1')
+    expect(delivered[1]?.prompt).not.toContain('Уровень проекта 2')
+    expect(delivered[1]?.prompt).toContain('Refund cap ignores partial refunds')
+  })
+
+  // Codex 12.12: the send was queued, then Claude failed to start — «Fix now» must not close the report.
+  it('Fix now keeps the report open when the chat it just opened fails to start', async () => {
+    clock = at(21, 40)
+    starts.claude_fix1 = { state: 'failed', prompt: 'the task' }
+    const report = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(report.actions.find((action) => action.project === 'acme-api')).toMatchObject({
+      kind: 'open',
+      sessionId: 'claude_fix1'
+    })
+    expect(report.startFailed).toMatchObject([
+      { project: 'acme-api', sessionId: 'claude_fix1', attempts: 0, state: 'waiting' }
+    ])
+    expect(hqFixNowSummary(report).complete).toBe(false)
+  })
+
+  it('Fix now closes the report once the chat it opened has started', async () => {
+    clock = at(21, 40)
+    starts.claude_fix1 = { state: 'started', prompt: 'the task' }
+    const report = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(report.startFailed).toEqual([])
   })
 
   it('a fixing chat that started, or is still starting, is left alone', async () => {

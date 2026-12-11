@@ -70,6 +70,8 @@ export type HqFixStartRetryDeps = {
   findingsById: (ids: readonly string[]) => HqJournalEntry[]
   fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
   redeliver: (sessionId: string, prompt: string) => Promise<boolean>
+  /** The task built again for today (Codex 12.12: at the project's level now); null keeps the chat's first prompt. */
+  promptFor?: (launch: HqJournalEntry, findings: HqJournalEntry[]) => Promise<string | null>
   log: (message: string) => void
   /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
   allowed?: (project: string) => boolean
@@ -141,7 +143,8 @@ export async function hqRetryStartFailed(
       continue
     }
     // Why: findings the chat (or the owner) already closed need no second start.
-    if (!deps.findingsById(ids).some((finding) => finding.status === 'open')) {
+    const open = deps.findingsById(ids).filter((finding) => finding.status === 'open')
+    if (open.length === 0) {
       continue
     }
     const start = await deps.fixerStart(sessionId).catch(() => null)
@@ -156,7 +159,7 @@ export async function hqRetryStartFailed(
       findings: ids,
       attempts: tried.length
     }
-    if (tried.length >= HQ_FIX_START_RETRIES || !start.prompt) {
+    const giveUp = (): void => {
       if (!dryRun && !gaveUp.has(sessionId)) {
         deps.record([
           row(
@@ -170,6 +173,9 @@ export async function hqRetryStartFailed(
         deps.log(`routing: ${launch.address} did not start after ${tried.length} retries`)
       }
       out.push({ ...base, state: 'gave_up', nextAt: null })
+    }
+    if (tried.length >= HQ_FIX_START_RETRIES || !start.prompt) {
+      giveUp()
       continue
     }
     const nextAt = Math.max(launch.at, ...tried) + HQ_FIX_START_GAP_MS
@@ -179,6 +185,14 @@ export async function hqRetryStartFailed(
     }
     if (dryRun) {
       out.push({ ...base, state: 'due', nextAt })
+      continue
+    }
+    // Why (Codex 12.12): the first prompt carries the level of its day; a lowered level must not resend its rights.
+    const prompt = deps.promptFor
+      ? await deps.promptFor(launch, open).catch(() => null)
+      : start.prompt
+    if (!prompt) {
+      giveUp()
       continue
     }
     const attempt = tried.length + 1
@@ -192,7 +206,7 @@ export async function hqRetryStartFailed(
         now
       )
     ])
-    const sent = await deps.redeliver(sessionId, start.prompt).catch(() => false)
+    const sent = await deps.redeliver(sessionId, prompt).catch(() => false)
     deps.log(
       `routing: ${launch.address} did not start; retry ${attempt} ${sent ? 'sent' : 'refused'}`
     )

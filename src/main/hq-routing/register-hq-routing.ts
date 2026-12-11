@@ -39,6 +39,8 @@ const SENDER = 'hq-routing'
 const REPLY_DEBOUNCE_MS = 3_000
 // Custom build (hq-fix-start-retry): a chat that never started has a handful of rows; a started one shows its reply here.
 const START_PAGE = 50
+// Why: a chat whose Claude cannot start says so within seconds; a slower one is the router's next pass.
+const START_SETTLE_TRIES = 20
 const REOPEN_TRIES = 15
 
 async function readText(path: string): Promise<string | null> {
@@ -111,6 +113,17 @@ export function registerHqRouting(
     fixerStart: async (sessionId) => {
       const page = await readStructuredJournalPage(sessionId, START_PAGE)
       return page ? hqFixerStartOf(page.items) : null
+    },
+    // Why (Codex 12.12): a send is queued before Claude starts; «Fix now» waits briefly for the first word.
+    fixerStartSettled: async (sessionId) => {
+      for (let tries = 0; ; tries += 1) {
+        const page = await readStructuredJournalPage(sessionId, START_PAGE)
+        const start = page ? hqFixerStartOf(page.items) : null
+        if (start?.state !== 'pending' || tries >= START_SETTLE_TRIES) {
+          return start
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 1_000))
+      }
     },
     // Why: a chat that ended on its start failure may hold no live lease; reopened, it takes the task as a send does.
     redeliver: async (sessionId, prompt) => {
