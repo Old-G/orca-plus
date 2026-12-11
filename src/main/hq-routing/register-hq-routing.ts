@@ -25,7 +25,7 @@ import { getHqJournalService } from '../hq-journal/hq-journal-service'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import { hqLadderReport, provideHqLadderReport } from './hq-ladder-report'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
-import { hqWakeChat } from '../hq-today/register-hq-reply-forward'
+import { hqDeliverToClosedAsker } from '../hq-today/register-hq-reply-forward'
 import { readHqAutonomyConfig } from './hq-autonomy-file'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
@@ -152,12 +152,12 @@ export function registerHqRouting(
         replyTs,
         prompt
       ),
-    // Custom build (pulse-wake, C2): the chat closed to wait — reopen it with the answer, else a new chat
-    // from its handoff takes the answer as its work.
-    wake: hqWakeChat(runtime, SENDER),
+    // Custom build (pulse-wake, C2; T14c): the chat closed to wait — the one delivery order: reopen it,
+    // its open Lead, the project's chat, a new chat from its handoff last.
+    wake: hqDeliverToClosedAsker(runtime, SENDER),
     // Custom build (hq-reply-owner-talk, owner 09.11): a thanks is handled as the card's Skip would.
-    skip: (waitingId, replyTs, delivered) =>
-      void hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered),
+    skip: (waitingId, replyTs, delivered, to) =>
+      void hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered, to),
     address: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? null,
     asked: (personId) => {
       const person = runtime.pulseListPeople().find((entry) => entry.id === personId)
