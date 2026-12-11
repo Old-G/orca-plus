@@ -1,6 +1,5 @@
 // Custom build (hq-plus-routing): starts HQ+'s routing — HQ/routing.yaml read and carried out every
 // five minutes, and `orca hq route` for a look or a run by hand.
-import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { readFile } from 'node:fs/promises'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -141,8 +140,6 @@ export function registerHqRouting(
           deliver: deliverWaitingReply,
           // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
           liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
-          coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
-            (await getHqSessions()?.coldHandoff(request)) ?? null,
           markDelivered: (id, ts, skipped, to) =>
             void hqMarkAnswerDelivered(runtime, id, ts, skipped, to),
           // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
