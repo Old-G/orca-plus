@@ -36,11 +36,13 @@ export async function runHqPlusCodexFix(
   const actions = hqResultField(ran.result, 'actions')
   const handled = hqResultField(ran.result, 'handled')
   const minorLeft = hqResultField(ran.result, 'minorLeft')
+  const startFailed = hqResultField(ran.result, 'startFailed')
   const summary = hqFixNowSummary({
     actions: Array.isArray(actions) ? actions : [],
     handled: Array.isArray(handled) ? handled : [],
     minorLeft: typeof minorLeft === 'number' ? minorLeft : 0,
-    partial: hqResultField(ran.result, 'partial') === true
+    partial: hqResultField(ran.result, 'partial') === true,
+    startFailed: Array.isArray(startFailed) ? startFailed : []
   })
   // Why: closing the report would hide findings no chat took up — a project waiting or not started.
   return summary.ok && summary.complete
