@@ -127,4 +127,24 @@ describe('«Fix now» result line', () => {
     expect(summary.complete).toBe(false)
     expect(summary.text).toContain('press Fix now again')
   })
+
+  it('a fixing chat that never started keeps the report open', () => {
+    const summary = hqFixNowSummary({
+      actions: [],
+      handled: [],
+      minorLeft: 0,
+      startFailed: [
+        {
+          project: 'acme-api',
+          address: 'a/b',
+          sessionId: 's',
+          findings: ['e-1'],
+          attempts: 1,
+          state: 'waiting',
+          nextAt: 1
+        }
+      ]
+    })
+    expect(summary.complete).toBe(false)
+  })
 })
