@@ -28,9 +28,17 @@ function minor(count: number): string {
  * (P2/P3) never hold the report open — the owner asks for them in a chat (owner 09.12).
  */
 export function hqFixNowSummary(
-  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft' | 'partial'>
+  result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft' | 'partial' | 'startFailed'>
 ): FixNowSummary {
   const summary = summarize(result)
+  // Why (Codex 12.12): a fixing chat that never started still holds its P0/P1 findings — the report stays open.
+  if ((result.startFailed?.length ?? 0) > 0) {
+    return {
+      ...summary,
+      complete: false,
+      text: `${summary.text} · ${result.startFailed?.length} fixing chat(s) did not start yet — the task is being sent again`
+    }
+  }
   // Why (Codex 09.12): a read cut at the journal's limit may have missed P0/P1 rows, so the report stays open.
   return result.partial === true
     ? {
