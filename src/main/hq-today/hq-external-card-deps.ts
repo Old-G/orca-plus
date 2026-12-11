@@ -180,6 +180,7 @@ export function hqAskCardOfSignal(
 ): HqLedgerResult {
   const source: HqRouterReaderSource =
     signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
+  // Why: a mail subject becomes an opaque `mail#…` id inside logHqRouterReader (T13).
   const subject = link ?? `${signal.key} ${signal.ts}`
   const skip = (why: string): HqLedgerResult => {
     logHqRouterReader(source, subject, `skip: ${why}`)
