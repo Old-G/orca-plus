@@ -16,6 +16,8 @@ export const HQ_FIX_START_GAP_MS = 5 * 60_000
 const LOOK_BACK_MS = 2 * 24 * 60 * 60_000
 const LAUNCH_KEY = 'routing:codex-fix:'
 const RETRY_KEY = 'routing:codex-fix-retry:'
+export const HQ_FIX_MORE_KEY = 'routing:codex-fix-more:'
+const MORE_KEY = HQ_FIX_MORE_KEY
 const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
 
@@ -127,8 +129,16 @@ export async function hqRetryStartFailed(
   })
   const retries = new Map<string, number[]>()
   const gaveUp = new Set<string>()
+  // Why (Codex 12.12): findings handed to a chat later ride on it too — its start decides theirs.
+  const more = new Map<string, string[]>()
   for (const entry of rows) {
     const key = entry.dedupeKey ?? ''
+    if (entry.sessionId && key.startsWith(MORE_KEY)) {
+      more.set(entry.sessionId, [
+        ...(more.get(entry.sessionId) ?? []),
+        ...(entry.body ?? '').split('\n').filter(Boolean)
+      ])
+    }
     if (entry.sessionId && key.startsWith(RETRY_KEY)) {
       retries.set(entry.sessionId, [...(retries.get(entry.sessionId) ?? []), entry.at])
     } else if (entry.sessionId && key.startsWith(GAVE_UP_KEY)) {
@@ -141,7 +151,12 @@ export async function hqRetryStartFailed(
   const out: HqRouteStartFailed[] = []
   for (const launch of launches) {
     const sessionId = launch.sessionId ?? ''
-    const ids = (launch.body ?? '').split('\n').filter(Boolean)
+    const ids = [
+      ...new Set([
+        ...(launch.body ?? '').split('\n').filter(Boolean),
+        ...(more.get(sessionId) ?? [])
+      ])
+    ]
     if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
       continue
     }
@@ -228,7 +243,11 @@ export async function hqRetryStartFailed(
       continue
     }
     // Why (Codex 12.12): the build waited on reads; a chat that began meanwhile is not sent the task twice.
-    if ((await deps.fixerStart(sessionId).catch(() => null))?.state !== 'failed') {
+    const again = (await deps.fixerStart(sessionId).catch(() => null))?.state
+    if (again !== 'failed') {
+      if (includePending && again !== 'started') {
+        out.push({ ...base, state: 'unconfirmed', nextAt: null })
+      }
       continue
     }
     const attempt = tried.length + 1
