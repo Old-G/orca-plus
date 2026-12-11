@@ -42,4 +42,14 @@ describe('hqFixerStartOf', () => {
       hqFixerStartOf([prompt(4, 'the task'), startFailed(5), prompt(6, 'the task'), reply]).state
     ).toBe('started')
   })
+
+  it('a provider exit during startup counts as a start failure', () => {
+    const exited = item(5, {
+      kind: 'status',
+      text: 'stopped',
+      tone: 'error',
+      failure: { kind: 'providerStartFailed' }
+    })
+    expect(hqFixerStartOf([prompt(4, 'the task'), exited]).state).toBe('failed')
+  })
 })
