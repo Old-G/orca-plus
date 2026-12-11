@@ -165,7 +165,9 @@ export function OutgoingApprovalDecision({
               size="xs"
               variant="secondary"
               disabled={busy}
-              onClick={() => decide('approved', undefined, always ? { always: true } : {})}
+              onClick={() =>
+                decide('approved', undefined, always && threadTs === null ? { always: true } : {})
+              }
             >
               {translate('auto.pulseBell.action.approve', 'Approve')}
             </Button>
@@ -232,8 +234,9 @@ export function OutgoingApprovalDecision({
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{footer}</span>
         </label>
       ) : null}
+      {/* Why hidden in a picked thread (HX T11): the main process keeps no rule for it either. */}
       <OutgoingApprovalAlways
-        always={options.always}
+        always={threadTs === null ? options.always : null}
         checked={always}
         busy={busy}
         onChange={setAlways}
