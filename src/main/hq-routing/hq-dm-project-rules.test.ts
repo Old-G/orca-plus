@@ -36,7 +36,7 @@ describe('resolveHqDmProjectRules', () => {
 
   it("puts a Slack id and an exact name before an earlier person's alias", () => {
     const people = [
-      { name: 'Zed', slackUserId: 'U_ZED', aliases: ['Ann Lee', 'u_bob', 'U0NEWONE'] },
+      { name: 'Zed', slackUserId: 'U_ZED', aliases: ['Ann Lee', 'u_bob'] },
       { name: 'Ann Lee', slackUserId: 'U_ANN' },
       { name: 'Bob', slackUserId: 'U_BOB' }
     ]
@@ -63,10 +63,21 @@ describe('resolveHqDmProjectRules', () => {
     })
   })
 
-  it('reads a short upper-case name or alias as the person, not as a Slack id', () => {
-    const people = [{ name: 'Will', slackUserId: 'U_WILL', aliases: ['WJ'] }]
-    expect(resolveHqDmProjectRules([{ people: ['WILL', 'WJ'], project: 'HQ' }], people)).toEqual({
-      rules: [{ slackUserId: 'U_WILL', project: 'HQ' }],
+  it('reads an upper-case name or alias as the person, and keeps a raw Slack id', () => {
+    const people = [
+      { name: 'Will', slackUserId: 'U_WILL', aliases: ['WJ', 'William'] },
+      { name: 'U0RAWID1', slackUserId: null }
+    ]
+    expect(
+      resolveHqDmProjectRules(
+        [{ people: ['WILL', 'WJ', 'WILLIAM', 'U0RAWID1'], project: 'HQ' }],
+        people
+      )
+    ).toEqual({
+      rules: [
+        { slackUserId: 'U_WILL', project: 'HQ' },
+        { slackUserId: 'U0RAWID1', project: 'HQ' }
+      ],
       unknown: []
     })
   })
