@@ -27,6 +27,8 @@ export type HqFixerStart = {
   prompt: string | null
   /** When the agent last wrote anything; null before its first row. A follow-up counts as seen only after it. */
   lastAgentAt?: number | null
+  /** Why (Codex 12.12): later user messages, each answered only by an agent row after that very message. */
+  followUps?: { text: string; answered: boolean }[]
 }
 
 function failureKind(body: AgentJournalRenderItem['body']): string | null {
@@ -50,18 +52,27 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
   let prompt: string | null = null
   let failedSinceLastPrompt = false
   let lastAgentAt: number | null = null
+  const followUps: { text: string; answered: boolean }[] = []
   for (const item of sorted) {
     const { body } = item
     if (body.kind === 'message' && body.role === 'user') {
-      prompt ??= body.blocks
+      const text = body.blocks
         .filter(isTextBlock)
         .map((block) => block.text)
         .join('\n')
+      if (prompt === null) {
+        prompt = text
+      } else {
+        followUps.push({ text, answered: false })
+      }
       failedSinceLastPrompt = false
       continue
     }
     if (body.kind === 'turn' || body.kind === 'tool-call' || body.kind === 'message') {
       lastAgentAt = Math.max(lastAgentAt ?? 0, item.observedAt)
+      for (const followUp of followUps) {
+        followUp.answered = true
+      }
       continue
     }
     if (isStartFailure(failureKind(body))) {
@@ -69,7 +80,7 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
     }
   }
   if (lastAgentAt !== null) {
-    return { state: 'started', prompt, lastAgentAt }
+    return { state: 'started', prompt, lastAgentAt, followUps }
   }
   return { state: failedSinceLastPrompt ? 'failed' : 'pending', prompt, lastAgentAt }
 }
@@ -176,10 +187,13 @@ export async function hqRetryStartFailed(
     if (start?.state === 'started') {
       // Why (Codex 12.12): an earlier reply says nothing about a follow-up; it is seen once the agent wrote after it.
       if (includePending) {
-        const lastAgentAt = start.lastAgentAt ?? 0
+        // Why (Codex 12.12): an agent row from an earlier turn proves nothing; the follow-up that names
+        // the finding must be in the chat's journal with an agent row after it.
+        const answered = (id: string) =>
+          (start.followUps ?? []).some((f) => f.answered && f.text.includes(`- ${id} ·`))
         const unseen = (more.get(sessionId) ?? [])
-          .filter((group) => group.at > lastAgentAt)
           .flatMap((group) => group.ids)
+          .filter((id) => !answered(id))
         const stillOpen = deps
           .findingsById(unseen)
           .filter((finding) => finding.status === 'open')
