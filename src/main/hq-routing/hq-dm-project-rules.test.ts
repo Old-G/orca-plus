@@ -11,7 +11,7 @@ describe('resolveHqDmProjectRules', () => {
     expect(
       resolveHqDmProjectRules(
         [
-          { people: ['ann lee', 'U_BOB', 'Cid', 'Dee', 'U0NEW'], project: 'HQ' },
+          { people: ['ann lee', 'U_BOB', 'Cid', 'Dee', 'U0NEWONE'], project: 'HQ' },
           { people: ['Bob'], project: 'hub' }
         ],
         people
@@ -20,7 +20,7 @@ describe('resolveHqDmProjectRules', () => {
       rules: [
         { slackUserId: 'U_ANN', project: 'HQ' },
         { slackUserId: 'U_BOB', project: 'HQ' },
-        { slackUserId: 'U0NEW', project: 'HQ' }
+        { slackUserId: 'U0NEWONE', project: 'HQ' }
       ],
       unknown: ['Cid', 'Dee']
     })
@@ -36,17 +36,17 @@ describe('resolveHqDmProjectRules', () => {
 
   it("puts a Slack id and an exact name before an earlier person's alias", () => {
     const people = [
-      { name: 'Zed', slackUserId: 'U_ZED', aliases: ['Ann Lee', 'u_bob', 'U0NEW'] },
+      { name: 'Zed', slackUserId: 'U_ZED', aliases: ['Ann Lee', 'u_bob', 'U0NEWONE'] },
       { name: 'Ann Lee', slackUserId: 'U_ANN' },
       { name: 'Bob', slackUserId: 'U_BOB' }
     ]
     expect(
-      resolveHqDmProjectRules([{ people: ['ann lee', 'U_BOB', 'U0NEW'], project: 'HQ' }], people)
+      resolveHqDmProjectRules([{ people: ['ann lee', 'U_BOB', 'U0NEWONE'], project: 'HQ' }], people)
     ).toEqual({
       rules: [
         { slackUserId: 'U_ANN', project: 'HQ' },
         { slackUserId: 'U_BOB', project: 'HQ' },
-        { slackUserId: 'U0NEW', project: 'HQ' }
+        { slackUserId: 'U0NEWONE', project: 'HQ' }
       ],
       unknown: []
     })
@@ -60,6 +60,14 @@ describe('resolveHqDmProjectRules', () => {
     expect(resolveHqDmProjectRules([{ people: ['A.'], project: 'HQ' }], people)).toEqual({
       rules: [],
       unknown: ['A.']
+    })
+  })
+
+  it('reads a short upper-case name or alias as the person, not as a Slack id', () => {
+    const people = [{ name: 'Will', slackUserId: 'U_WILL', aliases: ['WJ'] }]
+    expect(resolveHqDmProjectRules([{ people: ['WILL', 'WJ'], project: 'HQ' }], people)).toEqual({
+      rules: [{ slackUserId: 'U_WILL', project: 'HQ' }],
+      unknown: []
     })
   })
 })
