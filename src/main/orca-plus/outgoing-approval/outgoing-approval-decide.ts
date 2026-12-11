@@ -70,7 +70,8 @@ export function standingRuleActionOf(draft: PulseDraft): StandingRuleAction | nu
         target: draft.target,
         draftKind: draft.kind,
         editField: call.editField,
-        entityType: call.toolInput.entity_type
+        entityType: call.toolInput.entity_type,
+        threadTs: call.toolInput.thread_ts
       }
     : null
 }
@@ -276,14 +277,14 @@ export function decideOutgoingCall(
     }
   )
   // Custom build (HX T2c): only a plain Approve keeps «Always» — an edit or a move is a one-off.
-  // Why not in a thread picked on the card (HX T11): a rule names the channel only, so it would pass
-  // a top-level post there too.
+  // Why no thread at all, the call's own or one picked on the card (HX T11b): a rule names the channel
+  // only, so it would pass a top-level post there too; offersStandingRule refuses the call's own.
   if (
     choice.always &&
     draft &&
     !by &&
     !move &&
-    (threadTs === null || threadTs === draft.call?.toolInput.thread_ts) &&
+    threadTs === null &&
     recorded === 'approved' &&
     offersStandingRule(draft)
   ) {
