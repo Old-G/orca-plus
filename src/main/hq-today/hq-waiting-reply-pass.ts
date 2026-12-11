@@ -19,8 +19,6 @@ export type HqWaitingReplyPassDeps = {
   markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) => void
   /** Custom build (hq-request-ledger): the live end of the chat's handoff chain. */
   liveChat?: (sessionId: string) => string
-  /** Custom build (hq-cold-handoff, L3): a new chat that took the answer for a cold chat; null for none. */
-  coldHandoff?: (request: { sessionId: string; work: string; from: null }) => Promise<string | null>
   /** Owner 09.12: the chat the router itself already sent this answer's Slack message to; null for none. */
   routerSent?: (waiting: PulseWaiting) => string | null
   log?: (message: string) => void
@@ -93,13 +91,11 @@ export async function passHqWaitingReply(
     // Custom build (hq-request-ledger): the chat that asked may have handed its work on — the
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
     const live = deps.liveChat?.(waiting.agentSessionId) ?? waiting.agentSessionId
-    const cold = await deps
-      .coldHandoff?.({ sessionId: live, work: prompt(waiting), from: null })
-      .catch(() => null)
     // Router v3 T3 (03.12): never back to the asker once it handed its work on — it only passed the
     // answer on again (two hops); a successor that cannot take it is the caller's (its Lead, the project).
-    const delivered =
-      Boolean(cold) || (await deps.deliver({ ...waiting, agentSessionId: live }, prompt(waiting)))
+    // T14b (Codex 11.12, a repeat): a pass starts no chat — no cold handoff here. A new chat is only the
+    // caller's last step, after the closed chat itself, its open Lead and the project's chat were tried.
+    const delivered = await deps.deliver({ ...waiting, agentSessionId: live }, prompt(waiting))
     if (!delivered) {
       return { ok: false, reason: 'chat-closed', liveSessionId: live, prompt: prompt(waiting) }
     }
