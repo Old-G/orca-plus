@@ -30,6 +30,7 @@ import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bel
 import { hqWaitingReplyPrompt } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
+import type { HqClosedAskerDelivery } from '../hq-today/hq-reply-forward'
 import type { HqJournalPulse } from '../hq-journal/hq-journal-collect'
 
 /** An answer still being judged stays out of the bell this long, so it does not pop and vanish. */
@@ -39,6 +40,13 @@ const UNREAD_TRIES = 3
 const UNREAD_RETRY_MS = 5 * 60_000
 const REF_KIND = 'waiting-reply'
 const OWNER_TALK_NOTE = 'Your move in Slack: this answers you, not the chat'
+/** T14c: what the closed chat's answer came to, by the step of the one delivery order that took it. */
+const WAKE_NOTE: Record<HqClosedAskerDelivery['how'], string> = {
+  woken: 'the closed chat was brought back',
+  'to-lead': 'the asking chat is closed; its open Lead took the answer',
+  'to-project': "the asking chat is closed; the project's live chat took the answer",
+  replaced: 'the asking chat is closed; a new chat from its handoff took the answer'
+}
 
 export type HqReplyRoutingDeps = {
   /** Every waiting on someone else, open or not. */
@@ -52,8 +60,9 @@ export type HqReplyRoutingDeps = {
     prompt: (waiting: PulseWaiting) => string
   ) => Promise<HqWaitingReplyPassResult>
   /** Custom build (hq-reply-owner-talk, owner 09.11): the answer handled with no card — a thanks. */
-  /** `delivered` (router v3 T2b): a chat did get the answer (woken with it); else none has it. */
-  skip: (waitingId: string, replyTs: string, delivered?: boolean) => void
+  /** `delivered` (router v3 T2b): a chat did get the answer (woken with it); else none has it. `to`: the
+   *  chat that took it when not the asker (T14c: its Lead, the project's chat, a new chat). */
+  skip: (waitingId: string, replyTs: string, delivered?: boolean, to?: string) => void
   /** The asking chat's thread, if it has one. */
   address: (sessionId: string) => string | null
   /** The person asked, by their Slack / ClickUp user ids. */
@@ -66,10 +75,11 @@ export type HqReplyRoutingDeps = {
   /** An answer's hold ended — sorted for the chat, or out of time: the bell reads its waitings again. */
   changed?: () => void
   /**
-   * Custom build (pulse-wake, C2): a `--wake` waiting whose chat is closed — bring that chat back (or a
-   * new one from its handoff) with the answer; true once a chat took it.
+   * Custom build (pulse-wake, C2; T14c): a `--wake` waiting whose chat is closed — the one delivery order
+   * (deliverToClosedAsker: the chat reopened, its open Lead, the project's chat, a new chat last); where
+   * the answer went, or null. Never a chat started any other way.
    */
-  wake?: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
+  wake?: (waiting: PulseWaiting, prompt: string) => Promise<HqClosedAskerDelivery | null>
 }
 
 export type HqReplyRouteOptions = { dryRun: boolean; since?: number }
@@ -258,32 +268,34 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         ? await (async () => {
             waking.add(waiting.id)
             try {
-              return await deps.wake?.(
-                { ...waiting, agentSessionId: live },
-                passed.prompt ?? passPrompt(waiting)
+              return (
+                (await deps.wake?.(
+                  { ...waiting, agentSessionId: live },
+                  passed.prompt ?? passPrompt(waiting)
+                )) ?? null
               )
             } catch (error: unknown) {
               deps.log(
                 `replies: waking the chat of ${waiting.id} failed: ${error instanceof Error ? error.message : String(error)}`
               )
-              return false
+              return null
             } finally {
               waking.delete(waiting.id)
             }
           })()
-        : false
+        : null
     if (woke) {
-      // Why: `skip` is the same mark as a delivered answer; the chat has it now.
-      deps.skip(waiting.id, replyTs, true)
+      // Why: `skip` is the same mark as a delivered answer; the chat that took it has it now.
+      deps.skip(waiting.id, replyTs, true, woke.how === 'woken' ? undefined : woke.to)
       const done = action(waiting, 'pass', {
-        note: 'the closed chat was brought back',
-        sessionId: live,
-        address: live ? deps.address(live) : null
+        note: WAKE_NOTE[woke.how],
+        sessionId: woke.to,
+        address: deps.address(woke.to)
       })
       await record(
         waiting,
         done,
-        `${who}'s answer woke ${done.address ?? 'the asking chat'} (--wake)`,
+        `${who}'s answer ${woke.how === 'woken' ? 'woke' : 'went to'} ${done.address ?? 'the asking chat'} (--wake)`,
         false
       )
       return done
