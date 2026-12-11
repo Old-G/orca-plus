@@ -1,6 +1,7 @@
 // Custom build (hq-feed-mechanical, owner 02.12): in the mechanical feed a person's answer to a waiting
 // goes straight to the chat that asked — no REPLY card, no model reading it first. A closed chat is
-// brought back first (HX T1, owner 10.12); only when it cannot be, its lead, then the project's live chat. Each pass leaves a router.outcome line
+// reopened first (HX T1, owner 10.12); only when it cannot be, its lead, then the project's live chat,
+// and last a new chat from its handoff (T14, Codex 11.12). Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
 import {
   HQ_JOURNAL_ALL_ROOMS,
@@ -24,6 +25,7 @@ export type HqReplyForwardOutcome =
   | 'to-lead'
   | 'to-project'
   | 'woken'
+  | 'replaced'
   | 'kept'
 
 export type HqReplyForwardDeps = {
@@ -41,8 +43,10 @@ export type HqReplyForwardDeps = {
   /** Router v3 T3: the project's one live chat for the waiting, not one of `tried`; null for none or two. */
   projectChat?: (waiting: PulseWaiting, tried: readonly string[]) => string | null
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
-  /** Reopens the closed chat (or starts one from its handoff) with the prompt. */
-  wake: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
+  /** Reopens the closed chat itself with the prompt; true once it took it. Starts no new chat. */
+  reopen: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
+  /** Last resort: a new chat from the closed chat's handoff takes the prompt; its session id, or null. */
+  replace?: (waiting: PulseWaiting, prompt: string) => Promise<string | null>
   /** `to` (owner 09.12): the chat the answer reached when it is not the asker — its 🤖 / ✅ record. */
   markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) => void
   /** The chat's name for the line: its address, or a short id. */
@@ -165,9 +169,11 @@ export async function forwardHqWaitingReply(
   }
   const live = passed.liveSessionId ?? deps.liveChat(waiting.agentSessionId)
   const prompt = passed.prompt ?? hqForwardedReplyPrompt(waiting)
-  // HX T1 (owner 10.12): the chat that asked is woken first — it holds the work's memory; its Lead, then
-  // the project's one live chat, only when it cannot be brought back.
-  if (await deps.wake({ ...waiting, agentSessionId: live }, prompt)) {
+  // HX T1 (owner 10.12): the chat that asked is reopened first — it holds the work's memory; its Lead,
+  // then the project's one live chat, only when it cannot be. T14 (Codex 11.12): a new chat from its
+  // handoff comes last — before, it was launched inside the wake and the open Lead was never tried.
+  const asker = { ...waiting, agentSessionId: live }
+  if (await deps.reopen(asker, prompt)) {
     deps.markDelivered(waiting.id, replyTs, false, live)
     went(live)
     return 'woken'
@@ -184,6 +190,13 @@ export async function forwardHqWaitingReply(
     deps.markDelivered(waiting.id, replyTs, false, near)
     went(near)
     return 'to-project'
+  }
+  // Why the new chat's id: the 🤖 / ✅ record and «ушло» name the chat that actually got the answer.
+  const replacement = await deps.replace?.(asker, prompt)
+  if (replacement) {
+    deps.markDelivered(waiting.id, replyTs, false, replacement)
+    went(replacement)
+    return 'replaced'
   }
   return 'kept'
 }
