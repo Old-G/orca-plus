@@ -60,6 +60,7 @@ let delivered: { sessionId: string; prompt: string }[]
 let launchError: string | null
 let free: number | null
 let limitFails: boolean
+let workspaceGone: boolean
 let files: Record<string, string>
 let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
 
@@ -71,6 +72,7 @@ beforeEach(() => {
   launchError = null
   free = 80
   limitFails = false
+  workspaceGone = false
   starts = {}
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
@@ -97,7 +99,9 @@ beforeEach(() => {
       releaseAddress: (sessionId, address, at) => db.releaseSessionAddress(sessionId, address, at)
     },
     workspaceFor: async (project) =>
-      project === 'acme-api' ? { repoId: 'r-api', repoPath: '/w/api', name: 'Acme API' } : null,
+      project === 'acme-api' && !workspaceGone
+        ? { repoId: 'r-api', repoPath: '/w/api', name: 'Acme API' }
+        : null,
     baseBranch: async (_repo, commits) =>
       commits.includes('2222222bbb') ? 'feature/refunds' : null,
     launch: async (target) => {
@@ -440,7 +444,8 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(first.startFailed).toMatchObject([
       { project: 'acme-api', sessionId: 'claude_fix1', attempts: 1, state: 'retried' }
     ])
-    expect(delivered.at(-1)).toEqual({ sessionId: 'claude_fix1', prompt: 'the original task' })
+    // Same level as at launch, so the rebuilt task reads like the first one.
+    expect(delivered.at(-1)).toEqual({ sessionId: 'claude_fix1', prompt: delivered[0].prompt })
 
     // «Fix now» does not list it as handled: no chat is working on it.
     clock = at(21, 47)
@@ -497,5 +502,51 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
         '[P1] Cap is off'
       ])
     ).toEqual(['4444444ddd'])
+  })
+
+  // Gate 12.12 P1-1: a chat whose start is not confirmed is not «handled»; the report stays open.
+  it('Fix now lists a fixing chat that has not shown its start as unconfirmed, not handled', async () => {
+    clock = at(21, 40)
+    await routing.run()
+    starts.claude_fix1 = { state: 'pending', prompt: 'the original task' }
+    clock = at(21, 50)
+    const report = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(report.handled).toEqual([])
+    expect(report.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
+    expect(delivered).toHaveLength(1)
+    // The ordinary pass leaves a still-starting chat alone.
+    expect((await routing.run()).startFailed).toEqual([])
+  })
+
+  // Gate 12.12 P1-2: the retry is built for today's level, not the first prompt's.
+  it('a retry carries the project level of now, not the old prompt', async () => {
+    clock = at(21, 40)
+    await routing.run()
+    const first = delivered[0].prompt
+    starts.claude_fix1 = { state: 'failed', prompt: first }
+    files['/hq/autonomy.yaml'] = 'default: 3\n'
+    clock = at(21, 46)
+    await routing.run()
+    expect(delivered).toHaveLength(2)
+    const retry = delivered[1].prompt
+    expect(retry).not.toBe(first)
+    expect(retry).toContain('Orca+ · Codex: починить — Acme API')
+    expect(retry).toContain('Refund cap')
+  })
+
+  it('a retry whose project is not open in Orca is skipped with the reason, not counted', async () => {
+    clock = at(21, 40)
+    await routing.run()
+    starts.claude_fix1 = { state: 'failed', prompt: 'x' }
+    workspaceGone = true
+    clock = at(21, 46)
+    const result = await routing.run()
+    expect(delivered).toHaveLength(1)
+    expect(result.startFailed).toMatchObject([{ attempts: 0, state: 'waiting' }])
+    const rows = db.listJournal({ kind: 'routing.action' })
+    expect(rows.some((row) => row.dedupeKey?.startsWith('routing:codex-fix-retry-skipped:'))).toBe(
+      true
+    )
+    expect(rows.some((row) => row.dedupeKey?.startsWith('routing:codex-fix-retry:'))).toBe(false)
   })
 })
