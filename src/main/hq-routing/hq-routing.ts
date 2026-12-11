@@ -3,7 +3,12 @@
 // findings that chat's thread address — so a finding with an address is taken, one without is not.
 /* eslint-disable max-lines -- Why: one routing service over the Codex fix, the rule and the journal rows; split when it next grows */
 import { join } from 'node:path'
-import { HQ_AUTONOMY_FILE, parseHqAutonomy, type HqAutonomyConfig } from '../../shared/hq-autonomy'
+import {
+  HQ_AUTONOMY_FILE,
+  hqCodexFixLevelFor,
+  parseHqAutonomy,
+  type HqAutonomyConfig
+} from '../../shared/hq-autonomy'
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_MAX_LIMIT,
@@ -31,6 +36,11 @@ import {
   planHqCodexFix
 } from './hq-routing-codex-fix'
 import { planHqReportFix } from './hq-routing-report-fix'
+import {
+  HQ_FIX_START_RETRIES,
+  hqRetryStartFailed,
+  type HqFixerStart
+} from './hq-routing-start-retry'
 import { parseHqRouting } from './hq-routing-rules'
 import { createLateWork, mapAtMost } from './hq-routing-pool'
 
@@ -48,6 +58,8 @@ export type HqRoutingDeps = {
   /** Custom build (Codex 07.12 r2): HQ autonomy.yaml; an unreadable file is refused, only a missing one is absent. */
   readAutonomy?: (path: string) => Promise<HqAutonomyConfig>
   pulse: Pick<HqJournalPulse, 'list' | 'record' | 'noteSessions'> & {
+    /** One journal row by id; the start retry reads its findings this way, not from the latest rows. */
+    getEntry?: (id: string) => HqJournalEntry | null
     /** Custom build (hq-chat-roles): a chat that could not be prepared gives its thread back. */
     releaseAddress: (sessionId: string, address: string, at: number) => boolean
   }
@@ -66,6 +78,10 @@ export type HqRoutingDeps = {
   nameChat: (sessionId: string, name: string) => Promise<void>
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
   freePercent: () => number | null
+  /** Custom build (hq-fix-start-retry): whether a fixing chat's Claude started; null when unreadable. */
+  fixerStart?: (sessionId: string) => Promise<HqFixerStart | null>
+  /** Hands a chat that never started its task again; defaults to `deliver`. */
+  redeliver?: (sessionId: string, prompt: string) => Promise<boolean>
   now: () => number
   log: (message: string) => void
 }
@@ -163,6 +179,53 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       )
       .sort((a, b) => b.at - a.at)
     return { suggestKey, refusedKey, all }
+  }
+
+  /** Custom build (hq-fix-start-retry): fixing chats that never started, each sent its task again when due. */
+  const startFailed = async (
+    now: number,
+    dryRun: boolean,
+    autonomy: HqAutonomyConfig,
+    scope?: ReadonlySet<string>
+  ) => {
+    const { fixerStart } = deps
+    if (!fixerStart) {
+      return { list: [], ids: new Set<string>(), problems: [] as string[] }
+    }
+    const list = await hqRetryStartFailed(
+      {
+        list: (query) => deps.pulse.list(query),
+        record: (inputs) => deps.pulse.record(inputs),
+        findingsById: (ids) => {
+          const { getEntry } = deps.pulse
+          if (getEntry) {
+            return ids.flatMap((id) => getEntry(id) ?? [])
+          }
+          const wanted = new Set(ids)
+          return deps.pulse
+            .list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
+            .filter((row) => wanted.has(row.id))
+        },
+        allowed: (project) => hqCodexFixLevelFor(autonomy, project) > 0,
+        scope,
+        fixerStart,
+        redeliver: deps.redeliver ?? deps.deliver,
+        log: deps.log
+      },
+      now,
+      HQ_JOURNAL_MAX_LIMIT,
+      dryRun
+    )
+    return {
+      list,
+      ids: new Set(list.flatMap((item) => item.findings)),
+      problems: list
+        .filter((item) => item.state === 'gave_up')
+        .map(
+          (item) =>
+            `The fixing chat on ${item.address ?? item.sessionId} did not start after ${HQ_FIX_START_RETRIES} retries — its findings wait for the owner.`
+        )
+    }
   }
 
   const carryOut = async (
@@ -329,12 +392,16 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     take(findings, address)
     const opened = { ...action, sessionId: launched.sessionId }
     deps.pulse.record([
-      actionRow(
-        opened,
-        `${HQ_CODEX_FIX_CHAT_NAME} · ${workspace.name}: ${count}${baseBranch ? ` from ${baseBranch}` : ''}`,
-        'nobody',
-        `routing:codex-fix:${launched.sessionId}`
-      )
+      {
+        ...actionRow(
+          opened,
+          `${HQ_CODEX_FIX_CHAT_NAME} · ${workspace.name}: ${count}${baseBranch ? ` from ${baseBranch}` : ''}`,
+          'nobody',
+          `routing:codex-fix:${launched.sessionId}`
+        ),
+        // Why (hq-fix-start-retry): the start retry's pause counts from the launch on the router's own clock.
+        at: now
+      }
     ])
     failedAt.delete(action.project)
     return opened
@@ -396,15 +463,26 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         settled.set(row.refId, row.links.find((link) => link.kind === 'commit')?.id ?? null)
       }
     }
+    const unstarted = await startFailed(now, dryRun, autonomy, ids)
     const { actions, handled, minorLeft } = planHqReportFix({
       now,
       findings: rows,
       autonomy,
       today: todaysChats(now),
-      settled
+      settled,
+      unstarted: unstarted.ids
     })
+    const startFailedRows = unstarted.list.filter((item) => item.findings.some((id) => ids.has(id)))
     if (dryRun) {
-      return { dryRun, actions, handled, minorLeft, partial, problems: [] }
+      return {
+        dryRun,
+        actions,
+        handled,
+        minorLeft,
+        partial,
+        startFailed: startFailedRows,
+        problems: unstarted.problems
+      }
     }
     return {
       dryRun,
@@ -412,7 +490,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       handled,
       minorLeft,
       partial,
-      problems: []
+      startFailed: startFailedRows,
+      problems: unstarted.problems
     }
   }
 
@@ -434,6 +513,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     }
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     const now = deps.now()
+    const unstarted = await startFailed(now, dryRun, autonomy)
+    const problems = [...routing.problems, ...unstarted.problems]
     const open = deps.pulse.list({
       kind: HQ_JOURNAL_KIND.reviewFinding,
       needs: 'agent:new',
@@ -455,10 +536,10 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       )
     })
     if (dryRun) {
-      return { dryRun, actions, problems: routing.problems }
+      return { dryRun, actions, startFailed: unstarted.list, problems }
     }
     const done = await carryAll(hqPath, actions, open, now, options.manual === true)
-    return { dryRun, actions: done, problems: routing.problems }
+    return { dryRun, actions: done, startFailed: unstarted.list, problems }
   }
 
   const run = (options: HqRouteOptions = {}): Promise<HqRouteResult> => {

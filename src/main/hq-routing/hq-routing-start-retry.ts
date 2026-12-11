@@ -1,0 +1,207 @@
+// Custom build (hq-fix-start-retry, owner 11.12): a «Codex: починить» chat whose Claude never started
+// (startFailed, no reply) is not a chat working on its findings. The next passes hand it the same task
+// again, a few times with a pause, then put a card before the owner instead of leaving the rows silent.
+import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { isTextBlock } from '../../shared/native-chat/native-chat-types'
+import type { HqJournalEntry, HqJournalInput } from '../../shared/hq-journal'
+import {
+  HQ_ROUTING_KIND,
+  HQ_ROUTING_SOURCE,
+  type HqRouteStartFailed
+} from '../../shared/hq-routing'
+
+export const HQ_FIX_START_RETRIES = 3
+export const HQ_FIX_START_GAP_MS = 5 * 60_000
+/** Fixing chats opened this far back are watched; an older one that never started was seen by now. */
+const LOOK_BACK_MS = 2 * 24 * 60 * 60_000
+const LAUNCH_KEY = 'routing:codex-fix:'
+const RETRY_KEY = 'routing:codex-fix-retry:'
+const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
+
+export type HqFixerStart = {
+  state: 'started' | 'failed' | 'pending'
+  /** The chat's first prompt — the task to hand it again. */
+  prompt: string | null
+}
+
+function failureKind(body: AgentJournalRenderItem['body']): string | null {
+  if (body.kind !== 'status') {
+    return null
+  }
+  const failure = (body as { failure?: { kind?: unknown } }).failure
+  return typeof failure?.kind === 'string' ? failure.kind : null
+}
+
+/** Both start failures of the native journal: Claude never reached the chat, or exited before it was ready. */
+function isStartFailure(kind: string | null): boolean {
+  return kind === 'startFailed' || kind === 'providerStartFailed'
+}
+
+/** Started once the agent wrote anything; failed when a start failure is the last word after the last prompt. */
+export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixerStart {
+  const sorted = items.toSorted(
+    (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
+  )
+  let prompt: string | null = null
+  let failedSinceLastPrompt = false
+  for (const item of sorted) {
+    const { body } = item
+    if (body.kind === 'message' && body.role === 'user') {
+      prompt ??= body.blocks
+        .filter(isTextBlock)
+        .map((block) => block.text)
+        .join('\n')
+      failedSinceLastPrompt = false
+      continue
+    }
+    if (body.kind === 'turn' || body.kind === 'tool-call' || body.kind === 'message') {
+      return { state: 'started', prompt }
+    }
+    if (isStartFailure(failureKind(body))) {
+      failedSinceLastPrompt = true
+    }
+  }
+  return { state: failedSinceLastPrompt ? 'failed' : 'pending', prompt }
+}
+
+export type HqFixStartRetryDeps = {
+  list: (query: { kind: string; source: string; since: number; limit: number }) => HqJournalEntry[]
+  record: (inputs: HqJournalInput[]) => void
+  findingsById: (ids: readonly string[]) => HqJournalEntry[]
+  fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
+  redeliver: (sessionId: string, prompt: string) => Promise<boolean>
+  log: (message: string) => void
+  /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
+  allowed?: (project: string) => boolean
+  /** Only fixing chats holding one of these findings (a Fix now on one report); all when absent. */
+  scope?: ReadonlySet<string>
+}
+
+function row(
+  launch: HqJournalEntry,
+  title: string,
+  needs: string,
+  dedupeKey: string,
+  at: number
+): HqJournalInput {
+  return {
+    at,
+    workspace: launch.workspace,
+    kind: HQ_ROUTING_KIND.action,
+    project: launch.project,
+    address: launch.address,
+    sessionId: launch.sessionId,
+    personId: null,
+    title,
+    body: launch.body,
+    needs,
+    status: needs === 'nobody' ? 'done' : 'open',
+    replyTo: null,
+    refKind: launch.sessionId ? 'session' : null,
+    refId: launch.sessionId,
+    source: HQ_ROUTING_SOURCE,
+    dedupeKey
+  }
+}
+
+/** The fixing chats that never started, each handed its task again when due; dry runs only look. */
+export async function hqRetryStartFailed(
+  deps: HqFixStartRetryDeps,
+  now: number,
+  limit: number,
+  dryRun: boolean
+): Promise<HqRouteStartFailed[]> {
+  const rows = deps.list({
+    kind: HQ_ROUTING_KIND.action,
+    source: HQ_ROUTING_SOURCE,
+    since: now - LOOK_BACK_MS,
+    limit
+  })
+  const retries = new Map<string, number[]>()
+  const gaveUp = new Set<string>()
+  for (const entry of rows) {
+    const key = entry.dedupeKey ?? ''
+    if (entry.sessionId && key.startsWith(RETRY_KEY)) {
+      retries.set(entry.sessionId, [...(retries.get(entry.sessionId) ?? []), entry.at])
+    } else if (entry.sessionId && key.startsWith(GAVE_UP_KEY)) {
+      gaveUp.add(entry.sessionId)
+    }
+  }
+  const launches = rows.filter(
+    (entry) => entry.sessionId && entry.address && entry.dedupeKey?.startsWith(LAUNCH_KEY)
+  )
+  const out: HqRouteStartFailed[] = []
+  for (const launch of launches) {
+    const sessionId = launch.sessionId ?? ''
+    const ids = (launch.body ?? '').split('\n').filter(Boolean)
+    if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
+      continue
+    }
+    if (deps.allowed && !deps.allowed(launch.project ?? '')) {
+      continue
+    }
+    // Why: findings the chat (or the owner) already closed need no second start.
+    if (!deps.findingsById(ids).some((finding) => finding.status === 'open')) {
+      continue
+    }
+    const start = await deps.fixerStart(sessionId).catch(() => null)
+    if (start?.state !== 'failed') {
+      continue
+    }
+    const tried = retries.get(sessionId) ?? []
+    const base = {
+      project: launch.project ?? '',
+      address: launch.address,
+      sessionId,
+      findings: ids,
+      attempts: tried.length
+    }
+    if (tried.length >= HQ_FIX_START_RETRIES || !start.prompt) {
+      if (!dryRun && !gaveUp.has(sessionId)) {
+        deps.record([
+          row(
+            launch,
+            `Codex: the fixing chat on ${launch.address} did not start after ${tried.length} ${tried.length === 1 ? 'retry' : 'retries'} — open it and resend the task?`,
+            'owner:decide',
+            `${GAVE_UP_KEY}${sessionId}`,
+            now
+          )
+        ])
+        deps.log(`routing: ${launch.address} did not start after ${tried.length} retries`)
+      }
+      out.push({ ...base, state: 'gave_up', nextAt: null })
+      continue
+    }
+    const nextAt = Math.max(launch.at, ...tried) + HQ_FIX_START_GAP_MS
+    if (now < nextAt) {
+      out.push({ ...base, state: 'waiting', nextAt })
+      continue
+    }
+    if (dryRun) {
+      out.push({ ...base, state: 'due', nextAt })
+      continue
+    }
+    const attempt = tried.length + 1
+    // Why: the attempt counts even when the send is refused, so a chat that cannot take input still ends in a card.
+    deps.record([
+      row(
+        launch,
+        `Codex: the fixing chat on ${launch.address} did not start — task sent again (${attempt}/${HQ_FIX_START_RETRIES})`,
+        'nobody',
+        `${RETRY_KEY}${sessionId}:${attempt}`,
+        now
+      )
+    ])
+    const sent = await deps.redeliver(sessionId, start.prompt).catch(() => false)
+    deps.log(
+      `routing: ${launch.address} did not start; retry ${attempt} ${sent ? 'sent' : 'refused'}`
+    )
+    out.push({
+      ...base,
+      attempts: attempt,
+      state: 'retried',
+      nextAt: now + HQ_FIX_START_GAP_MS
+    })
+  }
+  return out
+}

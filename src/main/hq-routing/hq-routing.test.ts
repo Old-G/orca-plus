@@ -61,6 +61,7 @@ let launchError: string | null
 let free: number | null
 let limitFails: boolean
 let files: Record<string, string>
+let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -70,6 +71,7 @@ beforeEach(() => {
   launchError = null
   free = 80
   limitFails = false
+  starts = {}
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
     codexReviewJournal(REPORT_NAME, REPORT, ({ project }) => ({
@@ -116,6 +118,7 @@ beforeEach(() => {
       return true
     },
     freePercent: () => free,
+    fixerStart: async (sessionId) => starts[sessionId] ?? null,
     now: () => clock,
     log: () => {}
   })
@@ -422,6 +425,69 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
           'Codex: rethink the approach — back after 3 fixes in acme-api: [P1] Refund cap bypassed, round 4'
       }
     ])
+  })
+
+  // Owner 11.12: Claude Code could not reach Anthropic, the chat ended startFailed with no reply, and the
+  // findings sat as handled. Now the next passes hand it the same task again, then tell the owner.
+  it('a fixing chat that never started gets the task again, up to three times, then a card', async () => {
+    clock = at(21, 40)
+    await routing.run()
+    expect(delivered).toHaveLength(1)
+    starts.claude_fix1 = { state: 'failed', prompt: 'the original task' }
+
+    clock = at(21, 46)
+    const first = await routing.run()
+    expect(first.startFailed).toMatchObject([
+      { project: 'acme-api', sessionId: 'claude_fix1', attempts: 1, state: 'retried' }
+    ])
+    expect(delivered.at(-1)).toEqual({ sessionId: 'claude_fix1', prompt: 'the original task' })
+
+    // «Fix now» does not list it as handled: no chat is working on it.
+    clock = at(21, 47)
+    const report = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(report.handled).toEqual([])
+    expect(report.startFailed?.map((item) => item.state)).toEqual(['waiting'])
+
+    clock = at(21, 49)
+    expect((await routing.run()).startFailed?.map((item) => item.state)).toEqual(['waiting'])
+    expect(delivered).toHaveLength(2)
+
+    clock = at(21, 52)
+    await routing.run()
+    clock = at(21, 58)
+    await routing.run()
+    expect(delivered).toHaveLength(4)
+
+    clock = at(22, 4)
+    const last = await routing.run()
+    expect(last.startFailed).toMatchObject([{ attempts: 3, state: 'gave_up' }])
+    expect(last.problems.join('\n')).toContain('did not start after 3 retries')
+    expect(delivered).toHaveLength(4)
+    const card = () =>
+      db
+        .listJournal({ kind: 'routing.action', needs: 'owner' })
+        .filter((row) => row.dedupeKey?.startsWith('routing:codex-fix-start-failed:'))
+    expect(card()).toMatchObject([{ project: 'acme-api', status: 'open', needs: 'owner:decide' }])
+
+    clock = at(22, 10)
+    await routing.run()
+    expect(delivered).toHaveLength(4)
+    expect(card()).toHaveLength(1)
+  })
+
+  it('a fixing chat that started, or is still starting, is left alone', async () => {
+    clock = at(21, 40)
+    await routing.run()
+    starts.claude_fix1 = { state: 'pending', prompt: 'the original task' }
+    clock = at(21, 50)
+    expect((await routing.run()).startFailed).toEqual([])
+    starts.claude_fix1 = { state: 'started', prompt: 'the original task' }
+    clock = at(22, 0)
+    const report = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(report.handled?.map((item) => item.title)).toEqual([
+      '[P1] Refund cap ignores partial refunds'
+    ])
+    expect(delivered).toHaveLength(1)
   })
 
   it('finds the commits the evening read for a finding, in both report shapes', () => {

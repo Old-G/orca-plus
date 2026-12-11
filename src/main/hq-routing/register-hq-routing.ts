@@ -29,11 +29,17 @@ import { hqDeliverToClosedAsker } from '../hq-today/register-hq-reply-forward'
 import { readHqAutonomyConfig } from './hq-autonomy-file'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
+import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
+import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
+import { hqFixerStartOf } from './hq-routing-start-retry'
 
 const EVERY_MS = 5 * 60_000
 const SENDER = 'hq-routing'
 // Why: a new answer is judged soon after it lands, not on the next five-minute tick.
 const REPLY_DEBOUNCE_MS = 3_000
+// Custom build (hq-fix-start-retry): a chat that never started has a handful of rows; a started one shows its reply here.
+const START_PAGE = 50
+const REOPEN_TRIES = 15
 
 async function readText(path: string): Promise<string | null> {
   try {
@@ -78,6 +84,7 @@ export function registerHqRouting(
     readAutonomy: (path) => readHqAutonomyConfig(path),
     pulse: {
       list: (query) => runtime.pulseListJournal(query),
+      getEntry: (id) => runtime.pulseGetJournalEntry(id),
       record: (inputs) => runtime.pulseRecordJournal(inputs),
       noteSessions: (inputs) => runtime.pulseNoteSessions(inputs),
       releaseAddress: (sessionId, address, at) =>
@@ -101,6 +108,27 @@ export function registerHqRouting(
         .catch(() => null)
     },
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, SENDER),
+    fixerStart: async (sessionId) => {
+      const page = await readStructuredJournalPage(sessionId, START_PAGE)
+      return page ? hqFixerStartOf(page.items) : null
+    },
+    // Why: a chat that ended on its start failure may hold no live lease; reopened, it takes the task as a send does.
+    redeliver: async (sessionId, prompt) => {
+      if (await deliverToNativeChat(sessionId, prompt, SENDER)) {
+        return true
+      }
+      const worktreeId = runtime.pulseGetSession(sessionId)?.worktreeId ?? null
+      if (!worktreeId || !runHqReopenChatOnDesktop(sessionId, worktreeId).ok) {
+        return false
+      }
+      for (let tries = 0; tries < REOPEN_TRIES; tries += 1) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 1_000))
+        if (await deliverToNativeChat(sessionId, prompt, SENDER)) {
+          return true
+        }
+      }
+      return false
+    },
     freePercent: () => {
       const settings = store.getSettings()
       return claudeActiveFreePercent(

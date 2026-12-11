@@ -80,6 +80,20 @@ export type HqRouteHandled = {
   commit: string | null
 }
 
+/** Custom build (hq-fix-start-retry, owner 11.12): a fixing chat whose Claude never started, and what the router
+ *  does about it — sent the task again, waits for the pause, would send it (dry run) or gave up and asked the owner. */
+export type HqRouteStartFailed = {
+  project: string
+  address: string | null
+  sessionId: string
+  findings: string[]
+  /** Retries made so far. */
+  attempts: number
+  state: 'retried' | 'waiting' | 'due' | 'gave_up'
+  /** When the next retry may go; null once it gave up. */
+  nextAt: number | null
+}
+
 export type HqRouteResult = {
   dryRun: boolean
   actions: HqRouteAction[]
@@ -91,6 +105,8 @@ export type HqRouteResult = {
   partial?: boolean
   /** Custom build (hq-plus-person-replies): answers passed on, or left for the owner, and why. */
   replies?: HqReplyRouteAction[]
+  /** Custom build (hq-fix-start-retry): fixing chats that never started; their findings are not handled. */
+  startFailed?: HqRouteStartFailed[]
   problems: string[]
 }
 
