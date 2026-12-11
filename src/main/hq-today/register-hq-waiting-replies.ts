@@ -1,7 +1,6 @@
 // Custom build (hq-waiting-replies, slack-reply-reader, hq-reply-approve): everything between a
 // question a chat asked and the answer reaching it — the scout's files, Orca+'s own Slack reads, and
 // the owner's Pass / Skip on each answer.
-import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { ipcMain } from 'electron'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -126,8 +125,6 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     deliver: deliverWaitingReply,
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
-    coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
-      (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
       void hqMarkAnswerDelivered(runtime, id, replyTs, skipped, to),
     // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
