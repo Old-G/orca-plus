@@ -34,11 +34,22 @@ export function hqFixNowSummary(
   // Why (Codex 12.12): a fixing chat that never started still holds its P0/P1 findings — the report stays open.
   const unstarted = result.startFailed ?? []
   if (unstarted.length > 0) {
-    const resent = unstarted.filter((item) => item.state !== 'unconfirmed').length
-    const note =
-      resent > 0
-        ? `${resent} fixing chat(s) did not start — the task is sent again by the router`
-        : `${unstarted.length} fixing chat(s) have not shown a start yet — press Fix now again`
+    const resent = unstarted.filter((item) => item.state === 'retried').length
+    const unconfirmed = unstarted.filter((item) => item.state === 'unconfirmed').length
+    const waiting = unstarted.filter(
+      (item) => item.state === 'waiting' || item.state === 'due'
+    ).length
+    const note = [
+      resent > 0 ? `${resent} fixing chat(s) did not start — the task was sent again` : null,
+      unconfirmed > 0
+        ? `${unconfirmed} fixing chat(s) have not shown a start yet — press Fix now again`
+        : null,
+      waiting > 0
+        ? `${waiting} fixing chat(s) did not start — the router sends the task again`
+        : null
+    ]
+      .filter((part): part is string => part !== null)
+      .join(' · ')
     const base =
       result.actions.length === 0 && (result.handled ?? []).length === 0 ? '' : `${summary.text} · `
     return { ...summary, complete: false, text: `${base}${note}` }
