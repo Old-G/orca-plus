@@ -27,6 +27,8 @@ export type StandingRuleAction = {
   editField: string | null
   /** A ClickUp comment's `entity_type` (task, list, view…); absent means a task. */
   entityType?: unknown
+  /** A Slack call's `thread_ts`: any thread means no rule (HX T11b). */
+  threadTs?: unknown
 }
 
 const RULE_KINDS: ReadonlySet<PulseDraftKind> = new Set(['message', 'clickup-comment'])
@@ -40,10 +42,18 @@ function cleanTarget(target: string | null): string | null {
   return trimmed ? trimmed : null
 }
 
+// Why any thread, the call's own or one picked on the card (HX T11b, owner 11.12): a rule names the
+// channel only, so a rule kept from a thread reply would pass a top-level post there too. Only a
+// top-level post keeps or matches a rule; a reply in a thread always gets its card.
+function inThread(threadTs: unknown): boolean {
+  return threadTs !== undefined && threadTs !== null && String(threadTs).trim() !== ''
+}
+
 /** Whether «Always for this» may be offered for (and later match) this action. */
 export function isStandingRuleEligible(action: StandingRuleAction): boolean {
   return (
     cleanTarget(action.target) !== null &&
+    !inThread(action.threadTs) &&
     action.editField !== null &&
     RULE_KINDS.has(action.draftKind) &&
     Boolean(action.service) &&
