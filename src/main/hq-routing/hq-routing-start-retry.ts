@@ -32,6 +32,11 @@ function failureKind(body: AgentJournalRenderItem['body']): string | null {
   return typeof failure?.kind === 'string' ? failure.kind : null
 }
 
+/** Both start failures of the native journal: Claude never reached the chat, or exited before it was ready. */
+function isStartFailure(kind: string | null): boolean {
+  return kind === 'startFailed' || kind === 'providerStartFailed'
+}
+
 /** Started once the agent wrote anything; failed when a start failure is the last word after the last prompt. */
 export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixerStart {
   const sorted = items.toSorted(
@@ -52,7 +57,7 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
     if (body.kind === 'turn' || body.kind === 'tool-call' || body.kind === 'message') {
       return { state: 'started', prompt }
     }
-    if (failureKind(body) === 'startFailed') {
+    if (isStartFailure(failureKind(body))) {
       failedSinceLastPrompt = true
     }
   }
@@ -66,6 +71,10 @@ export type HqFixStartRetryDeps = {
   fixerStart: (sessionId: string) => Promise<HqFixerStart | null>
   redeliver: (sessionId: string, prompt: string) => Promise<boolean>
   log: (message: string) => void
+  /** Project autonomy now: a project whose fixing level fell to 0 is not handed the task again. */
+  allowed?: (project: string) => boolean
+  /** Only fixing chats holding one of these findings (a Fix now on one report); all when absent. */
+  scope?: ReadonlySet<string>
 }
 
 function row(
@@ -125,6 +134,12 @@ export async function hqRetryStartFailed(
   for (const launch of launches) {
     const sessionId = launch.sessionId ?? ''
     const ids = (launch.body ?? '').split('\n').filter(Boolean)
+    if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
+      continue
+    }
+    if (deps.allowed && !deps.allowed(launch.project ?? '')) {
+      continue
+    }
     // Why: findings the chat (or the owner) already closed need no second start.
     if (!deps.findingsById(ids).some((finding) => finding.status === 'open')) {
       continue
