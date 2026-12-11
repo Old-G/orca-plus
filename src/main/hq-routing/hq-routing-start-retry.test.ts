@@ -25,7 +25,11 @@ const startFailed = (sequence: number) =>
 describe('hqFixerStartOf', () => {
   it('a follow-up is answered only by an agent row after that very message', () => {
     const agent = (sequence: number) =>
-      item(sequence, { kind: 'message', role: 'assistant', blocks: [] })
+      item(sequence, {
+        kind: 'message',
+        role: 'assistant',
+        blocks: [{ type: 'text', text: 'on it' }]
+      })
     const queued = hqFixerStartOf([prompt(1, 'the task'), agent(2), prompt(3, '- b · title')])
     expect(queued.followUps).toEqual([{ text: '- b · title', answered: false }])
     const seen = hqFixerStartOf([
@@ -147,5 +151,95 @@ describe('hqFixerStartOf', () => {
     expect(await run(null)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
     expect(await run(false)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
     expect(await run(true)).toEqual([])
+  })
+
+  // Why (Codex 12.12, 4th round): only the agent's own output answers a follow-up. Each path below put a
+  // row after the follow-up that is not output, and Fix now closed a report whose P0/P1 nobody touched.
+  describe('a follow-up stays unanswered without agent output after it', () => {
+    const reply = (sequence: number) =>
+      item(sequence, {
+        kind: 'message',
+        role: 'assistant',
+        blocks: [{ type: 'text', text: 'on it' }]
+      })
+    const turn = (sequence: number, extra: Record<string, unknown> = {}) =>
+      item(sequence, { kind: 'turn', state: 'running', startedAt: sequence, ...extra })
+    const signedOut = (sequence: number) =>
+      item(sequence, {
+        kind: 'status',
+        text: 'Claude is not signed in.',
+        tone: 'error',
+        failure: { kind: 'notSignedIn' }
+      })
+    const paths: [string, AgentJournalRenderItem[]][] = [
+      ['the echo opened a turn, then the login had expired', [turn(4), signedOut(5)]],
+      ['the turn ended failed', [turn(4, { state: 'failed', endedAt: 6 }), signedOut(5)]],
+      ['Claude could not start after the echo', [turn(4), startFailed(5)]],
+      [
+        'only a system or reasoning row followed',
+        [
+          item(4, {
+            kind: 'message',
+            role: 'system',
+            blocks: [{ type: 'text', text: 'compacting' }]
+          }),
+          item(5, { kind: 'message', role: 'reasoning', blocks: [{ type: 'text', text: 'hm' }] })
+        ]
+      ],
+      ['an empty assistant message', [item(4, { kind: 'message', role: 'assistant', blocks: [] })]]
+    ]
+    for (const [name, after] of paths) {
+      it(name, async () => {
+        const items = [prompt(1, 'the task'), reply(2), prompt(3, '- b · title'), ...after]
+        const start = hqFixerStartOf(items)
+        expect(start.followUps).toEqual([{ text: '- b · title', answered: false }])
+        expect(start.lastAgentAt).toBe(2)
+        const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
+          ({
+            status: 'open',
+            at: 0,
+            project: 'p',
+            address: 'p/fix',
+            sessionId: 's1',
+            body: '',
+            ...over
+          }) as HqJournalEntry
+        const out = await hqRetryStartFailed(
+          {
+            list: () => [
+              entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 }),
+              entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:3`, body: 'b', at: 3 })
+            ],
+            record: () => {},
+            findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+            fixerStart: async () => hqFixerStartOf(items),
+            redeliver: async () => true,
+            log: () => {}
+          },
+          100,
+          500,
+          true,
+          true
+        )
+        expect(out).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+      })
+    }
+
+    it('a launch whose only rows after the task are a turn and a login error has not started', () => {
+      const start = hqFixerStartOf([prompt(1, 'the task'), turn(2), signedOut(3)])
+      expect(start.state).not.toBe('started')
+      expect(start.lastAgentAt).toBeNull()
+    })
+
+    it('a tool call after the follow-up answers it', () => {
+      const call = item(4, { kind: 'tool-call', name: 'Read', input: {}, state: 'completed' })
+      const start = hqFixerStartOf([
+        prompt(1, 'the task'),
+        reply(2),
+        prompt(3, '- b · title'),
+        call
+      ])
+      expect(start.followUps).toEqual([{ text: '- b · title', answered: true }])
+    })
   })
 })
