@@ -500,6 +500,26 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     )
     expect(to).toEqual(['NEW1'])
     expect(rows).toEqual(['NEW1'])
+
+    const toProject = forward({ reopen: async () => false, handoff, projectChat: () => 'P1' })
+    expect(await forwardHqWaitingReply(toProject, waiting())).toBe('to-project')
+    expect(toProject.sent).toEqual(['P1'])
+    expect(handoff).toHaveBeenCalledTimes(1)
+
+    let current = 'L11'
+    const moved = forward({
+      reopen: async () => false,
+      handoff,
+      liveChat: (id) => (id === 'L10' ? current : id),
+      leadOf: () => {
+        current = 'L12'
+        return null
+      },
+      projectChat: () => null
+    })
+    expect(await forwardHqWaitingReply(moved, waiting())).toBe('passed')
+    expect(moved.sent).toEqual(['L12'])
+    expect(handoff).toHaveBeenCalledTimes(1)
   })
 
   it('records the chat the answer reached, not the asker (owner 09.12: its 🤖 / ✅)', async () => {
