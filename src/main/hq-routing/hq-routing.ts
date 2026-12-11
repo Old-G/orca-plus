@@ -29,6 +29,7 @@ import {
   HQ_CODEX_FIX_MAX_ROUNDS,
   hqCodexFixFollowUp,
   hqCodexFixPrompt,
+  hqFindingLevel,
   hqFixRounds,
   hqLocalDay,
   hqReviewedCommits,
@@ -37,6 +38,7 @@ import {
 } from './hq-routing-codex-fix'
 import { planHqReportFix } from './hq-routing-report-fix'
 import {
+  HQ_FIX_MORE_KEY,
   HQ_FIX_START_RETRIES,
   hqRetryStartFailed,
   type HqFixerStart
@@ -186,6 +188,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     now: number,
     dryRun: boolean,
     autonomy: HqAutonomyConfig,
+    hqPath: string,
     scope?: ReadonlySet<string>
   ) => {
     const { fixerStart } = deps
@@ -207,6 +210,23 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
             .filter((row) => wanted.has(row.id))
         },
         allowed: (project) => hqCodexFixLevelFor(autonomy, project) > 0,
+        buildPrompt: async (launch, findings) => {
+          const project = launch.project ?? ''
+          const workspace = await deps.workspaceFor(project)
+          if (!workspace) {
+            return { skip: `project ${project} is not open in Orca` }
+          }
+          return {
+            prompt: hqCodexFixPrompt({
+              projectName: workspace.name,
+              project,
+              address: launch.address ?? '',
+              level: hqCodexFixLevelFor(autonomy, project),
+              findings,
+              commits: await commitsOf(hqPath, findings)
+            })
+          }
+        },
         scope,
         fixerStart,
         redeliver: deps.redeliver ?? deps.deliver,
@@ -214,7 +234,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       },
       now,
       HQ_JOURNAL_MAX_LIMIT,
-      dryRun
+      dryRun,
+      scope !== undefined
     )
     return {
       list,
@@ -309,7 +330,12 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       ) {
         take(findings, action.address)
         deps.pulse.record([
-          actionRow(action, `Codex: ${count} more handed to ${action.address}`, 'nobody', null)
+          actionRow(
+            action,
+            `Codex: ${count} more handed to ${action.address}`,
+            'nobody',
+            `${HQ_FIX_MORE_KEY}${action.sessionId}:${now}`
+          )
         ])
         return action
       }
@@ -463,7 +489,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
         settled.set(row.refId, row.links.find((link) => link.kind === 'commit')?.id ?? null)
       }
     }
-    const unstarted = await startFailed(now, dryRun, autonomy, ids)
+    const unstarted = await startFailed(now, dryRun, autonomy, hqPath, ids)
     const { actions, handled, minorLeft } = planHqReportFix({
       now,
       findings: rows,
@@ -472,7 +498,13 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       settled,
       unstarted: unstarted.ids
     })
-    const startFailedRows = unstarted.list.filter((item) => item.findings.some((id) => ids.has(id)))
+    // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0/P1 is unconfirmed.
+    const seriousIds = new Set(
+      rows.filter((row) => (hqFindingLevel(row) ?? 9) <= 1).map((row) => row.id)
+    )
+    const startFailedRows = unstarted.list.filter((item) =>
+      item.findings.some((id) => (item.state === 'unconfirmed' ? seriousIds : ids).has(id))
+    )
     if (dryRun) {
       return {
         dryRun,
@@ -513,7 +545,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     }
     const autonomy = await readAutonomy(join(hqPath, HQ_AUTONOMY_FILE))
     const now = deps.now()
-    const unstarted = await startFailed(now, dryRun, autonomy)
+    const unstarted = await startFailed(now, dryRun, autonomy, hqPath)
     const problems = [...routing.problems, ...unstarted.problems]
     const open = deps.pulse.list({
       kind: HQ_JOURNAL_KIND.reviewFinding,
