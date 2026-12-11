@@ -84,6 +84,7 @@ export function registerHqRouting(
     readAutonomy: (path) => readHqAutonomyConfig(path),
     pulse: {
       list: (query) => runtime.pulseListJournal(query),
+      getEntry: (id) => runtime.pulseGetJournalEntry(id),
       record: (inputs) => runtime.pulseRecordJournal(inputs),
       noteSessions: (inputs) => runtime.pulseNoteSessions(inputs),
       releaseAddress: (sessionId, address, at) =>
