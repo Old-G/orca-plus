@@ -16,7 +16,13 @@ export type OutgoingStandingRule = {
   expiresAt: number
   /** The draft whose Approve made it. */
   createdFromDraft: string | null
+  /** 'top-level' when it was kept from a post outside any thread (HX T11c); null for a rule saved
+   *  before that mark existed — such a rule never matches. */
+  scope: StandingRuleScope | null
 }
+
+export const STANDING_RULE_TOP_LEVEL = 'top-level'
+export type StandingRuleScope = typeof STANDING_RULE_TOP_LEVEL
 
 export type StandingRuleAction = {
   service: string
@@ -81,6 +87,9 @@ export function matchStandingRule(
   return (
     rules.find(
       (rule) =>
+        // Why (HX T11c): a rule saved before the mark may come from a thread reply; it names the
+        // channel only, so it would pass a top-level post there. Unproven → the card, row kept.
+        rule.scope === STANDING_RULE_TOP_LEVEL &&
         rule.expiresAt > now &&
         rule.service === action.service &&
         rule.operation === action.operation &&
