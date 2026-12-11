@@ -165,7 +165,9 @@ export function OutgoingApprovalDecision({
               size="xs"
               variant="secondary"
               disabled={busy}
-              onClick={() => decide('approved', undefined, always ? { always: true } : {})}
+              onClick={() =>
+                decide('approved', undefined, always && threadTs === null ? { always: true } : {})
+              }
             >
               {translate('auto.pulseBell.action.approve', 'Approve')}
             </Button>
@@ -232,10 +234,12 @@ export function OutgoingApprovalDecision({
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{footer}</span>
         </label>
       ) : null}
+      {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
+          row would move Approve under the pointer. */}
       <OutgoingApprovalAlways
         always={options.always}
-        checked={always}
-        busy={busy}
+        checked={always && threadTs === null}
+        busy={busy || threadTs !== null}
         onChange={setAlways}
       />
       <OutgoingApprovalWork
