@@ -20,6 +20,8 @@ export function planHqReportFix(input: {
   today: ReadonlyMap<string, { sessionId: string; address: string }>
   /** Commits named when a chat settled a finding, by finding id; null when it named none. */
   settled: ReadonlyMap<string, string | null>
+  /** Custom build (hq-fix-start-retry): findings whose fixing chat never started — not handled, the retry has them. */
+  unstarted?: ReadonlySet<string>
 }): { actions: HqRouteAction[]; handled: HqRouteHandled[]; minorLeft: number } {
   const handled: HqRouteHandled[] = []
   let minorLeft = 0
@@ -32,7 +34,8 @@ export function planHqReportFix(input: {
     const serious = level !== null && level <= 1
     if (finding.address !== null || input.settled.has(finding.id)) {
       // Why (Codex 09.12): a minor one an older build took is not listed as a handled P0/P1.
-      if (!serious) {
+      // Why (owner 11.12): a chat that never started is not handling it; the start retry reports it.
+      if (!serious || (input.unstarted?.has(finding.id) && !input.settled.has(finding.id))) {
         continue
       }
       handled.push({
