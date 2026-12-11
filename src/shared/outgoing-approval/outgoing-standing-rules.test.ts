@@ -15,7 +15,8 @@ const rule: OutgoingStandingRule = {
   target: 'D1',
   createdAt: NOW - 1000,
   expiresAt: NOW - 1000 + STANDING_RULE_TTL_MS,
-  createdFromDraft: 'd1'
+  createdFromDraft: 'd1',
+  scope: 'top-level'
 }
 const send: StandingRuleAction = {
   service: 'Slack',
@@ -45,6 +46,12 @@ describe('matchStandingRule', () => {
     expect(isStandingRuleEligible({ ...send, threadTs: 1700.0001 })).toBe(false)
     expect(isStandingRuleEligible({ ...send, threadTs: null })).toBe(true)
     expect(isStandingRuleEligible({ ...send, threadTs: '  ' })).toBe(true)
+  })
+
+  it('does not match a rule without the top-level mark: a post to the channel gets its card (HX T11c)', () => {
+    const older: OutgoingStandingRule = { ...rule, id: 'old', scope: null }
+    expect(matchStandingRule(send, [older], NOW)).toBeNull()
+    expect(matchStandingRule(send, [older, rule], NOW)?.id).toBe('r1')
   })
 
   it('does not match a call without an addressee', () => {
