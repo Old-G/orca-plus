@@ -16,6 +16,7 @@ import { hqRouteBySignals, type HqRouterChat, type HqRouterInput } from '../../s
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { withSendFirst } from './hq-router-auto-gate'
 import { forwardHqWaitingReply, type HqReplyForwardDeps } from './hq-reply-forward'
+import { passHqWaitingReply, type HqWaitingReplyPassDeps } from './hq-waiting-reply-pass'
 
 const open: PulseCore[] = []
 function core(): PulseCore {
@@ -527,5 +528,41 @@ describe('the chain: closed → successor → Lead → the project’s live chat
 
     const nothing = forward({ reopen, replace: async () => null, projectChat: () => null })
     expect(await forwardHqWaitingReply(nothing, waiting())).toBe('kept')
+  })
+
+  it('the asker closed, its Lead open, cold handoff on: the Lead gets it, no cold chat starts (T14b)', async () => {
+    const cold: string[] = []
+    const coldHandoff = async (request: { sessionId: string }): Promise<string | null> => {
+      cold.push(request.sessionId)
+      return 'COLD1'
+    }
+    const passDeps = {
+      listOpen: () => [waiting()],
+      // The asker is closed: a plain delivery to it fails.
+      deliver: async () => false,
+      liveChat: (id: string) => id,
+      markDelivered: () => undefined,
+      // The live wiring once handed this to a pass; a pass has no such step any more (Codex 11.12).
+      coldHandoff
+    }
+    // @ts-expect-error a pass starts no chat: coldHandoff is not one of its deps
+    const typed: HqWaitingReplyPassDeps = { ...passDeps, coldHandoff }
+    const order: string[] = []
+    const deps = forward({
+      pass: (id, ts, prompt) => passHqWaitingReply(typed, id, ts, prompt),
+      reopen: async () => {
+        order.push('reopen')
+        return false
+      },
+      leadOf: (id) => (id === 'L10' ? 'BOSS' : null),
+      replace: async () => {
+        order.push('replace')
+        return 'NEW1'
+      }
+    })
+    expect(await forwardHqWaitingReply(deps, waiting())).toBe('to-lead')
+    expect(deps.sent).toEqual(['BOSS'])
+    expect(order).toEqual(['reopen'])
+    expect(cold).toEqual([])
   })
 })
