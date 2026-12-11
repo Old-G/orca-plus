@@ -291,16 +291,33 @@ describe('HX T2c: «Always for this» on Approve', () => {
     expect(saved).toEqual([])
   })
 
-  it('keeps the rule when the card leaves the call in its own thread', () => {
-    const { deps, saved, submit } = withRules()
+  it('neither offers nor keeps a rule for a reply in its own thread (HX T11b)', () => {
+    const { gate, deps, saved, submit } = withRules()
     const id = submit(
       'mcp__claude_ai_Slack__slack_send_message',
-      { channel_id: 'D0AAAAAAAAA', message: text, thread_ts: '1700.0002' },
+      { channel_id: 'C0AAAAAAAAA', message: text, thread_ts: '1700.0002' },
       'a8'
     )
-    decideOutgoingCall(deps, id, 'approved', undefined, { always: true, threadTs: '1700.0002' })
+    const draft = gate.pending()[0]
+    expect(outgoingApprovalOptions(draft, deps.context(), deps).always).toBeNull()
+    expect(standingRuleApplies(deps, id)).toBe(false)
+    // A stale card or a forged choice still keeps nothing: the server checks, not the card.
+    decideOutgoingCall(deps, id, 'approved', undefined, { always: true })
+    expect(gate.pending()).toEqual([])
+    expect(saved).toEqual([])
+  })
+
+  it('keeps the rule for a top-level post to a channel (HX T11b)', () => {
+    const { gate, deps, saved, submit } = withRules()
+    const id = submit(
+      'mcp__claude_ai_Slack__slack_send_message',
+      { channel_id: 'C0AAAAAAAAA', message: text },
+      'a9'
+    )
+    expect(outgoingApprovalOptions(gate.pending()[0], deps.context(), deps).always).not.toBeNull()
+    decideOutgoingCall(deps, id, 'approved', undefined, { always: true })
     expect(saved).toEqual([
-      { service: 'Slack', operation: 'send message', target: 'D0AAAAAAAAA', draftId: id }
+      { service: 'Slack', operation: 'send message', target: 'C0AAAAAAAAA', draftId: id }
     ])
   })
 
