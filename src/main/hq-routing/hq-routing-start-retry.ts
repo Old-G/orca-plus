@@ -145,28 +145,29 @@ export async function hqRetryStartFailed(
     if (deps.scope && !ids.some((id) => deps.scope?.has(id))) {
       continue
     }
-    if (deps.allowed && !deps.allowed(launch.project ?? '')) {
-      continue
-    }
     // Why: findings the chat (or the owner) already closed need no second start.
     const openFindings = deps.findingsById(ids).filter((finding) => finding.status === 'open')
     if (openFindings.length === 0) {
       continue
     }
     const start = await deps.fixerStart(sessionId).catch(() => null)
-    if (includePending && start?.state === 'pending') {
-      out.push({
-        project: launch.project ?? '',
-        address: launch.address,
-        sessionId,
-        findings: ids,
-        attempts: retries.get(sessionId)?.length ?? 0,
-        state: 'unconfirmed',
-        nextAt: null
-      })
+    if (start?.state === 'started') {
       continue
     }
-    if (start?.state !== 'failed') {
+    // Why (Codex 12.12): «not started» and «may not be resent» are two things — a chat that is still starting,
+    // cannot be read, or sits in a project now at level 0 stays listed, so Fix now keeps its report open.
+    if (start?.state !== 'failed' || (deps.allowed && !deps.allowed(launch.project ?? ''))) {
+      if (includePending) {
+        out.push({
+          project: launch.project ?? '',
+          address: launch.address,
+          sessionId,
+          findings: ids,
+          attempts: retries.get(sessionId)?.length ?? 0,
+          state: 'unconfirmed',
+          nextAt: null
+        })
+      }
       continue
     }
     const tried = retries.get(sessionId) ?? []
@@ -217,13 +218,17 @@ export async function hqRetryStartFailed(
             launch,
             `Codex: retry for ${launch.address} skipped — ${built.skip}`,
             'nobody',
-            `${SKIP_KEY}${sessionId}:${Math.floor(now / HQ_FIX_START_GAP_MS)}`,
+            `${SKIP_KEY}${sessionId}`,
             now
           )
         ])
         deps.log(`routing: ${launch.address} retry skipped: ${built.skip}`)
       }
       out.push({ ...base, state: 'waiting', nextAt: now + HQ_FIX_START_GAP_MS })
+      continue
+    }
+    // Why (Codex 12.12): the build waited on reads; a chat that began meanwhile is not sent the task twice.
+    if ((await deps.fixerStart(sessionId).catch(() => null))?.state !== 'failed') {
       continue
     }
     const attempt = tried.length + 1
