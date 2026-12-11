@@ -6,6 +6,7 @@ import { ROUTER_TABLES, ensureRouterLogColumns } from './pulse-router-graph'
 import { PULSE_HOT_INDEXES } from './pulse-hot-indexes'
 import { TASK_LOCKS_TABLE } from './pulse-task-locks'
 import { ensureWaitingNextColumn } from './pulse-waiting-columns'
+import { ensureOutgoingRuleScopeColumn } from './pulse-outgoing-rules'
 
 const V1 = `
 CREATE TABLE people (
@@ -359,6 +360,7 @@ export function migratePulseSchema(db: Database.Database): void {
     )
     ensureRouterLogColumns(db)
     ensureWaitingNextColumn(db)
+    ensureOutgoingRuleScopeColumn(db)
     return
   }
   db.exec('BEGIN IMMEDIATE')
@@ -372,6 +374,7 @@ export function migratePulseSchema(db: Database.Database): void {
     )
     ensureRouterLogColumns(db)
     ensureWaitingNextColumn(db)
+    ensureOutgoingRuleScopeColumn(db)
     db.exec('COMMIT')
   } catch (error) {
     db.exec('ROLLBACK')
