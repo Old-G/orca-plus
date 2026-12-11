@@ -100,7 +100,7 @@ function forwardDeps(
       sent.push([sessionId, prompt])
       return true
     },
-    wake: async () => false,
+    reopen: async () => false,
     markDelivered: (id, ts) => void db.markWaitingReplyDelivered(id, ts),
     chatName: (sessionId) => `acme/${sessionId}`,
     journal: (input) => rows.push(...input),
@@ -154,7 +154,7 @@ describe('forwardHqWaitingReply', () => {
     expect(db.getWaiting(first.id)?.replyDeliveredAt).not.toBeNull()
 
     const wake = vi.fn(async () => true)
-    const woken = forwardDeps(db, closed, { wake })
+    const woken = forwardDeps(db, closed, { reopen: wake })
     const second = answeredWaiting(db)
     expect(await forwardHqWaitingReply(woken, second)).toBe('woken')
     expect(wake).toHaveBeenCalledWith(
@@ -164,7 +164,7 @@ describe('forwardHqWaitingReply', () => {
     expect(woken.rows[0]).toMatchObject({ sessionId: 'chat-2' })
 
     // HX T1: the asker is woken even with an open lead; the lead gets nothing.
-    const withLead = forwardDeps(db, closed, { wake, leadOf: () => 'lead-1' })
+    const withLead = forwardDeps(db, closed, { reopen: wake, leadOf: () => 'lead-1' })
     expect(await forwardHqWaitingReply(withLead, answeredWaiting(db))).toBe('woken')
     expect(withLead.sent).toHaveLength(0)
 
