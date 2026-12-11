@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import type {
+  AgentJournalRenderItem,
+  AgentJournalTurnItem
+} from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { HQ_FIX_MORE_KEY, hqFixerStartOf, hqRetryStartFailed } from './hq-routing-start-retry'
 
@@ -162,8 +165,17 @@ describe('hqFixerStartOf', () => {
         role: 'assistant',
         blocks: [{ type: 'text', text: 'on it' }]
       })
-    const turn = (sequence: number, extra: Record<string, unknown> = {}) =>
-      item(sequence, { kind: 'turn', state: 'running', startedAt: sequence, ...extra })
+    // The lifecycle rows the journal writes: open on the echo, then completed with a failure verdict.
+    const turn = (sequence: number, ended?: { completedAt: number }) => {
+      const lifecycle: AgentJournalTurnItem = {
+        kind: 'turn',
+        turnId: `t${sequence}`,
+        state: ended ? 'completed' : 'running',
+        startedAt: sequence,
+        ...(ended ? { outcome: 'failure' as const, completedAt: ended.completedAt } : {})
+      }
+      return item(sequence, lifecycle)
+    }
     const signedOut = (sequence: number) =>
       item(sequence, {
         kind: 'status',
@@ -173,7 +185,7 @@ describe('hqFixerStartOf', () => {
       })
     const paths: [string, AgentJournalRenderItem[]][] = [
       ['the echo opened a turn, then the login had expired', [turn(4), signedOut(5)]],
-      ['the turn ended failed', [turn(4, { state: 'failed', endedAt: 6 }), signedOut(5)]],
+      ['the turn ended failed', [turn(4, { completedAt: 6 }), signedOut(5)]],
       ['Claude could not start after the echo', [turn(4), startFailed(5)]],
       [
         'only a system or reasoning row followed',
