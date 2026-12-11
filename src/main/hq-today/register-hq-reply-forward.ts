@@ -22,11 +22,8 @@ const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
 const SENDER = 'hq-reply-forward'
 
-/**
- * Custom build (pulse-wake, C2): reopens a chat closed to wait and gives it the prompt; failing that, a
- * new chat from its handoff takes the prompt as its work. True once one of them took it.
- */
-export function hqWakeChat(
+/** Custom build (T14): reopens the closed chat itself and gives it the prompt; true once it took it. */
+export function hqReopenChat(
   runtime: OrcaRuntimeService,
   sender: string
 ): (waiting: PulseWaiting, prompt: string) => Promise<boolean> {
@@ -44,8 +41,35 @@ export function hqWakeChat(
         }
       }
     }
-    return (await getHqSessions()?.wakeFrom({ sessionId: live, work: prompt })) != null
+    return false
   }
+}
+
+/** Custom build (T14): a new chat from the closed chat's handoff takes the prompt; its id, or null. */
+export function hqReplaceChat(
+  runtime: OrcaRuntimeService
+): (waiting: PulseWaiting, prompt: string) => Promise<string | null> {
+  return async (waiting, prompt) => {
+    if (!waiting.agentSessionId) {
+      return null
+    }
+    const live = runtime.pulseLiveSessionOf(waiting.agentSessionId)
+    return (await getHqSessions()?.wakeFrom({ sessionId: live, work: prompt })) ?? null
+  }
+}
+
+/**
+ * Custom build (pulse-wake, C2): reopens a chat closed to wait and gives it the prompt; failing that, a
+ * new chat from its handoff takes the prompt as its work. True once one of them took it.
+ */
+export function hqWakeChat(
+  runtime: OrcaRuntimeService,
+  sender: string
+): (waiting: PulseWaiting, prompt: string) => Promise<boolean> {
+  const reopen = hqReopenChat(runtime, sender)
+  const replace = hqReplaceChat(runtime)
+  return async (waiting, prompt) =>
+    (await reopen(waiting, prompt)) || (await replace(waiting, prompt)) != null
 }
 
 /** Why a day: a chat left idle longer is not «the live chat» an answer should land in unasked. */
@@ -103,7 +127,8 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
       return lead && session && !hqSessionClosed(session) ? lead : null
     },
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, SENDER),
-    wake: hqWakeChat(runtime, SENDER),
+    reopen: hqReopenChat(runtime, SENDER),
+    replace: hqReplaceChat(runtime),
     markDelivered: passDeps.markDelivered,
     chatName: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8),
     journal: (rows) => void runtime.pulseRecordJournal(rows),
