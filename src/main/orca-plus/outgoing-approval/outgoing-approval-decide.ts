@@ -276,11 +276,14 @@ export function decideOutgoingCall(
     }
   )
   // Custom build (HX T2c): only a plain Approve keeps «Always» — an edit or a move is a one-off.
+  // Why not in a thread picked on the card (HX T11): a rule names the channel only, so it would pass
+  // a top-level post there too.
   if (
     choice.always &&
     draft &&
     !by &&
     !move &&
+    (threadTs === null || threadTs === draft.call?.toolInput.thread_ts) &&
     recorded === 'approved' &&
     offersStandingRule(draft)
   ) {
