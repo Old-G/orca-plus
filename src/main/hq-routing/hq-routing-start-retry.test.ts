@@ -23,6 +23,20 @@ const startFailed = (sequence: number) =>
   })
 
 describe('hqFixerStartOf', () => {
+  it('a follow-up is answered only by an agent row after that very message', () => {
+    const agent = (sequence: number) =>
+      item(sequence, { kind: 'message', role: 'assistant', blocks: [] })
+    const queued = hqFixerStartOf([prompt(1, 'the task'), agent(2), prompt(3, '- b · title')])
+    expect(queued.followUps).toEqual([{ text: '- b · title', answered: false }])
+    const seen = hqFixerStartOf([
+      prompt(1, 'the task'),
+      agent(2),
+      prompt(3, '- b · title'),
+      agent(4)
+    ])
+    expect(seen.followUps).toEqual([{ text: '- b · title', answered: true }])
+  })
+
   it('a prompt followed only by a start failure is failed, with the prompt to resend', () => {
     expect(hqFixerStartOf([startFailed(5), prompt(4, 'the task')])).toEqual({
       state: 'failed',
@@ -109,13 +123,18 @@ describe('hqFixerStartOf', () => {
       entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 }),
       entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:50`, body: 'b', at: 50 })
     ]
-    const run = (lastAgentAt: number) =>
+    const run = (answered: boolean | null) =>
       hqRetryStartFailed(
         {
           list: () => rows,
           record: () => {},
           findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
-          fixerStart: async () => ({ state: 'started', prompt: 'x', lastAgentAt }),
+          fixerStart: async () => ({
+            state: 'started',
+            prompt: 'x',
+            lastAgentAt: 99,
+            followUps: answered === null ? [] : [{ text: '- b · title', answered }]
+          }),
           redeliver: async () => true,
           log: () => {}
         },
@@ -124,7 +143,9 @@ describe('hqFixerStartOf', () => {
         true,
         true
       )
-    expect(await run(10)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
-    expect(await run(60)).toEqual([])
+    // Why: an unrelated agent row (lastAgentAt 99, after the hand-over) is not the follow-up's answer.
+    expect(await run(null)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+    expect(await run(false)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+    expect(await run(true)).toEqual([])
   })
 })
