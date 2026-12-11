@@ -32,12 +32,16 @@ export function hqFixNowSummary(
 ): FixNowSummary {
   const summary = summarize(result)
   // Why (Codex 12.12): a fixing chat that never started still holds its P0/P1 findings — the report stays open.
-  if ((result.startFailed?.length ?? 0) > 0) {
-    return {
-      ...summary,
-      complete: false,
-      text: `${summary.text} · ${result.startFailed?.length} fixing chat(s) did not start yet — the task is being sent again`
-    }
+  const unstarted = result.startFailed ?? []
+  if (unstarted.length > 0) {
+    const resent = unstarted.filter((item) => item.state !== 'unconfirmed').length
+    const note =
+      resent > 0
+        ? `${resent} fixing chat(s) did not start — the task is sent again by the router`
+        : `${unstarted.length} fixing chat(s) have not shown a start yet — press Fix now again`
+    const base =
+      result.actions.length === 0 && (result.handled ?? []).length === 0 ? '' : `${summary.text} · `
+    return { ...summary, complete: false, text: `${base}${note}` }
   }
   // Why (Codex 09.12): a read cut at the journal's limit may have missed P0/P1 rows, so the report stays open.
   return result.partial === true
@@ -86,7 +90,9 @@ function summarize(
     opened.length > 0
       ? `Opened ${chats(opened.length)}: ${names(opened)} (start not confirmed yet — press Fix now again)`
       : null,
-    continued.length > 0 ? `handed to today’s chat: ${names(continued)}` : null,
+    continued.length > 0
+      ? `handed to today’s chat: ${names(continued)} (start not confirmed yet — press Fix now again)`
+      : null,
     suggested.length > 0 ? `asks you first: ${notes(suggested)}` : null,
     waiting.length > 0 ? `waits: ${notes(waiting)}` : null,
     failed.length > 0 ? `did not start: ${notes(failed)}` : null,
@@ -100,6 +106,8 @@ function summarize(
     // Why (Codex 05.12, round 17): a refused autonomy.yaml is fixed and retried, so the report stays open.
     complete:
       opened.length === 0 &&
+      // Why (Codex 12.12): a chat handed more findings may still be starting — the next click confirms it.
+      continued.length === 0 &&
       waiting.length === 0 &&
       failed.length === 0 &&
       // Why `refused` (r2): a busy project's note replaces the refusal's.
