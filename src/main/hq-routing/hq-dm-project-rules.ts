@@ -7,7 +7,8 @@ export type HqResolvedDmRule = { slackUserId: string; project: string }
 
 type DmRulePerson = Pick<PulsePerson, 'name' | 'slackUserId' | 'aliases'>
 
-const SLACK_USER_ID = /^[UW][A-Z0-9]+$/
+// Why: same as slack-client's MEMBER_ID_PATTERN, so a short upper-case name or alias is not an id.
+const SLACK_USER_ID = /^[UW][A-Z0-9]{6,}$/
 
 /**
  * The Slack id a rule's name stands for. Why: an alias is only a fallback — a Slack id or an exact
@@ -18,14 +19,14 @@ function slackIdFor(named: string, people: readonly DmRulePerson[]): string | nu
   if (byId) {
     return named
   }
-  // Why: a Slack id names the DM by itself, known to people or not.
-  if (SLACK_USER_ID.test(named)) {
-    return named
-  }
   const wanted = named.toLocaleLowerCase()
   const byName = people.find((candidate) => candidate.name.toLocaleLowerCase() === wanted)
   if (byName) {
     return byName.slackUserId ?? null
+  }
+  // Why: a Slack id names the DM by itself, known to people or not.
+  if (SLACK_USER_ID.test(named)) {
+    return named
   }
   const byAlias = people.filter((candidate) =>
     (candidate.aliases ?? []).some((alias) => alias.trim().toLocaleLowerCase() === wanted)
