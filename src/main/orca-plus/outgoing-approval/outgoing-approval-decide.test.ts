@@ -283,6 +283,27 @@ describe('HX T2c: «Always for this» on Approve', () => {
     expect(saved).toEqual([])
   })
 
+  it('keeps no rule when the owner moved a top-level message into a thread (HX T11)', () => {
+    const { gate, deps, saved, send } = withRules()
+    const id = send('a7')
+    decideOutgoingCall(deps, id, 'approved', undefined, { always: true, threadTs: '1700.0001' })
+    expect(gate.pending()).toEqual([])
+    expect(saved).toEqual([])
+  })
+
+  it('keeps the rule when the card leaves the call in its own thread', () => {
+    const { deps, saved, submit } = withRules()
+    const id = submit(
+      'mcp__claude_ai_Slack__slack_send_message',
+      { channel_id: 'D0AAAAAAAAA', message: text, thread_ts: '1700.0002' },
+      'a8'
+    )
+    decideOutgoingCall(deps, id, 'approved', undefined, { always: true, threadTs: '1700.0002' })
+    expect(saved).toEqual([
+      { service: 'Slack', operation: 'send message', target: 'D0AAAAAAAAA', draftId: id }
+    ])
+  })
+
   it('approves by the rule with the footer and names the rule in the journal', () => {
     const { db, gate, deps, saved, send } = withRules()
     const id = send('a5')
