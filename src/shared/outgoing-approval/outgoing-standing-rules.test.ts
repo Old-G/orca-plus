@@ -40,6 +40,13 @@ describe('matchStandingRule', () => {
     expect(matchStandingRule(send, [rule], rule.expiresAt)).toBeNull()
   })
 
+  it('does not match a reply in a thread, only a top-level post (HX T11b)', () => {
+    expect(matchStandingRule({ ...send, threadTs: '1700.0001' }, [rule], NOW)).toBeNull()
+    expect(isStandingRuleEligible({ ...send, threadTs: 1700.0001 })).toBe(false)
+    expect(isStandingRuleEligible({ ...send, threadTs: null })).toBe(true)
+    expect(isStandingRuleEligible({ ...send, threadTs: '  ' })).toBe(true)
+  })
+
   it('does not match a call without an addressee', () => {
     expect(matchStandingRule({ ...send, target: null }, [rule], NOW)).toBeNull()
     expect(matchStandingRule({ ...send, target: ' ' }, [{ ...rule, target: '' }], NOW)).toBeNull()
