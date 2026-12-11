@@ -105,8 +105,6 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     deliver: deliverWaitingReply,
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
-    coldHandoff: async (request: { sessionId: string; work: string; from: null }) =>
-      (await getHqSessions()?.coldHandoff(request)) ?? null,
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
       void hqMarkAnswerDelivered(runtime, id, replyTs, skipped, to),
     // Owner 09.12: an answer the router already sent to a chat by itself is not passed again.
