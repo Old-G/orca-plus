@@ -65,14 +65,22 @@ describe('«Where to?» decisions in hq-router.log', () => {
     ])
   })
 
-  it('a letter is logged as mail', () => {
+  // T13 (Codex P1 mailbox-data-retained): no mailbox address nor message id reaches the log.
+  it('a letter is logged as mail under an opaque id, without its Gmail link or ids', () => {
+    const link = 'https://mail.google.com/mail/?authuser=ann%40example.com#all/18c0ffee'
+    hqAskCardOfSignal(runtime, signal({ reader: 'gmail', forOwner: false }), new Set(), link, [])
     hqAskCardOfSignal(
       runtime,
-      signal({ reader: 'gmail', forOwner: false }),
+      signal({ reader: 'gmail', key: 'gmail:18c0ffee', ts: 'm-18c0ffee' }),
       new Set(),
-      'https://mail.google.com/x',
+      null,
       []
     )
-    expect(lines[0]).toContain('card mail https://mail.google.com/x skip: not for the owner')
+    expect(lines).toHaveLength(2)
+    expect(lines[0]).toMatch(/ card mail mail#[0-9a-f]{12} skip: not for the owner\n$/)
+    expect(lines[1]).toMatch(/ card mail mail#[0-9a-f]{12} skip: no link\n$/)
+    for (const line of lines) {
+      expect(line).not.toMatch(/mail\.google|authuser|example\.com|18c0ffee|gmail:/)
+    }
   })
 })

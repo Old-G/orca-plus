@@ -13,6 +13,13 @@ vi.mock('../gmail/gmail-api', () => ({
   }
 }))
 
+// Why: the router-log cleanup must not touch the real logs directory from a test.
+const routerLog = vi.hoisted(() => ({ calls: [] as boolean[] }))
+vi.mock('./hq-router-reader-log', () => ({
+  forgetHqRouterLogMail: async (all: boolean) => void routerLog.calls.push(all),
+  forgetHqRouterMailbox: async () => void routerLog.calls.push(true)
+}))
+
 const { forgetHqMailIntakeSeen, hqMailCardsUntilDisconnect, registerHqMailForget } =
   await import('./hq-mail-forget')
 const { collectHqMailIntake } = await import('./hq-mail-intake')
@@ -51,6 +58,7 @@ describe('forgetHqMailIntakeSeen', () => {
 
 describe('registerHqMailForget', () => {
   it('forgets all mail on a disconnect and quiet mail at most every 6 hours, until stopped', async () => {
+    routerLog.calls.length = 0
     await writeFile(stateFile(), JSON.stringify({ lastCheckAt: NOW, seen: ['m1'] }))
     let now = NOW
     const forgetLedgerMail = vi.fn((_before?: number) => ({ conversations: 2, messages: 3 }))
@@ -67,6 +75,8 @@ describe('registerHqMailForget', () => {
         listener()
       }
       expect(resetReader).toHaveBeenCalledTimes(1)
+      // T13: Gmail-data lines leave the router log on start, every letter line on a disconnect.
+      expect(routerLog.calls).toEqual([false, true])
       expect(forgetLedgerMail).toHaveBeenLastCalledWith()
       await vi.waitFor(async () =>
         expect(JSON.parse(await readFile(stateFile(), 'utf-8')).seen).toEqual([])
@@ -151,7 +161,7 @@ describe('hqMailCardsUntilDisconnect', () => {
       now: () => NOW
     }
     const before = hqMailCardsUntilDisconnect(deps)
-    before.add({ kind: 'hq-intake', title: 'kept' })
+    before.add({ kind: 'hq-intake', title: 'kept', dedupeKey: 'kept' })
     const forget = registerHqMailForget({
       hqPath: () => null,
       forgetLedgerMail: () => ({ conversations: 0, messages: 0 }),
@@ -163,9 +173,9 @@ describe('hqMailCardsUntilDisconnect', () => {
       for (const listener of gmail.listeners) {
         listener()
       }
-      before.add({ kind: 'hq-intake', title: 'dropped' })
-      before.rewrite('x', { kind: 'hq-intake', title: 'dropped' })
-      hqMailCardsUntilDisconnect(deps).add({ kind: 'hq-intake', title: 'after' })
+      before.add({ kind: 'hq-intake', title: 'dropped', dedupeKey: 'dropped' })
+      before.rewrite('x', { kind: 'hq-intake', title: 'dropped', dedupeKey: 'dropped' })
+      hqMailCardsUntilDisconnect(deps).add({ kind: 'hq-intake', title: 'after', dedupeKey: 'after' })
       expect(added).toEqual(['kept', 'after'])
     } finally {
       forget.stop()
