@@ -167,8 +167,7 @@ export async function forwardHqWaitingReply(
   if (passed.reason !== 'chat-closed') {
     return passed.reason
   }
-  const chainEnd = deps.liveChat(waiting.agentSessionId)
-  const live = passed.liveSessionId ?? chainEnd
+  const live = passed.liveSessionId ?? deps.liveChat(waiting.agentSessionId)
   const prompt = passed.prompt ?? hqForwardedReplyPrompt(waiting)
   // HX T1 (owner 10.12): the chat that asked is woken first — it holds the work's memory; its Lead, then
   // the project's one live chat, only when it cannot be brought back.
@@ -195,7 +194,12 @@ export async function forwardHqWaitingReply(
   }
   // Why: a handoff may have finished while the Lead was tried — its successor takes the answer, not a new chat.
   const successor = deps.liveChat(waiting.agentSessionId)
-  if (successor !== chainEnd && successor !== live && (await deps.deliver(successor, prompt))) {
+  // Untried means neither the chat the pass tried nor the closed asker itself.
+  if (
+    successor !== live &&
+    successor !== waiting.agentSessionId &&
+    (await deps.deliver(successor, prompt))
+  ) {
     deps.markDelivered(waiting.id, replyTs, false, successor)
     went(successor)
     return 'passed'

@@ -507,18 +507,26 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(handoff).toHaveBeenCalledTimes(1)
 
     let current = 'L11'
+    const reached: string[] = []
     const moved = forward({
       reopen: async () => false,
       handoff,
       liveChat: (id) => (id === 'L10' ? current : id),
-      leadOf: () => {
-        current = 'L12'
-        return null
+      leadOf: () => 'BOSS',
+      deliver: async (id) => {
+        if (id === 'BOSS') {
+          // A handoff finishes while the Lead send is pending; the Lead does not take it.
+          await Promise.resolve()
+          current = 'L12'
+          return false
+        }
+        reached.push(id)
+        return true
       },
       projectChat: () => null
     })
     expect(await forwardHqWaitingReply(moved, waiting())).toBe('passed')
-    expect(moved.sent).toEqual(['L12'])
+    expect(reached).toEqual(['L12'])
     expect(handoff).toHaveBeenCalledTimes(1)
   })
 
