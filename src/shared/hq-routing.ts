@@ -89,7 +89,7 @@ export type HqRouteStartFailed = {
   findings: string[]
   /** Retries made so far. */
   attempts: number
-  state: 'retried' | 'waiting' | 'due' | 'gave_up'
+  state: 'retried' | 'waiting' | 'due' | 'gave_up' | 'unconfirmed'
   /** When the next retry may go; null once it gave up. */
   nextAt: number | null
 }

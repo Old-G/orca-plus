@@ -83,7 +83,9 @@ function summarize(
       : { ok: false, complete: false, text: 'This report has no findings in the journal.' }
   }
   const parts = [
-    opened.length > 0 ? `Opened ${chats(opened.length)}: ${names(opened)}` : null,
+    opened.length > 0
+      ? `Opened ${chats(opened.length)}: ${names(opened)} (start not confirmed yet — press Fix now again)`
+      : null,
     continued.length > 0 ? `handed to today’s chat: ${names(continued)}` : null,
     suggested.length > 0 ? `asks you first: ${notes(suggested)}` : null,
     waiting.length > 0 ? `waits: ${notes(waiting)}` : null,
@@ -94,8 +96,10 @@ function summarize(
   const text = parts.join(' · ')
   return {
     ok: opened.length + continued.length + suggested.length > 0,
+    // Why (Codex 12.12): a chat opened just now has not shown its start yet; the next «Fix now» confirms it.
     // Why (Codex 05.12, round 17): a refused autonomy.yaml is fixed and retried, so the report stays open.
     complete:
+      opened.length === 0 &&
       waiting.length === 0 &&
       failed.length === 0 &&
       // Why `refused` (r2): a busy project's note replaces the refusal's.
