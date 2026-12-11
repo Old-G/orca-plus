@@ -532,6 +532,8 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(retry).not.toBe(first)
     expect(retry).toContain('Orca+ · Codex: починить — Acme API')
     expect(retry).toContain('Refund cap')
+    expect(retry).toContain('Уровень проекта 3: вливаешь и выкатываешь сам')
+    expect(first).not.toContain('Уровень проекта 3')
   })
 
   it('a retry whose project is not open in Orca is skipped with the reason, not counted', async () => {
@@ -548,5 +550,20 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       true
     )
     expect(rows.some((row) => row.dedupeKey?.startsWith('routing:codex-fix-retry:'))).toBe(false)
+  })
+
+  it('Fix now keeps a chat unconfirmed when its start is unreadable or its project went to level 0', async () => {
+    clock = at(21, 40)
+    await routing.run()
+    clock = at(21, 50)
+    const unreadable = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(unreadable.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
+    expect(unreadable.handled).toEqual([])
+    starts.claude_fix1 = { state: 'failed', prompt: 'x' }
+    files['/hq/autonomy.yaml'] = 'default: 0\n'
+    clock = at(21, 56)
+    const blocked = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
+    expect(blocked.startFailed?.map((item) => item.state)).toEqual(['unconfirmed'])
+    expect(delivered).toHaveLength(1)
   })
 })
