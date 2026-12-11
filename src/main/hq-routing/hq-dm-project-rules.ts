@@ -11,27 +11,24 @@ type DmRulePerson = Pick<PulsePerson, 'name' | 'slackUserId' | 'aliases'>
 const SLACK_USER_ID = /^[UW][A-Z0-9]{6,}$/
 
 /**
- * The Slack id a rule's name stands for. Why: an alias is only a fallback — a Slack id or an exact
- * name wins over another person's alias, and an alias two people share names nobody.
+ * The Slack id a rule's name stands for: a known Slack id, then an exact name, then an alias only one
+ * person has, then the name itself when it is shaped like a Slack id. Why: another person's alias
+ * must not take a rule meant for someone named exactly or by a known id.
  */
 function slackIdFor(named: string, people: readonly DmRulePerson[]): string | null {
-  const byId = people.find((candidate) => candidate.slackUserId === named)
-  if (byId) {
+  if (people.some((candidate) => candidate.slackUserId === named)) {
     return named
   }
   const wanted = named.toLocaleLowerCase()
   const byName = people.find((candidate) => candidate.name.toLocaleLowerCase() === wanted)
-  if (byName) {
-    return byName.slackUserId ?? null
-  }
+  const byAlias = byName
+    ? []
+    : people.filter((candidate) =>
+        (candidate.aliases ?? []).some((alias) => alias.trim().toLocaleLowerCase() === wanted)
+      )
+  const person = byName ?? (byAlias.length === 1 ? byAlias[0] : undefined)
   // Why: a Slack id names the DM by itself, known to people or not.
-  if (SLACK_USER_ID.test(named)) {
-    return named
-  }
-  const byAlias = people.filter((candidate) =>
-    (candidate.aliases ?? []).some((alias) => alias.trim().toLocaleLowerCase() === wanted)
-  )
-  return byAlias.length === 1 ? (byAlias[0].slackUserId ?? null) : null
+  return person?.slackUserId ?? (SLACK_USER_ID.test(named) ? named : null)
 }
 
 /** Each named person's Slack id with the rule's project; the first rule naming a person wins. */
