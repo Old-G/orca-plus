@@ -234,11 +234,12 @@ export function OutgoingApprovalDecision({
           <span className="min-w-0 break-words [overflow-wrap:anywhere]">{footer}</span>
         </label>
       ) : null}
-      {/* Why hidden in a picked thread (HX T11): the main process keeps no rule for it either. */}
+      {/* Why off, not hidden, in a picked thread (HX T11): main keeps no rule for it, and a vanished
+          row would move Approve under the pointer. */}
       <OutgoingApprovalAlways
-        always={threadTs === null ? options.always : null}
-        checked={always}
-        busy={busy}
+        always={options.always}
+        checked={always && threadTs === null}
+        busy={busy || threadTs !== null}
         onChange={setAlways}
       />
       <OutgoingApprovalWork
