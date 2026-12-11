@@ -35,6 +35,20 @@ describe('hqFixerStartOf', () => {
       agent(4)
     ])
     expect(seen.followUps).toEqual([{ text: '- b · title', answered: true }])
+    // Why (Codex 12.12): the turn row a send echo opens is not agent work — a login error right after it is not an answer.
+    const echoOnly = hqFixerStartOf([
+      prompt(1, 'the task'),
+      agent(2),
+      prompt(3, '- b · title'),
+      item(4, { kind: 'turn' })
+    ])
+    expect(echoOnly.followUps).toEqual([{ text: '- b · title', answered: false }])
+    const worked = hqFixerStartOf([
+      prompt(1, 'the task'),
+      prompt(3, '- b · title'),
+      item(5, { kind: 'tool-call' })
+    ])
+    expect(worked.followUps).toEqual([{ text: '- b · title', answered: true }])
   })
 
   it('a prompt followed only by a start failure is failed, with the prompt to resend', () => {

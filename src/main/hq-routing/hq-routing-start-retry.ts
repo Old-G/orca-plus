@@ -70,8 +70,11 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
     }
     if (body.kind === 'turn' || body.kind === 'tool-call' || body.kind === 'message') {
       lastAgentAt = Math.max(lastAgentAt ?? 0, item.observedAt)
-      for (const followUp of followUps) {
-        followUp.answered = true
+      // Why (Codex 12.12): a turn row opens on the send echo, before any model output — only a reply or a tool call answers.
+      if (body.kind !== 'turn') {
+        for (const followUp of followUps) {
+          followUp.answered = true
+        }
       }
       continue
     }
