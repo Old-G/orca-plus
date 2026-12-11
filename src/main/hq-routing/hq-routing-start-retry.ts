@@ -25,7 +25,7 @@ export type HqFixerStart = {
   state: 'started' | 'failed' | 'pending'
   /** The chat's first prompt — the task to hand it again. */
   prompt: string | null
-  /** When the agent last wrote anything; null before its first row. A follow-up counts as seen only after it. */
+  /** When the agent last produced output (assistant text, tool call); null before it. A follow-up counts as seen only after it. */
   lastAgentAt?: number | null
   /** Why (Codex 12.12): later user messages, each answered only by an agent row after that very message. */
   followUps?: { text: string; answered: boolean }[]
@@ -44,7 +44,21 @@ function isStartFailure(kind: string | null): boolean {
   return kind === 'startFailed' || kind === 'providerStartFailed'
 }
 
-/** Started once the agent wrote anything; failed when a start failure is the last word after the last prompt. */
+/** Why (Codex 12.12): only what the model itself produced proves it worked on a message. A turn row opens on
+ *  the message's echo and stays even when the turn fails (expired login, no start); system and reasoning
+ *  rows, or an empty assistant message, are not work either. */
+function isAgentOutput(body: AgentJournalRenderItem['body']): boolean {
+  if (body.kind === 'tool-call') {
+    return true
+  }
+  return (
+    body.kind === 'message' &&
+    body.role === 'assistant' &&
+    body.blocks.some((block) => !isTextBlock(block) || block.text.trim() !== '')
+  )
+}
+
+/** Started once the agent produced output; failed when a start failure is the last word after the last prompt. */
 export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixerStart {
   const sorted = items.toSorted(
     (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
@@ -68,7 +82,7 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
       failedSinceLastPrompt = false
       continue
     }
-    if (body.kind === 'turn' || body.kind === 'tool-call' || body.kind === 'message') {
+    if (isAgentOutput(body)) {
       lastAgentAt = Math.max(lastAgentAt ?? 0, item.observedAt)
       // Why (Codex 12.12): a turn row opens on the send echo, before any model output — only a reply or a tool call answers.
       if (body.kind !== 'turn') {
