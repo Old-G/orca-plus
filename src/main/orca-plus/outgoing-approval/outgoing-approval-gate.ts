@@ -199,7 +199,11 @@ export class OutgoingApprovalGate {
     })
     this.lastSeen.set(record.id, this.now())
     if (created) {
-      const rule = this.ruleFor({ ...action, entityType: toolInput.entity_type })
+      const rule = this.ruleFor({
+        ...action,
+        entityType: toolInput.entity_type,
+        threadTs: toolInput.thread_ts
+      })
       if (rule) {
         this.ruled.set(record.id, rule)
       }
