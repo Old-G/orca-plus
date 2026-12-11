@@ -26,7 +26,8 @@ describe('hqFixerStartOf', () => {
   it('a prompt followed only by a start failure is failed, with the prompt to resend', () => {
     expect(hqFixerStartOf([startFailed(5), prompt(4, 'the task')])).toEqual({
       state: 'failed',
-      prompt: 'the task'
+      prompt: 'the task',
+      lastAgentAt: null
     })
   })
 
@@ -91,5 +92,39 @@ describe('hqFixerStartOf', () => {
     )
     expect(sent).toEqual([])
     expect(out).toMatchObject([{ findings: ['a', 'b'], state: 'unconfirmed' }])
+  })
+
+  it('a follow-up is unconfirmed until the agent wrote after it, even in a chat that started', async () => {
+    const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
+      ({
+        status: 'open',
+        at: 0,
+        project: 'p',
+        address: 'p/fix',
+        sessionId: 's1',
+        body: '',
+        ...over
+      }) as HqJournalEntry
+    const rows = [
+      entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 }),
+      entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:50`, body: 'b', at: 50 })
+    ]
+    const run = (lastAgentAt: number) =>
+      hqRetryStartFailed(
+        {
+          list: () => rows,
+          record: () => {},
+          findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+          fixerStart: async () => ({ state: 'started', prompt: 'x', lastAgentAt }),
+          redeliver: async () => true,
+          log: () => {}
+        },
+        100,
+        500,
+        true,
+        true
+      )
+    expect(await run(10)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+    expect(await run(60)).toEqual([])
   })
 })
