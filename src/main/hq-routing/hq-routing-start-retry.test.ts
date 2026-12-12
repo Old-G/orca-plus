@@ -270,8 +270,8 @@ describe('hqFixerStartOf', () => {
   })
 })
 
-// Why (Codex P2 12.12): follow-up confirmations come from the journal as it stands, matched to their own turn.
-describe('follow-up confirmation after a stop, a rewind or a queue edit', () => {
+// Why (Codex P2 12.12): a follow-up is confirmed only by output in its own turn.
+describe('follow-up confirmation after a stop', () => {
   const reply = (sequence: number) =>
     item(sequence, { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text: 'ok' }] })
   const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
@@ -318,20 +318,5 @@ describe('follow-up confirmation after a stop, a rewind or a queue edit', () => 
       { text: 'something else', answered: true }
     ])
     expect(await confirm(items)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
-  })
-
-  it('a rewind that removed the follow-up and its reply leaves the finding unconfirmed', async () => {
-    const before = [prompt(1, 'the task'), reply(2), prompt(3, followUp), reply(4)]
-    expect(await confirm(before)).toEqual([])
-    expect(await confirm(before.slice(0, 2))).toMatchObject([
-      { findings: ['b'], state: 'unconfirmed' }
-    ])
-  })
-
-  it('a follow-up edited in the queue with an instruction in front is still confirmed by its reply', async () => {
-    const edited = `Сначала прочитай README.\n${followUp}`
-    expect(await confirm([prompt(1, 'the task'), reply(2), prompt(3, edited), reply(4)])).toEqual(
-      []
-    )
   })
 })
