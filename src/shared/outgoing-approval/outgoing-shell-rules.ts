@@ -136,6 +136,12 @@ const SHELL_RULES: ShellRule[] = [
     holds: holdsRemoteDestruction
   },
   {
+    service: 'remote',
+    operation: 'write to a server database or config',
+    pattern: new RegExp(String.raw`${START}(?:ssh|psql|mysql|mongosh)\s`),
+    holds: holdsRemoteWrite
+  },
+  {
     service: 'deploy',
     operation: 'destroy',
     pattern: new RegExp(
@@ -175,6 +181,35 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
   }
   // Custom build (gate-narrow, remote-own-work): /tmp cleanups and the owner's listed deploys pass.
   return REMOTE_DESTRUCTION.test(command) && !isOwnRemoteWork(command)
+}
+
+// Custom build (prod-write, owner 13.12): a migration, a data or schema change, or an edit of the
+// server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
+// Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
+// cleanups only, so it does not excuse these.
+const SCHEMA_MIGRATION =
+  /\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bmanage\.py\s+(?:-\S+\s+)*migrate\b|\bdjango-admin\s+(?:-\S+\s+)*migrate\b|\bflask\s+db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+migrate:(?:latest|up|down|rollback)\b/i
+// Why `UPDATE <name> SET` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no writes.
+const SQL_WRITE =
+  /\b(?:INSERT\s+INTO|UPDATE\s+[\w."]+\s+SET|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+// Why: `sed -i`, `tee`, a redirect, a copy or move onto a file named .env (or .env.<stage>); `cat .env`,
+// `grep KEY .env` and `--env-file .env` only read it.
+const ENV_FILE_WRITE =
+  /(?:\bsed\s+(?:[^\n;|&]*\s)?-[a-zA-Z]*i\b[^\n;|&]*|\b(?:tee|truncate)\s+(?:-\S+\s+)*|\b(?:cp|mv|install|rsync|scp)\s+[^\n;|&]*\s|>>?\s*|\bof=)['"]?[^\s'";|&]*(?:^|[/\s'"=])\.env(?:\.[\w-]+)?(?=$|[\s'";|&)])/
+const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
+
+/** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
+function holdsRemoteWrite(segment: string, command: string): boolean {
+  const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
+  if (SSH_CONTROL.test(call)) {
+    return false
+  }
+  if (DB_CLIENT.test(call) && !SSH_ANYWHERE.test(command)) {
+    return !onlyLoopbackDb(call) && SQL_WRITE.test(command)
+  }
+  return (
+    SCHEMA_MIGRATION.test(command) || SQL_WRITE.test(command) || ENV_FILE_WRITE.test(command)
+  )
 }
 
 const DESTRUCTIVE_PUSH_FLAG =
