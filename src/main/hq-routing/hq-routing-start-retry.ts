@@ -27,7 +27,7 @@ export type HqFixerStart = {
   prompt: string | null
   /** When the agent last produced output (assistant text, tool call); null before it. A follow-up counts as seen only after it. */
   lastAgentAt?: number | null
-  /** Why (Codex 12.12): later user messages, each answered only by an agent row after that very message. */
+  /** Why (Codex 12.12): later user messages, each answered only by agent output before the next user message. */
   followUps?: { text: string; answered: boolean }[]
 }
 
@@ -67,6 +67,8 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
   let failedSinceLastPrompt = false
   let lastAgentAt: number | null = null
   const followUps: { text: string; answered: boolean }[] = []
+  /** The follow-up the chat's latest user message is; null while that message is the first prompt. */
+  let latest: { text: string; answered: boolean } | null = null
   for (const item of sorted) {
     const { body } = item
     if (body.kind === 'message' && body.role === 'user') {
@@ -76,19 +78,20 @@ export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixe
         .join('\n')
       if (prompt === null) {
         prompt = text
+        latest = null
       } else {
-        followUps.push({ text, answered: false })
+        latest = { text, answered: false }
+        followUps.push(latest)
       }
       failedSinceLastPrompt = false
       continue
     }
     if (isAgentOutput(body)) {
       lastAgentAt = Math.max(lastAgentAt ?? 0, item.observedAt)
-      // Why (Codex 12.12): a turn row opens on the send echo, before any model output — only a reply or a tool call answers.
-      if (body.kind !== 'turn') {
-        for (const followUp of followUps) {
-          followUp.answered = true
-        }
+      // Why (Codex P2 12.12): output answers the message its turn took up — the latest one. A follow-up stopped
+      // or failed before any output stays unanswered when a later message gets the reply.
+      if (latest) {
+        latest.answered = true
       }
       continue
     }
