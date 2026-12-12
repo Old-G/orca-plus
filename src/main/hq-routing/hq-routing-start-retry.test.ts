@@ -269,3 +269,69 @@ describe('hqFixerStartOf', () => {
     })
   })
 })
+
+// Why (Codex P2 12.12): follow-up confirmations come from the journal as it stands, matched to their own turn.
+describe('follow-up confirmation after a stop, a rewind or a queue edit', () => {
+  const reply = (sequence: number) =>
+    item(sequence, { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text: 'ok' }] })
+  const entry = (over: Partial<HqJournalEntry>): HqJournalEntry =>
+    ({
+      status: 'open',
+      at: 0,
+      project: 'p',
+      address: 'p/fix',
+      sessionId: 's1',
+      body: '',
+      ...over
+    }) as HqJournalEntry
+  const confirm = (items: AgentJournalRenderItem[]) =>
+    hqRetryStartFailed(
+      {
+        list: () => [
+          entry({ dedupeKey: 'routing:codex-fix:s1', body: 'a', at: 1 }),
+          entry({ dedupeKey: `${HQ_FIX_MORE_KEY}s1:2`, body: 'b', at: 2 })
+        ],
+        record: () => {},
+        findingsById: (ids) => ids.map((id) => entry({ id, status: 'open' })),
+        fixerStart: async () => hqFixerStartOf(items),
+        redeliver: async () => true,
+        log: () => {}
+      },
+      100,
+      500,
+      true,
+      true
+    )
+  const followUp = 'Orca+ · ещё находки Codex\n"""\n- b · title\n"""'
+
+  it('a follow-up stopped before output is not answered by the next message’s reply', async () => {
+    const items = [
+      prompt(1, 'the task'),
+      reply(2),
+      prompt(3, followUp),
+      item(4, { kind: 'status', text: 'Interrupted', tone: 'neutral' }),
+      prompt(5, 'something else'),
+      reply(6)
+    ]
+    expect(hqFixerStartOf(items).followUps).toEqual([
+      { text: followUp, answered: false },
+      { text: 'something else', answered: true }
+    ])
+    expect(await confirm(items)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+  })
+
+  it('a rewind that removed the follow-up and its reply leaves the finding unconfirmed', async () => {
+    const before = [prompt(1, 'the task'), reply(2), prompt(3, followUp), reply(4)]
+    expect(await confirm(before)).toEqual([])
+    expect(await confirm(before.slice(0, 2))).toMatchObject([
+      { findings: ['b'], state: 'unconfirmed' }
+    ])
+  })
+
+  it('a follow-up edited in the queue with an instruction in front is still confirmed by its reply', async () => {
+    const edited = `Сначала прочитай README.\n${followUp}`
+    expect(await confirm([prompt(1, 'the task'), reply(2), prompt(3, edited), reply(4)])).toEqual(
+      []
+    )
+  })
+})
