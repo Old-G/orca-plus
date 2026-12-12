@@ -191,11 +191,14 @@ const SCHEMA_MIGRATION =
   /\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bmanage\.py\s+(?:-\S+\s+)*migrate\b|\bdjango-admin\s+(?:-\S+\s+)*migrate\b|\bflask\s+db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+migrate:(?:latest|up|down|rollback)\b/i
 // Why `UPDATE <name> SET` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no writes.
 const SQL_WRITE =
-  /\b(?:INSERT\s+INTO|UPDATE\s+(?:ONLY\s+)?[\w."]+\s+(?:(?:AS\s+)?\w+\s+)?SET|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
-// Why: `sed -i`, `tee`, a redirect, a copy or move onto a file named .env (or .env.<stage>); `cat .env`,
-// `grep KEY .env` and `--env-file .env` only read it.
-const ENV_FILE_WRITE =
-  /(?:\bsed\s+(?:[^\n;|&]*\s)?-[a-zA-Z]*i\b[^\n;|&]*|\b(?:tee|truncate)\s+(?:-\S+\s+)*|\b(?:cp|mv|install|rsync|scp)\s+[^\n;|&]*\s|>>?\s*|\bof=)['"]?(?:[^\s'";|&]*\/)?\.env(?:\.[\w-]+)?(?=$|[\s'";|&)])/
+  /\b(?:INSERT\s+INTO|UPDATE\s[^;&|\n]*?\bSET|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+// Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
+// writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
+// edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
+const ENV_FILE = /(?:^|[\s/'"=<>])\.env(?:\.[\w-]+)?(?=$|[\s'";|&)<>])/
+const WRITING_TOOL =
+  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln)\s|>/
+const ENV_FILE_WRITE = { test: (text: string) => ENV_FILE.test(text) && WRITING_TOOL.test(text) }
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
 
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
@@ -208,7 +211,10 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
     return !onlyLoopbackDb(call) && SQL_WRITE.test(command)
   }
   return (
-    SCHEMA_MIGRATION.test(command) || SQL_WRITE.test(command) || ENV_FILE_WRITE.test(command)
+    SCHEMA_MIGRATION.test(command) ||
+    SQL_WRITE.test(command) ||
+    // Why from the first ssh on: a local `.env` read into a temp file before the call is no server edit.
+    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(SSH_ANYWHERE))))
   )
 }
 
