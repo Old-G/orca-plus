@@ -1,6 +1,10 @@
 // Custom build (hq-fix-start-retry, owner 11.12): what a «Codex: починить» chat's journal says about its start
 // and about the findings handed to it later.
-import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
+import type {
+  AgentJournalRenderItem,
+  AgentJournalSubmission
+} from '../../shared/agent-session/journal/agent-session-journal-types'
 import { isTextBlock } from '../../shared/native-chat/native-chat-types'
 
 export type HqFixerStart = {
@@ -40,11 +44,18 @@ function isAgentOutput(body: AgentJournalRenderItem['body']): boolean {
   )
 }
 
-/** Started once the agent produced output; failed when a start failure is the last word after the last prompt.
- *  `openerIds`: turn records' `userItemId`s the journal keeps under another id (a Claude echo's provider id). */
+/** What links a turn to the messages it took, besides the rows themselves. */
+export type HqFixerTurnLinks = {
+  /** Turn records' `userItemId`s the journal keeps under another id (a Claude echo's provider id). */
+  openerIds?: ReadonlyMap<string, string>
+  /** The sends; one the provider took into a running turn says so in `answeredInTurn`. */
+  submissions?: readonly AgentJournalSubmission[]
+}
+
+/** Started once the agent produced output; failed when a start failure is the last word after the last prompt. */
 export function hqFixerStartOf(
   items: readonly AgentJournalRenderItem[],
-  openerIds: ReadonlyMap<string, string> = new Map()
+  { openerIds = new Map(), submissions = [] }: HqFixerTurnLinks = {}
 ): HqFixerStart {
   const sorted = items.toSorted(
     (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
@@ -57,11 +68,22 @@ export function hqFixerStartOf(
       openerOf.set(itemId, openerIds.get(body.userItemId) ?? body.userItemId)
     }
   }
+  // Why (Codex P1 12.12): a steer is in a turn once the provider took it (answeredInTurn), as
+  // journalTurnAnsweredMessages reads it; the host sets a message's turn scope at handover, before that.
+  const steeredInto = new Map<string, string>()
+  for (const submission of submissions) {
+    if (submission.answeredInTurn?.via === 'steer') {
+      steeredInto.set(
+        agentJournalSubmissionKey(submission.clientMessageId),
+        submission.answeredInTurn.turnItemId
+      )
+    }
+  }
   let prompt: string | null = null
   let failedSinceLastPrompt = false
   let lastAgentAt: number | null = null
   const followUps: { text: string; answered: boolean }[] = []
-  /** Follow-ups by item id, with the running turn a steer handed them to (null when one opened its own). */
+  /** Follow-ups by item id, with the running turn the provider took them into as a steer (null when none). */
   const byItem = new Map<
     string,
     { followUp: { text: string; answered: boolean }; joined: string | null }
@@ -80,7 +102,7 @@ export function hqFixerStartOf(
         followUps.push(followUp)
         byItem.set(item.itemId, {
           followUp,
-          joined: item.turnScope?.kind === 'turn' ? item.turnScope.turnItemId : null
+          joined: steeredInto.get(item.itemId) ?? null
         })
       }
       failedSinceLastPrompt = false
@@ -97,7 +119,7 @@ export function hqFixerStartOf(
       if (opener) {
         opener.followUp.answered = true
       }
-      // A message steered into the running turn is answered by that turn's output after it.
+      // A message the provider took into the running turn is answered by that turn's output after it.
       for (const { followUp, joined } of byItem.values()) {
         if (joined === turn) {
           followUp.answered = true
