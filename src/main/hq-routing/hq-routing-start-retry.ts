@@ -1,14 +1,15 @@
 // Custom build (hq-fix-start-retry, owner 11.12): a «Codex: починить» chat whose Claude never started
 // (startFailed, no reply) is not a chat working on its findings. The next passes hand it the same task
 // again, a few times with a pause, then put a card before the owner instead of leaving the rows silent.
-import type { AgentJournalRenderItem } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { isTextBlock } from '../../shared/native-chat/native-chat-types'
+import type { HqFixerStart } from './hq-fixer-start'
 import type { HqJournalEntry, HqJournalInput } from '../../shared/hq-journal'
 import {
   HQ_ROUTING_KIND,
   HQ_ROUTING_SOURCE,
   type HqRouteStartFailed
 } from '../../shared/hq-routing'
+
+export { hqFixerStartOf, type HqFixerStart } from './hq-fixer-start'
 
 export const HQ_FIX_START_RETRIES = 3
 export const HQ_FIX_START_GAP_MS = 5 * 60_000
@@ -20,90 +21,6 @@ export const HQ_FIX_MORE_KEY = 'routing:codex-fix-more:'
 const MORE_KEY = HQ_FIX_MORE_KEY
 const SKIP_KEY = 'routing:codex-fix-retry-skipped:'
 const GAVE_UP_KEY = 'routing:codex-fix-start-failed:'
-
-export type HqFixerStart = {
-  state: 'started' | 'failed' | 'pending'
-  /** The chat's first prompt — the task to hand it again. */
-  prompt: string | null
-  /** When the agent last produced output (assistant text, tool call); null before it. A follow-up counts as seen only after it. */
-  lastAgentAt?: number | null
-  /** Why (Codex 12.12): later user messages, each answered only by agent output before the next user message. */
-  followUps?: { text: string; answered: boolean }[]
-}
-
-function failureKind(body: AgentJournalRenderItem['body']): string | null {
-  if (body.kind !== 'status') {
-    return null
-  }
-  const failure = (body as { failure?: { kind?: unknown } }).failure
-  return typeof failure?.kind === 'string' ? failure.kind : null
-}
-
-/** Both start failures of the native journal: Claude never reached the chat, or exited before it was ready. */
-function isStartFailure(kind: string | null): boolean {
-  return kind === 'startFailed' || kind === 'providerStartFailed'
-}
-
-/** Why (Codex 12.12): only what the model itself produced proves it worked on a message. A turn row opens on
- *  the message's echo and stays even when the turn fails (expired login, no start); system and reasoning
- *  rows, or an empty assistant message, are not work either. */
-function isAgentOutput(body: AgentJournalRenderItem['body']): boolean {
-  if (body.kind === 'tool-call') {
-    return true
-  }
-  return (
-    body.kind === 'message' &&
-    body.role === 'assistant' &&
-    body.blocks.some((block) => !isTextBlock(block) || block.text.trim() !== '')
-  )
-}
-
-/** Started once the agent produced output; failed when a start failure is the last word after the last prompt. */
-export function hqFixerStartOf(items: readonly AgentJournalRenderItem[]): HqFixerStart {
-  const sorted = items.toSorted(
-    (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
-  )
-  let prompt: string | null = null
-  let failedSinceLastPrompt = false
-  let lastAgentAt: number | null = null
-  const followUps: { text: string; answered: boolean }[] = []
-  /** The follow-up the chat's latest user message is; null while that message is the first prompt. */
-  let latest: { text: string; answered: boolean } | null = null
-  for (const item of sorted) {
-    const { body } = item
-    if (body.kind === 'message' && body.role === 'user') {
-      const text = body.blocks
-        .filter(isTextBlock)
-        .map((block) => block.text)
-        .join('\n')
-      if (prompt === null) {
-        prompt = text
-        latest = null
-      } else {
-        latest = { text, answered: false }
-        followUps.push(latest)
-      }
-      failedSinceLastPrompt = false
-      continue
-    }
-    if (isAgentOutput(body)) {
-      lastAgentAt = Math.max(lastAgentAt ?? 0, item.observedAt)
-      // Why (Codex P2 12.12): output answers the message its turn took up — the latest one. A follow-up stopped
-      // or failed before any output stays unanswered when a later message gets the reply.
-      if (latest) {
-        latest.answered = true
-      }
-      continue
-    }
-    if (isStartFailure(failureKind(body))) {
-      failedSinceLastPrompt = true
-    }
-  }
-  if (lastAgentAt !== null) {
-    return { state: 'started', prompt, lastAgentAt, followUps }
-  }
-  return { state: failedSinceLastPrompt ? 'failed' : 'pending', prompt, lastAgentAt }
-}
 
 export type HqFixStartRetryDeps = {
   list: (query: { kind: string; source: string; since: number; limit: number }) => HqJournalEntry[]
