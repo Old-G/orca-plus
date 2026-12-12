@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { agentJournalSubmissionKey } from '../../shared/agent-session/journal/agent-session-journal-item-key'
 import type {
   AgentJournalRenderItem,
+  AgentJournalSubmission,
   AgentJournalTurnItem
 } from '../../shared/agent-session/journal/agent-session-journal-types'
 import type { HqJournalEntry } from '../../shared/hq-journal'
@@ -365,17 +367,42 @@ describe('follow-up confirmation after a stop', () => {
     expect(hqFixerStartOf([...items, answer]).followUps).toEqual([
       { text: followUp, answered: false }
     ])
-    expect(hqFixerStartOf([...items, answer], new Map([['echo-uuid', 'i3']])).followUps).toEqual([
-      { text: followUp, answered: true }
-    ])
+    expect(
+      hqFixerStartOf([...items, answer], { openerIds: new Map([['echo-uuid', 'i3']]) }).followUps
+    ).toEqual([{ text: followUp, answered: true }])
   })
 
-  it('a message steered into a running turn is answered by that turn’s output after it', () => {
-    const steered = inTurn(prompt(4, followUp), 2)
-    const before = [prompt(1, 'the task'), opened(2, 1), inTurn(reply(3), 2), steered]
-    expect(hqFixerStartOf(before).followUps).toEqual([{ text: followUp, answered: false }])
-    expect(hqFixerStartOf([...before, inTurn(reply(5), 2)]).followUps).toEqual([
-      { text: followUp, answered: true }
+  // Why (Codex P1 12.12): the host scopes a steer to the turn at handover; only the provider's acceptance
+  // (the submission's answeredInTurn) puts it in the turn.
+  it('a steer is answered by its turn’s output only once the provider took it into the turn', () => {
+    const steer = (sequence: number, text: string, client: string) => ({
+      ...inTurn(prompt(sequence, text), 2),
+      itemId: agentJournalSubmissionKey(client)
+    })
+    const took = (client: string) =>
+      ({
+        clientMessageId: client,
+        answeredInTurn: { turnItemId: 'i2', via: 'steer' }
+      }) as AgentJournalSubmission
+    const items = [
+      prompt(1, 'the task'),
+      opened(2, 1),
+      inTurn(reply(3), 2),
+      steer(4, followUp, 'c-hq'),
+      steer(5, 'unrelated', 'c-other'),
+      inTurn(reply(6), 2)
+    ]
+    expect(hqFixerStartOf(items, { submissions: [took('c-other')] }).followUps).toEqual([
+      { text: followUp, answered: false },
+      { text: 'unrelated', answered: true }
+    ])
+    expect(hqFixerStartOf(items, { submissions: [took('c-hq')] }).followUps).toEqual([
+      { text: followUp, answered: true },
+      { text: 'unrelated', answered: false }
+    ])
+    // Output of the turn before the steer is not its answer.
+    expect(hqFixerStartOf(items.slice(0, 4), { submissions: [took('c-hq')] }).followUps).toEqual([
+      { text: followUp, answered: false }
     ])
   })
 })
