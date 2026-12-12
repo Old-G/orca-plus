@@ -29,9 +29,8 @@ import { hqDeliverToClosedAsker } from '../hq-today/register-hq-reply-forward'
 import { readHqAutonomyConfig } from './hq-autonomy-file'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqMarkAnswerDelivered } from '../hq-today/hq-ai-marks-deps'
-import { readStructuredJournalPage } from '../runtime/orchestration/workers/archives/structured-worker-journal-page'
 import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
-import { hqFixerStartOf } from './hq-routing-start-retry'
+import { readHqFixerStart } from './hq-fixer-start-read'
 
 const EVERY_MS = 5 * 60_000
 const SENDER = 'hq-routing'
@@ -108,10 +107,7 @@ export function registerHqRouting(
         .catch(() => null)
     },
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, SENDER),
-    fixerStart: async (sessionId) => {
-      const page = await readStructuredJournalPage(sessionId, START_PAGE)
-      return page ? hqFixerStartOf(page.items) : null
-    },
+    fixerStart: (sessionId) => readHqFixerStart(sessionId, START_PAGE),
     // Why: a chat that ended on its start failure may hold no live lease; reopened, it takes the task as a send does.
     redeliver: async (sessionId, prompt) => {
       if (await deliverToNativeChat(sessionId, prompt, SENDER)) {
