@@ -23,5 +23,5 @@ export async function readHqFixerStart(
         page.items
       ).catch(() => null)
     : null
-  return hqFixerStartOf(page.items, rows?.openerIds)
+  return hqFixerStartOf(page.items, { openerIds: rows?.openerIds, submissions: page.submissions })
 }
