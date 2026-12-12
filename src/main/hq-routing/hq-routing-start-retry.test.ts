@@ -16,6 +16,22 @@ const item = (sequence: number, body: unknown): AgentJournalRenderItem =>
   }) as AgentJournalRenderItem
 const prompt = (sequence: number, text: string) =>
   item(sequence, { kind: 'message', role: 'user', blocks: [{ type: 'text', text }] })
+/** The journal's turn record for the turn the message `opener` opened; its item id is the rows' turnItemId. */
+const opened = (sequence: number, opener: number | string): AgentJournalRenderItem => ({
+  ...item(sequence, {
+    kind: 'turn',
+    turnId: `t${sequence}`,
+    state: 'running',
+    startedAt: sequence,
+    userItemId: typeof opener === 'number' ? `i${opener}` : opener
+  }),
+  turnScope: { kind: 'thread' }
+})
+/** A row the journal wrote inside the turn whose record is row `turn`. */
+const inTurn = (row: AgentJournalRenderItem, turn: number): AgentJournalRenderItem => ({
+  ...row,
+  turnScope: { kind: 'turn', turnItemId: `i${turn}` }
+})
 // The row a chat got on 11.12 when Claude Code could not reach Anthropic.
 const startFailed = (sequence: number) =>
   item(sequence, {
@@ -39,7 +55,8 @@ describe('hqFixerStartOf', () => {
       prompt(1, 'the task'),
       agent(2),
       prompt(3, '- b · title'),
-      agent(4)
+      opened(4, 3),
+      inTurn(agent(5), 4)
     ])
     expect(seen.followUps).toEqual([{ text: '- b · title', answered: true }])
     // Why (Codex 12.12): the turn row a send echo opens is not agent work — a login error right after it is not an answer.
@@ -53,7 +70,8 @@ describe('hqFixerStartOf', () => {
     const worked = hqFixerStartOf([
       prompt(1, 'the task'),
       prompt(3, '- b · title'),
-      item(5, { kind: 'tool-call' })
+      opened(4, 3),
+      inTurn(item(5, { kind: 'tool-call' }), 4)
     ])
     expect(worked.followUps).toEqual([{ text: '- b · title', answered: true }])
   })
@@ -263,7 +281,8 @@ describe('hqFixerStartOf', () => {
         prompt(1, 'the task'),
         reply(2),
         prompt(3, '- b · title'),
-        call
+        opened(5, 3),
+        inTurn(call, 5)
       ])
       expect(start.followUps).toEqual([{ text: '- b · title', answered: true }])
     })
@@ -311,12 +330,52 @@ describe('follow-up confirmation after a stop', () => {
       prompt(3, followUp),
       item(4, { kind: 'status', text: 'Interrupted', tone: 'neutral' }),
       prompt(5, 'something else'),
-      reply(6)
+      opened(6, 5),
+      inTurn(reply(7), 6)
     ]
     expect(hqFixerStartOf(items).followUps).toEqual([
       { text: followUp, answered: false },
       { text: 'something else', answered: true }
     ])
     expect(await confirm(items)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+  })
+
+  // Why (Codex P1 12.12): a background task started earlier lets Claude open a turn with no user message
+  // (its userItemId is the resumed-turn anchor); that turn's output answers no follow-up.
+  it('output of a turn no user message opened does not answer a stopped follow-up', async () => {
+    const items = [
+      prompt(1, 'the task'),
+      opened(2, 1),
+      inTurn(reply(3), 2),
+      prompt(4, followUp),
+      opened(5, 4),
+      item(6, { kind: 'status', text: 'Interrupted', tone: 'neutral' }),
+      opened(7, 'claude-resumed-turn:anchor'),
+      inTurn(reply(8), 7),
+      { ...reply(9), turnScope: { kind: 'unknown' } } as AgentJournalRenderItem,
+      reply(10)
+    ]
+    expect(hqFixerStartOf(items).followUps).toEqual([{ text: followUp, answered: false }])
+    expect(await confirm(items)).toMatchObject([{ findings: ['b'], state: 'unconfirmed' }])
+  })
+
+  it('a turn names its opener by the provider echo id, an alias the journal resolves', () => {
+    const items = [prompt(1, 'the task'), reply(2), prompt(3, followUp), opened(4, 'echo-uuid')]
+    const answer = inTurn(reply(5), 4)
+    expect(hqFixerStartOf([...items, answer]).followUps).toEqual([
+      { text: followUp, answered: false }
+    ])
+    expect(hqFixerStartOf([...items, answer], new Map([['echo-uuid', 'i3']])).followUps).toEqual([
+      { text: followUp, answered: true }
+    ])
+  })
+
+  it('a message steered into a running turn is answered by that turn’s output after it', () => {
+    const steered = inTurn(prompt(4, followUp), 2)
+    const before = [prompt(1, 'the task'), opened(2, 1), inTurn(reply(3), 2), steered]
+    expect(hqFixerStartOf(before).followUps).toEqual([{ text: followUp, answered: false }])
+    expect(hqFixerStartOf([...before, inTurn(reply(5), 2)]).followUps).toEqual([
+      { text: followUp, answered: true }
+    ])
   })
 })
