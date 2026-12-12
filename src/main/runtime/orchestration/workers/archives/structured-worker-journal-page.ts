@@ -2,7 +2,10 @@
 
 import type { AgentSessionHistoryPage } from '../../../../../shared/agent-session/agent-session-wire'
 import type { AgentJournalCursor } from '../../../../../shared/agent-session/journal/agent-session-journal-identity'
-import type { AgentJournalRenderItem } from '../../../../../shared/agent-session/journal/agent-session-journal-types'
+import type {
+  AgentJournalRenderItem,
+  AgentJournalSubmission
+} from '../../../../../shared/agent-session/journal/agent-session-journal-types'
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 
 export const STRUCTURED_JOURNAL_PAGE_LIMIT = 200
@@ -10,6 +13,8 @@ export const STRUCTURED_JOURNAL_PAGE_LIMIT = 200
 export type StructuredJournalPage = {
   items: readonly AgentJournalRenderItem[]
   hasOlder: boolean
+  /** The sends overlapping the page, on a single-session read. */
+  submissions?: readonly AgentJournalSubmission[]
 }
 
 async function readSessionHistoryPage(
@@ -33,6 +38,15 @@ async function readSessionHistoryPage(
   } catch {
     return null
   }
+}
+
+// Custom build (hq-routing): HQ reads one chat's newest items and its sends.
+export async function readStructuredJournalPage(
+  sessionId: string,
+  limit = STRUCTURED_JOURNAL_PAGE_LIMIT
+): Promise<StructuredJournalPage | null> {
+  const page = await readSessionHistoryPage(sessionId, limit)
+  return page ? { items: page.items, hasOlder: page.hasOlder, submissions: page.submissions } : null
 }
 
 /** A lineage page: `sessionIds[i]` is the session `items[i]` was read from. */
