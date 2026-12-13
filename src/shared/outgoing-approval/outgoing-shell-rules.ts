@@ -189,9 +189,11 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
 // cleanups only, so it does not excuse these.
 const SCHEMA_MIGRATION =
   /\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bmanage\.py\s+(?:-\S+\s+)*migrate\b|\bdjango-admin\s+(?:-\S+\s+)*migrate\b|\bflask\s+db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+migrate:(?:latest|up|down|rollback)\b/i
-// Why `UPDATE <name> SET` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no writes.
+// Why `UPDATE <name> SET <column>` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
+// writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on the next
+// line is no SET clause, so the column must follow.
 const SQL_WRITE =
-  /\b(?:INSERT\s+INTO|UPDATE\s[^;&|\n]*?\bSET|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+  /\bUPDATE\s[^;&|]*?\bSET\s+[\w"\x60([]|\b(?:INSERT\s+INTO|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
 // Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
 // writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
 // edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
@@ -200,6 +202,23 @@ const WRITING_TOOL =
   /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln)\s|>/
 const ENV_FILE_WRITE = { test: (text: string) => ENV_FILE.test(text) && WRITING_TOOL.test(text) }
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
+// Why (Codex 13.12): `scp .env host:/opt/app/ && ssh host restart` uploads the server's config before
+// the ssh call, so a copy to a `host:` destination is read on its own, not from the first ssh on.
+const TRANSFER_CALL = /^(?:\S*\/)?(?:scp|rsync)$/
+const REMOTE_PATH = /^(?:[\w.@-]+:(?!\/\/)|(?:scp|rsync):\/\/)/
+
+function uploadsEnvFile(command: string): boolean {
+  return command.split(/[;&|\n]+/).some((segment) => {
+    const args = words(segment)
+    const at = args.findIndex((word) => TRANSFER_CALL.test(word))
+    if (at === -1) {
+      return false
+    }
+    const paths = args.slice(at + 1).filter((word) => !word.startsWith('-'))
+    const destination = paths.at(-1) ?? ''
+    return REMOTE_PATH.test(destination) && paths.some((path) => ENV_FILE.test(path))
+  })
+}
 
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
 function holdsRemoteWrite(segment: string, command: string): boolean {
@@ -214,7 +233,8 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
     SCHEMA_MIGRATION.test(command) ||
     SQL_WRITE.test(command) ||
     // Why from the first ssh on: a local `.env` read into a temp file before the call is no server edit.
-    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(SSH_ANYWHERE))))
+    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(SSH_ANYWHERE)))) ||
+    uploadsEnvFile(command)
   )
 }
 
