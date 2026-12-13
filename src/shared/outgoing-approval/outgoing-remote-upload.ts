@@ -21,7 +21,8 @@ export function uploadsEnvFile(command: string): boolean {
   return [...command.matchAll(TRANSFER_CALL)].some((match) => {
     const tool = match[2]
     const words = readWords(command, (match.index ?? 0) + match[0].length)
-    if (!words) {
+    // Why: the reader splits `My\ App` at the escaped space, so such text is judged as unsure.
+    if (!words || /\\\s/.test(command.slice(match.index ?? 0).split(/[\n;|]/)[0])) {
       // Why: text the reader cannot be sure of holds when it names a .env at all.
       return ENV_FILE.test(command.slice(match.index ?? 0))
     }
@@ -36,6 +37,10 @@ export function uploadsEnvFile(command: string): boolean {
       }
       if (TAKES_VALUE[tool].test(text)) {
         at++
+        // Why: `--include .env --exclude '*'` picks the .env out of a directory upload.
+        if (/^(?:--include|--filter|-f)$/.test(text) && /\.env\b/.test(words[at]?.text ?? '')) {
+          operands.unshift('.env')
+        }
       } else if (!text.startsWith('-')) {
         operands.push(text)
       }
