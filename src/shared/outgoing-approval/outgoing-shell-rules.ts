@@ -6,6 +6,7 @@ import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
+import { ENV_FILE, uploadsEnvFile } from './outgoing-remote-upload'
 
 type ShellRule = {
   service: string
@@ -142,6 +143,12 @@ const SHELL_RULES: ShellRule[] = [
     holds: holdsRemoteWrite
   },
   {
+    service: 'remote',
+    operation: 'upload a .env to a server',
+    pattern: new RegExp(String.raw`${START}(?:scp|rsync)\s`),
+    holds: (_segment, command) => uploadsEnvFile(command)
+  },
+  {
     service: 'deploy',
     operation: 'destroy',
     pattern: new RegExp(
@@ -189,18 +196,18 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
 // cleanups only, so it does not excuse these.
 const SCHEMA_MIGRATION =
   /\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bmanage\.py\s+(?:-\S+\s+)*migrate\b|\bdjango-admin\s+(?:-\S+\s+)*migrate\b|\bflask\s+db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+migrate:(?:latest|up|down|rollback)\b/i
-// Why `UPDATE <name> SET` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no writes.
+// Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
+// writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on a later
+// line is no SET clause, and an assignment needs its `=`.
 const SQL_WRITE =
-  /\b(?:INSERT\s+INTO|UPDATE\s[^;&|\n]*?\bSET|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:INSERT\s+INTO|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
 // Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
 // writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
 // edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
-const ENV_FILE = /(?:^|[\s/'"=<>])\.env(?:\.[\w-]+)?(?=$|[\s'";|&)<>])/
 const WRITING_TOOL =
   /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln)\s|>/
 const ENV_FILE_WRITE = { test: (text: string) => ENV_FILE.test(text) && WRITING_TOOL.test(text) }
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
-
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
 function holdsRemoteWrite(segment: string, command: string): boolean {
   const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
