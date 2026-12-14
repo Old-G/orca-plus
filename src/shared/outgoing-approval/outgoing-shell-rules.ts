@@ -23,10 +23,14 @@ type ShellRule = {
 const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
 // Why (Codex 14.12): global options, some with a value, can precede a subcommand —
 // `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
-const CLI_VALUE = String.raw`(?:"[^"]*"|'[^']*'|(?:[^-\s;&|'"\\]|\\.)(?:[^\s\\]|\\.)*)`
-// Why quoted and bare values never overlap (Codex 14.12): overlapping branches backtrack exponentially.
-// A bare value keeps its escaped spaces (`--kubeconfig Kube\ Config/prod.yaml`): the shell passes one word.
-const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=(?:"[^"]*"|'[^']*'|(?:[^\s'"\\]|\\.)(?:[^\s\\]|\\.)*)?|\s+${CLI_VALUE})?\s+)*`
+// One shell word: quoted, escaped and bare pieces glued together (`"$HOME"/.kube/config`,
+// `Kube\ Config/prod.yaml`) — the shell passes them as one argument (Codex 14.12, round 5).
+// Inside double quotes `\"` stays in the word (`--app=myapp:"create_app(\"prod\")"`); single quotes have no escapes.
+const CLI_WORD_PIECE = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s'"\\])`
+const CLI_VALUE = String.raw`(?![-;&|])${CLI_WORD_PIECE}+`
+// Why pieces never overlap (Codex 14.12): each starts with its own character (`"`, `'`, `\` or a bare
+// one), so a word splits only one way; overlapping branches backtrack exponentially.
+const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=${CLI_WORD_PIECE}*|\s+${CLI_VALUE})?\s+)*`
 // Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too.
 const REMOTE_CALL = new RegExp(
   String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}exec)\s`
