@@ -23,7 +23,8 @@ type ShellRule = {
 const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
 // Why (Codex 14.12): global options, some with a value, can precede a subcommand —
 // `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
-const CLI_OPTIONS = String.raw`(?:-\S+(?:\s+(?:"[^"]*"|'[^']*'|[^-\s;&|'"]\S*))?\s+)*`
+const CLI_VALUE = String.raw`(?:"[^"]*"|'[^']*'|[^-\s;&|'"]\S*)`
+const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=(?:"[^"]*"|'[^']*'|\S*)|\s+${CLI_VALUE})?\s+)*`
 // Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too.
 const REMOTE_CALL = new RegExp(
   String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}exec)\s`
@@ -211,7 +212,7 @@ const SCHEMA_MIGRATION = new RegExp(
 // writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on a later
 // line is no SET clause, and an assignment needs its `=`.
 const SQL_WRITE =
-  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:`[^`]*`|[\w.*])+(?:\s*,\s*(?:`[^`]*`|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:`[^`]*`|[\w.])+\s*(?:\(|VALUES?\b|SET\b|SELECT\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:`[^`]*`|[\w.*])+(?:\s*,\s*(?:`[^`]*`|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
 // Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
 // writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
 // edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
@@ -231,8 +232,8 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
   return (
     SCHEMA_MIGRATION.test(command) ||
     SQL_WRITE.test(command) ||
-    // Why from the first ssh on: a local `.env` read into a temp file before the call is no server edit.
-    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(SSH_ANYWHERE))))
+    // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
+    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(REMOTE_CALL))))
   )
 }
 

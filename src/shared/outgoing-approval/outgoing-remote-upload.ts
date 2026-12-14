@@ -17,11 +17,13 @@ const TAKES_VALUE: Record<string, RegExp> = {
 // Why: an rsync dry run or listing writes nothing on the server.
 const RSYNC_READ_ONLY = /^(?:--dry-run|--list-only|-[a-zA-Z]*n[a-zA-Z]*)$/
 
-/** An include rule naming a .env; a filter only when it is an include rule (`+ .env`), not `- .env`. */
+// Why: a filter rule that keeps a file from being sent (`- .env`, `hide`, receiver-side rules).
+const NOT_SENT_RULE = /^(?:[-HPR!]|exclude|hide|protect|risk|clear)(?:[\s,_]|$)/
+/** An include or filter rule naming a .env, unless the filter rule keeps it from being sent. */
 function selectsEnvFile(option: string, value: string): boolean {
-  const include =
-    option === '--include' || (/^(?:--filter|-f)$/.test(option) && /^(?:\+|include\b)/.test(value))
-  return include && /\.env\b/.test(value)
+  const rule =
+    option === '--include' || (/^(?:--filter|-f)$/.test(option) && !NOT_SENT_RULE.test(value))
+  return rule && /\.env\b/.test(value)
 }
 
 /** An scp or rsync call whose destination is a server and whose sources name a .env file. */
