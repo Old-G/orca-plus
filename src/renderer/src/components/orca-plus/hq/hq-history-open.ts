@@ -20,7 +20,8 @@ import { openHqChat } from './hq-chat-open'
 import { hqNewChatAsk } from './hq-chat-ask'
 
 // Why: upstream dropped refreshStructuredSessionTabs (#55253); this is its open path's refresh.
-function refreshHqHistoryChatTabs(
+// Custom build (agent-focus): exported so `orca agent focus` brings a chat back the same way.
+export function refreshHqHistoryChatTabs(
   worktreeId: string,
   sessionId: string,
   host: RuntimeClientTarget

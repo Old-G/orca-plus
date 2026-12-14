@@ -274,6 +274,8 @@ export function createWebUiApi(): WebUiApi {
     onLaunchRecipe: () => noopUnsubscribe,
     replyAgentLaunchTabPublish: () => {},
     onRevealTerminalPane: () => noopUnsubscribe,
+    onFocusAgentChat: () => noopUnsubscribe,
+    replyAgentChatFocus: () => {},
     replyTerminalPaneReveal: () => {},
     onApplyAgentPaneActivity: () => noopUnsubscribe,
     replyAgentPaneActivity: () => {},

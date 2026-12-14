@@ -1,11 +1,13 @@
 import { defineMethod } from '../../core'
 import {
+  AgentFocusParams,
   AgentListParams,
   AgentReadParams,
   AgentSendParams,
   AgentShowParams,
   AgentWaitParams
 } from '../../../../../shared/rpc-contract/agent-conversation-params'
+import type { AgentFocusResult } from '../../../../../shared/agent-conversations/agent-chat-focus'
 import type {
   AgentListResult,
   AgentReadResult,
@@ -18,6 +20,7 @@ import {
   projectAgentConversationList
 } from '../../../agent-conversations/agent-conversation-list'
 import { resolveAgentConversation } from '../../../agent-conversations/agent-conversation-address'
+import { focusAgentConversation } from '../../../agent-conversations/agent-conversation-focus'
 import { readAgentConversation } from '../../../agent-conversations/agent-conversation-read'
 import { sendToAgentConversation } from '../../../agent-conversations/agent-conversation-send'
 import { waitForAgentSend } from '../../../agent-conversations/agent-conversation-wait'
@@ -25,7 +28,7 @@ import { waitForAgentSend } from '../../../agent-conversations/agent-conversatio
 // Listing reads every workspace's open agents, so no workspace page may hide one.
 const AGENT_LIST_WORKTREE_LIMIT = 10_000
 
-/** `orca agent list/show/read/send/wait`: agents by their Orca session ID. Only `send` writes: one
+/** `orca agent list/show/focus/read/send/wait`: agents by their Orca session ID. Only `send` writes: one
  *  message into a chat, kept under its request ID; the rest never send to, start or wake an agent. */
 export const AGENT_CONVERSATION_METHODS = [
   defineMethod({
@@ -54,6 +57,17 @@ export const AGENT_CONVERSATION_METHODS = [
         places: await agentConversationPlaces(runtime, resolved)
       }
     }
+  }),
+  // Custom build (agent-focus): moves the host window, so it is refused to teammates and paired peers.
+  defineMethod({
+    name: 'agent.focus',
+    // Raises the owner's window like `orca open` and drives the desktop: a paired client needs the
+    // pairing-time desktop-control grant, which an ordinary runtime pair lacks.
+    permission: 'desktop-control',
+    share: 'not-shared',
+    params: AgentFocusParams,
+    handler: async (params, { runtime }): Promise<AgentFocusResult> =>
+      focusAgentConversation(runtime, await resolveAgentConversation(runtime, params.id))
   }),
   defineMethod({
     name: 'agent.read',
