@@ -21,6 +21,16 @@ type ShellRule = {
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
 // (`bash -c "git push"`) or a path (`/usr/bin/ssh`).
 const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
+// Why (Codex 14.12): global options, some with a value, can precede a subcommand —
+// `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
+const CLI_VALUE = String.raw`(?:"[^"]*"|'[^']*'|(?:[^-\s;&|'"\\]|\\.)(?:[^\s\\]|\\.)*)`
+// Why quoted and bare values never overlap (Codex 14.12): overlapping branches backtrack exponentially.
+// A bare value keeps its escaped spaces (`--kubeconfig Kube\ Config/prod.yaml`): the shell passes one word.
+const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=(?:"[^"]*"|'[^']*'|(?:[^\s'"\\]|\\.)(?:[^\s\\]|\\.)*)?|\s+${CLI_VALUE})?\s+)*`
+// Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too.
+const REMOTE_CALL = new RegExp(
+  String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}exec)\s`
+)
 
 const DELETE_METHOD = String.raw`['"]?DELETE\b`
 
@@ -133,13 +143,13 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'remote',
     operation: 'delete on a server or database',
-    pattern: new RegExp(String.raw`${START}(?:ssh|psql|mysql|mongosh)\s`),
+    pattern: REMOTE_CALL,
     holds: holdsRemoteDestruction
   },
   {
     service: 'remote',
     operation: 'write to a server database or config',
-    pattern: new RegExp(String.raw`${START}(?:ssh|psql|mysql|mongosh)\s`),
+    pattern: REMOTE_CALL,
     holds: holdsRemoteWrite
   },
   {
@@ -194,18 +204,22 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
 // server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
 // Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
 // cleanups only, so it does not excuse these.
-const SCHEMA_MIGRATION =
-  /\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bmanage\.py\s+(?:-\S+\s+)*migrate\b|\bdjango-admin\s+(?:-\S+\s+)*migrate\b|\bflask\s+db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+migrate:(?:latest|up|down|rollback)\b/i
+const SCHEMA_MIGRATION = new RegExp(
+  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b`,
+  'i'
+)
+// Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
+// multi-table `DELETE t1 FROM t1 JOIN t2` write as surely as the plain forms.
 // Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
 // writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on a later
 // line is no SET clause, and an assignment needs its `=`.
 const SQL_WRITE =
-  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:INSERT\s+INTO|(?:REPLACE|UPSERT)\s+INTO|DELETE\s+FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:`[^`]*`|[\w.])+(?:\s+PARTITION\s*\([^)]*\))?(?:\s*\(|\s+(?:VALUES?|SET|SELECT)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:`[^`]*`|[\w.*])+(?:\s*,\s*(?:`[^`]*`|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
 // Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
 // writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
 // edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
 const WRITING_TOOL =
-  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln)\s|>/
+  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln|rm)\s|>/
 const ENV_FILE_WRITE = { test: (text: string) => ENV_FILE.test(text) && WRITING_TOOL.test(text) }
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
@@ -220,8 +234,8 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
   return (
     SCHEMA_MIGRATION.test(command) ||
     SQL_WRITE.test(command) ||
-    // Why from the first ssh on: a local `.env` read into a temp file before the call is no server edit.
-    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(SSH_ANYWHERE))))
+    // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
+    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(REMOTE_CALL))))
   )
 }
 
