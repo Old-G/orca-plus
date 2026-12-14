@@ -17,6 +17,13 @@ const TAKES_VALUE: Record<string, RegExp> = {
 // Why: an rsync dry run or listing writes nothing on the server.
 const RSYNC_READ_ONLY = /^(?:--dry-run|--list-only|-[a-zA-Z]*n[a-zA-Z]*)$/
 
+/** An include rule naming a .env; a filter only when it is an include rule (`+ .env`), not `- .env`. */
+function selectsEnvFile(option: string, value: string): boolean {
+  const include =
+    option === '--include' || (/^(?:--filter|-f)$/.test(option) && /^(?:\+|include\b)/.test(value))
+  return include && /\.env\b/.test(value)
+}
+
 /** An scp or rsync call whose destination is a server and whose sources name a .env file. */
 export function uploadsEnvFile(command: string): boolean {
   return [...command.matchAll(TRANSFER_CALL)].some((match) => {
@@ -37,15 +44,15 @@ export function uploadsEnvFile(command: string): boolean {
         return false
       }
       // Why (Codex 14.12): `--include=.env` carries its value in the same word.
-      const attached = /^--(?:include|filter)=(.*)$/.exec(text)
+      const attached = /^(--include|--filter)=(.*)$/.exec(text)
       if (tool === 'rsync' && attached) {
-        if (/\.env\b/.test(attached[1])) {
+        if (selectsEnvFile(attached[1], attached[2])) {
           operands.unshift('.env')
         }
       } else if (TAKES_VALUE[tool].test(text)) {
         at++
         // Why: `--include .env --exclude '*'` picks the .env out of a directory upload.
-        if (/^(?:--include|--filter|-f)$/.test(text) && /\.env\b/.test(words[at]?.text ?? '')) {
+        if (selectsEnvFile(text, words[at]?.text ?? '')) {
           operands.unshift('.env')
         }
       } else if (!text.startsWith('-')) {
