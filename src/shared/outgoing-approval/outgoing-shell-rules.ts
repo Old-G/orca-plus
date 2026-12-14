@@ -7,6 +7,7 @@ import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { ENV_FILE, uploadsEnvFile } from './outgoing-remote-upload'
+import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
 
 type ShellRule = {
   service: string
@@ -21,19 +22,10 @@ type ShellRule = {
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
 // (`bash -c "git push"`) or a path (`/usr/bin/ssh`).
 const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
-// Why (Codex 14.12): global options, some with a value, can precede a subcommand —
-// `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
-// One shell word: quoted, escaped and bare pieces glued together (`"$HOME"/.kube/config`,
-// `Kube\ Config/prod.yaml`) — the shell passes them as one argument (Codex 14.12, round 5).
-// Inside double quotes `\"` stays in the word (`--app=myapp:"create_app(\"prod\")"`); single quotes have no escapes.
-const CLI_WORD_PIECE = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s'"\\])`
-const CLI_VALUE = String.raw`(?![-;&|])${CLI_WORD_PIECE}+`
-// Why pieces never overlap (Codex 14.12): each starts with its own character (`"`, `'`, `\` or a bare
-// one), so a word splits only one way; overlapping branches backtrack exponentially.
-const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=${CLI_WORD_PIECE}*|\s+${CLI_VALUE})?\s+)*`
-// Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too.
+// Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too — and so does one
+// handed to a new pod (`kubectl run … -- cmd`, `kubectl create job … -- cmd`, round 6).
 const REMOTE_CALL = new RegExp(
-  String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}exec)\s`
+  String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}(?:exec|run|debug|create\s+${CLI_OPTIONS}(?:job|cronjob|deployment|deploy)))\s`
 )
 
 const DELETE_METHOD = String.raw`['"]?DELETE\b`
@@ -204,21 +196,6 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
   return REMOTE_DESTRUCTION.test(command) && !isOwnRemoteWork(command)
 }
 
-// Custom build (prod-write, owner 13.12): a migration, a data or schema change, or an edit of the
-// server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
-// Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
-// cleanups only, so it does not excuse these.
-const SCHEMA_MIGRATION = new RegExp(
-  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b`,
-  'i'
-)
-// Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
-// multi-table `DELETE t1 FROM t1 JOIN t2` write as surely as the plain forms.
-// Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
-// writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on a later
-// line is no SET clause, and an assignment needs its `=`.
-const SQL_WRITE =
-  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:`[^`]*`|[\w.])+(?:\s+PARTITION\s*\([^)]*\))?(?:\s*\(|\s+(?:VALUES?|SET|SELECT)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:`[^`]*`|[\w.*])+(?:\s*,\s*(?:`[^`]*`|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
 // Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
 // writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
 // edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
@@ -233,11 +210,11 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
     return false
   }
   if (DB_CLIENT.test(call) && !SSH_ANYWHERE.test(command)) {
-    return !onlyLoopbackDb(call) && SQL_WRITE.test(command)
+    return !onlyLoopbackDb(call) && writesSql(command)
   }
   return (
     SCHEMA_MIGRATION.test(command) ||
-    SQL_WRITE.test(command) ||
+    writesSql(command) ||
     // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
     ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(REMOTE_CALL))))
   )
