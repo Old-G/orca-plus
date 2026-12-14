@@ -141,6 +141,8 @@ export const HELD_SHELL_COMMANDS: readonly string[] = [
   'kubectl --kubeconfig="Kube Config/prod a.yaml" exec api-0 -- alembic upgrade head',
   'mysql -h db.example.com -e "INSERT IGNORE flags VALUES (1)"',
   'mysql -h db.example.com -e "REPLACE flags SET name = 1"',
+  "rsync -a --delete --filter 'hide .env' dist/ myserver:/opt/app/",
+  'rsync -a --delete-excluded --exclude=.env dist/ myserver:/opt/app/',
   'kubectl exec api-0 -- rm -f /opt/app/.env',
   "ssh myserver 'rm /opt/app/.env.production'",
   'mysql -h db.example.com -e "DELETE `line-items` FROM `line-items` JOIN orders USING (id)"',
@@ -227,6 +229,9 @@ export const PASSED_SHELL_COMMANDS: readonly string[] = [
   'rsync -av --exclude=.env dist/ myserver:/opt/app/',
   "rsync -a '--filter=- .env' dist/ myserver:/opt/app/",
   "rsync -a --filter 'hide .env' dist/ myserver:/opt/app/",
+  'ssh myserver \'grep -c "insert dataset" /var/log/app.log\'',
+  // Why: many quoted option values and no `exec` must not backtrack for long (Codex 14.12).
+  `kubectl ${'--context="prod" '.repeat(40)}get pods`,
   "rsync -a --filter '- .env' dist/ myserver:/opt/app/",
   'bash scripts/orca-plus-ship.sh --no-build',
   'sed -n 1,28p scripts/orca-plus-ship.sh',

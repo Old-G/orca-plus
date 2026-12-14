@@ -19,11 +19,16 @@ const RSYNC_READ_ONLY = /^(?:--dry-run|--list-only|-[a-zA-Z]*n[a-zA-Z]*)$/
 
 // Why: a filter rule that keeps a file from being sent (`- .env`, `hide`, receiver-side rules).
 const NOT_SENT_RULE = /^(?:[-HPR!]|exclude|hide|protect|risk|clear)(?:[\s,_]|$)/
-/** An include or filter rule naming a .env, unless the filter rule keeps it from being sent. */
-function selectsEnvFile(option: string, value: string): boolean {
-  const rule =
-    option === '--include' || (/^(?:--filter|-f)$/.test(option) && !NOT_SENT_RULE.test(value))
-  return rule && /\.env\b/.test(value)
+/**
+ * An include or filter rule naming a .env, unless the filter rule keeps it from being sent. With
+ * `--delete` any rule naming it counts (Codex 14.12): `hide .env` or `--delete-excluded` can remove
+ * the server's .env.
+ */
+function selectsEnvFile(option: string, value: string, deletes: boolean): boolean {
+  if (!/\.env\b/.test(value) || !/^(?:--include|--exclude|--filter|-f)$/.test(option)) {
+    return false
+  }
+  return deletes || option === '--include' || (option !== '--exclude' && !NOT_SENT_RULE.test(value))
 }
 
 /** An scp or rsync call whose destination is a server and whose sources name a .env file. */
@@ -37,6 +42,8 @@ export function uploadsEnvFile(command: string): boolean {
       return ENV_FILE.test(command.slice(match.index ?? 0))
     }
     const operands: string[] = []
+    const deletes =
+      tool === 'rsync' && words.some(({ text }) => /^--del(?:ete(?:-\w+)*)?$/.test(text))
     for (let at = 0; at < words.length; at++) {
       const { text, redirect } = words[at]
       if (redirect) {
@@ -46,15 +53,15 @@ export function uploadsEnvFile(command: string): boolean {
         return false
       }
       // Why (Codex 14.12): `--include=.env` carries its value in the same word.
-      const attached = /^(--include|--filter)=(.*)$/.exec(text)
+      const attached = /^(--include|--exclude|--filter)=(.*)$/.exec(text)
       if (tool === 'rsync' && attached) {
-        if (selectsEnvFile(attached[1], attached[2])) {
+        if (selectsEnvFile(attached[1], attached[2], deletes)) {
           operands.unshift('.env')
         }
       } else if (TAKES_VALUE[tool].test(text)) {
         at++
         // Why: `--include .env --exclude '*'` picks the .env out of a directory upload.
-        if (selectsEnvFile(text, words[at]?.text ?? '')) {
+        if (tool === 'rsync' && selectsEnvFile(text, words[at]?.text ?? '', deletes)) {
           operands.unshift('.env')
         }
       } else if (!text.startsWith('-')) {
