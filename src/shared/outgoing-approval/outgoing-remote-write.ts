@@ -46,5 +46,7 @@ export function writesSql(text: string): boolean {
   const visible = text.replace(SQL_COMMENT, (comment) =>
     comment.startsWith('/*!') ? ` ${comment.slice(3, -2).replace(/^\d*/, '')} ` : ' '
   )
-  return SQL_WRITE.test(visible)
+  // Why the raw text too (Codex 14.12, round 7): `/*` inside a quoted value is no comment, and MariaDB
+  // runs `/*M! … */`; stripping must only ever add a match.
+  return SQL_WRITE.test(text) || SQL_WRITE.test(visible)
 }

@@ -39,7 +39,10 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   'mysql -h db.example.com -e "/*! UPDATE flags SET a = 1 */"',
   "rsync -a --include='.env' --exclude='*' deploy/ myserver:/opt/app/ # deploy",
   "rsync -a --include='.env.production_eu' --exclude='*' deploy/ myserver:/opt/app/",
-  "rsync -a --filter='+ .env.production_eu' --exclude='*' deploy/ myserver:/opt/app/"
+  "rsync -a --filter='+ .env.production_eu' --exclude='*' deploy/ myserver:/opt/app/",
+  'mysql -h db.example.com -e "/*M! INSERT INTO flags VALUES (1) */"',
+  `ssh myserver 'mysql -e "SELECT \\"/*\\"; UPDATE flags SET a = 1; SELECT \\"*/\\""'`,
+  "rsync -a --include='.env' --exclude='*' deploy/ &> /tmp/r.log myserver:/opt/app/"
 ]
 
 export const PASSED_WRITE_CLASSES: readonly string[] = [

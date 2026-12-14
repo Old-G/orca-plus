@@ -78,6 +78,10 @@ function readGluedWords(text: string, from: number): Word[] | null {
       i++
     }
     // Why: `#` starting a word comments out the rest (Codex 14.12, round 6), as in readWords.
+    // Why: after `&>` bash still passes later words to the tool (Codex 14.12, round 7) — unsure.
+    if (text.startsWith('&>', i)) {
+      return null
+    }
     if (i >= text.length || /[\n;&|#]/.test(text[i])) {
       return words
     }
