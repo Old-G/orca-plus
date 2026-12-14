@@ -23,9 +23,10 @@ type ShellRule = {
 const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
 // Why (Codex 14.12): global options, some with a value, can precede a subcommand —
 // `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
-const CLI_VALUE = String.raw`(?:"[^"]*"|'[^']*'|[^-\s;&|'"]\S*)`
+const CLI_VALUE = String.raw`(?:"[^"]*"|'[^']*'|(?:[^-\s;&|'"\\]|\\.)(?:[^\s\\]|\\.)*)`
 // Why quoted and bare values never overlap (Codex 14.12): overlapping branches backtrack exponentially.
-const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=(?:"[^"]*"|'[^']*'|[^\s'"]\S*)?|\s+${CLI_VALUE})?\s+)*`
+// A bare value keeps its escaped spaces (`--kubeconfig Kube\ Config/prod.yaml`): the shell passes one word.
+const CLI_OPTIONS = String.raw`(?:-[^\s=]+(?:=(?:"[^"]*"|'[^']*'|(?:[^\s'"\\]|\\.)(?:[^\s\\]|\\.)*)?|\s+${CLI_VALUE})?\s+)*`
 // Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too.
 const REMOTE_CALL = new RegExp(
   String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}exec)\s`
@@ -207,13 +208,13 @@ const SCHEMA_MIGRATION = new RegExp(
   String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b`,
   'i'
 )
-// Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO` and the multi-table `DELETE t1 FROM t1 JOIN
-// t2` write as surely as the plain forms.
+// Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
+// multi-table `DELETE t1 FROM t1 JOIN t2` write as surely as the plain forms.
 // Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
 // writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on a later
 // line is no SET clause, and an assignment needs its `=`.
 const SQL_WRITE =
-  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:`[^`]*`|[\w.])+(?:\s*\(|\s+(?:VALUES?|SET|SELECT)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:`[^`]*`|[\w.*])+(?:\s*,\s*(?:`[^`]*`|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
+  /\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:`[^`]*`|[\w.])+(?:\s+PARTITION\s*\([^)]*\))?(?:\s*\(|\s+(?:VALUES?|SET|SELECT)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:`[^`]*`|[\w.*])+(?:\s*,\s*(?:`[^`]*`|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|EXTENSION|SYSTEM)|DROP\s+(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:OR\s+REPLACE\s+)?(?:UNIQUE\s+)?(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|TRIGGER|EXTENSION|POLICY)|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(/i
 // Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
 // writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
 // edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
