@@ -248,8 +248,8 @@ export type UiCommandEventApi = {
   onLaunchRecipe: (callback: (data: PaneLaunchRecipe) => void) => () => void
   onRevealTerminalPane: (callback: (data: TerminalPaneRevealRequest) => void) => () => void
   replyTerminalPaneReveal: (reply: TerminalPaneRevealReply) => void
-  onFocusAgentChat: (callback: (request: AgentChatFocusRequest) => void) => () => void
-  replyAgentChatFocus: (reply: AgentChatFocusReply) => void
+  onFocusAgentChat?: (callback: (request: AgentChatFocusRequest) => void) => () => void
+  replyAgentChatFocus?: (reply: AgentChatFocusReply) => void
   onApplyAgentPaneActivity: (callback: (data: AgentPaneActivityRequest) => void) => () => void
   replyAgentPaneActivity: (reply: AgentPaneActivityReply) => void
   onSplitTerminal: (callback: (data: RendererTerminalSplitRequest) => void) => () => void

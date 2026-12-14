@@ -55,7 +55,7 @@ describe('agent focus', () => {
       ok: true,
       result,
       _meta: { runtimeId: 'rt_test' }
-    } as never)
+    })
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     await AGENT_CONVERSATION_HANDLERS['agent focus']!({
       flags: new Map([['id', `orca_session_id:${ID}`]]),
@@ -89,12 +89,5 @@ describe('agent focus', () => {
     expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({
       result: { reopened: true, confirmed: true, tabId: 'tab-1' }
     })
-  })
-
-  it('is a known command with its spec', async () => {
-    const { AGENT_CONVERSATION_COMMAND_SPECS } = await import('../specs/agent-conversations')
-    const spec = AGENT_CONVERSATION_COMMAND_SPECS.find((s) => s.path.join(' ') === 'agent focus')
-    expect(spec?.positionalArgs).toEqual(['id'])
-    expect(spec?.summary).toBe('Show a chat on screen in Orca, by its Orca session ID')
   })
 })

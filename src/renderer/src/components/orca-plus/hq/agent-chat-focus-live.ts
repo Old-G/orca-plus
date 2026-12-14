@@ -1,41 +1,50 @@
 // Custom build (agent-focus): shows one chat for `orca agent focus`. A chat asked for from elsewhere
 // opens in HQ's messenger when that is in front (openChatInShownHq); otherwise its workspace shows it,
 // the way a clicked notification does. A closed chat comes back from its record first, as HQ's
-// «Bring back chat» does.
+// «Bring back chat» does. Main resolved the chat from this host's records, so every step names the
+// local host, never the host of a same-ID workspace the window has selected.
 import { revealStructuredSession } from '@/lib/agent-session/open/structured-session-restore'
 import { revealWorkspaceSurface } from '@/lib/workspace/activation/workspace-surface-reveal'
-import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
-import { runtimeEnvironmentIdOrLocalUnlessTwin } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { useAppStore } from '@/store'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
+import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type {
   AgentChatFocusOutcome,
   AgentChatFocusTarget
 } from '../../../../../shared/agent-conversations/agent-chat-focus'
-import { chatTabOfSession, focusFailureOfReveal } from './agent-chat-focus-plan'
+import { canShowChatInHq, chatTabOfSession, focusFailureOfReveal } from './agent-chat-focus-plan'
+import { hqNewChatAsk } from './hq-chat-ask'
 import { openChatInShownHq } from './hq-chat-open'
 import { refreshHqHistoryChatTabs } from './hq-history-open'
+
+const LOCAL_HOST: RuntimeClientTarget = { kind: 'local' }
 
 function currentChatTab(worktreeId: string, sessionId: string) {
   return chatTabOfSession(useAppStore.getState().unifiedTabsByWorktree[worktreeId], sessionId)
 }
 
-/** Brings a closed chat back and waits until its tab is listed; says why when it cannot. */
+/** Brings a closed chat back to the list without selecting it, and waits until its tab is listed;
+ *  says why when it cannot. The owner's newer pick must not be overridden, so showing waits. */
 async function bringBack(target: AgentChatFocusTarget): Promise<AgentChatFocusOutcome | null> {
   const { worktreeId, sessionId } = target
-  const outcome = await revealStructuredSession({ worktreeId, sessionId })
+  const outcome = await revealStructuredSession({
+    worktreeId,
+    sessionId,
+    target: LOCAL_HOST,
+    activate: false
+  })
   const failure = focusFailureOfReveal(outcome)
   if (failure) {
     return { ok: false, failure }
   }
-  const host = runtimeTargetForOwnerEnvironment(
-    runtimeEnvironmentIdOrLocalUnlessTwin(useAppStore.getState(), worktreeId)
-  )
-  await refreshHqHistoryChatTabs(worktreeId, sessionId, host).catch(() => undefined)
+  await refreshHqHistoryChatTabs(worktreeId, sessionId, LOCAL_HOST).catch(() => undefined)
   return null
 }
 
 export async function focusAgentChat(target: AgentChatFocusTarget): Promise<AgentChatFocusOutcome> {
   const { worktreeId, sessionId } = target
+  // The owner's newest pick wins over a slow restore, as for HQ's History.
+  const newest = hqNewChatAsk()
   let tab = currentChatTab(worktreeId, sessionId)
   const reopened = !tab
   if (!tab) {
@@ -48,15 +57,22 @@ export async function focusAgentChat(target: AgentChatFocusTarget): Promise<Agen
       return failed
     }
     tab = currentChatTab(worktreeId, sessionId)
+    if (tab && !newest()) {
+      return { ok: false, failure: 'superseded' }
+    }
   }
   if (!tab) {
     return { ok: false, failure: 'unavailable' }
   }
-  if (openChatInShownHq(worktreeId, tab.id)) {
+  if (canShowChatInHq(worktreeId) && openChatInShownHq(worktreeId, tab.id)) {
     return { ok: true, where: 'hq', tabId: tab.id, reopened }
   }
   const store = useAppStore.getState()
-  revealWorkspaceSurface(store, worktreeId)
+  if (canShowChatInHq(worktreeId)) {
+    // Qualify by the local host so the reveal cannot keep a selected paired twin of this workspace.
+    store.setActiveWorktree(worktreeId, LOCAL_EXECUTION_HOST_ID)
+  }
+  revealWorkspaceSurface(useAppStore.getState(), worktreeId)
   store.focusGroup(worktreeId, tab.groupId)
   store.activateTab(tab.id)
   store.setActiveTabType('agent-session', worktreeId)

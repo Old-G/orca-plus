@@ -177,11 +177,17 @@ export abstract class OrcaRuntimeWithStructuredSessionTabProjection extends Orca
     worktreeId: string,
     sessionId: string
   ): Promise<AgentChatFocusOutcome> {
-    const notifier = this.windowNotifierFor(worktreeId)
+    // A record can spell the path differently from the key the window lists its tabs under.
+    const windowKey = resolveLocalStructuredSessionSnapshotKey(
+      this.mobileSessionTabsByWorktree,
+      (id) => this.workspaceSessions.tryGetHostId(id),
+      worktreeId
+    )
+    const notifier = this.windowNotifierFor(windowKey)
     if (!notifier?.focusAgentChat) {
       return Promise.reject(new Error('renderer_unavailable'))
     }
-    return notifier.focusAgentChat({ worktreeId, sessionId })
+    return notifier.focusAgentChat({ worktreeId: windowKey, sessionId })
   }
 
   currentLocalStructuredSessionPresentation(

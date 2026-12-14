@@ -61,7 +61,9 @@ export const AGENT_CONVERSATION_METHODS = [
   // Custom build (agent-focus): moves the host window, so it is refused to teammates and paired peers.
   defineMethod({
     name: 'agent.focus',
-    permission: 'workspace',
+    // Raises the owner's window like `orca open` and drives the desktop: a paired client needs the
+    // pairing-time desktop-control grant, which an ordinary runtime pair lacks.
+    permission: 'desktop-control',
     share: 'not-shared',
     params: AgentFocusParams,
     handler: async (params, { runtime }): Promise<AgentFocusResult> =>

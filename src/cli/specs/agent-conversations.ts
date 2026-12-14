@@ -42,7 +42,7 @@ export const AGENT_CONVERSATION_COMMAND_SPECS: CommandSpec[] = [
       'A chat closed to History is brought back from its record first (the output says "Brought back from History", `reopened` in --json). If it cannot come back, the command fails and says why.',
       'The output names where the chat was shown (HQ chats or its workspace), its tab ID, and `confirmed`: the window answered that it showed it. With no Orca window open it fails.',
       'A terminal agent is not a chat: use `orca terminal switch --terminal <handle>`, with the handle from `orca agent show`.',
-      "Local to the host that runs the chat; with `--environment <host>` it asks that host's own window, not this machine's."
+      "Local to the host that runs the chat; with `--environment <host>` it asks that host's own window, not this machine's. A paired client needs the desktop-control grant (`orca pair --grant-desktop-control`) for it; without the grant the host refuses."
     ],
     examples: ['orca agent focus orca_session_id:11111111-2222-3333-4444-555555555555 --json']
   },

@@ -16,6 +16,8 @@ export type AgentChatFocusFailure =
   | 'host-cannot-open'
   /** The window does not know the workspace, or the chat did not appear after it came back. */
   | 'unavailable'
+  /** The owner picked another chat while this one came back; it is back in the list, not shown. */
+  | 'superseded'
 
 export type AgentChatFocusReply =
   | {
@@ -54,6 +56,8 @@ export function agentChatFocusFailureMessage(failure: AgentChatFocusFailure): st
       return "The host that holds that chat can't open it. Update Orca on that host."
     case 'unavailable':
       return "Orca couldn't show that chat: its workspace is not open in the window, or it did not come back. Open the workspace and try again."
+    case 'superseded':
+      return 'The owner opened another chat while this one came back from History, so it was not shown. It is back in the list.'
   }
 }
 
