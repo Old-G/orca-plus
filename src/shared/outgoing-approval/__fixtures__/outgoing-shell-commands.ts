@@ -1,4 +1,6 @@
 // Shell commands the gate must hold or pass; shared by the classifier and the hook prefilter tests.
+import { HELD_WRITE_CLASSES, PASSED_WRITE_CLASSES } from './outgoing-shell-write-classes'
+
 export const HELD_SHELL_COMMANDS: readonly string[] = [
   'git push --force-with-lease origin main',
   'git push --force-with-lease',
@@ -162,6 +164,7 @@ export const HELD_SHELL_COMMANDS: readonly string[] = [
   'ssh myserver \'npx knex --knexfile "$DIR"/knexfile.js migrate:latest\'',
   String.raw`ssh myserver 'flask --app=myapp:"create_app(\"prod\")" db upgrade'`,
   String.raw`kubectl --context "prod \"eu\"" exec api-0 -- alembic upgrade head`,
+  ...HELD_WRITE_CLASSES,
   'kubectl delete deploy api',
   'terraform destroy -auto-approve',
   'aws s3 rm s3://bucket/key',
@@ -256,6 +259,7 @@ export const PASSED_SHELL_COMMANDS: readonly string[] = [
   `kubectl ${'--kubeconfig "$HOME"/k --context ~/"a b"/c '.repeat(40)}get pods`,
   `kubectl ${'--kubeconfig="$HOME"/k\\ a '.repeat(40)}get pods`,
   `kubectl ${'--context "a\\"b" '.repeat(40)}get pods`,
+  ...PASSED_WRITE_CLASSES,
   'bash scripts/orca-plus-ship.sh --no-build',
   'sed -n 1,28p scripts/orca-plus-ship.sh',
   'pnpm test',
