@@ -22,6 +22,12 @@ export const AgentShowParams = lazyZodSchema(() =>
   })
 )
 
+export const AgentFocusParams = lazyZodSchema(() =>
+  z.object({
+    id: requiredString('Missing agent ID')
+  })
+)
+
 export const AgentReadParams = lazyZodSchema(() =>
   z.object({
     id: requiredString('Missing agent ID'),

@@ -4,6 +4,10 @@ import { OWNERSHIP_CREATED_ELSEWHERE_CHANNEL } from '../../../shared/window-owne
 import { ORCA_SIDEBAR_INPUTS_IS_MAIN } from '../../../shared/sidebar-list/feed/sidebar-inputs-switch'
 import { runWorktreeChangeInvalidators } from '../../workspaces/catalog/worktree-change-invalidators'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import {
+  focusAgentChatInWindow,
+  showAgentChatInPlace
+} from '../renderer-relays/agent-chat-focus-relay'
 import { agentLaunchWindowNotices } from '../renderer-relays/agent-launch-tab-publish-relay'
 import { requestAgentPaneActivityFromRenderer } from '../renderer-relays/agent-pane-activity-relay'
 import { requestSessionTabCloseFromRenderer } from '../renderer-relays/session-tab-close-request-relay'
@@ -156,6 +160,16 @@ export function ensureProcessRuntimeNotifier(
             state.windows.raiseWindow(ownerWindow)
           )
         : Promise.resolve(false)
+    },
+    // Custom build (agent-focus): the window that holds the worktree shows the chat.
+    focusAgentChat: (target) => {
+      if (target.inPlaceOf) {
+        return showAgentChatInPlace(target)
+      }
+      const ownerWindow = targets.resolveWindowForWorktree(target.worktreeId)
+      return ownerWindow
+        ? focusAgentChatInWindow(ownerWindow, target)
+        : Promise.reject(new Error('renderer_unavailable'))
     },
     focusEditorTab: (tabId, worktreeId, options) =>
       targets.sendToWorktreeTabOwner(worktreeId, tabId, 'ui:focusEditorTab', {
