@@ -1,8 +1,10 @@
 // Custom build (prod-write, Codex 13.12): a .env uploaded to a server is a server config write.
-import { readWords } from './outgoing-shell-words'
+import { readWords, type Word } from './outgoing-shell-words'
 
 // Why `*` (Codex 14.12): Next.js and Vite keep production overrides in `.env.production.local`.
-export const ENV_FILE = /(?:^|[\s/'"=<>:])\.env(?:\.[\w-]+)*(?=$|[\s'";|&)<>])/
+// Why any character but a separator in a suffix (round 6): `.env.préproduction.local`, `.env.$STAGE`
+// and the rsync pattern `.env.production.*` name env files too.
+export const ENV_FILE = /(?:^|[\s/'"=<>:])\.env(?:\.[^\s/'"=<>:;|&().]+)*(?=$|[\s'";|&)<>])/
 
 // Why (Codex 13.12): `scp .env host:/opt/app/ && ssh host restart` uploads the server's config before
 // the ssh call, so an upload is its own rule, whatever ssh call follows or whether one does.
@@ -27,7 +29,7 @@ const KEEPS_BACK_RULE = /^(?:(?:exclude|hide)(?:,[/sp]*)?|[-H][/sp]*)[\s_]/
  * the server's .env.
  */
 function selectsEnvFile(option: string, value: string, deletes: boolean): boolean {
-  if (!/\.env\b/.test(value) || !/^(?:--include|--exclude|--filter|-f)$/.test(option)) {
+  if (!patternMatchesEnv(option, value) || !/^(?:--include|--exclude|--filter|-f)$/.test(option)) {
     return false
   }
   return (
@@ -35,15 +37,78 @@ function selectsEnvFile(option: string, value: string, deletes: boolean): boolea
   )
 }
 
+const ENV_NAMES = ['.env', '.env.production', '.env.production.local', '.env.local']
+/**
+ * Whether the rule's pattern — the whole value, or a filter rule's text after its `+` or `include` —
+ * matches an env file (Codex 14.12, round 6): rsync globs `.env*`, `.env.[a-z]*` or
+ * `/.env.production.*` send them too.
+ */
+function patternMatchesEnv(option: string, value: string): boolean {
+  const pattern = /^(?:--filter|-f)$/.test(option) ? value.trim().replace(/^\S+?[\s_]/, '') : value
+  if (/\.env\b/.test(pattern)) {
+    return true
+  }
+  // Why: a pattern ending in `/` (`--include='*/'`) matches directories only.
+  if (!/[*?[]/.test(pattern) || pattern.endsWith('/')) {
+    return false
+  }
+  const source = pattern
+    .replace(/^\//, '')
+    .replace(/[.+^${}()|\\]/g, '\\$&')
+    .replace(/\*\*|\*|\?/g, (glob) => (glob === '**' ? '.*' : glob === '*' ? '[^/]*' : '[^/]'))
+  try {
+    const glob = new RegExp(`(?:^|/)${source}$`)
+    return ENV_NAMES.some((name) => glob.test(name))
+  } catch {
+    return true
+  }
+}
+
+// One shell word of quoted and bare pieces glued together (`--include='.env*'`).
+const GLUED_WORD = /^(?:"(?:[^"\\$`]|\\.)*"|'[^']*'|\\[^\n]|[^\s'"\\;&|()<>`$])+/
+/**
+ * The words of the transfer call when each is plain glued pieces — no expansion, redirection or
+ * substitution — unquoted as the shell would; null otherwise.
+ */
+function readGluedWords(text: string, from: number): Word[] | null {
+  const words: Word[] = []
+  let i = from
+  for (;;) {
+    while (/[ \t]/.test(text[i] ?? '')) {
+      i++
+    }
+    // Why: `#` starting a word comments out the rest (Codex 14.12, round 6), as in readWords.
+    // Why: after `&>` bash still passes later words to the tool (Codex 14.12, round 7) — unsure.
+    if (text.startsWith('&>', i)) {
+      return null
+    }
+    if (i >= text.length || /[\n;&|#]/.test(text[i])) {
+      return words
+    }
+    const word = GLUED_WORD.exec(text.slice(i))?.[0]
+    if (!word) {
+      return null
+    }
+    const unquoted = word.replace(/"((?:[^"\\]|\\.)*)"|'([^']*)'|\\(.)/g, (_all, dq, sq, esc) =>
+      dq !== undefined ? dq.replace(/\\(["\\$`])/g, '$1') : (sq ?? esc)
+    )
+    words.push({ text: unquoted, quote: '', at: i })
+    i += word.length
+  }
+}
+
 /** An scp or rsync call whose destination is a server and whose sources name a .env file. */
 export function uploadsEnvFile(command: string): boolean {
   return [...command.matchAll(TRANSFER_CALL)].some((match) => {
     const tool = match[2]
-    const words = readWords(command, (match.index ?? 0) + match[0].length)
-    // Why: the reader splits `My\ App` at the escaped space, so such text is judged as unsure.
-    if (!words || /\\\s/.test(command.slice(match.index ?? 0).split(/[\n;|]/)[0])) {
+    const from = (match.index ?? 0) + match[0].length
+    // Why: the reader splits `My\ App` at the escaped space and gives up on a quote glued to a word
+    // (`--include='.env*'`, Codex 14.12 round 6); plain glued pieces are read here instead.
+    const escapes = /\\\s/.test(command.slice(match.index ?? 0).split(/[\n;|]/)[0])
+    const words = (!escapes && readWords(command, from)) || readGluedWords(command, from)
+    if (!words) {
       // Why: text the reader cannot be sure of holds when it names a .env at all.
-      return ENV_FILE.test(command.slice(match.index ?? 0))
+      return /(?:^|[\s/'"=<>:])\.env/.test(command.slice(match.index ?? 0))
     }
     const operands: string[] = []
     const deletes =
