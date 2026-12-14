@@ -40,7 +40,11 @@ const SQL_WRITE = new RegExp(
   'i'
 )
 // Why (Codex 14.12, round 6): a block comment can sit between any two words — `INSERT /* fix */ INTO`.
+// MySQL runs the text of `/*! … */` and `/*!50000 … */`, so that text stays and is matched too.
 const SQL_COMMENT = /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//g
 export function writesSql(text: string): boolean {
-  return SQL_WRITE.test(text.replace(SQL_COMMENT, ' '))
+  const visible = text.replace(SQL_COMMENT, (comment) =>
+    comment.startsWith('/*!') ? ` ${comment.slice(3, -2).replace(/^\d*/, '')} ` : ' '
+  )
+  return SQL_WRITE.test(visible)
 }

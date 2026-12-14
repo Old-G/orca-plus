@@ -29,7 +29,7 @@ const KEEPS_BACK_RULE = /^(?:(?:exclude|hide)(?:,[/sp]*)?|[-H][/sp]*)[\s_]/
  * the server's .env.
  */
 function selectsEnvFile(option: string, value: string, deletes: boolean): boolean {
-  if (!patternMatchesEnv(value) || !/^(?:--include|--exclude|--filter|-f)$/.test(option)) {
+  if (!patternMatchesEnv(option, value) || !/^(?:--include|--exclude|--filter|-f)$/.test(option)) {
     return false
   }
   return (
@@ -39,15 +39,12 @@ function selectsEnvFile(option: string, value: string, deletes: boolean): boolea
 
 const ENV_NAMES = ['.env', '.env.production', '.env.production.local', '.env.local']
 /**
- * Whether the rule's pattern — its last word, after a filter rule's `+` or `include` — matches an env
- * file (Codex 14.12, round 6): rsync globs `.env*`, `.env.[a-z]*` or `/.env.production.*` send them too.
+ * Whether the rule's pattern — the whole value, or a filter rule's text after its `+` or `include` —
+ * matches an env file (Codex 14.12, round 6): rsync globs `.env*`, `.env.[a-z]*` or
+ * `/.env.production.*` send them too.
  */
-function patternMatchesEnv(value: string): boolean {
-  const pattern =
-    value
-      .trim()
-      .split(/[\s_]+/)
-      .at(-1) ?? ''
+function patternMatchesEnv(option: string, value: string): boolean {
+  const pattern = /^(?:--filter|-f)$/.test(option) ? value.trim().replace(/^\S+?[\s_]/, '') : value
   if (/\.env\b/.test(pattern)) {
     return true
   }
@@ -80,7 +77,8 @@ function readGluedWords(text: string, from: number): Word[] | null {
     while (/[ \t]/.test(text[i] ?? '')) {
       i++
     }
-    if (i >= text.length || /[\n;&|]/.test(text[i])) {
+    // Why: `#` starting a word comments out the rest (Codex 14.12, round 6), as in readWords.
+    if (i >= text.length || /[\n;&|#]/.test(text[i])) {
       return words
     }
     const word = GLUED_WORD.exec(text.slice(i))?.[0]
