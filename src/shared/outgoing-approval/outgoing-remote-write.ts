@@ -1,0 +1,52 @@
+// Custom build (prod-write, owner 13.12): what a server write looks like in shell text — global CLI
+// options before a subcommand, a schema migration, and a SQL data or schema change.
+
+// Why (Codex 14.12): global options, some with a value, can precede a subcommand —
+// `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
+// One shell word: quoted, escaped and bare pieces glued together (`"$HOME"/.kube/config`,
+// `Kube\ Config/prod.yaml`) — the shell passes them as one argument (Codex 14.12, round 5).
+// Inside double quotes `\"` stays in the word (`--app=myapp:"create_app(\"prod\")"`); single quotes have no escapes.
+const CLI_WORD_PIECE = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s'"\\])`
+// Why a value never starts with an optional quote and a dash: such a word is the next option, and a word
+// that could be either backtracks exponentially.
+const CLI_VALUE = String.raw`(?!["']?-|[;&|])${CLI_WORD_PIECE}+`
+// Why pieces never overlap (Codex 14.12): each starts with its own character (`"`, `'`, `\` or a bare
+// one), so a word splits only one way; overlapping branches backtrack exponentially.
+// Why a quoted head (Codex 14.12, round 6): the shell drops the quotes of `'--knexfile=a b/k.js'` or
+// `"--kubeconfig" "a b"`, so an option is any word whose text starts with a dash.
+const CLI_OPTION_HEAD = String.raw`(?:-[^\s=]+(?:=${CLI_WORD_PIECE}*)?|"-(?:[^"\\]|\\.)*"${CLI_WORD_PIECE}*|'-[^']*'${CLI_WORD_PIECE}*)`
+export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\s+)*`
+
+// Custom build (prod-write, owner 13.12): a migration, a data or schema change, or an edit of the
+// server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
+// Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
+// cleanups only, so it does not excuse these.
+export const SCHEMA_MIGRATION = new RegExp(
+  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b`,
+  'i'
+)
+// Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
+// multi-table `DELETE t1 FROM t1 JOIN t2` write as surely as the plain forms.
+// Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
+// writes. Line breaks inside the statement count as spaces (Codex 13.12); a shell `set -e` on a later
+// line is no SET clause, and an assignment needs its `=`.
+// Why object lists and modifiers (Codex 14.12, round 6): MySQL's `CREATE DEFINER=… SQL SECURITY … VIEW`,
+// `DROP PROCEDURE`, `LOAD DATA`, `SET GLOBAL` and `RENAME TABLE` change a server as surely as a table.
+const SQL_OBJECT = String.raw`(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|VIEW|MATERIALIZED|TYPE|FUNCTION|PROCEDURE|ROUTINE|TRIGGER|EVENT|EXTENSION|POLICY|RULE|DOMAIN|AGGREGATE|OPERATOR|COLLATION|CONVERSION|LANGUAGE|STATISTICS|PUBLICATION|SUBSCRIPTION|SERVER|FOREIGN|TABLESPACE|LOGFILE|SYNONYM|PACKAGE|SPATIAL|FULLTEXT)`
+const SQL_CREATE_MODIFIER = String.raw`(?:OR\s+REPLACE|DEFINER\s*=\s*\S+|SQL\s+SECURITY\s+\w+|ALGORITHM\s*=\s*\w+|TEMP(?:ORARY)?|UNLOGGED|GLOBAL|LOCAL|UNIQUE|RECURSIVE|TRUSTED|PROCEDURAL|ONLINE|OFFLINE|UNDO|EXTERNAL)`
+// Why `INSERT <name> TABLE|WITH` (Codex 14.12, round 6): MySQL drops INTO before a table copy or a CTE too.
+const SQL_WRITE = new RegExp(
+  String.raw`\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:\x60[^\x60]*\x60|[\w.])+(?:\s+PARTITION\s*\([^)]*\))?(?:\s*\(|\s+(?:VALUES?|SET|SELECT|TABLE|WITH)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:\x60[^\x60]*\x60|[\w.*])+(?:\s*,\s*(?:\x60[^\x60]*\x60|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:${SQL_OBJECT}|SYSTEM|INSTANCE)|DROP\s+(?:TEMPORARY\s+)?(?:${SQL_OBJECT}|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:${SQL_CREATE_MODIFIER}\s+)*${SQL_OBJECT}|RENAME\s+(?:TABLE|USER)|LOAD\s+(?:DATA|XML)|SET\s+(?:@@)?(?:GLOBAL|PERSIST|PERSIST_ONLY)\b|SET\s+PASSWORD|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(`,
+  'i'
+)
+// Why (Codex 14.12, round 6): a block comment can sit between any two words — `INSERT /* fix */ INTO`.
+// MySQL runs the text of `/*! … */` and `/*!50000 … */`, so that text stays and is matched too.
+const SQL_COMMENT = /\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\//g
+export function writesSql(text: string): boolean {
+  const visible = text.replace(SQL_COMMENT, (comment) =>
+    comment.startsWith('/*!') ? ` ${comment.slice(3, -2).replace(/^\d*/, '')} ` : ' '
+  )
+  // Why the raw text too (Codex 14.12, round 7): `/*` inside a quoted value is no comment, and MariaDB
+  // runs `/*M! … */`; stripping must only ever add a match.
+  return SQL_WRITE.test(text) || SQL_WRITE.test(visible)
+}
