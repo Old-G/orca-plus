@@ -11,6 +11,7 @@ import {
   getRuntimeTrackedWindowSet,
   type RuntimeTrackedWindowSet
 } from '../runtime-tracked-windows'
+import { focusAgentChatInWindow } from '../renderer-relays/agent-chat-focus-relay'
 import { agentLaunchWindowNotices } from '../renderer-relays/agent-launch-tab-publish-relay'
 import { requestAgentPaneActivityFromRenderer } from '../renderer-relays/agent-pane-activity-relay'
 import { requestSessionTabCloseFromRenderer } from '../renderer-relays/session-tab-close-request-relay'
@@ -153,6 +154,13 @@ export function ensureProcessRuntimeNotifier(
       const { worktreeId, tabId, executionHostId } = target
       const ownerWindow = targets.resolveWindowForWorktreeTab(worktreeId, tabId, executionHostId)
       return ownerWindow ? revealTerminalPaneInWindow(ownerWindow, target) : Promise.resolve(false)
+    },
+    // Custom build (agent-focus): the window that holds the worktree shows the chat.
+    focusAgentChat: (target) => {
+      const ownerWindow = targets.resolveWindowForWorktree(target.worktreeId)
+      return ownerWindow
+        ? focusAgentChatInWindow(ownerWindow, target)
+        : Promise.reject(new Error('renderer_unavailable'))
     },
     focusEditorTab: (tabId, worktreeId, options) =>
       targets.sendToWorktreeTabOwner(worktreeId, tabId, 'ui:focusEditorTab', {
