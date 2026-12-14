@@ -1,7 +1,8 @@
 // Custom build (prod-write, Codex 13.12): a .env uploaded to a server is a server config write.
 import { readWords } from './outgoing-shell-words'
 
-export const ENV_FILE = /(?:^|[\s/'"=<>:])\.env(?:\.[\w-]+)?(?=$|[\s'";|&)<>])/
+// Why `*` (Codex 14.12): Next.js and Vite keep production overrides in `.env.production.local`.
+export const ENV_FILE = /(?:^|[\s/'"=<>:])\.env(?:\.[\w-]+)*(?=$|[\s'";|&)<>])/
 
 // Why (Codex 13.12): `scp .env host:/opt/app/ && ssh host restart` uploads the server's config before
 // the ssh call, so an upload is its own rule, whatever ssh call follows or whether one does.
@@ -35,7 +36,13 @@ export function uploadsEnvFile(command: string): boolean {
       if (tool === 'rsync' && RSYNC_READ_ONLY.test(text)) {
         return false
       }
-      if (TAKES_VALUE[tool].test(text)) {
+      // Why (Codex 14.12): `--include=.env` carries its value in the same word.
+      const attached = /^--(?:include|filter)=(.*)$/.exec(text)
+      if (tool === 'rsync' && attached) {
+        if (/\.env\b/.test(attached[1])) {
+          operands.unshift('.env')
+        }
+      } else if (TAKES_VALUE[tool].test(text)) {
         at++
         // Why: `--include .env --exclude '*'` picks the .env out of a directory upload.
         if (/^(?:--include|--filter|-f)$/.test(text) && /\.env\b/.test(words[at]?.text ?? '')) {
