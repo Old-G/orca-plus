@@ -27,6 +27,10 @@ import type {
   TerminalPaneMoveToNewTabRequest
 } from '../../../shared/workspace-layout/terminal-topology/terminal-leaf-move'
 import type {
+  AgentChatFocusReply,
+  AgentChatFocusRequest
+} from '../../../shared/agent-conversations/agent-chat-focus'
+import type {
   TerminalPaneRevealReply,
   TerminalPaneRevealRequest
 } from '../../../shared/workspace-layout/terminal-surfaces/terminal-pane-reveal'
@@ -241,6 +245,8 @@ export type UiCommandEventApi = {
   onLaunchRecipe: (callback: (data: PaneLaunchRecipe) => void) => () => void
   onRevealTerminalPane: (callback: (data: TerminalPaneRevealRequest) => void) => () => void
   replyTerminalPaneReveal: (reply: TerminalPaneRevealReply) => void
+  onFocusAgentChat?: (callback: (request: AgentChatFocusRequest) => void) => () => void
+  replyAgentChatFocus?: (reply: AgentChatFocusReply) => void
   onApplyAgentPaneActivity: (callback: (data: AgentPaneActivityRequest) => void) => () => void
   replyAgentPaneActivity: (reply: AgentPaneActivityReply) => void
   onSplitTerminal: (callback: (data: RendererTerminalSplitRequest) => void) => () => void

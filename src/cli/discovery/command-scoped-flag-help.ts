@@ -109,6 +109,7 @@ const COMMAND_SCOPED_FLAG_HELP: Record<string, Record<string, string>> = {
     state: '--state <state>        Only agents in this state: working, blocked, waiting or done'
   },
   'agent show': { id: AGENT_ID_FLAG_HELP },
+  'agent focus': { id: AGENT_ID_FLAG_HELP },
   'agent launch': {
     task: '--task <plan>:<row>|none Lock this plan row to the new chat (default: the row a Lead brief names)'
   },

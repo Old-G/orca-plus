@@ -92,6 +92,10 @@ const ACTS: Record<string, Census> = {
     fields: ['worktree'],
     args: (n) => [{ worktreeId: n.worktree, tabId: TAB, leafId: LEAF, executionHostId: null }]
   },
+  focusAgentChat: {
+    fields: ['worktree'],
+    args: (n) => [{ worktreeId: n.worktree, sessionId: 's' }]
+  },
   focusEditorTab: { fields: ['worktree'], args: (n) => [TAB, n.worktree] },
   closeSessionTab: { fields: ['worktree'], args: (n) => [TAB, n.worktree] },
   moveSessionTab: {
