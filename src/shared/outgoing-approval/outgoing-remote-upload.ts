@@ -18,7 +18,7 @@ const TAKES_VALUE: Record<string, RegExp> = {
 const RSYNC_READ_ONLY = /^(?:--dry-run|--list-only|-[a-zA-Z]*n[a-zA-Z]*)$/
 
 // Why: a filter rule that keeps a file from being sent (`- .env`, `hide`, receiver-side rules).
-const NOT_SENT_RULE = /^(?:[-HPR!]|exclude|hide|protect|risk|clear)(?:[\s,_]|$)/
+const NOT_SENT_RULE = /^(?:[-H!]|exclude|hide|clear)(?:[\s,_]|$)/
 /**
  * An include or filter rule naming a .env, unless the filter rule keeps it from being sent. With
  * `--delete` any rule naming it counts (Codex 14.12): `hide .env` or `--delete-excluded` can remove
