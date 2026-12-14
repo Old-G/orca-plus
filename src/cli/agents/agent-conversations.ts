@@ -13,6 +13,10 @@ import {
   type WithAnnotatedHostScope
 } from '../hosts/omitted-host-scope-selectors'
 import {
+  formatAgentFocusResult,
+  type AgentFocusResult
+} from '../../shared/agent-conversations/agent-chat-focus'
+import {
   AGENT_READ_MAX_LIMIT,
   type AgentConversationRow,
   type AgentListResult,
@@ -60,6 +64,13 @@ export const AGENT_CONVERSATION_HANDLERS: Record<string, CommandHandler> = {
       id: normalizeAgentReference(getRequiredStringFlag(flags, 'id'))
     })
     printResult(result, json, formatAgentShow)
+  },
+  // Custom build (agent-focus): shows one chat in the host's window.
+  'agent focus': async ({ flags, client, json }) => {
+    const result = await callAgentMethod<AgentFocusResult>(client, 'agent.focus', {
+      id: normalizeAgentReference(getRequiredStringFlag(flags, 'id'))
+    })
+    printResult(result, json, formatAgentFocusResult)
   },
   'agent read': async ({ flags, client, json }) => {
     const limit = getOptionalPositiveIntegerValueFlag(flags, 'limit')
