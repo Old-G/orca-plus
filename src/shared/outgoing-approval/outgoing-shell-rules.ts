@@ -25,7 +25,8 @@ const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
 // `flask --app app db upgrade`, `knex --knexfile k.js migrate:latest`, `kubectl -n prod exec`.
 // One shell word: quoted, escaped and bare pieces glued together (`"$HOME"/.kube/config`,
 // `Kube\ Config/prod.yaml`) — the shell passes them as one argument (Codex 14.12, round 5).
-const CLI_WORD_PIECE = String.raw`(?:"[^"]*"|'[^']*'|\\.|[^\s'"\\])`
+// Inside double quotes `\"` stays in the word (`--app=myapp:"create_app(\"prod\")"`); single quotes have no escapes.
+const CLI_WORD_PIECE = String.raw`(?:"(?:[^"\\]|\\.)*"|'[^']*'|\\.|[^\s'"\\])`
 const CLI_VALUE = String.raw`(?![-;&|])${CLI_WORD_PIECE}+`
 // Why pieces never overlap (Codex 14.12): each starts with its own character (`"`, `'`, `\` or a bare
 // one), so a word splits only one way; overlapping branches backtrack exponentially.
