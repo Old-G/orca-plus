@@ -30,6 +30,23 @@ export const AGENT_CONVERSATION_COMMAND_SPECS: CommandSpec[] = [
     examples: ['orca agent show orca_session_id:3540ecf3-47c3-4876-b825-81bf5d6b3595 --json']
   },
   {
+    path: ['agent', 'focus'],
+    // Custom build (agent-focus): one command does what clicking the chat in HQ+ does.
+    summary: 'Show a chat on screen in Orca, by its Orca session ID',
+    usage: 'orca agent focus <id> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'id'],
+    positionalArgs: ['id'],
+    notes: [
+      'Run it only when the user asked to see the chat: it switches what the owner sees and brings the Orca window to the front.',
+      "A chat with an open tab is shown the way a clicked notification shows it: in HQ's chats messenger when that is in front, otherwise in its workspace.",
+      'A chat closed to History is brought back from its record first (the output says "Brought back from History", `reopened` in --json). If it cannot come back, the command fails and says why.',
+      'The output names where the chat was shown (HQ chats or its workspace), its tab ID, and `confirmed`: the window answered that it showed it. With no Orca window open it fails.',
+      'A terminal agent is not a chat: use `orca terminal switch --terminal <handle>`, with the handle from `orca agent show`.',
+      "Local to the host that runs the chat; with `--environment <host>` it asks that host's own window, not this machine's. A paired client needs the desktop-control grant (`orca pair --grant-desktop-control`) for it; without the grant the host refuses."
+    ],
+    examples: ['orca agent focus orca_session_id:11111111-2222-3333-4444-555555555555 --json']
+  },
+  {
     path: ['agent', 'read'],
     summary: 'Read what an agent said, by its Orca session ID',
     usage: 'orca agent read <id> [--limit <n>] [--json]',

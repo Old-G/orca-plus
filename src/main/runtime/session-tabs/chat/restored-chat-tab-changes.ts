@@ -6,6 +6,7 @@ import {
   isReopenedChatTabId,
   structuredAgentSessionHostTabId
 } from '../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
+import type { AgentChatFocusOutcome } from '../../../../shared/agent-conversations/agent-chat-focus'
 import type { FocusEditorTabOptions } from '../../client/events/runtime-notifier-contract'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import { worktreeIdsEqual } from '../../../../shared/worktree/id'
@@ -172,6 +173,25 @@ export abstract class OrcaRuntimeWithStructuredSessionTabProjection extends Orca
   ): void {
     const tabId = structuredAgentSessionHostTabId(sessionId)
     this.windowNotifierFor(worktreeId)?.focusEditorTab?.(tabId, worktreeId, options)
+  }
+
+  /** Custom build (agent-focus): the window shows the chat and answers what it did; rejects with
+   *  `renderer_unavailable` when no window is open, or when none shows this workspace. */
+  focusAgentChatInHostWindow(
+    worktreeId: string,
+    sessionId: string
+  ): Promise<AgentChatFocusOutcome> {
+    // A record can spell the path differently from the key the window lists its tabs under.
+    const windowKey = resolveLocalStructuredSessionSnapshotKey(
+      this.mobileSessionTabsByWorktree,
+      (id) => this.workspaceSessions.tryGetHostId(id),
+      worktreeId
+    )
+    const notifier = this.windowNotifierFor(windowKey)
+    if (!notifier?.focusAgentChat) {
+      return Promise.reject(new Error('renderer_unavailable'))
+    }
+    return notifier.focusAgentChat({ worktreeId: windowKey, sessionId })
   }
 
   currentLocalStructuredSessionPresentation(
