@@ -45,7 +45,14 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   "rsync -a --include='.env' --exclude='*' deploy/ &> /tmp/r.log myserver:/opt/app/",
   `ssh prod "echo '/*' && mysql -e 'UPDATE flags SET a = 1' && echo '*/'"`,
   `ssh prod 'mysql --prompt="/*" -e "UPDATE flags SET a = 1" --pager="*/"'`,
-  `ssh prod 'mysql -e "/*M!100000 INSERT INTO flags VALUES (1) */"'`
+  `ssh prod 'mysql -e "/*M!100000 INSERT INTO flags VALUES (1) */"'`,
+  // Why (owner 14.12): sequelize-cli migrations, seeds and drops, plain and with quoted options.
+  "ssh myserver 'npx sequelize-cli db:migrate'",
+  "ssh myserver 'npx sequelize db:migrate:undo:all'",
+  `ssh myserver 'npx sequelize-cli "--config=c d/config.json" db:migrate'`,
+  "ssh myserver 'npx sequelize-cli --env production db:seed:all'",
+  'kubectl exec api-0 -- npx sequelize-cli db:drop',
+  'kubectl run fix --rm -i --image=app -- npx sequelize-cli db:migrate'
 ]
 
 export const PASSED_WRITE_CLASSES: readonly string[] = [
@@ -63,5 +70,7 @@ export const PASSED_WRITE_CLASSES: readonly string[] = [
   `ssh myserver 'mysql -e "SELECT 1 ${'/* a */ '.repeat(40)}"'`,
   `ssh myserver 'mysql -e "CREATE ${'TEMPORARY '.repeat(40)}x"'`,
   `ssh myserver 'cat /opt/app/.env${'.é'.repeat(40)}/x'`,
-  `rsync -a ${"--include='*.js' ".repeat(40)}dist/ myserver:/opt/app/`
+  `rsync -a ${"--include='*.js' ".repeat(40)}dist/ myserver:/opt/app/`,
+  "ssh myserver 'npx sequelize-cli db:migrate:status'",
+  "ssh myserver 'npx sequelize-cli migration:generate --name add-flags'"
 ]

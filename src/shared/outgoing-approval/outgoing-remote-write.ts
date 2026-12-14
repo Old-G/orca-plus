@@ -21,8 +21,10 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
 // Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
 // cleanups only, so it does not excuse these.
+// Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
+// `db:migrate:status` only reads, so a write name must not run on into another `:` part.
 export const SCHEMA_MIGRATION = new RegExp(
-  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b`,
+  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b|\bsequelize(?:-cli)?\s+${CLI_OPTIONS}db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])`,
   'i'
 )
 // Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
