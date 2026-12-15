@@ -294,6 +294,8 @@ export async function pollHqClickUpWaitingReplies(
         lastRead?.set(waiting.id, now)
       }
     } catch (error) {
+      // Why marked read: a gone thread would otherwise be read again on every pass.
+      lastRead?.set(waiting.id, now)
       console.warn(`[hq-clickup-waiting] reading ${waiting.id} failed:`, error)
     }
   }

@@ -136,4 +136,28 @@ describe('pollHqClickUpWaitingReplies ClickUp calls', () => {
     ).toBe(1)
     expect(recorded).toEqual(['old:@Owner готово'])
   })
+
+  it('is not kept busy by an unrelated waiting on the task or a thread that fails', async () => {
+    const mine = waiting('mine', 'DEV-1', 'c1', NOW - 5 * DAY)
+    const onMe = {
+      ...waiting('on-me', 'DEV-1', 'c2', NOW - 5 * DAY),
+      direction: 'on-me'
+    } as PulseWaiting
+    const gone = waiting('gone', 'DEV-2', 'c3', NOW - 5 * DAY)
+    const { deps, calls } = setup([mine, onMe, gone])
+    const failing = {
+      ...deps,
+      listReplies: async (id: string) => {
+        if (id === 'c3') {
+          throw new Error('HTTP 404')
+        }
+        return []
+      }
+    }
+    const lastRead = new Map<string, number>()
+    for (let t = 0; t < 30 * MIN; t += 3 * MIN) {
+      await pollHqClickUpWaitingReplies(failing, undefined, undefined, undefined, lastRead, NOW + t)
+    }
+    expect(calls.comments).toBe(2)
+  })
 })

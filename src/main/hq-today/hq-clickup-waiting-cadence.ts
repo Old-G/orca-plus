@@ -31,8 +31,11 @@ export function hqClickUpWaitingDueIds(
   now: number
 ): Set<string> {
   const dueTasks = new Set<string>()
+  // Why only these: the reader skips any other open waiting, so it would never be marked read.
   const taskOf = (waiting: PulseWaiting): string | null =>
-    parseClickUpCommentRef(waiting.sourceRef)?.taskRef ?? null
+    waiting.direction === 'on-them' && waiting.status === 'open'
+      ? (parseClickUpCommentRef(waiting.sourceRef)?.taskRef ?? null)
+      : null
   for (const waiting of open) {
     const read = lastRead.get(waiting.id)
     const task = taskOf(waiting)
