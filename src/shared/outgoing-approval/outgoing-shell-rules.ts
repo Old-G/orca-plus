@@ -7,7 +7,12 @@ import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { ENV_FILE, uploadsEnvFile } from './outgoing-remote-upload'
-import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
+import {
+  CLI_OPTIONS,
+  REMOTE_DB_URL_RULE,
+  SCHEMA_MIGRATION,
+  writesSql
+} from './outgoing-remote-write'
 
 type ShellRule = {
   service: string
@@ -16,7 +21,7 @@ type ShellRule = {
   /** Loopback-only calls are exempt: `segment` checks each matched command, `command` the whole text. */
   hostScope?: 'segment' | 'command'
   /** Narrows a match: only matched commands this accepts are held. */
-  holds?: (segment: string, command: string, cwd: string | null) => boolean
+  holds?: (segment: string, command: string, cwd: string | null, at: number) => boolean
 }
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -148,6 +153,7 @@ const SHELL_RULES: ShellRule[] = [
     pattern: REMOTE_CALL,
     holds: holdsRemoteWrite
   },
+  REMOTE_DB_URL_RULE,
   {
     service: 'remote',
     operation: 'upload a .env to a server',
@@ -324,7 +330,7 @@ function isHeld(rule: ShellRule, command: string, cwd: string | null): boolean {
     const segment = segmentAt(command, match.index)
     return (
       !(rule.hostScope === 'segment' && onlyLocalHosts(segment)) &&
-      (rule.holds?.(segment, command, cwd) ?? true)
+      (rule.holds?.(segment, command, cwd, match.index) ?? true)
     )
   })
 }
