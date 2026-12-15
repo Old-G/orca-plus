@@ -44,19 +44,18 @@ const SEQUELIZE_WRITE =
 function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
   const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
   // Why (Codex 15.12, round 4): an escaped separator (`a\&b.json`) ends the word list early without the
-  // reader noticing, so the rest of the call is unread — treat it as unsure.
-  const words = /\\[;&|<>]/.test(command.slice(from))
+  // reader noticing, so the rest of the call is unread — unsure. Only this call, up to its first unescaped separator, is checked.
+  const words = /\\[;&|<>]/.test(/^(?:\\.|[^;&|\n])*/.exec(command.slice(from))?.[0] ?? '')
     ? null
     : readWords(command, from)?.map((word) => word.text)
   if (!words) {
-    // Fail closed: the words are unsure, so judge the text with its quotes dropped (`'db:migrate'`,
-    // `--url="…"`). A migration with a `--url` that is not plainly loopback holds.
-    const plain = command.slice(from).replace(/["']/g, '')
-    if (!SCHEMA_MIGRATION.test(plain) || !/--url/.test(plain)) {
-      return false
-    }
-    const urls = [...plain.matchAll(/--url(?:=|\s+)(\S+)/g)].map((match) => match[1])
-    return urls.length === 0 || urls.some((url) => !isLoopbackDbUrl(url))
+    // Fail closed: unsure words hold when the text names a migration (as written, or with its quotes
+    // dropped: `'db:migrate'`) and a `--url`. No loopback exemption — the URL's bounds are unsure too.
+    const rest = command.slice(from)
+    return (
+      (SCHEMA_MIGRATION.test(rest) || SCHEMA_MIGRATION.test(rest.replace(/["']/g, ''))) &&
+      /--url/.test(rest)
+    )
   }
   if (!words.some((word) => SEQUELIZE_WRITE.test(word))) {
     return false
