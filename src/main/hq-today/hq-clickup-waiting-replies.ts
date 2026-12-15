@@ -11,6 +11,7 @@ import {
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
+import { hqClickUpWaitingDueIds } from './hq-clickup-waiting-cadence'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 // Why: ClickUp has no push for comments here; three minutes keeps two calls per question cheap.
@@ -147,14 +148,45 @@ export async function pollHqClickUpWaitingReplies(
   ownerCut = new Map<string, number>(),
   /** Codex 02.12: comment id → the waiting that took it, kept across polls — a waiting's link names
    *  only its newest answer, so an older one it took would lose its claim. */
-  takenBy = new Map<string, string>()
+  takenBy = new Map<string, string>(),
+  /** Custom build (clickup-waiting-cadence): per waiting, when it was last read; absent = all read now. */
+  lastRead?: Map<string, number>,
+  now: number = Date.now()
 ): Promise<number> {
-  const watched = deps.listOpen().flatMap((waiting) => {
+  const open = deps.listOpen()
+  const openIds = new Set(open.map((waiting) => waiting.id))
+  for (const id of lastRead?.keys() ?? []) {
+    if (!openIds.has(id)) {
+      lastRead?.delete(id)
+    }
+  }
+  const due = lastRead ? hqClickUpWaitingDueIds(open, lastRead, now) : null
+  const watched = open.flatMap((waiting) => {
     const ref = waiting.direction === 'on-them' ? parseClickUpCommentRef(waiting.sourceRef) : null
-    return ref && waiting.status === 'open' ? [{ waiting, ref }] : []
+    return ref && waiting.status === 'open' && (!due || due.has(waiting.id))
+      ? [{ waiting, ref }]
+      : []
   })
   if (watched.length === 0) {
     return 0
+  }
+  // Why per pass: waitings on one task read its comments once, and one thread's replies once.
+  const comments = new Map<string, Promise<ClickUpComment[]>>()
+  const replies = new Map<string, Promise<ClickUpComment[]>>()
+  const once = <T>(cache: Map<string, Promise<T>>, key: string, read: () => Promise<T>) => {
+    const known = cache.get(key)
+    if (known) {
+      return known
+    }
+    const started = read()
+    cache.set(key, started)
+    return started
+  }
+  const source = deps
+  deps = {
+    ...source,
+    listComments: (taskId) => once(comments, taskId, () => source.listComments(taskId)),
+    listReplies: (commentId) => once(replies, commentId, () => source.listReplies(commentId))
   }
   const viewer = await deps.viewer()
   // Why (Codex 02.12): a comment two waitings both see (same task, same person) goes to one; the one
@@ -178,6 +210,7 @@ export async function pollHqClickUpWaitingReplies(
     try {
       const taskId = await deps.taskId(ref.taskRef)
       if (!taskId) {
+        lastRead?.set(waiting.id, now)
         continue
       }
       const comments = await deps.listComments(taskId)
@@ -237,6 +270,7 @@ export async function pollHqClickUpWaitingReplies(
         ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() ||
           null
         : null
+      let answered = false
       if (answer?.body.trim()) {
         // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
         const took = deps.recordReply(waiting.id, {
@@ -250,9 +284,18 @@ export async function pollHqClickUpWaitingReplies(
         if (took) {
           takenBy.set(answer.id, waiting.id)
           recorded += 1
+          answered = true
         }
       }
+      // Why not after an answer: the next answer to the same thread is read on the next pass.
+      if (answered) {
+        lastRead?.delete(waiting.id)
+      } else {
+        lastRead?.set(waiting.id, now)
+      }
     } catch (error) {
+      // Why marked read: a gone thread would otherwise be read again on every pass.
+      lastRead?.set(waiting.id, now)
       console.warn(`[hq-clickup-waiting] reading ${waiting.id} failed:`, error)
     }
   }
@@ -264,10 +307,11 @@ export function startHqClickUpWaitingReplies(deps: HqClickUpWaitingDeps): () => 
   const parents = new Map<string, string | null>()
   const ownerCut = new Map<string, number>()
   const takenBy = new Map<string, string>()
+  const lastRead = new Map<string, number>()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('ClickUp waiting replies')) {
-        await pollHqClickUpWaitingReplies(deps, parents, ownerCut, takenBy)
+        await pollHqClickUpWaitingReplies(deps, parents, ownerCut, takenBy, lastRead)
       }
     },
     (error) => console.warn('[hq-clickup-waiting] poll failed:', error),
