@@ -1,5 +1,3 @@
-import { readWords } from './outgoing-shell-words'
-
 // Custom build (prod-write, owner 13.12): what a server write looks like in shell text — global CLI
 // options before a subcommand, a schema migration, and a SQL data or schema change.
 
@@ -25,7 +23,7 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // cleanups only, so it does not excuse these.
 // Why a version (Codex 15.12): `npx sequelize-cli@6.6.2`, `pnpm dlx prisma@latest` run the same CLI,
 // and so does a quoted spec (`npx "sequelize-cli@6"`) — the closing quote may end the word.
-const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?(?:\\?["'])?`
+const PKG_VERSION = String.raw`(?:@[\w.~^*+<>=-]+)?(?:\\?["'])?`
 const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
 // Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
 // `db:migrate:status` only reads, so a write name must not run on into another `:` part.
@@ -38,23 +36,81 @@ export const SCHEMA_MIGRATION = new RegExp(
 // Why the call's own shell words (Codex 15.12, rounds 2–3): a `;` inside a quoted URL splits nothing, the
 // shell drops the quotes of `"--url=…"`, and another command's `--url` says nothing about this one.
 // Words the reader cannot be sure of hold whenever the text after the call names a migration and a URL.
-const SEQUELIZE_WRITE =
-  /^db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)$/
+const MIGRATION_NAME =
+  /db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])/
+/**
+ * Why (Codex 15.12, rounds 4–5): the words of one call as the shell joins them — bare and quoted pieces
+ * of a word are one word (`--url="…"`), `\&` is a letter, a `>`/`<` ends a word — up to the first
+ * unquoted, unescaped `;`, `&`, `|`, `)` or newline. Null when a quote stays open or a `$(`/backquote runs.
+ */
+function callWords(text: string, from: number): string[] | null {
+  const words: string[] = []
+  let word: string | null = null
+  const flush = (): void => {
+    if (word !== null) {
+      words.push(word)
+      word = null
+    }
+  }
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === "'" || ch === '"') {
+      const quote = ch
+      let body = ''
+      for (i++; i < text.length && text[i] !== quote; i++) {
+        if (quote === '"' && text[i] === '\\' && /["\\$`]/.test(text[i + 1] ?? '')) {
+          i++
+        }
+        body += text[i]
+      }
+      if (i >= text.length || /`|\$\(/.test(body)) {
+        return null
+      }
+      word = (word ?? '') + body
+    } else if (ch === '\\') {
+      i++
+      if (text[i] !== '\n') {
+        word = (word ?? '') + (text[i] ?? '')
+      }
+    } else if (ch === '`' || (ch === '$' && text[i + 1] === '(')) {
+      return null
+    } else if (ch === '&' && (/[<>]/.test(text[i - 1] ?? '') || text[i + 1] === '>')) {
+      // A redirection (`2>&1`, `&>log`), not the end of the call.
+      flush()
+    } else if (/[;&|)\n]/.test(ch) || (ch === '#' && word === null)) {
+      break
+    } else if (/[\s<>]/.test(ch)) {
+      flush()
+    } else {
+      word = (word ?? '') + ch
+    }
+  }
+  flush()
+  return words
+}
+
 /** A sequelize migration, started at `at`, given a `--url` to a database that is not on this machine. */
 function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
   const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
-  const words = readWords(command, from)?.map((word) => word.text)
-  if (!words) {
-    const rest = command.slice(from)
-    return SCHEMA_MIGRATION.test(rest) && /--url/.test(rest)
-  }
-  if (!words.some((word) => SEQUELIZE_WRITE.test(word))) {
+  // Why (Codex 15.12, round 5): the call's end is hard to find (`>|`, a `)`, a wrapping `bash -c "…"`), so
+  // the text after `sequelize` is judged whole, with quotes and backslashes dropped: a migration name and
+  // a `--url` anywhere in it. Only a call the word reader joins cleanly, whose every `--url` it has seen,
+  // may pass on a loopback URL; any doubt holds.
+  const plain = command.slice(from).replace(/["'\\]/g, '')
+  if (!MIGRATION_NAME.test(plain) || !/--url/.test(plain)) {
     return false
   }
-  return words.some((word, i) => {
-    const url = word === '--url' ? words[i + 1] : word.startsWith('--url=') ? word.slice(6) : null
-    return url !== null && !isLoopbackDbUrl(url ?? '')
-  })
+  const words = callWords(command, from)
+  if (!words) {
+    return true
+  }
+  const urls = words.flatMap((word, i) =>
+    word === '--url' ? [words[i + 1] ?? ''] : word.startsWith('--url=') ? [word.slice(6)] : []
+  )
+  return (
+    urls.length !== (plain.match(/--url/g) ?? []).length ||
+    urls.some((url) => !isLoopbackDbUrl(url))
+  )
 }
 
 const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
@@ -72,7 +128,7 @@ function isLoopbackDbUrl(word: string): boolean {
 export const REMOTE_DB_URL_RULE = {
   service: 'remote',
   operation: 'write to a server database or config',
-  pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}\s`),
+  pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}[\s<>]`),
   holds: migratesRemoteDbUrl
 }
 // Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
