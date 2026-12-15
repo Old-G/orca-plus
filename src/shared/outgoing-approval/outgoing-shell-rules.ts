@@ -7,7 +7,12 @@ import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { ENV_FILE, uploadsEnvFile } from './outgoing-remote-upload'
-import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
+import {
+  CLI_OPTIONS,
+  REMOTE_DB_URL_RULE,
+  SCHEMA_MIGRATION,
+  writesSql
+} from './outgoing-remote-write'
 
 type ShellRule = {
   service: string
@@ -148,6 +153,7 @@ const SHELL_RULES: ShellRule[] = [
     pattern: REMOTE_CALL,
     holds: holdsRemoteWrite
   },
+  REMOTE_DB_URL_RULE,
   {
     service: 'remote',
     operation: 'upload a .env to a server',
