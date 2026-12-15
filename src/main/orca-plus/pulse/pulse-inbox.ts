@@ -194,6 +194,9 @@ export type ListInboxOptions = {
   /** Custom build (pulse-main-stalls): only items closed with a button (done_action set) — the
    *  journal's owner decisions, without reading a day of agent-finished cards. */
   pressed?: boolean
+  /** Custom build (pulse-pressed): only items closed at or after this moment, so a poller that
+   *  remembers its last pass reads the new closures instead of two weeks of them. */
+  doneSince?: number
 }
 
 /** Open items (not done), urgent first, then newest. */
@@ -217,6 +220,10 @@ export function listInbox(core: PulseCore, options: ListInboxOptions = {}) {
   }
   if (options.pressed) {
     where.push('done_at IS NOT NULL AND done_action IS NOT NULL')
+  }
+  if (options.doneSince !== undefined) {
+    where.push('done_at >= ?')
+    args.push(options.doneSince)
   }
   if (options.keep) {
     const keep = inboxFeedKeepSql(options.keep)
