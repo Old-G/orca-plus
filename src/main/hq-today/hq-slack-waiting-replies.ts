@@ -606,7 +606,13 @@ function firstBursts(
   pending: Set<string>,
   quiet: Set<string>
 ): Gathered[] {
-  return sharingGroups(gathered).flatMap((group) => {
+  // Why by author too: an answer one question takes claims its author's earlier messages for the
+  // others (isTaken), so a burst left for later would be lost behind a later answer elsewhere.
+  const sameTalk = (found: Gathered, message: SlackReadMessage): string[] => [
+    messageKey(found, message),
+    ...(message.user ? [`user:${message.user}`] : [])
+  ]
+  return sharingGroups(gathered, sameTalk).flatMap((group) => {
     const all = group
       .flatMap((found) =>
         found.messages.map((message) => ({ ts: message.ts, fresh: isFresh(found, message) }))
@@ -638,7 +644,12 @@ const messageKey = (found: Gathered, message: SlackReadMessage): string =>
   `${found.channelOf.get(message.ts) ?? ''}:${message.ts}`
 
 /** Waitings that could take the same message, together — one message answers one of them. */
-function sharingGroups(gathered: readonly Gathered[]): Gathered[][] {
+function sharingGroups(
+  gathered: readonly Gathered[],
+  keysOf: (found: Gathered, message: SlackReadMessage) => string[] = (found, message) => [
+    messageKey(found, message)
+  ]
+): Gathered[][] {
   const parent = gathered.map((_, index) => index)
   const root = (index: number): number => {
     while (parent[index] !== index) {
@@ -649,12 +660,13 @@ function sharingGroups(gathered: readonly Gathered[]): Gathered[][] {
   const owner = new Map<string, number>()
   gathered.forEach((found, index) => {
     for (const message of found.messages) {
-      const key = messageKey(found, message)
-      const first = owner.get(key)
-      if (first === undefined) {
-        owner.set(key, index)
-      } else {
-        parent[root(index)] = root(first)
+      for (const key of keysOf(found, message)) {
+        const first = owner.get(key)
+        if (first === undefined) {
+          owner.set(key, index)
+        } else {
+          parent[root(index)] = root(first)
+        }
       }
     }
   })

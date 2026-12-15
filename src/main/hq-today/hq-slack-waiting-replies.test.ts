@@ -580,6 +580,45 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
     expect(await poll()).toBe(1)
   })
 
+  it('keeps a burst left for later when the same person then answers elsewhere (Codex 15.12)', async () => {
+    const { db, anna, dm, thread, api, deps, at } = setup()
+    const parent = '1792184199.000200'
+    api.replies = vi.fn(async (channel: string, _threadTs: string, oldest: string) =>
+      channel.startsWith('C') ? thread.filter((m) => Number(m.ts) > Number(oldest)) : []
+    )
+    deps.listTaken = () =>
+      db
+        .listWaitings({})
+        .filter((waiting) => (waiting.status === 'open' ? waiting.replyTs !== null : true))
+    const hours = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: 'slack:DANNA01:1792184199.000100'
+    })
+    const price = db.addWaiting({
+      direction: 'on-them',
+      title: 'Box price',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: `slack:C0AAAAAAAAA:${parent}`
+    })
+    const lastRead = new Map<string, number>()
+    const poll = () => pollHqSlackWaitingReplies(deps, new Map(), undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    await poll()
+    dm.push(msg(ASKED_AT + 2 * DAY + 60_000, ANNA, 'Sun–Thu'))
+    dm.push(msg(ASKED_AT + 2 * DAY + 5 * 60_000, ANNA, 'and Fri 9–13'))
+    thread.push(msg(ASKED_AT + 2 * DAY + 8 * 60_000, ANNA, '$49 a box', { threadTs: parent }))
+    for (let minute = 15; minute <= 18; minute += 1) {
+      at(ASKED_AT + 2 * DAY + minute * 60_000)
+      await poll()
+    }
+    expect(db.getWaiting(hours.id)?.reply).toContain('Fri 9–13')
+    expect(db.getWaiting(price.id)?.reply).toContain('$49')
+  })
+
   it('reaches a real reply behind an off-topic burst after a delivered answer (Codex 15.12)', async () => {
     const { db, anna, dm, deps, at } = setup()
     const asked = db.addWaiting({
