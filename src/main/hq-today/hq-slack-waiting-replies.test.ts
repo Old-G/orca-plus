@@ -549,3 +549,30 @@ describe('parseHqReplyPick', () => {
     expect(parseHqReplyPick('no idea', 3)).toBeNull()
   })
 })
+
+describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
+  it('reads a day-old question again only after its cadence, and an answer pending at once', async () => {
+    const { db, anna, dm, api, deps, at } = setup()
+    db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: 'slack:DANNA01:1792184199.000100',
+      agentSessionId: 'chat-1'
+    })
+    const lastRead = new Map<string, number>()
+    const poll = () => pollHqSlackWaitingReplies(deps, undefined, undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    await poll()
+    const reads = vi.mocked(api.history).mock.calls.length
+    at(ASKED_AT + 2 * DAY + 60_000)
+    await poll()
+    expect(vi.mocked(api.history).mock.calls.length).toBe(reads)
+    at(ASKED_AT + 2 * DAY + 16 * 60_000)
+    dm.push(msg(ASKED_AT + 2 * DAY + 15 * 60_000 + 50_000, ANNA, 'Sun–Thu'))
+    expect(await poll()).toBe(0)
+    at(ASKED_AT + 2 * DAY + 17 * 60_000)
+    expect(await poll()).toBe(1)
+  })
+})

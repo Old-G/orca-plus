@@ -18,6 +18,7 @@ import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import { isSlackAuthError, SlackApiError } from '../slack/slack-request'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { hqWaitingReactionReply, type SlackReactedMessage } from './hq-slack-waiting-reactions'
+import { hqSlackWaitingDueIds } from './hq-slack-waiting-cadence'
 
 // Why: people answer in bursts of short messages; the answer is taken once they pause.
 export const HQ_SLACK_REPLY_QUIET_MS = 60_000
@@ -26,7 +27,8 @@ export const HQ_SLACK_DM_WATCH_MS = 7 * 24 * 60 * 60_000
 // Why: the owner records a question he sent himself a while after sending it, so its thread starts
 // before the waiting does.
 export const HQ_SLACK_DM_THREAD_LOOKBACK_MS = 24 * 60 * 60_000
-// Why: a minute keeps «just replied» true; each pass is one read per DM and per thread waited on.
+// Why: a minute keeps «just replied» true; each pass is one read per DM and per thread waited on,
+// and a question older than an hour is read less often (hq-slack-waiting-cadence).
 const POLL_MS = 60_000
 const FIRST_POLL_MS = 20_000
 
@@ -211,9 +213,45 @@ export async function pollHqSlackWaitingReplies(
   /** Custom build (hq-feed-mechanical): per waiting, the owner's first word after its answer. */
   ownerCut = new Map<string, string>(),
   /** Custom build (hq-waiting-reactions): per waiting, the ts of the owner's question in Slack. */
-  questions = new Map<string, string>()
+  questions = new Map<string, string>(),
+  /** Custom build (pulse-main-stalls): per waiting, when it was last read; absent = all read now. */
+  lastRead?: Map<string, number>
 ): Promise<number> {
-  const recorded = await deps.read(async (api) => {
+  const now = deps.now()
+  const open = lastRead ? deps.listOpen() : []
+  const openIds = new Set(open.map((waiting) => waiting.id))
+  for (const id of lastRead?.keys() ?? []) {
+    if (!openIds.has(id)) {
+      lastRead?.delete(id)
+    }
+  }
+  const due = lastRead ? hqSlackWaitingDueIds(open, lastRead, now) : null
+  if (due?.size === 0) {
+    return 0
+  }
+  const listOpen = deps.listOpen
+  const scoped: HqSlackWaitingDeps = due
+    ? { ...deps, listOpen: () => listOpen().filter((waiting) => due.has(waiting.id)) }
+    : deps
+  const recorded = await readPass(scoped, handled, ownerCut, questions)
+  // Why pending ones are left out: an answer in its quiet minute is taken on the very next pass.
+  for (const id of recorded === null ? [] : (due ?? [])) {
+    if (recorded.pending.has(id)) {
+      lastRead?.delete(id)
+    } else {
+      lastRead?.set(id, now)
+    }
+  }
+  return recorded?.count ?? 0
+}
+
+async function readPass(
+  deps: HqSlackWaitingDeps,
+  handled: Map<string, string>,
+  ownerCut: Map<string, string>,
+  questions: Map<string, string>
+): Promise<{ count: number; pending: Set<string> } | null> {
+  return deps.read(async (api) => {
     const watches = await watchesFor(deps, api, handled)
     // Why one read per DM: several waitings on one person share it.
     const dmOldest = new Map<string, string>()
@@ -290,9 +328,8 @@ export async function pollHqSlackWaitingReplies(
         }
       }
     }
-    return count + (await recordReactionAnswers(deps, api, pending, questions))
+    return { count: count + (await recordReactionAnswers(deps, api, pending, questions)), pending }
   })
-  return recorded ?? 0
 }
 
 /** Custom build (hq-waiting-reactions): open questions with no answer yet, answered «ok» by a reaction. */
@@ -700,10 +737,11 @@ export function startHqSlackWaitingReplies(deps: HqSlackWaitingDeps): () => void
   const handled = new Map<string, string>()
   const ownerCut = new Map<string, string>()
   const questions = new Map<string, string>()
+  const lastRead = new Map<string, number>()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('Slack waiting replies')) {
-        await pollHqSlackWaitingReplies(deps, handled, ownerCut, questions)
+        await pollHqSlackWaitingReplies(deps, handled, ownerCut, questions, lastRead)
       }
     },
     (error) => console.warn('[hq-slack-waiting] poll failed:', error),
