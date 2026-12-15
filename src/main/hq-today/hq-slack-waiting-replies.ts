@@ -81,6 +81,8 @@ export type HqSlackWaitingDeps = {
   /** Custom build (hq-one-card): closed waitings that took an answer lately; what they took stays
    *  theirs, so a question still open does not take the same message after them. */
   listTaken?: () => PulseWaiting[]
+  /** When answers started keeping all their Slack messages (replyParts); tests move it. */
+  replyPartsSince?: number
   /** Custom build (hq-feed-mechanical): no model reads the answers — every new message in the
    *  question's place counts, a shared one goes to the last question asked, a DM is watched only for a
    *  question asked there, and once the owner wrote after the answer it took, the talk is his. */
@@ -418,15 +420,22 @@ function describer(deps: HqSlackWaitingDeps, api: SlackReadApi): Describe {
   }
 }
 
-/** What a waiting already took — closed, or open with an answer: its person's messages, or its
- *  thread's, from its question to its answer. */
+/** What a waiting already took — closed, or open with an answer: the Slack messages its answer is
+ *  made of; for an answer recorded before those were kept, its person's or its thread's messages from
+ *  its question to its answer. */
 type TakenRange = {
   waitingId: string
+  /** Why by ts alone: parts keep no channel, and a Slack ts is unique to the microsecond. */
+  parts: ReadonlySet<string> | null
   from: string
   to: string
   user: string | null
   channel: string | null
 }
+
+// Why: answers recorded before 13.12 (replyParts, 30db0d5a002) kept only their newest message; their
+// time range stands in, and runs out as their DM watch does.
+const REPLY_PARTS_SINCE = Date.parse('2026-12-14T00:00:00+03:00')
 
 function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
   return (deps.listTaken?.() ?? []).flatMap((waiting) => {
@@ -440,10 +449,16 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
     }
     const user = waiting.personId ? deps.personSlackId(waiting.personId) : null
     const channel = parseSlackThreadRef(waiting.sourceRef)?.channel ?? null
-    return user || channel
+    const legacy =
+      !waiting.replyParts && (waiting.repliedAt ?? 0) < (deps.replyPartsSince ?? REPLY_PARTS_SINCE)
+    // Why parts (Codex P1 15.12): the range claimed every message of the person asked up to a later
+    // answer someone else gave, so a burst left for the next pass was lost.
+    const parts = legacy ? null : new Set([waiting.replyTs, ...(waiting.replyParts ?? [])])
+    return parts || user || channel
       ? [
           {
             waitingId: waiting.id,
+            parts,
             from: slackTsAt(waiting.createdAt),
             to: waiting.replyTs,
             user,
@@ -460,13 +475,19 @@ function isTaken(
   channel: string,
   waitingId: string
 ): boolean {
-  return taken.some(
-    (range) =>
-      range.waitingId !== waitingId &&
+  return taken.some((range) => {
+    if (range.waitingId === waitingId) {
+      return false
+    }
+    if (range.parts) {
+      return range.parts.has(message.ts)
+    }
+    return (
       newer(message.ts, range.from) &&
       !newer(message.ts, range.to) &&
       ((range.user !== null && message.user === range.user) || range.channel === channel)
-  )
+    )
+  })
 }
 
 async function gather(
@@ -596,6 +617,10 @@ const isFresh = (found: Gathered, message: SlackReadMessage): boolean => {
   return !replyTs || newer(message.ts, replyTs)
 }
 
+/** Where a message was said: its channel and, for a thread reply, the thread. */
+const placeOf = (found: Gathered, message: SlackReadMessage): string =>
+  `${found.channelOf.get(message.ts) ?? ''}:${message.threadTs && message.threadTs !== message.ts ? message.threadTs : ''}`
+
 /** Why (Codex P1 15.12, e-7f595637): a question read every 5–15 minutes can find two bursts a person
  *  wrote minutes apart — answers to two questions — and one pick gave both to one question. Each group
  *  of questions that share messages takes its new messages up to their first pause, as the minute poll
@@ -606,24 +631,27 @@ function firstBursts(
   pending: Set<string>,
   quiet: Set<string>
 ): Gathered[] {
-  // Why by author too: an answer one question takes claims its author's earlier messages for the
-  // others (isTaken), so a burst left for later would be lost behind a later answer elsewhere.
-  const sameTalk = (found: Gathered, message: SlackReadMessage): string[] => [
-    messageKey(found, message),
-    ...(message.user ? [`user:${message.user}`] : [])
-  ]
-  return sharingGroups(gathered, sameTalk).flatMap((group) => {
+  return sharingGroups(gathered).flatMap((group) => {
     const all = group
       .flatMap((found) =>
-        found.messages.map((message) => ({ ts: message.ts, fresh: isFresh(found, message) }))
+        found.messages.map((message) => ({
+          ts: message.ts,
+          place: placeOf(found, message),
+          fresh: isFresh(found, message)
+        }))
       )
       .sort((a, b) => Number(a.ts) - Number(b.ts))
-    const start = all.findIndex((item) => item.fresh)
-    if (start === -1) {
+    const first = all.find((item) => item.fresh)
+    if (!first) {
       return group
     }
-    let cut = all[start]?.ts ?? ''
-    for (const item of all.slice(start + 1)) {
+    // Why the pause only in the first message's place (Codex P1 15.12): a reply in another thread
+    // between two DM bursts would bridge them into one; the cut by time still holds for every place.
+    let cut = first.ts
+    for (const item of all) {
+      if (item.place !== first.place || !newer(item.ts, cut)) {
+        continue
+      }
       if ((Number(item.ts) - Number(cut)) * 1000 > HQ_SLACK_REPLY_QUIET_MS) {
         break
       }
@@ -644,12 +672,7 @@ const messageKey = (found: Gathered, message: SlackReadMessage): string =>
   `${found.channelOf.get(message.ts) ?? ''}:${message.ts}`
 
 /** Waitings that could take the same message, together — one message answers one of them. */
-function sharingGroups(
-  gathered: readonly Gathered[],
-  keysOf: (found: Gathered, message: SlackReadMessage) => string[] = (found, message) => [
-    messageKey(found, message)
-  ]
-): Gathered[][] {
+function sharingGroups(gathered: readonly Gathered[]): Gathered[][] {
   const parent = gathered.map((_, index) => index)
   const root = (index: number): number => {
     while (parent[index] !== index) {
@@ -660,13 +683,12 @@ function sharingGroups(
   const owner = new Map<string, number>()
   gathered.forEach((found, index) => {
     for (const message of found.messages) {
-      for (const key of keysOf(found, message)) {
-        const first = owner.get(key)
-        if (first === undefined) {
-          owner.set(key, index)
-        } else {
-          parent[root(index)] = root(first)
-        }
+      const key = messageKey(found, message)
+      const first = owner.get(key)
+      if (first === undefined) {
+        owner.set(key, index)
+      } else {
+        parent[root(index)] = root(first)
       }
     }
   })

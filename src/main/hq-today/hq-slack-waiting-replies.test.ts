@@ -47,7 +47,9 @@ function setup() {
     read: async (run) => (connected ? run(api) : null),
     recordReply: (waitingId, reply) => db.recordWaitingReply(waitingId, reply),
     isAnswer: async (_question, said) => !said.includes('other topic'),
-    now: () => now
+    now: () => now,
+    // Why: the test clock runs before answers kept their parts; the legacy range is tested apart.
+    replyPartsSince: 0
   }
   return {
     db,
@@ -616,6 +618,103 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
       await poll()
     }
     expect(db.getWaiting(hours.id)?.reply).toContain('Fri 9–13')
+    expect(db.getWaiting(price.id)?.reply).toContain('$49')
+  })
+
+  it('keeps a burst left for later when a teammate then answers the other question (Codex 15.12)', async () => {
+    const { db, anna, dm, thread, api, deps, at } = setup()
+    const parent = '1792184199.000200'
+    api.replies = vi.fn(async (channel: string, _threadTs: string, oldest: string) =>
+      channel.startsWith('C') ? thread.filter((m) => Number(m.ts) > Number(oldest)) : []
+    )
+    api.userName = vi.fn(async () => 'Bob')
+    deps.listTaken = () =>
+      db
+        .listWaitings({})
+        .filter((waiting) => (waiting.status === 'open' ? waiting.replyTs !== null : true))
+    const ask = (title: string, sourceRef: string) =>
+      db.addWaiting({ direction: 'on-them', title, personId: anna.id, source: 'slack', sourceRef })
+    const hours = ask('Phone hours', 'slack:DANNA01:1792184199.000100')
+    const days = ask('Working days', 'slack:DANNA01:1792184199.000100')
+    const price = ask('Box price', `slack:C0AAAAAAAAA:${parent}`)
+    deps.pickAnswer = vi.fn(async (questions: readonly string[], said: string) =>
+      questions.findIndex((question) =>
+        said.includes('Fri') ? question === 'Working days' : question === 'Phone hours'
+      )
+    )
+    const lastRead = new Map<string, number>()
+    const poll = () => pollHqSlackWaitingReplies(deps, new Map(), undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    await poll()
+    dm.push(msg(ASKED_AT + 2 * DAY + 60_000, ANNA, '9 to 18'))
+    dm.push(msg(ASKED_AT + 2 * DAY + 5 * 60_000, ANNA, 'Sun to Fri'))
+    thread.push(msg(ASKED_AT + 2 * DAY + 8 * 60_000, 'UBOB', '$49 a box', { threadTs: parent }))
+    for (let minute = 15; minute <= 18; minute += 1) {
+      at(ASKED_AT + 2 * DAY + minute * 60_000)
+      await poll()
+    }
+    expect(db.getWaiting(price.id)?.reply).toContain('$49')
+    expect(db.getWaiting(hours.id)?.reply).toContain('9 to 18')
+    expect(db.getWaiting(days.id)?.reply).toContain('Sun to Fri')
+  })
+
+  it('still claims an answer recorded before parts by its time range', async () => {
+    const { db, anna, dm, deps, at } = setup()
+    deps.replyPartsSince = Number.MAX_SAFE_INTEGER
+    deps.listTaken = () => db.listWaitings({}).filter((waiting) => waiting.status !== 'open')
+    const ask = (title: string) =>
+      db.addWaiting({ direction: 'on-them', title, personId: anna.id, source: 'manual' })
+    at(ASKED_AT - 2_000)
+    const review = ask('Approve hub MR !316')
+    at(ASKED_AT - 1_000)
+    const connector = ask('Did the hub connector connect')
+    db.recordWaitingReply(review.id, {
+      text: 'approving',
+      author: 'Анна Ли',
+      ts: '1792184270.000000'
+    })
+    db.closeWaiting(review.id, 'resolved')
+    // An earlier message of that answer, not kept as a part.
+    dm.push(msg(ASKED_AT + 60_000, ANNA, 'Looked at !316, all fine'))
+    at(ASKED_AT + 60 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps, new Map())).toBe(0)
+    expect(db.getWaiting(connector.id)?.reply ?? null).toBeNull()
+  })
+
+  it('does not let a reply in another thread bridge two DM bursts (Codex 15.12)', async () => {
+    const { db, anna, dm, thread, api, deps, at } = setup()
+    const parent = '1792184199.000200'
+    api.replies = vi.fn(async (channel: string, _threadTs: string, oldest: string) =>
+      channel.startsWith('C') ? thread.filter((m) => Number(m.ts) > Number(oldest)) : []
+    )
+    deps.listTaken = () =>
+      db
+        .listWaitings({})
+        .filter((waiting) => (waiting.status === 'open' ? waiting.replyTs !== null : true))
+    const ask = (title: string, sourceRef: string) =>
+      db.addWaiting({ direction: 'on-them', title, personId: anna.id, source: 'slack', sourceRef })
+    const hours = ask('Phone hours', 'slack:DANNA01:1792184199.000100')
+    const days = ask('Working days', 'slack:DANNA01:1792184199.000100')
+    const price = ask('Box price', `slack:C0AAAAAAAAA:${parent}`)
+    deps.pickAnswer = vi.fn(async (questions: readonly string[], said: string) =>
+      questions.findIndex((question) =>
+        said.includes('Fri') ? question === 'Working days' : question === 'Phone hours'
+      )
+    )
+    const lastRead = new Map<string, number>()
+    const poll = () => pollHqSlackWaitingReplies(deps, new Map(), undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    await poll()
+    dm.push(msg(ASKED_AT + 2 * DAY + 60_000, ANNA, '9 to 18'))
+    thread.push(msg(ASKED_AT + 2 * DAY + 110_000, ANNA, '$49 a box', { threadTs: parent }))
+    dm.push(msg(ASKED_AT + 2 * DAY + 160_000, ANNA, 'Sun to Fri'))
+    for (let minute = 15; minute <= 18; minute += 1) {
+      at(ASKED_AT + 2 * DAY + minute * 60_000)
+      await poll()
+    }
+    expect(db.getWaiting(hours.id)?.reply).toContain('9 to 18')
+    expect(db.getWaiting(hours.id)?.reply).not.toContain('Sun to Fri')
+    expect(db.getWaiting(days.id)?.reply).toContain('Sun to Fri')
     expect(db.getWaiting(price.id)?.reply).toContain('$49')
   })
 
