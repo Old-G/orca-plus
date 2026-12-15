@@ -1,11 +1,10 @@
 // Custom build (hq-plus-journal): HQ+'s event journal. Every row added, settled or moved appends a
 // `journal` event in the same transaction, so the phone and the UI follow it through the one change
 // feed. Nothing else reads or writes the table.
-import type { SqliteBindings, SqliteRow } from '../../sqlite/sqlite-statement'
+import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import {
   HQ_JOURNAL_DEFAULT_LIMIT,
   HQ_JOURNAL_MAX_LIMIT,
-  HQ_JOURNAL_NEEDS_PARTIES,
   HQ_JOURNAL_STATUSES,
   HQ_JOURNAL_UNASSIGNED,
   hqJournalMatches,
@@ -22,6 +21,7 @@ import {
 } from '../../../shared/hq-journal'
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
+import { journalWhere } from './pulse-journal-where'
 
 const LINK_KINDS = ['mr', 'commit', 'clickup', 'slack', 'artifact', 'file', 'url'] as const
 
@@ -269,62 +269,12 @@ export function countJournalBySource(
 
 /** Newest first; a `needs` party matches all its values, a `kind` ending in `*` a whole family. */
 export function listJournal(core: PulseCore, query: HqJournalQuery = {}): HqJournalEntry[] {
-  const where: string[] = []
-  const args: SqliteBindings = []
-  if (query.workspaces) {
-    if (query.workspaces.length === 0) {
-      return []
-    }
-    where.push(`workspace IN (${query.workspaces.map(() => '?').join(', ')})`)
-    args.push(...query.workspaces)
+  const filter = journalWhere(query)
+  if (!filter) {
+    return []
   }
-  if (query.since !== undefined) {
-    where.push('at >= ?')
-    args.push(query.since)
-  }
-  if (query.project) {
-    // Why: records name a project by its slug or by its folder («Billing»), in either case.
-    where.push('lower(project) = lower(?)')
-    args.push(query.project)
-  }
-  if (query.needs) {
-    const party = HQ_JOURNAL_NEEDS_PARTIES.find((candidate) => candidate === query.needs)
-    if (party && party !== 'nobody') {
-      where.push("substr(needs, 1, length(?) + 1) = ? || ':'")
-      args.push(party, party)
-    } else {
-      where.push('needs = ?')
-      args.push(query.needs)
-    }
-  }
-  if (query.status) {
-    where.push('status = ?')
-    args.push(query.status)
-  }
-  for (const [column, value] of [
-    ['address', query.address],
-    ['session_id', query.sessionId],
-    ['source', query.source],
-    ['dedupe_key', query.dedupeKey],
-    ['ref_id', query.refId]
-  ] as const) {
-    if (value) {
-      where.push(`${column} = ?`)
-      args.push(value)
-    }
-  }
-  if (query.kind) {
-    const family = query.kind.endsWith('*') ? query.kind.slice(0, -1) : null
-    if (family !== null) {
-      where.push('substr(kind, 1, length(?)) = ?')
-      args.push(family, family)
-    } else {
-      where.push('kind = ?')
-      args.push(query.kind)
-    }
-  }
+  const { sql: whereSql, args } = filter
   const limit = Math.max(1, Math.min(query.limit ?? HQ_JOURNAL_DEFAULT_LIMIT, HQ_JOURNAL_MAX_LIMIT))
-  const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
   const order = query.oldestFirst ? 'at, rowid' : 'at DESC, rowid DESC'
   const words = query.text?.trim()
   if (words) {
