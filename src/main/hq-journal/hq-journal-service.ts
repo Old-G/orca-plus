@@ -18,7 +18,7 @@ import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-fligh
 import { readHqSpacePlacing, type HqSpacePlacing } from '../hq-today/hq-spaces'
 import type { HqSpace } from '../../shared/hq-spaces'
 import { hqRoomMcpHidden } from '../../shared/hq-room-mcp'
-import { collectHqJournal, type HqJournalPulse } from './hq-journal-collect'
+import { collectHqJournal, type HqBellMark, type HqJournalPulse } from './hq-journal-collect'
 import {
   hqCallerScope,
   hqPlaceOf,
@@ -100,6 +100,8 @@ function checkedNeeds(needs: string | undefined): string | undefined {
 export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalService {
   let placing: { at: number; hqPath: string; value: HqSpacePlacing } | null = null
   let lastSync = 0
+  // Why (pulse-pressed): moved only after `record` succeeds, so a failed pass re-reads its closures.
+  let bellMark: HqBellMark | null = null
 
   // Why: a workspace file read mid-edit would misplace rows; the last complete read stands in.
   let placingComplete = true
@@ -139,9 +141,10 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
       deps.log('journal sync waits: a workspace file or the project pages could not be read')
       return { added: 0, settled: 0, moved: 0 }
     }
-    const { entries, sessions } = await collectHqJournal(deps.pulse, roomSources, now)
-    deps.pulse.noteSessions(sessions)
-    const result = deps.pulse.record(entries)
+    const collected = await collectHqJournal(deps.pulse, roomSources, now, bellMark)
+    deps.pulse.noteSessions(collected.sessions)
+    const result = deps.pulse.record(collected.entries)
+    bellMark = collected.bellMark
     lastSync = now
     if (result.added > 0 || result.settled > 0 || result.moved > 0) {
       deps.log(`journal: ${result.added} added, ${result.settled} settled, ${result.moved} moved`)
