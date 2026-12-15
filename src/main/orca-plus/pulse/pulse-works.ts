@@ -14,6 +14,7 @@ import type { PulseCore } from './pulse-core'
 import { integer, optionalText, text } from './pulse-row-fields'
 import { workChats } from './pulse-work-chats'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
+import { findOwnerQuote } from './pulse-works-goal-find'
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 // Why a floor: «1 а» or «да» is in half the owner's messages — a match would prove nothing.
@@ -61,17 +62,9 @@ function goalOf(
   if (quote.replace(/\s+/g, '').length < MIN_VERIFIABLE_QUOTE) {
     return { text: quote, source: 'lead', link: null }
   }
-  const authors = options.ownerAuthors ?? []
-  const byAuthor = authors.length > 0 ? ` AND author IN (${placeholders(authors.length)})` : ''
-  const found = core.db
-    .prepare(
-      'SELECT m.link FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id ' +
-        `WHERE m.direction = 'out' AND c.key NOT LIKE '${MAIL_KEY}' AND instr(m.text, ?) > 0` +
-        `${byAuthor.replace('author', 'm.author')} ORDER BY m.at LIMIT 1`
-    )
-    .get(quote, ...authors)
+  const found = findOwnerQuote(core, quote, options.ownerAuthors ?? [], MAIL_KEY)
   return found
-    ? { text: quote, source: 'owner', link: optionalText(found, 'link') }
+    ? { text: quote, source: 'owner', link: found.link }
     : { text: quote, source: 'lead', link: null }
 }
 
