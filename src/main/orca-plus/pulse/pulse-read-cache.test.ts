@@ -74,6 +74,19 @@ describe('PulseReadCache', () => {
     expect(cache.read('small', 'g', () => [9])).toEqual([1, 2])
   })
 
+  it('keeps the total rows within budget, counting a replaced key once', () => {
+    const cache = new PulseReadCache<number>(16, 8)
+    cache.read('a', 'g1', () => [1, 2])
+    cache.read('a', 'g2', () => [1, 2])
+    cache.read('b', 'g1', () => [1, 2])
+    cache.read('c', 'g1', () => [1, 2])
+    cache.read('d', 'g1', () => [1, 2])
+    // Why: 8 rows fit; a replaced 'a' counted twice would have pushed 'a' out already.
+    expect(cache.read('a', 'g2', () => [9])).toEqual([1, 2])
+    cache.read('e', 'g1', () => [1, 2])
+    expect(cache.read('b', 'g1', () => [9])).toEqual([9])
+  })
+
   it('gives each caller its own rows', () => {
     const cache = new PulseReadCache<{ label: string }>()
     cache.read('a', 'g', () => [{ label: 'Approve' }])[0].label = 'edited'

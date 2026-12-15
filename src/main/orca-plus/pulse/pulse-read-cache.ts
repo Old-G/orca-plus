@@ -28,13 +28,14 @@ export class PulseReadCache<T> {
 
   /** Rows for `key` at `generation`; `load` runs only on a miss. The caller gets its own copy of
    *  every row, so an edit to a returned row never reaches the next reader. */
-  read(key: string, generation: string, load: () => T[]): T[] {
+  read(key: string, generation: string, load: () => T[], keep?: (row: T) => boolean): T[] {
     const hit = this.entries.get(key)
     if (hit && hit.generation === generation) {
       // Why: Map keeps insertion order, so re-inserting marks the entry as the newest.
       this.entries.delete(key)
       this.entries.set(key, hit)
-      return structuredClone(hit.rows) as T[]
+      // Why: cut before copying, so a minute poll copies only the rows it returns.
+      return structuredClone(keep ? hit.rows.filter(keep) : hit.rows) as T[]
     }
     const rows = load()
     this.drop(key)
@@ -49,7 +50,7 @@ export class PulseReadCache<T> {
       }
       this.drop(oldest)
     }
-    return rows
+    return keep ? rows.filter(keep) : rows
   }
 
   private drop(key: string): void {
@@ -75,10 +76,12 @@ export function pulseCachedReads(core: () => PulseCore) {
       const since = options.since
       // Why: no LIMIT on inbox reads, so rows of the rounded-down hour can be cut afterwards.
       const query = since === undefined ? options : { ...options, since: floorToHour(since) }
-      const rows = inbox.read(JSON.stringify(query), core().generation('inbox'), () =>
-        listInbox(core(), query)
+      return inbox.read(
+        JSON.stringify(query),
+        core().generation('inbox'),
+        () => listInbox(core(), query),
+        since === undefined ? undefined : (item) => item.createdAt >= since
       )
-      return since === undefined ? rows : rows.filter((item) => item.createdAt >= since)
     },
     listJournal(query: HqJournalQuery = {}): HqJournalEntry[] {
       const since = query.since
@@ -87,10 +90,12 @@ export function pulseCachedReads(core: () => PulseCore) {
       // the LIMIT's places, so that order keeps its exact `since`.
       const rounded = since !== undefined && !query.oldestFirst
       const sql = rounded ? { ...query, since: floorToHour(since) } : query
-      const rows = journal.read(JSON.stringify(sql), core().generation('journal'), () =>
-        listJournal(core(), sql)
+      return journal.read(
+        JSON.stringify(sql),
+        core().generation('journal'),
+        () => listJournal(core(), sql),
+        rounded ? (entry) => entry.at >= since : undefined
       )
-      return rounded ? rows.filter((entry) => entry.at >= since) : rows
     }
   }
 }
