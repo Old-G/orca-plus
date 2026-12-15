@@ -10,6 +10,7 @@ import { liveSessionOf } from './pulse-chat-chain'
 import { PulseCore } from './pulse-core'
 import { addInboxItem, listInbox, markInboxDone, syncInboxKind } from './pulse-inbox'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../shared/hq-plus-feed-inbox'
+import { listDecisions } from './pulse-decisions'
 import { listJournal, recordJournal } from './pulse-journal'
 import { PULSE_SCHEMA_VERSION } from './pulse-schema'
 
@@ -127,6 +128,37 @@ describe('pulse hot-path indexes', () => {
     expect(scans(plans, 'inbox')).toEqual([])
   })
 
+  it("reads the owner's rows since a moment by party and time, not by time alone", () => {
+    const core = openCore()
+    recordJournal(core, [
+      entry({ needs: 'owner:approve' }),
+      entry({ dedupeKey: 'report-2', needs: 'nobody' }),
+      entry({ dedupeKey: 'report-3', needs: 'agent:acme-api/billing' })
+    ])
+    const plans = plansOf(core, () => {
+      listJournal(core, { needs: 'owner', since: 0, limit: 500 })
+    })
+    expect(plans.map(({ plan }) => plan)).toEqual([
+      expect.stringContaining('USING INDEX journal_by_needs_at')
+    ])
+    expect(listJournal(core, { needs: 'owner', since: 0 }).map((row) => row.needs)).toEqual([
+      'owner:approve'
+    ])
+    expect(listJournal(core, { needs: 'agent', since: 0 }).map((row) => row.needs)).toEqual([
+      'agent:acme-api/billing'
+    ])
+  })
+
+  it("reads one decision kind's unmirrored rows by kind", () => {
+    const core = openCore()
+    const plans = plansOf(core, () => {
+      listDecisions(core, { unmirrored: true, kind: 'decision', limit: 100 })
+    })
+    expect(plans.map(({ plan }) => plan)).toEqual([
+      expect.stringContaining('USING INDEX decisions_by_kind')
+    ])
+  })
+
   it("returns the settled bell items HQ+'s feed keeps, and only those", () => {
     const core = openCore()
     const add = (
@@ -221,7 +253,9 @@ describe('pulse hot-path indexes', () => {
         'journal_by_session',
         'journal_by_status',
         'inbox_by_created',
-        'inbox_by_kind'
+        'inbox_by_kind',
+        'journal_by_needs_at',
+        'decisions_by_kind'
       ]) {
         raw.exec(`DROP INDEX ${index}`)
       }
@@ -248,7 +282,9 @@ describe('pulse hot-path indexes', () => {
           'journal_by_session',
           'journal_by_status',
           'inbox_by_created',
-          'inbox_by_kind'
+          'inbox_by_kind',
+          'journal_by_needs_at',
+          'decisions_by_kind'
         ])
       )
     } finally {
