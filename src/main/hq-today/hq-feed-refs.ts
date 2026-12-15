@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 // Why: the shared reader also follows a worktree pointer written by Windows git on a WSL share.
+import { blockedWslDistroForPath } from '../wsl/filesystem/wsl-path-blocked-distro'
 import { resolveGitCommonDirectory as commonGitDir } from '../../shared/git/metadata/git-common-directory'
 
 /**
@@ -13,6 +14,10 @@ import { resolveGitCommonDirectory as commonGitDir } from '../../shared/git/meta
  */
 export async function readBranchRefsStamp(repoPath: string): Promise<string | null> {
   try {
+    // Why: a stat on a stopped WSL distro's share boots it; null = cannot tell.
+    if (await blockedWslDistroForPath(repoPath)) {
+      return null
+    }
     const gitDir = await commonGitDir(repoPath)
     if (!gitDir) {
       return null
@@ -38,6 +43,9 @@ export async function readBranchRefsStamp(repoPath: string): Promise<string | nu
 /** The shared git config file's mtime and size; null when it cannot be read. */
 export async function readGitConfigStamp(repoPath: string): Promise<string | null> {
   try {
+    if (await blockedWslDistroForPath(repoPath)) {
+      return null
+    }
     const gitDir = await commonGitDir(repoPath)
     const info = gitDir ? await stat(join(gitDir, 'config')) : null
     return info ? `${info.mtimeMs}:${info.size}` : null
