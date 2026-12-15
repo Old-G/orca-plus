@@ -21,8 +21,9 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
 // Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
 // cleanups only, so it does not excuse these.
-// Why a version (Codex 15.12): `npx sequelize-cli@6.6.2`, `pnpm dlx prisma@latest` run the same CLI.
-const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?`
+// Why a version (Codex 15.12): `npx sequelize-cli@6.6.2`, `pnpm dlx prisma@latest` run the same CLI,
+// and so does a quoted spec (`npx "sequelize-cli@6"`) — the closing quote may end the word.
+const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?["']?`
 const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
 // Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
 // `db:migrate:status` only reads, so a write name must not run on into another `:` part.
@@ -32,14 +33,17 @@ export const SCHEMA_MIGRATION = new RegExp(
 )
 // Why (Codex 15.12): `sequelize-cli db:migrate --url postgres://db.prod/app` runs here but writes to that
 // server. A loopback URL is a local database; a variable or anything unparsable cannot be judged, so it holds.
-const DB_URL_OPTION = new RegExp(String.raw`\s--url(?:=|\s+)(${CLI_VALUE})`, 'g')
+// Why the whole command and quoted option names (Codex 15.12, round 2): a `;` inside a quoted URL splits
+// no command, and the shell drops the quotes of `"--url=…"` or `'--url' '…'`. Another command's `--url`
+// can only add a card.
+const DB_URL_OPTION = new RegExp(String.raw`(?:^|\s)["']?--url(?:["']?\s+|=)(${CLI_VALUE})`, 'g')
 const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
-/** A migration in this shell segment given a `--url` to a database that is not on this machine. */
-function migratesRemoteDbUrl(segment: string): boolean {
+/** A migration given a `--url` to a database that is not on this machine. */
+function migratesRemoteDbUrl(segment: string, command: string): boolean {
   if (!SCHEMA_MIGRATION.test(segment)) {
     return false
   }
-  return [...segment.matchAll(DB_URL_OPTION)].some((match) => !isLoopbackDbUrl(match[1] ?? ''))
+  return [...command.matchAll(DB_URL_OPTION)].some((match) => !isLoopbackDbUrl(match[1] ?? ''))
 }
 
 function isLoopbackDbUrl(word: string): boolean {

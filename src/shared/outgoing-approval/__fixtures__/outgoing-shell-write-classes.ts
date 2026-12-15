@@ -63,7 +63,14 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   'npx sequelize-cli@6 db:seed:all --url=mysql://db.example.com/app',
   "npx sequelize-cli db:migrate:undo:all --url 'postgres://db.example.com/app'",
   'npx sequelize-cli db:drop --url "$DATABASE_URL"',
-  'cd api && npx sequelize-cli db:migrate --url postgres://10.0.0.5/app'
+  'cd api && npx sequelize-cli db:migrate --url postgres://10.0.0.5/app',
+  // Why (Codex 15.12, round 2): the shell drops quotes around an option or a package spec, and a `;`
+  // inside a quoted URL splits nothing.
+  'npx sequelize-cli db:migrate "--url=postgres://db.example.com/app"',
+  "npx sequelize-cli db:migrate '--url' 'postgres://db.example.com/app'",
+  "npx sequelize-cli db:migrate --url 'postgres://app:p;w@db.example.com/app'",
+  'ssh myserver \'npx "sequelize-cli@6.6.2" db:migrate\'',
+  "kubectl exec api-0 -- npx 'prisma@5' migrate deploy"
 ]
 
 export const PASSED_WRITE_CLASSES: readonly string[] = [
