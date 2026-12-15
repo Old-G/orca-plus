@@ -10,6 +10,7 @@ import { ensureChatEvents } from './pulse-chat-events'
 import { ensureWorksTable } from './pulse-works-table'
 import { journalChatEvent } from './pulse-chat-events-writers'
 import type { HqJournalEntry } from '../../../shared/hq-journal'
+import { watchPulseGeneration, type PulseGeneration } from './pulse-generation'
 
 export type PulseClock = {
   now: () => number
@@ -19,6 +20,8 @@ export type PulseClock = {
 export class PulseCore {
   readonly db: Database.Database
   readonly clock: PulseClock
+  /** Custom build (pulse-read-cache): moves on every write to inbox/journal, by any connection. */
+  readonly generation: PulseGeneration
   // Custom build (p1-perf): what the open transaction touched, so followers can skip writes they
   // do not read (a journal row every few seconds re-ran the whole journal sync).
   private touched = new Set<PulseEntity>()
@@ -43,6 +46,7 @@ export class PulseCore {
       ensureChatEvents(this.db)
       // hx-work-card T2: the work cards, a side table too (undo = DROP TABLE works).
       ensureWorksTable(this.db)
+      this.generation = watchPulseGeneration(this.db)
     } catch (error) {
       this.db.close()
       throw error
