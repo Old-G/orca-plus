@@ -74,6 +74,9 @@ function callWords(text: string, from: number): string[] | null {
       }
     } else if (ch === '`' || (ch === '$' && text[i + 1] === '(')) {
       return null
+    } else if (ch === '&' && (/[<>]/.test(text[i - 1] ?? '') || text[i + 1] === '>')) {
+      // A redirection (`2>&1`, `&>log`), not the end of the call.
+      flush()
     } else if (/[;&|)\n]/.test(ch) || (ch === '#' && word === null)) {
       break
     } else if (/[\s<>]/.test(ch)) {
