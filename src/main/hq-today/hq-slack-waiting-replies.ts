@@ -437,6 +437,12 @@ type TakenRange = {
 // time range stands in, and runs out as their DM watch does.
 const REPLY_PARTS_SINCE = Date.parse('2026-12-14T00:00:00+03:00')
 
+// Why (Codex 15.12): the scout may keep a short ts («.123») the reader returns as «.123000».
+const fullTs = (ts: string): string => {
+  const [seconds = '', micros = ''] = ts.split('.')
+  return `${seconds}.${micros.padEnd(6, '0')}`
+}
+
 function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
   return (deps.listTaken?.() ?? []).flatMap((waiting) => {
     // Why: an answer GitLab gave (hq-mr-watch) took no one's message.
@@ -453,7 +459,9 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
       !waiting.replyParts && (waiting.repliedAt ?? 0) < (deps.replyPartsSince ?? REPLY_PARTS_SINCE)
     // Why parts (Codex P1 15.12): the range claimed every message of the person asked up to a later
     // answer someone else gave, so a burst left for the next pass was lost.
-    const parts = legacy ? null : new Set([waiting.replyTs, ...(waiting.replyParts ?? [])])
+    const parts = legacy
+      ? null
+      : new Set([waiting.replyTs, ...(waiting.replyParts ?? [])].map(fullTs))
     return parts || user || channel
       ? [
           {
@@ -480,7 +488,7 @@ function isTaken(
       return false
     }
     if (range.parts) {
-      return range.parts.has(message.ts)
+      return range.parts.has(fullTs(message.ts))
     }
     return (
       newer(message.ts, range.from) &&
@@ -622,34 +630,37 @@ const placeOf = (found: Gathered, message: SlackReadMessage): string =>
   `${found.channelOf.get(message.ts) ?? ''}:${message.threadTs && message.threadTs !== message.ts ? message.threadTs : ''}`
 
 /** Why (Codex P1 15.12, e-7f595637): a question read every 5–15 minutes can find two bursts a person
- *  wrote minutes apart — answers to two questions — and one pick gave both to one question. Each group
- *  of questions that share messages takes its new messages up to their first pause, as the minute poll
- *  did; one cut for the whole group, so a message is kept or left for every question that sees it. What
- *  is left is read on the very next pass, and an unanswered question keeps its reaction waiting. */
+ *  wrote minutes apart — answers to two questions — and one pick gave both to one question. Each place
+ *  (a channel's top level, or one thread) gives its new messages up to their first pause, as the minute
+ *  poll did. The cut belongs to the place, so a message is kept or left for every question that sees
+ *  it; and a whole burst is kept in each place, so a reply elsewhere neither bridges two bursts nor
+ *  cuts one in half (Codex r2, r3). What is left is read on the very next pass, and an unanswered
+ *  question keeps its reaction waiting. */
 function firstBursts(
   gathered: readonly Gathered[],
   pending: Set<string>,
   quiet: Set<string>
 ): Gathered[] {
-  return sharingGroups(gathered).flatMap((group) => {
-    const all = group
-      .flatMap((found) =>
-        found.messages.map((message) => ({
-          ts: message.ts,
-          place: placeOf(found, message),
-          fresh: isFresh(found, message)
-        }))
-      )
-      .sort((a, b) => Number(a.ts) - Number(b.ts))
-    const first = all.find((item) => item.fresh)
-    if (!first) {
-      return group
+  const byPlace = new Map<string, { ts: string; fresh: boolean }[]>()
+  for (const found of gathered) {
+    for (const message of found.messages) {
+      const place = placeOf(found, message)
+      byPlace.set(place, [
+        ...(byPlace.get(place) ?? []),
+        { ts: message.ts, fresh: isFresh(found, message) }
+      ])
     }
-    // Why the pause only in the first message's place (Codex P1 15.12): a reply in another thread
-    // between two DM bursts would bridge them into one; the cut by time still holds for every place.
+  }
+  const cuts = new Map<string, string>()
+  for (const [place, items] of byPlace) {
+    items.sort((a, b) => Number(a.ts) - Number(b.ts))
+    const first = items.find((item) => item.fresh)
+    if (!first) {
+      continue
+    }
     let cut = first.ts
-    for (const item of all) {
-      if (item.place !== first.place || !newer(item.ts, cut)) {
+    for (const item of items) {
+      if (!newer(item.ts, cut)) {
         continue
       }
       if ((Number(item.ts) - Number(cut)) * 1000 > HQ_SLACK_REPLY_QUIET_MS) {
@@ -657,14 +668,18 @@ function firstBursts(
       }
       cut = item.ts
     }
-    return group.flatMap((found) => {
-      const messages = found.messages.filter((message) => !newer(message.ts, cut))
-      if (messages.length < found.messages.length) {
-        const { waiting } = found.watch
-        ;(waiting.replyTs ? quiet : pending).add(waiting.id)
-      }
-      return messages.length > 0 ? [{ ...found, messages }] : []
+    cuts.set(place, cut)
+  }
+  return gathered.flatMap((found) => {
+    const messages = found.messages.filter((message) => {
+      const cut = cuts.get(placeOf(found, message))
+      return cut === undefined || !newer(message.ts, cut)
     })
+    if (messages.length < found.messages.length) {
+      const { waiting } = found.watch
+      ;(waiting.replyTs ? quiet : pending).add(waiting.id)
+    }
+    return messages.length > 0 ? [{ ...found, messages }] : []
   })
 }
 

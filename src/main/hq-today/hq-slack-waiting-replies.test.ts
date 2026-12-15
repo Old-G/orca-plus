@@ -718,6 +718,41 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
     expect(db.getWaiting(price.id)?.reply).toContain('$49')
   })
 
+  it('keeps a thread burst whole when a DM burst ends inside it (Codex r3 15.12)', async () => {
+    const { db, anna, dm, thread, api, deps, at } = setup()
+    const own = '1792184199.000300'
+    api.replies = vi.fn(async (_channel: string, threadTs: string, oldest: string) =>
+      threadTs === own ? thread.filter((m) => Number(m.ts) > Number(oldest)) : []
+    )
+    deps.listTaken = () =>
+      db
+        .listWaitings({})
+        .filter((waiting) => (waiting.status === 'open' ? waiting.replyTs !== null : true))
+    const ask = (title: string, sourceRef: string) =>
+      db.addWaiting({ direction: 'on-them', title, personId: anna.id, source: 'slack', sourceRef })
+    const hours = ask('Phone hours', 'slack:DANNA01:1792184199.000100')
+    const price = ask('Box price', `slack:DANNA01:${own}`)
+    deps.pickAnswer = vi.fn(async (questions: readonly string[]) =>
+      questions.indexOf('Phone hours')
+    )
+    const lastRead = new Map<string, number>()
+    const handled = new Map<string, string>()
+    const poll = () => pollHqSlackWaitingReplies(deps, handled, undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    await poll()
+    dm.push(msg(ASKED_AT + 2 * DAY + 60_000, ANNA, '9 to 18'))
+    thread.push(msg(ASKED_AT + 2 * DAY + 80_000, ANNA, '$49 a box', { threadTs: own }))
+    dm.push(msg(ASKED_AT + 2 * DAY + 100_000, ANNA, 'Sun to Thu'))
+    thread.push(msg(ASKED_AT + 2 * DAY + 130_000, ANNA, 'or $45 a year', { threadTs: own }))
+    for (let minute = 15; minute <= 18; minute += 1) {
+      at(ASKED_AT + 2 * DAY + minute * 60_000)
+      await poll()
+    }
+    expect(db.getWaiting(hours.id)?.reply).toContain('Sun to Thu')
+    expect(db.getWaiting(price.id)?.reply).toContain('$49 a box')
+    expect(db.getWaiting(price.id)?.reply).toContain('$45 a year')
+  })
+
   it('reaches a real reply behind an off-topic burst after a delivered answer (Codex 15.12)', async () => {
     const { db, anna, dm, deps, at } = setup()
     const asked = db.addWaiting({
