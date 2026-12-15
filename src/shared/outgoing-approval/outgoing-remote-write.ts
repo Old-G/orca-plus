@@ -74,7 +74,7 @@ function callWords(text: string, from: number): string[] | null {
       }
     } else if (ch === '`' || (ch === '$' && text[i + 1] === '(')) {
       return null
-    } else if (/[;&|)\n]/.test(ch)) {
+    } else if (/[;&|)\n]/.test(ch) || (ch === '#' && word === null)) {
       break
     } else if (/[\s<>]/.test(ch)) {
       flush()
@@ -95,7 +95,9 @@ function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, a
     // migration (as written, or with its quotes dropped) and a `--url`, with no loopback exemption.
     const rest = command.slice(from)
     return (
-      (SCHEMA_MIGRATION.test(rest) || SCHEMA_MIGRATION.test(rest.replace(/["']/g, ''))) &&
+      (SCHEMA_MIGRATION.test(rest) ||
+        SCHEMA_MIGRATION.test(rest.replace(/(["'])(db:[\w:]+)\1/g, '$2')) ||
+        SCHEMA_MIGRATION.test(rest.replace(/["']/g, ''))) &&
       /--url/.test(rest)
     )
   }
