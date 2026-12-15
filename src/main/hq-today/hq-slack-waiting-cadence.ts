@@ -39,7 +39,11 @@ export function hqSlackWaitingReadEveryMs(waiting: PulseWaiting, now: number): n
 
 /** Where a question waits for its answer: its person and its thread. Questions sharing either are read
  *  together, so a message is never judged against only some of the questions it may answer. */
-function placesOf(waiting: PulseWaiting, joinUnresolvedDms: boolean): string[] {
+function placesOf(
+  waiting: PulseWaiting,
+  joinUnresolvedDms: boolean,
+  hasSlackId: (waiting: PulseWaiting) => boolean
+): string[] {
   const places: string[] = []
   if (waiting.personId) {
     places.push(`person:${waiting.personId}`)
@@ -50,7 +54,7 @@ function placesOf(waiting: PulseWaiting, joinUnresolvedDms: boolean): string[] {
   // while a question of the second kind is open, or every question with a person would be tied up.
   if (
     joinUnresolvedDms &&
-    ((waiting.personId && !thread) || (!waiting.personId && thread?.channel.startsWith('D')))
+    ((waiting.personId && !thread) || (!hasSlackId(waiting) && thread?.channel.startsWith('D')))
   ) {
     places.push('dm:unresolved')
   }
@@ -68,11 +72,15 @@ function placesOf(waiting: PulseWaiting, joinUnresolvedDms: boolean): string[] {
 export function hqSlackWaitingDueIds(
   open: readonly PulseWaiting[],
   lastRead: ReadonlyMap<string, number>,
-  now: number
+  now: number,
+  slackIdOf?: (personId: string) => string | null
 ): Set<string> {
+  // Why the Slack id, not the person: a contact known only from ClickUp has a person but no sender,
+  // so its DM is read like one with no person at all.
+  const hasSlackId = (waiting: PulseWaiting): boolean =>
+    Boolean(waiting.personId && (slackIdOf ? slackIdOf(waiting.personId) : true))
   const joinUnresolvedDms = open.some(
-    (waiting) =>
-      !waiting.personId && parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D')
+    (waiting) => !hasSlackId(waiting) && parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D')
   )
   const due = new Set<string>()
   const duePlaces = new Set<string>()
@@ -83,7 +91,7 @@ export function hqSlackWaitingDueIds(
       now - read + TICK_SLACK_MS >= hqSlackWaitingReadEveryMs(waiting, now)
     ) {
       due.add(waiting.id)
-      for (const place of placesOf(waiting, joinUnresolvedDms)) {
+      for (const place of placesOf(waiting, joinUnresolvedDms, hasSlackId)) {
         duePlaces.add(place)
       }
     }
@@ -92,7 +100,7 @@ export function hqSlackWaitingDueIds(
   for (let grew = true; grew;) {
     grew = false
     for (const waiting of open) {
-      const places = placesOf(waiting, joinUnresolvedDms)
+      const places = placesOf(waiting, joinUnresolvedDms, hasSlackId)
       if (due.has(waiting.id) || !places.some((place) => duePlaces.has(place))) {
         continue
       }

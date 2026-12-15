@@ -72,7 +72,9 @@ export async function applyHqSpaceGitAuthors(
     }
     await deps.writeLocal(repo.path, 'user.name', wanted.author.name)
     await deps.writeLocal(repo.path, 'user.email', wanted.author.email)
-    confirmed.set(repo.path, { author, at: now, stamp: (await stampOf()) ?? undefined })
+    // Why not confirmed yet (Codex 15.12): another writer may have touched the config between our
+    // write and a stamp taken now; the next pass reads it and stamps from before its read.
+    confirmed.delete(repo.path)
     changes.push({ path: repo.path, space: wanted.space, from: email, to: wanted.author.email })
   }
   return changes
