@@ -29,6 +29,7 @@ import { startHqSpaceGitAuthors } from '../hq-today/hq-space-git-authors'
 import { listHqSpaces } from '../hq-today/hq-spaces'
 import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { registerHqBundledSkills } from '../hq-bundled-skills/register-hq-bundled-skills'
+import { readGitConfigStamp } from '../hq-today/hq-feed-refs'
 import { isGitRepoKind } from '../../shared/repository/repo-kind'
 import { registerNativeChatAutoEffort } from '../native-chat/auto-effort/register-native-chat-auto-effort'
 
@@ -58,6 +59,7 @@ export function registerHqProjectPagesHandlers(
         path: repo.path,
         local: !repo.connectionId && isGitRepoKind(repo)
       })),
+    configStamp: readGitConfigStamp,
     readLocal: async (path, key) => {
       try {
         return (
