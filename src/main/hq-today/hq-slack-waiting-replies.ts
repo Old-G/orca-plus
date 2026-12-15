@@ -81,6 +81,8 @@ export type HqSlackWaitingDeps = {
   /** Custom build (hq-one-card): closed waitings that took an answer lately; what they took stays
    *  theirs, so a question still open does not take the same message after them. */
   listTaken?: () => PulseWaiting[]
+  /** When answers started keeping all their Slack messages (replyParts); tests move it. */
+  replyPartsSince?: number
   /** Custom build (hq-feed-mechanical): no model reads the answers — every new message in the
    *  question's place counts, a shared one goes to the last question asked, a DM is watched only for a
    *  question asked there, and once the owner wrote after the answer it took, the talk is his. */
@@ -118,7 +120,14 @@ export function plainSlackText(text: string): string {
 
 /** What was already handed over (delivered or skipped) is not offered again. */
 function handledTs(waiting: PulseWaiting, handled: Map<string, string>): string | null {
-  if (waiting.replyDeliveredAt !== null && waiting.replyTs) {
+  const known = handled.get(waiting.id)
+  // Why never back: a burst judged off topic after the delivered answer stays handled, or the pass
+  // would take it again and never reach the reply after it (Codex 15.12).
+  if (
+    waiting.replyDeliveredAt !== null &&
+    waiting.replyTs &&
+    (!known || newer(waiting.replyTs, known))
+  ) {
     handled.set(waiting.id, waiting.replyTs)
   }
   return handled.get(waiting.id) ?? null
@@ -322,7 +331,7 @@ async function readPass(
     }
     const describe = describer(deps, api)
     let count = 0
-    for (const group of sharingGroups(gathered)) {
+    for (const group of sharingGroups(firstBursts(gathered, pending, quiet))) {
       for (const taken of await judgeGroup(deps, group, describe, handled)) {
         try {
           if (await record(deps, api, taken, describe)) {
@@ -411,14 +420,27 @@ function describer(deps: HqSlackWaitingDeps, api: SlackReadApi): Describe {
   }
 }
 
-/** What a waiting already took — closed, or open with an answer: its person's messages, or its
- *  thread's, from its question to its answer. */
+/** What a waiting already took — closed, or open with an answer: the Slack messages its answer is
+ *  made of; for an answer recorded before those were kept, its person's or its thread's messages from
+ *  its question to its answer. */
 type TakenRange = {
   waitingId: string
+  /** Why by ts alone: parts keep no channel, and a Slack ts is unique to the microsecond. */
+  parts: ReadonlySet<string> | null
   from: string
   to: string
   user: string | null
   channel: string | null
+}
+
+// Why: answers recorded before 13.12 (replyParts, 30db0d5a002) kept only their newest message; their
+// time range stands in, and runs out as their DM watch does.
+const REPLY_PARTS_SINCE = Date.parse('2026-12-14T00:00:00+03:00')
+
+// Why (Codex 15.12): the scout may keep a short ts («.123») the reader returns as «.123000».
+const fullTs = (ts: string): string => {
+  const [seconds = '', micros = ''] = ts.split('.')
+  return `${seconds}.${micros.padEnd(6, '0')}`
 }
 
 function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
@@ -433,10 +455,18 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
     }
     const user = waiting.personId ? deps.personSlackId(waiting.personId) : null
     const channel = parseSlackThreadRef(waiting.sourceRef)?.channel ?? null
-    return user || channel
+    const legacy =
+      !waiting.replyParts && (waiting.repliedAt ?? 0) < (deps.replyPartsSince ?? REPLY_PARTS_SINCE)
+    // Why parts (Codex P1 15.12): the range claimed every message of the person asked up to a later
+    // answer someone else gave, so a burst left for the next pass was lost.
+    const parts = legacy
+      ? null
+      : new Set([waiting.replyTs, ...(waiting.replyParts ?? [])].map(fullTs))
+    return parts || user || channel
       ? [
           {
             waitingId: waiting.id,
+            parts,
             from: slackTsAt(waiting.createdAt),
             to: waiting.replyTs,
             user,
@@ -453,13 +483,19 @@ function isTaken(
   channel: string,
   waitingId: string
 ): boolean {
-  return taken.some(
-    (range) =>
-      range.waitingId !== waitingId &&
+  return taken.some((range) => {
+    if (range.waitingId === waitingId) {
+      return false
+    }
+    if (range.parts) {
+      return range.parts.has(fullTs(message.ts))
+    }
+    return (
       newer(message.ts, range.from) &&
       !newer(message.ts, range.to) &&
       ((range.user !== null && message.user === range.user) || range.channel === channel)
-  )
+    )
+  })
 }
 
 async function gather(
@@ -584,6 +620,69 @@ function inThreadStartedAfter(message: SlackReadMessage, after: string): boolean
   return Boolean(threadTs && threadTs !== message.ts && newer(threadTs, after))
 }
 
+const isFresh = (found: Gathered, message: SlackReadMessage): boolean => {
+  const replyTs = found.watch.waiting.replyTs
+  return !replyTs || newer(message.ts, replyTs)
+}
+
+/** Where a message was said: its channel and, for a thread reply, the thread. */
+const placeOf = (found: Gathered, message: SlackReadMessage): string =>
+  `${found.channelOf.get(message.ts) ?? ''}:${message.threadTs && message.threadTs !== message.ts ? message.threadTs : ''}`
+
+/** Why (Codex P1 15.12, e-7f595637): a question read every 5–15 minutes can find two bursts a person
+ *  wrote minutes apart — answers to two questions — and one pick gave both to one question. Each place
+ *  (a channel's top level, or one thread) gives its new messages up to their first pause, as the minute
+ *  poll did. The cut belongs to the place, so a message is kept or left for every question that sees
+ *  it; and a whole burst is kept in each place, so a reply elsewhere neither bridges two bursts nor
+ *  cuts one in half (Codex r2, r3). What is left is read on the very next pass, and an unanswered
+ *  question keeps its reaction waiting. */
+function firstBursts(
+  gathered: readonly Gathered[],
+  pending: Set<string>,
+  quiet: Set<string>
+): Gathered[] {
+  const byPlace = new Map<string, { ts: string; fresh: boolean }[]>()
+  for (const found of gathered) {
+    for (const message of found.messages) {
+      const place = placeOf(found, message)
+      byPlace.set(place, [
+        ...(byPlace.get(place) ?? []),
+        { ts: message.ts, fresh: isFresh(found, message) }
+      ])
+    }
+  }
+  const cuts = new Map<string, string>()
+  for (const [place, items] of byPlace) {
+    items.sort((a, b) => Number(a.ts) - Number(b.ts))
+    const first = items.find((item) => item.fresh)
+    if (!first) {
+      continue
+    }
+    let cut = first.ts
+    for (const item of items) {
+      if (!newer(item.ts, cut)) {
+        continue
+      }
+      if ((Number(item.ts) - Number(cut)) * 1000 > HQ_SLACK_REPLY_QUIET_MS) {
+        break
+      }
+      cut = item.ts
+    }
+    cuts.set(place, cut)
+  }
+  return gathered.flatMap((found) => {
+    const messages = found.messages.filter((message) => {
+      const cut = cuts.get(placeOf(found, message))
+      return cut === undefined || !newer(message.ts, cut)
+    })
+    if (messages.length < found.messages.length) {
+      const { waiting } = found.watch
+      ;(waiting.replyTs ? quiet : pending).add(waiting.id)
+    }
+    return messages.length > 0 ? [{ ...found, messages }] : []
+  })
+}
+
 const messageKey = (found: Gathered, message: SlackReadMessage): string =>
   `${found.channelOf.get(message.ts) ?? ''}:${message.ts}`
 
@@ -625,10 +724,6 @@ async function judgeGroup(
   describe: Describe,
   handled: Map<string, string>
 ): Promise<Gathered[]> {
-  const isFresh = (found: Gathered, message: SlackReadMessage): boolean => {
-    const replyTs = found.watch.waiting.replyTs
-    return !replyTs || newer(message.ts, replyTs)
-  }
   if (!group.some((found) => found.messages.some((message) => isFresh(found, message)))) {
     return []
   }
