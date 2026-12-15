@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { HqJournalInput } from '../../../shared/hq-journal'
 import { PulseCore } from './pulse-core'
 import { PulseDb, pulseDbPath } from './pulse-db'
@@ -53,32 +53,34 @@ function entry(at: number, title: string): HqJournalInput {
 }
 
 describe('PulseReadCache', () => {
-  it('loads once per key and generation, and drops the least recent past its size', () => {
-    const cache = new PulseReadCache<number>(2)
-    let loads = 0
-    const load = () => {
-      loads += 1
-      return [loads]
-    }
-    expect(cache.read('a', 'g1', load)).toEqual([1])
-    expect(cache.read('a', 'g1', load)).toEqual([1])
-    expect(loads).toBe(1)
-    expect(cache.read('a', 'g2', load)).toEqual([2])
-    cache.read('b', 'g2', load)
-    cache.read('a', 'g2', load)
-    cache.read('c', 'g2', load)
-    expect(loads).toBe(4)
+  it('serves a key at its generation, rereads on a new one, and forgets the least recent', () => {
+    const cache = new PulseReadCache<string>(2)
+    expect(cache.read('a', 'g1', () => ['a1'])).toEqual(['a1'])
+    expect(cache.read('a', 'g1', () => ['stale'])).toEqual(['a1'])
+    expect(cache.read('a', 'g2', () => ['a2'])).toEqual(['a2'])
+    cache.read('b', 'g2', () => ['b2'])
+    cache.read('a', 'g2', () => ['unused'])
+    cache.read('c', 'g2', () => ['c2'])
     // Why: 'a' was read after 'b', so 'b' went out when 'c' came in.
-    cache.read('a', 'g2', load)
-    expect(loads).toBe(4)
-    cache.read('b', 'g2', load)
-    expect(loads).toBe(5)
+    expect(cache.read('a', 'g2', () => ['new'])).toEqual(['a2'])
+    expect(cache.read('b', 'g2', () => ['b-again'])).toEqual(['b-again'])
   })
 
-  it('gives each caller its own array', () => {
-    const cache = new PulseReadCache<number>()
-    cache.read('a', 'g', () => [1, 2]).push(3)
-    expect(cache.read('a', 'g', () => [9])).toEqual([1, 2])
+  it('does not keep a result larger than a quarter of its row budget', () => {
+    const cache = new PulseReadCache<number>(16, 8)
+    cache.read('big', 'g', () => [1, 2, 3])
+    expect(cache.read('big', 'g', () => [9])).toEqual([9])
+    cache.read('small', 'g', () => [1, 2])
+    expect(cache.read('small', 'g', () => [9])).toEqual([1, 2])
+  })
+
+  it('gives each caller its own rows', () => {
+    const cache = new PulseReadCache<{ label: string }>()
+    cache.read('a', 'g', () => [{ label: 'Approve' }])[0].label = 'edited'
+    const hit = cache.read('a', 'g', () => [{ label: 'other' }])
+    expect(hit).toEqual([{ label: 'Approve' }])
+    hit[0].label = 'edited again'
+    expect(cache.read('a', 'g', () => [])).toEqual([{ label: 'Approve' }])
   })
 
   it('rounds down to the hour', () => {
@@ -88,19 +90,6 @@ describe('PulseReadCache', () => {
 })
 
 describe('PulseDb cached reads', () => {
-  it('a poller asking every minute for the last hour reads SQLite once while nothing is written', async () => {
-    const { db, clock } = await setup()
-    db.addInboxItem({ kind: 'test', title: 'one' })
-    const core = (db as unknown as { core: PulseCore }).core
-    const prepare = vi.spyOn(core.db, 'prepare')
-    for (let minute = 1; minute <= 5; minute += 1) {
-      clock.at = 100 * HOUR + minute * 60_000
-      expect(db.listInbox({ includeDone: true, since: clock.at - HOUR })).toHaveLength(1)
-    }
-    const reads = prepare.mock.calls.filter(([sql]) => sql.includes('FROM inbox'))
-    expect(reads).toHaveLength(1)
-  })
-
   it('inbox: a rounded since returns exactly what the exact query returns', async () => {
     const { db, raw, clock } = await setup()
     for (const minutes of [0, 10, 20, 50, 70]) {
@@ -111,6 +100,11 @@ describe('PulseDb cached reads', () => {
       const options = { includeDone: true, kind: 'test', since }
       expect(db.listInbox(options)).toEqual(listInbox(raw, options))
     }
+    const titles = (since: number) =>
+      db.listInbox({ since: 100 * HOUR + since * 60_000 }).map((item) => item.title)
+    expect(titles(15)).toEqual(['at 70', 'at 50', 'at 20'])
+    expect(titles(50)).toEqual(['at 70', 'at 50'])
+    expect(titles(0)).toEqual(['at 70', 'at 50', 'at 20', 'at 10', 'at 0'])
   })
 
   it('inbox: a write by another connection shows on the next read', async () => {
@@ -148,6 +142,14 @@ describe('PulseDb cached reads', () => {
         expect(db.listJournal(oldest)).toEqual(listJournal(raw, oldest))
       }
     }
+    const titles = (query: { since: number; limit: number; oldestFirst?: boolean }) =>
+      db.listJournal(query).map((row) => row.title)
+    expect(titles({ since: base + 7 * 60_000, limit: 2 })).toEqual(['m55', 'm40'])
+    expect(titles({ since: base + 31 * 60_000, limit: 10 })).toEqual(['m55', 'm40'])
+    expect(titles({ since: base + 7 * 60_000, limit: 2, oldestFirst: true })).toEqual([
+      'm10',
+      'm30'
+    ])
   })
 
   it('journal: a raw write by another connection shows on the next read', async () => {

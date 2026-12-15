@@ -17,33 +17,52 @@ type Entry<T> = { generation: string; rows: readonly T[] }
 
 export class PulseReadCache<T> {
   private readonly entries = new Map<string, Entry<T>>()
+  private rowCount = 0
 
-  constructor(private readonly size = 16) {}
+  /** `maxRows` bounds the rows kept over all entries; a bigger result than a quarter of it is not
+   *  kept (full-history reads would hold several copies of the whole inbox). */
+  constructor(
+    private readonly size = 16,
+    private readonly maxRows = 4000
+  ) {}
 
-  /** Rows for `key` at `generation`; `load` runs only on a miss. The caller gets its own array. */
+  /** Rows for `key` at `generation`; `load` runs only on a miss. The caller gets its own copy of
+   *  every row, so an edit to a returned row never reaches the next reader. */
   read(key: string, generation: string, load: () => T[]): T[] {
     const hit = this.entries.get(key)
     if (hit && hit.generation === generation) {
       // Why: Map keeps insertion order, so re-inserting marks the entry as the newest.
       this.entries.delete(key)
       this.entries.set(key, hit)
-      return hit.rows.slice()
+      return structuredClone(hit.rows) as T[]
     }
     const rows = load()
-    this.entries.delete(key)
-    this.entries.set(key, { generation, rows })
-    while (this.entries.size > this.size) {
+    this.drop(key)
+    if (rows.length <= this.maxRows / 4) {
+      this.entries.set(key, { generation, rows: structuredClone(rows) })
+      this.rowCount += rows.length
+    }
+    while (this.entries.size > this.size || this.rowCount > this.maxRows) {
       const oldest = this.entries.keys().next().value
       if (oldest === undefined) {
         break
       }
-      this.entries.delete(oldest)
+      this.drop(oldest)
     }
-    return rows.slice()
+    return rows
+  }
+
+  private drop(key: string): void {
+    const entry = this.entries.get(key)
+    if (entry) {
+      this.rowCount -= entry.rows.length
+      this.entries.delete(key)
+    }
   }
 
   clear(): void {
     this.entries.clear()
+    this.rowCount = 0
   }
 }
 
