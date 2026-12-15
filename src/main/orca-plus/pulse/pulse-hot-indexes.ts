@@ -15,6 +15,8 @@
 // - Custom build (pulse-main-stalls): HQ+'s feed «owner's rows since a week» (`needs` + `at`; by
 //   `at` alone it read 36k rows, 0.07–0.7 s per reload) and the unmirrored rows of one decision kind
 //   (`decisions.kind`; by time alone it walked 3.4k approval rows with their context to find 17).
+// - Custom build (pulse-pressed): the journal's «closed with a button since its last pass»
+//   (`done_at` over rows with `done_action`; by `created_at` it walked two weeks, 18k rows).
 // Why outside the versioned steps: an index changes no data, so the build before this one still opens
 // the file (a newer user_version is refused) and a rollback keeps HQ+ working.
 export const PULSE_HOT_INDEXES = `
@@ -32,4 +34,5 @@ CREATE INDEX IF NOT EXISTS inbox_by_kind ON inbox(kind, created_at);
 CREATE INDEX IF NOT EXISTS journal_by_ref ON journal(kind, ref_id);
 CREATE INDEX IF NOT EXISTS journal_by_needs_at ON journal(needs, at);
 CREATE INDEX IF NOT EXISTS decisions_by_kind ON decisions(kind, decided_at);
+CREATE INDEX IF NOT EXISTS inbox_pressed ON inbox(done_at) WHERE done_action IS NOT NULL;
 `

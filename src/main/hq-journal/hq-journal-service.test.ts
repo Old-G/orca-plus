@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agentFinishedBellItem } from '../../shared/pulse-bell'
 import { chatPaneKey } from '../../shared/agent-session/view/chat-pane-address'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { HQ_BELL_FULL_MS, HQ_BELL_MARK_SLACK_MS } from './hq-journal-collect'
 import { createHqJournalService, type HqJournalService } from './hq-journal-service'
 
 let hq: string
@@ -12,6 +13,8 @@ let db: PulseDb
 let service: HqJournalService
 let clock: number
 let journalOn: boolean
+let bellReads: (number | undefined)[]
+let failRecord: boolean
 
 const API_WORKTREE = 'r-api::/Users/me/wt/api'
 const KITE_WORKTREE = 'r-kite::/Users/me/Projects/kite'
@@ -125,6 +128,8 @@ beforeEach(async () => {
   seedPulse()
   clock = Date.now()
   journalOn = true
+  bellReads = []
+  failRecord = false
   service = createHqJournalService({
     enabled: () => journalOn,
     hqPath: () => hq,
@@ -143,9 +148,17 @@ beforeEach(async () => {
       listDecisions: (limit) => db.listDecisions({ limit }),
       listFinishedChats: (since) =>
         db.listInbox({ includeDone: true, kind: 'agent-finished', since }),
-      listBell: (since) => db.listInbox({ includeDone: true, since }),
+      listBell: (since, doneSince) => {
+        bellReads.push(doneSince)
+        return db.listInbox({ includeDone: true, since, pressed: true, doneSince })
+      },
       listPeople: () => db.listPeople(),
-      record: (inputs) => db.recordJournal(inputs),
+      record: (inputs) => {
+        if (failRecord) {
+          throw new Error('disk full')
+        }
+        return db.recordJournal(inputs)
+      },
       noteSessions: (inputs) => db.noteSessions(inputs),
       getSession: (id) => db.getSession(id),
       list: (query) => db.listJournal(query)
@@ -214,6 +227,50 @@ describe('HQ+ journal', () => {
     expect(
       sources.some((source) => /^owner:[a-z-]+:(accepted|edited|rejected)$/.test(source ?? ''))
     ).toBe(true)
+  })
+
+  it('reads the whole bell window once, then only the cards closed since the last recorded pass', async () => {
+    const early = db.addInboxItem({ kind: 'hq-intake', title: 'Ann: look at the export' })
+    db.markInboxDone(early.record.id, 'skipped')
+    const first = clock
+    await service.sync()
+    expect(bellReads).toEqual([undefined])
+
+    const late = db.addInboxItem({ kind: 'hq-intake', title: 'Bob: rename the report' })
+    db.markInboxDone(late.record.id, 'skipped')
+    clock = first + 60_000
+    await service.sync()
+    expect(bellReads).toEqual([undefined, first - HQ_BELL_MARK_SLACK_MS])
+    const decided = db.listJournal({ kind: 'owner.decision' }).map((entry) => entry.refId)
+    expect(decided.filter((ref) => ref === early.record.id)).toHaveLength(1)
+    expect(decided.filter((ref) => ref === late.record.id)).toHaveLength(1)
+  })
+
+  it('keeps the bell mark where it was when recording a pass fails', async () => {
+    await service.sync()
+    const first = clock
+    failRecord = true
+    clock = first + 60_000
+    const lost = db.addInboxItem({ kind: 'hq-intake', title: 'Cy: check the invoice' })
+    db.markInboxDone(lost.record.id, 'skipped')
+    await service.sync()
+    failRecord = false
+    clock = first + 120_000
+    await service.sync()
+    expect(bellReads).toEqual([
+      undefined,
+      first - HQ_BELL_MARK_SLACK_MS,
+      first - HQ_BELL_MARK_SLACK_MS
+    ])
+    const decided = db.listJournal({ kind: 'owner.decision' }).map((entry) => entry.refId)
+    expect(decided.filter((ref) => ref === lost.record.id)).toHaveLength(1)
+  })
+
+  it('reads the whole bell window again after an hour', async () => {
+    await service.sync()
+    clock += HQ_BELL_FULL_MS
+    await service.sync()
+    expect(bellReads).toEqual([undefined, undefined])
   })
 
   it("never shows a chat another room's entries", async () => {
