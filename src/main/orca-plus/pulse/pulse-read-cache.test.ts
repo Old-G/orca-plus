@@ -166,6 +166,23 @@ describe('PulseDb cached reads', () => {
       }
     }
     clock.at = 100 * HOUR + 59 * 60_000
+    // Why: first reads of their keys, and chosen so each cut removes a row the rounded query admits;
+    // each is read twice, the second a cache hit.
+    const titlesOf = (since: number | undefined, doneSince: number | undefined) =>
+      db
+        .listInbox({
+          includeDone: true,
+          pressed: true,
+          ...(since === undefined ? {} : { since: 100 * HOUR + since * 60_000 }),
+          ...(doneSince === undefined ? {} : { doneSince: 100 * HOUR + doneSince * 60_000 })
+        })
+        .map((item) => item.title)
+    for (let pass = 0; pass < 2; pass += 1) {
+      expect(titlesOf(-45, 35)).toEqual(['new, closed'])
+      expect(titlesOf(-45, 5)).toEqual(['new, closed', 'old, closed late'])
+      expect(titlesOf(undefined, 35)).toEqual(['new, closed'])
+      expect(titlesOf(5, 5)).toEqual(['new, closed'])
+    }
     const minutes = [-55, -45, -20, 0, 5, 25, 35, 45]
     for (const since of [undefined, ...minutes]) {
       for (const doneSince of [undefined, ...minutes]) {
@@ -183,15 +200,6 @@ describe('PulseDb cached reads', () => {
         }
       }
     }
-    const straddle = db
-      .listInbox({
-        includeDone: true,
-        pressed: true,
-        since: 99 * HOUR + 15 * 60_000,
-        doneSince: 100 * HOUR + 25 * 60_000
-      })
-      .map((item) => item.title)
-    expect(straddle).toEqual(['new, closed', 'old, closed late'])
   })
 
   it('inbox: a write by another connection shows on the next read', async () => {
