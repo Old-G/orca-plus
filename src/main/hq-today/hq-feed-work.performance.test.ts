@@ -1,5 +1,6 @@
 // Perf contract for #224 (pulse-main-stalls, 15.12): HQ's feed ran `git log --branches` in every repo
-// every five minutes (~700 git runs an hour); now only where the branch refs moved, and hourly.
+// every five minutes (~700 git runs an hour) and upserted every row; now git runs only where the branch
+// refs moved (and hourly), and only new rows are sent.
 import { describe, expect, it } from 'vitest'
 import { HQ_FEED_COMMITS_FULL_READ_MS, createHqFeedCommitReader } from './hq-feed-work'
 
@@ -36,13 +37,13 @@ describe('HQ feed git runs', () => {
     logged.length = 0
     // Unchanged refs cost no git run but keep their commits, in project order; a repo whose
     // stamp cannot be read is read as before.
-    expect((await read(projects)).map((commit) => commit.project)).toEqual(['a', 'b', 'c'])
+    expect(await read(projects)).toEqual([])
     expect(logged).toEqual(['/c'])
     stamps.set('/a', 'a2')
     stamps.set('/b', 'b2')
     failB = true
     logged.length = 0
-    expect((await read(projects)).map((commit) => commit.project)).toEqual(['a', 'c'])
+    expect(await read(projects)).toEqual([])
     expect(logged).toEqual(['/a', '/b', '/c'])
     // A failed read is tried again on the next pass, not skipped for the hour.
     failB = false

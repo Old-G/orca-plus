@@ -88,7 +88,7 @@ describe('hq feed work items', () => {
     expect(commitFeedItems(commits).map((item) => item.id)).toEqual(['commit:h1'])
   })
 
-  it('keeps a commit two checkouts share under the later project when only the first moved', async () => {
+  it('sends a commit two checkouts share once, under the later project, and again when that moves', async () => {
     const stamps = new Map([
       ['/main', 'm1'],
       ['/wt', 'w1']
@@ -101,18 +101,15 @@ describe('hq feed work items', () => {
       refsStamp: async (cwd) => stamps.get(cwd) ?? null,
       now: () => NOW
     })
-    const projects = [
-      { path: '/main', name: 'main' },
-      { path: '/wt', name: 'wt' }
-    ]
-    await read(projects)
+    const main = { path: '/main', name: 'main' }
+    const wt = { path: '/wt', name: 'wt' }
+    const rows = async (projects: { path: string; name: string }[]) =>
+      (await read(projects)).map((commit) => `${commit.hash}@${commit.project}`)
+    expect(await rows([main, wt])).toEqual(['shared@wt'])
     stamps.set('/main', 'm2')
-    const rows = await read(projects)
-    expect(rows.filter((commit) => commit.hash === 'shared').map((c) => c.project)).toEqual([
-      'main',
-      'wt'
-    ])
-    expect(rows.map((commit) => commit.hash)).toContain('new')
+    expect(await rows([main, wt])).toEqual(['new@main'])
+    expect(await rows([main, wt])).toEqual([])
+    expect(await rows([main])).toEqual(['shared@main'])
   })
 
   it('turns a finished session with something to say into a row, and skips a bare «ok»', () => {

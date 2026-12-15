@@ -66,13 +66,17 @@ export type HqFeedCommitReaderDeps = {
   now: () => number
 }
 
-/** Like readHqFeedCommits, but an unchanged repo costs no git run: its commits from the last read
- *  are returned again. Why: two checkouts of one repo share commits and the feed keeps the project
- *  of the last row per hash — returning only moved repos would flip a shared commit between them. */
+/** Like readHqFeedCommits, but an unchanged repo costs no git run (its last commits are reused),
+ *  and only rows the feed does not hold yet are returned: a new hash, or a hash whose project moved.
+ *  Why: two checkouts of one repo share commits and the feed keeps the project of the last row per
+ *  hash, so the project is chosen over all repos; re-sending every cached row was a synchronous
+ *  upsert of thousands of unchanged rows every five minutes. Everything is sent again hourly. */
 export function createHqFeedCommitReader(
   deps: HqFeedCommitReaderDeps
 ): (projects: readonly { path: string; name: string }[]) => Promise<HqFeedCommit[]> {
   const lastRead = new Map<string, { stamp: string; at: number; commits: HqFeedCommit[] }>()
+  let sent = new Map<string, string>()
+  let sentSince = Number.NEGATIVE_INFINITY
   return async (projects) => {
     const perProject = await Promise.all(
       projects.map(async (project): Promise<HqFeedCommit[]> => {
@@ -104,7 +108,18 @@ export function createHqFeedCommitReader(
         return commits
       })
     )
-    return perProject.flat()
+    const latest = new Map<string, HqFeedCommit>()
+    for (const commit of perProject.flat()) {
+      latest.delete(commit.hash)
+      latest.set(commit.hash, commit)
+    }
+    if (deps.now() - sentSince >= HQ_FEED_COMMITS_FULL_READ_MS) {
+      sent = new Map()
+      sentSince = deps.now()
+    }
+    const fresh = [...latest.values()].filter((commit) => sent.get(commit.hash) !== commit.project)
+    sent = new Map([...latest.values()].map((commit) => [commit.hash, commit.project]))
+    return fresh
   }
 }
 
