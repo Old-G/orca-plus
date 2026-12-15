@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: one suite over the reader; the burst cases share its setup */
 import { describe, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { SlackApiError } from '../slack/slack-request'
@@ -571,15 +572,15 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
     dm.push(msg(ASKED_AT + 2 * DAY + 1_000, ANNA, 'Привет'))
     at(ASKED_AT + 2 * DAY + 2 * 60_000)
     expect(await poll()).toBe(0)
-    // Due again: the first burst is taken alone; the next one, still in its quiet minute, on the very
-    // next pass (Codex 15.12: bursts minutes apart may answer different questions).
+    // Due again, but the newest burst is still in its quiet minute: read again on the very next pass,
+    // which takes both bursts in one answer.
     dm.push(msg(ASKED_AT + 2 * DAY + 15 * 60_000 + 50_000, ANNA, 'Sun–Thu'))
     at(ASKED_AT + 2 * DAY + 16 * 60_000)
     expect(await poll()).toBe(0)
     at(ASKED_AT + 2 * DAY + 17 * 60_000)
     expect(await poll()).toBe(1)
     at(ASKED_AT + 2 * DAY + 18 * 60_000)
-    expect(await poll()).toBe(1)
+    expect(await poll()).toBe(0)
   })
 
   it('keeps a burst left for later when the same person then answers elsewhere (Codex 15.12)', async () => {
@@ -805,10 +806,65 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
     dm.push(msg(ASKED_AT + 2 * DAY + 60_000, ANNA, 'Sun–Thu 9–18'))
     dm.push(msg(ASKED_AT + 2 * DAY + 5 * 60_000, ANNA, '$49 a box'))
     at(ASKED_AT + 2 * DAY + 15 * 60_000)
-    expect(await poll()).toBe(1)
+    expect(await poll()).toBe(2)
     at(ASKED_AT + 2 * DAY + 16 * 60_000)
-    expect(await poll()).toBe(1)
+    expect(await poll()).toBe(0)
     expect(db.getWaiting(hours.id)?.reply).toContain('Sun–Thu')
+    expect(db.getWaiting(hours.id)?.reply).not.toContain('$49')
+    expect(db.getWaiting(price.id)?.reply).toContain('$49')
+  })
+
+  it('takes every DM burst of a slow read when a newer reply comes in the own thread (Codex r4 15.12)', async () => {
+    const { db, anna, dm, thread, api, deps, at } = setup()
+    const own = '1792184199.000300'
+    api.replies = vi.fn(async (_channel: string, threadTs: string, oldest: string) =>
+      threadTs === own ? thread.filter((m) => Number(m.ts) > Number(oldest)) : []
+    )
+    const asked = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: `slack:DANNA01:${own}`
+    })
+    const lastRead = new Map<string, number>()
+    const handled = new Map<string, string>()
+    const poll = () => pollHqSlackWaitingReplies(deps, handled, undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    await poll()
+    dm.push(msg(ASKED_AT + 2 * DAY + 60_000, ANNA, '9 to 18'))
+    dm.push(msg(ASKED_AT + 2 * DAY + 5 * 60_000, ANNA, 'Sun to Thu'))
+    thread.push(msg(ASKED_AT + 2 * DAY + 8 * 60_000, ANNA, 'Fri 9 to 13', { threadTs: own }))
+    for (let minute = 15; minute <= 18; minute += 1) {
+      at(ASKED_AT + 2 * DAY + minute * 60_000)
+      await poll()
+      db.markWaitingReplyDelivered(asked.id)
+    }
+    const reply = db.getWaiting(asked.id)?.reply
+    expect(reply).toContain('9 to 18')
+    expect(reply).toContain('Sun to Thu')
+    expect(reply).toContain('Fri 9 to 13')
+  })
+
+  it('judges a DM answer and a reply in an older DM thread apart (Codex r4 15.12)', async () => {
+    const { db, anna, dm, thread, deps, at } = setup()
+    const parent = ((ASKED_AT - 60_000) / 1000).toFixed(6)
+    const ask = (title: string) =>
+      db.addWaiting({ direction: 'on-them', title, personId: anna.id, source: 'manual' })
+    const hours = ask('Phone hours')
+    const price = ask('Box price')
+    deps.pickAnswer = vi.fn(async (questions: readonly string[], said: string) =>
+      questions.indexOf(said.includes('$49') ? 'Box price' : 'Phone hours')
+    )
+    const reply = msg(ASKED_AT + 60_000 + 20_000, ANNA, '$49 a box', { threadTs: parent })
+    dm.push(
+      msg(ASKED_AT - 60_000, OWNER, 'Prices?', { threadTs: parent, latestReply: reply.ts }),
+      msg(ASKED_AT + 60_000, ANNA, '9 to 18')
+    )
+    thread.push(reply)
+    at(ASKED_AT + 5 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps, new Map())).toBe(2)
+    expect(db.getWaiting(hours.id)?.reply).toContain('9 to 18')
     expect(db.getWaiting(hours.id)?.reply).not.toContain('$49')
     expect(db.getWaiting(price.id)?.reply).toContain('$49')
   })
