@@ -52,7 +52,30 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   `ssh myserver 'npx sequelize-cli "--config=c d/config.json" db:migrate'`,
   "ssh myserver 'npx sequelize-cli --env production db:seed:all'",
   'kubectl exec api-0 -- npx sequelize-cli db:drop',
-  'kubectl run fix --rm -i --image=app -- npx sequelize-cli db:migrate'
+  'kubectl run fix --rm -i --image=app -- npx sequelize-cli db:migrate',
+  // Why (Codex 15.12): a version-pinned package (`npx pkg@1.2.3`, `pnpm dlx pkg@latest`) is the same CLI.
+  "ssh myserver 'npx sequelize-cli@6.6.2 db:migrate'",
+  'kubectl exec api-0 -- pnpm dlx sequelize-cli@latest db:migrate:undo',
+  "ssh myserver 'npx knex@3 migrate:latest'",
+  "ssh myserver 'npx prisma@5.22.0 migrate deploy'",
+  // Why (Codex 15.12): a local CLI given a non-loopback database URL writes to that server.
+  'npx sequelize-cli db:migrate --url postgres://app:pw@db.prod.example.com:5432/app',
+  'npx sequelize-cli@6 db:seed:all --url=mysql://db.example.com/app',
+  "npx sequelize-cli db:migrate:undo:all --url 'postgres://db.example.com/app'",
+  'npx sequelize-cli db:drop --url "$DATABASE_URL"',
+  'cd api && npx sequelize-cli db:migrate --url postgres://10.0.0.5/app',
+  // Why (Codex 15.12, round 2): the shell drops quotes around an option or a package spec, and a `;`
+  // inside a quoted URL splits nothing.
+  'npx sequelize-cli db:migrate "--url=postgres://db.example.com/app"',
+  "npx sequelize-cli db:migrate '--url' 'postgres://db.example.com/app'",
+  "npx sequelize-cli db:migrate --url 'postgres://app:p;w@db.example.com/app'",
+  'ssh myserver \'npx "sequelize-cli@6.6.2" db:migrate\'',
+  "kubectl exec api-0 -- npx 'prisma@5' migrate deploy",
+  // Why (Codex 15.12, round 3): the URL is read from the migration's own words, quotes and all.
+  `echo "use --url 'postgres://localhost/app'" && npx sequelize-cli db:migrate --url 'postgres://db.example.com/app'`,
+  "npx sequelize-cli --url 'postgres://app:p;w@db.example.com/app' db:migrate",
+  'npx sequelize-cli db:migrate "--url"="postgres://db.example.com/app"',
+  String.raw`ssh myserver "npx "sequelize-cli@6.6.2" db:migrate"`
 ]
 
 export const PASSED_WRITE_CLASSES: readonly string[] = [
@@ -72,5 +95,11 @@ export const PASSED_WRITE_CLASSES: readonly string[] = [
   `ssh myserver 'cat /opt/app/.env${'.é'.repeat(40)}/x'`,
   `rsync -a ${"--include='*.js' ".repeat(40)}dist/ myserver:/opt/app/`,
   "ssh myserver 'npx sequelize-cli db:migrate:status'",
-  "ssh myserver 'npx sequelize-cli migration:generate --name add-flags'"
+  "ssh myserver 'npx sequelize-cli migration:generate --name add-flags'",
+  'npx sequelize-cli db:migrate',
+  'npx sequelize-cli db:migrate --url postgres://u:p@localhost:5432/app',
+  "npx sequelize-cli@6 db:migrate --url 'mysql://127.0.0.1:3306/app'",
+  'npx sequelize-cli db:migrate:status --url postgres://db.example.com/app',
+  "npx sequelize-cli --url 'postgres://localhost/app' db:migrate",
+  `echo "see --url postgres://db.example.com/app" && npx sequelize-cli db:migrate --url postgres://localhost/app`
 ]
