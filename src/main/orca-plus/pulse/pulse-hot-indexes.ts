@@ -17,6 +17,9 @@
 //   (`decisions.kind`; by time alone it walked 3.4k approval rows with their context to find 17).
 // - Custom build (pulse-pressed): the journal's «closed with a button since its last pass»
 //   (`done_at` over rows with `done_action`; by `created_at` it walked two weeks, 18k rows).
+// - Custom build (ledger-forget-index): the mail sweep's «forget the answers in the waiting's event
+//   snapshots» (`events` by `entity` + `entity_id`; `events_by_entity` leads with `kind`, so it read all
+//   313k rows, 3.6 s on the main thread every 6 h; ~8k of them are waiting events).
 // Why outside the versioned steps: an index changes no data, so the build before this one still opens
 // the file (a newer user_version is refused) and a rollback keeps HQ+ working.
 export const PULSE_HOT_INDEXES = `
@@ -34,5 +37,6 @@ CREATE INDEX IF NOT EXISTS inbox_by_kind ON inbox(kind, created_at);
 CREATE INDEX IF NOT EXISTS journal_by_ref ON journal(kind, ref_id);
 CREATE INDEX IF NOT EXISTS journal_by_needs_at ON journal(needs, at);
 CREATE INDEX IF NOT EXISTS decisions_by_kind ON decisions(kind, decided_at);
+CREATE INDEX IF NOT EXISTS events_by_entity_id ON events(entity, entity_id);
 CREATE INDEX IF NOT EXISTS inbox_pressed ON inbox(done_at) WHERE done_action IS NOT NULL;
 `

@@ -11,6 +11,7 @@ import { PulseCore } from './pulse-core'
 import { addInboxItem, listInbox, markInboxDone, syncInboxKind } from './pulse-inbox'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../shared/hq-plus-feed-inbox'
 import { listDecisions } from './pulse-decisions'
+import { forgetLedgerMail } from './pulse-ledger-forget'
 import { listJournal, recordJournal } from './pulse-journal'
 import { PULSE_SCHEMA_VERSION } from './pulse-schema'
 
@@ -217,6 +218,36 @@ describe('pulse hot-path indexes', () => {
     ).toEqual(['a'])
   })
 
+  it("forgets a mail thread's answers in the waiting events by index, not by a scan of every event", () => {
+    const core = openCore()
+    const updates: string[] = []
+    const prepare = core.db.prepare.bind(core.db)
+    vi.spyOn(core.db, 'prepare').mockImplementation((sql: string) => {
+      if (/^\s*UPDATE events SET payload/i.test(sql)) {
+        updates.push(sql)
+      }
+      return prepare(sql)
+    })
+    core.db
+      .prepare(
+        "INSERT INTO conversations (id, key, title, created_at, last_at) VALUES ('c1', 'gmail:t', 'x', 1, 1)"
+      )
+      .run()
+    forgetLedgerMail(core)
+    forgetLedgerMail(core, 1_000_000)
+    vi.restoreAllMocks()
+    expect(updates.length).toBeGreaterThan(0)
+    for (const sql of updates) {
+      const plan = core.db
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...(sql.includes('?') ? Array(sql.split('?').length - 1).fill('x') : []))
+        .map((row) => String(row.detail))
+        .join(' | ')
+      expect(plan).toContain('USING INDEX events_by_entity_id')
+      expect(plan).not.toMatch(/\bSCAN events\b/)
+    }
+  })
+
   it('follows a handoff chain by index', () => {
     const core = openCore()
     const plans = plansOf(core, () => {
@@ -255,7 +286,8 @@ describe('pulse hot-path indexes', () => {
         'inbox_by_created',
         'inbox_by_kind',
         'journal_by_needs_at',
-        'decisions_by_kind'
+        'decisions_by_kind',
+        'events_by_entity_id'
       ]) {
         raw.exec(`DROP INDEX ${index}`)
       }
@@ -284,7 +316,8 @@ describe('pulse hot-path indexes', () => {
           'inbox_by_created',
           'inbox_by_kind',
           'journal_by_needs_at',
-          'decisions_by_kind'
+          'decisions_by_kind',
+          'events_by_entity_id'
         ])
       )
     } finally {
