@@ -1,8 +1,13 @@
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { readBranchRefsStamp } from './hq-feed-refs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readBranchRefsStamp, readGitConfigStamp } from './hq-feed-refs'
+
+const blocked = vi.hoisted(() => ({ value: null as null | { distro: string; state: string } }))
+vi.mock('../wsl/filesystem/wsl-path-blocked-distro', () => ({
+  blockedWslDistroForPath: async () => blocked.value
+}))
 
 describe('readBranchRefsStamp', () => {
   const dirs: string[] = []
@@ -54,5 +59,20 @@ describe('readBranchRefsStamp', () => {
     expect(await readBranchRefsStamp(join(root, 'nowhere'))).toBeNull()
     rmSync(join(root, 'main', '.git', 'refs'), { recursive: true })
     expect(await readBranchRefsStamp(join(root, 'main'))).toBeNull()
+  })
+
+  it('reads nothing while a WSL distro behind the repo is stopped', async () => {
+    const root = repo()
+    const main = join(root, 'main')
+    writeFileSync(join(main, '.git', 'config'), '[core]\n')
+    expect(await readGitConfigStamp(main)).not.toBeNull()
+    expect(await readBranchRefsStamp(main)).not.toBeNull()
+    blocked.value = { distro: 'Ubuntu', state: 'stopped' }
+    try {
+      expect(await readGitConfigStamp(main)).toBeNull()
+      expect(await readBranchRefsStamp(main)).toBeNull()
+    } finally {
+      blocked.value = null
+    }
   })
 })
