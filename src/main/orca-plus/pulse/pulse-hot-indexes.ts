@@ -12,6 +12,9 @@
 //   of 23k rows, up to 0.95 s per call; 2 ms with this index).
 // - Custom build (c6b-cpu): `journal_by_ref` (V16) again here — the handoff chain names it with
 //   INDEXED BY, which throws if it is ever missing.
+// - Custom build (pulse-main-stalls): HQ+'s feed «owner's rows since a week» (`needs` + `at`; by
+//   `at` alone it read 36k rows, 0.07–0.7 s per reload) and the unmirrored rows of one decision kind
+//   (`decisions.kind`; by time alone it walked 3.4k approval rows with their context to find 17).
 // Why outside the versioned steps: an index changes no data, so the build before this one still opens
 // the file (a newer user_version is refused) and a rollback keeps HQ+ working.
 export const PULSE_HOT_INDEXES = `
@@ -27,4 +30,6 @@ CREATE INDEX IF NOT EXISTS journal_by_status ON journal(status, at);
 CREATE INDEX IF NOT EXISTS inbox_by_created ON inbox(created_at);
 CREATE INDEX IF NOT EXISTS inbox_by_kind ON inbox(kind, created_at);
 CREATE INDEX IF NOT EXISTS journal_by_ref ON journal(kind, ref_id);
+CREATE INDEX IF NOT EXISTS journal_by_needs_at ON journal(needs, at);
+CREATE INDEX IF NOT EXISTS decisions_by_kind ON decisions(kind, decided_at);
 `
