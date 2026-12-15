@@ -9,6 +9,7 @@ import { forgetLedgerMail } from './pulse-ledger-forget'
 import { syncWorks, type HqWorkPlanFile } from './pulse-works'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { hqChatRefs, parseHqWorkPlan } from '../../../shared/hq-work-plan'
+import { GOAL_FIND_FULL_MS, findOwnerQuote } from './pulse-works-goal-find'
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
@@ -294,6 +295,33 @@ describe('syncWorks', () => {
     outMessage(c, 'conv-2', null, 'ok 1 а', 'Ann Owner')
     syncWorks(c, [file(plan({ go: '1 а' }))], { ownerAuthors: ['Ann Owner'] })
     expect(c.db.prepare('SELECT goal_source FROM works').get()).toEqual({ goal_source: 'lead' })
+  })
+
+  it('finds a go quote the owner says after a sync that missed it, and keeps the found link', () => {
+    const c = core()
+    outMessage(c, 'conv-1', null, 'something else entirely here', 'Ann Owner')
+    syncWorks(c, [file(plan())], { ownerAuthors: ['Ann Owner'] })
+    expect(c.db.prepare('SELECT goal_source FROM works').get()).toEqual({ goal_source: 'lead' })
+    outMessage(c, 'conv-2', null, 'ok, ship the acme rollout this week', 'Ann Owner')
+    syncWorks(c, [file(plan())], { ownerAuthors: ['Ann Owner'] })
+    expect(c.db.prepare('SELECT goal_source FROM works').get()).toEqual({ goal_source: 'owner' })
+    expect(findOwnerQuote(c, 'ship the acme rollout this week', ['Ann Owner'], 'gmail%')).toEqual({
+      link: 'https://x/conv-2'
+    })
+    // A found link is kept for the window; the whole re-read after it sees the message is gone.
+    c.db.prepare('DELETE FROM conversation_messages').run()
+    expect(findOwnerQuote(c, 'ship the acme rollout this week', ['Ann Owner'], 'gmail%')).toEqual({
+      link: 'https://x/conv-2'
+    })
+    expect(
+      findOwnerQuote(
+        c,
+        'ship the acme rollout this week',
+        ['Ann Owner'],
+        'gmail%',
+        Date.now() + GOAL_FIND_FULL_MS
+      )
+    ).toBeNull()
   })
 
   it('follows a Lead handover and a handoff into the chats', () => {
