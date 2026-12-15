@@ -92,4 +92,16 @@ describe('PulseCore.generation', () => {
     addInboxItem(other, { kind: 'agent-finished', title: 'from the other connection' })
     expect(core.generation('inbox', ['hq-intake'])).not.toBe(before)
   })
+
+  it('stays correct when more distinct kinds are written than it keeps', async () => {
+    const [core] = await twoConnections()
+    const before = core.generation('inbox', ['hq-intake'])
+    for (let n = 0; n < 300; n += 1) {
+      addInboxItem(core, { kind: `kind-${n}`, title: `t${n}` })
+    }
+    const flooded = core.generation('inbox', ['hq-intake'])
+    expect(flooded).not.toBe(before)
+    addInboxItem(core, { kind: 'hq-intake', title: 'ask' })
+    expect(core.generation('inbox', ['hq-intake'])).not.toBe(flooded)
+  })
 })

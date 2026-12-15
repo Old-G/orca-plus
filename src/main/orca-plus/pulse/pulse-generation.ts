@@ -10,17 +10,25 @@ export type PulseCachedTable = (typeof PULSE_CACHED_TABLES)[number]
 /** `kinds`: the generation of reads that touch only rows of these kinds (inbox only). It holds through
  *  writes to other kinds of this connection, so a poller of a quiet kind keeps its cached rows while
  *  `agent-finished` cards come and go. A commit by another connection moves every kind (data_version). */
+const MAX_KINDS = 256
+
 export type PulseGeneration = (table: PulseCachedTable, kinds?: readonly string[]) => string
 
 /** Installs the triggers on `db` and returns its generation reader; call once per connection. */
 export function watchPulseGeneration(db: Database.Database): PulseGeneration {
   const bumps: Record<PulseCachedTable, number> = { inbox: 0, journal: 0 }
   const inboxKinds = new Map<string, number>()
+  // Why: bounded — a flood of distinct kinds clears the map and moves `epoch`, which every key holds.
+  let epoch = 0
   db.function('pulse_generation_bump', (table, kind) => {
     if (table === 'inbox' || table === 'journal') {
       bumps[table] += 1
     }
     if (table === 'inbox' && typeof kind === 'string') {
+      if (inboxKinds.size >= MAX_KINDS && !inboxKinds.has(kind)) {
+        inboxKinds.clear()
+        epoch += 1
+      }
       inboxKinds.set(kind, (inboxKinds.get(kind) ?? 0) + 1)
     }
     return null
@@ -50,7 +58,7 @@ export function watchPulseGeneration(db: Database.Database): PulseGeneration {
   return (table, kinds) => {
     const version = Number(db.pragma('main.data_version', { simple: true }))
     if (table === 'inbox' && kinds !== undefined) {
-      return `${version}:${[...kinds]
+      return `${version}:${epoch}:${[...kinds]
         .sort()
         .map((kind) => inboxKinds.get(kind) ?? 0)
         .join('.')}`
