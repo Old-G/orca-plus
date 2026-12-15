@@ -21,7 +21,7 @@ type ShellRule = {
   /** Loopback-only calls are exempt: `segment` checks each matched command, `command` the whole text. */
   hostScope?: 'segment' | 'command'
   /** Narrows a match: only matched commands this accepts are held. */
-  holds?: (segment: string, command: string, cwd: string | null) => boolean
+  holds?: (segment: string, command: string, cwd: string | null, at: number) => boolean
 }
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -330,7 +330,7 @@ function isHeld(rule: ShellRule, command: string, cwd: string | null): boolean {
     const segment = segmentAt(command, match.index)
     return (
       !(rule.hostScope === 'segment' && onlyLocalHosts(segment)) &&
-      (rule.holds?.(segment, command, cwd) ?? true)
+      (rule.holds?.(segment, command, cwd, match.index) ?? true)
     )
   })
 }

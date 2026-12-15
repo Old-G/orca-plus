@@ -70,7 +70,12 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   "npx sequelize-cli db:migrate '--url' 'postgres://db.example.com/app'",
   "npx sequelize-cli db:migrate --url 'postgres://app:p;w@db.example.com/app'",
   'ssh myserver \'npx "sequelize-cli@6.6.2" db:migrate\'',
-  "kubectl exec api-0 -- npx 'prisma@5' migrate deploy"
+  "kubectl exec api-0 -- npx 'prisma@5' migrate deploy",
+  // Why (Codex 15.12, round 3): the URL is read from the migration's own words, quotes and all.
+  `echo "use --url 'postgres://localhost/app'" && npx sequelize-cli db:migrate --url 'postgres://db.example.com/app'`,
+  "npx sequelize-cli --url 'postgres://app:p;w@db.example.com/app' db:migrate",
+  'npx sequelize-cli db:migrate "--url"="postgres://db.example.com/app"',
+  String.raw`ssh myserver "npx "sequelize-cli@6.6.2" db:migrate"`
 ]
 
 export const PASSED_WRITE_CLASSES: readonly string[] = [
@@ -94,5 +99,7 @@ export const PASSED_WRITE_CLASSES: readonly string[] = [
   'npx sequelize-cli db:migrate',
   'npx sequelize-cli db:migrate --url postgres://u:p@localhost:5432/app',
   "npx sequelize-cli@6 db:migrate --url 'mysql://127.0.0.1:3306/app'",
-  'npx sequelize-cli db:migrate:status --url postgres://db.example.com/app'
+  'npx sequelize-cli db:migrate:status --url postgres://db.example.com/app',
+  "npx sequelize-cli --url 'postgres://localhost/app' db:migrate",
+  `echo "see --url postgres://db.example.com/app" && npx sequelize-cli db:migrate --url postgres://localhost/app`
 ]

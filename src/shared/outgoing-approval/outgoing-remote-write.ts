@@ -1,3 +1,5 @@
+import { readWords } from './outgoing-shell-words'
+
 // Custom build (prod-write, owner 13.12): what a server write looks like in shell text — global CLI
 // options before a subcommand, a schema migration, and a SQL data or schema change.
 
@@ -23,7 +25,7 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // cleanups only, so it does not excuse these.
 // Why a version (Codex 15.12): `npx sequelize-cli@6.6.2`, `pnpm dlx prisma@latest` run the same CLI,
 // and so does a quoted spec (`npx "sequelize-cli@6"`) — the closing quote may end the word.
-const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?["']?`
+const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?(?:\\?["'])?`
 const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
 // Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
 // `db:migrate:status` only reads, so a write name must not run on into another `:` part.
@@ -33,25 +35,35 @@ export const SCHEMA_MIGRATION = new RegExp(
 )
 // Why (Codex 15.12): `sequelize-cli db:migrate --url postgres://db.prod/app` runs here but writes to that
 // server. A loopback URL is a local database; a variable or anything unparsable cannot be judged, so it holds.
-// Why the whole command and quoted option names (Codex 15.12, round 2): a `;` inside a quoted URL splits
-// no command, and the shell drops the quotes of `"--url=…"` or `'--url' '…'`. Another command's `--url`
-// can only add a card.
-const DB_URL_OPTION = new RegExp(String.raw`(?:^|\s)["']?--url(?:["']?\s+|=)(${CLI_VALUE})`, 'g')
-const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
-/** A migration given a `--url` to a database that is not on this machine. */
-function migratesRemoteDbUrl(segment: string, command: string): boolean {
-  if (!SCHEMA_MIGRATION.test(segment)) {
+// Why the call's own shell words (Codex 15.12, rounds 2–3): a `;` inside a quoted URL splits nothing, the
+// shell drops the quotes of `"--url=…"`, and another command's `--url` says nothing about this one.
+// Words the reader cannot be sure of hold whenever the text after the call names a migration and a URL.
+const SEQUELIZE_WRITE =
+  /^db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)$/
+/** A sequelize migration, started at `at`, given a `--url` to a database that is not on this machine. */
+function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
+  const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
+  const words = readWords(command, from)?.map((word) => word.text)
+  if (!words) {
+    const rest = command.slice(from)
+    return SCHEMA_MIGRATION.test(rest) && /--url/.test(rest)
+  }
+  if (!words.some((word) => SEQUELIZE_WRITE.test(word))) {
     return false
   }
-  return [...command.matchAll(DB_URL_OPTION)].some((match) => !isLoopbackDbUrl(match[1] ?? ''))
+  return words.some((word, i) => {
+    const url = word === '--url' ? words[i + 1] : word.startsWith('--url=') ? word.slice(6) : null
+    return url !== null && !isLoopbackDbUrl(url ?? '')
+  })
 }
 
+const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
 function isLoopbackDbUrl(word: string): boolean {
-  if (/[$`\\]/.test(word)) {
+  if (/[$`\\'"]/.test(word)) {
     return false
   }
   try {
-    return LOOPBACK_HOST.test(new URL(word.replace(/["']/g, '')).hostname)
+    return LOOPBACK_HOST.test(new URL(word).hostname)
   } catch {
     return false
   }
