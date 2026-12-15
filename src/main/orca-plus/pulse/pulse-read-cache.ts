@@ -86,9 +86,13 @@ export function pulseCachedReads(core: () => PulseCore) {
           : (item: PulseInboxItem) =>
               (since === undefined || item.createdAt >= since) &&
               (doneSince === undefined || (item.doneAt ?? -Infinity) >= doneSince)
+      // Why: a read limited to some kinds depends on rows of those kinds only (`keep` and the other
+      // options are ANDed with the kind test), so writes to other kinds, mostly agent-finished
+      // cards every few seconds, need not drop it.
+      const kinds = options.kinds ?? (options.kind === undefined ? undefined : [options.kind])
       return inbox.read(
         JSON.stringify(query),
-        core().generation('inbox'),
+        core().generation('inbox', kinds),
         () => listInbox(core(), query),
         keep
       )
