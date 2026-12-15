@@ -117,8 +117,9 @@ describe('hq feed work items', () => {
     expect((await read(projects)).map((commit) => commit.project)).toEqual(['a', 'b', 'c'])
     now += 5 * 60_000
     logged.length = 0
-    // Unchanged refs are skipped; a repo whose stamp cannot be read is read as before.
-    expect(await read(projects)).toHaveLength(1)
+    // Unchanged refs cost no git run but keep their commits, in project order; a repo whose
+    // stamp cannot be read is read as before.
+    expect((await read(projects)).map((commit) => commit.project)).toEqual(['a', 'b', 'c'])
     expect(logged).toEqual(['/c'])
     stamps.set('/a', 'a2')
     stamps.set('/b', 'b2')
@@ -135,6 +136,33 @@ describe('hq feed work items', () => {
     logged.length = 0
     await read(projects)
     expect(logged).toEqual(['/a', '/b', '/c'])
+  })
+
+  it('keeps a commit two checkouts share under the later project when only the first moved', async () => {
+    const stamps = new Map([
+      ['/main', 'm1'],
+      ['/wt', 'w1']
+    ])
+    const read = createHqFeedCommitReader({
+      log: async (cwd) =>
+        `shared\x1f1760700000\x1fOwner\x1fshared work\n${
+          stamps.get(cwd) === 'm2' ? 'new\x1f1760700100\x1fOwner\x1fnew work\n' : ''
+        }`,
+      refsStamp: async (cwd) => stamps.get(cwd) ?? null,
+      now: () => NOW
+    })
+    const projects = [
+      { path: '/main', name: 'main' },
+      { path: '/wt', name: 'wt' }
+    ]
+    await read(projects)
+    stamps.set('/main', 'm2')
+    const rows = await read(projects)
+    expect(rows.filter((commit) => commit.hash === 'shared').map((c) => c.project)).toEqual([
+      'main',
+      'wt'
+    ])
+    expect(rows.map((commit) => commit.hash)).toContain('new')
   })
 
   it('turns a finished session with something to say into a row, and skips a bare «ok»', () => {

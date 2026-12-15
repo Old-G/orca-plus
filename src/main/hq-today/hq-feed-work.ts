@@ -66,12 +66,13 @@ export type HqFeedCommitReaderDeps = {
   now: () => number
 }
 
-/** Like readHqFeedCommits, but returns only the commits of repos whose branches moved since the
- *  last read (or that were last read an hour ago); unchanged repos cost no git run. */
+/** Like readHqFeedCommits, but an unchanged repo costs no git run: its commits from the last read
+ *  are returned again. Why: two checkouts of one repo share commits and the feed keeps the project
+ *  of the last row per hash — returning only moved repos would flip a shared commit between them. */
 export function createHqFeedCommitReader(
   deps: HqFeedCommitReaderDeps
 ): (projects: readonly { path: string; name: string }[]) => Promise<HqFeedCommit[]> {
-  const lastRead = new Map<string, { stamp: string; at: number }>()
+  const lastRead = new Map<string, { stamp: string; at: number; commits: HqFeedCommit[] }>()
   return async (projects) => {
     const perProject = await Promise.all(
       projects.map(async (project): Promise<HqFeedCommit[]> => {
@@ -84,7 +85,8 @@ export function createHqFeedCommitReader(
           last?.stamp === stamp &&
           deps.now() - last.at < HQ_FEED_COMMITS_FULL_READ_MS
         ) {
-          return []
+          // Why: a repo shown under another name keeps that name, as a fresh read would.
+          return last.commits.map((commit) => ({ ...commit, project: project.name }))
         }
         let text: string
         try {
@@ -93,12 +95,13 @@ export function createHqFeedCommitReader(
           lastRead.delete(project.path)
           return []
         }
+        const commits = parseCommits(project.name, text)
         if (stamp === null) {
           lastRead.delete(project.path)
         } else {
-          lastRead.set(project.path, { stamp, at: deps.now() })
+          lastRead.set(project.path, { stamp, at: deps.now(), commits })
         }
-        return parseCommits(project.name, text)
+        return commits
       })
     )
     return perProject.flat()
