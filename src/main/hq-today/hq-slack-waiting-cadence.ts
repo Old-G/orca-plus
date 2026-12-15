@@ -54,7 +54,7 @@ function placesOf(
   // while a question of the second kind is open, or every question with a person would be tied up.
   if (
     joinUnresolvedDms &&
-    ((waiting.personId && !thread) || (!hasSlackId(waiting) && thread?.channel.startsWith('D')))
+    ((waiting.personId && !thread) || (thread?.channel.startsWith('D') && !hasSlackId(waiting)))
   ) {
     places.push('dm:unresolved')
   }
@@ -76,12 +76,28 @@ export function hqSlackWaitingDueIds(
   slackIdOf?: (personId: string) => string | null
 ): Set<string> {
   // Why the Slack id, not the person: a contact known only from ClickUp has a person but no sender,
-  // so its DM is read like one with no person at all.
-  const hasSlackId = (waiting: PulseWaiting): boolean =>
-    Boolean(waiting.personId && (slackIdOf ? slackIdOf(waiting.personId) : true))
-  const joinUnresolvedDms = open.some(
-    (waiting) => !hasSlackId(waiting) && parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D')
-  )
+  // so its DM is read like one with no person at all. Looked up once per person, only for DM refs.
+  const slackIds = new Map<string, boolean>()
+  const hasSlackId = (waiting: PulseWaiting): boolean => {
+    if (!waiting.personId) {
+      return false
+    }
+    if (!slackIdOf) {
+      return true
+    }
+    let known = slackIds.get(waiting.personId)
+    if (known === undefined) {
+      known = Boolean(slackIdOf(waiting.personId))
+      slackIds.set(waiting.personId, known)
+    }
+    return known
+  }
+  const isDmRef = (waiting: PulseWaiting): boolean =>
+    Boolean(parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D'))
+  // Why both kinds: the wildcard only bridges a DM ref to a person-only question that may resolve to it.
+  const joinUnresolvedDms =
+    open.some((waiting) => isDmRef(waiting) && !hasSlackId(waiting)) &&
+    open.some((waiting) => waiting.personId && !waiting.sourceRef && hasSlackId(waiting))
   const due = new Set<string>()
   const duePlaces = new Set<string>()
   for (const waiting of open) {

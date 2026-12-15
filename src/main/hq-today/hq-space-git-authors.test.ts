@@ -59,16 +59,17 @@ describe('applyHqSpaceGitAuthors', () => {
       writeLocal: async (path: string, key: string, value: string) => {
         config.set(`${path} ${key}`, value)
         // Why: another writer touches the config right after ours.
-        stamp = 'b'
-        config.set(`${path} user.email`, 'other@elsewhere.example')
+        if (stamp === 'a' && key === 'user.email') {
+          stamp = 'b'
+          config.set(`${path} user.email`, 'other@elsewhere.example')
+        }
       }
     }
     const confirmed = new Map<string, { author: string; at: number; stamp?: string }>()
     await applyHqSpaceGitAuthors(deps, confirmed, 0)
     expect(confirmed.has('/api')).toBe(false)
     reads.length = 0
-    const changes = await applyHqSpaceGitAuthors(deps, confirmed, 1_000)
+    expect(await applyHqSpaceGitAuthors(deps, confirmed, 1_000)).toHaveLength(1)
     expect(reads).toEqual(['user.name', 'user.email'])
-    expect(changes).toHaveLength(1)
   })
 })
