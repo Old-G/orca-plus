@@ -36,8 +36,8 @@ export const SCHEMA_MIGRATION = new RegExp(
 // Why the call's own shell words (Codex 15.12, rounds 2–3): a `;` inside a quoted URL splits nothing, the
 // shell drops the quotes of `"--url=…"`, and another command's `--url` says nothing about this one.
 // Words the reader cannot be sure of hold whenever the text after the call names a migration and a URL.
-const SEQUELIZE_WRITE =
-  /^db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)$/
+const MIGRATION_NAME =
+  /db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])/
 /**
  * Why (Codex 15.12, rounds 4–5): the words of one call as the shell joins them — bare and quoted pieces
  * of a word are one word (`--url="…"`), `\&` is a letter, a `>`/`<` ends a word — up to the first
@@ -92,25 +92,25 @@ function callWords(text: string, from: number): string[] | null {
 /** A sequelize migration, started at `at`, given a `--url` to a database that is not on this machine. */
 function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
   const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
-  const words = callWords(command, from)
-  if (!words) {
-    // Fail closed: words this reader cannot join (an open quote, a `$(…)`) hold when the text names a
-    // migration (as written, or with its quotes dropped) and a `--url`, with no loopback exemption.
-    const rest = command.slice(from)
-    return (
-      (SCHEMA_MIGRATION.test(rest) ||
-        SCHEMA_MIGRATION.test(rest.replace(/(["'])(db:[\w:]+)\1/g, '$2')) ||
-        SCHEMA_MIGRATION.test(rest.replace(/["']/g, ''))) &&
-      /--url/.test(rest)
-    )
-  }
-  if (!words.some((word) => SEQUELIZE_WRITE.test(word))) {
+  // Why (Codex 15.12, round 5): the call's end is hard to find (`>|`, a `)`, a wrapping `bash -c "…"`), so
+  // the text after `sequelize` is judged whole, with quotes and backslashes dropped: a migration name and
+  // a `--url` anywhere in it. Only a call the word reader joins cleanly, whose every `--url` it has seen,
+  // may pass on a loopback URL; any doubt holds.
+  const plain = command.slice(from).replace(/["'\\]/g, '')
+  if (!MIGRATION_NAME.test(plain) || !/--url/.test(plain)) {
     return false
   }
-  return words.some((word, i) => {
-    const url = word === '--url' ? words[i + 1] : word.startsWith('--url=') ? word.slice(6) : null
-    return url !== null && !isLoopbackDbUrl(url ?? '')
-  })
+  const words = callWords(command, from)
+  if (!words) {
+    return true
+  }
+  const urls = words.flatMap((word, i) =>
+    word === '--url' ? [words[i + 1] ?? ''] : word.startsWith('--url=') ? [word.slice(6)] : []
+  )
+  return (
+    urls.length !== (plain.match(/--url/g) ?? []).length ||
+    urls.some((url) => !isLoopbackDbUrl(url))
+  )
 }
 
 const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
