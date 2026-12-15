@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest'
 import type { OutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 import { agentFinishedBellItem } from '../../shared/pulse-bell'
 import type { PulseDecision, PulseDraft, PulseInboxItem } from '../../shared/pulse-types'
-import { commitFeedItems, readHqFeedCommits, sentFeedItems, sessionFeedItems } from './hq-feed-work'
+import {
+  HQ_FEED_COMMITS_FULL_READ_MS,
+  commitFeedItems,
+  createHqFeedCommitReader,
+  readHqFeedCommits,
+  sentFeedItems,
+  sessionFeedItems
+} from './hq-feed-work'
 
 const NOW = Date.parse('2026-10-17T12:00:00Z')
 
@@ -80,6 +87,54 @@ describe('hq feed work items', () => {
     expect(commits.map((commit) => commit.hash)).toEqual(['h1', 'h2'])
     expect(commits[0]).toMatchObject({ project: 'orca', at: 1_760_700_000_000 })
     expect(commitFeedItems(commits).map((item) => item.id)).toEqual(['commit:h1'])
+  })
+
+  it('runs git log only for repos whose branches moved, and every repo once an hour', async () => {
+    const logged: string[] = []
+    const stamps = new Map<string, string | null>([
+      ['/a', 'a1'],
+      ['/b', 'b1'],
+      ['/c', null]
+    ])
+    let now = NOW
+    let failB = false
+    const read = createHqFeedCommitReader({
+      log: async (cwd) => {
+        logged.push(cwd)
+        if (cwd === '/b' && failB) {
+          throw new Error('index.lock')
+        }
+        return `h${cwd}\x1f1760700000\x1fOwner\x1fwork in ${cwd}\n`
+      },
+      refsStamp: async (cwd) => stamps.get(cwd) ?? null,
+      now: () => now
+    })
+    const projects = [
+      { path: '/a', name: 'a' },
+      { path: '/b', name: 'b' },
+      { path: '/c', name: 'c' }
+    ]
+    expect((await read(projects)).map((commit) => commit.project)).toEqual(['a', 'b', 'c'])
+    now += 5 * 60_000
+    logged.length = 0
+    // Unchanged refs are skipped; a repo whose stamp cannot be read is read as before.
+    expect(await read(projects)).toHaveLength(1)
+    expect(logged).toEqual(['/c'])
+    stamps.set('/a', 'a2')
+    stamps.set('/b', 'b2')
+    failB = true
+    logged.length = 0
+    expect((await read(projects)).map((commit) => commit.project)).toEqual(['a', 'c'])
+    expect(logged).toEqual(['/a', '/b', '/c'])
+    // A failed read is tried again on the next pass, not skipped for the hour.
+    failB = false
+    logged.length = 0
+    await read(projects)
+    expect(logged).toEqual(['/b', '/c'])
+    now += HQ_FEED_COMMITS_FULL_READ_MS
+    logged.length = 0
+    await read(projects)
+    expect(logged).toEqual(['/a', '/b', '/c'])
   })
 
   it('turns a finished session with something to say into a row, and skips a bare «ok»', () => {

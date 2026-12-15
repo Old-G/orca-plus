@@ -60,7 +60,8 @@ import { registerHqWaitingReplies } from '../../hq-today/register-hq-waiting-rep
 import { startHqPromises } from '../../hq-today/register-hq-promises'
 import { startHqOpenLoops } from '../../hq-today/register-hq-open-loops'
 import { startHqFeed } from '../../hq-today/hq-feed-collector'
-import { HQ_FEED_COMMIT_LOG_ARGS, readHqFeedCommits } from '../../hq-today/hq-feed-work'
+import { readBranchRefsStamp } from '../../hq-today/hq-feed-refs'
+import { HQ_FEED_COMMIT_LOG_ARGS, createHqFeedCommitReader } from '../../hq-today/hq-feed-work'
 import { startHqFeedPosts } from '../../hq-today/hq-feed-posts'
 import { startHqReportBell } from '../../hq-today/hq-reports'
 import { generateHqText } from '../../hq-today/hq-task-questions'
@@ -277,18 +278,22 @@ export function registerPulseBell(
     peopleNames: () => runtime.pulseListPeople().map((person) => person.name)
   })
   // Custom build (hq-feed): one timeline of what happened around the owner, for HQ's Feed.
+  const readFeedCommits = createHqFeedCommitReader({
+    log: async (cwd) => (await gitExecFileAsync(HQ_FEED_COMMIT_LOG_ARGS, { cwd })).stdout,
+    refsStamp: readBranchRefsStamp,
+    now: Date.now
+  })
   startHqFeed({
     hqPath: () => store.getSettings().hqPath ?? null,
     decisions: () => runtime.pulseListDecisions(100),
     drafts: () => runtime.pulseListDrafts('sent'),
     // Why: SSH and folder projects are skipped — a remote git per project every five minutes is too much.
     commits: () =>
-      readHqFeedCommits(
+      readFeedCommits(
         store
           .getRepos()
           .filter((repo) => !repo.connectionId && isGitRepoKind(repo))
-          .map((repo) => ({ path: repo.path, name: repo.displayName })),
-        async (cwd) => (await gitExecFileAsync(HQ_FEED_COMMIT_LOG_ARGS, { cwd })).stdout
+          .map((repo) => ({ path: repo.path, name: repo.displayName }))
       ),
     finishedAgents: () =>
       runtime.pulseListInbox(true, {
