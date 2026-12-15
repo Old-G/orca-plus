@@ -34,6 +34,9 @@ export class PulseCore {
     this.db.pragma('synchronous = NORMAL')
     this.db.pragma('busy_timeout = 5000')
     this.db.pragma('foreign_keys = ON')
+    // Custom build (pulse-main-stalls): after a checkpoint resets the WAL, cut the file back to 64 MB
+    // (a reader that pinned it on 14–15.12 left a 477 MB WAL behind).
+    this.db.pragma('journal_size_limit = 67108864')
     try {
       migratePulseSchema(this.db)
       // Router v4 T2: the chat event log, a side table outside the version ladder (undo = DROP TABLE).
