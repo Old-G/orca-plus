@@ -1,24 +1,10 @@
 // Custom build (pulse-main-stalls, 15.12): a cheap stamp of a repo's branch refs, so HQ's feed runs
 // `git log --branches` only for repos whose branches moved. Reads files, never runs git.
 import { createHash } from 'node:crypto'
-import { readFile, readdir, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-
-/** The repo's shared git dir: `.git` itself, or for a linked worktree the dir its `commondir` names. */
-export async function commonGitDir(repoPath: string): Promise<string | null> {
-  const dotGit = join(repoPath, '.git')
-  const info = await stat(dotGit)
-  if (info.isDirectory()) {
-    return dotGit
-  }
-  const pointer = /^gitdir:\s*(.+)$/m.exec(await readFile(dotGit, 'utf8'))?.[1]?.trim()
-  if (!pointer) {
-    return null
-  }
-  const gitDir = resolve(repoPath, pointer)
-  const common = await readFile(join(gitDir, 'commondir'), 'utf8').catch(() => null)
-  return common ? resolve(gitDir, common.trim()) : gitDir
-}
+import { readdir, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+// Why: the shared reader also follows a worktree pointer written by Windows git on a WSL share.
+import { resolveGitCommonDirectory as commonGitDir } from '../../shared/git/metadata/git-common-directory'
 
 /**
  * Changes whenever a branch is created, moved or deleted: every loose ref under refs/heads and
