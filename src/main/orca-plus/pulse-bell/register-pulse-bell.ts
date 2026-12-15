@@ -10,6 +10,7 @@ import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
 import { agentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { hqCoveredSlackMessages } from '../../../shared/hq-covered-slack'
+import { HQ_LEDGER_SHADOW_KINDS } from '../../../shared/hq-ledger-from-inbox'
 import { HQ_INTAKE_KIND } from '../../../shared/hq-slack-intake'
 import {
   claudeHandoffOffersForOwner,
@@ -240,7 +241,9 @@ export function registerPulseBell(
     parity: slackLedger.parity,
     answers: slackLedger.answers,
     enabled: () => hqLedgerReads(store.getSettings()),
-    cards: (since) => runtime.pulseListInbox(true, { since }),
+    // Why (pulse-main-stalls): the shadow reads only its own kinds; all of a day's cards every
+    // minute (~900 rows, mostly agent-finished) was the main thread's most frequent stall on 15.12.
+    cards: (since) => runtime.pulseListInbox(true, { since, kinds: HQ_LEDGER_SHADOW_KINDS }),
     ingest: (signal) => runtime.pulseIngestLedger(signal),
     settle: (ts) => runtime.pulseSettleLedgerMessage(ts),
     conversations: (since) => runtime.pulseListLedgerConversations(since),
