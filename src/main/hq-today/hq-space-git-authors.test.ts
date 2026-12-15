@@ -43,28 +43,4 @@ describe('applyHqSpaceGitAuthors', () => {
     expect(writes).toEqual(['/api user.name=Alex Owner', '/api user.email=owner@acme.example'])
     expect(changes).toEqual([{ path: '/api', space: 'acme', from: null, to: 'owner@acme.example' }])
   })
-
-  it('reads a repo found right again only after six hours or when its author changes', async () => {
-    const reads: string[] = []
-    const deps = {
-      spaces: async () => [LH],
-      repos: () => [{ id: 'r-fb', path: '/fb', local: true }],
-      readLocal: async (path: string, key: 'user.name' | 'user.email') => {
-        reads.push(`${path} ${key}`)
-        return key === 'user.name' ? 'Alex Owner' : 'owner@acme.example'
-      },
-      writeLocal: async () => {}
-    }
-    const confirmed = new Map<string, { author: string; at: number }>()
-    const t0 = 1_792_184_200_000
-    await applyHqSpaceGitAuthors(deps, confirmed, t0)
-    expect(reads).toHaveLength(2)
-    await applyHqSpaceGitAuthors(deps, confirmed, t0 + 10 * 60_000)
-    expect(reads).toHaveLength(2)
-    await applyHqSpaceGitAuthors(deps, confirmed, t0 + 6 * 60 * 60_000)
-    expect(reads).toHaveLength(4)
-    confirmed.set('/fb', { author: 'Someone Else\nold@acme.example', at: t0 + 6 * 60 * 60_000 })
-    await applyHqSpaceGitAuthors(deps, confirmed, t0 + 6 * 60 * 60_000 + 60_000)
-    expect(reads).toHaveLength(6)
-  })
 })

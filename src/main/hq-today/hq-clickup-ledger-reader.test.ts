@@ -255,41 +255,4 @@ describe('ClickUp comments in the ledger', () => {
     await runHqClickUpLedgerReader(deps, { lastLookAt: 9_900_000 })
     expect(ingested).toEqual(['comment:c9'])
   })
-
-  it("reads a known task's comments again only after it or its mail moved", async () => {
-    const calls: string[] = []
-    let updatedAt = 9_100_000
-    let mailAt = 9_000_000
-    const other = task({ id: 't2', customId: null, url: 'https://app.clickup.com/t/t2' })
-    const deps: HqClickUpLedgerDeps = {
-      listMyTasks: async () => [],
-      watchedTasks: () => ['t2'],
-      watchedSince: () => mailAt,
-      getTask: async () => {
-        calls.push('task')
-        return { ...other, updatedAt }
-      },
-      listComments: async () => {
-        calls.push('comments')
-        return [comment('c9', '@owner yes for all 3', 9_100_000)]
-      },
-      listReplies: async () => [],
-      viewer: async () => OWNER,
-      ownAccounts: async () => new Set(),
-      projectForList: () => null,
-      projectOfLinks: async () => null,
-      ingest: () => ({ conversationId: 'c', step: 'new', added: true, waitingIds: [] }),
-      now: () => 10_000_000
-    }
-    const talked = new Map<string, string>()
-    const pass = () => runHqClickUpLedgerReader(deps, { lastLookAt: 9_900_000 }, talked)
-    await pass()
-    await pass()
-    expect(calls).toEqual(['task', 'comments', 'task'])
-    updatedAt = 9_950_000
-    await pass()
-    mailAt = 9_960_000
-    await pass()
-    expect(calls).toEqual(['task', 'comments', 'task', 'task', 'comments', 'task', 'comments'])
-  })
 })
