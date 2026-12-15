@@ -100,4 +100,25 @@ describe('hqSlackWaitingDueIds', () => {
       new Set(['by-ref', 'by-person'])
     )
   })
+
+  it('reads a DM-ref question whose person has no Slack id with a person-only question, whichever is due', () => {
+    const slackIdOf = (personId: string): string | null => (personId === 'p1' ? 'U1' : null)
+    const byRef = waiting('by-ref', {
+      personId: 'clickup-only',
+      sourceRef: 'slack:D0BTX61L83T:1792000000.000100'
+    })
+    const byPerson = waiting('by-person', { personId: 'p1' })
+    const lastRead = new Map([
+      ['by-ref', NOW - 20 * MIN],
+      ['by-person', NOW - MIN]
+    ])
+    expect(hqSlackWaitingDueIds([byRef, byPerson], lastRead, NOW, slackIdOf)).toEqual(
+      new Set(['by-ref', 'by-person'])
+    )
+    lastRead.set('by-ref', NOW - MIN)
+    lastRead.set('by-person', NOW - 20 * MIN)
+    expect(hqSlackWaitingDueIds([byRef, byPerson], lastRead, NOW, slackIdOf)).toEqual(
+      new Set(['by-ref', 'by-person'])
+    )
+  })
 })
