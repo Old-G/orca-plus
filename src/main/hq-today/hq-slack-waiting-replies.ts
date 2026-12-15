@@ -226,7 +226,7 @@ export async function pollHqSlackWaitingReplies(
       lastRead?.delete(id)
     }
   }
-  const due = lastRead ? hqSlackWaitingDueIds(open, lastRead, now) : null
+  const due = lastRead ? hqSlackWaitingDueIds(open, lastRead, now, deps.personSlackId) : null
   if (due?.size === 0) {
     return 0
   }

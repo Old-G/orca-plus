@@ -39,7 +39,11 @@ export function hqSlackWaitingReadEveryMs(waiting: PulseWaiting, now: number): n
 
 /** Where a question waits for its answer: its person and its thread. Questions sharing either are read
  *  together, so a message is never judged against only some of the questions it may answer. */
-function placesOf(waiting: PulseWaiting, joinUnresolvedDms: boolean): string[] {
+function placesOf(
+  waiting: PulseWaiting,
+  joinUnresolvedDms: boolean,
+  hasSlackId: (waiting: PulseWaiting) => boolean
+): string[] {
   const places: string[] = []
   if (waiting.personId) {
     places.push(`person:${waiting.personId}`)
@@ -50,7 +54,7 @@ function placesOf(waiting: PulseWaiting, joinUnresolvedDms: boolean): string[] {
   // while a question of the second kind is open, or every question with a person would be tied up.
   if (
     joinUnresolvedDms &&
-    ((waiting.personId && !thread) || (!waiting.personId && thread?.channel.startsWith('D')))
+    ((waiting.personId && !thread) || (thread?.channel.startsWith('D') && !hasSlackId(waiting)))
   ) {
     places.push('dm:unresolved')
   }
@@ -68,12 +72,32 @@ function placesOf(waiting: PulseWaiting, joinUnresolvedDms: boolean): string[] {
 export function hqSlackWaitingDueIds(
   open: readonly PulseWaiting[],
   lastRead: ReadonlyMap<string, number>,
-  now: number
+  now: number,
+  slackIdOf?: (personId: string) => string | null
 ): Set<string> {
-  const joinUnresolvedDms = open.some(
-    (waiting) =>
-      !waiting.personId && parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D')
-  )
+  // Why the Slack id, not the person: a contact known only from ClickUp has a person but no sender,
+  // so its DM is read like one with no person at all. Looked up once per person, only for DM refs.
+  const slackIds = new Map<string, boolean>()
+  const hasSlackId = (waiting: PulseWaiting): boolean => {
+    if (!waiting.personId) {
+      return false
+    }
+    if (!slackIdOf) {
+      return true
+    }
+    let known = slackIds.get(waiting.personId)
+    if (known === undefined) {
+      known = Boolean(slackIdOf(waiting.personId))
+      slackIds.set(waiting.personId, known)
+    }
+    return known
+  }
+  const isDmRef = (waiting: PulseWaiting): boolean =>
+    Boolean(parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D'))
+  // Why both kinds: the wildcard only bridges a DM ref to a person-only question that may resolve to it.
+  const joinUnresolvedDms =
+    open.some((waiting) => isDmRef(waiting) && !hasSlackId(waiting)) &&
+    open.some((waiting) => waiting.personId && !waiting.sourceRef && hasSlackId(waiting))
   const due = new Set<string>()
   const duePlaces = new Set<string>()
   for (const waiting of open) {
@@ -83,7 +107,7 @@ export function hqSlackWaitingDueIds(
       now - read + TICK_SLACK_MS >= hqSlackWaitingReadEveryMs(waiting, now)
     ) {
       due.add(waiting.id)
-      for (const place of placesOf(waiting, joinUnresolvedDms)) {
+      for (const place of placesOf(waiting, joinUnresolvedDms, hasSlackId)) {
         duePlaces.add(place)
       }
     }
@@ -92,7 +116,7 @@ export function hqSlackWaitingDueIds(
   for (let grew = true; grew;) {
     grew = false
     for (const waiting of open) {
-      const places = placesOf(waiting, joinUnresolvedDms)
+      const places = placesOf(waiting, joinUnresolvedDms, hasSlackId)
       if (due.has(waiting.id) || !places.some((place) => duePlaces.has(place))) {
         continue
       }
