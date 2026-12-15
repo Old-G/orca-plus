@@ -120,6 +120,25 @@ describe('PulseDb cached reads', () => {
     expect(titles(0)).toEqual(['at 70', 'at 50', 'at 20', 'at 10', 'at 0'])
   })
 
+  it('inbox: a rounded doneSince returns exactly the cards closed with a button since then', async () => {
+    const { db, raw, clock } = await setup()
+    for (const minutes of [0, 10, 20, 50, 70]) {
+      clock.at = 100 * HOUR + minutes * 60_000
+      const { record } = db.addInboxItem({ kind: 'test', title: `at ${minutes}` })
+      db.markInboxDone(record.id, minutes === 20 ? undefined : 'approved')
+    }
+    for (const doneSince of [100 * HOUR, 100 * HOUR + 15 * 60_000, 100 * HOUR + 50 * 60_000]) {
+      const options = { includeDone: true, pressed: true, since: 99 * HOUR, doneSince }
+      expect(db.listInbox(options)).toEqual(listInbox(raw, options))
+    }
+    const titles = (minutes: number) =>
+      db
+        .listInbox({ includeDone: true, pressed: true, doneSince: 100 * HOUR + minutes * 60_000 })
+        .map((item) => item.title)
+    expect(titles(15)).toEqual(['at 70', 'at 50'])
+    expect(titles(0)).toEqual(['at 70', 'at 50', 'at 10', 'at 0'])
+  })
+
   it('inbox: a write by another connection shows on the next read', async () => {
     const { db, raw } = await setup()
     db.addInboxItem({ kind: 'test', title: 'one' })
