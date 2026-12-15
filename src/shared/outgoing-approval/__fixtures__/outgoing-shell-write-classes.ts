@@ -84,7 +84,9 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   "npx 'sequelize-cli@>=6' db:migrate --url postgres://user@remote-host/db",
   // Codex round 5: a quoted --config with spaces, and a quoted URL with a space in its credentials.
   `npx sequelize-cli --config "my dir/c.json" db:migrate --url="postgres://user@remote-host/db"`,
-  `npx sequelize-cli db:migrate --url="postgres://x@localhost y@remote-host/db"`
+  `npx sequelize-cli db:migrate --url="postgres://x@localhost y@remote-host/db"`,
+  `npx sequelize-cli --config "my dir/c.json" 'db:migrate' --url postgres://user@remote-host/db`,
+  `npx sequelize-cli --config "a;b.json" db:migrate --url postgres://user@remote-host/db`
 ]
 
 export const PASSED_WRITE_CLASSES: readonly string[] = [
@@ -112,6 +114,9 @@ export const PASSED_WRITE_CLASSES: readonly string[] = [
   "npx sequelize-cli --url 'postgres://localhost/app' db:migrate",
   `echo "see --url postgres://db.example.com/app" && npx sequelize-cli db:migrate --url postgres://localhost/app`,
   "npx 'sequelize-cli@>=6' db:migrate --url postgres://127.0.0.1/db",
+  `npx sequelize-cli 'db:migrate' --url="postgres://localhost/db"`,
+  'npx sequelize-cli>log db:migrate --url postgres://localhost/db',
+  `npx sequelize-cli --config="my dir/c.json" db:migrate && printf '%s' --url postgres://remote-host`,
   // An escaped separator in a later command does not hold a plain local migration.
   String.raw`npx sequelize-cli db:migrate --url postgres://localhost/db && printf a\&b http://remote-host`,
   "npx 'sequelize-cli@>=6' db:migrate:status --url postgres://user@remote-host/db"

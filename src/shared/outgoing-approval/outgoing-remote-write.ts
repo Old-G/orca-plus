@@ -1,5 +1,3 @@
-import { readWords } from './outgoing-shell-words'
-
 // Custom build (prod-write, owner 13.12): what a server write looks like in shell text — global CLI
 // options before a subcommand, a schema migration, and a SQL data or schema change.
 
@@ -40,17 +38,61 @@ export const SCHEMA_MIGRATION = new RegExp(
 // Words the reader cannot be sure of hold whenever the text after the call names a migration and a URL.
 const SEQUELIZE_WRITE =
   /^db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)$/
+/**
+ * Why (Codex 15.12, rounds 4–5): the words of one call as the shell joins them — bare and quoted pieces
+ * of a word are one word (`--url="…"`), `\&` is a letter, a `>`/`<` ends a word — up to the first
+ * unquoted, unescaped `;`, `&`, `|`, `)` or newline. Null when a quote stays open or a `$(`/backquote runs.
+ */
+function callWords(text: string, from: number): string[] | null {
+  const words: string[] = []
+  let word: string | null = null
+  const flush = (): void => {
+    if (word !== null) {
+      words.push(word)
+      word = null
+    }
+  }
+  for (let i = from; i < text.length; i++) {
+    const ch = text[i]
+    if (ch === "'" || ch === '"') {
+      const quote = ch
+      let body = ''
+      for (i++; i < text.length && text[i] !== quote; i++) {
+        if (quote === '"' && text[i] === '\\' && /["\\$`]/.test(text[i + 1] ?? '')) {
+          i++
+        }
+        body += text[i]
+      }
+      if (i >= text.length || /`|\$\(/.test(body)) {
+        return null
+      }
+      word = (word ?? '') + body
+    } else if (ch === '\\') {
+      i++
+      if (text[i] !== '\n') {
+        word = (word ?? '') + (text[i] ?? '')
+      }
+    } else if (ch === '`' || (ch === '$' && text[i + 1] === '(')) {
+      return null
+    } else if (/[;&|)\n]/.test(ch)) {
+      break
+    } else if (/[\s<>]/.test(ch)) {
+      flush()
+    } else {
+      word = (word ?? '') + ch
+    }
+  }
+  flush()
+  return words
+}
+
 /** A sequelize migration, started at `at`, given a `--url` to a database that is not on this machine. */
 function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
   const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
-  // Why (Codex 15.12, round 4): an escaped separator (`a\&b.json`) ends the word list early without the
-  // reader noticing, so the rest of the call is unread — unsure. Only this call, up to its first unescaped separator, is checked.
-  const words = /\\[;&|<>]/.test(/^(?:\\.|[^;&|\n])*/.exec(command.slice(from))?.[0] ?? '')
-    ? null
-    : readWords(command, from)?.map((word) => word.text)
+  const words = callWords(command, from)
   if (!words) {
-    // Fail closed: unsure words hold when the text names a migration (as written, or with its quotes
-    // dropped: `'db:migrate'`) and a `--url`. No loopback exemption — the URL's bounds are unsure too.
+    // Fail closed: words this reader cannot join (an open quote, a `$(…)`) hold when the text names a
+    // migration (as written, or with its quotes dropped) and a `--url`, with no loopback exemption.
     const rest = command.slice(from)
     return (
       (SCHEMA_MIGRATION.test(rest) || SCHEMA_MIGRATION.test(rest.replace(/["']/g, ''))) &&
