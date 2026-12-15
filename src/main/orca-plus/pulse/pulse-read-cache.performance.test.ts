@@ -40,4 +40,35 @@ describe('pulse read cache performance', () => {
       db.close()
     }
   })
+
+  // Custom build (pulse-cache-kinds): the ledger shadow reads three quiet kinds every minute while
+  // agent-finished cards arrive every few seconds; the whole-table generation made every poll a miss.
+  it('a poller of some kinds reads the inbox once while other kinds are written', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'orca-pulse-cache-perf-'))
+    directories.push(directory)
+    const clock = { at: 100 * HOUR }
+    const db = new PulseDb(pulseDbPath(directory), { now: () => clock.at })
+    try {
+      db.addInboxItem({ kind: 'hq-intake', title: 'letter' })
+      const reads = vi.mocked(inbox.listInbox)
+      reads.mockClear()
+      const poll = () =>
+        db.listInbox({
+          includeDone: true,
+          since: clock.at - 24 * HOUR,
+          kinds: ['hq-intake', 'slack-request']
+        })
+      for (let minute = 1; minute <= 5; minute += 1) {
+        clock.at = 100 * HOUR + minute * 60_000
+        db.addInboxItem({ kind: 'agent-finished', title: `done ${minute}` })
+        expect(poll().map((item) => item.title)).toEqual(['letter'])
+      }
+      expect(reads).toHaveBeenCalledTimes(1)
+      db.addInboxItem({ kind: 'slack-request', title: 'ask' })
+      expect(poll().map((item) => item.title)).toEqual(['ask', 'letter'])
+      expect(reads).toHaveBeenCalledTimes(2)
+    } finally {
+      db.close()
+    }
+  })
 })
