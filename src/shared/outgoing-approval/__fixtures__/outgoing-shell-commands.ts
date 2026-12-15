@@ -154,6 +154,11 @@ export const HELD_SHELL_COMMANDS: readonly string[] = [
   "rsync -a --filter '-! .env' deploy/ myserver:/opt/app/",
   "rsync -a --filter 'exclude,r .env' dist/ myserver:/opt/app/",
   "rsync -a '-f+ .env' '--exclude=*' deploy/ myserver:/opt/app/",
+  // Why (Codex 15.12): a filter grouped after other short options, value attached or next word.
+  "rsync '-avf+ .env' '--exclude=*' deploy/ myserver:/opt/app/",
+  "rsync -avf'+ .env' --exclude='*' deploy/ myserver:/opt/app/",
+  "rsync -avf '+ .env' --exclude '*' deploy/ myserver:/opt/app/",
+  "rsync -afn '+ .env' --exclude '*' deploy/ myserver:/opt/app/",
   'kubectl --kubeconfig Kube\\ Config/prod.yaml exec api-0 -- alembic upgrade head',
   'kubectl --kubeconfig=Kube\\ Config/prod.yaml exec api-0 -- alembic upgrade head',
   'mysql -h db.example.com -e "INSERT IGNORE flags PARTITION (p0) VALUES (1)"',
@@ -248,6 +253,8 @@ export const PASSED_SHELL_COMMANDS: readonly string[] = [
   'rsync -av --exclude=.env dist/ myserver:/opt/app/',
   "rsync -a '--filter=- .env' dist/ myserver:/opt/app/",
   "rsync -a --filter 'hide .env' dist/ myserver:/opt/app/",
+  "rsync -avf '- .env' dist/ myserver:/opt/app/",
+  "rsync -anf '+ .env' --exclude '*' deploy/ myserver:/opt/app/",
   'ssh myserver \'grep -c "insert dataset" /var/log/app.log\'',
   // Why: many quoted option values and no `exec` must not backtrack for long (Codex 14.12).
   `kubectl ${'--context="prod" '.repeat(40)}get pods`,
