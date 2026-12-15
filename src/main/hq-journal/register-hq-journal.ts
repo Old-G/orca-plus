@@ -120,7 +120,8 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       listDecisions: (limit) => runtime.pulseListDecisions(limit),
       listFinishedChats: (since) =>
         runtime.pulseListInbox(true, { kind: PULSE_BELL_KIND.agentFinished, since }),
-      listBell: (since) => runtime.pulseListInbox(true, { since }),
+      // Why (pulse-main-stalls): only button-closed cards are owner decisions; skip a day of others.
+      listBell: (since) => runtime.pulseListInbox(true, { since, pressed: true }),
       listPeople: () => runtime.pulseListPeople(),
       record: (inputs) => runtime.pulseRecordJournal(inputs),
       noteSessions: (inputs) => runtime.pulseNoteSessions(inputs),
