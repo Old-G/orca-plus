@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { OutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 import { agentFinishedBellItem } from '../../shared/pulse-bell'
 import type { PulseDecision, PulseDraft, PulseInboxItem } from '../../shared/pulse-types'
-import { commitFeedItems, readHqFeedCommits, sentFeedItems, sessionFeedItems } from './hq-feed-work'
+import {
+  commitFeedItems,
+  createHqFeedCommitReader,
+  readHqFeedCommits,
+  sentFeedItems,
+  sessionFeedItems
+} from './hq-feed-work'
 
 const NOW = Date.parse('2026-10-17T12:00:00Z')
 
@@ -80,6 +86,30 @@ describe('hq feed work items', () => {
     expect(commits.map((commit) => commit.hash)).toEqual(['h1', 'h2'])
     expect(commits[0]).toMatchObject({ project: 'orca', at: 1_760_700_000_000 })
     expect(commitFeedItems(commits).map((item) => item.id)).toEqual(['commit:h1'])
+  })
+
+  it('sends a commit two checkouts share once, under the later project, and again when that moves', async () => {
+    const stamps = new Map([
+      ['/main', 'm1'],
+      ['/wt', 'w1']
+    ])
+    const read = createHqFeedCommitReader({
+      log: async (cwd) =>
+        `shared\x1f1760700000\x1fOwner\x1fshared work\n${
+          stamps.get(cwd) === 'm2' ? 'new\x1f1760700100\x1fOwner\x1fnew work\n' : ''
+        }`,
+      refsStamp: async (cwd) => stamps.get(cwd) ?? null,
+      now: () => NOW
+    })
+    const main = { path: '/main', name: 'main' }
+    const wt = { path: '/wt', name: 'wt' }
+    const rows = async (projects: { path: string; name: string }[]) =>
+      (await read(projects)).map((commit) => `${commit.hash}@${commit.project}`)
+    expect(await rows([main, wt])).toEqual(['shared@wt'])
+    stamps.set('/main', 'm2')
+    expect(await rows([main, wt])).toEqual(['new@main'])
+    expect(await rows([main, wt])).toEqual([])
+    expect(await rows([main])).toEqual(['shared@main'])
   })
 
   it('turns a finished session with something to say into a row, and skips a bare «ok»', () => {

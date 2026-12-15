@@ -31,24 +31,96 @@ export const HQ_FEED_COMMIT_LOG_ARGS = [
   LOG_FORMAT
 ]
 
+function parseCommits(project: string, text: string): HqFeedCommit[] {
+  return text.split('\n').flatMap((line): HqFeedCommit[] => {
+    const [hash, seconds, author, subject] = line.split('\x1f')
+    const at = Number(seconds) * 1000
+    return hash && subject && Number.isFinite(at) && at > 0
+      ? [{ project, hash, at, author: author ?? '', subject }]
+      : []
+  })
+}
+
 /** Recent commits of every project; a project git cannot read is skipped. */
 export async function readHqFeedCommits(
   projects: readonly { path: string; name: string }[],
   log: (cwd: string) => Promise<string>
 ): Promise<HqFeedCommit[]> {
   const perProject = await Promise.all(
-    projects.map(async (project) => {
-      const text = await log(project.path).catch(() => '')
-      return text.split('\n').flatMap((line): HqFeedCommit[] => {
-        const [hash, seconds, author, subject] = line.split('\x1f')
-        const at = Number(seconds) * 1000
-        return hash && subject && Number.isFinite(at) && at > 0
-          ? [{ project: project.name, hash, at, author: author ?? '', subject }]
-          : []
-      })
-    })
+    projects.map(async (project) =>
+      parseCommits(project.name, await log(project.path).catch(() => ''))
+    )
   )
   return perProject.flat()
+}
+
+/** Why (pulse-main-stalls, 15.12): a `git log` per repo every five minutes was ~700 git runs an
+ *  hour, and most repos had not moved. A repo whose branch refs look the same is skipped — its
+ *  commits are already in the feed — and read anyway once an hour in case the stamp missed a move. */
+export const HQ_FEED_COMMITS_FULL_READ_MS = 60 * 60_000
+
+export type HqFeedCommitReaderDeps = {
+  log: (cwd: string) => Promise<string>
+  /** Changes when the repo's branches move; null = cannot tell, read the log. */
+  refsStamp: (cwd: string) => Promise<string | null>
+  now: () => number
+}
+
+/** Like readHqFeedCommits, but an unchanged repo costs no git run (its last commits are reused),
+ *  and only rows the feed does not hold yet are returned: a new hash, or a hash whose project moved.
+ *  Why: two checkouts of one repo share commits and the feed keeps the project of the last row per
+ *  hash, so the project is chosen over all repos; re-sending every cached row was a synchronous
+ *  upsert of thousands of unchanged rows every five minutes. Everything is sent again hourly. */
+export function createHqFeedCommitReader(
+  deps: HqFeedCommitReaderDeps
+): (projects: readonly { path: string; name: string }[]) => Promise<HqFeedCommit[]> {
+  const lastRead = new Map<string, { stamp: string; at: number; commits: HqFeedCommit[] }>()
+  let sent = new Map<string, string>()
+  let sentSince = Number.NEGATIVE_INFINITY
+  return async (projects) => {
+    const perProject = await Promise.all(
+      projects.map(async (project): Promise<HqFeedCommit[]> => {
+        // Why: stamp before log — a commit landing between them changes the next stamp, so it is
+        // read on the next pass rather than lost.
+        const stamp = await deps.refsStamp(project.path).catch(() => null)
+        const last = lastRead.get(project.path)
+        if (
+          stamp !== null &&
+          last?.stamp === stamp &&
+          deps.now() - last.at < HQ_FEED_COMMITS_FULL_READ_MS
+        ) {
+          // Why: a repo shown under another name keeps that name, as a fresh read would.
+          return last.commits.map((commit) => ({ ...commit, project: project.name }))
+        }
+        let text: string
+        try {
+          text = await deps.log(project.path)
+        } catch {
+          lastRead.delete(project.path)
+          return []
+        }
+        const commits = parseCommits(project.name, text)
+        if (stamp === null) {
+          lastRead.delete(project.path)
+        } else {
+          lastRead.set(project.path, { stamp, at: deps.now(), commits })
+        }
+        return commits
+      })
+    )
+    const latest = new Map<string, HqFeedCommit>()
+    for (const commit of perProject.flat()) {
+      latest.delete(commit.hash)
+      latest.set(commit.hash, commit)
+    }
+    if (deps.now() - sentSince >= HQ_FEED_COMMITS_FULL_READ_MS) {
+      sent = new Map()
+      sentSince = deps.now()
+    }
+    const fresh = [...latest.values()].filter((commit) => sent.get(commit.hash) !== commit.project)
+    sent = new Map([...latest.values()].map((commit) => [commit.hash, commit.project]))
+    return fresh
+  }
 }
 
 export function commitFeedItems(list: readonly HqFeedCommit[]): HqFeedItem[] {

@@ -154,7 +154,9 @@ export function hqLedgerSignalOfClickUp(
  *  first. Returns the next state and how many messages were new to the ledger. */
 export async function runHqClickUpLedgerReader(
   deps: HqClickUpLedgerDeps,
-  state: HqClickUpLedgerState
+  state: HqClickUpLedgerState,
+  /** Per task: its `updatedAt` and mail time when its comments were last read in full. */
+  talked = new Map<string, string>()
 ): Promise<{ state: HqClickUpLedgerState; added: number }> {
   const now = deps.now()
   const since = (state.lastLookAt ?? now - FIRST_LOOK_MS) - OVERLAP_MS
@@ -174,10 +176,22 @@ export async function runHqClickUpLedgerReader(
   )
   const todo = [...refs].filter((ref) => !read.has(ref))
   let added = 0
+  // Why (pulse-main-stalls, 15.12): a task ClickUp mailed about stays in view for three days, and its
+  // comments and replies were read again every five minutes (~400 ClickUp calls an hour). A comment
+  // moves the task's `updatedAt` (the check below already leans on it), so while that and its mail
+  // time are what the last full read saw, only the task itself is read.
+  const talkKey = (task: ClickUpTask, mailSince: number | null): string | null =>
+    task.updatedAt ? `${task.updatedAt}|${mailSince ?? ''}` : null
   for (const ref of todo.slice(0, TASKS_PER_PASS)) {
-    let talk: { task: ClickUpTask | null; all: ClickUpComment[] }
+    // Why once (Codex 15.12): a mail landing mid-read must not be cached as seen when `from` was
+    // chosen without it.
+    const mailSince = deps.watchedSince?.(ref) ?? null
+    let talk: { task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }
     try {
-      talk = await readClickUpTaskTalk(deps, ref)
+      talk = await readClickUpTaskTalk(deps, ref, (task) => {
+        const key = talkKey(task, mailSince)
+        return key !== null && talked.get(ref) === key
+      })
     } catch {
       // Why (Codex 03.11): a failed read left unread keeps the window open, so its comments are read
       // on a later pass instead of slipping behind the cursor.
@@ -193,8 +207,8 @@ export async function runHqClickUpLedgerReader(
     read.add(ref)
     delete tries[ref]
     const { task, all } = talk
-    const from = Math.min(since, deps.watchedSince?.(ref) ?? since)
-    if (!task || (task.updatedAt ?? now) < from) {
+    const from = Math.min(since, mailSince ?? since)
+    if (!task || talk.known || (task.updatedAt ?? now) < from) {
       continue
     }
     const fresh = clickUpCommentsOldestFirst(all).filter(
@@ -210,6 +224,15 @@ export async function runHqClickUpLedgerReader(
       if (signal && deps.ingest(signal).added) {
         added += 1
       }
+    }
+    const key = talkKey(task, mailSince)
+    if (key !== null) {
+      talked.set(ref, key)
+    }
+  }
+  for (const ref of talked.keys()) {
+    if (!refs.has(ref)) {
+      talked.delete(ref)
     }
   }
   // Why: tasks left past the cap are read on the next pass from the same point, the ones read skipped;
@@ -230,14 +253,19 @@ export async function runHqClickUpLedgerReader(
   }
 }
 
-/** One task and every comment and reply on it; throws when any part of it failed to read. */
+/** One task and every comment and reply on it; throws when any part of it failed to read. A task
+ *  `known` says is unchanged since its last full read comes back without its comments. */
 async function readClickUpTaskTalk(
   deps: HqClickUpLedgerDeps,
-  ref: string
-): Promise<{ task: ClickUpTask | null; all: ClickUpComment[] }> {
+  ref: string,
+  known: (task: ClickUpTask) => boolean
+): Promise<{ task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }> {
   const task = await deps.getTask(ref)
   if (!task) {
     return { task, all: [] }
+  }
+  if (known(task)) {
+    return { task, all: [], known: true }
   }
   const all: ClickUpComment[] = []
   for (const comment of clickUpCommentsOldestFirst(await deps.listComments(task.id))) {
@@ -258,13 +286,14 @@ export function startHqClickUpLedgerReader(
   onError: (error: unknown) => void
 ): () => void {
   let state: HqClickUpLedgerState = { lastLookAt: null }
+  const talked = new Map<string, string>()
   let running = false
   const tick = (): void => {
     if (running || !deps.enabled() || !claudeBackgroundAllows('ClickUp ledger')) {
       return
     }
     running = true
-    void runHqClickUpLedgerReader(deps, state)
+    void runHqClickUpLedgerReader(deps, state, talked)
       .then((result) => {
         state = result.state
       })
