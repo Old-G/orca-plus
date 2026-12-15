@@ -1,3 +1,5 @@
+import { readWords } from './outgoing-shell-words'
+
 // Custom build (prod-write, owner 13.12): what a server write looks like in shell text — global CLI
 // options before a subcommand, a schema migration, and a SQL data or schema change.
 
@@ -21,12 +23,58 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // server's .env, run on a server — over ssh, in a container there, or by a client to a remote database.
 // Reads (SELECT, logs, inspect, `alembic current`) stay free. The owner's remote_no_approve list covers
 // cleanups only, so it does not excuse these.
+// Why a version (Codex 15.12): `npx sequelize-cli@6.6.2`, `pnpm dlx prisma@latest` run the same CLI,
+// and so does a quoted spec (`npx "sequelize-cli@6"`) — the closing quote may end the word.
+const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?(?:\\?["'])?`
+const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
 // Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
 // `db:migrate:status` only reads, so a write name must not run on into another `:` part.
 export const SCHEMA_MIGRATION = new RegExp(
-  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b|\bsequelize(?:-cli)?\s+${CLI_OPTIONS}db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])`,
+  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma${PKG_VERSION}\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex${PKG_VERSION}\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b|\b${SEQUELIZE_CLI}\s+${CLI_OPTIONS}db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])`,
   'i'
 )
+// Why (Codex 15.12): `sequelize-cli db:migrate --url postgres://db.prod/app` runs here but writes to that
+// server. A loopback URL is a local database; a variable or anything unparsable cannot be judged, so it holds.
+// Why the call's own shell words (Codex 15.12, rounds 2–3): a `;` inside a quoted URL splits nothing, the
+// shell drops the quotes of `"--url=…"`, and another command's `--url` says nothing about this one.
+// Words the reader cannot be sure of hold whenever the text after the call names a migration and a URL.
+const SEQUELIZE_WRITE =
+  /^db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)$/
+/** A sequelize migration, started at `at`, given a `--url` to a database that is not on this machine. */
+function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
+  const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
+  const words = readWords(command, from)?.map((word) => word.text)
+  if (!words) {
+    const rest = command.slice(from)
+    return SCHEMA_MIGRATION.test(rest) && /--url/.test(rest)
+  }
+  if (!words.some((word) => SEQUELIZE_WRITE.test(word))) {
+    return false
+  }
+  return words.some((word, i) => {
+    const url = word === '--url' ? words[i + 1] : word.startsWith('--url=') ? word.slice(6) : null
+    return url !== null && !isLoopbackDbUrl(url ?? '')
+  })
+}
+
+const LOOPBACK_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\]|::1)$/i
+function isLoopbackDbUrl(word: string): boolean {
+  if (/[$`\\'"]/.test(word)) {
+    return false
+  }
+  try {
+    return LOOPBACK_HOST.test(new URL(word).hostname)
+  } catch {
+    return false
+  }
+}
+// A sequelize call as a command word; the start is the shell rules' START.
+export const REMOTE_DB_URL_RULE = {
+  service: 'remote',
+  operation: 'write to a server database or config',
+  pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}\s`),
+  holds: migratesRemoteDbUrl
+}
 // Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
 // multi-table `DELETE t1 FROM t1 JOIN t2` write as surely as the plain forms.
 // Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no

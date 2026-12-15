@@ -9,7 +9,7 @@ export const ORCA_OUTGOING_GATE_ENDPOINT_ENV = 'ORCA_OUTGOING_GATE_ENDPOINT'
 // Why: a superset of the shell rules (a test holds it to that), loose enough that a miss here cannot
 // wave a send through; anything it matches costs one loopback round trip.
 export const OUTGOING_GATE_BASH_PREFILTER =
-  'git|gh |glab|ssh|curl|wget|POST|PUT|PATCH|DELETE|\\.(post|put|patch|delete)|method|urlopen|psql|mysql|mongosh|scp|rsync|publish|kubectl|terraform|fly |aws |xh |http'
+  'git|gh |glab|ssh|curl|wget|POST|PUT|PATCH|DELETE|\\.(post|put|patch|delete)|method|urlopen|psql|mysql|mongosh|scp|rsync|publish|kubectl|terraform|fly |aws |xh |http|sequelize'
 
 const UNREACHABLE_REASON =
   'Orca+ is not reachable, so this outgoing action cannot be approved and was not sent. Try again once Orca+ is running, or ask the user.'
