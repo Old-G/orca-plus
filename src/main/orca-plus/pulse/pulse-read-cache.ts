@@ -73,14 +73,24 @@ export function pulseCachedReads(core: () => PulseCore) {
   const journal = new PulseReadCache<HqJournalEntry>()
   return {
     listInbox(options: ListInboxOptions = {}): PulseInboxItem[] {
-      const since = options.since
+      const { since, doneSince } = options
       // Why: no LIMIT on inbox reads, so rows of the rounded-down hour can be cut afterwards.
-      const query = since === undefined ? options : { ...options, since: floorToHour(since) }
+      const query = {
+        ...options,
+        ...(since === undefined ? {} : { since: floorToHour(since) }),
+        ...(doneSince === undefined ? {} : { doneSince: floorToHour(doneSince) })
+      }
+      const keep =
+        since === undefined && doneSince === undefined
+          ? undefined
+          : (item: PulseInboxItem) =>
+              (since === undefined || item.createdAt >= since) &&
+              (doneSince === undefined || (item.doneAt ?? -Infinity) >= doneSince)
       return inbox.read(
         JSON.stringify(query),
         core().generation('inbox'),
         () => listInbox(core(), query),
-        since === undefined ? undefined : (item) => item.createdAt >= since
+        keep
       )
     },
     listJournal(query: HqJournalQuery = {}): HqJournalEntry[] {
