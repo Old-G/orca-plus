@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agentFinishedBellItem } from '../../shared/pulse-bell'
 import { chatPaneKey } from '../../shared/agent-session/view/chat-pane-address'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import { HQ_BELL_MARK_SLACK_MS } from './hq-journal-collect'
+import { HQ_BELL_FULL_MS, HQ_BELL_MARK_SLACK_MS } from './hq-journal-collect'
 import { createHqJournalService, type HqJournalService } from './hq-journal-service'
 
 let hq: string
@@ -251,6 +251,8 @@ describe('HQ+ journal', () => {
     const first = clock
     failRecord = true
     clock = first + 60_000
+    const lost = db.addInboxItem({ kind: 'hq-intake', title: 'Cy: check the invoice' })
+    db.markInboxDone(lost.record.id, 'skipped')
     await service.sync()
     failRecord = false
     clock = first + 120_000
@@ -260,6 +262,15 @@ describe('HQ+ journal', () => {
       first - HQ_BELL_MARK_SLACK_MS,
       first - HQ_BELL_MARK_SLACK_MS
     ])
+    const decided = db.listJournal({ kind: 'owner.decision' }).map((entry) => entry.refId)
+    expect(decided.filter((ref) => ref === lost.record.id)).toHaveLength(1)
+  })
+
+  it('reads the whole bell window again after an hour', async () => {
+    await service.sync()
+    clock += HQ_BELL_FULL_MS
+    await service.sync()
+    expect(bellReads).toEqual([undefined, undefined])
   })
 
   it("never shows a chat another room's entries", async () => {

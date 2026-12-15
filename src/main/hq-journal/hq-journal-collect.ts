@@ -56,7 +56,10 @@ export type HqJournalPulse = {
 
 /** Custom build (pulse-pressed): where the last recorded pass left the bell, so the next one reads
  *  only the cards closed since. `place` is where it put them; a change re-reads the whole window. */
-export type HqBellMark = { at: number; place: string }
+export type HqBellMark = { at: number; place: string; fullAt: number }
+// Why: an auto-closed card's action can turn into the owner's answer later with its done_at kept
+// (pulse-inbox replacesAutoClose); an hourly whole-window read records such a change.
+export const HQ_BELL_FULL_MS = 60 * 60_000
 // Why: a card closed by another process or committed a moment late still has done_at < the mark.
 export const HQ_BELL_MARK_SLACK_MS = 5 * 60_000
 
@@ -132,10 +135,11 @@ export async function collectHqJournal(
   // Why (pulse-pressed): two weeks of button-closed cards are 18k rows; re-recording them every
   // pass froze the main thread for 0.5–5 s. They are recorded once; later passes add new closures.
   const bellPlace = JSON.stringify(place({}))
-  const bell =
-    bellFrom && bellFrom.place === bellPlace
-      ? pulse.listBell(since, bellFrom.at - HQ_BELL_MARK_SLACK_MS)
-      : pulse.listBell(since)
+  const incremental =
+    bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
+  const bell = incremental
+    ? pulse.listBell(since, bellFrom.at - HQ_BELL_MARK_SLACK_MS)
+    : pulse.listBell(since)
   for (const item of bell) {
     const owner = bellOwnerDecision(item, place)
     if (owner) {
@@ -176,7 +180,7 @@ export async function collectHqJournal(
   return {
     entries: entries.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
     sessions: sessions.sort((a, b) => a.at - b.at),
-    bellMark: { at: now, place: bellPlace }
+    bellMark: { at: now, place: bellPlace, fullAt: incremental ? bellFrom.fullAt : now }
   }
 }
 

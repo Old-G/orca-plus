@@ -33,16 +33,19 @@ export function findOwnerQuote(
   if (fresh && hit.found) {
     return hit.found
   }
-  const mark = fresh ? hit.mark : 0
   const top = core.db.prepare('SELECT MAX(rowid) AS top FROM conversation_messages').get() as {
     top: number | null
   }
+  // Why: after the newest rows are deleted (mail forget) SQLite reuses their rowids; a top below
+  // the mark means that happened, so read everything. A reuse up to the mark itself is caught by
+  // `>=` (one row re-read); deeper ones wait for the whole re-read within GOAL_FIND_FULL_MS.
+  const mark = fresh && (top.top ?? 0) >= hit.mark ? hit.mark : 0
   const byAuthor =
     authors.length > 0 ? ` AND m.author IN (${authors.map(() => '?').join(', ')})` : ''
   const row = core.db
     .prepare(
       'SELECT m.link FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id ' +
-        `WHERE m.rowid > ? AND m.direction = 'out' AND c.key NOT LIKE '${mailKey}' ` +
+        `WHERE m.rowid >= ? AND m.direction = 'out' AND c.key NOT LIKE '${mailKey}' ` +
         `AND instr(m.text, ?) > 0${byAuthor} ORDER BY m.at LIMIT 1`
     )
     .get(mark, quote, ...authors)
