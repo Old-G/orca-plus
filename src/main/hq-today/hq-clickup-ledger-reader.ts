@@ -180,13 +180,16 @@ export async function runHqClickUpLedgerReader(
   // comments and replies were read again every five minutes (~400 ClickUp calls an hour). A comment
   // moves the task's `updatedAt` (the check below already leans on it), so while that and its mail
   // time are what the last full read saw, only the task itself is read.
-  const talkKey = (task: ClickUpTask, ref: string): string | null =>
-    task.updatedAt ? `${task.updatedAt}|${deps.watchedSince?.(ref) ?? ''}` : null
+  const talkKey = (task: ClickUpTask, mailSince: number | null): string | null =>
+    task.updatedAt ? `${task.updatedAt}|${mailSince ?? ''}` : null
   for (const ref of todo.slice(0, TASKS_PER_PASS)) {
+    // Why once (Codex 15.12): a mail landing mid-read must not be cached as seen when `from` was
+    // chosen without it.
+    const mailSince = deps.watchedSince?.(ref) ?? null
     let talk: { task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }
     try {
       talk = await readClickUpTaskTalk(deps, ref, (task) => {
-        const key = talkKey(task, ref)
+        const key = talkKey(task, mailSince)
         return key !== null && talked.get(ref) === key
       })
     } catch {
@@ -204,7 +207,7 @@ export async function runHqClickUpLedgerReader(
     read.add(ref)
     delete tries[ref]
     const { task, all } = talk
-    const from = Math.min(since, deps.watchedSince?.(ref) ?? since)
+    const from = Math.min(since, mailSince ?? since)
     if (!task || talk.known || (task.updatedAt ?? now) < from) {
       continue
     }
@@ -222,7 +225,7 @@ export async function runHqClickUpLedgerReader(
         added += 1
       }
     }
-    const key = talkKey(task, ref)
+    const key = talkKey(task, mailSince)
     if (key !== null) {
       talked.set(ref, key)
     }

@@ -17,6 +17,9 @@ export type HqSpaceGitDeps = {
   /** The repo's own `git config --local` value, or null when unset. */
   readLocal: (path: string, key: 'user.name' | 'user.email') => Promise<string | null>
   writeLocal: (path: string, key: 'user.name' | 'user.email', value: string) => Promise<void>
+  /** Changes when the repo's git config file changes (re-clone, a hand edit); null = cannot tell,
+   *  read the config. Absent = the six-hour skip leans on the author alone. */
+  configStamp?: (path: string) => Promise<string | null>
 }
 
 export type HqSpaceGitChange = { path: string; space: string; from: string | null; to: string }
@@ -25,7 +28,7 @@ export type HqSpaceGitChange = { path: string; space: string; from: string | nul
 export async function applyHqSpaceGitAuthors(
   deps: HqSpaceGitDeps,
   /** Per repo path: the author found or set there, and when. */
-  confirmed = new Map<string, { author: string; at: number }>(),
+  confirmed = new Map<string, { author: string; at: number; stamp?: string }>(),
   now: number = Date.now()
 ): Promise<HqSpaceGitChange[]> {
   const spaces = await deps.spaces()
@@ -45,7 +48,18 @@ export async function applyHqSpaceGitAuthors(
     }
     const author = `${wanted.author.name}\n${wanted.author.email}`
     const known = confirmed.get(repo.path)
-    if (known && known.author === author && now - known.at < CONFIRMED_MS) {
+    // Why the stamp (Codex 15.12): a repo re-cloned at the same path, or its author overwritten,
+    // must not keep a wrong identity for six hours.
+    const stampOf = async (): Promise<string | null> =>
+      deps.configStamp ? await deps.configStamp(repo.path).catch(() => null) : ''
+    const stamp = await stampOf()
+    if (
+      known &&
+      stamp !== null &&
+      known.stamp === stamp &&
+      known.author === author &&
+      now - known.at < CONFIRMED_MS
+    ) {
       continue
     }
     const [name, email] = await Promise.all([
@@ -53,19 +67,19 @@ export async function applyHqSpaceGitAuthors(
       deps.readLocal(repo.path, 'user.email')
     ])
     if (name === wanted.author.name && email === wanted.author.email) {
-      confirmed.set(repo.path, { author, at: now })
+      confirmed.set(repo.path, { author, at: now, stamp: stamp ?? undefined })
       continue
     }
     await deps.writeLocal(repo.path, 'user.name', wanted.author.name)
     await deps.writeLocal(repo.path, 'user.email', wanted.author.email)
-    confirmed.set(repo.path, { author, at: now })
+    confirmed.set(repo.path, { author, at: now, stamp: (await stampOf()) ?? undefined })
     changes.push({ path: repo.path, space: wanted.space, from: email, to: wanted.author.email })
   }
   return changes
 }
 
 export function startHqSpaceGitAuthors(deps: HqSpaceGitDeps): () => void {
-  const confirmed = new Map<string, { author: string; at: number }>()
+  const confirmed = new Map<string, { author: string; at: number; stamp?: string }>()
   const run = (): void =>
     void applyHqSpaceGitAuthors(deps, confirmed, Date.now())
       .then((changes) => {

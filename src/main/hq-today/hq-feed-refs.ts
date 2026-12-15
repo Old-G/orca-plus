@@ -5,7 +5,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 
 /** The repo's shared git dir: `.git` itself, or for a linked worktree the dir its `commondir` names. */
-async function commonGitDir(repoPath: string): Promise<string | null> {
+export async function commonGitDir(repoPath: string): Promise<string | null> {
   const dotGit = join(repoPath, '.git')
   const info = await stat(dotGit)
   if (info.isDirectory()) {
@@ -44,6 +44,17 @@ export async function readBranchRefsStamp(repoPath: string): Promise<string | nu
       })
     )
     return createHash('sha1').update(lines.sort().join('\n')).digest('hex')
+  } catch {
+    return null
+  }
+}
+
+/** The shared git config file's mtime and size; null when it cannot be read. */
+export async function readGitConfigStamp(repoPath: string): Promise<string | null> {
+  try {
+    const gitDir = await commonGitDir(repoPath)
+    const info = gitDir ? await stat(join(gitDir, 'config')) : null
+    return info ? `${info.mtimeMs}:${info.size}` : null
   } catch {
     return null
   }
