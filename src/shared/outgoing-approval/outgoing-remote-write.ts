@@ -25,7 +25,7 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // cleanups only, so it does not excuse these.
 // Why a version (Codex 15.12): `npx sequelize-cli@6.6.2`, `pnpm dlx prisma@latest` run the same CLI,
 // and so does a quoted spec (`npx "sequelize-cli@6"`) — the closing quote may end the word.
-const PKG_VERSION = String.raw`(?:@[\w.~^*+-]+)?(?:\\?["'])?`
+const PKG_VERSION = String.raw`(?:@[\w.~^*+<>=-]+)?(?:\\?["'])?`
 const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
 // Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
 // `db:migrate:status` only reads, so a write name must not run on into another `:` part.
@@ -43,10 +43,20 @@ const SEQUELIZE_WRITE =
 /** A sequelize migration, started at `at`, given a `--url` to a database that is not on this machine. */
 function migratesRemoteDbUrl(_segment: string, command: string, _cwd: unknown, at = 0): boolean {
   const from = at + (/[;&|\n({$]/.test(command[at] ?? '') ? 1 : 0)
-  const words = readWords(command, from)?.map((word) => word.text)
+  // Why (Codex 15.12, round 4): an escaped separator (`a\&b.json`) ends the word list early without the
+  // reader noticing, so the rest of the call is unread — treat it as unsure.
+  const words = /\\[;&|<>]/.test(command.slice(from))
+    ? null
+    : readWords(command, from)?.map((word) => word.text)
   if (!words) {
-    const rest = command.slice(from)
-    return SCHEMA_MIGRATION.test(rest) && /--url/.test(rest)
+    // Fail closed: the words are unsure, so judge the text with its quotes dropped (`'db:migrate'`,
+    // `--url="…"`). A migration with a `--url` that is not plainly loopback holds.
+    const plain = command.slice(from).replace(/["']/g, '')
+    if (!SCHEMA_MIGRATION.test(plain) || !/--url/.test(plain)) {
+      return false
+    }
+    const urls = [...plain.matchAll(/--url(?:=|\s+)(\S+)/g)].map((match) => match[1])
+    return urls.length === 0 || urls.some((url) => !isLoopbackDbUrl(url))
   }
   if (!words.some((word) => SEQUELIZE_WRITE.test(word))) {
     return false
@@ -72,7 +82,7 @@ function isLoopbackDbUrl(word: string): boolean {
 export const REMOTE_DB_URL_RULE = {
   service: 'remote',
   operation: 'write to a server database or config',
-  pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}\s`),
+  pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}[\s<>]`),
   holds: migratesRemoteDbUrl
 }
 // Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
