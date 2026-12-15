@@ -234,6 +234,7 @@ describe('pulse hot-path indexes', () => {
       )
       .run()
     forgetLedgerMail(core)
+    forgetLedgerMail(core, 1_000_000)
     vi.restoreAllMocks()
     expect(updates.length).toBeGreaterThan(0)
     for (const sql of updates) {
