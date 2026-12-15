@@ -40,8 +40,9 @@ export type HqJournalPulse = {
   listDecisions: (limit: number) => PulseDecision[]
   /** The bell's agent-finished items since `since`, done ones too. */
   listFinishedChats: (since: number) => PulseInboxItem[]
-  /** Custom build (hq-plus-ladder): every bell item since `since`, done ones too. */
-  listBell: (since: number) => PulseInboxItem[]
+  /** Custom build (hq-plus-ladder): bell items created since `since` and closed with a button;
+   *  with `doneSince`, only those closed at or after it (pulse-pressed). */
+  listBell: (since: number, doneSince?: number) => PulseInboxItem[]
   listPeople: () => PulsePerson[]
   record: (inputs: readonly HqJournalInput[]) => HqJournalRecordResult
   noteSessions: (inputs: readonly HqSessionInput[]) => number
@@ -52,6 +53,15 @@ export type HqJournalPulse = {
   /** Custom build (hq-handoff-parked, T7): the chat at the live end of `sessionId`'s handoff chain. */
   liveSessionOf?: (sessionId: string) => string
 }
+
+/** Custom build (pulse-pressed): where the last recorded pass left the bell, so the next one reads
+ *  only the cards closed since. `place` is where it put them; a change re-reads the whole window. */
+export type HqBellMark = { at: number; place: string; fullAt: number }
+// Why: an auto-closed card's action can turn into the owner's answer later with its done_at kept
+// (pulse-inbox replacesAutoClose); an hourly whole-window read records such a change.
+export const HQ_BELL_FULL_MS = 60 * 60_000
+// Why: a card closed by another process or committed a moment late still has done_at < the mark.
+export const HQ_BELL_MARK_SLACK_MS = 5 * 60_000
 
 // Why: the finish notice can land a moment before the report the turn wrote last.
 const REPORT_GRACE_MS = 60_000
@@ -85,8 +95,9 @@ function recentWaiting(waiting: PulseWaiting, since: number): boolean {
 export async function collectHqJournal(
   pulse: HqJournalPulse,
   roomSources: HqRoomSources,
-  now: number
-): Promise<{ entries: HqJournalInput[]; sessions: HqSessionInput[] }> {
+  now: number,
+  bellFrom: HqBellMark | null = null
+): Promise<{ entries: HqJournalInput[]; sessions: HqSessionInput[]; bellMark: HqBellMark }> {
   const since = now - HQ_JOURNAL_SYNC_WINDOW_MS
   const place = (ref: HqRoomRef) => hqPlaceOf(roomSources, ref)
   const names = new Map(pulse.listPeople().map((person) => [person.id, person.name]))
@@ -121,7 +132,15 @@ export async function collectHqJournal(
       }
     }
   }
-  for (const item of pulse.listBell(since)) {
+  // Why (pulse-pressed): two weeks of button-closed cards are 18k rows; re-recording them every
+  // pass froze the main thread for 0.5–5 s. They are recorded once; later passes add new closures.
+  const bellPlace = JSON.stringify(place({}))
+  const incremental =
+    bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
+  const bell = incremental
+    ? pulse.listBell(since, bellFrom.at - HQ_BELL_MARK_SLACK_MS)
+    : pulse.listBell(since)
+  for (const item of bell) {
     const owner = bellOwnerDecision(item, place)
     if (owner) {
       entries.push(owner)
@@ -160,7 +179,8 @@ export async function collectHqJournal(
   }
   return {
     entries: entries.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
-    sessions: sessions.sort((a, b) => a.at - b.at)
+    sessions: sessions.sort((a, b) => a.at - b.at),
+    bellMark: { at: now, place: bellPlace, fullAt: incremental ? bellFrom.fullAt : now }
   }
 }
 
