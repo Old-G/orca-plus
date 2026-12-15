@@ -549,3 +549,54 @@ describe('parseHqReplyPick', () => {
     expect(parseHqReplyPick('no idea', 3)).toBeNull()
   })
 })
+
+describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
+  it('reads a day-old question again only after its cadence, and an answer pending at once', async () => {
+    const { db, anna, dm, deps, at } = setup()
+    db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: 'slack:DANNA01:1792184199.000100',
+      agentSessionId: 'chat-1'
+    })
+    const lastRead = new Map<string, number>()
+    const poll = () => pollHqSlackWaitingReplies(deps, undefined, undefined, undefined, lastRead)
+    at(ASKED_AT + 2 * DAY)
+    expect(await poll()).toBe(0)
+    // Past its quiet minute, but the question is not due for fifteen minutes.
+    dm.push(msg(ASKED_AT + 2 * DAY + 1_000, ANNA, 'Привет'))
+    at(ASKED_AT + 2 * DAY + 2 * 60_000)
+    expect(await poll()).toBe(0)
+    // Due again: an answer still in its quiet minute is taken on the very next pass.
+    dm.push(msg(ASKED_AT + 2 * DAY + 15 * 60_000 + 50_000, ANNA, 'Sun–Thu'))
+    at(ASKED_AT + 2 * DAY + 16 * 60_000)
+    expect(await poll()).toBe(0)
+    at(ASKED_AT + 2 * DAY + 17 * 60_000)
+    expect(await poll()).toBe(1)
+  })
+
+  it('reads again at once a follow-up still in its quiet minute, also for a question that has an answer', async () => {
+    const { db, anna, dm, deps, at } = setup()
+    const asked = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'manual',
+      agentSessionId: 'chat-1'
+    })
+    const lastRead = new Map<string, number>()
+    const poll = () => pollHqSlackWaitingReplies(deps, undefined, undefined, undefined, lastRead)
+    const HOUR = 60 * 60_000
+    dm.push(msg(ASKED_AT + 80 * 60_000, ANNA, 'Привет'))
+    at(ASKED_AT + 90 * 60_000)
+    expect(await poll()).toBe(1)
+    db.markWaitingReplyDelivered(asked.id)
+    dm.push(msg(ASKED_AT + 3 * HOUR - 30_000, ANNA, 'Sun–Thu 9–18'))
+    at(ASKED_AT + 3 * HOUR)
+    expect(await poll()).toBe(0)
+    at(ASKED_AT + 3 * HOUR + 60_000)
+    expect(await poll()).toBe(1)
+  })
+})
