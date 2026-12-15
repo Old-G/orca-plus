@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { PulseWaiting } from '../../shared/pulse-types'
-import { hqSlackWaitingDueIds, hqSlackWaitingReadEveryMs } from './hq-slack-waiting-cadence'
+import {
+  HQ_SLACK_DM_WATCH_MS,
+  HQ_SLACK_REACTION_WATCH_MS,
+  hqSlackWaitingDueIds,
+  hqSlackWaitingReadEveryMs
+} from './hq-slack-waiting-cadence'
 
 const NOW = 1_792_184_200_000
 const MIN = 60_000
@@ -27,6 +32,20 @@ describe('hqSlackWaitingReadEveryMs', () => {
     )
     expect(hqSlackWaitingReadEveryMs(waiting('c'), NOW)).toBe(15 * MIN)
     expect(hqSlackWaitingReadEveryMs(waiting('d', { repliedAt: NOW - 10 * MIN }), NOW)).toBe(0)
+  })
+})
+
+describe('hqSlackWaitingReadEveryMs near a cutoff', () => {
+  it('reads every pass in the last slow interval before DMs and reactions stop being read', () => {
+    for (const cutoff of [HQ_SLACK_DM_WATCH_MS, HQ_SLACK_REACTION_WATCH_MS]) {
+      const at = (before: number): number =>
+        hqSlackWaitingReadEveryMs(waiting('x', { createdAt: NOW - cutoff + before }), NOW)
+      expect(at(5 * MIN)).toBe(0)
+      expect(at(20 * MIN)).toBe(15 * MIN)
+      expect(hqSlackWaitingReadEveryMs(waiting('x', { createdAt: NOW - cutoff - MIN }), NOW)).toBe(
+        15 * MIN
+      )
+    }
   })
 })
 
@@ -59,6 +78,26 @@ describe('hqSlackWaitingDueIds', () => {
     ])
     expect(hqSlackWaitingDueIds([fresh, samePerson, sameThread, apart], lastRead, NOW)).toEqual(
       new Set(['fresh', 'same-person', 'same-thread'])
+    )
+  })
+
+  it('reads a person-only question with a DM-ref question that has no person, whichever is due', () => {
+    const byRef = waiting('by-ref', { sourceRef: 'slack:D0BTX61L83T:1792000000.000100' })
+    const byPerson = waiting('by-person', { personId: 'p1' })
+    const apart = waiting('apart', { sourceRef: 'slack:C0BTX61L83T:1792000000.000200' })
+    const lastRead = new Map([
+      ['by-ref', NOW - MIN],
+      ['by-person', NOW - MIN],
+      ['apart', NOW - MIN]
+    ])
+    lastRead.set('by-person', NOW - 20 * MIN)
+    expect(hqSlackWaitingDueIds([byRef, byPerson, apart], lastRead, NOW)).toEqual(
+      new Set(['by-ref', 'by-person'])
+    )
+    lastRead.set('by-person', NOW - MIN)
+    lastRead.set('by-ref', NOW - 20 * MIN)
+    expect(hqSlackWaitingDueIds([byRef, byPerson, apart], lastRead, NOW)).toEqual(
+      new Set(['by-ref', 'by-person'])
     )
   })
 })

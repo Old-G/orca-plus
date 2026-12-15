@@ -18,12 +18,16 @@ import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import { isSlackAuthError, SlackApiError } from '../slack/slack-request'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { hqWaitingReactionReply, type SlackReactedMessage } from './hq-slack-waiting-reactions'
-import { hqSlackWaitingDueIds } from './hq-slack-waiting-cadence'
+import {
+  HQ_SLACK_DM_WATCH_MS,
+  HQ_SLACK_REACTION_WATCH_MS,
+  hqSlackWaitingDueIds
+} from './hq-slack-waiting-cadence'
+
+export { HQ_SLACK_DM_WATCH_MS, HQ_SLACK_REACTION_WATCH_MS }
 
 // Why: people answer in bursts of short messages; the answer is taken once they pause.
 export const HQ_SLACK_REPLY_QUIET_MS = 60_000
-// Why: an old question would claim every later DM from that person as its answer.
-export const HQ_SLACK_DM_WATCH_MS = 7 * 24 * 60 * 60_000
 // Why: the owner records a question he sent himself a while after sending it, so its thread starts
 // before the waiting does.
 export const HQ_SLACK_DM_THREAD_LOOKBACK_MS = 24 * 60 * 60_000
@@ -85,9 +89,6 @@ export type HqSlackWaitingDeps = {
    *  question, answer it «ok». Absent or empty = reactions are not read. */
   agreeReactions?: () => readonly string[]
 }
-
-// Why two weeks: a reaction comes late more often than text, but each open question costs a read a minute.
-export const HQ_SLACK_REACTION_WATCH_MS = 14 * 24 * 60 * 60_000
 
 type Watch = {
   waiting: PulseWaiting
@@ -234,15 +235,18 @@ export async function pollHqSlackWaitingReplies(
     ? { ...deps, listOpen: () => listOpen().filter((waiting) => due.has(waiting.id)) }
     : deps
   const recorded = await readPass(scoped, handled, ownerCut, questions)
+  if (recorded === null) {
+    return 0
+  }
   // Why pending ones are left out: an answer in its quiet minute is taken on the very next pass.
-  for (const id of recorded === null ? [] : (due ?? [])) {
-    if (recorded.pending.has(id)) {
+  for (const id of due ?? []) {
+    if (recorded.pending.has(id) || recorded.quiet.has(id)) {
       lastRead?.delete(id)
     } else {
       lastRead?.set(id, now)
     }
   }
-  return recorded?.count ?? 0
+  return recorded.count
 }
 
 async function readPass(
@@ -250,7 +254,7 @@ async function readPass(
   handled: Map<string, string>,
   ownerCut: Map<string, string>,
   questions: Map<string, string>
-): Promise<{ count: number; pending: Set<string> } | null> {
+): Promise<{ count: number; pending: Set<string>; quiet: Set<string> } | null> {
   return deps.read(async (api) => {
     const watches = await watchesFor(deps, api, handled)
     // Why one read per DM: several waitings on one person share it.
@@ -295,12 +299,16 @@ async function readPass(
     const gathered: Gathered[] = []
     // Why: a text answer still in its quiet minute decides before a reaction does.
     const pending = new Set<string>()
+    // Why apart: a waiting that already has an answer is not held back from its reaction, but a newer
+    // follow-up still in its quiet minute is taken on the next pass, not after the slow cadence.
+    const quiet = new Set<string>()
     for (const watch of watches) {
       try {
         const found = await gather(deps, api, watch, dmMessages, taken, questionThreads, {
           ownerSaid,
           ownerCut,
-          pending
+          pending,
+          quiet
         })
         if (found) {
           gathered.push(found)
@@ -328,7 +336,11 @@ async function readPass(
         }
       }
     }
-    return { count: count + (await recordReactionAnswers(deps, api, pending, questions)), pending }
+    return {
+      count: count + (await recordReactionAnswers(deps, api, pending, questions)),
+      pending,
+      quiet
+    }
   })
 }
 
@@ -461,6 +473,7 @@ async function gather(
     ownerSaid: Map<string, string[]>
     ownerCut: Map<string, string>
     pending?: Set<string>
+    quiet?: Set<string>
   } = {
     ownerSaid: new Map(),
     ownerCut: new Map()
@@ -533,6 +546,8 @@ async function gather(
     // (or was judged off topic) it no longer holds this waiting's reaction back.
     if (last && !waiting.replyTs) {
       ownerTalk.pending?.add(waiting.id)
+    } else if (last) {
+      ownerTalk.quiet?.add(waiting.id)
     }
     return null
   }
