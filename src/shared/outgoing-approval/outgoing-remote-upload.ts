@@ -17,7 +17,24 @@ const TAKES_VALUE: Record<string, RegExp> = {
     /^(?:-[efTBM]|--(?:exclude|include|filter|exclude-from|include-from|files-from|rsh|rsync-path|log-file|password-file|temp-dir|chmod|chown|backup-dir|suffix|compare-dest|link-dest|copy-dest|partial-dir|out-format|bwlimit|timeout|port))$/
 }
 // Why: an rsync dry run or listing writes nothing on the server.
-const RSYNC_READ_ONLY = /^(?:--dry-run|--list-only|-[a-zA-Z]*n[a-zA-Z]*)$/
+const RSYNC_READ_ONLY = /^(?:--dry-run|--list-only|-n)$/
+// rsync short options that take a value; in a group like `-avf+ .env` the rest of the word is it.
+const RSYNC_SHORT_VALUE = /[efTBM]/
+
+/**
+ * A grouped rsync short-option word (`-av`, `-avf+ .env`, `-ave`): the plain flags before the first
+ * value-taking option, that option and its attached value ('' when the value is the next word).
+ */
+function shortGroup(text: string): { flags: string; option?: string; value?: string } | null {
+  if (!/^-[a-zA-Z]{2}/.test(text)) {
+    return null
+  }
+  const at = text.slice(1).search(RSYNC_SHORT_VALUE) + 1
+  if (at === 0) {
+    return /^-[a-zA-Z]+$/.test(text) ? { flags: text.slice(1) } : null
+  }
+  return { flags: text.slice(1, at), option: `-${text[at]}`, value: text.slice(at + 1) }
+}
 
 // Why: a filter rule that keeps a file from being sent — `- .env`, `exclude .env`, `hide .env` — with at
 // most the `/`, `s` or `p` modifiers. `!` reverses the match (`exclude,! .env` sends only the .env,
@@ -123,7 +140,19 @@ export function uploadsEnvFile(command: string): boolean {
       }
       // Why (Codex 14.12): `--include=.env` and `-f+ .env` carry their value in the same word.
       const attached = /^(--include|--exclude|--filter)=(.*)$/.exec(text) ?? /^(-f)(.+)$/.exec(text)
-      if (tool === 'rsync' && attached) {
+      const group = tool === 'rsync' && !attached ? shortGroup(text) : null
+      if (group) {
+        // Why (Codex 15.12): `-avf+ .env` and `-avf '+ .env'` group flags before the value option.
+        if (group.flags.includes('n')) {
+          return false
+        }
+        if (group.option) {
+          const value = group.value || (words[++at]?.text ?? '')
+          if (selectsEnvFile(group.option, value, deletes)) {
+            operands.unshift('.env')
+          }
+        }
+      } else if (tool === 'rsync' && attached) {
         if (selectsEnvFile(attached[1], attached[2], deletes)) {
           operands.unshift('.env')
         }
