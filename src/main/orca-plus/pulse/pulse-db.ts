@@ -2,6 +2,7 @@
 // RPC, the CLI and the HQ mirror to share.
 /* eslint-disable max-lines -- Why: one entry point over every pulse record module, one line per method; split when it next grows */
 import { routerExplain } from './pulse-router-explain'
+import { pulseCachedReads } from './pulse-read-cache'
 import {
   anchorHintOf,
   freshAnchorHint,
@@ -83,7 +84,6 @@ import type { HqFeedItem, HqFeedQuery } from '../../../shared/hq-feed'
 import {
   addInboxItem,
   getInboxItem,
-  listInbox,
   markInboxDone,
   setInboxBody,
   markInboxRead,
@@ -95,7 +95,6 @@ import {
   countJournal,
   getJournalEntry,
   journalActivity,
-  listJournal,
   countJournalBySource,
   recordJournal
 } from './pulse-journal'
@@ -156,6 +155,8 @@ export class PulseDb {
   readonly outgoingRules = pulseOutgoingRules(() => this.core)
   /** Router v4 T2: the append-only log of what happened to each chat. */
   readonly chatEvents = pulseChatEvents(() => this.core)
+  // Custom build (pulse-read-cache): main polls inbox/journal every minute; reread only after a write.
+  private readonly cachedReads = pulseCachedReads(() => this.core)
   // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.
   readonly routerExplain = (key: string): HqRouteExplainResult => routerExplain(this.core, key)
   // Router v4 T3b: the anchor resolver as a hint for each 👾, in the chat event log; the route is unchanged.
@@ -358,7 +359,7 @@ export class PulseDb {
     return getInboxItem(this.core, id)
   }
   listInbox(options?: ListInboxOptions) {
-    return listInbox(this.core, options)
+    return this.cachedReads.listInbox(options)
   }
   markInboxRead(id: string) {
     return markInboxRead(this.core, id)
@@ -416,7 +417,7 @@ export class PulseDb {
     return getJournalEntry(this.core, id)
   }
   listJournal(query?: HqJournalQuery) {
-    return listJournal(this.core, query)
+    return this.cachedReads.listJournal(query)
   }
   countJournalBySource(kind: string, since: number) {
     return countJournalBySource(this.core, kind, since)
