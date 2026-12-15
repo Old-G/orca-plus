@@ -191,6 +191,9 @@ export type ListInboxOptions = {
   kinds?: readonly string[]
   /** Custom build (t8b-feed-sql): only the settled rows HQ+'s feed still draws (hqPlusFeedInbox). */
   keep?: HqPlusFeedKeep
+  /** Custom build (pulse-main-stalls): only items closed with a button (done_action set) — the
+   *  journal's owner decisions, without reading a day of agent-finished cards. */
+  pressed?: boolean
 }
 
 /** Open items (not done), urgent first, then newest. */
@@ -211,6 +214,9 @@ export function listInbox(core: PulseCore, options: ListInboxOptions = {}) {
   if (options.kinds !== undefined) {
     where.push('kind IN (SELECT value FROM json_each(?))')
     args.push(JSON.stringify(options.kinds))
+  }
+  if (options.pressed) {
+    where.push('done_at IS NOT NULL AND done_action IS NOT NULL')
   }
   if (options.keep) {
     const keep = inboxFeedKeepSql(options.keep)
