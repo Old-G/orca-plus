@@ -139,6 +139,69 @@ describe('PulseDb cached reads', () => {
     expect(titles(0)).toEqual(['at 70', 'at 50', 'at 10', 'at 0'])
   })
 
+  // Review of #226: a card made before the hour cut and closed after it must come out of the cache
+  // exactly as out of the direct query, for each of since, doneSince and both, hit or miss.
+  it('inbox: a card made before the cut and closed after it reads the same as the direct query', async () => {
+    const { db, raw, clock } = await setup()
+    const made = (minutes: number, title: string, action?: string) => {
+      clock.at = 100 * HOUR + minutes * 60_000
+      return { title, record: db.addInboxItem({ kind: 'test', title }).record, action }
+    }
+    const cards = [
+      made(-40, 'old, closed late', 'approved'),
+      made(-50, 'old, closed early', 'approved'),
+      made(-30, 'old, open'),
+      made(10, 'new, closed', 'approved'),
+      made(20, 'new, open')
+    ]
+    const closeAt: Record<string, number> = {
+      'old, closed late': 30,
+      'old, closed early': -10,
+      'new, closed': 40
+    }
+    for (const { title, record, action } of cards) {
+      if (action) {
+        clock.at = 100 * HOUR + closeAt[title] * 60_000
+        db.markInboxDone(record.id, action)
+      }
+    }
+    clock.at = 100 * HOUR + 59 * 60_000
+    // Why: first reads of their keys, and chosen so each cut removes a row the rounded query admits;
+    // each is read twice, the second a cache hit.
+    const titlesOf = (since: number | undefined, doneSince: number | undefined) =>
+      db
+        .listInbox({
+          includeDone: true,
+          pressed: true,
+          ...(since === undefined ? {} : { since: 100 * HOUR + since * 60_000 }),
+          ...(doneSince === undefined ? {} : { doneSince: 100 * HOUR + doneSince * 60_000 })
+        })
+        .map((item) => item.title)
+    for (let pass = 0; pass < 2; pass += 1) {
+      expect(titlesOf(-45, 35)).toEqual(['new, closed'])
+      expect(titlesOf(-45, 5)).toEqual(['new, closed', 'old, closed late'])
+      expect(titlesOf(undefined, 35)).toEqual(['new, closed'])
+      expect(titlesOf(5, 5)).toEqual(['new, closed'])
+    }
+    const minutes = [-55, -45, -20, 0, 5, 25, 35, 45]
+    for (const since of [undefined, ...minutes]) {
+      for (const doneSince of [undefined, ...minutes]) {
+        for (const pressed of [false, true]) {
+          const options = {
+            includeDone: true,
+            pressed,
+            ...(since === undefined ? {} : { since: 100 * HOUR + since * 60_000 }),
+            ...(doneSince === undefined ? {} : { doneSince: 100 * HOUR + doneSince * 60_000 })
+          }
+          // Why: twice, so the second read is a cache hit cut in JS.
+          for (let pass = 0; pass < 2; pass += 1) {
+            expect(db.listInbox(options), JSON.stringify(options)).toEqual(listInbox(raw, options))
+          }
+        }
+      }
+    }
+  })
+
   it('inbox: a write by another connection shows on the next read', async () => {
     const { db, raw } = await setup()
     db.addInboxItem({ kind: 'test', title: 'one' })
