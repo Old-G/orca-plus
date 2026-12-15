@@ -1,0 +1,77 @@
+// Custom build (pulse-read-cache): the last reads of inbox/journal, kept while their table's
+// generation holds. Pollers ask the same question every minute with `since = now - window`, so the
+// `since` is rounded down to the hour for the key and the exact cut is made here in JS.
+import type { HqJournalEntry, HqJournalQuery } from '../../../shared/hq-journal'
+import type { PulseInboxItem } from '../../../shared/pulse-types'
+import type { PulseCore } from './pulse-core'
+import { listInbox, type ListInboxOptions } from './pulse-inbox'
+import { listJournal } from './pulse-journal'
+
+const HOUR_MS = 60 * 60 * 1000
+
+export function floorToHour(at: number): number {
+  return Math.floor(at / HOUR_MS) * HOUR_MS
+}
+
+type Entry<T> = { generation: string; rows: readonly T[] }
+
+export class PulseReadCache<T> {
+  private readonly entries = new Map<string, Entry<T>>()
+
+  constructor(private readonly size = 16) {}
+
+  /** Rows for `key` at `generation`; `load` runs only on a miss. The caller gets its own array. */
+  read(key: string, generation: string, load: () => T[]): T[] {
+    const hit = this.entries.get(key)
+    if (hit && hit.generation === generation) {
+      // Why: Map keeps insertion order, so re-inserting marks the entry as the newest.
+      this.entries.delete(key)
+      this.entries.set(key, hit)
+      return hit.rows.slice()
+    }
+    const rows = load()
+    this.entries.delete(key)
+    this.entries.set(key, { generation, rows })
+    while (this.entries.size > this.size) {
+      const oldest = this.entries.keys().next().value
+      if (oldest === undefined) {
+        break
+      }
+      this.entries.delete(oldest)
+    }
+    return rows.slice()
+  }
+
+  clear(): void {
+    this.entries.clear()
+  }
+}
+
+/** listInbox/listJournal over one cache each; every caller of PulseDb reads through these. */
+export function pulseCachedReads(core: () => PulseCore) {
+  const inbox = new PulseReadCache<PulseInboxItem>()
+  const journal = new PulseReadCache<HqJournalEntry>()
+  return {
+    listInbox(options: ListInboxOptions = {}): PulseInboxItem[] {
+      const since = options.since
+      // Why: no LIMIT on inbox reads, so rows of the rounded-down hour can be cut afterwards.
+      const query = since === undefined ? options : { ...options, since: floorToHour(since) }
+      const rows = inbox.read(JSON.stringify(query), core().generation('inbox'), () =>
+        listInbox(core(), query)
+      )
+      return since === undefined ? rows : rows.filter((item) => item.createdAt >= since)
+    },
+    listJournal(query: HqJournalQuery = {}): HqJournalEntry[] {
+      const since = query.since
+      // Why: newest first, the rows older than `since` sit after every newer one, so cutting them
+      // after LIMIT leaves exactly the rows the exact query returns. Oldest first they would take
+      // the LIMIT's places, so that order keeps its exact `since`.
+      const rounded = since !== undefined && !query.oldestFirst
+      const sql = rounded ? { ...query, since: floorToHour(since) } : query
+      const rows = journal.read(JSON.stringify(sql), core().generation('journal'), () =>
+        listJournal(core(), sql)
+      )
+      return rounded ? rows.filter((entry) => entry.at >= since) : rows
+    }
+  }
+}
