@@ -16,6 +16,7 @@ import type {
   SessionSearchFileRow,
   SessionSearchStateCounts
 } from './session-search-store-types'
+import { SessionSearchStateCountsCache } from './session-search-state-counts'
 
 /** Use the sidebar’s path normalization so indexed cwd keys join its folder groups. */
 export function cwdKey(cwd: string | null): string | null {
@@ -47,8 +48,12 @@ export class SessionSearchFileRecords {
   private sessionWorkspaceStmt: ReturnType<SyncDatabase['prepare']> | null = null
   private updateCwdStmt: ReturnType<SyncDatabase['prepare']> | null = null
   private updateTitleStmt: ReturnType<SyncDatabase['prepare']> | null = null
+  // Custom build (scanner-sqlite): counts reused until the next write.
+  private readonly counts: SessionSearchStateCountsCache
 
-  constructor(private readonly db: SyncDatabase) {}
+  constructor(private readonly db: SyncDatabase) {
+    this.counts = new SessionSearchStateCountsCache(db)
+  }
 
   close(): void {
     this.createSessionRowStmt = null
@@ -63,6 +68,7 @@ export class SessionSearchFileRecords {
     this.sessionWorkspaceStmt = null
     this.updateCwdStmt = null
     this.updateTitleStmt = null
+    this.counts.close()
   }
 
   indexedFile(path: string, identity: SessionSearchFileIdentity): SessionSearchIndexedFile | null {
@@ -225,16 +231,32 @@ export class SessionSearchFileRecords {
 
   /** List indexed file metadata rows with the cwd presence and title that backfills compare. */
   files(): SessionSearchFileRow[] {
+    // Why: joining `sessions` per row made every pass read 38k wide session rows (~3.5x slower than
+    // the plain files scan). Only Antigravity backfill reads cwdMissing and title; its index is tiny.
+    const antigravity = new Map<number, { cwdMissing: boolean; title: string | null }>()
+    for (const row of this.db
+      .prepare(
+        "SELECT id, cwd IS NULL AS cwdMissing, title FROM sessions WHERE agent = 'antigravity'"
+      )
+      .all()) {
+      antigravity.set(Number(row.id), {
+        cwdMissing: Number(row.cwdMissing) !== 0,
+        title: typeof row.title === 'string' ? row.title : null
+      })
+    }
+    const antigravityFields = (sessionRowId: unknown) =>
+      (sessionRowId === null ? undefined : antigravity.get(Number(sessionRowId))) ?? {
+        cwdMissing: false,
+        title: null
+      }
     return this.db
       .prepare(
         // Numeric stat IDs may exceed SQLite's safe INTEGER-to-number read range.
         `SELECT f.path, CAST(f.dev AS REAL) AS dev, CAST(f.ino AS REAL) AS ino,
                 f.mtime_ms AS mtimeMs, f.size_bytes AS sizeBytes,
                 f.state, f.fail_count AS failCount, f.failed_mtime_ms AS failedMtimeMs,
-                f.session_row_id AS sessionRowId,
-                (s.id IS NOT NULL AND s.cwd IS NULL) AS cwdMissing,
-                CASE WHEN s.agent = 'antigravity' THEN s.title END AS title
-         FROM files f LEFT JOIN sessions s ON s.id = f.session_row_id`
+                f.session_row_id AS sessionRowId
+         FROM files f`
       )
       .all()
       .map((row) => ({
@@ -249,8 +271,7 @@ export class SessionSearchFileRecords {
         failCount: Number(row.failCount),
         failedMtimeMs: row.failedMtimeMs === null ? null : Number(row.failedMtimeMs),
         sessionRowId: row.sessionRowId === null ? null : Number(row.sessionRowId),
-        cwdMissing: Number(row.cwdMissing ?? 0) !== 0,
-        title: typeof row.title === 'string' ? row.title : null
+        ...antigravityFields(row.sessionRowId)
       }))
   }
 
@@ -301,31 +322,7 @@ export class SessionSearchFileRecords {
 
   /** Aggregate file state, per-agent session, and message counts for status polls. */
   stateCounts(cachedMessages?: number): SessionSearchStateCounts {
-    const sessionsByAgent: Record<string, number> = {}
-    for (const row of this.db
-      .prepare('SELECT agent, count(*) AS n FROM sessions GROUP BY agent')
-      .all()) {
-      if (typeof row.agent === 'string' && typeof row.n === 'number') {
-        sessionsByAgent[row.agent] = row.n
-      }
-    }
-    const counts: SessionSearchStateCounts = {
-      current: 0,
-      due: 0,
-      failed: 0,
-      sessionsByAgent,
-      messages:
-        cachedMessages !== undefined
-          ? Math.max(0, cachedMessages)
-          : Number(this.db.prepare('SELECT count(*) AS n FROM messages').get()?.n ?? 0)
-    }
-    for (const row of this.db
-      .prepare('SELECT state, count(*) AS n FROM files GROUP BY state')
-      .all()) {
-      if (row.state === 'current' || row.state === 'due' || row.state === 'failed') {
-        counts[row.state] = Number(row.n)
-      }
-    }
-    return counts
+    // Custom build (scanner-sqlite): counts are reused until the next write.
+    return this.counts.read(cachedMessages)
   }
 }
