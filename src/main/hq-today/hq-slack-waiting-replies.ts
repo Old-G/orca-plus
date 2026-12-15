@@ -331,18 +331,16 @@ async function readPass(
     }
     const describe = describer(deps, api)
     let count = 0
-    for (const group of sharingGroups(firstBursts(gathered, pending, quiet))) {
-      for (const taken of await judgeGroup(deps, group, describe, handled)) {
-        try {
-          if (await record(deps, api, taken, describe)) {
-            count += 1
-          }
-        } catch (error) {
-          if (isTokenFailure(error)) {
-            throw error
-          }
-          console.warn(`[hq-slack-waiting] recording ${taken.watch.waiting.id} failed:`, error)
+    for (const taken of await takeBursts(deps, gathered, describe, handled)) {
+      try {
+        if (await record(deps, api, taken, describe)) {
+          count += 1
         }
+      } catch (error) {
+        if (isTokenFailure(error)) {
+          throw error
+        }
+        console.warn(`[hq-slack-waiting] recording ${taken.watch.waiting.id} failed:`, error)
       }
     }
     return {
@@ -629,188 +627,143 @@ const isFresh = (found: Gathered, message: SlackReadMessage): boolean => {
 const placeOf = (found: Gathered, message: SlackReadMessage): string =>
   `${found.channelOf.get(message.ts) ?? ''}:${message.threadTs && message.threadTs !== message.ts ? message.threadTs : ''}`
 
-/** Why (Codex P1 15.12, e-7f595637): a question read every 5–15 minutes can find two bursts a person
- *  wrote minutes apart — answers to two questions — and one pick gave both to one question. Each place
- *  (a channel's top level, or one thread) gives its new messages up to their first pause, as the minute
- *  poll did. The cut belongs to the place, so a message is kept or left for every question that sees
- *  it; and a whole burst is kept in each place, so a reply elsewhere neither bridges two bursts nor
- *  cuts one in half (Codex r2, r3). What is left is read on the very next pass, and an unanswered
- *  question keeps its reaction waiting. */
-function firstBursts(
-  gathered: readonly Gathered[],
-  pending: Set<string>,
-  quiet: Set<string>
-): Gathered[] {
-  const byPlace = new Map<string, { ts: string; fresh: boolean }[]>()
-  for (const found of gathered) {
-    for (const message of found.messages) {
-      const place = placeOf(found, message)
-      byPlace.set(place, [
-        ...(byPlace.get(place) ?? []),
-        { ts: message.ts, fresh: isFresh(found, message) }
-      ])
-    }
-  }
-  const cuts = new Map<string, string>()
-  for (const [place, items] of byPlace) {
-    items.sort((a, b) => Number(a.ts) - Number(b.ts))
-    const first = items.find((item) => item.fresh)
-    if (!first) {
-      continue
-    }
-    let cut = first.ts
-    for (const item of items) {
-      if (!newer(item.ts, cut)) {
-        continue
-      }
-      if ((Number(item.ts) - Number(cut)) * 1000 > HQ_SLACK_REPLY_QUIET_MS) {
-        break
-      }
-      cut = item.ts
-    }
-    cuts.set(place, cut)
-  }
-  return gathered.flatMap((found) => {
-    const messages = found.messages.filter((message) => {
-      const cut = cuts.get(placeOf(found, message))
-      return cut === undefined || !newer(message.ts, cut)
-    })
-    if (messages.length < found.messages.length) {
-      const { waiting } = found.watch
-      ;(waiting.replyTs ? quiet : pending).add(waiting.id)
-    }
-    return messages.length > 0 ? [{ ...found, messages }] : []
-  })
-}
-
 const messageKey = (found: Gathered, message: SlackReadMessage): string =>
   `${found.channelOf.get(message.ts) ?? ''}:${message.ts}`
 
-/** Waitings that could take the same message, together — one message answers one of them. */
-function sharingGroups(gathered: readonly Gathered[]): Gathered[][] {
-  const parent = gathered.map((_, index) => index)
-  const root = (index: number): number => {
-    while (parent[index] !== index) {
-      index = parent[index] ?? index
-    }
-    return index
-  }
-  const owner = new Map<string, number>()
-  gathered.forEach((found, index) => {
+/** A run of new messages in one place (a channel's top level, or one thread) with no pause over a
+ *  minute: one answer, said to one question. */
+type Burst = { keys: Set<string>; first: number; last: number }
+
+/** Why (Codex P1 15.12, e-7f595637): a question read every 5–15 minutes can find two bursts a person
+ *  wrote minutes apart — answers to two questions — and one pick gave both to one question. Every new
+ *  message, whichever questions see it, falls into one burst of its place; a reply elsewhere neither
+ *  bridges two bursts nor cuts one in half (Codex r2, r3). All bursts are judged in this pass, oldest
+ *  first: one left for later was lost behind a newer answer or past the DM watch (Codex r4). */
+function burstsOf(gathered: readonly Gathered[]): Burst[] {
+  const byPlace = new Map<string, Map<string, number>>()
+  for (const found of gathered) {
     for (const message of found.messages) {
-      const key = messageKey(found, message)
-      const first = owner.get(key)
-      if (first === undefined) {
-        owner.set(key, index)
-      } else {
-        parent[root(index)] = root(first)
-      }
+      const place = placeOf(found, message)
+      const items = byPlace.get(place) ?? new Map<string, number>()
+      items.set(messageKey(found, message), Number(message.ts))
+      byPlace.set(place, items)
     }
-  })
-  const groups = new Map<number, Gathered[]>()
-  gathered.forEach((found, index) => {
-    const group = groups.get(root(index)) ?? []
-    group.push(found)
-    groups.set(root(index), group)
-  })
-  return [...groups.values()]
+  }
+  const bursts: Burst[] = []
+  for (const items of byPlace.values()) {
+    let current: Burst | null = null
+    for (const [key, ts] of [...items].sort((a, b) => a[1] - b[1])) {
+      if (!current || (ts - current.last) * 1000 > HQ_SLACK_REPLY_QUIET_MS) {
+        current = { keys: new Set(), first: ts, last: ts }
+        bursts.push(current)
+      }
+      current.keys.add(key)
+      current.last = ts
+    }
+  }
+  return bursts.sort((a, b) => a.first - b.first)
 }
 
-/** What each waiting of a group takes: the model picks which question the shared messages answer
- *  (none for small talk); a DM message only one waiting sees still has to be about its question. */
-async function judgeGroup(
+/** One waiting's view of a burst: the burst's messages it can take. */
+type Seen = { found: Gathered; messages: SlackReadMessage[] }
+
+/** What each waiting takes: every burst goes to one question at most — the model picks which (none
+ *  for small talk), and a DM burst only one waiting sees still has to be about its question. A waiting
+ *  takes all its bursts in one answer. */
+async function takeBursts(
   deps: HqSlackWaitingDeps,
-  group: readonly Gathered[],
+  gathered: readonly Gathered[],
   describe: Describe,
   handled: Map<string, string>
 ): Promise<Gathered[]> {
-  if (!group.some((found) => found.messages.some((message) => isFresh(found, message)))) {
-    return []
-  }
-  const counts = new Map<string, number>()
-  for (const found of group) {
-    for (const message of found.messages) {
-      const key = messageKey(found, message)
-      counts.set(key, (counts.get(key) ?? 0) + 1)
+  const kept = new Map<Gathered, Set<string>>()
+  for (const burst of burstsOf(gathered)) {
+    const seen: Seen[] = gathered.flatMap((found) => {
+      const messages = found.messages.filter((message) =>
+        burst.keys.has(messageKey(found, message))
+      )
+      return messages.length > 0 ? [{ found, messages }] : []
+    })
+    const winner = await burstWinner(deps, seen, describe)
+    for (const { found, messages } of seen) {
+      if (found === winner?.found) {
+        const keys = kept.get(found) ?? new Set<string>()
+        for (const message of messages) {
+          keys.add(message.ts)
+        }
+        kept.set(found, keys)
+      } else {
+        // Why: what went to another question, or was judged off topic, is not offered again.
+        advance(handled, found.watch.waiting.id, messages.at(-1)?.ts)
+      }
     }
   }
-  const shared = (found: Gathered, message: SlackReadMessage): boolean =>
-    (counts.get(messageKey(found, message)) ?? 0) > 1
-  const winner = group.length > 1 ? await pickWinner(deps, group, shared, describe) : null
-  const taken: Gathered[] = []
-  for (const found of group) {
-    const { waiting } = found.watch
-    const lost = found.messages.filter((message) => shared(found, message) && found !== winner)
-    if (lost.length > 0) {
-      handled.set(waiting.id, lost.at(-1)?.ts ?? '')
-    }
-    let messages = found.messages.filter((message) => !lost.includes(message))
-    // Why: a reply in the question's thread answers it; a DM message may be about anything else.
-    // Only new ones are asked about — what the waiting took before was judged then.
-    const fromDm = messages.filter(
-      (message) =>
-        isFresh(found, message) &&
-        !found.inThread.has(message.ts) &&
-        !(found === winner && shared(found, message))
-    )
-    const dmNewest = fromDm.at(-1)
-    if (
-      dmNewest &&
-      !deps.mechanical?.() &&
-      !(await deps.isAnswer(waiting.title, await describe(fromDm)).catch(() => true))
-    ) {
-      handled.set(waiting.id, dmNewest.ts)
-      messages = messages.filter((message) => !fromDm.includes(message))
-    }
-    const newest = messages.at(-1)
-    if (newest && isFresh(found, newest)) {
-      taken.push({ ...found, messages })
-    }
-  }
-  return taken
+  return gathered.flatMap((found) => {
+    const keys = kept.get(found)
+    const messages = found.messages.filter((message) => keys?.has(message.ts))
+    // Why: only what is new makes a new answer — what the waiting took before was judged then.
+    return messages.some((message) => isFresh(found, message)) ? [{ ...found, messages }] : []
+  })
 }
 
-/** Which waiting of a group takes the messages they share: the one that already took them, else the
- *  model's pick (none for small talk), else — in the questions' own thread — the oldest question. */
-async function pickWinner(
-  deps: HqSlackWaitingDeps,
-  group: readonly Gathered[],
-  shared: (found: Gathered, message: SlackReadMessage) => boolean,
-  describe: Describe
-): Promise<Gathered | null> {
-  // Why oldest first: the list reads in the order the questions were asked, newest last.
-  const ordered = [...group].sort((a, b) => a.watch.waiting.createdAt - b.watch.waiting.createdAt)
-  const contested = new Map<string, SlackReadMessage>()
-  for (const found of ordered) {
-    for (const message of found.messages.filter((item) => shared(found, item))) {
-      contested.set(message.ts, message)
-    }
+/** Moves a waiting's handled mark forward, never back. */
+function advance(handled: Map<string, string>, id: string, ts: string | undefined): void {
+  const known = handled.get(id)
+  if (ts && (!known || newer(ts, known))) {
+    handled.set(id, ts)
   }
-  const shown = [...contested.values()].sort((a, b) => Number(a.ts) - Number(b.ts))
-  const newestShared = shown.at(-1)?.ts ?? ''
-  const owner = ordered.find((found) => {
-    const replyTs = found.watch.waiting.replyTs
-    return replyTs !== null && !newer(newestShared, replyTs)
-  })
+}
+
+/** Which waiting takes a burst: the one that already took it, else — seen by one — that one (a DM
+ *  burst only when it is about the question), else the model's pick (none for small talk), else — in
+ *  the questions' own thread — the oldest question. */
+async function burstWinner(
+  deps: HqSlackWaitingDeps,
+  seen: readonly Seen[],
+  describe: Describe
+): Promise<Seen | null> {
+  // Why oldest first: the list reads in the order the questions were asked, newest last.
+  const ordered = [...seen].sort(
+    (a, b) => a.found.watch.waiting.createdAt - b.found.watch.waiting.createdAt
+  )
+  const owner = ordered.find(({ found, messages }) =>
+    messages.some((message) => !isFresh(found, message))
+  )
   if (owner) {
     return owner
+  }
+  const inThread = ({ found, messages }: Seen): boolean =>
+    messages.every((message) => found.inThread.has(message.ts))
+  const [only] = ordered
+  if (only && ordered.length === 1) {
+    // Why: a reply in the question's thread answers it; a DM message may be about anything else.
+    if (deps.mechanical?.() || inThread(only)) {
+      return only
+    }
+    const { title } = only.found.watch.waiting
+    return (await deps.isAnswer(title, await describe(only.messages)).catch(() => true))
+      ? only
+      : null
   }
   // Custom build (hq-feed-mechanical): no model — the last question asked takes what they share.
   if (deps.mechanical?.()) {
     return ordered.at(-1) ?? null
   }
+  const shown = new Map<string, SlackReadMessage>()
+  for (const { found, messages } of ordered) {
+    for (const message of messages) {
+      shown.set(messageKey(found, message), message)
+    }
+  }
   const index = deps.pickAnswer
     ? await deps
         .pickAnswer(
-          ordered.map((found) => found.watch.waiting.title),
-          await describe(shown)
+          ordered.map(({ found }) => found.watch.waiting.title),
+          await describe([...shown.values()].sort((a, b) => Number(a.ts) - Number(b.ts)))
         )
         .catch(() => null)
     : null
-  const allInThread = ordered.every((found) =>
-    found.messages.every((message) => !shared(found, message) || found.inThread.has(message.ts))
-  )
-  return ordered[index ?? (allInThread ? 0 : -1)] ?? null
+  return ordered[index ?? (ordered.every(inThread) ? 0 : -1)] ?? null
 }
 
 async function record(
