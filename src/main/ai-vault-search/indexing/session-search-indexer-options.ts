@@ -22,12 +22,18 @@ export type SessionSearchIndexStatus = {
   sessionsByAgent: Record<string, number>
 }
 
-export const DEFAULT_SESSION_SEARCH_RECONCILE_INTERVAL_MS = 20_000
+// Why: live agent chats keep the index changing, so the scanner child never idles out and this loop
+// runs for the whole session. At 20 s it cost ~25% of a core on 34k JSONL files / 38k file rows.
+// The read budget is a quarter of the interval, so it grows to 15 s with the longer cadence.
+export const DEFAULT_SESSION_SEARCH_RECONCILE_INTERVAL_MS = 60_000
 export const DEFAULT_SESSION_SEARCH_RECENT_PER_AGENT = 12
 /** Allow a quarter-interval read budget, checked between files; rearm after the pass settles. */
 export const DEFAULT_SESSION_SEARCH_PASS_DEADLINE_FRACTION = 4
-/** Periodic full sweeps discover old or restored sources that recent cycles cannot see. */
-export const DEFAULT_SESSION_SEARCH_FULL_SWEEP_EVERY_CYCLES = 15
+/**
+ * Periodic full sweeps discover old or restored sources that recent cycles cannot see.
+ * 5 cycles at 60 s keep the sweep at ~5 min, the same wall time as 15 cycles at 20 s.
+ */
+export const DEFAULT_SESSION_SEARCH_FULL_SWEEP_EVERY_CYCLES = 5
 
 export type SessionSearchManagedStore = SessionSearchIndexStore & {
   readonly generation: number
