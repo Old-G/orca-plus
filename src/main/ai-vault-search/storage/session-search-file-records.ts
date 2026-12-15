@@ -216,15 +216,22 @@ export class SessionSearchFileRecords {
 
   /** List indexed file metadata rows with cwd presence for backfill detection. */
   files(): SessionSearchFileRow[] {
+    // Why: joining `sessions` per row made every pass read 38k wide session rows (~3.5x slower than
+    // the plain files scan). Only Antigravity backfill reads cwdMissing, and the agent index is tiny.
+    const cwdMissingRows = new Set<number>()
+    for (const row of this.db
+      .prepare("SELECT id FROM sessions WHERE agent = 'antigravity' AND cwd IS NULL")
+      .all()) {
+      cwdMissingRows.add(Number(row.id))
+    }
     return this.db
       .prepare(
         // Numeric stat IDs may exceed SQLite's safe INTEGER-to-number read range.
         `SELECT f.path, CAST(f.dev AS REAL) AS dev, CAST(f.ino AS REAL) AS ino,
                 f.mtime_ms AS mtimeMs, f.size_bytes AS sizeBytes,
                 f.state, f.fail_count AS failCount, f.failed_mtime_ms AS failedMtimeMs,
-                f.session_row_id AS sessionRowId,
-                (s.id IS NOT NULL AND s.cwd IS NULL) AS cwdMissing
-         FROM files f LEFT JOIN sessions s ON s.id = f.session_row_id`
+                f.session_row_id AS sessionRowId
+         FROM files f`
       )
       .all()
       .map((row) => ({
@@ -239,7 +246,7 @@ export class SessionSearchFileRecords {
         failCount: Number(row.failCount),
         failedMtimeMs: row.failedMtimeMs === null ? null : Number(row.failedMtimeMs),
         sessionRowId: row.sessionRowId === null ? null : Number(row.sessionRowId),
-        cwdMissing: Number(row.cwdMissing ?? 0) !== 0
+        cwdMissing: row.sessionRowId !== null && cwdMissingRows.has(Number(row.sessionRowId))
       }))
   }
 
