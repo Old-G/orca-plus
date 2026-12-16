@@ -98,6 +98,36 @@ export function MobileHeadquarters({
             <Text style={hqpStyles.hint}>
               {selected.plan || selected.origin} · {new Date(selected.at).toLocaleString()}
             </Text>
+            {chat ? (
+              <Pressable
+                accessibilityRole="button"
+                style={styles.action}
+                onPress={() => onOpen(chat)}
+              >
+                <Text style={hqpStyles.link}>Open chat · {chat.title}</Text>
+              </Pressable>
+            ) : (
+              <Text style={hqpStyles.hint}>Review or restore this work on the Mac.</Text>
+            )}
+
+            {selected.members.map((id) => {
+              if (id === selected.lead) {
+                return null
+              }
+              const member = hqPlusPhoneChatOf(chats, id)
+              return member ? (
+                <Pressable
+                  key={member.key}
+                  accessibilityRole="button"
+                  style={styles.action}
+                  onPress={() => onOpen(member)}
+                >
+                  <Text style={hqpStyles.link}>
+                    Open agent · {member.title || member.projectName}
+                  </Text>
+                </Pressable>
+              ) : null
+            })}
             {selected.goal ? <Text style={styles.body}>{selected.goal}</Text> : null}
             {selected.total > 0 ? (
               <Text style={hqpStyles.hint}>
@@ -139,17 +169,6 @@ export function MobileHeadquarters({
                 ))}
               </View>
             ))}
-            {chat ? (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.action}
-                onPress={() => onOpen(chat)}
-              >
-                <Text style={hqpStyles.link}>Open chat · {chat.title}</Text>
-              </Pressable>
-            ) : (
-              <Text style={hqpStyles.hint}>Review or restore this work on the Mac.</Text>
-            )}
             <Text style={hqpStyles.hint}>Approve outgoing messages on the Mac.</Text>
           </View>
         ) : (
