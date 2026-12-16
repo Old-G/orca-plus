@@ -5,7 +5,12 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice, logOutcome, routerAutoRecords } from '../orca-plus/pulse/pulse-router-outcomes'
 import { routeHqIntake, type HqRouterDeps } from './hq-router'
-import { gateAndLogRoute, withAutoGate, withSendFirst } from './hq-router-auto-gate'
+import {
+  anchorProofTarget,
+  gateAndLogRoute,
+  withAutoGate,
+  withSendFirst
+} from './hq-router-auto-gate'
 import { hqRouterSeriesRoute } from './hq-router-taken'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
@@ -352,5 +357,15 @@ describe('router v2 T4: the auto gate', () => {
       how: 'question',
       autoClass: null
     })
+  })
+})
+
+describe('router v4 T6: the anchor as proof', () => {
+  const dm = { ok: true as const, target: 'chat-1', anchor: { via: 'dm' as const } }
+  it('proves its chat in a DM and in a thread, not by our last message in a group DM', () => {
+    expect(anchorProofTarget(dm, 'dm')).toBe('chat-1')
+    expect(anchorProofTarget({ ...dm, anchor: { via: 'thread' } }, 'group')).toBe('chat-1')
+    expect(anchorProofTarget(dm, 'group')).toBeNull()
+    expect(anchorProofTarget({ ok: false }, 'dm')).toBeNull()
   })
 })

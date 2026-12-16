@@ -124,3 +124,12 @@ export function withSendFirst(
     settings.hqRouterSendFirst !== false
   return middle ? { ...route, sendFirst: true } : route
 }
+
+/** Router v4 T6 (Codex r1): the chat the anchor proves — none in a group DM with no thread (our last message
+ *  there may have been to someone else; the dispatcher refuses it as `group` too). */
+export function anchorProofTarget(
+  hint: { ok: true; target: string; anchor: { via: 'thread' | 'dm' } } | { ok: false },
+  venue: 'dm' | 'group' | 'channel'
+): string | null {
+  return hint.ok && !(venue === 'group' && hint.anchor.via === 'dm') ? hint.target : null
+}

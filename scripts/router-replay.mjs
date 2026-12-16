@@ -59,9 +59,20 @@ const dispatchTally = { sent: 0, right: 0, card: 0, owner: 0, whyNot: {} }
 // sent), its anchor hint, the auto gate and the middle zone (send-first). The class records are left empty:
 // a class past its thresholds still sends only from HQ_ROUTER_SEND_FIRST_HOWS, as send-first does anyway.
 // `--no-question-proof`: the same count with T6's rule off (a `question` taken as proven), for comparison.
-const { withAutoGate, withSendFirst } = await load('src/main/hq-today/hq-router-auto-gate.ts')
+const { anchorProofTarget, withAutoGate, withSendFirst } = await load(
+  'src/main/hq-today/hq-router-auto-gate.ts'
+)
 const noQuestionProof = args.includes('--no-question-proof')
-const sendTally = { sent: 0, right: 0, byHow: {} }
+// Codex r1: the anchor-only route is a diagnostic with no send of its own — the two do not mix.
+if (anchorMode && dispatchMode) {
+  throw new Error('--anchor and --dispatch do not mix')
+}
+// Codex r1: a pasted link or a To work card never sends by itself — only a 👾 (its mark event) counts.
+const marked = (c) =>
+  !!db
+    .prepare("SELECT 1 FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ? LIMIT 1")
+    .get(c.channel, c.ts)
+const sendTally = { sent: 0, right: 0, byHow: {}, marks: 0 }
 
 const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg && arg !== dumpPath)
 const everyMark = readFileSync(goldPath, 'utf8')
@@ -332,8 +343,10 @@ for (const c of cases) {
         dispatchTally.whyNot[call.whyNot] = (dispatchTally.whyNot[call.whyNot] ?? 0) + 1
       }
     }
-    if (dispatchMode && ownerDecided) {
-      const hintTarget = resolved?.ok ? resolved.target : null
+    if (dispatchMode && ownerDecided && marked(c)) {
+      sendTally.marks += 1
+      const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
+      const hintTarget = resolved ? anchorProofTarget(resolved, venue) : null
       const anchor =
         noQuestionProof && sendRoute.how === 'question'
           ? { target: sendRoute.target, why: 'replay: T6 off' }
@@ -482,7 +495,7 @@ if (dispatchMode) {
   // Router v4 T6: all sends by itself (strong send-first + the dispatcher), not the cards.
   const all = sendTally.sent ? (sendTally.right / sendTally.sent).toFixed(2) : 'n/a'
   console.log(
-    `REPLAY sends auto_precision=${all} auto=${sendTally.sent}/${owner}${noQuestionProof ? ' (T6 off)' : ''}`
+    `REPLAY sends auto_precision=${all} auto=${sendTally.sent}/${sendTally.marks}${noQuestionProof ? ' (T6 off)' : ''}`
   )
   console.log(`SENDS by_how=${JSON.stringify(sendTally.byHow)}`)
 }
