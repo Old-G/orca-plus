@@ -10,6 +10,7 @@ import {
   isWindowlessLaunch,
   showWindowWithoutStealingFocus
 } from '../activation/foreground-activation-policy'
+import { consumeShipHideRequest } from '../activation/macos-app-activation'
 import { MIN_HEIGHT, MIN_WIDTH, syncWindowChrome } from './main-window-visual-lifecycle'
 
 export type MainWindowStateLifecycle = {
@@ -76,7 +77,7 @@ export function installMainWindowStateLifecycle(args: {
     clearInitialRevealFallbackTimer()
 
     // Keep headless E2E off screen; Playwright uses CDP.
-    if (isWindowlessLaunch()) {
+    if (isWindowlessLaunch() || consumeShipHideRequest(mainWindow)) {
       return
     }
     if (revealInBackground) {
