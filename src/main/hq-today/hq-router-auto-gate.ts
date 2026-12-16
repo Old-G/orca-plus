@@ -48,13 +48,19 @@ export function gateAndLogRoute(
     key: string
     /** Router v4 T2: the marked reply's thread root, for the chat event log. */
     threadTs?: string | null
+    /** Router v4 T6h: the tail of a question — a mark with its hint and a row that replaces the open one,
+     *  but never auto or send-first; the owner picks the chat. */
+    manual?: boolean
   },
   now: number = Date.now()
 ): HqRoute {
-  const gated = input.mark
-    ? withAutoGate(routed, input.settings, input.router, now)
-    : { ...routed, auto: false }
-  const done = withSendFirst(gated, input.mark, input.settings)
+  const gated =
+    input.mark && !input.manual
+      ? withAutoGate(routed, input.settings, input.router, now)
+      : { ...routed, auto: false }
+  const done = input.manual
+    ? { ...gated, sendFirst: false, manual: true }
+    : withSendFirst(gated, input.mark, input.settings)
   input.router.logRoute({
     key: input.key,
     at: now,
