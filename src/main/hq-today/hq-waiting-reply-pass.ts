@@ -13,6 +13,7 @@ import type { HqAnswerPass } from './hq-intake-answers'
 export type HqWaitingReplyPassDeps = {
   listOpen: () => PulseWaiting[]
   /** True once the native chat took the turn, sent or queued. */
+  expectedSessionId?: string
   deliver: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
   /** `skipped` (router v3 T2b): handled without reaching a chat; `to`: the chat that took it, when not
    *  the asker's line. */
@@ -91,6 +92,12 @@ export async function passHqWaitingReply(
     // Custom build (hq-request-ledger): the chat that asked may have handed its work on — the
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
     const live = deps.liveChat?.(waiting.agentSessionId) ?? waiting.agentSessionId
+    if (
+      deps.expectedSessionId !== undefined &&
+      (waiting.agentSessionId !== deps.expectedSessionId || live !== deps.expectedSessionId)
+    ) {
+      return { ok: false, reason: 'gone' }
+    }
     // Router v3 T3 (03.12): never back to the asker once it handed its work on — it only passed the
     // answer on again (two hops); a successor that cannot take it is the caller's (its Lead, the project).
     // T14b (Codex 11.12, a repeat): a pass starts no chat — no cold handoff here. A new chat is only the

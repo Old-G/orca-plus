@@ -222,3 +222,19 @@ describe('passHqWaitingReply', () => {
     expect(db.getWaiting(waiting.id)?.replySkipped).toBe(true)
   })
 })
+
+it('keeps the answer pending when the live delivery address changed after approval', async () => {
+  const { db, deps, answered } = setup()
+  try {
+    const waiting = answered({ agentSessionId: 'original' })
+    const result = await passHqWaitingReply(
+      { ...deps, liveChat: () => 'successor', expectedSessionId: 'original' },
+      waiting.id,
+      '1792184300.1'
+    )
+    expect(result).toEqual({ ok: false, reason: 'gone' })
+    expect(db.listWaitings({ status: 'open' })[0].replyDeliveredAt).toBeNull()
+  } finally {
+    db.close()
+  }
+})

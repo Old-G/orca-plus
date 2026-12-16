@@ -63,7 +63,24 @@ function AnswerActions({
           q.pendingTs === question.pendingTs
       )
       if (exact.length === 1 && same) {
-        await runPulseBellAction(exact[0], action)
+        if (action === HQ_WAITING_REPLY_ACTION.deliver && card.lead) {
+          const result = await window.api.pulseBell.passWaitingReply(
+            question.id,
+            question.pendingTs,
+            card.lead
+          )
+          if (result.ok) {
+            await window.api.pulseBell.markRead([exact[0].id])
+          } else {
+            setNotice(
+              result.reason === 'chat-closed'
+                ? 'Restore the asking chat before passing this answer.'
+                : 'The chat or answer changed. Check Feed.'
+            )
+          }
+        } else if (action === HQ_WAITING_REPLY_ACTION.skip) {
+          await runPulseBellAction(exact[0], action)
+        }
       } else {
         setNotice('The current answer or its available actions changed. Check Feed.')
       }

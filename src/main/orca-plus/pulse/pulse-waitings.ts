@@ -13,7 +13,7 @@ import type {
 import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
 import { fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
-import { bindQuestion, observeAnswer } from './pulse-headquarters-address'
+import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
@@ -58,20 +58,6 @@ function toWaiting(row: SqliteRow): PulseWaiting {
 
 /** Custom build (clickup-waiting-queue, T5): the held answer a row keeps as JSON; null for none or a
  *  value this build cannot read. */
-function heldReply(json: string | null): PulseWaitingReply | null {
-  if (!json) {
-    return null
-  }
-  try {
-    const value = JSON.parse(json) as Partial<PulseWaitingReply> | null
-    return value && typeof value.text === 'string' && typeof value.ts === 'string'
-      ? (value as PulseWaitingReply)
-      : null
-  } catch {
-    return null
-  }
-}
-
 export function getWaiting(core: PulseCore, id: string): PulseWaiting | null {
   const row = core.db.prepare('SELECT * FROM waitings WHERE id = ?').get(id)
   return row ? toWaiting(row) : null
@@ -422,6 +408,7 @@ export function markWaitingReplyDelivered(
     // only while the waiting is open — a closed one is neither passed nor shown; r2: the held answer stays
     // on the row (not deleted), so it is not lost. The handled answer is what is returned.
     if (delivered.replyNext && delivered.status === 'open') {
+      observeAnswer(core, delivered, delivered.replyNext)
       writeReply(core, delivered, delivered.replyNext)
     }
     return delivered
