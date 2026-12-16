@@ -71,10 +71,12 @@ const label = {
 }
 export function HeadquartersReview({
   card,
-  reload
+  reload,
+  chats
 }: {
   card: HeadquartersCard
   reload: () => void
+  chats: readonly HqChatItem[]
 }) {
   const { room, result } = card
   const [note, setNote] = useState('')
@@ -85,13 +87,33 @@ export function HeadquartersReview({
   }
   const review = window.api.pulseBell.reviewWork
   const actions = reviewActions(result)
-  const apply = async (action: ReviewCommand['action']) => {
+  const candidates = chats.flatMap((item) =>
+    item.kind === 'chat' &&
+    item.tab.entityId !== card.lead &&
+    card.members.includes(item.tab.entityId)
+      ? [
+          {
+            id: item.tab.entityId,
+            title: item.tab.customLabel || item.tab.label,
+            project: item.projectName
+          }
+        ]
+      : []
+  )
+  const apply = async (action: ReviewCommand['action'], successor?: string) => {
     if (!review) {
       return
     }
     setPending(true)
     try {
-      const saved = await review({ workId: card.workId, room, token: result.token, action, note })
+      const saved = await review({
+        workId: card.workId,
+        room,
+        token: result.token,
+        action,
+        note,
+        successor
+      })
       if (!saved) {
         setError('The work changed. Review the latest version.')
       }
@@ -144,6 +166,29 @@ export function HeadquartersReview({
               </Button>
             ))}
           </div>
+          {actions.includes('revise') && candidates.length > 0 && (
+            <details>
+              <summary className="cursor-pointer">Change review lead</summary>
+              <p className="py-2">
+                Enter a reason above. Start a new attempt with a related chat. Original questions
+                stay with their senders.
+              </p>
+              {candidates.map((target) => (
+                <Button
+                  key={target.id}
+                  className="max-w-full"
+                  variant="outline"
+                  size="sm"
+                  disabled={pending || !note.trim()}
+                  onClick={() => void apply('revise', target.id)}
+                >
+                  <span className="truncate">
+                    Assign · {target.project} · {target.title}
+                  </span>
+                </Button>
+              ))}
+            </details>
+          )}
           {error && <p role="alert">{error}</p>}
         </>
       )}
