@@ -1,6 +1,8 @@
 import type { Dirent } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { FileWithMtime } from '../session-scanner-types'
+// Custom build (scan-reconcile-cold)
+import { SessionDiscoveryColdListings } from './session-discovery-cold-listings'
 
 export type SessionDiscoveredFile = {
   file: Omit<FileWithMtime, 'modifiedAt'>
@@ -12,6 +14,12 @@ export type SessionCommittedStat = {
   mtimeMs: number
   sizeBytes: number | null
   identity: { dev: number; ino: number } | null
+}
+
+// Custom build (scan-reconcile-cold): an owner that may read a directory's rows in one query.
+export type SessionCommittedStatSource = {
+  committedStat(path: string): SessionCommittedStat | undefined
+  committedStatsIn?(dir: string): ReadonlyMap<string, SessionCommittedStat> | undefined
 }
 
 /** `skip` counts the passes left before a directory that keeps changing is probed again. */
@@ -44,7 +52,46 @@ export class SessionDiscoveryStatCache {
   /** A complete restat reuses nothing and probes nothing; it keeps the baselines of directories it lists. */
   private reuse = false
 
-  constructor(private readonly committed: (path: string) => SessionCommittedStat | undefined) {}
+  // Custom build (scan-reconcile-cold): quiet directories replay without a listing each pass.
+  readonly cold = new SessionDiscoveryColdListings()
+  /** Committed stats of one directory, read once per pass when the owner can batch them. */
+  private readonly committedByDirectory = new Map<
+    string,
+    ReadonlyMap<string, SessionCommittedStat>
+  >()
+
+  constructor(
+    private readonly committedOne: (path: string) => SessionCommittedStat | undefined,
+    // Custom build (scan-reconcile-cold): one query per directory instead of one per file.
+    // Undefined means the owner cannot batch, and each path is read on its own.
+    private readonly committedIn?: (
+      dir: string
+    ) => ReadonlyMap<string, SessionCommittedStat> | undefined
+  ) {}
+
+  // Custom build (scan-reconcile-cold): rows come from the owner's current store, by directory when it can.
+  static fromStore(store: () => SessionCommittedStatSource): SessionDiscoveryStatCache {
+    return new SessionDiscoveryStatCache(
+      (path) => store().committedStat(path),
+      (dir) => store().committedStatsIn?.(dir)
+    )
+  }
+
+  private committed(path: string): SessionCommittedStat | undefined {
+    if (!this.committedIn) {
+      return this.committedOne(path)
+    }
+    const dir = dirname(path)
+    let rows = this.committedByDirectory.get(dir)
+    if (!rows) {
+      rows = this.committedIn(dir)
+      if (!rows) {
+        return this.committedOne(path)
+      }
+      this.committedByDirectory.set(dir, rows)
+    }
+    return rows.get(path)
+  }
 
   get isReusing(): boolean {
     return this.reuse
@@ -53,6 +100,9 @@ export class SessionDiscoveryStatCache {
   beginPass(quietBeforeMs: number, reuse: boolean): void {
     this.quietBeforeMs = quietBeforeMs
     this.reuse = reuse
+    // Custom build (scan-reconcile-cold)
+    this.committedByDirectory.clear()
+    this.cold.beginPass(Date.now(), quietBeforeMs)
     this.unchanged.clear()
     this.pending.clear()
     this.restatUnsettled.clear()
@@ -75,6 +125,9 @@ export class SessionDiscoveryStatCache {
     }
     this.pending.clear()
     this.unchanged.clear()
+    // Custom build (scan-reconcile-cold)
+    this.committedByDirectory.clear()
+    this.cold.endPass()
   }
 
   /** Probe a directory only when it can save more file stats than the probe costs. */
