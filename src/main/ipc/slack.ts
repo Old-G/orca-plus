@@ -10,6 +10,7 @@ import {
   setSlackTarget
 } from '../slack/slack-client'
 import { getSlackSocketService, installSlackSocketService } from '../slack/slack-socket-service'
+import { slackIdentity, slackWorkCommand } from '../slack/slack-headquarters'
 import { connectSlackReader, disconnectSlackReader } from '../slack/slack-reader'
 
 function readArgs(value: unknown): Record<string, unknown> {
@@ -23,9 +24,11 @@ function readText(value: unknown): string {
 /** Registers every `slack:*` IPC handler and starts Socket Mode when Slack is connected. */
 export function registerSlackHandlers(store: Store, runtime: OrcaRuntimeService): void {
   installSlackSocketService(store, runtime)
+  ipcMain.handle('slack:work', (_event, input: unknown) => slackWorkCommand(runtime, input))
 
   ipcMain.handle('slack:connect', async (_event, args: unknown): Promise<SlackConnectResult> => {
     const input = readArgs(args)
+    const previous = slackIdentity()
     const result = await connectSlack({
       botToken: readText(input.botToken),
       appToken: readText(input.appToken),
@@ -33,13 +36,27 @@ export function registerSlackHandlers(store: Store, runtime: OrcaRuntimeService)
     })
     if (result.ok) {
       getSlackSocketService()?.restart()
+      const current = slackIdentity()
+      if (
+        previous &&
+        (current?.account !== previous.account || current?.tenant !== previous.tenant)
+      ) {
+        runtime.pulseIntake().revoke(previous)
+      }
     }
     return result
   })
 
   ipcMain.handle('slack:disconnect', async () => {
     getSlackSocketService()?.stop()
-    await disconnectSlack()
+    const previous = slackIdentity()
+    try {
+      await disconnectSlack()
+    } finally {
+      if (previous) {
+        runtime.pulseIntake().revoke(previous)
+      }
+    }
   })
 
   ipcMain.handle('slack:status', async () => getSlackStatus())

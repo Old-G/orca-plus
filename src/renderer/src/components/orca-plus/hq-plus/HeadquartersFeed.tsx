@@ -122,6 +122,32 @@ export function HeadquartersFeed({
         <div className="mx-4 border-t py-4 text-xs text-muted-foreground">
           <p className="mb-2 text-2xs font-semibold tracking-wider uppercase">Sources</p>
           <p>Pulse · Local plans</p>
+          <details className="mt-2">
+            <summary className="cursor-pointer">Source activity</summary>
+            {['slack', 'clickup', 'gitlab', 'gmail', 'github', 'jira', 'telegram'].map(
+              (provider) => {
+                const recent = cards.reduce(
+                  (at, c) =>
+                    Math.max(
+                      at,
+                      ...c.questions
+                        .filter((q) => q.source.toLowerCase() === provider)
+                        .map((q) => q.observedAt ?? 0),
+                      ...(c.sources ?? [])
+                        .filter((s) => s.provider === provider)
+                        .map((s) => s.last ?? 0)
+                    ),
+                  0
+                )
+                return (
+                  <p key={provider} className="mt-2">
+                    <span className="capitalize">{provider}</span> ·{' '}
+                    {recent ? updateTime(recent) : 'No linked events'}
+                  </p>
+                )
+              }
+            )}
+          </details>
           <p className="mt-2">Brain · Not connected</p>
         </div>
       </div>
@@ -218,6 +244,18 @@ export function WorkCheckpoint({
         {card.plan || card.origin} · {updateTime(card.at)}{' '}
         {card.revision > 0 && ` · v${card.revision}`}
       </p>
+      {!!card.total && (
+        <div className="text-xs text-muted-foreground">
+          Plan · {card.finished}/{card.total} steps closed
+          {card.measuredAt && ` · changed ${updateTime(card.measuredAt)}`}
+          {card.previous && (
+            <p>
+              Previous · {card.previous.finished}/{card.previous.total} ·{' '}
+              {updateTime(card.previous.at)}
+            </p>
+          )}
+        </div>
+      )}
       {card.goal && (
         <p>
           <strong>Goal · {card.origin}</strong>
@@ -249,7 +287,8 @@ export function WorkCheckpoint({
       {card.questions.map((q) => (
         <div key={q.id} className="space-y-2 border-t pt-3">
           <p className="text-xs text-muted-foreground">
-            {q.source} · {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
+            {q.source} {q.observedAt ? ` · thread activity ${updateTime(q.observedAt)}` : ''} ·{' '}
+            {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
           </p>
           <p className="font-medium">{q.title}</p>
           {q.answers.map((answer) => (
