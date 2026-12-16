@@ -591,6 +591,37 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       expect(marks).toEqual([true])
     })
 
+    it('a 👾 on a tail already up as a mention card routes it manual too (Codex 16.12 e-dbd3ccd6)', async () => {
+      const p = poll(core())
+      const marks: boolean[] = []
+      const head = questionHead({ chat: 'a', title: 'A', at: NOW - 3 * MIN })
+      const mention: HqIntake = {
+        ...third,
+        via: 'mention',
+        repoId: null,
+        project: null,
+        summary: 's'
+      }
+      const raised = new Map<string, string | null>([
+        [hqIntakeKey(head), JSON.stringify(head)],
+        [hqIntakeKey(mention), JSON.stringify(mention)]
+      ])
+      await pollHqSlackIntake({
+        ...p.deps([third, first], raised, new Set(), tailRoute('a')),
+        route: async (_draft, opts) => (
+          marks.push(opts?.mark === true && opts.manual === true),
+          tailRoute('a')
+        )
+      })
+      expect(marks).toEqual([true])
+      expect(p.sent).toEqual([])
+      expect(p.autoSent).toEqual([])
+      const item = p.synced.flat().find((entry) => entry.dedupeKey === hqIntakeKey(third))
+      expect(JSON.parse(item?.refId ?? '{}').route).toMatchObject({ auto: false, manual: true })
+      const kept = p.synced.flat().find((entry) => entry.dedupeKey === hqIntakeKey(first))
+      expect(JSON.parse(kept?.refId ?? '{}').more ?? []).toEqual([])
+    })
+
     it('a third mark matching the question head and its tail card is a card of its own (Codex r1 P2)', async () => {
       const p = poll(core())
       const head = questionHead({ chat: 'a', title: 'A', at: NOW - 5 * MIN })

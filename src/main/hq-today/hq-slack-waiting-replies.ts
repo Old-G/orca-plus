@@ -7,7 +7,7 @@
 /* eslint-disable max-lines -- Why: one reader over DMs, threads and the model pick; split when it next grows */
 import { HQ_GITLAB_AUTHOR_ID } from '../../shared/hq-mr-watch'
 import {
-  HQ_WAITING_REPLY_MAX,
+  fitBodies,
   isHqReactionReply,
   parseSlackThreadRef,
   slackTsAt
@@ -414,7 +414,9 @@ function describer(deps: HqSlackWaitingDeps, api: SlackReadApi): Describe {
       }
       lines.push(`${names.get(user) ?? 'Someone'}: ${plainSlackText(message.text)}`)
     }
-    return lines.join('\n').slice(0, HQ_WAITING_REPLY_MAX)
+    // Why fit, not cut (Codex 16.12 e-ed307520): every message the answer claims keeps a visible
+    // excerpt, so a correction after a long reply is not dropped while its ts is taken.
+    return fitBodies(lines, '\n')
   }
 }
 
