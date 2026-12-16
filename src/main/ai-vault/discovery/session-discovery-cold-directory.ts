@@ -26,8 +26,9 @@ export async function listSessionDirectory(args: {
   const probeStartedAt = Date.now()
   const probedMtimeMs =
     args.native && statCache ? await slot(() => directoryMtime(path, signal)) : undefined
-  if (probedMtimeMs !== undefined) {
-    const replayed = statCache?.cold.replay(path, probedMtimeMs)
+  // A complete restat (sweep or a wait for a current index) reads everything from disk.
+  if (probedMtimeMs !== undefined && statCache?.isReusing) {
+    const replayed = statCache.cold.replay(path, probedMtimeMs)
     if (replayed) {
       // Replayed files reuse no committed rows, so the directory needs no reuse baseline.
       return replayed as Dirent[]

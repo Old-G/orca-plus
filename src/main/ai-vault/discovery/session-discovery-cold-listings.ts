@@ -1,6 +1,6 @@
 // Custom build (scan-reconcile-cold): replays quiet directories without listing them each pass.
 import type { Dirent } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { SessionDiscoveredFile } from './session-discovery-stat-cache'
 
 type DiscoveredFile = SessionDiscoveredFile['file']
@@ -75,6 +75,7 @@ export class SessionDiscoveryColdListings {
 
   /** The recorded listing when the directory's current mtime still matches it; null mtime = stat failed. */
   replay(path: string, mtimeMs: number | null): readonly Dirent[] | undefined {
+    path = directoryKey(path)
     const listing = this.listings.get(path)
     if (!listing) {
       return undefined
@@ -105,6 +106,7 @@ export class SessionDiscoveryColdListings {
 
   /** Record a real listing; `mtimeMs` must be probed before the readdir that produced `entries`. */
   listed(path: string, entries: readonly Dirent[], mtimeMs: number | null): void {
+    path = directoryKey(path)
     this.visited.add(path)
     if (mtimeMs === null || this.nowMs - mtimeMs < COLD_DIRECTORY_MTIME_GUARD_MS) {
       this.candidates.delete(path)
@@ -156,6 +158,11 @@ export class SessionDiscoveryColdListings {
     }
     candidate.files.set(path, file)
   }
+}
+
+// Keys match dirname() of the file paths the walk joins under a directory, whatever its spelling.
+function directoryKey(path: string): string {
+  return dirname(join(path, '-'))
 }
 
 /** Due once per period, at an offset derived from the path so directories do not come due together. */
