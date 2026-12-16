@@ -10,6 +10,7 @@ import {
 } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
+import { fitBodies } from './hq-clickup-reply-fit'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { hqClickUpWaitingDueIds } from './hq-clickup-waiting-cadence'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
@@ -218,14 +219,22 @@ export async function pollHqClickUpWaitingReplies(
   }
   // Why (Codex 16.12): where two open waitings watch one task, a comment may answer either; each takes
   // one per pass, so the contest above decides every comment before the next is taken.
+  // Why the resolved id (Codex 16.12): a custom task ID and the internal one name the same task.
+  const taskIds = new Map<string, string | null>()
   const perTask = new Map<string, number>()
   for (const { ref } of watched) {
-    perTask.set(ref.taskRef, (perTask.get(ref.taskRef) ?? 0) + 1)
+    if (!taskIds.has(ref.taskRef)) {
+      taskIds.set(ref.taskRef, await deps.taskId(ref.taskRef).catch(() => null))
+    }
+    const id = taskIds.get(ref.taskRef)
+    if (id) {
+      perTask.set(id, (perTask.get(id) ?? 0) + 1)
+    }
   }
   let recorded = 0
   for (const { waiting, ref } of watched) {
     try {
-      const taskId = await deps.taskId(ref.taskRef)
+      const taskId = taskIds.get(ref.taskRef) ?? (await deps.taskId(ref.taskRef))
       if (!taskId) {
         lastRead?.set(waiting.id, now)
         continue
@@ -285,21 +294,9 @@ export async function pollHqClickUpWaitingReplies(
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )
-      // Why while it fits (Codex 16.12): a comment cut off the reply would be claimed unread; it waits
-      // for the next pass instead, read at once (lastRead below).
-      const answers: ClickUpComment[] = []
-      let size = 0
-      for (const comment of fresh) {
-        const next = size + (answers.length > 0 ? 2 : 0) + comment.body.trim().length
-        if (
-          answers.length > 0 &&
-          ((perTask.get(ref.taskRef) ?? 0) > 1 || next > HQ_WAITING_REPLY_MAX)
-        ) {
-          break
-        }
-        answers.push(comment)
-        size = next
-      }
+      // Why one where waitings share the task (Codex 16.12): the contest above decides each comment
+      // before the next is taken.
+      const answers = (perTask.get(taskId) ?? 0) > 1 ? fresh.slice(0, 1) : fresh
       const answer = answers.at(-1)
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
@@ -313,10 +310,7 @@ export async function pollHqClickUpWaitingReplies(
         const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
         // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
         const took = deps.recordReply(waiting.id, {
-          text: answers
-            .map((comment) => comment.body.trim())
-            .join('\n\n')
-            .slice(0, HQ_WAITING_REPLY_MAX),
+          text: fitBodies(answers.map((comment) => comment.body.trim())),
           author: answer.author?.username ?? null,
           ts: slackTsAt(answer.createdAt ?? Date.now()),
           link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}${also}`,

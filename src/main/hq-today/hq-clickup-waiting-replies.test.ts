@@ -59,7 +59,8 @@ function deps(
     recorded,
     deps: {
       listOpen: () => open,
-      taskId: async (ref: string) => (ref === 'DEV-18114' ? '86abc1234' : null),
+      taskId: async (ref: string) =>
+        ref === 'DEV-18114' || ref === '86abc1234' ? '86abc1234' : null,
       listComments: async (taskId: string) => (taskId === '86abc1234' ? comments : []),
       listReplies: async (commentId: string) => threads[commentId] ?? [],
       viewer: async () => ({ id: 'me', username: 'Alex Owner' }),
@@ -539,29 +540,30 @@ describe('ClickUp waiting replies', () => {
     expect(recorded).toHaveLength(1)
   })
 
-  it('leaves a reply that would not fit to the next pass, unclaimed (Codex 16.12)', async () => {
-    const open = [waiting('clickup:DEV-18114:900')]
-    const long = 'а'.repeat(HQ_WAITING_REPLY_MAX - 10)
-    const { deps: d, recorded } = deps(open, [comment('900', ASKED_AT, 'me', 'вопрос')], {
-      '900': [
-        comment('r1', ASKED_AT + 60_000, 'petya', long),
-        comment('r2', ASKED_AT + 5 * 60_000, 'petya', 'поправка к сказанному')
-      ]
-    })
-    d.recordReply = (id: string, reply: PulseWaitingReply): PulseWaiting | null => {
-      recorded.push({ id, reply })
-      open[0] = { ...open[0], replyTs: reply.ts, replyLink: reply.link ?? null }
-      return open[0]
-    }
+  it('shortens a long answer so the correction after it still fits the reply (Codex 16.12)', async () => {
+    const long = 'а'.repeat(HQ_WAITING_REPLY_MAX)
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      {
+        '900': [
+          comment('r1', ASKED_AT + 60_000, 'petya', long),
+          comment('r2', ASKED_AT + 5 * 60_000, 'petya', 'поправка к сказанному')
+        ]
+      }
+    )
     await pollHqClickUpWaitingReplies(d)
-    await pollHqClickUpWaitingReplies(d)
-    expect(recorded.map(({ reply }) => reply.text)).toEqual([long, 'поправка к сказанному'])
+    const [only] = recorded
+    expect(recorded).toHaveLength(1)
+    expect(only.reply.text.length).toBeLessThanOrEqual(HQ_WAITING_REPLY_MAX)
+    expect(only.reply.text.endsWith('…\n\nпоправка к сказанному')).toBe(true)
+    expect(only.reply.link).toBe('https://app.clickup.com/t/86abc1234?comment=r2&also=r1')
   })
 
   it('two open waitings on one task each take one comment per pass, so neither takes the other’s (Codex 16.12)', async () => {
     // The newer waiting is read first: it must not take the task comment that answers the older one.
     const open = [
-      waiting('clickup:DEV-18114:950', {
+      waiting('clickup:86abc1234:950', {
         id: 'w2',
         personId: 'p-anna',
         createdAt: ASKED_AT + 30_000
