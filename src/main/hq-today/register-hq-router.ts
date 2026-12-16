@@ -260,7 +260,10 @@ export function hqRouterIntakeDeps(
   if (!on()) {
     return {}
   }
-  const route = (draft: HqIntakeDraft, opts?: { mark?: boolean }): Promise<HqRoute | null> => {
+  const route = (
+    draft: HqIntakeDraft,
+    opts?: { mark?: boolean; manual?: boolean }
+  ): Promise<HqRoute | null> => {
     const settings = store.getSettings()
     if ((settings.hqRouter ?? 'trial') === 'off') {
       return Promise.resolve(null)
@@ -345,6 +348,7 @@ export function hqRouterIntakeDeps(
       .then((done) =>
         gateAndLogRoute(withAnchorHint(done, hint, draft.venue), {
           mark: opts?.mark === true,
+          manual: opts?.manual === true,
           settings,
           router,
           key: hqRouterLogKey(draft),

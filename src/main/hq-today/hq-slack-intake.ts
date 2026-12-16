@@ -101,7 +101,10 @@ export type HqSlackIntakeDeps = {
   now: () => number
   /** Custom build (hq-router): where a new 👾 mark goes and why; absent while the router is off. */
   /** `mark`: a 👾 — the one draft whose route may send by itself (router v2 T4). */
-  route?: (draft: HqIntakeDraft, opts?: { mark?: boolean }) => Promise<HqRoute | null>
+  route?: (
+    draft: HqIntakeDraft,
+    opts?: { mark?: boolean; manual?: boolean }
+  ) => Promise<HqRoute | null>
   /** Custom build (hq-router): the marks already there when the trial started (recorded from `current`
    *  on its first run); they are not raised. */
   routerPreTrial?: (current: readonly string[]) => ReadonlySet<string> | null
@@ -522,18 +525,15 @@ export async function pollHqSlackIntake(
     const routed =
       series ??
       (deps.route && mark
-        ? await deps.route(draft, { mark: !afterQuestion }).catch((error: unknown) => {
+        ? await deps.route(draft, { mark: true, manual: afterQuestion }).catch((error: unknown) => {
             note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
             return null
           })
         : null)
     // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself
-    // (routed with `mark: false`, so the log row is no auto send either, and `manual` keeps the no-chat
-    // fallback from starting a chat for it).
+    // (routed `manual`, so the log row is no auto send either, and the no-chat fallback starts no chat for it).
     const route =
-      afterQuestion && routed
-        ? { ...routed, auto: false, sendFirst: false, manual: true }
-        : routed
+      afterQuestion && routed ? { ...routed, auto: false, sendFirst: false, manual: true } : routed
     let card: HqIntake
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
