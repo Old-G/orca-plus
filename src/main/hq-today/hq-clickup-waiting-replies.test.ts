@@ -552,6 +552,25 @@ describe('ClickUp waiting replies', () => {
     })
   })
 
+  it('a shared comment another waiting got starts no takeover here (Codex 16.12 r3)', async () => {
+    const { deps: d, recorded } = deps(
+      [
+        waiting('clickup:DEV-18114', { id: 'w1', personId: 'p-anna' }),
+        waiting('clickup:DEV-18114', { id: 'w2', personId: 'p-anna', createdAt: ASKED_AT + 1_000 })
+      ],
+      [
+        comment('A', ASKED_AT + 60_000, 'anna', 'первое'),
+        comment('o1', ASKED_AT + 120_000, 'me', 'спасибо'),
+        comment('B', ASKED_AT + 180_000, 'anna', 'второе')
+      ]
+    )
+    expect(await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })).toBe(2)
+    expect(Object.fromEntries(recorded.map((entry) => [entry.id, entry.reply.text]))).toEqual({
+      w1: 'первое',
+      w2: 'второе'
+    })
+  })
+
   it('answers past the text cap wait for the next pass instead of being claimed unseen (Codex 16.12)', async () => {
     const long = (word: string) => `${word} `.repeat(1_000).trim()
     const replies = [

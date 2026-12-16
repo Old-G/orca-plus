@@ -48,9 +48,7 @@ function commentIdOf(link: string | null): string | null {
   return link ? (/[?&]comment=([^&#]+)/.exec(link)?.[1] ?? null) : null
 }
 
-function takenCommentId(waiting: PulseWaiting): string | null {
-  return commentIdOf(waiting.replyLink ?? null)
-}
+const takenCommentId = (waiting: PulseWaiting) => commentIdOf(waiting.replyLink ?? null)
 
 /** Codex 02.12 (as Slack's ownerCutOf): the owner's first comment in the question's place after the
  *  answer the waiting took — from there on the talk is his, and nothing more is forwarded. Remembered,
@@ -142,13 +140,11 @@ async function threadOf(
   return parent
 }
 
-type Viewer = { id: string; username: string }
-
 async function readWaiting(
   deps: HqClickUpWaitingDeps,
   waiting: PulseWaiting,
   ref: NonNullable<ReturnType<typeof parseClickUpCommentRef>>,
-  viewer: Viewer,
+  viewer: { id: string; username: string },
   takenBy: Map<string, string>,
   parents: Map<string, string | null>,
   ownerCut: Map<string, number>
@@ -183,36 +179,41 @@ async function readWaiting(
     waiting.replyTs && tookId && inPlace.has(tookId)
       ? Math.round(Number(waiting.replyTs) * 1000)
       : null
-  // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
-  // the mechanical feed, when newer answers have moved the waiting's reply past it.
-  const takeover = ownerCutOf(
-    waiting.id,
-    // Why a body: an attachment-only comment is no answer the waiting could take.
-    tookAt ??
-      mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
-      null,
-    place.flatMap((comment) =>
-      comment.author?.id === viewer.id && comment.id !== ref.commentId
-        ? [comment.createdAt ?? 0]
-        : []
-    ),
-    ownerCut
-  )
-  const cut = deps.mechanical?.() ? takeover : null
   // Why all of them (Codex P1 16.12): a waiting read every half hour can find two answers at once;
   // the record keeps one answer, so both go in it, oldest first, or the older never reaches the chat.
   const unread = mine.filter(
     (comment) =>
       // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
-      comment.body.trim() !== '' &&
-      (comment.createdAt ?? 0) > since &&
-      (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
+      comment.body.trim() !== '' && (comment.createdAt ?? 0) > since
   )
+  const earlier = mine.filter((comment) => (comment.createdAt ?? 0) <= since)
+  const ownerAt = place.flatMap((comment) =>
+    comment.author?.id === viewer.id && comment.id !== ref.commentId ? [comment.createdAt ?? 0] : []
+  )
+  // Why after the allotment (Codex 16.12 r3): a comment another waiting got starts no takeover here.
+  const settle = (own: readonly ClickUpComment[]): ClickUpComment[] => {
+    // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
+    // the mechanical feed, when newer answers have moved the waiting's reply past it.
+    const takeover = ownerCutOf(
+      waiting.id,
+      // Why a body: an attachment-only comment is no answer the waiting could take.
+      tookAt ??
+        [...earlier, ...own].find((comment) => inPlace.has(comment.id) && comment.body.trim())
+          ?.createdAt ??
+        null,
+      ownerAt,
+      ownerCut
+    )
+    const cut = deps.mechanical?.() ? takeover : null
+    return own.filter(
+      (comment) => cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut
+    )
+  }
   // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
   const asked = ref.commentId
     ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() || null
     : null
-  return { waiting, taskId, unread, inPlace, asked }
+  return { waiting, taskId, unread, inPlace, asked, settle }
 }
 
 /** Records each open ClickUp waiting's newest answer; returns how many were new. */
@@ -300,9 +301,13 @@ export async function pollHqClickUpWaitingReplies(
   let recorded = 0
   for (const read of reads) {
     const { waiting } = read
-    const unread = withinCap(
-      read.unread.filter((comment) => owner.get(comment.id) === read || released.has(comment.id))
+    const own = read.unread.filter(
+      (comment) => owner.get(comment.id) === read || released.has(comment.id)
     )
+    const settled = read.settle(own)
+    // Why: what the owner's takeover cut here is still another waiting's to take.
+    own.forEach((comment) => !settled.includes(comment) && released.add(comment.id))
+    const unread = withinCap(settled)
     const answer = unread.at(-1)
     let answered = false
     if (answer) {

@@ -8,11 +8,13 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 export type WaitingRead = {
   waiting: PulseWaiting
   taskId: string
-  /** Unread answers with text, oldest first. */
+  /** Unread answers with text, oldest first, before the takeover cut. */
   unread: ClickUpComment[]
   /** The comments of the question's own place: its thread, or the task for a task-level question. */
   inPlace: Set<string>
   asked: string | null
+  /** The owned answers left once the owner's takeover cut, if any, is applied. */
+  settle: (own: readonly ClickUpComment[]) => ClickUpComment[]
 }
 
 /** Why (Codex P1 16.12, r2): with every unread answer in one reply, the first waiting read took every
