@@ -8,6 +8,7 @@ import type { PulseBellChange } from '../../shared/pulse-bell-change'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 
 export type PulseBellApi = {
+  brainAvailable?: (room: string) => Promise<boolean>
   brainStep?: (
     room: string,
     workId: string,
@@ -27,7 +28,11 @@ export type PulseBellApi = {
   onChanged: (callback: (change?: PulseBellChange) => void) => () => void
   /** Custom build (hq-reply-approve): hands a person's answer to the chat that waits for it. */
   /** `replyTs`: the answer the owner was shown; a newer one is not passed or skipped with it. */
-  passWaitingReply: (waitingId: string, replyTs?: string) => Promise<HqWaitingReplyPassResult>
+  passWaitingReply: (
+    waitingId: string,
+    replyTs?: string,
+    expectedSessionId?: string
+  ) => Promise<HqWaitingReplyPassResult>
   /** `delivered` (router v3 T2b): the answer went to a chat by the owner's hand, not skipped;
    *  `to`: that chat's session id, null when the launch did not name it. */
   skipWaitingReply: (

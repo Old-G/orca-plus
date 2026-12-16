@@ -1,5 +1,5 @@
 // Custom build (headquarters)
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import type { BrainStep } from '../../../../../shared/hq-brain-step'
 import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
@@ -10,7 +10,25 @@ export function HeadquartersBrain({ card }: { card: HeadquartersCard }) {
   const read = window.api.pulseBell.brainStep
   const { room } = card
   const linked = card.questions.filter((q) => q.clickupTask)
-  if (!read || !room || card.review || !linked.length) {
+  const [available, setAvailable] = useState<string | null>(null)
+  const checkRoom = linked.length && !card.review ? room : null
+  useEffect(() => {
+    let current = true
+    if (checkRoom) {
+      void window.api.pulseBell
+        .brainAvailable?.(checkRoom)
+        .then((ok) => {
+          if (current && ok) {
+            setAvailable(checkRoom)
+          }
+        })
+        .catch(() => undefined)
+    }
+    return () => {
+      current = false
+    }
+  }, [checkRoom])
+  if (!read || !room || available !== room || card.review || !linked.length) {
     return null
   }
   return (
