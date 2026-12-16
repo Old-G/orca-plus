@@ -53,8 +53,10 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     }
   }
   const plans = db
-    .prepare(`SELECT w.*,p.updated_at FROM hq_work w JOIN works p ON w.plan_key=p.key
-    WHERE p.gone_at IS NULL AND (? IS NULL OR room=?) ORDER BY p.updated_at DESC`)
+    .prepare(`SELECT w.*,p.updated_at,r.lead AS assigned FROM hq_work w JOIN works p ON w.plan_key=p.key
+    LEFT JOIN hq_work_roles r ON w.work_id=r.work_id AND w.room=r.room AND w.lead=r.original
+      AND EXISTS(SELECT 1 FROM hq_members m WHERE m.work_id=w.work_id AND m.session=r.lead)
+    WHERE p.gone_at IS NULL AND (? IS NULL OR w.room=?) ORDER BY p.updated_at DESC`)
     .all(room, room)
   for (const row of plans) {
     const card: HeadquartersCard = {
@@ -63,7 +65,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       revision: integer(row, 'revision'),
       plan: text(row, 'plan_key'),
       room: optionalText(row, 'room'),
-      lead: optionalText(row, 'lead'),
+      lead: optionalText(row, 'assigned') ?? optionalText(row, 'lead'),
       project: null,
       closed: false,
       worktreeId: null,
@@ -74,7 +76,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       decisions: []
     }
     locate(card)
-    if (!card.lead && card.state !== 'done') {
+    if (!card.lead && card.state !== 'done' && card.state !== 'dormant') {
       card.review = true
     }
     index(card)
