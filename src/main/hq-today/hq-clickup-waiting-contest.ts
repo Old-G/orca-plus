@@ -15,6 +15,8 @@ export type AnswerRead = {
   own: ReadonlySet<string>
   /** The owner's comment that asked, for the answer's card. */
   asked: string | null
+  /** Drops what the owner's takeover cuts from the comments the contest gave it (Codex 16.12). */
+  keep?: (awarded: readonly ClickUpComment[]) => ClickUpComment[]
 }
 
 /** T5 (Codex 16.12): which waiting each comment several of them could take goes to — a reply in a
@@ -81,9 +83,10 @@ export function recordContested(
     const owners = contestOwners(left, takenBy)
     const refused: AnswerRead[] = []
     for (const read of left) {
-      const answers = read.fresh.filter(
+      const awarded = read.fresh.filter(
         (comment) => (takenBy.get(comment.id) ?? owners.get(comment.id)) === read.waiting.id
       )
+      const answers = read.keep ? read.keep(awarded) : awarded
       const answer = answers.at(-1)
       if (!answer) {
         continue
