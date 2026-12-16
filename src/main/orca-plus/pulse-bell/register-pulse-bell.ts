@@ -422,6 +422,7 @@ export function registerPulseBell(
     }, BROADCAST_DEBOUNCE_MS)
   })
 
+  ipcMain.handle('pulseBell:reviewWork', (_event, input: unknown) => runtime.pulseReviewWork(input))
   ipcMain.handle('pulseBell:list', (): PulseInboxItem[] => runtime.pulseListInbox(false))
   ipcMain.handle('pulseBell:markRead', (_event, ids: unknown) => {
     for (const id of Array.isArray(ids) ? ids : []) {
