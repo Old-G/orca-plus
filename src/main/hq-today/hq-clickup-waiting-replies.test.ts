@@ -562,7 +562,7 @@ describe('ClickUp waiting replies', () => {
     expect(only.reply.link).toBe('https://app.clickup.com/t/86abc1234?comment=r2&also=r1')
   })
 
-  it('two open waitings on one task each take one comment per pass, so neither takes the other’s (Codex 16.12)', async () => {
+  it('two open waitings on one task contest its comments before either records, so neither takes the other’s (Codex 16.12, T5)', async () => {
     // The newer waiting is read first: it must not take the task comment that answers the older one.
     const open = [
       waiting('clickup:86abc1234:950', {
