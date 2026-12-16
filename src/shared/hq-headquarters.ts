@@ -38,7 +38,7 @@ export const headquartersCard = z.object({
   members: z.array(z.string()),
   closed: z.boolean(),
   review: z.boolean(),
-  state: z.enum(['going', 'waiting', 'done']),
+  state: z.enum(['going', 'waiting', 'done', 'dormant', 'idle']),
   finished: z.number(),
   total: z.number(),
   next: z.string(),
@@ -83,10 +83,16 @@ export function workStatus(card: HeadquartersCard): string {
     return 'Declined'
   }
   if (card.state === 'done') {
-    return 'Plan closed'
+    return card.plan ? 'Plan closed' : 'Chat finished'
   }
   if (card.questions.some((q) => q.open) || card.state === 'waiting') {
     return 'Waiting'
+  }
+  if (card.state === 'dormant') {
+    return 'Inactive'
+  }
+  if (card.state === 'idle') {
+    return 'Open chat'
   }
   if (card.closed) {
     return 'Chat closed'
@@ -163,6 +169,7 @@ export type OpenWorkChat = {
   project: string
   at: number
   needsOwner: boolean
+  group: string
   lead: boolean
 }
 
@@ -170,7 +177,18 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
   const claimed = new Set(
     snapshot.cards.flatMap((card) => (card.lead ? [card.lead, ...card.members] : card.members))
   )
-  const cards = snapshot.cards.slice()
+  const live = new Map(chats.map((item) => [item.session, item]))
+  const cards = snapshot.cards.map((card) => {
+    const lead = card.lead ? live.get(card.lead) : undefined
+    if (!lead) {
+      return card
+    }
+    const decisions =
+      lead.needsOwner && !card.decisions.length
+        ? [{ id: lead.session, title: 'Review the lead chat', source: 'Chat' }]
+        : card.decisions
+    return { ...card, at: Math.max(lead.at, card.at), closed: false, decisions }
+  })
   for (const chat of chats) {
     if (claimed.has(chat.session)) {
       continue
@@ -191,7 +209,7 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
       members: [chat.session],
       closed: false,
       review: false,
-      state: 'going',
+      state: chat.group === 'done' ? 'done' : chat.group === 'working' ? 'going' : 'idle',
       finished: 0,
       total: 0,
       next: chat.lead ? 'Project lead' : 'Open chat',

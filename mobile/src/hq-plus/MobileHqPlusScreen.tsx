@@ -9,6 +9,7 @@ import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View, type GestureResponderEvent } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { hqSpaceOf } from '../../../src/shared/hq-spaces'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
   hqPlusProjectCardOf,
@@ -253,7 +254,15 @@ export function MobileHqPlusScreen() {
             key={JSON.stringify([hostId, room, initialWorkId])}
             feed={data.feed}
             room={room}
-            chats={roomChats}
+            chats={
+              room
+                ? roomChats.filter(
+                    (chat) =>
+                      hqSpaceOf(spaces, { repoId: chat.repoId, project: chat.projectName })
+                        ?.slug === room
+                  )
+                : roomChats
+            }
             search={search}
             initialWorkId={initialWorkId}
             onOpen={openChat}

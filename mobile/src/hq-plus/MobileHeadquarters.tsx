@@ -52,6 +52,7 @@ export function MobileHeadquarters({
                       project: chat.projectName,
                       at: chat.sortAt,
                       lead: !!chat.lead,
+                      group: chat.group,
                       needsOwner: chat.group === 'needs'
                     }
                   ]
