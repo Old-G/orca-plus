@@ -134,9 +134,6 @@ export type HqSlackIntakeDeps = {
   aiHas?: (draft: HqIntakeDraft) => boolean
   /** Router v4 T2: a 👾 or 🆕 the poll saw, for the chat event log (one per message). */
   markSeen?: (draft: HqIntakeDraft) => void
-  /** Router v4 T6f (Codex S2 P1): the chat this message's anchor proves right now, null when none — a
-   *  series message on a `question` route goes on to its chat only when this names that chat. */
-  anchorProof?: (draft: HqIntakeDraft) => string | null
 }
 
 /** Custom build (hq-router T1c, 26.11): keys the owner handled. A card the bell closed by itself
@@ -219,23 +216,6 @@ function sameThread(card: HqIntake, draft: HqIntakeDraft): boolean {
   return cardRoot === draftRoot && !card.pasted
 }
 
-/**
- * Router v4 T6f (Codex S2 P1): a `question` head proves only itself — a chat waits on the author. The next
- * message of the series goes to that chat only when its own anchor names it (chat B may have written to the
- * person in between); otherwise it is routed apart. Any other route keeps its series as before.
- */
-function seriesProven(
-  deps: Pick<HqSlackIntakeDeps, 'anchorProof'>,
-  head: Pick<HqIntake, 'route'>,
-  draft: HqIntakeDraft,
-  chat: string | null | undefined
-): boolean {
-  if (head.route?.how !== 'question') {
-    return true
-  }
-  return !!chat && chat !== 'new' && (deps.anchorProof?.(draft) ?? null) === chat
-}
-
 /** Router v3 T1: a series message after its card went to a chat — to the router's chat, or by itself. */
 async function followSeries(
   deps: HqSlackIntakeDeps,
@@ -246,17 +226,12 @@ async function followSeries(
     return false
   }
   if (head.sent && deps.sendFirst) {
-    return hqRouterFollowSeries(head, draft, deps.sendFirst, (chat) =>
-      seriesProven(deps, head, draft, chat)
-    )
+    return hqRouterFollowSeries(head, draft, deps.sendFirst)
   }
   // Why (T2b, Codex 03.12): a message the router already sent goes nowhere twice.
   const logKey = hqRouterLogKey(draft)
   if (deps.sendFirst?.sends(logKey).some((send) => send.refusedAt === null)) {
     return true
-  }
-  if (!seriesProven(deps, head, draft, head.route?.target)) {
-    return false
   }
   const { more: _more, lastAt: _lastAt, ...rest } = head
   const went = !!deps.autoSend && (await deps.autoSend({ ...rest, ...draft }).catch(() => false))
@@ -484,28 +459,15 @@ export async function pollHqSlackIntake(
     // Router v3 T2b (Codex 03.12): after a head the router closed, the message is a card of its own on the
     // head's route — the same chat with no new routing, and «не моё» or Cancel still reach it.
     const inherited = burst && handled.has(burst[0]) ? hqRouterSeriesRoute(burst[1]) : null
-    // Router v4 T6f (Codex S2 P1): a `question` route is inherited only with this message's own proof;
-    // without it the message leaves the series and is routed by itself.
-    // Router v4 T6f (Codex r1 P1): a head of this poll that will still go to its chat by itself (send
-    // first or auto, not sent yet, not back with the owner after «не моё») would carry a folded message
-    // there too.
-    const pending =
-      burst &&
-      !inherited &&
-      !handled.has(burst[0]) &&
-      !burst[1].sent &&
-      !burst[1].notMine?.length &&
-      !autoSent.some(([sentKey]) => sentKey === burst[0]) &&
-      (burst[1].route?.sendFirst === true || burst[1].route?.auto === true)
-        ? burst[1].route
-        : null
-    const goesTo = inherited ?? pending
-    const apart = !!burst && !!goesTo && !seriesProven(deps, burst[1], draft, goesTo.target)
-    if (apart) {
-      note('series of a question: not proven for this message → routed apart')
+    // Router v4 T6h (Codex S2 r2 P1, third round of one class): the tail of a `question` head — a chat
+    // waits on the author — is never sent on by itself: not folded into the head, not inherited from it,
+    // not followed to its chat. It is a card of its own and the owner picks the chat.
+    const afterQuestion = !!burst && burst[1].route?.how === 'question'
+    if (afterQuestion) {
+      note('tail of a question → a card of its own, the owner picks the chat')
     }
-    const [cardKey, head] = (apart ? undefined : burst) ?? []
-    const series = apart ? null : inherited
+    const [cardKey, head] = (afterQuestion ? undefined : burst) ?? []
+    const series = head && cardKey && handled.has(cardKey) ? hqRouterSeriesRoute(head) : null
     const taken = head?.sent || autoSent.some(([sentKey]) => sentKey === cardKey)
     if (series) {
       note('series of a closed card → its chat')
@@ -556,7 +518,7 @@ export async function pollHqSlackIntake(
       note(`already in work → ${inWork.chat}`)
       continue
     }
-    const route =
+    const routed =
       series ??
       (deps.route && mark
         ? await deps.route(draft, { mark: true }).catch((error: unknown) => {
@@ -564,6 +526,9 @@ export async function pollHqSlackIntake(
             return null
           })
         : null)
+    // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself.
+    const route =
+      afterQuestion && routed ? { ...routed, auto: false, sendFirst: false } : routed
     let card: HqIntake
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
