@@ -1,6 +1,6 @@
 // Custom build (hq-clickup-waiting): a question asked in a ClickUp comment waits for its answer like a
 // Slack one — Orca+ reads the replies under that comment (or beside it, when it was itself a reply in a
-// thread) and the task's comments (no model), records the newest from someone else, and the
+// thread) and the task's comments (no model), records each answer from someone else in order, and the
 // waiting-reply relay hands it to the chat as quoted data.
 import type { ClickUpComment } from '../../shared/clickup-types'
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
+import { fitBodies } from './hq-clickup-reply-fit'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { hqClickUpWaitingDueIds } from './hq-clickup-waiting-cadence'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
@@ -49,6 +50,14 @@ function commentIdOf(link: string | null): string | null {
 
 function takenCommentId(waiting: PulseWaiting): string | null {
   return commentIdOf(waiting.replyLink ?? null)
+}
+
+/** Codex 16.12: every comment one reply carries — the linked newest plus the older ones in `also=`,
+ *  so a claim on each survives a restart through the reply's link. */
+function commentIdsOf(link: string | null): string[] {
+  const newest = commentIdOf(link)
+  const also = link ? (/[?&]also=([^&#]+)/.exec(link)?.[1] ?? '') : ''
+  return [...(newest ? [newest] : []), ...also.split(',').filter(Boolean)]
 }
 
 /** Codex 02.12 (as Slack's ownerCutOf): the owner's first comment in the question's place after the
@@ -141,7 +150,8 @@ async function threadOf(
   return parent
 }
 
-/** Records each open ClickUp waiting's newest answer; returns how many were new. */
+/** Records each open ClickUp waiting's answers not taken yet, as one reply in order; returns how many
+ *  waitings got one. */
 export async function pollHqClickUpWaitingReplies(
   deps: HqClickUpWaitingDeps,
   parents = new Map<string, string | null>(),
@@ -194,21 +204,45 @@ export async function pollHqClickUpWaitingReplies(
   // Why first (Codex 03.12): the journal of answers taken keeps a claim its waiting's record lost to a
   // newer answer; the first waiting to take a comment keeps it.
   for (const claim of deps.listClaims?.() ?? []) {
-    const id = commentIdOf(claim.link)
-    if (id && !takenBy.has(id)) {
-      takenBy.set(id, claim.waitingId)
+    for (const id of commentIdsOf(claim.link)) {
+      if (!takenBy.has(id)) {
+        takenBy.set(id, claim.waitingId)
+      }
     }
   }
   for (const taken of [...(deps.listTaken?.() ?? []), ...deps.listOpen()]) {
-    const id = takenCommentId(taken)
-    if (id && !takenBy.has(id)) {
-      takenBy.set(id, taken.id)
+    for (const id of commentIdsOf(taken.replyLink ?? null)) {
+      if (!takenBy.has(id)) {
+        takenBy.set(id, taken.id)
+      }
+    }
+  }
+  // Why (Codex 16.12): where two open waitings watch one task, a comment may answer either; each takes
+  // one per pass, so the contest above decides every comment before the next is taken.
+  // Why the resolved id, over every open waiting (Codex 16.12): a custom task ID and the internal one
+  // name the same task, and a waiting not due this pass still contests its task's comments.
+  const taskIds = new Map<string, string | null>()
+  const perTask = new Map<string, number>()
+  for (const waiting of open) {
+    const ref =
+      waiting.direction === 'on-them' && waiting.status === 'open'
+        ? parseClickUpCommentRef(waiting.sourceRef)
+        : null
+    if (!ref) {
+      continue
+    }
+    if (!taskIds.has(ref.taskRef)) {
+      taskIds.set(ref.taskRef, await deps.taskId(ref.taskRef).catch(() => null))
+    }
+    const id = taskIds.get(ref.taskRef)
+    if (id) {
+      perTask.set(id, (perTask.get(id) ?? 0) + 1)
     }
   }
   let recorded = 0
   for (const { waiting, ref } of watched) {
     try {
-      const taskId = await deps.taskId(ref.taskRef)
+      const taskId = taskIds.get(ref.taskRef) ?? null
       if (!taskId) {
         lastRead?.set(waiting.id, now)
         continue
@@ -258,31 +292,44 @@ export async function pollHqClickUpWaitingReplies(
         ownerCut
       )
       const cut = deps.mechanical?.() ? takeover : null
-      const answer = mine.findLast(
+      // Why all of them as one reply (Codex 16.12): a slow pass can find an answer and its correction;
+      // taking only the newest lost the older, and taking one per pass left the next to a poll the
+      // waiting may not stay open for. Together, in order, the chat reads both.
+      const fresh = mine.filter(
         (comment) =>
           // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
           comment.body.trim() !== '' &&
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )
+      // Why one where waitings share the task (Codex 16.12): the contest above decides each comment
+      // before the next is taken.
+      const answers = (perTask.get(taskId) ?? 0) > 1 ? fresh.slice(0, 1) : fresh
+      const answer = answers.at(-1)
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
         ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() ||
           null
         : null
       let answered = false
-      if (answer?.body.trim()) {
+      if (answer) {
+        const older = answers.slice(0, -1)
+        const also = older.length > 0 ? `&also=${older.map((comment) => comment.id).join(',')}` : ''
+        const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
         // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
         const took = deps.recordReply(waiting.id, {
-          text: answer.body.trim().slice(0, HQ_WAITING_REPLY_MAX),
+          text: fitBodies(answers.map((comment) => comment.body.trim())),
           author: answer.author?.username ?? null,
           ts: slackTsAt(answer.createdAt ?? Date.now()),
-          link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}`,
-          authorId: answer.author?.id ?? null,
+          link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}${also}`,
+          // Why one author only: the asking chat may get the answer by itself only when one person said it.
+          authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
           asked: asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null
         })
         if (took) {
-          takenBy.set(answer.id, waiting.id)
+          for (const comment of answers) {
+            takenBy.set(comment.id, waiting.id)
+          }
           recorded += 1
           answered = true
         }
