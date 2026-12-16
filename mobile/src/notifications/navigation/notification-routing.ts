@@ -57,6 +57,12 @@ export function getNotificationNavigationTarget(
 
   const worktreeId = readNonEmptyString(record.worktreeId)
   const paneKey = readNonEmptyString(record.paneKey)
+  const workId =
+    paneKey && !worktreeId
+      ? /^hq-work:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(
+          paneKey
+        )?.[1]
+      : null
   const groupId = botGroupIdOfRoomPaneKey(paneKey)
   const rawExecutionHost = readNonEmptyString(record.executionHost)
   const executionHost = parseExecutionHostId(rawExecutionHost)
@@ -80,16 +86,18 @@ export function getNotificationNavigationTarget(
   return {
     hostId,
     sessionTarget:
-      sharedEnvironmentId !== null
-        ? sharedSessionId !== null
-          ? {
-              name: HOST_SHARED_AGENT_CHAT_ROUTE,
-              params: { hostId, environmentId: sharedEnvironmentId, sessionId: sharedSessionId }
-            }
-          : {
-              name: HOST_SHARED_AGENT_ROUTE,
-              params: { hostId, environmentId: sharedEnvironmentId }
-            }
+      workId && !hasExecutionHost && !accessRequestId
+        ? { name: '[hostId]/hq', params: { hostId, workId } }
+        : sharedEnvironmentId !== null
+          ? sharedSessionId !== null
+            ? {
+                name: HOST_SHARED_AGENT_CHAT_ROUTE,
+                params: { hostId, environmentId: sharedEnvironmentId, sessionId: sharedSessionId }
+              }
+            : {
+                name: HOST_SHARED_AGENT_ROUTE,
+                params: { hostId, environmentId: sharedEnvironmentId }
+              }
         : groupId
           ? invalidGroupExecutionHost
             ? null
