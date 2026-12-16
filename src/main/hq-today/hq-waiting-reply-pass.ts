@@ -82,6 +82,9 @@ export async function passHqWaitingReply(
   // the answer, and the answer went again to the chat that asked — which started a second chat on it.
   // The router's send stands: the answer is marked as reached that chat, its text goes nowhere again.
   const sentTo = deps.routerSent?.(waiting) ?? null
+  if (deps.expectedSessionId !== undefined && sentTo && sentTo !== deps.expectedSessionId) {
+    return { ok: false, reason: 'gone', alreadyRoutedElsewhere: true }
+  }
   if (sentTo) {
     deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
     deps.log?.(`${waiting.id} already sent by the router to ${sentTo}; not passed again`)

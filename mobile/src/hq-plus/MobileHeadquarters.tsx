@@ -22,6 +22,7 @@ export function MobileHeadquarters({
   chats,
   search,
   initialWorkId,
+  onLeaveLink,
   onOpen,
   onRefresh,
   onFeed
@@ -31,6 +32,7 @@ export function MobileHeadquarters({
   chats: HqChatWireItem[]
   search: string | null
   initialWorkId: string | null
+  onLeaveLink?: () => void
   onOpen: (item: HqChatWireItem) => void
   onRefresh: () => void
   onFeed: () => void
@@ -85,7 +87,16 @@ export function MobileHeadquarters({
     const chat = hqPlusPhoneChatOf(chats, selected?.lead ?? null)
     return (
       <ScrollView contentContainerStyle={styles.detail}>
-        <Pressable accessibilityRole="button" style={styles.action} onPress={() => setWorkId(null)}>
+        <Pressable
+          accessibilityRole="button"
+          style={styles.action}
+          onPress={() => {
+            setWorkId(null)
+            if (initialWorkId) {
+              onLeaveLink?.()
+            }
+          }}
+        >
           <Text style={hqpStyles.link}>‹ Back to {section}</Text>
         </Pressable>
         {selected ? (

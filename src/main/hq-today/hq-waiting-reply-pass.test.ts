@@ -238,3 +238,19 @@ it('keeps the answer pending when the live delivery address changed after approv
     db.close()
   }
 })
+
+it('does not acknowledge another chat’s routing receipt as a pass to the approved chat', async () => {
+  const { db, deps, answered } = setup()
+  try {
+    const waiting = answered({ agentSessionId: 'original' })
+    const result = await passHqWaitingReply(
+      { ...deps, routerSent: () => 'different', expectedSessionId: 'original' },
+      waiting.id,
+      '1792184300.1'
+    )
+    expect(result).toEqual({ ok: false, reason: 'gone', alreadyRoutedElsewhere: true })
+    expect(db.listWaitings({ status: 'open' })[0].replyDeliveredAt).toBeNull()
+  } finally {
+    db.close()
+  }
+})
