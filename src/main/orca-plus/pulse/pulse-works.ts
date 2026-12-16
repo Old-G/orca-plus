@@ -265,7 +265,7 @@ export function syncWorks(
     )
     const keys = new Set(cards.map((c) => c.key))
     for (const { card, plan, file } of plans) {
-      checkpointPlan(core, plan, card, file.fileId ?? null, keys)
+      checkpointPlan(core, plan, card, file.fileId ?? null, keys, file.text)
       const json = JSON.stringify(card)
       const stored = current.get(card.key)
       if (stored && stored.card === json && stored.gone_at === null) {

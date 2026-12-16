@@ -60,9 +60,9 @@ export function MobileHqPlusScreen() {
   const insets = useSafeAreaInsets()
   const { client } = useHostClient(hostId)
   const [now, setNow] = useState(() => Date.now())
-  const [room, setRoom] = useState(remembered.room)
-  const [filter, setFilter] = useState(remembered.filter)
   const initialWorkId = firstParam(params.workId) ?? null
+  const [room, setRoom] = useState(initialWorkId ? null : remembered.room)
+  const [filter, setFilter] = useState(remembered.filter)
   const [layout, setLayout] = useState<HqpLayout>(
     initialWorkId ? 'headquarters' : remembered.layout
   )
