@@ -3,6 +3,7 @@ import type { PreloadApi } from '../api-types'
 import { readPulseBellChange } from '../../shared/pulse-bell-change'
 
 export const pulseBellApi = {
+  brainAvailable: (room) => ipcRenderer.invoke('pulseBell:brainAvailable', room),
   brainStep: (room, workId, question, page) =>
     ipcRenderer.invoke('pulseBell:brainStep', room, workId, question, page),
   slackWork: (input) => ipcRenderer.invoke('slack:work', input),
@@ -11,8 +12,8 @@ export const pulseBellApi = {
   markRead: (ids) => ipcRenderer.invoke('pulseBell:markRead', ids),
   markDone: (id, action) => ipcRenderer.invoke('pulseBell:markDone', id, action),
   syncKind: (kind, items) => ipcRenderer.invoke('pulseBell:syncKind', kind, items),
-  passWaitingReply: (waitingId, replyTs) =>
-    ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs),
+  passWaitingReply: (waitingId, replyTs, expectedSessionId) =>
+    ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs, expectedSessionId),
   skipWaitingReply: (waitingId, replyTs, delivered, to) =>
     ipcRenderer.invoke('hqWaitingReply:skip', waitingId, replyTs, delivered, to ?? null),
   sendToChat: (sessionId, prompt) =>

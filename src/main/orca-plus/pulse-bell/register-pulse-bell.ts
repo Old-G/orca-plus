@@ -425,6 +425,10 @@ export function registerPulseBell(
   })
 
   ipcMain.handle(
+    'pulseBell:brainAvailable',
+    (_event, room: unknown) => !!corporate && room === corporate.room && corporate.authorized()
+  )
+  ipcMain.handle(
     'pulseBell:brainStep',
     async (_event, room: unknown, work: unknown, question: unknown, page: unknown) => {
       if (
