@@ -16,6 +16,9 @@ const question = z.object({
   clickupTask: z.string().optional(),
   observedAt: z.number().nullable().optional(),
   pending: z.boolean(),
+  pendingId: z.string().optional(),
+  pendingTs: z.string().optional(),
+  asker: z.string().optional(),
   open: z.boolean(),
   answers: z.array(answer)
 })
