@@ -27,11 +27,9 @@ import {
 } from '../scan-lifecycle/ai-vault-scan-progress'
 import { isAbsentForUserError, isMissingTranscriptPathError } from './session-path-absence'
 import type { SessionDiscoveryStatCache } from './session-discovery-stat-cache'
-import {
-  directoryMtime,
-  observeSessionFile,
-  type SessionFileObservation
-} from './session-file-observation'
+// Custom build (scan-reconcile-cold)
+import { listSessionDirectory } from './session-discovery-cold-directory'
+import { observeSessionFile, type SessionFileObservation } from './session-file-observation'
 
 const NATIVE_DISCOVERY_CONCURRENCY = 4
 const NATIVE_DISCOVERY_BATCH_SIZE = 16
@@ -180,27 +178,30 @@ export async function discoverFiles(args: {
   const statCache = args.contentDependencyPath ? undefined : args.statCache
 
   async function observe(path: string): Promise<SessionFileObservation[]> {
-    const reused = statCache?.reusable(path)
+    // Custom build (scan-reconcile-cold): a cold directory replays its recorded stats.
+    const replayed = statCache?.cold.replayed(path)
+    const reused =
+      replayed ?? (statCache?.cold.restats(path) ? undefined : statCache?.reusable(path))
     const seen = reused ?? (await observeSessionFile(path, args.contentDependencyPath, args.signal))
     if (!reused) {
       statCache?.observed(path, 'file' in seen ? seen : null)
+    }
+    if (!replayed) {
+      statCache?.cold.observed(path, 'file' in seen ? seen.file : null)
     }
     const excluded = 'file' in seen && (await args.excludeFile?.(seen.file, args.signal))
     return excluded ? [] : [seen]
   }
 
   async function readDirectory(path: string): Promise<Dirent[]> {
-    const entries = native
-      ? await withNativeDiscoverySlot(() => wslGatedReaddir(path, 'scan', args.signal))
-      : await wslGatedReaddir(path, 'scan', args.signal)
-    if (statCache?.wantsDirectoryMtime(path, entries)) {
-      const mtimeMs = native
-        ? await withNativeDiscoverySlot(() => directoryMtime(path, args.signal))
-        : await directoryMtime(path, args.signal)
-      statCache.observeDirectory(path, mtimeMs)
-    } else {
-      statCache?.observeDirectory(path, null)
-    }
+    // Custom build (scan-reconcile-cold): an unchanged cold directory replays without a listing.
+    const entries = await listSessionDirectory({
+      path,
+      native,
+      statCache,
+      slot: native ? withNativeDiscoverySlot : (read) => read(),
+      signal: args.signal
+    })
     // Report a source only after its root directory can be listed.
     if (path === args.rootDir) {
       source.close = openAiVaultScanSource(args.signal, args.agent)

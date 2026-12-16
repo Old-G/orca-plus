@@ -1,6 +1,12 @@
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises'
 import { createAiVaultScanCancelledError } from '../../ai-vault/scan-lifecycle/ai-vault-scan-cancellation'
 import type { SessionCommittedStat } from '../../ai-vault/discovery/session-discovery-stat-cache'
+// Custom build (scan-reconcile-cold)
+import {
+  COMMITTED_STATS_IN_SQL,
+  committedStatsOfChildren,
+  committedStatsRange
+} from './session-search-committed-stats'
 import type { SessionFileCandidate } from '../../ai-vault/session-scanner-types'
 import type { TranscriptSessionIdentity } from '../../ai-vault/transcripts/session-transcript-consumers'
 import type SyncDatabase from '../../sqlite/sync-database'
@@ -41,6 +47,8 @@ export class SessionSearchDirectStore implements SessionSearchIndexStore {
   private deferredCommits = Promise.resolve()
   private readonly deferredCommitCounts = new Map<string, number>()
   private committedStatStmt: ReturnType<SyncDatabase['prepare']> | null = null
+  // Custom build (scan-reconcile-cold)
+  private committedStatsInStmt: ReturnType<SyncDatabase['prepare']> | null = null
   private dataVersion: unknown = undefined
   private cachedMessages: number | undefined = undefined
   private lastGeneration = 0
@@ -153,6 +161,21 @@ export class SessionSearchDirectStore implements SessionSearchIndexStore {
             ? { dev: row.dev, ino: row.ino }
             : null
       }
+    } catch (error) {
+      this.onError(error)
+      return undefined
+    }
+  }
+
+  // Custom build (scan-reconcile-cold): one range read per directory instead of one get per file.
+  committedStatsIn(dir: string): ReadonlyMap<string, SessionCommittedStat> | undefined {
+    if (!this.store || this.closed) {
+      return undefined
+    }
+    try {
+      this.committedStatsInStmt ??= this.store.connection.prepare(COMMITTED_STATS_IN_SQL)
+      const rows = this.committedStatsInStmt.all(...committedStatsRange(dir))
+      return committedStatsOfChildren(dir, rows)
     } catch (error) {
       this.onError(error)
       return undefined
@@ -275,6 +298,7 @@ export class SessionSearchDirectStore implements SessionSearchIndexStore {
     }
     this.closed = true
     this.committedStatStmt = null
+    this.committedStatsInStmt = null
     this.toolPurge = null
     const store = this.store
     this.store = null
