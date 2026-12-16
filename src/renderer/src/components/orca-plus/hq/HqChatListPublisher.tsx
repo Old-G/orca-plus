@@ -7,6 +7,7 @@ import { useAppStore } from '@/store'
 import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { splitHqActiveProjects } from './hq-active-projects'
 import { groupHqChats, hqChatLeadRoleByName, type HqChatItem } from './hq-chat-list'
+import { useHqChatSources } from './use-hq-chat-sources'
 import { buildHqChatWire } from './hq-chat-wire-build'
 import { useHqChatList, useHqProjectColor } from './use-hq-chat-list'
 
@@ -16,6 +17,7 @@ const NO_KEPT: string[] = []
 
 function Publisher(): null {
   const { items } = useHqChatList()
+  const sources = useHqChatSources(items)
   const colorFor = useHqProjectColor()
   const now = useNow(NOW_TICK_MS)
   const kept = useAppStore((state) => state.settings?.hqKeptProjectIds) ?? NO_KEPT
@@ -58,8 +60,10 @@ function Publisher(): null {
     }
     const split = splitHqActiveProjects(items, kept, now, undefined, isLead)
     const groups = { ...groupHqChats(items), quiet: split.quiet }
-    return buildHqChatWire(groups, split.active, colorFor, generatedTitles, isLead)
-  }, [items, kept, now, colorFor, generatedTitles, roles])
+    return buildHqChatWire(groups, split.active, colorFor, generatedTitles, isLead).map((item) =>
+      sources.has(item.key) ? { ...item, connectors: sources.get(item.key) } : item
+    )
+  }, [items, kept, now, colorFor, generatedTitles, roles, sources])
   useEffect(() => {
     const timer = setTimeout(() => {
       void window.api.hqProjects.publishChatList?.(wire)?.catch(() => undefined)

@@ -2,6 +2,7 @@
 // for the phone — the same sections (needs you, working, done, active projects, quiet) and enough to
 // open each chat in the phone's session screen.
 import * as z from 'zod'
+import { CONNECTOR_SOURCES } from './connectors/external-conversation-link'
 
 export const HQ_CHAT_WIRE_GROUPS = ['needs', 'working', 'done', 'active', 'quiet'] as const
 export type HqChatWireGroup = (typeof HQ_CHAT_WIRE_GROUPS)[number]
@@ -30,6 +31,7 @@ export const HqChatWireItemSchema = z.object({
   placedAt: z.number().optional(),
   /** Custom build (hq-lead-always-shown): an open lead, listed with its project however quiet; absent from
    *  older Macs. */
+  connectors: z.array(z.enum(CONNECTOR_SOURCES)).max(CONNECTOR_SOURCES.length).optional(),
   lead: z.boolean().optional()
 })
 export type HqChatWireItem = z.infer<typeof HqChatWireItemSchema>

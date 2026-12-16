@@ -110,7 +110,7 @@ export function HeadquartersAnswers({
   card: HeadquartersCard
   reload: () => void
 }) {
-  if (card.review || !card.lead || isWebClientLocation()) {
+  if (card.review || card.connectors?.length || !card.lead || isWebClientLocation()) {
     return null
   }
   return (

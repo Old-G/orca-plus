@@ -9,6 +9,7 @@ import {
   HQ_SECTIONS,
   nextStep,
   workStatus,
+  sourceLabel,
   worksFor,
   type HeadquartersCard,
   type HeadquartersSection
@@ -126,29 +127,46 @@ export function HeadquartersFeed({
           <details className="mt-2" onToggle={(e) => setActivity(e.currentTarget.open)}>
             <summary className="cursor-pointer">Source activity</summary>
             {activity &&
-              ['slack', 'clickup', 'gitlab', 'gmail', 'github', 'jira', 'telegram'].map(
-                (provider) => {
-                  const recent = cards.reduce(
-                    (at, c) =>
-                      Math.max(
-                        at,
-                        ...c.questions
-                          .filter((q) => q.source.toLowerCase() === provider)
-                          .map((q) => q.observedAt ?? 0),
-                        ...(c.sources ?? [])
-                          .filter((s) => s.provider === provider)
-                          .map((s) => s.last ?? 0)
-                      ),
-                    0
-                  )
-                  return (
-                    <p key={provider} className="mt-2">
-                      <span className="capitalize">{provider}</span> ·{' '}
-                      {recent ? updateTime(recent) : 'No linked events'}
-                    </p>
-                  )
-                }
-              )}
+              [
+                'Slack',
+                'ClickUp',
+                'GitLab',
+                'Gmail',
+                'GitHub',
+                'Jira',
+                'Telegram',
+                'Linear',
+                'Discord',
+                'Lark'
+              ].map((provider) => {
+                const key = provider.toLowerCase()
+                const linked = cards.filter((card) =>
+                  card.connectors?.some((c) => c === key)
+                ).length
+                const recent = cards.reduce(
+                  (at, c) =>
+                    Math.max(
+                      at,
+                      ...c.questions
+                        .filter((q) => q.source.toLowerCase() === key)
+                        .map((q) => q.observedAt ?? 0),
+                      ...(c.sources ?? []).filter((s) => s.provider === key).map((s) => s.last ?? 0)
+                    ),
+                  0
+                )
+                return (
+                  <p key={provider} className="mt-2">
+                    <span>{provider}</span> ·{' '}
+                    {recent
+                      ? updateTime(recent)
+                      : linked
+                        ? `${linked} linked chats`
+                        : provider === 'Jira'
+                          ? 'Adapter only'
+                          : 'No linked events'}
+                  </p>
+                )
+              })}
           </details>
           <p className="mt-2">Brain · Not connected</p>
         </div>
@@ -201,7 +219,7 @@ export function HeadquartersFeed({
                 >
                   <span className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span className="truncate">
-                      {workStatus(card)} · {card.project || card.origin}
+                      {workStatus(card)} · {sourceLabel(card) || card.project || card.origin}
                     </span>
                     {card.lead && drafts.has(card.lead) && <span>Draft</span>}
                     <span className="ml-auto shrink-0 text-2xs">{updateTime(card.at)}</span>
@@ -279,6 +297,7 @@ export function WorkCheckpoint({
           {card.decision}
         </p>
       )}
+      {sourceLabel(card) && <p>Linked chat · {sourceLabel(card)}</p>}
       {card.address && <p>Lead · {card.address}</p>}
       {card.review && <p>Review the routing in HQ. No automatic handoff from this view.</p>}
       {card.decisions.map((d) => (
