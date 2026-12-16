@@ -21,6 +21,10 @@ export function withAutoGate(
   if (route.how === 'new-mark' || route.how === 'anchor') {
     return route
   }
+  // Router v4 T6 (lead 16.12, P2): an open waiting on the author does not prove the answer is about it.
+  if (!questionProven(route)) {
+    return unprovenQuestion(route)
+  }
   // Why (Codex 04.12): a weak route (topic, crumb) waits for «Send» whatever its class's record (T11).
   if (!route.autoClass || route.target === 'new' || !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)) {
     return { ...route, auto: false }
@@ -80,6 +84,26 @@ export const HQ_ROUTER_SEND_FIRST_HOWS: ReadonlySet<HqRoute['how']> = new Set([
 ])
 
 /**
+ * Router v4 T6 (lead 16.12, after P2: 10 of 17 `question` sends were refused by the chat): a `question`
+ * route — a chat waits on the author — sends by itself only with the anchor's evidence for the same chat
+ * (our message in this thread; in a DM with no thread, our last message to this person came from it).
+ * Any other route is not asked.
+ */
+export function questionProven(route: HqRoute): boolean {
+  return (
+    route.how !== 'question' || (!!route.anchor?.target && route.anchor.target === route.target)
+  )
+}
+
+/** A `question` route with no anchor behind it: the owner's card, its pick shown as the hint. */
+function unprovenQuestion(route: HqRoute): HqRoute {
+  const note = route.anchor?.target
+    ? 'our last message to them came from another chat'
+    : 'no message of ours to them names this chat'
+  return { ...route, auto: false, askFirst: true, why: `${route.why} — check: ${note}` }
+}
+
+/**
  * Router v2 T5 (owner 28.11): the middle zone — a 👾 whose route names a chat by a strong signal but did
  * not pass the gate (its class is still gathering) goes to that chat at once, with «check first»; on by
  * default, `hqRouterSendFirst: false` keeps the card waiting for «Send». A 🆕, a «new chat» pick, a guess
@@ -96,6 +120,16 @@ export function withSendFirst(
     HQ_ROUTER_SEND_FIRST_HOWS.has(route.how) &&
     route.target !== 'new' &&
     route.askFirst !== true &&
+    questionProven(route) &&
     settings.hqRouterSendFirst !== false
   return middle ? { ...route, sendFirst: true } : route
+}
+
+/** Router v4 T6 (Codex r1): the chat the anchor proves — none in a group DM with no thread (our last message
+ *  there may have been to someone else; the dispatcher refuses it as `group` too). */
+export function anchorProofTarget(
+  hint: { ok: true; target: string; anchor: { via: 'thread' | 'dm' } } | { ok: false },
+  venue: 'dm' | 'group' | 'channel'
+): string | null {
+  return hint.ok && !(venue === 'group' && hint.anchor.via === 'dm') ? hint.target : null
 }

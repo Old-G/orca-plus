@@ -55,6 +55,24 @@ const WEAK = new Set(['fallback', 'none', 'model', 'topics', 'topic'])
 // Why `owner`: a mark the router itself sent (`auto`) has no owner's decision — its «gold» is the router's
 // own pick, so it is out of both the precision and the denominator.
 const dispatchTally = { sent: 0, right: 0, card: 0, owner: 0, whyNot: {} }
+// Router v4 T6: every send by itself, as the live 👾 path makes it — the route (the dispatcher's where it
+// sent), its anchor hint, the auto gate and the middle zone (send-first). The class records are left empty:
+// a class past its thresholds still sends only from HQ_ROUTER_SEND_FIRST_HOWS, as send-first does anyway.
+// `--no-question-proof`: the same count with T6's rule off (a `question` taken as proven), for comparison.
+const { anchorProofTarget, withAutoGate, withSendFirst } = await load(
+  'src/main/hq-today/hq-router-auto-gate.ts'
+)
+const noQuestionProof = args.includes('--no-question-proof')
+// Codex r1: the anchor-only route is a diagnostic with no send of its own — the two do not mix.
+if (anchorMode && dispatchMode) {
+  throw new Error('--anchor and --dispatch do not mix')
+}
+// Codex r1: a pasted link or a To work card never sends by itself — only a 👾 (its mark event) counts.
+const marked = (c) =>
+  !!db
+    .prepare("SELECT 1 FROM chat_events WHERE kind = 'mark' AND channel = ? AND ts = ? LIMIT 1")
+    .get(c.channel, c.ts)
+const sendTally = { sent: 0, right: 0, byHow: {}, marks: 0 }
 
 const goldPath = args.find((arg) => !arg.startsWith('--') && arg !== dbArg && arg !== dumpPath)
 const everyMark = readFileSync(goldPath, 'utf8')
@@ -287,6 +305,7 @@ for (const c of cases) {
           )
     const ownerDecided = c.gold && c.label !== 'gone-bound' && !routerOnly(c)
     dispatchTally.owner += dispatchMode && ownerDecided ? 1 : 0
+    let sendRoute = route
     if (dispatchMode && WEAK.has(route.how) && ownerDecided) {
       const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
       const call = routerDispatch(core, resolved, { at: c.msgAt ?? c.at, venue })
@@ -294,15 +313,17 @@ for (const c of cases) {
       // (tabs are unknown in a replay: every candidate counts as having one).
       const candidates = chatsAt(c.at)
       const text = [textOf(c) || '', ...(conv ? threadOf(conv, c.at) : [])].join('\n')
-      const gated =
-        call.auto &&
-        hqRouterDispatchRoute(
-          route,
-          call,
-          candidates,
-          text,
-          new Set(candidates.map((chat) => chat.sessionId))
-        ).how === 'anchor'
+      const dispatched = call.auto
+        ? hqRouterDispatchRoute(
+            route,
+            call,
+            candidates,
+            text,
+            new Set(candidates.map((chat) => chat.sessionId))
+          )
+        : route
+      const gated = call.auto && dispatched.how === 'anchor'
+      sendRoute = dispatched
       if (call.auto && !gated) {
         dispatchTally.card += 1
         dispatchTally.whyNot.unoffered = (dispatchTally.whyNot.unoffered ?? 0) + 1
@@ -320,6 +341,47 @@ for (const c of cases) {
       } else {
         dispatchTally.card += 1
         dispatchTally.whyNot[call.whyNot] = (dispatchTally.whyNot[call.whyNot] ?? 0) + 1
+      }
+    }
+    if (dispatchMode && ownerDecided && marked(c)) {
+      sendTally.marks += 1
+      const venue = c.venue === 'dm' || c.venue === 'group' ? c.venue : 'channel'
+      const hintTarget = resolved ? anchorProofTarget(resolved, venue) : null
+      const anchor =
+        noQuestionProof && sendRoute.how === 'question'
+          ? { target: sendRoute.target, why: 'replay: T6 off' }
+          : resolved?.why
+            ? { target: hintTarget, why: resolved.why }
+            : undefined
+      const done = withSendFirst(
+        withAutoGate(
+          anchor ? { ...sendRoute, anchor } : sendRoute,
+          {},
+          { autoRecords: () => new Map() },
+          c.at
+        ),
+        true,
+        {}
+      )
+      if (done.auto || done.sendFirst === true) {
+        const right = sameWork(done.target, c.gold)
+        sendTally.sent += 1
+        sendTally.right += right ? 1 : 0
+        const row = (sendTally.byHow[done.how] ??= { n: 0, right: 0 })
+        row.n += 1
+        row.right += right ? 1 : 0
+        if (debug || !right) {
+          console.log(
+            'SEND',
+            c.key,
+            right ? 'RIGHT' : 'WRONG',
+            done.how,
+            'gold',
+            c.gold.slice(0, 8),
+            'pick',
+            String(done.target).slice(0, 8)
+          )
+        }
       }
     }
     if (dumpPath) {
@@ -430,6 +492,12 @@ if (dispatchMode) {
   const precision = sent ? (right / sent).toFixed(2) : 'n/a'
   console.log(`REPLAY auto_precision=${precision} auto=${sent}/${owner} card=${card}`)
   console.log(`DISPATCH right=${right} card_why=${JSON.stringify(whyNot)}`)
+  // Router v4 T6: all sends by itself (strong send-first + the dispatcher), not the cards.
+  const all = sendTally.sent ? (sendTally.right / sendTally.sent).toFixed(2) : 'n/a'
+  console.log(
+    `REPLAY sends auto_precision=${all} auto=${sendTally.sent}/${sendTally.marks}${noQuestionProof ? ' (T6 off)' : ''}`
+  )
+  console.log(`SENDS by_how=${JSON.stringify(sendTally.byHow)}`)
 }
 for (const [name, { n, ok }] of Object.entries(tally).sort((a, b) => b[1].n - a[1].n)) {
   console.log(`class ${name} n=${n} ok=${ok} share=${share(name)}`)
