@@ -487,12 +487,14 @@ export async function pollHqSlackIntake(
     // Router v4 T6f (Codex S2 P1): a `question` route is inherited only with this message's own proof;
     // without it the message leaves the series and is routed by itself.
     // Router v4 T6f (Codex r1 P1): a head of this poll that will still go to its chat by itself (send
-    // first or auto, not sent yet) would carry a folded message there too.
+    // first or auto, not sent yet, not back with the owner after «не моё») would carry a folded message
+    // there too.
     const pending =
       burst &&
       !inherited &&
       !handled.has(burst[0]) &&
       !burst[1].sent &&
+      !burst[1].notMine?.length &&
       !autoSent.some(([sentKey]) => sentKey === burst[0]) &&
       (burst[1].route?.sendFirst === true || burst[1].route?.auto === true)
         ? burst[1].route

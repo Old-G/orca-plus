@@ -583,6 +583,34 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       ])
       expect(p.synced[0].map((item) => item.dedupeKey)).toContain(hqIntakeKey(second))
     })
+
+    it('a question card back with the owner after «не моё» keeps its tail in it (Codex r2)', async () => {
+      const p = poll(core())
+      const headRoute = route({
+        sendFirst: true,
+        how: 'question',
+        anchor: { target: 'a', why: 'ours' }
+      })
+      const head: HqIntake = {
+        ...questionHead(undefined),
+        route: headRoute,
+        notMine: [{ chat: 'a', title: 'A', reason: 'not mine' }]
+      }
+      const routed: string[] = []
+      await pollHqSlackIntake({
+        ...p.deps(
+          [first, second],
+          new Map([[hqIntakeKey(head), JSON.stringify(head)]]),
+          new Set(),
+          headRoute
+        ),
+        route: async (draft) => (routed.push(draft.ts), headRoute),
+        anchorProof: () => 'b'
+      })
+      expect(routed).toEqual([])
+      expect(p.sent).toEqual([])
+      expect(p.synced.flat().map((item) => item.dedupeKey)).not.toContain(hqIntakeKey(second))
+    })
   })
 
   it('a head the owner closed himself (no auto, not sent) leaves the tail a card of its own', async () => {
