@@ -2,7 +2,7 @@
 import { lstat, realpath } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { AiVaultSessionTitleRequest } from '../../shared/ai-vault/contracts/ai-vault-session-title'
-import { isWslUncPath } from '../../shared/file-access/wsl-paths'
+import { isWslUncPath, normalizeWindowsTranscriptPath } from '../../shared/file-access/wsl-paths'
 import { resolveSessionFilePath } from '../native-chat/session-file-resolver'
 import {
   claudeTranscriptRoots,
@@ -37,6 +37,11 @@ async function isEntry(path: string, kind: 'file' | 'directory'): Promise<boolea
   }
 }
 
+// Either spelling of a WSL share (`\\\\wsl.localhost\\…`, `\\\\?\\UNC\\wsl.localhost\\…`) stays with the gated resolver.
+function isWslPath(path: string): boolean {
+  return isWslUncPath(normalizeWindowsTranscriptPath(path))
+}
+
 /**
  * The Claude transcript the search index points at, re-spelled under the most preferred root that holds it
  * in an indexed bucket; null if none is valid. Roots ahead of an indexed copy are probed in the same bucket,
@@ -45,15 +50,19 @@ async function isEntry(path: string, kind: 'file' | 'directory'): Promise<boolea
 async function claudeIndexedTranscript(
   sessionId: string,
   indexed: (sessionId: string, fileName: string) => string[],
-  roots: readonly ClaudeTranscriptRoot[]
+  loadRoots: () => Promise<readonly ClaudeTranscriptRoot[]>
 ): Promise<string | null> {
   if (!isSafeClaudeSessionId(sessionId)) {
     return null
   }
   const fileName = `${sessionId}.jsonl`
   // A WSL path stays with the gated resolver: touching it here could wake a stopped distro.
-  const candidates = indexed(sessionId, fileName).filter((path) => !isWslUncPath(path))
-  const hostRoots = roots.filter((root) => !isWslUncPath(root.spelling))
+  const candidates = indexed(sessionId, fileName).filter((path) => !isWslPath(path))
+  if (candidates.length === 0) {
+    // No root is resolved for an empty answer: a missing title is asked about every second or so.
+    return null
+  }
+  const hostRoots = (await loadRoots()).filter((root) => !isWslPath(root.spelling))
   let lastRank = -1
   const buckets: string[] = []
   for (const candidate of candidates) {
@@ -133,7 +142,7 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
         const indexedPath = await claudeIndexedTranscript(
           request.sessionId.trim(),
           options.indexedTranscriptPaths,
-          await claudeTranscriptRoots(profileDirs)
+          () => claudeTranscriptRoots(profileDirs)
         )
         if (indexedPath) {
           remember(key, indexedPath)
@@ -150,12 +159,13 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
             : null
       } else {
         sweeping = true
-        // Strict, so an I/O error throws instead of passing for absence.
+        // Strict, so an I/O error throws instead of passing for absence; the other roots are still searched first.
         path = await resolveSessionFilePath(
           request.agent,
           request.sessionId,
           {
             strictErrors: true,
+            deferStrictErrors: true,
             ...(cwd ? { cwd } : {}),
             ...(profileDirs ? { claudeProfileProjectsDirs: profileDirs } : {})
           },

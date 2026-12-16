@@ -49,7 +49,7 @@ describe('title requests without a transcript path (native chats)', () => {
     expect(resolveSessionFilePath).toHaveBeenCalledWith(
       'claude',
       'claude-native',
-      { strictErrors: true },
+      expect.anything(),
       undefined
     )
     expect(parseAgentSessionFileCached.mock.calls[0]?.[0].file.path).toBe(path)

@@ -66,6 +66,8 @@ export type ResolveSessionFileOptions = {
   claudeProjectsDir?: string
   // Custom build (native-chat-titles): a scan worker has no account router; its parent's profile roots.
   claudeProfileProjectsDirs?: readonly string[]
+  /** With strictErrors, search the remaining Claude roots and throw only if none of them has the file. */
+  deferStrictErrors?: boolean
   /** Claude and Grok: probe this cwd's project bucket or session group first in each host root. */
   cwd?: string
   /** Defaults to managed Codex then CODEX_HOME/~/.codex, in order. */
@@ -182,7 +184,8 @@ async function resolveSessionFileById(
         cwd: options.cwd,
         signal,
         assertCurrent: options.assertCurrent,
-        strictErrors: options.strictErrors
+        strictErrors: options.strictErrors,
+        deferStrictErrors: options.deferStrictErrors
       }
     )
   }
@@ -240,6 +243,7 @@ async function resolveTiered(
   options: HostSessionLookupOptions & {
     wslTier: boolean
     accountDirs?: () => readonly string[]
+    deferStrictErrors?: boolean
   }
 ): Promise<string | null> {
   const { signal } = options
@@ -264,11 +268,13 @@ async function findFirstInDirs(
   agent: SessionIdLookupAgent,
   sessionId: string,
   dirs: readonly string[],
-  options: HostSessionLookupOptions,
+  options: HostSessionLookupOptions & { deferStrictErrors?: boolean },
   resolveHit?: (hit: string, dir: string) => Promise<string | null>
 ): Promise<string | null> {
   const { signal, strictErrors } = options
   let unavailable: WslTranscriptFsError | undefined
+  // Custom build (native-chat-titles): one unreadable root must not hide a transcript in the next.
+  let deferred: { error: unknown } | undefined
   for (const dir of dirs) {
     try {
       const hit = isWslUncPath(dir)
@@ -282,11 +288,18 @@ async function findFirstInDirs(
       }
     } catch (error) {
       signal?.throwIfAborted()
+      if (strictErrors && options.deferStrictErrors) {
+        deferred ??= { error }
+        continue
+      }
       if (strictErrors) {
         throw error
       }
       unavailable = wslTranscriptFsRefusal(error)
     }
+  }
+  if (deferred) {
+    throw deferred.error
   }
   // An incomplete scan cannot prove absence.
   if (unavailable) {

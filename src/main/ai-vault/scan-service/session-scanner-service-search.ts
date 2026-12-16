@@ -47,8 +47,6 @@ export class SessionScannerServiceSearch {
   private store: SessionSearchDirectStore | null = null
   private databasePath: string | null = null
   private roots: SessionSearchScanRoots | null = null
-  // Custom build (native-chat-titles): the parent's freshest roots, for title lookups.
-  private resolvedRoots: SessionSearchScanRoots | null = null
 
   constructor(
     private readonly resolveRoots?: SessionSearchIndexerOptions['resolveRoots'],
@@ -63,8 +61,6 @@ export class SessionScannerServiceSearch {
     const epoch = init.epoch ?? ++this.epoch
     this.epoch = epoch
     this.enabled = init.settings.enabled
-    // Custom build (native-chat-titles): title lookups need the roots even while search is off.
-    this.resolvedRoots = init.roots
     this.applying++
     const operation = this.transition.then(() => this.applySettings(init, epoch))
     this.transition = operation
@@ -110,9 +106,7 @@ export class SessionScannerServiceSearch {
     this.instance ??= new SessionSearchInstance({
       databasePath: init.databasePath,
       roots: init.roots,
-      resolveRoots: this.resolveRoots
-        ? async (signal) => (this.resolvedRoots = await this.resolveRoots!(signal))
-        : undefined,
+      resolveRoots: this.resolveRoots,
       recentBeforeInitialSweep: true,
       createStore: ({ databasePath, onError, onInvalidated }) =>
         (this.store = new SessionSearchDirectStore(databasePath, onError, onInvalidated)),
@@ -153,12 +147,14 @@ export class SessionScannerServiceSearch {
     }
   }
 
-  /** Title lookups: the index (empty while search is off) and the parent's Claude profile roots. */
-  titleTranscriptLookup(): TitleTranscriptLookupOptions {
+  /** Title lookup by session id: the index (empty while search is off) and the parent's profile roots. */
+  titleTranscriptLookup(
+    claudeProfileProjectsDirs?: readonly string[]
+  ): TitleTranscriptLookupOptions {
     const store = this.enabled ? this.store : null
     return {
       indexedTranscriptPaths: (id, name) => store?.indexedTranscriptPaths(id, name) ?? [],
-      claudeProfileProjectsDirs: this.resolvedRoots?.claudeProfileProjectsDirs
+      claudeProfileProjectsDirs
     }
   }
 

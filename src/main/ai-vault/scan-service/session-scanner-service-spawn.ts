@@ -1,3 +1,4 @@
+import { claudeProfileHistoryDirs } from '../../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { localSessionSearchScanRoots } from '../discovery/ai-vault-scan-roots'
 import type { SessionSearchHostScope } from '../../ai-vault-search/session-search-service'
 import { fork, spawn, type ChildProcess } from 'node:child_process'
@@ -157,6 +158,8 @@ export function resolveAiVaultSessionTitlesInService(
       type: 'request',
       operation: 'titles',
       requests,
+      // Custom build (native-chat-titles): a title lookup without a path searches these too.
+      claudeProfileProjectsDirs: claudeProfileHistoryDirs('projects'),
       ...(wslOpenCodeReaders ? { wslOpenCodeReaders } : {})
     },
     signal

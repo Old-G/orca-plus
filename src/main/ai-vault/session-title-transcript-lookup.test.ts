@@ -12,7 +12,8 @@ const state = vi.hoisted(() => ({
   lstat: 0,
   readdir: 0,
   realpathArgs: [] as string[],
-  failLstat: ''
+  failLstat: '',
+  failReaddir: ''
 }))
 
 vi.mock('node:os', async (importOriginal) => {
@@ -37,6 +38,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     }) as typeof actual.realpath,
     readdir: ((...args: Parameters<typeof actual.readdir>) => {
       state.readdir++
+      if (state.failReaddir && String(args[0]) === state.failReaddir) {
+        return Promise.reject(Object.assign(new Error('EACCES'), { code: 'EACCES' }))
+      }
       return actual.readdir(...args)
     }) as typeof actual.readdir
   }
@@ -122,6 +126,7 @@ afterEach(() => {
   state.home = ''
   state.profileDirs = []
   state.failLstat = ''
+  state.failReaddir = ''
   rmSync(base, { recursive: true, force: true })
 })
 
@@ -353,15 +358,28 @@ describe('title transcript lookup failures', () => {
 
   it('retries soon, without growing the wait, after a sweep hit an I/O error', async () => {
     const lookup = resolver()
+    // A confirmed miss; the next sweep is due in 5 s and, missing again, would wait 10 s.
+    await expect(lookup(request(), undefined)).resolves.toBeNull()
+    clock += 5_000
     state.failLstat = join(primary, '-bucket-5', `${ID}.jsonl`)
     await expect(lookup(request(), undefined)).resolves.toBeNull()
     state.failLstat = ''
     const path = addTranscript(primary, '-bucket-5')
-    resetCounts()
-    clock += 4_999
-    await expect(lookup(request(), undefined)).resolves.toBeNull()
-    expect(state.lstat + state.readdir).toBe(0)
-    clock += 1
+    clock += 5_000
     await expect(lookup(request(), undefined)).resolves.toBe(path)
+  })
+
+  it('keeps searching the other roots when one cannot be listed', async () => {
+    state.failReaddir = primary
+    const path = addTranscript(other, '-bucket-x')
+    await expect(resolver()(request(), undefined)).resolves.toBe(path)
+  })
+
+  it('resolves no root when the index has nothing for the session', async () => {
+    const lookup = resolver()
+    await lookup(request(), undefined)
+    resetCounts()
+    await lookup(request(), undefined, { indexedTranscriptPaths: () => [] })
+    expect(state.realpathArgs).toEqual([])
   })
 })

@@ -153,7 +153,7 @@ async function computeRequest(
       value: await readAiVaultSessionTitlesFromFiles(requests, {
         signal,
         // Custom build (native-chat-titles): the search index already knows most transcripts' paths.
-        lookup: sessionSearch.titleTranscriptLookup(),
+        lookup: sessionSearch.titleTranscriptLookup(request.claudeProfileProjectsDirs),
         cache: {
           get: (entry) => titleIndex.get(titleKey(entry)) ?? null,
           set: (title) => cacheServiceTitle(titleIndex, title)
