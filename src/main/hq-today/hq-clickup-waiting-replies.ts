@@ -184,36 +184,51 @@ async function readAnswers(
     waiting.replyTs && tookId && inPlace.has(tookId)
       ? Math.round(Number(waiting.replyTs) * 1000)
       : null
+  const ownerAt = place.flatMap((comment) =>
+    comment.author?.id === viewer.id && comment.id !== ref.commentId ? [comment.createdAt ?? 0] : []
+  )
+  const mechanical = deps.mechanical?.() ?? false
+  const bodied = (comment: ClickUpComment): boolean =>
+    inPlace.has(comment.id) && comment.body.trim() !== ''
   // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
   // the mechanical feed, when newer answers have moved the waiting's reply past it.
+  // Why only a claimed answer (Codex 16.12 e-cfcce530): a reply other waitings also see may go to one of
+  // them in the contest; a cutoff counted from it would drop this waiting's own later answer.
   const takeover = ownerCutOf(
     waiting.id,
     // Why a body: an attachment-only comment is no answer the waiting could take.
     tookAt ??
-      mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
+      mine.find((comment) => bodied(comment) && takenBy.get(comment.id) === waiting.id)
+        ?.createdAt ??
       null,
-    place.flatMap((comment) =>
-      comment.author?.id === viewer.id && comment.id !== ref.commentId
-        ? [comment.createdAt ?? 0]
-        : []
-    ),
+    ownerAt,
     ownerCut
   )
-  const cut = deps.mechanical?.() ? takeover : null
+  const before = (cut: number | null) => (comment: ClickUpComment) =>
+    cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut
   const fresh = mine.filter(
     (comment) =>
       // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
       comment.body.trim() !== '' &&
       (comment.createdAt ?? 0) > since &&
-      (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
+      before(mechanical ? takeover : null)(comment)
   )
+  // Codex 16.12 e-cfcce530: with no answer claimed yet, the cutoff counts from the first one the
+  // contest gives this waiting.
+  const keep = (awarded: readonly ClickUpComment[]): ClickUpComment[] => {
+    if (takeover !== null) {
+      return [...awarded]
+    }
+    const cut = ownerCutOf(waiting.id, awarded.find(bodied)?.createdAt ?? null, ownerAt, ownerCut)
+    return awarded.filter(before(mechanical ? cut : null))
+  }
   // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
   const asked = ref.commentId
     ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() || null
     : null
   // Why the thread's replies only: on the task, a comment may answer any question asked there.
   const own = new Set(ref.commentId ? replies.map((comment) => comment.id) : [])
-  return { waiting, taskId, fresh, own, asked }
+  return { waiting, taskId, fresh, own, asked, keep }
 }
 
 /** Records each open ClickUp waiting's answers not taken yet, as one reply in order; returns how many
