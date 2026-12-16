@@ -412,12 +412,10 @@ describe('ClickUp waiting replies', () => {
       open[0] = { ...open[0], replyTs: reply.ts, replyLink: reply.link ?? null }
       return open[0]
     }
-    // Why two passes (Codex 16.12): answers are taken one per pass, oldest first.
-    await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
+    // Why both (Codex 16.12): every answer one pass finds goes as one reply, in order.
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
     expect(recorded.map((entry) => entry.reply.text)).toEqual([
-      '@Alex Owner обновление по задаче',
-      'ответ в треде'
+      '@Alex Owner обновление по задаче\n\nответ в треде'
     ])
   })
 
@@ -512,12 +510,12 @@ describe('ClickUp waiting replies', () => {
     expect(recorded.map((entry) => entry.reply.text)).toEqual(['да, готово'])
   })
 
-  it('takes two replies one slow pass finds in order, the older first (Codex 16.12)', async () => {
+  it('takes two replies one slow pass finds as one reply, in order, and keeps both after a restart (Codex 16.12)', async () => {
     const open = [waiting('clickup:DEV-18114:900')]
     const { deps: d, recorded } = deps(open, [comment('900', ASKED_AT, 'me', 'вопрос')], {
       '900': [
         comment('r1', ASKED_AT + 60_000, 'petya', 'первое'),
-        comment('r2', ASKED_AT + 5 * 60_000, 'petya', 'второе')
+        comment('r2', ASKED_AT + 5 * 60_000, 'petya', 'поправка')
       ]
     })
     d.recordReply = (id: string, reply: PulseWaitingReply): PulseWaiting | null => {
@@ -525,9 +523,19 @@ describe('ClickUp waiting replies', () => {
       open[0] = { ...open[0], replyTs: reply.ts, replyLink: reply.link ?? null }
       return open[0]
     }
-    for (let pass = 0; pass < 3; pass += 1) {
-      await pollHqClickUpWaitingReplies(d)
-    }
-    expect(recorded.map(({ reply }) => reply.text)).toEqual(['первое', 'второе'])
+    await pollHqClickUpWaitingReplies(d)
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded.map(({ id, reply }) => [id, reply.text, reply.link, reply.authorId])).toEqual([
+      [
+        'w1',
+        'первое\n\nпоправка',
+        'https://app.clickup.com/t/86abc1234?comment=r2&also=r1',
+        'petya'
+      ]
+    ])
+    // After a restart a second question on the task, asked before both, takes neither.
+    open.push(waiting('clickup:DEV-18114:900', { id: 'w2', createdAt: ASKED_AT - 1_000 }))
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded).toHaveLength(1)
   })
 })

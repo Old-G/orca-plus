@@ -51,6 +51,14 @@ function takenCommentId(waiting: PulseWaiting): string | null {
   return commentIdOf(waiting.replyLink ?? null)
 }
 
+/** Codex 16.12: every comment one reply carries — the linked newest plus the older ones in `also=`,
+ *  so a claim on each survives a restart through the reply's link. */
+function commentIdsOf(link: string | null): string[] {
+  const newest = commentIdOf(link)
+  const also = link ? (/[?&]also=([^&#]+)/.exec(link)?.[1] ?? '') : ''
+  return [...(newest ? [newest] : []), ...also.split(',').filter(Boolean)]
+}
+
 /** Codex 02.12 (as Slack's ownerCutOf): the owner's first comment in the question's place after the
  *  answer the waiting took — from there on the talk is his, and nothing more is forwarded. Remembered,
  *  since a later read may no longer list it. */
@@ -141,7 +149,8 @@ async function threadOf(
   return parent
 }
 
-/** Records each open ClickUp waiting's oldest answer not taken yet; returns how many were new. */
+/** Records each open ClickUp waiting's answers not taken yet, as one reply in order; returns how many
+ *  waitings got one. */
 export async function pollHqClickUpWaitingReplies(
   deps: HqClickUpWaitingDeps,
   parents = new Map<string, string | null>(),
@@ -194,15 +203,17 @@ export async function pollHqClickUpWaitingReplies(
   // Why first (Codex 03.12): the journal of answers taken keeps a claim its waiting's record lost to a
   // newer answer; the first waiting to take a comment keeps it.
   for (const claim of deps.listClaims?.() ?? []) {
-    const id = commentIdOf(claim.link)
-    if (id && !takenBy.has(id)) {
-      takenBy.set(id, claim.waitingId)
+    for (const id of commentIdsOf(claim.link)) {
+      if (!takenBy.has(id)) {
+        takenBy.set(id, claim.waitingId)
+      }
     }
   }
   for (const taken of [...(deps.listTaken?.() ?? []), ...deps.listOpen()]) {
-    const id = takenCommentId(taken)
-    if (id && !takenBy.has(id)) {
-      takenBy.set(id, taken.id)
+    for (const id of commentIdsOf(taken.replyLink ?? null)) {
+      if (!takenBy.has(id)) {
+        takenBy.set(id, taken.id)
+      }
     }
   }
   let recorded = 0
@@ -258,34 +269,44 @@ export async function pollHqClickUpWaitingReplies(
         ownerCut
       )
       const cut = deps.mechanical?.() ? takeover : null
-      // Why the oldest (Codex 16.12): a slow pass can find two answers; taking the newest moved `since`
-      // past the older one, which never reached the chat. One per pass, in order — the next is read at
-      // once (lastRead below), and each is journaled with its own link.
-      const answer = mine.find(
+      // Why all of them as one reply (Codex 16.12): a slow pass can find an answer and its correction;
+      // taking only the newest lost the older, and taking one per pass left the next to a poll the
+      // waiting may not stay open for. Together, in order, the chat reads both.
+      const answers = mine.filter(
         (comment) =>
           // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
           comment.body.trim() !== '' &&
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )
+      const answer = answers.at(-1)
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
         ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() ||
           null
         : null
       let answered = false
-      if (answer?.body.trim()) {
+      if (answer) {
+        const older = answers.slice(0, -1)
+        const also = older.length > 0 ? `&also=${older.map((comment) => comment.id).join(',')}` : ''
+        const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
         // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
         const took = deps.recordReply(waiting.id, {
-          text: answer.body.trim().slice(0, HQ_WAITING_REPLY_MAX),
+          text: answers
+            .map((comment) => comment.body.trim())
+            .join('\n\n')
+            .slice(0, HQ_WAITING_REPLY_MAX),
           author: answer.author?.username ?? null,
           ts: slackTsAt(answer.createdAt ?? Date.now()),
-          link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}`,
-          authorId: answer.author?.id ?? null,
+          link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}${also}`,
+          // Why one author only: the asking chat may get the answer by itself only when one person said it.
+          authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
           asked: asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null
         })
         if (took) {
-          takenBy.set(answer.id, waiting.id)
+          for (const comment of answers) {
+            takenBy.set(comment.id, waiting.id)
+          }
           recorded += 1
           answered = true
         }
