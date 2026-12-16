@@ -29,6 +29,8 @@ import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
 import { setHqPlusLayout } from './hq-plus-layout'
 import { HqPlusRooms } from './HqPlusRooms'
 import { WorkAgents, HeadquartersReview } from './HeadquartersReview'
+import { HeadquartersBrain } from './HeadquartersBrain'
+import { HeadquartersSources } from './HeadquartersSources'
 import { HqPlusChatSession } from './HqPlusChatSession'
 import {
   Divider,
@@ -228,10 +230,9 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
             >
               <WorkCheckpoint card={selected}>
                 {chat?.kind === 'chat' && <WorkAgents key={chat.key} item={chat} />}
-                <HeadquartersReview
-                  key={selected.result?.token ?? selected.workId}
+                <HeadquartersBrain
+                  key={`brain:${selected.result?.token ?? selected.workId}`}
                   card={selected}
-                  reload={data.reload}
                 />
                 {selected.members.length > 1 && (
                   <details>
@@ -255,6 +256,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                 )}
                 {!chat && selected.lead && selected.worktreeId && (
                   <Button
+                    variant="outline"
                     disabled={pending}
                     onClick={() => {
                       if (!selected.lead || !selected.worktreeId) {
@@ -277,6 +279,12 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                     Review in Feed
                   </Button>
                 )}
+                <HeadquartersSources key={selected.workId} card={selected} reload={data.reload} />
+                <HeadquartersReview
+                  key={`review:${selected.result?.token ?? selected.workId}`}
+                  card={selected}
+                  reload={data.reload}
+                />
               </WorkCheckpoint>
             </div>
           )}

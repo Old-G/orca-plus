@@ -198,6 +198,10 @@ export class RuntimePulseCommands {
     return this.db().works.get(key)
   }
 
+  pulseIntake() {
+    return this.db().intake
+  }
+
   pulseReviewWork(input: unknown): boolean {
     return this.db().works.review(input)
   }
