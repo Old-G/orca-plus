@@ -255,13 +255,15 @@ export function hqRouterIntakeDeps(
   | 'sendFirst'
   | 'taken'
   | 'seriesMs'
-  | 'anchorProof'
 > {
   const on = (): boolean => (store.getSettings().hqRouter ?? 'trial') !== 'off'
   if (!on()) {
     return {}
   }
-  const route = (draft: HqIntakeDraft, opts?: { mark?: boolean }): Promise<HqRoute | null> => {
+  const route = (
+    draft: HqIntakeDraft,
+    opts?: { mark?: boolean; manual?: boolean }
+  ): Promise<HqRoute | null> => {
     const settings = store.getSettings()
     if ((settings.hqRouter ?? 'trial') === 'off') {
       return Promise.resolve(null)
@@ -346,6 +348,7 @@ export function hqRouterIntakeDeps(
       .then((done) =>
         gateAndLogRoute(withAnchorHint(done, hint, draft.venue), {
           mark: opts?.mark === true,
+          manual: opts?.manual === true,
           settings,
           router,
           key: hqRouterLogKey(draft),
@@ -363,17 +366,6 @@ export function hqRouterIntakeDeps(
     },
     taken,
     seriesMs: () => hqRouterSeriesMs(store.getSettings()),
-    // Router v4 T6f (Codex S2 P1): resolved now, not the hint kept from the mark — a chat that wrote to the
-    // person since then takes the proof away; a failed read proves nothing.
-    anchorProof: (draft) => {
-      try {
-        const hint = runtime.pulseRouterAnchor().fresh(anchorLookup(draft), Date.now())
-        return hint ? anchorProofTarget(hint, draft.venue) : null
-      } catch (error) {
-        console.warn('[hq-router] series anchor proof failed', error)
-        return null
-      }
-    },
     // Why (T7): a To work card is routed once; the router keeps the answer by the card's key.
     cardRoute: (key) => {
       const kept = runtime.pulseRouter().cardRoute(key)

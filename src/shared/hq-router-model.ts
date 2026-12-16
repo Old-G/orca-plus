@@ -279,6 +279,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     why,
     auto: Reflect.get(raw, 'auto') === true,
     ...(Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
+    ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
     ...anchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(Reflect.get(raw, 'autoClass'))
       ? { autoClass: Reflect.get(raw, 'autoClass') as HqRouterAutoClass }
