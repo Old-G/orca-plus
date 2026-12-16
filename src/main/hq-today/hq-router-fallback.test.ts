@@ -145,6 +145,16 @@ describe('applyNoChat', () => {
     expect(cards.get('k')?.sent).toMatchObject({ chat: 'chat-new', at: 4_000 })
   })
 
+  it('a manual route (the tail of a question) shows its pick but starts no chat (router v4 T6h)', async () => {
+    const d = deps()
+    const cards = new Map([['k', card({ route: route({ manual: true, target: 'new' }) })]])
+    await run(cards, d)
+    expect(d.started).toHaveLength(0)
+    expect(d.marked).toHaveLength(0)
+    expect(cards.get('k')?.noChat).toBeDefined()
+    expect(cards.get('k')?.sent).toBeUndefined()
+  })
+
   it('an unknown or stale limit reading starts nothing', async () => {
     const d = deps({ freePercent: () => null })
     const cards = new Map([['k', card()]])

@@ -69,6 +69,7 @@ export type HqRoute = {
   auto: boolean
   autoClass?: HqRouterAutoClass | null // T4: the exact signal's class; a model's pick has none
   sendFirst?: boolean // T5: the middle zone — a 👾 sent to its pick at once; «Wrong chat» undoes it
+  manual?: boolean // Router v4 T6h: the tail of a question — never sent or started by the router, the owner picks
   askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
   /** Two other open chats, best first (a «new» pick always shows them). */
   alternatives: {
