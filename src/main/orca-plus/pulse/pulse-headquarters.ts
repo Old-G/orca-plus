@@ -6,6 +6,7 @@ import {
 } from '../../../shared/hq-headquarters'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
+import { readAnswerHistory } from './pulse-headquarters-address'
 import { workSources } from './pulse-intake'
 import { currentReview } from './pulse-work-review'
 import { getSession } from './pulse-sessions'
@@ -119,7 +120,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     return card
   }
   const questions = db
-    .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.status,w.reply,w.reply_delivered_at,
+    .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.status,w.reply,w.reply_ts,w.reply_delivered_at,w.agent_session_id,
       w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(w.sent_at,w.created_at)) AS observed_at,
@@ -130,9 +131,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     WHERE w.direction='on-them' AND (w.status='open' OR q.question IS NOT NULL)
     AND (? IS NULL OR scope=?) ORDER BY COALESCE(w.replied_at,w.created_at) DESC`)
     .all(room, room)
-  const answers = db.prepare(
-    'SELECT rowid,message,at,preview FROM hq_answers WHERE question=? ORDER BY rowid'
-  )
   for (const row of questions) {
     const question = text(row, 'id')
     const scope = optionalText(row, 'scope')
@@ -141,7 +139,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     const active = asker ? bySession.get(asker) : undefined
     const ambiguous = !!row.ambiguous || active === null
     const mail = [row.key, row.source_ref, row.source].some((s) =>
-      String(s).toLowerCase().includes('gmail')
+      /gmail|mail\.google\./i.test(String(s))
     )
     const title = mail ? 'Mail thread' : text(row, 'title').slice(0, 240)
     const id = bound ?? (asker && !ambiguous ? `chat:${asker}` : `question:${question}`)
@@ -167,34 +165,22 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     if (card.room !== scope) {
       continue
     }
-    const seen = new Set<string>()
-    const history = mail
-      ? []
-      : answers.all(question).map((answer) => {
-          const message = text(answer, 'message')
-          const correction = seen.has(message)
-          seen.add(message)
-          return {
-            id: String(answer.rowid),
-            at: integer(answer, 'at'),
-            text: text(answer, 'preview'),
-            correction
-          }
-        })
-    if (!mail && !history.length && typeof row.reply === 'string') {
-      history.push({
-        id: 'legacy',
-        at: Number(row.replied_at ?? row.created_at),
-        text: row.reply.slice(0, 560),
-        correction: false
-      })
-    }
+    const { history, pendingTs, pendingId } = readAnswerHistory(core, row, mail)
     const open = row.status === 'open'
     const source = optionalText(row, 'key')?.split(':')[0]
     const observedAt = optionalInteger(row, 'observed_at')
     card.at = Math.max(card.at, observedAt ?? 0)
     card.questions.push({
       id: question,
+      pendingTs,
+      pendingId,
+      asker:
+        asker &&
+        asker === row.agent_session_id &&
+        bySession.get(asker) === card &&
+        getSession(core, asker)?.workspace === scope
+          ? asker
+          : undefined,
       title,
       clickupTask:
         !mail && source === 'clickup'
