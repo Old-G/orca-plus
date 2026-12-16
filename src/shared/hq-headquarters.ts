@@ -45,6 +45,9 @@ export const headquartersCard = z.object({
   worktreeId: z.string().nullable(),
   address: z.string().nullable(),
   members: z.array(z.string()),
+  related: z
+    .array(z.object({ sessionId: z.string(), worktreeId: z.string(), label: z.string() }))
+    .optional(),
   closed: z.boolean(),
   review: z.boolean(),
   state: z.enum(['going', 'waiting', 'done', 'dormant', 'idle']),

@@ -224,12 +224,18 @@ it('restricts review handover to an unambiguous same-room member and invalidates
     const worker = 'bbbbbbbb-1111-2222-3333-444444444444'
     seed(core, lead, 'work')
     seed(core, worker, 'work')
+    core.db
+      .prepare("UPDATE sessions SET worktree_id='folder:inventory' WHERE session_id=?")
+      .run(worker)
     seed(core, 'other', 'personal')
     core.db.prepare("UPDATE sessions SET project='stock' WHERE session_id=?").run(worker)
     const file = plan('stock')
     file.text = `Lead chat: (${lead})\n| # | Chat | Status |\n|---|---|---|\n| T1 | ${worker} | TODO |`
     syncWorks(core, [file])
     const before = headquarters(core, 'work').cards[0]
+    expect(before.related).toEqual([
+      { sessionId: worker, worktreeId: 'folder:inventory', label: 'stock · bbbbbbbb' }
+    ])
     const transfer = {
       workId: before.workId,
       room: 'work',
