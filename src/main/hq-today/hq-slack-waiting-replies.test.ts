@@ -891,4 +891,61 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
     at(ASKED_AT + 3 * HOUR + 60_000)
     expect(await poll()).toBe(1)
   })
+
+  it('gives each question the reply only it sees, though both came within a minute (Codex P1 16.12)', async () => {
+    const { db, thread, deps, at } = setup()
+    const parent = '1792184199.000100'
+    deps.mechanical = () => true
+    const ask = (title: string) =>
+      db.addWaiting({
+        direction: 'on-them',
+        title,
+        source: 'slack',
+        sourceRef: `slack:C0AAAAAAAAA:${parent}`
+      })
+    const first = ask('Merge hub !296')
+    thread.push(msg(ASKED_AT + 10_000, 'UCAROL', 'merged', { threadTs: parent }))
+    at(ASKED_AT + 20_000)
+    thread.push(msg(ASKED_AT + 20_000, OWNER, 'and the move?', { threadTs: parent }))
+    const second = ask('Repeat the move')
+    thread.push(msg(ASKED_AT + 40_000, 'UCAROL', 'moved too', { threadTs: parent }))
+    at(ASKED_AT + 5 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(2)
+    expect(db.getWaiting(first.id)?.reply).toBe('slack-UCAROL: merged')
+    expect(db.getWaiting(second.id)?.reply).toBe('slack-UCAROL: moved too')
+  })
+
+  it('a reply a question took stays its own after it takes a follow-up, also after a restart (Codex P1 16.12)', async () => {
+    const { db, thread, deps, at } = setup()
+    const parent = '1792184199.000100'
+    const ask = (title: string) =>
+      db.addWaiting({
+        direction: 'on-them',
+        title,
+        source: 'slack',
+        sourceRef: `slack:C0AAAAAAAAA:${parent}`
+      })
+    const merge = ask('Merge hub !296')
+    const move = ask('Repeat the move after the collision')
+    deps.pickAnswer = vi.fn(async (questions: readonly string[]) =>
+      questions.findIndex((question) => question.includes('Merge'))
+    )
+    deps.listTaken = () =>
+      db
+        .listWaitings({})
+        .filter((waiting) => (waiting.status === 'open' ? waiting.replyTs !== null : true))
+    thread.push(msg(ASKED_AT + 50_000, 'UCAROL', 'merged', { threadTs: parent }))
+    at(ASKED_AT + 5 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    db.markWaitingReplyDelivered(merge.id)
+    thread.push(msg(ASKED_AT + 10 * 60_000, 'UCAROL', 'pipeline green too', { threadTs: parent }))
+    at(ASKED_AT + 15 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    expect(db.getWaiting(merge.id)?.reply).toContain('pipeline green')
+    db.markWaitingReplyDelivered(merge.id)
+    at(ASKED_AT + 60 * 60_000)
+    // Why a fresh map: after a restart nothing of the passes before is remembered.
+    expect(await pollHqSlackWaitingReplies(deps, new Map())).toBe(0)
+    expect(db.getWaiting(move.id)?.reply ?? null).toBeNull()
+  })
 })

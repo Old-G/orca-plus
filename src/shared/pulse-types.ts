@@ -75,6 +75,9 @@ export type PulseWaiting = {
   replyAuthorId?: string | null
   /** Owner 09.12: the ts of every Slack message the answer is made of; null for one. */
   replyParts?: string[] | null
+  /** Codex P1 16.12: the ts of every Slack message the waiting's earlier answers were made of — a
+   *  follow-up replaces the answer, and what it took before must stay its own. */
+  replyEarlier?: string[] | null
 }
 
 export type PulseWaitingReply = {

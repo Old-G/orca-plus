@@ -48,7 +48,8 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     replyDeliveredTo: optionalText(row, 'reply_delivered_to'),
     replyLink: optionalText(row, 'reply_link'),
     replyAuthorId: optionalText(row, 'reply_author_id'),
-    replyParts: optionalText(row, 'reply_parts')?.split(',') ?? null
+    replyParts: optionalText(row, 'reply_parts')?.split(',') ?? null,
+    replyEarlier: optionalText(row, 'reply_earlier')?.split(',') ?? null
   }
 }
 
@@ -242,6 +243,20 @@ export function reopenWaiting(core: PulseCore, id: string): PulseWaiting {
   })
 }
 
+// Why a cap: a question answered all day keeps its latest claims; older ones ran out of every watch.
+const REPLY_EARLIER_MAX = 200
+
+/** What the answer being replaced was made of, with what it replaced before; null for none. */
+function earlierReplyTs(existing: PulseWaiting): string[] | null {
+  if (existing.replyTs === null) {
+    return existing.replyEarlier ?? null
+  }
+  const all = [
+    ...new Set([...(existing.replyEarlier ?? []), ...(existing.replyParts ?? []), existing.replyTs])
+  ]
+  return all.slice(-REPLY_EARLIER_MAX)
+}
+
 /** Custom build (hq-waiting-replies): keeps the person's newest answer; an older or repeated ts is
  *  ignored, so the scout re-reporting a thread changes nothing. Null when nothing changed. */
 export function recordWaitingReply(
@@ -258,6 +273,7 @@ export function recordWaitingReply(
       return null
     }
     const parts = reply.parts && reply.parts.length > 1 ? [...reply.parts] : null
+    const earlier = earlierReplyTs(existing)
     const replied: PulseWaiting = {
       ...existing,
       detail: withHqWaitingAsked(existing.detail, reply.asked),
@@ -270,13 +286,14 @@ export function recordWaitingReply(
       replyDeliveredTo: null,
       replyLink: reply.link ?? null,
       replyAuthorId: reply.authorId ?? null,
-      replyParts: parts
+      replyParts: parts,
+      replyEarlier: earlier
     }
     core.db
       .prepare(
         'UPDATE waitings SET detail = ?, reply = ?, reply_author = ?, reply_ts = ?, replied_at = ?, ' +
           'reply_delivered_at = NULL, reply_skipped = NULL, reply_delivered_to = NULL, reply_link = ?, reply_author_id = ?, ' +
-          'reply_parts = ? WHERE id = ?'
+          'reply_parts = ?, reply_earlier = ? WHERE id = ?'
       )
       .run(
         replied.detail,
@@ -287,6 +304,7 @@ export function recordWaitingReply(
         reply.link ?? null,
         reply.authorId ?? null,
         parts?.join(',') ?? null,
+        earlier?.join(',') ?? null,
         id
       )
     core.emit('waiting.replied', 'waiting', id, replied)

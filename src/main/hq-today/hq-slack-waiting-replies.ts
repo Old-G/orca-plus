@@ -459,7 +459,12 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
     // answer someone else gave, so a burst left for the next pass was lost.
     const parts = legacy
       ? null
-      : new Set([waiting.replyTs, ...(waiting.replyParts ?? [])].map(fullTs))
+      : new Set(
+          // Why earlier (Codex P1 16.12): a follow-up replaces the answer, not the claim on it.
+          [waiting.replyTs, ...(waiting.replyParts ?? []), ...(waiting.replyEarlier ?? [])].map(
+            fullTs
+          )
+        )
     return parts || user || channel
       ? [
           {
@@ -678,21 +683,44 @@ async function takeBursts(
 ): Promise<Gathered[]> {
   const kept = new Map<Gathered, Set<string>>()
   for (const burst of burstsOf(gathered)) {
-    const seen: Seen[] = gathered.flatMap((found) => {
+    const seenAll: Seen[] = gathered.flatMap((found) => {
       const messages = found.messages.filter((message) =>
         burst.keys.has(messageKey(found, message))
       )
       return messages.length > 0 ? [{ found, messages }] : []
     })
-    const winner = await burstWinner(deps, seen, describe)
-    for (const { found, messages } of seen) {
-      if (found === winner?.found) {
-        const keys = kept.get(found) ?? new Set<string>()
-        for (const message of messages) {
-          keys.add(message.ts)
+    // Why contests (Codex P1 16.12): two questions asked and answered in one thread within a minute
+    // can each see only their own reply; made to compete, one lost a reply no other question took.
+    // Waitings compete only for messages they both see, and what the winner does not see is contested
+    // again by the rest.
+    const left = new Set(burst.keys)
+    while (left.size > 0) {
+      const seen = seenAll.flatMap(({ found, messages }) => {
+        const open = messages.filter((message) => left.has(messageKey(found, message)))
+        return open.length > 0 ? [{ found, messages: open }] : []
+      })
+      if (seen.length === 0) {
+        break
+      }
+      for (const contest of contestsOf(seen)) {
+        const winner = await burstWinner(deps, contest, describe)
+        // Why: what the winner took, or what was judged off topic, is no one else's to take.
+        for (const { found, messages } of winner ? [winner] : contest) {
+          for (const message of messages) {
+            left.delete(messageKey(found, message))
+          }
         }
-        kept.set(found, keys)
-      } else {
+        if (winner) {
+          const keys = kept.get(winner.found) ?? new Set<string>()
+          for (const message of winner.messages) {
+            keys.add(message.ts)
+          }
+          kept.set(winner.found, keys)
+        }
+      }
+    }
+    for (const { found, messages } of seenAll) {
+      if (!kept.has(found)) {
         // Why: what went to another question, or was judged off topic, is not offered again.
         advance(handled, found.watch.waiting.id, messages.at(-1)?.ts)
       }
@@ -704,6 +732,23 @@ async function takeBursts(
     // Why: only what is new makes a new answer — what the waiting took before was judged then.
     return messages.some((message) => isFresh(found, message)) ? [{ ...found, messages }] : []
   })
+}
+
+/** Waitings that share a message, joined through each other: each group contests its messages apart. */
+function contestsOf(seen: readonly Seen[]): Seen[][] {
+  const groups: { keys: Set<string>; members: Seen[] }[] = []
+  for (const item of seen) {
+    const keys = new Set(item.messages.map((message) => messageKey(item.found, message)))
+    const joined = groups.filter((group) => [...keys].some((key) => group.keys.has(key)))
+    const merged = { keys, members: [item] }
+    for (const group of joined) {
+      group.keys.forEach((key) => merged.keys.add(key))
+      merged.members.push(...group.members)
+      groups.splice(groups.indexOf(group), 1)
+    }
+    groups.push(merged)
+  }
+  return groups.map((group) => group.members)
 }
 
 /** Moves a waiting's handled mark forward, never back. */

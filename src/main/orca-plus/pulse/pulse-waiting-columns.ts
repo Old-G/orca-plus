@@ -30,4 +30,8 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('reply_parts')) {
     db.exec('ALTER TABLE waitings ADD COLUMN reply_parts TEXT')
   }
+  // Codex P1 16.12: every message of the answers a follow-up replaced, comma-separated.
+  if (!have.has('reply_earlier')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN reply_earlier TEXT')
+  }
 }
