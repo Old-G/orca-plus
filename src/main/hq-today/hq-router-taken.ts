@@ -203,9 +203,7 @@ export async function hqRouterFollowSeries(
   deps: Pick<
     HqRouterSendFirstDeps,
     'deliver' | 'sends' | 'recordSend' | 'candidate' | 'now' | 'taken'
-  >,
-  /** Router v4 T6f: whether this message may go on to the chat (a `question` series needs its own proof). */
-  proves: (chat: string) => boolean = () => true
+  >
 ): Promise<boolean> {
   const live = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
   const chat = live?.chat ?? (card.sent && !card.notMine?.length ? card.sent.chat : null)
@@ -217,9 +215,6 @@ export async function hqRouterFollowSeries(
   if (before.length > 0) {
     // Why (T1 review 3): sent to another chat as a card of its own, it is not this chat's.
     return before.some((send) => send.chat === chat && send.refusedAt === null)
-  }
-  if (!proves(chat)) {
-    return false
   }
   const ready = await Promise.resolve(deps.candidate(chat)).catch(() => false)
   const at = deps.now()
