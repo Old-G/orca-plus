@@ -57,7 +57,8 @@ async function call(method: string, params?: Record<string, unknown>): Promise<u
   return response.result
 }
 
-export function useHqPlusData(): HqPlusData {
+export function useHqPlusData(room?: string | null): HqPlusData {
+  const scope = useRef(room)
   const [feed, setFeed] = useState<HqFeedResult | null>(null)
   const [waits, setWaits] = useState<PulseWaiting[]>([])
   const [people, setPeople] = useState<PulsePerson[]>([])
@@ -109,18 +110,24 @@ export function useHqPlusData(): HqPlusData {
     }
     running.current = true
     lastStart.current = Date.now()
+    const headquartersRoom = scope.current
     const reads = new Set(pending.current)
     pending.current.clear()
     const skip = Promise.resolve(SKIPPED)
     const when = (read: HqPlusRead, run: () => Promise<unknown>): Promise<unknown> =>
-      reads.has(read) ? run() : skip
+      reads.has(read) && (headquartersRoom === undefined || read === 'feed') ? run() : skip
     const now = Date.now()
     const since = now - HQ_PLUS_FEED_WINDOW_MS
     // Why: one slot per read, in ALL_READS order — the failed-read retry below maps them back by index.
     void Promise.allSettled([
       // Why: the feed draws no bell item raised and settled before the day began; those stay home.
       when('feed', () =>
-        readHqPlusFeed(call, { since, settledSince: hqPlusDayStart(now) }, feedCopy.current)
+        headquartersRoom !== undefined
+          ? call('hq.feed', { headquarters: { room: headquartersRoom } }).then((value) => ({
+              kind: 'whole',
+              value
+            }))
+          : readHqPlusFeed(call, { since, settledSince: hqPlusDayStart(now) }, feedCopy.current)
       ),
       when('waits', () => call('pulse.listWaitings', { status: 'open' })),
       when('people', () => call('pulse.listPeople')),

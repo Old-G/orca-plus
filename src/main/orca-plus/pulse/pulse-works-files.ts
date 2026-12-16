@@ -15,7 +15,11 @@ export async function readHqWorkPlans(runsDir: string): Promise<HqWorkPlanFile[]
       const path = join(runsDir, name)
       try {
         const [text, info] = await Promise.all([readFile(path, 'utf8'), stat(path)])
-        return { key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
+        const fileId =
+          info.ino && info.birthtimeMs && info.nlink === 1
+            ? [info.dev, info.ino, info.birthtimeMs].join(':')
+            : null
+        return { fileId, key: name.slice(0, -3), path, text, mtime: info.mtimeMs }
       } catch {
         return null
       }

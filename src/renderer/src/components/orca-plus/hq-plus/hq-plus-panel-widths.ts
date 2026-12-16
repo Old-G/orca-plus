@@ -3,6 +3,8 @@
 import { clampSidebarResizeWidth } from '@/hooks/useSidebarResize'
 
 export const HQ_PLUS_PANEL = {
+  navigation: { key: 'orca-plus.headquarters-nav', min: 148, max: 320, initial: 184 },
+  session: { key: 'orca-plus.headquarters-chat', min: 340, max: 1400, initial: 640 },
   left: { key: 'orca-plus.hq-plus-left-width', min: 200, max: 560, initial: 260 },
   right: { key: 'orca-plus.hq-plus-right-width', min: 320, max: 1200, initial: 420 },
   // Board layout (T5): the feed is the left zone, so it gets its own, wider range.
