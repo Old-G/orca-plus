@@ -62,8 +62,11 @@ export async function deleteExpiredSearchFiles(
   closed: () => boolean,
   yieldStep: () => Promise<void> = yieldToEventLoop,
   onMessagesChanged: (delta: number) => void = () => undefined,
-  reclaim = true
+  reclaim = true,
+  // Custom build (scanner-sqlite): callers drain exactly the sessions this purge removed.
+  onSessionsDeleted: (sessionRowIds: readonly number[]) => void = () => undefined
 ): Promise<void> {
+  const deletedSessions: number[] = []
   if (cutoffMs !== null) {
     const selectExpiredFile = db.prepare(
       'SELECT session_row_id FROM files WHERE path = ? AND mtime_ms < ?'
@@ -82,13 +85,19 @@ export async function deleteExpiredSearchFiles(
         return
       }
       // Batch each page into one write transaction; FTS orphan draining runs incrementally afterward.
+      const pageSessions: number[] = []
       db.exec('BEGIN IMMEDIATE')
       try {
         for (const { path } of expired) {
           // Recheck expiry under the write lock in case a read refreshed this file after the initial scan.
           const file = selectExpiredFile.get(path, cutoffMs)
           if (file) {
-            deleteSession.run(file.session_row_id ?? null)
+            const sessionRowId = file.session_row_id
+            deleteSession.run(sessionRowId ?? null)
+            // A parent already gone still leaves its messages to drain.
+            if (sessionRowId !== null && sessionRowId !== undefined) {
+              pageSessions.push(Number(sessionRowId))
+            }
             deleteFile.run(path)
           }
         }
@@ -97,12 +106,35 @@ export async function deleteExpiredSearchFiles(
         db.exec('ROLLBACK')
         throw error
       }
+      if (pageSessions.length > 0) {
+        deletedSessions.push(...pageSessions)
+        onSessionsDeleted(pageSessions)
+      }
     }
   }
-  if (reclaim) {
-    await drainOrphanedMessages(db, closed, yieldStep, onMessagesChanged)
+  if (reclaim && !closed()) {
+    // Only the sessions removed above can have lost their parent; an unchanged index drains nothing.
+    for (const sessionRowId of deletedSessions) {
+      await drainOrphanedSessionMessages(db, sessionRowId, closed, yieldStep, onMessagesChanged)
+    }
+    if (deletedSessions.length > 0 && !closed()) {
+      reclaimFreePages(db)
+    }
   }
 }
+
+// Custom build (scanner-sqlite): one statement walks up to this many distinct message owners.
+const OWNER_PAGE_SIZE = 4096
+// A recursive MIN seek is a loose index scan over messages_session: one seek per owner instead of
+// reading every message entry, and one statement per page instead of two per session.
+const OWNER_PAGE_SQL = `WITH RECURSIVE owners(id, n) AS (
+    SELECT (SELECT MIN(session_row_id) FROM messages WHERE session_row_id > ?), 1
+    UNION ALL
+    SELECT (SELECT MIN(session_row_id) FROM messages WHERE session_row_id > owners.id), n + 1
+    FROM owners WHERE owners.id IS NOT NULL AND n < ?
+  )
+  SELECT id, EXISTS(SELECT 1 FROM sessions WHERE sessions.id = owners.id) AS live
+  FROM owners WHERE id IS NOT NULL`
 
 /** Drain orphaned rows left by retention, replacement, or interruption; the rows record unfinished work. */
 export async function drainOrphanedMessages(
@@ -112,23 +144,31 @@ export async function drainOrphanedMessages(
   onMessagesChanged: (delta: number) => void = () => undefined
 ): Promise<void> {
   let after = 0
-  let visited = 0
+  const ownerPage = db.prepare(OWNER_PAGE_SQL)
   while (!closed()) {
-    // MIN seeks to one owner key, skipping all of a live conversation's message entries.
-    const owner = db
-      .prepare('SELECT MIN(session_row_id) AS id FROM messages WHERE session_row_id > ?')
-      .get(after)?.id
-    if (owner === null || owner === undefined) {
+    const owners = ownerPage.all(after, OWNER_PAGE_SIZE)
+    if (owners.length === 0) {
       break
     }
-    after = Number(owner)
-    if (!db.prepare('SELECT id FROM sessions WHERE id = ?').get(after)) {
-      await drainOrphanedSessionMessages(db, after, closed, yieldStep, onMessagesChanged)
-      visited = 0
-    } else if (++visited === RETENTION_DELETE_ROWS_PER_STEP) {
-      await yieldStep()
-      visited = 0
+    after = Number(owners.at(-1)?.id)
+    for (const owner of owners) {
+      if (closed()) {
+        return
+      }
+      if (!owner.live) {
+        await drainOrphanedSessionMessages(
+          db,
+          Number(owner.id),
+          closed,
+          yieldStep,
+          onMessagesChanged
+        )
+      }
     }
+    if (owners.length < OWNER_PAGE_SIZE) {
+      break
+    }
+    await yieldStep()
   }
   // removeFile may free pages even when this drain has no orphaned messages.
   if (!closed()) {
