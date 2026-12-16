@@ -289,6 +289,27 @@ describe('router v2 T4: the auto gate', () => {
     expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
   })
 
+  it('a manual mark (the tail of a question) replaces an auto row with auto = 0 and keeps no send first (router v4 T6h)', () => {
+    const c = core()
+    decided(c, 'question', 30)
+    const log = {
+      ...router(c),
+      logRoute: (entry: Parameters<typeof logRoute>[1]) => logRoute(c, entry)
+    }
+    const base = { settings: {}, router: log, key: 'k' }
+    // A poll that stopped before saving the card left an automatic row.
+    gateAndLogRoute(route({ how: 'ref', autoClass: 'question' }), { ...base, mark: true }, NOW)
+    const row = () => c.db.prepare("SELECT auto FROM router_log WHERE key = 'k'").get()
+    expect(row()).toEqual({ auto: 1 })
+    const done = gateAndLogRoute(
+      route({ how: 'ref', autoClass: 'question', sendFirst: true }),
+      { ...base, mark: true, manual: true },
+      NOW + 1
+    )
+    expect(done).toMatchObject({ auto: false, sendFirst: false, manual: true })
+    expect(row()).toEqual({ auto: 0 })
+  })
+
   it('work-crumb comes from our Approve binding only, and a text naming another chat’s task has no class', async () => {
     const chat = (id: string, extra: Partial<HqRouterChat> = {}): HqRouterChat => ({
       sessionId: id,
