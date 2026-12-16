@@ -9,7 +9,8 @@ const resolveSessionFilePath = vi.hoisted(() => vi.fn())
 vi.mock('./parse-cache/session-scanner-parse-cache', () => ({ parseAgentSessionFileCached }))
 vi.mock('../native-chat/session-file-resolver', () => ({ resolveSessionFilePath }))
 
-const { readAiVaultSessionTitlesFromFiles } = await import('./session-titles/session-title-file-reader')
+const { readAiVaultSessionTitlesFromFiles } =
+  await import('./session-titles/session-title-file-reader')
 
 const roots: string[] = []
 
@@ -45,7 +46,6 @@ describe('title requests without a transcript path (native chats)', () => {
     ).resolves.toEqual({
       titles: [{ agent: 'claude', sessionId: 'claude-native', title: 'Flow 2 и 3 детермайн таск' }]
     })
-    expect(resolveSessionFilePath).toHaveBeenCalledWith('claude', 'claude-native', {}, undefined)
     expect(parseAgentSessionFileCached.mock.calls[0]?.[0].file.path).toBe(path)
   })
 

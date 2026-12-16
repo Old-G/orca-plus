@@ -1,4 +1,3 @@
-import { claudeProfileHistoryDirs } from '../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { join } from 'node:path'
 import type { AgentType } from '../../shared/agent-status/contracts/agent-status-types'
 import {
@@ -7,7 +6,6 @@ import {
 } from '../../shared/native-chat/native-chat-agent-support'
 import { isWslUncPath } from '../../shared/file-access/wsl-paths'
 import {
-  claudeProjectsHostDirs,
   codexHomeSessionsDir,
   copilotSessionsHostDirs,
   ompSessionsRootDirs,
@@ -32,14 +30,10 @@ import {
   findHostSessionFile,
   type HostSessionLookupOptions
 } from './transcript-discovery/session-file-host-lookup'
+import { claudeTranscriptRoots } from './transcript-discovery/claude-transcript-roots'
 import { parseSshTranscriptPath } from './transcript-filesystem/ssh-transcript-path'
 import { wslTranscriptFsRefusal } from './transcript-filesystem/wsl-transcript-fs-error'
 import type { WslTranscriptFsError } from './transcript-filesystem/wsl-transcript-fs-error'
-
-// Read shared discovery roots per call; preference order prevents cross-account matches.
-function claudeProjectsDirs(): string[] {
-  return uniqueDirs([...claudeProjectsHostDirs(), ...claudeProfileHistoryDirs('projects')])
-}
 
 // Search managed Codex before user homes; use the path-only getter to avoid launch-time mkdirSync on polls.
 function codexSessionsDirs(): string[] {
@@ -66,6 +60,9 @@ export type ResolveSessionFileOptions = {
   strictErrors?: boolean
   assertCurrent?: () => void
   claudeProjectsDir?: string
+  // Custom build (native-chat-titles)
+  /** With strictErrors, search the remaining Claude roots and tiers and throw only if none of them has the file. */
+  deferStrictErrors?: boolean
   /** Claude and Grok: probe this cwd's project bucket or session group first in each host root. */
   cwd?: string
   /** Defaults to managed Codex then CODEX_HOME/~/.codex, in order. */
@@ -173,12 +170,14 @@ async function resolveSessionFileById(
   // Explicit roots pin an account; fallback could silently read another account’s transcript.
   if (transcriptAgent === 'claude') {
     const override = options.claudeProjectsDir
-    return resolveTiered('claude', trimmedId, override ? [override] : claudeProjectsDirs(), {
+    // Custom build (native-chat-titles): one spelling per real directory, so a miss sweeps a symlinked root once.
+    return resolveTiered('claude', trimmedId, override ? [override] : claudeTranscriptRoots(), {
       wslTier: wslTier && !override,
       cwd: options.cwd,
       signal,
       assertCurrent: options.assertCurrent,
-      strictErrors: options.strictErrors
+      strictErrors: options.strictErrors,
+      deferStrictErrors: options.deferStrictErrors
     })
   }
   if (transcriptAgent === 'codex') {
@@ -231,43 +230,80 @@ async function resolveSessionFileById(
 async function resolveTiered(
   agent: SessionIdLookupAgent,
   sessionId: string,
-  hostDirs: readonly string[],
+  hostDirs: readonly string[] | AsyncIterable<string>,
   options: HostSessionLookupOptions & {
     wslTier: boolean
     accountDirs?: () => readonly string[]
+    deferStrictErrors?: boolean
   }
 ): Promise<string | null> {
   const { signal } = options
-  const hit = await findFirstInDirs(agent, sessionId, hostDirs, options)
+  // Custom build (native-chat-titles): an unreadable root defers its error past every tier, so it hides no hit.
+  const deferred: DeferredScanError | undefined =
+    options.strictErrors && options.deferStrictErrors ? {} : undefined
+  const scanOptions = { ...options, deferred }
+  // Custom build (native-chat-titles): lazy host roots are recorded as searched, for the tier filters below.
+  const searchedHostDirs: string[] = []
+  const searched = recordSearched(hostDirs, searchedHostDirs)
+  const hit = await findFirstInDirs(agent, sessionId, searched, scanOptions)
   if (hit) {
     return hit
   }
-  const accountDirs = (options.accountDirs?.() ?? []).filter((dir) => !hostDirs.includes(dir))
-  const accountHit = await findFirstInDirs(agent, sessionId, accountDirs, options)
-  if (accountHit || !options.wslTier) {
+  const accountDirs = (options.accountDirs?.() ?? []).filter((d) => !searchedHostDirs.includes(d))
+  const accountHit = await findFirstInDirs(agent, sessionId, accountDirs, scanOptions)
+  if (accountHit) {
     return accountHit
   }
-  signal?.throwIfAborted()
-  // Defer WSL process/filesystem discovery until host roots miss.
-  const wslDirs = (await wslAgentSessionsDirs(agent)).filter((dir) => !hostDirs.includes(dir))
-  signal?.throwIfAborted()
-  return findFirstInDirs(agent, sessionId, wslDirs, options)
+  if (options.wslTier) {
+    signal?.throwIfAborted()
+    // Defer WSL process/filesystem discovery until host roots miss.
+    const wslDirs = (await wslAgentSessionsDirs(agent)).filter((d) => !searchedHostDirs.includes(d))
+    signal?.throwIfAborted()
+    const wslHit = await findFirstInDirs(agent, sessionId, wslDirs, scanOptions)
+    if (wslHit) {
+      return wslHit
+    }
+  }
+  if (deferred && 'error' in deferred) {
+    throw deferred.error
+  }
+  return null
+}
+
+type DeferredScanError = { error?: unknown }
+
+async function* recordSearched(
+  dirs: readonly string[] | AsyncIterable<string>,
+  searched: string[]
+): AsyncGenerator<string> {
+  for await (const dir of dirs) {
+    searched.push(dir)
+    yield dir
+  }
 }
 
 // Each root finishes (cwd bucket, then every bucket) before the next, so account order still wins.
 async function findFirstInDirs(
   agent: SessionIdLookupAgent,
   sessionId: string,
-  dirs: readonly string[],
-  options: HostSessionLookupOptions,
+  dirs: readonly string[] | AsyncIterable<string>,
+  options: HostSessionLookupOptions & { deferred?: DeferredScanError },
   resolveHit?: (hit: string, dir: string) => Promise<string | null>
 ): Promise<string | null> {
   const { signal, strictErrors } = options
   let unavailable: WslTranscriptFsError | undefined
-  for (const dir of dirs) {
+  for await (const dir of dirs) {
     try {
       const hit = isWslUncPath(dir)
-        ? await findWslSessionPath(agent, dir, sessionId, signal, options.includeCompressed)
+        ? await findWslSessionPath(
+            agent,
+            dir,
+            sessionId,
+            signal,
+            options.includeCompressed,
+            // Custom build (native-chat-titles): a strict lookup must see an I/O error, not an empty tree.
+            strictErrors
+          )
         : await findHostSessionFile(agent, dir, sessionId, options)
       if (hit) {
         const resolved = resolveHit ? await resolveHit(hit, dir) : hit
@@ -277,6 +313,13 @@ async function findFirstInDirs(
       }
     } catch (error) {
       signal?.throwIfAborted()
+      // Custom build (native-chat-titles): one unreadable root must not hide a transcript in the next.
+      if (strictErrors && options.deferred) {
+        if (!('error' in options.deferred)) {
+          options.deferred.error = error
+        }
+        continue
+      }
       if (strictErrors) {
         throw error
       }
