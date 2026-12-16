@@ -92,6 +92,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                       project: chat.projectName,
                       at: chat.sortAt,
                       lead: !!hqChatLeadRoleByName(chat),
+                      group: chat.group,
                       needsOwner: chat.group === 'needs'
                     }
                   ]
@@ -101,7 +102,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
         : [],
     [snapshot, room, chats]
   )
-  const [workId, setWorkId] = useState<string | null>(null)
+  const [selection, setSelection] = useState<{ workId: string; lead: string | null } | null>(null)
   const [direct, setDirect] = useState(() =>
     takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
   )
@@ -116,13 +117,18 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
           byKey?.kind === 'chat' &&
           (card.lead === byKey.tab.entityId || card.members.includes(byKey.tab.entityId))
       )
-    : cards.find((card) => card.workId === workId)
-  const chat = direct ? byKey : hqPlusChatOfSession(chats, selected?.lead ?? null)
+    : cards.find((card) => card.workId === selection?.workId)
+  const changedLead = !direct && !!selected && selected.lead !== selection?.lead
+  const chat = direct
+    ? byKey
+    : changedLead
+      ? null
+      : hqPlusChatOfSession(chats, selected?.lead ?? null)
   const right = useHeadquartersResize('session', !focus)
   const choose = (card: HeadquartersCard) => {
     hqChatPicked()
     setDirect(null)
-    setWorkId(card.workId)
+    setSelection({ workId: card.workId, lead: card.lead })
     setDetails(false)
     acknowledgeHqChat(hqPlusChatOfSession(chats, card.lead) ?? undefined)
   }
@@ -254,7 +260,12 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                     })}
                   </details>
                 )}
-                {!chat && selected.lead && selected.worktreeId && (
+                {changedLead && selected.lead && (
+                  <Button variant="outline" onClick={() => choose(selected)}>
+                    Open new lead
+                  </Button>
+                )}
+                {!changedLead && !chat && selected.lead && selected.worktreeId && (
                   <Button
                     variant="outline"
                     disabled={pending}
@@ -281,6 +292,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                 )}
                 <HeadquartersSources key={selected.workId} card={selected} reload={data.reload} />
                 <HeadquartersReview
+                  chats={chats}
                   key={`review:${selected.result?.token ?? selected.workId}`}
                   card={selected}
                   reload={data.reload}
