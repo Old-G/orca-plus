@@ -83,8 +83,13 @@ step() { echo "[$(date +%T)] $*"; }
 # Claude subscription dir, and Orca+ then treated it as the base login and overwrote that sign-in.
 # By path, not -b: LaunchServices picks the highest version, often the dist/ copy just built.
 launch_orca_plus() {
+  # Keep the installed client reopenable by the owner without activating it during a background update.
+  local -a launch=(open)
+  if [ "${ORCA_BACKGROUND_LAUNCH:-}" = 1 ]; then
+    launch+=(-g -j)
+  fi
   env $(env | sed -nE 's/^((ORCA|CLAUDE|ANTHROPIC)_[A-Z0-9_]*|CODEX_HOME)=.*/-u \1/p') \
-    open "$app"
+    "${launch[@]}" "$app"
 }
 run() { if [ "$dry" = 1 ]; then echo "  would run: $*"; else "$@"; fi; }
 # Why: anchored — the terminal daemon outlives the app by design and carries this path in its
