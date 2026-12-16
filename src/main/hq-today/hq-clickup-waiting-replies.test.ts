@@ -585,4 +585,29 @@ describe('ClickUp waiting replies', () => {
       ['w1', 'ответ на вопрос 1']
     ])
   })
+
+  it('a waiting not due this pass still keeps a newer one from batching its task comment (Codex 16.12)', async () => {
+    // w1 is two hours old and was read a minute ago, so it is not due; w2 is fresh.
+    const now = ASKED_AT + 2 * 60 * 60_000
+    const open = [
+      waiting('clickup:86abc1234:950', {
+        id: 'w2',
+        personId: 'p-anna',
+        createdAt: now - 30 * 60_000
+      }),
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' })
+    ]
+    const { deps: d, recorded } = deps(
+      open,
+      [
+        comment('900', ASKED_AT, 'me', 'вопрос 1'),
+        comment('950', now - 30 * 60_000, 'me', 'вопрос 2'),
+        comment('960', now - 10 * 60_000, 'anna', 'ответ на вопрос 1')
+      ],
+      { '950': [comment('r2', now - 20 * 60_000, 'anna', 'ответ в треде 2')] }
+    )
+    const lastRead = new Map([['w1', now - 60_000]])
+    await pollHqClickUpWaitingReplies(d, undefined, undefined, undefined, lastRead, now)
+    expect(recorded.map(({ id, reply }) => [id, reply.text])).toEqual([['w2', 'ответ в треде 2']])
+  })
 })

@@ -219,10 +219,18 @@ export async function pollHqClickUpWaitingReplies(
   }
   // Why (Codex 16.12): where two open waitings watch one task, a comment may answer either; each takes
   // one per pass, so the contest above decides every comment before the next is taken.
-  // Why the resolved id (Codex 16.12): a custom task ID and the internal one name the same task.
+  // Why the resolved id, over every open waiting (Codex 16.12): a custom task ID and the internal one
+  // name the same task, and a waiting not due this pass still contests its task's comments.
   const taskIds = new Map<string, string | null>()
   const perTask = new Map<string, number>()
-  for (const { ref } of watched) {
+  for (const waiting of open) {
+    const ref =
+      waiting.direction === 'on-them' && waiting.status === 'open'
+        ? parseClickUpCommentRef(waiting.sourceRef)
+        : null
+    if (!ref) {
+      continue
+    }
     if (!taskIds.has(ref.taskRef)) {
       taskIds.set(ref.taskRef, await deps.taskId(ref.taskRef).catch(() => null))
     }
@@ -234,7 +242,7 @@ export async function pollHqClickUpWaitingReplies(
   let recorded = 0
   for (const { waiting, ref } of watched) {
     try {
-      const taskId = taskIds.get(ref.taskRef) ?? (await deps.taskId(ref.taskRef))
+      const taskId = taskIds.get(ref.taskRef) ?? null
       if (!taskId) {
         lastRead?.set(waiting.id, now)
         continue
