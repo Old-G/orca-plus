@@ -1,4 +1,5 @@
 // Custom build (headquarters): the paired phone and desktop use the same read-only work projection.
+import { workSource } from './hq-intake-event'
 import { workReview } from './hq-work-review'
 import * as z from 'zod'
 
@@ -12,14 +13,19 @@ const question = z.object({
   id: z.string(),
   title: z.string(),
   source: z.string(),
+  clickupTask: z.string().optional(),
+  observedAt: z.number().nullable().optional(),
   pending: z.boolean(),
   open: z.boolean(),
   answers: z.array(answer)
 })
 export const headquartersCard = z.object({
   workId: z.string(),
+  sources: z.array(workSource).optional(),
   result: workReview.optional(),
   revision: z.number(),
+  measuredAt: z.number().optional(),
+  previous: z.object({ finished: z.number(), total: z.number(), at: z.number() }).optional(),
   room: z.string().nullable(),
   project: z.string().nullable(),
   title: z.string(),
@@ -104,6 +110,10 @@ export function nextStep(card: HeadquartersCard): string {
   }
   if (question) {
     return question.answers.at(-1)?.text || question.title
+  }
+  const recent = card.sources?.find((s) => s.last && s.last >= (card.result?.at ?? 0))
+  if (recent) {
+    return `${recent.provider} · ${recent.count} thread updates`
   }
   return card.questions.find((q) => q.open)?.title || card.next || card.decision || card.goal
 }
