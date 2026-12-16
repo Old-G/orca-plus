@@ -168,10 +168,26 @@ export function intake(core: () => PulseCore) {
         const key = owner(c)
         switch (cmd.action) {
           case 'watch':
+            if (
+              store.db
+                .prepare(`UPDATE hq_watches SET room=?,phone=?
+              WHERE connection=? AND place=? AND thread=? AND work_id=? AND room<>?`)
+                .run(
+                  cmd.room,
+                  Number(cmd.phone === true),
+                  key,
+                  cmd.channel,
+                  cmd.thread,
+                  cmd.workId,
+                  cmd.room
+                ).changes
+            ) {
+              return true
+            }
             store.db
               .prepare(`DELETE FROM hq_watches WHERE connection=? AND place=? AND thread=?
               AND NOT EXISTS(SELECT 1 FROM hq_work w JOIN works p ON w.plan_key=p.key
-              WHERE w.work_id=hq_watches.work_id AND w.room=hq_watches.room AND p.gone_at IS NULL)`)
+              WHERE w.work_id=hq_watches.work_id AND p.gone_at IS NULL)`)
               .run(key, cmd.channel, cmd.thread)
             return watch(store, c, cmd.channel, cmd.thread, cmd.workId, cmd.room, cmd.phone)
           case 'remove':
