@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
 import { syncWorks } from './pulse-works'
-import { addWaiting, recordWaitingReply } from './pulse-waitings'
+import { addWaiting, recordWaitingReply, markWaitingReplyDelivered } from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
 import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
 import { readHeadquarters } from '../../../shared/hq-headquarters'
@@ -247,6 +247,32 @@ it('restricts review handover to an unambiguous same-room member and invalidates
       project: 'stock',
       result: { phase: 'proposed', attempt: 2, stale: false }
     })
+  } finally {
+    core.close()
+  }
+})
+
+it('keeps a legacy unread answer ahead of a new one and withholds the stale send after an edit', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    syncWorks(core, [plan('migration')])
+    core.db
+      .prepare(`INSERT INTO waitings(id,direction,title,source,status,created_at,agent_session_id,reply,reply_ts,replied_at)
+      VALUES ('q','on-them','Check results','clickup','open',1,?,'First','101',2)`)
+      .run(lead)
+    const read = () => headquarters(core, 'work').cards[0].questions[0]
+    recordWaitingReply(core, 'q', { text: 'Second', ts: '102', author: 'QA', keepUnread: true })
+    expect(read()).toMatchObject({
+      pending: true,
+      pendingTs: '101',
+      answers: [{ text: 'First' }, { text: 'Second' }]
+    })
+    markWaitingReplyDelivered(core, 'q', '101', true)
+    expect(read().pendingTs).toBe('102')
+    recordWaitingReply(core, 'q', { text: 'Correction', ts: '102', author: 'QA' })
+    expect(read().pendingTs).toBeUndefined()
+    expect(read().answers.map((a) => a.text)).toEqual(['First', 'Second', 'Correction'])
   } finally {
     core.close()
   }

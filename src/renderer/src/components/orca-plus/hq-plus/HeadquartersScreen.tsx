@@ -29,6 +29,7 @@ import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
 import { setHqPlusLayout } from './hq-plus-layout'
 import { HqPlusRooms } from './HqPlusRooms'
 import { WorkAgents, HeadquartersReview } from './HeadquartersReview'
+import { HeadquartersAnswers } from './HeadquartersAnswers'
 import { HeadquartersBrain } from './HeadquartersBrain'
 import { HeadquartersSources } from './HeadquartersSources'
 import { HqPlusChatSession } from './HqPlusChatSession'
@@ -236,6 +237,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
             >
               <WorkCheckpoint card={selected}>
                 {chat?.kind === 'chat' && <WorkAgents key={chat.key} item={chat} />}
+                <HeadquartersAnswers card={selected} reload={data.reload} />
                 <HeadquartersBrain
                   key={`brain:${selected.result?.token ?? selected.workId}`}
                   card={selected}
