@@ -590,6 +590,34 @@ describe('ClickUp waiting replies', () => {
     ])
   })
 
+  it("a reply the newer waiting wins does not start the older one's takeover (Codex 16.12 e-cfcce530)", async () => {
+    // w1 asked 900 and waits on Anna; w2 asked q2 in 900's thread and waits on Petya. Petya's reply
+    // goes to w2, the owner thanks him, then Anna answers w1 — the thanks ends w2's talk, not w1's.
+    const open = [
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' }),
+      waiting('clickup:DEV-18114:q2', {
+        id: 'w2',
+        personId: 'p-petya',
+        createdAt: ASKED_AT + 30_000
+      })
+    ]
+    const { deps: d, recorded } = deps(open, [comment('900', ASKED_AT, 'me', 'вопрос 1')], {
+      '900': [
+        comment('q2', ASKED_AT + 30_000, 'me', 'вопрос 2'),
+        comment('r1', ASKED_AT + 60_000, 'petya', 'ответ Пети'),
+        comment('r2', ASKED_AT + 90_000, 'me', 'спасибо'),
+        comment('r3', ASKED_AT + 120_000, 'anna', 'ответ Анны')
+      ]
+    })
+    const clickUpUserId = (personId: string) =>
+      personId === 'p-anna' ? 'anna' : personId === 'p-petya' ? 'petya' : null
+    await pollHqClickUpWaitingReplies({ ...d, clickUpUserId, mechanical: () => true })
+    expect(Object.fromEntries(recorded.map(({ id, reply }) => [id, reply.text]))).toEqual({
+      w1: 'ответ Анны',
+      w2: 'ответ Пети'
+    })
+  })
+
   it('read oldest first, the thread answer still goes to its newer waiting and the task answer to the older (T5)', async () => {
     // Reverse of the test above: w1 (a task comment) is read before w2 (asked as comment 950, answered
     // in its thread), and the thread answer comes after the task-level one.
