@@ -11,6 +11,7 @@ import type {
   PulseWaitingStatus
 } from '../../../shared/pulse-types'
 import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
+import { HQ_WAITING_REPLY_MAX } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
@@ -49,7 +50,24 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     replyLink: optionalText(row, 'reply_link'),
     replyAuthorId: optionalText(row, 'reply_author_id'),
     replyParts: optionalText(row, 'reply_parts')?.split(',') ?? null,
-    replyClaims: optionalText(row, 'reply_claims')?.split(',') ?? null
+    replyClaims: optionalText(row, 'reply_claims')?.split(',') ?? null,
+    replyNext: heldReply(optionalText(row, 'reply_next'))
+  }
+}
+
+/** Custom build (clickup-waiting-queue, T5): the held answer a row keeps as JSON; null for none or a
+ *  value this build cannot read. */
+function heldReply(json: string | null): PulseWaitingReply | null {
+  if (!json) {
+    return null
+  }
+  try {
+    const value = JSON.parse(json) as Partial<PulseWaitingReply> | null
+    return value && typeof value.text === 'string' && typeof value.ts === 'string'
+      ? (value as PulseWaitingReply)
+      : null
+  } catch {
+    return null
   }
 }
 
@@ -256,8 +274,82 @@ function claimsBefore(existing: PulseWaiting): string[] | null {
   return [...new Set(all)].slice(-REPLY_CLAIMS_MAX)
 }
 
+/** Makes `reply` the waiting's answer, unread; the answer it replaces keeps its claims. */
+function writeReply(
+  core: PulseCore,
+  existing: PulseWaiting,
+  reply: PulseWaitingReply
+): PulseWaiting {
+  const parts = reply.parts && reply.parts.length > 1 ? [...reply.parts] : null
+  const claims = claimsBefore(existing)
+  const replied: PulseWaiting = {
+    ...existing,
+    detail: withHqWaitingAsked(existing.detail, reply.asked),
+    reply: reply.text,
+    replyAuthor: reply.author,
+    replyTs: reply.ts,
+    repliedAt: core.clock.now(),
+    replyDeliveredAt: null,
+    replySkipped: false,
+    replyDeliveredTo: null,
+    replyLink: reply.link ?? null,
+    replyAuthorId: reply.authorId ?? null,
+    replyParts: parts,
+    replyClaims: claims,
+    replyNext: null
+  }
+  core.db
+    .prepare(
+      'UPDATE waitings SET detail = ?, reply = ?, reply_author = ?, reply_ts = ?, replied_at = ?, ' +
+        'reply_delivered_at = NULL, reply_skipped = NULL, reply_delivered_to = NULL, reply_link = ?, reply_author_id = ?, ' +
+        'reply_parts = ?, reply_claims = ?, reply_next = NULL WHERE id = ?'
+    )
+    .run(
+      replied.detail,
+      replied.reply,
+      replied.replyAuthor,
+      replied.replyTs,
+      replied.repliedAt,
+      reply.link ?? null,
+      reply.authorId ?? null,
+      parts?.join(',') ?? null,
+      claims?.join(',') ?? null,
+      existing.id
+    )
+  core.emit('waiting.replied', 'waiting', existing.id, replied)
+  return replied
+}
+
+/** Custom build (clickup-waiting-queue, Codex 16.12 r1): a newer held answer that no longer carries the
+ *  one held before it — that message fell out of the reader's view — keeps it in front, so an accepted
+ *  answer is not lost. */
+function withHeld(held: PulseWaitingReply, next: PulseWaitingReply): PulseWaitingReply {
+  // Why both: a reader that names no parts sends every message since the waiting's answer.
+  if (!held.parts || !next.parts) {
+    return next
+  }
+  const carried = new Set(next.parts)
+  // Codex 16.12 r2: only a batch that carries every held message replaces it; else both texts are kept
+  // (a message in both may read twice — better than one never read).
+  if (held.parts.every((ts) => carried.has(ts))) {
+    return next
+  }
+  const text = `${held.text}\n\n${next.text}`
+  return {
+    ...next,
+    text: text.length > HQ_WAITING_REPLY_MAX ? `…${text.slice(-(HQ_WAITING_REPLY_MAX - 1))}` : text,
+    // Why: one author only lets the asking chat take the answer by itself.
+    author: held.author === next.author ? next.author : null,
+    authorId: held.authorId === next.authorId ? (next.authorId ?? null) : null,
+    parts: [...new Set([...held.parts, ...next.parts])]
+  }
+}
+
 /** Custom build (hq-waiting-replies): keeps the person's newest answer; an older or repeated ts is
- *  ignored, so the scout re-reporting a thread changes nothing. Null when nothing changed. */
+ *  ignored, so the scout re-reporting a thread changes nothing. Null when nothing changed.
+ *  Custom build (clickup-waiting-queue, T5): an answer that asks to keep the unread one is held while
+ *  the waiting's answer is unread, and replaces only an answer held before it — each reader sends every
+ *  message since the waiting's answer, so the newer one carries the older. */
 export function recordWaitingReply(
   core: PulseCore,
   id: string,
@@ -268,46 +360,23 @@ export function recordWaitingReply(
     if (!existing || existing.status !== 'open') {
       return null
     }
-    if (existing.replyTs !== null && Number(existing.replyTs) >= Number(reply.ts)) {
+    const newest = existing.replyNext?.ts ?? existing.replyTs
+    if (newest !== null && Number(newest) >= Number(reply.ts)) {
       return null
     }
-    const parts = reply.parts && reply.parts.length > 1 ? [...reply.parts] : null
-    const claims = claimsBefore(existing)
-    const replied: PulseWaiting = {
-      ...existing,
-      detail: withHqWaitingAsked(existing.detail, reply.asked),
-      reply: reply.text,
-      replyAuthor: reply.author,
-      replyTs: reply.ts,
-      repliedAt: core.clock.now(),
-      replyDeliveredAt: null,
-      replySkipped: false,
-      replyDeliveredTo: null,
-      replyLink: reply.link ?? null,
-      replyAuthorId: reply.authorId ?? null,
-      replyParts: parts,
-      replyClaims: claims
+    const { keepUnread, ...answer } = reply
+    const unread =
+      existing.replyTs !== null && existing.repliedAt !== null && existing.replyDeliveredAt === null
+    if (keepUnread && unread) {
+      const next = existing.replyNext ? withHeld(existing.replyNext, answer) : answer
+      core.db
+        .prepare('UPDATE waitings SET reply_next = ? WHERE id = ?')
+        .run(JSON.stringify(next), id)
+      const held: PulseWaiting = { ...existing, replyNext: next }
+      core.emit('waiting.updated', 'waiting', id, held)
+      return held
     }
-    core.db
-      .prepare(
-        'UPDATE waitings SET detail = ?, reply = ?, reply_author = ?, reply_ts = ?, replied_at = ?, ' +
-          'reply_delivered_at = NULL, reply_skipped = NULL, reply_delivered_to = NULL, reply_link = ?, reply_author_id = ?, ' +
-          'reply_parts = ?, reply_claims = ? WHERE id = ?'
-      )
-      .run(
-        replied.detail,
-        replied.reply,
-        replied.replyAuthor,
-        replied.replyTs,
-        replied.repliedAt,
-        reply.link ?? null,
-        reply.authorId ?? null,
-        parts?.join(',') ?? null,
-        claims?.join(',') ?? null,
-        id
-      )
-    core.emit('waiting.replied', 'waiting', id, replied)
-    return replied
+    return writeReply(core, existing, answer)
   })
 }
 
@@ -345,6 +414,12 @@ export function markWaitingReplyDelivered(
       )
       .run(delivered.replyDeliveredAt, skipped ? 1 : null, to ?? null, id)
     core.emit('waiting.replyDelivered', 'waiting', id, delivered)
+    // Custom build (clickup-waiting-queue, T5): the answer held behind this one is next. Codex 16.12 r1:
+    // only while the waiting is open — a closed one is neither passed nor shown; r2: the held answer stays
+    // on the row (not deleted), so it is not lost. The handled answer is what is returned.
+    if (delivered.replyNext && delivered.status === 'open') {
+      writeReply(core, delivered, delivered.replyNext)
+    }
     return delivered
   })
 }

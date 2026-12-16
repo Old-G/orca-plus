@@ -107,7 +107,9 @@ describe('ClickUp waiting replies', () => {
           ts: ((ASKED_AT + 120_000) / 1000).toFixed(6),
           link: 'https://app.clickup.com/t/86abc1234?comment=r1',
           // Why: the card shows the owner's comment that asked above the answer.
-          asked: 'вопрос'
+          asked: 'вопрос',
+          keepUnread: true,
+          parts: [((ASKED_AT + 120_000) / 1000).toFixed(6)]
         }
       }
     ])
@@ -212,7 +214,9 @@ describe('ClickUp waiting replies', () => {
             authorId: 'anna',
             ts: ((ASKED_AT + 7_300_000) / 1000).toFixed(6),
             link: 'https://app.clickup.com/t/86abc1234?comment=179747',
-            asked: 'One question: first requests only? @Anna Levi'
+            asked: 'One question: first requests only? @Anna Levi',
+            keepUnread: true,
+            parts: [((ASKED_AT + 7_300_000) / 1000).toFixed(6)]
           }
         }
       ])
@@ -560,7 +564,7 @@ describe('ClickUp waiting replies', () => {
     expect(only.reply.link).toBe('https://app.clickup.com/t/86abc1234?comment=r2&also=r1')
   })
 
-  it('two open waitings on one task each take one comment per pass, so neither takes the other’s (Codex 16.12)', async () => {
+  it('two open waitings on one task contest its comments before either records, so neither takes the other’s (Codex 16.12, T5)', async () => {
     // The newer waiting is read first: it must not take the task comment that answers the older one.
     const open = [
       waiting('clickup:86abc1234:950', {
@@ -586,6 +590,63 @@ describe('ClickUp waiting replies', () => {
     ])
   })
 
+  it('read oldest first, the thread answer still goes to its newer waiting and the task answer to the older (T5)', async () => {
+    // Reverse of the test above: w1 (a task comment) is read before w2 (asked as comment 950, answered
+    // in its thread), and the thread answer comes after the task-level one.
+    const open = [
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' }),
+      waiting('clickup:86abc1234:950', {
+        id: 'w2',
+        personId: 'p-anna',
+        createdAt: ASKED_AT + 30_000
+      })
+    ]
+    const { deps: d, recorded } = deps(
+      open,
+      [
+        comment('900', ASKED_AT, 'me', 'вопрос 1'),
+        comment('950', ASKED_AT + 30_000, 'me', 'вопрос 2'),
+        comment('960', ASKED_AT + 60_000, 'anna', 'ответ на вопрос 1')
+      ],
+      { '950': [comment('r2', ASKED_AT + 120_000, 'anna', 'ответ в треде 2')] }
+    )
+    await pollHqClickUpWaitingReplies(d)
+    expect(Object.fromEntries(recorded.map(({ id, reply }) => [id, reply.text]))).toEqual({
+      w1: 'ответ на вопрос 1',
+      w2: 'ответ в треде 2'
+    })
+  })
+
+  it('a newer question asked in the thread of the older one takes the thread answer; the task answer stays the older one’s (T5)', async () => {
+    // Read oldest first: w1 asked as task comment 900; w2 asked later as a reply in 900's thread.
+    const open = [
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' }),
+      waiting('clickup:86abc1234:q2', {
+        id: 'w2',
+        personId: 'p-anna',
+        createdAt: ASKED_AT + 30_000
+      })
+    ]
+    const { deps: d, recorded } = deps(
+      open,
+      [
+        comment('900', ASKED_AT, 'me', 'вопрос 1'),
+        comment('960', ASKED_AT + 60_000, 'anna', 'ответ на вопрос 1')
+      ],
+      {
+        '900': [
+          comment('q2', ASKED_AT + 30_000, 'me', 'вопрос 2'),
+          comment('r2', ASKED_AT + 120_000, 'anna', 'ответ в треде 2')
+        ]
+      }
+    )
+    await pollHqClickUpWaitingReplies(d)
+    expect(Object.fromEntries(recorded.map(({ id, reply }) => [id, reply.text]))).toEqual({
+      w1: 'ответ на вопрос 1',
+      w2: 'ответ в треде 2'
+    })
+  })
+
   it('a waiting not due this pass still keeps a newer one from batching its task comment (Codex 16.12)', async () => {
     // w1 is two hours old and was read a minute ago, so it is not due; w2 is fresh.
     const now = ASKED_AT + 2 * 60 * 60_000
@@ -608,6 +669,99 @@ describe('ClickUp waiting replies', () => {
     )
     const lastRead = new Map([['w1', now - 60_000]])
     await pollHqClickUpWaitingReplies(d, undefined, undefined, undefined, lastRead, now)
-    expect(recorded.map(({ id, reply }) => [id, reply.text])).toEqual([['w2', 'ответ в треде 2']])
+    // T5 (b): w1 is read with w2 — they name one task — so the task comment answering it is its own.
+    expect(recorded.map(({ id, reply }) => [id, reply.text])).toEqual([
+      ['w2', 'ответ в треде 2'],
+      ['w1', 'ответ на вопрос 1']
+    ])
+  })
+
+  it('waitings naming one task by its custom and its own id are read in the same pass (T5 b)', async () => {
+    // w1 (DEV-…) is two hours old and not due by its cadence; w2 (the internal id) is fresh. Each pass
+    // that reads w2 reads w1 too, so w2 never takes the task comment answering w1.
+    const now = ASKED_AT + 2 * 60 * 60_000
+    const open = [
+      waiting('clickup:86abc1234:950', {
+        id: 'w2',
+        personId: 'p-anna',
+        createdAt: now - 30 * 60_000
+      }),
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' })
+    ]
+    const { deps: d, recorded } = deps(
+      open,
+      [
+        comment('900', ASKED_AT, 'me', 'вопрос 1'),
+        comment('950', now - 30 * 60_000, 'me', 'вопрос 2'),
+        comment('960', now - 10 * 60_000, 'anna', 'ответ на вопрос 1')
+      ],
+      { '950': [comment('r2', now - 20 * 60_000, 'anna', 'ответ в треде 2')] }
+    )
+    const lastRead = new Map([['w1', now - 60_000]])
+    const takenBy = new Map<string, string>()
+    await pollHqClickUpWaitingReplies(d, undefined, undefined, takenBy, lastRead, now)
+    await pollHqClickUpWaitingReplies(d, undefined, undefined, takenBy, lastRead, now + 3 * 60_000)
+    const takers = recorded.filter(({ reply }) => reply.text.includes('ответ на вопрос 1'))
+    expect(takers.length).toBeGreaterThan(0)
+    expect(takers.every(({ id }) => id === 'w1')).toBe(true)
+  })
+
+  it('two answers in one thread of a shared task reach their waiting in one pass, held if one is unread (T5 a)', async () => {
+    // w1 and w2 wait on one task; w2's thread gets two answers before a pass reads it.
+    const open = [
+      waiting('clickup:DEV-18114:950', {
+        id: 'w2',
+        personId: 'p-anna',
+        createdAt: ASKED_AT + 30_000
+      }),
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' })
+    ]
+    const { deps: d, recorded } = deps(
+      open,
+      [
+        comment('900', ASKED_AT, 'me', 'вопрос 1'),
+        comment('950', ASKED_AT + 30_000, 'me', 'вопрос 2')
+      ],
+      {
+        '950': [
+          comment('r2a', ASKED_AT + 60_000, 'anna', 'первый ответ'),
+          comment('r2b', ASKED_AT + 90_000, 'anna', 'поправка')
+        ]
+      }
+    )
+    expect(await pollHqClickUpWaitingReplies(d)).toBe(1)
+    expect(recorded).toHaveLength(1)
+    expect(recorded[0]?.id).toBe('w2')
+    expect(recorded[0]?.reply.text).toContain('первый ответ')
+    expect(recorded[0]?.reply.text).toContain('поправка')
+    expect(recorded[0]?.reply.link).toBe('https://app.clickup.com/t/86abc1234?comment=r2b&also=r2a')
+    // Why: a later answer must wait for this one to be read, not replace it.
+    expect(recorded[0]?.reply.keepUnread).toBe(true)
+  })
+
+  it('a comment the waiting holds unread stays its own after a restart (T5 a)', async () => {
+    const { deps: d, recorded } = deps(
+      [
+        waiting('clickup:DEV-18114', {
+          id: 'w1',
+          personId: 'p-anna',
+          replyTs: ((ASKED_AT + 60_000) / 1000).toFixed(6),
+          replyLink: 'https://app.clickup.com/t/86abc1234?comment=905',
+          replyNext: {
+            text: 'второе',
+            author: 'Anna Levi',
+            ts: ((ASKED_AT + 120_000) / 1000).toFixed(6),
+            link: 'https://app.clickup.com/t/86abc1234?comment=907'
+          }
+        }),
+        waiting('clickup:DEV-18114', { id: 'w2', personId: 'p-anna', createdAt: ASKED_AT + 1_000 })
+      ],
+      [
+        comment('905', ASKED_AT + 60_000, 'anna', 'первое'),
+        comment('907', ASKED_AT + 120_000, 'anna', 'второе')
+      ]
+    )
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded.filter((entry) => entry.id === 'w2')).toEqual([])
   })
 })

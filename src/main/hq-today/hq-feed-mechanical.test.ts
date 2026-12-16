@@ -194,6 +194,47 @@ describe('forwardHqWaitingReply', () => {
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(pass).toHaveBeenCalledTimes(1)
   })
+
+  it('passes an answer held behind an unread one after it, as the answer it becomes (T5)', async () => {
+    const db = new PulseDb(':memory:')
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const passed: (string | undefined)[] = []
+    const pass = vi.fn(
+      async (id: string, replyTs: string | undefined): Promise<HqWaitingReplyPassResult> => {
+        await gate
+        // Why: like the real pass, only the waiting's current answer goes, and it is marked delivered.
+        if (db.getWaiting(id)?.replyTs !== replyTs) {
+          return { ok: false, reason: 'gone' }
+        }
+        passed.push(replyTs)
+        db.markWaitingReplyDelivered(id, replyTs)
+        return { ok: true }
+      }
+    )
+    const record = forwardingRecordReply(
+      (id, reply) => db.recordWaitingReply(id, reply),
+      forwardDeps(db, pass)
+    )
+    const asked = db.addWaiting({
+      direction: 'on-them',
+      title: 'Q',
+      source: 'manual',
+      agentSessionId: 'chat-1'
+    })
+    record(asked.id, { text: 'first', author: 'Ann', ts: '1.000200', keepUnread: true })
+    const held = record(asked.id, {
+      text: 'second',
+      author: 'Ann',
+      ts: '1.000300',
+      keepUnread: true
+    })
+    expect(held).toMatchObject({ reply: 'first', replyNext: { text: 'second' } })
+    release()
+    await vi.waitFor(() => expect(passed).toEqual(['1.000200', '1.000300']))
+    expect(db.getWaiting(asked.id)).toMatchObject({ reply: 'second', replyNext: null })
+    expect(db.getWaiting(asked.id)?.replyDeliveredAt).not.toBeNull()
+  })
 })
 
 function msg(ts: number, user: string, text: string): SlackReadMessage {
