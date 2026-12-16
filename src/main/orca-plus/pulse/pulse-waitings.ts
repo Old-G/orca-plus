@@ -11,6 +11,7 @@ import type {
   PulseWaitingStatus
 } from '../../../shared/pulse-types'
 import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
+import { HQ_WAITING_REPLY_MAX } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
@@ -328,11 +329,20 @@ function withHeld(held: PulseWaitingReply, next: PulseWaitingReply): PulseWaitin
     return next
   }
   const carried = new Set(next.parts)
-  const before = held.parts
-  if (before.some((ts) => carried.has(ts))) {
+  // Codex 16.12 r2: only a batch that carries every held message replaces it; else both texts are kept
+  // (a message in both may read twice — better than one never read).
+  if (held.parts.every((ts) => carried.has(ts))) {
     return next
   }
-  return { ...next, text: `${held.text}\n\n${next.text}`, parts: [...before, ...carried] }
+  const text = `${held.text}\n\n${next.text}`
+  return {
+    ...next,
+    text: text.length > HQ_WAITING_REPLY_MAX ? `…${text.slice(-(HQ_WAITING_REPLY_MAX - 1))}` : text,
+    // Why: one author only lets the asking chat take the answer by itself.
+    author: held.author === next.author ? next.author : null,
+    authorId: held.authorId === next.authorId ? (next.authorId ?? null) : null,
+    parts: [...new Set([...held.parts, ...next.parts])]
+  }
 }
 
 /** Custom build (hq-waiting-replies): keeps the person's newest answer; an older or repeated ts is
@@ -405,12 +415,10 @@ export function markWaitingReplyDelivered(
       .run(delivered.replyDeliveredAt, skipped ? 1 : null, to ?? null, id)
     core.emit('waiting.replyDelivered', 'waiting', id, delivered)
     // Custom build (clickup-waiting-queue, T5): the answer held behind this one is next. Codex 16.12 r1:
-    // only while the waiting is open — a closed one is neither passed nor shown, like an answer that
-    // comes after it closed. The handled answer is what is returned.
+    // only while the waiting is open — a closed one is neither passed nor shown; r2: the held answer stays
+    // on the row (not deleted), so it is not lost. The handled answer is what is returned.
     if (delivered.replyNext && delivered.status === 'open') {
       writeReply(core, delivered, delivered.replyNext)
-    } else if (delivered.replyNext) {
-      core.db.prepare('UPDATE waitings SET reply_next = NULL WHERE id = ?').run(id)
     }
     return delivered
   })

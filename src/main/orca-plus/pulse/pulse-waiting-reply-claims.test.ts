@@ -82,7 +82,7 @@ describe('an unread answer is not replaced (T5 a)', () => {
     expect([waiting?.reply, waiting?.replyNext?.text]).toEqual(['r2a', 'r2b\n\nr2c'])
   })
 
-  it('an answer held when its waiting closes is dropped once the first is handled — a closed waiting is neither passed nor shown (Codex 16.12 r1)', () => {
+  it('an answer held when its waiting closes stays held, not promoted nor deleted, once the first is handled (Codex 16.12 r1, r2)', () => {
     const { db, asked, tick } = setup()
     db.recordWaitingReply(asked.id, { text: 'r2a', author: 'Ann', ts: '1.0', keepUnread: true })
     db.recordWaitingReply(asked.id, { text: 'r2b', author: 'Ann', ts: '2.0', keepUnread: true })
@@ -90,7 +90,7 @@ describe('an unread answer is not replaced (T5 a)', () => {
     db.closeWaiting(asked.id, 'resolved')
     db.markWaitingReplyDelivered(asked.id, '1.0')
     const closed = db.listWaitings({ status: 'resolved' })[0]
-    expect([closed?.reply, closed?.replyTs, closed?.replyNext]).toEqual(['r2a', '1.0', null])
+    expect([closed?.reply, closed?.replyTs, closed?.replyNext?.text]).toEqual(['r2a', '1.0', 'r2b'])
   })
 
   it('keeps the old rule for answers that do not ask to be kept', () => {
@@ -126,10 +126,19 @@ describe('an unread answer is not replaced (T5 a)', () => {
       keepUnread: true
     })
     expect(carried?.replyNext?.text).toBe('b c d')
+    const partial = db.recordWaitingReply(w.id, {
+      text: 'd e',
+      author: 'Bob',
+      ts: '1.000500',
+      parts: ['1.000400', '1.000500'],
+      keepUnread: true
+    })
+    // r2: one shared message is no proof the batch carries the whole held one.
+    expect(partial?.replyNext).toMatchObject({ text: 'b c d\n\nd e', author: null })
     const handled = db.markWaitingReplyDelivered(w.id, '1.000100')
     expect(handled).toMatchObject({ reply: 'a' })
     expect(db.getWaiting(w.id)).toMatchObject({
-      reply: 'b c d',
+      reply: 'b c d\n\nd e',
       replyNext: null,
       replyDeliveredAt: null
     })
