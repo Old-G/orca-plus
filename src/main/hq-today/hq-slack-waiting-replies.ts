@@ -694,6 +694,9 @@ async function takeBursts(
     // Waitings compete only for messages they both see, and what the winner does not see is contested
     // again by the rest.
     const left = new Set(burst.keys)
+    // Why per burst (Codex P2 16.12): a waiting that won an older burst still lets a newer one it lost
+    // be marked handled, or that one went back to the model on every pass.
+    const won = new Set<Gathered>()
     while (left.size > 0) {
       const seen = seenAll.flatMap(({ found, messages }) => {
         const open = messages.filter((message) => left.has(messageKey(found, message)))
@@ -711,6 +714,7 @@ async function takeBursts(
           }
         }
         if (winner) {
+          won.add(winner.found)
           const keys = kept.get(winner.found) ?? new Set<string>()
           for (const message of winner.messages) {
             keys.add(message.ts)
@@ -720,7 +724,7 @@ async function takeBursts(
       }
     }
     for (const { found, messages } of seenAll) {
-      if (!kept.has(found)) {
+      if (!won.has(found)) {
         // Why: what went to another question, or was judged off topic, is not offered again.
         advance(handled, found.watch.waiting.id, messages.at(-1)?.ts)
       }

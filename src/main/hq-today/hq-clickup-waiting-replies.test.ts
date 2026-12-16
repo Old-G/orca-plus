@@ -529,6 +529,49 @@ describe('ClickUp waiting replies', () => {
     })
   })
 
+  it('two waitings on a task found together each keep the comment of their own place (Codex 16.12 r2)', async () => {
+    const { deps: d, recorded } = deps(
+      [
+        waiting('clickup:DEV-18114:900', {
+          id: 'thread',
+          personId: 'p-anna',
+          createdAt: ASKED_AT + 30_000
+        }),
+        waiting('clickup:DEV-18114', { id: 'task', personId: 'p-anna' })
+      ],
+      [
+        comment('900', ASKED_AT + 30_000, 'me', 'вопрос'),
+        comment('u1', ASKED_AT + 60_000, 'anna', 'обновила задачу')
+      ],
+      { '900': [comment('r1', ASKED_AT + 120_000, 'anna', 'ответ в треде')] }
+    )
+    expect(await pollHqClickUpWaitingReplies(d)).toBe(2)
+    expect(Object.fromEntries(recorded.map((entry) => [entry.id, entry.reply.text]))).toEqual({
+      thread: 'ответ в треде',
+      task: 'обновила задачу'
+    })
+  })
+
+  it('answers past the text cap wait for the next pass instead of being claimed unseen (Codex 16.12)', async () => {
+    const long = (word: string) => `${word} `.repeat(1_000).trim()
+    const replies = [
+      comment('r1', ASKED_AT + 60_000, 'petya', long('один')),
+      comment('r2', ASKED_AT + 600_000, 'petya', long('два'))
+    ]
+    const first = deps([waiting('clickup:DEV-18114:900')], [], { '900': replies })
+    await pollHqClickUpWaitingReplies(first.deps)
+    expect(first.recorded.map((entry) => entry.reply.link)).toEqual([
+      'https://app.clickup.com/t/86abc1234?comment=r1'
+    ])
+    const took = waiting('clickup:DEV-18114:900', {
+      replyTs: ((ASKED_AT + 60_000) / 1000).toFixed(6),
+      replyLink: 'https://app.clickup.com/t/86abc1234?comment=r1'
+    })
+    const second = deps([took], [], { '900': replies })
+    await pollHqClickUpWaitingReplies(second.deps)
+    expect(second.recorded.map((entry) => entry.reply.text)).toEqual([long('два')])
+  })
+
   it('an empty (attachment-only) comment does not start the cutoff', async () => {
     const { deps: d, recorded } = deps(
       [waiting('clickup:DEV-18114:900')],

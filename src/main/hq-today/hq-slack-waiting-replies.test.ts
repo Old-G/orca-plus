@@ -95,6 +95,33 @@ describe('pollHqSlackWaitingReplies', () => {
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
   })
 
+  // Codex P2 16.12: an older answer still unread kept a newer off-topic burst from being marked handled.
+  it('marks a burst judged off topic handled while an older answer waits unread', async () => {
+    const { db, anna, dm, deps, at } = setup()
+    const asked = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: 'slack:DANNA01:1792184199.000100',
+      agentSessionId: 'chat-1'
+    })
+    const isAnswer = vi.fn(deps.isAnswer)
+    deps.isAnswer = isAnswer
+    dm.push(msg(ASKED_AT + 60_000, ANNA, 'Sun–Thu'))
+    dm.push(msg(ASKED_AT + 20 * 60_000, ANNA, 'other topic: lunch?'))
+    at(ASKED_AT + 30 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps, new Map())).toBe(1)
+    const handled = new Map<string, string>()
+    await pollHqSlackWaitingReplies(deps, handled)
+    const offTopicAsks = () =>
+      isAnswer.mock.calls.filter(([, said]) => said.includes('other topic')).length
+    const before = offTopicAsks()
+    await pollHqSlackWaitingReplies(deps, handled)
+    expect(offTopicAsks()).toBe(before)
+    expect(db.getWaiting(asked.id)?.reply).toBe('Анна Ли: Sun–Thu')
+  })
+
   it('hears the DM for a question recorded with no place, but not for one asked on a task', async () => {
     const { db, anna, dm, deps, at } = setup()
     const byHand = db.addWaiting({
