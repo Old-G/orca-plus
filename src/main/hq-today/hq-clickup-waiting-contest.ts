@@ -2,8 +2,7 @@
 // comment any of them could take is given to one before any answer is recorded.
 import type { ClickUpComment } from '../../shared/clickup-types'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
-import { HQ_WAITING_REPLY_MAX, slackTsAt } from '../../shared/hq-waiting-replies'
-import { fitBodies } from './hq-clickup-reply-fit'
+import { fitBodies, HQ_WAITING_REPLY_MAX, slackTsAt } from '../../shared/hq-waiting-replies'
 
 /** One waiting's read of its task this pass. */
 export type AnswerRead = {
