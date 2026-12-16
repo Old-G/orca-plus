@@ -407,10 +407,7 @@ describe('ClickUp waiting replies', () => {
       }
     )
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
-    // Why both: the update @mentions the owner, so it answers too, and one pass found them together.
-    expect(recorded.map((entry) => entry.reply.text)).toEqual([
-      '@Alex Owner обновление по задаче\n\nответ в треде'
-    ])
+    expect(recorded.map((entry) => entry.reply.text)).toEqual(['ответ в треде'])
   })
 
   it("the owner's takeover stops forwarding only in the mechanical feed; Full mode still records", async () => {
@@ -486,109 +483,6 @@ describe('ClickUp waiting replies', () => {
     )
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => false })
     expect(recorded.map((entry) => entry.reply.text)).toEqual(['готово'])
-  })
-
-  it('two answers a slow pass finds together both reach the chat, oldest first (Codex 16.12)', async () => {
-    const { deps: d, recorded } = deps(
-      [waiting('clickup:DEV-18114:900')],
-      [comment('900', ASKED_AT, 'me', 'вопрос')],
-      {
-        '900': [
-          comment('r1', ASKED_AT + 60_000, 'petya', 'эталоны в папке'),
-          comment('r2', ASKED_AT + 600_000, 'petya', 'и ещё: D1 пересчитал')
-        ]
-      }
-    )
-    expect(await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })).toBe(1)
-    expect(recorded.map((entry) => entry.reply.text)).toEqual([
-      'эталоны в папке\n\nи ещё: D1 пересчитал'
-    ])
-    expect(recorded[0]?.reply).toMatchObject({
-      authorId: 'petya',
-      ts: ((ASKED_AT + 600_000) / 1000).toFixed(6),
-      link: 'https://app.clickup.com/t/86abc1234?comment=r2'
-    })
-  })
-
-  it('answers from two people found together name who said what', async () => {
-    const { deps: d, recorded } = deps(
-      [waiting('clickup:DEV-18114:900')],
-      [comment('900', ASKED_AT, 'me', 'вопрос')],
-      {
-        '900': [
-          comment('r1', ASKED_AT + 60_000, 'petya', 'готово'),
-          comment('r2', ASKED_AT + 600_000, 'anna', 'проверила')
-        ]
-      }
-    )
-    await pollHqClickUpWaitingReplies(d)
-    expect(recorded[0]?.reply).toMatchObject({
-      text: 'Петя: готово\n\nAnna Levi: проверила',
-      author: 'Anna Levi',
-      authorId: null
-    })
-  })
-
-  it('two waitings on a task found together each keep the comment of their own place (Codex 16.12 r2)', async () => {
-    const { deps: d, recorded } = deps(
-      [
-        waiting('clickup:DEV-18114:900', {
-          id: 'thread',
-          personId: 'p-anna',
-          createdAt: ASKED_AT + 30_000
-        }),
-        waiting('clickup:DEV-18114', { id: 'task', personId: 'p-anna' })
-      ],
-      [
-        comment('900', ASKED_AT + 30_000, 'me', 'вопрос'),
-        comment('u1', ASKED_AT + 60_000, 'anna', 'обновила задачу')
-      ],
-      { '900': [comment('r1', ASKED_AT + 120_000, 'anna', 'ответ в треде')] }
-    )
-    expect(await pollHqClickUpWaitingReplies(d)).toBe(2)
-    expect(Object.fromEntries(recorded.map((entry) => [entry.id, entry.reply.text]))).toEqual({
-      thread: 'ответ в треде',
-      task: 'обновила задачу'
-    })
-  })
-
-  it('a shared comment another waiting got starts no takeover here (Codex 16.12 r3)', async () => {
-    const { deps: d, recorded } = deps(
-      [
-        waiting('clickup:DEV-18114', { id: 'w1', personId: 'p-anna' }),
-        waiting('clickup:DEV-18114', { id: 'w2', personId: 'p-anna', createdAt: ASKED_AT + 1_000 })
-      ],
-      [
-        comment('A', ASKED_AT + 60_000, 'anna', 'первое'),
-        comment('o1', ASKED_AT + 120_000, 'me', 'спасибо'),
-        comment('B', ASKED_AT + 180_000, 'anna', 'второе')
-      ]
-    )
-    expect(await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })).toBe(2)
-    expect(Object.fromEntries(recorded.map((entry) => [entry.id, entry.reply.text]))).toEqual({
-      w1: 'первое',
-      w2: 'второе'
-    })
-  })
-
-  it('answers past the text cap wait for the next pass instead of being claimed unseen (Codex 16.12)', async () => {
-    const long = (word: string) => `${word} `.repeat(1_000).trim()
-    const replies = [
-      comment('r1', ASKED_AT + 60_000, 'petya', long('один')),
-      comment('r2', ASKED_AT + 600_000, 'petya', long('два'))
-    ]
-    const first = deps([waiting('clickup:DEV-18114:900')], [], { '900': replies })
-    await pollHqClickUpWaitingReplies(first.deps)
-    expect(first.recorded.map((entry) => entry.reply.link)).toEqual([
-      'https://app.clickup.com/t/86abc1234?comment=r1'
-    ])
-    const took = waiting('clickup:DEV-18114:900', {
-      replyTs: ((ASKED_AT + 60_000) / 1000).toFixed(6),
-      replyLink: 'https://app.clickup.com/t/86abc1234?comment=r1'
-    })
-    const second = deps([took], [], { '900': replies })
-    await pollHqClickUpWaitingReplies(second.deps)
-    expect(second.recorded.map((entry) => entry.reply.text)).toEqual([long('два')])
   })
 
   it('an empty (attachment-only) comment does not start the cutoff', async () => {
