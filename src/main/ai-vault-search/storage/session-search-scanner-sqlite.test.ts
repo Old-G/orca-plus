@@ -48,10 +48,11 @@ async function preparedDuring(db: SyncDatabase, run: () => unknown): Promise<str
 
 async function withStore(
   name: string,
-  run: (store: SessionSearchStore, db: SyncDatabase) => Promise<void>
+  run: (store: SessionSearchStore, db: SyncDatabase) => Promise<void>,
+  onError: (error: unknown) => void = () => undefined
 ): Promise<void> {
   const index = await openSessionSearchIndexFile(name)
-  const store = new SessionSearchStore(index.path)
+  const store = new SessionSearchStore(index.path, onError)
   try {
     // Let the open-time recovery walk finish before measuring.
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -140,7 +141,7 @@ it('recovers orphans across owner pages in one statement per page', async () => 
     db.exec('BEGIN')
     for (let id = 1; id <= 4200; id++) {
       db.prepare("INSERT INTO messages(session_row_id,role) VALUES (?,'user')").run(id)
-      if (id % 1000 !== 7) {
+      if (id % 1000 !== 7 && id !== 4150) {
         db.prepare(
           `INSERT INTO sessions(id,agent,session_id,file_path,title,resume_command)
            VALUES (?,'claude',?,?,'','')`
@@ -152,7 +153,7 @@ it('recovers orphans across owner pages in one statement per page', async () => 
     // Two owner pages from one compiled statement; no per-session MIN or parent lookups.
     expect(sql.filter((s) => s.includes('WITH RECURSIVE owners')).length).toBe(1)
     expect(sql.filter((s) => s.includes('SELECT id FROM sessions WHERE id'))).toEqual([])
-    expect(Number(db.prepare('SELECT count(*) AS n FROM messages').get()?.n)).toBe(4200 - 5)
+    expect(Number(db.prepare('SELECT count(*) AS n FROM messages').get()?.n)).toBe(4200 - 6)
     expect(
       db
         .prepare(
@@ -160,5 +161,64 @@ it('recovers orphans across owner pages in one statement per page', async () => 
         )
         .get()?.n
     ).toBe(0)
+  })
+})
+
+it('never caches counts read inside a transaction that rolls back', async () => {
+  await withStore('ss-counts-rollback', async (store, db) => {
+    seed(db, 1, 2, 1)
+    expect(store.stateCounts()).toEqual(direct(db))
+    db.exec('BEGIN')
+    seed(db, 2, 3, 1)
+    expect(store.stateCounts()).toEqual(direct(db))
+    db.exec('ROLLBACK')
+    expect(store.stateCounts()).toEqual(direct(db))
+    expect(store.stateCounts()).toMatchObject({ current: 1, messages: 2 })
+  })
+})
+
+it('retries a failed orphan drain on the next sweep', async () => {
+  const errors: unknown[] = []
+  await withStore(
+    'ss-drain-retry',
+    async (store, db) => {
+      seed(db, 1, 3, 1)
+      seed(db, 2, 1, 1_000)
+      const exec = db.exec.bind(db)
+      let begins = 0
+      const spy = vi.spyOn(db, 'exec').mockImplementation((sql: string) => {
+        // The purge page is the first write; fail the drain transaction that follows it.
+        if (sql === 'BEGIN IMMEDIATE' && ++begins === 2) {
+          throw new Error('SQLITE_BUSY')
+        }
+        return exec(sql)
+      })
+      try {
+        await store.purgeOlderThan(10)
+        await vi.waitFor(() => expect(errors.length).toBe(1))
+        expect(direct(db).messages).toBe(4)
+      } finally {
+        spy.mockRestore()
+      }
+      // A sweep that deletes nothing still drains the session left from the failed attempt.
+      await store.purgeOlderThan(10)
+      await vi.waitFor(() => expect(direct(db).messages).toBe(1))
+    },
+    (error) => errors.push(error)
+  )
+})
+
+it('checks the freelist on every sweep, even with nothing to purge', async () => {
+  await withStore('ss-sweep-reclaim', async (store, db) => {
+    seed(db, 1, 1, 1_000)
+    const spy = vi.spyOn(db, 'pragma')
+    try {
+      await store.purgeOlderThan(10)
+      await vi.waitFor(() =>
+        expect(spy.mock.calls.some(([sql]) => String(sql) === 'freelist_count')).toBe(true)
+      )
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

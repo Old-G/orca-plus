@@ -23,6 +23,10 @@ export class SessionSearchStateCountsCache {
   }
 
   read(cachedMessages?: number): SessionSearchStateCounts {
+    // A rollback rewinds neither counter, so counts seen inside a transaction are never cached.
+    if (this.db.isTransaction) {
+      return this.withMessages(this.readStateCounts(cachedMessages === undefined), cachedMessages)
+    }
     const key = this.key()
     const cached = this.cache
     if (

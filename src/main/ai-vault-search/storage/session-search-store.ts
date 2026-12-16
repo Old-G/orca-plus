@@ -20,10 +20,8 @@ import {
   SessionSearchIndexWriter,
   type SessionSearchFileWrite
 } from './session-search-index-writer'
-import {
-  deleteExpiredSearchFiles,
-  SessionSearchOrphanCleanup
-} from './session-search-retention-delete'
+import { deleteExpiredSearchFiles } from './session-search-retention-delete'
+import { SessionSearchOrphanCleanup } from './session-search-orphan-cleanup'
 import { openSessionSearchDatabase } from './session-search-schema'
 import { SessionSearchFileRecords } from './session-search-file-records'
 import { seedSessionSearchDeletedRows } from './session-search-index-compaction'
@@ -302,6 +300,7 @@ export class SessionSearchStore {
       for (const sessionRowId of deleted) {
         this.orphanCleanup.request(sessionRowId)
       }
+      this.orphanCleanup.sweep()
     }
   }
 
