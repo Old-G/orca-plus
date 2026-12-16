@@ -19,7 +19,7 @@ import { wslGatedLstat } from '../transcript-filesystem/wsl-transcript-fs-access
 import { WslTranscriptFsError } from '../transcript-filesystem/wsl-transcript-fs-error'
 
 // Ids become path segments here; a separator or dot segment would escape the bucket.
-function isSafeClaudeSessionId(sessionId: string): boolean {
+export function isSafeClaudeSessionId(sessionId: string): boolean {
   return (
     sessionId !== '.' &&
     sessionId !== '..' &&
@@ -141,7 +141,8 @@ export async function findClaudeCwdSessionFile(
 export async function findClaudeSessionFile(
   projectsDir: string,
   sessionId: string,
-  options: ProbeOptions & { cwd?: string; cwdBucketOnly?: boolean }
+  // Custom build (native-chat-titles): hintOnly probes the cwd bucket and never sweeps the root.
+  options: ProbeOptions & { cwd?: string; cwdBucketOnly?: boolean; hintOnly?: boolean }
 ): Promise<string | null> {
   if (!isSafeClaudeSessionId(sessionId)) {
     return null
@@ -153,6 +154,9 @@ export async function findClaudeSessionFile(
   const fileName = `${sessionId}.jsonl`
 
   options.signal?.throwIfAborted()
+  if (options.hintOnly) {
+    return null
+  }
   options.assertCurrent?.()
   let buckets
   try {
@@ -164,17 +168,27 @@ export async function findClaudeSessionFile(
     }
     return null
   }
+  // Custom build (native-chat-titles): a failed probe in one bucket must not hide the file in another.
+  let probeError: { error: unknown } | undefined
   for (const bucket of buckets) {
     options.assertCurrent?.()
     if (!bucket.isDirectory()) {
       continue
     }
     const candidate = join(projectsDir, bucket.name, fileName)
-    if (await isEntry(candidate, 'file', options)) {
-      return candidate
+    try {
+      if (await isEntry(candidate, 'file', options)) {
+        return candidate
+      }
+    } catch (error) {
+      options.signal?.throwIfAborted()
+      probeError ??= { error }
     }
   }
   // A listing with no project folders probes nothing, so check cancellation before reporting a miss.
   options.signal?.throwIfAborted()
+  if (probeError) {
+    throw probeError.error
+  }
   return null
 }

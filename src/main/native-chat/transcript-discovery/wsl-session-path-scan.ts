@@ -8,10 +8,14 @@ import {
 import { SESSION_FILE_ID_LAYOUTS, type SessionIdLookupAgent } from './session-file-id-layouts'
 import { isZstdTranscriptPath } from '../transcript-streaming/transcript-zstd-decompression'
 import { wslGatedReaddir, wslGatedStat } from '../transcript-filesystem/wsl-transcript-fs-access'
+import { isMissingTranscriptPathError } from '../../ai-vault/discovery/session-path-absence'
+import { WslTranscriptFsError } from '../transcript-filesystem/wsl-transcript-fs-error'
+
+type ScanOutcome = { paths: string[]; incomplete?: { error: unknown } }
 
 type ScanWaiter = {
   sessionId: string
-  resolve: (paths: string[]) => void
+  resolve: (outcome: ScanOutcome) => void
   reject: (error: unknown) => void
   signal?: AbortSignal
   onAbort?: () => void
@@ -22,10 +26,13 @@ type ScanGeneration = {
   agent: SessionIdLookupAgent
   root: string
   includeCompressed: boolean
+  strictErrors: boolean
   controller: AbortController
   sessionIdRefCounts: Map<string, number>
   waiters: Set<ScanWaiter>
   settled: boolean
+  /** First directory a strict walk could not read; the walk goes on past it. */
+  incomplete?: { error: unknown }
 }
 
 const inFlightScans = new Map<string, ScanGeneration>()
@@ -63,13 +70,15 @@ function createScan(
   key: string,
   agent: SessionIdLookupAgent,
   root: string,
-  includeCompressed: boolean
+  includeCompressed: boolean,
+  strictErrors: boolean
 ): ScanGeneration {
   const scan: ScanGeneration = {
     key,
     agent,
     root,
     includeCompressed,
+    strictErrors,
     controller: new AbortController(),
     sessionIdRefCounts: new Map(),
     waiters: new Set(),
@@ -101,7 +110,7 @@ function removeWaiter(scan: ScanGeneration, waiter: ScanWaiter): boolean {
   return true
 }
 
-function settleScan(scan: ScanGeneration, outcome: { paths: string[] } | { error: unknown }): void {
+function settleScan(scan: ScanGeneration, outcome: ScanOutcome | { error: unknown }): void {
   if (scan.settled) {
     return
   }
@@ -110,7 +119,7 @@ function settleScan(scan: ScanGeneration, outcome: { paths: string[] } | { error
   for (const waiter of scan.waiters) {
     removeWaiter(scan, waiter)
     if ('paths' in outcome) {
-      waiter.resolve(outcome.paths)
+      waiter.resolve(outcome)
     } else {
       waiter.reject(outcome.error)
     }
@@ -130,11 +139,11 @@ function startScan(scan: ScanGeneration): void {
       directoryPredicate: directoryPredicate
         ? (name, depth) => directoryPredicate(name, depth, wanted)
         : undefined,
-      readDirectory: (dirPath) => readDirectory(dirPath, scan.controller.signal),
+      readDirectory: (dirPath) => readScanDirectory(scan, dirPath),
       signal: scan.controller.signal
     })
     void promise.then(
-      (paths) => settleScan(scan, { paths }),
+      (paths) => settleScan(scan, { paths, incomplete: scan.incomplete }),
       (error: unknown) => settleScan(scan, { error })
     )
   } catch (error) {
@@ -142,13 +151,33 @@ function startScan(scan: ScanGeneration): void {
   }
 }
 
+// Custom build (native-chat-titles): a strict walk notes an unreadable directory and goes on, so a hit
+// elsewhere still counts; only a caller whose transcript was not found treats the note as an error.
+async function readScanDirectory(scan: ScanGeneration, dirPath: string): Promise<Dirent[]> {
+  try {
+    return await readDirectory(dirPath, scan.controller.signal)
+  } catch (error) {
+    // A gate refusal stops the whole distro, as in a lenient walk; an absent directory is just empty.
+    if (
+      !scan.strictErrors ||
+      scan.controller.signal.aborted ||
+      error instanceof WslTranscriptFsError ||
+      isMissingTranscriptPathError(error)
+    ) {
+      throw error
+    }
+    scan.incomplete ??= { error }
+    return []
+  }
+}
+
 function waitForScan(
   scan: ScanGeneration,
   sessionId: string,
   signal?: AbortSignal
-): Promise<string[]> {
+): Promise<ScanOutcome> {
   signal?.throwIfAborted()
-  return new Promise<string[]>((resolve, reject) => {
+  return new Promise<ScanOutcome>((resolve, reject) => {
     const waiter: ScanWaiter = { sessionId, resolve, reject, signal }
     scan.waiters.add(waiter)
     scan.sessionIdRefCounts.set(sessionId, (scan.sessionIdRefCounts.get(sessionId) ?? 0) + 1)
@@ -178,17 +207,18 @@ async function scanRoot(
   root: string,
   sessionId: string,
   includeCompressed: boolean,
-  signal?: AbortSignal
-): Promise<{ paths: string[]; joined: boolean }> {
+  signal?: AbortSignal,
+  strictErrors = false
+): Promise<ScanOutcome & { joined: boolean }> {
   signal?.throwIfAborted()
-  const key = `${agent}\0${includeCompressed ? '1' : '0'}\0${root}`
+  const key = `${agent}\0${includeCompressed ? '1' : '0'}\0${strictErrors ? 's' : ''}\0${root}`
   const existing = inFlightScans.get(key)
-  const scan = existing ?? createScan(key, agent, root, includeCompressed)
+  const scan = existing ?? createScan(key, agent, root, includeCompressed, strictErrors)
   const pending = waitForScan(scan, sessionId, signal)
   if (!existing) {
     startScan(scan)
   }
-  return { paths: await pending, joined: Boolean(existing) }
+  return { ...(await pending), joined: Boolean(existing) }
 }
 
 async function findSessionPath(
@@ -218,14 +248,24 @@ export async function findWslSessionPath(
   root: string,
   sessionId: string,
   signal?: AbortSignal,
-  includeCompressed?: boolean
+  includeCompressed?: boolean,
+  strictErrors = false
 ): Promise<string | null> {
   const compressed = agent === 'codex' && includeCompressed === true
-  const first = await scanRoot(agent, root, sessionId, compressed, signal)
+  const first = await scanRoot(agent, root, sessionId, compressed, signal, strictErrors)
   const firstHit = await findSessionPath(agent, first.paths, sessionId, compressed, signal)
-  if (firstHit || !first.joined) {
+  if (firstHit) {
     return firstHit
   }
-  const refreshed = await scanRoot(agent, root, sessionId, compressed, signal)
-  return findSessionPath(agent, refreshed.paths, sessionId, compressed, signal)
+  const last = first.joined
+    ? await scanRoot(agent, root, sessionId, compressed, signal, strictErrors)
+    : first
+  const hit = first.joined
+    ? await findSessionPath(agent, last.paths, sessionId, compressed, signal)
+    : null
+  // An incomplete walk cannot prove absence.
+  if (!hit && last.incomplete) {
+    throw last.incomplete.error
+  }
+  return hit
 }
