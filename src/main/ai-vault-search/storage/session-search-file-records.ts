@@ -12,6 +12,7 @@ import { EMPTY_CONTENT_HASH, type SessionContentHash } from './session-search-co
 import { normalizeRuntimePathForComparison } from '../../../shared/file-access/cross-platform-path'
 import { bumpIndexGeneration } from './session-search-index-generation'
 import type { SessionSearchFileRow, SessionSearchStateCounts } from './session-search-store-types'
+import { SessionSearchStateCountsCache } from './session-search-state-counts'
 
 /** Use the sidebar’s path normalization so indexed cwd keys join its folder groups. */
 export function cwdKey(cwd: string | null): string | null {
@@ -42,8 +43,12 @@ export class SessionSearchFileRecords {
   private deleteSessionStmt: ReturnType<SyncDatabase['prepare']> | null = null
   private sessionWorkspaceStmt: ReturnType<SyncDatabase['prepare']> | null = null
   private updateCwdStmt: ReturnType<SyncDatabase['prepare']> | null = null
+  // Custom build (scanner-sqlite): counts reused until the next write.
+  private readonly counts: SessionSearchStateCountsCache
 
-  constructor(private readonly db: SyncDatabase) {}
+  constructor(private readonly db: SyncDatabase) {
+    this.counts = new SessionSearchStateCountsCache(db)
+  }
 
   close(): void {
     this.createSessionRowStmt = null
@@ -57,6 +62,7 @@ export class SessionSearchFileRecords {
     this.deleteSessionStmt = null
     this.sessionWorkspaceStmt = null
     this.updateCwdStmt = null
+    this.counts.close()
   }
 
   indexedFile(path: string, identity: SessionSearchFileIdentity): SessionSearchIndexedFile | null {
@@ -287,31 +293,7 @@ export class SessionSearchFileRecords {
 
   /** Aggregate file state, per-agent session, and message counts for status polls. */
   stateCounts(cachedMessages?: number): SessionSearchStateCounts {
-    const sessionsByAgent: Record<string, number> = {}
-    for (const row of this.db
-      .prepare('SELECT agent, count(*) AS n FROM sessions GROUP BY agent')
-      .all()) {
-      if (typeof row.agent === 'string' && typeof row.n === 'number') {
-        sessionsByAgent[row.agent] = row.n
-      }
-    }
-    const counts: SessionSearchStateCounts = {
-      current: 0,
-      due: 0,
-      failed: 0,
-      sessionsByAgent,
-      messages:
-        cachedMessages !== undefined
-          ? Math.max(0, cachedMessages)
-          : Number(this.db.prepare('SELECT count(*) AS n FROM messages').get()?.n ?? 0)
-    }
-    for (const row of this.db
-      .prepare('SELECT state, count(*) AS n FROM files GROUP BY state')
-      .all()) {
-      if (row.state === 'current' || row.state === 'due' || row.state === 'failed') {
-        counts[row.state] = Number(row.n)
-      }
-    }
-    return counts
+    // Custom build (scanner-sqlite): counts are reused until the next write.
+    return this.counts.read(cachedMessages)
   }
 }
