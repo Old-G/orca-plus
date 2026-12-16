@@ -158,9 +158,16 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     typeof value === 'string' && value ? value : undefined
   ipcMain.handle(
     'hqWaitingReply:pass',
-    async (_event, waitingId: unknown, replyTs: unknown): Promise<HqWaitingReplyPassResult> =>
-      typeof waitingId === 'string'
-        ? passHqWaitingReply(passDeps, waitingId, shownTs(replyTs))
+    async (
+      _event,
+      waitingId: unknown,
+      replyTs: unknown,
+      expectedSessionId?: unknown
+    ): Promise<HqWaitingReplyPassResult> =>
+      typeof waitingId === 'string' &&
+      (expectedSessionId === undefined ||
+        (typeof expectedSessionId === 'string' && !!expectedSessionId && !!shownTs(replyTs)))
+        ? passHqWaitingReply({ ...passDeps, expectedSessionId }, waitingId, shownTs(replyTs))
         : { ok: false, reason: 'gone' }
   )
   ipcMain.handle(

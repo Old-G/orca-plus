@@ -3,6 +3,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import type { PulseWaiting, PulseWaitingReply } from '../../../shared/pulse-types'
 import type { HqWorkPlan, PulseWorkCard } from '../../../shared/hq-work-plan'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
+import { successorsOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 import { optionalText, text } from './pulse-row-fields'
 
@@ -44,9 +45,38 @@ function planLead(core: PulseCore, plan: HqWorkPlan): string | null {
         .prepare('SELECT session_id FROM sessions WHERE session_id GLOB ? LIMIT 2')
         .all(`${ref}*`)
     : core.db
-        .prepare('SELECT session_id FROM sessions WHERE address = ? LIMIT 2')
+        .prepare('SELECT session_id,workspace FROM sessions WHERE address = ? LIMIT 65')
         .all(plan.leadAddress)
-  return rows.length === 1 ? text(rows[0], 'session_id') : null
+  if (rows.length === 1) {
+    return text(rows[0], 'session_id')
+  }
+  if (
+    ref ||
+    !rows.length ||
+    rows.length > 64 ||
+    new Set(rows.map((row) => row.workspace)).size !== 1
+  ) {
+    return null
+  }
+  const ids = new Set(rows.map((row) => text(row, 'session_id')))
+  const endpoints = new Set<string>()
+  for (const start of ids) {
+    let cursor = start
+    const seen = new Set<string>()
+    while (!seen.has(cursor)) {
+      seen.add(cursor)
+      const next = successorsOf(core, cursor)
+      if (!next.length) {
+        endpoints.add(cursor)
+        break
+      }
+      if (next.length !== 1 || !ids.has(next[0]) || seen.has(next[0])) {
+        return null
+      }
+      cursor = next[0]
+    }
+  }
+  return endpoints.size === 1 ? [...endpoints][0] : null
 }
 
 export function checkpointPlan(
@@ -54,7 +84,8 @@ export function checkpointPlan(
   plan: HqWorkPlan,
   card: PulseWorkCard,
   fileId: string | null,
-  keys: ReadonlySet<string>
+  keys: ReadonlySet<string>,
+  planText: string
 ): void {
   const db = core.db
   const lead = planLead(core, plan)
@@ -76,6 +107,7 @@ export function checkpointPlan(
   const finished = card.rows.filter((r) => r.done).length
   const total = card.rows.length
   const checkpoint = JSON.stringify({
+    planDigest: createHash('sha256').update(planText).digest('hex'),
     title: card.title.slice(0, 240),
     goal: card.goal.text.slice(0, 480),
     origin: card.goal.source,
@@ -207,6 +239,20 @@ export function observeAnswer(
   append(reply.ts, reply.text, core.clock.now())
 }
 
+export function heldReply(json: string | null): PulseWaitingReply | null {
+  if (!json) {
+    return null
+  }
+  try {
+    const value = JSON.parse(json) as Partial<PulseWaitingReply> | null
+    return value && typeof value.text === 'string' && typeof value.ts === 'string'
+      ? (value as PulseWaitingReply)
+      : null
+  } catch {
+    return null
+  }
+}
+
 export function readAnswerHistory(core: PulseCore, row: SqliteRow, mail: boolean) {
   const messages = mail
     ? []
@@ -232,6 +278,17 @@ export function readAnswerHistory(core: PulseCore, row: SqliteRow, mail: boolean
       text: row.reply.slice(0, 560),
       correction: false
     })
+  }
+  if (!mail && !messages.length) {
+    const held = heldReply(optionalText(row, 'reply_next'))
+    if (held) {
+      history.push({
+        id: 'legacy-next',
+        at: Number(row.replied_at ?? row.created_at),
+        text: held.text.slice(0, 560),
+        correction: false
+      })
+    }
   }
   const candidate = messages.filter((m) => m.message === row.reply_ts)
   // Pulse passes its current reply only. An edited or clipped body needs an explicit review in Feed.
