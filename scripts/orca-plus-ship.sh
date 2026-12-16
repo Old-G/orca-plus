@@ -86,7 +86,7 @@ launch_orca_plus() {
   # Keep the installed client reopenable by the owner without activating it during a background update.
   local -a launch=(open)
   if [ "${ORCA_BACKGROUND_LAUNCH:-}" = 1 ]; then
-    launch+=(-g -j)
+    launch+=(-g -j --env ORCA_PLUS_SHIP_HIDE_ONCE=1)
   fi
   env $(env | sed -nE 's/^((ORCA|CLAUDE|ANTHROPIC)_[A-Z0-9_]*|CODEX_HOME)=.*/-u \1/p') \
     "${launch[@]}" "$app"
