@@ -77,6 +77,9 @@ export type PulseWaiting = {
   replyParts?: string[] | null
   /** Codex 16.12: the ts of every message the waiting's earlier answers took; null for none. */
   replyClaims?: string[] | null
+  /** Custom build (clickup-waiting-queue, T5): an answer that came while `reply` was unread; it becomes
+   *  the answer once that one is handled. Null for none. */
+  replyNext?: PulseWaitingReply | null
 }
 
 export type PulseWaitingReply = {
@@ -91,6 +94,9 @@ export type PulseWaitingReply = {
   asked?: string | null
   /** Owner 09.12: the ts of every Slack message the answer is made of, when more than one. */
   parts?: readonly string[]
+  /** Custom build (clickup-waiting-queue, T5): while the waiting's answer is unread, keep it and hold this
+   *  one until it is handled, rather than replace it. */
+  keepUnread?: boolean
 }
 
 export type PulseWaitingInput = {

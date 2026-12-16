@@ -233,8 +233,22 @@ export function forwardingRecordReply(
   return (id, reply) => {
     const recorded = record(id, reply)
     if (recorded && deps.mechanical()) {
+      // T5: an answer held behind an unread one is passed as the answer it becomes once that one is.
+      const held = recorded.replyNext
+      const target: PulseWaiting = held
+        ? {
+            ...recorded,
+            reply: held.text,
+            replyAuthor: held.author,
+            replyTs: held.ts,
+            replyLink: held.link ?? null,
+            replyAuthorId: held.authorId ?? null,
+            replyParts: held.parts && held.parts.length > 1 ? [...held.parts] : null,
+            replyNext: null
+          }
+        : recorded
       const next = (chains.get(id) ?? Promise.resolve())
-        .then(() => forwardHqWaitingReply(deps, recorded))
+        .then(() => forwardHqWaitingReply(deps, target))
         .then((outcome) => deps.log?.(`answer to ${id}: ${outcome}`))
         .catch((error: unknown) => deps.log?.(`answer to ${id} not passed: ${String(error)}`))
       chains.set(id, next)

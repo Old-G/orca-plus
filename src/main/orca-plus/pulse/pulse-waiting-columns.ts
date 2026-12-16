@@ -35,4 +35,9 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('reply_claims')) {
     db.exec('ALTER TABLE waitings ADD COLUMN reply_claims TEXT')
   }
+  // Custom build (clickup-waiting-queue, T5 16.12): an answer that came while the waiting's answer was
+  // still unread, as JSON; it becomes the answer once that one is handled. Null for none.
+  if (!have.has('reply_next')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN reply_next TEXT')
+  }
 }
