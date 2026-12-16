@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   profileDirs: [] as string[],
   lstat: 0,
   readdir: 0,
+  realpath: 0,
   failLstat: '',
   failReaddir: ''
 }))
@@ -31,6 +32,10 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       }
       return actual.lstat(...args)
     }) as typeof actual.lstat,
+    realpath: ((...args: Parameters<typeof actual.realpath>) => {
+      state.realpath++
+      return actual.realpath(...args)
+    }) as typeof actual.realpath,
     readdir: ((...args: Parameters<typeof actual.readdir>) => {
       state.readdir++
       if (state.failReaddir && String(args[0]) === state.failReaddir) {
@@ -65,6 +70,7 @@ const request = (sessionId = ID) => ({ agent: 'claude' as const, sessionId })
 function resetCounts(): void {
   state.lstat = 0
   state.readdir = 0
+  state.realpath = 0
 }
 function addTranscript(root: string, bucket: string, id = ID): string {
   mkdirSync(join(root, bucket), { recursive: true })
@@ -230,6 +236,32 @@ describe('title transcript lookup failures', () => {
     const path = addTranscript(primary, '-bucket-5')
     clock += 5_000
     await expect(lookup(request(), undefined)).resolves.toBe(path)
+  })
+
+  it('keeps sweeping a root past a bucket whose probe fails', async () => {
+    state.failLstat = join(primary, '-bucket-0', `${ID}.jsonl`)
+    const path = addTranscript(primary, '-bucket-150')
+    await expect(resolver()(request(), undefined)).resolves.toBe(path)
+  })
+
+  it('does not resolve later roots once the first one has the transcript', async () => {
+    const path = addTranscript(primary, '-bucket-7')
+    await expect(resolver()(request(), undefined)).resolves.toBe(path)
+    expect(state.realpath).toBe(1)
+  })
+
+  it('retries soon after a miss when the WSL distro list was not confirmed', async () => {
+    const lookup = createTitleTranscriptPathResolver({
+      now: () => clock,
+      wslConfirmed: () => Promise.resolve(false)
+    })
+    await expect(lookup(request(), undefined)).resolves.toBeNull()
+    clock += 5_000
+    await expect(lookup(request(), undefined)).resolves.toBeNull()
+    resetCounts()
+    clock += 5_000
+    await expect(lookup(request(), undefined)).resolves.toBeNull()
+    expect(state.lstat).toBeGreaterThanOrEqual(BUCKETS)
   })
 
   it('keeps searching the other roots when one cannot be listed', async () => {

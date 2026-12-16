@@ -2,6 +2,7 @@
 import type { AiVaultSessionTitleRequest } from '../../shared/ai-vault/contracts/ai-vault-session-title'
 import { resolveSessionFilePath } from '../native-chat/session-file-resolver'
 import { findClaudeSessionFileByCwd } from '../native-chat/transcript-discovery/claude-transcript-roots'
+import { readSettledConfirmedRunningWslDistroList } from '../wsl/discovery/wsl-settled-running-distros'
 
 const MAX_REMEMBERED_PATHS = 500
 const MAX_REMEMBERED_MISSES = 2_000
@@ -15,12 +16,23 @@ export type TitleTranscriptLookupOptions = {
 
 type Miss = { retryAt: number; delayMs: number }
 
+/** On Windows a Claude sweep also searches running WSL distros; an unconfirmed list proves nothing. */
+async function wslTierConfirmed(): Promise<boolean> {
+  return (
+    process.platform !== 'win32' ||
+    (await readSettledConfirmedRunningWslDistroList()).status === 'confirmed'
+  )
+}
+
 /**
  * Remembers where each session's transcript is, and when a miss may be retried: a miss costs a sweep
  * of every project folder, and tabs ask again every second or so.
  */
-export function createTitleTranscriptPathResolver(deps: { now?: () => number } = {}) {
+export function createTitleTranscriptPathResolver(
+  deps: { now?: () => number; wslConfirmed?: () => Promise<boolean> } = {}
+) {
   const now = deps.now ?? Date.now
+  const wslConfirmed = deps.wslConfirmed ?? wslTierConfirmed
   const rememberedPaths = new Map<string, string>()
   const misses = new Map<string, Miss>()
 
@@ -69,13 +81,13 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
             : null
       } else {
         sweeping = true
-        // Strict, so an I/O error throws instead of passing for absence; the other roots are still searched first.
+        // Claude is strict, so an I/O error throws instead of passing for absence; the other roots are
+        // still searched first. Other agents keep the lenient lookup they had before.
         path = await resolveSessionFilePath(
           request.agent,
           request.sessionId,
           {
-            strictErrors: true,
-            deferStrictErrors: true,
+            ...(request.agent === 'claude' ? { strictErrors: true, deferStrictErrors: true } : {}),
             ...(cwd ? { cwd } : {})
           },
           signal
@@ -83,7 +95,8 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
         if (!path) {
           // Only a scan that finished proves absence; a throw (aborted, incomplete) is not a miss.
           signal?.throwIfAborted()
-          recordMiss(key)
+          // A Claude sweep that could not see which WSL distros run is incomplete, not a miss.
+          recordMiss(key, request.agent === 'claude' && !(await wslConfirmed()))
         }
       }
       if (path) {

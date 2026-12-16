@@ -86,6 +86,8 @@ export async function findClaudeSessionFile(
     }
     return null
   }
+  // Custom build (native-chat-titles): a failed probe in one bucket must not hide the file in another.
+  let probeError: { error: unknown } | undefined
   for (const bucket of buckets) {
     options.assertCurrent?.()
     // Hinted buckets are probed again so their real I/O errors still surface under strictErrors.
@@ -93,11 +95,19 @@ export async function findClaudeSessionFile(
       continue
     }
     const candidate = join(projectsDir, bucket.name, fileName)
-    if (await isEntry(candidate, 'file', options)) {
-      return candidate
+    try {
+      if (await isEntry(candidate, 'file', options)) {
+        return candidate
+      }
+    } catch (error) {
+      options.signal?.throwIfAborted()
+      probeError ??= { error }
     }
   }
   // A listing with no project folders probes nothing, so check cancellation before reporting a miss.
   options.signal?.throwIfAborted()
+  if (probeError) {
+    throw probeError.error
+  }
   return null
 }

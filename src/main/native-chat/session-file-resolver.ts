@@ -35,11 +35,6 @@ import { parseSshTranscriptPath } from './transcript-filesystem/ssh-transcript-p
 import { wslTranscriptFsRefusal } from './transcript-filesystem/wsl-transcript-fs-error'
 import type { WslTranscriptFsError } from './transcript-filesystem/wsl-transcript-fs-error'
 
-// Custom build (native-chat-titles): one spelling per real directory, so a miss sweeps a symlinked root once.
-async function claudeProjectsDirs(): Promise<string[]> {
-  return (await claudeTranscriptRoots()).map((root) => root.spelling)
-}
-
 // Search managed Codex before user homes; use the path-only getter to avoid launch-time mkdirSync on polls.
 function codexSessionsDirs(): string[] {
   return uniqueDirs([join(resolveOrcaManagedCodexHomePath(), 'sessions'), codexHomeSessionsDir()])
@@ -175,7 +170,8 @@ async function resolveSessionFileById(
   // Explicit roots pin an account; fallback could silently read another account’s transcript.
   if (transcriptAgent === 'claude') {
     const override = options.claudeProjectsDir
-    return resolveTiered('claude', trimmedId, override ? [override] : await claudeProjectsDirs(), {
+    // Custom build (native-chat-titles): one spelling per real directory, so a miss sweeps a symlinked root once.
+    return resolveTiered('claude', trimmedId, override ? [override] : claudeTranscriptRoots(), {
       wslTier: wslTier && !override,
       cwd: options.cwd,
       signal,
@@ -234,7 +230,7 @@ async function resolveSessionFileById(
 async function resolveTiered(
   agent: SessionIdLookupAgent,
   sessionId: string,
-  hostDirs: readonly string[],
+  hostDirs: readonly string[] | AsyncIterable<string>,
   options: HostSessionLookupOptions & {
     wslTier: boolean
     accountDirs?: () => readonly string[]
@@ -246,11 +242,14 @@ async function resolveTiered(
   const deferred: DeferredScanError | undefined =
     options.strictErrors && options.deferStrictErrors ? {} : undefined
   const scanOptions = { ...options, deferred }
-  const hit = await findFirstInDirs(agent, sessionId, hostDirs, scanOptions)
+  // Custom build (native-chat-titles): lazy host roots are recorded as searched, for the tier filters below.
+  const searchedHostDirs: string[] = []
+  const searched = recordSearched(hostDirs, searchedHostDirs)
+  const hit = await findFirstInDirs(agent, sessionId, searched, scanOptions)
   if (hit) {
     return hit
   }
-  const accountDirs = (options.accountDirs?.() ?? []).filter((dir) => !hostDirs.includes(dir))
+  const accountDirs = (options.accountDirs?.() ?? []).filter((d) => !searchedHostDirs.includes(d))
   const accountHit = await findFirstInDirs(agent, sessionId, accountDirs, scanOptions)
   if (accountHit) {
     return accountHit
@@ -258,7 +257,7 @@ async function resolveTiered(
   if (options.wslTier) {
     signal?.throwIfAborted()
     // Defer WSL process/filesystem discovery until host roots miss.
-    const wslDirs = (await wslAgentSessionsDirs(agent)).filter((dir) => !hostDirs.includes(dir))
+    const wslDirs = (await wslAgentSessionsDirs(agent)).filter((d) => !searchedHostDirs.includes(d))
     signal?.throwIfAborted()
     const wslHit = await findFirstInDirs(agent, sessionId, wslDirs, scanOptions)
     if (wslHit) {
@@ -273,17 +272,27 @@ async function resolveTiered(
 
 type DeferredScanError = { error?: unknown }
 
+async function* recordSearched(
+  dirs: readonly string[] | AsyncIterable<string>,
+  searched: string[]
+): AsyncGenerator<string> {
+  for await (const dir of dirs) {
+    searched.push(dir)
+    yield dir
+  }
+}
+
 // Each root finishes (cwd bucket, then every bucket) before the next, so account order still wins.
 async function findFirstInDirs(
   agent: SessionIdLookupAgent,
   sessionId: string,
-  dirs: readonly string[],
+  dirs: readonly string[] | AsyncIterable<string>,
   options: HostSessionLookupOptions & { deferred?: DeferredScanError },
   resolveHit?: (hit: string, dir: string) => Promise<string | null>
 ): Promise<string | null> {
   const { signal, strictErrors } = options
   let unavailable: WslTranscriptFsError | undefined
-  for (const dir of dirs) {
+  for await (const dir of dirs) {
     try {
       const hit = isWslUncPath(dir)
         ? await findWslSessionPath(

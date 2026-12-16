@@ -49,6 +49,19 @@ describe('findWslSessionPath', () => {
     ).rejects.toThrow('EIO')
   })
 
+  it('still finds a transcript in another bucket when a strict walk hits an unreadable one', async () => {
+    const broken = join(root, '-broken')
+    const healthy = join(root, '-healthy')
+    await mkdir(broken, { recursive: true })
+    await mkdir(healthy, { recursive: true })
+    const transcript = join(healthy, `${sessionId}.jsonl`)
+    await writeFile(transcript, '{}\n')
+    failReaddir.path = broken
+    await expect(
+      findWslSessionPath('claude', root, sessionId, undefined, false, true)
+    ).resolves.toBe(transcript)
+  })
+
   it('discovers .jsonl.zst rollouts via wslGatedStat when includeCompressed is enabled and prefers the newer twin', async () => {
     const dir = join(root, '2026', '10', '29')
     await mkdir(dir, { recursive: true })
