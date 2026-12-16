@@ -24,18 +24,24 @@ export function hqClickUpWaitingReadEveryMs(waiting: PulseWaiting, now: number):
 }
 
 /** The ids of the open questions this pass reads: each one due by its cadence, with every question on
- *  the same task as a due one. */
+ *  the same task as a due one. `resolve`: the task's own id for a question's task ref, when known —
+ *  T5 (Codex 16.12): DEV-123 and the internal id name one task, and its questions contest its comments
+ *  together, so they are read in one pass. */
 export function hqClickUpWaitingDueIds(
   open: readonly PulseWaiting[],
   lastRead: ReadonlyMap<string, number>,
-  now: number
+  now: number,
+  resolve: (taskRef: string) => string | null = () => null
 ): Set<string> {
   const dueTasks = new Set<string>()
   // Why only these: the reader skips any other open waiting, so it would never be marked read.
-  const taskOf = (waiting: PulseWaiting): string | null =>
-    waiting.direction === 'on-them' && waiting.status === 'open'
-      ? (parseClickUpCommentRef(waiting.sourceRef)?.taskRef ?? null)
-      : null
+  const taskOf = (waiting: PulseWaiting): string | null => {
+    const ref =
+      waiting.direction === 'on-them' && waiting.status === 'open'
+        ? (parseClickUpCommentRef(waiting.sourceRef)?.taskRef ?? null)
+        : null
+    return ref === null ? null : (resolve(ref) ?? ref)
+  }
   for (const waiting of open) {
     const read = lastRead.get(waiting.id)
     const task = taskOf(waiting)
