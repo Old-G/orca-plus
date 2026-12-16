@@ -99,6 +99,30 @@ describe('an unread answer is not replaced (T5 a)', () => {
     db.recordWaitingReply(asked.id, { text: 'two', author: 'Ann', ts: '2.0' })
     expect(db.listWaitings({ status: 'open' })[0]?.reply).toBe('two')
   })
+  it('keeps a visible excerpt of an older held answer a long newer one does not carry (Codex 16.12 e-ed307520)', () => {
+    const db = new PulseDb(':memory:')
+    const w = db.addWaiting({ direction: 'on-them', title: 'Q', source: 'manual' })
+    db.recordWaitingReply(w.id, { text: 'a', author: 'Ann', ts: '1.000100' })
+    db.recordWaitingReply(w.id, {
+      text: `held ${'h'.repeat(495)}`,
+      author: 'Ann',
+      ts: '1.000200',
+      parts: ['1.000200'],
+      keepUnread: true
+    })
+    const held = db.recordWaitingReply(w.id, {
+      text: 'n'.repeat(4_000),
+      author: 'Ann',
+      ts: '1.000300',
+      parts: ['1.000300'],
+      keepUnread: true
+    })
+    const text = held?.replyNext?.text ?? ''
+    expect(text.startsWith('held ')).toBe(true)
+    expect(text).toContain('nnn')
+    expect(text.length).toBeLessThanOrEqual(4_000)
+    expect(held?.replyNext?.parts).toEqual(['1.000200', '1.000300'])
+  })
   it('keeps a held answer a later batch no longer carries (Codex 16.12 r1)', () => {
     const db = new PulseDb(':memory:')
     const w = db.addWaiting({ direction: 'on-them', title: 'Q', source: 'manual' })

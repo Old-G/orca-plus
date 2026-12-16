@@ -25,6 +25,26 @@ const CHANNEL = /^[CDG][A-Z0-9]{6,}$/
 /** The longest answer handed to a chat; the Slack scout cuts at the same length. */
 export const HQ_WAITING_REPLY_MAX = 4_000
 
+/** Codex 16.12: the bodies of one reply within the reply limit — a long one is shortened so every
+ *  message, the newest above all, still shows; the link opens the rest. */
+export function fitBodies(bodies: readonly string[], separator = '\n\n'): string {
+  let budget = HQ_WAITING_REPLY_MAX - separator.length * Math.max(0, bodies.length - 1)
+  const room = new Map<number, number>()
+  const byLength = bodies.map((body, index) => ({ body, index }))
+  byLength.sort((a, b) => a.body.length - b.body.length)
+  byLength.forEach(({ body, index }, rank) => {
+    const share = Math.floor(budget / (byLength.length - rank))
+    room.set(index, Math.min(body.length, share))
+    budget -= room.get(index) ?? 0
+  })
+  return bodies
+    .map((body, index) => {
+      const keep = room.get(index) ?? 0
+      return keep < body.length ? `${body.slice(0, Math.max(0, keep - 1))}…` : body
+    })
+    .join(separator)
+}
+
 /** Custom build (hq-waiting-reactions, owner 08.12): the Slack emoji names that say «ok» when the person
  *  asked puts one on the question itself — an answer without text. Settings `hqWaitingAgreeReactions`
  *  overrides the list; an empty string turns it off. */
