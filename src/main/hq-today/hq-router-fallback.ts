@@ -64,7 +64,13 @@ export function withNoChat(
 /** A 👾 the router placed by a signal or a model — not a 🆕, a «no model answered», a paste or a mention. */
 function mayStartItself(card: HqIntake): boolean {
   const how = card.route?.how
-  return !card.pasted && card.via !== 'mention' && how !== 'new-mark' && how !== 'fallback'
+  return (
+    !card.pasted &&
+    card.via !== 'mention' &&
+    how !== 'new-mark' &&
+    how !== 'fallback' &&
+    card.route?.manual !== true
+  )
 }
 
 /** Starts the card's no-chat pick; the card as sent, or null when it did not start. */
