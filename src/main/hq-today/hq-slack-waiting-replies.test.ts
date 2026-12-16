@@ -95,6 +95,25 @@ describe('pollHqSlackWaitingReplies', () => {
     expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
   })
 
+  it('keeps a later correction visible behind a long reply it takes in the same answer (Codex 16.12 e-ed307520)', async () => {
+    const { db, anna, dm, deps, at } = setup()
+    const asked = db.addWaiting({
+      direction: 'on-them',
+      title: 'Phone hours',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: 'slack:DANNA01:1792184199.000100'
+    })
+    dm.push(msg(ASKED_AT + 60_000, ANNA, `Sun–Thu ${'x'.repeat(4_500)}`))
+    dm.push(msg(ASKED_AT + 90_000, ANNA, 'correction: 10–19'))
+    at(ASKED_AT + 160_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    const reply = db.getWaiting(asked.id)?.reply ?? ''
+    expect(reply).toContain('Анна Ли: Sun–Thu')
+    expect(reply).toContain('Анна Ли: correction: 10–19')
+    expect(reply.length).toBeLessThanOrEqual(4_000)
+  })
+
   it('hears the DM for a question recorded with no place, but not for one asked on a task', async () => {
     const { db, anna, dm, deps, at } = setup()
     const byHand = db.addWaiting({
