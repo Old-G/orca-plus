@@ -561,25 +561,27 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       expect(proven.routed).toEqual([])
     })
 
-    it('a thread route keeps its series with no proof asked', async () => {
+    it('two marks in one poll: a tail chat B holds is not folded into the question card sent to A (Codex r1)', async () => {
       const p = poll(core())
-      const head: HqIntake = {
-        ...questionHead({
-          chat: 'a',
-          title: 'A',
-          at: NOW - 3 * MIN,
-          done: { at: NOW - 2 * MIN, report: 'ok' }
-        }),
-        route: route({ sendFirst: true, how: 'thread' })
-      }
-      const [raised, handled] = closedHead(head)
-      const asked: string[] = []
-      await pollHqSlackIntake({
-        ...p.deps([third, first], raised, handled, route()),
-        anchorProof: (draft) => (asked.push(draft.ts), null)
+      const routed: string[] = []
+      const headRoute = route({
+        sendFirst: true,
+        how: 'question',
+        anchor: { target: 'a', why: 'ours' }
       })
-      expect(asked).toEqual([])
-      expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', third.ts]])
+      await pollHqSlackIntake({
+        ...p.deps([first, second], new Map(), new Set(), headRoute),
+        route: async (draft) => (
+          routed.push(draft.ts),
+          draft.ts === first.ts ? headRoute : route()
+        ),
+        anchorProof: () => 'b'
+      })
+      expect(routed).toEqual([first.ts, second.ts])
+      expect(p.sent.map((s) => [s.chat, s.card.ts, s.card.more ?? []])).toEqual([
+        ['a', first.ts, []]
+      ])
+      expect(p.synced[0].map((item) => item.dedupeKey)).toContain(hqIntakeKey(second))
     })
   })
 
