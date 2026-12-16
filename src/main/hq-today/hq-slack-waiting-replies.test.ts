@@ -892,3 +892,58 @@ describe('pollHqSlackWaitingReplies cadence (pulse-main-stalls)', () => {
     expect(await poll()).toBe(1)
   })
 })
+
+describe('Slack replies several questions in one thread see (Codex 16.12)', () => {
+  const parent = '1792184199.000100'
+  const askIn = (db: PulseDb, title: string) =>
+    db.addWaiting({
+      direction: 'on-them',
+      title,
+      source: 'slack',
+      sourceRef: `slack:C0AAAAAAAAA:${parent}`
+    })
+
+  it('gives each question the reply only it sees, when both land within a minute', async () => {
+    const { db, thread, deps, at } = setup()
+    deps.mechanical = () => true
+    const first = askIn(db, 'Which build')
+    thread.push(msg(ASKED_AT + 10_000, 'UCAROL', 'build 312', { threadTs: parent }))
+    thread.push(msg(ASKED_AT + 20_000, OWNER, 'And which branch?', { threadTs: parent }))
+    at(ASKED_AT + 21_000)
+    const second = askIn(db, 'Which branch')
+    thread.push(msg(ASKED_AT + 30_000, 'UCAROL', 'branch custom', { threadTs: parent }))
+    at(ASKED_AT + 5 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(2)
+    expect(db.getWaiting(first.id)?.reply).toContain('build 312')
+    expect(db.getWaiting(first.id)?.reply).not.toContain('branch custom')
+    expect(db.getWaiting(second.id)?.reply).toContain('branch custom')
+    expect(db.getWaiting(second.id)?.reply).not.toContain('build 312')
+  })
+
+  it('keeps the claim on an answer after the same question took a follow-up, also after a restart', async () => {
+    const { db, thread, deps, at } = setup()
+    deps.mechanical = () => true
+    deps.listTaken = () =>
+      db
+        .listWaitings({})
+        .filter((waiting) => (waiting.status === 'open' ? waiting.replyTs !== null : true))
+    const older = askIn(db, 'Which build')
+    at(ASKED_AT + 1_000)
+    const newer = askIn(db, 'Is the build out')
+    thread.push(msg(ASKED_AT + 60_000, 'UCAROL', 'out since noon', { threadTs: parent }))
+    at(ASKED_AT + 3 * 60_000)
+    const handled = new Map<string, string>()
+    expect(await pollHqSlackWaitingReplies(deps, handled)).toBe(1)
+    expect(db.getWaiting(newer.id)?.reply).toContain('out since noon')
+    db.markWaitingReplyDelivered(newer.id)
+    thread.push(msg(ASKED_AT + 10 * 60_000, 'UCAROL', 'and synced', { threadTs: parent }))
+    at(ASKED_AT + 12 * 60_000)
+    expect(await pollHqSlackWaitingReplies(deps, handled)).toBe(1)
+    expect(db.getWaiting(newer.id)?.reply).toContain('and synced')
+    db.markWaitingReplyDelivered(newer.id)
+    at(ASKED_AT + 20 * 60_000)
+    // Why a fresh map: a restart forgets what the passes handed out; the claims stay in the record.
+    expect(await pollHqSlackWaitingReplies(deps, new Map())).toBe(0)
+    expect(db.getWaiting(older.id)?.reply ?? null).toBeNull()
+  })
+})
