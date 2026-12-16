@@ -490,7 +490,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       expect(p.autoSent).toEqual([])
       const item = p.synced[0].find((entry) => entry.dedupeKey === hqIntakeKey(tail))
       const card = JSON.parse(item?.refId ?? '{}') as HqIntake
-      expect(card.route).toMatchObject({ auto: false, sendFirst: false })
+      expect(card.route).toMatchObject({ auto: false, sendFirst: false, manual: true })
       expect(card.more ?? []).toEqual([])
     }
 
@@ -536,7 +536,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
         ['a', first.ts, []]
       ])
       const tail = p.synced[0].find((item) => item.dedupeKey === hqIntakeKey(second))
-      expect(JSON.parse(tail?.refId ?? '{}').route).toMatchObject({ auto: false, sendFirst: false })
+      expect(JSON.parse(tail?.refId ?? '{}').route).toMatchObject({ auto: false, sendFirst: false, manual: true })
     })
 
     it('a question card back with the owner after «не моё»: the tail is a card, not folded in', async () => {
@@ -563,8 +563,44 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       expect(p.sent).toEqual([])
       expect(p.autoSent).toEqual([])
       const own = p.synced.flat().find((item) => item.dedupeKey === hqIntakeKey(second))
-      expect(JSON.parse(own?.refId ?? '{}').route).toMatchObject({ auto: false, sendFirst: false })
+      expect(JSON.parse(own?.refId ?? '{}').route).toMatchObject({ auto: false, sendFirst: false, manual: true })
       const kept = p.synced.flat().find((item) => item.dedupeKey === hqIntakeKey(first))
+      expect(JSON.parse(kept?.refId ?? '{}').more ?? []).toEqual([])
+    })
+
+    it('the tail is routed with mark: false, so its log row is no auto send (Codex r1 P2)', async () => {
+      const p = poll(core())
+      const marks: boolean[] = []
+      const head = questionHead({ chat: 'a', title: 'A', at: NOW - 3 * MIN })
+      const raised = new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]])
+      await pollHqSlackIntake({
+        ...p.deps([third, first], raised, new Set(), tailRoute('a')),
+        route: async (_draft, opts) => (marks.push(opts?.mark === true), tailRoute('a'))
+      })
+      expect(marks).toEqual([false])
+    })
+
+    it('a third mark matching the question head and its tail card is a card of its own (Codex r1 P2)', async () => {
+      const p = poll(core())
+      const head = questionHead({ chat: 'a', title: 'A', at: NOW - 5 * MIN })
+      const tail: HqIntake = {
+        ...second,
+        repoId: null,
+        project: null,
+        summary: 'Fix the export',
+        route: route({ how: 'model', manual: true })
+      }
+      // The newer tail card comes first among the saved cards.
+      const raised = new Map<string, string | null>([
+        [hqIntakeKey(tail), JSON.stringify(tail)],
+        [hqIntakeKey(head), JSON.stringify(head)]
+      ])
+      await pollHqSlackIntake(p.deps([third, second, first], raised, new Set(), tailRoute('a')))
+      expect(p.sent).toEqual([])
+      expect(p.autoSent).toEqual([])
+      const own = p.synced.flat().find((item) => item.dedupeKey === hqIntakeKey(third))
+      expect(JSON.parse(own?.refId ?? '{}').route).toMatchObject({ manual: true })
+      const kept = p.synced.flat().find((item) => item.dedupeKey === hqIntakeKey(second))
       expect(JSON.parse(kept?.refId ?? '{}').more ?? []).toEqual([])
     })
 

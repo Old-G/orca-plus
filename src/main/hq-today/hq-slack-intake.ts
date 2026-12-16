@@ -432,10 +432,10 @@ export async function pollHqSlackIntake(
     }
     // Why: a follow-up joins the card still waiting; once handled, it is news of its own.
     // Why (Codex r2 09.12): a message a chat already has folds into no card — it is «Already in work».
-    const burst =
+    const matching =
       kept || deps.aiHas?.(draft)
-        ? undefined
-        : [...cards.entries()].find(
+        ? []
+        : [...cards.entries()].filter(
             ([cardKey, card]) =>
               // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
               !draft.newMark &&
@@ -454,11 +454,12 @@ export async function pollHqSlackIntake(
                   (!!deps.route && sameThread(card, draft)) ||
                   hqIntakeSameSeries(card, draft, seriesMs))
           )
+    // Router v4 T6h (Codex r1 P2): a question head among the matches decides, whichever card is newer.
+    const burst = matching.find(([, card]) => card.route?.how === 'question') ?? matching[0]
     // Why (router v3 T1, 03.12): a card a chat already took gives that chat the rest of the series; when
     // the chat does not take it, the message is a card of its own rather than lost in a closed one.
     // Router v3 T2b (Codex 03.12): after a head the router closed, the message is a card of its own on the
     // head's route — the same chat with no new routing, and «не моё» or Cancel still reach it.
-    const inherited = burst && handled.has(burst[0]) ? hqRouterSeriesRoute(burst[1]) : null
     // Router v4 T6h (Codex S2 r2 P1, third round of one class): the tail of a `question` head — a chat
     // waits on the author — is never sent on by itself: not folded into the head, not inherited from it,
     // not followed to its chat. It is a card of its own and the owner picks the chat.
@@ -521,14 +522,18 @@ export async function pollHqSlackIntake(
     const routed =
       series ??
       (deps.route && mark
-        ? await deps.route(draft, { mark: true }).catch((error: unknown) => {
+        ? await deps.route(draft, { mark: !afterQuestion }).catch((error: unknown) => {
             note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
             return null
           })
         : null)
-    // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself.
+    // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself
+    // (routed with `mark: false`, so the log row is no auto send either, and `manual` keeps the no-chat
+    // fallback from starting a chat for it).
     const route =
-      afterQuestion && routed ? { ...routed, auto: false, sendFirst: false } : routed
+      afterQuestion && routed
+        ? { ...routed, auto: false, sendFirst: false, manual: true }
+        : routed
     let card: HqIntake
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
