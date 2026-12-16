@@ -77,7 +77,19 @@ export function installMainWindowStateLifecycle(args: {
     clearInitialRevealFallbackTimer()
 
     // Keep headless E2E off screen; Playwright uses CDP.
-    if (isWindowlessLaunch() || consumeShipHideRequest(mainWindow)) {
+    if (isWindowlessLaunch()) {
+      return
+    }
+    if (consumeShipHideRequest(mainWindow)) {
+      mainWindow.once('show', () => {
+        if (mainWindow.isDestroyed() || windowClosing) {
+          return
+        }
+        if (savedMaximized) {
+          mainWindow.maximize()
+        }
+        restoreFullScreen()
+      })
       return
     }
     if (revealInBackground) {
@@ -92,6 +104,9 @@ export function installMainWindowStateLifecycle(args: {
       }
       showWindowWithoutStealingFocus(mainWindow)
     }
+    restoreFullScreen()
+  }
+  function restoreFullScreen(): void {
     // Fullscreen needs a shown window; after maximize so leaving it returns there. Background launches must not take a Space.
     if (savedFullScreen && !isBackgroundLaunch() && !revealInBackground) {
       // macOS drops the request while the window can't take focus (display asleep or locked at an update relaunch).

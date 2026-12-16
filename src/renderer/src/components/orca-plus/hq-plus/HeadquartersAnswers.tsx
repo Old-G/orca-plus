@@ -10,6 +10,7 @@ import {
   HQ_WAITING_REPLY_KIND,
   readHqWaitingReplyRef
 } from '../../../../../shared/hq-waiting-reply-bell'
+import { withHqWaitingReplyReserved } from '../pulse-bell/hq-waiting-reply-reservation'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
 
 type Question = HeadquartersCard['questions'][number]
@@ -27,62 +28,78 @@ function AnswerActions({
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const run = async (action: string) => {
+    if (!question.pendingTs) {
+      return
+    }
     setBusy(true)
     try {
-      const inbox = await window.api.pulseBell.list()
-      const exact = inbox.filter((item) => {
-        if (item.kind !== HQ_WAITING_REPLY_KIND || !item.actions.some((a) => a.id === action)) {
-          return false
-        }
-        const ref = readHqWaitingReplyRef(item.refId)
-        return (
-          !!ref &&
-          ref.waitingId === question.id &&
-          ref.replyTs === question.pendingTs &&
-          ref.sessionId === question.asker &&
-          ref.reply === answer?.text
-        )
-      })
-      const response = await window.api.runtime.call({
-        method: 'hq.feed',
-        params: { headquarters: { room: card.room } }
-      })
-      const snapshot =
-        response.ok && isHqFeed(response.result)
-          ? readHeadquarters(response.result.headquarters)
-          : null
-      const fresh = snapshot?.cards.find(
-        (c) => c.workId === card.workId && c.room === card.room && c.lead === card.lead && !c.review
-      )
-      const same = fresh?.questions.some(
-        (q) =>
-          q.id === question.id &&
-          q.pending &&
-          q.asker === card.lead &&
-          q.pendingId === question.pendingId &&
-          q.pendingTs === question.pendingTs
-      )
-      if (exact.length === 1 && same) {
-        if (action === HQ_WAITING_REPLY_ACTION.deliver && card.lead) {
-          const result = await window.api.pulseBell.passWaitingReply(
-            question.id,
-            question.pendingTs,
-            card.lead
-          )
-          if (result.ok) {
-            await window.api.pulseBell.markRead([exact[0].id])
-          } else {
-            setNotice(
-              result.reason === 'chat-closed'
-                ? 'Restore the asking chat before passing this answer.'
-                : 'The chat or answer changed. Check Feed.'
+      const reserved = await withHqWaitingReplyReserved(
+        { waitingId: question.id, replyTs: question.pendingTs },
+        false,
+        async () => {
+          const inbox = await window.api.pulseBell.list()
+          const exact = inbox.filter((item) => {
+            if (item.kind !== HQ_WAITING_REPLY_KIND || !item.actions.some((a) => a.id === action)) {
+              return false
+            }
+            const ref = readHqWaitingReplyRef(item.refId)
+            return (
+              !!ref &&
+              ref.waitingId === question.id &&
+              ref.replyTs === question.pendingTs &&
+              ref.sessionId === question.asker &&
+              ref.reply === answer?.text
             )
+          })
+          const response = await window.api.runtime.call({
+            method: 'hq.feed',
+            params: { headquarters: { room: card.room } }
+          })
+          const snapshot =
+            response.ok && isHqFeed(response.result)
+              ? readHeadquarters(response.result.headquarters)
+              : null
+          const fresh = snapshot?.cards.find(
+            (c) =>
+              c.workId === card.workId && c.room === card.room && c.lead === card.lead && !c.review
+          )
+          const same = fresh?.questions.some(
+            (q) =>
+              q.id === question.id &&
+              q.pending &&
+              q.asker === card.lead &&
+              q.pendingId === question.pendingId &&
+              q.pendingTs === question.pendingTs
+          )
+          if (exact.length === 1 && same) {
+            if (action === HQ_WAITING_REPLY_ACTION.deliver && card.lead) {
+              const result = await window.api.pulseBell.passWaitingReply(
+                question.id,
+                question.pendingTs,
+                card.lead
+              )
+              if (result.ok) {
+                await window.api.pulseBell.markRead([exact[0].id])
+              } else {
+                setNotice(
+                  result.reason === 'chat-closed'
+                    ? 'Restore the asking chat before passing this answer.'
+                    : result.alreadyRoutedElsewhere
+                      ? 'This answer already went to another chat. Check Feed.'
+                      : 'The chat or answer changed. Check Feed.'
+                )
+              }
+            } else if (action === HQ_WAITING_REPLY_ACTION.skip) {
+              await runPulseBellAction(exact[0], action)
+            }
+          } else {
+            setNotice('The current answer or its available actions changed. Check Feed.')
           }
-        } else if (action === HQ_WAITING_REPLY_ACTION.skip) {
-          await runPulseBellAction(exact[0], action)
+          return true
         }
-      } else {
-        setNotice('The current answer or its available actions changed. Check Feed.')
+      )
+      if (!reserved) {
+        setNotice('This answer is already being sent.')
       }
       reload()
     } catch {
