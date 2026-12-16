@@ -35,8 +35,9 @@ import { parseSshTranscriptPath } from './transcript-filesystem/ssh-transcript-p
 import { wslTranscriptFsRefusal } from './transcript-filesystem/wsl-transcript-fs-error'
 import type { WslTranscriptFsError } from './transcript-filesystem/wsl-transcript-fs-error'
 
-async function claudeProjectsDirs(profileProjectsDirs?: readonly string[]): Promise<string[]> {
-  return (await claudeTranscriptRoots(profileProjectsDirs)).map((root) => root.spelling)
+// Custom build (native-chat-titles): one spelling per real directory, so a miss sweeps a symlinked root once.
+async function claudeProjectsDirs(): Promise<string[]> {
+  return (await claudeTranscriptRoots()).map((root) => root.spelling)
 }
 
 // Search managed Codex before user homes; use the path-only getter to avoid launch-time mkdirSync on polls.
@@ -64,9 +65,8 @@ export type ResolveSessionFileOptions = {
   strictErrors?: boolean
   assertCurrent?: () => void
   claudeProjectsDir?: string
-  // Custom build (native-chat-titles): a scan worker has no account router; its parent's profile roots.
-  claudeProfileProjectsDirs?: readonly string[]
-  /** With strictErrors, search the remaining Claude roots and throw only if none of them has the file. */
+  // Custom build (native-chat-titles)
+  /** With strictErrors, search the remaining Claude roots and tiers and throw only if none of them has the file. */
   deferStrictErrors?: boolean
   /** Claude and Grok: probe this cwd's project bucket or session group first in each host root. */
   cwd?: string
@@ -175,19 +175,14 @@ async function resolveSessionFileById(
   // Explicit roots pin an account; fallback could silently read another account’s transcript.
   if (transcriptAgent === 'claude') {
     const override = options.claudeProjectsDir
-    return resolveTiered(
-      'claude',
-      trimmedId,
-      override ? [override] : await claudeProjectsDirs(options.claudeProfileProjectsDirs),
-      {
-        wslTier: wslTier && !override,
-        cwd: options.cwd,
-        signal,
-        assertCurrent: options.assertCurrent,
-        strictErrors: options.strictErrors,
-        deferStrictErrors: options.deferStrictErrors
-      }
-    )
+    return resolveTiered('claude', trimmedId, override ? [override] : await claudeProjectsDirs(), {
+      wslTier: wslTier && !override,
+      cwd: options.cwd,
+      signal,
+      assertCurrent: options.assertCurrent,
+      strictErrors: options.strictErrors,
+      deferStrictErrors: options.deferStrictErrors
+    })
   }
   if (transcriptAgent === 'codex') {
     const override = options.codexSessionsDirs
@@ -247,38 +242,59 @@ async function resolveTiered(
   }
 ): Promise<string | null> {
   const { signal } = options
-  const hit = await findFirstInDirs(agent, sessionId, hostDirs, options)
+  // Custom build (native-chat-titles): an unreadable root defers its error past every tier, so it hides no hit.
+  const deferred: DeferredScanError | undefined =
+    options.strictErrors && options.deferStrictErrors ? {} : undefined
+  const scanOptions = { ...options, deferred }
+  const hit = await findFirstInDirs(agent, sessionId, hostDirs, scanOptions)
   if (hit) {
     return hit
   }
   const accountDirs = (options.accountDirs?.() ?? []).filter((dir) => !hostDirs.includes(dir))
-  const accountHit = await findFirstInDirs(agent, sessionId, accountDirs, options)
-  if (accountHit || !options.wslTier) {
+  const accountHit = await findFirstInDirs(agent, sessionId, accountDirs, scanOptions)
+  if (accountHit) {
     return accountHit
   }
-  signal?.throwIfAborted()
-  // Defer WSL process/filesystem discovery until host roots miss.
-  const wslDirs = (await wslAgentSessionsDirs(agent)).filter((dir) => !hostDirs.includes(dir))
-  signal?.throwIfAborted()
-  return findFirstInDirs(agent, sessionId, wslDirs, options)
+  if (options.wslTier) {
+    signal?.throwIfAborted()
+    // Defer WSL process/filesystem discovery until host roots miss.
+    const wslDirs = (await wslAgentSessionsDirs(agent)).filter((dir) => !hostDirs.includes(dir))
+    signal?.throwIfAborted()
+    const wslHit = await findFirstInDirs(agent, sessionId, wslDirs, scanOptions)
+    if (wslHit) {
+      return wslHit
+    }
+  }
+  if (deferred && 'error' in deferred) {
+    throw deferred.error
+  }
+  return null
 }
+
+type DeferredScanError = { error?: unknown }
 
 // Each root finishes (cwd bucket, then every bucket) before the next, so account order still wins.
 async function findFirstInDirs(
   agent: SessionIdLookupAgent,
   sessionId: string,
   dirs: readonly string[],
-  options: HostSessionLookupOptions & { deferStrictErrors?: boolean },
+  options: HostSessionLookupOptions & { deferred?: DeferredScanError },
   resolveHit?: (hit: string, dir: string) => Promise<string | null>
 ): Promise<string | null> {
   const { signal, strictErrors } = options
   let unavailable: WslTranscriptFsError | undefined
-  // Custom build (native-chat-titles): one unreadable root must not hide a transcript in the next.
-  let deferred: { error: unknown } | undefined
   for (const dir of dirs) {
     try {
       const hit = isWslUncPath(dir)
-        ? await findWslSessionPath(agent, dir, sessionId, signal, options.includeCompressed)
+        ? await findWslSessionPath(
+            agent,
+            dir,
+            sessionId,
+            signal,
+            options.includeCompressed,
+            // Custom build (native-chat-titles): a strict lookup must see an I/O error, not an empty tree.
+            strictErrors
+          )
         : await findHostSessionFile(agent, dir, sessionId, options)
       if (hit) {
         const resolved = resolveHit ? await resolveHit(hit, dir) : hit
@@ -288,8 +304,11 @@ async function findFirstInDirs(
       }
     } catch (error) {
       signal?.throwIfAborted()
-      if (strictErrors && options.deferStrictErrors) {
-        deferred ??= { error }
+      // Custom build (native-chat-titles): one unreadable root must not hide a transcript in the next.
+      if (strictErrors && options.deferred) {
+        if (!('error' in options.deferred)) {
+          options.deferred.error = error
+        }
         continue
       }
       if (strictErrors) {
@@ -297,9 +316,6 @@ async function findFirstInDirs(
       }
       unavailable = wslTranscriptFsRefusal(error)
     }
-  }
-  if (deferred) {
-    throw deferred.error
   }
   // An incomplete scan cannot prove absence.
   if (unavailable) {

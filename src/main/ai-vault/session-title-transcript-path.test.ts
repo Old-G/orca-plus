@@ -46,12 +46,6 @@ describe('title requests without a transcript path (native chats)', () => {
     ).resolves.toEqual({
       titles: [{ agent: 'claude', sessionId: 'claude-native', title: 'Flow 2 и 3 детермайн таск' }]
     })
-    expect(resolveSessionFilePath).toHaveBeenCalledWith(
-      'claude',
-      'claude-native',
-      expect.anything(),
-      undefined
-    )
     expect(parseAgentSessionFileCached.mock.calls[0]?.[0].file.path).toBe(path)
   })
 

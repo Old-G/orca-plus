@@ -11,7 +11,6 @@ import {
   type SessionSearchScanRoots
 } from '../../ai-vault-search/discovery/session-search-scan-roots'
 import { isSqliteAvailable } from '../../sqlite/sync-database'
-import type { TitleTranscriptLookupOptions } from '../session-title-transcript-path'
 import type {
   AiVaultServiceRequest,
   AiVaultServiceResultValue,
@@ -43,8 +42,6 @@ export class SessionScannerServiceSearch {
   private coldCatchupPending = false
   private coldCatchupTimedOut = false
   private instance: SessionSearchInstance | null = null
-  // Custom build (native-chat-titles): the direct store answers title lookups by session id; a closed one answers [].
-  private store: SessionSearchDirectStore | null = null
   private databasePath: string | null = null
   private roots: SessionSearchScanRoots | null = null
 
@@ -109,7 +106,7 @@ export class SessionScannerServiceSearch {
       resolveRoots: this.resolveRoots,
       recentBeforeInitialSweep: true,
       createStore: ({ databasePath, onError, onInvalidated }) =>
-        (this.store = new SessionSearchDirectStore(databasePath, onError, onInvalidated)),
+        new SessionSearchDirectStore(databasePath, onError, onInvalidated),
       onPassStarted: (status) => {
         if (this.activeEpoch === this.epoch) {
           this.onSearchState?.({ idle: false, status, epoch: this.activeEpoch })
@@ -144,17 +141,6 @@ export class SessionScannerServiceSearch {
         status: { ...unavailableSessionSearchStatus(), enabled: init.settings.enabled },
         epoch
       })
-    }
-  }
-
-  /** Title lookup by session id: the index (empty while search is off) and the parent's profile roots. */
-  titleTranscriptLookup(
-    claudeProfileProjectsDirs?: readonly string[]
-  ): TitleTranscriptLookupOptions {
-    const store = this.enabled ? this.store : null
-    return {
-      indexedTranscriptPaths: (id, name) => store?.indexedTranscriptPaths(id, name) ?? [],
-      claudeProfileProjectsDirs
     }
   }
 

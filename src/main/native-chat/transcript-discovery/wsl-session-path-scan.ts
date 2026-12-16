@@ -22,6 +22,7 @@ type ScanGeneration = {
   agent: SessionIdLookupAgent
   root: string
   includeCompressed: boolean
+  strictErrors: boolean
   controller: AbortController
   sessionIdRefCounts: Map<string, number>
   waiters: Set<ScanWaiter>
@@ -63,13 +64,15 @@ function createScan(
   key: string,
   agent: SessionIdLookupAgent,
   root: string,
-  includeCompressed: boolean
+  includeCompressed: boolean,
+  strictErrors: boolean
 ): ScanGeneration {
   const scan: ScanGeneration = {
     key,
     agent,
     root,
     includeCompressed,
+    strictErrors,
     controller: new AbortController(),
     sessionIdRefCounts: new Map(),
     waiters: new Set(),
@@ -131,6 +134,8 @@ function startScan(scan: ScanGeneration): void {
         ? (name, depth) => directoryPredicate(name, depth, wanted)
         : undefined,
       readDirectory: (dirPath) => readDirectory(dirPath, scan.controller.signal),
+      // Custom build (native-chat-titles): a strict walk reports an I/O error instead of an empty tree.
+      strictErrors: scan.strictErrors,
       signal: scan.controller.signal
     })
     void promise.then(
@@ -178,12 +183,13 @@ async function scanRoot(
   root: string,
   sessionId: string,
   includeCompressed: boolean,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  strictErrors = false
 ): Promise<{ paths: string[]; joined: boolean }> {
   signal?.throwIfAborted()
-  const key = `${agent}\0${includeCompressed ? '1' : '0'}\0${root}`
+  const key = `${agent}\0${includeCompressed ? '1' : '0'}\0${strictErrors ? 's' : ''}\0${root}`
   const existing = inFlightScans.get(key)
-  const scan = existing ?? createScan(key, agent, root, includeCompressed)
+  const scan = existing ?? createScan(key, agent, root, includeCompressed, strictErrors)
   const pending = waitForScan(scan, sessionId, signal)
   if (!existing) {
     startScan(scan)
@@ -218,14 +224,15 @@ export async function findWslSessionPath(
   root: string,
   sessionId: string,
   signal?: AbortSignal,
-  includeCompressed?: boolean
+  includeCompressed?: boolean,
+  strictErrors = false
 ): Promise<string | null> {
   const compressed = agent === 'codex' && includeCompressed === true
-  const first = await scanRoot(agent, root, sessionId, compressed, signal)
+  const first = await scanRoot(agent, root, sessionId, compressed, signal, strictErrors)
   const firstHit = await findSessionPath(agent, first.paths, sessionId, compressed, signal)
   if (firstHit || !first.joined) {
     return firstHit
   }
-  const refreshed = await scanRoot(agent, root, sessionId, compressed, signal)
+  const refreshed = await scanRoot(agent, root, sessionId, compressed, signal, strictErrors)
   return findSessionPath(agent, refreshed.paths, sessionId, compressed, signal)
 }

@@ -39,6 +39,8 @@ export const DEFAULT_SESSION_SEARCH_FULL_SWEEP_EVERY_CYCLES = 4
 export type SessionSearchManagedStore = SessionSearchIndexStore & {
   readonly generation: number
   committedStat(path: string): SessionCommittedStat | undefined
+  // Custom build (scan-reconcile-cold): the committed stats of one directory's files in one read.
+  committedStatsIn?(dir: string): ReadonlyMap<string, SessionCommittedStat> | undefined
   prepare(): Promise<void>
   flush(): Promise<void>
   retired(): Promise<void>

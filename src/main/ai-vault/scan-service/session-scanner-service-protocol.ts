@@ -80,8 +80,6 @@ export type AiVaultServiceRequestBody =
       operation: 'titles'
       requests: AiVaultSessionTitleRequest[]
       wslOpenCodeReaders?: readonly OpenCodeWslRuntime[]
-      // Custom build (native-chat-titles): this process has no account router to list them.
-      claudeProfileProjectsDirs?: readonly string[]
     }
   | {
       type: 'request'

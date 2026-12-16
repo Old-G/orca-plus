@@ -20,10 +20,8 @@ import {
   SessionSearchIndexWriter,
   type SessionSearchFileWrite
 } from './session-search-index-writer'
-import {
-  deleteExpiredSearchFiles,
-  SessionSearchOrphanCleanup
-} from './session-search-retention-delete'
+import { deleteExpiredSearchFiles } from './session-search-retention-delete'
+import { SessionSearchOrphanCleanup } from './session-search-orphan-cleanup'
 import { openSessionSearchDatabase } from './session-search-schema'
 import { SessionSearchFileRecords } from './session-search-file-records'
 import { seedSessionSearchDeletedRows } from './session-search-index-compaction'
@@ -277,6 +275,9 @@ export class SessionSearchStore {
   }
 
   async purgeOlderThan(cutoffMs: number | null, signal?: AbortSignal): Promise<void> {
+    // Custom build (scanner-sqlite): drain only the sessions this purge removed. A full orphan walk
+    // ran here on every sweep; crash leftovers are recovered once when the store opens.
+    const deleted: number[] = []
     try {
       await deleteExpiredSearchFiles(
         this.db,
@@ -284,14 +285,22 @@ export class SessionSearchStore {
         () => this.closed || signal?.aborted === true,
         undefined,
         this.onMessagesChanged,
-        false
+        false,
+        (sessionRowIds) => deleted.push(...sessionRowIds)
       )
-      this.orphanCleanup.request()
-      this.scheduleIdleShrink()
+      if (deleted.length > 0) {
+        this.scheduleIdleShrink()
+      }
     } catch (error) {
       if (!this.closed) {
         this.onError(error)
       }
+    } finally {
+      // Committed pages stay hidden even when a later page fails or the purge is cancelled.
+      for (const sessionRowId of deleted) {
+        this.orphanCleanup.request(sessionRowId)
+      }
+      this.orphanCleanup.sweep()
     }
   }
 
