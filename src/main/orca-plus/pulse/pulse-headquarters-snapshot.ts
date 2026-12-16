@@ -1,0 +1,90 @@
+import type { HeadquartersSnapshot } from '../../../shared/hq-headquarters'
+import { reviewActions, reviewCommand } from '../../../shared/hq-work-review'
+import type { PulseCore } from './pulse-core'
+import { workBasis } from './pulse-work-review'
+import { headquarters } from './pulse-headquarters'
+
+// Only committed reads can use this copy. A command always checks its basis inside BEGIN IMMEDIATE.
+const recent = new WeakMap<
+  PulseCore,
+  { version: unknown; changes: unknown; value: HeadquartersSnapshot }
+>()
+export function readWorkSnapshot(core: PulseCore, room: string | null) {
+  const db = core.db
+  const version = db.pragma('main.data_version', { simple: true })
+  const changes = db.prepare('SELECT total_changes() AS n').get()?.n
+  const prior = recent.get(core)
+  if (
+    prior &&
+    prior.value.room === room &&
+    prior.version === version &&
+    prior.changes === changes
+  ) {
+    return prior.value
+  }
+  db.exec('BEGIN')
+  try {
+    const value = headquarters(core, room)
+    db.exec('COMMIT')
+    recent.set(core, { version, changes, value })
+    return value
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
+export function reviewWork(core: PulseCore, input: unknown): boolean {
+  const cmd = reviewCommand.parse(input)
+  return core.transaction(() => {
+    const card = headquarters(core, cmd.room).cards.find((c) => c.workId === cmd.workId)
+    const current = card?.result
+    if (
+      !card?.lead ||
+      !current ||
+      current.token !== cmd.token ||
+      !reviewActions(current).includes(cmd.action)
+    ) {
+      return false
+    }
+    if (cmd.action !== 'verify' && !cmd.note) {
+      return false
+    }
+    const record = {
+      ...current,
+      version: current.version + 1,
+      at: core.clock.now(),
+      lead: card.lead,
+      token: '',
+      stale: false
+    }
+    switch (cmd.action) {
+      case 'accept':
+        record.scope = cmd.note
+        record.phase = 'accepted'
+        break
+      case 'report':
+        record.evidence = cmd.note
+        record.phase = 'reported'
+        break
+      case 'verify':
+        record.phase = 'verified'
+        break
+      case 'decline':
+        record.phase = 'declined'
+        record.reason = cmd.note
+        break
+      case 'revise':
+        record.attempt++
+        record.phase = 'proposed'
+        record.reason = cmd.note
+        record.scope = ''
+        record.evidence = ''
+        break
+    }
+    core.db
+      .prepare('INSERT INTO hq_work_reviews(work_id,room,version,basis,record) VALUES(?,?,?,?,?)')
+      .run(card.workId, card.room, record.version, workBasis(card), JSON.stringify(record))
+    return true
+  })
+}

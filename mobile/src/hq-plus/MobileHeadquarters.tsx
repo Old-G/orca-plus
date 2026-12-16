@@ -98,6 +98,8 @@ export function MobileHeadquarters({
             {selected.total > 0 ? (
               <Text style={hqpStyles.hint}>
                 {selected.finished}/{selected.total} steps closed
+                {selected.previous &&
+                  ` · Previously ${selected.previous.finished}/${selected.previous.total}`}
               </Text>
             ) : null}
             {selected.next ? <Text style={styles.body}>{selected.next}</Text> : null}
@@ -108,6 +110,12 @@ export function MobileHeadquarters({
                 {selected.result.evidence || selected.result.scope || selected.result.reason}
               </Text>
             )}
+            {selected.sources?.map((s) => (
+              <Text key={JSON.stringify([s.place, s.thread])} style={hqpStyles.hint}>
+                {s.provider} · {s.count} updates ·{' '}
+                {s.last ? new Date(s.last).toLocaleString() : 'No events yet'}
+              </Text>
+            ))}
             {selected.decisions.map((d) => (
               <Text key={d.id} style={styles.body}>
                 {d.source} · {d.title}

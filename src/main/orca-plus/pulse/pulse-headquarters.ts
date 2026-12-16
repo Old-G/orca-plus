@@ -5,7 +5,8 @@ import {
   type HeadquartersSnapshot
 } from '../../../shared/hq-headquarters'
 import type { PulseCore } from './pulse-core'
-import { integer, optionalText, text } from './pulse-row-fields'
+import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
+import { workSources } from './pulse-intake'
 import { currentReview } from './pulse-work-review'
 import { getSession } from './pulse-sessions'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
@@ -118,6 +119,8 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
   const questions = db
     .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.status,w.reply,w.reply_delivered_at,
       w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,
+      (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
+       AND m.direction='in' AND m.at>=COALESCE(w.sent_at,w.created_at)) AS observed_at,
       CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
@@ -185,10 +188,22 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       })
     }
     const open = row.status === 'open'
+    const source = optionalText(row, 'key')?.split(':')[0]
+    const observedAt = optionalInteger(row, 'observed_at')
+    card.at = Math.max(card.at, observedAt ?? 0)
     card.questions.push({
       id: question,
       title,
-      source: mail ? 'Gmail' : text(row, 'source'),
+      clickupTask:
+        !mail && source === 'clickup'
+          ? /^clickup:([a-zA-Z0-9_-]{1,64})$/.exec(String(row.key))?.[1]
+          : undefined,
+      source: mail
+        ? 'Gmail'
+        : source && ['slack', 'clickup', 'gitlab'].includes(source)
+          ? source
+          : text(row, 'source'),
+      observedAt,
       open,
       pending: open && !!row.reply && row.reply_delivered_at == null,
       answers: history
@@ -227,6 +242,28 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       card.worktreeId = null
       card.address = null
       card.review = true
+    }
+    if (card.plan) {
+      const measures = db
+        .prepare(
+          'SELECT finished,total,at FROM hq_progress WHERE work_id=? AND room=? ORDER BY revision DESC LIMIT 2'
+        )
+        .all(card.workId, card.room)
+      if (measures[0]) {
+        card.measuredAt = integer(measures[0], 'at')
+      }
+      const previous = measures[1]
+      if (previous) {
+        card.previous = {
+          finished: integer(previous, 'finished'),
+          total: integer(previous, 'total'),
+          at: integer(previous, 'at')
+        }
+      }
+      card.sources = workSources(core, card.workId, card.room)
+      for (const source of card.sources) {
+        card.at = Math.max(card.at, source.last ?? 0)
+      }
     }
     card.result = currentReview(core, card)
     card.at = Math.max(card.at, card.result?.at ?? 0)

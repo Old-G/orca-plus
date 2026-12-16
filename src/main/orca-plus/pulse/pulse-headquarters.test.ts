@@ -1,4 +1,3 @@
-import { reviewWork } from './pulse-work-review'
 import type { ReviewCommand } from '../../../shared/hq-work-review'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,6 +7,7 @@ import { PulseCore } from './pulse-core'
 import { syncWorks } from './pulse-works'
 import { addWaiting, recordWaitingReply } from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
+import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
 import { readHeadquarters } from '../../../shared/hq-headquarters'
 
 const lead = 'aaaaaaaa-1111-2222-3333-444444444444'
@@ -156,5 +156,64 @@ it('fences stale checkouts, repeat clicks and late results across a two-project 
     })
   } finally {
     core.close()
+  }
+})
+
+it('reads linked activity and changes in plan progress without copying the thread text', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    const file = plan('progress')
+    syncWorks(core, [file])
+    const q = addWaiting(core, {
+      direction: 'on-them',
+      title: 'Question',
+      source: 'agent',
+      agentSessionId: lead
+    })
+    core.db
+      .prepare(
+        "INSERT INTO conversations(id,key,title,created_at,last_at) VALUES('link','clickup:example','Example',1,1)"
+      )
+      .run()
+    core.db.prepare("UPDATE waitings SET conversation_id='link' WHERE id=?").run(q.id)
+    core.db
+      .prepare(
+        "INSERT INTO conversation_messages(conversation_id,ts,direction,text,reader,at) VALUES('link','99','in','private text','clickup',?)"
+      )
+      .run(q.createdAt + 5)
+    syncWorks(core, [{ ...file, text: file.text.replace('TODO', 'DONE') }])
+    const current = headquarters(core, 'work').cards[0]
+    expect(current).toMatchObject({
+      finished: 1,
+      total: 1,
+      previous: { finished: 0, total: 1 },
+      questions: [{ source: 'clickup', observedAt: q.createdAt + 5 }]
+    })
+    expect(JSON.stringify(current)).not.toContain('private text')
+  } finally {
+    core.close()
+  }
+})
+
+it('refreshes the scoped snapshot after writes from either Pulse connection', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hq-read-'))
+  const path = join(dir, 'pulse.db')
+  const a = new PulseCore(path)
+  const b = new PulseCore(path)
+  try {
+    seed(a, lead, 'work')
+    const file = plan('checkout')
+    syncWorks(a, [file])
+    expect(readWorkSnapshot(a, 'work').cards[0].finished).toBe(0)
+    syncWorks(b, [{ ...file, text: file.text.replace('TODO', 'DONE') }])
+    expect(readWorkSnapshot(a, 'work').cards[0].finished).toBe(1)
+    syncWorks(a, [file])
+    expect(readWorkSnapshot(a, 'work').cards[0].finished).toBe(0)
+    expect(readWorkSnapshot(a, 'personal').cards).toEqual([])
+  } finally {
+    b.close()
+    a.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
