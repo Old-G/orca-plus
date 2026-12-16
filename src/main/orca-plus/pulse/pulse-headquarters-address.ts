@@ -10,6 +10,11 @@ CREATE TABLE IF NOT EXISTS hq_work (
   work_id TEXT PRIMARY KEY, plan_key TEXT UNIQUE NOT NULL, file_id TEXT,
   lead TEXT, room TEXT, checkpoint TEXT NOT NULL, revision INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS hq_progress (
+  work_id TEXT NOT NULL, room TEXT NOT NULL, revision INTEGER NOT NULL,
+  finished INTEGER NOT NULL, total INTEGER NOT NULL, at INTEGER NOT NULL,
+  PRIMARY KEY(work_id,room,revision)
+);
 CREATE TABLE IF NOT EXISTS hq_members (
   work_id TEXT NOT NULL REFERENCES hq_work(work_id), session TEXT NOT NULL,
   PRIMARY KEY(session, work_id)
@@ -67,13 +72,15 @@ export function checkpointPlan(
     (session) => room && sessions.get(session)?.workspace === room
   )
   const next = plan.rows.find((_, i) => !card.rows[i].done)
+  const finished = card.rows.filter((r) => r.done).length
+  const total = card.rows.length
   const checkpoint = JSON.stringify({
     title: card.title.slice(0, 240),
     goal: card.goal.text.slice(0, 480),
     origin: card.goal.source,
     state: card.state,
-    total: card.rows.length,
-    finished: card.rows.filter((r) => r.done).length,
+    total,
+    finished,
     next: next ? [next.id, next.task, next.status].filter(Boolean).join(' · ').slice(0, 360) : '',
     decision: card.decided.at(-1)?.slice(0, 320) ?? '',
     members: memberIds
@@ -99,6 +106,18 @@ export function checkpointPlan(
     room,
     checkpoint
   )
+  if (room) {
+    const old = db
+      .prepare(
+        'SELECT finished,total FROM hq_progress WHERE work_id=? AND room=? ORDER BY revision DESC LIMIT 1'
+      )
+      .get(id, room)
+    if (old?.finished !== finished || old.total !== total) {
+      db.prepare(
+        'INSERT INTO hq_progress(work_id,room,revision,finished,total,at) SELECT work_id,room,revision,?,?,? FROM hq_work WHERE work_id=?'
+      ).run(finished, total, core.clock.now(), id)
+    }
+  }
   db.prepare('DELETE FROM hq_members WHERE work_id=?').run(id)
   const insert = db.prepare('INSERT INTO hq_members(work_id,session) VALUES(?,?)')
   for (const member of memberIds) {

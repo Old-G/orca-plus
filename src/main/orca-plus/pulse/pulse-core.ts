@@ -7,6 +7,7 @@ import type { PulseEntity } from '../../../shared/pulse-types'
 import { emitPulseChanged } from './pulse-change-events'
 import { migratePulseSchema } from './pulse-schema'
 import { ensureChatEvents } from './pulse-chat-events'
+import { INTAKE_TABLES } from './pulse-intake'
 import { WORK_REVIEW_TABLE } from './pulse-work-review'
 import { HEADQUARTERS_SCHEMA } from './pulse-headquarters-address'
 import { ensureWorksTable } from './pulse-works-table'
@@ -48,7 +49,7 @@ export class PulseCore {
       ensureChatEvents(this.db)
       // hx-work-card T2: the work cards, a side table too (undo = DROP TABLE works).
       ensureWorksTable(this.db)
-      this.db.exec(HEADQUARTERS_SCHEMA + WORK_REVIEW_TABLE)
+      this.db.exec(HEADQUARTERS_SCHEMA + WORK_REVIEW_TABLE + INTAKE_TABLES)
       this.generation = watchPulseGeneration(this.db)
     } catch (error) {
       this.db.close()

@@ -3,6 +3,7 @@
 // that everyone sees, so from here on it creates the file.
 /* eslint-disable max-lines -- Why: the bell wires every producer main owns; split the producers out when it next grows */
 import { hqCardReadersRun, hqFeedMechanical, hqLedgerReads } from '../../../shared/hq-feed-mode'
+import { readBrainStep, type BrainWorkReader } from '../../hq-brain/brain-work-context'
 import { closeHqEarlierRequests } from './close-hq-earlier-requests'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../../persistence/loading-store/store'
@@ -96,7 +97,8 @@ function broadcastChanged(change: PulseBellChange): void {
 export function registerPulseBell(
   store: Store,
   runtime: OrcaRuntimeService,
-  rateLimits: RateLimitService
+  rateLimits: RateLimitService,
+  corporate: BrainWorkReader | null = null
 ): void {
   // Custom build (hq-plus-one-request): a decided newest request takes its talk's earlier ones along.
   // Any write — a click here, the phone, a sent reply, a sync — so after every pulse change, once.
@@ -422,6 +424,30 @@ export function registerPulseBell(
     }, BROADCAST_DEBOUNCE_MS)
   })
 
+  ipcMain.handle(
+    'pulseBell:brainStep',
+    async (_event, room: unknown, work: unknown, question: unknown, page: unknown) => {
+      if (
+        !corporate ||
+        typeof room !== 'string' ||
+        room !== corporate.room ||
+        typeof page !== 'number'
+      ) {
+        return null
+      }
+      const linked = () =>
+        runtime
+          .pulseHeadquarters(room)
+          .cards.find((c) => c.workId === work && !c.review)
+          ?.questions.find((q) => q.id === question)?.clickupTask
+      const task = linked()
+      if (!task) {
+        return null
+      }
+      const snapshot = await readBrainStep(corporate, room, task, page)
+      return snapshot && linked() === task ? snapshot : null
+    }
+  )
   ipcMain.handle('pulseBell:reviewWork', (_event, input: unknown) => runtime.pulseReviewWork(input))
   ipcMain.handle('pulseBell:list', (): PulseInboxItem[] => runtime.pulseListInbox(false))
   ipcMain.handle('pulseBell:markRead', (_event, ids: unknown) => {

@@ -3,6 +3,9 @@ import type { PreloadApi } from '../api-types'
 import { readPulseBellChange } from '../../shared/pulse-bell-change'
 
 export const pulseBellApi = {
+  brainStep: (room, workId, question, page) =>
+    ipcRenderer.invoke('pulseBell:brainStep', room, workId, question, page),
+  slackWork: (input) => ipcRenderer.invoke('slack:work', input),
   reviewWork: (input) => ipcRenderer.invoke('pulseBell:reviewWork', input),
   list: () => ipcRenderer.invoke('pulseBell:list'),
   markRead: (ids) => ipcRenderer.invoke('pulseBell:markRead', ids),
