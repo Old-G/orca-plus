@@ -53,8 +53,20 @@ export type HqPlusPhoneData = {
   reload: () => void
 }
 
-export function useHqPlusPhoneData(client: RpcClient | null): HqPlusPhoneData {
-  const feed = useMobileHqPoll(client, readFeed)
+export function useHqPlusPhoneData(
+  client: RpcClient | null,
+  room?: string | null
+): HqPlusPhoneData {
+  const read = useCallback(
+    (rpc: RpcClient) =>
+      room === undefined
+        ? readFeed(rpc)
+        : reader<HqFeedResult>((target) =>
+            runRpcOperation(target, hqPlusFeedRead, { headquarters: { room } })
+          )(rpc),
+    [room]
+  )
+  const feed = useMobileHqPoll(client, read)
   const spaces = useMobileHqPoll(client, readSpaces)
   const chats = useMobileHqPoll(client, readChats)
   // Custom build (hq-project-cards): the feed's cards count the waits, so they are always read.

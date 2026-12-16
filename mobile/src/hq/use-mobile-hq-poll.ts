@@ -1,6 +1,6 @@
 // Custom build (hq-mobile): one HQ read polled from the Mac while its tab is open — HQ has no stream
 // for clients off the Mac.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 
 const REFRESH_MS = 30_000
@@ -20,10 +20,25 @@ export function useMobileHqPoll<T>(
   /** Must keep one identity across renders (module scope or useCallback), or every render reloads. */
   read: (client: RpcClient) => Promise<{ value: T } | { error: string }>
 ): { state: MobileHqPoll<T>; refresh: () => void } {
-  const [state, setState] = useState<MobileHqPoll<T>>({ status: 'loading' })
+  const [result, setResult] = useState<{
+    client: RpcClient
+    read: typeof read
+    state: MobileHqPoll<T>
+  } | null>(null)
+  const sequence = useRef(0)
+  const state: MobileHqPoll<T> =
+    result && result.client === client && result.read === read
+      ? result.state
+      : { status: 'loading' }
   const refresh = useCallback(() => {
     if (!client) {
       return
+    }
+    const request = ++sequence.current
+    const setState = (value: MobileHqPoll<T>) => {
+      if (sequence.current === request) {
+        setResult({ client, read, state: value })
+      }
     }
     void read(client)
       .then((result) =>
@@ -38,7 +53,10 @@ export function useMobileHqPoll<T>(
   useEffect(() => {
     refresh()
     const timer = setInterval(refresh, REFRESH_MS)
-    return () => clearInterval(timer)
+    return () => {
+      sequence.current++
+      clearInterval(timer)
+    }
   }, [refresh])
   return { state, refresh }
 }

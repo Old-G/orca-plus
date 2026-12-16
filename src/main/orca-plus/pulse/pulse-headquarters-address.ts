@@ -1,0 +1,164 @@
+// Custom build (headquarters): durable addresses are independent of the rebuildable works table.
+import { randomUUID, createHash } from 'node:crypto'
+import type { PulseWaiting, PulseWaitingReply } from '../../../shared/pulse-types'
+import type { HqWorkPlan, PulseWorkCard } from '../../../shared/hq-work-plan'
+import type { PulseCore } from './pulse-core'
+import { optionalText, text } from './pulse-row-fields'
+
+export const HEADQUARTERS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS hq_work (
+  work_id TEXT PRIMARY KEY, plan_key TEXT UNIQUE NOT NULL, file_id TEXT,
+  lead TEXT, room TEXT, checkpoint TEXT NOT NULL, revision INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hq_members (
+  work_id TEXT NOT NULL REFERENCES hq_work(work_id), session TEXT NOT NULL,
+  PRIMARY KEY(session, work_id)
+);
+CREATE TABLE IF NOT EXISTS hq_questions (
+  question TEXT PRIMARY KEY REFERENCES waitings(id) ON DELETE CASCADE,
+  work_id TEXT NOT NULL, asker TEXT, room TEXT, ambiguous INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hq_answers (
+  question TEXT NOT NULL REFERENCES hq_questions(question) ON DELETE CASCADE,
+  message TEXT NOT NULL, digest TEXT NOT NULL, at INTEGER NOT NULL, preview TEXT NOT NULL,
+  PRIMARY KEY(question, message, digest)
+);
+`
+
+function planLead(core: PulseCore, plan: HqWorkPlan): string | null {
+  const ref = plan.leadSessionRef
+  if (ref && ref.length > 8) {
+    return ref
+  }
+  if (!ref && !plan.leadAddress) {
+    return null
+  }
+  const rows = ref
+    ? core.db
+        .prepare('SELECT session_id FROM sessions WHERE session_id GLOB ? LIMIT 2')
+        .all(`${ref}*`)
+    : core.db
+        .prepare('SELECT session_id FROM sessions WHERE address = ? LIMIT 2')
+        .all(plan.leadAddress)
+  return rows.length === 1 ? text(rows[0], 'session_id') : null
+}
+
+export function checkpointPlan(
+  core: PulseCore,
+  plan: HqWorkPlan,
+  card: PulseWorkCard,
+  fileId: string | null,
+  keys: ReadonlySet<string>
+): void {
+  const db = core.db
+  const lead = planLead(core, plan)
+  const sessions = db.prepare('SELECT workspace FROM sessions WHERE session_id = ?')
+  const room = lead ? (sessions.get(lead)?.workspace ?? null) : null
+  const previous = db.prepare('SELECT * FROM hq_work WHERE plan_key = ?').get(plan.key)
+  // Preserve an on-disk rename only with a unique file identity, never a similar title or agent.
+  const same =
+    !previous && fileId
+      ? db.prepare('SELECT * FROM hq_work WHERE file_id = ? LIMIT 2').all(fileId)
+      : []
+  const prior =
+    previous ?? (same.length === 1 && !keys.has(text(same[0], 'plan_key')) ? same[0] : undefined)
+  const id = prior ? text(prior, 'work_id') : randomUUID()
+  const memberIds = card.chats.filter(
+    (session) => room && sessions.get(session)?.workspace === room
+  )
+  const next = plan.rows.find((_, i) => !card.rows[i].done)
+  const checkpoint = JSON.stringify({
+    title: card.title.slice(0, 240),
+    goal: card.goal.text.slice(0, 480),
+    origin: card.goal.source,
+    state: card.state,
+    total: card.rows.length,
+    finished: card.rows.filter((r) => r.done).length,
+    next: next ? [next.id, next.task, next.status].filter(Boolean).join(' · ').slice(0, 360) : '',
+    decision: card.decided.at(-1)?.slice(0, 320) ?? '',
+    members: memberIds
+  })
+  if (
+    prior &&
+    prior.plan_key === plan.key &&
+    prior.file_id === fileId &&
+    prior.lead === lead &&
+    prior.room === room &&
+    prior.checkpoint === checkpoint
+  ) {
+    return
+  }
+  db.prepare(`INSERT INTO hq_work(work_id,plan_key,file_id,lead,room,checkpoint,revision)
+    VALUES (?,?,?,?,?,?,1) ON CONFLICT(work_id) DO UPDATE SET
+    plan_key=excluded.plan_key,file_id=excluded.file_id,lead=excluded.lead,room=excluded.room,
+    checkpoint=excluded.checkpoint,revision=revision+1`).run(
+    id,
+    plan.key,
+    fileId,
+    lead,
+    room,
+    checkpoint
+  )
+  db.prepare('DELETE FROM hq_members WHERE work_id=?').run(id)
+  const insert = db.prepare('INSERT INTO hq_members(work_id,session) VALUES(?,?)')
+  for (const member of memberIds) {
+    insert.run(id, member)
+  }
+}
+
+export function bindQuestion(core: PulseCore, waiting: PulseWaiting): void {
+  if (waiting.direction !== 'on-them') {
+    return
+  }
+  const asker = waiting.agentSessionId
+  const room = asker
+    ? (core.db.prepare('SELECT workspace FROM sessions WHERE session_id=?').get(asker)?.workspace ??
+      null)
+    : null
+  const matches = core.db
+    .prepare(`SELECT m.work_id FROM hq_members m JOIN hq_work w USING(work_id)
+    JOIN works p ON w.plan_key=p.key WHERE m.session=? AND w.room=? AND p.gone_at IS NULL LIMIT 2`)
+    .all(asker, room)
+  const workId =
+    matches.length === 1
+      ? text(matches[0], 'work_id')
+      : asker && room && !matches.length
+        ? `chat:${asker}`
+        : `question:${waiting.id}`
+  core.db
+    .prepare(
+      `INSERT OR IGNORE INTO hq_questions(question,work_id,asker,room,ambiguous) VALUES(?,?,?,?,?)`
+    )
+    .run(waiting.id, workId, asker, room, Number(matches.length > 1 || !room))
+}
+
+// Shadow history never claims or delivers an answer. The reader can replay an edited message.
+export function observeAnswer(
+  core: PulseCore,
+  waiting: PulseWaiting,
+  reply: PulseWaitingReply
+): void {
+  if (waiting.direction !== 'on-them') {
+    return
+  }
+  const db = core.db
+  const source = db
+    .prepare(`SELECT c.key, w.source_ref FROM waitings w LEFT JOIN conversations c
+    ON c.id=w.conversation_id WHERE w.id=?`)
+    .get(waiting.id)
+  if (
+    !source ||
+    [optionalText(source, 'key'), optionalText(source, 'source_ref'), waiting.source].some((s) =>
+      s?.toLowerCase().includes('gmail')
+    )
+  ) {
+    return
+  }
+  if (!db.prepare('SELECT 1 FROM hq_questions WHERE question=?').get(waiting.id)) {
+    bindQuestion(core, waiting)
+  }
+  const digest = createHash('sha256').update(reply.text).digest('hex')
+  db.prepare(
+    'INSERT OR IGNORE INTO hq_answers(question,message,digest,at,preview) VALUES(?,?,?,?,?)'
+  ).run(waiting.id, reply.ts, digest, core.clock.now(), reply.text.slice(0, 560))
+}

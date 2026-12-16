@@ -47,7 +47,7 @@ function Icon({
   )
 }
 
-export type HqpLayout = 'feed' | 'map'
+export type HqpLayout = 'feed' | 'map' | 'headquarters'
 
 function LayoutSwitch({
   layout,
@@ -58,19 +58,19 @@ function LayoutSwitch({
 }) {
   return (
     <View style={styles.seg} accessibilityRole="toolbar" accessibilityLabel="Layout">
-      {(['feed', 'map'] as const).map((entry) => {
+      {(['headquarters', 'feed', 'map'] as const).map((entry) => {
         const on = entry === layout
         return (
           <Pressable
             key={entry}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={entry === 'feed' ? 'Feed' : 'Map'}
+            accessibilityLabel={entry === 'headquarters' ? 'HQ' : entry === 'feed' ? 'Feed' : 'Map'}
             onPress={() => onLayout(entry)}
             style={[styles.segButton, on && styles.segButtonOn]}
           >
             <Text style={[styles.segLabel, on && styles.segLabelOn]}>
-              {entry === 'feed' ? 'Feed' : 'Map'}
+              {entry === 'headquarters' ? 'HQ' : entry === 'feed' ? 'Feed' : 'Map'}
             </Text>
           </Pressable>
         )
@@ -192,7 +192,9 @@ export function MobileHqPlusHeader({
       ) : null}
       <View style={styles.bar}>
         <LayoutSwitch layout={layout} onLayout={onLayout} />
-        {layout === 'map' ? (
+        {layout === 'headquarters' ? (
+          <Text style={styles.chipLabel}>Headquarters</Text>
+        ) : layout === 'map' ? (
           <ScrollView
             horizontal
             style={[styles.chips, hqpWeb.noScrollbar]}
