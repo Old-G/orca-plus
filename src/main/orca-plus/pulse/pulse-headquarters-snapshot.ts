@@ -2,6 +2,9 @@ import type { HeadquartersSnapshot } from '../../../shared/hq-headquarters'
 import { reviewActions, reviewCommand } from '../../../shared/hq-work-review'
 import type { PulseCore } from './pulse-core'
 import { workBasis } from './pulse-work-review'
+import { getSession } from './pulse-sessions'
+import { hqSessionClosed } from '../../../shared/hq-sessions'
+import { successorsOf } from './pulse-chat-chain'
 import { headquarters } from './pulse-headquarters'
 
 // Only committed reads can use this copy. A command always checks its basis inside BEGIN IMMEDIATE.
@@ -49,6 +52,25 @@ export function reviewWork(core: PulseCore, input: unknown): boolean {
     }
     if (cmd.action !== 'verify' && !cmd.note) {
       return false
+    }
+    if (cmd.successor) {
+      const target = getSession(core, cmd.successor)
+      if (
+        cmd.action !== 'revise' ||
+        card.lead === cmd.successor ||
+        !card.members.includes(cmd.successor) ||
+        !target ||
+        hqSessionClosed(target) ||
+        target.workspace !== cmd.room ||
+        successorsOf(core, cmd.successor).length
+      ) {
+        return false
+      }
+      core.db
+        .prepare(`INSERT OR REPLACE INTO hq_work_roles(work_id,room,original,lead)
+       SELECT work_id,room,lead,? FROM hq_work WHERE work_id=? AND room=?`)
+        .run(cmd.successor, card.workId, cmd.room)
+      card.lead = cmd.successor
     }
     const record = {
       ...current,

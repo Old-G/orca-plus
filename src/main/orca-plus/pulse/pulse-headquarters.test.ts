@@ -217,3 +217,37 @@ it('refreshes the scoped snapshot after writes from either Pulse connection', ()
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('restricts review handover to an unambiguous same-room member and invalidates the previous attempt', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    const worker = 'bbbbbbbb-1111-2222-3333-444444444444'
+    seed(core, lead, 'work')
+    seed(core, worker, 'work')
+    seed(core, 'other', 'personal')
+    core.db.prepare("UPDATE sessions SET project='stock' WHERE session_id=?").run(worker)
+    const file = plan('stock')
+    file.text = `Lead chat: (${lead})\n| # | Chat | Status |\n|---|---|---|\n| T1 | ${worker} | TODO |`
+    syncWorks(core, [file])
+    const before = headquarters(core, 'work').cards[0]
+    const transfer = {
+      workId: before.workId,
+      room: 'work',
+      token: before.result?.token,
+      action: 'revise',
+      note: 'Check the other project'
+    }
+    expect(reviewWork(core, { ...transfer, successor: 'other' })).toBe(false)
+    expect(reviewWork(core, { ...transfer, successor: worker })).toBe(true)
+    expect(reviewWork(core, { ...transfer, action: 'accept' })).toBe(false)
+    syncWorks(core, [file])
+    expect(headquarters(core, 'work').cards[0]).toMatchObject({
+      workId: before.workId,
+      lead: worker,
+      project: 'stock',
+      result: { phase: 'proposed', attempt: 2, stale: false }
+    })
+  } finally {
+    core.close()
+  }
+})
