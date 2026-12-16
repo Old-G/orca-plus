@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
-import { parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
+import { HQ_WAITING_REPLY_MAX, parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
 import { pollHqClickUpWaitingReplies } from './hq-clickup-waiting-replies'
 
 const ASKED_AT = 1_792_000_000_000
@@ -537,5 +537,50 @@ describe('ClickUp waiting replies', () => {
     open.push(waiting('clickup:DEV-18114:900', { id: 'w2', createdAt: ASKED_AT - 1_000 }))
     await pollHqClickUpWaitingReplies(d)
     expect(recorded).toHaveLength(1)
+  })
+
+  it('leaves a reply that would not fit to the next pass, unclaimed (Codex 16.12)', async () => {
+    const open = [waiting('clickup:DEV-18114:900')]
+    const long = 'а'.repeat(HQ_WAITING_REPLY_MAX - 10)
+    const { deps: d, recorded } = deps(open, [comment('900', ASKED_AT, 'me', 'вопрос')], {
+      '900': [
+        comment('r1', ASKED_AT + 60_000, 'petya', long),
+        comment('r2', ASKED_AT + 5 * 60_000, 'petya', 'поправка к сказанному')
+      ]
+    })
+    d.recordReply = (id: string, reply: PulseWaitingReply): PulseWaiting | null => {
+      recorded.push({ id, reply })
+      open[0] = { ...open[0], replyTs: reply.ts, replyLink: reply.link ?? null }
+      return open[0]
+    }
+    await pollHqClickUpWaitingReplies(d)
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded.map(({ reply }) => reply.text)).toEqual([long, 'поправка к сказанному'])
+  })
+
+  it('two open waitings on one task each take one comment per pass, so neither takes the other’s (Codex 16.12)', async () => {
+    // The newer waiting is read first: it must not take the task comment that answers the older one.
+    const open = [
+      waiting('clickup:DEV-18114:950', {
+        id: 'w2',
+        personId: 'p-anna',
+        createdAt: ASKED_AT + 30_000
+      }),
+      waiting('clickup:DEV-18114:900', { personId: 'p-anna' })
+    ]
+    const { deps: d, recorded } = deps(
+      open,
+      [
+        comment('900', ASKED_AT, 'me', 'вопрос 1'),
+        comment('950', ASKED_AT + 30_000, 'me', 'вопрос 2'),
+        comment('960', ASKED_AT + 120_000, 'anna', 'ответ на вопрос 1')
+      ],
+      { '950': [comment('r2', ASKED_AT + 60_000, 'anna', 'ответ в треде 2')] }
+    )
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded.map(({ id, reply }) => [id, reply.text])).toEqual([
+      ['w2', 'ответ в треде 2'],
+      ['w1', 'ответ на вопрос 1']
+    ])
   })
 })

@@ -216,6 +216,12 @@ export async function pollHqClickUpWaitingReplies(
       }
     }
   }
+  // Why (Codex 16.12): where two open waitings watch one task, a comment may answer either; each takes
+  // one per pass, so the contest above decides every comment before the next is taken.
+  const perTask = new Map<string, number>()
+  for (const { ref } of watched) {
+    perTask.set(ref.taskRef, (perTask.get(ref.taskRef) ?? 0) + 1)
+  }
   let recorded = 0
   for (const { waiting, ref } of watched) {
     try {
@@ -272,13 +278,28 @@ export async function pollHqClickUpWaitingReplies(
       // Why all of them as one reply (Codex 16.12): a slow pass can find an answer and its correction;
       // taking only the newest lost the older, and taking one per pass left the next to a poll the
       // waiting may not stay open for. Together, in order, the chat reads both.
-      const answers = mine.filter(
+      const fresh = mine.filter(
         (comment) =>
           // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
           comment.body.trim() !== '' &&
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )
+      // Why while it fits (Codex 16.12): a comment cut off the reply would be claimed unread; it waits
+      // for the next pass instead, read at once (lastRead below).
+      const answers: ClickUpComment[] = []
+      let size = 0
+      for (const comment of fresh) {
+        const next = size + (answers.length > 0 ? 2 : 0) + comment.body.trim().length
+        if (
+          answers.length > 0 &&
+          ((perTask.get(ref.taskRef) ?? 0) > 1 || next > HQ_WAITING_REPLY_MAX)
+        ) {
+          break
+        }
+        answers.push(comment)
+        size = next
+      }
       const answer = answers.at(-1)
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
