@@ -61,7 +61,8 @@ export function MobileHqPlusScreen() {
   const { client } = useHostClient(hostId)
   const [now, setNow] = useState(() => Date.now())
   const initialWorkId = firstParam(params.workId) ?? null
-  const [room, setRoom] = useState(initialWorkId ? null : remembered.room)
+  const [room, setRoom] = useState(remembered.room)
+  const [linkWork, setLinkWork] = useState(initialWorkId)
   const [filter, setFilter] = useState(remembered.filter)
   const [layout, setLayout] = useState<HqpLayout>(
     initialWorkId ? 'headquarters' : remembered.layout
@@ -77,7 +78,8 @@ export function MobileHqPlusScreen() {
   const [hqPath, setHqPath] = useState<string | null>(null)
   const touch = useRef<{ x: number; y: number } | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
-  const data = useHqPlusPhoneData(client, layout === 'headquarters' ? room : undefined)
+  const scope = linkWork && layout === 'headquarters' ? null : room
+  const data = useHqPlusPhoneData(client, layout === 'headquarters' ? scope : undefined)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -113,7 +115,7 @@ export function MobileHqPlusScreen() {
   // Why: a room the Mac removed falls back to All instead of an empty feed.
   const activeRoom =
     layout === 'headquarters'
-      ? room
+      ? scope
       : room && spaces.some((space) => space.slug === room)
         ? room
         : null
@@ -156,6 +158,7 @@ export function MobileHqPlusScreen() {
   })
   const toFeed = (next: HqPlusProjectFilter): void => {
     setFilter(next)
+    setLinkWork(null)
     setLayout('feed')
   }
   const pickLink = useHqPlusPhoneLinks({ client, hostId, hqPath, onNotice: setNotice })
@@ -231,7 +234,10 @@ export function MobileHqPlusScreen() {
         <MobileHqPlusHeader
           layout={layout}
           mapChats={map.chats.length}
-          onLayout={setLayout}
+          onLayout={(next) => {
+            setLinkWork(null)
+            setLayout(next)
+          }}
           onMapChats={() => map.setSheet(true)}
           spaces={spaces}
           room={activeRoom}
@@ -241,7 +247,10 @@ export function MobileHqPlusScreen() {
           counts={projects.counts}
           search={search}
           onMenu={() => setDrawer(true)}
-          onRoom={setRoom}
+          onRoom={(slug) => {
+            setLinkWork(null)
+            setRoom(slug)
+          }}
           onNewRoom={() => setNotice('Make a room on the Mac: HQ+ → «+» beside the rooms.')}
           onSearch={setSearch}
           onViews={() => setView('agents')}
@@ -251,23 +260,24 @@ export function MobileHqPlusScreen() {
           <Text style={styles.error}>{data.error}</Text>
         ) : layout === 'headquarters' ? (
           <MobileHeadquarters
-            key={JSON.stringify([hostId, room, initialWorkId])}
+            key={JSON.stringify([hostId, scope, linkWork])}
             feed={data.feed}
-            room={room}
+            room={scope}
             chats={
-              room
+              scope
                 ? roomChats.filter(
                     (chat) =>
                       hqSpaceOf(spaces, { repoId: chat.repoId, project: chat.projectName })
-                        ?.slug === room
+                        ?.slug === scope
                   )
                 : roomChats
             }
             search={search}
-            initialWorkId={initialWorkId}
+            initialWorkId={linkWork}
+            onLeaveLink={() => setLinkWork(null)}
             onOpen={openChat}
             onRefresh={data.reload}
-            onFeed={() => setLayout('feed')}
+            onFeed={() => toFeed(filter)}
           />
         ) : layout === 'map' ? (
           <MobileHqPlusMap
