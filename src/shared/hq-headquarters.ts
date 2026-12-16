@@ -1,4 +1,9 @@
 // Custom build (headquarters): the paired phone and desktop use the same read-only work projection.
+import {
+  CONNECTOR_SOURCES,
+  CONNECTOR_SOURCE_NAMES,
+  type ConnectorSource
+} from './connectors/external-conversation-link'
 import { workSource } from './hq-intake-event'
 import { workReview } from './hq-work-review'
 import * as z from 'zod'
@@ -24,6 +29,7 @@ const question = z.object({
 })
 export const headquartersCard = z.object({
   workId: z.string(),
+  connectors: z.array(z.enum(CONNECTOR_SOURCES)).optional(),
   sources: z.array(workSource).optional(),
   result: workReview.optional(),
   revision: z.number(),
@@ -70,6 +76,10 @@ export function needsReview(card: HeadquartersCard): boolean {
     card.decisions.length > 0 ||
     card.questions.some((q) => q.pending)
   )
+}
+
+export function sourceLabel(card: HeadquartersCard) {
+  return card.connectors?.map((name) => CONNECTOR_SOURCE_NAMES[name]).join(' · ') || null
 }
 
 export function workStatus(card: HeadquartersCard): string {
@@ -149,6 +159,7 @@ export function worksFor(cards: HeadquartersCard[], section: HeadquartersSection
       !query ||
       [
         card.title,
+        sourceLabel(card),
         card.project,
         card.address,
         card.goal,
@@ -168,6 +179,7 @@ export function worksFor(cards: HeadquartersCard[], section: HeadquartersSection
 
 export type OpenWorkChat = {
   session: string
+  connectors?: ConnectorSource[]
   title: string
   project: string
   at: number
@@ -190,7 +202,13 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
       lead.needsOwner && !card.decisions.length
         ? [{ id: lead.session, title: 'Review the lead chat', source: 'Chat' }]
         : card.decisions
-    return { ...card, at: Math.max(lead.at, card.at), closed: false, decisions }
+    return {
+      ...card,
+      connectors: lead.connectors,
+      at: Math.max(lead.at, card.at),
+      closed: false,
+      decisions
+    }
   })
   for (const chat of chats) {
     if (claimed.has(chat.session)) {
@@ -201,6 +219,7 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
       workId: `chat:${chat.session}`,
       revision: 0,
       lead: chat.session,
+      connectors: chat.connectors,
       room: snapshot.room,
       project: chat.project,
       title: chat.title,

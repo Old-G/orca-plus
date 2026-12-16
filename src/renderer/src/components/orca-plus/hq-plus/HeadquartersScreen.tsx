@@ -9,6 +9,7 @@ import {
 } from '../../../../../shared/hq-headquarters'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import { useHqSpaces, type HqSpacesView } from '../hq/use-hq-spaces'
+import { useHqChatSources } from '../hq/use-hq-chat-sources'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { hqChatPicked } from '../hq/hq-chat-ask'
@@ -79,6 +80,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
       ),
     [items, room, spaces.spaces]
   )
+  const sources = useHqChatSources(chats)
   const cards = useMemo(
     () =>
       snapshot && snapshot.room === room
@@ -89,6 +91,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                 ? [
                     {
                       session: chat.tab.entityId,
+                      connectors: sources.get(chat.key),
                       title: chat.tab.customLabel || chat.tab.label || chat.projectName,
                       project: chat.projectName,
                       at: chat.sortAt,
@@ -101,7 +104,7 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
             )
           )
         : [],
-    [snapshot, room, chats]
+    [snapshot, room, chats, sources]
   )
   const [selection, setSelection] = useState<{ workId: string; lead: string | null } | null>(null)
   const [direct, setDirect] = useState(() =>

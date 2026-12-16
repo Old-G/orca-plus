@@ -8,6 +8,7 @@ import {
   withOpenChats,
   nextStep,
   workStatus,
+  sourceLabel,
   type HeadquartersSection
 } from '../../../src/shared/hq-headquarters'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
@@ -48,6 +49,7 @@ export function MobileHeadquarters({
                 ? [
                     {
                       session,
+                      connectors: chat.connectors,
                       title: chat.title || chat.projectName,
                       project: chat.projectName,
                       at: chat.sortAt,
@@ -89,7 +91,8 @@ export function MobileHeadquarters({
         {selected ? (
           <View style={styles.card}>
             <Text style={hqpStyles.label}>
-              {workStatus(selected)} · {selected.project || selected.origin}
+              {workStatus(selected)} ·{' '}
+              {sourceLabel(selected) || selected.project || selected.origin}
             </Text>
             <Text style={styles.title}>{selected.title}</Text>
             <Text style={hqpStyles.hint}>
@@ -186,7 +189,7 @@ export function MobileHeadquarters({
             onPress={() => setWorkId(item.workId)}
           >
             <Text style={hqpStyles.hint}>
-              {workStatus(item)} · {item.project || item.origin}
+              {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
             </Text>
             <Text numberOfLines={2} style={styles.title}>
               {section === 'Goals' ? item.goal : item.title}
