@@ -11,7 +11,7 @@ import type {
   PulseWaitingStatus
 } from '../../../shared/pulse-types'
 import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
-import { HQ_WAITING_REPLY_MAX } from '../../../shared/hq-waiting-replies'
+import { fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
@@ -334,10 +334,11 @@ function withHeld(held: PulseWaitingReply, next: PulseWaitingReply): PulseWaitin
   if (held.parts.every((ts) => carried.has(ts))) {
     return next
   }
-  const text = `${held.text}\n\n${next.text}`
   return {
     ...next,
-    text: text.length > HQ_WAITING_REPLY_MAX ? `…${text.slice(-(HQ_WAITING_REPLY_MAX - 1))}` : text,
+    // Why fit, not cut (Codex 16.12 e-ed307520): the held answer's parts stay claimed, so its text
+    // must stay visible too, not trimmed away by a long newer one.
+    text: fitBodies([held.text, next.text]),
     // Why: one author only lets the asking chat take the answer by itself.
     author: held.author === next.author ? next.author : null,
     authorId: held.authorId === next.authorId ? (next.authorId ?? null) : null,
