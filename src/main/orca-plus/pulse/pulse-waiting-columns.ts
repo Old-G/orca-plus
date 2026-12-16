@@ -30,4 +30,9 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('reply_parts')) {
     db.exec('ALTER TABLE waitings ADD COLUMN reply_parts TEXT')
   }
+  // Codex 16.12: every message the waiting's earlier answers took, comma-separated; a newer answer
+  // replaces reply_ts and reply_parts, and the claim on the older one must outlive a restart.
+  if (!have.has('reply_claims')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN reply_claims TEXT')
+  }
 }
