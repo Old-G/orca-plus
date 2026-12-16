@@ -264,6 +264,20 @@ describe('title transcript lookup failures', () => {
     expect(state.lstat).toBeGreaterThanOrEqual(BUCKETS)
   })
 
+  it('does not remember a miss when the lookup is cancelled during the WSL check', async () => {
+    const controller = new AbortController()
+    const lookup = createTitleTranscriptPathResolver({
+      now: () => clock,
+      wslConfirmed: () => {
+        controller.abort()
+        return Promise.resolve(true)
+      }
+    })
+    await expect(lookup(request(), controller.signal)).resolves.toBeNull()
+    const path = addTranscript(primary, '-bucket-9')
+    await expect(lookup(request(), undefined)).resolves.toBe(path)
+  })
+
   it('keeps searching the other roots when one cannot be listed', async () => {
     state.failReaddir = primary
     const path = addTranscript(other, '-bucket-x')

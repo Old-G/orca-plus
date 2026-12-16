@@ -94,9 +94,11 @@ export function createTitleTranscriptPathResolver(
         )
         if (!path) {
           // Only a scan that finished proves absence; a throw (aborted, incomplete) is not a miss.
-          signal?.throwIfAborted()
           // A Claude sweep that could not see which WSL distros run is incomplete, not a miss.
-          recordMiss(key, request.agent === 'claude' && !(await wslConfirmed()))
+          const incomplete = request.agent === 'claude' && !(await wslConfirmed())
+          // Checked right before the cache update: a cancelled poll must not delay the next one.
+          signal?.throwIfAborted()
+          recordMiss(key, incomplete)
         }
       }
       if (path) {
