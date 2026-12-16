@@ -82,7 +82,7 @@ describe('an unread answer is not replaced (T5 a)', () => {
     expect([waiting?.reply, waiting?.replyNext?.text]).toEqual(['r2a', 'r2b\n\nr2c'])
   })
 
-  it('an answer held when its waiting closes still reaches it once the first is handled', () => {
+  it('an answer held when its waiting closes is dropped once the first is handled — a closed waiting is neither passed nor shown (Codex 16.12 r1)', () => {
     const { db, asked, tick } = setup()
     db.recordWaitingReply(asked.id, { text: 'r2a', author: 'Ann', ts: '1.0', keepUnread: true })
     db.recordWaitingReply(asked.id, { text: 'r2b', author: 'Ann', ts: '2.0', keepUnread: true })
@@ -90,7 +90,7 @@ describe('an unread answer is not replaced (T5 a)', () => {
     db.closeWaiting(asked.id, 'resolved')
     db.markWaitingReplyDelivered(asked.id, '1.0')
     const closed = db.listWaitings({ status: 'resolved' })[0]
-    expect([closed?.reply, closed?.replyTs, closed?.replyDeliveredAt]).toEqual(['r2b', '2.0', null])
+    expect([closed?.reply, closed?.replyTs, closed?.replyNext]).toEqual(['r2a', '1.0', null])
   })
 
   it('keeps the old rule for answers that do not ask to be kept', () => {
@@ -98,5 +98,40 @@ describe('an unread answer is not replaced (T5 a)', () => {
     db.recordWaitingReply(asked.id, { text: 'one', author: 'Ann', ts: '1.0' })
     db.recordWaitingReply(asked.id, { text: 'two', author: 'Ann', ts: '2.0' })
     expect(db.listWaitings({ status: 'open' })[0]?.reply).toBe('two')
+  })
+  it('keeps a held answer a later batch no longer carries (Codex 16.12 r1)', () => {
+    const db = new PulseDb(':memory:')
+    const w = db.addWaiting({ direction: 'on-them', title: 'Q', source: 'manual' })
+    db.recordWaitingReply(w.id, { text: 'a', author: 'Ann', ts: '1.000100' })
+    db.recordWaitingReply(w.id, {
+      text: 'b',
+      author: 'Ann',
+      ts: '1.000200',
+      parts: ['1.000200'],
+      keepUnread: true
+    })
+    const held = db.recordWaitingReply(w.id, {
+      text: 'c',
+      author: 'Ann',
+      ts: '1.000300',
+      parts: ['1.000300'],
+      keepUnread: true
+    })
+    expect(held?.replyNext).toMatchObject({ text: 'b\n\nc', parts: ['1.000200', '1.000300'] })
+    const carried = db.recordWaitingReply(w.id, {
+      text: 'b c d',
+      author: 'Ann',
+      ts: '1.000400',
+      parts: ['1.000200', '1.000300', '1.000400'],
+      keepUnread: true
+    })
+    expect(carried?.replyNext?.text).toBe('b c d')
+    const handled = db.markWaitingReplyDelivered(w.id, '1.000100')
+    expect(handled).toMatchObject({ reply: 'a' })
+    expect(db.getWaiting(w.id)).toMatchObject({
+      reply: 'b c d',
+      replyNext: null,
+      replyDeliveredAt: null
+    })
   })
 })

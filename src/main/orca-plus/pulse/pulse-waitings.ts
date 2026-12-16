@@ -319,6 +319,22 @@ function writeReply(
   return replied
 }
 
+/** Custom build (clickup-waiting-queue, Codex 16.12 r1): a newer held answer that no longer carries the
+ *  one held before it — that message fell out of the reader's view — keeps it in front, so an accepted
+ *  answer is not lost. */
+function withHeld(held: PulseWaitingReply, next: PulseWaitingReply): PulseWaitingReply {
+  // Why both: a reader that names no parts sends every message since the waiting's answer.
+  if (!held.parts || !next.parts) {
+    return next
+  }
+  const carried = new Set(next.parts)
+  const before = held.parts
+  if (before.some((ts) => carried.has(ts))) {
+    return next
+  }
+  return { ...next, text: `${held.text}\n\n${next.text}`, parts: [...before, ...carried] }
+}
+
 /** Custom build (hq-waiting-replies): keeps the person's newest answer; an older or repeated ts is
  *  ignored, so the scout re-reporting a thread changes nothing. Null when nothing changed.
  *  Custom build (clickup-waiting-queue, T5): an answer that asks to keep the unread one is held while
@@ -342,10 +358,11 @@ export function recordWaitingReply(
     const unread =
       existing.replyTs !== null && existing.repliedAt !== null && existing.replyDeliveredAt === null
     if (keepUnread && unread) {
+      const next = existing.replyNext ? withHeld(existing.replyNext, answer) : answer
       core.db
         .prepare('UPDATE waitings SET reply_next = ? WHERE id = ?')
-        .run(JSON.stringify(answer), id)
-      const held: PulseWaiting = { ...existing, replyNext: answer }
+        .run(JSON.stringify(next), id)
+      const held: PulseWaiting = { ...existing, replyNext: next }
       core.emit('waiting.updated', 'waiting', id, held)
       return held
     }
@@ -387,9 +404,15 @@ export function markWaitingReplyDelivered(
       )
       .run(delivered.replyDeliveredAt, skipped ? 1 : null, to ?? null, id)
     core.emit('waiting.replyDelivered', 'waiting', id, delivered)
-    // Custom build (clickup-waiting-queue, T5): the answer held behind this one is next — even once the
-    // waiting closed, since it was taken while open.
-    return delivered.replyNext ? writeReply(core, delivered, delivered.replyNext) : delivered
+    // Custom build (clickup-waiting-queue, T5): the answer held behind this one is next. Codex 16.12 r1:
+    // only while the waiting is open — a closed one is neither passed nor shown, like an answer that
+    // comes after it closed. The handled answer is what is returned.
+    if (delivered.replyNext && delivered.status === 'open') {
+      writeReply(core, delivered, delivered.replyNext)
+    } else if (delivered.replyNext) {
+      core.db.prepare('UPDATE waitings SET reply_next = NULL WHERE id = ?').run(id)
+    }
+    return delivered
   })
 }
 

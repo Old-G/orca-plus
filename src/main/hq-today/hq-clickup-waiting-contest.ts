@@ -18,30 +18,44 @@ export type AnswerRead = {
 }
 
 /** T5 (Codex 16.12): which waiting each comment several of them could take goes to — a reply in a
- *  waiting's own thread to it (the oldest such waiting); a task comment to the oldest waiting with no
+ *  waiting's own thread to it (the newest such waiting asked before the reply); a task comment to the oldest waiting with no
  *  answer yet, else to the newest one asked before it. Comments one waiting alone sees are its own. */
 export function contestOwners(
   reads: readonly AnswerRead[],
   takenBy: ReadonlyMap<string, string>
 ): Map<string, string> {
   const contenders = new Map<string, AnswerRead[]>()
+  const at = new Map<string, number>()
   for (const read of reads) {
     for (const comment of read.fresh) {
       if (!takenBy.has(comment.id)) {
         contenders.set(comment.id, [...(contenders.get(comment.id) ?? []), read])
+        at.set(comment.id, comment.createdAt ?? 0)
       }
     }
   }
   const byAge = (a: AnswerRead, b: AnswerRead): number => a.waiting.createdAt - b.waiting.createdAt
-  const hasAnswer = (read: AnswerRead): boolean =>
-    read.waiting.replyTs !== null || read.fresh.some((comment) => read.own.has(comment.id))
   const owners = new Map<string, string>()
+  // Thread replies first (T5): a reply answers the newest question asked in its thread before it, so a
+  // newer question asked in an older one's thread takes the replies after it.
   for (const [id, list] of contenders) {
-    const sorted = list.toSorted(byAge)
+    const inThread = list.filter((read) => read.own.has(id)).toSorted(byAge)
     const owner =
-      sorted.find((read) => read.own.has(id)) ??
-      sorted.find((read) => !hasAnswer(read)) ??
-      sorted.at(-1)
+      inThread.findLast((read) => read.waiting.createdAt <= (at.get(id) ?? 0)) ?? inThread[0]
+    if (owner) {
+      owners.set(id, owner.waiting.id)
+    }
+  }
+  // Why the awarded replies (Codex 16.12 r1): a reply two waitings see answers only the one it went to.
+  const hasAnswer = (read: AnswerRead): boolean =>
+    read.waiting.replyTs !== null ||
+    read.fresh.some((comment) => owners.get(comment.id) === read.waiting.id)
+  for (const [id, list] of contenders) {
+    if (owners.has(id)) {
+      continue
+    }
+    const sorted = list.toSorted(byAge)
+    const owner = sorted.find((read) => !hasAnswer(read)) ?? sorted.at(-1)
     if (owner) {
       owners.set(id, owner.waiting.id)
     }
@@ -82,7 +96,9 @@ export function recordContested(
         authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
         asked: read.asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null,
         // T5: an answer still unread is kept; this one waits behind it, not in its place.
-        keepUnread: true
+        keepUnread: true,
+        // Codex 16.12 r1: which comments it is made of, so a later held batch shows what it carries.
+        parts: answers.map((comment) => slackTsAt(comment.createdAt ?? Date.now()))
       })
       if (took) {
         for (const comment of answers) {
