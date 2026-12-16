@@ -6,6 +6,10 @@ import type { PulseCore } from './pulse-core'
 import { text } from './pulse-row-fields'
 
 export const WORK_REVIEW_TABLE = `
+CREATE TABLE IF NOT EXISTS hq_work_roles (
+  work_id TEXT PRIMARY KEY REFERENCES hq_work(work_id), room TEXT NOT NULL,
+  original TEXT NOT NULL, lead TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS hq_work_reviews (
   work_id TEXT NOT NULL, room TEXT NOT NULL, version INTEGER NOT NULL,
   basis TEXT NOT NULL, record TEXT NOT NULL,
