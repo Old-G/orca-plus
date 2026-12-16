@@ -484,9 +484,103 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
       sent: { chat: 'a', title: 'A', at: NOW - 3 * MIN, done: { at: NOW - 2 * MIN, report: 'ok' } }
     }
     const [raised, handled] = closedHead(head)
-    await pollHqSlackIntake(p.deps([third, first], raised, handled, route()))
+    // Router v4 T6f: a `question` series goes on only with the tail's own anchor on the same chat.
+    await pollHqSlackIntake({
+      ...p.deps([third, first], raised, handled, route()),
+      anchorProof: () => 'a'
+    })
     expect(p.routed).toEqual([])
     expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', third.ts]])
+  })
+
+  describe("router v4 T6f (Codex S2 P1): a question series needs the tail's own proof", () => {
+    const questionHead = (sent: HqIntake['sent']): HqIntake => ({
+      ...first,
+      repoId: null,
+      project: null,
+      summary: 'Fix the export',
+      route: route({ sendFirst: true, how: 'question', anchor: { target: 'a', why: 'ours' } }),
+      sent
+    })
+
+    it('chat B wrote to the person between the messages: the tail of a closed head is routed apart', async () => {
+      const p = poll(core())
+      const head = questionHead({
+        chat: 'a',
+        title: 'A',
+        at: NOW - 3 * MIN,
+        done: { at: NOW - 2 * MIN, report: 'ok' }
+      })
+      const [raised, handled] = closedHead(head)
+      const asked: string[] = []
+      await pollHqSlackIntake({
+        ...p.deps([third, first], raised, handled, route()),
+        anchorProof: (draft) => (asked.push(draft.ts), 'b')
+      })
+      expect(asked).toEqual([third.ts])
+      expect(p.routed).toEqual([third.ts])
+      expect(p.sent).toEqual([])
+      const tail = p.synced[0].find((item) => item.dedupeKey === hqIntakeKey(third))
+      expect(JSON.parse(tail?.refId ?? '{}').route).toMatchObject({ how: 'model', target: 'a' })
+    })
+
+    it('no proof at all (no anchor, no resolver) routes the tail apart too', async () => {
+      const p = poll(core())
+      const head = questionHead({
+        chat: 'a',
+        title: 'A',
+        at: NOW - 3 * MIN,
+        done: { at: NOW - 2 * MIN, report: 'ok' }
+      })
+      const [raised, handled] = closedHead(head)
+      await pollHqSlackIntake(p.deps([third, first], raised, handled, route()))
+      expect(p.routed).toEqual([third.ts])
+      expect(p.sent).toEqual([])
+    })
+
+    it('a head still up and sent to A: a tail chat B now holds is not followed to A', async () => {
+      const c = core()
+      const head = questionHead({ chat: 'a', title: 'A', at: NOW - 3 * MIN })
+      const raised = new Map<string, string | null>([[hqIntakeKey(head), JSON.stringify(head)]])
+      const run = async (proof: string | null) => {
+        const p = poll(c)
+        await pollHqSlackIntake({
+          ...p.deps([third, first], new Map(raised), new Set(), route()),
+          anchorProof: () => proof
+        })
+        return p
+      }
+      const unproven = await run('b')
+      expect(unproven.sent).toEqual([])
+      expect(unproven.routed).toEqual([third.ts])
+      expect(routerSendsOf(c, hqRouterLogKey(third))).toEqual([])
+
+      // The same tail with its anchor on chat A follows the head there, unrouted.
+      const proven = await run('a')
+      expect(proven.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', third.ts]])
+      expect(proven.routed).toEqual([])
+    })
+
+    it('a thread route keeps its series with no proof asked', async () => {
+      const p = poll(core())
+      const head: HqIntake = {
+        ...questionHead({
+          chat: 'a',
+          title: 'A',
+          at: NOW - 3 * MIN,
+          done: { at: NOW - 2 * MIN, report: 'ok' }
+        }),
+        route: route({ sendFirst: true, how: 'thread' })
+      }
+      const [raised, handled] = closedHead(head)
+      const asked: string[] = []
+      await pollHqSlackIntake({
+        ...p.deps([third, first], raised, handled, route()),
+        anchorProof: (draft) => (asked.push(draft.ts), null)
+      })
+      expect(asked).toEqual([])
+      expect(p.sent.map((s) => [s.chat, s.card.ts])).toEqual([['a', third.ts]])
+    })
   })
 
   it('a head the owner closed himself (no auto, not sent) leaves the tail a card of its own', async () => {
