@@ -5,7 +5,7 @@ import { isMissingTranscriptPathError } from '../../ai-vault/discovery/session-p
 import { errnoCodeOrUnknown } from '../../../shared/errors/errno-code'
 
 // Ids become path segments here; a separator or dot segment would escape the bucket.
-function isSafeClaudeSessionId(sessionId: string): boolean {
+export function isSafeClaudeSessionId(sessionId: string): boolean {
   return (
     sessionId !== '.' &&
     sessionId !== '..' &&
@@ -51,7 +51,8 @@ async function isEntry(
 export async function findClaudeSessionFile(
   projectsDir: string,
   sessionId: string,
-  options: ProbeOptions & { cwd?: string }
+  // Custom build (native-chat-titles): hintOnly probes the cwd bucket and never sweeps the root.
+  options: ProbeOptions & { cwd?: string; hintOnly?: boolean }
 ): Promise<string | null> {
   if (!isSafeClaudeSessionId(sessionId)) {
     return null
@@ -71,6 +72,9 @@ export async function findClaudeSessionFile(
   }
 
   options.signal?.throwIfAborted()
+  if (options.hintOnly) {
+    return null
+  }
   options.assertCurrent?.()
   let buckets
   try {

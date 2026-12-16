@@ -46,10 +46,16 @@ export type ClaudeTranscriptChatNameDeps = {
     AgentSessionRecordStore,
     'getRecord' | 'compareAndSetConversationName'
   > | null
-  readTitle: (providerSessionId: string) => Promise<string | null>
+  readTitle: (providerSessionId: string, cwd?: string) => Promise<string | null>
   onNamed: (workspaceId: string, sessionId: string) => void
   now?: () => number
   warn?: (message: string, error: unknown) => void
+}
+
+// Custom build (native-chat-titles): the launch directory names the transcript's project folder, so
+// the lookup probes it first. A WSL guest's path is not a host path; its transcript is not found here anyway.
+function hostLaunchDirectory(record: AgentSessionRecord): string | undefined {
+  return record.location.wslDistro ? undefined : record.launchDirectory?.trim() || undefined
 }
 
 function claudeProviderSessionId(record: AgentSessionRecord): string | null {
@@ -69,7 +75,10 @@ export function createClaudeTranscriptChatNamer(deps: ClaudeTranscriptChatNameDe
     if (!store || !record || record.conversationName !== undefined || !providerSessionId) {
       return
     }
-    const title = await deps.readTitle(providerSessionId)
+    const cwd = hostLaunchDirectory(record)
+    const title = await (cwd
+      ? deps.readTitle(providerSessionId, cwd)
+      : deps.readTitle(providerSessionId))
     if (!title) {
       return
     }
@@ -102,11 +111,13 @@ export function createClaudeTranscriptChatNamer(deps: ClaudeTranscriptChatNameDe
 
 /** The transcript title of a Claude conversation on this host. */
 export async function readClaudeConversationTitle(
-  providerSessionId: string
+  providerSessionId: string,
+  cwd?: string
 ): Promise<string | null> {
   const path = await resolveTitleTranscriptPath(
     { agent: 'claude', sessionId: providerSessionId },
-    undefined
+    undefined,
+    { cwd }
   )
   return path ? readClaudeTranscriptAiTitle(path) : null
 }

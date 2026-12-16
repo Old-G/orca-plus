@@ -38,18 +38,27 @@ export type AiVaultSessionTitleCache = {
   set(title: CachedAiVaultSessionTitle): void
 }
 
+type TitleReadOptions = {
+  cache?: AiVaultSessionTitleCache
+  signal?: AbortSignal
+  /** Custom build (native-chat-titles): indexed transcript paths of a session, named `fileName`. */
+  indexedTranscriptPaths?: (sessionId: string, fileName: string) => string[]
+}
+
 async function readOneTitle(
   request: AiVaultSessionTitleRequest,
   signal: AbortSignal | undefined,
   cache?: AiVaultSessionTitleCache,
-  summaryTitles?: AntigravitySummaryTitleLookup
+  summaryTitles?: AntigravitySummaryTitleLookup,
+  indexedTranscriptPaths?: (sessionId: string, fileName: string) => string[]
 ): Promise<AiVaultSessionTitle | null> {
   if (signal?.aborted) {
     return null
   }
   // Custom build (native-chat-titles): native chats report no transcript path; find it by session id.
   const transcriptPath =
-    request.transcriptPath?.trim() || (await resolveTitleTranscriptPath(request, signal))
+    request.transcriptPath?.trim() ||
+    (await resolveTitleTranscriptPath(request, signal, { indexedTranscriptPaths }))
   if (!transcriptPath) {
     const cached = cache?.get(request)
     if (!cached) {
@@ -64,7 +73,8 @@ async function readOneTitle(
           { ...request, transcriptPath: cachedPath },
           signal,
           cache,
-          summaryTitles
+          summaryTitles,
+          indexedTranscriptPaths
         )) ?? title)
       : title
   }
@@ -193,7 +203,7 @@ async function readOneTitle(
 
 export function readAiVaultSessionTitlesFromFiles(
   requests: AiVaultSessionTitleRequest[],
-  options: { cache?: AiVaultSessionTitleCache; signal?: AbortSignal } = {}
+  options: TitleReadOptions = {}
 ): Promise<AiVaultSessionTitlesResult> {
   return withCodexSessionIndexTitles(() =>
     withAntigravityMetadataTitles(() =>
@@ -204,7 +214,7 @@ export function readAiVaultSessionTitlesFromFiles(
 
 async function readSessionTitles(
   requests: AiVaultSessionTitleRequest[],
-  options: { cache?: AiVaultSessionTitleCache; signal?: AbortSignal } = {}
+  options: TitleReadOptions = {}
 ): Promise<AiVaultSessionTitlesResult> {
   const bounded = requests.slice(0, AI_VAULT_SESSION_TITLE_REQUEST_MAX_COUNT)
   // Why: an id-only request recovers its transcript path from the cache below, so register that path too.
@@ -230,7 +240,8 @@ async function readSessionTitles(
         bounded[index]!,
         options.signal,
         options.cache,
-        summaryTitles
+        summaryTitles,
+        options.indexedTranscriptPaths
       )
     }
   }

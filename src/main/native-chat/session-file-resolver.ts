@@ -1,4 +1,3 @@
-import { claudeProfileHistoryDirs } from '../claude-accounts/profiles/routing/claude-profile-installed-router'
 import { join } from 'node:path'
 import type { AgentType } from '../../shared/agent-status/contracts/agent-status-types'
 import {
@@ -7,7 +6,6 @@ import {
 } from '../../shared/native-chat/native-chat-agent-support'
 import { isWslUncPath } from '../../shared/file-access/wsl-paths'
 import {
-  claudeProjectsHostDirs,
   codexHomeSessionsDir,
   copilotSessionsHostDirs,
   ompSessionsRootDirs,
@@ -32,13 +30,13 @@ import {
   findHostSessionFile,
   type HostSessionLookupOptions
 } from './transcript-discovery/session-file-host-lookup'
+import { claudeTranscriptRoots } from './transcript-discovery/claude-transcript-roots'
 import { parseSshTranscriptPath } from './transcript-filesystem/ssh-transcript-path'
 import { wslTranscriptFsRefusal } from './transcript-filesystem/wsl-transcript-fs-error'
 import type { WslTranscriptFsError } from './transcript-filesystem/wsl-transcript-fs-error'
 
-// Read shared discovery roots per call; preference order prevents cross-account matches.
-function claudeProjectsDirs(): string[] {
-  return uniqueDirs([...claudeProjectsHostDirs(), ...claudeProfileHistoryDirs('projects')])
+async function claudeProjectsDirs(): Promise<string[]> {
+  return (await claudeTranscriptRoots()).map((root) => root.spelling)
 }
 
 // Search managed Codex before user homes; use the path-only getter to avoid launch-time mkdirSync on polls.
@@ -173,7 +171,7 @@ async function resolveSessionFileById(
   // Explicit roots pin an account; fallback could silently read another account’s transcript.
   if (transcriptAgent === 'claude') {
     const override = options.claudeProjectsDir
-    return resolveTiered('claude', trimmedId, override ? [override] : claudeProjectsDirs(), {
+    return resolveTiered('claude', trimmedId, override ? [override] : await claudeProjectsDirs(), {
       wslTier: wslTier && !override,
       cwd: options.cwd,
       signal,

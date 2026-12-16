@@ -42,6 +42,8 @@ export class SessionScannerServiceSearch {
   private coldCatchupPending = false
   private coldCatchupTimedOut = false
   private instance: SessionSearchInstance | null = null
+  // Custom build (native-chat-titles): the direct store answers title lookups by session id; a closed one answers [].
+  private store: SessionSearchDirectStore | null = null
   private databasePath: string | null = null
   private roots: SessionSearchScanRoots | null = null
 
@@ -106,7 +108,7 @@ export class SessionScannerServiceSearch {
       resolveRoots: this.resolveRoots,
       recentBeforeInitialSweep: true,
       createStore: ({ databasePath, onError, onInvalidated }) =>
-        new SessionSearchDirectStore(databasePath, onError, onInvalidated),
+        (this.store = new SessionSearchDirectStore(databasePath, onError, onInvalidated)),
       onPassStarted: (status) => {
         if (this.activeEpoch === this.epoch) {
           this.onSearchState?.({ idle: false, status, epoch: this.activeEpoch })
@@ -142,6 +144,11 @@ export class SessionScannerServiceSearch {
         epoch
       })
     }
+  }
+
+  /** Indexed transcript paths of this session; empty when search is disabled or not ready. */
+  indexedTranscriptPaths(sessionId: string, fileName: string): string[] {
+    return this.enabled ? (this.store?.indexedTranscriptPaths(sessionId, fileName) ?? []) : []
   }
 
   handles(request: AiVaultServiceRequest): request is SearchOperation {
@@ -255,6 +262,7 @@ export class SessionScannerServiceSearch {
     this.coldCatchupTimedOut = false
     const retired = this.instance?.close()
     this.instance = null
+    this.store = null
     this.databasePath = null
     this.roots = null
     await retired

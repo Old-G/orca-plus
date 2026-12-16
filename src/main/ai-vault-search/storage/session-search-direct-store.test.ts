@@ -59,6 +59,13 @@ describe('in-process session search writer and service invariants', () => {
     expect(status.phase).toBe('current')
     expect(status.filesIndexed).toBe(1)
     expect(status.messagesIndexed).toBeGreaterThan(0)
+    expect(createdStore!.indexedTranscriptPaths('direct-session', 'direct-session.jsonl')).toEqual([
+      transcriptPath
+    ])
+    expect(createdStore!.indexedTranscriptPaths('direct-session', 'session.jsonl')).toEqual([])
+    expect(createdStore!.indexedTranscriptPaths('other-session', 'direct-session.jsonl')).toEqual(
+      []
+    )
 
     const found = await instance.search({ query: 'quantum_zebra_token', limit: 10 })
     expect(found.kind).toBe('results')
