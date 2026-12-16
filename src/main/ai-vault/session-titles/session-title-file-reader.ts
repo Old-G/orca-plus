@@ -26,7 +26,10 @@ import {
   createAntigravitySummaryTitleLookup,
   type AntigravitySummaryTitleLookup
 } from './session-title-antigravity-summary-titles'
-import { resolveTitleTranscriptPath } from '../session-title-transcript-path'
+import {
+  resolveTitleTranscriptPath,
+  type TitleTranscriptLookupOptions
+} from '../session-title-transcript-path'
 
 const TITLE_PARSE_CONCURRENCY = 4
 
@@ -41,8 +44,11 @@ export type AiVaultSessionTitleCache = {
 type TitleReadOptions = {
   cache?: AiVaultSessionTitleCache
   signal?: AbortSignal
-  /** Custom build (native-chat-titles): indexed transcript paths of a session, named `fileName`. */
-  indexedTranscriptPaths?: (sessionId: string, fileName: string) => string[]
+  /** Custom build (native-chat-titles): how a title request without a path finds its transcript. */
+  lookup?: Pick<
+    TitleTranscriptLookupOptions,
+    'indexedTranscriptPaths' | 'claudeProfileProjectsDirs'
+  >
 }
 
 async function readOneTitle(
@@ -50,15 +56,14 @@ async function readOneTitle(
   signal: AbortSignal | undefined,
   cache?: AiVaultSessionTitleCache,
   summaryTitles?: AntigravitySummaryTitleLookup,
-  indexedTranscriptPaths?: (sessionId: string, fileName: string) => string[]
+  lookup?: TitleReadOptions['lookup']
 ): Promise<AiVaultSessionTitle | null> {
   if (signal?.aborted) {
     return null
   }
   // Custom build (native-chat-titles): native chats report no transcript path; find it by session id.
   const transcriptPath =
-    request.transcriptPath?.trim() ||
-    (await resolveTitleTranscriptPath(request, signal, { indexedTranscriptPaths }))
+    request.transcriptPath?.trim() || (await resolveTitleTranscriptPath(request, signal, lookup))
   if (!transcriptPath) {
     const cached = cache?.get(request)
     if (!cached) {
@@ -74,7 +79,7 @@ async function readOneTitle(
           signal,
           cache,
           summaryTitles,
-          indexedTranscriptPaths
+          lookup
         )) ?? title)
       : title
   }
@@ -241,7 +246,7 @@ async function readSessionTitles(
         options.signal,
         options.cache,
         summaryTitles,
-        options.indexedTranscriptPaths
+        options.lookup
       )
     }
   }

@@ -10,7 +10,9 @@ const state = vi.hoisted(() => ({
   home: '',
   profileDirs: [] as string[],
   lstat: 0,
-  readdir: 0
+  readdir: 0,
+  realpathArgs: [] as string[],
+  failLstat: ''
 }))
 
 vi.mock('node:os', async (importOriginal) => {
@@ -24,8 +26,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     ...actual,
     lstat: ((...args: Parameters<typeof actual.lstat>) => {
       state.lstat++
+      if (state.failLstat && String(args[0]) === state.failLstat) {
+        return Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+      }
       return actual.lstat(...args)
     }) as typeof actual.lstat,
+    realpath: ((...args: Parameters<typeof actual.realpath>) => {
+      state.realpathArgs.push(String(args[0]))
+      return actual.realpath(...args)
+    }) as typeof actual.realpath,
     readdir: ((...args: Parameters<typeof actual.readdir>) => {
       state.readdir++
       return actual.readdir(...args)
@@ -44,6 +53,20 @@ vi.mock(
 const { createTitleTranscriptPathResolver } = await import('./session-title-transcript-path')
 const { encodeClaudeProjectPaths } = await import('./scanners/claude/claude-project-dir-encoding')
 
+// Windows without symlink rights still makes junctions; a file symlink needs the capability.
+const canSymlinkFiles = (() => {
+  const dir = mkdtempSync(join(tmpdir(), 'orca-title-symlink-'))
+  try {
+    writeFileSync(join(dir, 'a'), '')
+    symlinkSync(join(dir, 'a'), join(dir, 'b'))
+    return true
+  } catch {
+    return false
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})()
+
 const BUCKETS = 200
 const ID = 'aaaaaaaa-1111-2222-3333-444444444444'
 let base = ''
@@ -57,6 +80,7 @@ const request = (sessionId = ID) => ({ agent: 'claude' as const, sessionId })
 function resetCounts(): void {
   state.lstat = 0
   state.readdir = 0
+  state.realpathArgs = []
 }
 function addTranscript(root: string, bucket: string, id = ID): string {
   mkdirSync(join(root, bucket), { recursive: true })
@@ -76,11 +100,11 @@ beforeEach(() => {
   // The default home and two profiles reach the same projects dir through symlinks.
   state.home = join(base, 'home')
   mkdirSync(join(state.home, '.claude'), { recursive: true })
-  symlinkSync(primary, join(state.home, '.claude', 'projects'))
+  symlinkSync(primary, join(state.home, '.claude', 'projects'), 'junction')
   const profileDirs = ['p1', 'p2'].map((name) => join(base, name, 'projects'))
   for (const dir of profileDirs) {
     mkdirSync(join(dir, '..'), { recursive: true })
-    symlinkSync(primary, dir)
+    symlinkSync(primary, dir, 'junction')
   }
   state.profileDirs = [...profileDirs, other]
   savedConfigDir = process.env.CLAUDE_CONFIG_DIR
@@ -97,6 +121,7 @@ afterEach(() => {
   }
   state.home = ''
   state.profileDirs = []
+  state.failLstat = ''
   rmSync(base, { recursive: true, force: true })
 })
 
@@ -225,6 +250,45 @@ describe('title transcript lookup through the search index', () => {
     expect(state.readdir).toBe(0)
   })
 
+  it('checks a preferred root in the indexed bucket before a less preferred indexed copy', async () => {
+    const inOther = addTranscript(other, '-bucket-x')
+    const inPrimary = addTranscript(primary, '-bucket-x')
+    const lookup = resolver()
+    await expect(
+      lookup(request(), undefined, { indexedTranscriptPaths: () => [inOther] })
+    ).resolves.toBe(inPrimary)
+    expect(state.readdir).toBe(0)
+  })
+
+  it('falls through to the next indexed copy when the preferred one is gone', async () => {
+    const inOther = addTranscript(other, '-bucket-x')
+    const gone = join(primary, '-bucket-y', `${ID}.jsonl`)
+    const lookup = resolver()
+    await expect(
+      lookup(request(), undefined, { indexedTranscriptPaths: () => [gone, inOther] })
+    ).resolves.toBe(inOther)
+    expect(state.readdir).toBe(0)
+  })
+
+  it('takes profile roots from the caller when this process has no account router', async () => {
+    state.profileDirs = []
+    const inOther = addTranscript(other, '-bucket-x')
+    const lookup = resolver()
+    await expect(
+      lookup(request(), undefined, {
+        indexedTranscriptPaths: () => [inOther],
+        claudeProfileProjectsDirs: [other]
+      })
+    ).resolves.toBe(inOther)
+  })
+
+  it('leaves an indexed WSL path to the gated resolver without touching it', async () => {
+    const wslPath = `//wsl.localhost/Ubuntu/home/me/.claude/projects/-b/${ID}.jsonl`
+    const lookup = resolver()
+    await lookup(request(), undefined, { indexedTranscriptPaths: () => [wslPath] })
+    expect(state.realpathArgs.some((arg) => arg.includes('wsl.localhost'))).toBe(false)
+  })
+
   it('ignores indexed paths outside the Claude roots', async () => {
     const stray = addTranscript(join(base, 'elsewhere'), '-bucket-x')
     const lookup = resolver()
@@ -233,7 +297,7 @@ describe('title transcript lookup through the search index', () => {
     ).resolves.toBeNull()
   })
 
-  it('rejects an indexed symlink, as the disk probe does', async () => {
+  it.skipIf(!canSymlinkFiles)('rejects an indexed symlink, as the disk probe does', async () => {
     const real = join(base, 'real.jsonl')
     writeFileSync(real, '{}\n')
     mkdirSync(join(primary, '-bucket-link'))
@@ -284,6 +348,20 @@ describe('title transcript lookup failures', () => {
     controller.abort()
     await expect(pending).resolves.toBeNull()
     const path = addTranscript(primary, '-bucket-3')
+    await expect(lookup(request(), undefined)).resolves.toBe(path)
+  })
+
+  it('retries soon, without growing the wait, after a sweep hit an I/O error', async () => {
+    const lookup = resolver()
+    state.failLstat = join(primary, '-bucket-5', `${ID}.jsonl`)
+    await expect(lookup(request(), undefined)).resolves.toBeNull()
+    state.failLstat = ''
+    const path = addTranscript(primary, '-bucket-5')
+    resetCounts()
+    clock += 4_999
+    await expect(lookup(request(), undefined)).resolves.toBeNull()
+    expect(state.lstat + state.readdir).toBe(0)
+    clock += 1
     await expect(lookup(request(), undefined)).resolves.toBe(path)
   })
 })

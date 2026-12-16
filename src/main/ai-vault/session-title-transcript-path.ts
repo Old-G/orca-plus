@@ -6,7 +6,8 @@ import { isWslUncPath } from '../../shared/file-access/wsl-paths'
 import { resolveSessionFilePath } from '../native-chat/session-file-resolver'
 import {
   claudeTranscriptRoots,
-  findClaudeSessionFileByCwd
+  findClaudeSessionFileByCwd,
+  type ClaudeTranscriptRoot
 } from '../native-chat/transcript-discovery/claude-transcript-roots'
 import { isSafeClaudeSessionId } from '../native-chat/transcript-discovery/session-file-resolver-claude-probe'
 
@@ -20,6 +21,8 @@ export type TitleTranscriptLookupOptions = {
   cwd?: string
   /** Indexed transcript paths of a session, named `fileName` (the search index). */
   indexedTranscriptPaths?: (sessionId: string, fileName: string) => string[]
+  /** Claude profile project roots; a scan worker has no account router and passes its parent's. */
+  claudeProfileProjectsDirs?: readonly string[]
 }
 
 type Miss = { retryAt: number; delayMs: number }
@@ -34,39 +37,51 @@ async function isEntry(path: string, kind: 'file' | 'directory'): Promise<boolea
   }
 }
 
-/** The Claude transcript the search index lists, re-spelled under its most preferred root; null if none is valid. */
+/**
+ * The Claude transcript the search index points at, re-spelled under the most preferred root that holds it
+ * in an indexed bucket; null if none is valid. Roots ahead of an indexed copy are probed in the same bucket,
+ * so a preferred copy the index has not reached yet still wins, and a stale indexed row falls through.
+ */
 async function claudeIndexedTranscript(
   sessionId: string,
-  indexed: (sessionId: string, fileName: string) => string[]
+  indexed: (sessionId: string, fileName: string) => string[],
+  roots: readonly ClaudeTranscriptRoot[]
 ): Promise<string | null> {
   if (!isSafeClaudeSessionId(sessionId)) {
     return null
   }
   const fileName = `${sessionId}.jsonl`
-  const candidates = indexed(sessionId, fileName)
-  if (candidates.length === 0) {
-    return null
-  }
-  const roots = (await claudeTranscriptRoots()).filter((root) => !isWslUncPath(root.spelling))
-  let best: { rank: number; bucket: string; spelling: string } | null = null
+  // A WSL path stays with the gated resolver: touching it here could wake a stopped distro.
+  const candidates = indexed(sessionId, fileName).filter((path) => !isWslUncPath(path))
+  const hostRoots = roots.filter((root) => !isWslUncPath(root.spelling))
+  let lastRank = -1
+  const buckets: string[] = []
   for (const candidate of candidates) {
     const bucketDir = dirname(candidate)
     const root = dirname(bucketDir)
-    let rank = roots.findIndex((entry) => entry.spelling === root)
+    let rank = hostRoots.findIndex((entry) => entry.spelling === root)
     if (rank < 0) {
       const key = await realpath(root).catch(() => null)
-      rank = key === null ? -1 : roots.findIndex((entry) => entry.key === key)
+      rank = key === null ? -1 : hostRoots.findIndex((entry) => entry.key === key)
     }
-    if (rank >= 0 && (!best || rank < best.rank)) {
-      best = { rank, bucket: basename(bucketDir), spelling: roots[rank]!.spelling }
+    if (rank >= 0) {
+      lastRank = Math.max(lastRank, rank)
+      const bucket = basename(bucketDir)
+      if (!buckets.includes(bucket)) {
+        buckets.push(bucket)
+      }
     }
   }
-  if (!best) {
-    return null
+  for (const root of hostRoots.slice(0, lastRank + 1)) {
+    for (const bucket of buckets) {
+      const bucketDir = join(root.spelling, bucket)
+      const file = join(bucketDir, fileName)
+      if ((await isEntry(bucketDir, 'directory')) && (await isEntry(file, 'file'))) {
+        return file
+      }
+    }
   }
-  const bucketDir = join(best.spelling, best.bucket)
-  const file = join(bucketDir, fileName)
-  return (await isEntry(bucketDir, 'directory')) && (await isEntry(file, 'file')) ? file : null
+  return null
 }
 
 /**
@@ -86,16 +101,16 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
     rememberedPaths.set(key, path)
   }
 
-  const recordMiss = (key: string): void => {
-    const delayMs = Math.min(
-      (misses.get(key)?.delayMs ?? FIRST_MISS_RETRY_MS / 2) * 2,
-      MAX_MISS_RETRY_MS
-    )
+  const recordMiss = (key: string, incomplete = false): void => {
+    const previous = misses.get(key)?.delayMs ?? FIRST_MISS_RETRY_MS / 2
+    // A scan that hit an I/O error proved nothing: retry soon, without growing the wait.
+    const delayMs = incomplete ? previous : Math.min(previous * 2, MAX_MISS_RETRY_MS)
+    const retryAt = now() + (incomplete ? FIRST_MISS_RETRY_MS : delayMs)
     misses.delete(key)
     if (misses.size >= MAX_REMEMBERED_MISSES) {
       misses.delete(misses.keys().next().value ?? '')
     }
-    misses.set(key, { retryAt: now() + delayMs, delayMs })
+    misses.set(key, { retryAt, delayMs })
   }
 
   /** The session's transcript on this host, or null. A found path is remembered; a miss backs off. */
@@ -110,12 +125,15 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
       return remembered
     }
     const cwd = options.cwd?.trim() || undefined
+    const profileDirs = options.claudeProfileProjectsDirs
+    let sweeping = false
     try {
       signal?.throwIfAborted()
       if (request.agent === 'claude' && options.indexedTranscriptPaths) {
         const indexedPath = await claudeIndexedTranscript(
           request.sessionId.trim(),
-          options.indexedTranscriptPaths
+          options.indexedTranscriptPaths,
+          await claudeTranscriptRoots(profileDirs)
         )
         if (indexedPath) {
           remember(key, indexedPath)
@@ -128,13 +146,19 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
         // Backing off: only a cheap probe of the session's own project folder may still find it.
         path =
           request.agent === 'claude' && cwd
-            ? await findClaudeSessionFileByCwd(request.sessionId, cwd, signal)
+            ? await findClaudeSessionFileByCwd(request.sessionId, cwd, signal, profileDirs)
             : null
       } else {
+        sweeping = true
+        // Strict, so an I/O error throws instead of passing for absence.
         path = await resolveSessionFilePath(
           request.agent,
           request.sessionId,
-          cwd ? { cwd } : {},
+          {
+            strictErrors: true,
+            ...(cwd ? { cwd } : {}),
+            ...(profileDirs ? { claudeProfileProjectsDirs: profileDirs } : {})
+          },
           signal
         )
         if (!path) {
@@ -148,6 +172,9 @@ export function createTitleTranscriptPathResolver(deps: { now?: () => number } =
       }
       return path
     } catch {
+      if (sweeping && !signal?.aborted) {
+        recordMiss(key, true)
+      }
       return null
     }
   }

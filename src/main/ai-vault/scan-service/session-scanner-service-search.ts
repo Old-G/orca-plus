@@ -11,6 +11,7 @@ import {
   type SessionSearchScanRoots
 } from '../../ai-vault-search/discovery/session-search-scan-roots'
 import { isSqliteAvailable } from '../../sqlite/sync-database'
+import type { TitleTranscriptLookupOptions } from '../session-title-transcript-path'
 import type {
   AiVaultServiceRequest,
   AiVaultServiceResultValue,
@@ -46,6 +47,8 @@ export class SessionScannerServiceSearch {
   private store: SessionSearchDirectStore | null = null
   private databasePath: string | null = null
   private roots: SessionSearchScanRoots | null = null
+  // Custom build (native-chat-titles): the parent's freshest roots, for title lookups.
+  private resolvedRoots: SessionSearchScanRoots | null = null
 
   constructor(
     private readonly resolveRoots?: SessionSearchIndexerOptions['resolveRoots'],
@@ -60,6 +63,8 @@ export class SessionScannerServiceSearch {
     const epoch = init.epoch ?? ++this.epoch
     this.epoch = epoch
     this.enabled = init.settings.enabled
+    // Custom build (native-chat-titles): title lookups need the roots even while search is off.
+    this.resolvedRoots = init.roots
     this.applying++
     const operation = this.transition.then(() => this.applySettings(init, epoch))
     this.transition = operation
@@ -105,7 +110,9 @@ export class SessionScannerServiceSearch {
     this.instance ??= new SessionSearchInstance({
       databasePath: init.databasePath,
       roots: init.roots,
-      resolveRoots: this.resolveRoots,
+      resolveRoots: this.resolveRoots
+        ? async (signal) => (this.resolvedRoots = await this.resolveRoots!(signal))
+        : undefined,
       recentBeforeInitialSweep: true,
       createStore: ({ databasePath, onError, onInvalidated }) =>
         (this.store = new SessionSearchDirectStore(databasePath, onError, onInvalidated)),
@@ -146,9 +153,13 @@ export class SessionScannerServiceSearch {
     }
   }
 
-  /** Indexed transcript paths of this session; empty when search is disabled or not ready. */
-  indexedTranscriptPaths(sessionId: string, fileName: string): string[] {
-    return this.enabled ? (this.store?.indexedTranscriptPaths(sessionId, fileName) ?? []) : []
+  /** Title lookups: the index (empty while search is off) and the parent's Claude profile roots. */
+  titleTranscriptLookup(): TitleTranscriptLookupOptions {
+    const store = this.enabled ? this.store : null
+    return {
+      indexedTranscriptPaths: (id, name) => store?.indexedTranscriptPaths(id, name) ?? [],
+      claudeProfileProjectsDirs: this.resolvedRoots?.claudeProfileProjectsDirs
+    }
   }
 
   handles(request: AiVaultServiceRequest): request is SearchOperation {
@@ -262,7 +273,6 @@ export class SessionScannerServiceSearch {
     this.coldCatchupTimedOut = false
     const retired = this.instance?.close()
     this.instance = null
-    this.store = null
     this.databasePath = null
     this.roots = null
     await retired

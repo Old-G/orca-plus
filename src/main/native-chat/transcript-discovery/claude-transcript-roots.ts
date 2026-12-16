@@ -18,9 +18,15 @@ export async function claudeRootKey(dir: string): Promise<string> {
 
 // Custom build (native-chat-titles): several account roots are symlinks to one projects dir; a miss swept it once per alias.
 /** Shared discovery roots in preference order, one per real directory (the first spelling wins). */
-export async function claudeTranscriptRoots(): Promise<ClaudeTranscriptRoot[]> {
+export async function claudeTranscriptRoots(
+  /** A scan worker has no account router; it passes the profile roots its parent resolved. */
+  profileProjectsDirs?: readonly string[]
+): Promise<ClaudeTranscriptRoot[]> {
   // Read shared discovery roots per call; preference order prevents cross-account matches.
-  const dirs = uniqueDirs([...claudeProjectsHostDirs(), ...claudeProfileHistoryDirs('projects')])
+  const dirs = uniqueDirs([
+    ...claudeProjectsHostDirs(),
+    ...(profileProjectsDirs ?? claudeProfileHistoryDirs('projects'))
+  ])
   const keys = await Promise.all(dirs.map(claudeRootKey))
   const seen = new Set<string>()
   const roots: ClaudeTranscriptRoot[] = []
@@ -38,13 +44,14 @@ export async function claudeTranscriptRoots(): Promise<ClaudeTranscriptRoot[]> {
 export async function findClaudeSessionFileByCwd(
   sessionId: string,
   cwd: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  profileProjectsDirs?: readonly string[]
 ): Promise<string | null> {
   const trimmedId = sessionId.trim()
   if (!trimmedId) {
     return null
   }
-  for (const root of await claudeTranscriptRoots()) {
+  for (const root of await claudeTranscriptRoots(profileProjectsDirs)) {
     if (isWslUncPath(root.spelling)) {
       continue
     }
