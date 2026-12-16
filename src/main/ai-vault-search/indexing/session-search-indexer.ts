@@ -54,9 +54,8 @@ export class SessionSearchIndexer {
   private sweepNext = false
   /** Deferred reads repeat full discovery with reused stats until a pass finishes its reads. */
   private drainNext = false
-  private readonly statCache = new SessionDiscoveryStatCache((path) =>
-    this.store.committedStat(path)
-  )
+  // Custom build (scan-reconcile-cold): batched by directory where the store supports it.
+  private readonly statCache = SessionDiscoveryStatCache.fromStore(() => this.store)
   private readonly antigravityWorkspaceCache = new AntigravityWorkspaceSearchCache()
   private started = false
   private closed = false
