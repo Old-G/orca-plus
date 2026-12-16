@@ -36,9 +36,14 @@ export function contestOwners(
   }
   const byAge = (a: AnswerRead, b: AnswerRead): number => a.waiting.createdAt - b.waiting.createdAt
   const owners = new Map<string, string>()
+  // T5s (Codex 16.12 S2 r2): awards go oldest comment first whatever order the waitings were read in, so
+  // the oldest answer takes the oldest waiting and a newer one never takes it from the older's turn.
+  const ordered = [...contenders].toSorted(
+    ([a], [b]) => (at.get(a) ?? 0) - (at.get(b) ?? 0) || (a < b ? -1 : a > b ? 1 : 0)
+  )
   // Thread replies first (T5): a reply answers the newest question asked in its thread before it, so a
   // newer question asked in an older one's thread takes the replies after it.
-  for (const [id, list] of contenders) {
+  for (const [id, list] of ordered) {
     const inThread = list.filter((read) => read.own.has(id)).toSorted(byAge)
     const owner =
       inThread.findLast((read) => read.waiting.createdAt <= (at.get(id) ?? 0)) ?? inThread[0]
@@ -50,7 +55,7 @@ export function contestOwners(
   const hasAnswer = (read: AnswerRead): boolean =>
     read.waiting.replyTs !== null ||
     read.fresh.some((comment) => owners.get(comment.id) === read.waiting.id)
-  for (const [id, list] of contenders) {
+  for (const [id, list] of ordered) {
     if (owners.has(id)) {
       continue
     }
