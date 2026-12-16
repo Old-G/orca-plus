@@ -20,6 +20,15 @@ export const HQ_FEED_METHOD = defineMethod({
   share: 'not-shared',
   params: HqFeedParams,
   handler: async (params, { runtime }) => {
+    if (params.headquarters) {
+      return {
+        entries: [],
+        sessions: [],
+        inbox: [],
+        now: Date.now(),
+        headquarters: runtime.pulseHeadquarters(params.headquarters.room)
+      }
+    }
     const recent = runtime.pulseListJournal({
       since: params.since,
       limit: Math.min(params.limit ?? HQ_FEED_DEFAULT_LIMIT, HQ_JOURNAL_MAX_LIMIT)

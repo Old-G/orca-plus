@@ -12,6 +12,9 @@ import {
 import { hqPlanRowDone } from '../../../shared/hq-plan-rows'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalText, text } from './pulse-row-fields'
+import { reviewWork } from './pulse-work-review'
+import { headquarters } from './pulse-headquarters'
+import { checkpointPlan } from './pulse-headquarters-address'
 import { workChats } from './pulse-work-chats'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
 import { findOwnerQuote } from './pulse-works-goal-find'
@@ -21,7 +24,13 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 const MIN_VERIFIABLE_QUOTE = 8
 const SAID_CLIP = 300
 
-export type HqWorkPlanFile = { key: string; path: string; text: string; mtime: number }
+export type HqWorkPlanFile = {
+  key: string
+  path: string
+  text: string
+  mtime: number
+  fileId?: string | null
+}
 
 export type PulseWorksOptions = {
   /** Ledger author names that are the owner; empty = every outgoing ledger message counts. */
@@ -236,10 +245,11 @@ export function syncWorks(
   files: readonly HqWorkPlanFile[],
   options: PulseWorksOptions = {}
 ): PulseWorksSyncResult {
-  const cards = files.flatMap((file) => {
+  const plans = files.flatMap((file) => {
     const plan = parseHqWorkPlan(file.key, file.text)
-    return plan ? [buildWorkCard(core, file, plan, options)] : []
+    return plan ? [{ plan, file, card: buildWorkCard(core, file, plan, options) }] : []
   })
+  const cards = plans.map((p) => p.card)
   const claimed = new Set(cards.flatMap((card) => card.chats))
   let written = 0
   core.transaction(() => {
@@ -254,7 +264,9 @@ export function syncWorks(
         'goal_source = excluded.goal_source, state = excluded.state, state_why = excluded.state_why, ' +
         'card = excluded.card, updated_at = excluded.updated_at, gone_at = NULL'
     )
-    for (const card of cards) {
+    const keys = new Set(cards.map((c) => c.key))
+    for (const { card, plan, file } of plans) {
+      checkpointPlan(core, plan, card, file.fileId ?? null, keys)
       const json = JSON.stringify(card)
       const stored = current.get(card.key)
       if (stored && stored.card === json && stored.gone_at === null) {
@@ -291,6 +303,8 @@ function parseCard(row: Record<string, unknown>): PulseWorkCard {
 
 export function pulseWorks(core: () => PulseCore) {
   return {
+    review: (input: unknown) => reviewWork(core(), input),
+    headquarters: (room: string | null) => headquarters(core(), room),
     sync: (files: readonly HqWorkPlanFile[], options?: PulseWorksOptions) =>
       syncWorks(core(), files, options),
     syncFromRuns: async (

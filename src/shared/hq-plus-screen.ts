@@ -1,5 +1,6 @@
 // Custom build (hq-plus-ui): what the owner's HQ+ screen reads in one call, and the turn report's three
 // fields as `orca hq report` writes them.
+import type { HeadquartersSnapshot } from './hq-headquarters'
 import type { HqFeedLedger } from './hq-feed-ledger'
 import type { HqJournalActivity, HqJournalEntry, HqSession } from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
@@ -8,6 +9,7 @@ export const HQ_FEED_DEFAULT_LIMIT = 500
 export const HQ_PLUS_FEED_WINDOW_MS = 7 * 24 * 60 * 60_000
 
 export type HqFeedResult = {
+  headquarters?: HeadquartersSnapshot
   entries: HqJournalEntry[]
   sessions: HqSession[]
   /** The bell's decisions of the window, settled ones too, so a decided card keeps its place. */

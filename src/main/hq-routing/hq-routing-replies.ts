@@ -44,7 +44,6 @@ const OWNER_TALK_NOTE = 'Your move in Slack: this answers you, not the chat'
 const WAKE_NOTE: Record<HqClosedAskerDelivery['how'], string> = {
   woken: 'the closed chat was brought back',
   'to-lead': 'the asking chat is closed; its open Lead took the answer',
-  'to-project': "the asking chat is closed; the project's live chat took the answer",
   replaced: 'the asking chat is closed; a new chat from its handoff took the answer'
 }
 

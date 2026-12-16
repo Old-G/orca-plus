@@ -1,0 +1,160 @@
+import { reviewWork } from './pulse-work-review'
+import type { ReviewCommand } from '../../../shared/hq-work-review'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { PulseCore } from './pulse-core'
+import { syncWorks } from './pulse-works'
+import { addWaiting, recordWaitingReply } from './pulse-waitings'
+import { headquarters } from './pulse-headquarters'
+import { readHeadquarters } from '../../../shared/hq-headquarters'
+
+const lead = 'aaaaaaaa-1111-2222-3333-444444444444'
+function seed(core: PulseCore, session: string, room: string, parent: string | null = null) {
+  core.db
+    .prepare(`INSERT INTO sessions (session_id, project, workspace, state, opened_at,last_activity_at,parent_session_id)
+  VALUES (?,'store',?,'working',1,1,?)`)
+    .run(session, room, parent)
+}
+function plan(key: string) {
+  return {
+    key,
+    path: `${key}.md`,
+    text: `# Audit\nLead chat: (${
+      lead
+    })\n| # | Task | Status |\n|--|--|--|\n| T1 | Validate | TODO |`,
+    mtime: 1,
+    fileId: '1:2:3'
+  }
+}
+it('retains the question and both answers through close, restart, edit, rename and succession', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hq-work-'))
+  const path = join(dir, 'pulse.db')
+  let core = new PulseCore(path)
+  try {
+    seed(core, lead, 'work')
+    seed(core, 'neighbor', 'work')
+    syncWorks(core, [plan('before')])
+    const before = headquarters(core, 'work').cards[0]
+    const q = addWaiting(core, {
+      direction: 'on-them',
+      title: 'Check?',
+      source: 'agent',
+      agentSessionId: lead
+    })
+    core.db.prepare("UPDATE sessions SET state='closed' WHERE session_id=?").run(lead)
+    core.close()
+    core = new PulseCore(path)
+    for (const [ts, body] of [
+      ['101', 'yes'],
+      ['102', 'pending'],
+      ['102', 'fixed'],
+      ['101', 'yes']
+    ]) {
+      recordWaitingReply(core, q.id, { ts, text: body, author: 'QA', keepUnread: true })
+    }
+    syncWorks(core, [plan('after')])
+    const snapshot = readHeadquarters(headquarters(core, 'work'))
+    expect(snapshot?.cards).toHaveLength(1)
+    expect(snapshot?.cards[0]).toMatchObject({
+      workId: before.workId,
+      lead,
+      closed: true,
+      plan: 'after',
+      next: 'T1 · Validate · TODO',
+      questions: [
+        {
+          id: q.id,
+          pending: true,
+          answers: [
+            { text: 'yes', correction: false },
+            { text: 'pending', correction: false },
+            { text: 'fixed', correction: true }
+          ]
+        }
+      ]
+    })
+    expect(headquarters(core, 'personal').cards).toEqual([])
+    seed(core, 'continued', 'work', lead)
+    expect(headquarters(core, 'work').cards[0]).toMatchObject({
+      workId: before.workId,
+      lead: 'continued',
+      closed: false
+    })
+    seed(core, 'fork', 'work', lead)
+    expect(headquarters(core, 'work').cards[0]).toMatchObject({ review: true, lead: null })
+  } finally {
+    core.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+it('keeps an ambiguous question separate and never copies mail into answer history', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    syncWorks(core, [plan('a'), { ...plan('b'), fileId: 'another' }])
+    const q = addWaiting(core, {
+      direction: 'on-them',
+      title: 'Secret subject',
+      source: 'agent',
+      sourceRef: 'slack:gmail:1',
+      agentSessionId: lead
+    })
+    recordWaitingReply(core, q.id, { ts: '1', text: 'Secret body', author: 'QA' })
+    const snapshot = headquarters(core, 'work')
+    expect(snapshot.cards).toHaveLength(3)
+    expect(snapshot.cards.find((c) => c.questions.length)).toMatchObject({
+      lead: null,
+      review: true
+    })
+    expect(JSON.stringify(snapshot)).not.toContain('Secret')
+    expect(core.db.prepare('SELECT * FROM hq_answers').all()).toEqual([])
+  } finally {
+    core.close()
+  }
+})
+
+it('fences stale checkouts, repeat clicks and late results across a two-project handoff', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    syncWorks(core, [plan('release')])
+    const current = () => headquarters(core, 'work').cards[0]
+    const card = current()
+    const command = (action: ReviewCommand['action'], note: string) => ({
+      workId: card.workId,
+      room: 'work',
+      token: current().result?.token,
+      action,
+      note
+    })
+    const first = command('accept', 'Check checkout only')
+    expect(reviewWork(core, first)).toBe(true)
+    expect(reviewWork(core, first)).toBe(false)
+    const late = command('report', 'old attempt')
+    seed(core, 'successor', 'work', lead)
+    core.db.prepare("UPDATE sessions SET project='inventory' WHERE session_id='successor'").run()
+    expect(reviewWork(core, late)).toBe(false)
+    expect(current()).toMatchObject({
+      project: 'inventory',
+      lead: 'successor',
+      result: { stale: true }
+    })
+    expect(reviewWork(core, command('revise', 'Transfer to inventory'))).toBe(true)
+    expect(reviewWork(core, command('accept', 'Validate stock only'))).toBe(true)
+    expect(reviewWork(core, command('verify', ''))).toBe(false)
+    expect(reviewWork(core, command('report', 'inventory test 4 passed'))).toBe(true)
+    const verify = command('verify', '')
+    expect(reviewWork(core, verify)).toBe(true)
+    expect(reviewWork(core, verify)).toBe(false)
+    expect(reviewWork(core, late)).toBe(false)
+    expect(current().result).toMatchObject({
+      phase: 'verified',
+      attempt: 2,
+      evidence: 'inventory test 4 passed'
+    })
+  } finally {
+    core.close()
+  }
+})

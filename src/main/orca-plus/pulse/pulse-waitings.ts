@@ -13,6 +13,7 @@ import type {
 import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
 import { fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
+import { bindQuestion, observeAnswer } from './pulse-headquarters-address'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
@@ -136,6 +137,7 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
       )
     // Custom build (hq-request-ledger): what was sent, where and what it waits for.
     pairWaitingWithSend(core, waiting, waiting.createdAt)
+    bindQuestion(core, waiting)
     core.emit('waiting.added', 'waiting', waiting.id, waiting)
     return waiting
   })
@@ -361,6 +363,7 @@ export function recordWaitingReply(
     if (!existing || existing.status !== 'open') {
       return null
     }
+    observeAnswer(core, existing, reply)
     const newest = existing.replyNext?.ts ?? existing.replyTs
     if (newest !== null && Number(newest) >= Number(reply.ts)) {
       return null
