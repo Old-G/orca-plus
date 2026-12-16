@@ -21,6 +21,7 @@ export const reviewCommand = z
     room: z.string().min(1).max(200),
     token: z.string().length(64),
     action: z.enum(['accept', 'decline', 'report', 'verify', 'revise']),
+    successor: z.string().min(1).max(200).optional(),
     note: z.string().trim().max(1000)
   })
   .strict()
@@ -32,7 +33,7 @@ export function reviewActions(record: WorkReview): ReviewCommand['action'][] {
   }
   switch (record.phase) {
     case 'proposed':
-      return ['accept', 'decline']
+      return ['accept', 'decline', 'revise']
     case 'accepted':
       return ['report', 'revise']
     case 'reported':

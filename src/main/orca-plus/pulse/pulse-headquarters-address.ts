@@ -78,7 +78,10 @@ export function checkpointPlan(
     title: card.title.slice(0, 240),
     goal: card.goal.text.slice(0, 480),
     origin: card.goal.source,
-    state: card.state,
+    state:
+      card.state === 'done' && !plan.closed && (!total || finished !== total)
+        ? 'dormant'
+        : card.state,
     total,
     finished,
     next: next ? [next.id, next.task, next.status].filter(Boolean).join(' · ').slice(0, 360) : '',
@@ -118,11 +121,17 @@ export function checkpointPlan(
       ).run(finished, total, core.clock.now(), id)
     }
   }
+  if (prior && (prior.lead !== lead || prior.room !== room)) {
+    db.prepare('DELETE FROM hq_work_roles WHERE work_id=?').run(id)
+  }
   db.prepare('DELETE FROM hq_members WHERE work_id=?').run(id)
   const insert = db.prepare('INSERT INTO hq_members(work_id,session) VALUES(?,?)')
   for (const member of memberIds) {
     insert.run(id, member)
   }
+  db.prepare(
+    'DELETE FROM hq_work_roles WHERE work_id=? AND lead NOT IN (SELECT session FROM hq_members WHERE work_id=?)'
+  ).run(id, id)
 }
 
 export function bindQuestion(core: PulseCore, waiting: PulseWaiting): void {
