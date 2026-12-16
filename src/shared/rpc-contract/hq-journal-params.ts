@@ -163,6 +163,7 @@ export const HqSessionsParams = z.object({
 
 // Custom build (hq-plus-ui): the owner's HQ+ screen reads every room's whole rows at once.
 export const HqFeedParams = z.object({
+  headquarters: z.object({ room: z.string().max(200).nullable() }).optional(),
   since: OptionalFiniteNumber,
   limit: OptionalPositiveInt,
   // Custom build (hq-plus-feed-trim): leave out bell items raised and settled before this (the day's start).

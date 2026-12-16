@@ -19,8 +19,6 @@ import {
   type HqReplyForwardDeps
 } from './hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
-import { hqProjectLiveChat } from '../../shared/hq-router-succession'
-import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 
@@ -67,46 +65,21 @@ function hqReplaceChat(
   }
 }
 
-/** Why a day: a chat left idle longer is not «the live chat» an answer should land in unasked. */
-const PROJECT_CHAT_WINDOW_MS = 24 * 60 * 60_000
-
-/** Router v3 T3: the project's one live chat (a live lease, not handed on) for a waiting's answer. */
-function hqProjectChatFor(
-  runtime: OrcaRuntimeService,
-  waiting: PulseWaiting,
-  tried: readonly string[]
-): string | null {
-  const asker = waiting.agentSessionId ? runtime.pulseGetSession(waiting.agentSessionId) : null
-  const place = {
-    project: waiting.project ?? asker?.project ?? null,
-    worktreeId: waiting.worktreeId ?? asker?.worktreeId ?? null
-  }
-  const records = getStructuredAgentSessionHost()?.deps.store
-  const router = runtime.pulseRouter()
-  const live = runtime
-    .pulseListRecentSessions(Date.now() - PROJECT_CHAT_WINDOW_MS)
-    .filter(
-      (session) =>
-        !hqSessionClosed(session) &&
-        Boolean(records?.getRecord(session.sessionId)?.lease.runtimeFence) &&
-        router.liveChat(session.sessionId) === session.sessionId
-    )
-  return hqProjectLiveChat(live, place, tried)?.sessionId ?? null
-}
-
-/**
- * T14c: the steps of the one delivery order for an answer whose asker is closed — reopen, its open Lead,
- * the project's chat, a new chat last. The only place a replacement chat for an answer is wired.
- */
 function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClosedAskerDeps {
   return {
     // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
     leadOf: (sessionId) => {
       const lead = runtime.pulseRouter().leadOf(sessionId)
       const session = lead ? runtime.pulseGetSession(lead) : null
-      return lead && session && !hqSessionClosed(session) ? lead : null
+      const asker = runtime.pulseGetSession(sessionId)
+      return lead &&
+        asker &&
+        session &&
+        session.workspace === asker.workspace &&
+        !hqSessionClosed(session)
+        ? lead
+        : null
     },
-    projectChat: (waiting, tried) => hqProjectChatFor(runtime, waiting, tried),
     deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, sender),
     reopen: hqReopenChat(runtime, sender),
     replace: hqReplaceChat(runtime),
