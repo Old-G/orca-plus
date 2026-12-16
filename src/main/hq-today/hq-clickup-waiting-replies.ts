@@ -3,16 +3,12 @@
 // thread) and the task's comments (no model), records each answer from someone else in order, and the
 // waiting-reply relay hands it to the chat as quoted data.
 import type { ClickUpComment } from '../../shared/clickup-types'
-import {
-  HQ_WAITING_REPLY_MAX,
-  parseClickUpCommentRef,
-  slackTsAt
-} from '../../shared/hq-waiting-replies'
+import { parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
-import { fitBodies } from './hq-clickup-reply-fit'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { hqClickUpWaitingDueIds } from './hq-clickup-waiting-cadence'
+import { recordContested, type AnswerRead } from './hq-clickup-waiting-contest'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 // Why: ClickUp has no push for comments here; three minutes keeps two calls per question cheap.
@@ -150,6 +146,76 @@ async function threadOf(
   return parent
 }
 
+/** Reads one waiting's answers since its last one; the owner's takeover in the question's place is
+ *  remembered in `ownerCut`. */
+async function readAnswers(
+  deps: HqClickUpWaitingDeps,
+  waiting: PulseWaiting,
+  ref: { taskRef: string; commentId: string | null },
+  taskId: string,
+  viewer: { id: string; username: string },
+  parents: Map<string, string | null>,
+  ownerCut: Map<string, number>,
+  takenBy: ReadonlyMap<string, string>
+): Promise<AnswerRead> {
+  const comments = await deps.listComments(taskId)
+  const thread = ref.commentId ? await threadOf(deps, comments, ref.commentId, parents) : null
+  const replies = ref.commentId ? await deps.listReplies(thread ?? ref.commentId) : []
+  const since = Math.max(waiting.createdAt, Math.round(Number(waiting.replyTs ?? 0) * 1000))
+  const awaited = waiting.personId ? deps.clickUpUserId(waiting.personId) : null
+  const counts = (comment: ClickUpComment): boolean =>
+    (awaited !== null && comment.author?.id === awaited) || addressedTo(comment, viewer.username)
+  // Anyone's reply under the asking comment; beside it in a thread and on the task, only the
+  // person it waits on or a comment that @mentions the owner.
+  const onTask = (comment: ClickUpComment): boolean =>
+    counts(comment) && !isNewAskOnTask(comment, viewer.username)
+  const candidates = thread
+    ? [...replies.filter(counts), ...comments.filter(onTask)]
+    : [...replies, ...comments.filter(onTask)]
+  const answering = answerComments(candidates, waiting.createdAt, viewer, ref.commentId)
+  deps.observe?.(waiting.id, answering, taskId)
+  const mine = answering.filter((comment) => (takenBy.get(comment.id) ?? waiting.id) === waiting.id)
+  // Why the place (Codex 02.12): the owner's follow-up in the thread cuts only the thread's answers,
+  // counted from an answer taken there — a task update beside it is another conversation.
+  const place = ref.commentId ? replies : comments
+  const inPlace = new Set(place.map((comment) => comment.id))
+  const tookId = takenCommentId(waiting)
+  const tookAt =
+    waiting.replyTs && tookId && inPlace.has(tookId)
+      ? Math.round(Number(waiting.replyTs) * 1000)
+      : null
+  // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
+  // the mechanical feed, when newer answers have moved the waiting's reply past it.
+  const takeover = ownerCutOf(
+    waiting.id,
+    // Why a body: an attachment-only comment is no answer the waiting could take.
+    tookAt ??
+      mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
+      null,
+    place.flatMap((comment) =>
+      comment.author?.id === viewer.id && comment.id !== ref.commentId
+        ? [comment.createdAt ?? 0]
+        : []
+    ),
+    ownerCut
+  )
+  const cut = deps.mechanical?.() ? takeover : null
+  const fresh = mine.filter(
+    (comment) =>
+      // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
+      comment.body.trim() !== '' &&
+      (comment.createdAt ?? 0) > since &&
+      (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
+  )
+  // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
+  const asked = ref.commentId
+    ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() || null
+    : null
+  // Why the thread's replies only: on the task, a comment may answer any question asked there.
+  const own = new Set(ref.commentId ? replies.map((comment) => comment.id) : [])
+  return { waiting, taskId, fresh, own, asked }
+}
+
 /** Records each open ClickUp waiting's answers not taken yet, as one reply in order; returns how many
  *  waitings got one. */
 export async function pollHqClickUpWaitingReplies(
@@ -170,14 +236,11 @@ export async function pollHqClickUpWaitingReplies(
       lastRead?.delete(id)
     }
   }
-  const due = lastRead ? hqClickUpWaitingDueIds(open, lastRead, now) : null
-  const watched = open.flatMap((waiting) => {
+  const asking = open.flatMap((waiting) => {
     const ref = waiting.direction === 'on-them' ? parseClickUpCommentRef(waiting.sourceRef) : null
-    return ref && waiting.status === 'open' && (!due || due.has(waiting.id))
-      ? [{ waiting, ref }]
-      : []
+    return ref && waiting.status === 'open' ? [{ waiting, ref }] : []
   })
-  if (watched.length === 0) {
+  if (asking.length === 0) {
     return 0
   }
   // Why per pass: waitings on one task read its comments once, and one thread's replies once.
@@ -211,132 +274,37 @@ export async function pollHqClickUpWaitingReplies(
     }
   }
   for (const taken of [...(deps.listTaken?.() ?? []), ...deps.listOpen()]) {
-    for (const id of commentIdsOf(taken.replyLink ?? null)) {
+    // T5: an answer held behind an unread one took its comments too.
+    const links = [taken.replyLink ?? null, taken.replyNext?.link ?? null]
+    for (const id of links.flatMap(commentIdsOf)) {
       if (!takenBy.has(id)) {
         takenBy.set(id, taken.id)
       }
     }
   }
-  // Why (Codex 16.12): where two open waitings watch one task, a comment may answer either; each takes
-  // one per pass, so the contest above decides every comment before the next is taken.
   // Why the resolved id, over every open waiting (Codex 16.12): a custom task ID and the internal one
-  // name the same task, and a waiting not due this pass still contests its task's comments.
+  // name the same task, and every waiting on it contests its comments — T5: so they are read together.
   const taskIds = new Map<string, string | null>()
-  const perTask = new Map<string, number>()
-  for (const waiting of open) {
-    const ref =
-      waiting.direction === 'on-them' && waiting.status === 'open'
-        ? parseClickUpCommentRef(waiting.sourceRef)
-        : null
-    if (!ref) {
-      continue
-    }
+  for (const { ref } of asking) {
     if (!taskIds.has(ref.taskRef)) {
       taskIds.set(ref.taskRef, await deps.taskId(ref.taskRef).catch(() => null))
     }
-    const id = taskIds.get(ref.taskRef)
-    if (id) {
-      perTask.set(id, (perTask.get(id) ?? 0) + 1)
-    }
   }
-  let recorded = 0
-  for (const { waiting, ref } of watched) {
+  const due = lastRead
+    ? hqClickUpWaitingDueIds(open, lastRead, now, (ref) => taskIds.get(ref) ?? null)
+    : null
+  const reads: AnswerRead[] = []
+  for (const { waiting, ref } of asking) {
+    if (due && !due.has(waiting.id)) {
+      continue
+    }
     try {
       const taskId = taskIds.get(ref.taskRef) ?? null
-      if (!taskId) {
-        lastRead?.set(waiting.id, now)
-        continue
-      }
-      const comments = await deps.listComments(taskId)
-      const thread = ref.commentId ? await threadOf(deps, comments, ref.commentId, parents) : null
-      const replies = ref.commentId ? await deps.listReplies(thread ?? ref.commentId) : []
-      const since = Math.max(waiting.createdAt, Math.round(Number(waiting.replyTs ?? 0) * 1000))
-      const awaited = waiting.personId ? deps.clickUpUserId(waiting.personId) : null
-      const counts = (comment: ClickUpComment): boolean =>
-        (awaited !== null && comment.author?.id === awaited) ||
-        addressedTo(comment, viewer.username)
-      // Anyone's reply under the asking comment; beside it in a thread and on the task, only the
-      // person it waits on or a comment that @mentions the owner.
-      const onTask = (comment: ClickUpComment): boolean =>
-        counts(comment) && !isNewAskOnTask(comment, viewer.username)
-      const candidates = thread
-        ? [...replies.filter(counts), ...comments.filter(onTask)]
-        : [...replies, ...comments.filter(onTask)]
-      const answering = answerComments(candidates, waiting.createdAt, viewer, ref.commentId)
-      deps.observe?.(waiting.id, answering, taskId)
-      const mine = answering.filter(
-        (comment) => (takenBy.get(comment.id) ?? waiting.id) === waiting.id
-      )
-      // Why the place (Codex 02.12): the owner's follow-up in the thread cuts only the thread's answers,
-      // counted from an answer taken there — a task update beside it is another conversation.
-      const place = ref.commentId ? replies : comments
-      const inPlace = new Set(place.map((comment) => comment.id))
-      const tookId = takenCommentId(waiting)
-      const tookAt =
-        waiting.replyTs && tookId && inPlace.has(tookId)
-          ? Math.round(Number(waiting.replyTs) * 1000)
-          : null
-      // Why always counted (Codex 03.12): a takeover seen in Full mode must still cut after a switch to
-      // the mechanical feed, when newer answers have moved the waiting's reply past it.
-      const takeover = ownerCutOf(
-        waiting.id,
-        // Why a body: an attachment-only comment is no answer the waiting could take.
-        tookAt ??
-          mine.find((comment) => inPlace.has(comment.id) && comment.body.trim())?.createdAt ??
-          null,
-        place.flatMap((comment) =>
-          comment.author?.id === viewer.id && comment.id !== ref.commentId
-            ? [comment.createdAt ?? 0]
-            : []
-        ),
-        ownerCut
-      )
-      const cut = deps.mechanical?.() ? takeover : null
-      // Why all of them as one reply (Codex 16.12): a slow pass can find an answer and its correction;
-      // taking only the newest lost the older, and taking one per pass left the next to a poll the
-      // waiting may not stay open for. Together, in order, the chat reads both.
-      const fresh = mine.filter(
-        (comment) =>
-          // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
-          comment.body.trim() !== '' &&
-          (comment.createdAt ?? 0) > since &&
-          (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
-      )
-      // Why one where waitings share the task (Codex 16.12): the contest above decides each comment
-      // before the next is taken.
-      const answers = (perTask.get(taskId) ?? 0) > 1 ? fresh.slice(0, 1) : fresh
-      const answer = answers.at(-1)
-      // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
-      const asked = ref.commentId
-        ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() ||
-          null
+      const read = taskId
+        ? await readAnswers(deps, waiting, ref, taskId, viewer, parents, ownerCut, takenBy)
         : null
-      let answered = false
-      if (answer) {
-        const older = answers.slice(0, -1)
-        const also = older.length > 0 ? `&also=${older.map((comment) => comment.id).join(',')}` : ''
-        const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
-        // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
-        const took = deps.recordReply(waiting.id, {
-          text: fitBodies(answers.map((comment) => comment.body.trim())),
-          author: answer.author?.username ?? null,
-          ts: slackTsAt(answer.createdAt ?? Date.now()),
-          link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}${also}`,
-          // Why one author only: the asking chat may get the answer by itself only when one person said it.
-          authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
-          asked: asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null
-        })
-        if (took) {
-          for (const comment of answers) {
-            takenBy.set(comment.id, waiting.id)
-          }
-          recorded += 1
-          answered = true
-        }
-      }
-      // Why not after an answer: the next answer to the same thread is read on the next pass.
-      if (answered) {
-        lastRead?.delete(waiting.id)
+      if (read) {
+        reads.push(read)
       } else {
         lastRead?.set(waiting.id, now)
       }
@@ -346,7 +314,25 @@ export async function pollHqClickUpWaitingReplies(
       console.warn(`[hq-clickup-waiting] reading ${waiting.id} failed:`, error)
     }
   }
-  return recorded
+  // Why all of them as one reply (Codex 16.12): a slow pass can find an answer and its correction;
+  // taking only the newest lost the older, and taking one per pass left the next to a poll the waiting
+  // may not stay open for. Together, in order, the chat reads both.
+  // Why a contest first (T5, Codex 16.12): where waitings share a task, each comment is given to one of
+  // them before any batch is recorded; a waiting that closed meanwhile takes nothing, and the comments
+  // it was given go to the others in the next round.
+  const answered = recordContested(reads, takenBy, deps.recordReply)
+  for (const { waiting } of asking) {
+    if (due && !due.has(waiting.id)) {
+      continue
+    }
+    // Why not after an answer: the next answer to the same thread is read on the next pass.
+    if (answered.has(waiting.id)) {
+      lastRead?.delete(waiting.id)
+    } else {
+      lastRead?.set(waiting.id, now)
+    }
+  }
+  return answered.size
 }
 
 // Why: not on every pulse change — those are frequent, and each pass costs ClickUp calls.
