@@ -1,10 +1,12 @@
 // Custom build (pulse-bell): the bell's inbox as the renderer sees it.
+import type { ReviewCommand } from '../../shared/hq-work-review'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { PulseBellChange } from '../../shared/pulse-bell-change'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 
 export type PulseBellApi = {
+  reviewWork?: (input: ReviewCommand) => Promise<boolean>
   list: () => Promise<PulseInboxItem[]>
   markRead: (ids: string[]) => Promise<void>
   markDone: (id: string, action?: string) => Promise<void>

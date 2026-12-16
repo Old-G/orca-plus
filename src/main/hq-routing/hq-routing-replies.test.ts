@@ -231,10 +231,6 @@ describe('a --wake waiting', () => {
               order.push(`deliver:${id}`)
               return true
             },
-            projectChat: () => {
-              order.push('project')
-              return 'P1'
-            },
             replace: async () => {
               order.push('replace')
               return 'NEW1'
