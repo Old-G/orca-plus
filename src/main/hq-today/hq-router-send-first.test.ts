@@ -63,6 +63,8 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   ],
   confidence: 0.6,
   model: 'Jev',
+  // Router v4 T6: a `question` sends first only with the anchor on the same chat.
+  anchor: { target: 'a', why: 'our message' },
   ...extra
 })
 

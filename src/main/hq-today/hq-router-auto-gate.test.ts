@@ -5,7 +5,7 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice, logOutcome, routerAutoRecords } from '../orca-plus/pulse/pulse-router-outcomes'
 import { routeHqIntake, type HqRouterDeps } from './hq-router'
-import { gateAndLogRoute, withAutoGate } from './hq-router-auto-gate'
+import { gateAndLogRoute, withAutoGate, withSendFirst } from './hq-router-auto-gate'
 import { hqRouterSeriesRoute } from './hq-router-taken'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
@@ -47,7 +47,32 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   alternatives: [],
   confidence: null,
   model: null,
+  // Router v4 T6: a `question` route sends by itself only with the anchor on the same chat.
+  anchor: { target: 'a', why: 'our message' },
   ...extra
+})
+
+describe('router v4 T6: a question needs the anchor', () => {
+  it('sends by itself only when the anchor names the same chat; otherwise a card with the hint', () => {
+    const c = core()
+    decided(c, 'question', 30)
+    expect(withAutoGate(route(), {}, router(c), NOW).auto).toBe(true)
+    for (const anchor of [
+      undefined,
+      { target: null, why: 'no-anchor' },
+      { target: 'b', why: 'x' }
+    ]) {
+      const gated = withAutoGate(route({ anchor }), {}, router(c), NOW)
+      expect(gated).toMatchObject({ auto: false, askFirst: true, target: 'a' })
+      expect(gated.why).toContain('check:')
+      expect(withSendFirst(gated, true, {}).sendFirst).toBeUndefined()
+    }
+    // The middle zone too: a question with no anchor is never sent before «Send».
+    expect(withSendFirst(route({ anchor: undefined }), true, {}).sendFirst).toBeUndefined()
+    expect(withSendFirst(route(), true, {}).sendFirst).toBe(true)
+    // Other strong classes are not asked for an anchor.
+    expect(withSendFirst(route({ how: 'ref', anchor: undefined }), true, {}).sendFirst).toBe(true)
+  })
 })
 
 describe('router v2 T4: the auto gate', () => {
@@ -200,7 +225,10 @@ describe('router v2 T4: the auto gate', () => {
     expect(routed).toMatchObject({ target: 'waiting', how: 'question', autoClass: 'question' })
     expect(withAutoGate(routed, {}, router(c), NOW).auto).toBe(false)
     decided(c, 'question', 30)
-    expect(withAutoGate(routed, {}, router(c), NOW)).toMatchObject({
+    // T6: the class's record alone is not enough — the anchor must name the same chat.
+    expect(withAutoGate(routed, {}, router(c), NOW).auto).toBe(false)
+    const anchored = { ...routed, anchor: { target: 'waiting', why: 'our message' } }
+    expect(withAutoGate(anchored, {}, router(c), NOW)).toMatchObject({
       target: 'waiting',
       auto: true
     })
