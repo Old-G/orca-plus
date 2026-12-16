@@ -30,6 +30,7 @@ import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
 import { setHqPlusLayout } from './hq-plus-layout'
 import { HqPlusRooms } from './HqPlusRooms'
 import { WorkAgents, HeadquartersReview } from './HeadquartersReview'
+import { HeadquartersChats } from './HeadquartersChats'
 import { HeadquartersAnswers } from './HeadquartersAnswers'
 import { HeadquartersBrain } from './HeadquartersBrain'
 import { HeadquartersSources } from './HeadquartersSources'
@@ -216,6 +217,15 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
             <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">
               {selected?.title || 'Headquarters'}
             </h2>
+            {selected && (
+              <HeadquartersChats
+                card={selected}
+                items={chats}
+                current={chat?.kind === 'chat' ? chat.tab.entityId : null}
+                onPick={viewChat}
+                onLead={() => choose(selected)}
+              />
+            )}
             {selected && chat && (
               <Button
                 variant="ghost"
@@ -245,26 +255,6 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                   key={`brain:${selected.result?.token ?? selected.workId}`}
                   card={selected}
                 />
-                {selected.members.length > 1 && (
-                  <details>
-                    <summary className="cursor-pointer">Related chats</summary>
-                    {selected.members.map((id) => {
-                      const item = hqPlusChatOfSession(chats, id)
-                      return item?.kind === 'chat' ? (
-                        <Button
-                          className="max-w-full"
-                          variant="ghost"
-                          key={id}
-                          onClick={() => viewChat(item)}
-                        >
-                          <span className="truncate">
-                            {item.tab.customLabel || item.tab.label || id}
-                          </span>
-                        </Button>
-                      ) : null
-                    })}
-                  </details>
-                )}
                 {changedLead && selected.lead && (
                   <Button variant="outline" onClick={() => choose(selected)}>
                     Open new lead
