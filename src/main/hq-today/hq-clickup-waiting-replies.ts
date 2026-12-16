@@ -1,6 +1,6 @@
 // Custom build (hq-clickup-waiting): a question asked in a ClickUp comment waits for its answer like a
 // Slack one — Orca+ reads the replies under that comment (or beside it, when it was itself a reply in a
-// thread) and the task's comments (no model), records the newest from someone else, and the
+// thread) and the task's comments (no model), records each answer from someone else in order, and the
 // waiting-reply relay hands it to the chat as quoted data.
 import type { ClickUpComment } from '../../shared/clickup-types'
 import {
@@ -141,7 +141,7 @@ async function threadOf(
   return parent
 }
 
-/** Records each open ClickUp waiting's newest answer; returns how many were new. */
+/** Records each open ClickUp waiting's oldest answer not taken yet; returns how many were new. */
 export async function pollHqClickUpWaitingReplies(
   deps: HqClickUpWaitingDeps,
   parents = new Map<string, string | null>(),
@@ -258,7 +258,10 @@ export async function pollHqClickUpWaitingReplies(
         ownerCut
       )
       const cut = deps.mechanical?.() ? takeover : null
-      const answer = mine.findLast(
+      // Why the oldest (Codex 16.12): a slow pass can find two answers; taking the newest moved `since`
+      // past the older one, which never reached the chat. One per pass, in order — the next is read at
+      // once (lastRead below), and each is journaled with its own link.
+      const answer = mine.find(
         (comment) =>
           // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
           comment.body.trim() !== '' &&

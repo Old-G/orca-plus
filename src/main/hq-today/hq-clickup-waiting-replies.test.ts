@@ -393,8 +393,9 @@ describe('ClickUp waiting replies', () => {
   })
 
   it("a task update does not make the owner's thread follow-up a takeover", async () => {
+    const open = [waiting('clickup:DEV-18114:900', { personId: 'p-anna' })]
     const { deps: d, recorded } = deps(
-      [waiting('clickup:DEV-18114:900', { personId: 'p-anna' })],
+      open,
       [
         comment('900', ASKED_AT, 'me', 'вопрос'),
         comment('901', ASKED_AT + 60_000, 'anna', '@Alex Owner обновление по задаче')
@@ -406,8 +407,18 @@ describe('ClickUp waiting replies', () => {
         ]
       }
     )
+    d.recordReply = (id: string, reply: PulseWaitingReply): PulseWaiting | null => {
+      recorded.push({ id, reply })
+      open[0] = { ...open[0], replyTs: reply.ts, replyLink: reply.link ?? null }
+      return open[0]
+    }
+    // Why two passes (Codex 16.12): answers are taken one per pass, oldest first.
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
-    expect(recorded.map((entry) => entry.reply.text)).toEqual(['ответ в треде'])
+    await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
+    expect(recorded.map((entry) => entry.reply.text)).toEqual([
+      '@Alex Owner обновление по задаче',
+      'ответ в треде'
+    ])
   })
 
   it("the owner's takeover stops forwarding only in the mechanical feed; Full mode still records", async () => {
@@ -499,5 +510,24 @@ describe('ClickUp waiting replies', () => {
     )
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
     expect(recorded.map((entry) => entry.reply.text)).toEqual(['да, готово'])
+  })
+
+  it('takes two replies one slow pass finds in order, the older first (Codex 16.12)', async () => {
+    const open = [waiting('clickup:DEV-18114:900')]
+    const { deps: d, recorded } = deps(open, [comment('900', ASKED_AT, 'me', 'вопрос')], {
+      '900': [
+        comment('r1', ASKED_AT + 60_000, 'petya', 'первое'),
+        comment('r2', ASKED_AT + 5 * 60_000, 'petya', 'второе')
+      ]
+    })
+    d.recordReply = (id: string, reply: PulseWaitingReply): PulseWaiting | null => {
+      recorded.push({ id, reply })
+      open[0] = { ...open[0], replyTs: reply.ts, replyLink: reply.link ?? null }
+      return open[0]
+    }
+    for (let pass = 0; pass < 3; pass += 1) {
+      await pollHqClickUpWaitingReplies(d)
+    }
+    expect(recorded.map(({ reply }) => reply.text)).toEqual(['первое', 'второе'])
   })
 })

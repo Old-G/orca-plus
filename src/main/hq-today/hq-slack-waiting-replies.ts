@@ -457,9 +457,15 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
       !waiting.replyParts && (waiting.repliedAt ?? 0) < (deps.replyPartsSince ?? REPLY_PARTS_SINCE)
     // Why parts (Codex P1 15.12): the range claimed every message of the person asked up to a later
     // answer someone else gave, so a burst left for the next pass was lost.
+    // Why claims (Codex P1 16.12): a follow-up replaces replyTs and replyParts; what the earlier
+    // answers took stays this waiting's after a restart.
     const parts = legacy
       ? null
-      : new Set([waiting.replyTs, ...(waiting.replyParts ?? [])].map(fullTs))
+      : new Set(
+          [waiting.replyTs, ...(waiting.replyParts ?? []), ...(waiting.replyClaims ?? [])].map(
+            fullTs
+          )
+        )
     return parts || user || channel
       ? [
           {
@@ -667,6 +673,37 @@ function burstsOf(gathered: readonly Gathered[]): Burst[] {
 /** One waiting's view of a burst: the burst's messages it can take. */
 type Seen = { found: Gathered; messages: SlackReadMessage[] }
 
+/** Why (Codex 16.12): two questions asked in one thread a few seconds apart can each see only their own
+ *  reply of one burst; contested as one, the last question took its reply and the first one's was
+ *  handled away. A burst's messages are split by which waitings see them, and only those contest each
+ *  part, oldest part first. */
+function sharedParts(seen: readonly Seen[]): Seen[][] {
+  const seers = new Map<string, Set<Gathered>>()
+  for (const { found, messages } of seen) {
+    for (const message of messages) {
+      const key = messageKey(found, message)
+      seers.set(key, (seers.get(key) ?? new Set()).add(found))
+    }
+  }
+  const parts = new Map<string, { first: number; seen: Seen[] }>()
+  for (const { found, messages } of seen) {
+    for (const message of messages) {
+      const by = [...(seers.get(messageKey(found, message)) ?? [])]
+      const group = by.map((entry) => seen.findIndex((view) => view.found === entry)).join(',')
+      const part = parts.get(group) ?? { first: Number(message.ts), seen: [] }
+      const view = part.seen.find((entry) => entry.found === found)
+      if (view) {
+        view.messages.push(message)
+      } else {
+        part.seen.push({ found, messages: [message] })
+      }
+      part.first = Math.min(part.first, Number(message.ts))
+      parts.set(group, part)
+    }
+  }
+  return [...parts.values()].sort((a, b) => a.first - b.first).map((part) => part.seen)
+}
+
 /** What each waiting takes: every burst goes to one question at most — the model picks which (none
  *  for small talk), and a DM burst only one waiting sees still has to be about its question. A waiting
  *  takes all its bursts in one answer. */
@@ -684,17 +721,23 @@ async function takeBursts(
       )
       return messages.length > 0 ? [{ found, messages }] : []
     })
-    const winner = await burstWinner(deps, seen, describe)
-    for (const { found, messages } of seen) {
-      if (found === winner?.found) {
-        const keys = kept.get(found) ?? new Set<string>()
-        for (const message of messages) {
-          keys.add(message.ts)
+    // Why over the whole burst: a waiting that already took part of it takes what it sees of the rest.
+    const owner = burstOwner(seen)
+    for (const part of sharedParts(seen)) {
+      const winner =
+        part.find(({ found }) => found === owner?.found) ??
+        (await burstWinner(deps, part, describe))
+      for (const { found, messages } of part) {
+        if (found === winner?.found) {
+          const keys = kept.get(found) ?? new Set<string>()
+          for (const message of messages) {
+            keys.add(message.ts)
+          }
+          kept.set(found, keys)
+        } else {
+          // Why: what went to another question, or was judged off topic, is not offered again.
+          advance(handled, found.watch.waiting.id, messages.at(-1)?.ts)
         }
-        kept.set(found, keys)
-      } else {
-        // Why: what went to another question, or was judged off topic, is not offered again.
-        advance(handled, found.watch.waiting.id, messages.at(-1)?.ts)
       }
     }
   }
@@ -714,6 +757,14 @@ function advance(handled: Map<string, string>, id: string, ts: string | undefine
   }
 }
 
+// Why oldest first: the list reads in the order the questions were asked, newest last.
+const byAsked = (seen: readonly Seen[]): Seen[] =>
+  [...seen].sort((a, b) => a.found.watch.waiting.createdAt - b.found.watch.waiting.createdAt)
+
+/** The waiting that already took some of these messages, oldest question first. */
+const burstOwner = (seen: readonly Seen[]): Seen | undefined =>
+  byAsked(seen).find(({ found, messages }) => messages.some((message) => !isFresh(found, message)))
+
 /** Which waiting takes a burst: the one that already took it, else — seen by one — that one (a DM
  *  burst only when it is about the question), else the model's pick (none for small talk), else — in
  *  the questions' own thread — the oldest question. */
@@ -722,13 +773,8 @@ async function burstWinner(
   seen: readonly Seen[],
   describe: Describe
 ): Promise<Seen | null> {
-  // Why oldest first: the list reads in the order the questions were asked, newest last.
-  const ordered = [...seen].sort(
-    (a, b) => a.found.watch.waiting.createdAt - b.found.watch.waiting.createdAt
-  )
-  const owner = ordered.find(({ found, messages }) =>
-    messages.some((message) => !isFresh(found, message))
-  )
+  const ordered = byAsked(seen)
+  const owner = burstOwner(ordered)
   if (owner) {
     return owner
   }
