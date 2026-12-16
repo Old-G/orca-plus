@@ -435,28 +435,31 @@ export async function pollHqSlackIntake(
     }
     // Why: a follow-up joins the card still waiting; once handled, it is news of its own.
     // Why (Codex r2 09.12): a message a chat already has folds into no card — it is «Already in work».
-    const matching =
-      kept || deps.aiHas?.(draft)
-        ? []
-        : [...cards.entries()].filter(
-            ([cardKey, card]) =>
-              // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
-              !draft.newMark &&
-              !card.newMark &&
-              // Why (Codex r3 09.12): an «Already in work» card sends nothing — a new 👾 is routed itself.
-              !card.taken &&
-              // Why (Codex 10.12, P1): a card a chat took by itself only shows where it went; a new 👾 in
-              // its thread is routed itself, not sent on to that chat.
-              !card.aiVia &&
-              (handled.has(cardKey)
-                ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
-                  routerClosed.has(cardKey) &&
-                  !!hqRouterSeriesRoute(card) &&
-                  hqIntakeSameSeries(card, draft, seriesMs)
-                : sameBurst(card, draft) ||
-                  (!!deps.route && sameThread(card, draft)) ||
-                  hqIntakeSameSeries(card, draft, seriesMs))
-          )
+    const candidates = deps.aiHas?.(draft)
+      ? []
+      : [...cards.entries()].filter(
+          ([cardKey, card]) =>
+            cardKey !== key &&
+            // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
+            !draft.newMark &&
+            !card.newMark &&
+            // Why (Codex r3 09.12): an «Already in work» card sends nothing — a new 👾 is routed itself.
+            !card.taken &&
+            // Why (Codex 10.12, P1): a card a chat took by itself only shows where it went; a new 👾 in
+            // its thread is routed itself, not sent on to that chat.
+            !card.aiVia &&
+            (handled.has(cardKey)
+              ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
+                routerClosed.has(cardKey) &&
+                !!hqRouterSeriesRoute(card) &&
+                hqIntakeSameSeries(card, draft, seriesMs)
+              : sameBurst(card, draft) ||
+                (!!deps.route && sameThread(card, draft)) ||
+                hqIntakeSameSeries(card, draft, seriesMs))
+        )
+    // Why (Codex 16.12 e-dbd3ccd6): a mention card a 👾 upgrades folds into nothing, yet a question head
+    // before it still makes it a tail the owner routes by hand.
+    const matching = kept ? [] : candidates
     // Router v4 T6h (Codex r1 P2): a question head among the matches decides, whichever card is newer.
     const burst = matching.find(([, card]) => card.route?.how === 'question') ?? matching[0]
     // Why (router v3 T1, 03.12): a card a chat already took gives that chat the rest of the series; when
@@ -466,7 +469,7 @@ export async function pollHqSlackIntake(
     // Router v4 T6h (Codex S2 r2 P1, third round of one class): the tail of a `question` head — a chat
     // waits on the author — is never sent on by itself: not folded into the head, not inherited from it,
     // not followed to its chat. It is a card of its own and the owner picks the chat.
-    const afterQuestion = !!burst && burst[1].route?.how === 'question'
+    const afterQuestion = candidates.some(([, card]) => card.route?.how === 'question')
     if (afterQuestion) {
       note('tail of a question → a card of its own, the owner picks the chat')
     }
