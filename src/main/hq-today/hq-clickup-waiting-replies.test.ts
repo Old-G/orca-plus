@@ -407,7 +407,10 @@ describe('ClickUp waiting replies', () => {
       }
     )
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })
-    expect(recorded.map((entry) => entry.reply.text)).toEqual(['ответ в треде'])
+    // Why both: the update @mentions the owner, so it answers too, and one pass found them together.
+    expect(recorded.map((entry) => entry.reply.text)).toEqual([
+      '@Alex Owner обновление по задаче\n\nответ в треде'
+    ])
   })
 
   it("the owner's takeover stops forwarding only in the mechanical feed; Full mode still records", async () => {
@@ -483,6 +486,47 @@ describe('ClickUp waiting replies', () => {
     )
     await pollHqClickUpWaitingReplies({ ...d, mechanical: () => false })
     expect(recorded.map((entry) => entry.reply.text)).toEqual(['готово'])
+  })
+
+  it('two answers a slow pass finds together both reach the chat, oldest first (Codex 16.12)', async () => {
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      {
+        '900': [
+          comment('r1', ASKED_AT + 60_000, 'petya', 'эталоны в папке'),
+          comment('r2', ASKED_AT + 600_000, 'petya', 'и ещё: D1 пересчитал')
+        ]
+      }
+    )
+    expect(await pollHqClickUpWaitingReplies({ ...d, mechanical: () => true })).toBe(1)
+    expect(recorded.map((entry) => entry.reply.text)).toEqual([
+      'эталоны в папке\n\nи ещё: D1 пересчитал'
+    ])
+    expect(recorded[0]?.reply).toMatchObject({
+      authorId: 'petya',
+      ts: ((ASKED_AT + 600_000) / 1000).toFixed(6),
+      link: 'https://app.clickup.com/t/86abc1234?comment=r2'
+    })
+  })
+
+  it('answers from two people found together name who said what', async () => {
+    const { deps: d, recorded } = deps(
+      [waiting('clickup:DEV-18114:900')],
+      [comment('900', ASKED_AT, 'me', 'вопрос')],
+      {
+        '900': [
+          comment('r1', ASKED_AT + 60_000, 'petya', 'готово'),
+          comment('r2', ASKED_AT + 600_000, 'anna', 'проверила')
+        ]
+      }
+    )
+    await pollHqClickUpWaitingReplies(d)
+    expect(recorded[0]?.reply).toMatchObject({
+      text: 'Петя: готово\n\nAnna Levi: проверила',
+      author: 'Anna Levi',
+      authorId: null
+    })
   })
 
   it('an empty (attachment-only) comment does not start the cutoff', async () => {

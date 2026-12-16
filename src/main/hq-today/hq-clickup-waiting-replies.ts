@@ -258,13 +258,16 @@ export async function pollHqClickUpWaitingReplies(
         ownerCut
       )
       const cut = deps.mechanical?.() ? takeover : null
-      const answer = mine.findLast(
+      // Why all of them (Codex P1 16.12): a waiting read every half hour can find two answers at once;
+      // the record keeps one answer, so both go in it, oldest first, or the older never reaches the chat.
+      const unread = mine.filter(
         (comment) =>
           // Why a body (Codex 03.12): a later attachment-only reply must not hide the text answer.
           comment.body.trim() !== '' &&
           (comment.createdAt ?? 0) > since &&
           (cut === null || !inPlace.has(comment.id) || (comment.createdAt ?? 0) < cut)
       )
+      const answer = unread.at(-1)
       // Custom build (hq-plus-cards): the owner's comment that asked, shown on the answer's card.
       const asked = ref.commentId
         ? [...comments, ...replies].find((comment) => comment.id === ref.commentId)?.body.trim() ||
@@ -273,16 +276,28 @@ export async function pollHqClickUpWaitingReplies(
       let answered = false
       if (answer?.body.trim()) {
         // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
+        const authors = new Set(unread.map((comment) => comment.author?.id ?? ''))
+        const oneAuthor = authors.size === 1
         const took = deps.recordReply(waiting.id, {
-          text: answer.body.trim().slice(0, HQ_WAITING_REPLY_MAX),
+          text: unread
+            .map((comment) =>
+              oneAuthor
+                ? comment.body.trim()
+                : `${comment.author?.username ?? 'Someone'}: ${comment.body.trim()}`
+            )
+            .join('\n\n')
+            .slice(0, HQ_WAITING_REPLY_MAX),
           author: answer.author?.username ?? null,
           ts: slackTsAt(answer.createdAt ?? Date.now()),
           link: `https://app.clickup.com/t/${taskId}?comment=${answer.id}`,
-          authorId: answer.author?.id ?? null,
+          // Why: the asking chat may get the answer by itself only when one known person said all of it.
+          authorId: oneAuthor ? (answer.author?.id ?? null) : null,
           asked: asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null
         })
         if (took) {
-          takenBy.set(answer.id, waiting.id)
+          for (const comment of unread) {
+            takenBy.set(comment.id, waiting.id)
+          }
           recorded += 1
           answered = true
         }
