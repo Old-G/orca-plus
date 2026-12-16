@@ -22,7 +22,7 @@ import {
 } from './hq-router-dispatch'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
-import { gateAndLogRoute } from './hq-router-auto-gate'
+import { anchorProofTarget, gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import {
@@ -227,9 +227,13 @@ async function anchorStillTakes(
 /** Router v4 T5: the hint T3b logged for this 👾 rides on its route, so the card can say «why here». Only
  *  a note on the card — the pick, the class and what is sent stay as the router made them. No hint for a
  *  🆕 or a non-mark: noteAnchorHint is not asked then. */
-function withAnchorHint(route: HqRoute, hint: HqAnchorHint | null): HqRoute {
+function withAnchorHint(
+  route: HqRoute,
+  hint: HqAnchorHint | null,
+  venue: HqIntakeDraft['venue']
+): HqRoute {
   return hint?.why
-    ? { ...route, anchor: { target: hint.ok ? hint.target : null, why: hint.why } }
+    ? { ...route, anchor: { target: anchorProofTarget(hint, venue), why: hint.why } }
     : route
 }
 
@@ -339,7 +343,7 @@ export function hqRouterIntakeDeps(
         hint ? dispatchByAnchor(runtime, store, draft, hint, done, freshChats, threadText) : done
       )
       .then((done) =>
-        gateAndLogRoute(withAnchorHint(done, hint), {
+        gateAndLogRoute(withAnchorHint(done, hint, draft.venue), {
           mark: opts?.mark === true,
           settings,
           router,
