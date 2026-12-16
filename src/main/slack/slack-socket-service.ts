@@ -10,6 +10,7 @@ import { getStoredSlackMetadata, loadStoredSlackTokens } from './slack-credentia
 import { createSlackInboundHandler, type SlackDeliveryOutcome } from './slack-inbound'
 import { getSlackNotificationChannel, sharedSlackThreadStore } from './slack-notification-channel'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
+import { slackIdentity } from './slack-headquarters'
 import { SlackSocket } from './slack-socket'
 import { isSlackPausedForThisInstance } from './slack-instance-gate'
 import { emitSlackReactionPush, slackReactionPushOf } from './slack-reaction-push'
@@ -201,7 +202,31 @@ function createService(store: Store, runtime: OrcaRuntimeService): SlackSocket {
   })
   return new SlackSocket({
     log,
-    onEnvelope: handle,
+    onEnvelope: (envelope) => {
+      if (envelope.type === 'events_api') {
+        try {
+          const identity = slackIdentity()
+          if (identity) {
+            runtime.pulseIntake().receive(identity, envelope.payload, undefined, (workId) => {
+              const key = `hq-work:${workId}`
+              runtime.dispatchOwnerNotice(
+                {
+                  id: key,
+                  paneKey: key,
+                  title: 'Headquarters',
+                  body: 'A watched thread changed.',
+                  desktop: false
+                },
+                store.getSettings().notifications
+              )
+            })
+          }
+        } catch {
+          log('Headquarters could not index a Slack event')
+        }
+      }
+      return handle(envelope)
+    },
     openUrl: async () => {
       const tokens = getStoredSlackMetadata() ? loadStoredSlackTokens() : null
       if (!tokens) {
