@@ -1,3 +1,4 @@
+import type { HqLiveSession } from '../../shared/hq-sessions'
 // Custom build (hq-lead-always-shown, owner 10.12): the recorded roles of the open chats, so HQ's chat
 // list for the phone keeps a lead launched with `--role` on view whatever its title says.
 import { ipcMain } from 'electron'
@@ -31,9 +32,30 @@ export function hqChatRolesOf(
 }
 
 export function registerHqChatRolesIpc(
-  pulse: () => { roleOf: (sessionId: string) => HqChatRole | null }
+  pulse: () => {
+    roleOf: (sessionId: string) => HqChatRole | null
+    coordinators: (sessionIds: readonly string[]) => Map<string, HqChatRole>
+  }
 ): void {
-  ipcMain.handle('hqProjects:chatRoles', (_event, sessionIds: unknown) =>
-    hqChatRolesOf((sessionId) => pulse().roleOf(sessionId), sessionIds)
-  )
+  ipcMain.handle('hqProjects:chatRoles', (_event, sessionIds: unknown) => {
+    if (!Array.isArray(sessionIds)) {
+      return {}
+    }
+    const ids = sessionIds
+      .slice(0, MAX_SESSIONS)
+      .filter((id): id is string => typeof id === 'string')
+    const chats = pulse()
+    const roles = chats.coordinators(ids)
+    return hqChatRolesOf((id) => roles.get(id) ?? chats.roleOf(id), ids)
+  })
+}
+
+export function withCoordinators(
+  live: HqLiveSession[],
+  roles: Map<string, HqChatRole>
+): HqLiveSession[] {
+  return live.map((chat) => {
+    const role = roles.get(chat.sessionId)
+    return role ? { ...chat, role } : chat
+  })
 }
