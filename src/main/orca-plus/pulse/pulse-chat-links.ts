@@ -7,7 +7,7 @@ import type {
   HqChatLinksResult,
   HqChatLinkVia
 } from '../../../shared/hq-chat-links'
-import { reportParentOf, chatCoordinators } from './pulse-chat-supervision'
+import { reportParentOf, chatCoordinators, supervisorSuccessor } from './pulse-chat-supervision'
 import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
 import { liveSessionOf, successorSince, uniqueContinuation } from './pulse-chat-chain'
 import {
@@ -274,6 +274,7 @@ export function chatsLaunchedSince(
 
 export function pulseChats(core: () => PulseCore) {
   return {
+    supervisorSuccessor: (id: string) => supervisorSuccessor(core(), id),
     reportParent: (id: string) => reportParentOf(core(), id),
     coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
     deliverySession: (id: string) => uniqueContinuation(core(), id),
