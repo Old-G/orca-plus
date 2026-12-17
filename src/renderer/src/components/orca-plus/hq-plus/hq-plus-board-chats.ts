@@ -58,7 +58,8 @@ export function hqPlusBoardChats(input: {
   // or closing the last worker drops a Lead's continuation from another room.
   const lineOf = hqPlusLineOf(links)
   const lineOfItem = (item: HqChatItem): string | null => {
-    const sessionId = item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+    const sessionId =
+      item.kind === 'chat' ? item.tab.entityId || hqChatSessionId(item.tab.id) : null
     return sessionId ? lineOf(sessionId) : null
   }
   const keptLines = new Set(

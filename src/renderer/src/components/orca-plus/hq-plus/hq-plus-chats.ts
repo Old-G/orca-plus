@@ -1,7 +1,5 @@
 // Custom build (hq-plus-ui): HQ+'s chats are the same live list the classic HQ shows — every open
 // agent chat and terminal, so one started a second ago is there — not only the ones the journal knows.
-import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
-import { useAppStore } from '@/store'
 import type { HqPlusLiveChat } from '../../../../../shared/hq-plus-fold'
 import { compareHqChatPlacement, type HqChatItem } from '../hq/hq-chat-list'
 import { hqChatSessionId } from '../hq/hq-chat-cleanup'
@@ -17,9 +15,9 @@ export function hqPlusChatOfSession(
   if (!sessionId) {
     return null
   }
-  const tabId = structuredAgentSessionTabId(sessionId)
   const matches = items.filter(
-    (item) => item.kind === 'chat' && item.tab.id === tabId && item.tab.entityId === sessionId
+    (item) =>
+      item.kind === 'chat' && (item.tab.entityId || hqChatSessionId(item.tab.id)) === sessionId
   )
   return matches.length === 1 ? matches[0] : null
 }
@@ -53,7 +51,7 @@ export function hqPlusLiveChats(
     if (item.kind !== 'chat') {
       return []
     }
-    const sessionId = hqChatSessionId(item.tab.id)
+    const sessionId = item.tab.entityId || hqChatSessionId(item.tab.id)
     const at = item.tab.createdAt
     const activeAt = hqPlusChatActiveAt(item)
     if (
@@ -73,27 +71,6 @@ export function hqPlusLiveChats(
       }
     ]
   })
-}
-
-/** Closes a chat's tab the way the classic HQ's cleanup does; it stays in History to reopen. */
-export function closeHqPlusChat(item: HqChatItem): void {
-  const state = useAppStore.getState()
-  if (item.kind === 'chat') {
-    state.closeUnifiedTab(item.tab.id, { preserveWorktreeSelection: true })
-    return
-  }
-  // Custom build (hq-plus-close-terminal): a terminal agent's × closes its terminal tab (owner, 01.11).
-  // Why both ids: a dashboard card names the tab by its unified id or by the terminal's entity id.
-  const { tabId, worktreeId } = item.card
-  const tabs = state.unifiedTabsByWorktree[worktreeId] ?? []
-  const tab =
-    tabs.find((entry) => entry.id === tabId) ??
-    tabs.find((entry) => entry.contentType === 'terminal' && entry.entityId === tabId)
-  if (tab) {
-    state.closeUnifiedTab(tab.id, { preserveWorktreeSelection: true })
-  } else {
-    state.closeTab(tabId)
-  }
 }
 
 /** Custom build (hq-plus-close-terminal): the other agents a terminal's × would close with it —

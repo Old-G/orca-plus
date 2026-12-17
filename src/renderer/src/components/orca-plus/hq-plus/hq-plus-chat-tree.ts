@@ -31,7 +31,7 @@ type Node = {
 }
 
 function sessionOf(item: HqChatItem): string | null {
-  return item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+  return item.kind === 'chat' ? item.tab.entityId || hqChatSessionId(item.tab.id) : null
 }
 
 /** Custom build (hq-stable-chat-order, owner 25.11): a line keeps its place by its newest chat's; what
