@@ -218,15 +218,16 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
   const external = hqIsExternalChannel(intake.channel)
   return {
     kind: HQ_INTAKE_KIND,
-    title: intake.directRequest
-      ? `Direct message · ${intake.author}`
-      : external
-        ? intake.sent
-          ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
-          : `Where to? ${intake.author}`
-        : intake.via === 'mention'
-          ? `To work: ${intake.author} mentioned you`
-          : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
+    title:
+      intake.directRequest && intake.venue === 'dm'
+        ? `Direct message · ${intake.author}`
+        : external
+          ? intake.sent
+            ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
+            : `Where to? ${intake.author}`
+          : intake.via === 'mention'
+            ? `To work: ${intake.author} mentioned you`
+            : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
       intake.summary,
       ...(nobody ? [nobody] : []),
@@ -285,7 +286,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     permalink: text(raw, 'permalink'),
     at: typeof at === 'number' ? at : 0,
     ...(Reflect.get(raw, 'directRequest') === true &&
-    venue === 'dm' &&
+    (venue === 'dm' || venue === 'channel' || venue === 'group') &&
     text(raw, 'via') === 'mention'
       ? { directRequest: true as const }
       : {}),
