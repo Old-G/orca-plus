@@ -22,7 +22,7 @@ export function withAutoGate(
     return route
   }
   // Router v4 T6 (lead 16.12, P2): an open waiting on the author does not prove the answer is about it.
-  if (!questionProven(route)) {
+  if (!questionProven(route) || conflictsWithThread(route)) {
     return unprovenQuestion(route)
   }
   // Why (Codex 04.12): a weak route (topic, crumb) waits for «Send» whatever its class's record (T11).
@@ -101,12 +101,22 @@ export function questionProven(route: HqRoute): boolean {
   )
 }
 
+function conflictsWithThread(route: HqRoute): boolean {
+  return route.how === 'thread' && !!route.anchor?.target && route.anchor.target !== route.target
+}
+
 /** A `question` route with no anchor behind it: the owner's card, its pick shown as the hint. */
 function unprovenQuestion(route: HqRoute): HqRoute {
   const note = route.anchor?.target
     ? 'our last message to them came from another chat'
     : 'no message of ours to them names this chat'
-  return { ...route, auto: false, askFirst: true, why: `${route.why} — check: ${note}` }
+  return {
+    ...route,
+    auto: false,
+    sendFirst: undefined,
+    askFirst: true,
+    why: `${route.why} — check: ${note}`
+  }
 }
 
 /**
@@ -127,6 +137,7 @@ export function withSendFirst(
     route.target !== 'new' &&
     route.askFirst !== true &&
     questionProven(route) &&
+    !conflictsWithThread(route) &&
     settings.hqRouterSendFirst !== false
   return middle ? { ...route, sendFirst: true } : route
 }

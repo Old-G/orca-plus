@@ -3,12 +3,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import {
-  firstReflogCommit,
-  lastReflogAt,
-  parseWorktreePorcelain,
-  subjectsLanded
-} from './orca-plus-worktree-sweep-rules.mjs'
+import { lastReflogAt, parseWorktreePorcelain } from './orca-plus-worktree-sweep-rules.mjs'
 
 export function run(cmd, args, opts = {}) {
   try {
@@ -100,93 +95,24 @@ export function isMainCheckout(path) {
 export const gitRaw = (cwd, ...args) => run('git', ['-C', cwd, ...args], { raw: true })
 export const verified = (cwd, ref) => git(cwd, 'rev-parse', '--verify', '-q', `${ref}^{commit}`).ok
 
-/** Branches the work should have landed in: the main checkout's branch, the remote default, main/master. */
-export function baseBranches(mainPath, wtPath) {
-  const names = []
-  const head = git(mainPath, 'rev-parse', '--abbrev-ref', 'HEAD')
-  if (head.ok && head.out !== 'HEAD') {
-    names.push(head.out)
-  }
-  const remoteHead = git(wtPath, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD')
-  if (remoteHead.ok && remoteHead.out) {
-    names.push(remoteHead.out, remoteHead.out.replace(/^origin\//, ''))
-  }
-  names.push('main', 'master', 'origin/main', 'origin/master')
-  return [...new Set(names)].filter((name) => verified(wtPath, name))
-}
-
-export function worktreeStart(wtPath) {
-  const gitDir = git(wtPath, 'rev-parse', '--absolute-git-dir')
-  if (!gitDir.ok) {
-    return null
-  }
-  try {
-    return firstReflogCommit(readFileSync(join(gitDir.out, 'logs', 'HEAD'), 'utf8'))
-  } catch {
-    return null
-  }
-}
-
-/**
- * Which base already holds everything on HEAD, with the proof, or null. Proofs, cheapest first:
- * HEAD is an ancestor; merging HEAD would change nothing; HEAD was once in the base (its reflog — the
- * base was later rebased); every commit made in the worktree is in the base as the same patch, or — the
- * base rebased and fixups squashed after its reflog expired — by a descriptive subject, the commit the
- * worktree started at included.
- */
+// Matching subjects or trees can still leave unique local commits behind.
 export function landedIn(wtPath, mainPath, branch) {
-  const bases = baseBranches(mainPath, wtPath).filter((b) => b !== branch)
+  const remotes = git(mainPath, 'remote')
+  if (!remotes.ok) {
+    return null
+  }
+  const prefix = remotes.out ? 'refs/remotes/origin/' : 'refs/heads/'
+  const remoteHead = remotes.out && git(mainPath, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD')
+  const bases =
+    remoteHead && remoteHead.ok && remoteHead.out.startsWith(prefix)
+      ? [remoteHead.out]
+      : [`${prefix}main`, `${prefix}master`]
   for (const base of bases) {
+    if (base === `refs/heads/${branch}`) {
+      continue
+    }
     if (git(wtPath, 'merge-base', '--is-ancestor', 'HEAD', base).ok) {
-      return `${base} (merged)`
-    }
-  }
-  for (const base of bases) {
-    const merged = git(wtPath, 'merge-tree', '--write-tree', '--no-messages', base, 'HEAD')
-    const baseTree = git(wtPath, 'rev-parse', `${base}^{tree}`)
-    if (merged.ok && baseTree.ok && merged.out.split('\n')[0] === baseTree.out) {
-      return `${base} (same content)`
-    }
-  }
-  const head = git(wtPath, 'rev-parse', 'HEAD').out
-  for (const base of bases) {
-    const fork = git(wtPath, 'merge-base', '--fork-point', base, 'HEAD')
-    if (fork.ok && fork.out === head) {
-      return `${base} (was in it before a rebase)`
-    }
-  }
-  const start = worktreeStart(wtPath)
-  if (!start || !git(wtPath, 'merge-base', '--is-ancestor', start, 'HEAD').ok) {
-    return null
-  }
-  const own = git(wtPath, 'log', '--format=%s', `${start}..HEAD`)
-  const startSubject = git(wtPath, 'log', '-1', '--format=%s', start)
-  if (!own.ok || !startSubject.ok) {
-    return null
-  }
-  const ownSubjects = own.out ? own.out.split('\n') : []
-  for (const base of bases) {
-    const baseLog = git(wtPath, 'log', '--format=%s', base, '-n', '20000')
-    if (!baseLog.ok) {
-      continue
-    }
-    const baseSubjects = baseLog.out.split('\n')
-    const startInBase =
-      git(wtPath, 'merge-base', '--is-ancestor', start, base).ok ||
-      subjectsLanded([startSubject.out], baseSubjects)
-    if (!startInBase) {
-      continue
-    }
-    if (ownSubjects.length === 0) {
-      return `${base} (no commits of its own)`
-    }
-    // `git cherry base HEAD start`: «-» = the same patch is in the base (rebased or cherry-picked).
-    const cherry = git(wtPath, 'cherry', base, 'HEAD', start)
-    if (cherry.ok && cherry.out && cherry.out.split('\n').every((l) => l.startsWith('- '))) {
-      return `${base} (every commit as the same patch)`
-    }
-    if (subjectsLanded(ownSubjects, baseSubjects)) {
-      return `${base} (every commit by subject)`
+      return `${base.replace(/^refs\/(heads|remotes)\//, '')} (merged)`
     }
   }
   return null
@@ -267,4 +193,12 @@ export function deleteBranch(row) {
   }
   git(row.mainPath, 'config', '--remove-section', `branch.${row.branch}`)
   return true
+}
+
+/** `git fetch` of the repo's remote, once per run, so a merge request merged an hour ago reads as merged. */
+export function fetchOnce(mainPath, fetched) {
+  if (!fetched.has(mainPath)) {
+    fetched.add(mainPath)
+    fetchOrigin(mainPath)
+  }
 }
