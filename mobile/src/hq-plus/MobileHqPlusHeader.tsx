@@ -47,7 +47,14 @@ function Icon({
   )
 }
 
-export type HqpLayout = 'feed' | 'map' | 'headquarters'
+export type HqpLayout = 'feed' | 'map' | 'headquarters' | 'board'
+
+const layoutLabel: Record<HqpLayout, string> = {
+  headquarters: 'HQ',
+  feed: 'Feed',
+  board: 'Board',
+  map: 'Map'
+}
 
 function LayoutSwitch({
   layout,
@@ -58,20 +65,18 @@ function LayoutSwitch({
 }) {
   return (
     <View style={styles.seg} accessibilityRole="toolbar" accessibilityLabel="Layout">
-      {(['headquarters', 'feed', 'map'] as const).map((entry) => {
+      {(['board', 'headquarters', 'feed', 'map'] as const).map((entry) => {
         const on = entry === layout
         return (
           <Pressable
             key={entry}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={entry === 'headquarters' ? 'HQ' : entry === 'feed' ? 'Feed' : 'Map'}
+            accessibilityLabel={layoutLabel[entry]}
             onPress={() => onLayout(entry)}
             style={[styles.segButton, on && styles.segButtonOn]}
           >
-            <Text style={[styles.segLabel, on && styles.segLabelOn]}>
-              {entry === 'headquarters' ? 'HQ' : entry === 'feed' ? 'Feed' : 'Map'}
-            </Text>
+            <Text style={[styles.segLabel, on && styles.segLabelOn]}>{layoutLabel[entry]}</Text>
           </Pressable>
         )
       })}
@@ -192,7 +197,7 @@ export function MobileHqPlusHeader({
       ) : null}
       <View style={styles.bar}>
         <LayoutSwitch layout={layout} onLayout={onLayout} />
-        {layout === 'headquarters' ? (
+        {layout === 'board' ? null : layout === 'headquarters' ? (
           <Text style={styles.chipLabel}>Headquarters</Text>
         ) : layout === 'map' ? (
           <ScrollView

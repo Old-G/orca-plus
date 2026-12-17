@@ -417,6 +417,7 @@ export function MobilePane(): React.JSX.Element {
 
       <div id={MOBILE_SETTING_ANCHORS.devices} data-settings-row="" className="py-4">
         <MobilePairedDevicesSection
+          boardAccess
           devices={devices}
           hasQrCode={qrDataUrl != null}
           onRevokeDevice={(deviceId) => void revokeDevice(deviceId)}

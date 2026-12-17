@@ -1,0 +1,318 @@
+import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
+import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
+import { useCallback, useRef, useState } from 'react'
+import { Text, TextInput, View, StyleSheet } from 'react-native'
+import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
+import type {
+  BoardPreview,
+  BoardRequest,
+  BoardResult
+} from '../../../src/shared/rpc-contract/hq-board-params'
+import { reviewActions, type ReviewCommand } from '../../../src/shared/hq-work-review'
+import { MAX_OUTGOING_BODY_LENGTH } from '../../../src/shared/outgoing-approval/outgoing-action'
+import { runRpcOperation } from '../transport/rpc/rpc-operation'
+import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import { useMobileHqPoll } from '../hq/use-mobile-hq-poll'
+import { boardReview } from './hq-plus-phone-operations'
+import { hqp, hqpStyles } from './hq-plus-phone-theme'
+import { HqpButton, HqpButtons } from './mobile-hq-plus-parts'
+
+type Props = { client: RpcClient | null; onChanged: () => void }
+const denied =
+  'On the Mac, open Settings → Mobile → Paired devices and allow Board approvals for this phone.'
+const changed = 'This review expired or changed. Refresh and check the latest version.'
+const offline = 'Decision unconfirmed. Refresh before trying again.'
+const labels: Record<ReviewCommand['action'], string> = {
+  accept: 'Approve scope',
+  decline: 'Reject',
+  report: 'Submit result',
+  verify: 'Approve result',
+  revise: 'Request changes'
+}
+
+function useDecision({ client, onChanged }: Props) {
+  const active = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [saved, setSaved] = useState(false)
+  async function run(request: BoardRequest, preview?: (value: BoardPreview) => void) {
+    if (!client || active.current || saved) {
+      return
+    }
+    active.current = true
+    setBusy(true)
+    setMessage('')
+    try {
+      const result = await runRpcOperation(client, boardReview, request)
+      if (result.kind === 'saved') {
+        setSaved(true)
+        setMessage('Decision recorded.')
+        onChanged()
+      } else if (
+        result.kind === 'preview' &&
+        request.kind === 'preview' &&
+        result.preview.draftId === request.draftId
+      ) {
+        preview?.(result.preview)
+      } else {
+        setMessage(result.kind === 'denied' ? denied : changed)
+      }
+    } catch {
+      setMessage(
+        request.kind === 'preview'
+          ? 'Review unavailable. Check your Mac version and connection.'
+          : offline
+      )
+    } finally {
+      active.current = false
+      setBusy(false)
+    }
+  }
+  return {
+    run,
+    disabled: busy || !client || saved,
+    saved,
+    status: message ? <Text style={saved ? hqpStyles.hint : hqpStyles.error}>{message}</Text> : null
+  }
+}
+
+export function MobileWorkReview({ card, ...props }: Props & { card: HeadquartersCard }) {
+  const [note, setNote] = useState('')
+  const { run, disabled, status } = useDecision(props)
+  const { result, room, workId } = card
+  if (!result || !room || !reviewActions(result).length) {
+    return null
+  }
+  return (
+    <View style={s.panel}>
+      <Text style={hqpStyles.label}>Work decision · version {result.version}</Text>
+      <Text style={hqpStyles.hint}>
+        Record a decision for this work. Outgoing actions are approved separately.
+      </Text>
+      <TextInput
+        multiline
+        maxLength={1000}
+        value={note}
+        onChangeText={setNote}
+        editable={!disabled}
+        style={s.field}
+        placeholder="Scope, evidence or requested changes"
+        placeholderTextColor={hqp.faint}
+      />
+      <HqpButtons>
+        {reviewActions(result).map((action) => (
+          <HqpButton
+            key={action}
+            label={labels[action]}
+            disabled={disabled || (action !== 'verify' && !note.trim())}
+            onPress={() =>
+              void run({
+                kind: 'work',
+                command: { workId, room, action, note, token: result.token }
+              })
+            }
+          />
+        ))}
+      </HqpButtons>
+      {status}
+    </View>
+  )
+}
+
+type Choice = Extract<BoardRequest, { kind: 'decide' }>['reply']['action']
+const confirm: Record<Choice, string> = {
+  approve: 'Confirm approval',
+  reject: 'Confirm rejection',
+  edit: 'Approve edited text',
+  revise: 'Return to agent'
+}
+
+export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: string }) {
+  const [preview, setPreview] = useState<BoardPreview | null>(null)
+  const [choice, setChoice] = useState<Choice | null>(null)
+  const [text, setText] = useState('')
+  const { run, disabled, saved, status } = useDecision(props)
+  function pick(mode: Choice) {
+    setText(mode === 'edit' ? (preview?.body ?? '') : '')
+    setChoice(mode)
+  }
+  function decide() {
+    if (!preview || !choice) {
+      return
+    }
+    const { token, expires } = preview
+    const reply: Extract<BoardRequest, { kind: 'decide' }>['reply'] =
+      choice === 'edit'
+        ? { action: choice, text }
+        : choice === 'revise'
+          ? { action: choice, note: text }
+          : { action: choice }
+    void run({ kind: 'decide', draftId, token, expires, reply })
+  }
+  const writing = choice === 'edit' || choice === 'revise'
+  return (
+    <View style={s.panel}>
+      {!saved && !preview ? (
+        <HqpButtons>
+          <HqpButton
+            disabled={disabled}
+            label="Review outgoing action"
+            onPress={() => void run({ kind: 'preview', draftId }, setPreview)}
+          />
+        </HqpButtons>
+      ) : null}
+      {preview && !saved ? (
+        <View style={s.panel}>
+          <Text style={hqpStyles.label}>Outgoing · {preview.room ?? 'Unassigned'}</Text>
+          <Text selectable style={s.body}>
+            {preview.title}
+          </Text>
+          <Text selectable style={s.body}>
+            Target · {preview.target}
+            {preview.thread ? ' · Thread ' + preview.thread : ''}
+          </Text>
+          {preview.work ? <Text style={hqpStyles.hint}>Work · {preview.work}</Text> : null}
+          {choice !== 'edit' ? (
+            <Text selectable style={s.body}>
+              {preview.body}
+            </Text>
+          ) : null}
+          {writing ? (
+            <TextInput
+              style={s.field}
+              multiline
+              editable={!disabled}
+              placeholder="What should the agent change?"
+              placeholderTextColor={hqp.faint}
+              value={text}
+              onChangeText={setText}
+              maxLength={choice === 'edit' ? MAX_OUTGOING_BODY_LENGTH : 1000}
+            />
+          ) : null}
+          {choice ? (
+            <>
+              <Text style={hqpStyles.hint}>
+                {choice === 'reject' || choice === 'revise'
+                  ? 'This action will not run.'
+                  : 'This releases one external action without an added footer.'}
+              </Text>
+              <HqpButtons>
+                <HqpButton
+                  main
+                  label={confirm[choice]}
+                  disabled={disabled || (writing && !text.trim())}
+                  onPress={decide}
+                />
+                <HqpButton ghost label="Back" disabled={disabled} onPress={() => setChoice(null)} />
+              </HqpButtons>
+            </>
+          ) : (
+            <HqpButtons>
+              <HqpButton label="Approve" disabled={disabled} onPress={() => pick('approve')} />
+              {preview.editable ? (
+                <HqpButton label="Edit" disabled={disabled} onPress={() => pick('edit')} />
+              ) : null}
+              <HqpButton label="Reject" disabled={disabled} onPress={() => pick('reject')} />
+              <HqpButton
+                label="Request changes"
+                disabled={disabled}
+                onPress={() => pick('revise')}
+              />
+            </HqpButtons>
+          )}
+          <HqpButtons>
+            <HqpButton
+              ghost
+              label="Close review"
+              disabled={disabled}
+              onPress={() => {
+                setPreview(null)
+                setChoice(null)
+                setText('')
+              }}
+            />
+          </HqpButtons>
+        </View>
+      ) : null}
+      {status}
+    </View>
+  )
+}
+
+export function BoardOutbox({ client, room, onChanged }: Props & { room: string | null }) {
+  const read = useCallback(
+    async (rpc: RpcClient) => ({
+      value: await runRpcOperation(rpc, boardReview, { kind: 'list', room })
+    }),
+    [room]
+  )
+  const { state, refresh } = useMobileHqPoll<BoardResult>(client, read)
+  if (state.status === 'loading') {
+    return null
+  }
+  if (state.status === 'error') {
+    return (
+      <Text style={hqpStyles.hint}>
+        Outgoing review unavailable. Check the Mac version and connection.
+      </Text>
+    )
+  }
+  const result = state.value
+  if (result.kind === 'denied') {
+    return <Text style={hqpStyles.hint}>{denied}</Text>
+  }
+  if (result.kind !== 'list' || !result.items.length) {
+    return null
+  }
+  return (
+    <View style={s.panel}>
+      <Text style={hqpStyles.label}>Outgoing · {result.items.length}</Text>
+      {result.items.map((item) => (
+        <View style={s.card} key={item.draftId}>
+          <Text style={s.body}>{item.title}</Text>
+          <MobileOutgoingReview
+            draftId={item.draftId}
+            client={client}
+            onChanged={() => {
+              refresh()
+              onChanged()
+            }}
+          />
+        </View>
+      ))}
+    </View>
+  )
+}
+const s = StyleSheet.create({
+  panel: { gap: 8 },
+  card: {
+    borderWidth: 1,
+    borderColor: hqp.line,
+    backgroundColor: hqp.card,
+    padding: 12,
+    borderRadius: 12,
+    gap: 8
+  },
+  body: { color: hqp.fg, fontSize: 14, lineHeight: 20 },
+  field: {
+    color: hqp.fg,
+    backgroundColor: hqp.soft2,
+    borderRadius: 12,
+    padding: 12,
+    minHeight: 88,
+    textAlignVertical: 'top'
+  }
+})
+
+export function ReviewCard({ card, ctx }: { card: HqPlusCard; ctx: HqpFeedContext }) {
+  return card.inbox?.kind === 'outgoing-approval' && card.inbox.refId ? (
+    <MobileOutgoingReview
+      key={card.inbox.refId}
+      draftId={card.inbox.refId}
+      client={ctx.client}
+      onChanged={ctx.onChanged}
+    />
+  ) : (
+    <Text style={hqpStyles.hint}>Open this draft on the Mac.</Text>
+  )
+}
