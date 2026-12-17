@@ -160,6 +160,111 @@ describe('reports to supervising chats', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('keeps an unanswered question through unrelated messages and includes it even in a long report', async () => {
+    const { threads, relay, start, sent } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    await threads.send(child, { address: 'parent', text: 'Started the review' })
+    await threads.report(child, {
+      done: 'a'.repeat(1500),
+      ask: 'Release this change?',
+      next: 'b'.repeat(1200)
+    })
+    await relay.flush()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].prompt).toContain('Release this change?')
+  })
+
+  it('follows only a confirmed successor on retry and receipts the exact recipient', async () => {
+    const { db, threads, relay, start, sent, deps } = setup()
+    await start()
+    const { entry } = await threads.report({ sessionId: 'child' }, { done: 'Ready for review' })
+    threads.handoff('parent', 'next')
+    const current = createHqParentReports({
+      ...deps,
+      openTabs: () => new Set(['next']),
+      scope: async ({ sessionId }) =>
+        sessionId === 'next'
+          ? { kind: 'overview', sessionId, worktreeId: 'hq' }
+          : deps.scope({ sessionId })
+    })
+    await current.flush()
+    await relay.flush()
+    expect(sent.map((x) => x.to)).toEqual(['next'])
+    expect(db.listJournal({ kind: 'chat.message', sessionId: 'next' })[0]?.replyTo).toBe(entry.id)
+  })
+
+  it('records expiry for manual recovery once without reviving a closed chat', async () => {
+    const { db, threads, start, sent, deps, show } = setup()
+    await start()
+    show(false)
+    const { entry } = await threads.report({ sessionId: 'child' }, { done: 'Ready' })
+    const retry = createHqParentReports({ ...deps, now: () => entry.at + 86_400_000 })
+    await retry.flush()
+    await retry.flush()
+    expect(retry.pending()).toBe(false)
+    expect(sent).toHaveLength(0)
+    expect(
+      db.listJournal({ source: 'worker-report-recovery', status: 'open' }).map((r) => r.replyTo)
+    ).toEqual([entry.id])
+  })
+
+  it('keeps the open question ahead of an automatic finish observed later', async () => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const { entry } = await threads.report(
+      { sessionId: 'child' },
+      { done: 'Checked', ask: 'Proceed?' }
+    )
+    db.recordJournal([
+      {
+        ...entry,
+        at: entry.at + 1,
+        source: 'chat-finished',
+        title: 'Checked',
+        body: 'Checked',
+        status: 'done',
+        needs: 'nobody',
+        dedupeKey: 'finish:child'
+      }
+    ])
+    relay.observe(db.listJournal({ source: 'chat-finished' })[0])
+    await relay.flush()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].prompt).toContain('Proceed?')
+  })
+
+  it('recovers a committed native admission before a replacement can receive it again', async () => {
+    const { db, threads, start, sent, deps } = setup()
+    await start()
+    const { entry } = await threads.report({ sessionId: 'child' }, { done: 'Ready' })
+    threads.handoff('parent', 'next')
+    await createHqParentReports({
+      ...deps,
+      receipt: async () => ({ sessionId: 'parent', kind: 'queued', at: entry.at + 1 })
+    }).flush()
+    expect(sent).toHaveLength(0)
+    expect(
+      db.listJournal({ kind: 'chat.message' }).map((row) => [row.sessionId, row.replyTo])
+    ).toEqual([['parent', entry.id]])
+  })
+
+  it('leaves cross-host jobs pending and does not starve the next page behind closed tabs', async () => {
+    const { db, threads, start, sent, deps } = setup()
+    await start()
+    for (let i = 0; i < 66; i++) {
+      const id = `worker${i}`
+      db.chats.link({ sessionId: id, parentSessionId: 'parent', via: 'launch', at: 10000 })
+      await threads.report({ sessionId: id }, { done: `Update ${i}` })
+    }
+    const retry = createHqParentReports({ ...deps, sameHost: (a) => a === 'worker65' })
+    await retry.flush()
+    await retry.flush()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].prompt).toContain('Update 65')
+    expect(retry.pending()).toBe(true)
+  })
+
   it('does not let a failed delivery stop a different worker’s report', async () => {
     const { db, threads, start, sent, deps } = setup()
     await start()

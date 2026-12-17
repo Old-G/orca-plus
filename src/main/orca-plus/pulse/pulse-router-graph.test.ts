@@ -354,6 +354,8 @@ describe('router v2 T1: works', () => {
     link(c, 'W1', 'L1')
     link(c, 'L2', 'L1')
     handoff(c, 'W1', 'W2', 10)
+    expect(routerWorkTarget(c, 'W1')).toMatchObject({ chat: 'W2', lead: 'L1' })
+    handoff(c, 'L1', 'L2', 11)
     expect(routerWorkTarget(c, 'W1')).toMatchObject({ chat: 'W2', lead: 'L2' })
     close(c, 'W2')
     expect(routerWorkTarget(c, 'W1')).toMatchObject({ chat: null, lead: 'L2' })
