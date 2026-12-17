@@ -177,7 +177,7 @@ export async function registerCoreHandlers(
     // Custom build (secret-put, C6): `orca secret put` asks the owner and writes the project's .env.
     registerSecretPut(store)
     // Custom build (worktree-sweep): a closed chat's merged worktree is removed with it.
-    registerChatCloseWorktreeSweep(store)
+    registerChatCloseWorktreeSweep(store, runtime)
     registerHqRouting(store, runtime, rateLimits)
     startHqMorningBriefing({
       now: Date.now,

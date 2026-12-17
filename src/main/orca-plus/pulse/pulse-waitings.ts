@@ -11,7 +11,7 @@ import type {
   PulseWaitingStatus
 } from '../../../shared/pulse-types'
 import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
-import { fitBodies } from '../../../shared/hq-waiting-replies'
+import { conflictingSlackReply, fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
 import { pairWaitingWithSend } from './pulse-outbox'
@@ -347,6 +347,9 @@ export function recordWaitingReply(
   return core.transaction(() => {
     const existing = getWaiting(core, id)
     if (!existing || existing.status !== 'open') {
+      return null
+    }
+    if (conflictingSlackReply(existing.sourceRef, reply.link)) {
       return null
     }
     observeAnswer(core, existing, reply)

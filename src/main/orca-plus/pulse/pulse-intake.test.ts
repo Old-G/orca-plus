@@ -33,7 +33,7 @@ it('limits intake to the bound account and thread, survives replays and fences t
     syncWorks(core, [
       { key: 'release', text: `Lead chat: (${lead})`, path: 'release.md', mtime: 1 }
     ])
-    const current = () => headquarters(core, 'work').cards[0]
+    const current = () => headquarters(core, 'work').cards.find((c) => c.plan === 'release')!
     const service = intake(() => core)
     const args = { workId: current().workId, room: 'work', channel, thread }
     const watch = { ...args, action: 'watch', phone: true, token: current().result?.token }
@@ -88,6 +88,26 @@ it('limits intake to the bound account and thread, survives replays and fences t
     ])
     expect(claims.filter(Boolean)).toHaveLength(1)
     expect(current().sources?.[0].reaction).toBe('pending')
+    core.db.prepare("UPDATE hq_watches SET room='old'").run()
+    expect(await service.command(account, { ...watch, token: current().result?.token })).toBe(true)
+    expect(current().sources?.[0]?.count).toBe(2)
+    core.db.prepare("UPDATE hq_watches SET room='old'").run()
+    const other = 'bbbbbbbb-1111-2222-3333-444444444444'
+    core.db
+      .prepare(
+        "INSERT INTO sessions(session_id,workspace,state,opened_at,last_activity_at) VALUES(?,'work','working',1,1)"
+      )
+      .run(other)
+    syncWorks(core, [
+      { key: 'release', text: `Lead chat: (${lead})`, path: 'release.md', mtime: 1 },
+      { key: 'next', text: `Lead chat: (${other})`, path: 'next.md', mtime: 2 }
+    ])
+    const next = headquarters(core, 'work').cards.find((c) => c.plan === 'next')!
+    expect(
+      await service.command(account, { ...watch, workId: next.workId, token: next.result?.token })
+    ).toBe(true)
+    expect(receive(core, account, msg)).toBe(1)
+    expect(await service.command(account, { ...watch, token: current().result?.token })).toBe(false)
     revoke(core, account)
     expect(receive(core, account, edit)).toBe(0)
     expect(current().sources).toEqual([])

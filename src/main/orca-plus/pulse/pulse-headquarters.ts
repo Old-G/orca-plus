@@ -6,7 +6,7 @@ import {
 } from '../../../shared/hq-headquarters'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
-import { readAnswerHistory } from './pulse-headquarters-address'
+import { readAnswerHistory } from './pulse-answer-history'
 import { workSources } from './pulse-intake'
 import { currentReview } from './pulse-work-review'
 import { getSession } from './pulse-sessions'
@@ -120,7 +120,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     return card
   }
   const questions = db
-    .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.status,w.reply,w.reply_ts,w.reply_delivered_at,w.agent_session_id,w.reply_next,
+    .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.reply_link,w.status,w.reply,w.reply_ts,w.reply_delivered_at,w.agent_session_id,w.reply_next,
       w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(w.sent_at,w.created_at)) AS observed_at,
