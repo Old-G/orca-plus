@@ -25,11 +25,15 @@ export function hqHandOff(
   ) {
     return false
   }
-  const continued = deps.pulse.liveSessionOf?.(fromSessionId)
-  if (continued && continued !== fromSessionId && continued !== toSessionId) {
+  const continueTo = deps.pulse.deliverySession ?? deps.pulse.liveSessionOf
+  const continued = continueTo?.(fromSessionId)
+  if (
+    continued === null ||
+    (continued && continued !== fromSessionId && continued !== toSessionId)
+  ) {
     return false
   }
-  if (own && deps.pulse.liveSessionOf?.(toSessionId) === fromSessionId) {
+  if (own && continueTo && continueTo(toSessionId) !== toSessionId) {
     return false
   }
   const dedupeKey = `session.handoff:${fromSessionId}:${toSessionId}`
@@ -61,7 +65,22 @@ export function hqHandOff(
     })
     .filter((entry) => entry.kind === HQ_JOURNAL_KIND.chatReport && entry.dedupeKey)
   deps.pulse.record([
-    ...asked.map((entry) => journalEntryAsInput(entry, { status: 'done' })),
+    ...asked.flatMap((entry) => [
+      journalEntryAsInput(entry, { status: 'done' }),
+      journalEntryAsInput(entry, {
+        at,
+        project: own?.project ?? from.project,
+        sessionId: toSessionId,
+        address: from.address ?? own?.address ?? entry.address,
+        body: entry.body,
+        links: entry.links,
+        refKind: 'session',
+        refId: toSessionId,
+        replyTo: entry.id,
+        source: 'handoff',
+        dedupeKey: `${dedupeKey}:question:${entry.id}`
+      })
+    ]),
     {
       workspace: from.workspace,
       placement: 'firm',

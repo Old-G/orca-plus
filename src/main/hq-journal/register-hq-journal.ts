@@ -162,6 +162,17 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     enabled,
     openTabs,
     scope: (caller) => service.scope(caller),
+    successor: (id) => runtime.pulseChats().supervisorSuccessor(id),
+    sameHost: (a, b) => {
+      const first = record(a)?.location
+      const second = record(b)?.location
+      return (
+        !!first &&
+        !!second &&
+        first.executionHostId === second.executionHostId &&
+        first.wslDistro === second.wslDistro
+      )
+    },
     parent: (id) => runtime.pulseChats().reportParent(id)
   })
   const planTexts = async () => {
@@ -177,6 +188,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     plans: async () => (store.getSettings().hqPath ? planTexts() : []),
     getSession: threadPulse.getSession,
     listSessionsByAddress: threadPulse.listSessionsByAddress,
+    deliverySession: threadPulse.deliverySession,
     liveSessionOf: threadPulse.liveSessionOf,
     openTabs,
     roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
@@ -210,6 +222,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
         reportParent: (sessionId) => runtime.pulseChats().reportParent(sessionId),
         getSession: threadPulse.getSession,
         listSessionsByAddress: threadPulse.listSessionsByAddress,
+        deliverySession: threadPulse.deliverySession,
         liveSessionOf: threadPulse.liveSessionOf,
         openTabs
       }),
