@@ -78,6 +78,7 @@ export type HqLeadBatchDeps = {
 export type HqLeadBatch = {
   /** Settles once the batches saved before a restart are back; hold and take wait for it. */
   ready: Promise<void>
+  accepts: (address: string, eligible: (held: HqLeadHeld) => boolean) => boolean
   /** Holds one message for the Lead's thread; returns when its batch goes at the latest. */
   hold: (address: string, sessionId: string, prompt: string) => { dueAt: number }
   /**
@@ -214,6 +215,13 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
 
   return {
     ready,
+    accepts(address, eligible) {
+      const queued = held.get(address)
+      return (
+        (!queued || eligible(queued)) &&
+        [...inFlight].every((item) => item.address !== address || eligible(item))
+      )
+    },
     hold(address, sessionId, prompt) {
       const at = deps.now()
       const known = held.get(address)

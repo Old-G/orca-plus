@@ -8,7 +8,7 @@ import type {
   HqChatLinkVia
 } from '../../../shared/hq-chat-links'
 import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
-import { liveSessionOf, successorSince } from './pulse-chat-chain'
+import { liveSessionOf, successorSince, uniqueContinuation } from './pulse-chat-chain'
 import {
   leadMoveOf,
   leadsReassignedTo,
@@ -273,6 +273,7 @@ export function chatsLaunchedSince(
 
 export function pulseChats(core: () => PulseCore) {
   return {
+    deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
     list: (): HqChatLinksResult => listChatLinks(core()),
