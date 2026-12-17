@@ -14,6 +14,8 @@ import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
 import { conflictingSlackReply, fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
+import { getSession } from './pulse-sessions'
+import { successorsOf } from './pulse-chat-chain'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
@@ -163,15 +165,39 @@ export function moveOpenWaitingsToChat(
   toSessionId: string
 ): PulseWaiting[] {
   return core.transaction(() => {
+    if (!toSessionId || fromSessionId === toSessionId) {
+      return []
+    }
+    const from = getSession(core, fromSessionId)
+    const to = getSession(core, toSessionId)
+    const next = successorsOf(core, fromSessionId)
+    if (
+      (from && to && from.workspace !== to.workspace) ||
+      (to?.parentSessionId && to.parentSessionId !== fromSessionId) ||
+      next.length > 1 ||
+      (next.length === 1 && next[0] !== toSessionId)
+    ) {
+      return []
+    }
     const moved = listWaitings(core, { status: 'open' }).filter(
       (waiting) => waiting.agentSessionId === fromSessionId
     )
     const update = core.db.prepare(
-      'UPDATE waitings SET agent_session_id = ?, pane_key = NULL WHERE id = ?'
+      'UPDATE waitings SET agent_session_id = ?, worktree_id = ?, pane_key = NULL WHERE id = ?'
     )
     return moved.map((waiting) => {
-      update.run(toSessionId, waiting.id)
-      const updated: PulseWaiting = { ...waiting, agentSessionId: toSessionId, paneKey: null }
+      // Keep the origin for scope and fork checks even for a question predating hq_questions.
+      if (from) {
+        bindQuestion(core, waiting)
+      }
+      const worktreeId = to?.worktreeId ?? waiting.worktreeId ?? null
+      update.run(toSessionId, worktreeId, waiting.id)
+      const updated: PulseWaiting = {
+        ...waiting,
+        agentSessionId: toSessionId,
+        worktreeId,
+        paneKey: null
+      }
       core.emit('waiting.updated', 'waiting', waiting.id, updated)
       return updated
     })
