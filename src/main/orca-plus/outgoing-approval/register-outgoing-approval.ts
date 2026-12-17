@@ -1,6 +1,7 @@
 // Custom build (outgoing-approval): wires the gate into the hook server, the bell and the renderer.
 // The gate opens its own connection to orca-plus-pulse.db so approving a draft never joins the runtime
 // surface that RPC and the CLI reach.
+import { bindBoardHost, boardGrant } from './board-review'
 import { ipcMain } from 'electron'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import {
@@ -245,6 +246,17 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
       }
     }
   }
+  bindBoardHost({
+    db: pulseDb,
+    pending: () => gate.pendingCards(),
+    context: decideDeps.context,
+    work: works.planOf,
+    decide,
+    review: (cmd) => runtime.pulseReviewWork(cmd)
+  })
+  ipcMain.handle('pulseBell:boardGrant', (_event, ...args: unknown[]) =>
+    boardGrant(pulseDb, ...args)
+  )
   agentHookServer.setOutgoingGateHandler(createOutgoingGateRequestHandler(() => gate, recordSent))
   bindOutgoingGateEndpoint(() => agentHookServer.endpointFilePath)
   const sweep = setInterval(() => {
