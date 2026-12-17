@@ -7,6 +7,8 @@ export const pulseBellApi = {
   brainStep: (room, workId, question, page) =>
     ipcRenderer.invoke('pulseBell:brainStep', room, workId, question, page),
   slackWork: (input) => ipcRenderer.invoke('slack:work', input),
+  boardGrant: (id, pairedAt, allow) =>
+    ipcRenderer.invoke('pulseBell:boardGrant', id, pairedAt, allow),
   reviewWork: (input) => ipcRenderer.invoke('pulseBell:reviewWork', input),
   list: () => ipcRenderer.invoke('pulseBell:list'),
   markRead: (ids) => ipcRenderer.invoke('pulseBell:markRead', ids),
