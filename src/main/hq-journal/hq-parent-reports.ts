@@ -9,6 +9,7 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
 import { coversReport, notification, statusOf } from './hq-report-notice'
+import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
 const PENDING = 'chat.report-delivery'
 const SOURCE = 'worker-report'
@@ -165,7 +166,9 @@ export function createHqParentReports(deps: RelayDeps) {
       return
     }
     const assignment = deps.parent(child)
-    const parent = assignment?.sessionId
+    const direct = assignment?.sessionId
+    const routed = reportRoute(deps, child)
+    const parent = routed.target ?? undefined
     const forwarded = (id: string) =>
       pulse
         .list({
@@ -176,7 +179,11 @@ export function createHqParentReports(deps: RelayDeps) {
           limit: 500
         })
         .some((row) => coversReport(row, report))
-    if (forwarded(original) || (parent && parent !== original && forwarded(parent))) {
+    if (
+      forwarded(original) ||
+      (parent && parent !== original && forwarded(parent)) ||
+      (direct && direct !== original && direct !== parent && forwarded(direct))
+    ) {
       pulse.record([journalEntryAsInput(job, { status: 'done' })])
       return
     }
@@ -184,16 +191,31 @@ export function createHqParentReports(deps: RelayDeps) {
       recover(job, report, 'delivery expired')
       return
     }
+    if (direct && !parent && routed.skipped.length) {
+      if (deps.now() - closedSince(pulse, routed.skipped) < SUCCESSOR_GRACE) {
+        return
+      }
+      if (statusOf(report) === 'TURN REPORT') {
+        pulse.record([journalEntryAsInput(job, { status: 'done' })])
+      } else {
+        recover(job, report, 'no open supervising chat')
+      }
+      return
+    }
     const confirmed = () => {
       const target = deps.parent(child)
-      if (!target || target.sessionId !== parent || parent === child) {
+      if (!target || target.sessionId !== direct || direct === child) {
         return false
       }
-      if (parent === original) {
+      const now = reportRoute(deps, child)
+      if (now.target !== parent || now.skipped.join() !== routed.skipped.join()) {
+        return false
+      }
+      if (direct === original) {
         return target.at <= report.at
       }
       const successor = deps.successor ?? pulse.deliverySession
-      return successor?.(original) === parent
+      return successor?.(original) === direct
     }
     if (!parent || !confirmed()) {
       recover(job, report, 'assignment changed')
@@ -203,8 +225,11 @@ export function createHqParentReports(deps: RelayDeps) {
       deps.enabled() &&
       deps.openTabs?.()?.has(parent) &&
       (!deps.busy(child) || report.needs.startsWith('owner:')) &&
+      routed.skipped.every((id) => !deps.busy(id)) &&
       (!deps.sameHost ||
-        (deps.sameHost(child, parent) && (original === parent || deps.sameHost(original, parent))))
+        (sameHostPath(deps.sameHost, [child, ...routed.skipped, parent]) &&
+          deps.sameHost(child, parent) &&
+          (original === parent || deps.sameHost(original, parent))))
     if (!ready()) {
       return
     }
@@ -234,7 +259,8 @@ export function createHqParentReports(deps: RelayDeps) {
         current() &&
         confirmed() &&
         !forwarded(parent) &&
-        (original === parent || !forwarded(original))
+        (original === parent || !forwarded(original)) &&
+        (!direct || direct === parent || direct === original || !forwarded(direct))
       )
     }
     if (!valid()) {
