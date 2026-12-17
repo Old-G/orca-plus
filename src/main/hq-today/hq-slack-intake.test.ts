@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
+import { hqFeedModelCard } from '../../shared/hq-feed-mechanical'
 import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { PulseBellInput } from '../../shared/pulse-bell'
@@ -111,6 +112,35 @@ describe('pollHqSlackIntake', () => {
     }
     return { deps, synced, guess }
   }
+
+  it('shows one mechanical channel mention before the mark, then promotes it with the latest text and project', async () => {
+    const tagged = draft('1792600100.000100', {
+      channel: 'COWNER',
+      venue: 'channel',
+      via: 'mention',
+      directRequest: true,
+      text: '<@UOTHER> <@UOWNER> can you check?'
+    })
+    const first = setup([], new Map(), async () => [tagged])
+    await pollHqSlackIntake({ ...first.deps, localRequests: () => true }, { background: false })
+    const initial = first.synced[0][0]
+    expect(initial).toBeDefined()
+    expect(hqFeedModelCard({ kind: 'hq-intake', refId: initial.refId ?? null })).toBe(false)
+    const mark = draft(tagged.ts, { channel: 'COWNER', venue: 'channel', text: '<@UOWNER> update' })
+    const next = setup([mark], new Map([[hqIntakeKey(mark), initial.refId ?? null]]), async () => [
+      tagged
+    ])
+    next.deps.route = async () => ({ ...hqRouteNewMark(), how: 'model', auto: false })
+    await pollHqSlackIntake(next.deps)
+    expect(next.synced[0]).toHaveLength(1)
+    const result = next.synced[0][0]
+    expect(result.replaces).toBe(initial.dedupeKey)
+    expect(JSON.parse(result.refId ?? '{}')).toMatchObject({
+      project: 'support-service',
+      text: mark.text,
+      route: { target: 'new', auto: false }
+    })
+  })
 
   it('one DM waits for a human without a model and a later owner mark upgrades the same message', async () => {
     const d = draft('1792600100.000100')
