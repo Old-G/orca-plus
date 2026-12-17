@@ -55,16 +55,17 @@ export type HqPlusPhoneData = {
 
 export function useHqPlusPhoneData(
   client: RpcClient | null,
-  room?: string | null
+  room?: string | null,
+  board = false
 ): HqPlusPhoneData {
   const read = useCallback(
     (rpc: RpcClient) =>
       room === undefined
         ? readFeed(rpc)
         : reader<HqFeedResult>((target) =>
-            runRpcOperation(target, hqPlusFeedRead, { headquarters: { room } })
+            runRpcOperation(target, hqPlusFeedRead, { headquarters: { room, board } })
           )(rpc),
-    [room]
+    [room, board]
   )
   const feed = useMobileHqPoll(client, read)
   const spaces = useMobileHqPoll(client, readSpaces)

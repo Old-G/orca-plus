@@ -19,6 +19,7 @@ const TONE: Record<HqPlusBadgeTone, string> = {
   clickup: hqp.violet,
   gmail: hqp.rose,
   gitlab: hqp.amber,
+  router: hqp.ice,
   bg: hqp.faint,
   working: hqp.yellow,
   waits: hqp.amber,

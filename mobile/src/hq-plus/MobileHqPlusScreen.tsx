@@ -9,7 +9,6 @@ import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View, type GestureResponderEvent } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { hqSpaceOf } from '../../../src/shared/hq-spaces'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
   hqPlusProjectCardOf,
@@ -22,7 +21,7 @@ import { useRouteHandoff } from '../navigation/route-handoff'
 import { firstParam } from '../navigation/route-param-reader'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
-import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
+import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqp, hqpWeb } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
@@ -75,7 +74,7 @@ export function MobileHqPlusScreen() {
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
   const workView = layout === 'headquarters' || layout === 'board'
   const scope = linkWork && workView ? null : room
-  const data = useHqPlusPhoneData(client, workView ? scope : undefined)
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined, layout === 'board')
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -186,6 +185,10 @@ export function MobileHqPlusScreen() {
     workspace: map.workspaceOf
   }
   const pickCard = (id: string): void => {
+    if (workView) {
+      setLayout('board')
+      setLinkWork(null)
+    }
     setDrawer(false)
     setFilter('all')
     setSearch(null)
@@ -257,16 +260,14 @@ export function MobileHqPlusScreen() {
           <MobileHeadquarters
             key={JSON.stringify([hostId, scope, linkWork, layout])}
             board={layout === 'board'}
+            inboxContext={layout === 'board' ? ctx : undefined}
+            focusCard={flash?.id}
             client={client}
             hostId={hostId}
             onNavigate={(href) => router.push(href)}
             feed={data.feed}
             room={scope}
-            chats={roomChats.filter(
-              (c) =>
-                !scope ||
-                hqSpaceOf(spaces, { repoId: c.repoId, project: c.projectName })?.slug === scope
-            )}
+            chats={strictRoomChats(roomChats, spaces, scope)}
             search={search}
             initialWorkId={linkWork}
             onLeaveLink={() => setLinkWork(null)}
