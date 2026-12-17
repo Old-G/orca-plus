@@ -57,6 +57,7 @@ export type HqIntake = {
   at: number
   /** Custom build (hq-slack-mentions): a message that @mentions the owner; absent = a 👾 mark. */
   via?: 'mention'
+  directRequest?: true
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** When the last of them was said, ms. */
@@ -142,12 +143,12 @@ export function hqIntakeHasNoSlackMessage(intake: Pick<HqIntake, 'channel'>): bo
 /** Custom build (hq-router T4, owner 26.11): a Router card — a 👾 mark, a pasted link or pasted text —
  *  not a mention or a ledger conversation, which the router also routes but which keep their look. */
 export function hqIntakeIsRouterCard(
-  intake: Pick<HqIntake, 'via' | 'conversationId' | 'pasted' | 'channel'>
+  intake: Pick<HqIntake, 'via' | 'conversationId' | 'pasted' | 'channel' | 'directRequest'>
 ): boolean {
   if (intake.pasted || hqIntakeIsPastedText(intake)) {
     return true
   }
-  return intake.via !== 'mention' && !intake.conversationId
+  return (intake.via !== 'mention' || !!intake.directRequest) && !intake.conversationId
 }
 
 export function hqIntakeVenueLabel(
@@ -217,13 +218,15 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
   const external = hqIsExternalChannel(intake.channel)
   return {
     kind: HQ_INTAKE_KIND,
-    title: external
-      ? intake.sent
-        ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
-        : `Where to? ${intake.author}`
-      : intake.via === 'mention'
-        ? `To work: ${intake.author} mentioned you`
-        : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
+    title: intake.directRequest
+      ? `Direct message · ${intake.author}`
+      : external
+        ? intake.sent
+          ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
+          : `Where to? ${intake.author}`
+        : intake.via === 'mention'
+          ? `To work: ${intake.author} mentioned you`
+          : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
       intake.summary,
       ...(nobody ? [nobody] : []),
@@ -281,6 +284,11 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     files: strings(raw, 'files'),
     permalink: text(raw, 'permalink'),
     at: typeof at === 'number' ? at : 0,
+    ...(Reflect.get(raw, 'directRequest') === true &&
+    venue === 'dm' &&
+    text(raw, 'via') === 'mention'
+      ? { directRequest: true as const }
+      : {}),
     ...(text(raw, 'via') === 'mention' ? { via: 'mention' as const } : {}),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'

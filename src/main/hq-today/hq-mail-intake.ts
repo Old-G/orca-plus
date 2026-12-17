@@ -3,6 +3,7 @@
 // a merged MR wakes the MR watch, which asks GitLab and answers the waiting that names it (closing
 // nothing by itself, owner 28.10); a ClickUp mention or a shared task becomes a request card exactly
 // like the ones the ClickUp API finds.
+import { hqReaderInterval } from './hq-reader-interval'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ClickUpComment, ClickUpTask } from '../../shared/clickup-types'
@@ -344,6 +345,6 @@ export function startHqMailIntake(deps: {
     }
   }
   void look()
-  const timer = setInterval(() => void look(), LOOK_EVERY_MS)
-  return () => clearInterval(timer)
+  const stopInterval = hqReaderInterval(() => void look(), LOOK_EVERY_MS)
+  return stopInterval
 }

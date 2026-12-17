@@ -182,6 +182,44 @@ describe('createSlackIntakeApi', () => {
     requestMock.mockReset()
   })
 
+  it('keeps only allowed direct messages, with their thread, out of a mixed owner search', async () => {
+    const entry = {
+      user: 'UANN',
+      channel: { id: 'D1' },
+      ts: '1792600012.000100',
+      text: 'Question?',
+      permalink: 'https://acme.slack.com/archives/D1/p1792600012000100?thread_ts=1792600010.000100'
+    }
+    requestMock.mockResolvedValueOnce({
+      ok: true,
+      messages: {
+        matches: [
+          entry,
+          { ...entry, bot_id: 'B1' },
+          { ...entry, user: 'UOWNER' },
+          { ...entry, user: 'UOTHER' },
+          { ...entry, channel: { id: 'C1' } }
+        ]
+      }
+    })
+    const api = createSlackIntakeApi(
+      'test',
+      'UOWNER',
+      async (id) => id,
+      async () => false,
+      null,
+      (user) => user === 'UANN'
+    )
+    const found = await api.mentioned(0)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      directRequest: true,
+      authorSlackId: 'UANN',
+      threadTs: '1792600010.000100'
+    })
+    requestMock.mockReset()
+  })
+
   it('collects each link once', () => {
     expect(slackTextLinks('<https://a.dev/x|x> and <https://a.dev/x> <mailto:a@b.c|a>')).toEqual([
       'https://a.dev/x'

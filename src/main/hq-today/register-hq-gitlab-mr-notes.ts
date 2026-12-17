@@ -105,6 +105,7 @@ export function registerHqGitLabMrNotes(
           judged
         )
         logHqRouterReader('gitlab', source.link, HQ_ASK_OUTCOME[outcome])
+        return outcome !== 'check-failed'
       },
       listOpenMrs: async (username) => {
         const lists = await Promise.all(

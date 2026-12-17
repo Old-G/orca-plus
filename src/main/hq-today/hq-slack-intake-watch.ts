@@ -4,6 +4,7 @@
 // The Claude background pause holds only the background part (owner 09.12): a 👾 is the owner's own
 // ask and the router picks its chat with Jev, so his marks reach the board in a pause too — the pause
 // had kept them off it for hours. Mentions and the routes of mention and ledger cards wait.
+import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_INTAKE_EMOJI, hqIntakeKey, hqRouterNewMarkName } from '../../shared/hq-slack-intake'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
@@ -102,11 +103,10 @@ export function startHqSlackIntake(
     },
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => {
+  const stopInterval = hqReaderInterval(() => {
     fullWanted = true
     void flight.runNow()
   }, POLL_MS)
-  timer.unref?.()
   flight.schedule()
   const retries = new Set<ReturnType<typeof setTimeout>>()
   const quickPass = (): void => {
@@ -123,7 +123,7 @@ export function startHqSlackIntake(
     retries.add(retry)
   })
   return () => {
-    clearInterval(timer)
+    stopInterval()
     flight.dispose()
     unsubscribe?.()
     for (const retry of retries) {

@@ -345,7 +345,7 @@ export async function pollHqSlackIntake(
       !ledger &&
       !intake.conversationId &&
       deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS &&
-      !answersWaiting(intake, answers)
+      !answersWaiting(intake, answers, { loose: !intake.directRequest })
     ) {
       cards.set(key, intake)
     }
@@ -369,11 +369,16 @@ export async function pollHqSlackIntake(
     { full: !opts.quick, at: readAt }
   )
   // Why (T7, owner 26.11): one message is one card — REPLY first, then a 👾 route, then a mention.
+  const markedKeys = new Set(read.marked.drafts.map((draft) => hqIntakeKey(draft)))
   const drafts = [
     ...read.marked.drafts.filter(
       (draft) => unpassed.has(draft.ts) || !answersWaiting(draft, answers, { loose: false })
     ),
-    ...read.mentioned.filter((draft) => !answersWaiting(draft, answers))
+    ...read.mentioned.filter(
+      (draft) =>
+        (!draft.directRequest || !markedKeys.has(hqIntakeKey(draft))) &&
+        !answersWaiting(draft, answers, { loose: !draft.directRequest })
+    )
   ].sort((a, b) => a.at - b.at)
   // Why (owner 09.12, Codex): a thread the router sent by itself stays up until his OK, also when its
   // message is then read as a person's answer — that answer is not passed again (it is with the chat);
@@ -423,6 +428,26 @@ export async function pollHqSlackIntake(
     // work», folded into a thread's card); one left before the trial is not news.
     if (mark && !preTrial?.has(key) && !(draft.newMark && newPreTrial?.has(key))) {
       deps.markSeen?.(draft)
+    }
+    if (draft.directRequest) {
+      const prev = cards.get(key)
+      if (
+        !handled.has(key) &&
+        !deps.aiHas?.(draft) &&
+        (!raised.has(key) || prev?.directRequest) &&
+        (!prev || prev.directRequest)
+      ) {
+        if (prev && prev.text !== draft.text) {
+          upgraded.add(key)
+        }
+        cards.set(key, {
+          ...draft,
+          repoId: null,
+          project: null,
+          summary: 'Choose a chat or mark this message in Slack.'
+        })
+      }
+      continue
     }
     const kept = cards.get(key) ?? null
     if (kept && !(mark && routesMentionCard(deps, kept, key, handled))) {
@@ -542,7 +567,7 @@ export async function pollHqSlackIntake(
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
       const guess = known ?? (await deps.guess(draft))
       const placed = hqRouteNewMark(guess)
-      const { via: _via, ...base } = known ?? { ...draft, ...guess }
+      const { via: _via, directRequest: _direct, ...base } = known ?? { ...draft, ...guess }
       card = { ...base, newMark: true, route: placed }
       if (!known) {
         guessed += 1
@@ -561,8 +586,14 @@ export async function pollHqSlackIntake(
     if (known && upgrade) {
       // Why: the mention card already has its guess; the mark adds the route and makes it a 👾 card.
       // With no route it stays the mention card, and the next poll tries again.
-      const { via: _via, ...rest } = known
-      card = route ? { ...rest, route } : known
+      const { via: _via, directRequest: _direct, ...rest } = known
+      card = route
+        ? {
+            ...rest,
+            route,
+            ...(known.directRequest ? { ...draft, summary: draft.text.slice(0, 100) } : {})
+          }
+        : known
       if (route) {
         upgraded.add(key)
       }
