@@ -40,16 +40,12 @@ import {
 import type { PulseCore } from './pulse-core'
 import { routerSendsApi } from './pulse-router-sends'
 import { routerAnswerMarksApi } from './pulse-router-answer-marks'
-import { isClosed, placeOf } from './pulse-router-succession'
+import { answerTarget } from './pulse-reply-target'
+import { isClosed, placeOf, roleOf } from './pulse-router-succession'
 import { routerPersonTopics } from './pulse-router-topics'
 
 const LEAD_ROLES = new Set(['lead', 'sublead'])
 const HISTORY_MAX = 5
-
-function roleOf(core: PulseCore, sessionId: string): string | null {
-  const row = core.db.prepare('SELECT role FROM chat_roles WHERE session_id = ?').get(sessionId)
-  return row ? String(row.role) : null
-}
 
 /** The session ids a footer's short id may name (a chat's id cut to 8 hex). */
 function sessionsByShortId(core: PulseCore, chatId: string): string[] {
@@ -325,6 +321,7 @@ export function pulseRouter(core: () => PulseCore) {
       senderWorkOf(core(), sessionId),
     approvedWork: (call: Parameters<typeof approvedWorkOf>[1]): string | null =>
       approvedWorkOf(core(), call),
+    answerTarget: (id: string, ts: string) => answerTarget(core(), id, ts),
     liveChat: (work: string): string => liveChatOf(core(), work),
     bindChoice: (input: Parameters<typeof bindChosenThread>[1]): void =>
       bindChosenThread(core(), input),
