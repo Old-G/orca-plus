@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   toast: { error: vi.fn(), success: vi.fn() },
   rpc: vi.fn(async (): Promise<unknown> => ({ ok: false })),
   refreshTabs: vi.fn(async () => undefined),
-  tabs: {} as Record<string, { id: string }[]>
+  tabs: {} as Record<string, { id: string; contentType?: string; entityId?: string }[]>
 }))
 
 vi.mock('sonner', () => ({ toast: mocks.toast }))
@@ -277,7 +277,9 @@ describe('A closed chat brought back by a reply or the router (revive)', () => {
         })
       )
       mocks.refreshTabs.mockImplementationOnce(async () => {
-        mocks.tabs['wt-acme'] = [{ id: 'tab-ann' }]
+        mocks.tabs['wt-acme'] = [
+          { id: 'tab-ann', contentType: 'agent-session', entityId: 'sess-ann' }
+        ]
       })
       const opening = openHqHistoryEntry({
         worktreeId: 'wt-acme',

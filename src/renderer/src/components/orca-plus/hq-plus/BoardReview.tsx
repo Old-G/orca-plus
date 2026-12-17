@@ -12,6 +12,7 @@ import {
 } from '../../../../../shared/hq-headquarters'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
 import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqChatSessionId } from '../hq/hq-chat-cleanup'
 import { hqChatPicked } from '../hq/hq-chat-ask'
 import { openExactBoardChat } from '../hq/hq-open-chat-or-lead-live'
 import { HqPlusLogCards, type HqPlusLogContext } from './HqPlusLog'
@@ -220,5 +221,27 @@ export function BoardReview({
         </div>
       )}
     </section>
+  )
+}
+
+export function BoardMissingChat({ chatKey, onClose }: { chatKey: string; onClose: () => void }) {
+  const [worktreeId, tabId] = chatKey.split('\u0000')
+  const sessionId = tabId ? hqChatSessionId(tabId) : null
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      This tab is unavailable.
+      {sessionId && worktreeId && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => void openExactBoardChat({ worktreeId, sessionId })}
+        >
+          Reopen this chat
+        </Button>
+      )}
+      <Button size="sm" variant="ghost" onClick={onClose}>
+        Dismiss
+      </Button>
+    </span>
   )
 }
