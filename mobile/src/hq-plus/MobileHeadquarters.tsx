@@ -1,5 +1,5 @@
 // Custom build (headquarters)
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
   HQ_SECTIONS,
@@ -15,12 +15,16 @@ import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatOf, hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
+import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
 import { ReopenBoardChat, boardLane, lanes, type Lane } from './MobileBoardChats'
 import { hqp, hqpStyles, HQP_TOUCH } from './hq-plus-phone-theme'
 
 export function MobileHeadquarters({
   board = false,
+  inboxContext,
+  focusCard,
   client = null,
   hostId,
   onNavigate,
@@ -35,6 +39,8 @@ export function MobileHeadquarters({
   onFeed
 }: {
   board?: boolean
+  inboxContext?: HqpFeedContext
+  focusCard?: string
   client?: RpcClient | null
   hostId?: string | null
   onNavigate?: (href: string) => void
@@ -49,8 +55,16 @@ export function MobileHeadquarters({
   onFeed: () => void
 }) {
   const [lane, setLane] = useState<Lane>('All')
+  const [inbox, setInbox] = useState(false)
+  const incoming = useBoardInbox(feed, search)
   const [section, setSection] = useState<HeadquartersSection>('Feed')
   const [workId, setWorkId] = useState(initialWorkId)
+  useEffect(() => {
+    if (board && focusCard) {
+      setWorkId(null)
+      setInbox(true)
+    }
+  }, [board, focusCard])
   const snapshot = useMemo(() => readHeadquarters(feed?.headquarters), [feed])
   const cards = useMemo(
     () =>
@@ -107,7 +121,11 @@ export function MobileHeadquarters({
     )
   }
   if (workId) {
-    const chat = hqPlusPhoneChatOf(chats, selected?.lead ?? null)
+    const candidate = hqPlusPhoneChatOf(chats, selected?.lead ?? null)
+    const chat =
+      candidate && (!selected?.worktreeId || candidate.worktreeId === selected.worktreeId)
+        ? candidate
+        : null
     return (
       <ScrollView contentContainerStyle={styles.detail}>
         <Pressable
@@ -191,11 +209,16 @@ export function MobileHeadquarters({
                 {s.last ? new Date(s.last).toLocaleString() : 'No events yet'}
               </Text>
             ))}
-            {selected.decisions.map((d) => (
-              <Text key={d.id} style={styles.body}>
-                {d.source} · {d.title}
-              </Text>
-            ))}
+            {inboxContext && (
+              <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />
+            )}
+            {selected.decisions
+              .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
+              .map((d) => (
+                <Text key={d.id} style={styles.body}>
+                  {d.source} · {d.title}
+                </Text>
+              ))}
             {selected.questions.map((q) => (
               <View key={q.id} style={styles.thread}>
                 <Text style={hqpStyles.hint}>
@@ -229,14 +252,27 @@ export function MobileHeadquarters({
     <View style={styles.feed}>
       <View>
         <ScrollView horizontal contentContainerStyle={styles.bar}>
+          {board && inboxContext && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: inbox }}
+              style={[styles.action, inbox && styles.active]}
+              onPress={() => setInbox(true)}
+            >
+              <Text style={hqpStyles.buttonLabel}>Inbox · {incoming.length}</Text>
+            </Pressable>
+          )}
           {board
             ? lanes.map((name) => (
                 <Pressable
                   key={name}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: name === lane }}
-                  style={[styles.action, name === lane && styles.active]}
-                  onPress={() => setLane(name)}
+                  accessibilityState={{ selected: !inbox && name === lane }}
+                  style={[styles.action, !inbox && name === lane && styles.active]}
+                  onPress={() => {
+                    setLane(name)
+                    setInbox(false)
+                  }}
                 >
                   <Text style={hqpStyles.buttonLabel}>
                     {name} ·{' '}
@@ -259,48 +295,52 @@ export function MobileHeadquarters({
               ))}
         </ScrollView>
       </View>
-      <FlatList
-        data={shown}
-        keyExtractor={(card) => card.workId}
-        refreshing={false}
-        onRefresh={onRefresh}
-        contentContainerStyle={styles.detail}
-        ListHeaderComponent={
-          board && (lane === 'All' || lane === 'Needs you') ? (
-            <BoardOutbox room={room} client={client} onChanged={onRefresh} />
-          ) : null
-        }
-        ListEmptyComponent={<Text style={hqpStyles.hint}>No matching work.</Text>}
-        renderItem={({ item, index }) => (
-          <>
-            {board &&
-            lane === 'All' &&
-            (!index || boardLane(shown[index - 1]) !== boardLane(item)) ? (
-              <Text style={hqpStyles.label}>{boardLane(item)}</Text>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              style={styles.card}
-              onPress={() => setWorkId(item.workId)}
-            >
-              <Text style={hqpStyles.hint}>
-                {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
-              </Text>
-              <Text numberOfLines={2} style={styles.title}>
-                {section === 'Goals' ? item.goal : item.title}
-              </Text>
-              <Text numberOfLines={3} style={styles.body}>
-                {section === 'Agents' ? item.address || item.lead : nextStep(item)}
-              </Text>
-              {item.total > 0 ? (
-                <Text style={hqpStyles.hint}>
-                  {item.finished}/{item.total} steps closed
-                </Text>
+      {inbox && inboxContext ? (
+        <MobileBoardInbox rows={incoming} focus={focusCard} ctx={inboxContext} />
+      ) : (
+        <FlatList
+          data={shown}
+          keyExtractor={(card) => card.workId}
+          refreshing={false}
+          onRefresh={onRefresh}
+          contentContainerStyle={styles.detail}
+          ListHeaderComponent={
+            board && (lane === 'All' || lane === 'Needs you') ? (
+              <BoardOutbox room={room} client={client} onChanged={onRefresh} />
+            ) : null
+          }
+          ListEmptyComponent={<Text style={hqpStyles.hint}>No matching work.</Text>}
+          renderItem={({ item, index }) => (
+            <>
+              {board &&
+              lane === 'All' &&
+              (!index || boardLane(shown[index - 1]) !== boardLane(item)) ? (
+                <Text style={hqpStyles.label}>{boardLane(item)}</Text>
               ) : null}
-            </Pressable>
-          </>
-        )}
-      />
+              <Pressable
+                accessibilityRole="button"
+                style={styles.card}
+                onPress={() => setWorkId(item.workId)}
+              >
+                <Text style={hqpStyles.hint}>
+                  {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
+                </Text>
+                <Text numberOfLines={2} style={styles.title}>
+                  {section === 'Goals' ? item.goal : item.title}
+                </Text>
+                <Text numberOfLines={3} style={styles.body}>
+                  {section === 'Agents' ? item.address || item.lead : nextStep(item)}
+                </Text>
+                {item.total > 0 ? (
+                  <Text style={hqpStyles.hint}>
+                    {item.finished}/{item.total} steps closed
+                  </Text>
+                ) : null}
+              </Pressable>
+            </>
+          )}
+        />
+      )}
     </View>
   )
 }

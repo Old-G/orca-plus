@@ -149,3 +149,16 @@ export function hqPlusPhoneChatOf(
   const matches = chats.filter((item) => hqPlusPhoneChatSession(item) === sessionId)
   return matches.length === 1 ? matches[0] : null
 }
+
+export function strictRoomChats(
+  chats: HqChatWireItem[],
+  spaces: readonly HqSpace[],
+  room: string | null
+) {
+  return room
+    ? chats.filter(
+        (chat) =>
+          hqSpaceOf(spaces, { repoId: chat.repoId, project: chat.projectName })?.slug === room
+      )
+    : chats
+}
