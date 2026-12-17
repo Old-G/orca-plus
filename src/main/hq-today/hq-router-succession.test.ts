@@ -3,6 +3,8 @@
 // Lead → the project's one live chat. Case 03.12 11:36: an answer went to the Lead that had handed its
 // plan on, and that Lead passed it on again (two hops).
 import { afterEach, describe, expect, it } from 'vitest'
+import { getWaiting } from '../orca-plus/pulse/pulse-waitings'
+import { answerTarget } from '../orca-plus/pulse/pulse-reply-target'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import {
   liveChatOf,
@@ -549,4 +551,69 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(order).toEqual(['reopen'])
     expect(cold).toEqual([])
   })
+})
+
+it('will not forward an answer across rooms, into a fork or after its question closed', () => {
+  const c = core()
+  for (const id of ['a', 'b', 'c']) {
+    session(c, id)
+  }
+  c.db
+    .prepare(
+      "INSERT INTO waitings(id,direction,title,source,status,created_at,agent_session_id,reply_ts,replied_at,reply) VALUES('q','on-them','Build','agent','open',1,'a','2',2,'Ready')"
+    )
+    .run()
+  c.db.prepare("UPDATE sessions SET parent_session_id='a' WHERE session_id='b'").run()
+  expect(answerTarget(c, 'q', '2')?.sessionId).toBe('b')
+  c.db.prepare("UPDATE sessions SET workspace='personal' WHERE session_id='b'").run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+  c.db
+    .prepare(
+      "UPDATE sessions SET workspace='w',parent_session_id='a' WHERE session_id IN ('b','c')"
+    )
+    .run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+  c.db.prepare('UPDATE sessions SET parent_session_id=NULL').run()
+  c.db.prepare("UPDATE waitings SET status='resolved'").run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+})
+
+it('keeps a waiting reserved through recovery and stops if the owner handled it while reopening', async () => {
+  const c = core()
+  session(c, 'sender')
+  c.db
+    .prepare(
+      "INSERT INTO waitings(id,direction,title,source,status,created_at,agent_session_id,reply_ts,replied_at,reply) VALUES('q','on-them','Build','agent','open',1,'sender','2',2,'Ready')"
+    )
+    .run()
+  const wait = getWaiting(c, 'q')!
+  let current = true
+  const reached: string[] = []
+  const deps: HqReplyForwardDeps = {
+    mechanical: () => true,
+    pass: async () => ({ ok: false, reason: 'chat-closed' }),
+    liveChat: (id) => id,
+    chatName: (id) => id,
+    canRecover: () => current,
+    leadOf: () => 'lead',
+    now: () => 10,
+    markDelivered: () => {},
+    journal: () => {},
+    deliver: async (id) => {
+      reached.push(id)
+      return true
+    },
+    reopen: async () => {
+      const other = await passHqWaitingReply(
+        { listOpen: () => [wait], deliver: async () => true, markDelivered: () => {} },
+        'q',
+        '2'
+      )
+      expect(other.ok).toBe(false)
+      current = false
+      return false
+    }
+  }
+  expect(await forwardHqWaitingReply(deps, wait)).toBe('kept')
+  expect(reached).toEqual([])
 })

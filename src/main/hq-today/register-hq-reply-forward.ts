@@ -25,6 +25,10 @@ import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
 const SENDER = 'hq-reply-forward'
+function canRecover(runtime: OrcaRuntimeService, waiting: PulseWaiting, live: string): boolean {
+  const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+  return target?.sessionId === live
+}
 
 /** Custom build (T14): reopens the closed chat itself and gives it the prompt; true once it took it. */
 function hqReopenChat(
@@ -35,11 +39,18 @@ function hqReopenChat(
     if (!waiting.agentSessionId) {
       return false
     }
-    const live = runtime.pulseLiveSessionOf(waiting.agentSessionId)
-    const worktreeId = runtime.pulseGetSession(live)?.worktreeId ?? waiting.worktreeId ?? null
+    const live = waiting.agentSessionId
+    const session = runtime.pulseGetSession(live)
+    if (!session || (!waiting.wake && hqSessionClosed(session))) {
+      return false
+    }
+    const worktreeId = session.worktreeId
     if (worktreeId && runHqReopenChatOnDesktop(live, worktreeId).ok) {
       for (let tries = 0; tries < WAKE_TRIES; tries += 1) {
         await new Promise<void>((resolve) => setTimeout(resolve, WAKE_STEP_MS))
+        if (!canRecover(runtime, waiting, live)) {
+          return false
+        }
         if (await deliverToNativeChat(live, prompt, sender)) {
           return true
         }
@@ -60,13 +71,24 @@ function hqReplaceChat(
     if (!waiting.agentSessionId) {
       return null
     }
-    const live = runtime.pulseLiveSessionOf(waiting.agentSessionId)
+    const live = waiting.agentSessionId
+    if (!waiting.wake || !canRecover(runtime, waiting, live)) {
+      return null
+    }
     return (await getHqSessions()?.wakeFrom({ sessionId: live, work: prompt })) ?? null
   }
 }
 
 function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClosedAskerDeps {
   return {
+    canRecover: (waiting, live) => {
+      const session = runtime.pulseGetSession(live)
+      return (
+        !!session &&
+        (!!waiting.wake || !hqSessionClosed(session)) &&
+        canRecover(runtime, waiting, live)
+      )
+    },
     // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
     leadOf: (sessionId) => {
       const lead = runtime.pulseRouter().leadOf(sessionId)
@@ -108,6 +130,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
   const passDeps = {
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
     deliver: deliverWaitingReply,
+    answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
