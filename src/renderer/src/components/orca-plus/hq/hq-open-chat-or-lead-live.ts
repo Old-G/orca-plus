@@ -74,12 +74,17 @@ async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boo
   return outcome === 'opened'
 }
 
-export async function openExactBoardChat(chat: HqChatTarget): Promise<void> {
+export async function openExactBoardChat(chat: HqChatTarget): Promise<HqOpenOutcome> {
   const current = hqNewChatAsk()
   const opened = await openLive(chat, current).catch(() => false)
-  if (!opened && current()) {
-    toast.error('This chat could not be reopened. Its work and saved draft are unchanged.')
+  if (!current()) {
+    return { kind: 'cancelled' }
   }
+  if (!opened) {
+    toast.error('This chat could not be reopened. Its work and saved draft are unchanged.')
+    return { kind: 'none' }
+  }
+  return { kind: 'chat' }
 }
 
 const liveDeps: Omit<HqOpenDeps, 'open'> = {
@@ -113,6 +118,9 @@ export async function openHqChatOrLeadLive(
   chat: HqChatTarget,
   draft: string | null
 ): Promise<HqOpenOutcome> {
+  if (draft === null) {
+    return openExactBoardChat(chat)
+  }
   // Why: only the newest ask may still show a fallback chat; a chat the owner picks ends it too.
   const current = hqNewChatAsk()
   const outcome = await openHqChatOrLead(chat, draft, {

@@ -190,3 +190,10 @@ describe('hqPlusRouterWhyLine (router v4 T5)', () => {
     )
   })
 })
+
+it('does not use a stale worktree hint for a session present on two hosts', () => {
+  const tab = { contentType: 'agent-session', entityId: 'same' }
+  const hosts = { local: [tab], remote: [tab] }
+  expect(hqPlusWorktreeOfSession(hosts, 'same')).toBeNull()
+  expect(() => hqPlusRouterChatWorktree(hosts, 'same', 'local')).toThrow(/Several workspaces/)
+})
