@@ -119,6 +119,24 @@ export function parseSlackThreadRef(ref: string | null | undefined): SlackThread
   }
 }
 
+/** Plain DM messages have no thread_ts. A reply explicitly rooted elsewhere belongs to that discussion. */
+export function conflictingSlackReply(
+  source: string | null | undefined,
+  link: string | null | undefined
+): boolean {
+  const asked = parseSlackThreadRef(source)
+  const replied = parseSlackThreadRef(link)
+  if (!asked || !replied) {
+    return false
+  }
+  const message = parseSlackMessageRef(link)
+  return (
+    asked.channel !== replied.channel ||
+    (Number(message?.ts) !== Number(replied.threadTs) &&
+      Number(asked.threadTs) !== Number(replied.threadTs))
+  )
+}
+
 /** Where «Open in Slack» goes: the permalink itself, or the channel when only its id is known. */
 export function slackThreadUrl(ref: string | null | undefined): string | null {
   const thread = parseSlackThreadRef(ref)
