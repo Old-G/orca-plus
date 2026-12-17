@@ -1,0 +1,98 @@
+import { hqReaderInterval } from './hq-reader-interval'
+import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+import {
+  onClickUpTaskMail,
+  runHqClickUpLedgerReader,
+  type HqClickUpLedgerDeps,
+  type HqClickUpLedgerState
+} from './hq-clickup-ledger-reader'
+
+const POLL_MS = 5 * 60_000
+const FIRST_POLL_MS = 90_000
+
+/** Reads every five minutes while the ledger is on; a missing ClickUp connection just skips. */
+export function startHqClickUpLedgerReader(
+  deps: HqClickUpLedgerDeps & { enabled: () => boolean },
+  onError: (error: unknown) => void
+): () => void {
+  let state: HqClickUpLedgerState = { lastLookAt: null }
+  const talked = new Map<string, string>()
+  const urgent = new Set<string>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let running = false
+  let stopped = false
+  let due = false
+  let last = 0
+  function schedule() {
+    if (timer || running || stopped) {
+      return
+    }
+    timer = setTimeout(
+      () => {
+        timer = undefined
+        void drain()
+      },
+      Math.max(1500, last + 30_000 - Date.now())
+    )
+    timer.unref?.()
+  }
+  async function drain() {
+    if (stopped || running) {
+      return
+    }
+    if (last && Date.now() >= last && Date.now() - last < 30_000) {
+      schedule()
+      return
+    }
+    if (!deps.enabled() || !claudeBackgroundAllows('ClickUp ledger')) {
+      urgent.clear()
+      due = false
+      return
+    }
+    running = true
+    last = Date.now()
+    const full = due
+    due = false
+    const refs = full ? [] : [...urgent].slice(0, 8)
+    for (const ref of refs) {
+      urgent.delete(ref)
+    }
+    try {
+      if (full) {
+        const result = await runHqClickUpLedgerReader(deps, state, talked)
+        state = result.state
+        if (state.windowAt && !state.tries) {
+          due = true
+        }
+      } else if (refs.length) {
+        // An email narrows the look to its tasks. Do not advance the normal cursor or discard unrelated cache entries.
+        const short = { ...deps, watchedTasks: () => refs, listMyTasks: async () => [] }
+        await runHqClickUpLedgerReader(short, { lastLookAt: last - 60 * 60_000 })
+      }
+    } catch (error) {
+      onError(error)
+    } finally {
+      running = false
+      if (urgent.size || due) {
+        schedule()
+      }
+    }
+  }
+  const tick = () => {
+    due = true
+    void drain()
+  }
+  const off = onClickUpTaskMail((ref) => {
+    urgent.add(ref)
+    schedule()
+  })
+  const first = setTimeout(tick, FIRST_POLL_MS)
+  const stopInterval = hqReaderInterval(tick, POLL_MS)
+  return () => {
+    stopped = true
+    off()
+    clearTimeout(first)
+    clearTimeout(timer)
+    stopInterval()
+  }
+}

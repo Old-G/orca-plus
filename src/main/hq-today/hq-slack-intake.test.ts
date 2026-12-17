@@ -112,6 +112,31 @@ describe('pollHqSlackIntake', () => {
     return { deps, synced, guess }
   }
 
+  it('one DM waits for a human without a model and a later owner mark upgrades the same message', async () => {
+    const d = draft('1792600100.000100')
+    const first = setup([], new Map(), async () => [{ ...d, via: 'mention', directRequest: true }])
+    first.deps.route = async () => {
+      throw new Error('no implicit routing')
+    }
+    expect(await pollHqSlackIntake(first.deps)).toBe(0)
+    const item = first.synced[0][0]
+    expect(item.title).toBe('Direct message · Анна')
+    const second = setup([d], new Map([[hqIntakeKey(d), item.refId ?? null]]))
+    second.deps.route = async () => ({
+      ...hqRouteNewMark({ repoId: null, project: null }),
+      how: 'thread',
+      target: 'chat',
+      auto: false
+    })
+    await pollHqSlackIntake(second.deps)
+    expect(second.synced[0]).toHaveLength(1)
+    const next = second.synced[0][0]
+    expect(next.dedupeKey).toBe(item.dedupeKey)
+    expect(next.replaces).toBe(item.dedupeKey)
+    expect(JSON.parse(next.refId ?? '{}').route.target).toBe('chat')
+    expect(JSON.parse(next.refId ?? '{}').directRequest).toBeUndefined()
+  })
+
   it('raises each recent mark with a guessed project, and only guesses once per message', async () => {
     const known: HqIntake = {
       ...draft('1792600100.000100'),

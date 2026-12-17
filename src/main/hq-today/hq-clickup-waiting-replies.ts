@@ -2,6 +2,7 @@
 // Slack one — Orca+ reads the replies under that comment (or beside it, when it was itself a reply in a
 // thread) and the task's comments (no model), records each answer from someone else in order, and the
 // waiting-reply relay hands it to the chat as quoted data.
+import { hqReaderInterval } from './hq-reader-interval'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import { parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
@@ -308,6 +309,7 @@ export async function pollHqClickUpWaitingReplies(
   const due = lastRead
     ? hqClickUpWaitingDueIds(open, lastRead, now, (ref) => taskIds.get(ref) ?? null)
     : null
+  const failed = new Set<string>()
   const reads: AnswerRead[] = []
   for (const { waiting, ref } of asking) {
     if (due && !due.has(waiting.id)) {
@@ -324,8 +326,7 @@ export async function pollHqClickUpWaitingReplies(
         lastRead?.set(waiting.id, now)
       }
     } catch (error) {
-      // Why marked read: a gone thread would otherwise be read again on every pass.
-      lastRead?.set(waiting.id, now)
+      failed.add(waiting.id)
       console.warn(`[hq-clickup-waiting] reading ${waiting.id} failed:`, error)
     }
   }
@@ -341,7 +342,7 @@ export async function pollHqClickUpWaitingReplies(
       continue
     }
     // Why not after an answer: the next answer to the same thread is read on the next pass.
-    if (answered.has(waiting.id)) {
+    if (failed.has(waiting.id) || answered.has(waiting.id)) {
       lastRead?.delete(waiting.id)
     } else {
       lastRead?.set(waiting.id, now)
@@ -365,11 +366,10 @@ export function startHqClickUpWaitingReplies(deps: HqClickUpWaitingDeps): () => 
     (error) => console.warn('[hq-clickup-waiting] poll failed:', error),
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => void flight.runNow(), POLL_MS)
-  timer.unref?.()
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
   flight.schedule()
   return () => {
-    clearInterval(timer)
+    stopInterval()
     flight.dispose()
   }
 }
