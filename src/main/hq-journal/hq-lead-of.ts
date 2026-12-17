@@ -17,6 +17,7 @@ export type HqLeadOfDeps = {
   getSession: (sessionId: string) => HqSession | null
   listSessionsByAddress: (address: string) => HqSession[]
   liveSessionOf?: (sessionId: string) => string
+  reportParent?: (sessionId: string) => { sessionId: string; at: number } | null
   /** The chats with a tab open; null when they could not be read. */
   openTabs?: () => ReadonlySet<string> | null
 }
@@ -274,6 +275,15 @@ export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promis
     }
     const shown = address ?? ask.sessionId
     if (leads.length === 0) {
+      const parent = deps.reportParent?.(ask.sessionId)
+      if (parent && parent.sessionId !== ask.sessionId) {
+        return {
+          sessionId: parent.sessionId,
+          address: deps.getSession(parent.sessionId)?.address ?? null,
+          plan: null,
+          open: open ? open.has(parent.sessionId) : null
+        }
+      }
       throw new Error(
         `No plan in HQ/runs names this chat (${shown}) under a Lead; pass --plan <file>, or send to the Lead's sessionId from its plan's «Lead chat:» line.`
       )
