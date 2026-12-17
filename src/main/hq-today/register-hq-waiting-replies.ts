@@ -123,6 +123,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   const passDeps = {
     listOpen,
     deliver: deliverWaitingReply,
+    answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
