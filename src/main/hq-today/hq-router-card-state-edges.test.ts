@@ -439,6 +439,22 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     expect(p.autoSent).toEqual([first.ts, second.ts])
   })
 
+  it('requires a new choice when another ticket appears in a series that already went to a chat', async () => {
+    const p = poll(core())
+    const auto = route({ auto: true, how: 'thread' })
+    await pollHqSlackIntake(p.deps([{ ...first, text: 'DEV-123' }], new Map(), new Set(), auto))
+    const head = JSON.parse(p.synced[0][0].refId ?? '{}') as HqIntake
+    const [raised, handled] = closedHead(head)
+    await pollHqSlackIntake(p.deps([{ ...second, text: 'DEV-1234' }], raised, handled, auto))
+    expect(p.autoSent).toEqual([first.ts])
+    const next = p.synced[1].find((item) => item.dedupeKey === hqIntakeKey(second))
+    expect(JSON.parse(next?.refId ?? '{}').route).toMatchObject({ auto: false, manual: true })
+    await pollHqSlackIntake(
+      p.deps([{ ...third, text: 'Update on dev-123' }], raised, handled, route())
+    )
+    expect(p.autoSent).toEqual([first.ts, third.ts])
+  })
+
   it('a head the owner skipped keeps no series even with an auto route (Codex r1)', async () => {
     const p = poll(core())
     const head: HqIntake = {
