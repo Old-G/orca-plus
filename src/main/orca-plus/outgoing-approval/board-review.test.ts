@@ -4,7 +4,7 @@ import { reviewFromPhone } from './board-review'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { HqBoardReviewParams } from '../../../shared/rpc-contract/hq-board-params'
 
-it('an approved phone can release only the exact preview once, across revocation and a desktop race', () => {
+it('an approved phone can release only the exact preview once, across revocation and a desktop race', async () => {
   const db = new PulseDb(':memory:')
   try {
     const gate = new OutgoingApprovalGate({ db: () => db })
@@ -14,8 +14,8 @@ it('an approved phone can release only the exact preview once, across revocation
       context: () => undefined,
       work: () => null,
       review: () => false,
-      decide: (id, outcome, body) => {
-        gate.decide(id, outcome, body)
+      decide: (id, outcome, body, _choice, proof) => {
+        gate.decide(id, outcome, body, undefined, undefined, proof)
       }
     }
     const issue = (tool: string) => {
@@ -63,6 +63,23 @@ it('an approved phone can release only the exact preview once, across revocation
     expect(reviewFromPhone(ctx, preview, service).kind).toBe('denied')
     db.boardGrant('phone', 1, true)
     const old = command(draftId)
+    const changed = gate.submit({
+      agent: 'claude',
+      paneKey: null,
+      agentSessionId: null,
+      hook: {
+        session_id: 'session',
+        cwd: '/repo',
+        hook_event_name: 'PreToolUse',
+        tool_name: 'mcp__claude_ai_Slack__slack_send_message',
+        tool_use_id: 'one',
+        tool_input: { channel_id: 'D2', message: 'Draft' }
+      }
+    })
+    expect(changed).toMatchObject({
+      state: 'final',
+      output: { hookSpecificOutput: { permissionDecision: 'deny' } }
+    })
     expect(reviewFromPhone({ ...ctx, pairedDeviceParentId: 'other' }, old, service).kind).toBe(
       'denied'
     )
@@ -81,7 +98,16 @@ it('an approved phone can release only the exact preview once, across revocation
     const stale = command(other)
     gate.decide(other, 'rejected')
     expect(reviewFromPhone(ctx, stale, service).kind).toBe('changed')
+    const hooks = [gate.wait(draftId), gate.wait(draftId)]
     expect(reviewFromPhone(ctx, latest, service).kind).toBe('saved')
+    const pair = await Promise.all(hooks)
+    const afterRestart = new OutgoingApprovalGate({ db: () => db })
+    const replies = [...pair, await afterRestart.wait(draftId)]
+    expect(
+      replies.map((r) =>
+        r.state === 'final' ? r.output.hookSpecificOutput.permissionDecision : null
+      )
+    ).toEqual(['allow', 'deny', 'deny'])
     expect(reviewFromPhone(ctx, latest, service).kind).toBe('changed')
     expect(
       db

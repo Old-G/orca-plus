@@ -1,6 +1,7 @@
 // Custom build (outgoing-approval): wires the gate into the hook server, the bell and the renderer.
 // The gate opens its own connection to orca-plus-pulse.db so approving a draft never joins the runtime
 // surface that RPC and the CLI reach.
+import type { PhoneDecision } from '../pulse/pulse-decisions'
 import { bindBoardHost, boardGrant } from './board-review'
 import { ipcMain } from 'electron'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
@@ -226,9 +227,10 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     outcome: PulseApprovalOutcome,
     text: string | undefined,
     choice: OutgoingApprovalChoice,
-    by: { ruleId: string } | null = null
+    by: { ruleId: string } | null = null,
+    phone?: PhoneDecision
   ): void {
-    const result = decideOutgoingCall(decideDeps, id, outcome, text, choice, by)
+    const result = decideOutgoingCall(decideDeps, id, outcome, text, choice, by, phone)
     const { decided, outcome: recorded } = result
     if (isOwnGateDraft(decided)) {
       const release = gate.takeOwnRelease(id)
@@ -251,7 +253,7 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     pending: () => gate.pendingCards(),
     context: decideDeps.context,
     work: works.planOf,
-    decide,
+    decide: (id, outcome, body, choice, phone) => decide(id, outcome, body, choice, null, phone),
     review: (cmd) => runtime.pulseReviewWork(cmd)
   })
   ipcMain.handle('pulseBell:boardGrant', (_event, ...args: unknown[]) =>
