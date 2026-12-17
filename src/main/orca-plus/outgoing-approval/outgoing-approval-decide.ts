@@ -8,6 +8,7 @@ import type {
   OutgoingWorkOptions
 } from '../../../shared/outgoing-approval/outgoing-approval-options'
 import type { OutgoingWorkPlan } from './outgoing-work'
+import type { PhoneDecision } from '../pulse/pulse-decisions'
 import { outgoingFooterFor } from '../../../shared/outgoing-approval/outgoing-footer'
 import { parseClickUpTaskReference } from '../../../shared/clickup-task-reference'
 import { outgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
@@ -29,6 +30,9 @@ import {
 } from '../../../shared/outgoing-approval/outgoing-standing-rules'
 import { GATE_OWN_FINGERPRINT, type OutgoingApprovalGate } from './outgoing-approval-gate'
 import type { MovedApprovals } from './outgoing-moved-approvals'
+
+import { outgoingNoteReason } from './outgoing-gate-reply'
+export { outgoingNoteReason } from './outgoing-gate-reply'
 
 const RECENT_DECISIONS = 200
 
@@ -194,17 +198,6 @@ export function outgoingApprovalOptions(
   }
 }
 
-/** Custom build (hq-plus-ui): «Tell agent» on a held message — not sent, the owner's words instead. */
-export function outgoingNoteReason(note: string): string {
-  return [
-    'The user has not sent this yet. They tell you:',
-    '"""',
-    note,
-    '"""',
-    'Change the message as they ask and send it again; it will be held for their approval again.'
-  ].join('\n')
-}
-
 /** Returns the draft as decided and the outcome the gate recorded. */
 export function decideOutgoingCall(
   deps: OutgoingDecideDeps,
@@ -212,7 +205,8 @@ export function decideOutgoingCall(
   outcome: PulseApprovalOutcome,
   editedText: string | undefined,
   choice: OutgoingApprovalChoice,
-  by: { ruleId: string } | null = null
+  by: { ruleId: string } | null = null,
+  phone?: PhoneDecision
 ): { decided: PulseDraft; outcome: PulseApprovalOutcome } {
   const draft = deps.gate.pending().find((held) => held.id === id)
   const context = deps.context(id)
@@ -274,7 +268,8 @@ export function decideOutgoingCall(
           : recorded === 'rejected' && choice.note
             ? outgoingNoteReason(choice.note)
             : null
-    }
+    },
+    phone
   )
   // Custom build (HX T2c): only a plain Approve keeps «Always» — an edit or a move is a one-off.
   // Why no thread at all, the call's own or one picked on the card (HX T11b): a rule names the channel
