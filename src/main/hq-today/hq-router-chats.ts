@@ -56,6 +56,7 @@ export function hqRouterChats(
     const lead = router.leadOf(session.sessionId)
     return {
       sessionId: session.sessionId,
+      address: session.address,
       title:
         runtime.openedAgentSessionRecordStore()?.getRecord(session.sessionId)?.conversationName ||
         session.address ||
