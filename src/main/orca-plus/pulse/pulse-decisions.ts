@@ -13,7 +13,8 @@ import {
 } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type { PulseCore } from './pulse-core'
 import { recordSentInLedger } from './pulse-outbox'
-import { moveDraft } from './pulse-drafts'
+import { isDeepStrictEqual } from 'node:util'
+import { getDraft, moveDraft } from './pulse-drafts'
 import { integer, oneOf, optionalOneOf, optionalText, text } from './pulse-row-fields'
 
 const KINDS = ['decision', 'approval'] as const
@@ -89,17 +90,39 @@ export function logDecision(core: PulseCore, input: PulseDecisionInput): PulseDe
  * The owner's answer to a pending draft: approved as is, approved with `editedBody`, or rejected.
  * The draft's move and its approval record land together or not at all.
  */
+export type PhoneDecision = {
+  deviceId: string
+  pairedAt: number
+  grant: string
+  expected: PulseDraft
+}
+
 export function decideDraft(
   core: PulseCore,
   draftId: string,
   outcome: PulseApprovalOutcome,
   editedBody?: string,
-  sentContext: OutgoingSentContext | null = null
+  sentContext: OutgoingSentContext | null = null,
+  phone?: PhoneDecision
 ): { draft: PulseDraft; decision: PulseDecision } {
   if (outcome === 'edited' && !editedBody?.trim()) {
     throw new Error('pulse: an edited approval needs the edited text')
   }
   const decided = core.transaction(() => {
+    if (phone) {
+      const grant = core.db
+        .prepare('SELECT grant_id FROM hq_phone_access WHERE device=? AND paired_at=?')
+        .get(phone.deviceId, phone.pairedAt)
+      if (
+        grant?.grant_id !== phone.grant ||
+        !isDeepStrictEqual(getDraft(core, draftId), phone.expected)
+      ) {
+        throw new Error('Board approval changed')
+      }
+      core.db
+        .prepare('INSERT INTO hq_phone_decisions(draft_id,grant_id) VALUES (?,?)')
+        .run(draftId, phone.grant)
+    }
     const draft = moveDraft(
       core,
       draftId,
