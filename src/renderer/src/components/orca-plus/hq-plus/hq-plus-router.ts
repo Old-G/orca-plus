@@ -75,12 +75,19 @@ export function hqPlusWorktreeOfSession(
   >,
   sessionId: string
 ): string | null {
-  for (const [worktreeId, tabs] of Object.entries(tabsByWorktree)) {
-    if (tabs?.some((tab) => tab.contentType === 'agent-session' && tab.entityId === sessionId)) {
-      return worktreeId
-    }
-  }
-  return null
+  const matches = chatWorktrees(tabsByWorktree, sessionId)
+  return matches.length === 1 ? matches[0] : null
+}
+
+function chatWorktrees(
+  tabsByWorktree: Parameters<typeof hqPlusWorktreeOfSession>[0],
+  sessionId: string
+) {
+  return Object.keys(tabsByWorktree).filter((id) =>
+    tabsByWorktree[id]?.some(
+      (tab) => tab.contentType === 'agent-session' && tab.entityId === sessionId
+    )
+  )
 }
 
 /** Custom build (hq-router T4, owner 26.11): where to reopen a done or closed chat for «Send» — its tab,
@@ -90,5 +97,9 @@ export function hqPlusRouterChatWorktree(
   sessionId: string,
   known: string | null | undefined
 ): string {
-  return hqPlusWorktreeOfSession(tabsByWorktree, sessionId) ?? known ?? ''
+  const matches = chatWorktrees(tabsByWorktree, sessionId)
+  if (matches.length > 1) {
+    throw new Error('Several workspaces show this chat. Choose its exact workspace.')
+  }
+  return matches[0] ?? known ?? ''
 }
