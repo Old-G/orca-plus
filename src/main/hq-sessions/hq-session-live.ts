@@ -41,7 +41,11 @@ export function hqChatTabs(store: Pick<Store, 'getWorkspaceSession'>): HqChatTab
       (group) => group.id === session.activeGroupIdByWorktree?.[worktreeId]
     )
     for (const tab of list) {
-      const sessionId = hqChatSessionOf(tab.id)
+      if (tab.contentType && tab.contentType !== 'agent-session') {
+        continue
+      }
+      const sessionId =
+        (tab.contentType === 'agent-session' && tab.entityId) || hqChatSessionOf(tab.id)
       if (!sessionId) {
         continue
       }
@@ -91,7 +95,17 @@ export type HqLiveInputs = {
 
 export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
   const agents = new Map(inputs.agents.map((agent) => [agent.sessionId, agent]))
-  const tabs = new Map(inputs.tabs.map((tab) => [tab.sessionId, tab]))
+  const tabs = new Map<string, HqChatTab>()
+  for (const tab of inputs.tabs) {
+    const current = tabs.get(tab.sessionId)
+    if (
+      !current ||
+      (tab.focused && !current.focused) ||
+      (tab.focused === current.focused && (tab.lastFocusedAt ?? 0) > (current.lastFocusedAt ?? 0))
+    ) {
+      tabs.set(tab.sessionId, tab)
+    }
+  }
   const known = new Map(inputs.sessions.map((session) => [session.sessionId, session]))
   const ids = new Set([...known.keys(), ...tabs.keys()])
   const live: HqLiveSession[] = []
