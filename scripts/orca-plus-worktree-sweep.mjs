@@ -82,7 +82,7 @@ import {
 } from './orca-plus-worktree-sweep-orca.mjs'
 import {
   deleteBranch,
-  fetchOrigin,
+  fetchOnce,
   git,
   gitTouchedAt,
   isMainCheckout,
@@ -93,14 +93,6 @@ import {
 } from './orca-plus-worktree-sweep-git.mjs'
 
 // ---- side effects below ----
-
-/** `git fetch` of the repo's remote, once per run, so a merge request merged an hour ago reads as merged. */
-function fetchOnce(mainPath, fetched) {
-  if (!fetched.has(mainPath)) {
-    fetched.add(mainPath)
-    fetchOrigin(mainPath)
-  }
-}
 
 /** Every checkout Orca or git knows on this machine: a worktree holding one of them stays. */
 function allCheckouts(orca) {
@@ -292,6 +284,9 @@ function recheck(row, ctx, { live, sig }) {
     if (known?.openTab && !row.orcaOpenTab) {
       return { why: 'a tab opened in it in Orca since the check' }
     }
+    if ((known?.id ?? null) !== row.orcaId) {
+      return { why: 'workspace or base changed since the check' }
+    }
     const reasons = keepReasons({
       ...orcaEvidence(known, ctx.opts),
       underRoot: true,
@@ -312,6 +307,9 @@ function recheck(row, ctx, { live, sig }) {
   const ref = git(row.path, 'symbolic-ref', '-q', 'HEAD')
   if ((ref.ok ? ref.out.replace(/^refs\/heads\//, '') : null) !== row.branch) {
     return { why: 'its branch changed since the check' }
+  }
+  if (!landedIn(row.path, row.mainPath, row.branch)) {
+    return { why: 'base changed since the check' }
   }
   const status = readStatus(row.path)
   if (!status || status.dirty.length > 0) {
@@ -612,11 +610,13 @@ function sweep(opts, now, log, logFile) {
         })
       }
     }
-    for (const repo of repos) {
-      git(repo, 'worktree', 'prune')
+    if (!opts.worktrees.length) {
+      for (const repo of repos) {
+        git(repo, 'worktree', 'prune')
+      }
+      pruneBackups(repos, now, log)
+      pruneAttic(opts.attic, now, log)
     }
-    pruneBackups(repos, now, log)
-    pruneAttic(opts.attic, now, log)
     // Why the marker only with a report: the next report starts where this one read the log, so a chat
     // close logged during or after this run is reported once, never skipped (Codex P3 24.11).
     if (opts.reportDir && !opts.closedChat) {
