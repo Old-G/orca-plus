@@ -13,7 +13,8 @@ export async function deliverToNativeChat(
   sessionId: string,
   prompt: string,
   sender = 'hq-waiting-replies',
-  operationId = mintAgentSessionOperationId(Date.now())
+  operationId = mintAgentSessionOperationId(Date.now()),
+  validate?: () => void
 ): Promise<boolean> {
   const host = getStructuredAgentSessionHost()
   const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
@@ -35,7 +36,8 @@ export async function deliverToNativeChat(
       body,
       operationId,
       expectedRuntimeFence: fence,
-      delivery: 'queue'
+      delivery: 'queue',
+      ...(validate ? { beforeRun: validate, admitting: validate } : {})
     }
   })
   if (outcome.kind === 'refused') {
