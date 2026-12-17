@@ -5,9 +5,7 @@ import {
 } from '../../shared/hq-journal'
 import { createHqParentReports, type RelayDeps } from './hq-parent-reports'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { sendAgentTurn } from '../runtime/orchestration/turn-delivery/send-agent-turn'
-
-const callerKey = (sessionId: string) => `trusted-local:hq-worker-report:${sessionId}`
+import { guardedNativeDelivery } from './hq-guarded-native-delivery'
 
 const SETTLE_MS = 4_000
 const RETRY_MS = 30_000
@@ -20,62 +18,7 @@ export function registerHqParentReports(deps: Omit<RelayDeps, 'deliver' | 'busy'
       const status = getStructuredAgentSessionHost()?.readStatusSummary(child)?.status
       return status === 'working'
     },
-    receipt: async (operationId) => {
-      const host = getStructuredAgentSessionHost()
-      if (!host) {
-        return null
-      }
-      const read = await host.deps.store.readCommandReceipt({ kind: 'global' }, operationId)
-      if (read.verdict === 'absent') {
-        return null
-      }
-      if (
-        read.verdict !== 'readable' ||
-        read.receipt.status !== 'accepted' ||
-        read.receipt.method !== 'agentSession.send' ||
-        read.receipt.callerKey !== callerKey(read.receipt.sessionId)
-      ) {
-        throw new Error('Cannot verify the previous report admission.')
-      }
-      const { sessionId, acceptedAt, result } = read.receipt
-      return {
-        sessionId,
-        at: acceptedAt,
-        kind: result.kind === 'queued-draft' ? 'queued' : 'journaled'
-      }
-    },
-    deliver: async (sessionId, prompt, operationId, validate) => {
-      const host = getStructuredAgentSessionHost()
-      const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
-      if (!host || !fence || !host.isSessionTabVisible(sessionId)) {
-        return false
-      }
-      const check = () => {
-        validate()
-        if (!host.isSessionTabVisible(sessionId)) {
-          throw new Error('The supervising chat is closed.')
-        }
-      }
-      const outcome = await sendAgentTurn({
-        kind: 'structured-session',
-        host,
-        sessionId,
-        callerKey: callerKey(sessionId),
-        admissionOnly: true,
-        turn: {
-          body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: prompt }] },
-          operationId,
-          expectedRuntimeFence: fence,
-          delivery: 'queue',
-          beforeRun: check,
-          admitting: check
-        }
-      })
-      if (outcome.kind === 'refused') {
-        return false
-      }
-      return { sessionId, at: Date.now(), kind: outcome.kind === 'queued' ? 'queued' : 'journaled' }
-    }
+    ...guardedNativeDelivery('hq-worker-report')
   })
   let timer: ReturnType<typeof setTimeout> | undefined
   let retrying = false
