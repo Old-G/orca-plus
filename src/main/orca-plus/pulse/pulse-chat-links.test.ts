@@ -17,6 +17,79 @@ const link = (sessionId: string, parentSessionId: string, at = 1) =>
   ({ sessionId, parentSessionId, via: 'launch', at }) as const
 
 describe('chat links', () => {
+  it('a launch makes the immediate parent responsible without rewriting its own role or accepting a relay', () => {
+    const d = db()
+    const base = {
+      agent: 'claude',
+      worktreeId: 'tree',
+      workspace: 'room',
+      project: 'acme',
+      state: 'working' as const,
+      contextPct: null,
+      taskRef: null,
+      parentSessionId: null,
+      at: 1
+    }
+    const ids = ['dispatcher', 'worker', 'nested', 'peer']
+    d.noteSessions(ids.map((sessionId) => ({ ...base, sessionId, address: `acme/${sessionId}` })))
+    d.chats.setRole({ sessionId: 'worker', role: 'worker', at: 1 })
+    d.chats.link(link('worker', 'dispatcher'))
+    d.chats.link(link('nested', 'worker'))
+    d.chats.link({ ...link('peer', 'nested'), via: 'send' })
+    expect(d.router.leadOf('worker')).toBe('dispatcher')
+    expect(d.router.leadOf('nested')).toBe('worker')
+    expect(d.chats.reportParent('peer')).toBeNull()
+    expect([...d.chats.coordinators(ids)].sort()).toEqual([
+      ['dispatcher', 'lead'],
+      ['worker', 'sublead']
+    ])
+    expect(d.chats.roleOf('worker')).toBe('worker')
+    expect(d.router.liveChat('dispatcher')).toBe('dispatcher')
+    d.chats.moveLead({
+      chat: 'acme/nested',
+      sessionId: 'nested',
+      fromLead: 'worker',
+      toLead: 'none',
+      toSessionId: '',
+      at: 3
+    })
+    expect(d.chats.reportParent('nested')).toBeNull()
+    expect(d.router.leadOf('nested')).toBeNull()
+  })
+
+  it('follows a confirmed handoff on either end, refusing a fork or a different private room', () => {
+    const d = db()
+    const note = (sessionId: string, parentSessionId: string | null, workspace = 'room') =>
+      d.noteSessions([
+        {
+          sessionId,
+          parentSessionId,
+          address: `acme/${sessionId}`,
+          agent: 'claude',
+          worktreeId: 'tree',
+          workspace,
+          project: 'acme',
+          state: 'working',
+          contextPct: null,
+          taskRef: null,
+          at: 1
+        }
+      ])
+    note('p', null, '_all')
+    note('w', null)
+    note('w2', 'w')
+    note('p2', 'p', '_all')
+    d.chats.link(link('w', 'p'))
+    expect(d.chats.reportParent('w2')).toMatchObject({ sessionId: 'p2' })
+    expect(d.chats.reportParent('w')).toBeNull()
+    note('p3', 'p', '_all')
+    expect(d.chats.reportParent('w2')).toBeNull()
+    note('private', null, 'other')
+    note('w3', null)
+    d.chats.link(link('w3', 'private'))
+    expect(d.chats.reportParent('w3')).toBeNull()
+  })
+
   it('keeps the first parent of a chat and lists the links newest first', () => {
     const d = db()
     expect(d.chats.link(link('kid', 'brain', 1))).toBe(true)
