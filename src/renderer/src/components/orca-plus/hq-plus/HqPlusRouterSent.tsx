@@ -179,7 +179,13 @@ export function HqPlusRouterTakenActions({
         taken.chat,
         null
       )
-      await openHqChatOrLeadLive({ worktreeId: worktreeId || null, sessionId: taken.chat }, null)
+      const opened = await openHqChatOrLeadLive(
+        { worktreeId: worktreeId || null, sessionId: taken.chat },
+        null
+      )
+      if (opened.kind !== 'chat') {
+        return
+      }
       // Why: the owner saw where it is; the card has done its job (no router_log row, nothing learned).
       await window.api.pulseBell.closeIntake(
         card.item.id,
