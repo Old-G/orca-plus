@@ -1,7 +1,10 @@
 // Custom build (worktree-sweep): what Orca and the system say about a worktree for
 // scripts/orca-plus-worktree-sweep.mjs — Orca's worktrees, agents, terminals, tabs and git projects (asked
 // through its CLI), and which processes work where (lsof).
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { isMainCheckout, real, run } from './orca-plus-worktree-sweep-git.mjs'
 import { parseLsofCwd } from './orca-plus-worktree-sweep-rules.mjs'
 
@@ -101,8 +104,8 @@ export function orcaEvidence(known, opts) {
     liveAgent: known?.liveAgent ?? false,
     liveTerminal: known?.liveTerminal ?? false,
     // Why: after a chat close the owner still has its workspace selected; Orca+ checked no tab is left.
-    onScreen: !opts.closedChat && (known?.isActive ?? false),
-    openTab: !opts.closedChat && (known?.openTab ?? false)
+    onScreen: (!opts.closedChat || !!opts.afterMerge) && (known?.isActive ?? false),
+    openTab: (!opts.closedChat || !!opts.afterMerge) && (known?.openTab ?? false)
   }
 }
 
@@ -113,4 +116,104 @@ export function readProcesses() {
   })
   // lsof exits 1 when it could not read some process; what it did read is still good.
   return /^p\d+/m.test(res.out) ? parseLsofCwd(res.out) : null
+}
+
+export function parseArgs(argv) {
+  const opts = {
+    apply: false,
+    json: false,
+    root: null,
+    idleHours: 24,
+    repos: [],
+    worktrees: [],
+    closedChat: false,
+    fetch: false,
+    reportDir: null,
+    maxCopyBytes: 1024 * 1024 ** 2,
+    attic: join(homedir(), 'Library', 'Application Support', 'orca-plus', 'worktree-sweep-copies')
+  }
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === '--apply') {
+      opts.apply = true
+    } else if (arg === '--json') {
+      opts.json = true
+    } else if (arg === '--root') {
+      opts.root = real(argv[++i])
+    } else if (arg === '--idle-hours') {
+      opts.idleHours = Number(argv[++i])
+    } else if (arg === '--repo') {
+      opts.repos.push(real(argv[++i]))
+    } else if (arg === '--worktree') {
+      opts.worktrees.push(real(argv[++i]))
+    } else if (arg === '--closed-id') {
+      opts.closedId = argv[++i]
+      if (!opts.closedId) {
+        throw new Error('--closed-id needs the original worktree id')
+      }
+    } else if (arg === '--after-merge') {
+      opts.afterMerge = argv[++i]
+      if (!/^[0-9a-f]{64}$/.test(opts.afterMerge)) {
+        throw new Error('--after-merge needs a checkout key')
+      }
+    } else if (arg === '--closed-chat') {
+      opts.closedChat = true
+    } else if (arg === '--fetch') {
+      opts.fetch = true
+    } else if (arg === '--report-dir') {
+      opts.reportDir = argv[++i]
+    } else if (arg === '--max-copy-mb') {
+      opts.maxCopyBytes = Number(argv[++i]) * 1024 ** 2
+    } else if (arg === '--attic') {
+      opts.attic = argv[++i]
+    } else if (arg === '--log') {
+      opts.logFile = argv[++i]
+    } else {
+      throw new Error(`unknown option: ${arg}`)
+    }
+  }
+  if (!Number.isFinite(opts.idleHours) || opts.idleHours < 1) {
+    throw new Error('--idle-hours must be ≥ 1')
+  }
+  if (!Number.isFinite(opts.maxCopyBytes) || opts.maxCopyBytes <= 0) {
+    throw new Error('--max-copy-mb must be > 0')
+  }
+  if (
+    (opts.closedId || opts.afterMerge) &&
+    (!opts.closedChat || opts.worktrees.length !== 1 || opts.fetch)
+  ) {
+    throw new Error('a closed workspace check needs one local --worktree and --closed-chat')
+  }
+  if (opts.closedChat && opts.worktrees.length === 0) {
+    throw new Error(
+      '--closed-chat needs --worktree: it skips the wait for one worktree, not for all'
+    )
+  }
+  return opts
+}
+
+export function checkoutKey(path, mainPath, head, branch, known) {
+  if (!known?.id || !head) {
+    return null
+  }
+  try {
+    const { dev, ino, birthtimeMs } = statSync(path)
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          path,
+          mainPath,
+          head,
+          branch,
+          known.id,
+          known.lastActivityAt,
+          dev,
+          ino,
+          birthtimeMs
+        ])
+      )
+      .digest('hex')
+  } catch {
+    return null
+  }
 }
