@@ -254,6 +254,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
   const how = str(raw, 'how')
   const alternatives = Reflect.get(raw, 'alternatives')
   const confidence = Reflect.get(raw, 'confidence')
+  const askFirst = Reflect.get(raw, 'askFirst') === true
   return {
     target,
     targetTitle: str(raw, 'targetTitle'),
@@ -277,8 +278,9 @@ export function readHqRoute(raw: unknown): HqRoute | null {
         ] as const
       ).find((x) => x === how) ?? 'none',
     why,
-    auto: Reflect.get(raw, 'auto') === true,
-    ...(Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
+    auto: !askFirst && Reflect.get(raw, 'auto') === true,
+    ...(askFirst ? { askFirst: true } : {}),
+    ...(!askFirst && Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
     ...anchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(Reflect.get(raw, 'autoClass'))
