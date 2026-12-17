@@ -62,6 +62,7 @@ import {
   logDecision,
   setDecisionContext,
   setDecisionMirror,
+  type PhoneDecision,
   type PulseDecisionListOptions
 } from './pulse-decisions'
 import {
@@ -341,9 +342,13 @@ export class PulseDb {
     id: string,
     outcome: PulseApprovalOutcome,
     editedBody?: string,
-    sentContext?: OutgoingSentContext | null
+    sentContext?: OutgoingSentContext | null,
+    phone?: PhoneDecision
   ) {
-    return decideDraft(this.core, id, outcome, editedBody, sentContext ?? null)
+    return decideDraft(this.core, id, outcome, editedBody, sentContext ?? null, phone)
+  }
+  decidedOnPhone(id: string): boolean {
+    return !!this.core.db.prepare('SELECT 1 FROM hq_phone_decisions WHERE draft_id=?').get(id)
   }
   markDraftDelivery(id: string, status: 'sent' | 'failed') {
     return markDraftDelivery(this.core, id, status)

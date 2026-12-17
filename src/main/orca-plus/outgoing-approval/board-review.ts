@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import type { RpcContext } from '../../runtime/rpc/core'
+import type { PhoneDecision } from '../pulse/pulse-decisions'
 import type { PulseDb } from '../pulse/pulse-db'
 import type { PulseDraft, PulseApprovalOutcome } from '../../../shared/pulse-types'
 import {
@@ -29,7 +30,8 @@ type BoardHost = {
     id: string,
     outcome: PulseApprovalOutcome,
     text: string | undefined,
-    choice: OutgoingApprovalChoice
+    choice: OutgoingApprovalChoice,
+    phone: PhoneDecision
   ) => void
   review: (input: unknown) => boolean
 }
@@ -89,7 +91,8 @@ export function reviewFromPhone(
     !d?.call ||
     d.status !== 'pending' ||
     !d.body.trim() ||
-    d.body.length > MAX_OUTGOING_BODY_LENGTH
+    d.body.length >= MAX_OUTGOING_BODY_LENGTH ||
+    (d.call.editField !== null && readInputString(d.call.toolInput, d.call.editField) !== d.body)
   ) {
     return { kind: 'changed' }
   }
@@ -117,6 +120,7 @@ export function reviewFromPhone(
   if (token !== request.token || expires <= now || expires > now + ttl) {
     return { kind: 'changed' }
   }
+  const proof = { deviceId: device.deviceId, pairedAt: device.pairedAt, grant, expected: d }
   const { reply } = request
   if (reply.action === 'edit' && !fields.editable) {
     return { kind: 'changed' }
@@ -127,14 +131,16 @@ export function reviewFromPhone(
       d.id,
       'rejected',
       undefined,
-      reply.action === 'revise' ? { note: reply.note } : {}
+      reply.action === 'revise' ? { note: reply.note } : {},
+      proof
     )
   } else {
     service.decide(
       d.id,
       reply.action === 'edit' ? 'edited' : 'approved',
       reply.action === 'edit' ? reply.text : undefined,
-      { footer: false, workId: plan?.current }
+      { footer: false, workId: plan?.current },
+      proof
     )
   }
   return { kind: 'saved' }
