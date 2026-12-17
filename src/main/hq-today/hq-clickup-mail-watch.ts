@@ -3,6 +3,7 @@
 // full feed the mail intake notes them; the mechanical feed stops the intake (it makes model cards), so a
 // tag on someone else's task never reached a card. This pass reads ClickUp's notification mail only to
 // note those tasks for the reader — no cards, no model, no files.
+import { hqReaderInterval } from './hq-reader-interval'
 import { hqMailEvent, type HqMail } from '../../shared/hq-mail-events'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
@@ -78,7 +79,17 @@ export function startHqClickUpMailWatch(
     }
     const started = generation
     running = true
-    void watchHqClickUpMail(deps, state)
+    void watchHqClickUpMail(
+      {
+        ...deps,
+        note: (ref, at) => {
+          if (deps.generation() === started) {
+            deps.note(ref, at)
+          }
+        }
+      },
+      state
+    )
       .then((next) => {
         if (deps.generation() === started) {
           state = next
@@ -90,9 +101,9 @@ export function startHqClickUpMailWatch(
       })
   }
   const first = setTimeout(look, 45_000)
-  const timer = setInterval(look, LOOK_EVERY_MS)
+  const stopInterval = hqReaderInterval(look, LOOK_EVERY_MS)
   return () => {
     clearTimeout(first)
-    clearInterval(timer)
+    stopInterval()
   }
 }

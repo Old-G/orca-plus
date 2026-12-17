@@ -107,6 +107,15 @@ export function registerHqSlackIntake(
           ]
         : []
     })
+  const directEnabled = () => {
+    const settings = store.getSettings()
+    return (
+      hqFeedMechanical(settings) &&
+      settings.hqLedger === 'on' &&
+      settings.hqRouter !== 'off' &&
+      settings.hqChatsView !== false
+    )
+  }
   const sightings = hqMarkSightings()
   startHqSlackIntake({
     read: (run) =>
@@ -115,13 +124,34 @@ export function registerHqSlackIntake(
         const name = async (userId: string) =>
           people().find((person) => person.slackUserId === userId)?.name ??
           (await names.userName(userId))
+        let known: Set<string | null | undefined> | undefined
+        let waiting: ReturnType<typeof runtime.pulseListWaitings> | undefined
+        const allowDirect = (user: string, channel: string, root: string | null, at: number) => {
+          if (!directEnabled()) {
+            return false
+          }
+          known ??= new Set(people().map((p) => p.slackUserId))
+          if (!known.has(user)) {
+            return false
+          }
+          waiting ??= runtime.pulseListWaitings({ direction: 'on-them', status: 'open' })
+          return !waiting.some((w) => {
+            const ref = parseSlackThreadRef(w.sourceRef)
+            return (
+              ref?.channel === channel &&
+              at >= w.createdAt &&
+              (root ? ref.threadTs === root : Date.now() - w.createdAt <= 7 * 86400000)
+            )
+          })
+        }
         return run(
           createSlackIntakeApi(
             token,
             owner,
             name,
             (userId) => names.isBot(userId),
-            hqRouterNewMarkName(store.getSettings())
+            hqRouterNewMarkName(store.getSettings()),
+            directEnabled() ? allowDirect : undefined
           )
         )
       }),
@@ -204,7 +234,7 @@ export function registerHqSlackIntake(
               : []
           })
         : null,
-    skipMentions: () => hqFeedMechanical(store.getSettings()),
+    skipMentions: () => hqFeedMechanical(store.getSettings()) && !directEnabled(),
     sync: (kind, items) => {
       void runtime.pulseSyncInboxKind(kind, items)
       // T0 (router v2): a card the bell just closed by itself (gone) gets its outcome now.

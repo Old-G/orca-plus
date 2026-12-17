@@ -5,6 +5,7 @@
 // without opening the question's thread. A question asked on a task or in a channel does not: a DM
 // about something else is not its answer.
 /* eslint-disable max-lines -- Why: one reader over DMs, threads and the model pick; split when it next grows */
+import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_GITLAB_AUTHOR_ID } from '../../shared/hq-mr-watch'
 import {
   fitBodies,
@@ -864,11 +865,10 @@ export function startHqSlackWaitingReplies(deps: HqSlackWaitingDeps): () => void
     (error) => console.warn('[hq-slack-waiting] poll failed:', error),
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => void flight.runNow(), POLL_MS)
-  timer.unref?.()
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
   flight.schedule()
   return () => {
-    clearInterval(timer)
+    stopInterval()
     flight.dispose()
   }
 }

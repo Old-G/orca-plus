@@ -123,9 +123,9 @@ export function hqTaskChatRoute(
     !!value && ids.some((id) => id.test(value.toLowerCase()))
   const prefixOf = (ref: string): boolean =>
     !!link && link.startsWith(ref) && !/^[a-z0-9]/i.test(link.slice(ref.length))
-  const waiting = runtime
+  const waitings = runtime
     .pulseListWaitings({ direction: 'on-them' })
-    .find(
+    .filter(
       (entry) =>
         entry.status === 'open' &&
         entry.agentSessionId &&
@@ -140,17 +140,22 @@ export function hqTaskChatRoute(
       why
     )
   }
+  const waiting = waitings[0]
+  if (waitings.some((w) => w.agentSessionId !== waiting?.agentSessionId)) {
+    return null
+  }
   if (waiting?.agentSessionId) {
     return route(waiting.agentSessionId, `it waits on this: «${waiting.title.slice(0, 80)}»`)
   }
   if (ids.length === 0) {
     return null
   }
-  const chat = runtime
+  const chats = runtime
     .pulseListRecentSessions(Date.now() - RECENT_CHATS_MS)
-    .find(
+    .filter(
       (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
     )
+  const chat = chats.length === 1 ? chats[0] : null
   return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }
 
@@ -164,7 +169,7 @@ const NOT_INGESTED: HqLedgerResult = {
 
 /** Owner 10.12 (mechanical feed): a fresh ClickUp comment or letter for the owner that no waiting took →
  *  «Where to?». Stands in for the ledger's ingest; reaches no ledger. */
-export function hqAskCardOfSignal(
+export async function hqAskCardOfSignal(
   runtime: Pick<
     OrcaRuntimeService,
     | 'pulseListWaitings'
@@ -177,7 +182,7 @@ export function hqAskCardOfSignal(
   judged: Set<string>,
   link: string | null,
   taskIds: readonly string[]
-): HqLedgerResult {
+): Promise<HqLedgerResult> {
   const source: HqRouterReaderSource =
     signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
   // Why: a mail subject becomes an opaque `mail#…` id inside logHqRouterReader (T13).
@@ -218,7 +223,7 @@ export function hqAskCardOfSignal(
   ) {
     return skip('a waiting took it')
   }
-  void hqExternalAskCard(
+  const outcome = await hqExternalAskCard(
     cards,
     {
       link,
@@ -230,11 +235,10 @@ export function hqAskCardOfSignal(
     hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
     judged
   )
-    .then((outcome) => log(HQ_ASK_OUTCOME[outcome]))
-    .catch((error: unknown) => {
-      log(`error: card not raised: ${String(error).slice(0, 120)}`)
-      console.warn('[hq-external-card] card not raised:', error)
-    })
+  log(HQ_ASK_OUTCOME[outcome])
+  if (outcome === 'check-failed') {
+    throw new Error('Work check unavailable')
+  }
   return NOT_INGESTED
 }
 
@@ -255,7 +259,7 @@ export function hqAskCardOfLetter(
   signal: HqLedgerSignal,
   judged: Set<string>,
   owner: string | null
-): HqLedgerResult {
+): Promise<HqLedgerResult> {
   const link = owner ? hqGmailThreadLink(owner, signal.ts) : null
   return hqAskCardOfSignal(runtime, signal, judged, link, [])
 }

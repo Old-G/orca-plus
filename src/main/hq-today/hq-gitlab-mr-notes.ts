@@ -6,6 +6,7 @@
 // except in the mechanical feed (hq-feed-mechanical, 02.12): there a comment skips the ledger and goes
 // straight to the chat on the MR's branch; with no such chat, nothing happens.
 /* eslint-disable max-lines -- Why: the file was past the limit before owner 10.12's «Where to?» branch; split the chat lookup out when it next grows */
+import { hqReaderInterval } from './hq-reader-interval'
 import type { HqMrChatDeps } from './hq-mr-chat'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
@@ -345,15 +346,23 @@ export async function runHqGitLabMrNotes(
     for (const { note, signal } of toForward) {
       // Why caught: one comment a chat could not take must not stop the MRs after it.
       if (chat) {
-        await deps
-          .forward?.(chat, mr, note, signal)
-          .catch((error: unknown) => deps.warn?.('MR comment not forwarded', String(error)))
+        const passed = await deps.forward?.(chat, mr, note, signal).catch((error: unknown) => {
+          deps.warn?.('MR comment not forwarded', String(error))
+          return false
+        })
+        if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
+          retry.set(mrKey, from)
+        }
       } else if (now - note.createdAt <= ASK_FRESH_MS) {
         // Owner 10.12: no chat has the branch — the owner picks one; only fresh comments, so a first
         // look back does not raise a pile of old ones.
-        await deps
-          .askNoChat?.(mr, note, signal)
-          .catch((error: unknown) => deps.warn?.('MR comment card not raised', String(error)))
+        const raised = await deps.askNoChat?.(mr, note, signal).catch((error: unknown) => {
+          deps.warn?.('MR comment card not raised', String(error))
+          return false
+        })
+        if (raised === false && mrKey) {
+          retry.set(mrKey, from)
+        }
       }
     }
     const key = hqPlaceKey(mr.url)
@@ -401,12 +410,11 @@ export function startHqGitLabMrNotes(
     onError,
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => void flight.runNow(), POLL_MS)
-  timer.unref?.()
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
   flight.schedule()
   return {
     stop: () => {
-      clearInterval(timer)
+      stopInterval()
       flight.dispose()
     }
   }

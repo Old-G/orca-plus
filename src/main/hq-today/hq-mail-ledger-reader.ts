@@ -2,6 +2,7 @@
 // put into the request ledger — the mail intake beside it reads only GitLab and ClickUp notices. One
 // mail thread is one conversation: a letter to the owner is his move, a copy only tells, and his own
 // reply in a thread that is a conversation closes his move. Bulk mail, robots and notices stay out.
+import { hqReaderInterval } from './hq-reader-interval'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { HQ_MAIL_SENDERS, hqMailAddress, type HqLetter } from '../../shared/hq-mail-events'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
@@ -165,7 +166,7 @@ export type HqMailLedgerDeps = {
   owner: () => string | null
   listRefs: (query: string, max: number) => Promise<HqMailRef[]>
   getLetter: (id: string) => Promise<HqLetter | null>
-  ingest: (signal: HqLedgerSignal) => HqLedgerResult
+  ingest: (signal: HqLedgerSignal) => HqLedgerResult | Promise<HqLedgerResult>
   lastDirection: (key: string) => 'in' | 'out' | null
   /** The small model on a new conversation's first letter; null when it could not say. */
   guess: (letter: HqLetter, signal: HqLedgerSignal) => Promise<HqLedgerGuess | null>
@@ -210,7 +211,7 @@ export async function runHqMailLedgerReader(
   // Why the oldest first: Gmail lists the newest first; what does not fit waits for the next pass.
   const takeInbox = inbox.toReversed().slice(0, LETTERS_PER_PASS)
   const takeSent = sent.toReversed().slice(0, LETTERS_PER_PASS)
-  const left = inbox.length > takeInbox.length || sent.length > takeSent.length
+  let left = inbox.length > takeInbox.length || sent.length > takeSent.length
   const letters: { letter: HqLetter; fromOwner: boolean }[] = []
   for (const [refs, fromOwner] of [
     [takeInbox, false],
@@ -248,12 +249,23 @@ export async function runHqMailLedgerReader(
       // Why not seen: the thread's letter may come on the next pass, and this reply then closes it.
       continue
     }
+    if (!stillOwner()) {
+      return state
+    }
     seen.add(letter.id)
     if (!fromOwner && hqLetterSkipReason(letter, owner) !== null) {
       continue
     }
     const signal = hqLedgerSignalOfLetter(letter, owner, fromOwner)
-    const result = deps.ingest(signal)
+    let result: HqLedgerResult
+    try {
+      result = await deps.ingest(signal)
+    } catch {
+      seen.delete(letter.id)
+      left = true
+      console.warn('[hq-mail-ledger] intake failed, keeping letter pending')
+      continue
+    }
     if (result.added && (result.step === 'new' || result.step === 'owner')) {
       created.add(result.conversationId)
     }
@@ -296,15 +308,14 @@ export function startHqMailLedgerReader(
     onError,
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => {
+  const stopInterval = hqReaderInterval(() => {
     deps.onPoll?.()
     void flight.runNow()
   }, POLL_MS)
-  timer.unref?.()
   flight.schedule()
   return {
     stop: () => {
-      clearInterval(timer)
+      stopInterval()
       flight.dispose()
     },
     reset: () => {

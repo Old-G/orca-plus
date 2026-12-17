@@ -1,5 +1,6 @@
 // Custom build (hq-clickup-requests): comments other people leave on the owner's ClickUp tasks become
 // requests beside the Slack ones — read by Orca+ itself through the ClickUp API, no model involved.
+import { hqReaderInterval } from './hq-reader-interval'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ClickUpComment, ClickUpTaskSummary } from '../../shared/clickup-types'
@@ -275,6 +276,6 @@ export function startHqClickUpRequests(deps: {
     }
   }
   void look()
-  const timer = setInterval(() => void look(), LOOK_EVERY_MS)
-  return () => clearInterval(timer)
+  const stopInterval = hqReaderInterval(() => void look(), LOOK_EVERY_MS)
+  return stopInterval
 }
