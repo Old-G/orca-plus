@@ -110,6 +110,15 @@ describe('hq-ai-marks: the 🤖 on every message a chat took', () => {
     expect(await failed.service.finish(0)).toBe(0)
     expect(failed.store.aiFinished).not.toHaveBeenCalled()
   })
+
+  it('finishes a row whose Slack message is gone, once, without counting a ✅', async () => {
+    const gone = marks({ ack: 'gone' as SlackOwnerResult })
+    gone.store.toFinish = [
+      { ...message, chat: 's1', liveChat: 's1', via: 'owner', at: 1, doneAt: null }
+    ]
+    expect(await gone.service.finish(0)).toBe(0)
+    expect(gone.store.aiFinished).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('hq-ai-marks: a 👾 on a message a chat already has', () => {
