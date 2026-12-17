@@ -37,9 +37,9 @@ export function HqPlusMapCrumbs({
 }
 
 const LAYOUTS: readonly HqPlusLayout[] = [
-  'board',
   'headquarters',
   'current',
+  'board',
   'map',
   'work',
   'metro'
