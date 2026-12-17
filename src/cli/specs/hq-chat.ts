@@ -6,11 +6,12 @@ export const HQ_CHAT_COMMAND_SPECS: CommandSpec[] = [
   {
     // Custom build (hq-lead-of, A1)
     path: ['hq', 'lead'],
-    summary: "The Lead of this chat's plan now: its address, sessionId and whether it is open",
+    summary: 'Find the current Lead or supervising chat and check whether it is open',
     usage: 'orca hq lead [--plan <file>] [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'plan'],
     notes: [
-      'Read from the «Lead chat:» line of the plan in HQ/runs that names this chat (its address or sessionId); --plan names the plan instead.',
+      'Uses the Lead chat line of the plan in HQ/runs. Use --plan to select a specific file.',
+      'If no plan names this chat, an explicit delegation can identify its supervising chat. The JSON plan field is null in that case.',
       'A Lead that handed off is followed to the chat that continues it. A Lead handover rewrites the line by itself, so the answer is the Lead now.',
       '`orca chat send lead "…"` sends to the same chat; a worker never needs to look the address up.'
     ],
@@ -29,9 +30,9 @@ export const HQ_CHAT_COMMAND_SPECS: CommandSpec[] = [
       // Custom build (chat-send-anywhere)
       'To a chat of any room, by its thread address or its sessionId (`orca hq sessions --json` lists both).',
       // Custom build (hq-lead-of, A1)
-      "`lead` is the Lead of this chat's plan now, as `orca hq lead` shows it.",
+      '`lead` targets the same Lead or supervising chat as `orca hq lead`.',
       // Custom build (chat-send-live, A2)
-      'Only an open chat takes it. A closed one is refused with the open chats of its project; --revive brings it back. An address with two open chats is refused too: send to one by its sessionId.',
+      'An explicit send to a closed Lead tries to reopen the chat. When several chats share an address, specify the sessionId.',
       'A chat in the middle of its turn gets the message queued, when that turn ends.',
       '--reply-to quotes the journal entry it answers, so the other chat sees what it replies to.',
       // Custom build (owner 10.12)
