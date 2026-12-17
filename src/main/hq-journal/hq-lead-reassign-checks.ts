@@ -57,3 +57,19 @@ export function hqReassignCheckAsked(input: {
     }
   }
 }
+
+const MAX_HOPS = 64
+export function hqChatUnder(
+  parentOf: ReadonlyMap<string, string>,
+  key: string,
+  above: string
+): boolean {
+  let current: string | undefined = key
+  for (let hop = 0; current && hop < MAX_HOPS; hop += 1) {
+    if (current === above) {
+      return true
+    }
+    current = parentOf.get(current)
+  }
+  return false
+}
