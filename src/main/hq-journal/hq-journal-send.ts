@@ -5,6 +5,7 @@
 // Custom build (chat-send-live, A2): the CLI reaches an open chat only — a closed one on --revive.
 // HX T1 (owner 10.12): a closed Lead is always brought back — a report to it never bounces.
 // Custom build (hq-lead-of, A1): `lead` is the Lead of the sender's plan.
+import { randomUUID } from 'node:crypto'
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -273,7 +274,7 @@ export function createHqSend(
         refKind: 'session',
         refId: deliveredTo,
         source: SEND_SOURCE,
-        dedupeKey: null
+        dedupeKey: scope.sessionId ? `chat-send:${scope.sessionId}:${randomUUID()}` : null
       },
       ...(ownerAnswers ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
     ])

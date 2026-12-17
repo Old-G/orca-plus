@@ -4,6 +4,7 @@ import type { HqLiveSession } from '../../shared/hq-sessions'
 import {
   hqAddressOpenChats,
   hqChatSessionOf,
+  hqChatTabs,
   hqLiveSessions,
   hqTabClosedNotes
 } from './hq-session-live'
@@ -37,6 +38,21 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     expect(hqChatSessionOf('terminal-7')).toBeNull()
   })
 
+  it('keeps the conversation in a reopened slot and ignores the stale id on a reused tab', () => {
+    const store = {
+      getWorkspaceSession: () => ({
+        unifiedTabs: {
+          'repo::/app': [
+            { contentType: 'agent-session', id: 'agent-chat-tab-v1-1', entityId: 'real' },
+            { contentType: 'agent-session', id: 'structured-agent-session-stale', entityId: 'new' },
+            { contentType: 'terminal', id: 'structured-agent-session-shell', entityId: 'shell' }
+          ]
+        }
+      })
+    } as unknown as Parameters<typeof hqChatTabs>[0]
+    expect(hqChatTabs(store).map((t) => t.sessionId)).toEqual(['real', 'new'])
+  })
+
   it('takes the state from the live agent, the open question and the tab, in that order', () => {
     const read = (windowFocused: boolean) =>
       hqLiveSessions({
@@ -51,6 +67,12 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
             focused: false
           },
           { sessionId: 'idle', worktreeId: 'r-api::/w/api', lastFocusedAt: null, focused: true },
+          {
+            sessionId: 'idle',
+            worktreeId: 'r-api::/w/api',
+            lastFocusedAt: NOW - 1000,
+            focused: false
+          },
           { sessionId: 'fresh', worktreeId: 'r-kite::/w/kite', lastFocusedAt: null, focused: false }
         ],
         asking: new Set(['asks']),
