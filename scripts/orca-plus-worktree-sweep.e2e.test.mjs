@@ -250,3 +250,35 @@ test('a commit landing while the sweep copies keeps the worktree and its branch 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a late merge permits removal only for the same inactive checkout that was closed', () => {
+  const { dir, main, add } = scratch()
+  try {
+    const work = add('late')
+    git(work, 'commit', '-q', '--allow-empty', '-m', 'feature')
+    const fixture = {
+      main,
+      repos: [{ id: 'r1', path: main, kind: 'git' }],
+      list: [row('id-main', main, { isMainWorktree: true }), row('id-late', work)],
+      ps: [psRow('id-main', main), psRow('id-late', work)]
+    }
+    const orca = stub(dir, fixture)
+    const target = ['--worktree', work, '--closed-chat', '--closed-id', 'id-late']
+    const first = sweep(dir, orca, target)
+    assert.deepEqual(first.rows[0].reasons, ['has work not in the base branch'])
+    const key = first.rows[0].retryKey
+    assert.match(key, /^[0-9a-f]{64}$/)
+    git(main, 'merge', '--ff-only', 'late')
+    const changed = stub(dir, {
+      ...fixture,
+      list: [fixture.list[0], row('id-late', work, { lastActivityAt: 123 })]
+    })
+    assert.equal(sweep(dir, changed, [...target, '--after-merge', key]).results.length, 0)
+    assert.ok(existsSync(work))
+    const accepted = sweep(dir, orca, [...target, '--after-merge', key])
+    assert.ok(accepted.results[0].result.backup)
+    assert.equal(existsSync(work), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

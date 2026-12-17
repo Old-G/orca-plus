@@ -76,6 +76,8 @@ import {
 } from './orca-plus-worktree-sweep-report.mjs'
 import {
   ORCA_CLI,
+  parseArgs,
+  checkoutKey,
   orcaEvidence,
   readOrca,
   readProcesses
@@ -200,7 +202,19 @@ function gatherRepo(mainPath, ctx) {
       }
     }
     const reasons = keepReasons(ev)
+    const key = opts.closedChat ? checkoutKey(path, mainPath, wt.head, wt.branch, known) : null
+    if (
+      (opts.closedId && opts.closedId !== known?.id) ||
+      (opts.afterMerge && opts.afterMerge !== key)
+    ) {
+      reasons.push('the closed workspace changed')
+    }
+    const retryKey =
+      key && reasons.length === 1 && reasons[0] === 'has work not in the base branch'
+        ? key
+        : undefined
     rows.push({
+      retryKey,
       repo: basename(mainPath),
       mainPath,
       path,
@@ -277,6 +291,12 @@ function recheck(row, ctx, { live, sig }) {
       return { why: 'Orca is not answering' }
     }
     const known = orca.byPath.get(row.path)
+    if (
+      ctx.opts.afterMerge &&
+      checkoutKey(row.path, row.mainPath, row.head, row.branch, known) !== ctx.opts.afterMerge
+    ) {
+      return { why: 'the closed workspace changed' }
+    }
     if ((known?.lastActivityAt ?? 0) > row.orcaActivityAt) {
       return { why: 'active in Orca since the check' }
     }
@@ -434,64 +454,6 @@ function pruneBackups(repos, now, log) {
       }
     }
   }
-}
-
-function parseArgs(argv) {
-  const opts = {
-    apply: false,
-    json: false,
-    root: null,
-    idleHours: 24,
-    repos: [],
-    worktrees: [],
-    closedChat: false,
-    fetch: false,
-    reportDir: null,
-    maxCopyBytes: 1024 * 1024 ** 2,
-    attic: join(homedir(), 'Library', 'Application Support', 'orca-plus', 'worktree-sweep-copies')
-  }
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]
-    if (arg === '--apply') {
-      opts.apply = true
-    } else if (arg === '--json') {
-      opts.json = true
-    } else if (arg === '--root') {
-      opts.root = real(argv[++i])
-    } else if (arg === '--idle-hours') {
-      opts.idleHours = Number(argv[++i])
-    } else if (arg === '--repo') {
-      opts.repos.push(real(argv[++i]))
-    } else if (arg === '--worktree') {
-      opts.worktrees.push(real(argv[++i]))
-    } else if (arg === '--closed-chat') {
-      opts.closedChat = true
-    } else if (arg === '--fetch') {
-      opts.fetch = true
-    } else if (arg === '--report-dir') {
-      opts.reportDir = argv[++i]
-    } else if (arg === '--max-copy-mb') {
-      opts.maxCopyBytes = Number(argv[++i]) * 1024 ** 2
-    } else if (arg === '--attic') {
-      opts.attic = argv[++i]
-    } else if (arg === '--log') {
-      opts.logFile = argv[++i]
-    } else {
-      throw new Error(`unknown option: ${arg}`)
-    }
-  }
-  if (!Number.isFinite(opts.idleHours) || opts.idleHours < 1) {
-    throw new Error('--idle-hours must be ≥ 1')
-  }
-  if (!Number.isFinite(opts.maxCopyBytes) || opts.maxCopyBytes <= 0) {
-    throw new Error('--max-copy-mb must be > 0')
-  }
-  if (opts.closedChat && opts.worktrees.length === 0) {
-    throw new Error(
-      '--closed-chat needs --worktree: it skips the wait for one worktree, not for all'
-    )
-  }
-  return opts
 }
 
 /** The main checkout of the repo a worktree belongs to (the first entry of `git worktree list`). */
