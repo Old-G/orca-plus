@@ -2,6 +2,7 @@
 // that waits, or skip it. Either way the answer counts as handled and leaves the bell.
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import {
+  conflictingSlackReply,
   hqWaitingReplyPrompt,
   isHqReactionReply,
   parseSlackMessageRef,
@@ -72,7 +73,7 @@ export async function passHqWaitingReply(
   prompt: (waiting: PulseWaiting) => string = hqWaitingReplyPrompt
 ): Promise<HqWaitingReplyPassResult> {
   const waiting = passing.has(waitingId) ? null : pending(deps, waitingId, replyTs)
-  if (!waiting) {
+  if (!waiting || conflictingSlackReply(waiting.sourceRef, waiting.replyLink)) {
     return { ok: false, reason: 'gone' }
   }
   if (!waiting.agentSessionId) {

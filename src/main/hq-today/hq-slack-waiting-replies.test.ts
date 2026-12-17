@@ -69,6 +69,34 @@ function setup() {
 }
 
 describe('pollHqSlackWaitingReplies', () => {
+  it('keeps an older, unrelated DM thread out of a bound question across polls', async () => {
+    const { db, anna, dm, deps, at, api } = setup()
+    deps.mechanical = () => true
+    const asked = db.addWaiting({
+      direction: 'on-them',
+      title: 'Build',
+      personId: anna.id,
+      source: 'slack',
+      sourceRef: 'slack:DANNA01:1792184199.000100'
+    })
+    const other = '1792183800.000001'
+    const reply = msg(ASKED_AT + 10_000, ANNA, 'Billing', { threadTs: other })
+    dm.push(
+      msg(ASKED_AT - 400_000, OWNER, 'Invoice?', {
+        ts: other,
+        threadTs: other,
+        latestReply: reply.ts
+      })
+    )
+    api.replies = async (_, root) => (root === other ? [reply] : [])
+    at(ASKED_AT + 120_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
+    dm.push(msg(ASKED_AT + 125_000, ANNA, 'Build ready'))
+    at(ASKED_AT + 240_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
+    expect(db.getWaiting(asked.id)?.reply).toBe('Анна Ли: Build ready')
+  })
+
   it('hears a plain DM answer to a question asked in the DM, once the person pauses', async () => {
     const { db, anna, dm, deps, at } = setup()
     const asked = db.addWaiting({

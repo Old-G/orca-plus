@@ -27,13 +27,11 @@ import {
   keepReasons,
   lastReflogAt,
   missingFromListing,
-  normalizeSubject,
   parseHiddenTracked,
   parseLsofCwd,
   parseStatusZ,
   parseWorktreePorcelain,
-  processInside,
-  subjectsLanded
+  processInside
 } from './orca-plus-worktree-sweep-rules.mjs'
 import {
   closesSince,
@@ -114,24 +112,6 @@ test('git findings are not reported once a cheap guard already keeps it (they we
 
 test('unknown idle time does not keep it by itself', () => {
   assert.deepEqual(keepReasons({ ...finished, idleMs: null }), [])
-})
-
-test('subjects: fixups land as the commit they fix, short subjects prove nothing', () => {
-  assert.equal(
-    normalizeSubject('fixup! squash! custom(x): a long enough subject'),
-    'custom(x): a long enough subject'
-  )
-  const base = ['custom(hq-inbox): the Inbox is one stream, oldest first', 'wip']
-  assert.equal(
-    subjectsLanded(['fixup! custom(hq-inbox): the Inbox is one stream, oldest first'], base),
-    true
-  )
-  assert.equal(subjectsLanded(['wip'], base), false)
-  assert.equal(
-    subjectsLanded(['custom(hq-inbox): something that never landed anywhere'], base),
-    false
-  )
-  assert.equal(subjectsLanded([], base), false)
 })
 
 test('porcelain parsing keeps branch, detached, locked and prunable', () => {
