@@ -124,8 +124,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   const windowMs = deps.windowMs ?? HQ_LEAD_BATCH_WINDOW_MS
   const settleMs = deps.settleMs ?? HQ_LEAD_BATCH_SETTLE_MS
   const held = new Map<string, HqLeadHeld>()
-  // Why: a delivery can wait 15 s on a closed Lead coming back; until it lands, a restart must
-  // still find these messages in the file (they come back as a held batch of their thread).
+  // A restart during admission must still find every unconfirmed batch.
   const inFlight = new Set<HqLeadHeld>()
   const timers = new Map<string, () => void>()
   let started: (() => void) | null = null
