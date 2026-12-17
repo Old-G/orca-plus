@@ -27,6 +27,7 @@ import { useHqPlusSessionDrafts } from './use-hq-plus-drafts'
 import { closeHqPlusChat, hqPlusChatOfSession } from './hq-plus-chats'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
+import { reviewOnBoard } from './board-selection'
 import { setHqPlusLayout } from './hq-plus-layout'
 import { HqPlusRooms } from './HqPlusRooms'
 import { WorkAgents, HeadquartersReview } from './HeadquartersReview'
@@ -49,8 +50,8 @@ import './hq-plus-palette.css'
 import './hq-plus-calm.css'
 import './hq-plus-graphite-light.css'
 
-function showFeed() {
-  setHqPlusLayout('current')
+function showBoard() {
+  setHqPlusLayout('board')
 }
 
 export function HeadquartersScreen() {
@@ -143,12 +144,12 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
     setDetails(false)
     acknowledgeHqChat(item)
   }
-  useEffect(() => onHqReportRequested(showFeed), [])
+  useEffect(() => onHqReportRequested(showBoard), [])
   useEffect(
     () =>
       onHqTabRequested((tab) => {
         if (tab !== 'chats') {
-          showFeed()
+          showBoard()
           return
         }
         takeRequestedHqTab()
@@ -275,16 +276,16 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                       ).finally(() => setPending(false))
                     }}
                   >
-                    {pending ? 'Restoring…' : 'Restore original chat'}
+                    {pending ? 'Reopening…' : 'Reopen this chat'}
                   </Button>
                 )}
-                {(selected.decisions.length > 0 ||
-                  selected.review ||
-                  selected.questions.some((q) => q.pending)) && (
-                  <Button className="ml-1" variant="outline" onClick={showFeed}>
-                    Review in Feed
-                  </Button>
-                )}
+                <Button
+                  className="ml-1"
+                  variant="outline"
+                  onClick={() => reviewOnBoard(selected, room)}
+                >
+                  Review on Board
+                </Button>
                 <HeadquartersSources key={selected.workId} card={selected} reload={data.reload} />
                 <HeadquartersReview
                   chats={chats}
