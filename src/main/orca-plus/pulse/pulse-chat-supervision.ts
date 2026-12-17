@@ -1,9 +1,9 @@
-import { chainBack, liveChatOf } from './pulse-router-graph'
+import { chainBack } from './pulse-router-graph'
 import { HQ_JOURNAL_ALL_ROOMS, HQ_JOURNAL_UNASSIGNED } from '../../../shared/hq-journal'
 import type { HqChatRole } from '../../../shared/hq-chat-role'
 import type { PulseCore } from './pulse-core'
-import { uniqueContinuation } from './pulse-chat-chain'
-import { handedOverTo, roleOf } from './pulse-router-succession'
+import { liveChainOf, uniqueContinuation } from './pulse-chat-chain'
+import { newestHandover, roleOf } from './pulse-router-succession'
 
 export type ReportParent = { sessionId: string; at: number }
 
@@ -54,8 +54,33 @@ function assignment(core: PulseCore, child: string): ReportParent | null {
   return { sessionId: String(links[0].parent_session_id), at: Number(links[0].at) }
 }
 
-/** Only a delegation or explicit reassignment authorizes reports. A message alone does not. */
-export function reportParentOf(core: PulseCore, child: string): ReportParent | null {
+export function supervisorSuccessor(core: PulseCore, start: string): string | null {
+  const room = core.db.prepare('SELECT workspace FROM sessions WHERE session_id = ?')
+  const target = room.get(start)?.workspace
+  if (!target || target === HQ_JOURNAL_UNASSIGNED) {
+    return null
+  }
+  let id = start
+  const seen = new Set<string>()
+  while (!seen.has(id) && seen.size < 32) {
+    const live = uniqueContinuation(core, id)
+    if (!live || seen.has(live) || room.get(live)?.workspace !== target) {
+      return null
+    }
+    const chain = liveChainOf(core, id)
+    for (const member of chain) {
+      seen.add(member)
+    }
+    const next = newestHandover(core, chain)?.next
+    if (!next) {
+      return live
+    }
+    id = next
+  }
+  return null
+}
+
+function directParent(core: PulseCore, child: string): ReportParent | null {
   const assigned = assignment(core, child)
   if (!assigned) {
     return null
@@ -64,28 +89,27 @@ export function reportParentOf(core: PulseCore, child: string): ReportParent | n
   const source = room.get(child)?.workspace
   const target = room.get(assigned.sessionId)?.workspace
   if (
-    !target ||
     !source ||
-    target === HQ_JOURNAL_UNASSIGNED ||
+    source === HQ_JOURNAL_UNASSIGNED ||
     (target !== source && target !== HQ_JOURNAL_ALL_ROOMS)
   ) {
     return null
   }
-  let id = assigned.sessionId
+  const sessionId = supervisorSuccessor(core, assigned.sessionId)
+  return sessionId ? { sessionId, at: assigned.at } : null
+}
+
+/** A later reassign can close a cycle even when the original launch graph was acyclic. */
+export function reportParentOf(core: PulseCore, child: string): ReportParent | null {
+  const first = directParent(core, child)
   const seen = new Set([child])
-  while (!seen.has(id) && seen.size < 32) {
-    seen.add(id)
-    const live = uniqueContinuation(core, id)
-    if (!live || live === child || room.get(live)?.workspace !== target) {
+  for (let parent = first; parent; parent = directParent(core, parent.sessionId)) {
+    if (seen.has(parent.sessionId) || seen.size >= 32) {
       return null
     }
-    const next = handedOverTo(core, id) ?? (live !== id ? handedOverTo(core, live) : null)
-    if (!next) {
-      return { sessionId: live, at: assigned.at }
-    }
-    id = next
+    seen.add(parent.sessionId)
   }
-  return null
+  return first
 }
 
 /** Leadership within the open team never changes a launch role or creates a same-role handover. */
@@ -113,32 +137,33 @@ export function chatCoordinators(
 }
 
 const LEAD_ROLES = new Set(['lead', 'sublead'])
-/** The Lead of a chat now: an `orca hq reassign` move first, else the Lead that launched or briefed it
- *  (on any chat of its handoff chain), followed to that Lead's live successor. */
 export function leadOfChat(core: PulseCore, sessionId: string): string | null {
+  const parent = reportParentOf(core, sessionId)
+  if (parent) {
+    return parent.sessionId
+  }
   const chain = chainBack(core, sessionId)
-  const marks = [...chain].map(() => '?').join(',')
+  const marks = chain.map(() => '?').join(',')
   const moved = core.db
     .prepare(
-      `SELECT to_session_id FROM chat_lead_moves WHERE session_id IN (${marks}) ` +
-        'ORDER BY at DESC LIMIT 1'
+      `SELECT to_session_id FROM chat_lead_moves WHERE session_id IN (${marks}) ORDER BY at DESC LIMIT 1`
     )
     .get(...chain)
   if (moved) {
-    return typeof moved.to_session_id === 'string' && moved.to_session_id
-      ? liveChatOf(core, moved.to_session_id)
-      : null
+    // A routing hint may precede the first sighting, but never override a rejected delegation.
+    const id = String(moved.to_session_id ?? '')
+    return id && !core.db.prepare('SELECT 1 FROM sessions WHERE session_id = ?').get(id) ? id : null
   }
   const links = core.db
     .prepare(
-      `SELECT parent_session_id FROM chat_links WHERE session_id IN (${marks}) ORDER BY at DESC`
+      `SELECT parent_session_id, via FROM chat_links WHERE session_id IN (${marks}) ORDER BY at DESC`
     )
     .all(...chain)
-    .map((row) => String(row.parent_session_id))
-  const lead = links.find((parent) => LEAD_ROLES.has(roleOf(core, parent) ?? ''))
-  return lead
-    ? liveChatOf(core, lead)
-    : links.length
-      ? (reportParentOf(core, sessionId)?.sessionId ?? null)
-      : null
+  if (links.some((link) => link.via === 'launch')) {
+    return null
+  }
+  const lead = links
+    .map((link) => String(link.parent_session_id))
+    .find((id) => LEAD_ROLES.has(roleOf(core, id) ?? ''))
+  return lead ? supervisorSuccessor(core, lead) : null
 }
