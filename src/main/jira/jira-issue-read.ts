@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { JiraIssue, JiraSiteSelection } from '../../shared/jira/jira-types'
 import type { JiraMediaFormat } from '../../shared/jira/jira-attachment-image'
 import { JiraSummaryLookupError } from '../../shared/jira/jira-summary-lookup'
@@ -111,6 +112,40 @@ export async function getIssueSummary(
     throw new JiraSummaryLookupError('disconnected')
   }
 
+  if (signal?.aborted) {
+    throw new Error('Jira summary lookup aborted')
+  }
+  const credential = createHash('sha256').update(entry.authorization).digest('hex')
+  const identity = JSON.stringify([entry.site, credential, key])
+  let active = summaries.get(identity)
+  if (!active) {
+    const controller = new AbortController()
+    const result = readSummary(entry, key, controller.signal)
+    active = { controller, result, readers: 0 }
+    summaries.set(identity, active)
+  }
+  active.readers++
+  try {
+    return await settleJiraSummaryRead(active.result, signal ?? active.controller.signal)
+  } finally {
+    active.readers--
+    if (!active.readers) {
+      summaries.delete(identity)
+      active.controller.abort()
+    }
+  }
+}
+
+const summaries = new Map<
+  string,
+  { controller: AbortController; result: Promise<JiraIssue | null>; readers: number }
+>()
+
+function readSummary(
+  entry: JiraClientForSite,
+  key: string,
+  signal: AbortSignal
+): Promise<JiraIssue | null> {
   return withJiraDeadline(signal, ISSUE_SUMMARY_TIMEOUT_MS, async (requestSignal) => {
     await acquire(requestSignal)
     try {

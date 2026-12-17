@@ -307,3 +307,25 @@ describe('mail ledger reader', () => {
     }
   })
 })
+
+it('retries failed intake without losing a letter or replaying a successful sibling', async () => {
+  const { deps, rows } = setup([letter(), letter({ id: 'm2', threadId: 't2' })])
+  const ingest = deps.ingest
+  const prior = { cursor: NOW - 12 * MIN, seen: [] }
+  const first = await runHqMailLedgerReader(
+    {
+      ...deps,
+      ingest: async (signal) => {
+        if (signal.key === 'gmail:t1') {
+          throw new Error('unavailable')
+        }
+        return ingest(signal)
+      }
+    },
+    prior
+  )
+  expect(first).toEqual({ cursor: NOW - 12 * MIN, seen: ['m2'] })
+  const next = await runHqMailLedgerReader(deps, first)
+  expect(next.seen).toEqual(['m2', 'm1'])
+  expect(rows()).toHaveLength(2)
+})

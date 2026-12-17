@@ -2,6 +2,7 @@
 // owner is on (step 0, no model), lets edits settle for half an hour, then sorts what settled in one
 // small-model call (step 1): noise goes to the quiet digest, the rest becomes a request card — an
 // answer it already knows only where the owner switched the triage on for the project.
+import { hqReaderInterval } from './hq-reader-interval'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
@@ -306,7 +307,6 @@ export function startHqClickUpTriage(deps: {
     }
   }
   void look()
-  const timer = setInterval(() => void look(), LOOK_EVERY_MS)
-  timer.unref?.()
-  return () => clearInterval(timer)
+  const stopInterval = hqReaderInterval(() => void look(), LOOK_EVERY_MS)
+  return stopInterval
 }

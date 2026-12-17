@@ -151,3 +151,13 @@ describe('connectorDeliveryUnits', () => {
     expect(threadMute).not.toHaveBeenCalled()
   })
 })
+
+it('carries each delivery once when the same poll repeats a send', () => {
+  const units = connectorDeliveryUnits(
+    [send('a', 1), send('b', 2), send('a', 1), send('b', 2)],
+    () => false
+  )
+  expect(
+    units.flatMap((unit) => ('batch' in unit ? unit.batch.map((d) => d.deliveryId) : []))
+  ).toEqual(['a', 'b'])
+})
