@@ -32,6 +32,10 @@ export function workBasis(card: HeadquartersCard) {
     card.room,
     card.revision,
     card.lead,
+    card.worktreeId,
+    card.related
+      ?.map((member) => [member.sessionId, member.worktreeId])
+      .sort(([a], [b]) => a.localeCompare(b)),
     card.questions,
     card.decisions,
     card.sources?.map((s) => s.event).filter(Boolean)

@@ -43,10 +43,18 @@ export const headquartersCard = z.object({
   plan: z.string().nullable(),
   lead: z.string().nullable(),
   worktreeId: z.string().nullable(),
+  executionHostId: z.string().nullable().optional(),
   address: z.string().nullable(),
   members: z.array(z.string()),
   related: z
-    .array(z.object({ sessionId: z.string(), worktreeId: z.string(), label: z.string() }))
+    .array(
+      z.object({
+        sessionId: z.string(),
+        worktreeId: z.string(),
+        label: z.string(),
+        executionHostId: z.string().nullable().optional()
+      })
+    )
     .optional(),
   closed: z.boolean(),
   review: z.boolean(),

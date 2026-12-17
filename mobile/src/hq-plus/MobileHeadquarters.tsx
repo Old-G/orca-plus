@@ -13,12 +13,12 @@ import {
 } from '../../../src/shared/hq-headquarters'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
-import { hqPlusPhoneChatOf, hqPlusPhoneChatSession } from './hq-plus-phone-feed'
+import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
-import { ReopenBoardChat, boardLane, lanes, type Lane } from './MobileBoardChats'
+import { BoardChats, boardLane, lanes, type Lane } from './MobileBoardChats'
 import { hqp, hqpStyles, HQP_TOUCH } from './hq-plus-phone-theme'
 
 export function MobileHeadquarters({
@@ -121,11 +121,6 @@ export function MobileHeadquarters({
     )
   }
   if (workId) {
-    const candidate = hqPlusPhoneChatOf(chats, selected?.lead ?? null)
-    const chat =
-      candidate && (!selected?.worktreeId || candidate.worktreeId === selected.worktreeId)
-        ? candidate
-        : null
     return (
       <ScrollView contentContainerStyle={styles.detail}>
         <Pressable
@@ -150,43 +145,16 @@ export function MobileHeadquarters({
             <Text style={hqpStyles.hint}>
               {selected.plan || selected.origin} · {new Date(selected.at).toLocaleString()}
             </Text>
-            {chat?.paneKey ? (
-              <Pressable
-                accessibilityRole="button"
-                style={styles.action}
-                onPress={() => onOpen(chat)}
-              >
-                <Text style={hqpStyles.link}>Open chat · {chat.title}</Text>
-              </Pressable>
-            ) : (
-              <ReopenBoardChat
-                key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
-                client={client}
-                hostId={hostId}
-                sessionId={selected.lead}
-                worktreeId={selected.worktreeId}
-                onNavigate={onNavigate}
-              />
-            )}
-
-            {selected.members.map((id) => {
-              if (id === selected.lead) {
-                return null
-              }
-              const member = hqPlusPhoneChatOf(chats, id)
-              return member ? (
-                <Pressable
-                  key={member.key}
-                  accessibilityRole="button"
-                  style={styles.action}
-                  onPress={() => onOpen(member)}
-                >
-                  <Text style={hqpStyles.link}>
-                    Open agent · {member.title || member.projectName}
-                  </Text>
-                </Pressable>
-              ) : null
-            })}
+            <BoardChats
+              key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
+              card={selected}
+              chats={chats}
+              hostId={hostId}
+              client={client}
+              onNavigate={onNavigate}
+              onOpen={onOpen}
+              board={board}
+            />
             {selected.goal ? <Text style={styles.body}>{selected.goal}</Text> : null}
             {selected.total > 0 ? (
               <Text style={hqpStyles.hint}>
