@@ -61,6 +61,7 @@ import type {
 
 // Bind key rotation to the authenticated socket so callers can re-key only themselves.
 export type DeviceSelfRpcContext = {
+  currentBoardPhone?: () => { deviceId: string; pairedAt: number; revision: number } | null
   registerDeviceKey(params: RegisterDeviceKeyParams): RegisterDeviceKeyResult
   exchangePairingTicket(params: ExchangePairingTicketParams): ExchangePairingTicketResult
   /** A paired desktop's claimed Orca account; ignored for any other device. */
@@ -265,9 +266,7 @@ export type RpcContext = {
 }
 
 // No schema means no params; the handler must not read its first argument.
-type RpcParsedParams<TSchema extends ZodType | null> = TSchema extends ZodType
-  ? TSchema['_output']
-  : void
+type RpcParsedParams<S extends ZodType | null> = S extends ZodType ? S['_output'] : void
 
 // Preserve literal name, schema and result types until the registry boundary.
 export type RpcTypedMethod<TName extends string, TSchema extends ZodType | null, TResult> = {
