@@ -276,7 +276,7 @@ export function WorkCheckpoint({
           )}
         </div>
       )}
-      {card.goal && (
+      {card.goal && card.goal !== card.title && (
         <p>
           <strong>Goal · {card.origin}</strong>
           <br />
@@ -298,8 +298,12 @@ export function WorkCheckpoint({
         </p>
       )}
       {sourceLabel(card) && <p>Linked chat · {sourceLabel(card)}</p>}
-      {card.address && <p>Lead · {card.address}</p>}
-      {card.review && <p>Review the routing in HQ. No automatic handoff from this view.</p>}
+      {card.address && (
+        <p>
+          {card.plan ? 'Lead chat' : 'Linked chat'} · {card.address}
+        </p>
+      )}
+      {card.review && <p>No confirmed lead. Check the assignment before passing work.</p>}
       {card.decisions.map((d) => (
         <p key={d.id}>
           <strong>{d.source}</strong> · {d.title}
