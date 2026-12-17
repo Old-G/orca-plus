@@ -17,6 +17,10 @@ export function journalWhere(query: HqJournalQuery): { sql: string; args: Sqlite
     where.push('at >= ?')
     args.push(query.since)
   }
+  if (query.afterEntry) {
+    where.push('(at, rowid) > (SELECT at, rowid FROM journal WHERE id = ?)')
+    args.push(query.afterEntry)
+  }
   if (query.project) {
     // Why: records name a project by its slug or by its folder («Billing»), in either case.
     where.push('lower(project) = lower(?)')

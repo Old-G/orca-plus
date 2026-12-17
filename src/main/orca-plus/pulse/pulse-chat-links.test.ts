@@ -45,6 +45,21 @@ describe('chat links', () => {
     ])
     expect(d.chats.roleOf('worker')).toBe('worker')
     expect(d.router.liveChat('dispatcher')).toBe('dispatcher')
+    d.chats.setRole({ sessionId: 'dispatcher', role: 'lead', at: 2 })
+    d.noteSessions([{ ...base, sessionId: 'replacement', address: 'acme/replacement' }])
+    d.chats.link(link('replacement', 'dispatcher', 2))
+    d.chats.setRole({ sessionId: 'replacement', role: 'lead', at: 2 })
+    expect(d.router.leadOf('worker')).toBe('dispatcher')
+    d.chats.moveLead({
+      chat: 'acme/worker',
+      sessionId: 'worker',
+      fromLead: 'dispatcher',
+      toLead: 'nested',
+      toSessionId: 'nested',
+      at: 3
+    })
+    expect(d.chats.reportParent('worker')).toBeNull()
+    expect(d.chats.reportParent('nested')).toBeNull()
     d.chats.moveLead({
       chat: 'acme/nested',
       sessionId: 'nested',
