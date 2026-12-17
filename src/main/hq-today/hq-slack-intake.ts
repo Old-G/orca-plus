@@ -281,7 +281,7 @@ export async function pollHqSlackIntake(
     const mentioned = requests.status === 'fulfilled' ? requests.value : []
     if (marks.status === 'rejected') {
       if (local && mentioned.length) {
-        saveUnmarkedRequests(deps, mentioned, readAt - HQ_MENTION_FRESH_MS)
+        saveUnmarkedRequests(deps, mentioned, readAt - HQ_INTAKE_WINDOW_MS)
       }
       // A failed reaction read cannot retire existing cards or initialize the trial.
       throw marks.reason

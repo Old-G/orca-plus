@@ -12,14 +12,68 @@ function mentionsOwner(text: string, owner: string): boolean {
   return text.includes(`<@${owner}>`) || text.includes(`<@${owner}|`)
 }
 
+export type SlackSearchState = {
+  windows: Map<string, { since: number; page: number }>
+  partial: () => void
+}
+
+async function searchPages(token: string, query: string, since: number, state?: SlackSearchState) {
+  const pending = state?.windows.get(query)
+  const now = Date.now()
+  const floor = state
+    ? Math.max(now - 7 * 86400000, Math.min(since, pending?.since ?? since))
+    : since
+  let page = 1
+  const rows: unknown[] = []
+  // Keep the first page hot while older pages drain within the polling budget.
+  for (let i = 0; i < 3; i++) {
+    try {
+      const body = await slackRequest(token, 'search.messages', {
+        query,
+        sort: 'timestamp',
+        sort_dir: 'desc',
+        count: 50,
+        page
+      })
+      const messages = asSlackRecord(body.messages)
+      const matches = messages.matches
+      if (!Array.isArray(matches)) {
+        throw new Error('Slack search did not return a message list.')
+      }
+      rows.push(...matches)
+      const pages = Number(
+        asSlackRecord(messages.paging).pages ?? asSlackRecord(messages.pagination).page_count
+      )
+      const at = Number(asSlackRecord(matches.at(-1)).ts) * 1000
+      if (
+        !matches.length ||
+        (Number.isFinite(pages) ? page >= pages : matches.length < 50) ||
+        at < floor
+      ) {
+        return { rows, floor, next: { since: now - 60_000, page: 1 } }
+      }
+      page = page === 1 ? Math.max(2, pending?.page ?? 2) : page + 1
+    } catch (error) {
+      state?.partial()
+      if (!rows.length) {
+        throw error
+      }
+      break
+    }
+  }
+  return { rows, floor, next: { since: floor, page } }
+}
+
 export async function readSlackRequests({
   token,
   owner,
   since,
   name,
   isBot,
-  direct
+  direct,
+  state
 }: {
+  state?: SlackSearchState
   token: string
   owner: string
   since: number
@@ -30,21 +84,15 @@ export async function readSlackRequests({
   // Slack's with: query can omit a first mention in a channel the owner hasn't replied in.
   const queries = direct ? [`with:<@${owner}>`, `<@${owner}>`] : [`<@${owner}>`]
   const pages = await Promise.allSettled(
-    queries.map(async (query) => {
-      const body = await slackRequest(token, 'search.messages', {
-        query,
-        sort: 'timestamp',
-        sort_dir: 'desc',
-        count: 50
-      })
-      const rows = asSlackRecord(body.messages).matches
-      return Array.isArray(rows) ? rows : []
-    })
+    queries.map((query) => searchPages(token, query, since, state))
   )
-  const matches: unknown[] = []
+  const matches: { entry: unknown; floor: number }[] = []
   for (const page of pages) {
     if (page.status === 'fulfilled') {
-      matches.push(...page.value)
+      const { rows, floor } = page.value
+      for (const entry of rows) {
+        matches.push({ entry, floor: state ? floor : since })
+      }
     } else if (pages.every((p) => p.status === 'rejected')) {
       throw page.reason
     } else {
@@ -53,19 +101,23 @@ export async function readSlackRequests({
   }
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
-  for (const entry of matches) {
+  for (const { entry, floor } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
     const ts = asString(match.ts)
     const user = asString(match.user)
     const at = Math.round(Number(ts) * 1000)
     // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
-    if (!channel || !ts || !user || user === owner || !Number.isFinite(at) || at < since) {
+    if (!channel || !ts || !user || user === owner || !Number.isFinite(at) || at < floor) {
       continue
     }
     const permalink = asString(match.permalink)
-    const threadTs =
-      permalink && URL.canParse(permalink) ? new URL(permalink).searchParams.get('thread_ts') : null
+    const root =
+      asString(match.thread_ts) ??
+      (permalink && URL.canParse(permalink)
+        ? new URL(permalink).searchParams.get('thread_ts')
+        : null)
+    const threadTs = root === ts ? null : root
     const raw = asString(match.text) ?? ''
     const key = hqIntakeKey({ channel, ts })
     if (seen.has(key)) {
@@ -107,5 +159,10 @@ export async function readSlackRequests({
     })
   }
 
+  pages.forEach((page, i) => {
+    if (page.status === 'fulfilled') {
+      state?.windows.set(queries[i], page.value.next)
+    }
+  })
   return drafts.sort((a, b) => b.at - a.at)
 }
