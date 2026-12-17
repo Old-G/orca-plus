@@ -80,7 +80,13 @@ export async function routeToWorkCards(
 ): Promise<HqIntake[]> {
   const budget = { left: ask ? HQ_CARD_ROUTES_PER_POLL : 0 }
   for (const [key, card] of cards) {
-    if (card.via === 'mention' && !card.route && !card.conversationId && !handled.has(key)) {
+    if (
+      card.via === 'mention' &&
+      !card.directRequest &&
+      !card.route &&
+      !card.conversationId &&
+      !handled.has(key)
+    ) {
       const route = await routeCardOnce(deps, key, card, budget)
       if (route) {
         cards.set(key, { ...card, route })
