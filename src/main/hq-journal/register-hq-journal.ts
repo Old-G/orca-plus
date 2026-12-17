@@ -10,7 +10,8 @@ import { hqRouterNotePaste } from '../hq-today/hq-router-paste-match'
 import { hqPlaceOf } from './hq-journal-rooms'
 import { provideAutoEffortLog } from '../native-chat/auto-effort/native-chat-auto-effort'
 import { registerHqBoard } from './register-hq-board'
-import { createHqThreads, provideHqThreads, type HqThreadsDeps } from './hq-journal-threads'
+import { hqThreadPulse } from './hq-thread-pulse'
+import { createHqThreads, provideHqThreads } from './hq-journal-threads'
 import { hqDeliverLeadBatch, hqLeadBatchGiveUp, hqLeadBatchSession } from './hq-journal-send'
 import { createHqLeadBatch, HQ_LEAD_BATCH_FILE, parseHqLeadHeld } from './hq-lead-batch'
 import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
@@ -152,21 +153,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   registerHqContext(store, runtime, service)
   // Custom build (hq-plus-brain): the «Brain» screen's host side.
   registerHqBrain(store, runtime)
-  const threadPulse = {
-    record: (inputs) => runtime.pulseRecordJournal(inputs),
-    list: (query) => runtime.pulseListJournal(query),
-    getSession: (sessionId) => runtime.pulseGetSession(sessionId),
-    noteSessions: (inputs) => runtime.pulseNoteSessions(inputs),
-    listSessionsByAddress: (address) => runtime.pulseListSessionsByAddress(address),
-    getEntry: (id) => runtime.pulseGetJournalEntry(id),
-    listPeople: () => runtime.pulseListPeople(),
-    upsertPerson: (input) => runtime.pulseUpsertPerson(input),
-    linkChat: (input) => runtime.pulseChats().link(input),
-    roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
-    setRole: (input) => runtime.pulseChats().setRole(input),
-    leadMoveOf: (chat, lead) => runtime.pulseChats().leadMoveOf(chat, lead),
-    liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId)
-  } satisfies HqThreadsDeps['pulse']
+  const threadPulse = hqThreadPulse(runtime)
   // Custom build (chat-send-live, A2): a send reaches an open chat; the tabs say which are open.
   const openTabs = (): ReadonlySet<string> | null => hqChatTabIds(store)
   const planTexts = async () => {

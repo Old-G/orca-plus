@@ -2,7 +2,9 @@
 // to whichever chat last held the address. A closed chat is brought back only on --revive, and an address
 // with two open chats takes a session id instead — a guess sent a «stop» and reports to the wrong chat
 // and woke closed ones into duplicate workers (U1 audit, rakes samantha-lead).
-import type { HqSession } from '../../shared/hq-journal'
+import { HQ_JOURNAL_KIND, type HqSession } from '../../shared/hq-journal'
+import type { HqCallerScope } from './hq-journal-rooms'
+import type { HqThreads } from './hq-journal-threads'
 import { HQ_SEND_TO_LEAD, type HqLeadResult } from '../../shared/hq-lead-of'
 import type { HqLeadOfAsk } from './hq-lead-of'
 import type { HqThreadsDeps } from './hq-journal-threads'
@@ -16,6 +18,21 @@ export type HqSendLiveDeps = {
   liveSessionOf?: (sessionId: string) => string
   /** The chats with a tab open; null when they could not be read (then nothing is refused). */
   openTabs?: () => ReadonlySet<string> | null
+}
+
+export const HQ_JOURNAL_OFF = 'The HQ+ journal is off (Settings → Workspace → HQ+ journal).'
+
+export function deliverySession(
+  pulse: Pick<HqThreadsDeps['pulse'], 'deliverySession' | 'liveSessionOf'>,
+  id: string
+): string {
+  const session = pulse.deliverySession
+    ? pulse.deliverySession(id)
+    : (pulse.liveSessionOf?.(id) ?? id)
+  if (!session) {
+    throw new Error('This chat has no unique continuation in its room. Select the exact session.')
+  }
+  return session
 }
 
 const LIST_MAX = 5
@@ -46,24 +63,23 @@ function openOfProject(
 }
 
 /**
- * The chat on `address` that takes the message: its one open chat, else its newest (closed or with
- * the tabs unknown — brought back as before). Throws for `refuse` when two are open.
+ * A revive may bring back one known thread. It cannot resolve competing addresses.
  */
 export function hqPickOnAddress(
   deps: HqSendLiveDeps,
   address: string,
-  sessions: readonly HqSession[],
-  onClosed: HqSendOnClosed
+  sessions: readonly HqSession[]
 ): HqSession | null {
   const open = deps.openTabs?.() ?? null
-  if (!open || sessions.length === 0) {
-    return sessions[0] ?? null
+  if (!sessions.length) {
+    return null
   }
-  const live = chainEnds(deps, sessions).filter((sessionId) => open.has(sessionId))
+  const ends = chainEnds(deps, sessions)
+  const live = ends.filter((sessionId) => open?.has(sessionId))
   if (live.length === 1) {
     return deps.getSession(live[0]) ?? sessions.find((s) => s.sessionId === live[0]) ?? null
   }
-  if (live.length > 1 && onClosed === 'refuse') {
+  if (live.length > 1) {
     throw new Error(
       `${live.length} chats are open on ${address}: ${live
         .slice(0, LIST_MAX)
@@ -73,6 +89,14 @@ export function hqPickOnAddress(
         })
         .join(', ')}. Not sent: send to one by its sessionId (\`orca chat send <sessionId> "…"\`).`
     )
+  }
+  if (ends.length > 1) {
+    const parents = new Set(sessions.map((s) => s.parentSessionId))
+    const last = ends.filter((id) => !parents.has(id))
+    if (last.length !== 1) {
+      throw new Error('Several chats share this address. Select the exact session.')
+    }
+    return deps.getSession(last[0]) ?? null
   }
   return sessions[0]
 }
@@ -152,17 +176,86 @@ export async function deliverOrReopen(
   deps: HqDeliverDeps,
   target: { sessionId: string; worktreeId: string | null },
   prompt: string,
-  revive = true
+  revive = true,
+  validate?: () => void
 ): Promise<{ taken: boolean; reopened: boolean; worktreeId: string | null }> {
   let reopened = false
+  validate?.()
   let taken = await deps.deliver(target.sessionId, prompt)
   const worktreeId = target.worktreeId ?? deps.sessionWorkspace(target.sessionId)
+  if (!taken) {
+    validate?.()
+  }
   if (!taken && revive && worktreeId && deps.reopen(target.sessionId, worktreeId)) {
     reopened = true
     for (let tries = 0; tries < REOPEN_TRIES && !taken; tries += 1) {
       await deps.wait(REOPEN_STEP_MS)
+      validate?.()
       taken = await deps.deliver(target.sessionId, prompt)
     }
   }
   return { taken, reopened, worktreeId }
+}
+
+type SendMessage = Parameters<HqThreads['send']>[1]
+type DeliverMessage = (
+  scope: HqCallerScope,
+  message: SendMessage,
+  validate?: () => void
+) => ReturnType<HqThreads['send']>
+
+// Pin a Board answer to the question, including across a restore or an overlapping phone tap.
+export function guardOwnerReplies(deps: HqThreadsDeps, send: DeliverMessage): HqThreads['send'] {
+  const pending = new Set<string>()
+  return async (caller, message) => {
+    if (!deps.enabled()) {
+      throw new Error(HQ_JOURNAL_OFF)
+    }
+    const scope = await deps.scope(caller)
+    const entry = message.replyTo ? deps.pulse.getEntry(message.replyTo) : null
+    if (
+      scope.kind !== 'overview' ||
+      scope.sessionId ||
+      entry?.kind !== HQ_JOURNAL_KIND.chatReport ||
+      !entry.sessionId ||
+      !entry.needs.startsWith('owner:')
+    ) {
+      return send(scope, message)
+    }
+    const id = entry.sessionId
+    if (pending.has(entry.id)) {
+      throw new Error('This question is already being answered.')
+    }
+    if (message.address.trim() !== entry.address && message.address.trim() !== id) {
+      throw new Error('The reply does not match the selected question.')
+    }
+    const validate = () => {
+      const now = deps.pulse.getEntry(entry.id)
+      const session = deps.pulse.getSession(id)
+      if (
+        !now ||
+        now.status !== 'open' ||
+        now.sessionId !== id ||
+        now.workspace !== entry.workspace ||
+        now.address !== entry.address ||
+        now.at !== entry.at ||
+        now.title !== entry.title ||
+        now.body !== entry.body ||
+        now.needs !== entry.needs ||
+        !session ||
+        session.workspace !== entry.workspace ||
+        session.address !== entry.address ||
+        deliverySession(deps.pulse, id) !== id
+      ) {
+        throw new Error('The question or its chat changed. Refresh the card before answering.')
+      }
+    }
+    validate()
+    pending.add(entry.id)
+    try {
+      return await send(scope, { ...message, address: id }, validate)
+    } finally {
+      pending.delete(entry.id)
+    }
+  }
 }

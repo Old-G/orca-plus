@@ -449,3 +449,18 @@ describe('a batch on its way to the Lead', () => {
     expect(file()).toEqual([])
   })
 })
+
+it('never combines a held report with a different lead reusing the address', async () => {
+  const address = lead()
+  await threads.send({ sessionId: 'claude_w1' }, { address, text: 'DONE · original' })
+  db.noteSessions([
+    { ...db.getSession('claude_lead')!, sessionId: 'replacement', at: clock + 1000 }
+  ])
+  db.chats.setRole({ sessionId: 'replacement', role: 'lead', at: clock + 1000 })
+  await threads.send({ sessionId: 'claude_w2' }, { address: 'replacement', text: 'BLOCKED · new' })
+  expect(delivered.map((d) => d.sessionId)).toEqual(['replacement'])
+  expect(delivered[0].prompt).not.toContain('DONE · original')
+  await advance(HQ_LEAD_BATCH_SETTLE_MS)
+  expect(delivered.map((d) => d.sessionId)).toEqual(['replacement', 'claude_lead'])
+  expect(delivered[1].prompt).toContain('DONE · original')
+})
