@@ -183,7 +183,7 @@ describe('ClickUp comments in the ledger', () => {
   })
 
   // Why (Codex 03.11): a failed read used to count as read, and the cursor moved past its comments.
-  it('a task that failed to read keeps the window open and is read again; one that keeps failing is let go', async () => {
+  it('a task that failed to read keeps the window open and is read again; one that keeps failing retains its own cursor', async () => {
     const ingested: string[] = []
     let failing = new Set(['t1', 't2'])
     let now = 10_000_000
@@ -196,12 +196,12 @@ describe('ClickUp comments in the ledger', () => {
         }
         return task({ id: ref, customId: null, url: `https://app.clickup.com/t/${ref}` })
       },
-      listComments: async (id) => [{ ...comment(`c-${id}`, 'done', 9_950_000), replyCount: 1 }],
+      listComments: async (id) => [{ ...comment(`c-${id}`, 'done', 9_350_000), replyCount: 1 }],
       listReplies: async (id) => {
         if (id === 'c-t2' && failing.has('t2')) {
           throw new Error('ClickUp 429')
         }
-        return [comment(`r-${id}`, 'ok', 9_960_000)]
+        return [comment(`r-${id}`, 'ok', 9_360_000)]
       },
       viewer: async () => OWNER,
       ownAccounts: async () => new Set(),
@@ -225,7 +225,12 @@ describe('ClickUp comments in the ledger', () => {
 
     now = 10_600_000
     const third = await runHqClickUpLedgerReader(deps, second.state)
-    expect(third.state).toEqual({ lastLookAt: 10_000_000 })
+    expect(third.state.lastLookAt).toBe(10_000_000)
+    failing.clear()
+    now = 18_000_000
+    const recovered = await runHqClickUpLedgerReader(deps, third.state)
+    expect(ingested.slice(4)).toEqual(['comment:c-t1', 'comment:r-c-t1'])
+    expect(recovered.state).toEqual({ lastLookAt: 18_000_000 })
   })
 
   // Owner 10.12: the mail about a tag can land after the pass that read past the comment's time.

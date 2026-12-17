@@ -94,6 +94,7 @@ export type HqClickUpLedgerState = {
   read?: string[]
   /** Custom build (Codex 03.11): the tasks whose read failed in this window, with how many times. */
   tries?: Record<string, number>
+  deferred?: Map<string, number>
 }
 
 const URL = /https?:\/\/[^\s<>()"']+/g
@@ -179,10 +180,18 @@ export async function runHqClickUpLedgerReader(
     deps.listMyTasks(),
     deps.ownAccounts()
   ])
+  const deferred = new Map(state.deferred)
   const refs = new Set<string>([
-    ...mine.filter((task) => (task.updatedAt ?? 0) >= since).map((task) => task.id),
+    ...mine
+      .filter((task) => deferred.has(task.id) || (task.updatedAt ?? 0) >= since)
+      .map((task) => task.id),
     ...deps.watchedTasks()
   ])
+  for (const ref of deferred.keys()) {
+    if (!refs.has(ref)) {
+      deferred.delete(ref)
+    }
+  }
   const read = new Set(state.read ?? [])
   // Why only the refs still here: a failed task no longer in view must not hold the window open.
   const tries = Object.fromEntries(
@@ -191,6 +200,18 @@ export async function runHqClickUpLedgerReader(
   const todo = [...refs]
     .filter((ref) => !read.has(ref))
     .sort((a, b) => (tries[a] ?? 0) - (tries[b] ?? 0))
+  const retry = (ref: string) => {
+    read.delete(ref)
+    const count = (state.tries?.[ref] ?? 0) + 1
+    if (count < TRIES_PER_TASK) {
+      tries[ref] = count
+    } else {
+      // A failing task releases this window but retains its own unread range.
+      read.add(ref)
+      delete tries[ref]
+      deferred.set(ref, Math.min(since, deferred.get(ref) ?? since))
+    }
+  }
   let added = 0
   // Why (pulse-main-stalls, 15.12): a task ClickUp mailed about stays in view for three days, and its
   // comments and replies were read again every five minutes (~400 ClickUp calls an hour). A comment
@@ -211,19 +232,17 @@ export async function runHqClickUpLedgerReader(
     } catch {
       // Why (Codex 03.11): a failed read left unread keeps the window open, so its comments are read
       // on a later pass instead of slipping behind the cursor.
-      const tried = (tries[ref] ?? 0) + 1
-      if (tried < TRIES_PER_TASK) {
-        tries[ref] = tried
-      } else {
-        read.add(ref)
-        delete tries[ref]
-      }
+      retry(ref)
       continue
     }
     read.add(ref)
     delete tries[ref]
     const { task, all } = talk
-    const from = Math.min(since, mailSince ?? since)
+    const from = Math.min(since, mailSince ?? since, deferred.get(ref) ?? since)
+    if (!task && deferred.has(ref)) {
+      continue
+    }
+    deferred.delete(ref)
     if (!task || talk.known || (task.updatedAt ?? now) < from) {
       continue
     }
@@ -249,8 +268,8 @@ export async function runHqClickUpLedgerReader(
       }
     }
     if (!complete) {
-      read.delete(ref)
-      tries[ref] = (state.tries?.[ref] ?? 0) + 1
+      deferred.set(ref, from)
+      retry(ref)
       continue
     }
     const key = talkKey(task, mailSince)
@@ -267,13 +286,15 @@ export async function runHqClickUpLedgerReader(
   // once all are read the window closes where it began, so nothing said meanwhile is missed.
   const windowAt = state.windowAt ?? now
   const failed = Object.keys(tries).length > 0
+  const pending = deferred.size ? { deferred } : {}
   if (todo.length <= TASKS_PER_PASS && !failed) {
-    return { state: { lastLookAt: windowAt }, added }
+    return { state: { lastLookAt: windowAt, ...pending }, added }
   }
   return {
     state: {
       lastLookAt: state.lastLookAt ?? now - FIRST_LOOK_MS,
       windowAt,
+      ...pending,
       read: [...read],
       ...(failed ? { tries } : {})
     },

@@ -195,7 +195,7 @@ export type HqGitLabMrNotesDeps = {
   /** The owner's open MRs in the groups HQ follows, as GitLab's JSON. */
   listOpenMrs: (owner: string) => Promise<unknown>
   /** The newest comments of one MR, as GitLab's JSON. */
-  listNotes: (projectId: number, iid: number, perPage: number) => Promise<unknown>
+  listNotes: (projectId: number, iid: number, perPage: number, page: number) => Promise<unknown>
   owner: () => Promise<string>
   bots: () => Promise<string[]>
   projects: () => Promise<string[]>
@@ -206,6 +206,7 @@ export type HqGitLabMrNotesDeps = {
   /** Gives a conversation its chat only when it has none: the MR's own, a ClickUp task its title names. */
   setChatIfNone?: (key: string, sessionId: string) => void
   /** The places of this reader's conversations that still show. */
+  listComplete?: () => boolean
   openKeys?: () => string[]
   /** Its MR is no longer open (merged or closed): the conversation is done. */
   close?: (key: string) => void
@@ -233,6 +234,7 @@ export type HqGitLabMrNotesState = {
   chats?: Map<string, { chat: string | null; at: number }>
   /** An MR whose comments could not be read, with the time its unread comments start from. */
   retry?: Map<string, number>
+  pages?: Map<string, number>
 }
 
 /** Owner 10.12: how fresh an MR comment without a chat must be for a «Where to?» card. */
@@ -291,9 +293,18 @@ export async function runHqGitLabMrNotes(
   }
   const failed: string[] = []
   const retry = new Map<string, number>()
+  const pages = new Map<string, number>()
   const open = new Set<string>()
   const mrs = parseHqGitLabOpenMrs(rows)
+  const complete =
+    Array.isArray(rows) && rows.length === mrs.length && (deps.listComplete?.() ?? true)
+  const seen = new Set<string>()
   for (const mr of mrs) {
+    const identity = `${mr.projectId}:${mr.iid}`
+    if (seen.has(identity)) {
+      continue
+    }
+    seen.add(identity)
     const project = hqMrProjectOfRepo(mr.repo, projects)
     const mrKey = hqPlaceKey(mr.url)
     if (mrKey) {
@@ -302,12 +313,30 @@ export async function runHqGitLabMrNotes(
     // Why: an MR that failed keeps its own start, so the pass cursor moving on skips none of its comments.
     const owed = mrKey ? state.retry?.get(mrKey) : undefined
     const from = owed === undefined ? since : Math.min(owed, since)
-    let notes: HqGitLabMrNote[] = []
+    const notes = new Map<string, HqGitLabMrNote>()
+    let page = 1
     try {
-      notes =
-        owed !== undefined || mr.updatedAt >= from
-          ? parseHqGitLabMrNotes(await deps.listNotes(mr.projectId, mr.iid, NOTES_PER_MR))
-          : []
+      if (owed !== undefined || mr.updatedAt >= from) {
+        for (let i = 0; i < 3; i++) {
+          const raw = await deps.listNotes(mr.projectId, mr.iid, NOTES_PER_MR, page)
+          const batch = parseHqGitLabMrNotes(raw)
+          for (const note of batch) {
+            notes.set(note.id, note)
+          }
+          if (
+            !Array.isArray(raw) ||
+            raw.length < NOTES_PER_MR ||
+            batch.some((note) => note.createdAt > 0 && note.createdAt < from)
+          ) {
+            break
+          }
+          page = page === 1 && mrKey ? Math.max(2, state.pages?.get(mrKey) ?? 2) : page + 1
+          if (i === 2 && mrKey) {
+            pages.set(mrKey, page)
+            retry.set(mrKey, from)
+          }
+        }
+      }
     } catch (error) {
       // Why: one MR GitLab will not show (moved, access lost) must not stop the others' comments.
       failed.push(
@@ -315,11 +344,12 @@ export async function runHqGitLabMrNotes(
       )
       if (mrKey) {
         retry.set(mrKey, from)
+        pages.set(mrKey, page)
       }
     }
     const toForward: { note: HqGitLabMrNote; signal: HqLedgerSignal }[] = []
     // Why oldest first: the ledger's state follows the newest message it was given.
-    for (const note of notes.toSorted((a, b) => a.createdAt - b.createdAt)) {
+    for (const note of [...notes.values()].toSorted((a, b) => a.createdAt - b.createdAt)) {
       if (note.createdAt < from) {
         continue
       }
@@ -378,7 +408,14 @@ export async function runHqGitLabMrNotes(
   }
   // Why: a merged or closed MR leaves the open list; its comment card has nothing left to act on.
   // The list is whole here — a failed read of it threw above.
-  if (deps.close) {
+  if (!complete) {
+    for (const [key, at] of state.retry ?? []) {
+      if (!open.has(key)) {
+        retry.set(key, at)
+      }
+    }
+  }
+  if (complete && deps.close) {
     for (const key of deps.openKeys?.() ?? []) {
       if (!open.has(key)) {
         deps.close(key)
@@ -393,7 +430,7 @@ export async function runHqGitLabMrNotes(
       chats.delete(cacheKey)
     }
   }
-  return { cursor: now, chats, retry }
+  return { cursor: complete ? now : state.cursor, chats, retry, pages }
 }
 
 export function startHqGitLabMrNotes(
