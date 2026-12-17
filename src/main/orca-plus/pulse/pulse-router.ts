@@ -11,7 +11,6 @@ import {
   bindChosenThread,
   bindSentMessage,
   cardRouteOf,
-  chainBack,
   liveChatOf,
   logRoute,
   ownerTaskOf,
@@ -40,11 +39,12 @@ import {
 import type { PulseCore } from './pulse-core'
 import { routerSendsApi } from './pulse-router-sends'
 import { routerAnswerMarksApi } from './pulse-router-answer-marks'
+import { leadOfChat } from './pulse-chat-supervision'
 import { answerTarget } from './pulse-reply-target'
 import { isClosed, placeOf, roleOf } from './pulse-router-succession'
 import { routerPersonTopics } from './pulse-router-topics'
 
-const LEAD_ROLES = new Set(['lead', 'sublead'])
+export { leadOfChat }
 const HISTORY_MAX = 5
 
 /** The session ids a footer's short id may name (a chat's id cut to 8 hex). */
@@ -140,30 +140,6 @@ function senderInThread(
   return sent
     ? (readOutgoingSentContext(safeJson(String(sent.context ?? '')))?.agentSessionId ?? null)
     : null
-}
-
-/** The Lead of a chat now: an `orca hq reassign` move first, else the Lead that launched or briefed it
- *  (on any chat of its handoff chain), followed to that Lead's live successor. */
-export function leadOfChat(core: PulseCore, sessionId: string): string | null {
-  const chain = chainBack(core, sessionId)
-  const marks = [...chain].map(() => '?').join(',')
-  const moved = core.db
-    .prepare(
-      `SELECT to_session_id FROM chat_lead_moves WHERE session_id IN (${marks}) AND to_lead <> 'none' ` +
-        'ORDER BY at DESC LIMIT 1'
-    )
-    .get(...chain)
-  if (moved && typeof moved.to_session_id === 'string' && moved.to_session_id) {
-    return liveChatOf(core, moved.to_session_id)
-  }
-  const links = core.db
-    .prepare(
-      `SELECT parent_session_id FROM chat_links WHERE session_id IN (${marks}) ORDER BY at DESC`
-    )
-    .all(...chain)
-    .map((row) => String(row.parent_session_id))
-  const lead = links.find((parent) => LEAD_ROLES.has(roleOf(core, parent) ?? ''))
-  return lead ? liveChatOf(core, lead) : null
 }
 
 /**
