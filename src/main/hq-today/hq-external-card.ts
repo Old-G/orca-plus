@@ -80,8 +80,23 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
   }
 }
 
+const checks = new WeakMap<HqExternalCardDeps['ask'], Map<string, Promise<boolean | null>>>()
+
+function isWork(deps: HqExternalCardDeps, intake: HqIntake, question: string | null) {
+  const pending = checks.get(deps.ask) ?? new Map<string, Promise<boolean | null>>()
+  checks.set(deps.ask, pending)
+  const key = JSON.stringify([hqIntakeKey(intake), intake.text, question])
+  const existing = pending.get(key)
+  if (existing) {
+    return existing
+  }
+  const check = classify(deps, intake, question).finally(() => pending.delete(key))
+  pending.set(key, check)
+  return check
+}
+
 /** Does it give a chat work? False for «спасибо» / «ок», null when the check failed. */
-async function isWork(
+async function classify(
   deps: HqExternalCardDeps,
   intake: HqIntake,
   question: string | null
@@ -133,15 +148,27 @@ export async function hqExternalSentCard(
     aiVia: options.via,
     ...(options.from ? { forwardedBy: options.from } : {})
   }
-  const open = findCard(deps, hqIntakeKey(intake), false)
-  if (open) {
-    if (open.card.sent || open.card.taken) {
-      return 'kept'
+  const key = hqIntakeKey(intake)
+  const existing = (): HqExternalCardOutcome | null => {
+    const open = findCard(deps, key, false)
+    if (open) {
+      if (open.card.sent || open.card.taken) {
+        return 'kept'
+      }
+      deps.rewrite(open.id, hqIntakeBellItem({ ...open.card, ...extra }))
+      return 'updated'
     }
-    deps.rewrite(open.id, hqIntakeBellItem({ ...open.card, ...extra }))
-    return 'updated'
+    return findCard(deps, key, true) ? 'kept' : null
+  }
+  const prior = existing()
+  if (prior) {
+    return prior
   }
   const work = await isWork(deps, intake, options.question ?? null)
+  const arrived = existing()
+  if (arrived) {
+    return arrived
+  }
   if (work === null) {
     deps.warn?.(`[hq-external-card] work check failed: no card for ${source.link}`)
     return 'check-failed'
@@ -171,12 +198,15 @@ export async function hqExternalAskCard(
     return 'kept'
   }
   const work = await isWork(deps, intake, null)
+  if (judged.has(key) || findCard(deps, key, true)) {
+    return 'kept'
+  }
   if (work === null) {
     deps.warn?.(`[hq-external-card] work check failed: no card for ${source.link}`)
     return 'check-failed'
   }
-  judged.add(key)
   if (!work) {
+    judged.add(key)
     return 'not-work'
   }
   deps.add(

@@ -5,7 +5,8 @@
 import { hqCardReadersRun, hqFeedMechanical, hqLedgerReads } from '../../../shared/hq-feed-mode'
 import { readBrainStep, type BrainWorkReader } from '../../hq-brain/brain-work-context'
 import { closeHqEarlierRequests } from './close-hq-earlier-requests'
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { resumeHqReaders } from '../../hq-today/hq-reader-interval'
 import type { Store } from '../../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
@@ -100,6 +101,7 @@ export function registerPulseBell(
   rateLimits: RateLimitService,
   corporate: BrainWorkReader | null = null
 ): void {
+  powerMonitor.on('resume', resumeHqReaders)
   // Custom build (hq-plus-one-request): a decided newest request takes its talk's earlier ones along.
   // Any write — a click here, the phone, a sent reply, a sync — so after every pulse change, once.
   // Why «rejected»: Skip's decision — the request asks nothing more; «Done for you» can bring it back.
