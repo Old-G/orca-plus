@@ -1,0 +1,206 @@
+import { afterEach, describe, it, expect } from 'vitest'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { createHqParentReports } from './hq-parent-reports'
+import { createHqThreads, type HqThreadsDeps } from './hq-journal-threads'
+
+const databases: PulseDb[] = []
+afterEach(() => {
+  for (const db of databases.splice(0)) {
+    db.close()
+  }
+})
+function setup() {
+  const db = new PulseDb(':memory:')
+  databases.push(db)
+  let at = 10000
+  let visible = true
+  const sent: { to: string; prompt: string; operationId: string }[] = []
+  const pulse: HqThreadsDeps['pulse'] = {
+    record: (rows) => db.recordJournal(rows),
+    list: (q) => db.listJournal(q),
+    getEntry: (id) => db.getJournalEntry(id),
+    noteSessions: (rows) => db.noteSessions(rows),
+    getSession: (id) => db.getSession(id),
+    listSessionsByAddress: (a) => db.listSessionsByAddress(a),
+    listPeople: () => [],
+    upsertPerson: () => {
+      throw new Error('unexpected person')
+    },
+    deliverySession: (id) => db.chats.deliverySession(id)
+  }
+  const common = {
+    pulse,
+    enabled: () => true,
+    now: () => ++at,
+    openTabs: () => new Set(visible ? ['parent', 'child'] : ['child']),
+    scope: async ({ sessionId }: { sessionId?: string | null }) =>
+      !sessionId || sessionId === 'parent'
+        ? {
+            kind: 'overview' as const,
+            sessionId: sessionId ?? null,
+            worktreeId: sessionId ? 'hq' : null
+          }
+        : {
+            kind: 'room' as const,
+            sessionId: sessionId ?? null,
+            room: 'home',
+            project: 'acme',
+            worktreeId: 'repo'
+          }
+  }
+  const deps = {
+    ...common,
+    parent: db.chats.reportParent,
+    busy: () => false,
+    deliver: async (to: string, prompt: string, operationId: string) => {
+      sent.push({ to, prompt, operationId })
+      return true
+    }
+  }
+  const relay = createHqParentReports(deps)
+  const threads = createHqThreads({
+    onReport: relay.observe,
+    ...common,
+    sessionName: (id) => id,
+    sessionWorkspace: () => null,
+    deliver: async () => true,
+    reopen: () => false,
+    wait: async () => {}
+  })
+  async function start() {
+    await threads.report(
+      { sessionId: 'parent' },
+      { address: 'hq/dispatcher', done: 'Waiting for a worker' }
+    )
+    db.chats.link({ sessionId: 'child', parentSessionId: 'parent', via: 'launch', at: at++ })
+  }
+  return {
+    db,
+    threads,
+    relay,
+    start,
+    sent,
+    deps,
+    show: (open: boolean) => {
+      visible = open
+    }
+  }
+}
+
+describe('reports to supervising chats', () => {
+  it('delivers the decision once, even when the stop hook recorded a plain summary', async () => {
+    const { db, threads, relay, start, sent, deps } = setup()
+    await start()
+    const { entry } = await threads.report(
+      { sessionId: 'child' },
+      { done: 'MR !17 готов. Выкатка только после твоего «да».' }
+    )
+    expect(relay.pending()).toBe(true)
+    await Promise.all([relay.flush(), relay.flush()])
+    const replay = createHqParentReports(deps)
+    replay.observe(entry)
+    await replay.flush()
+    expect(sent.map((s) => s.to)).toEqual(['parent'])
+    expect(sent[0].prompt).toContain('NEEDS DECISION')
+    expect(sent[0].prompt).toContain('!17')
+    expect(
+      db.listJournal({ kind: 'chat.message', sessionId: 'parent' }).map((row) => row.replyTo)
+    ).toEqual([entry.id])
+    expect(db.getJournalEntry(entry.id)?.status).toBe('done')
+  })
+
+  it('keeps a closed parent asleep, retries a refused delivery with the same id and records only acceptance', async () => {
+    const { db, threads, start, sent, deps, show } = setup()
+    await start()
+    show(false)
+    await threads.report({ sessionId: 'child' }, { done: 'MR !18', ask: 'Release?' })
+    const first = createHqParentReports(deps)
+    expect(first.pending()).toBe(true)
+    await first.flush()
+    expect(sent).toEqual([])
+    show(true)
+    const resumed = createHqParentReports({
+      ...deps,
+      deliver: async (...args: Parameters<typeof deps.deliver>) => {
+        await deps.deliver(...args)
+        return false
+      }
+    })
+    await resumed.flush()
+    expect(db.listJournal({ kind: 'chat.message' })).toHaveLength(0)
+    await createHqParentReports(deps).flush()
+    expect(sent).toHaveLength(2)
+    expect(sent[0].operationId).toBe(sent[1].operationId)
+    expect(db.listJournal({ kind: 'chat.message' })).toHaveLength(1)
+  })
+
+  it('does not echo an explicit report, replay a superseded one, or send after a detach', async () => {
+    const { db, threads, start, relay, sent } = setup()
+    await start()
+    const from = { sessionId: 'child' }
+    await threads.report(from, { done: 'First update' })
+    await threads.send(from, { address: 'parent', text: 'DONE · First update' })
+    await relay.flush()
+    expect(sent).toEqual([])
+    await threads.report(from, { done: 'MR !18', ask: 'Ship?' })
+    await threads.report(from, { done: 'Already handled' })
+    await relay.flush()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].prompt).toContain('Already handled')
+    const third = await threads.report(from, { done: 'Update after reassignment' })
+    db.chats.moveLead({
+      chat: third.address,
+      sessionId: 'child',
+      fromLead: 'parent',
+      toLead: 'none',
+      toSessionId: '',
+      at: 20000
+    })
+    await relay.flush()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('does not let a failed delivery stop a different worker’s report', async () => {
+    const { db, threads, start, sent, deps } = setup()
+    await start()
+    db.chats.link({ sessionId: 'other', parentSessionId: 'parent', via: 'launch', at: 10000 })
+    await threads.report({ sessionId: 'child' }, { done: 'Report A' })
+    await threads.report({ sessionId: 'other' }, { done: 'Report B' })
+    const next = createHqParentReports({
+      ...deps,
+      deliver: async (...args: Parameters<typeof deps.deliver>) => {
+        if (args[1].includes('Report B')) {
+          throw new Error('not available')
+        }
+        return deps.deliver(...args)
+      }
+    })
+    await next.flush()
+    expect(sent).toHaveLength(1)
+    expect(sent[0].prompt).toContain('Report A')
+    expect(next.pending()).toBe(true)
+  })
+
+  it('does not turn a closed decision into a new request, or trust a mismatched parent workspace', async () => {
+    const { threads, start, relay, sent, deps } = setup()
+    await start()
+    const { entry } = await threads.report(
+      { sessionId: 'child' },
+      { done: 'Candidate', ask: 'Ship?' }
+    )
+    await threads.send({}, { address: 'child', replyTo: entry.id, text: 'No' })
+    await relay.flush()
+    await threads.report({ sessionId: 'child' }, { done: 'New update' })
+    await createHqParentReports({
+      ...deps,
+      scope: async ({ sessionId }) => ({
+        kind: 'room',
+        room: 'home',
+        sessionId: sessionId ?? null,
+        worktreeId: 'repo',
+        project: 'acme'
+      })
+    }).flush()
+    expect(sent).toHaveLength(0)
+  })
+})
