@@ -535,3 +535,55 @@ it('B7: a batch admitted before a crash is dropped on restart, not merged with a
   expect(sent).toEqual(['DONE · T2'])
   expect(disk).toEqual([])
 })
+
+it('B7: with no chat host yet, restored batches stay apart and unsent until receipts can be read', async () => {
+  const first: HqLeadHeld = {
+    address: 'chat/lead-acme',
+    sessionId: 'claude_lead',
+    prompts: ['DONE · T1'],
+    since: 1_000,
+    dueAt: 6_000,
+    tries: 0
+  }
+  const newer: HqLeadHeld = { ...first, prompts: ['DONE · T2'], since: 2_000, dueAt: 7_000 }
+  let disk: HqLeadHeld[] = [newer, first]
+  let hostUp = false
+  const sent: string[] = []
+  let pending: (() => void)[] = []
+  const restarted = createHqLeadBatch({
+    busy: () => false,
+    flush: async (_held, prompt) => {
+      sent.push(prompt)
+      return true
+    },
+    giveUp: () => {},
+    admitted: async (held) => (hostUp ? held.since === first.since : null),
+    load: async () => disk,
+    save: async (held) => {
+      disk = held
+    },
+    now: () => 10_000,
+    schedule: (run) => {
+      pending.push(run)
+      return () => {}
+    },
+    log: () => {}
+  })
+  const runTimers = async (): Promise<void> => {
+    const due = pending
+    pending = []
+    for (const run of due) {
+      run()
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  await restarted.start()
+  await runTimers()
+  expect(sent).toEqual([])
+  expect(disk).toHaveLength(2)
+  hostUp = true
+  await runTimers()
+  await runTimers()
+  expect(sent).toEqual(['DONE · T2'])
+  expect(disk).toEqual([])
+})
