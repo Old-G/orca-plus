@@ -45,6 +45,7 @@ beforeEach(() => {
       linkChat: (input) => db.chats.link(input),
       roleOf: (id) => db.chats.roleOf(id),
       setRole: (input) => db.chats.setRole(input),
+      deliverySession: (id) => db.chats.deliverySession(id),
       liveSessionOf: (id) => db.chats.liveSessionOf(id)
     },
     sessionName: (id) => (id === 'claude_old' ? 'W · Payouts' : null),
@@ -239,4 +240,17 @@ it('does not reopen an already closed successor on handoff replay', async () => 
   expect(db.getSession('claude_new')?.state).toBe('closed')
   expect(threads.handoff('claude_old', 'unrelated')).toBe(false)
   expect(db.getSession('unrelated')).toBeNull()
+})
+
+it('never uses the most active fork as an implicit recipient', async () => {
+  await handedOff()
+  const source = db.getSession('claude_old')!
+  db.noteSessions([
+    { ...source, sessionId: 'fork', parentSessionId: source.sessionId, at: clock + 100 }
+  ])
+  open.add('fork')
+  await expect(threads.send({}, { address: 'claude_old', text: 'Review this' })).rejects.toThrow(
+    /unique continuation/
+  )
+  expect(delivered).toEqual([])
 })
