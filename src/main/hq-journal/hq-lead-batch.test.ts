@@ -493,3 +493,45 @@ it('does not admit a delayed batch on a closed or replaced workspace', async () 
     await hqDeliverLeadBatch({ ...deps, openTabs: () => new Set(['claude_lead']) }, item, 'A', 'op')
   ).toBe(false)
 })
+
+it('B7: a batch admitted before a crash is dropped on restart, not merged with a newer one', async () => {
+  const lead = 'chat/lead-acme'
+  const admittedBatch: HqLeadHeld = {
+    address: lead,
+    sessionId: 'claude_lead',
+    prompts: ['DONE · T1'],
+    since: 1_000,
+    dueAt: 6_000,
+    tries: 0
+  }
+  const newer: HqLeadHeld = { ...admittedBatch, prompts: ['DONE · T2'], since: 2_000, dueAt: 7_000 }
+  let disk: HqLeadHeld[] = [newer, admittedBatch]
+  const sent: string[] = []
+  const pending: { run: () => void }[] = []
+  const restarted = createHqLeadBatch({
+    busy: () => false,
+    flush: async (_held, prompt) => {
+      sent.push(prompt)
+      return true
+    },
+    giveUp: () => {},
+    admitted: async (held) => held.since === admittedBatch.since,
+    load: async () => disk,
+    save: async (held) => {
+      disk = held
+    },
+    now: () => 10_000,
+    schedule: (run) => {
+      pending.push({ run })
+      return () => {}
+    },
+    log: () => {}
+  })
+  await restarted.start()
+  for (const timer of pending.splice(0)) {
+    timer.run()
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(sent).toEqual(['DONE · T2'])
+  expect(disk).toEqual([])
+})
