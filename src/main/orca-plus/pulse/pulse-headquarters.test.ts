@@ -324,3 +324,26 @@ it('keeps the original question through an explicit handoff, restart and later f
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('rejects a review from a phone after the same chat moves to a different workspace', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    const move = core.db.prepare('UPDATE sessions SET worktree_id=? WHERE session_id=?')
+    move.run('folder:one', lead)
+    syncWorks(core, [plan('build')])
+    const card = headquarters(core, 'work').cards[0]
+    const approve = {
+      workId: card.workId,
+      room: 'work',
+      token: card.result?.token,
+      action: 'accept',
+      note: 'First folder only'
+    }
+    move.run('folder:two', lead)
+    expect(reviewWork(core, approve)).toBe(false)
+    expect(headquarters(core, 'work').cards[0].result?.version).toBe(0)
+  } finally {
+    core.close()
+  }
+})
