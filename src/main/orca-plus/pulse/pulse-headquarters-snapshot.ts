@@ -53,6 +53,7 @@ export function reviewWork(core: PulseCore, input: unknown): boolean {
     if (cmd.action !== 'verify' && !cmd.note) {
       return false
     }
+    let basis = workBasis(card)
     if (cmd.successor) {
       const target = getSession(core, cmd.successor)
       if (
@@ -70,6 +71,11 @@ export function reviewWork(core: PulseCore, input: unknown): boolean {
         .prepare(`INSERT OR REPLACE INTO hq_work_roles(work_id,room,original,lead)
        SELECT work_id,room,lead,? FROM hq_work WHERE work_id=? AND room=?`)
         .run(cmd.successor, card.workId, cmd.room)
+      const next = headquarters(core, cmd.room).cards.find((item) => item.workId === cmd.workId)
+      if (!next || next.lead !== cmd.successor || !next.result) {
+        throw new Error('The new lead no longer belongs to this work.')
+      }
+      basis = workBasis(next)
       card.lead = cmd.successor
     }
     const record = {
@@ -106,7 +112,7 @@ export function reviewWork(core: PulseCore, input: unknown): boolean {
     }
     core.db
       .prepare('INSERT INTO hq_work_reviews(work_id,room,version,basis,record) VALUES(?,?,?,?,?)')
-      .run(card.workId, card.room, record.version, workBasis(card), JSON.stringify(record))
+      .run(card.workId, card.room, record.version, basis, JSON.stringify(record))
     return true
   })
 }
