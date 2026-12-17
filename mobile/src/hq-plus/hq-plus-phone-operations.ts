@@ -1,7 +1,8 @@
 // Custom build (hq-plus-phone): the Mac calls behind HQ+ on the phone — the same reads the desktop's
 // HQ+ makes (its feed, the week's work), a reply into a thread, a card marked done, a question for the
-// Ask HQ chat and a page opened in the Orca browser. Approvals are not among them: they stay on the Mac.
+// Ask HQ chat and a page opened in the Orca browser. Board checks the paired device on every decision.
 import * as z from 'zod'
+import { boardResult } from '../../../src/shared/rpc-contract/hq-board-params'
 import type { HqFeedResult, HqPlusScreenStats } from '../../../src/shared/hq-plus-screen'
 import { isHqFeed, isHqScreenStats } from '../../../src/shared/hq-plus-rpc-readers'
 import { HqWriteReplySchema } from '../../../src/shared/hq-requests-reply'
@@ -188,4 +189,12 @@ export const hqPlusPersonRead = defineRpcOperation({
     'hq-plus-person',
     z.union([HqPersonCardSchema.extend({ ok: z.literal(true) }), Refused])
   )
+})
+
+export const boardReview = defineRpcOperation({
+  name: 'hq-plus.board-review',
+  method: 'hq.boardReview',
+  acceptance: 'require-result-or-throw',
+  barrier: 'on-settle',
+  read: rpcResultVariant('board-review', boardResult)
 })

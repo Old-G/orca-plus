@@ -1,7 +1,7 @@
 // Custom build (hq-plus-phone): HQ+ on the phone, as the desktop's HQ+ laid out for one hand — the
 // feed in the centre, everything else in a drawer on the left (☰ or a swipe from the edge), views on
 // a panel from the right, links in a sheet from the bottom. The same reads and feed rules as the
-// desktop; approvals of outgoing messages show their text and stay on the Mac.
+// desktop. Board approvals require an explicit grant for this phone.
 // Custom build (hq-plus-phone-map): Feed | Map — the Map's tiles in the centre instead of the feed, a
 // project's screen from the right, the room's open chats in a sheet from the bottom.
 // Custom build (hq-project-cards): the feed is one card per project, the desktop's own cards.
@@ -9,7 +9,6 @@ import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View, type GestureResponderEvent } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { hqSpaceOf } from '../../../src/shared/hq-spaces'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
   hqPlusProjectCardOf,
@@ -47,11 +46,8 @@ const EDGE = 24
 const SWIPE = 60
 
 // Why: the room and chip picked stay while the app runs, as the old HQ kept its workspace.
-let remembered: { room: string | null; filter: HqPlusProjectFilter; layout: HqpLayout } = {
-  room: null,
-  filter: 'all',
-  layout: 'feed'
-}
+type ViewState = { room: string | null; filter: HqPlusProjectFilter; layout: HqpLayout }
+let remembered: ViewState = { room: null, filter: 'all', layout: 'board' }
 
 export function MobileHqPlusScreen() {
   const params = useLocalSearchParams<{ hostId?: string | string[]; workId?: string | string[] }>()
@@ -64,9 +60,7 @@ export function MobileHqPlusScreen() {
   const [room, setRoom] = useState(remembered.room)
   const [linkWork, setLinkWork] = useState(initialWorkId)
   const [filter, setFilter] = useState(remembered.filter)
-  const [layout, setLayout] = useState<HqpLayout>(
-    initialWorkId ? 'headquarters' : remembered.layout
-  )
+  const [layout, setLayout] = useState<HqpLayout>(initialWorkId ? 'board' : remembered.layout)
   const [search, setSearch] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [view, setView] = useState<HqpView | null>(null)
@@ -78,8 +72,9 @@ export function MobileHqPlusScreen() {
   const [hqPath, setHqPath] = useState<string | null>(null)
   const touch = useRef<{ x: number; y: number } | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
-  const scope = linkWork && layout === 'headquarters' ? null : room
-  const data = useHqPlusPhoneData(client, layout === 'headquarters' ? scope : undefined)
+  const workView = layout === 'headquarters' || layout === 'board'
+  const scope = linkWork && workView ? null : room
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined)
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -113,12 +108,11 @@ export function MobileHqPlusScreen() {
 
   const spaces = data.spaces
   // Why: a room the Mac removed falls back to All instead of an empty feed.
-  const activeRoom =
-    layout === 'headquarters'
-      ? scope
-      : room && spaces.some((space) => space.slug === room)
-        ? room
-        : null
+  const activeRoom = workView
+    ? scope
+    : room && spaces.some((space) => space.slug === room)
+      ? room
+      : null
   const roomName = spaces.find((space) => space.slug === activeRoom)?.name ?? 'All'
   const {
     names,
@@ -258,20 +252,16 @@ export function MobileHqPlusScreen() {
         />
         {data.error && !data.feed ? (
           <Text style={styles.error}>{data.error}</Text>
-        ) : layout === 'headquarters' ? (
+        ) : workView ? (
           <MobileHeadquarters
-            key={JSON.stringify([hostId, scope, linkWork])}
+            key={JSON.stringify([hostId, scope, linkWork, layout])}
+            board={layout === 'board'}
+            client={client}
+            hostId={hostId}
+            onNavigate={(href) => router.push(href)}
             feed={data.feed}
             room={scope}
-            chats={
-              scope
-                ? roomChats.filter(
-                    (chat) =>
-                      hqSpaceOf(spaces, { repoId: chat.repoId, project: chat.projectName })
-                        ?.slug === scope
-                  )
-                : roomChats
-            }
+            chats={roomChats}
             search={search}
             initialWorkId={linkWork}
             onLeaveLink={() => setLinkWork(null)}

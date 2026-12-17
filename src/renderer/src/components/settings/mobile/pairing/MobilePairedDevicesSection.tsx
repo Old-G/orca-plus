@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { Button } from '../../../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../../ui/tooltip'
@@ -8,6 +9,7 @@ import { SettingsGroupScrollRows } from '../../section-layout/SettingsGroup'
 
 type MobilePairedDevicesSectionProps = {
   devices: readonly PairedMobileDevice[]
+  boardAccess?: boolean
   hasQrCode: boolean
   onRevokeDevice: (deviceId: string) => void
 }
@@ -15,6 +17,7 @@ type MobilePairedDevicesSectionProps = {
 export function MobilePairedDevicesSection({
   devices,
   hasQrCode,
+  boardAccess,
   onRevokeDevice
 }: MobilePairedDevicesSectionProps): React.JSX.Element {
   const t = useTranslate()
@@ -54,6 +57,9 @@ export function MobilePairedDevicesSection({
                       <span className="ml-2 font-mono text-[11px]">{device.keyFingerprint}</span>
                     ) : null}
                   </div>
+                  {boardAccess && window.api.pulseBell?.boardGrant && (
+                    <BoardAccess key={device.pairedAt} device={device} />
+                  )}
                   {device.usesLegacyEncryption ? (
                     <LegacyEncryptionNotice
                       message={t(
@@ -104,6 +110,53 @@ export function MobilePairedDevicesSection({
           )}
         </p>
       )}
+    </div>
+  )
+}
+
+function BoardAccess({ device }: { device: PairedMobileDevice }) {
+  const [allowed, setAllowed] = useState<boolean | null>(null)
+  const [failed, setFailed] = useState(false)
+  const { deviceId, pairedAt } = device
+  useEffect(() => {
+    let live = true
+    void window.api.pulseBell
+      .boardGrant?.(deviceId, pairedAt)
+      .then((value) => {
+        if (live) {
+          setAllowed(value)
+        }
+      })
+      .catch(() => {
+        if (live) {
+          setFailed(true)
+        }
+      })
+    return () => {
+      live = false
+    }
+  }, [deviceId, pairedAt])
+  async function toggle() {
+    const next = !allowed
+    setAllowed(null)
+    try {
+      const saved = await window.api.pulseBell.boardGrant?.(deviceId, pairedAt, next)
+      setFailed(saved !== next)
+      setAllowed(saved ?? null)
+    } catch {
+      setFailed(true)
+    }
+  }
+  return (
+    <div className="mt-1 space-y-1 text-xs">
+      <Button size="sm" variant="outline" disabled={allowed === null} onClick={() => void toggle()}>
+        {allowed ? 'Revoke Board approvals' : 'Allow Board approvals'}
+      </Button>
+      <p className="text-muted-foreground">
+        {failed
+          ? 'Access unavailable. Reopen settings to check.'
+          : 'Includes sending and editing outgoing actions from this phone.'}
+      </p>
     </div>
   )
 }
