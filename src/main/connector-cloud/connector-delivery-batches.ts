@@ -52,11 +52,19 @@ export function connectorDeliveryUnits(
   held: (delivery: ThreadDelivery) => boolean
 ): DeliveryUnit[] {
   const units: DeliveryUnit[] = []
+  const seen = new Set<string>()
   // Each conversation's open batch, while the next of its deliveries may still join it.
   const open = new Map<string, [RequestDelivery, ...SendDelivery[]]>()
   for (const raw of raws) {
     const parsed = ConnectorDelivery.safeParse(raw)
     const delivery = parsed.success ? parsed.data : null
+    // Active receipts are installed only after grouping, so a replay in this poll is still unseen.
+    if (delivery) {
+      if (seen.has(delivery.deliveryId)) {
+        continue
+      }
+      seen.add(delivery.deliveryId)
+    }
     if (!delivery || !isThreadDelivery(delivery)) {
       units.push({ raw })
       continue
@@ -107,10 +115,16 @@ export function dispatchBatch(
   outboxAccount: string | null = null
 ): DispatchedDelivery[] {
   const [head, ...rest] = batch
-  const late = rest.filter(
-    (delivery) => msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs
-  )
-  const later = rest.filter((delivery) => !late.includes(delivery))
+  const late: SendDelivery[] = []
+  const later: SendDelivery[] = []
+  for (const delivery of rest) {
+    const expired = msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs
+    if (expired) {
+      late.push(delivery)
+    } else {
+      later.push(delivery)
+    }
+  }
   const first = dispatchDelivery(seam, host, machine, head, msLeft, later, outboxAccount)
   if (!first) {
     return late.map((delivery) => refuse(delivery.deliveryId, { outcome: 'expired' }))

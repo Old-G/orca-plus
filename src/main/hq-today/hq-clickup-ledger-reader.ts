@@ -7,7 +7,6 @@
 import type { ClickUpComment, ClickUpTask, ClickUpTaskSummary } from '../../shared/clickup-types'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ORCA_FOOTER, clickUpCommentsOldestFirst } from './hq-clickup-requests'
-import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_CLICKUP_LEDGER_READER = 'clickup-api'
@@ -26,9 +25,24 @@ const WATCHED_KEEP_MS = 3 * 24 * 60 * 60_000
 
 /** Tasks ClickUp mailed the owner about, by id or custom id, with when — the mail intake notes them. */
 const watched = new Map<string, number>()
+const watchers = new Set<(task: string) => void>()
+export function onClickUpTaskMail(fn: (task: string) => void) {
+  watchers.add(fn)
+  return () => {
+    watchers.delete(fn)
+  }
+}
 
 export function noteHqClickUpWatchedTask(ref: string, at: number): void {
-  watched.set(ref, Math.max(at, watched.get(ref) ?? 0))
+  if (at <= (watched.get(ref) ?? 0)) {
+    return
+  }
+  watched.set(ref, at)
+  if (Date.now() - at <= 60 * 60_000) {
+    for (const notify of watchers) {
+      notify(ref)
+    }
+  }
 }
 
 /** Why an hour: ClickUp's mail can come after the reader's pass over that comment's time. */
@@ -68,7 +82,7 @@ export type HqClickUpLedgerDeps = {
   ownAccounts: () => Promise<ReadonlySet<string>>
   /** The HQ project a link names (a repo path segment), for commits, MRs and branches. */
   projectOfLinks: (links: readonly string[]) => Promise<string | null>
-  ingest: (signal: HqLedgerSignal) => HqLedgerResult
+  ingest: (signal: HqLedgerSignal) => HqLedgerResult | Promise<HqLedgerResult>
   now: () => number
 }
 
@@ -174,7 +188,9 @@ export async function runHqClickUpLedgerReader(
   const tries = Object.fromEntries(
     Object.entries(state.tries ?? {}).filter(([ref]) => refs.has(ref))
   )
-  const todo = [...refs].filter((ref) => !read.has(ref))
+  const todo = [...refs]
+    .filter((ref) => !read.has(ref))
+    .sort((a, b) => (tries[a] ?? 0) - (tries[b] ?? 0))
   let added = 0
   // Why (pulse-main-stalls, 15.12): a task ClickUp mailed about stays in view for three days, and its
   // comments and replies were read again every five minutes (~400 ClickUp calls an hour). A comment
@@ -215,15 +231,27 @@ export async function runHqClickUpLedgerReader(
       (comment) => (comment.createdAt ?? 0) >= from
     )
     const forList = deps.projectForList(task.listId)
+    let complete = true
     for (const comment of fresh) {
       // Why С6 first: a commit or MR link says which repo the talk is about better than the list.
       const links = hqClickUpCodeLinks(comment.body)
       const project =
         (links.length > 0 ? await deps.projectOfLinks(links).catch(() => null) : null) ?? forList
       const signal = hqLedgerSignalOfClickUp(task, comment, owner, project, ownAccounts)
-      if (signal && deps.ingest(signal).added) {
-        added += 1
+      if (signal) {
+        try {
+          if ((await deps.ingest(signal)).added) {
+            added++
+          }
+        } catch {
+          complete = false
+        }
       }
+    }
+    if (!complete) {
+      read.delete(ref)
+      tries[ref] = (state.tries?.[ref] ?? 0) + 1
+      continue
     }
     const key = talkKey(task, mailSince)
     if (key !== null) {
@@ -275,37 +303,4 @@ async function readClickUpTaskTalk(
     }
   }
   return { task, all }
-}
-
-const POLL_MS = 5 * 60_000
-const FIRST_POLL_MS = 90_000
-
-/** Reads every five minutes while the ledger is on; a missing ClickUp connection just skips. */
-export function startHqClickUpLedgerReader(
-  deps: HqClickUpLedgerDeps & { enabled: () => boolean },
-  onError: (error: unknown) => void
-): () => void {
-  let state: HqClickUpLedgerState = { lastLookAt: null }
-  const talked = new Map<string, string>()
-  let running = false
-  const tick = (): void => {
-    if (running || !deps.enabled() || !claudeBackgroundAllows('ClickUp ledger')) {
-      return
-    }
-    running = true
-    void runHqClickUpLedgerReader(deps, state, talked)
-      .then((result) => {
-        state = result.state
-      })
-      .catch(onError)
-      .finally(() => {
-        running = false
-      })
-  }
-  const first = setTimeout(tick, FIRST_POLL_MS)
-  const timer = setInterval(tick, POLL_MS)
-  return () => {
-    clearTimeout(first)
-    clearInterval(timer)
-  }
 }

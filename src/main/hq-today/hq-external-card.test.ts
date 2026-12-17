@@ -271,3 +271,17 @@ describe('orca chat send --source', () => {
     expect(b.asked).toEqual([])
   })
 })
+
+it('keeps one authoritative receipt when readers and a chat see the same comment concurrently', async () => {
+  const b = board()
+  await Promise.all([
+    hqExternalAskCard(b.deps, source(), null, new Set()),
+    hqExternalAskCard(b.deps, source(), null, new Set()),
+    hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })
+  ])
+  expect(b.items).toHaveLength(1)
+  expect(b.card().sent?.chat).toBe('s1')
+  b.items[0]!.done = true
+  await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })
+  expect(b.items).toHaveLength(1)
+})
