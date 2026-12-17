@@ -184,13 +184,28 @@ describe('journal', () => {
       taskRef: null
     }
     expect(db.noteSessions([{ ...sighting, at: 50 }])).toBe(1)
-    expect(db.noteSessions([{ ...sighting, at: 20, state: 'working' }])).toBe(1)
+    expect(
+      db.noteSessions([
+        {
+          ...sighting,
+          at: 20,
+          state: 'working',
+          parentSessionId: 'wrong',
+          worktreeId: 'stale',
+          address: 'other/chat',
+          workspace: 'other'
+        }
+      ])
+    ).toBe(1)
     expect(db.noteSessions([{ ...sighting, at: 50 }])).toBe(0)
     expect(db.getSession('claude_1')).toMatchObject({
       state: 'done',
       openedAt: 20,
       lastActivityAt: 50,
-      project: 'acme-api'
+      project: 'acme-api',
+      address: null,
+      parentSessionId: null,
+      worktreeId: 'r1::/w'
     })
   })
 })
