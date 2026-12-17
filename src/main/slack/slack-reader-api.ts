@@ -1,6 +1,6 @@
 // Custom build (slack-reply-reader): the few Slack reads the answer watch makes with the owner's
 // token, shaped for it; DM channels and names are cached across passes.
-import { readSlackRequests } from './slack-intake-search'
+import { readSlackRequests, type SlackSearchState } from './slack-intake-search'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
@@ -173,7 +173,8 @@ export function createSlackIntakeApi(
   isBot: (userId: string) => Promise<boolean> = async () => false,
   /** The second mark's emoji name (🆕, owner 28.11); null = off. */
   newEmoji: string | null = null,
-  direct?: (user: string, channel: string, root: string | null, at: number) => boolean
+  direct?: (user: string, channel: string, root: string | null, at: number) => boolean,
+  state?: SlackSearchState
 ): HqIntakeReadApi {
   return {
     marked: async (opts) => {
@@ -250,6 +251,6 @@ export function createSlackIntakeApi(
       }
       return { drafts, complete: !cursor }
     },
-    mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct })
+    mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct, state })
   }
 }
