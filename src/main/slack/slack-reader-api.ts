@@ -1,5 +1,6 @@
 // Custom build (slack-reply-reader): the few Slack reads the answer watch makes with the owner's
 // token, shaped for it; DM channels and names are cached across passes.
+import { readSlackRequests } from './slack-intake-search'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
@@ -164,8 +165,6 @@ import { slackVenue, slackTextLinks, slackMessageUrl, workspaceUrl } from './sla
 const REACTION_PAGES = 5
 const QUICK_REACTIONS = 20
 
-const MENTION_PAGE = 50
-
 /** Custom build (hq-slack-intake): the owner's 👾-marked messages, newest first. */
 export function createSlackIntakeApi(
   token: string,
@@ -251,64 +250,6 @@ export function createSlackIntakeApi(
       }
       return { drafts, complete: !cursor }
     },
-    // Custom build (hq-slack-mentions): people's messages that @mention the owner, newest first.
-    mentioned: async (since) => {
-      const body = await slackRequest(token, 'search.messages', {
-        query: direct ? `with:<@${owner}>` : `<@${owner}>`,
-        sort: 'timestamp',
-        sort_dir: 'desc',
-        count: MENTION_PAGE
-      })
-      const matches = asSlackRecord(body.messages).matches
-      const drafts: HqIntakeDraft[] = []
-      for (const entry of Array.isArray(matches) ? matches : []) {
-        const match = asSlackRecord(entry)
-        const channel = asString(asSlackRecord(match.channel).id)
-        const ts = asString(match.ts)
-        const user = asString(match.user)
-        const at = Math.round(Number(ts) * 1000)
-        // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
-        if (!channel || !ts || !user || user === owner || at < since) {
-          continue
-        }
-        const permalink = asString(match.permalink)
-        const threadTs =
-          permalink && URL.canParse(permalink)
-            ? new URL(permalink).searchParams.get('thread_ts')
-            : null
-        if (
-          direct &&
-          (!channel.startsWith('D') || !Number.isFinite(at) || !direct(user, channel, threadTs, at))
-        ) {
-          continue
-        }
-        // Why: apps (alert bots) post under a bot user, so a missing `user` alone does not catch them.
-        if (match.bot_id || match.subtype === 'bot_message' || (await isBot(user))) {
-          continue
-        }
-        const raw = asString(match.text) ?? ''
-        if (direct && !raw.trim() && !Array.isArray(match.files)) {
-          continue
-        }
-        drafts.push({
-          channel,
-          ts,
-          threadTs,
-          ...(direct ? { directRequest: true as const } : {}),
-          author: await name(user),
-          authorSlackId: user,
-          venue: slackVenue(channel),
-          text: plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
-          links: slackTextLinks(raw),
-          files: (Array.isArray(match.files) ? match.files : [])
-            .map((file) => asString(asSlackRecord(file).name))
-            .filter((fileName): fileName is string => fileName !== null),
-          permalink,
-          at,
-          via: 'mention'
-        })
-      }
-      return drafts
-    }
+    mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct })
   }
 }

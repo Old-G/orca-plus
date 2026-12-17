@@ -95,7 +95,9 @@ export type HqSlackIntakeDeps = {
   /** Custom build (hq-request-ledger): with the ledger on, its conversation cards — they take the
    *  place of the mention cards; null while it is off or in shadow. */
   ledgerCards?: () => HqIntake[] | null
-  /** Custom build (hq-feed-mechanical): mentions are not read — their cards come from a model guess. */
+  /** Direct requests are visible without a model or implicit handoff. */
+  localRequests?: () => boolean
+  searchFailed?: () => void
   skipMentions?: () => boolean
   sync: (kind: string, items: readonly PulseBellInput[]) => void
   now: () => number
@@ -259,24 +261,24 @@ export async function pollHqSlackIntake(
   opts: { quick?: boolean; background?: boolean } = {}
 ): Promise<number> {
   const background = opts.background ?? true
-  const ledger = deps.ledgerCards?.() ?? null
+  const local = deps.localRequests?.() === true
+  const ledger = local ? null : (deps.ledgerCards?.() ?? null)
   const readAt = deps.now()
-  const read = await deps.read(async (api) => ({
-    marked: opts.quick
-      ? { ...(await api.marked({ quick: true })), complete: false }
-      : await api.marked(),
-    // Why: a token without search:read still serves the 👾 marks.
-    mentioned:
-      ledger || opts.quick || !background || deps.skipMentions?.()
+  const read = await deps.read(async (api) => {
+    const [marked, mentioned] = await Promise.all([
+      opts.quick
+        ? api.marked({ quick: true }).then((result) => ({ ...result, complete: false }))
+        : api.marked(),
+      ledger || opts.quick || (!background && !local) || deps.skipMentions?.()
         ? []
-        : await api.mentioned(deps.now() - HQ_MENTION_FRESH_MS).catch((error: unknown) => {
-            console.warn(
-              '[hq-slack-intake] mentions not read:',
-              error instanceof Error ? error.message : error
-            )
+        : api.mentioned(readAt - HQ_MENTION_FRESH_MS).catch(() => {
+            // A missing search scope must not stop the owner's emoji.
+            deps.searchFailed?.()
             return []
           })
-  }))
+    ])
+    return { marked, mentioned }
+  })
   // Why: no token or a failed read says nothing about which marks are gone.
   if (read === null) {
     return -1
@@ -376,6 +378,7 @@ export async function pollHqSlackIntake(
     ),
     ...read.mentioned.filter(
       (draft) =>
+        (!local || draft.directRequest === true) &&
         (!draft.directRequest || !markedKeys.has(hqIntakeKey(draft))) &&
         !answersWaiting(draft, answers, { loose: !draft.directRequest })
     )
@@ -430,14 +433,23 @@ export async function pollHqSlackIntake(
       deps.markSeen?.(draft)
     }
     if (draft.directRequest) {
+      if (deps.localRequests && !deps.localRequests()) {
+        continue
+      }
       const prev = cards.get(key)
       if (
         !handled.has(key) &&
         !deps.aiHas?.(draft) &&
         (!raised.has(key) || prev?.directRequest) &&
-        (!prev || prev.directRequest)
+        (!prev || (prev.directRequest && !prev.taken && !prev.sent))
       ) {
-        if (prev && prev.text !== draft.text) {
+        if (
+          prev &&
+          (prev.text !== draft.text ||
+            prev.threadTs !== draft.threadTs ||
+            prev.permalink !== draft.permalink ||
+            JSON.stringify(prev.files) !== JSON.stringify(draft.files))
+        ) {
           upgraded.add(key)
         }
         cards.set(key, {
@@ -563,11 +575,17 @@ export async function pollHqSlackIntake(
     const route =
       afterQuestion && routed ? { ...routed, auto: false, sendFirst: false, manual: true } : routed
     let card: HqIntake
+    const promoted =
+      known?.directRequest && upgrade && route ? { ...draft, ...(await deps.guess(draft)) } : null
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
-      const guess = known ?? (await deps.guess(draft))
+      const guess = promoted ?? known ?? (await deps.guess(draft))
       const placed = hqRouteNewMark(guess)
-      const { via: _via, directRequest: _direct, ...base } = known ?? { ...draft, ...guess }
+      const {
+        via: _via,
+        directRequest: _direct,
+        ...base
+      } = promoted ?? known ?? { ...draft, ...guess }
       card = { ...base, newMark: true, route: placed }
       if (!known) {
         guessed += 1
@@ -591,7 +609,7 @@ export async function pollHqSlackIntake(
         ? {
             ...rest,
             route,
-            ...(known.directRequest ? { ...draft, summary: draft.text.slice(0, 100) } : {})
+            ...promoted
           }
         : known
       if (route) {
