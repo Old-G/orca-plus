@@ -30,10 +30,9 @@ async function call(method: string, params: Record<string, unknown>): Promise<un
 }
 
 function worktreeOfOpenTab(sessionId: string): string | null {
-  const tabId = structuredAgentSessionTabId(sessionId)
   const tabs = useAppStore.getState().unifiedTabsByWorktree
   const matching = Object.keys(tabs).filter((id) =>
-    tabs[id]?.some((tab) => tab.id === tabId && tab.entityId === sessionId)
+    tabs[id]?.some((tab) => tab.contentType === 'agent-session' && tab.entityId === sessionId)
   )
   return matching.length === 1 ? matching[0] : null
 }
