@@ -34,6 +34,7 @@ import type { HqLeadResult } from '../../shared/hq-lead-of'
 
 export type HqThreadsDeps = {
   enabled: () => boolean
+  onReport?: (entry: HqJournalEntry) => void
   scope: (caller: HqCaller) => Promise<HqCallerScope>
   pulse: HqThreadsPulseBase & {
     deliverySession?: (id: string) => string | null
@@ -210,6 +211,7 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
       if (!entry) {
         throw new Error('The report was not recorded.')
       }
+      deps.onReport?.(entry)
       return { entry, address }
     },
 
