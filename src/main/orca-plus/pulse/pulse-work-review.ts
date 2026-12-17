@@ -6,6 +6,9 @@ import type { PulseCore } from './pulse-core'
 import { text } from './pulse-row-fields'
 
 export const WORK_REVIEW_TABLE = `
+CREATE TABLE IF NOT EXISTS hq_phone_decisions (
+  draft_id TEXT PRIMARY KEY REFERENCES drafts(id) ON DELETE CASCADE, grant_id TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS hq_phone_access (
   device TEXT PRIMARY KEY, paired_at INTEGER NOT NULL, grant_id TEXT NOT NULL
 );
