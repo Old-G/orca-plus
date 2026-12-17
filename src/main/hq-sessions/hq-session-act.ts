@@ -155,22 +155,40 @@ async function openHqChat(
       at
     }
   ])
-  // Why: work handed on may quote other people or other chats; full access would let it steer.
-  if (!(await deps.limit(launched.sessionId))) {
-    // Why: left on the thread, the empty chat would be continued next time with full access.
-    deps.pulse.releaseAddress(launched.sessionId, decision.address, deps.now())
-    throw new Error('The new chat could not be switched to Full access, so no work went in.')
-  }
-  const task = decision.address.split('/')[1] ?? decision.address
-  await deps.nameChat(launched.sessionId, task)
-  const prompt = hqNewChatPrompt({
-    address: decision.address,
-    project,
-    lastReport: decision.seedFrom ? journal.lastReport(decision.seedFrom) : null,
-    work
-  })
-  if (!(await deps.deliver(launched.sessionId, prompt))) {
-    throw new Error('The new chat did not take the work.')
+  // Once delivery starts, an exception is not proof that the agent missed the turn.
+  let sending = false
+  try {
+    if (!(await deps.limit(launched.sessionId))) {
+      throw new Error('The new chat could not be switched to Full access, so no work went in.')
+    }
+    const task = decision.address.split('/')[1] ?? decision.address
+    await deps.nameChat(launched.sessionId, task)
+    const prompt = hqNewChatPrompt({
+      address: decision.address,
+      project,
+      lastReport: decision.seedFrom ? journal.lastReport(decision.seedFrom) : null,
+      work
+    })
+    const current = deps.pulse.getSession(launched.sessionId)
+    if (
+      !current ||
+      current.address !== decision.address ||
+      current.workspace !== workspace ||
+      current.worktreeId !== launched.worktreeId ||
+      current.state === 'closed'
+    ) {
+      throw new Error('The new chat changed before it could take the work.')
+    }
+    sending = true
+    if (!(await deps.deliver(launched.sessionId, prompt))) {
+      sending = false
+      throw new Error('The new chat did not take the work.')
+    }
+  } catch (error) {
+    if (!sending) {
+      deps.pulse.releaseAddress(launched.sessionId, decision.address, deps.now())
+    }
+    throw error
   }
   const dedupeKey = `${HQ_JOURNAL_KIND.sessionOpen}:${launched.sessionId}`
   deps.pulse.record([

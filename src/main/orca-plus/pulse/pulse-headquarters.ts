@@ -166,6 +166,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       continue
     }
     const { history, pendingTs, pendingId } = readAnswerHistory(core, row, mail)
+    const currentAsker = optionalText(row, 'agent_session_id')
     const open = row.status === 'open'
     const source = optionalText(row, 'key')?.split(':')[0]
     const observedAt = optionalInteger(row, 'observed_at')
@@ -175,11 +176,12 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       pendingTs,
       pendingId,
       asker:
-        asker &&
-        asker === row.agent_session_id &&
-        bySession.get(asker) === card &&
-        getSession(core, asker)?.workspace === scope
-          ? asker
+        currentAsker &&
+        !card.review &&
+        bySession.get(currentAsker) === card &&
+        getSession(core, currentAsker)?.workspace === scope &&
+        (currentAsker === asker || currentAsker === card.lead)
+          ? currentAsker
           : undefined,
       title,
       clickupTask:
