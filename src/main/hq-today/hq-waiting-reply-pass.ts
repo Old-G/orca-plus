@@ -21,6 +21,7 @@ export type HqWaitingReplyPassDeps = {
   markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) => void
   /** Custom build (hq-request-ledger): the live end of the chat's handoff chain. */
   liveChat?: (sessionId: string) => string
+  answerTarget?: (id: string, ts: string) => { sessionId: string; memory: string } | null
   /** Owner 09.12: the chat the router itself already sent this answer's Slack message to; null for none. */
   routerSent?: (waiting: PulseWaiting) => string | null
   log?: (message: string) => void
@@ -64,6 +65,18 @@ function pending(
 // Why: Pass in the card and in the bell at once must not send the answer twice.
 const passing = new Set<string>()
 
+export async function holdAnswerRecovery<T>(id: string, run: () => Promise<T>): Promise<T | null> {
+  if (passing.has(id)) {
+    return null
+  }
+  passing.add(id)
+  try {
+    return await run()
+  } finally {
+    passing.delete(id)
+  }
+}
+
 /** `chat-closed`: the chat has no live session now; the caller reopens it and tries again. */
 export async function passHqWaitingReply(
   deps: HqWaitingReplyPassDeps,
@@ -89,13 +102,18 @@ export async function passHqWaitingReply(
   if (sentTo) {
     deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
     deps.log?.(`${waiting.id} already sent by the router to ${sentTo}; not passed again`)
-    return { ok: true }
+    return deps.answerTarget ? { ok: true, deliveredTo: sentTo } : { ok: true }
   }
   passing.add(waitingId)
   try {
     // Custom build (hq-request-ledger): the chat that asked may have handed its work on — the
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
-    const live = deps.liveChat?.(waiting.agentSessionId) ?? waiting.agentSessionId
+    const exact = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
+    if (deps.answerTarget && !exact) {
+      return { ok: false, reason: 'no-chat' }
+    }
+    const live =
+      exact?.sessionId ?? deps.liveChat?.(waiting.agentSessionId) ?? waiting.agentSessionId
     if (
       deps.expectedSessionId !== undefined &&
       (waiting.agentSessionId !== deps.expectedSessionId || live !== deps.expectedSessionId)
@@ -106,12 +124,17 @@ export async function passHqWaitingReply(
     // answer on again (two hops); a successor that cannot take it is the caller's (its Lead, the project).
     // T14b (Codex 11.12, a repeat): a pass starts no chat — no cold handoff here. A new chat is only the
     // caller's last step, after the closed chat itself, its open Lead and the project's chat were tried.
-    const delivered = await deps.deliver({ ...waiting, agentSessionId: live }, prompt(waiting))
+    const body = [exact?.memory, prompt(waiting)].filter(Boolean).join('\n')
+    const delivered = await deps.deliver({ ...waiting, agentSessionId: live }, body)
     if (!delivered) {
-      return { ok: false, reason: 'chat-closed', liveSessionId: live, prompt: prompt(waiting) }
+      return { ok: false, reason: 'chat-closed', liveSessionId: live, prompt: body }
     }
-    deps.markDelivered(waiting.id, waiting.replyTs ?? undefined)
-    return { ok: true }
+    if (live === waiting.agentSessionId) {
+      deps.markDelivered(waiting.id, waiting.replyTs ?? undefined)
+    } else {
+      deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, live)
+    }
+    return exact ? { ok: true, deliveredTo: live } : { ok: true }
   } finally {
     passing.delete(waitingId)
   }

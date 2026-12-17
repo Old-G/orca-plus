@@ -242,7 +242,13 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     const passed = await deps.pass(waiting.id, replyTs, passPrompt)
     const who = author(waiting)
     if (passed.ok) {
-      const done = action(waiting, 'pass', {})
+      const done = action(
+        waiting,
+        'pass',
+        passed.deliveredTo
+          ? { sessionId: passed.deliveredTo, address: deps.address(passed.deliveredTo) }
+          : {}
+      )
       await record(
         waiting,
         done,
@@ -285,7 +291,7 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         : null
     if (woke) {
       // Why: `skip` is the same mark as a delivered answer; the chat that took it has it now.
-      deps.skip(waiting.id, replyTs, true, woke.how === 'woken' ? undefined : woke.to)
+      deps.skip(waiting.id, replyTs, true, woke.to === waiting.agentSessionId ? undefined : woke.to)
       const done = action(waiting, 'pass', {
         note: WAKE_NOTE[woke.how],
         sessionId: woke.to,
