@@ -92,8 +92,9 @@ export type HqAiMarks = {
 
 export type HqAiAlready = { chat: string; done: boolean }
 
-// Why these finish a row: the ✅ is there, or this token can never put it — retrying is noise.
-const FINAL: ReadonlySet<SlackOwnerResult> = new Set(['done', 'already', 'missing-scope'])
+// Why these finish a row: the ✅ is there, or this token can never put it (no scope, message deleted)
+// — retrying is noise.
+const FINAL: ReadonlySet<SlackOwnerResult> = new Set(['done', 'already', 'missing-scope', 'gone'])
 
 export function createHqAiMarks(deps: HqAiMarksDeps): HqAiMarks {
   const warn = (message: string): void => (deps.warn ?? console.warn)(message)

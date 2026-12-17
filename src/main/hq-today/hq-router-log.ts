@@ -23,6 +23,7 @@ const HINT: Partial<Record<SlackOwnerResult, string>> = {
   'missing-scope':
     'missing-scope: reconnect Slack in Settings so the token has reactions:write and chat:write',
   'no-token': 'no-token: Slack is not connected',
+  gone: 'gone: the message, thread or channel is deleted — dropped, not retried',
   failed: 'failed: Slack refused or did not answer (see the console)'
 }
 

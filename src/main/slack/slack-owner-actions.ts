@@ -13,13 +13,23 @@ import { withSlackReader } from './slack-reader'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
 
 // 'unsure': Slack did not answer (timeout, network, 5xx), so a post may have landed all the same.
+// 'gone' (reactions only): the message, its thread or its channel is deleted — no retry can mark it.
 export type SlackOwnerResult =
   | 'done'
   | 'no-token'
   | 'missing-scope'
   | 'already'
+  | 'gone'
   | 'failed'
   | 'unsure'
+
+// Why reactions only (V2, 18.12): three ✅ on deleted messages were retried every minute for good;
+// a post keeps 'failed' so its draft shows the refusal as before.
+const GONE_CODES: ReadonlySet<string> = new Set([
+  'message_not_found',
+  'channel_not_found',
+  'thread_not_found'
+])
 
 type Request = (token: string, method: string, args: Record<string, unknown>) => Promise<unknown>
 
@@ -34,6 +44,10 @@ function resultOf(
   // Router v3 T1: taking off a reaction that is not there is the same as done.
   if (code === 'already_reacted' || code === 'no_reaction') {
     return 'already'
+  }
+  if (code && method.startsWith('reactions.') && GONE_CODES.has(code)) {
+    console.warn(`[slack-owner] ${method}: ${code}, not retried`)
+    return 'gone'
   }
   console.warn(`[slack-owner] ${method} failed`, code ?? error)
   return 'failed'

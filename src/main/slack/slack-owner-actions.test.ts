@@ -30,6 +30,15 @@ describe('router feedback: Slack as the owner', () => {
     expect(await slackOwnerAck('C1', '2.0', already)).toBe('already')
   })
 
+  it('reads a deleted message, channel or thread as gone, so its ✅ is never tried again', async () => {
+    for (const code of ['message_not_found', 'channel_not_found', 'thread_not_found']) {
+      const gone = vi.fn(async () => {
+        throw new SlackApiError(code)
+      })
+      expect(await slackOwnerAck('C1', '2.0', gone)).toBe('gone')
+    }
+  })
+
   it('posts into the thread', async () => {
     const request = vi.fn(async () => ({}))
     await slackOwnerPost({ channel: 'C1', threadTs: '1.0', text: 'Спасибо!' }, request)
@@ -78,14 +87,22 @@ describe('router feedback: Slack as the owner', () => {
   it('posts a DM by user id into the DM with that user; a lost permalink is no failure', async () => {
     const request = vi.fn(async (_token: string, method: string, args: Record<string, unknown>) => {
       if (method === 'conversations.list') {
-        return { channels: [{ id: 'D0BOB00001', user: 'U0BOB00001' }, { id: 'D0ANN00002', user: 'U0ANN00001' }] }
+        return {
+          channels: [
+            { id: 'D0BOB00001', user: 'U0BOB00001' },
+            { id: 'D0ANN00002', user: 'U0ANN00001' }
+          ]
+        }
       }
       if (method === 'chat.postMessage') {
         return { ok: true, channel: args.channel, ts: '1792614868.867139' }
       }
       throw new SlackApiError('message_not_found')
     })
-    const sent = await slackOwnerSend({ channel: 'U0ANN00001', threadTs: null, text: 'Hi' }, request)
+    const sent = await slackOwnerSend(
+      { channel: 'U0ANN00001', threadTs: null, text: 'Hi' },
+      request
+    )
     expect(request).toHaveBeenCalledWith('xoxp-test', 'chat.postMessage', {
       channel: 'D0ANN00002',
       text: 'Hi'
@@ -104,13 +121,16 @@ describe('router feedback: Slack as the owner', () => {
     const refused = vi.fn(async () => {
       throw new SlackApiError('channel_not_found')
     })
-    expect((await slackOwnerSend({ channel: 'C1', threadTs: null, text: 'x' }, refused)).result).toBe(
-      'failed'
-    )
+    expect(
+      (await slackOwnerSend({ channel: 'C1', threadTs: null, text: 'x' }, refused)).result
+    ).toBe('failed')
   })
 
   it('reads a post Slack never answered as unsure, not as failed', async () => {
-    for (const error of [new DOMException('timed out', 'TimeoutError'), new SlackApiError('http_502')]) {
+    for (const error of [
+      new DOMException('timed out', 'TimeoutError'),
+      new SlackApiError('http_502')
+    ]) {
       const lost = vi.fn(async () => {
         throw error
       })
