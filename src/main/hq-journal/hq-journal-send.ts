@@ -27,6 +27,7 @@ import {
   hqSendAddress,
   hqSendStamp,
   type HqSendLiveDeps,
+  type HqSendOnClosed,
   deliverOrReopen,
   guardOwnerReplies,
   deliverySession
@@ -60,9 +61,6 @@ export function createHqSend(
   /** The thread a chat works on: its stored address, else one made from its project and name. */
   addressFor: (scope: HqCallerScope, sessionId: string) => string
 ): HqThreads['send'] {
-  const latest = (query: { address: string; source: string }) =>
-    deps.pulse.list({ ...query, limit: 1 })[0] ?? null
-
   const isLead = (sessionId: string): boolean => {
     try {
       return deps.pulse.roleOf?.(sessionId) === 'lead'
@@ -257,6 +255,9 @@ export function createHqSend(
       quoted.status === 'open' &&
       quoted.needs.startsWith('owner:') &&
       quoted.dedupeKey !== null
+    const dedupeKey = scope.sessionId
+      ? `chat-send:${scope.sessionId}:${randomUUID()}`
+      : `owner-send:${randomUUID()}`
     deps.pulse.record([
       {
         workspace: target.workspace,
@@ -274,7 +275,7 @@ export function createHqSend(
         refKind: 'session',
         refId: deliveredTo,
         source: SEND_SOURCE,
-        dedupeKey: scope.sessionId ? `chat-send:${scope.sessionId}:${randomUUID()}` : null
+        dedupeKey
       },
       ...(ownerAnswers ? [journalEntryAsInput(quoted, { status: 'done' })] : [])
     ])
@@ -288,7 +289,7 @@ export function createHqSend(
         at: deps.now()
       })
     }
-    const entry = latest({ address, source: SEND_SOURCE })
+    const entry = deps.pulse.list({ dedupeKey, limit: 1 })[0]
     if (!entry) {
       throw new Error('The message was delivered but not recorded.')
     }
