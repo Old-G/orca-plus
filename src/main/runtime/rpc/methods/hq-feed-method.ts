@@ -1,5 +1,6 @@
 // Custom build (hq-plus-ui): HQ+'s feed — the week's journal with the bell items it draws. Its own file
 // since T8b (the methods file had outgrown its line budget).
+import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
 import { HqFeedParams } from '../../../../shared/rpc-contract/hq-journal-params'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed-inbox'
@@ -21,13 +22,37 @@ export const HQ_FEED_METHOD = defineMethod({
   params: HqFeedParams,
   handler: async (params, { runtime }) => {
     if (params.headquarters) {
-      return {
-        entries: [],
-        sessions: [],
-        inbox: [],
-        now: Date.now(),
-        headquarters: runtime.pulseHeadquarters(params.headquarters.room)
-      }
+      const { room, board } = params.headquarters
+      const headquarters = runtime.pulseHeadquarters(room)
+      const decisionIds = new Set(headquarters.cards.flatMap((c) => c.decisions.map((d) => d.id)))
+      const entries = board
+        ? runtime
+            .pulseListJournal({ needs: 'owner', status: 'open', limit: HQ_JOURNAL_MAX_LIMIT })
+            .filter((e) => decisionIds.has(e.id) && (!room || e.workspace === room))
+        : []
+      const mechanical = board && hqFeedMechanical(runtime.requireStore().getSettings())
+      const links = new Set(
+        entries.flatMap((e) => (e.refId ? [JSON.stringify([e.refKind, e.refId])] : []))
+      )
+      const inbox = board
+        ? runtime.pulseListInbox(false).filter((item) => {
+            if (!HQ_PLUS_CARD_KINDS.has(item.kind) || (mechanical && hqFeedModelCard(item))) {
+              return false
+            }
+            if (room === null) {
+              return true
+            }
+            const session = readPulseBellSessionId(item.refId)
+            if (session) {
+              return runtime.pulseGetSession(session)?.workspace === room
+            }
+            return (
+              links.has(JSON.stringify(['inbox', item.id])) ||
+              links.has(JSON.stringify([item.refKind, item.refId]))
+            )
+          })
+        : []
+      return { entries, sessions: [], inbox, now: Date.now(), headquarters }
     }
     const recent = runtime.pulseListJournal({
       since: params.since,
