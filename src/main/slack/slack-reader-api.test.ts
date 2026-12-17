@@ -220,6 +220,53 @@ describe('createSlackIntakeApi', () => {
     requestMock.mockReset()
   })
 
+  it('reads a direct channel tag even when the separate DM search failed', async () => {
+    const entry = {
+      channel: { id: 'COWNER' },
+      ts: '1797499958.720629',
+      user: 'UANN',
+      text: '<@USECOND> <@UOWNER> can you check?'
+    }
+    requestMock.mockImplementation(async (_token, _method, params) => {
+      if (params.query !== '<@UOWNER>') {
+        throw new Error('DM search unavailable')
+      }
+      return {
+        messages: {
+          matches: [
+            entry,
+            entry,
+            { ...entry, ts: '1797499959.000100', text: '<@UOWNER2> only' },
+            { ...entry, ts: '1797499959.000200', user: 'UOWNER' },
+            { ...entry, ts: '1797499959.000300', bot_id: 'B1' }
+          ]
+        }
+      }
+    })
+    try {
+      const api = createSlackIntakeApi(
+        'test',
+        'UOWNER',
+        async (id) => id,
+        async () => false,
+        null,
+        () => false
+      )
+      const drafts = await api.mentioned(0)
+      expect(drafts).toMatchObject([
+        {
+          channel: 'COWNER',
+          via: 'mention',
+          venue: 'channel',
+          directRequest: true,
+          ts: '1797499958.720629'
+        }
+      ])
+    } finally {
+      requestMock.mockReset()
+    }
+  })
+
   it('collects each link once', () => {
     expect(slackTextLinks('<https://a.dev/x|x> and <https://a.dev/x> <mailto:a@b.c|a>')).toEqual([
       'https://a.dev/x'

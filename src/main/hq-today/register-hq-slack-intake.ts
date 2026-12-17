@@ -116,6 +116,20 @@ export function registerHqSlackIntake(
       settings.hqChatsView !== false
     )
   }
+  const reportError = (message: string) => {
+    const key = message.slice(0, 120)
+    if (lastError?.key === key && Date.now() - lastError.at < ERROR_REPEAT_MS) {
+      return
+    }
+    lastError = { key, at: Date.now() }
+    runtime.pulseRecordJournal([
+      hqJobRow(
+        { job: 'slack-intake', found: `Slack intake: ${key}` },
+        { room: HQ_JOURNAL_ALL_ROOMS, project: null, firm: false },
+        Date.now()
+      )
+    ])
+  }
   const sightings = hqMarkSightings()
   startHqSlackIntake({
     read: (run) =>
@@ -234,6 +248,7 @@ export function registerHqSlackIntake(
               : []
           })
         : null,
+    localRequests: directEnabled,
     skipMentions: () => hqFeedMechanical(store.getSettings()) && !directEnabled(),
     sync: (kind, items) => {
       void runtime.pulseSyncInboxKind(kind, items)
@@ -291,20 +306,11 @@ export function registerHqSlackIntake(
         }
       : {}),
     // Why: a failing poll used to leave cards stale with no word anywhere the owner looks (26.10).
-    onError: (message) => {
-      const key = message.slice(0, 120)
-      if (lastError?.key === key && Date.now() - lastError.at < ERROR_REPEAT_MS) {
-        return
-      }
-      lastError = { key, at: Date.now() }
-      runtime.pulseRecordJournal([
-        hqJobRow(
-          { job: 'slack-intake', found: `Slack mentions and 👾 marks not read: ${key}` },
-          { room: HQ_JOURNAL_ALL_ROOMS, project: null, firm: false },
-          Date.now()
-        )
-      ])
-    }
+    onError: reportError,
+    searchFailed: () =>
+      reportError(
+        'Could not read Slack mentions. Check the reader connection and search:read permission.'
+      )
   })
 
   // Custom build (hq-router T7): the scout's Slack and ClickUp requests get the router's «→ chat» too.

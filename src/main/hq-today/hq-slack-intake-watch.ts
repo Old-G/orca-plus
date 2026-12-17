@@ -3,7 +3,7 @@
 // The half-minute pass stays as the insurance for a dropped socket and for removed marks.
 // The Claude background pause holds only the background part (owner 09.12): a 👾 is the owner's own
 // ask and the router picks its chat with Jev, so his marks reach the board in a pause too — the pause
-// had kept them off it for hours. Mentions and the routes of mention and ledger cards wait.
+// had kept them off it for hours. Local DM and mention cards need no model either.
 import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_INTAKE_EMOJI, hqIntakeKey, hqRouterNewMarkName } from '../../shared/hq-slack-intake'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
