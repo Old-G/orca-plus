@@ -4,7 +4,7 @@ import {
   hqExternalServiceName,
   hqIsExternalChannel
 } from '../../../../../shared/hq-intake-external'
-import type { HqIntake } from '../../../../../shared/hq-slack-intake'
+import { hqIntakeVenueLabel, type HqIntake } from '../../../../../shared/hq-slack-intake'
 import { translate } from '@/i18n/i18n'
 
 export function hqPlusSourceLabel(url: string): string {
@@ -24,6 +24,9 @@ export function hqPlusSourceLabel(url: string): string {
 
 /** Owner 10.12: a ClickUp / mail / GitLab card's source line — «ClickUp · DEV-123: title · from «chat»». */
 export function hqPlusExternalSource(intake: HqIntake): string | null {
+  if (intake.directRequest) {
+    return `Slack · ${intake.venue === 'dm' ? hqIntakeVenueLabel(intake) : '@mention'}`
+  }
   if (!hqIsExternalChannel(intake.channel)) {
     return null
   }
