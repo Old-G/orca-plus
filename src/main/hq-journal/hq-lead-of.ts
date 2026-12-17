@@ -17,6 +17,7 @@ export type HqLeadOfDeps = {
   getSession: (sessionId: string) => HqSession | null
   listSessionsByAddress: (address: string) => HqSession[]
   liveSessionOf?: (sessionId: string) => string
+  deliverySession?: (sessionId: string) => string | null
   reportParent?: (sessionId: string) => { sessionId: string; at: number } | null
   /** The chats with a tab open; null when they could not be read. */
   openTabs?: () => ReadonlySet<string> | null
@@ -77,10 +78,23 @@ function resolvePlanLead(
   if (!start) {
     return null
   }
-  let sessionId = deps.liveSessionOf?.(start) ?? start
+  const resolved = deps.deliverySession
+    ? deps.deliverySession(start)
+    : (deps.liveSessionOf?.(start) ?? start)
+  if (!resolved) {
+    return null
+  }
+  if (
+    !named &&
+    deps.deliverySession &&
+    onAddress.some((s) => deps.deliverySession?.(s.sessionId) !== resolved)
+  ) {
+    return null
+  }
+  let sessionId = resolved
   // Why: a Lead line can name a session the thread has since moved past without a recorded handoff;
   // the one open chat on the Lead's thread is the Lead then.
-  if (open && !open.has(sessionId)) {
+  if (!deps.deliverySession && open && !open.has(sessionId)) {
     const ends = [
       ...new Set(onAddress.map((s) => deps.liveSessionOf?.(s.sessionId) ?? s.sessionId))
     ]
@@ -274,16 +288,20 @@ export function createHqLeadOf(deps: HqLeadOfDeps): (ask: HqLeadOfAsk) => Promis
       }
     }
     const shown = address ?? ask.sessionId
-    if (leads.length === 0) {
-      const parent = deps.reportParent?.(ask.sessionId)
-      if (parent && parent.sessionId !== ask.sessionId) {
-        return {
-          sessionId: parent.sessionId,
-          address: deps.getSession(parent.sessionId)?.address ?? null,
-          plan: null,
-          open: open ? open.has(parent.sessionId) : null
-        }
+    const parent = deps.reportParent?.(ask.sessionId)
+    if (parent && parent.sessionId !== ask.sessionId) {
+      const matching = leads.find((lead) => lead.sessionId === parent.sessionId)
+      if (matching) {
+        return matching
       }
+      return {
+        sessionId: parent.sessionId,
+        address: deps.getSession(parent.sessionId)?.address ?? null,
+        plan: null,
+        open: open ? open.has(parent.sessionId) : null
+      }
+    }
+    if (leads.length === 0) {
       throw new Error(
         `No plan in HQ/runs names this chat (${shown}) under a Lead; pass --plan <file>, or send to the Lead's sessionId from its plan's «Lead chat:» line.`
       )
