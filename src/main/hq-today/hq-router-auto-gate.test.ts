@@ -138,6 +138,10 @@ describe('router v2 T4: the auto gate', () => {
 
   it('T11: a weak head that was sent and done hands its series nothing either (Codex r3)', () => {
     const sent = { chat: 'chat-a', title: null, at: 1, done: { at: 2, report: '' } }
+    expect(
+      hqRouterSeriesRoute({ route: route({ how: 'thread', askFirst: true }), sent })
+    ).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'thread', manual: true }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'topic' }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'crumb' }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'ref' }), sent })).toMatchObject({

@@ -249,6 +249,8 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    addDirect: (card) =>
+      void runtime.pulseAddInboxItem({ ...hqIntakeBellItem(card), kind: HQ_INTAKE_KIND }),
     skipMentions: () => hqFeedMechanical(store.getSettings()) && !directEnabled(),
     sync: (kind, items) => {
       void runtime.pulseSyncInboxKind(kind, items)

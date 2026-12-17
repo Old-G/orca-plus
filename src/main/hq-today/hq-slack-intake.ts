@@ -4,7 +4,8 @@
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
-import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
+import { hqDirectCard, saveUnmarkedRequests } from './hq-slack-request-cards'
+import { hqRouteNewMark, hqRouterRefs, type HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
   HQ_ROUTER_KEY_PREFIX,
@@ -97,6 +98,7 @@ export type HqSlackIntakeDeps = {
   ledgerCards?: () => HqIntake[] | null
   /** Direct requests are visible without a model or implicit handoff. */
   localRequests?: () => boolean
+  addDirect?: (card: HqIntake) => void
   searchFailed?: () => void
   skipMentions?: () => boolean
   sync: (kind: string, items: readonly PulseBellInput[]) => void
@@ -265,19 +267,26 @@ export async function pollHqSlackIntake(
   const ledger = local ? null : (deps.ledgerCards?.() ?? null)
   const readAt = deps.now()
   const read = await deps.read(async (api) => {
-    const [marked, mentioned] = await Promise.all([
+    const [marks, requests] = await Promise.allSettled([
       opts.quick
         ? api.marked({ quick: true }).then((result) => ({ ...result, complete: false }))
         : api.marked(),
       ledger || opts.quick || (!background && !local) || deps.skipMentions?.()
         ? []
-        : api.mentioned(readAt - HQ_MENTION_FRESH_MS).catch(() => {
-            // A missing search scope must not stop the owner's emoji.
-            deps.searchFailed?.()
-            return []
-          })
+        : api.mentioned(readAt - HQ_MENTION_FRESH_MS)
     ])
-    return { marked, mentioned }
+    if (requests.status === 'rejected') {
+      deps.searchFailed?.()
+    }
+    const mentioned = requests.status === 'fulfilled' ? requests.value : []
+    if (marks.status === 'rejected') {
+      if (local && mentioned.length) {
+        saveUnmarkedRequests(deps, mentioned, readAt - HQ_MENTION_FRESH_MS)
+      }
+      // A failed reaction read cannot retire existing cards or initialize the trial.
+      throw marks.reason
+    }
+    return { marked: marks.value, mentioned }
   })
   // Why: no token or a failed read says nothing about which marks are gone.
   if (read === null) {
@@ -452,12 +461,7 @@ export async function pollHqSlackIntake(
         ) {
           upgraded.add(key)
         }
-        cards.set(key, {
-          ...draft,
-          repoId: null,
-          project: null,
-          summary: 'Choose a chat or mark this message in Slack.'
-        })
+        cards.set(key, hqDirectCard(draft))
       }
       continue
     }
@@ -503,14 +507,22 @@ export async function pollHqSlackIntake(
     // the chat does not take it, the message is a card of its own rather than lost in a closed one.
     // Router v3 T2b (Codex 03.12): after a head the router closed, the message is a card of its own on the
     // head's route — the same chat with no new routing, and «не моё» or Cancel still reach it.
-    // Router v4 T6h (Codex S2 r2 P1, third round of one class): the tail of a `question` head — a chat
-    // waits on the author — is never sent on by itself: not folded into the head, not inherited from it,
-    // not followed to its chat. It is a card of its own and the owner picks the chat.
-    const afterQuestion = candidates.some(([, card]) => card.route?.how === 'question')
-    if (afterQuestion) {
-      note('tail of a question → a card of its own, the owner picks the chat')
+    // A new ticket or an unconfirmed question cannot inherit a prior choice in the same burst.
+    const tasks = mark && candidates.length ? hqRouterRefs(draft.text).tasks : []
+    const manual = candidates.some(([, card]) => {
+      if (card.route?.how === 'question' || card.route?.manual || card.route?.askFirst) {
+        return true
+      }
+      if (!tasks.length) {
+        return false
+      }
+      const previous = hqRouterRefs(card.text).tasks
+      return tasks.some((task) => !previous.includes(task))
+    })
+    if (manual) {
+      note('new task or unconfirmed route in series → the owner picks the chat')
     }
-    const [cardKey, head] = (afterQuestion ? undefined : burst) ?? []
+    const [cardKey, head] = (manual ? undefined : burst) ?? []
     const series = head && cardKey && handled.has(cardKey) ? hqRouterSeriesRoute(head) : null
     const taken = head?.sent || autoSent.some(([sentKey]) => sentKey === cardKey)
     if (series) {
@@ -565,7 +577,7 @@ export async function pollHqSlackIntake(
     const routed =
       series ??
       (deps.route && mark
-        ? await deps.route(draft, { mark: true, manual: afterQuestion }).catch((error: unknown) => {
+        ? await deps.route(draft, { mark: true, manual }).catch((error: unknown) => {
             note(`route failed: ${error instanceof Error ? error.message : String(error)}`)
             return null
           })
@@ -573,7 +585,7 @@ export async function pollHqSlackIntake(
     // Router v4 T6h: the tail's card keeps the router's pick as a suggestion; it goes nowhere by itself
     // (routed `manual`, so the log row is no auto send either, and the no-chat fallback starts no chat for it).
     const route =
-      afterQuestion && routed ? { ...routed, auto: false, sendFirst: false, manual: true } : routed
+      manual && routed ? { ...routed, auto: false, sendFirst: false, manual: true } : routed
     let card: HqIntake
     const promoted =
       known?.directRequest && upgrade && route ? { ...draft, ...(await deps.guess(draft)) } : null
