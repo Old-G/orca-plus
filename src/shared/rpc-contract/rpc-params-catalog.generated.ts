@@ -703,6 +703,7 @@ import {
 import { RecipeVmWakeParams } from './host-management/recipe-vm-wake-params'
 import { ClientCapabilitiesUpdate } from './host-management/runtime-client-capabilities-params'
 import { StatusGetParams } from './host-management/status-params'
+import { HqBoardReviewParams } from './hq-board-params'
 import {
   ChatSendParams,
   HqAccuracyParams,
@@ -2240,6 +2241,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'hq.attributionSkip': HqAttributionSkipParams,
   'hq.attributionTake': HqAttributionTakeParams,
   'hq.board': HqBoardParams,
+  'hq.boardReview': HqBoardReviewParams,
   'hq.brain': HqBrainParams,
   'hq.chatLinks': HqChatLinksParams,
   'hq.context': HqContextParams,
