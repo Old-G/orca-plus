@@ -5,8 +5,8 @@
 export const HQ_SEND_TO_LEAD = 'lead'
 
 export type HqLeadResult = {
-  /** The plan file in HQ/runs whose `Lead chat:` line names the Lead. */
-  plan: string
+  /** A direct delegation without a plan has no file. */
+  plan: string | null
   /** The Lead's thread address; null when it has none yet. */
   address: string | null
   sessionId: string

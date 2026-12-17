@@ -2,7 +2,7 @@
 // `orca hq sessions`, a sweep every two minutes (queue, handoffs), and the close check chat cleanup
 // asks before it closes a chat.
 // Custom build (hq-handoff-auto): a new handoff also sweeps once its grace is over.
-import { registerHqChatRolesIpc } from './hq-chat-roles-ipc'
+import { registerHqChatRolesIpc, withCoordinators } from './hq-chat-roles-ipc'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -207,7 +207,10 @@ export function registerHqSessions(
         tabs,
         shown: hqShownChats.shown()
       })
-      return live
+      const coordinators = runtime
+        .pulseChats()
+        .coordinators(live.filter((s) => s.tabOpen).map((s) => s.sessionId))
+      return withCoordinators(live, coordinators)
     },
     send: async (caller, message) => {
       const threads = getHqThreads()
