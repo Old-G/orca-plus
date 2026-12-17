@@ -85,15 +85,17 @@ function AnswerActions({
                   result.reason === 'chat-closed'
                     ? 'Restore the asking chat before passing this answer.'
                     : result.alreadyRoutedElsewhere
-                      ? 'This answer already went to another chat. Check Feed.'
-                      : 'The chat or answer changed. Check Feed.'
+                      ? 'This answer already went to another chat. Refresh the work before retrying.'
+                      : 'The chat or answer changed. Refresh the work before retrying.'
                 )
               }
             } else if (action === HQ_WAITING_REPLY_ACTION.skip) {
               await runPulseBellAction(exact[0], action)
             }
           } else {
-            setNotice('The current answer or its available actions changed. Check Feed.')
+            setNotice(
+              'The current answer or its available actions changed. Refresh the work before retrying.'
+            )
           }
           return true
         }
@@ -103,7 +105,7 @@ function AnswerActions({
       }
       reload()
     } catch {
-      setNotice('Could not confirm the action. Check Feed.')
+      setNotice('Could not confirm the action. Refresh the work before retrying.')
     } finally {
       setBusy(false)
     }
