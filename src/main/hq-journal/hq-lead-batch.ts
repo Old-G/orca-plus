@@ -18,6 +18,8 @@ export const HQ_LEAD_BATCH_BUSY_STEP_MS = 5_000
 export const HQ_LEAD_BATCH_START_DELAY_MS = 30_000
 /** Why: a Lead that took nothing for this many windows is gone; the owner is told instead. */
 export const HQ_LEAD_BATCH_MAX_TRIES = 3
+/** How many times a restored batch whose receipt cannot be read is checked before the owner gets it. */
+export const HQ_LEAD_BATCH_MAX_CHECKS = 20
 
 // Why the optional id: «T3 BLOCKED: …» and «B1 NEEDS DECISION» are how workers name their row.
 const URGENT = /^(?:\S*\d\S*\s*[:·-]?\s*)?(NEEDS DECISION|BLOCKED)\b/i
@@ -68,11 +70,13 @@ export type HqLeadBatchDeps = {
   giveUp: (held: HqLeadHeld, prompt: string) => void
   load: () => Promise<HqLeadHeld[]>
   /**
-   * True when a batch saved before a restart already reached the Lead (its delivery receipt exists).
+   * Whether a batch saved before a restart already reached the Lead (its delivery receipt exists);
+   * null when that cannot be told yet (the chat host is not up, the receipt is unreadable).
    * Why: an in-flight batch and a newer held one for the same Lead are both on disk; merged on
-   * start they would get a new receipt id and resend what was already admitted.
+   * start they would get a new receipt id and resend what was already admitted. So a batch is
+   * merged only once its receipt is known to be absent; until then it stays apart, unsent.
    */
-  admitted?: (held: HqLeadHeld) => Promise<boolean>
+  admitted?: (held: HqLeadHeld) => Promise<boolean | null>
   /** Writes the whole list; writes run one after another, the last one wins. */
   save: (held: HqLeadHeld[]) => Promise<void>
   now: () => number
@@ -132,6 +136,9 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
   const held = new Map<string, HqLeadHeld>()
   // A restart during admission must still find every unconfirmed batch.
   const inFlight = new Set<HqLeadHeld>()
+  // Restored batches whose receipt could not be read yet: kept apart and on disk, never merged.
+  let unverified: HqLeadHeld[] = []
+  let checks = 0
   const timers = new Map<string, () => void>()
   let started: (() => void) | null = null
   const ready = new Promise<void>((resolve) => {
@@ -140,7 +147,7 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
 
   let writes = Promise.resolve()
   const save = (): void => {
-    const snapshot = structuredClone([...held.values(), ...inFlight])
+    const snapshot = structuredClone([...held.values(), ...inFlight, ...unverified])
     writes = writes
       .then(() => deps.save(snapshot))
       .catch((error: unknown) => deps.log(`could not save held messages: ${String(error)}`))
@@ -218,13 +225,64 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
     arm(batch.address, merged.dueAt - deps.now())
   }
 
+  // Why check all first: restore() writes the file; a write between lookups would drop the
+  // batches not checked yet if Orca+ crashed meanwhile.
+  const recover = async (): Promise<void> => {
+    const pending = unverified
+    const keep: HqLeadHeld[] = []
+    const unknown: HqLeadHeld[] = []
+    let dropped = false
+    for (const batch of pending) {
+      const done = await (deps.admitted?.(batch) ?? Promise.resolve(false)).catch(
+        (error: unknown) => {
+          deps.log(`could not check the receipt for ${batch.address}: ${String(error)}`)
+          return null
+        }
+      )
+      if (done === true) {
+        deps.log(`batch for ${batch.address} was delivered before the restart; dropped`)
+        dropped = true
+      } else if (done === false) {
+        keep.push(batch)
+      } else {
+        unknown.push(batch)
+      }
+    }
+    checks += 1
+    if (unknown.length > 0 && checks >= HQ_LEAD_BATCH_MAX_CHECKS) {
+      for (const batch of unknown.splice(0)) {
+        // Why the owner: resending under a new id may repeat what the Lead took, and the old id is
+        // what cannot be verified; a person sees it once instead.
+        try {
+          deps.giveUp(batch, hqLeadBatchPrompt(batch.prompts, batch.since))
+          deps.log(`receipt for ${batch.address} unreadable; batch handed to the owner`)
+          dropped = true
+        } catch (error) {
+          deps.log(`batch for ${batch.address} could not reach the owner: ${String(error)}`)
+          unknown.push(batch)
+        }
+      }
+    }
+    unverified = unknown
+    const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
+    for (const batch of keep) {
+      restore({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
+    }
+    if (keep.length === 0 && dropped) {
+      save()
+    }
+    if (unverified.length > 0) {
+      deps.schedule(() => void recover(), HQ_LEAD_BATCH_START_DELAY_MS)
+    }
+  }
+
   return {
     ready,
     accepts(address, eligible) {
       const queued = held.get(address)
       return (
         (!queued || eligible(queued)) &&
-        [...inFlight].every((item) => item.address !== address || eligible(item))
+        [...inFlight, ...unverified].every((item) => item.address !== address || eligible(item))
       )
     },
     hold(address, sessionId, prompt) {
@@ -270,29 +328,8 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
           deps.log(`could not read held messages: ${String(error)}`)
           return []
         })
-        const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
-        // Why check all first: restore() writes the file; a write between lookups would drop the
-        // batches not checked yet if Orca+ crashed meanwhile.
-        const keep: HqLeadHeld[] = []
-        for (const batch of saved) {
-          const done = await (deps.admitted?.(batch) ?? Promise.resolve(false)).catch(
-            (error: unknown) => {
-              deps.log(`could not check the receipt for ${batch.address}: ${String(error)}`)
-              return false
-            }
-          )
-          if (done) {
-            deps.log(`batch for ${batch.address} was delivered before the restart; dropped`)
-          } else {
-            keep.push(batch)
-          }
-        }
-        for (const batch of keep) {
-          restore({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
-        }
-        if (saved.length > 0 && keep.length === 0) {
-          save()
-        }
+        unverified = saved
+        await recover()
       } finally {
         started?.()
       }
