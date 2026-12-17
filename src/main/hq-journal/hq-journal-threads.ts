@@ -36,6 +36,7 @@ export type HqThreadsDeps = {
   enabled: () => boolean
   scope: (caller: HqCaller) => Promise<HqCallerScope>
   pulse: HqThreadsPulseBase & {
+    deliverySession?: (id: string) => string | null
     listSessionsByAddress: (address: string) => HqSession[]
     getEntry: (id: string) => HqJournalEntry | null
     listPeople: () => PulsePerson[]
