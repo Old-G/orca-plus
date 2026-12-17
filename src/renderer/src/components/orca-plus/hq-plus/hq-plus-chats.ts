@@ -18,7 +18,10 @@ export function hqPlusChatOfSession(
     return null
   }
   const tabId = structuredAgentSessionTabId(sessionId)
-  return items.find((item) => item.kind === 'chat' && item.tab.id === tabId) ?? null
+  const matches = items.filter(
+    (item) => item.kind === 'chat' && item.tab.id === tabId && item.tab.entityId === sessionId
+  )
+  return matches.length === 1 ? matches[0] : null
 }
 
 /** Custom build (hq-plus-ui-v3): finished, read and not just opened — folded under «Idle» on the left. */

@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Existing HQ shell owns the panel and native composer state. Review lives in BoardReview. */
 // Custom build (hq-plus-ui): HQ+ — the day's conversation with HQ in the middle (decisions as cards that
 // stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
@@ -69,7 +70,10 @@ import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
-import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
+import { BoardReview } from './BoardReview'
+import { boardSelection, rememberBoard, type BoardSelection } from './board-selection'
+import { hqChatPicked } from '../hq/hq-chat-ask'
+import { openExactBoardChat, openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
 import { hqPlusPickChat } from './hq-plus-chat-pick'
 import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
@@ -208,8 +212,12 @@ const TAB_LABEL: Record<Tab, [string, string]> = {
 
 export function HqPlusScreen(): React.JSX.Element {
   const data = useHqPlusData()
-  // Custom build (hq-plus-map): the Map layout behind its switch; the current one stays the default.
   const layout = useHqPlusLayout()
+  const [review, setReview] = useState(boardSelection)
+  const pickReview = (value: BoardSelection | null) => {
+    rememberBoard(value)
+    setReview(value)
+  }
   const spaces = useHqSpaces()
   const pages = useHqProjectPages()
   const now = useNow(TICK_MS)
@@ -897,8 +905,7 @@ export function HqPlusScreen(): React.JSX.Element {
   // Custom build (hq-chat-roles): the role a listed chat was launched with, for its tag in HQ+.
   // Custom build (hq-lead-always-shown): a lead launched without a role is known by its «LEAD ·» name.
   const roleOfChat = (item: HqChatItem): HqChatRole | null =>
-    (item.kind === 'chat' ? liveOf(item.tab.entityId)?.role : null) ??
-    hqChatLeadRoleByName(item)
+    (item.kind === 'chat' ? liveOf(item.tab.entityId)?.role : null) ?? hqChatLeadRoleByName(item)
   const showChat = (key: string): void => {
     hqPlusPickChat({ setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab }, key)
     acknowledgeHqChat(chatItems.find((item) => item.key === key))
@@ -945,6 +952,9 @@ export function HqPlusScreen(): React.JSX.Element {
       }
     }
     const live = liveOf(sessionId)
+    if (layout === 'board' && sessionId) {
+      return () => void openExactBoardChat({ sessionId, worktreeId: live?.worktreeId ?? null })
+    }
     if (!live?.worktreeId) {
       // Why (T9): a card's chat missing from the recent list still has a Lead to open with its draft.
       return sessionId && draft
@@ -1072,6 +1082,7 @@ export function HqPlusScreen(): React.JSX.Element {
       ? {
           working: item.group === 'working',
           close: () => {
+            hqChatPicked()
             closeHqPlusChat(item)
             if (chatKey === item.key) {
               setChatKey(null)
@@ -1697,6 +1708,10 @@ export function HqPlusScreen(): React.JSX.Element {
       ? (item) => newChatTargets.find((target) => target.repoId === item.repoId)?.worktreeId ?? null
       : undefined,
     onOpenClosed: (session) => {
+      if (boardLayout && session.worktreeId) {
+        void openExactBoardChat({ sessionId: session.sessionId, worktreeId: session.worktreeId })
+        return
+      }
       const open = openChat(session.sessionId)
       if (open) {
         open()
@@ -2012,6 +2027,19 @@ export function HqPlusScreen(): React.JSX.Element {
         </span>
         {roomsBar}
         {layoutSwitch}
+        {boardLayout && (
+          <button
+            type="button"
+            className="hqp-pill"
+            aria-pressed={review?.room === room}
+            onClick={() => {
+              hqChatPicked()
+              pickReview(review?.room === room ? null : { room })
+            }}
+          >
+            {review?.room === room ? 'Chat tree' : 'Review'}
+          </button>
+        )}
         <HqBackgroundPauseBadge className="hqp-bg-pause" />
         <span className="hqp-spacer" />
         {topTail}
@@ -2079,7 +2107,18 @@ export function HqPlusScreen(): React.JSX.Element {
             className="hqp-feed hqw-main hqb-tree"
             aria-label={translate('auto.hqPlus.board.tree', 'Chat tree')}
           >
-            {workModel ? (
+            {review && review.room === room ? (
+              <BoardReview
+                key={room ?? ''}
+                selection={review}
+                pick={pickReview}
+                items={feedRows}
+                chats={chatItems}
+                ctx={ctx}
+                show={showChat}
+                current={chatItem?.kind === 'chat' ? chatItem.tab.entityId : null}
+              />
+            ) : workModel ? (
               <HqPlusWork
                 model={workModel}
                 actions={workActions}

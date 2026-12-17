@@ -2,7 +2,7 @@
 // right), Map (the room's map or the feed by tabs, the chat docked on the right) or Work (the chat tree on
 // the whole screen, hq-plus-work-view) or Board (T5: the feed on the left, the chat tree with columns in the
 // middle, the open chat on the right). A per-device choice,
-// remembered in this browser profile; the current layout is the default. Switching needs no restart.
+// remembered in this browser profile; Board is the default. Switching needs no restart.
 import { useSyncExternalStore } from 'react'
 
 export type HqPlusLayout = 'headquarters' | 'current' | 'board' | 'map' | 'work' | 'metro'
@@ -13,15 +13,16 @@ const listeners = new Set<() => void>()
 function read(): HqPlusLayout {
   try {
     const saved = window.localStorage.getItem(KEY)
-    return saved === 'headquarters' ||
+    return saved === 'current' ||
+      saved === 'headquarters' ||
       saved === 'board' ||
       saved === 'map' ||
       saved === 'work' ||
       saved === 'metro'
       ? saved
-      : 'current'
+      : 'board'
   } catch {
-    return 'current'
+    return 'board'
   }
 }
 
