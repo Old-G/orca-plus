@@ -223,7 +223,8 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       openTabs,
       // Custom build (hq-lead-of, A1): the Lead of a chat's plan, as the plan's «Lead chat:» line names it.
       leadOf: createHqLeadOf({
-        plans: planTexts,
+        plans: async () => (store.getSettings().hqPath ? planTexts() : []),
+        reportParent: (sessionId) => runtime.pulseChats().reportParent(sessionId),
         getSession: threadPulse.getSession,
         listSessionsByAddress: threadPulse.listSessionsByAddress,
         liveSessionOf: threadPulse.liveSessionOf,
