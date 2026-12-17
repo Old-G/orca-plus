@@ -18,6 +18,7 @@ export type PulseBellApi = {
   slackWork?: (
     input: SlackWatchCommand
   ) => Promise<'saved' | 'unavailable' | 'conflict' | 'confirmed' | 'uncertain'>
+  boardGrant?: (id: string, pairedAt: number, allow?: boolean) => Promise<boolean>
   reviewWork?: (input: ReviewCommand) => Promise<boolean>
   list: () => Promise<PulseInboxItem[]>
   markRead: (ids: string[]) => Promise<void>

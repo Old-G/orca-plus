@@ -26,7 +26,7 @@ import { deliverBotShareHeldMessage } from '../../../bots/team-share/bot-share-h
 import { getStructuredAgentSessionHost } from '../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { ELECTRON_REMOTE_RUNTIME_CLIENT_CAPABILITIES } from '../../../../shared/remote-runtime/protocol/electron-remote-runtime-client-capabilities'
 import { remoteRuntimeClientCapabilities } from '../../../../shared/remote-runtime/remote-runtime-client-capabilities'
-import { registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
+import { boardPhone, registerSocketDeviceKey } from './runtime-rpc-device-key-registration'
 import { injectDeviceScope } from './runtime-rpc-device-scope-stamp'
 import { delegatedDevicesContext } from './pairing/delegated-devices-context'
 import { classifyRuntimeLongPoll } from './runtime-rpc-long-poll'
@@ -95,6 +95,7 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcBotShareDevices {
       deviceSelf:
         authenticatedSocket && this.deviceRegistry
           ? {
+              currentBoardPhone: boardPhone(this.deviceRegistry, authenticatedSocket),
               registerDeviceKey: (params) =>
                 registerSocketDeviceKey(this.deviceRegistry!, authenticatedSocket, params, () =>
                   this.announcePairedDevicesChanged()

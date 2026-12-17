@@ -57,3 +57,28 @@ export function registerSocketDeviceKey(
   }
   return { deviceId: entry.deviceId, credentialRevision: entry.credentialRevision ?? 0 }
 }
+
+export function boardPhone(registry: DeviceRegistry, socket: AuthenticatedMobileSocket) {
+  return () => {
+    const auth = socket.device
+    if (auth.botShare || auth.teammateView || socket.ws.readyState !== 1) {
+      return null
+    }
+    const live = registry.resolveAuthenticatedPrincipal(auth)
+    if (
+      !live ||
+      live.scope !== 'mobile' ||
+      live.parentDeviceId ||
+      live.ephemeral ||
+      live.delegatedBrowser ||
+      live.lastSeenAt <= 0
+    ) {
+      return null
+    }
+    return {
+      deviceId: live.deviceId,
+      pairedAt: live.pairedAt,
+      revision: live.credentialRevision ?? 0
+    }
+  }
+}

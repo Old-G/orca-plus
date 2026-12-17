@@ -143,7 +143,9 @@ export function hqPlusPhoneChatOf(
   chats: readonly HqChatWireItem[],
   sessionId: string | null
 ): HqChatWireItem | null {
-  return sessionId
-    ? (chats.find((item) => hqPlusPhoneChatSession(item) === sessionId) ?? null)
-    : null
+  if (!sessionId) {
+    return null
+  }
+  const matches = chats.filter((item) => hqPlusPhoneChatSession(item) === sessionId)
+  return matches.length === 1 ? matches[0] : null
 }

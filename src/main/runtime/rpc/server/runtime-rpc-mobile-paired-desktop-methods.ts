@@ -38,6 +38,7 @@ export const PAIRED_DESKTOP_METHODS = [
   // Custom build (hq-plus-phone): HQ+ on the phone — its feed and the week's work, a reply into a
   // thread, a card marked done (approval cards refuse), and «Write to HQ» for the Ask HQ chat.
   'hq.feed',
+  'hq.boardReview',
   'hq.screenStats',
   'chat.send',
   'pulse.markInboxDone',
