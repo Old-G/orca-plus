@@ -1,6 +1,6 @@
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Text, TextInput, View, StyleSheet } from 'react-native'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import type {
@@ -32,18 +32,36 @@ const labels: Record<ReviewCommand['action'], string> = {
 
 function useDecision({ client, onChanged }: Props) {
   const active = useRef(false)
+  const generation = useRef(0)
+  useLayoutEffect(
+    () => () => {
+      generation.current++
+      active.current = false
+    },
+    [client]
+  )
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [saved, setSaved] = useState(false)
+  useLayoutEffect(() => {
+    setBusy(false)
+    setMessage('')
+    setSaved(false)
+  }, [client])
   async function run(request: BoardRequest, preview?: (value: BoardPreview) => void) {
     if (!client || active.current || saved) {
       return
     }
+    const ticket = generation.current
+    const current = () => generation.current === ticket
     active.current = true
     setBusy(true)
     setMessage('')
     try {
       const result = await runRpcOperation(client, boardReview, request)
+      if (!current()) {
+        return
+      }
       if (result.kind === 'saved') {
         setSaved(true)
         setMessage('Decision recorded.')
@@ -58,14 +76,19 @@ function useDecision({ client, onChanged }: Props) {
         setMessage(result.kind === 'denied' ? denied : changed)
       }
     } catch {
+      if (!current()) {
+        return
+      }
       setMessage(
         request.kind === 'preview'
           ? 'Review unavailable. Check your Mac version and connection.'
           : offline
       )
     } finally {
-      active.current = false
-      setBusy(false)
+      if (current()) {
+        active.current = false
+        setBusy(false)
+      }
     }
   }
   return {
@@ -78,6 +101,7 @@ function useDecision({ client, onChanged }: Props) {
 
 export function MobileWorkReview({ card, ...props }: Props & { card: HeadquartersCard }) {
   const [note, setNote] = useState('')
+  useLayoutEffect(() => setNote(''), [props.client, card.workId, card.result?.token])
   const { run, disabled, status } = useDecision(props)
   const { result, room, workId } = card
   if (!result || !room || !reviewActions(result).length) {
@@ -130,12 +154,17 @@ const confirm: Record<Choice, string> = {
 export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: string }) {
   const [preview, setPreview] = useState<BoardPreview | null>(null)
   const [choice, setChoice] = useState<Choice | null>(null)
-  const [text, setText] = useState('')
+  const [edit, setEdit] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const text = choice === 'edit' ? (edit ?? preview?.body ?? '') : note
   const { run, disabled, saved, status } = useDecision(props)
-  function pick(mode: Choice) {
-    setText(mode === 'edit' ? (preview?.body ?? '') : '')
-    setChoice(mode)
-  }
+  const close = useCallback(() => {
+    setPreview(null)
+    setChoice(null)
+    setEdit(null)
+    setNote('')
+  }, [])
+  useLayoutEffect(close, [close, draftId, props.client])
   function decide() {
     if (!preview || !choice) {
       return
@@ -185,7 +214,7 @@ export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: s
               placeholder="What should the agent change?"
               placeholderTextColor={hqp.faint}
               value={text}
-              onChangeText={setText}
+              onChangeText={choice === 'edit' ? setEdit : setNote}
               maxLength={choice === 'edit' ? MAX_OUTGOING_BODY_LENGTH : 1000}
             />
           ) : null}
@@ -208,29 +237,20 @@ export function MobileOutgoingReview({ draftId, ...props }: Props & { draftId: s
             </>
           ) : (
             <HqpButtons>
-              <HqpButton label="Approve" disabled={disabled} onPress={() => pick('approve')} />
+              <HqpButton label="Approve" disabled={disabled} onPress={() => setChoice('approve')} />
               {preview.editable ? (
-                <HqpButton label="Edit" disabled={disabled} onPress={() => pick('edit')} />
+                <HqpButton label="Edit" disabled={disabled} onPress={() => setChoice('edit')} />
               ) : null}
-              <HqpButton label="Reject" disabled={disabled} onPress={() => pick('reject')} />
+              <HqpButton label="Reject" disabled={disabled} onPress={() => setChoice('reject')} />
               <HqpButton
                 label="Request changes"
                 disabled={disabled}
-                onPress={() => pick('revise')}
+                onPress={() => setChoice('revise')}
               />
             </HqpButtons>
           )}
           <HqpButtons>
-            <HqpButton
-              ghost
-              label="Close review"
-              disabled={disabled}
-              onPress={() => {
-                setPreview(null)
-                setChoice(null)
-                setText('')
-              }}
-            />
+            <HqpButton ghost label="Close review" disabled={disabled} onPress={close} />
           </HqpButtons>
         </View>
       ) : null}

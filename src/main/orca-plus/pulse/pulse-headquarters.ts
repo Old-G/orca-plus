@@ -255,8 +255,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
         card.at = Math.max(card.at, source.last ?? 0)
       }
     }
-    card.result = currentReview(core, card)
-    card.at = Math.max(card.at, card.result?.at ?? 0)
     const members = card.members.flatMap((id) => {
       const session = bySession.get(id) === card ? getSession(core, id) : null
       return session && session.workspace === card.room ? [session] : []
@@ -278,6 +276,8 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     if (related.length) {
       card.related = related
     }
+    card.result = currentReview(core, card)
+    card.at = Math.max(card.at, card.result?.at ?? 0)
   }
   return {
     room,
