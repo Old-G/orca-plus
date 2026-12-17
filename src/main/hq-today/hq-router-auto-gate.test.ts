@@ -58,6 +58,19 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
 })
 
 describe('router v4 T6: a question needs the anchor', () => {
+  it('requires a choice if a thread points to a different chat from the current anchor', () => {
+    const c = core()
+    decided(c, 'thread-choice', 30)
+    const conflict = route({
+      how: 'thread',
+      autoClass: 'thread-choice',
+      anchor: { target: 'b', why: 'handover' }
+    })
+    const gated = withSendFirst(withAutoGate(conflict, {}, router(c), NOW), true, {})
+    expect(gated).toMatchObject({ askFirst: true, auto: false })
+    expect(gated.sendFirst).not.toBe(true)
+  })
+
   it('sends by itself only when the anchor names the same chat; otherwise a card with the hint', () => {
     const c = core()
     decided(c, 'question', 30)
