@@ -108,21 +108,34 @@ export function registerHqGitLabMrNotes(
         return outcome !== 'check-failed'
       },
       listOpenMrs: async (username) => {
+        const groups = await configList('gitlab_groups')
+        listCut = !groups.length
         const lists = await Promise.all(
-          (await configList('gitlab_groups')).map((group) =>
-            glabJson(
-              HQ_MR_HOST,
-              `groups/${encodeURIComponent(group)}/merge_requests?state=opened&scope=all&author_username=${encodeURIComponent(username)}&per_page=100`
-            )
-          )
+          groups.map(async (group) => {
+            const rows: unknown[] = []
+            for (let page = 1; page <= 5; page++) {
+              const list = await glabJson(
+                HQ_MR_HOST,
+                `groups/${encodeURIComponent(group)}/merge_requests?state=opened&scope=all&author_username=${encodeURIComponent(username)}&per_page=100&page=${page}`
+              )
+              if (!Array.isArray(list)) {
+                throw new Error('Incomplete GitLab merge request list.')
+              }
+              rows.push(...list)
+              if (list.length < 100) {
+                return rows
+              }
+            }
+            listCut = true
+            return rows
+          })
         )
-        listCut = lists.some((list) => Array.isArray(list) && list.length >= 100)
-        return lists.flatMap((list) => (Array.isArray(list) ? list : []))
+        return lists.flat()
       },
-      listNotes: (projectId, iid, perPage) =>
+      listNotes: (projectId, iid, perPage, page) =>
         glabJson(
           HQ_MR_HOST,
-          `projects/${String(projectId)}/merge_requests/${String(iid)}/notes?sort=desc&order_by=created_at&per_page=${String(perPage)}`
+          `projects/${String(projectId)}/merge_requests/${String(iid)}/notes?sort=desc&order_by=created_at&per_page=${String(perPage)}&page=${String(page)}`
         ),
       owner: async () => {
         if (!owner) {
@@ -140,7 +153,8 @@ export function registerHqGitLabMrNotes(
         return hq ? (await listHqProjectPages(hq)).map((page) => page.slug) : []
       },
       ingest: (signal) => runtime.pulseIngestLedger(signal),
-      openKeys: () => (listCut ? [] : runtime.pulseListLedgerOpenKeys(HQ_GITLAB_MR_NOTES_READER)),
+      listComplete: () => !listCut,
+      openKeys: () => runtime.pulseListLedgerOpenKeys(HQ_GITLAB_MR_NOTES_READER),
       close: (key) => void runtime.pulseCloseLedgerConversation(key),
       wasForwarded: (noteId) =>
         runtime.pulseListJournal({ dedupeKey: hqMrNoteDedupeKey(noteId), limit: 1 }).length > 0,
