@@ -67,6 +67,12 @@ export type HqLeadBatchDeps = {
   /** The Lead took nothing for HQ_LEAD_BATCH_MAX_TRIES windows: tell the owner, the batch goes. */
   giveUp: (held: HqLeadHeld, prompt: string) => void
   load: () => Promise<HqLeadHeld[]>
+  /**
+   * True when a batch saved before a restart already reached the Lead (its delivery receipt exists).
+   * Why: an in-flight batch and a newer held one for the same Lead are both on disk; merged on
+   * start they would get a new receipt id and resend what was already admitted.
+   */
+  admitted?: (held: HqLeadHeld) => Promise<boolean>
   /** Writes the whole list; writes run one after another, the last one wins. */
   save: (held: HqLeadHeld[]) => Promise<void>
   now: () => number
@@ -266,7 +272,20 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
         })
         const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
         for (const batch of saved) {
+          const done = await (deps.admitted?.(batch) ?? Promise.resolve(false)).catch(
+            (error: unknown) => {
+              deps.log(`could not check the receipt for ${batch.address}: ${String(error)}`)
+              return false
+            }
+          )
+          if (done) {
+            deps.log(`batch for ${batch.address} was delivered before the restart; dropped`)
+            continue
+          }
           restore({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
+        }
+        if (saved.length > 0 && held.size === 0) {
+          save()
         }
       } finally {
         started?.()
