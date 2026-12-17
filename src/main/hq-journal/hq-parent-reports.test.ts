@@ -309,3 +309,73 @@ describe('reports to supervising chats', () => {
     expect(sent).toHaveLength(0)
   })
 })
+
+it('routes through closed supervisors to the nearest verified open lead, once, even after restart', async () => {
+  const { db, threads, start, relay, sent, deps } = setup()
+  await start()
+  await threads.report({ sessionId: 'child' }, { done: 'Delegating' })
+  db.chats.link({ sessionId: 'worker', parentSessionId: 'child', via: 'launch', at: 10000 })
+  const { entry } = await threads.report(
+    { sessionId: 'worker' },
+    { done: 'Ready. Continue?\nНе закрывай: жду ответа.' }
+  )
+  db.noteSessions([{ ...db.getSession('child')!, state: 'closed', at: 20000 }])
+  const next = createHqParentReports({ ...deps, openTabs: () => new Set(['parent']) })
+  await next.flush()
+  await relay.flush()
+  const receipts = db
+    .listJournal({ kind: 'chat.message', sessionId: 'parent' })
+    .filter((r) => r.replyTo === entry.id)
+  expect(receipts).toHaveLength(1)
+  expect(sent.filter((x) => x.prompt.includes(entry.id)).map((x) => x.to)).toEqual(['parent'])
+  expect(sent.find((x) => x.prompt.includes(entry.id))?.prompt).toContain('NEEDS DECISION')
+})
+
+it('never bypasses an absent tab, a busy supervisor or a cross-host intermediate', async () => {
+  const { db, threads, start, sent, deps } = setup()
+  await start()
+  await threads.report({ sessionId: 'child' }, { done: 'Delegating' })
+  db.chats.link({ sessionId: 'worker', parentSessionId: 'child', via: 'launch', at: 10000 })
+  const { entry } = await threads.report({ sessionId: 'worker' }, { done: 'Ready' })
+  const openTabs = () => new Set(['parent'])
+  await createHqParentReports({ ...deps, openTabs }).flush()
+  db.noteSessions([{ ...db.getSession('child')!, state: 'closed', at: 20000 }])
+  await createHqParentReports({ ...deps, openTabs, busy: (id) => id === 'child' }).flush()
+  await createHqParentReports({
+    ...deps,
+    openTabs,
+    sameHost: (a, b) => a !== 'child' && b !== 'child'
+  }).flush()
+  expect(sent.some((x) => x.prompt.includes(entry.id))).toBe(false)
+  expect(
+    db.listJournal({ kind: 'chat.report-delivery', sessionId: 'worker', status: 'open' })
+  ).toHaveLength(1)
+})
+
+it('keeps an explicit block visible on Board when there is no open supervisor', async () => {
+  const { db, threads, start, relay, sent, show, deps } = setup()
+  await start()
+  show(false)
+  db.noteSessions([{ ...db.getSession('parent')!, state: 'closed', at: 20000 }])
+  const { entry } = await threads.report({ sessionId: 'child' }, { done: 'BLOCKED · no access' })
+  await relay.flush()
+  expect(db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+  const later = createHqParentReports({ ...deps, now: () => 20000 + 10 * 60_000 })
+  await later.flush()
+  await later.flush()
+  expect(
+    db.listJournal({ source: 'worker-report-recovery', status: 'open' }).map((x) => x.replyTo)
+  ).toEqual([entry.id])
+  expect(sent).toEqual([])
+})
+
+it('closes a plain turn report quietly once no supervisor is left', async () => {
+  const { db, threads, start, deps, sent } = setup()
+  await start()
+  db.noteSessions([{ ...db.getSession('parent')!, state: 'closed', at: 20000 }])
+  await threads.report({ sessionId: 'child' }, { done: 'Checked the logs' })
+  await createHqParentReports({ ...deps, now: () => 20000 + 10 * 60_000 }).flush()
+  expect(db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+  expect(db.listJournal({ kind: 'chat.report-delivery', status: 'open' })).toEqual([])
+  expect(sent).toEqual([])
+})

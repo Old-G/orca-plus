@@ -31,13 +31,13 @@ export function statusOf(report: HqJournalEntry): string {
   const text = report.body ?? report.title
   if (
     report.needs.startsWith('owner:') ||
-    /(?:только после|жду|нужн[ыоа]?|после|без)\s+(?:тво(?:его|ё|е|ей)|вашего)\s+[«"“]?(?:да[»"”]|подтвержден|решени|разрешени|согласи|команд)|\bNEEDS DECISION\b|(?:waiting for|requires?) your (?:approval|confirmation|decision)/iu.test(
+    /(?:только после|жду|нужн[ыоа]?|после|без)\s+(?:тво(?:его|ё|е|ей)|вашего)\s+[«"“]?(?:да[»"”]|подтвержден|решени|разрешени|согласи|команд)|(?:^|\s)жду\s+(?:тво(?:его|ей)\s+|вашего\s+)?ответа[.!]?[ \t]*(?:\n|$)|\bNEEDS DECISION\b|(?:waiting for|requires?) your (?:approval|confirmation|decision)/iu.test(
       text
     )
   ) {
     return 'NEEDS DECISION'
   }
-  if (report.needs.startsWith('person:') || /^BLOCKED\b/i.test(text)) {
+  if (report.needs.startsWith('person:') || /^(?:Done:\s*)?BLOCKED\b/i.test(text)) {
     return 'BLOCKED'
   }
   return 'TURN REPORT'
