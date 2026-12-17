@@ -87,3 +87,22 @@ export function readLaunchedTabId(result: unknown): string | undefined {
   const paneKey: unknown = Reflect.get(outcome, 'paneKey')
   return typeof paneKey === 'string' ? parsePaneKey(paneKey)?.tabId : undefined
 }
+
+// A tab may be a reusable slot. Only legacy launches encode their session in the tab id.
+export function handoffReceipt(result: unknown) {
+  const field = (obj: unknown, key: string): unknown =>
+    obj && typeof obj === 'object' ? Reflect.get(obj, key) : undefined
+  const outcome = field(result, 'outcome')
+  const tabId = readLaunchedTabId(result)
+  const explicit = field(outcome, 'sessionId')
+  const id =
+    typeof explicit === 'string' && explicit
+      ? explicit
+      : tabId?.startsWith(NATIVE_CHAT_TAB)
+        ? tabId.slice(NATIVE_CHAT_TAB.length)
+        : null
+  const receipt = field(field(result, 'prompt'), 'outcome')
+  const confirmed =
+    receipt === undefined || receipt === 'journaled' || receipt === 'handed-to-terminal'
+  return { tabId, sessionId: field(outcome, 'kind') === 'terminal' ? null : id, confirmed }
+}

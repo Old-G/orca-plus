@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ClaudeHandoffOffer } from '../../shared/claude-handoff-file'
 import {
+  handoffReceipt,
   claudeHandoffSuccessorSessionOptions,
   claudeHandoffSuccessorWorktreeId,
   closeClaudeHandedOffChat
@@ -87,4 +88,15 @@ describe('claudeHandoffSuccessorSessionOptions', () => {
       orcaChatRole: 'lead'
     })
   })
+})
+
+it('separates a reused slot from the committed session and an uncertain prompt', () => {
+  const outcome = { kind: 'structured', sessionId: 'new-chat', tabId: OLD_TAB }
+  expect(handoffReceipt({ outcome, prompt: { outcome: 'journaled' } })).toEqual({
+    confirmed: true,
+    tabId: OLD_TAB,
+    sessionId: 'new-chat'
+  })
+  expect(handoffReceipt({ outcome, prompt: { outcome: 'unconfirmed' } }).confirmed).toBe(false)
+  expect(handoffReceipt({ outcome: { tabId: NEW_TAB } }).sessionId).toBe('claude_new')
 })

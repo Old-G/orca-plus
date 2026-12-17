@@ -12,8 +12,8 @@ import { ORCA_SESSION_ADDRESS_PREFIX } from '../../shared/agent-session/identity
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
 
 type Started =
-  | { ok: true; tabId: string | undefined }
-  | { ok: false; error: string; skipped?: true }
+  | { ok: true; tabId: string | undefined; sessionId?: string | null }
+  | { ok: false; error: string; skipped?: true; opened?: true }
 
 export async function startClaudeHandoffOnce(args: {
   /** The old chat's Orca session id; null for a terminal chat, which no claim covers. */
@@ -60,14 +60,17 @@ export async function startClaudeHandoffOnce(args: {
     throw error
   }
   if (!started.ok) {
-    if (fromSessionId) {
+    if (fromSessionId && !started.opened) {
       claims.release(fromSessionId)
     }
     return started
   }
-  const toSessionId = started.tabId?.startsWith(NATIVE_CHAT_TAB)
-    ? started.tabId.slice(NATIVE_CHAT_TAB.length)
-    : null
+  const toSessionId =
+    started.sessionId !== undefined
+      ? started.sessionId
+      : started.tabId?.startsWith(NATIVE_CHAT_TAB)
+        ? started.tabId.slice(NATIVE_CHAT_TAB.length)
+        : null
   if (fromSessionId) {
     claims.started(fromSessionId, toSessionId ?? undefined)
   }

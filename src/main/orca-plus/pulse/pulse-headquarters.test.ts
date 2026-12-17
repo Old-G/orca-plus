@@ -5,7 +5,13 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
 import { syncWorks } from './pulse-works'
-import { addWaiting, recordWaitingReply, markWaitingReplyDelivered } from './pulse-waitings'
+import { answerTarget } from './pulse-reply-target'
+import {
+  moveOpenWaitingsToChat,
+  addWaiting,
+  recordWaitingReply,
+  markWaitingReplyDelivered
+} from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
 import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
 import { readHeadquarters } from '../../../shared/hq-headquarters'
@@ -281,5 +287,40 @@ it('keeps a legacy unread answer ahead of a new one and withholds the stale send
     expect(read().answers.map((a) => a.text)).toEqual(['First', 'Second', 'Correction'])
   } finally {
     core.close()
+  }
+})
+
+it('keeps the original question through an explicit handoff, restart and later fork', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'board-handoff-'))
+  const path = join(dir, 'pulse.db')
+  let core = new PulseCore(path)
+  try {
+    seed(core, lead, 'work')
+    syncWorks(core, [plan('build')])
+    const q = addWaiting(core, {
+      direction: 'on-them',
+      title: 'Build result?',
+      source: 'agent',
+      agentSessionId: lead,
+      worktreeId: 'old-tree',
+      paneKey: 'old-pane'
+    })
+    seed(core, 'continued', 'work', lead)
+    core.db.prepare("UPDATE sessions SET worktree_id='new-tree' WHERE session_id='continued'").run()
+    const moved = moveOpenWaitingsToChat(core, lead, 'continued')
+    core.close()
+    core = new PulseCore(path)
+    recordWaitingReply(core, q.id, { ts: '4.1', text: 'Ready', author: 'QA' })
+    expect(answerTarget(core, q.id, '4.1')).toMatchObject({
+      sessionId: 'continued',
+      memory: expect.stringContaining('T1 · Validate · TODO')
+    })
+    expect(moved).toMatchObject([{ worktreeId: 'new-tree', paneKey: null }])
+    expect(headquarters(core, 'work').cards[0]?.questions[0]?.asker).toBe('continued')
+    seed(core, 'fork', 'work', lead)
+    expect(answerTarget(core, q.id, '4.1')).toBeNull()
+  } finally {
+    core.close()
+    rmSync(dir, { recursive: true, force: true })
   }
 })
