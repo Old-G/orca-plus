@@ -5,92 +5,32 @@
 // A handoff needs none of this: the new chat keeps the Lead's thread address.
 // T13 (25.11): `--from none --chats …` takes chats that have no Lead (ones the owner started) under the
 // new Lead; `--to none` gives such a chat back to no Lead — the undo it prints.
-import type { HqJournalInput, HqSession } from '../../shared/hq-journal'
 import {
   HQ_REASSIGN_NO_LEAD,
-  type HqChatLinksResult,
   type HqLeadReassignChat,
   type HqLeadReassignResult
 } from '../../shared/hq-chat-links'
-import type { HqChatRole } from '../../shared/hq-chat-role'
 import type { HqLiveSession } from '../../shared/hq-sessions'
-import type { HqLeadMoveInput } from '../orca-plus/pulse/pulse-chat-lead-moves'
-import type { HqCaller, HqCallerScope } from './hq-journal-rooms'
-import type { HqLeadBatch } from './hq-lead-batch'
 import type { HqPlanLead } from './hq-lead-plan-line'
 import {
   hqReassignNotices,
   hqReassignRef as refOf,
   hqReassignRows
 } from './hq-lead-reassign-notices'
-import { hqReassignCheckAsked, hqReassignNoLeadSides } from './hq-lead-reassign-checks'
+import {
+  hqChatUnder as under,
+  hqReassignCheckAsked,
+  hqReassignNoLeadSides
+} from './hq-lead-reassign-checks'
 import { hqReassignIsOpen as isOpen, hqReassignQuietOf } from './hq-lead-reassign-quiet'
-import { closeHqOldLeadTab, type HqOldLeadCloseDeps } from './hq-lead-reassign-close'
+import { closeHqOldLeadTab } from './hq-lead-reassign-close'
 
-const MAX_HOPS = 64
-
-export type HqLeadReassignDeps = {
-  enabled: () => boolean
-  scope: (caller: HqCaller) => Promise<HqCallerScope>
-  pulse: {
-    getSession: (sessionId: string) => HqSession | null
-    listSessionsByAddress: (address: string) => HqSession[]
-    /** Custom build (hq-handoff-parked, T7): the live end of a chat's handoff chain. */
-    liveSessionOf?: (sessionId: string) => string
-    record: (inputs: HqJournalInput[]) => unknown
-    roleOf: (sessionId: string) => HqChatRole | null
-    setRole: (input: { sessionId: string; role: HqChatRole; at: number }) => void
-  }
-  chats: {
-    links: () => HqChatLinksResult
-    moveLead: (input: HqLeadMoveInput) => void
-  }
-  /** Custom build (hq-task-lock, D1): the chats holding a plan row (A3's lock); see hqReassignQuiet. */
-  rowHolders?: () => readonly string[]
-  /** The chats now; `tabOpen` tells an open chat from one in History. */
-  live: () => Promise<HqLiveSession[]>
-  /** True once the chat took the prompt, sent or queued. */
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
-  leadBatch?: HqLeadBatch
-  /** Rewrites the `Lead chat:` lines naming `from` (in `only` of the plan files, when given);
-   *  returns the plan files changed. */
-  rewritePlans: (
-    from: HqPlanLead,
-    to: { address: string | null; sessionId: string },
-    at: number,
-    dryRun: boolean,
-    only?: readonly string[]
-  ) => Promise<string[]>
-  now: () => number
-  /** Custom build (hq-reassign-close, T4): closes the old Lead's tab after a whole team's move; absent —
-   *  the tab is left (a host that cannot close tabs). */
-  closeOldLead?: Omit<HqOldLeadCloseDeps, 'live' | 'now'>
-}
-
-export type HqLeadReassignRequest = {
-  /** Absent or `none`: the chats in `chats` have no Lead. */
-  from?: string
-  /** Absent: the chat that runs the command. `none`: the chats have no Lead now (the undo of `--from none`). */
-  to?: string
-  /** Absent: every open chat under the old Lead. */
-  chats?: readonly string[]
-  /** Plan files (names in HQ/runs) whose Lead line moves even with `chats` — what an undo of a whole
-   *  team's move gives back, so the plans the new Lead led before stay its own. */
-  plans?: readonly string[]
-  dryRun?: boolean
-  /**
-   * Custom build (hq-handoff-once, owner 27.11): the sweep's Lead handover tells the old Lead itself to
-   * stop; the notice of each reassign woke it again and kept it working beside the new Lead.
-   */
-  quietOldLead?: boolean
-  /** Custom build (hq-reassign-close, T4): `--keep-old` — the old Lead's tab stays open. The sweep's
-   *  handover passes it too: it closes the old Lead itself, after its own grace. */
-  keepOld?: boolean
-}
-
-export type HqLeadReassign = {
-  reassign: (caller: HqCaller, request: HqLeadReassignRequest) => Promise<HqLeadReassignResult>
-}
+import type { HqLeadReassign, HqLeadReassignDeps } from './hq-lead-reassign-types'
+export type {
+  HqLeadReassign,
+  HqLeadReassignDeps,
+  HqLeadReassignRequest
+} from './hq-lead-reassign-types'
 
 /** A chat and its key — its thread address, else its session id: what a handoff keeps. */
 type Spot = HqLeadReassignChat & { key: string }
@@ -98,17 +38,6 @@ type Live = ReadonlyMap<string, HqLiveSession>
 
 function strip(chat: HqLeadReassignChat): HqLeadReassignChat {
   return { address: chat.address, sessionId: chat.sessionId, name: chat.name }
-}
-
-function under(parentOf: ReadonlyMap<string, string>, key: string, above: string): boolean {
-  let current: string | undefined = key
-  for (let hop = 0; current && hop < MAX_HOPS; hop += 1) {
-    if (current === above) {
-      return true
-    }
-    current = parentOf.get(current)
-  }
-  return false
 }
 
 /** The watch of the last old Lead closing after its turn — tests await it. */
@@ -319,7 +248,18 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       const plans = await rewrite(false)
       await deps.leadBatch?.ready
       // Why: what the old Lead had not read yet came from the chats that moved — the whole team.
-      const held = whole && from?.address ? (deps.leadBatch?.take(from.address) ?? null) : null
+      const held =
+        whole &&
+        from?.address &&
+        deps.leadBatch?.accepts(
+          from.address,
+          (item) =>
+            (deps.pulse.deliverySession
+              ? deps.pulse.deliverySession(item.sessionId)
+              : item.sessionId) === from.sessionId
+        )
+          ? deps.leadBatch.take(from.address)
+          : null
       const by = scope.sessionId ? keyOf(scope.sessionId) : 'the owner'
       const notices = hqReassignNotices({ from, to, moved, by, plans, whole, held })
 
