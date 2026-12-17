@@ -10,6 +10,7 @@ import {
   type HqJournalInput,
   type HqJournalLink
 } from '../../shared/hq-journal'
+import { holdAnswerRecovery } from './hq-waiting-reply-pass'
 import { hqWaitingReplyPrompt, quotable } from '../../shared/hq-waiting-replies'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
@@ -29,6 +30,7 @@ export type HqReplyForwardOutcome =
 
 export type HqReplyForwardDeps = {
   mechanical: () => boolean
+  canRecover?: (waiting: PulseWaiting, live: string) => boolean
   /** passHqWaitingReply bound to its deps. */
   pass: (
     waitingId: string,
@@ -149,7 +151,7 @@ export async function forwardHqWaitingReply(
     deps.journal([hqReplyForwardRow(waiting, sessionId, deps.chatName(sessionId), deps.now())])
   const passed = await deps.pass(waiting.id, replyTs, hqForwardedReplyPrompt)
   if (passed.ok) {
-    went(deps.liveChat(waiting.agentSessionId))
+    went(passed.deliveredTo ?? deps.liveChat(waiting.agentSessionId))
     return 'passed'
   }
   if (passed.reason !== 'chat-closed') {
@@ -176,7 +178,7 @@ export type HqClosedAskerDelivery = {
 /** What the one delivery order needs. */
 export type HqClosedAskerDeps = Pick<
   HqReplyForwardDeps,
-  'leadOf' | 'deliver' | 'reopen' | 'replace' | 'chatName'
+  'leadOf' | 'deliver' | 'reopen' | 'replace' | 'chatName' | 'canRecover'
 >
 
 export async function deliverToClosedAsker(
@@ -185,16 +187,28 @@ export async function deliverToClosedAsker(
   live: string,
   prompt: string
 ): Promise<HqClosedAskerDelivery | null> {
-  const asker = { ...waiting, agentSessionId: live }
-  if (await deps.reopen(asker, prompt)) {
-    return { how: 'woken', to: live }
-  }
-  const lead = deps.leadOf(live)
-  if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
-    return { how: 'to-lead', to: lead }
-  }
-  const replacement = await deps.replace?.(asker, prompt)
-  return replacement ? { how: 'replaced', to: replacement } : null
+  return holdAnswerRecovery<HqClosedAskerDelivery | null>(waiting.id, async () => {
+    const valid = () => !deps.canRecover || deps.canRecover(waiting, live)
+    if (!valid()) {
+      return null
+    }
+    const asker = { ...waiting, agentSessionId: live }
+    if (await deps.reopen(asker, prompt)) {
+      return { how: 'woken', to: live }
+    }
+    if (!valid()) {
+      return null
+    }
+    const lead = deps.leadOf(live)
+    if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
+      return { how: 'to-lead', to: lead }
+    }
+    if (!valid()) {
+      return null
+    }
+    const replacement = await deps.replace?.(asker, prompt)
+    return replacement ? { how: 'replaced', to: replacement } : null
+  })
 }
 
 /**

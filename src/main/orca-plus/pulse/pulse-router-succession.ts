@@ -9,7 +9,7 @@ import type { PulseCore } from './pulse-core'
 const MAX_HOPS = 32
 const LEADS = new Set(['lead', 'sublead'])
 
-function roleOf(core: PulseCore, sessionId: string): string | null {
+export function roleOf(core: PulseCore, sessionId: string): string | null {
   const row = core.db.prepare('SELECT role FROM chat_roles WHERE session_id = ?').get(sessionId)
   return row ? String(row.role) : null
 }
