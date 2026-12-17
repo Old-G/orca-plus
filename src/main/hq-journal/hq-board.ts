@@ -25,6 +25,11 @@ export function createHqBoard(deps: HqBoardDeps): HqBoardService {
       // Why: a Lead's `board` is its own plan; `lead` answers «who is my Lead», which skips the plan it leads.
       const own = plan ? null : ((await deps.ownPlan?.(caller.sessionId)) ?? null)
       const lead = await deps.lead(caller, plan ?? own ?? undefined)
+      if (!lead.plan) {
+        throw new Error(
+          'This chat has a supervising chat but no plan in HQ/runs. Pass --plan <file>.'
+        )
+      }
       const text = (await deps.plans()).find((candidate) => candidate.file === lead.plan)
       if (!text) {
         throw new Error(`Plan ${lead.plan} not found in HQ/runs.`)

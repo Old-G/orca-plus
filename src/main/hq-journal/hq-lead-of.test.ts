@@ -67,6 +67,24 @@ const NOW = plan(
 )
 
 describe('orca hq lead (hq-lead-of, A1)', () => {
+  it('resolves a delegated job without a plan by exact session and preserves explicit plan selection', async () => {
+    const find = createHqLeadOf({
+      plans: async () => [],
+      getSession: (id) => SESSIONS.get(id) ?? null,
+      listSessionsByAddress: () => [],
+      reportParent: (id) => (id === WORKER ? { sessionId: LEAD_2, at: 1 } : null),
+      openTabs: () => new Set([LEAD_2])
+    })
+    await expect(find({ sessionId: WORKER })).resolves.toEqual({
+      sessionId: LEAD_2,
+      plan: null,
+      address: 'hq/lead-refunds-2',
+      open: true
+    })
+    await expect(find({ sessionId: WORKER, plan: 'missing' })).rejects.toThrow('No plan missing')
+    await expect(find({ sessionId: WORKER_2 })).rejects.toThrow('No plan')
+  })
+
   it('reads the Lead from the «Lead chat:» line of the plan that names the chat, not the «was»', async () => {
     await expect(leadOf([NOW])({ sessionId: WORKER })).resolves.toEqual({
       plan: '2026-11-28-refunds.md',
