@@ -23,7 +23,35 @@ export const HQ_FEED_METHOD = defineMethod({
   handler: async (params, { runtime }) => {
     if (params.headquarters) {
       const { room, board } = params.headquarters
-      const headquarters = runtime.pulseHeadquarters(room)
+      const snapshot = runtime.pulseHeadquarters(room)
+      const store = board ? runtime.openedAgentSessionRecordStore() : null
+      const hostOf = (id: string | null, workspace: string | null) => {
+        if (!store || !id || !workspace) {
+          return null
+        }
+        const location = store.getRecord(id)?.location
+        if (!location) {
+          return null
+        }
+        const key =
+          location.workspaceKind === 'folder' && !location.workspaceId.startsWith('folder:')
+            ? `folder:${location.workspaceId}`
+            : location.workspaceId
+        return workspace === key ? location.executionHostId : null
+      }
+      const headquarters = board
+        ? {
+            ...snapshot,
+            cards: snapshot.cards.map((card) => ({
+              ...card,
+              executionHostId: hostOf(card.lead, card.worktreeId),
+              related: card.related?.map((chat) => ({
+                ...chat,
+                executionHostId: hostOf(chat.sessionId, chat.worktreeId)
+              }))
+            }))
+          }
+        : snapshot
       const decisionIds = new Set(headquarters.cards.flatMap((c) => c.decisions.map((d) => d.id)))
       const entries = board
         ? runtime
