@@ -1,17 +1,24 @@
-import { hqDeliverLeadBatch, hqLeadBatchGiveUp, hqLeadBatchSession } from './hq-lead-delivery'
+import { createHash } from 'node:crypto'
+import { guardedNativeDelivery } from './hq-guarded-native-delivery'
+import {
+  hqDeliverLeadBatch,
+  hqLeadBatchGiveUp,
+  hqLeadBatchSession,
+  type BatchDelivery
+} from './hq-lead-delivery'
 import { createHqLeadBatch, HQ_LEAD_BATCH_FILE, parseHqLeadHeld } from './hq-lead-batch'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import type { HqDeliverDeps } from './hq-journal-send-live'
 import type { HqLeadBatch } from './hq-lead-batch'
 
 export function registerHqLeadBatch(
   userData: string,
-  delivery: HqDeliverDeps & Pick<HqThreadsDeps, 'pulse' | 'leadSuccessor'>
+  delivery: BatchDelivery & Pick<HqThreadsDeps, 'pulse'>
 ): HqLeadBatch {
   const threadPulse = delivery.pulse
+  const native = guardedNativeDelivery('hq-chat-send')
   // Custom build (hq-lead-batch): a Lead's messages from other chats wait here for one turn.
   const leadBatchFile = join(userData, HQ_LEAD_BATCH_FILE)
   const leadBatch = createHqLeadBatch({
@@ -21,7 +28,17 @@ export function registerHqLeadBatch(
       )?.status
       return status === 'working' || status === 'attention'
     },
-    flush: (held, prompt) => hqDeliverLeadBatch(delivery, held, prompt),
+    flush: async (held, prompt) => {
+      const digest = createHash('sha256')
+        .update(JSON.stringify([held.sessionId, held.address, held.prompts]))
+        .digest('hex')
+        .slice(0, 32)
+      const id = `${String(held.since).padStart(13, '0')}-${digest}`
+      if (await native.receipt(id)) {
+        return true
+      }
+      return hqDeliverLeadBatch({ ...delivery, sendHeld: native.deliver }, held, prompt, id)
+    },
     giveUp: (held, prompt) =>
       hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
     load: async () => parseHqLeadHeld(await readFile(leadBatchFile, 'utf8').catch(() => '[]')),

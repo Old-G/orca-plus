@@ -464,3 +464,32 @@ it('never combines a held report with a different lead reusing the address', asy
   expect(delivered.map((d) => d.sessionId)).toEqual(['replacement', 'claude_lead'])
   expect(delivered[1].prompt).toContain('DONE · original')
 })
+
+it('does not admit a delayed batch on a closed or replaced workspace', async () => {
+  const item: HqLeadHeld = {
+    address: lead(),
+    sessionId: 'claude_lead',
+    prompts: ['A'],
+    since: clock,
+    dueAt: clock,
+    tries: 0
+  }
+  const pulse = {
+    getSession: (id: string) => db.getSession(id),
+    listSessionsByAddress: (address: string) => db.listSessionsByAddress(address),
+    deliverySession: db.chats.deliverySession
+  }
+  const deps = {
+    pulse,
+    openTabs: () => new Set<string>(),
+    sessionWorkspace: () => 'new-folder',
+    deliver,
+    reopen: () => true,
+    wait: async () => {},
+    sendHeld: async () => true
+  }
+  expect(await hqDeliverLeadBatch(deps, item, 'A', 'op')).toBe(false)
+  expect(
+    await hqDeliverLeadBatch({ ...deps, openTabs: () => new Set(['claude_lead']) }, item, 'A', 'op')
+  ).toBe(false)
+})
