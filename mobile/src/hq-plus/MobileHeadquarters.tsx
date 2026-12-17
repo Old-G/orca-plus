@@ -275,7 +275,7 @@ export function MobileHeadquarters({
           ListHeaderComponent={
             board && (lane === 'All' || lane === 'Needs you') ? (
               <BoardOutbox room={room} client={client} onChanged={onRefresh} />
-            ) : null
+            ) : undefined
           }
           ListEmptyComponent={<Text style={hqpStyles.hint}>No matching work.</Text>}
           renderItem={({ item, index }) => (
