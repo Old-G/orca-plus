@@ -179,6 +179,23 @@ export class PulseDb {
     this.core = new PulseCore(path, clock)
   }
 
+  boardGrant(device: string, pairedAt: number, allow?: boolean): string | null {
+    const db = this.core.db
+    if (allow === true) {
+      db.prepare('INSERT OR REPLACE INTO hq_phone_access VALUES (?,?,?)').run(
+        device,
+        pairedAt,
+        this.core.clock.newId()
+      )
+    } else if (allow === false) {
+      db.prepare('DELETE FROM hq_phone_access WHERE device=? AND paired_at=?').run(device, pairedAt)
+    }
+    const grant = db
+      .prepare('SELECT grant_id FROM hq_phone_access WHERE device=? AND paired_at=?')
+      .get(device, pairedAt)?.grant_id
+    return typeof grant === 'string' ? grant : null
+  }
+
   upsertPerson(input: PulsePersonInput) {
     return upsertPerson(this.core, input)
   }
