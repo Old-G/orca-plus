@@ -1,4 +1,4 @@
-/* eslint-disable max-lines -- Existing HQ shell owns the panel and native composer state. Review lives in BoardReview. */
+/* eslint-disable max-lines -- Existing HQ shell owns the panel and native composer state. */
 // Custom build (hq-plus-ui): HQ+ — the day's conversation with HQ in the middle (decisions as cards that
 // stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
@@ -70,8 +70,6 @@ import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
-import { BoardMissingChat, BoardReview } from './BoardReview'
-import { boardSelection, rememberBoard, type BoardSelection } from './board-selection'
 import { hqChatPicked } from '../hq/hq-chat-ask'
 import { openExactBoardChat, openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
 import { hqPlusPickChat } from './hq-plus-chat-pick'
@@ -213,18 +211,6 @@ const TAB_LABEL: Record<Tab, [string, string]> = {
 export function HqPlusScreen(): React.JSX.Element {
   const data = useHqPlusData()
   const layout = useHqPlusLayout()
-  const [review, setReview] = useState(boardSelection)
-  const pickReview = (value: BoardSelection | null) => {
-    rememberBoard(value)
-    setReview(value)
-    if (value?.workId) {
-      setTake(null)
-      setRouterOpen(false)
-      setPick(null)
-      setChatKey(null)
-      setTab('session')
-    }
-  }
   const spaces = useHqSpaces()
   const pages = useHqProjectPages()
   const now = useNow(TICK_MS)
@@ -267,9 +253,7 @@ export function HqPlusScreen(): React.JSX.Element {
     at: -1
   })
   const searchRef = useRef<HTMLInputElement>(null)
-  const [pick, setPick] = useState<HqPlusPick | null>(
-    layout === 'board' && review?.workId ? null : view.pick
-  )
+  const [pick, setPick] = useState<HqPlusPick | null>(view.pick)
   // Custom build (hq-plus-ui-v2): a chat started from HQ opens straight in «Session».
   const [requestedChat] = useState<string | null>(() =>
     takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
@@ -362,9 +346,7 @@ export function HqPlusScreen(): React.JSX.Element {
   }
   // Custom build (hq-plus-ui): the chat open on the right — picked on the left, «Open» in the log, or a
   // chat started from HQ (the sidebar's new chat asks HQ to show it, as the classic HQ does).
-  const [chatKey, setChatKey] = useState<string | null>(
-    requestedChat ?? (layout === 'board' && review?.workId ? null : view.chatKey)
-  )
+  const [chatKey, setChatKey] = useState<string | null>(requestedChat ?? view.chatKey)
   const { items: chatItems } = useHqChatList()
   // Custom build (hq-closed-loop): People — the left block, the right tab and the graph's members.
   const peopleState = useHqPeople()
@@ -1562,17 +1544,7 @@ export function HqPlusScreen(): React.JSX.Element {
             />
           ) : tab === 'session' && chatKey ? (
             <p className="hqp-empty">
-              {boardLayout ? (
-                <BoardMissingChat
-                  chatKey={chatKey}
-                  onClose={() => {
-                    hqChatPicked()
-                    setChatKey(null)
-                  }}
-                />
-              ) : (
-                translate('auto.hqPlus.chat.starting', 'The chat is starting…')
-              )}
+              {translate('auto.hqPlus.chat.starting', 'The chat is starting…')}
             </p>
           ) : tab === 'graph' ? (
             <HqPlusGraph
@@ -2052,19 +2024,6 @@ export function HqPlusScreen(): React.JSX.Element {
         </span>
         {roomsBar}
         {layoutSwitch}
-        {boardLayout && (
-          <button
-            type="button"
-            className="hqp-pill"
-            aria-pressed={review?.room === room}
-            onClick={() => {
-              hqChatPicked()
-              pickReview(review?.room === room ? null : { room })
-            }}
-          >
-            Review
-          </button>
-        )}
         <HqBackgroundPauseBadge className="hqp-bg-pause" />
         <span className="hqp-spacer" />
         {topTail}
@@ -2132,18 +2091,7 @@ export function HqPlusScreen(): React.JSX.Element {
             className="hqp-feed hqw-main hqb-tree"
             aria-label={translate('auto.hqPlus.board.tree', 'Chat tree')}
           >
-            {review && review.room === room ? (
-              <BoardReview
-                key={room ?? ''}
-                selection={review}
-                pick={pickReview}
-                items={feedRows}
-                chats={chatItems}
-                ctx={ctx}
-                show={showChat}
-                current={chatItem?.kind === 'chat' ? chatItem.tab.entityId : null}
-              />
-            ) : workModel ? (
+            {workModel ? (
               <HqPlusWork
                 model={workModel}
                 actions={workActions}
