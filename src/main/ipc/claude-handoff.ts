@@ -6,7 +6,6 @@ import { app, ipcMain } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
-import { PulseDb, pulseDbPath } from '../orca-plus/pulse/pulse-db'
 import {
   createClaudeHandoffOffers,
   type ClaudeHandoffOffers
@@ -43,7 +42,7 @@ import {
 import {
   claudeHandoffSuccessorSessionOptions,
   claudeHandoffSuccessorWorktreeId,
-  readLaunchedTabId
+  handoffReceipt
 } from '../claude-handoff/claude-handoff-successor'
 import { createClaudeContinueChat } from '../claude-handoff/claude-handoff-continue-chat'
 import { startClaudeHandoffOnce } from '../claude-handoff/claude-handoff-start-once'
@@ -55,24 +54,6 @@ import {
 } from '../claude-handoff/claude-handoff-close-chat'
 
 export { closeHqNativeChat } from '../claude-handoff/claude-handoff-close-chat'
-
-/** Custom build (hq-waiting-replies): an answer to a question the old chat asked reaches its successor. */
-function moveWaitingsToSuccessor(
-  pulseDb: () => PulseDb,
-  offer: ClaudeHandoffSource,
-  launchedTabId: string | undefined
-): void {
-  const from = nativeChatSessionId(offer.tabId)
-  const to = nativeChatSessionId(launchedTabId)
-  if (!from || !to || from === to) {
-    return
-  }
-  try {
-    pulseDb().moveOpenWaitingsToChat(from, to)
-  } catch (error) {
-    console.warn('[claude-handoff] moving waitings to the new chat failed:', error)
-  }
-}
 
 function handedOnRole(runtime: OrcaRuntimeService, sessionId: string): HqChatRole | null {
   try {
@@ -140,9 +121,6 @@ export function registerClaudeHandoffHandlers(
     runtime.pulseChats().successorSince(from, since)
   )
   const launching = new Set<string>()
-  let db: PulseDb | null = null
-  const pulseDb = (): PulseDb => (db ??= new PulseDb(pulseDbPath(app.getPath('userData'))))
-
   agentHookServer.subscribeEnrichedStatus((event) => {
     void offers.onStatus(event).catch((error: unknown) => {
       console.warn('[claude-handoff] check failed:', error instanceof Error ? error.message : error)
@@ -170,7 +148,10 @@ export function registerClaudeHandoffHandlers(
     options?: Readonly<Record<string, string>>
     /** Runs once the new chat started, before the old one closes. */
     onStarted?: () => void
-  }): Promise<{ ok: true; tabId: string | undefined } | { ok: false; error: string }> => {
+  }): Promise<
+    | { ok: true; tabId: string | undefined; sessionId: string | null }
+    | { ok: false; error: string; opened?: true }
+  > => {
     const { worktreeId, from, prompt, presentation, keepOld, options, onStarted } = args
     const fromSessionId = nativeChatSessionId(from.tabId)
     // HX T1 (owner 10.12): no successor while the old chat's subagents run — their results land there.
@@ -204,18 +185,38 @@ export function registerClaudeHandoffHandlers(
       return { ok: false, error: response.error.message }
     }
     onStarted?.()
-    const tabId = readLaunchedTabId(response.result)
-    // Custom build (hq-plus-reports): the new chat continues the old one's thread. Why first: the
-    // sessions sweep would otherwise give the open, unaddressed successor a fresh `-2` address.
-    const toSessionId = nativeChatSessionId(tabId)
-    if (fromSessionId && toSessionId) {
-      getHqThreads()?.handoff(fromSessionId, toSessionId)
+    const { tabId, sessionId, confirmed } = handoffReceipt(response.result)
+    if (!confirmed) {
+      return {
+        ok: false,
+        opened: true,
+        error: 'A new chat opened, but prompt delivery was not confirmed. Check it before retrying.'
+      }
     }
-    moveWaitingsToSuccessor(pulseDb, from, tabId)
-    if (!keepOld) {
-      await closeHandedOffChat(runtime, from, tabId)
+    if (fromSessionId && sessionId) {
+      if (getHqThreads()?.handoff(fromSessionId, sessionId) !== true) {
+        return {
+          ok: false,
+          opened: true,
+          error:
+            'The new chat started, but the thread could not transfer. The original chat remains open.'
+        }
+      }
+      try {
+        runtime.pulseMoveOpenWaitingsToChat(fromSessionId, sessionId)
+      } catch {
+        return {
+          ok: false,
+          opened: true,
+          error:
+            'The new chat started but pending replies could not be transferred. Both chats remain open.'
+        }
+      }
+      if (!keepOld) {
+        await closeHandedOffChat(runtime, from, tabId)
+      }
     }
-    return { ok: true, tabId }
+    return { ok: true, tabId, sessionId }
   }
   const launch = async (
     id: string,
