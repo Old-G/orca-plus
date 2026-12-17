@@ -142,6 +142,35 @@ describe('pollHqSlackIntake', () => {
     })
   })
 
+  it('retains a new direct tag on reaction failure without starting a trial or retiring old cards', async () => {
+    const tag = draft('1792605540.000100', {
+      channel: 'COWNER',
+      venue: 'channel',
+      via: 'mention',
+      directRequest: true
+    })
+    const closed = { ...tag, ts: '1792605540.000200' }
+    const { deps, synced } = setup([], new Map([[hqIntakeKey(closed), JSON.stringify(closed)]]))
+    const added: HqIntake[] = []
+    await expect(
+      pollHqSlackIntake({
+        ...deps,
+        localRequests: () => true,
+        addDirect: (card) => void added.push(card),
+        route: async () => null,
+        routerPreTrial: () => expect.fail('no baseline without the first mark snapshot'),
+        read: async (run) =>
+          run({
+            marked: () => Promise.reject(new Error('reactions unavailable')),
+            mentioned: async () => [tag, tag, closed]
+          })
+      })
+    ).rejects.toThrow('reactions unavailable')
+    expect(added.map((card) => card.ts)).toEqual([tag.ts])
+    expect(added[0].route).toBeUndefined()
+    expect(synced).toEqual([])
+  })
+
   it('one DM waits for a human without a model and a later owner mark upgrades the same message', async () => {
     const d = draft('1792600100.000100')
     const first = setup([], new Map(), async () => [{ ...d, via: 'mention', directRequest: true }])
