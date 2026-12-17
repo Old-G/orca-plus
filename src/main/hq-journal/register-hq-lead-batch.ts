@@ -44,7 +44,13 @@ export function registerHqLeadBatch(
       }
       return hqDeliverLeadBatch({ ...delivery, sendHeld: native.deliver }, held, prompt, id)
     },
-    admitted: async (held) => Boolean(await native.receipt(hqLeadBatchReceiptId(held))),
+    // null until the chat host is up: without it the receipt store cannot be read.
+    admitted: async (held) => {
+      if (!getStructuredAgentSessionHost()) {
+        return null
+      }
+      return Boolean(await native.receipt(hqLeadBatchReceiptId(held)))
+    },
     giveUp: (held, prompt) =>
       hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
     load: async () => parseHqLeadHeld(await readFile(leadBatchFile, 'utf8').catch(() => '[]')),
