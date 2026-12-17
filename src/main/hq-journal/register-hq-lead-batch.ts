@@ -11,7 +11,16 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import type { HqLeadBatch } from './hq-lead-batch'
+import type { HqLeadBatch, HqLeadHeld } from './hq-lead-batch'
+
+/** The delivery receipt id of one batch exactly as it was saved and sent. */
+export function hqLeadBatchReceiptId(held: HqLeadHeld): string {
+  const digest = createHash('sha256')
+    .update(JSON.stringify([held.sessionId, held.address, held.prompts]))
+    .digest('hex')
+    .slice(0, 32)
+  return `${String(held.since).padStart(13, '0')}-${digest}`
+}
 
 export function registerHqLeadBatch(
   userData: string,
@@ -29,16 +38,13 @@ export function registerHqLeadBatch(
       return status === 'working' || status === 'attention'
     },
     flush: async (held, prompt) => {
-      const digest = createHash('sha256')
-        .update(JSON.stringify([held.sessionId, held.address, held.prompts]))
-        .digest('hex')
-        .slice(0, 32)
-      const id = `${String(held.since).padStart(13, '0')}-${digest}`
+      const id = hqLeadBatchReceiptId(held)
       if (await native.receipt(id)) {
         return true
       }
       return hqDeliverLeadBatch({ ...delivery, sendHeld: native.deliver }, held, prompt, id)
     },
+    admitted: async (held) => Boolean(await native.receipt(hqLeadBatchReceiptId(held))),
     giveUp: (held, prompt) =>
       hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
     load: async () => parseHqLeadHeld(await readFile(leadBatchFile, 'utf8').catch(() => '[]')),
