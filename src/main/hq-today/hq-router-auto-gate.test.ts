@@ -58,6 +58,20 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
 })
 
 describe('router v4 T6: a question needs the anchor', () => {
+  it('keeps a manual check even after a class qualifies for automatic delivery', () => {
+    const c = core()
+    decided(c, 'thread-choice', 30)
+    const choice = route({
+      how: 'thread',
+      autoClass: 'thread-choice',
+      askFirst: true,
+      sendFirst: true
+    })
+    const gated = withSendFirst(withAutoGate(choice, {}, router(c), NOW), true, {})
+    expect(gated.auto).toBe(false)
+    expect(gated.sendFirst).not.toBe(true)
+  })
+
   it('requires a choice if a thread points to a different chat from the current anchor', () => {
     const c = core()
     decided(c, 'thread-choice', 30)

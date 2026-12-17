@@ -17,6 +17,9 @@ export function withAutoGate(
   router: { autoRecords: (since: number) => Map<string, { n: number; right: number }> },
   now: number = Date.now()
 ): HqRoute {
+  if (route.askFirst) {
+    return { ...route, auto: false, sendFirst: undefined }
+  }
   // Router v4 T4: the dispatcher's send by the anchor is decided already (its own evidence rule).
   if (route.how === 'new-mark' || route.how === 'anchor') {
     return route
