@@ -171,6 +171,25 @@ describe('GitLab MR comments into the ledger (T14)', () => {
     expect(run.ifNone[0]).toEqual(['gitlab:acme/app!7', 'chat-1'])
   })
 
+  it('deduplicates page boundaries and never closes a conversation on partial MR data', async () => {
+    const closed: string[] = []
+    const run = deps({
+      listOpenMrs: async () => [MR_ROW, MR_ROW, { error: 'unavailable' }],
+      listNotes: async (_project, _iid, _size, page) =>
+        page === 1
+          ? Array.from({ length: 50 }, (_, id) => note({ id: id + 1 }))
+          : [note({ id: 50 }), note({ id: 51 })],
+      openKeys: () => ['gitlab:acme/app!8'],
+      close: (key) => {
+        closed.push(key)
+      }
+    })
+    await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+    expect(run.ingested).toHaveLength(51)
+    expect(new Set(run.ingested.map((row) => row.ts)).size).toBe(51)
+    expect(closed).toEqual([])
+  })
+
   it('throws on an answer that is not a list, so a failed read is reported, not taken as no comments', async () => {
     const run = deps({ listOpenMrs: async () => ({ message: '401 Unauthorized' }) })
     await expect(runHqGitLabMrNotes(run.deps, { cursor: 0 })).rejects.toThrow(/list of merge/)

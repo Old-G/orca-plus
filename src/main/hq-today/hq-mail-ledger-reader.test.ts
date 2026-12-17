@@ -292,13 +292,13 @@ describe('mail ledger reader', () => {
       reader.reset()
       release()
       await vi.advanceTimersByTimeAsync(0)
-      expect(fetched).toEqual(['m1'])
+      expect(fetched).toEqual([])
       // The same address is still connected, yet the pass begun before the reset adds nothing.
       expect(rows()).toEqual([])
-      // The next pass looks back a whole day and reads the letter again: the old pass's cursor and
+      // The next pass looks back a whole day and reads the letter: the old pass's cursor and
       // ids were dropped.
       await vi.advanceTimersByTimeAsync(2 * 60_000)
-      expect(fetched).toEqual(['m1', 'm1'])
+      expect(fetched).toEqual(['m1'])
       expect(rows()).toHaveLength(1)
       expect(queries.at(-2)).toBe(hqMailLedgerQuery('inbox', NOW - 24 * 60 * MIN))
     } finally {
@@ -328,4 +328,35 @@ it('retries failed intake without losing a letter or replaying a successful sibl
   const next = await runHqMailLedgerReader(deps, first)
   expect(next.seen).toEqual(['m2', 'm1'])
   expect(rows()).toHaveLength(2)
+})
+
+it('keeps the initial search floor when one letter fails and another is saved', async () => {
+  const { deps, queries } = setup([letter(), letter({ id: 'm2', threadId: 't2' })])
+  const read = deps.getLetter
+  deps.getLetter = async (id) => {
+    if (id === 'm1') {
+      throw new Error('Temporary failure')
+    }
+    return read(id)
+  }
+  const first = await runHqMailLedgerReader(deps, { cursor: 0, seen: [] })
+  expect(first.seen).toEqual(['m2'])
+  deps.getLetter = read
+  deps.now = () => NOW + 26 * 60 * MIN
+  const second = await runHqMailLedgerReader(deps, first)
+  expect(queries[2]).toBe(queries[0])
+  expect(second.seen).toEqual(['m2', 'm1'])
+  expect(second.cursor).toBe(NOW + 26 * 60 * MIN)
+})
+
+it('does not jump over an older letter behind a full Gmail result', async () => {
+  const { deps, rows } = setup([letter({ receivedAt: NOW - 20 * 60 * MIN })])
+  const list = deps.listRefs
+  deps.listRefs = async (query, max) =>
+    query.startsWith('in:inbox') && !query.includes('before:')
+      ? Array.from({ length: 200 }, (_, i) => ({ id: String(i), threadId: null }))
+      : list(query, max)
+  const next = await runHqMailLedgerReader(deps, { cursor: 0, seen: [] })
+  expect(rows()).toHaveLength(1)
+  expect(next.cursor).toBe(NOW - 12 * 60 * MIN)
 })
