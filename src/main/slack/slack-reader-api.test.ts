@@ -267,6 +267,50 @@ describe('createSlackIntakeApi', () => {
     }
   })
 
+  it('catches up beyond page one after sleep even when the first retry is partial', async () => {
+    const now = Date.now()
+    const entry = {
+      user: 'UANN',
+      channel: { id: 'COWNER' },
+      text: '<@UOWNER> check',
+      ts: String((now - 4 * 3600_000) / 1000),
+      thread_ts: '123.456'
+    }
+    const recent = { ...entry, ts: String((now - 60000) / 1000) }
+    let fail = true
+    const state = {
+      windows: new Map([['<@UOWNER>', { since: now - 5 * 3600_000, page: 1 }]]),
+      partial: () => {}
+    }
+    requestMock.mockImplementation(async (_token, _method, params) => {
+      if (params.page === 2 && fail) {
+        throw new Error('outage')
+      }
+      return {
+        messages: { matches: params.page === 1 ? [recent] : [recent, entry], paging: { pages: 2 } }
+      }
+    })
+    try {
+      const api = createSlackIntakeApi(
+        'test',
+        'UOWNER',
+        async (id) => id,
+        async () => false,
+        null,
+        undefined,
+        state
+      )
+      expect((await api.mentioned(now - 2 * 3600_000)).map((d) => d.ts)).toEqual([recent.ts])
+      fail = false
+      expect((await api.mentioned(now - 2 * 3600_000)).map((d) => [d.ts, d.threadTs])).toEqual([
+        [recent.ts, '123.456'],
+        [entry.ts, '123.456']
+      ])
+    } finally {
+      requestMock.mockReset()
+    }
+  })
+
   it('collects each link once', () => {
     expect(slackTextLinks('<https://a.dev/x|x> and <https://a.dev/x> <mailto:a@b.c|a>')).toEqual([
       'https://a.dev/x'
