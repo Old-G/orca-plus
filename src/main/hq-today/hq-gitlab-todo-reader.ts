@@ -2,6 +2,7 @@
 // and put into the request ledger — a review asked of him, an MR that cannot merge, a comment that
 // turns to him. One MR is one conversation. A to-do he finished in GitLab (or that went with its MR)
 // leaves his list, and its conversation stops showing; the next to-do on that MR opens it again.
+import { hqReaderInterval } from './hq-reader-interval'
 import { hqMrChatFor, type HqMrChatDeps } from './hq-mr-chat'
 import { TODO_TITLE } from './hq-gitlab-todo-titles'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
@@ -363,12 +364,11 @@ export function startHqGitLabTodoReader(
     onError,
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => void flight.runNow(), POLL_MS)
-  timer.unref?.()
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
   flight.schedule()
   return {
     stop: () => {
-      clearInterval(timer)
+      stopInterval()
       flight.dispose()
     }
   }

@@ -256,3 +256,32 @@ describe('ClickUp comments in the ledger', () => {
     expect(ingested).toEqual(['comment:c9'])
   })
 })
+
+it('only caches an unchanged task once its comment has reached intake', async () => {
+  const cache = new Map<string, string>()
+  const deps: HqClickUpLedgerDeps = {
+    listMyTasks: async () => [mine],
+    watchedTasks: () => [],
+    getTask: async () => mine,
+    listComments: async () => [comment('c1', '@owner?', 9_903_000)],
+    listReplies: async () => [],
+    viewer: async () => OWNER,
+    ownAccounts: async () => new Set<string>(),
+    projectForList: () => null,
+    projectOfLinks: async () => null,
+    now: () => 10_000_000,
+    ingest: async () => {
+      throw new Error('unavailable')
+    }
+  }
+  const first = await runHqClickUpLedgerReader(deps, { lastLookAt: 9_900_000 }, cache)
+  expect(cache.size).toBe(0)
+  expect(first.state.lastLookAt).toBe(9_900_000)
+  const next = await runHqClickUpLedgerReader(
+    { ...deps, ingest: () => ({ conversationId: 'c1', step: 'new', added: true, waitingIds: [] }) },
+    first.state,
+    cache
+  )
+  expect(next.added).toBe(1)
+  expect(next.state.lastLookAt).toBe(10_000_000)
+})

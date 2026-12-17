@@ -19,11 +19,8 @@ import {
 } from '../clickup/clickup-tasks'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { hqClickUpListProjects } from './hq-clickup-list-projects'
-import {
-  hqClickUpWatchedSince,
-  hqClickUpWatchedTasks,
-  startHqClickUpLedgerReader
-} from './hq-clickup-ledger-reader'
+import { hqClickUpWatchedSince, hqClickUpWatchedTasks } from './hq-clickup-ledger-reader'
+import { startHqClickUpLedgerReader } from './hq-clickup-ledger-watch'
 import { hqLedgerErrorReporter } from './hq-ledger-errors'
 import { withHqRouterReaderError } from './hq-router-reader-log'
 import { hqAskCardOfSignal } from './hq-external-card-deps'

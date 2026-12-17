@@ -2,6 +2,7 @@
 // from Slack with his token every half minute and put into the request ledger — the reading the scout
 // session did every 15 minutes with a large model. A small model looks once at each new conversation
 // (project, whose move, gist); everything after that is the ledger's own ladder.
+import { hqReaderInterval } from './hq-reader-interval'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
@@ -302,12 +303,11 @@ export function startHqSlackLedgerReader(
     onError,
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => void flight.runNow(), POLL_MS)
-  timer.unref?.()
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
   flight.schedule()
   return {
     stop: () => {
-      clearInterval(timer)
+      stopInterval()
       flight.dispose()
     },
     delays: () => {
