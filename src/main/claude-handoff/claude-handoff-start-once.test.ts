@@ -129,3 +129,11 @@ describe('every start path at once (hq-handoff-once)', () => {
     expect(dismiss).toHaveBeenCalled()
   })
 })
+
+it('retains the launch claim if the host opened a slot but did not confirm its prompt', async () => {
+  const { args, claims } = run({
+    start: async () => ({ ok: false, opened: true, error: 'unconfirmed' })
+  })
+  expect((await startClaudeHandoffOnce(args)).ok).toBe(false)
+  expect(claims.claimForAgent('claude_old').taken).toBe(true)
+})

@@ -50,7 +50,7 @@ export function answerTarget(core: PulseCore, id: string, ts: string): AnswerTar
     LEFT JOIN works p ON p.key=w.plan_key LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
     WHERE q.question=?`)
     .get(id)
-  if (bound && (bound.ambiguous || bound.asker !== asker || bound.room !== start.workspace)) {
+  if (bound && (bound.ambiguous || !bound.asker || bound.room !== start.workspace)) {
     return null
   }
   if (
@@ -59,9 +59,10 @@ export function answerTarget(core: PulseCore, id: string, ts: string): AnswerTar
   ) {
     return null
   }
+  const origin = typeof bound?.asker === 'string' ? bound.asker : asker
   const assigned =
-    bound?.lead === asker && typeof bound?.assigned === 'string' ? bound.assigned : null
-  let current = assigned ?? asker
+    bound?.lead === origin && typeof bound.assigned === 'string' ? bound.assigned : null
+  let current = origin
   const seen = new Set<string>()
   while (!seen.has(current) && seen.size < 32) {
     seen.add(current)
@@ -77,9 +78,13 @@ export function answerTarget(core: PulseCore, id: string, ts: string): AnswerTar
     if (handover && next.length && next[0] !== handover) {
       return null
     }
-    const move = handover ?? next[0]
+    const move = (current === origin ? assigned : null) ?? handover ?? next[0]
     if (!move) {
-      const memory = current === asker ? '' : checkpointText(bound?.checkpoint)
+      // A moved waiting cannot bypass the original handoff chain.
+      if (!seen.has(asker)) {
+        return null
+      }
+      const memory = current === origin ? '' : checkpointText(bound?.checkpoint)
       return { sessionId: current, memory }
     }
     current = move

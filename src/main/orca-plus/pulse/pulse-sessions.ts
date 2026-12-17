@@ -40,13 +40,23 @@ export function noteSessions(core: PulseCore, inputs: readonly HqSessionInput[])
     for (const input of inputs) {
       const known = getSession(core, input.sessionId)
       const newer = !known || input.at >= known.lastActivityAt
-      const state = newer ? input.state : (known?.state ?? input.state)
+      // A delayed observation may backdate creation but must not resurrect an old route.
+      if (known && !newer) {
+        if (input.at < known.openedAt) {
+          core.db
+            .prepare('UPDATE sessions SET opened_at=? WHERE session_id=?')
+            .run(input.at, input.sessionId)
+          changed++
+        }
+        continue
+      }
+      const state = input.state
       const next: HqSession = {
         sessionId: input.sessionId,
         address: input.address ?? known?.address ?? null,
         agent: input.agent ?? known?.agent ?? null,
         worktreeId: input.worktreeId ?? known?.worktreeId ?? null,
-        workspace: newer ? input.workspace : (known?.workspace ?? input.workspace),
+        workspace: input.workspace,
         project: input.project ?? known?.project ?? null,
         state,
         contextPct: input.contextPct ?? known?.contextPct ?? null,

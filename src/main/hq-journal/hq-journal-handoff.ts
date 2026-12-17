@@ -13,12 +13,30 @@ export function hqHandOff(
   toSessionId: string
 ): boolean {
   const from = deps.pulse.getSession(fromSessionId)
-  if (!from || !deps.enabled()) {
+  if (!from || !deps.enabled() || !toSessionId || fromSessionId === toSessionId) {
     return false
   }
-  const at = deps.now()
   // Why: a chat started by `orca agent launch` is known already, in its own worktree and project.
   const own = deps.pulse.getSession(toSessionId)
+  if (
+    own &&
+    (own.workspace !== from.workspace ||
+      (own.parentSessionId && own.parentSessionId !== fromSessionId))
+  ) {
+    return false
+  }
+  const continued = deps.pulse.liveSessionOf?.(fromSessionId)
+  if (continued && continued !== fromSessionId && continued !== toSessionId) {
+    return false
+  }
+  if (own && deps.pulse.liveSessionOf?.(toSessionId) === fromSessionId) {
+    return false
+  }
+  const dedupeKey = `session.handoff:${fromSessionId}:${toSessionId}`
+  if (own?.parentSessionId === fromSessionId && deps.pulse.list({ dedupeKey, limit: 1 }).length) {
+    return true
+  }
+  const at = deps.now()
   deps.pulse.noteSessions([
     {
       ...from,
@@ -60,7 +78,7 @@ export function hqHandOff(
       refKind: 'session',
       refId: fromSessionId,
       source: 'handoff',
-      dedupeKey: `session.handoff:${fromSessionId}:${toSessionId}`
+      dedupeKey
     }
   ])
   return true
