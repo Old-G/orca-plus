@@ -2,6 +2,7 @@
 // put into the request ledger — the mail intake beside it reads only GitLab and ClickUp notices. One
 // mail thread is one conversation: a letter to the owner is his move, a copy only tells, and his own
 // reply in a thread that is a conversation closes his move. Bulk mail, robots and notices stay out.
+import { mailWindow, advanceMailWindow } from './hq-mail-window'
 import { hqReaderInterval } from './hq-reader-interval'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { HQ_MAIL_SENDERS, hqMailAddress, type HqLetter } from '../../shared/hq-mail-events'
@@ -18,11 +19,10 @@ const FIRST_POLL_MS = 50_000
 const FIRST_LOOK_MS = 24 * 60 * 60_000
 /** Why: Gmail's internalDate can trail the last look by minutes; seen ids stop the repeats. */
 const OVERLAP_MS = 30 * 60_000
-const LIST_MAX = 200
+
 /** Why: a long absence is read over several passes, not in one that holds the network for minutes. */
 const LETTERS_PER_PASS = 30
 const GUESSES_PER_PASS = 5
-const SEEN_MAX = 2_000
 const TEXT_MAX = 2_000
 const TITLE_MAX = 100
 
@@ -35,11 +35,7 @@ const REPLY_PREFIX = /^(?:(?:re|fwd?|aw|wg)\s*(?:\[\d+\])?\s*:\s*)+/i
 /** A message as Gmail's search lists it. */
 export type HqMailRef = { id: string; threadId: string | null }
 
-/** The two searches: people's letters in the primary inbox, and the owner's own sent mail. */
-export function hqMailLedgerQuery(box: 'inbox' | 'sent', since: number): string {
-  const after = `after:${Math.floor(since / 1000)}`
-  return box === 'inbox' ? `in:inbox category:primary ${after}` : `in:sent ${after}`
-}
+export { hqMailLedgerQuery } from './hq-mail-window'
 
 /** Every address of a To or Cc header, lower-case; commas inside quotes are part of a name. */
 export function hqMailAddresses(header: string): string[] {
@@ -164,6 +160,7 @@ export type HqMailLedgerDeps = {
   enabled: () => boolean
   /** The connected mailbox's address; null when Gmail is not connected. */
   owner: () => string | null
+  onPartial?: (count: number) => void
   listRefs: (query: string, max: number) => Promise<HqMailRef[]>
   getLetter: (id: string) => Promise<HqLetter | null>
   ingest: (signal: HqLedgerSignal) => HqLedgerResult | Promise<HqLedgerResult>
@@ -179,6 +176,7 @@ export type HqMailLedgerDeps = {
 export type HqMailLedgerState = {
   /** When the last pass that read everything began; 0 before the first. */
   cursor: number
+  firstSince?: number
   /** Letters already read, newest last. */
   seen: string[]
 }
@@ -195,14 +193,19 @@ export async function runHqMailLedgerReader(
     return state
   }
   const now = deps.now()
-  const since = state.cursor > 0 ? state.cursor - OVERLAP_MS : now - FIRST_LOOK_MS
+  const since =
+    state.firstSince ?? (state.cursor > 0 ? state.cursor - OVERLAP_MS : now - FIRST_LOOK_MS)
+  const stillOwner = (): boolean => current() && deps.owner()?.trim().toLowerCase() === owner
   const seen = new Set(state.seen)
-  const inbox = (await deps.listRefs(hqMailLedgerQuery('inbox', since), LIST_MAX)).filter(
-    (ref) => !seen.has(ref.id)
-  )
+  let failed = 0
+  const window = await mailWindow(deps, stillOwner, since, now)
+  if (!window) {
+    return state
+  }
+  const inbox = window.inbox.filter((ref) => !seen.has(ref.id))
   const threads = new Set(inbox.flatMap((ref) => (ref.threadId ? [ref.threadId] : [])))
   // Why: his sent mail is read only where it answers a conversation, never as a talk of its own.
-  const sent = (await deps.listRefs(hqMailLedgerQuery('sent', since), LIST_MAX)).filter(
+  const sent = window.sent.filter(
     (ref) =>
       !seen.has(ref.id) &&
       ref.threadId !== null &&
@@ -218,13 +221,26 @@ export async function runHqMailLedgerReader(
     [takeSent, true]
   ] as const) {
     for (const ref of refs) {
-      const letter = await deps.getLetter(ref.id)
+      if (!stillOwner()) {
+        return state
+      }
+      const letter = await deps.getLetter(ref.id).catch(() => {
+        failed++
+        left = true
+        return undefined
+      })
+      if (letter === undefined) {
+        continue
+      }
       if (letter) {
         letters.push({ letter, fromOwner })
       } else {
         seen.add(ref.id)
       }
     }
+  }
+  if (failed) {
+    deps.onPartial?.(failed)
   }
   // Threads a person's letter of this pass opens: the owner's own letter before it starts the talk.
   const opened = new Set(
@@ -236,7 +252,6 @@ export async function runHqMailLedgerReader(
   const fresh = new Map<string, { letter: HqLetter; signal: HqLedgerSignal }>()
   // Custom build (google-disconnect-forget): a mailbox disconnected while its letters were read
   // writes nothing of them, even when the same address is connected again meanwhile.
-  const stillOwner = (): boolean => current() && deps.owner()?.trim().toLowerCase() === owner
   if (!stillOwner()) {
     return state
   }
@@ -284,7 +299,7 @@ export async function runHqMailLedgerReader(
       deps.setGuess(conversationId, guess)
     }
   }
-  return { cursor: left ? state.cursor : now, seen: [...seen].slice(-SEEN_MAX) }
+  return advanceMailWindow({ state, since, until: window.until, now, left, seen })
 }
 
 export function startHqMailLedgerReader(
@@ -299,7 +314,15 @@ export function startHqMailLedgerReader(
     async () => {
       if (deps.enabled() && claudeBackgroundAllows('mail ledger')) {
         const started = generation
-        const next = await runHqMailLedgerReader(deps, state, () => started === generation)
+        const next = await runHqMailLedgerReader(
+          {
+            ...deps,
+            onPartial: (count) =>
+              onError(new Error(`Gmail could not read ${count} messages. Retrying.`))
+          },
+          state,
+          () => started === generation
+        )
         if (started === generation) {
           state = next
         }

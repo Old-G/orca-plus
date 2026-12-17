@@ -21,6 +21,8 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { HQ_SLACK_CHANNELS_FILE, parseHqSlackChannels } from '../../shared/hq-slack-channels'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
+import type { SlackSearchState } from '../slack/slack-intake-search'
 import { withSlackReader } from '../slack/slack-reader'
 import {
   createSlackIntakeApi,
@@ -130,10 +132,21 @@ export function registerHqSlackIntake(
       )
     ])
   }
+  const search: SlackSearchState = {
+    windows: new Map(),
+    partial: () => reportError('Slack search was incomplete. Some requests will be retried.')
+  }
+  let account: string | null = null
   const sightings = hqMarkSightings()
   startHqSlackIntake({
     read: (run) =>
       withSlackReader((token, owner) => {
+        const metadata = getSlackReaderMetadata()
+        const key = JSON.stringify([metadata?.teamId, owner, metadata?.updatedAt])
+        if (key !== account || !directEnabled()) {
+          search.windows.clear()
+          account = key
+        }
         const names = createSlackReadApi(token, owner, cache)
         const name = async (userId: string) =>
           people().find((person) => person.slackUserId === userId)?.name ??
@@ -165,7 +178,8 @@ export function registerHqSlackIntake(
             name,
             (userId) => names.isBot(userId),
             hqRouterNewMarkName(store.getSettings()),
-            directEnabled() ? allowDirect : undefined
+            directEnabled() ? allowDirect : undefined,
+            directEnabled() ? search : undefined
           )
         )
       }),
