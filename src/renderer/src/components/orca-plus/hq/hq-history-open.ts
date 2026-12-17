@@ -59,10 +59,16 @@ type HqOpenAsk = {
 }
 
 function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
-  if (!entry.worktreeId || !entry.tabId) {
+  if (!entry.worktreeId) {
     return false
   }
-  if (!isHqHistoryTabOpen(entry, useAppStore.getState().unifiedTabsByWorktree)) {
+  const tabs = useAppStore.getState().unifiedTabsByWorktree[entry.worktreeId] ?? []
+  const candidates = tabs.filter((tab) =>
+    entry.sessionId
+      ? tab.contentType === 'agent-session' && tab.entityId === entry.sessionId
+      : tab.id === entry.tabId
+  )
+  if (candidates.length !== 1) {
     return false
   }
   if (ask.current?.() === false) {
@@ -71,7 +77,7 @@ function openIfListed(entry: HqChatRef, ask: HqOpenAsk): boolean {
   if (ask.show === false) {
     return true
   }
-  openHqChat(hqChatKey(entry.worktreeId, entry.tabId), { byAsk: ask.current !== undefined })
+  openHqChat(hqChatKey(entry.worktreeId, candidates[0].id), { byAsk: ask.current !== undefined })
   return true
 }
 
@@ -112,6 +118,9 @@ export async function tryOpenHqHistoryEntry(
   }
   // Why: upstream's reveal now resolves to the opened target itself instead of 'revealed'.
   if (typeof outcome === 'object' && 'sessionId' in outcome) {
+    if (outcome.sessionId !== entry.sessionId || outcome.worktreeId !== entry.worktreeId) {
+      return 'unavailable'
+    }
     // Why: the republished tab reaches the store through the inventory, so it is read once more.
     // Why: upstream's refresh needs the chat's host; it is the one the reveal above dialed.
     const host = runtimeTargetForOwnerEnvironment(

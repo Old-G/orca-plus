@@ -6,6 +6,7 @@ import type {
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { buildHqChatList } from '../hq/hq-chat-list'
 import {
+  hqPlusChatOfSession,
   hqPlusChatIsIdle,
   hqPlusChatWaitingFor,
   hqPlusChatWaitingLabel,
@@ -296,4 +297,13 @@ describe('a chat that asks to stay open', () => {
     expect(hqPlusChatWaitingLabel(of('tab-read'), said)).toBe('жду ответа от Ann')
     expect(hqPlusChatWaitingLabel(of('tab-busy'), said)).toBeNull()
   })
+})
+
+it('resolves a moved conversation by session only and refuses duplicate live addresses', () => {
+  const row = chatTab('slot')
+  const moved = { ...row, entityId: 'original' }
+  const reused = { ...row, id: 'structured-agent-session-original', entityId: 'other' }
+  const items = buildHqChatList({ workspaces: [workspace], cards: [] }, [moved, reused])
+  expect(hqPlusChatOfSession(items, 'original')?.key).toBe('wt-1\u0000slot')
+  expect(hqPlusChatOfSession([...items, ...items], 'original')).toBeNull()
 })

@@ -26,10 +26,10 @@ function preview(item: HqChatItem): string {
 }
 
 function paneKey(item: HqChatItem): string | null {
-  if (item.card?.paneKey) {
-    return item.card.paneKey
+  if (item.kind === 'chat' && item.tab.entityId) {
+    return chatPaneKey(item.tab.entityId)
   }
-  return item.kind === 'chat' ? chatPaneKey(item.tab.entityId) : null
+  return item.card?.paneKey ?? null
 }
 
 export function buildHqChatWire(
@@ -46,8 +46,8 @@ export function buildHqChatWire(
     worktreeId: item.worktreeId,
     paneKey: paneKey(item),
     executionHostId:
-      item.card?.executionHostId ??
       (item.kind === 'chat' ? item.tab.executionHostId : null) ??
+      item.card?.executionHostId ??
       null,
     projectName: item.projectName,
     repoId: item.repoId,
@@ -58,7 +58,7 @@ export function buildHqChatWire(
     unseen: item.card?.unseen === true,
     sortAt: item.sortAt,
     color: colorFor(item.repoId),
-    sessionId: item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null,
+    sessionId: item.kind === 'chat' ? item.tab.entityId || hqChatSessionId(item.tab.id) : null,
     placedAt: item.placedAt,
     ...(isLead(item) ? { lead: true } : {})
   })
