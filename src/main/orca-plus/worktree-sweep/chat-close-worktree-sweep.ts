@@ -17,6 +17,7 @@ export const CHAT_CLOSE_SWEEP_DELAY_MS = 15_000
 
 export type ChatCloseSweepDeps = {
   enabled: () => boolean
+  needed?: (sessionId: string, worktreeId: string) => boolean
   /** The repo's main checkout: never swept. */
   isMainCheckout: (repoId: string, worktreePath: string) => boolean
   /** Tabs still open in the worktree under any of its keys, the closed chat's own tabs left out. */
@@ -146,6 +147,9 @@ export async function sweepClosedChatWorktree(
   worktreeId: string,
   closedTabs: ReadonlySet<string> = new Set()
 ): Promise<ChatCloseSweepOutcome> {
+  if (!deps.enabled() || deps.needed?.(sessionId, worktreeId)) {
+    return { kind: 'skipped', why: 'cleanup disabled or work still pending' }
+  }
   const parsed = splitWorktreeId(worktreeId)
   if (!parsed) {
     return { kind: 'skipped', why: 'not a repo worktree' }
@@ -164,7 +168,6 @@ export async function sweepClosedChatWorktree(
     '--worktree',
     parsed.worktreePath,
     '--closed-chat',
-    '--fetch',
     '--apply',
     '--json'
   ])

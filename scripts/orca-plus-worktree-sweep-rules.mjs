@@ -7,9 +7,6 @@ export const BACKUP_REF_PREFIX = 'refs/orca-plus-sweep/'
 export const BACKUP_KEEP_DAYS = 30
 export const HOUR_MS = 3_600_000
 export const DAY_MS = 24 * HOUR_MS
-// Why: a short subject such as «wip» or «fix tests» names nothing; only a descriptive one proves a commit.
-const MIN_TRUSTED_SUBJECT = 20
-
 /** Parses `git worktree list --porcelain`. */
 export function parseWorktreePorcelain(text) {
   const entries = []
@@ -43,28 +40,6 @@ export function parseWorktreePorcelain(text) {
     }
   }
   return entries
-}
-
-/** «fixup! squash! X» → «X»: a fixup squashed into X during a rebase lands as X. */
-export function normalizeSubject(subject) {
-  let s = subject.trim()
-  while (/^(fixup|squash|amend)! /.test(s)) {
-    s = s.replace(/^(fixup|squash|amend)! /, '').trim()
-  }
-  return s
-}
-
-export function isTrustedSubject(subject) {
-  return normalizeSubject(subject).length >= MIN_TRUSTED_SUBJECT
-}
-
-/** Every commit subject is in the base by name (after a rebase or a squash of fixups). */
-export function subjectsLanded(ownSubjects, baseSubjects) {
-  if (ownSubjects.length === 0) {
-    return false
-  }
-  const base = new Set(baseSubjects.map(normalizeSubject))
-  return ownSubjects.every((s) => isTrustedSubject(s) && base.has(normalizeSubject(s)))
 }
 
 /**

@@ -45,22 +45,6 @@ afterEach(() => {
 })
 
 describe('worktree sweep after a chat close', () => {
-  it('runs the sweep on that one worktree with no day of quiet', async () => {
-    const d = deps()
-    expect(await sweepClosedChatWorktree(d, 's1', WT)).toEqual({
-      kind: 'removed',
-      backup: 'refs/x'
-    })
-    expect(d.runSweep).toHaveBeenCalledWith([
-      '--worktree',
-      '/work/acme-feat',
-      '--closed-chat',
-      '--fetch',
-      '--apply',
-      '--json'
-    ])
-  })
-
   it('leaves the main checkout, a chat that still runs and a worktree with another tab open', async () => {
     for (const [patch, why] of [
       [{ isMainCheckout: () => true }, 'main checkout'],

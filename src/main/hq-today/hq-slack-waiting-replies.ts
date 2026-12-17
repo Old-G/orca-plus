@@ -267,6 +267,9 @@ async function readPass(
   return deps.read(async (api) => {
     const watches = await watchesFor(deps, api, handled)
     // Why one read per DM: several waitings on one person share it.
+    const unbound = new Set(
+      watches.flatMap(({ dm, thread }) => (dm && !thread ? [dm.channel] : []))
+    )
     const dmOldest = new Map<string, string>()
     for (const { dm, after } of watches) {
       if (dm) {
@@ -281,7 +284,8 @@ async function readPass(
         const top = await api.history(channel, tsBefore(oldest, HQ_SLACK_DM_THREAD_LOOKBACK_MS))
         const found = answers(top, api.owner)
         const own = ownerTs(top, api.owner)
-        for (const parent of top) {
+        // Bound questions read their own replies below. Only a question without a root needs discovery.
+        for (const parent of unbound.has(channel) ? top : []) {
           if (
             parent.threadTs === parent.ts &&
             parent.latestReply &&
@@ -550,6 +554,7 @@ async function gather(
     for (const message of answers(replies, api.owner)) {
       if (
         message.ts !== thread.threadTs &&
+        (!message.threadTs || fullTs(message.threadTs) === fullTs(thread.threadTs)) &&
         newer(message.ts, after) &&
         !isTaken(taken, message, thread.channel, waiting.id)
       ) {
@@ -565,6 +570,7 @@ async function gather(
       newer(message.ts, after) &&
       (!dm.from || message.user === dm.from) &&
       !isTaken(taken, message, dm.channel, waiting.id) &&
+      (!thread || !message.threadTs || message.threadTs === message.ts) &&
       !inOtherQuestionThread(message, dm.channel, thread, questionThreads) &&
       !inThreadStartedAfter(message, after)
     ) {

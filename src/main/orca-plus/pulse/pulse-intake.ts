@@ -187,7 +187,7 @@ export function intake(core: () => PulseCore) {
             store.db
               .prepare(`DELETE FROM hq_watches WHERE connection=? AND place=? AND thread=?
               AND NOT EXISTS(SELECT 1 FROM hq_work w JOIN works p ON w.plan_key=p.key
-              WHERE w.work_id=hq_watches.work_id AND p.gone_at IS NULL)`)
+              WHERE w.work_id=hq_watches.work_id AND w.room=hq_watches.room AND p.gone_at IS NULL)`)
               .run(key, cmd.channel, cmd.thread)
             return watch(store, c, cmd.channel, cmd.thread, cmd.workId, cmd.room, cmd.phone)
           case 'remove':
