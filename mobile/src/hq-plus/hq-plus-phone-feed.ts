@@ -1,6 +1,7 @@
 // Custom build (hq-plus-phone): HQ+'s feed on the phone, built by the desktop's own rules from
 // src/shared — the day's log, one row per chat, chats the journal does not know yet, the room and the
 // chip filter — so the phone never decides what the feed shows on its own.
+import { chatPaneKeySessionId } from '../../../src/shared/agent-session/view/chat-pane-address'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
   HQ_PLUS_ANY_ROOM,
@@ -28,7 +29,11 @@ const NATIVE_CHAT_TAB = /structured-agent-session-([^:/\s]+)$/
 
 /** The native chat's session; an older Mac sends none, and its key still ends in the chat's tab. */
 export function hqPlusPhoneChatSession(item: HqChatWireItem): string | null {
-  return item.sessionId ?? NATIVE_CHAT_TAB.exec(item.key)?.[1] ?? null
+  const pane = item.paneKey ? chatPaneKeySessionId(item.paneKey) : null
+  if (pane && item.sessionId && pane !== item.sessionId) {
+    return null
+  }
+  return item.sessionId ?? pane ?? NATIVE_CHAT_TAB.exec(item.key)?.[1] ?? null
 }
 
 /** The room a project or repo belongs to; what no room claims sits in the default one. */
