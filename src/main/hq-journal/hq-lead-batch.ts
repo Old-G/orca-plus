@@ -271,6 +271,9 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
           return []
         })
         const earliest = deps.now() + HQ_LEAD_BATCH_START_DELAY_MS
+        // Why check all first: restore() writes the file; a write between lookups would drop the
+        // batches not checked yet if Orca+ crashed meanwhile.
+        const keep: HqLeadHeld[] = []
         for (const batch of saved) {
           const done = await (deps.admitted?.(batch) ?? Promise.resolve(false)).catch(
             (error: unknown) => {
@@ -280,11 +283,14 @@ export function createHqLeadBatch(deps: HqLeadBatchDeps): HqLeadBatch {
           )
           if (done) {
             deps.log(`batch for ${batch.address} was delivered before the restart; dropped`)
-            continue
+          } else {
+            keep.push(batch)
           }
+        }
+        for (const batch of keep) {
           restore({ ...batch, dueAt: Math.max(batch.dueAt, earliest) })
         }
-        if (saved.length > 0 && held.size === 0) {
+        if (saved.length > 0 && keep.length === 0) {
           save()
         }
       } finally {
