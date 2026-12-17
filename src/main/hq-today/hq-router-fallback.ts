@@ -69,6 +69,7 @@ function mayStartItself(card: HqIntake): boolean {
     card.via !== 'mention' &&
     how !== 'new-mark' &&
     how !== 'fallback' &&
+    card.route?.askFirst !== true &&
     card.route?.manual !== true
   )
 }
