@@ -14,9 +14,16 @@ import {
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatOf, hqPlusPhoneChatSession } from './hq-plus-phone-feed'
+import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
+import { ReopenBoardChat, boardLane, lanes, type Lane } from './MobileBoardChats'
 import { hqp, hqpStyles, HQP_TOUCH } from './hq-plus-phone-theme'
 
 export function MobileHeadquarters({
+  board = false,
+  client = null,
+  hostId,
+  onNavigate,
   feed,
   room,
   chats,
@@ -27,6 +34,10 @@ export function MobileHeadquarters({
   onRefresh,
   onFeed
 }: {
+  board?: boolean
+  client?: RpcClient | null
+  hostId?: string | null
+  onNavigate?: (href: string) => void
   feed: HqFeedResult | null
   room: string | null
   chats: HqChatWireItem[]
@@ -37,6 +48,7 @@ export function MobileHeadquarters({
   onRefresh: () => void
   onFeed: () => void
 }) {
+  const [lane, setLane] = useState<Lane>('All')
   const [section, setSection] = useState<HeadquartersSection>('Feed')
   const [workId, setWorkId] = useState(initialWorkId)
   const snapshot = useMemo(() => readHeadquarters(feed?.headquarters), [feed])
@@ -66,7 +78,18 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
-  const shown = useMemo(() => worksFor(cards, section, search ?? ''), [cards, section, search])
+  const matched = useMemo(() => worksFor(cards, section, search ?? ''), [cards, section, search])
+  const shown = useMemo(
+    () =>
+      board
+        ? matched
+            .filter((c) => lane === 'All' || boardLane(c) === lane)
+            .sort(
+              (a, b) => lanes.indexOf(boardLane(a)) - lanes.indexOf(boardLane(b)) || b.at - a.at
+            )
+        : matched,
+    [board, matched, lane]
+  )
   const selected = cards.find((card) => card.workId === workId)
   if (!feed || (snapshot && snapshot.room !== room)) {
     return <Text style={styles.message}>Loading work…</Text>
@@ -97,7 +120,7 @@ export function MobileHeadquarters({
             }
           }}
         >
-          <Text style={hqpStyles.link}>‹ Back to {section}</Text>
+          <Text style={hqpStyles.link}>‹ Back to {board ? 'Board' : section}</Text>
         </Pressable>
         {selected ? (
           <View style={styles.card}>
@@ -109,7 +132,7 @@ export function MobileHeadquarters({
             <Text style={hqpStyles.hint}>
               {selected.plan || selected.origin} · {new Date(selected.at).toLocaleString()}
             </Text>
-            {chat ? (
+            {chat?.paneKey ? (
               <Pressable
                 accessibilityRole="button"
                 style={styles.action}
@@ -118,7 +141,14 @@ export function MobileHeadquarters({
                 <Text style={hqpStyles.link}>Open chat · {chat.title}</Text>
               </Pressable>
             ) : (
-              <Text style={hqpStyles.hint}>Review or restore this work on the Mac.</Text>
+              <ReopenBoardChat
+                key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
+                client={client}
+                hostId={hostId}
+                sessionId={selected.lead}
+                worktreeId={selected.worktreeId}
+                onNavigate={onNavigate}
+              />
             )}
 
             {selected.members.map((id) => {
@@ -180,7 +210,14 @@ export function MobileHeadquarters({
                 ))}
               </View>
             ))}
-            <Text style={hqpStyles.hint}>Approve outgoing messages on the Mac.</Text>
+            {selected.result && (
+              <MobileWorkReview
+                key={selected.result.token}
+                client={client}
+                card={selected}
+                onChanged={onRefresh}
+              />
+            )}
           </View>
         ) : (
           <Text style={styles.body}>Work unavailable in this room.</Text>
@@ -192,17 +229,34 @@ export function MobileHeadquarters({
     <View style={styles.feed}>
       <View>
         <ScrollView horizontal contentContainerStyle={styles.bar}>
-          {HQ_SECTIONS.map((name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="button"
-              accessibilityState={{ selected: section === name }}
-              style={[styles.action, section === name && styles.active]}
-              onPress={() => setSection(name)}
-            >
-              <Text style={hqpStyles.buttonLabel}>{name}</Text>
-            </Pressable>
-          ))}
+          {board
+            ? lanes.map((name) => (
+                <Pressable
+                  key={name}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: name === lane }}
+                  style={[styles.action, name === lane && styles.active]}
+                  onPress={() => setLane(name)}
+                >
+                  <Text style={hqpStyles.buttonLabel}>
+                    {name} ·{' '}
+                    {name === 'All'
+                      ? matched.length
+                      : matched.filter((c) => boardLane(c) === name).length}
+                  </Text>
+                </Pressable>
+              ))
+            : HQ_SECTIONS.map((name) => (
+                <Pressable
+                  key={name}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: section === name }}
+                  style={[styles.action, section === name && styles.active]}
+                  onPress={() => setSection(name)}
+                >
+                  <Text style={hqpStyles.buttonLabel}>{name}</Text>
+                </Pressable>
+              ))}
         </ScrollView>
       </View>
       <FlatList
@@ -211,28 +265,40 @@ export function MobileHeadquarters({
         refreshing={false}
         onRefresh={onRefresh}
         contentContainerStyle={styles.detail}
+        ListHeaderComponent={
+          board && (lane === 'All' || lane === 'Needs you') ? (
+            <BoardOutbox room={room} client={client} onChanged={onRefresh} />
+          ) : null
+        }
         ListEmptyComponent={<Text style={hqpStyles.hint}>No matching work.</Text>}
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            style={styles.card}
-            onPress={() => setWorkId(item.workId)}
-          >
-            <Text style={hqpStyles.hint}>
-              {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
-            </Text>
-            <Text numberOfLines={2} style={styles.title}>
-              {section === 'Goals' ? item.goal : item.title}
-            </Text>
-            <Text numberOfLines={3} style={styles.body}>
-              {section === 'Agents' ? item.address || item.lead : nextStep(item)}
-            </Text>
-            {item.total > 0 ? (
-              <Text style={hqpStyles.hint}>
-                {item.finished}/{item.total} steps closed
-              </Text>
+        renderItem={({ item, index }) => (
+          <>
+            {board &&
+            lane === 'All' &&
+            (!index || boardLane(shown[index - 1]) !== boardLane(item)) ? (
+              <Text style={hqpStyles.label}>{boardLane(item)}</Text>
             ) : null}
-          </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.card}
+              onPress={() => setWorkId(item.workId)}
+            >
+              <Text style={hqpStyles.hint}>
+                {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
+              </Text>
+              <Text numberOfLines={2} style={styles.title}>
+                {section === 'Goals' ? item.goal : item.title}
+              </Text>
+              <Text numberOfLines={3} style={styles.body}>
+                {section === 'Agents' ? item.address || item.lead : nextStep(item)}
+              </Text>
+              {item.total > 0 ? (
+                <Text style={hqpStyles.hint}>
+                  {item.finished}/{item.total} steps closed
+                </Text>
+              ) : null}
+            </Pressable>
+          </>
         )}
       />
     </View>

@@ -1,6 +1,7 @@
 // Custom build (hq-plus-phone): one decision in HQ+'s phone feed — the agent's question, a person's
-// answer, a held message (read only: Approve stays on the Mac), a wait on the owner, a new report or
+// answer, a held message with paired review, a wait on the owner, a new report or
 // a request that came in. Open while it waits; once decided it folds to two lines and opens on a tap.
+import { ReviewCard } from './MobileBoardReview'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import type { HqPlusCard } from '../../../src/shared/hq-plus-log'
@@ -143,14 +144,7 @@ export function MobileHqPlusCard({
         <>
           <Text style={hqpStyles.hint}>{card.title.replace(/^Approve:\s*/, '')}</Text>
           {card.body ? <Text style={s.said}>{card.body}</Text> : null}
-          {card.open ? (
-            <View style={styles.onMac}>
-              <Text style={styles.onMacLabel}>Approve on Mac</Text>
-              <Text style={hqpStyles.hint}>
-                Approve, edit or reject this message in Orca+ on the Mac.
-              </Text>
-            </View>
-          ) : null}
+          {card.open ? <ReviewCard card={card} ctx={ctx} /> : null}
         </>
       ) : card.type === 'report' ? (
         <Text style={s.text} numberOfLines={4}>
@@ -399,17 +393,6 @@ function Buttons({
 const styles = StyleSheet.create({
   note: { color: hqp.mute, fontSize: 12 },
   fold: { gap: 6 },
-  onMac: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,107,98,.45)',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    gap: 4,
-    minHeight: 44,
-    justifyContent: 'center'
-  },
-  onMacLabel: { color: hqp.rose, fontSize: 14, fontWeight: '600' },
   replyRow: { gap: 8 },
   replyInput: {
     minHeight: 44,
