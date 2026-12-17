@@ -57,8 +57,9 @@ export type HqThreadsDeps = {
   /** The chat's name, as its tab shows it. */
   sessionName: (sessionId: string) => string | null
   sessionWorkspace: (sessionId: string) => string | null
+  sessionLocation?: (sessionId: string) => string | null
   /** True once the native chat took the turn, sent or queued. */
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
   /** Asks the Orca+ window to bring a closed chat back; false when no window can. */
   reopen: (sessionId: string, worktreeId: string) => boolean
   wait: (ms: number) => Promise<void>

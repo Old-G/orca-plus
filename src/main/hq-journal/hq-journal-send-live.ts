@@ -181,7 +181,7 @@ export async function deliverOrReopen(
 ): Promise<{ taken: boolean; reopened: boolean; worktreeId: string | null }> {
   let reopened = false
   validate?.()
-  let taken = await deps.deliver(target.sessionId, prompt)
+  let taken = await deps.deliver(target.sessionId, prompt, validate)
   const worktreeId = target.worktreeId ?? deps.sessionWorkspace(target.sessionId)
   if (!taken) {
     validate?.()
@@ -191,7 +191,7 @@ export async function deliverOrReopen(
     for (let tries = 0; tries < REOPEN_TRIES && !taken; tries += 1) {
       await deps.wait(REOPEN_STEP_MS)
       validate?.()
-      taken = await deps.deliver(target.sessionId, prompt)
+      taken = await deps.deliver(target.sessionId, prompt, validate)
     }
   }
   return { taken, reopened, worktreeId }
@@ -229,10 +229,17 @@ export function guardOwnerReplies(deps: HqThreadsDeps, send: DeliverMessage): Hq
     if (message.address.trim() !== entry.address && message.address.trim() !== id) {
       throw new Error('The reply does not match the selected question.')
     }
+    const location = deps.sessionLocation?.(id)
+    const workspace = deps.pulse.getSession(id)?.worktreeId ?? deps.sessionWorkspace(id)
     const validate = () => {
       const now = deps.pulse.getEntry(entry.id)
       const session = deps.pulse.getSession(id)
+      const native = deps.sessionWorkspace(id)
       if (
+        !deps.enabled() ||
+        (location && deps.sessionLocation?.(id) !== location) ||
+        (native && native !== workspace) ||
+        (session?.worktreeId ?? native) !== workspace ||
         !now ||
         now.status !== 'open' ||
         now.sessionId !== id ||

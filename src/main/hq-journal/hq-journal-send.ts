@@ -173,7 +173,7 @@ export function createHqSend(
     const prompt = [head, ...passedOn, '"""', message.text, '"""'].join('\n')
     // Custom build (hq-lead-batch): a Lead takes other chats' messages in one turn; the owner's
     // own message from HQ+ and an urgent report go at once, with what was held.
-    let batch = deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
+    let batch = !validate && deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
     await batch?.ready
     // A reused address must never combine two different Leads' held messages.
     if (

@@ -613,3 +613,23 @@ it('does not send a stale answer after a different report closes its question du
   ).rejects.toThrow()
   expect(delivered).toEqual([])
 })
+
+it('refuses a Board answer when the original session changes workspaces during restore', async () => {
+  const ask = await threads.report(
+    { sessionId: 'claude_web' },
+    { done: 'Candidate', ask: 'Continue?' }
+  )
+  let nativeWorkspace = 'r-web::/w/web'
+  const board = createHqThreads({
+    ...deps,
+    sessionWorkspace: () => nativeWorkspace,
+    wait: async () => {
+      nativeWorkspace = 'folder:another'
+    }
+  })
+  await expect(
+    board.send({}, { address: ask.address, replyTo: ask.entry.id, text: 'Use this version' })
+  ).rejects.toThrow()
+  expect(delivered).toEqual([])
+  expect(db.getJournalEntry(ask.entry.id)?.status).toBe('open')
+})

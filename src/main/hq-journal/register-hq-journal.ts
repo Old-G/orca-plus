@@ -207,8 +207,9 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     pulse: threadPulse,
     leadSuccessor,
     sessionWorkspace,
-    deliver: (sessionId: string, prompt: string) =>
-      deliverToNativeChat(sessionId, prompt, 'hq-chat-send'),
+    sessionLocation: (id: string) => JSON.stringify(record(id)?.location) ?? null,
+    deliver: (sessionId: string, prompt: string, validate?: () => void) =>
+      deliverToNativeChat(sessionId, prompt, 'hq-chat-send', undefined, validate),
     reopen: (sessionId: string, worktreeId: string) =>
       runHqReopenChatOnDesktop(sessionId, worktreeId).ok,
     wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
