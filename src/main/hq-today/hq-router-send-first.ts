@@ -133,7 +133,14 @@ export async function sendFirstCard(
   note?: (outcome: string) => void
 ): Promise<HqIntake> {
   const route = card.route
-  if (!route?.sendFirst || route.auto || route.target === 'new' || card.sent) {
+  if (
+    !route?.sendFirst ||
+    route.askFirst ||
+    route.manual ||
+    route.auto ||
+    route.target === 'new' ||
+    card.sent
+  ) {
     return card
   }
   const key = logKey(card)
