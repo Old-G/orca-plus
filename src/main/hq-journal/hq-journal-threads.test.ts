@@ -277,7 +277,7 @@ describe('HQ+ threads', () => {
     ).rejects.toThrow(/orca hq sessions --json/)
   })
 
-  it('keeps the address when a handoff hands the chat on, and settles its open question', async () => {
+  it('moves one unanswered question with the thread and retires the old reply target', async () => {
     const api = await threads.report(
       { sessionId: 'claude_api' },
       { done: 'Half done', ask: 'Ship it?', options: ['yes', 'no'] }
@@ -285,6 +285,22 @@ describe('HQ+ threads', () => {
     expect(api.entry.status).toBe('open')
     threads.handoff('claude_api', 'claude_api_2')
     expect(db.getJournalEntry(api.entry.id)?.status).toBe('done')
+    threads.handoff('claude_api', 'claude_api_2')
+    const pending = db.listJournal({
+      sessionId: 'claude_api_2',
+      kind: 'chat.report',
+      status: 'open'
+    })
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({
+      needs: 'owner:decide',
+      replyTo: api.entry.id,
+      body: 'Done: Half done\nQuestion: Ship it? (options: yes | no)'
+    })
+    await expect(
+      threads.send({}, { address: 'claude_api', text: 'No', replyTo: api.entry.id })
+    ).rejects.toThrow()
+
     expect(db.getSession('claude_api_2')).toMatchObject({
       address: api.address,
       parentSessionId: 'claude_api'

@@ -135,6 +135,8 @@ export type HqJournalQuery = {
   refId?: string
   /** Oldest first, as a thread reads; newest first otherwise. */
   oldestFirst?: boolean
+  /** Exclusive chronological cursor, including rows with identical timestamps. */
+  afterEntry?: string
   /** Custom build (hq-plus-ask): rows holding every word of it, see hqJournalMatches. */
   text?: string
 }
