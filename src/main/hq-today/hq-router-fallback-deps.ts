@@ -22,6 +22,8 @@ export function hqRouterNoChatDeps(
   return {
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
     autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
+    // Why (Codex R1): a DM burst starts a chat by itself — not after the owner turned the router off.
+    routerOn: () => (store.getSettings().hqRouter ?? 'trial') !== 'off',
     hqRepoId: () => {
       const hq = store.getSettings().hqPath
       return store.getRepos().find((repo) => !!hq && repo.path === hq)?.id ?? null
