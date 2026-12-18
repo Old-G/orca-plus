@@ -25,12 +25,12 @@ function candidate(read: AnswerRead, id: string): HqReplyCandidate {
 
 /** Mechanical claims are disjoint before the unread queue sees them. A rejected claim never
  * falls through to another waiting. Full mode retains its own manual contest. */
-export function matchClickUpAnswers(
+export async function matchClickUpAnswers(
   reads: readonly AnswerRead[],
   open: readonly PulseWaiting[],
   deps: HqClickUpWaitingDeps,
   taken: ReadonlyMap<string, string>
-): readonly AnswerRead[] {
+): Promise<readonly AnswerRead[]> {
   if (!reads.some((read) => read.fresh.length)) {
     return reads
   }
@@ -105,7 +105,7 @@ export function matchClickUpAnswers(
     }
     if (decision.kind === 'ambiguous') {
       const last = group.at(-1) ?? group[0]
-      reviews?.show(
+      await reviews?.show(
         {
           channel: 'clickup',
           ts: clickUpClaimKey(read, last.comment.id),

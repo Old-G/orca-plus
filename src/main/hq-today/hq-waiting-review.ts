@@ -9,6 +9,8 @@ import {
 import { hqClickUpCardIds } from '../../shared/hq-intake-external'
 import { hqWaitingEvidence } from '../../shared/hq-waiting-replies'
 import type { HqReplyIntent } from '../../shared/hq-waiting-intent'
+import { routerWorkSession } from './hq-router-chats'
+import { scopedProject, routerRepo, type HqRouterScope, type RouterPlace } from './hq-router-scope'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 type Review = Extract<HqReplyIntent, { kind: 'ambiguous' }>
@@ -28,15 +30,16 @@ type Message = Pick<
 
 export type HqWaitingReviews = {
   held: (channel: string, ts: string) => boolean
-  show: (message: Message, review: Review) => void
+  show: (message: Message, review: Review) => Promise<void>
 }
 
 /** Keep the decision on the source card, including after a restart or switching feed modes. */
 export function hqWaitingReviews(
   runtime: Pick<
     OrcaRuntimeService,
-    'pulseListInbox' | 'pulseAddInboxItem' | 'pulseSetInboxCard' | 'pulseGetSession'
+    'pulseListInbox' | 'pulseAddInboxItem' | 'pulseSetInboxCard' | 'pulseGetSession' | 'pulseRouter'
   >,
+  scopeOf: (place: RouterPlace) => Promise<HqRouterScope | null>,
   since?: number
 ): HqWaitingReviews {
   const held = new Set<string>()
@@ -61,20 +64,38 @@ export function hqWaitingReviews(
   }
   return {
     held: (channel, ts) => held.has(hqIntakeKey({ channel, ts })),
-    show: (message, { choices, why }) => {
+    show: async (message, { choices, why }) => {
       const key = hqIntakeKey(message)
       if (held.has(key)) {
         return
       }
       const existing = open.get(key)
-      const options = choices.flatMap((waiting) => {
+      const scope = await scopeOf(message).catch(() => null)
+      const scoped = choices.filter((waiting) => {
+        if (
+          !scope ||
+          (scope.placeProject && waiting.project?.toLowerCase() !== scope.placeProject)
+        ) {
+          return false
+        }
+        if (!waiting.agentSessionId) {
+          return (
+            !scope.watchedLead &&
+            scopedProject(scope, waiting.project, routerRepo(waiting.worktreeId))
+          )
+        }
+        const session = runtime.pulseGetSession(waiting.agentSessionId)
+        return (
+          session &&
+          routerWorkSession(runtime, scope, session) &&
+          (!waiting.project || waiting.project.toLowerCase() === session.project?.toLowerCase()) &&
+          (!waiting.worktreeId || waiting.worktreeId === session.worktreeId)
+        )
+      })
+      const [first, ...rest] = scoped.flatMap((waiting) => {
         const session = waiting.agentSessionId && runtime.pulseGetSession(waiting.agentSessionId)
         return session ? [{ session, waiting }] : []
       })
-      const rooms = new Set(options.map(({ session }) => session.workspace))
-      const scoped = rooms.size <= 1 ? choices : []
-      const chats = rooms.size === 1 ? options : []
-      const [first, ...rest] = chats
       const card: HqIntake = {
         repoId: null,
         project: null,
@@ -85,30 +106,34 @@ export function hqWaitingReviews(
         ...(message.channel === 'clickup'
           ? {}
           : { via: 'mention' as const, directRequest: true as const }),
-        ...existing?.card,
-        route: first
-          ? {
-              target: first.session.sessionId,
-              targetTitle: first.session.address || first.waiting.title,
-              repoId: null,
-              project: first.session.project,
-              level: 'worker',
-              how: 'question',
-              why,
-              manual: true,
-              askFirst: true,
-              auto: false,
-              model: null,
-              confidence: null,
-              alternatives: rest
-                .filter(({ session }) => session.sessionId !== first.session.sessionId)
-                .map(({ session, waiting }) => ({
-                  sessionId: session.sessionId,
-                  title: session.address || waiting.title,
-                  repoId: null
-                }))
-            }
-          : undefined,
+        ...(scope ? { sourceScope: scope.key } : {}),
+        route:
+          first && scope
+            ? {
+                scope: scope.key,
+                worktreeId: first.session.worktreeId,
+                target: first.session.sessionId,
+                targetTitle: first.session.address || first.waiting.title,
+                repoId: routerRepo(first.session.worktreeId),
+                project: first.session.project,
+                level: 'worker',
+                how: 'question',
+                why,
+                manual: true,
+                askFirst: true,
+                auto: false,
+                model: null,
+                confidence: null,
+                alternatives: rest
+                  .filter(({ session }) => session.sessionId !== first.session.sessionId)
+                  .map(({ session, waiting }) => ({
+                    sessionId: session.sessionId,
+                    title: session.address || waiting.title,
+                    worktreeId: session.worktreeId,
+                    repoId: routerRepo(session.worktreeId)
+                  }))
+              }
+            : undefined,
         summary: [why, ...scoped.map((waiting) => waiting.title.slice(0, 100))].join(' · '),
         waitingReview: scoped.map(
           (waiting) =>
