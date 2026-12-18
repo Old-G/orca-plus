@@ -5,7 +5,10 @@
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 
-export type HqIntakeDraft = Omit<HqIntake, 'repoId' | 'project' | 'summary'>
+export type HqIntakeDraft = Omit<HqIntake, 'repoId' | 'project' | 'summary'> & {
+  /** Router DM burst: the owner's own messages (ms) seen in this DM; the intake reads them, never keeps them. */
+  ownerReplies?: number[]
+}
 export type HqIntakeGuess = Pick<HqIntake, 'repoId' | 'project' | 'summary'>
 
 const norm = (value: string): string => value.toLowerCase().replace(/[_\s]+/g, '-')
