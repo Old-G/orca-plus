@@ -2,8 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
-import { cancelAutoOutcome, logOutcome, rewriteAutoOutcome } from './pulse-router-outcomes'
-import { recordRouterRefusal, recordRouterSend, routerSentMessage } from './pulse-router-sends'
+import {
+  cancelAutoOutcome,
+  logChoice,
+  logOutcome,
+  rewriteAutoOutcome
+} from './pulse-router-outcomes'
+import {
+  recordRouterRefusal,
+  recordRouterSend,
+  routerOwnerChoice,
+  routerSentMessage
+} from './pulse-router-sends'
 
 // Owner 09.12: the chat the router itself sent a Slack message to, read before a person's answer is passed.
 const NOW = Date.UTC(2026, 11, 9, 11, 51)
@@ -21,6 +31,16 @@ function core(): PulseCore {
 }
 
 describe('routerSentMessage', () => {
+  it('allows continuation only for a confirmed chat that has not refused the message', () => {
+    const c = core()
+    logRoute(c, { key: KEY, at: NOW, how: 'model', target: 'a', top: ['a'], auto: false })
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
+    logChoice(c, KEY, 'b', NOW + 1)
+    expect(routerOwnerChoice(c, KEY)).toBe('b')
+    recordRouterRefusal(c, KEY, 'b', NOW + 2, 'not mine')
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
+  })
+
   it('names the chat a live send went to, by channel and ts or by the ts alone', () => {
     const c = core()
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000000.000100')).toBeNull()
@@ -72,7 +92,9 @@ describe('routerSentMessage', () => {
       logOutcome(c, key, { outcome: 'auto', at: NOW, chosen: 'chat-a' })
     }
     log(KEY)
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
     cancelAutoOutcome(c, KEY, NOW + 1)
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000000.000100')).toBeNull()
 
     const wrong = 'slack:D0AAAAAAAAA:1796000700.000100'
@@ -83,6 +105,7 @@ describe('routerSentMessage', () => {
       reason: 'wrong-chat',
       by: 'owner'
     })
+    expect(routerOwnerChoice(c, wrong)).toBe('chat-b')
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000700.000100')).toBe('chat-b')
   })
 })
