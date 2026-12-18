@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { observeRouter, routingToken } from './hq-router-observe'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as source from './hq-router-source'
+import * as clickUp from '../clickup/clickup-credential-store'
+import * as spaces from './hq-spaces'
+import { clickUpCardAccount } from './hq-router-scope'
 import { hqPlacementRevision, setHqSpaceLiveGroups } from './hq-spaces'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
@@ -99,6 +102,7 @@ function setup() {
   const runtime = {
     pulseGetSession: (id: string) => getSession(c, id),
     pulseRouter: () => router,
+    pulseIntake: () => intake(() => c),
     openedAgentSessionRecordStore: () => null
   } as unknown as OrcaRuntimeService
   c.db
@@ -397,6 +401,62 @@ it('invalidates a pending send if the provider or its live repo placement change
     expect(hqPlacementRevision(folder)).not.toBe(changed)
   } finally {
     setHqSpaceLiveGroups(null)
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+it('only confirms an unscoped ClickUp card under the account and workspace that observed it', async () => {
+  const { runtime } = setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const viewer = { id: '1', username: 'Ann', email: null }
+  const meta = vi.spyOn(clickUp, 'getStoredClickUpMetadata')
+  const credential = vi.spyOn(clickUp, 'hasStoredClickUpCredential').mockReturnValue(true)
+  const config = vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue({
+    ...placing,
+    spaces: placing.spaces.map((s) => ({ ...s, tasks: 'clickup' }))
+  })
+  const change = (id: string, workspace: string) =>
+    meta.mockReturnValue({
+      viewer: { ...viewer, id },
+      version: 1,
+      workspaces: [{ id: workspace, name: 'Acme' }],
+      selectedWorkspaceId: workspace,
+      updatedAt: 'today'
+    })
+  try {
+    const item = {
+      ...card,
+      channel: 'clickup',
+      ts: 'comment:1',
+      permalink: 'https://app.clickup.com/t/demo?comment=1',
+      sourceAccount: clickUpCardAccount({ id: '1', workspaceId: '10' })
+    }
+    const confirm = () =>
+      hqRouterAdmission(runtime, () => folder, item, 'manual', 'worker', undefined, true)
+    change('1', '10')
+    const initial = await confirm()
+    expect(initial).not.toBeNull()
+    change('2', '10')
+    expect(await confirm()).toBeNull()
+    expect(initial?.current()).toBe(false)
+    change('1', '20')
+    expect(await confirm()).toBeNull()
+    change('1', '10')
+    expect(
+      await hqRouterAdmission(
+        runtime,
+        () => folder,
+        { ...item, sourceAccount: undefined },
+        'manual',
+        'worker',
+        undefined,
+        true
+      )
+    ).toBeNull()
+  } finally {
+    meta.mockRestore()
+    credential.mockRestore()
+    config.mockRestore()
     rmSync(folder, { recursive: true, force: true })
   }
 })
