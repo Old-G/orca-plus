@@ -48,9 +48,18 @@ export function hqWaitingExpects(title: string): HqWaitingExpects {
   return 'answer'
 }
 
+/** A DM's linked task describes the work. Only the Slack receipt identifies its channel. */
+function slackDmRecipient(context: OutgoingSentContext): string | null {
+  return context.service === 'Slack' &&
+    context.movedTo !== 'clickup' &&
+    /^[UW][A-Z0-9]{6,}$/.test(context.targetId ?? '')
+    ? context.targetId
+    : null
+}
+
 /** The conversation an approved message went to; null for a DM opened by user id or a host call. */
 export function hqSentPlaceKey(context: OutgoingSentContext | null): string | null {
-  if (!context?.targetId) {
+  if (!context?.targetId || slackDmRecipient(context)) {
     return null
   }
   if (/^[CDG][A-Z0-9]{6,}$/.test(context.targetId) && context.threadTs) {
@@ -193,15 +202,7 @@ function pendingApprovals(
       continue
     }
     const place = hqSentPlaceKey(context)
-    // A DM opened by user id has a known recipient before the tool returns its channel.
-    const slackUser =
-      !place &&
-      context.service === 'Slack' &&
-      context.movedTo !== 'clickup' &&
-      /^[UW][A-Z0-9]{6,}$/.test(context.targetId ?? '')
-        ? context.targetId
-        : null
-    if (!fits(place, slackUser)) {
+    if (!fits(place, slackDmRecipient(context))) {
       continue
     }
     pending.push({
