@@ -41,6 +41,7 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     repoId: null,
     project: null,
     summary: 'Choose a chat or mark this message in Slack.',
+    ...(same && prev.sourceScope ? { sourceScope: prev.sourceScope } : {}),
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
     ...(prev?.notMine ? { notMine: prev.notMine } : {})

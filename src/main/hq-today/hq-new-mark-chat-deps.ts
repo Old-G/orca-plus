@@ -19,7 +19,8 @@ export function newMarkChatDeps(store: Store, runtime: OrcaRuntimeService): HqNe
     },
     launch: (worktreeId) => launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId }),
     limit: (sessionId) => openHqChatWithFullAccess(sessionId, 'hq-router', { runtime, store }),
-    deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-router'),
+    deliver: (sessionId, prompt, validate) =>
+      deliverToNativeChat(sessionId, prompt, 'hq-router', undefined, validate),
     bind: (card, sessionId) => {
       const router = runtime.pulseRouter()
       hqIntakeCloseRoute(card, sessionId, {

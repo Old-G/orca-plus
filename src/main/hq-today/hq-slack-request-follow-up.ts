@@ -42,6 +42,7 @@ async function follow(
     ...card,
     route: {
       ...head.route,
+      scope: head.route?.scope ?? head.sourceScope,
       target,
       targetTitle: sameChat
         ? (head.route?.targetTitle ?? null)
