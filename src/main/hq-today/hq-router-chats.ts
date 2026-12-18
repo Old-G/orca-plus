@@ -25,7 +25,7 @@ const REPORTS_PER_CHAT = 2
 const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
 
 export function routerWorkSession(
-  runtime: OrcaRuntimeService,
+  runtime: Pick<OrcaRuntimeService, 'pulseRouter'>,
   scope: HqRouterScope,
   session: HqSession
 ): boolean {

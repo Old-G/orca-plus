@@ -6,7 +6,7 @@ import { hqRouterTopicWords } from './hq-router-topic-match'
 import { parseSlackMessageRef } from './hq-waiting-replies'
 import { parseClickUpWaitingRef } from './hq-clickup-waiting-source'
 
-export function hqAskedAt(waiting: PulseWaiting & { sentAt?: number | null }): number {
+export function hqAskedAt(waiting: PulseWaiting): number {
   return waiting.sentAt ?? waiting.createdAt
 }
 

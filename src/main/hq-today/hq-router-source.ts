@@ -39,6 +39,17 @@ function connectionFor(place: RouterPlace): IntakeConnection | null {
   )
 }
 
+export function routerScopeReader(
+  runtime: OrcaRuntimeService,
+  path: () => string | null | undefined
+) {
+  return async (place: RouterPlace) => {
+    const hqPath = path()
+    const scope = await readHqRouterScope(runtime, hqPath, place).catch(() => null)
+    return hqPath && path() === hqPath ? scope : null
+  }
+}
+
 /** The source is established without trusting message text, a guessed project or a saved route. */
 export async function readHqRouterScope(
   runtime: OrcaRuntimeService,

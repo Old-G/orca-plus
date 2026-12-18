@@ -1,4 +1,9 @@
-import type { HqIntake } from '../../shared/hq-slack-intake'
+import {
+  hqIntakeHasNoSlackMessage,
+  hqIntakePrompt,
+  type HqIntake,
+  type HqIntakeSelection
+} from '../../shared/hq-slack-intake'
 import { hqRouterTrailLines } from '../../shared/hq-router-fallback'
 import { hqRouterDmContextForwardLines } from '../../shared/hq-router-dm-context'
 import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
@@ -106,7 +111,54 @@ export function routerTargetAllowed(
   )
 }
 
-type Check = 'restore' | 'continue' | 'send' | 'manual' | 'start'
+export function guardedIntake(card: HqIntake): boolean {
+  return card.channel === 'clickup' || !hqIntakeHasNoSlackMessage(card)
+}
+
+/** Only the owner's selected message and note go to a newly chosen HQ chat. */
+export function manualHqPrompt(card: HqIntake, chosen: HqIntakeSelection): string {
+  const minimal = {
+    ...card,
+    text: chosen.text ?? card.text,
+    wholeThread: false,
+    files: [],
+    links: [],
+    source: undefined,
+    route: undefined,
+    notMine: undefined,
+    sent: undefined
+  }
+  return hqIntakePrompt(minimal, { projectName: null, note: chosen.note ?? '' })
+}
+
+export function routerStartAllowed(
+  scope: HqRouterScope,
+  card: HqIntake,
+  repo: string | null | undefined,
+  manual: boolean
+): boolean {
+  if (scope.watchedLead) {
+    return false
+  }
+  if (!repo) {
+    return manual && repo === null
+  }
+  if (manual) {
+    return scopedProject(scope, null, repo)
+  }
+  const project = card.route?.project ?? card.project
+  return (
+    !!project &&
+    scopedProject(scope, project, repo) &&
+    (!card.route?.repoId || card.route.repoId === repo) &&
+    (!card.repoId || card.repoId === repo) &&
+    (!card.project || card.project.toLowerCase() === project.toLowerCase()) &&
+    (!scope.placeProject || scope.placeProject === project.toLowerCase()) &&
+    scope.projectOfRepo.get(repo)?.toLowerCase() === project.toLowerCase()
+  )
+}
+
+type Check = 'restore' | 'continue' | 'send' | 'manual' | 'start' | 'manual-start'
 export async function hqRouterAllowed(
   runtime: OrcaRuntimeService,
   path: () => string | null | undefined,
@@ -120,13 +172,19 @@ export async function hqRouterAllowed(
     const route = card.route
     if (
       !hqPath ||
-      (!route?.scope && check !== 'manual') ||
+      (!route?.scope && check !== 'manual' && check !== 'manual-start') ||
+      (card.waitingReview && check !== 'manual' && check !== 'manual-start') ||
       (check === 'start' && (route?.askFirst || route?.manual))
     ) {
       return false
     }
     const scope = await readHqRouterScope(runtime, hqPath, card)
-    if (!scope || (route?.scope && scope.key !== route.scope) || path() !== hqPath) {
+    if (
+      !scope ||
+      (route?.scope && scope.key !== route.scope) ||
+      (card.sourceScope && card.sourceScope !== scope.key) ||
+      path() !== hqPath
+    ) {
       return false
     }
     if (
@@ -136,8 +194,8 @@ export async function hqRouterAllowed(
     ) {
       return false
     }
-    if (check === 'start') {
-      return !scope.watchedLead && (!repo || scopedProject(scope, card.project, repo))
+    if (check === 'start' || check === 'manual-start') {
+      return routerStartAllowed(scope, card, repo, check === 'manual-start')
     }
     const plans = await hqReadPlanTexts(hqPath)
     if (path() !== hqPath) {
