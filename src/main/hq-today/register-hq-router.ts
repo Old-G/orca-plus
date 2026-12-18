@@ -40,7 +40,12 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
-import { readHqRouterDmContext } from './hq-router-dm-context'
+import { hqRouterContext, scopedAnchor } from './hq-router-context'
+import { readHqRouterScope } from './hq-router-source'
+import { scopedPage, type HqRouterScope } from './hq-router-scope'
+import { hqRouterReview, taskProjects } from './hq-router-work'
+import { chatsStillScoped, hqRouterAllowed } from './hq-router-guard'
+import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { readHqSlackMessageDraft } from './hq-slack-message-draft'
 import {
   HQ_ROUTER_FALLBACK_MODEL,
@@ -51,7 +56,11 @@ import {
   routeHqIntake
 } from './hq-router'
 import { HQ_INTAKE_SETTLED_ACTION, type HqSlackIntakeDeps } from './hq-slack-intake'
-import { hqIntakeFallbackSummary, type HqIntakeDraft } from './hq-slack-intake-suggest'
+import {
+  hqIntakeFallbackSummary,
+  hqIntakeNamedProject,
+  type HqIntakeDraft
+} from './hq-slack-intake-suggest'
 import { generateHqText } from './hq-task-questions'
 import { writeHqRouterLog } from './hq-router-log'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
@@ -172,7 +181,8 @@ async function anchorStillTakes(
   store: Store,
   cache: SlackReaderCache,
   intake: HqIntake,
-  target: string
+  target: string,
+  scope: HqRouterScope
 ): Promise<HqIntake | null> {
   const hqPath = store.getSettings().hqPath
   let scanned: HqRouterPlanScan | null = null
@@ -185,6 +195,9 @@ async function anchorStillTakes(
     // marked before it had one; Slack answers a root with no replies as a thread of one. Every message
     // of the card must be in it (r5): the check reads their text as it is now, not the card's copy.
     thread: async () => {
+      if ((await readHqRouterScope(runtime, hqPath, intake))?.key !== scope.key) {
+        return null
+      }
       fresh = await readHqThreadSnapshot(cache, intake.channel, intake.threadTs ?? intake.ts, [
         intake.ts,
         ...(intake.more ?? [])
@@ -196,9 +209,17 @@ async function anchorStillTakes(
       // read again (or sends nothing) before the send.
       const at = Date.now()
       const runs = hqPath ? hqRouterRunsDir(hqPath) : null
-      return hqRouterChatsWithPlans(runtime, at, hqChatTabIds(store), hqPath, true, (texts) => {
-        scanned = { texts, at, runs }
-      })
+      return hqRouterChatsWithPlans(
+        runtime,
+        at,
+        hqChatTabIds(store),
+        hqPath,
+        true,
+        (texts) => {
+          scanned = { texts, at, runs }
+        },
+        scope
+      )
     },
     chatsNow: (chat, tabs) => {
       // Why (ship review 09.12 r5): HQ's folder changed during the reads — the plans checked are not the
@@ -206,17 +227,16 @@ async function anchorStillTakes(
       if (store.getSettings().hqPath !== hqPath) {
         throw new Error('the HQ folder changed during the recheck')
       }
-      return hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned)
+      return hqRouterChatsNow(runtime, tabs, hqPath, chat, scanned, scope)
     },
     // Why the dispatcher again (Codex ship review): another chat on the task may have woken meanwhile.
     dispatched: () => {
-      const call = runtime
-        .pulseRouterAnchor()
-        // Why fresh (Codex 09.12): the hint kept from the mark predates sends made during the guess.
-        .dispatch(runtime.pulseRouterAnchor().fresh(anchorLookup(intake), Date.now()), {
-          at: intake.at,
-          venue: intake.venue
-        })
+      const anchor = runtime.pulseRouterAnchor()
+      const hint = scopedAnchor(
+        anchor.fresh(anchorLookup(intake), Date.now()),
+        (id) => runtime.pulseGetSession(id)?.workspace === scope.room
+      )
+      const call = anchor.dispatch(hint, { at: intake.at, venue: intake.venue })
       return call.auto && call.target === target
     },
     tabs: () => hqChatTabIds(store),
@@ -256,75 +276,85 @@ export function hqRouterIntakeDeps(
   | 'sendFirst'
   | 'taken'
   | 'seriesMs'
-> {
+> & { routeAllowed?: (card: HqIntake, target?: string) => Promise<boolean> } {
   const on = (): boolean => (store.getSettings().hqRouter ?? 'trial') !== 'off'
   if (!on()) {
     return {}
   }
-  const route = (
+  const path = () => store.getSettings().hqPath
+  const route = async (
     draft: HqIntakeDraft,
     opts?: { mark?: boolean; manual?: boolean }
   ): Promise<HqRoute | null> => {
     const settings = store.getSettings()
-    if ((settings.hqRouter ?? 'trial') === 'off') {
-      return Promise.resolve(null)
+    if (!on()) {
+      return null
     }
-    const key = hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
+    const hqPath = settings.hqPath
+    const review = () => hqRouterReview('Confirm the source room and work before choosing a chat')
+    const scope = await readHqRouterScope(runtime, hqPath, draft).catch(() => null)
+    if (!hqPath || !scope || path() !== hqPath) {
+      return review()
+    }
     const router = runtime.pulseRouter()
-    const hint = opts?.mark === true && !draft.newMark ? noteAnchorHint(runtime, draft) : null
-    let chatList: Promise<HqRouterChat[]> | null = null
-    // Why kept: the dispatcher checks the target against the same text the router read.
-    let threadText: string[] = []
-    // Why once: the router's own reads share one list; the dispatcher takes a fresh one (freshChats).
-    const chats = (): Promise<HqRouterChat[]> =>
-      (chatList ??= hqRouterChatsWithPlans(
-        runtime,
-        Date.now(),
-        hqChatTabIds(store),
-        store.getSettings().hqPath
-      ))
+    const waitings = draft.newMark
+      ? []
+      : router.roomWaitings(scope, draft.authorSlackId, Date.now())
+    scope.focus = taskProjects(draft, waitings)
+    const pages = draft.newMark
+      ? []
+      : (await listHqProjectPages(hqPath)).filter((page) => scopedPage(scope, page))
+    if (!draft.newMark && !scope.focus.tasks.length) {
+      const named = hqIntakeNamedProject(draft, pages)?.slug.toLowerCase()
+      if (scope.placeProject && named && scope.placeProject !== named) {
+        return { ...review(), scope: scope.key }
+      }
+      const project = scope.placeProject ?? named
+      if (project) {
+        scope.focus.projects = [project]
+      }
+    }
+    const key =
+      draft.newMark || scope.focus.tasks.length || scope.watchedLead
+        ? null
+        : hqRouterKey(process.env, hqRouterKeyFilePath(settings.hqRouterKeyFile), readText)
+    const current = async () =>
+      on() &&
+      path() === hqPath &&
+      (await readHqRouterScope(runtime, hqPath, draft))?.key === scope.key &&
+      chatsStillScoped(runtime, scope, chats)
+    let plans: ReadonlyMap<string, string> = new Map()
     const freshChats = (): Promise<HqRouterChat[]> =>
       hqRouterChatsWithPlans(
         runtime,
         Date.now(),
         hqChatTabIds(store),
-        store.getSettings().hqPath,
-        true
+        hqPath,
+        true,
+        (texts) => {
+          plans = texts
+        },
+        scope
       )
-    const routed = routeHqIntake(draft, {
-      chats,
-      binding: (lookup) => router.binding(lookup),
-      leadOf: (sessionId) => router.leadOf(sessionId),
-      workTarget: (work) => router.workTarget(work),
-      crumb: (lookup) => router.crumb(lookup),
-      boundChat: (conversationKey) => router.boundChat(conversationKey),
-      history: (slackUserId) => router.authorHistory(slackUserId),
-      topics: (lookup) => router.topics(lookup),
-      dmContext: (channel, now) => readHqRouterDmContext(cache, channel, now),
+    const chats = draft.newMark ? [] : await freshChats()
+    const ids = new Set(chats.map((c) => c.sessionId))
+    const initial = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
+    const hint = scopedAnchor(initial, (id) => ids.has(id))
+    if (initial && !hint) {
+      return { ...review(), scope: scope.key }
+    }
+    let threadText: string[] = []
+    const jev = key ? hqRouterJevCall(key) : null
+    const routed = await routeHqIntake(draft, {
+      ...hqRouterContext(runtime, scope, draft, chats, waitings, pages, plans, hint),
       thread: async (channel, threadTs) => {
         const read = await readHqThread(cache, channel, threadTs)
         threadText = read ?? []
         return read
       },
-      waitsOn: (slackUserId) => {
-        const person = runtime.pulseListPeople().find((entry) => entry.slackUserId === slackUserId)
-        const out = new Map<string, string[]>()
-        if (!person) {
-          return out
-        }
-        for (const waiting of runtime.pulseListWaitings({ status: 'open', direction: 'on-them' })) {
-          if (waiting.personId === person.id && waiting.agentSessionId) {
-            // Router v3 T3: a waiting follows its chat's handoffs and Lead handovers.
-            const chat = runtime.pulseRouter().liveChat(waiting.agentSessionId)
-            out.set(chat, [...(out.get(chat) ?? []), waiting.title])
-          }
-        }
-        return out
-      },
-      jev: key ? hqRouterJevCall(key) : null,
+      jev: jev ? async (body, signal) => ((await current()) ? jev(body, signal) : null) : null,
       fallback: async (prompt) => {
-        const hqPath = store.getSettings().hqPath
-        return hqPath
+        return (await current())
           ? generateHqText(
               prompt,
               {
@@ -338,29 +368,35 @@ export function hqRouterIntakeDeps(
                 getAgentEnvResolvers: () => runtime.getCommitMessageAgentEnvironmentResolvers()
               }
             )
-          : { ok: false, error: 'No HQ folder is set.' }
+          : { ok: false, error: 'The source room changed.' }
       },
       crumbs: settings.hqRouterCrumbs !== false,
       now: Date.now
     })
-    return routed
-      .then((done) =>
-        hint ? dispatchByAnchor(runtime, store, draft, hint, done, freshChats, threadText) : done
-      )
-      .then((done) =>
-        gateAndLogRoute(withAnchorHint(done, hint, draft.venue), {
-          mark: opts?.mark === true,
-          manual: opts?.manual === true,
-          settings,
-          router,
-          key: hqRouterLogKey(draft),
-          threadTs: draft.threadTs
-        })
-      )
+    const done = hint
+      ? await dispatchByAnchor(runtime, store, draft, hint, routed, freshChats, threadText)
+      : routed
+    if (!(await current())) {
+      return review()
+    }
+    return gateAndLogRoute(
+      { ...withAnchorHint(done, hint, draft.venue), scope: scope.key },
+      {
+        mark: opts?.mark === true,
+        direct: draft.directRequest === true,
+        manual: opts?.manual === true,
+        settings,
+        router,
+        key: hqRouterLogKey(draft),
+        threadTs: draft.threadTs
+      }
+    )
   }
   const taken = hqRouterTakenDeps(() => store.getSettings())
   return {
     route,
+    routeAllowed: (card, target) =>
+      hqRouterAllowed(runtime, path, card, target ? 'continue' : 'restore', target),
     // Router v3 T1 (03.12): the 🤖 and the series window, both from the settings.
     sendFirst: {
       ...hqRouterSendFirstDeps(runtime, () => store.getSettings().hqPath || null),
@@ -371,7 +407,10 @@ export function hqRouterIntakeDeps(
     // Why (T7): a To work card is routed once; the router keeps the answer by the card's key.
     cardRoute: (key) => {
       const kept = runtime.pulseRouter().cardRoute(key)
-      return kept ? { route: readHqRoute(kept.route), at: kept.at, tries: kept.tries } : null
+      const cached = kept ? readHqRoute(kept.route) : null
+      return kept && (!cached || cached.scope)
+        ? { route: cached, at: kept.at, tries: kept.tries }
+        : null
     },
     saveCardRoute: (key, routed, at) => runtime.pulseRouter().saveCardRoute(key, routed, at),
     noteMark: (key, outcome) => hqRouterMarkLine(key, outcome, writeHqRouterLog, Date.now()),
@@ -398,23 +437,40 @@ export function hqRouterIntakeDeps(
     // and, since 28.11, a message he marked 🆕, which starts a new chat.
     autoSend: async (intake: HqIntake) => {
       const route = intake.route
-      if (route?.auto !== true) {
+      if (!on() || route?.auto !== true || !route.scope || route.manual || route.askFirst) {
         return false
       }
       if (route.how === 'new-mark') {
-        return startHqNewMarkChat(intake, newMarkChatDeps(store, runtime))
+        const allowed = () =>
+          hqRouterAllowed(runtime, path, intake, 'start', undefined, intake.repoId)
+        if (!(await allowed())) {
+          return false
+        }
+        const deps = newMarkChatDeps(store, runtime)
+        return startHqNewMarkChat(intake, {
+          ...deps,
+          deliver: async (id, prompt) => (await allowed()) && deps.deliver(id, prompt)
+        })
       }
       if (route.target === 'new') {
         return false
       }
       // Why again (Codex 08.12): a new 👾 card's guess runs a model after the dispatch; the anchor's
       // target may have handed over or gone DONE meanwhile — then no send, the card stays.
-      const sent =
-        route.how === 'anchor'
-          ? await anchorStillTakes(runtime, store, cache, intake, route.target)
-          : intake
-      if (!sent) {
+      if (!(await hqRouterAllowed(runtime, path, intake, 'send', route.target))) {
         return false
+      }
+      let sent = intake
+      if (route.how === 'anchor') {
+        const scope = await readHqRouterScope(runtime, path(), intake)
+        const fresh =
+          scope?.key === route.scope
+            ? await anchorStillTakes(runtime, store, cache, intake, route.target, scope)
+            : null
+        if (!fresh) {
+          return false
+        }
+        sent = fresh
       }
       // Why the time before the send (Codex 09.12): a turn that ends while the tab is revealed still
       // comes after the send, so the card's done and «не моё» see it.

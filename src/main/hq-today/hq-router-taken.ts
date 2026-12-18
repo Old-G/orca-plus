@@ -5,6 +5,7 @@ import type { HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_PROMPT_HEADS,
   hqIntakeHasNoSlackMessage,
+  hqIntakeSourceLines,
   type HqIntake
 } from '../../shared/hq-slack-intake'
 import type { HqRouterSend, HqRouterSendFirstDeps } from './hq-router-send-first'
@@ -138,6 +139,17 @@ export function hqRouterTakenMarker(deps: {
 }
 
 /** The line a card's prompt names its own message by (hqIntakeSourceLines). */
+export function routedCardInPrompt(prompt: string, card: HqIntake): boolean {
+  if (!card.route || hqIntakeHasNoSlackMessage(card)) {
+    return false
+  }
+  return (
+    (!!card.permalink && namesCard(prompt, card.permalink)) ||
+    (prompt.startsWith(HQ_INTAKE_PROMPT_HEADS[0]) &&
+      prompt.includes(hqIntakeSourceLines(card).join('\n')))
+  )
+}
+
 function namesCard(prompt: string, permalink: string): boolean {
   return sourceSection(prompt.split('\n')).some(
     (line) => line === `Message: ${permalink}` || line === `Source: ${permalink}`
