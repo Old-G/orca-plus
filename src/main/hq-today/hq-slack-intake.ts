@@ -3,9 +3,14 @@
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
-import { hqFoldDmBursts } from '../../shared/hq-dm-burst'
+import { hqDmOwnerLatest, hqFoldDmBursts } from '../../shared/hq-dm-burst'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
-import { hqClosedDmBursts, hqDirectCard, saveUnmarkedRequests } from './hq-slack-request-cards'
+import {
+  hqClosedDmBursts,
+  hqDirectCard,
+  hqDmBurstWithout,
+  saveUnmarkedRequests
+} from './hq-slack-request-cards'
 import { hqRouteNewMark, hqRouterRefs, type HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
@@ -369,7 +374,7 @@ export async function pollHqSlackIntake(
       // Router DM burst: the owner wrote in that DM after the card's last message — it is answered.
       !(
         intake.directRequest &&
-        (read.ownerLatest.get(intake.channel) ?? 0) > (intake.lastAt ?? intake.at)
+        hqDmOwnerLatest(read.ownerLatest, intake) > (intake.lastAt ?? intake.at)
       ) &&
       !answersWaiting(intake, answers, { loose: !intake.directRequest })
     ) {
@@ -439,6 +444,25 @@ export async function pollHqSlackIntake(
         drafts.filter((draft) => draft.newMark).map((draft) => hqIntakeKey(draft))
       ) ?? null)
     : null
+  // Codex 18.12 (stale-burst-membership): a 👾 or 🆕 on a message folded into an open DM card takes it out
+  // of that card first — the saved card may hold it after the burst left the search window, and the mark
+  // is then routed on its own, never «joined a card».
+  const splitFrom = new Map<string, string>()
+  for (const draft of read.marked.drafts) {
+    for (const [cardKey, card] of cards) {
+      if (
+        card.directRequest &&
+        !card.sent &&
+        !card.taken &&
+        card.channel === draft.channel &&
+        card.more?.includes(draft.ts)
+      ) {
+        cards.set(cardKey, hqDmBurstWithout(card, draft))
+        upgraded.add(cardKey)
+        splitFrom.set(hqIntakeKey(draft), cardKey)
+      }
+    }
+  }
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
     const mark = draft.via !== 'mention'
@@ -496,6 +520,7 @@ export async function pollHqSlackIntake(
       : [...cards.entries()].filter(
           ([cardKey, card]) =>
             cardKey !== key &&
+            splitFrom.get(key) !== cardKey &&
             // Why (review 28.11): a 🆕 starts its own chat, so it never folds into another card, nor another in it.
             !draft.newMark &&
             !card.newMark &&
