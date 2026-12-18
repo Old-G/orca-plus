@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
+import { parseBoardLabels } from '../../hq-today/hq-board-labels'
 import { listChatLinks } from './pulse-chat-links'
 import { syncWorks } from './pulse-works'
 import { answerTarget } from './pulse-reply-target'
@@ -361,6 +362,28 @@ it('rejects a review from a phone after the same chat moves to a different works
     move.run('folder:two', lead)
     expect(reviewWork(core, approve)).toBe(false)
     expect(headquarters(core, 'work').cards[0].result?.version).toBe(0)
+  } finally {
+    core.close()
+  }
+})
+
+it('applies the project display label in its own room without renaming the plan', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    syncWorks(core, [{ ...plan('2026-01-05-store-sync'), mtime: Date.now() }])
+    const labels = parseBoardLabels(
+      {
+        work: { store: { label: 'Store', plans: { store: 'Catalog' } } },
+        personal: { games: { label: 'Private', plans: { store: 'Other' } } }
+      },
+      'work'
+    )
+    const result = listChatLinks(core, 'work', labels)
+    expect(result.projectLabels).toEqual({ store: 'Store' })
+    expect(result.leadTitles).toEqual([
+      { sessionId: lead, workspace: 'work', project: 'store', title: 'Audit', label: 'Catalog' }
+    ])
   } finally {
     core.close()
   }
