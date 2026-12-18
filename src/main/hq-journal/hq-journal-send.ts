@@ -121,6 +121,7 @@ export function createHqSend(
     // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
     const ownerAimed = scope.kind === 'overview' && !scope.sessionId
     const tookOver = ownerAimed ? null : await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)
+    const originalTarget = spot.target.sessionId
     if (tookOver) {
       spot = await locate(tookOver.sessionId)
     }
@@ -255,8 +256,11 @@ export function createHqSend(
       quoted.status === 'open' &&
       quoted.needs.startsWith('owner:') &&
       quoted.dedupeKey !== null
+    const addressedLead = message.address.trim().toLowerCase() === HQ_SEND_TO_LEAD
+    const parentHint = tookOver ? originalTarget : addressedLead ? 'current' : null
+    const stamp = parentHint ? `lead:${encodeURIComponent(parentHint)}:` : ''
     const dedupeKey = scope.sessionId
-      ? `chat-send:${scope.sessionId}:${randomUUID()}`
+      ? `chat-send:${scope.sessionId}:${stamp}${randomUUID()}`
       : `owner-send:${randomUUID()}`
     deps.pulse.record([
       {

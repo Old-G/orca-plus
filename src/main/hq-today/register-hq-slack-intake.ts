@@ -555,8 +555,11 @@ export function registerHqSlackIntake(
         return { ok: false, reason: 'gone' }
       }
       const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
-      const already = hqIntakeAlreadyWith(text(prompt), sessionId, cards, (key) =>
-        runtime.pulseRouter().sends(key)
+      const already = hqIntakeAlreadyWith(
+        text(prompt),
+        sessionId,
+        selected ? [selected] : cards,
+        (key) => runtime.pulseRouter().sends(key)
       )
       if (already) {
         console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
@@ -666,10 +669,13 @@ export function registerHqSlackIntake(
         .find((i) => i.id === text(itemId))
       const readIntake = item ? readHqIntake(item.refId) : null
       if (
-        (asked === 'sent' || asked === 'ok') &&
+        (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
         !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
       ) {
         return
+      }
+      if (asked === 'skipped' && item?.doneAt === null && readIntake?.conversationId) {
+        runtime.pulseIntake().turns.skipLegacy(readIntake)
       }
       if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
         return
