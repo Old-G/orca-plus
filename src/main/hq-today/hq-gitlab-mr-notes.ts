@@ -144,7 +144,8 @@ export type HqGitLabMrNoteContext = {
 
 /**
  * The ledger signal of one comment; null for GitLab's own lines, the owner's account (him or his
- * chats), bots, and a comment that names the owner — his To-Do list brings that one already.
+ * chats), bots (by account or, owner 18.12, by the review bot's marks in the text), and a comment
+ * that names the owner — his To-Do list brings that one already.
  */
 export function hqLedgerSignalOfMrNote(
   mr: HqGitLabOpenMr,
@@ -157,7 +158,7 @@ export function hqLedgerSignalOfMrNote(
     note.system ||
     !body ||
     username === ctx.owner.toLowerCase() ||
-    hqGitLabIsBot(note.authorUsername, ctx.bots) ||
+    hqGitLabIsBot(note.authorUsername, ctx.bots, body) ||
     (!ctx.keepMentions &&
       new RegExp(`(^|[^\\w.-])@${escapeRegExp(ctx.owner)}(?![\\w-]|\\.\\w)`, 'i').test(body))
   ) {
