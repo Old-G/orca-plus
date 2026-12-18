@@ -25,6 +25,7 @@ export const HQ_CARD_ROUTES_PER_POLL = 3
 function draftOfCard(card: HqIntake): HqIntakeDraft {
   return {
     channel: card.channel,
+    ...(card.more?.length ? { more: card.more } : {}),
     ...(card.directRequest ? { directRequest: card.directRequest, via: card.via } : {}),
     ts: card.lastTs ?? card.ts,
     threadTs: card.threadTs,
