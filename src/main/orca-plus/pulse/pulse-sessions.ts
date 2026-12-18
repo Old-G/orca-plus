@@ -6,7 +6,7 @@ import { releaseChatEvent } from './pulse-chat-events-writers'
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 
-function toSession(row: SqliteRow): HqSession {
+export function toSession(row: SqliteRow): HqSession {
   return {
     sessionId: text(row, 'session_id'),
     address: optionalText(row, 'address'),
