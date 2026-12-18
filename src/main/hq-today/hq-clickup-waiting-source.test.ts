@@ -1,5 +1,8 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { readClickUpChat } from '../clickup/clickup-chat'
+import type * as ClickUpRequestModule from '../clickup/clickup-request'
+import { clickUpRequest } from '../clickup/clickup-request'
+import { listWaitingReplies, listWaitingTaskComments } from '../clickup/clickup-waiting'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { HEADQUARTERS_SCHEMA } from '../orca-plus/pulse/pulse-headquarters-address'
 import { clickUpChecks } from '../orca-plus/pulse/pulse-clickup-checks'
@@ -18,6 +21,13 @@ import {
 } from './hq-clickup-waiting-replies'
 
 const now = 1_800_000_000_000
+vi.mock('../clickup/clickup-client', () => ({
+  withClickUpSession: <T>(run: (session: { token: string }) => Promise<T>) => run({ token: 'test' })
+}))
+vi.mock('../clickup/clickup-request', async (original) => ({
+  ...(await original<typeof ClickUpRequestModule>()),
+  clickUpRequest: vi.fn()
+}))
 const viewer = { workspaceId: '123', id: '1', username: 'Owner' }
 const question = {
   id: 'q',
@@ -160,6 +170,60 @@ it('scopes a shared Chat link to its question and refuses replies from a differe
     )
     expect(await pollHqClickUpWaitingReplies(deps)).toBe(1)
     expect(getWaiting(core, id)?.reply).toBe('In thread')
+  } finally {
+    core.close()
+  }
+})
+
+it.each([1, 5, 6])('verifies a compact reply whose parent is on page %i', async (page) => {
+  const { core, deps, ask, board } = setup()
+  try {
+    const { id } = ask('clickup:ACME-4:11')
+    const owner = { id: '1', username: 'Owner' }
+    deps.listComments = listWaitingTaskComments
+    deps.listReplies = listWaitingReplies
+    vi.mocked(clickUpRequest).mockImplementation(async (_token, path) => {
+      if (path === '/comment/10/reply') {
+        return {
+          comments: [
+            { id: '11', user: owner, date: now - 2000, comment_text: 'Ready?' },
+            {
+              id: '12',
+              user: { id: '2', username: 'Ann' },
+              date: now - 1000,
+              comment_text: 'Ready'
+            }
+          ]
+        }
+      }
+      const cursor = new URLSearchParams(path.split('?')[1]).get('start_id')
+      const start = cursor ? Number(cursor.slice(1)) + 1 : 0
+      if (start >= page * 25) {
+        throw new Error('Older history unavailable')
+      }
+      return {
+        comments: Array.from({ length: 25 }, (_, i) => {
+          const parent = start === (page - 1) * 25 && i === 0
+          return {
+            id: parent ? '10' : `c${start + i}`,
+            date: now - 3000 - start - i,
+            user: owner,
+            reply_count: parent ? 2 : 0
+          }
+        })
+      }
+    })
+    if (page > 5) {
+      expect(await pollHqClickUpWaitingReplies(deps)).toBe(0)
+      expect(board()[0].questions[0].reading?.checkedAt).toBeNull()
+      return
+    }
+    expect(await pollHqClickUpWaitingReplies(deps)).toBe(1)
+    expect(getWaiting(core, id)).toMatchObject({
+      questionLink: 'https://app.clickup.com/t/ACME-4?comment=10&threadedComment=11',
+      replyLink: 'https://app.clickup.com/t/ACME-4?comment=10&threadedComment=12',
+      reply: 'Ready'
+    })
   } finally {
     core.close()
   }
