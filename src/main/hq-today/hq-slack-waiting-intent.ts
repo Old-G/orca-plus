@@ -11,6 +11,7 @@ import type {
   SlackReadApi,
   SlackReadMessage
 } from './hq-slack-waiting-replies'
+import { slackMessageUrl, slackTextLinks } from '../slack/slack-intake-links'
 import type { HqWaitingReviews } from './hq-waiting-review'
 
 type Part = HqReplyPart & {
@@ -85,7 +86,12 @@ export async function matchSlackAnswers(
   for (const part of entries.values()) {
     part.candidates = hqReplyCandidates(part.candidates, others, part.at)
   }
-  for (const group of hqReplyGroups([...entries.values()])) {
+  for (const batch of hqReplyGroups([...entries.values()])) {
+    // A review just opened on an existing card can hold parts of another batch in this poll.
+    const group = batch.filter(({ channel, message }) => !reviews?.held(channel, message.ts))
+    if (!group.length) {
+      continue
+    }
     const { message, channel, threadTs, author, at, candidates } = group[0]
     const text = group.map((part) => part.text).join('\n')
     const decision = hqReplyIntent(text, author, candidates)
@@ -98,6 +104,23 @@ export async function matchSlackAnswers(
         const name = author
           ? (deps.knownName(author) ?? (await api.userName(author).catch(() => author)))
           : 'Someone'
+        const base = permalink && URL.canParse(permalink) ? new URL(permalink).origin : null
+        const dm = channel.startsWith('D')
+        const parts = dm
+          ? group.map(({ message: part, at }, index) => ({
+              ts: part.ts,
+              at,
+              text: part.fileShare?.text ?? part.text,
+              links: slackTextLinks(part.text),
+              files: part.fileShare?.files ?? [],
+              permalink:
+                index === 0
+                  ? permalink
+                  : base
+                    ? slackMessageUrl(base, channel, part.ts, threadTs)
+                    : null
+            }))
+          : undefined
         await reviews.show(
           {
             channel,
@@ -108,8 +131,8 @@ export async function matchSlackAnswers(
             at,
             text,
             permalink,
-            venue: channel.startsWith('D') ? 'dm' : 'channel',
-            more: group.slice(1).map((part) => part.message.ts)
+            venue: dm ? 'dm' : 'channel',
+            ...(parts ? { parts } : { more: group.slice(1).map((part) => part.message.ts) })
           },
           decision
         )
@@ -123,7 +146,9 @@ export async function matchSlackAnswers(
   return gathered.flatMap((found) => {
     const { waiting } = found.watch
     const selected = kept.get(waiting.id)
-    const messages = found.messages.filter((message) => selected?.has(message.ts))
+    const messages = found.messages.filter(
+      ({ ts }) => selected?.has(ts) && !reviews?.held(found.channelOf.get(ts) ?? '', ts)
+    )
     return messages.some(
       (message) => !waiting.replyTs || Number(message.ts) > Number(waiting.replyTs)
     )
