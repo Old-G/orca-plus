@@ -5,8 +5,9 @@
 #   scripts/orca-plus-ship.sh             back up → build → stage → quit Orca+ → swap app → launch → verify
 #   scripts/orca-plus-ship.sh --no-build  ship the existing dist/mac-*/Orca Plus.app
 #   scripts/orca-plus-ship.sh --accept-findings  ship although Codex found P0/P1 (the owner said so)
+#   node scripts/verify-orca-plus-mac.mjs <full commit>  verify dist only, without shipping
 #
-# Before anything else Codex reviews the commits nobody reviewed yet (hq-commit-review's review.py,
+# Before shipping Codex reviews the commits nobody reviewed yet (hq-commit-review's review.py,
 # rules in REVIEW.md); a new P0/P1 on changed lines stops the ship, a review that cannot run does not.
 #
 # Runs itself under nohup once it quits Orca+, so it survives being started from an Orca+
@@ -31,6 +32,10 @@ done
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 # C5: the commit this ship builds; a chat committing while the build runs must not count as shipped.
 ship_head=$(git -C "$repo" rev-parse HEAD)
+if [ "${ORCA_BUILD_COMMIT-$ship_head}" != "$ship_head" ]; then
+  echo "orca-plus-ship: ORCA_BUILD_COMMIT must equal the full HEAD" >&2
+  exit 1
+fi
 app="/Applications/Orca Plus.app"
 bundle_id=com.oldg.orca-plus
 profile="$HOME/Library/Application Support/orca-plus"
@@ -71,14 +76,36 @@ shipped_commits() {
     step "commits in this build: last shipped commit $since is not in this repo"
   else
     local n
-    n=$(git -C "$repo" rev-list --count "$since..HEAD")
+    n=$(git -C "$repo" rev-list --count "$since..$ship_head")
     step "commits in this build, not in the last ship ($since): $n — if they are not all yours, check the owner knows"
     # Why the braces: under pipefail a `head` that quits early makes git die of SIGPIPE and would end the ship.
-    { git -C "$repo" log --reverse --format='    %h %an — %s' "$since..HEAD" | head -30; } || true
+    { git -C "$repo" log --reverse --format='    %h %an — %s' "$since..$ship_head" | head -30; } || true
   fi
 }
 
 step() { echo "[$(date +%T)] $*"; }
+verify_dist() {
+  local result
+  result=$(node "$repo/scripts/verify-orca-plus-mac.mjs" "$ship_head") || return 1
+  read -r verified_commit version fingerprint signing_team new <<<"$result"
+  if [ "$verified_commit" != "$ship_head" ] || [ -z "$fingerprint" ] || [ ! -d "$new" ]; then
+    step "invalid verification result — abort"
+    return 1
+  fi
+  if [ "${ORCA_PLUS_SHIP_FINGERPRINT:-$fingerprint}" != "$fingerprint" ]; then
+    step "dist changed while detaching — abort"
+    return 1
+  fi
+  step "verified Orca+ $version at $verified_commit"
+}
+verify_copy() {
+  local result
+  result=$(node "$repo/scripts/verify-orca-plus-mac.mjs" "$ship_head" "$1" "$fingerprint") || return 1
+  if [ "$result" != "$verified_commit $version $fingerprint $signing_team $1" ]; then
+    step "invalid verification result for $1"
+    return 1
+  fi
+}
 # Why: `open` hands this shell's env to Orca+; started from an agent chat that env names the chat's
 # Claude subscription dir, and Orca+ then treated it as the base login and overwrote that sign-in.
 # By path, not -b: LaunchServices picks the highest version, often the dist/ copy just built.
@@ -206,7 +233,7 @@ write_restart_marker() {
   [ -n "$session" ] || [ -n "$chats" ] || return 0
   # Why each step checked: called in an `||` list, errexit is off here, and a half-written marker
   # (no sha, empty file) is one the app throws away without a word.
-  sha=$(git -C "$repo" rev-parse --short HEAD) && [ -n "$sha" ] || return 1
+  sha=$(git -C "$repo" rev-parse --short "$verified_commit") && [ -n "$sha" ] || return 1
   SESSION="$session" CHATS="$chats" SHA="$sha" python3 -c "
 import datetime, json, os
 print(json.dumps({'agentSessionId': os.environ['SESSION'] or None, 'sha': os.environ['SHA'],
@@ -229,12 +256,6 @@ drop_unused_backup() { [ -e "$backup/Orca Plus.app.old" ] || rm -rf "${backup:?}
 review_before_build() {
   local out rc=0 args=(ship --repo "$repo")
   [ "$accept_findings" = 1 ] && args+=(--accept-findings)
-  # Why: --no-build installs an app built earlier, from a commit HEAD may have left behind.
-  if [ "$build" = 0 ]; then
-    review_said="review skipped: --no-build ships an app built earlier; the evening review takes the commits"
-    step "$review_said"
-    return 0
-  fi
   if [ ! -f "$reviewer" ]; then
     review_said="review skipped: no reviewer at $reviewer"
     step "$review_said"
@@ -251,10 +272,16 @@ review_before_build() {
   stopped=$(printf '%s\n' "$out" | grep -c '^ship stopped: \[P' || true)
   step "STOPPED — Codex found P0/P1 in the commits to ship; nothing changed. Fix and ship again, or --accept-findings on the owner's word"
   orca_plus_cli hq job --job ship \
-    --found "ship stopped before the build ($(git -C "$repo" rev-parse --short HEAD)): Codex found ${stopped:-?} P0/P1 on changed lines — fix and ship again, or ship with --accept-findings on the owner's word" \
+    --found "ship stopped before the build ($(git -C "$repo" rev-parse --short "$ship_head")): Codex found ${stopped:-?} P0/P1 on changed lines — fix and ship again, or ship with --accept-findings on the owner's word" \
     ${report:+--link "$report"} >/dev/null || true
   return 1
 }
+
+# Reject stale dist before launching the client, reviewing, or touching backups.
+new="$repo/dist/mac-*/Orca Plus.app"
+if [ "$dry" = 0 ] && [ "$build" = 0 ]; then
+  verify_dist
+fi
 
 # Why: quitting Orca+ kills the terminal that started us; re-exec detached before that point.
 # The flag is an argument, not an env var: `open` hands our env to the relaunched Orca+, so an
@@ -264,7 +291,8 @@ if [ "$dry" = 0 ] && [ "$detached" = 0 ]; then
   [ -f "$log" ] && mv "$log" "$log.1"
   # Why: from an Orca+ chat we would share its agent's process group, which its supervisor kills when
   # the chat stops; setsid leaves that group so the ship outlives it.
-  nohup perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
+  ORCA_BUILD_COMMIT="$ship_head" ORCA_PLUS_SHIP_FINGERPRINT="${fingerprint:-}" \
+    nohup perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
     "$0" "$@" --detached </dev/null >"$log" 2>&1 &
   echo "orca-plus-ship: running detached (pid $!), log $log"
   exit 0
@@ -376,28 +404,25 @@ fi
 
 if [ "$build" = 1 ]; then
   step "build"
-  run env PATH="$HOME/.nvm/versions/node/v24.21.0/bin:$PATH" "$repo/scripts/build-orca-plus-mac.sh"
+  run env ORCA_BUILD_COMMIT="$ship_head" PATH="$HOME/.nvm/versions/node/v24.21.0/bin:$PATH" "$repo/scripts/build-orca-plus-mac.sh"
+  if [ "$dry" = 0 ]; then verify_dist; fi
 fi
-new=$(ls -d "$repo"/dist/mac*/"Orca Plus.app" 2>/dev/null | head -1 || true)
-if [ -z "$new" ] && [ "$dry" = 0 ]; then
-  step "no built app in dist/ — abort"
-  exit 1
-fi
-step "new app: ${new:-<dist/mac-*/Orca Plus.app>}"
-[ "$dry" = 0 ] && codesign --verify --deep --strict "$new"
+step "new app: $new"
 
 # Why: the long copy happens while the old app still runs; after the quit only two renames are left,
 # so a ship killed at any moment never leaves a half-copied app in /Applications (24.10).
-staged="$backup/Orca Plus.app.new"
+staged="$backup/new/Orca Plus.app"
 step "stage the new app beside the backup"
+run mkdir "$backup/new"
 run ditto "$new" "$staged"
-[ "$dry" = 0 ] && codesign --verify --deep --strict "$staged"
+run verify_copy "$staged"
 # A9: say up front whether the restart will ask the Keychain again (see build-orca-plus-mac.sh).
-team_id=$(codesign -dv "$([ "$dry" = 1 ] && echo "${new:-/nonexistent}" || echo "$staged")" 2>&1 | sed -n 's/^TeamIdentifier=//p' || true)
-if [ "${team_id:-not set}" = "not set" ]; then
+if [ "$dry" = 1 ]; then
+  step "would check signing team"
+elif [ "$signing_team" = no-team ]; then
   step "Keychain: the build has no team id — after the restart macOS asks «Always Allow» once (ORCA_PLUS_SIGN_IDENTITY with an Apple certificate ends that)"
 else
-  step "Keychain: team id $team_id — the saved keys open without asking (after the first «Always Allow» for this team)"
+  step "Keychain: signing team present — the saved keys open without asking (after the first «Always Allow» for this team)"
 fi
 
 # Why: a relaunch nobody is at the Mac for misses the Keychain prompt, and Slack, ClickUp and Gmail stay
@@ -429,6 +454,7 @@ if [ "$dry" = 0 ] && [ "${ORCA_PLUS_SHIP_WAIT_OWNER:-1}" != 0 ] && owner_away; t
     [ $((waited % 3600)) = 0 ] && tell_owner
   done
   step "owner back — going on"
+  verify_copy "$staged"
 fi
 
 step "restart marker for chat ${ORCA_AGENT_SESSION_ID:-<none>}"
@@ -458,12 +484,28 @@ fi
 
 step "swap app (old one kept in the backup)"
 [ -e "$app" ] && run mv "$app" "$backup/Orca Plus.app.old"
-if [ "$dry" = 0 ] && ! mv "$staged" "$app"; then
-  step "swap failed — restoring the old app"
+restore_old_app() {
   rm -f "$restart_marker"
-  [ -e "$backup/Orca Plus.app.old" ] && mv "$backup/Orca Plus.app.old" "$app"
-  launch_orca_plus
+  if [ -e "$backup/Orca Plus.app.old" ]; then
+    mv "$backup/Orca Plus.app.old" "$app"
+    launch_orca_plus
+  fi
   exit 1
+}
+if [ "$dry" = 0 ]; then
+  # Never let the ERR trap launch a bundle that failed verification after the rename.
+  trap - ERR
+  if ! mv "$staged" "$app"; then
+    step "swap failed — restoring the old app"
+    restore_old_app
+  fi
+  if ! verify_copy "$app"; then
+    step "installed app failed verification — restoring the old app"
+    rm -f "$restart_marker"
+    mv "$app" "$staged" || { step "could not isolate failed app — backup at $backup"; exit 1; }
+    restore_old_app
+  fi
+  trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 fi
 
 # Why: a registered dist/ copy is what Spotlight, Raycast and `open -b` start next time.
@@ -500,13 +542,14 @@ if [ "$dry" = 0 ]; then
   done
   "$repo/scripts/orca-plus-shared-config-snapshot.sh" check "$backup/shared" || ok=0
   claude_org_matches || ok=0
-  version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
-  commit=$(git -C "$repo" rev-parse --short HEAD)
+  commit=$(git -C "$repo" rev-parse --short "$verified_commit")
   # Why: HQ+ shows the ship in thread job/ship, so nobody has to ask whether it landed (24.10).
   if [ "$ok" = 1 ]; then
+    # The profile checks can wait 45 minutes for Keychain. Do not record a superseded ship.
+    verify_copy "$app" || { step "installed package no longer verified — ship not recorded"; exit 1; }
     step "OK — Orca+ $version installed, profile intact. Backup: $backup"
     # C5: the next ship and `orca hq merge-slot` count commits from here. Revert: git config --unset orca.shipped.
-    git -C "$repo" config orca.shipped "$ship_head" || step "could not record the shipped commit"
+    git -C "$repo" config orca.shipped "$verified_commit" || step "could not record the shipped commit"
     orca_plus_cli hq job --job ship --did "Orca+ $version installed ($commit), profile intact${review_said:+; $review_said}" >/dev/null || true
     step "prune backups, keeping only this one"
     prune_backups 1
