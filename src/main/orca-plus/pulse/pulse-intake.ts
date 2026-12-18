@@ -163,6 +163,41 @@ export function intake(core: () => PulseCore) {
         return Number(row?.attempts)
       })
     },
+    routeWatch: (
+      c: IntakeConnection,
+      place: string,
+      thread: string
+    ): { room: string; work: string; lead: string; revision: number } | false | null => {
+      const db = core().db
+      const row = db
+        .prepare(`SELECT a.room,a.work_id,w.lead,w.revision,p.key,r.lead AS assigned
+          FROM hq_watches a LEFT JOIN hq_work w USING(work_id,room)
+          LEFT JOIN works p ON p.key=w.plan_key AND p.gone_at IS NULL
+          LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
+          WHERE a.connection=? AND a.place=? AND a.thread=?`)
+        .get(owner(c), place, thread)
+      if (!row) {
+        return null
+      }
+      const lead = optionalText(row, 'assigned') ?? optionalText(row, 'lead')
+      if (
+        !row.key ||
+        !lead ||
+        !db
+          .prepare(
+            "SELECT 1 FROM sessions WHERE session_id=? AND workspace=? AND state<>'closed' AND closed_at IS NULL"
+          )
+          .get(lead, row.room)
+      ) {
+        return false
+      }
+      return {
+        room: text(row, 'room'),
+        work: text(row, 'work_id'),
+        lead,
+        revision: integer(row, 'revision')
+      }
+    },
     receive: (
       c: IntakeConnection,
       payload: unknown,

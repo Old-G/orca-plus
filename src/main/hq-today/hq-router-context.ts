@@ -1,0 +1,148 @@
+import type { HqRouterDeps } from './hq-router'
+import { hqProjectLeads, hqRouterReview, hqRouterWork, type RouterWaitings } from './hq-router-work'
+import { readHqRouterDmContext } from './hq-router-dm-context'
+import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import type { HqRouterChat } from '../../shared/hq-router'
+import type { HqProjectPage } from '../../shared/hq-project-pages'
+import type { HqRouterScope } from './hq-router-scope'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
+
+export function scopedAnchor(hint: HqAnchorHint | null, allowed: (id: string) => boolean) {
+  if (!hint) {
+    return null
+  }
+  if (!hint.ok) {
+    return hint.candidates.every(allowed) ? hint : null
+  }
+  return allowed(hint.target) && hint.chain.every((step) => allowed(step.chat)) ? hint : null
+}
+
+/** Build only the author's signals that can be attributed to the current place and eligible chats. */
+export function hqRouterContext(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  draft: HqIntakeDraft,
+  chats: HqRouterChat[],
+  waitings: RouterWaitings,
+  pages: HqProjectPage[],
+  plans: ReadonlyMap<string, string>,
+  anchor: HqAnchorHint | null
+): Pick<
+  HqRouterDeps,
+  | 'chats'
+  | 'history'
+  | 'work'
+  | 'dmContext'
+  | 'topics'
+  | 'waitsOn'
+  | 'binding'
+  | 'boundChat'
+  | 'crumb'
+  | 'workTarget'
+  | 'leadOf'
+> {
+  const router = runtime.pulseRouter()
+  const ids = new Set(chats.map((c) => c.sessionId))
+  const user = draft.authorSlackId
+  const dm = () => {
+    if (
+      !user ||
+      !scope.dmHistory ||
+      draft.venue !== 'dm' ||
+      !draft.channel.startsWith('D') ||
+      draft.threadTs
+    ) {
+      return { topics: [], lines: [] }
+    }
+    return readHqRouterDmContext(
+      draft,
+      router.roomMessages(scope, draft.channel, user, draft.at, [...ids])
+    )
+  }
+  let context: ReturnType<typeof dm> | undefined
+  let conflict = false
+  return {
+    chats: () => chats,
+    work: (bound, thread) => {
+      const refs = [...new Set([...bound, ...(anchor?.ok ? [anchor.target] : [])])]
+      if (
+        conflict ||
+        refs.some((id) => !ids.has(id)) ||
+        (anchor && !anchor.ok && anchor.reason === 'two-chats')
+      ) {
+        return hqRouterReview('Confirm the work and its current chat')
+      }
+      const request = { ...draft, text: [draft.text, ...thread].join('\n') }
+      const work = hqRouterWork(
+        request,
+        scope,
+        waitings,
+        chats,
+        pages,
+        (project) => hqProjectLeads(runtime, project, plans),
+        refs
+      )
+      if (work) {
+        return work
+      }
+      if (refs.length > 1) {
+        return hqRouterReview(
+          'The thread and the previous message point to different chats',
+          chats.filter((c) => refs.includes(c.sessionId))
+        )
+      }
+      return null
+    },
+    binding: (lookup) => {
+      const binding = router.binding({
+        ...lookup,
+        linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
+      })
+      if (
+        binding &&
+        (!ids.has(binding.chat) || runtime.pulseGetSession(binding.task)?.workspace !== scope.room)
+      ) {
+        conflict = true
+        return null
+      }
+      return binding
+    },
+    boundChat: (key) => router.boundChat(key),
+    crumb: (lookup) => {
+      const crumb = router.crumb({
+        ...lookup,
+        linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
+      })
+      if (!crumb) {
+        return null
+      }
+      return {
+        chat: crumb.chat,
+        lead: crumb.lead && ids.has(crumb.lead) ? crumb.lead : null,
+        chatTitle: null
+      }
+    },
+    leadOf: (id) => chats.find((c) => c.sessionId === id)?.leadId ?? null,
+    workTarget: (id) => router.workTarget(id),
+    history: (id) =>
+      router.roomHistory(scope.room, draft.channel, id, draft.at).filter((chat) => ids.has(chat)),
+    topics: () => (context ??= dm()).topics,
+    dmContext: async () => (context ??= dm()).lines,
+    waitsOn: () => {
+      const out = new Map<string, string[]>()
+      for (const w of waitings) {
+        if (
+          w.chat &&
+          w.title &&
+          ids.has(w.chat) &&
+          chats.find((c) => c.sessionId === w.chat)?.project?.toLowerCase() ===
+            w.project.toLowerCase()
+        ) {
+          out.set(w.chat, [...(out.get(w.chat) ?? []), w.title])
+        }
+      }
+      return out
+    }
+  }
+}

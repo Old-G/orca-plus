@@ -2,6 +2,7 @@
 // chat's native session, «не моё» is read from the chats' finished turns, outcomes go to router_log.
 // Router not-mine loop (02.12): sends and refusals go to router_sends; a chat is sent a message only while
 // it is open, not handed off, and not a Lead whose plan names another Lead now.
+import { hqRouterAllowed } from './hq-router-guard'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { readHqFinishedChat } from '../../shared/hq-chat-history'
 import { hqRouterMessageRef, hqRouterSendFirstPrompt } from '../../shared/hq-router-send-first'
@@ -39,7 +40,8 @@ function hqRouterSendFirstDeps(
   hqPath: () => string | null = () => null
 ): HqRouterSendFirstDeps {
   return {
-    deliver: (chat, card) =>
+    deliver: async (chat, card) =>
+      (await hqRouterAllowed(runtime, hqPath, card, 'send', chat)) &&
       deliverToNativeChat(
         chat,
         hqRouterSendFirstPrompt(

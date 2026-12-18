@@ -1,0 +1,136 @@
+import { createHash } from 'node:crypto'
+import type { HqSession } from '../../shared/hq-journal'
+import type { IntakeConnection } from '../../shared/hq-intake-event'
+import type { HqProjectPage } from '../../shared/hq-project-pages'
+import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { HqSpacePlacing } from './hq-spaces'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { parseWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
+import { getRepoIdFromWorktreeId } from '../../shared/worktree/id'
+
+export type RouterPlace = Pick<HqIntake, 'channel' | 'ts' | 'threadTs' | 'authorSlackId'>
+type Watch = ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['routeWatch']>
+
+export type HqRouterScope = {
+  key: string
+  room: string
+  projects: string[]
+  repos: readonly string[]
+  projectOfRepo: ReadonlyMap<string, string>
+  placeProject: string | null
+  watchedLead: string | null
+  dmHistory: boolean
+  focus?: { tasks: string[]; projects: string[] }
+}
+
+export function hqResolveRouterScope(
+  placing: HqSpacePlacing,
+  connection: IntakeConnection,
+  channel: string,
+  projects: readonly string[],
+  watch: Watch
+): HqRouterScope | null {
+  if (
+    !placing.complete ||
+    !connection.account ||
+    !connection.tenant ||
+    !channel ||
+    watch === false
+  ) {
+    return null
+  }
+  const sources = placing.spaces.filter(
+    (space) => space.messenger === connection.provider || space.tasks === connection.provider
+  )
+  const claims = [...new Set(projects.map((p) => p.toLowerCase()))]
+  if (claims.length > 1) {
+    return null
+  }
+  const placeProject = claims[0] ?? null
+  const rooms = sources.filter(
+    (space) =>
+      (!watch || space.slug === watch.room) &&
+      (!placeProject || space.projects.some((project) => project.toLowerCase() === placeProject))
+  )
+  if (rooms.length !== 1) {
+    return null
+  }
+  const [space] = rooms
+  const unique = space.projects.filter(
+    (project) =>
+      !placing.spaces.some(
+        (other) =>
+          other.slug !== space.slug &&
+          other.projects.some((p) => p.toLowerCase() === project.toLowerCase())
+      )
+  )
+  if (placeProject && !unique.some((p) => p.toLowerCase() === placeProject)) {
+    return null
+  }
+  const key = createHash('sha256')
+    .update(
+      JSON.stringify([
+        'router-v5',
+        connection.provider,
+        connection.tenant,
+        connection.account,
+        channel,
+        space.slug,
+        placeProject,
+        watch,
+        unique.toSorted(),
+        space.repoIds.toSorted()
+      ])
+    )
+    .digest('hex')
+  return {
+    key,
+    room: space.slug,
+    projects: unique,
+    repos: space.repoIds,
+    projectOfRepo: placing.projectOfRepo,
+    placeProject,
+    watchedLead: watch?.lead ?? null,
+    dmHistory: sources.length === 1 && !watch
+  }
+}
+
+export function routerRepo(worktreeId: string | null): string | null {
+  if (!worktreeId) {
+    return null
+  }
+  const key = parseWorkspaceKey(worktreeId)
+  return key?.type === 'folder'
+    ? null
+    : getRepoIdFromWorktreeId(key?.type === 'worktree' ? key.worktreeId : worktreeId)
+}
+
+export function scopedProject(
+  scope: HqRouterScope,
+  project: string | null,
+  repo: string | null
+): boolean {
+  if (project && !scope.projects.some((p) => p.toLowerCase() === project.toLowerCase())) {
+    return false
+  }
+  if (!repo) {
+    return !!project
+  }
+  const mapped = scope.projectOfRepo.get(repo)
+  return (
+    scope.repos.includes(repo) &&
+    (!mapped || !project || mapped.toLowerCase() === project.toLowerCase())
+  )
+}
+
+export function scopedPage(scope: HqRouterScope, page: HqProjectPage): boolean {
+  return scopedProject(scope, page.slug, page.repoId)
+}
+
+export function scopedSession(scope: HqRouterScope, session: HqSession): boolean {
+  return (
+    session.workspace === scope.room &&
+    (!scope.watchedLead || session.sessionId === scope.watchedLead) &&
+    scopedProject(scope, session.project, routerRepo(session.worktreeId))
+  )
+}

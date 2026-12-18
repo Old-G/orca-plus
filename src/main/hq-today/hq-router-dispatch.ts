@@ -17,7 +17,12 @@ export const HQ_ROUTER_DISPATCH_HOWS: ReadonlySet<HqRoute['how']> = new Set([
 
 /** A guess the dispatcher may replace: not one whose exact signal was set aside on topic (Codex 18.12). */
 export function hqRouterDispatchable(routed: HqRoute): boolean {
-  return HQ_ROUTER_DISPATCH_HOWS.has(routed.how) && routed.topicVeto !== true
+  return (
+    !routed.askFirst &&
+    !routed.manual &&
+    HQ_ROUTER_DISPATCH_HOWS.has(routed.how) &&
+    routed.topicVeto !== true
+  )
 }
 
 /** The anchor's route in place of a guess, or the guess as it was. The target must be a chat the router

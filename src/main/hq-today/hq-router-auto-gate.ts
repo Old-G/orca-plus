@@ -46,6 +46,7 @@ export function gateAndLogRoute(
   routed: HqRoute,
   input: {
     mark: boolean
+    direct?: boolean
     settings: Parameters<typeof withAutoGate>[1] & { hqRouterSendFirst?: boolean }
     router: Parameters<typeof withAutoGate>[2] & { logRoute: (entry: RouterLogEntry) => void }
     key: string
@@ -73,7 +74,7 @@ export function gateAndLogRoute(
     // Why (T5): the middle zone sends too, so its row is auto=1; a failed send writes it back to 0.
     auto: done.auto || done.sendFirst === true,
     autoClass: done.autoClass,
-    replace: input.mark,
+    replace: input.mark || input.direct === true,
     // Router v4 T2: the owner's reaction for the chat event log; a paste or a To work card has none.
     mark: input.mark ? (done.how === 'new-mark' ? 'new' : 'intake') : null,
     threadTs: input.threadTs ?? null
