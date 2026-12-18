@@ -1,5 +1,14 @@
 import type { HqJournalEntry } from '../../shared/hq-journal'
 
+/** The journal wraps the worker's first line in "Done:". */
+export function reportUrgency(text: string): 'NEEDS DECISION' | 'BLOCKED' | null {
+  const first = text.trimStart().split('\n', 1)[0]
+  const status = /^(?:Done:\s*)?(?:\S*\d\S*\s*[:·-]?\s*)?(NEEDS DECISION|BLOCKED)\b/i
+    .exec(first)?.[1]
+    ?.toUpperCase()
+  return status === 'NEEDS DECISION' || status === 'BLOCKED' ? status : null
+}
+
 function questionOf(report: HqJournalEntry): string | undefined {
   return report.needs.startsWith('owner:')
     ? report.body?.match(/(?:^|\n)(Question: [\s\S]+?)(?=\n(?:Next|Waiting on): |$)/)?.[1]
@@ -29,15 +38,17 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
 
 export function statusOf(report: HqJournalEntry): string {
   const text = report.body ?? report.title
+  const urgency = reportUrgency(text)
   if (
     report.needs.startsWith('owner:') ||
+    urgency === 'NEEDS DECISION' ||
     /(?:только после|жду|нужн[ыоа]?|после|без)\s+(?:тво(?:его|ё|е|ей)|вашего)\s+[«"“]?(?:да[»"”]|подтвержден|решени|разрешени|согласи|команд)|(?:^|\s)жду\s+(?:тво(?:его|ей)\s+|вашего\s+)?ответа[.!]?[ \t]*(?:\n|$)|\bNEEDS DECISION\b|(?:waiting for|requires?) your (?:approval|confirmation|decision)/iu.test(
       text
     )
   ) {
     return 'NEEDS DECISION'
   }
-  if (report.needs.startsWith('person:') || /^(?:Done:\s*)?BLOCKED\b/i.test(text)) {
+  if (report.needs.startsWith('person:') || urgency === 'BLOCKED') {
     return 'BLOCKED'
   }
   return 'TURN REPORT'

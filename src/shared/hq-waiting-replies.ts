@@ -175,7 +175,7 @@ export function hqWaitingWatchEntries(
     if (!thread || waiting.status !== 'open') {
       return []
     }
-    const created = slackTsAt(waiting.createdAt)
+    const created = slackTsAt(waiting.sentAt ?? waiting.createdAt)
     return [
       {
         id: waiting.id,
