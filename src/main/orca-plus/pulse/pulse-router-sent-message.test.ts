@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordAiTaken, releaseAiTaken } from './pulse-ai-marks'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
@@ -39,6 +40,26 @@ describe('routerSentMessage', () => {
     expect(routerOwnerChoice(c, KEY)).toBe('b')
     recordRouterRefusal(c, KEY, 'b', NOW + 2, 'not mine')
     expect(routerOwnerChoice(c, KEY)).toBeNull()
+  })
+
+  it('follows the sole current owner assignment and never revives a released or refused choice', () => {
+    const c = core()
+    const message = { channel: 'D0ANN01', ts: '1800000000.000100' }
+    const key = `slack:${message.channel}:${message.ts}`
+    logRoute(c, { key, at: NOW, how: 'model', target: 'a', top: ['a'], auto: false })
+    logChoice(c, key, 'a', NOW + 1)
+    recordAiTaken(c, { ...message, chat: 'a', via: 'owner', at: NOW + 2 })
+    expect(routerOwnerChoice(c, key)).toBe('a')
+    releaseAiTaken(c, { ...message, chat: 'a', at: NOW + 3 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+    recordAiTaken(c, { ...message, chat: 'b', via: 'owner', at: NOW + 4 })
+    expect(routerOwnerChoice(c, key)).toBe('b')
+    recordAiTaken(c, { ...message, chat: 'c', via: 'owner', at: NOW + 5 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+    releaseAiTaken(c, { ...message, keep: 'b', at: NOW + 6 })
+    expect(routerOwnerChoice(c, key)).toBe('b')
+    recordRouterRefusal(c, key, 'b', NOW + 7, 'not mine')
+    expect(routerOwnerChoice(c, key)).toBeNull()
   })
 
   it('names the chat a live send went to, by channel and ts or by the ts alone', () => {

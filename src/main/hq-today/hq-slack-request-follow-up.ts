@@ -84,16 +84,15 @@ async function follow(
     .then(() => sender.candidate(target))
     .catch(() => false)
   // The owner may have cancelled or rerouted while the chat was being checked.
-  if (
-    !ready ||
-    deps.ownerChoice?.(head) !== target ||
-    deps.handled?.().has(hqIntakeKey(card)) ||
-    messages.some((message) => sender.sends(hqRouterLogKey(message)).length > 0)
-  ) {
+  const current = () =>
+    deps.ownerChoice?.(head) === target &&
+    !deps.handled?.().has(hqIntakeKey(card)) &&
+    messages.every((message) => sender.sends(hqRouterLogKey(message)).length === 0)
+  if (!ready || !current()) {
     return suggestion
   }
   const at = sender.now()
-  if (!(await sender.deliver(target, suggestion).catch(() => false))) {
+  if (!(await sender.deliver(target, suggestion, current).catch(() => false))) {
     return suggestion
   }
   for (const message of messages) {
