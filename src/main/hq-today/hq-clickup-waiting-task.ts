@@ -69,13 +69,13 @@ export function isNewAskOnTask(comment: ClickUpComment, username: string): boole
   return addressedTo(comment, username) && hqReplySpeech(comment.body) === 'question'
 }
 
-/** A compact id can be either a root or a reply. Only scan threads of this task. */
+/** A compact id can name a root or reply. Null means absent, undefined means an incomplete scan. */
 async function questionRoot(
   deps: HqClickUpWaitingDeps,
   comments: readonly ClickUpComment[],
   questionId: string,
   parents: Map<string, string | null>
-): Promise<string | null> {
+): Promise<string | null | undefined> {
   if (comments.some((comment) => comment.id === questionId)) {
     return questionId
   }
@@ -83,22 +83,23 @@ async function questionRoot(
   if (known !== undefined) {
     return known
   }
-  let parent: string | null = null
+  let incomplete = false
   for (const comment of comments.toReversed()) {
     if (comment.replyCount === 0) {
       continue
     }
-    const replies = await deps.listReplies(comment.id)
+    const replies = await deps.listReplies(comment.id).catch(() => null)
+    if (!replies) {
+      incomplete = true
+      continue
+    }
     if (replies.some((reply) => reply.id === questionId)) {
-      parent = comment.id
-      break
+      // Why: a thread never moves, and the search costs a call per thread.
+      parents.set(questionId, comment.id)
+      return comment.id
     }
   }
-  // Why: a thread never moves, and the search costs a call per thread.
-  if (parent) {
-    parents.set(questionId, parent)
-  }
-  return parent
+  return incomplete ? undefined : null
 }
 
 export function listQuestionComments(
@@ -149,6 +150,9 @@ export async function readAnswers(
   const root =
     ref.parentId ??
     (ref.commentId ? await questionRoot(deps, comments, ref.commentId, parents) : null)
+  if (root === undefined) {
+    throw new Error('Could not read all candidate ClickUp threads')
+  }
   const thread = root === ref.commentId ? null : root
   // The replies endpoint takes just an ID, so verify that its parent belongs to this task first.
   if (
