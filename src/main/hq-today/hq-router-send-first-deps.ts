@@ -9,7 +9,7 @@ import { hqRouterMessageRef, hqRouterSendFirstPrompt } from '../../shared/hq-rou
 import { hqIntakePrompt } from '../../shared/hq-slack-intake'
 import { PULSE_BELL_KIND } from '../../shared/pulse-bell'
 import { hqPlanLeadPassedOn, hqReadPlanLeadRefs } from '../hq-journal/hq-lead-plan-line'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { intakeTurn } from './hq-intake-turn'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import type { HqRouterSendFirstDeps } from './hq-router-send-first'
@@ -45,16 +45,17 @@ function hqRouterSendFirstDeps(
       if (!admission || (current && !current())) {
         return false
       }
-      return deliverToNativeChat(
-        chat,
-        hqRouterSendFirstPrompt(
+      const result = await intakeTurn(runtime, {
+        card,
+        target: chat,
+        scope: admission.scope,
+        prompt: hqRouterSendFirstPrompt(
           hqIntakePrompt(card, { projectName: card.route?.project ?? card.project, note: '' }),
           hqRouterMessageRef(hqRouterLogKey(card))
         ),
-        'hq-router',
-        undefined,
-        () => requireCurrentRoute(admission, current)
-      )
+        validate: () => requireCurrentRoute(admission, current)
+      })
+      return result.state === 'accepted'
     },
     finishedTurns: (since) =>
       runtime
