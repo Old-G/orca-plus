@@ -18,8 +18,10 @@ export const pulseBellApi = {
     ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs, expectedSessionId),
   skipWaitingReply: (waitingId, replyTs, delivered, to) =>
     ipcRenderer.invoke('hqWaitingReply:skip', waitingId, replyTs, delivered, to ?? null),
-  sendToChat: (sessionId, prompt) =>
-    ipcRenderer.invoke('hqIntake:sendToSession', sessionId, prompt),
+  sendToChat: (sessionId, prompt, chosen) =>
+    ipcRenderer.invoke('hqIntake:sendToSession', sessionId, prompt, chosen),
+  prepareIntakeStart: (worktreeId, prompt, chosen) =>
+    ipcRenderer.invoke('hqIntake:prepareStart', worktreeId, prompt, chosen),
   intakeThread: (channel, threadTs) => ipcRenderer.invoke('hqIntake:thread', channel, threadTs),
   keepIntakeInNotes: (itemId, project, note) =>
     ipcRenderer.invoke('hqIntake:later', itemId, project, note),

@@ -98,7 +98,7 @@ export async function matchSlackAnswers(
         const name = author
           ? (deps.knownName(author) ?? (await api.userName(author).catch(() => author)))
           : 'Someone'
-        reviews.show(
+        await reviews.show(
           {
             channel,
             ts: message.ts,

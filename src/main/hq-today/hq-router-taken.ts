@@ -140,13 +140,14 @@ export function hqRouterTakenMarker(deps: {
 
 /** The line a card's prompt names its own message by (hqIntakeSourceLines). */
 export function routedCardInPrompt(prompt: string, card: HqIntake): boolean {
-  if (!card.route || hqIntakeHasNoSlackMessage(card)) {
+  if (hqIntakeHasNoSlackMessage(card) && card.channel !== 'clickup') {
     return false
   }
   return (
     (!!card.permalink && namesCard(prompt, card.permalink)) ||
-    (prompt.startsWith(HQ_INTAKE_PROMPT_HEADS[0]) &&
-      prompt.includes(hqIntakeSourceLines(card).join('\n')))
+    (!card.permalink &&
+      prompt.startsWith(HQ_INTAKE_PROMPT_HEADS[0]) &&
+      sourceSection(prompt.split('\n')).join('\n').startsWith(hqIntakeSourceLines(card).join('\n')))
   )
 }
 

@@ -40,12 +40,25 @@ function setup() {
       allowDuplicate: true
     })
   const reviews = () =>
-    hqWaitingReviews({
-      pulseListInbox: (includeDone, filter) => db.listInbox({ ...filter, includeDone }),
-      pulseAddInboxItem: (item) => db.addInboxItem(item),
-      pulseGetSession: (id) => db.getSession(id),
-      pulseSetInboxCard: (id, item) => db.setInboxCard(id, item)
-    })
+    hqWaitingReviews(
+      {
+        pulseListInbox: (includeDone, filter) => db.listInbox({ ...filter, includeDone }),
+        pulseAddInboxItem: (item) => db.addInboxItem(item),
+        pulseGetSession: (id) => db.getSession(id),
+        pulseRouter: () => db.router,
+        pulseSetInboxCard: (id, item) => db.setInboxCard(id, item)
+      },
+      async () => ({
+        key: 'acme-room',
+        room: 'work',
+        projects: ['acme'],
+        repos: [],
+        projectOfRepo: new Map(),
+        placeProject: null,
+        watchedLead: null,
+        dmHistory: false
+      })
+    )
   const common = {
     listOpen: () => db.listWaitings({ status: 'open' }),
     reviews,
@@ -86,7 +99,7 @@ function setup() {
           `https://acme.slack.com/archives/${channel}/p${ts.replace('.', '')}`
       })
   }
-  return { db, ask, click, threads, task, slack, messages }
+  return { db, ask, click, threads, task, slack, messages, reviews }
 }
 
 function comment(id: string, at: number, body: string, author = '2'): ClickUpComment {
@@ -341,4 +354,48 @@ it('retains the authors and source IDs when a held ClickUp message leaves the ne
     replyAuthorId: null,
     replyLink: `${link}c&also=b`
   })
+})
+
+it('saves a manual card without exposing a lone candidate from another room', async () => {
+  const { db, ask, reviews } = setup()
+  const waiting = ask('Private question', 'clickup:task:secret')
+  db.noteSessions([
+    {
+      sessionId: 'outside',
+      address: 'private/chat',
+      agent: null,
+      worktreeId: null,
+      project: 'acme',
+      workspace: 'personal',
+      state: 'working',
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: 'DEV-123',
+      at: now
+    }
+  ])
+  await reviews().show(
+    {
+      channel: 'clickup',
+      ts: 'comment:new',
+      threadTs: null,
+      author: 'Ann',
+      authorSlackId: null,
+      venue: 'channel',
+      text: 'Ready',
+      at: now,
+      permalink: 'https://app.clickup.com/t/task?comment=new'
+    },
+    {
+      kind: 'ambiguous',
+      why: 'Confirm the question',
+      choices: [{ ...waiting, agentSessionId: 'outside' }]
+    }
+  )
+  const [item] = db.listInbox()
+  const card = readHqIntake(item.refId)
+  expect(card).toMatchObject({ sourceScope: 'acme-room', waitingReview: [], text: 'Ready' })
+  expect(card?.route).toBeUndefined()
+  expect(JSON.stringify(item)).not.toMatch(/private|secret|outside/i)
+  expect(reviews().held('clickup', 'comment:new')).toBe(true)
 })

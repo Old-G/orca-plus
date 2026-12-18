@@ -70,6 +70,23 @@ export function routerRoomReads(core: () => PulseCore) {
         .db.prepare('SELECT 1 FROM journal WHERE kind=? AND session_id=? AND source=? LIMIT 1')
         .get(HQ_ROUTING_KIND.action, id, HQ_ROUTING_SOURCE),
 
+    roomTaskWaitings: ({ room, projects }: RoomFilter) =>
+      core()
+        .db.prepare(`SELECT w.title,w.source_ref,w.agent_session_id
+        FROM waitings w JOIN sessions s ON s.session_id=w.agent_session_id
+        LEFT JOIN hq_questions q ON q.question=w.id
+        WHERE w.status='open' AND w.direction='on-them' AND s.workspace=?
+          AND (q.room IS NULL OR q.room=?) AND s.closed_at IS NULL AND s.state<>'closed'
+          AND s.project COLLATE NOCASE IN (SELECT value FROM json_each(?))
+          AND (w.project IS NULL OR w.project COLLATE NOCASE=s.project)
+        ORDER BY w.created_at DESC`)
+        .all(room, room, JSON.stringify(projects))
+        .map((row) => ({
+          title: text(row, 'title'),
+          sourceRef: optionalText(row, 'source_ref'),
+          agentSessionId: text(row, 'agent_session_id'),
+          status: 'open' as const
+        })),
     roomWaitings: ({ room, projects }: RoomFilter, user: string | null, now: number) => {
       const store = core()
       // HQ can file a question for a project. Only ticket numbers, never its prose, cross that boundary.
