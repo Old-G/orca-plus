@@ -1,0 +1,132 @@
+import {
+  HQ_INTAKE_KIND,
+  HQ_INTAKE_TEXT_MAX,
+  hqIntakeBellItem,
+  hqIntakeKey,
+  readHqIntake,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
+import { hqClickUpCardIds } from '../../shared/hq-intake-external'
+import { hqWaitingEvidence } from '../../shared/hq-waiting-replies'
+import type { HqReplyIntent } from '../../shared/hq-waiting-intent'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+
+type Review = Extract<HqReplyIntent, { kind: 'ambiguous' }>
+type Message = Pick<
+  HqIntake,
+  | 'channel'
+  | 'ts'
+  | 'threadTs'
+  | 'author'
+  | 'authorSlackId'
+  | 'venue'
+  | 'permalink'
+  | 'at'
+  | 'text'
+  | 'more'
+>
+
+export type HqWaitingReviews = {
+  held: (channel: string, ts: string) => boolean
+  show: (message: Message, review: Review) => void
+}
+
+/** Keep the decision on the source card, including after a restart or switching feed modes. */
+export function hqWaitingReviews(
+  runtime: Pick<
+    OrcaRuntimeService,
+    'pulseListInbox' | 'pulseAddInboxItem' | 'pulseSetInboxCard' | 'pulseGetSession'
+  >,
+  since?: number
+): HqWaitingReviews {
+  const held = new Set<string>()
+  const open = new Map<string, { id: string; card: HqIntake }>()
+  for (const item of runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since })) {
+    if (!item.dedupeKey || !item.refId) {
+      continue
+    }
+    const card = readHqIntake(item.refId)
+    if (!card || card.pasted) {
+      continue
+    }
+    const parts = card.channel === 'clickup' ? hqClickUpCardIds(card.permalink) : (card.more ?? [])
+    for (const ts of [card.ts, ...parts]) {
+      const key = hqIntakeKey({ channel: card.channel, ts })
+      if (card.waitingReview || (card.sent && !card.aiVia) || card.taken) {
+        held.add(key)
+      } else if (item.doneAt === null) {
+        open.set(key, { id: item.id, card })
+      }
+    }
+  }
+  return {
+    held: (channel, ts) => held.has(hqIntakeKey({ channel, ts })),
+    show: (message, { choices, why }) => {
+      const key = hqIntakeKey(message)
+      if (held.has(key)) {
+        return
+      }
+      const existing = open.get(key)
+      const options = choices.flatMap((waiting) => {
+        const session = waiting.agentSessionId && runtime.pulseGetSession(waiting.agentSessionId)
+        return session ? [{ session, waiting }] : []
+      })
+      const rooms = new Set(options.map(({ session }) => session.workspace))
+      const scoped = rooms.size <= 1 ? choices : []
+      const chats = rooms.size === 1 ? options : []
+      const [first, ...rest] = chats
+      const card: HqIntake = {
+        repoId: null,
+        project: null,
+        links: [],
+        files: [],
+        ...message,
+        text: message.text.slice(0, HQ_INTAKE_TEXT_MAX),
+        ...(message.channel === 'clickup'
+          ? {}
+          : { via: 'mention' as const, directRequest: true as const }),
+        ...existing?.card,
+        route: first
+          ? {
+              target: first.session.sessionId,
+              targetTitle: first.session.address || first.waiting.title,
+              repoId: null,
+              project: first.session.project,
+              level: 'worker',
+              how: 'question',
+              why,
+              manual: true,
+              askFirst: true,
+              auto: false,
+              model: null,
+              confidence: null,
+              alternatives: rest
+                .filter(({ session }) => session.sessionId !== first.session.sessionId)
+                .map(({ session, waiting }) => ({
+                  sessionId: session.sessionId,
+                  title: session.address || waiting.title,
+                  repoId: null
+                }))
+            }
+          : undefined,
+        summary: [why, ...scoped.map((waiting) => waiting.title.slice(0, 100))].join(' · '),
+        waitingReview: scoped.map(
+          (waiting) =>
+            hqWaitingEvidence(waiting.questionLink ?? (waiting.sourceRef || waiting.source))
+              ?.link ?? waiting.id
+        )
+      }
+      const item = hqIntakeBellItem(card)
+      if (existing) {
+        runtime.pulseSetInboxCard(existing.id, {
+          title: item.title,
+          body: item.body ?? null,
+          refId: item.refId ?? null
+        })
+      } else {
+        runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND })
+      }
+      held.add(key)
+    }
+  }
+}
