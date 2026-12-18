@@ -75,7 +75,7 @@ export type HqReplyRoutingDeps = {
   changed?: () => void
   /**
    * Custom build (pulse-wake, C2; T14c): a `--wake` waiting whose chat is closed — the one delivery order
-   * (deliverToClosedAsker: the chat reopened, its open Lead, the project's chat, a new chat last); where
+   * (deliverToClosedAsker: its open Lead, the chat reopened, a new chat last); where
    * the answer went, or null. Never a chat started any other way.
    */
   wake?: (waiting: PulseWaiting, prompt: string) => Promise<HqClosedAskerDelivery | null>

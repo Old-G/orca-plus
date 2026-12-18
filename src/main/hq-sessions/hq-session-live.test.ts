@@ -53,6 +53,31 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     expect(hqChatTabs(store).map((t) => t.sessionId)).toEqual(['real', 'new'])
   })
 
+  it('tabs outside the recent journal window retain their closure and last activity', () => {
+    const live = hqLiveSessions({
+      sessions: [],
+      stored: (id) => known(id, { state: id === 'gone' ? 'closed' : 'done' }),
+      agents: [],
+      tabs: ['gone', 'old'].map((sessionId) => ({
+        sessionId,
+        worktreeId: 'w',
+        lastFocusedAt: null,
+        focused: false
+      })),
+      asking: new Set(),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: null, workspace: 'none' }),
+      windowFocused: false,
+      now: NOW
+    })
+    expect(live.find((s) => s.sessionId === 'gone')?.state).toBe('closed')
+    expect(live.find((s) => s.sessionId === 'old')).toMatchObject({
+      state: 'done',
+      lastActivityAt: NOW - 3_600_000
+    })
+  })
+
   it('takes the state from the live agent, the open question and the tab, in that order', () => {
     const read = (windowFocused: boolean) =>
       hqLiveSessions({

@@ -58,7 +58,7 @@ export const HQ_CLEANUP_EMPTY_MS = 30 * 60_000
 /** At most this many closes per sweep. */
 export const HQ_CLEANUP_MAX_PER_SWEEP = 5
 /** Why a chat is closed: parked after a handoff, quiet with a report, its plan row DONE, or a launch never used. */
-/** `owner` (T1 02.12): a chat the owner opened whose last turn ended «Чат можно закрывать». */
+/** `owner`: the last turn explicitly ended «Чат можно закрывать». */
 export type HqCleanupReason = 'parked' | 'quiet' | 'done' | 'empty' | 'owner'
 
 /**
@@ -99,6 +99,7 @@ export type HqLiveSession = {
   shown?: boolean
   /** Its tab is open; a closed chat lives in History and is brought back to continue. */
   tabOpen: boolean
+  pinned?: boolean
   /** Custom build (hq-chat-roles): the role it was launched with; null for a chat launched without one. */
   role: HqChatRole | null
   /**
