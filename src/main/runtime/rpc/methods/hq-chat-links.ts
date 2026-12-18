@@ -59,7 +59,7 @@ export const HQ_CHAT_LINK_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqChatLinksParams,
-    handler: async (_params, { runtime }) => runtime.pulseChats().list()
+    handler: async (params, { runtime }) => runtime.pulseChats().list(params.leadTitleRoom)
   }),
   // Custom build (A8): «To work» opens the chat already carrying the card's work, not a new one.
   defineMethod({
