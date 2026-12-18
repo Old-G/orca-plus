@@ -3,6 +3,7 @@ import {
   hqAutonomyFor,
   hqCodexFixLevelFor,
   hqCodexFixRefused,
+  hqCodexFixSkipped,
   parseHqAutonomy,
   parseHqRemoteNoApprove
 } from './hq-autonomy'
@@ -22,14 +23,19 @@ describe('HQ autonomy levels', () => {
     expect(config).toEqual({
       defaultLevel: 1,
       projects: { billing: 0, 'orca-custom': 2 },
-      codexFix: { level: null, defaultLevel: 1, projects: { billing: 0, 'orca-custom': 2 } }
+      codexFix: {
+        level: null,
+        defaultLevel: 1,
+        projects: { billing: 0, 'orca-custom': 2 },
+        skip: []
+      }
     })
     expect(hqAutonomyFor(config, 'billing')).toBe(0)
     expect(hqAutonomyFor(config, 'acme-api')).toBe(1)
   })
 
   it('falls back to 1 without a file and never grants a level it cannot read', () => {
-    const none = { level: null, defaultLevel: null, projects: {} }
+    const none = { level: null, defaultLevel: null, projects: {}, skip: [] }
     expect(parseHqAutonomy(null)).toEqual({ defaultLevel: 1, projects: {}, codexFix: none })
     expect(hqCodexFixLevelFor(parseHqAutonomy(null), 'acme-api')).toBe(1)
     expect(hqCodexFixLevelFor(parseHqAutonomy('# nothing yet\n'), 'acme-api')).toBe(1)
@@ -58,6 +64,35 @@ describe('HQ autonomy levels', () => {
       'default: 1\ncodex_fix: 3\nremote_no_approve:\n  containers: ["*-check", "*-shadow"]'
     expect(hqCodexFixRefused(parseHqAutonomy(quoted))).toBe(false)
     expect(parseHqRemoteNoApprove(quoted).containers).toEqual(['*-check', '*-shadow'])
+  })
+
+  it('reads codex_fix_skip as a list of slugs and refuses a list it cannot read', () => {
+    const config = parseHqAutonomy(
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip:\n  - lh-mcp-klaviyo   # Fixer\n  - "lh-mcp-ga"\nprojects:\n  lh-mcp-klaviyo: 3'
+    )
+    expect(hqCodexFixRefused(config)).toBe(false)
+    expect(hqCodexFixSkipped(config, 'lh-mcp-klaviyo')).toBe(true)
+    expect(hqCodexFixSkipped(config, 'lh-mcp-ga')).toBe(true)
+    expect(hqCodexFixSkipped(config, 'acme-api')).toBe(false)
+    expect(hqCodexFixSkipped(config, 'constructor')).toBe(false)
+    for (const text of [
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip:',
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip: []'
+    ]) {
+      expect(hqCodexFixRefused(parseHqAutonomy(text))).toBe(false)
+    }
+    for (const text of [
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip: billing',
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip:\n  billing: 0',
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip:\n  - billing\n  - billing',
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip:\n  - "billing "',
+      'default: 1\ncodex_fix: 3\ncodex_fix_skip:\n  - { a: 1 }'
+    ]) {
+      const bad = parseHqAutonomy(text)
+      expect(hqCodexFixRefused(bad)).toBe(true)
+      expect(hqCodexFixSkipped(bad, 'billing')).toBe(false)
+      expect(hqCodexFixLevelFor(bad, 'billing')).toBe(0)
+    }
   })
 
   // Codex 05.12, rounds 2–8: a file one reader takes one way and another reader another way, a typo in a
