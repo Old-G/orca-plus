@@ -274,3 +274,24 @@ it('recovers the first owner choice before and after a later rewrite of the log'
     db.close()
   }
 })
+
+it('counts an accepted runner-up as agreement even after a later change of destination', () => {
+  const db = fixture()
+  try {
+    db.exec(`DELETE FROM slack_ai_marks;
+      CREATE TABLE router_sends(key TEXT, chat TEXT, at INTEGER, refused_at INTEGER)`)
+    db.prepare('INSERT INTO router_sends VALUES (?,?,?,NULL)').run(event, 'runner-up', at + 500)
+    db.prepare(
+      "INSERT INTO chat_events(kind,at,ref,session_id,detail) VALUES ('owner_choice',?,?,?,?)"
+    ).run(at + 1000, event, 'runner-up', JSON.stringify({ reason: 'ok' }))
+    const atDecision = measuredDay(db, { ...window, to: at + 1500 })
+    expect(atDecision.rows[0]).toMatchObject({
+      chosen: 'runner-up',
+      reason: 'ok',
+      lastSend: 'runner-up'
+    })
+    expect(atDecision.counters).toMatchObject({ agreed: 1, changed: 0 })
+  } finally {
+    db.close()
+  }
+})
