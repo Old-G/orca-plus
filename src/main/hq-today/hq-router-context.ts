@@ -27,7 +27,8 @@ export function hqRouterContext(
   waitings: RouterWaitings,
   pages: HqProjectPage[],
   plans: ReadonlyMap<string, string>,
-  anchor: HqAnchorHint | null
+  anchor: HqAnchorHint | null,
+  observe?: (chats: readonly HqRouterChat[]) => void
 ): Pick<
   HqRouterDeps,
   | 'chats'
@@ -81,12 +82,14 @@ export function hqRouterContext(
         chats,
         pages,
         (project) => hqProjectLeads(runtime, project, plans),
-        refs
+        refs,
+        observe
       )
       if (work) {
         return work
       }
       if (refs.length > 1) {
+        observe?.(chats.filter((chat) => refs.includes(chat.sessionId)))
         return hqRouterReview(
           'The thread and the previous message point to different chats',
           chats.filter((c) => refs.includes(c.sessionId))

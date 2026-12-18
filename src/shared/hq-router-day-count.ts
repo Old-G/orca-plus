@@ -101,6 +101,9 @@ export function countRouterDay(rows: RouterDayRow[]): RouterDayCount {
 
 /** [start, end) of a calendar day in a time zone as epoch ms: consecutive local midnights, DST-safe. */
 export function dayBounds(day: string, timeZone = 'Asia/Jerusalem'): [number, number] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || new Date(day).toISOString().slice(0, 10) !== day) {
+    throw new Error('Expected a calendar date YYYY-MM-DD')
+  }
   return [midnight(day, timeZone), midnight(nextDay(day), timeZone)]
 }
 
@@ -140,4 +143,79 @@ function midnight(day: string, timeZone: string): number {
   // Two passes: the offset at the guess, then at the corrected instant (it can differ across a DST switch).
   const first = guess - offsetAt(guess)
   return guess - offsetAt(first)
+}
+
+// Missing roster, task or delivery evidence has no denominator. A logged auto-send is not a label.
+type MeasuredRoute = RouterDayRow & {
+  first: string | null
+  latest: string | null
+  top: string[]
+  event: boolean
+  stale: boolean
+  targetTask: string | null
+  chosenTask: string | null
+  started: boolean
+  actual: string | null
+  via: string | null
+  holder: string | null
+  reassigned: boolean
+  ambiguous: boolean
+  latency: number | null
+}
+type Comparison = { ok: number; total: number }
+export function routerScore(values: (boolean | null)[]): Comparison | null {
+  const total = values.filter((v) => v !== null).length
+  return total ? { ok: values.filter(Boolean).length, total } : null
+}
+
+export function measureChoices(rows: MeasuredRoute[]) {
+  const work = (r: MeasuredRoute, id: string | null) => {
+    if (!id || !r.first || id === 'new' || r.first === 'new') {
+      return null
+    }
+    if (id === r.first) {
+      return true
+    }
+    return id === r.target && r.targetTask && r.chosenTask ? r.targetTask === r.chosenTask : null
+  }
+  const proposal = (r: MeasuredRoute) =>
+    r.how === 'none' || r.how === 'fallback' ? null : r.target
+  const agrees = (goal: string | null, chat: string | null) => (goal && chat ? goal === chat : null)
+  return {
+    routes: rows.length,
+    verifiedRouteEvents: rows.filter((r) => r.event).length,
+    ownerChoices: rows.filter((r) => r.first).length,
+    ownerDecisions: rows.filter(
+      (r) => r.first || r.reason === 'skipped' || r.outcome === 'cancelled'
+    ).length,
+    missingChoice: rows.filter((r) => !r.first).length,
+    stale: rows.filter((r) => r.stale).length,
+    unassigned: rows.filter((r) => !proposal(r)).length,
+    partialTop: routerScore(
+      rows.map((r) => (r.first && !r.started && r.top.length ? r.top.includes(r.first) : null))
+    ),
+    proposed: {
+      exactFirst: routerScore(rows.map((r) => agrees(r.first, proposal(r)))),
+      workFirst: routerScore(rows.map((r) => work(r, proposal(r)))),
+      exactFinal: routerScore(rows.map((r) => agrees(r.latest, proposal(r)))),
+      newWhenOpenedLater: routerScore(
+        rows.map((r) => (r.started && r.first && proposal(r) ? r.target === 'new' : null))
+      )
+    },
+    actual: {
+      recorded: rows.filter((r) => r.actual).length,
+      ownerAssigned: rows.filter((r) => r.via === 'owner').length,
+      routerExactFirst: routerScore(
+        rows.map((r) => (r.via === 'router' ? agrees(r.first, r.actual) : null))
+      ),
+      exactFirst: routerScore(rows.map((r) => agrees(r.first, r.actual))),
+      workFirst: routerScore(rows.map((r) => work(r, r.actual))),
+      currentVsProposal: routerScore(rows.map((r) => agrees(r.holder, proposal(r)))),
+      ownerReassigned: rows.filter((r) => r.reassigned).length,
+      ambiguous: rows.filter((r) => r.ambiguous).length,
+      maxDelayMs: rows.some((r) => r.latency !== null)
+        ? Math.max(...rows.map((r) => r.latency ?? 0))
+        : null
+    }
+  }
 }

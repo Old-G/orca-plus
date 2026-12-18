@@ -40,6 +40,7 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
+import { observeRouter } from './hq-router-observe'
 import { hqRouterContext, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
@@ -345,8 +346,20 @@ export function hqRouterIntakeDeps(
     }
     let threadText: string[] = []
     const jev = key ? hqRouterJevCall(key) : null
+    const observe = observeRouter()
     const routed = await routeHqIntake(draft, {
-      ...hqRouterContext(runtime, scope, draft, chats, waitings, pages, plans, hint),
+      ...hqRouterContext(
+        runtime,
+        scope,
+        draft,
+        chats,
+        waitings,
+        pages,
+        plans,
+        hint,
+        observe?.candidates
+      ),
+      observe,
       thread: async (channel, threadTs) => {
         const read = await readHqThread(cache, channel, threadTs)
         threadText = read ?? []
@@ -379,7 +392,8 @@ export function hqRouterIntakeDeps(
     if (!(await current())) {
       return review()
     }
-    return gateAndLogRoute(
+    const at = Date.now()
+    const decision = gateAndLogRoute(
       { ...withAnchorHint(done, hint, draft.venue), scope: scope.key },
       {
         mark: opts?.mark === true,
@@ -389,8 +403,11 @@ export function hqRouterIntakeDeps(
         router,
         key: hqRouterLogKey(draft),
         threadTs: draft.threadTs
-      }
+      },
+      at
     )
+    void observe?.record(hqRouterLogKey(draft), at, routed, decision)
+    return decision
   }
   const taken = hqRouterTakenDeps(() => store.getSettings())
   return {

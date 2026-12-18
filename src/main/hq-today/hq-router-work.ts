@@ -138,7 +138,8 @@ export function hqRouterWork(
   chats: readonly HqRouterChat[],
   pages: readonly HqProjectPage[],
   leads: (project: string) => HqRouterChat[],
-  bound: readonly string[]
+  bound: readonly string[],
+  observe?: (chats: readonly HqRouterChat[]) => void
 ): HqRoute | null {
   const { tasks, projects } = taskProjects(draft, waitings)
   if (!tasks.length && !scope.watchedLead) {
@@ -151,6 +152,7 @@ export function hqRouterWork(
       c.taskRef &&
       hqRouterRefs(c.taskRef).tasks.some((t) => tasks.includes(t))
   )
+  observe?.(watch ? [...assigned, watch] : assigned)
   const refs = tasks.join(', ')
   const watch = scope.watchedLead ? chats.find((c) => c.sessionId === scope.watchedLead) : null
   if (tasks.length > 1 || projects.length > 1 || (scope.watchedLead && !watch)) {
@@ -196,6 +198,7 @@ export function hqRouterWork(
     : confirmed.length
       ? confirmed
       : same.filter((c) => c.role === 'lead')
+  observe?.(candidates)
   const [choice] = candidates
   if (
     candidates.length === 1 &&
