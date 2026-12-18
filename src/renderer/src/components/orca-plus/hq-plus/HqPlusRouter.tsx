@@ -161,6 +161,8 @@ export function HqPlusRouterCardView({
   onTake: (item: PulseInboxItem) => void
   badges?: readonly HqPlusBadge[]
 }): React.JSX.Element {
+  const skip = (id: string, ref: string | null) =>
+    window.api.pulseBell.closeIntake(id, 'skipped', 'Skipped in the router', null, ref)
   const { item, intake } = card
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
@@ -296,11 +298,7 @@ export function HqPlusRouterCardView({
             className="hqp-opt"
             data-ghost="true"
             disabled={busy}
-            onClick={() =>
-              run(() =>
-                window.api.pulseBell.closeIntake(item.id, 'skipped', 'Skipped in the router')
-              )
-            }
+            onClick={() => run(() => skip(item.id, item.refId))}
           >
             {translate('auto.hqIntake.skip', 'Skip')}
           </button>
