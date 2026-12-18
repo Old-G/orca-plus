@@ -5,7 +5,7 @@
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
 import { hqFoldDmBursts } from '../../shared/hq-dm-burst'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
-import { hqDirectCard, saveUnmarkedRequests } from './hq-slack-request-cards'
+import { hqClosedDmBursts, hqDirectCard, saveUnmarkedRequests } from './hq-slack-request-cards'
 import { hqRouteNewMark, hqRouterRefs, type HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
@@ -285,7 +285,8 @@ export async function pollHqSlackIntake(
       requests.status === 'fulfilled' ? requests.value : [],
       new Set(
         marks.status === 'fulfilled' ? marks.value.drafts.map((draft) => hqIntakeKey(draft)) : []
-      )
+      ),
+      hqClosedDmBursts(deps.raised(), deps.handled?.() ?? new Set())
     )
     const mentioned = folded.drafts
     if (marks.status === 'rejected') {
