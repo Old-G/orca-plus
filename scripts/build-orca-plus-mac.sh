@@ -23,10 +23,10 @@ for option in "$@"; do
 done
 if [ "$js_only" = 1 ]; then
   [ "${ORCA_PLUS_TYPECHECK:-0}" = 0 ] && [ -z "${ORCA_CLI_BUILD_COMPILER:-}" ] &&
-    [ -n "${ORCA_BUILD_COMMIT:-}" ] && [ "$ORCA_BUILD_COMMIT" = "$(git rev-parse HEAD)" ] ||
+    [ -n "${ORCA_BUILD_COMMIT:-}" ] ||
     { echo "build-orca-plus-mac: expected an exact ORCA_BUILD_COMMIT and no type checker" >&2; exit 1; }
-  if [ "$(git status --porcelain)" ] || [ -n "${NODE_OPTIONS:-}" ] || [ -n "${NODE_PATH:-}" ]; then
-    echo "build-orca-plus-mac: expected clean source, NODE_OPTIONS and NODE_PATH" >&2
+  if [ -n "${NODE_OPTIONS:-}" ] || [ -n "${NODE_PATH:-}" ]; then
+    echo "build-orca-plus-mac: expected empty NODE_OPTIONS and NODE_PATH" >&2
     exit 1
   fi
   export ORCA_PLUS_JS_ONLY=1
@@ -34,6 +34,18 @@ elif [ -n "${ORCA_PLUS_JS_ONLY:-}" ] || [ -n "${ORCA_PLUS_MODULES_FROM:-}" ]; th
   echo "build-orca-plus-mac: use --js-only explicitly" >&2
   exit 1
 fi
+ORCA_BUILD_COMMIT="${ORCA_BUILD_COMMIT-$(git rev-parse --verify HEAD)}"
+export ORCA_BUILD_COMMIT
+check_source() {
+  local changes
+  changes=$(git status --porcelain --untracked-files=normal)
+  if ! [[ "$ORCA_BUILD_COMMIT" =~ ^[0-9a-f]{40}$ ]] ||
+     [ "$ORCA_BUILD_COMMIT" != "$(git rev-parse --verify HEAD)" ] || [ -n "$changes" ]; then
+    echo "build-orca-plus-mac: expected a clean tree at the pinned commit" >&2
+    exit 1
+  fi
+}
+check_source
 # Why sysctl: under Rosetta `uname -m` says x86_64 on Apple silicon, and an x64 package then
 # fails for want of x64 native modules (happened to a ship started from a translated process).
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; else arch=x64; fi
@@ -48,7 +60,27 @@ fi
 
 export ORCA_PLUS_PACKAGING=1
 export CSC_IDENTITY_AUTO_DISCOVERY=false
+# Why: an ad-hoc signature's designated requirement is its cdhash, so macOS drops every
+# privacy grant (Desktop, Full Disk Access, Accessibility) on each rebuild. A stable local
+# certificate keeps them. Create it once with scripts/orca-plus-signing-cert.sh.
+# A9: the local certificate has no team id, so the Keychain item «orca Safe Storage» trusts one
+# build at a time and every ship asks «Always Allow» again. An Apple Developer certificate
+# (Apple Development / Developer ID Application) carries a team id the Keychain trusts across
+# builds: name it in ORCA_PLUS_SIGN_IDENTITY. Unset = the local certificate, as before.
+signing_identity="${ORCA_PLUS_SIGN_IDENTITY:-Orca+ Local Signing}"
+if security find-identity -v -p codesigning | grep -qF "\"$signing_identity\""; then
+  mac_identity="$signing_identity"
+elif [ "$js_only" = 1 ] || [ -n "${ORCA_PLUS_SIGN_IDENTITY:-}" ]; then
+  # Why stop: an ad hoc build would drop every privacy grant; a typo must not cost that.
+  echo "build-orca-plus-mac: the requested signing identity is not trusted here" >&2
+  exit 1
+else
+  echo "build-orca-plus-mac: no trusted \"$signing_identity\" certificate; signing ad hoc (privacy grants reset on every rebuild)" >&2
+  mac_identity=-
+fi
+export ORCA_COMPUTER_MACOS_SIGN_IDENTITY="$mac_identity"
 if [ "$js_only" = 1 ]; then
+  export CSC_NAME="$mac_identity"
   if [ -n "${ORCA_PLUS_MODULES_FROM:-}" ]; then
     donor=$(cd "$ORCA_PLUS_MODULES_FROM" && pwd -P)
     # The pnpm store links are relative to the checkout depth.
@@ -74,25 +106,6 @@ if [ "$js_only" = 1 ]; then
   export TSX_DISABLE_CACHE=1
   node --import tsx --conditions=orca-source scripts/build-orca-plus-js.mjs --release
 fi
-# Why: an ad-hoc signature's designated requirement is its cdhash, so macOS drops every
-# privacy grant (Desktop, Full Disk Access, Accessibility) on each rebuild. A stable local
-# certificate keeps them. Create it once with scripts/orca-plus-signing-cert.sh.
-# A9: the local certificate has no team id, so the Keychain item «orca Safe Storage» trusts one
-# build at a time and every ship asks «Always Allow» again. An Apple Developer certificate
-# (Apple Development / Developer ID Application) carries a team id the Keychain trusts across
-# builds: name it in ORCA_PLUS_SIGN_IDENTITY. Unset = the local certificate, as before.
-signing_identity="${ORCA_PLUS_SIGN_IDENTITY:-Orca+ Local Signing}"
-if security find-identity -v -p codesigning | grep -qF "\"$signing_identity\""; then
-  mac_identity="$signing_identity"
-elif [ "$js_only" = 1 ] || [ -n "${ORCA_PLUS_SIGN_IDENTITY:-}" ]; then
-  # Why stop: an ad hoc build would drop every privacy grant; a typo must not cost that.
-  echo "build-orca-plus-mac: the requested signing identity is not trusted here" >&2
-  exit 1
-else
-  echo "build-orca-plus-mac: no trusted \"$signing_identity\" certificate; signing ad hoc (privacy grants reset on every rebuild)" >&2
-  mac_identity=-
-fi
-export ORCA_COMPUTER_MACOS_SIGN_IDENTITY="$mac_identity"
 # Why: stock Orca's helper owns com.stablyai.orca.computer-use in TCC; sharing it would let
 # Orca+'s grants and permission resets overwrite the stock helper's.
 export ORCA_COMPUTER_MACOS_BUNDLE_ID=com.oldg.orca-plus.computer-use
@@ -157,8 +170,10 @@ fi
 # flaky networks. Without a certificate, identity "-" still gives the bundle a valid signature.
 # Why timestamp none: a local build needs no secure timestamp, and fetching one per file from
 # Apple added ~10 minutes to every signed build.
+check_source
 "${builder[@]}" --config config/electron-builder.config.cjs --mac "$target" "--$arch" \
   -c.electronDist=node_modules/electron/dist "-c.mac.identity=$mac_identity" -c.mac.timestamp=none
+check_source
 if [ "$js_only" = 1 ]; then
   node scripts/verify-orca-plus-mac.mjs "$ORCA_BUILD_COMMIT"
 fi
