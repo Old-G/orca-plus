@@ -1,3 +1,4 @@
+import { ledgerVersion } from '../../shared/hq-ledger-version'
 // Custom build (hq-router T4, owner 26.11): what «Send» on a To work / Router card leaves behind — the
 // thread stays with the chosen chat (the conversation and the router's binding) and the router's log
 // gets the owner's choice. Pasted text has no Slack thread; its choice is only logged.
@@ -12,20 +13,12 @@ export type HqIntakeCloseRouteDeps = {
   now: number
 }
 
-// The inbox may reuse the same row for a newer ledger update during delivery.
+// A poll may replace a ledger card without changing the row, thread root or last message ID.
 export function sameIntakeUpdate(current: HqIntake | null, sent: HqIntake | null): boolean {
   if (!current?.conversationId && !sent?.conversationId) {
     return true
   }
-  return (
-    !!current &&
-    !!sent &&
-    current.conversationId === sent.conversationId &&
-    current.channel === sent.channel &&
-    current.ts === sent.ts &&
-    (current.lastTs ?? current.ts) === (sent.lastTs ?? sent.ts) &&
-    current.text === sent.text
-  )
+  return !!current && !!sent && ledgerVersion(current) === ledgerVersion(sent)
 }
 
 /** The router log's key for a card: the marked message. */
