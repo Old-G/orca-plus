@@ -41,6 +41,7 @@ describe('readHqLastReply (T1)', () => {
   it('returns the whole last assistant text, long lines kept', async () => {
     const long = `${'x'.repeat(5000)}\nЧат можно закрывать`
     page.items = [say(3, 'assistant', long), say(1, 'user', 'go')]
+    expect(await readHqLastReply('s', true)).toBeNull()
     expect(await readHqLastReply('s')).toEqual({ text: long, at: 3000 })
   })
 
@@ -73,7 +74,12 @@ describe('readHqLastReply (T1)', () => {
       say(5, 'assistant', 'Чат можно закрывать')
     ]
     expect(await readHqLastReply('s')).toEqual({ text: 'Готово.\nЧат можно закрывать', at: 5000 })
+    expect(await readHqLastReply('s', true)).toEqual({
+      text: 'Готово.\nЧат можно закрывать',
+      at: 5000
+    })
     page.items.push({ sequence: 6, body: { kind: 'turn', state: 'interrupted', turnId: 'next' } })
+    expect(await readHqLastReply('s', true)).toBeNull()
     await expect(readHqLastReply('s')).rejects.toThrow(/no confirmed reply/)
   })
 
