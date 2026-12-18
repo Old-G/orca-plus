@@ -68,6 +68,7 @@ import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
   closeHqExternalIntake,
   hqIntakeCloseAction,
+  sameIntakeUpdate,
   hqIntakeCloseRoute,
   hqIntakeFollowUpsLeft,
   hqIntakeSentCancel,
@@ -272,6 +273,7 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    pendingTurn: (card) => !!runtime.pulseIntake().turns.lookup(card),
     ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {
       const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
@@ -651,11 +653,24 @@ export function registerHqSlackIntake(
   })
   ipcMain.handle(
     'hqIntake:close',
-    async (_event, itemId: unknown, asked: unknown, said: unknown, sessionId: unknown) => {
+    async (
+      _event,
+      itemId: unknown,
+      asked: unknown,
+      said: unknown,
+      sessionId: unknown,
+      confirmedRef?: unknown
+    ) => {
       const item = runtime
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
       const readIntake = item ? readHqIntake(item.refId) : null
+      if (
+        (asked === 'sent' || asked === 'ok') &&
+        !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
+      ) {
+        return
+      }
       if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
         return
       }

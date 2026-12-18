@@ -209,24 +209,28 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(closed).toEqual([])
   })
 
-  it('a later DONE to the lead resolves the previous question despite a plain stop summary', async () => {
-    const sessionId = 'later'
-    live = [chat(sessionId)]
-    db.recordJournal([
-      journal({ sessionId, body: 'Done: WAITING FOR LEAD · choose', at: T0 - 8 * MIN }),
-      journal({
-        sessionId,
-        source: 'chat-send',
-        kind: HQ_JOURNAL_KIND.chatMessage,
-        title: 'From acme-api/later: DONE',
-        body: 'DONE · released',
-        at: T0 - 6 * MIN
-      }),
-      journal({ sessionId, source: 'chat-finished', body: 'Verified', at: T0 - 5 * MIN })
-    ])
-    await service.sweep({ run: true })
-    expect(closed).toEqual([sessionId])
-  })
+  it.each(['claude_lead', 'peer'])(
+    'a DONE sent to %s clears the lead wait only for the supervisor',
+    async (recipient) => {
+      const sessionId = 'later'
+      live = [chat(sessionId)]
+      db.recordJournal([
+        journal({ sessionId, body: 'Done: WAITING FOR LEAD · choose', at: T0 - 8 * MIN }),
+        journal({
+          sessionId: recipient,
+          dedupeKey: `chat-send:${sessionId}:a`,
+          source: 'chat-send',
+          kind: HQ_JOURNAL_KIND.chatMessage,
+          title: 'From acme-api/later: DONE',
+          body: 'DONE · released',
+          at: T0 - 6 * MIN
+        }),
+        journal({ sessionId, source: 'chat-finished', body: 'Verified', at: T0 - 5 * MIN })
+      ])
+      await service.sweep({ run: true })
+      expect(closed).toEqual(recipient === 'claude_lead' ? [sessionId] : [])
+    }
+  )
 
   it('a DONE the chat sent its Lead closes the tab, the Lead is not told again', async () => {
     db.recordJournal([

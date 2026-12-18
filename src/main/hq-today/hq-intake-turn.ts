@@ -127,6 +127,9 @@ export async function runIntakeTurn(
         store.forget(prior.operation)
         return { state, sessionId: prior.chat }
       }
+      if (prior.legacy) {
+        return { state: 'pending', sessionId: prior.chat }
+      }
       const parts = hqDmParts(card).filter((part) =>
         [...turnEvents(part).values()].every((ts) => prior.matched.has(ts))
       )
@@ -233,6 +236,7 @@ export async function checkProjectTurn(
   const keys = [...turnEvents(card).keys()]
   if (
     !prior ||
+    prior.legacy ||
     !store.hasProject(prior.operation) ||
     keys.some((key) => busy.has(key)) ||
     prior.matched.size !== keys.length ||
