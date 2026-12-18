@@ -1,6 +1,6 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
-import { hqRouterAllowed } from './hq-router-guard'
+import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
 import { hqIntakeHasNoSlackMessage } from '../../shared/hq-slack-intake'
@@ -55,7 +55,14 @@ export function hqRouterNoChatDeps(
     minFree: () => store.getSettings().hqRouterNoChatMinFree ?? HQ_ROUTER_NO_CHAT_MIN_FREE,
     start: async (repoId, prompt, card) => {
       const allowed = () =>
-        hqRouterAllowed(runtime, () => store.getSettings().hqPath, card, 'start', undefined, repoId)
+        hqRouterAdmission(
+          runtime,
+          () => store.getSettings().hqPath,
+          card,
+          'start',
+          undefined,
+          repoId
+        )
       if (!(await allowed())) {
         return null
       }
@@ -67,7 +74,13 @@ export function hqRouterNoChatDeps(
       if (!launched.ok || !(await chats.limit(launched.sessionId))) {
         return null
       }
-      if (!(await allowed()) || !(await chats.deliver(launched.sessionId, prompt))) {
+      const admission = await allowed()
+      if (
+        !admission ||
+        !(await chats.deliver(launched.sessionId, prompt, () =>
+          requireCurrentRoute(admission, () => store.getSettings().hqRouter !== 'off')
+        ))
+      ) {
         return null
       }
       // Why not bindChoice: the router chose, not the owner — the thread follows the chat as a hint only.
