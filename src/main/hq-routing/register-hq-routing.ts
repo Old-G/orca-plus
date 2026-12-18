@@ -179,7 +179,7 @@ export function registerHqRouting(
       ),
     // Custom build (pulse-wake, C2; T14c): the chat closed to wait — the one delivery order: reopen it,
     // its open Lead, the project's chat, a new chat from its handoff last.
-    wake: hqDeliverToClosedAsker(runtime, SENDER),
+    wake: hqDeliverToClosedAsker(runtime),
     // Custom build (hq-reply-owner-talk, owner 09.11): a thanks is handled as the card's Skip would.
     skip: (waitingId, replyTs, delivered, to) =>
       void hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered, to),

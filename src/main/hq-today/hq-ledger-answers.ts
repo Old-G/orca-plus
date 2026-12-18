@@ -69,7 +69,8 @@ export function hqLedgerAnswerWaitings(
   }
   const at = Number(message.ts) * 1000
   return open.flatMap((waiting): { waiting: PulseWaiting; inPlace: boolean }[] => {
-    if (waiting.direction !== 'on-them' || waiting.status !== 'open' || at <= waiting.createdAt) {
+    const askedAt = waiting.sentAt ?? waiting.createdAt
+    if (waiting.direction !== 'on-them' || waiting.status !== 'open' || at <= askedAt) {
       return []
     }
     const thread = parseSlackThreadRef(waiting.sourceRef)
@@ -83,7 +84,7 @@ export function hqLedgerAnswerWaitings(
     }
     // Why only a question asked in a DM or nowhere: one asked on a task or in a channel is not answered
     // by a DM about something else; nor is a week-old one.
-    if (!message.channel.startsWith('D') || at - waiting.createdAt > HQ_SLACK_DM_WATCH_MS) {
+    if (!message.channel.startsWith('D') || at - askedAt > HQ_SLACK_DM_WATCH_MS) {
       return []
     }
     const person = waiting.personId ? personSlackId(waiting.personId) : null

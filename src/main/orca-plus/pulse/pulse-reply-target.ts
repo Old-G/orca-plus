@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import type { HqSession } from '../../../shared/hq-journal'
 import type { PulseCore } from './pulse-core'
 import { successorsOf } from './pulse-chat-chain'
 import { getSession } from './pulse-sessions'
@@ -5,7 +7,17 @@ import { getWaiting } from './pulse-waitings'
 import { handedOverTo } from './pulse-router-succession'
 import { conflictingSlackReply, quotable } from '../../../shared/hq-waiting-replies'
 
-export type AnswerTarget = { sessionId: string; memory: string }
+export type AnswerTarget = {
+  sessionId: string
+  memory: string
+  room: string
+  assignment: string
+  sameSessionOnly?: true
+}
+
+function assignment(session: HqSession): string {
+  return JSON.stringify([session.address, session.taskRef, session.worktreeId, session.project])
+}
 
 function checkpointText(raw: unknown): string {
   if (typeof raw !== 'string') {
@@ -44,12 +56,44 @@ export function answerTarget(core: PulseCore, id: string, ts: string): AnswerTar
   if (!start || !start.workspace) {
     return null
   }
+  const observed = core.db
+    .prepare(
+      'SELECT digest FROM hq_answers WHERE question=? AND message=? ORDER BY rowid DESC LIMIT 1'
+    )
+    .get(id, ts)
+  if (
+    observed &&
+    observed.digest !==
+      createHash('sha256')
+        .update(waiting.reply ?? '')
+        .digest('hex')
+  ) {
+    return null
+  }
   const bound = core.db
     .prepare(`SELECT q.asker,q.room,q.ambiguous,q.work_id,w.room AS work_room,w.lead,w.checkpoint,
     r.lead AS assigned,p.gone_at,p.state FROM hq_questions q LEFT JOIN hq_work w ON w.work_id=q.work_id
     LEFT JOIN works p ON p.key=w.plan_key LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
     WHERE q.question=?`)
     .get(id)
+  // Questions recorded before the session was indexed have no proof of a transferable scope.
+  if (!bound?.room) {
+    if (
+      (bound && bound.asker !== asker) ||
+      (waiting.worktreeId && waiting.worktreeId !== start.worktreeId) ||
+      successorsOf(core, asker).length ||
+      handedOverTo(core, asker)
+    ) {
+      return null
+    }
+    return {
+      sessionId: asker,
+      room: start.workspace,
+      assignment: assignment(start),
+      memory: '',
+      sameSessionOnly: true
+    }
+  }
   if (bound && (bound.ambiguous || !bound.asker || bound.room !== start.workspace)) {
     return null
   }
@@ -85,7 +129,7 @@ export function answerTarget(core: PulseCore, id: string, ts: string): AnswerTar
         return null
       }
       const memory = current === origin ? '' : checkpointText(bound?.checkpoint)
-      return { sessionId: current, memory }
+      return { sessionId: current, memory, room: start.workspace, assignment: assignment(target) }
     }
     current = move
   }

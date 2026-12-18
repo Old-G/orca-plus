@@ -41,6 +41,8 @@ export function hqExternalCardDepsFor(
       }),
     retire: (id) => void runtime.pulseMarkInboxDone(id, 'joined-answer'),
     chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
+    noteCheck: (provider, key, reason) =>
+      runtime.pulseIntake().externalCheck(provider, key, reason),
     ask: async (prompt) => {
       const hqPath = store.getSettings().hqPath
       if (!hqPath) {
@@ -183,7 +185,8 @@ export async function hqAskCardOfSignal(
   signal: HqLedgerSignal,
   judged: Set<string>,
   link: string | null,
-  taskIds: readonly string[]
+  taskIds: readonly string[],
+  parentText?: string
 ): Promise<HqLedgerResult> {
   const source: HqRouterReaderSource =
     signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
@@ -234,6 +237,7 @@ export async function hqAskCardOfSignal(
       author: signal.author ?? 'Someone',
       text: signal.text,
       label: signal.title,
+      parentText,
       at: signal.at
     },
     hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),

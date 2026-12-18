@@ -125,7 +125,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,p.clickup_user_id,
       k.checked_at,k.attempted_at,k.failure,k.read_scope,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
-       AND m.direction='in' AND m.at>=COALESCE(w.sent_at,w.created_at)) AS observed_at,
+       AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
       CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
