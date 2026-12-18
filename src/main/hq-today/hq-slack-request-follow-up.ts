@@ -1,5 +1,10 @@
-import { HQ_DM_BURST_GAP_MS, hqDmReadyAt, hqIsDirectDm } from '../../shared/hq-dm-burst'
-import { hqDmContinuation, hqDmQuestion, hqDmTopicBreak } from '../../shared/hq-dm-burst-topic'
+import {
+  HQ_DM_BURST_GAP_MS,
+  hqDmNeedsReview,
+  hqDmReadyAt,
+  hqIsDirectDm
+} from '../../shared/hq-dm-burst'
+import { hqDmContinuation, hqDmTopicBreak } from '../../shared/hq-dm-burst-topic'
 import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeMessages } from './hq-router-taken'
@@ -19,6 +24,27 @@ function previous(card: HqIntake, prior: HqIntake[]): HqIntake | undefined {
         card.at - (other.lastAt ?? other.at) <= HQ_DM_BURST_GAP_MS
     )
     .sort((a, b) => (b.lastAt ?? b.at) - (a.lastAt ?? a.at))[0]
+}
+
+// A search may first return the ends of a burst. Its later-discovered middle needs a fresh decision.
+function arrivedInsideHandledBurst(
+  card: HqIntake,
+  prior: HqIntake[],
+  handled: ReadonlySet<string>
+) {
+  return prior.some(
+    (other) =>
+      other.channel === card.channel &&
+      other.threadTs === card.threadTs &&
+      !!other.authorSlackId &&
+      other.authorSlackId === card.authorSlackId &&
+      (other.sent || other.taken || handled.has(hqIntakeKey(other))) &&
+      other.lastAt !== undefined &&
+      other.at <= card.at &&
+      card.at <= other.lastAt &&
+      other.ts !== card.ts &&
+      !other.more?.includes(card.ts)
+  )
 }
 
 async function follow(
@@ -136,7 +162,9 @@ export async function prepareDirectRequests(
       continue
     }
     const pending = waitings.some((waiting) => hqMayAnswerDm(card, waiting))
-    if (pending || hqDmQuestion(card.text)) {
+    const review =
+      pending || hqDmNeedsReview(card) || arrivedInsideHandledBurst(card, prior, handled)
+    if (review) {
       manual.add(key)
     }
     const head = previous(card, prior)
@@ -148,7 +176,7 @@ export async function prepareDirectRequests(
       continue
     }
     manual.add(key)
-    const suggested = await follow(deps, head, card, !pending)
+    const suggested = await follow(deps, head, card, !review)
     if (!suggested) {
       cards.delete(key)
     } else if (suggested !== card) {
