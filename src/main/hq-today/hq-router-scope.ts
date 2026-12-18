@@ -10,6 +10,7 @@ import { getRepoIdFromWorktreeId } from '../../shared/worktree/id'
 
 export type RouterPlace = Pick<HqIntake, 'channel' | 'ts' | 'threadTs' | 'authorSlackId'> & {
   permalink?: string | null
+  more?: readonly string[]
 }
 type Watch = ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['routeWatch']>
 
@@ -148,4 +149,16 @@ export function scopedSession(scope: HqRouterScope, session: HqSession): boolean
     (!scope.watchedLead || session.sessionId === scope.watchedLead) &&
     scopedProject(scope, session.project, routerRepo(session.worktreeId))
   )
+}
+
+/** A top-level group can span several separately watched thread roots. */
+export function sharedRouterScope(
+  place: RouterPlace,
+  resolve: (root: string) => HqRouterScope | null
+): HqRouterScope | null {
+  const scope = resolve(place.threadTs ?? place.ts)
+  if (!scope || place.threadTs || place.channel === 'clickup') {
+    return scope
+  }
+  return (place.more ?? []).every((ts) => resolve(ts)?.key === scope.key) ? scope : null
 }

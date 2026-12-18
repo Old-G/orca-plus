@@ -1,7 +1,12 @@
 import { afterEach, expect, it } from 'vitest'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import { hqClickUpCardIds, hqSameExternalMessage } from '../../shared/hq-intake-external'
-import { readHqIntake } from '../../shared/hq-slack-intake'
+import {
+  hqIntakeBellItem,
+  hqIntakeKey,
+  readHqIntake,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import { hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import {
@@ -398,4 +403,56 @@ it('saves a manual card without exposing a lone candidate from another room', as
   expect(card?.route).toBeUndefined()
   expect(JSON.stringify(item)).not.toMatch(/private|secret|outside/i)
   expect(reviews().held('clickup', 'comment:new')).toBe(true)
+})
+
+it('keeps the original key and every message when the middle of an open DM needs review', async () => {
+  const { db, reviews } = setup()
+  const head: HqIntake = {
+    channel: 'DANN001',
+    ts: stamp(0),
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: 'UANN',
+    venue: 'dm',
+    at: now,
+    text: 'Export\nReady\nSee attached',
+    links: [],
+    files: ['report.csv'],
+    permalink: null,
+    via: 'mention',
+    directRequest: true,
+    repoId: null,
+    project: null,
+    summary: '',
+    more: [stamp(100), stamp(200)]
+  }
+  db.addInboxItem({ ...hqIntakeBellItem(head), kind: 'hq-intake' })
+  const view = reviews()
+  await view.show(
+    {
+      channel: head.channel,
+      ts: stamp(100),
+      threadTs: null,
+      author: head.author,
+      authorSlackId: head.authorSlackId,
+      venue: 'dm',
+      at: now + 100,
+      text: 'Ready',
+      permalink: null
+    },
+    { kind: 'ambiguous', choices: [], why: 'Choose the question' }
+  )
+  const [row] = db.listInbox()
+  expect(row.dedupeKey).toBe(hqIntakeKey(head))
+  expect(readHqIntake(row.refId)).toMatchObject({
+    ts: head.ts,
+    text: head.text,
+    files: head.files,
+    more: head.more,
+    waitingReview: []
+  })
+  for (const ts of [head.ts, ...head.more!]) {
+    expect(view.held(head.channel, ts)).toBe(true)
+    expect(reviews().held(head.channel, ts)).toBe(true)
+  }
 })
