@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { parseClickUpWaitingRef } from '../../shared/hq-clickup-waiting-source'
 import type { IntakeConnection } from '../../shared/hq-intake-event'
 import { HQ_SLACK_CHANNELS_FILE, parseHqSlackChannels } from '../../shared/hq-slack-channels'
 import {
@@ -9,7 +11,12 @@ import {
 import { getSlackReaderMetadata, hasSlackReaderToken } from '../slack/slack-reader-token-store'
 import { slackIdentity } from '../slack/slack-headquarters'
 import { readHqSpacePlacing } from './hq-spaces'
-import { hqResolveRouterScope, type HqRouterScope, type RouterPlace } from './hq-router-scope'
+import {
+  hqResolveRouterScope,
+  type HqRouterScope,
+  type RouterPlace,
+  type ConfirmedDestination
+} from './hq-router-scope'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 function connectionFor(place: RouterPlace): IntakeConnection | null {
@@ -17,7 +24,8 @@ function connectionFor(place: RouterPlace): IntakeConnection | null {
     const meta = getStoredClickUpMetadata()
     const tenant =
       meta?.selectedWorkspaceId ?? (meta?.workspaces.length === 1 ? meta.workspaces[0].id : null)
-    return meta && tenant && hasStoredClickUpCredential()
+    const workspace = parseClickUpWaitingRef(place.permalink)?.workspaceId
+    return meta && tenant && (!workspace || tenant === workspace) && hasStoredClickUpCredential()
       ? { provider: 'clickup', tenant, account: meta.viewer.id, self: [meta.viewer.id] }
       : null
   }
@@ -54,7 +62,8 @@ export function routerScopeReader(
 export async function readHqRouterScope(
   runtime: OrcaRuntimeService,
   hqPath: string | null | undefined,
-  place: RouterPlace
+  place: RouterPlace,
+  confirmed?: ConfirmedDestination
 ): Promise<HqRouterScope | null> {
   if (!hqPath || !place.ts) {
     return null
@@ -78,17 +87,41 @@ export async function readHqRouterScope(
         )
       : null
   ])
-  const current = connectionFor(place)
-  if (!current || current.tenant !== connection.tenant || current.account !== connection.account) {
+  const resolve = (rules: string | null) => {
+    const current = connectionFor(place)
+    if (
+      !current ||
+      current.tenant !== connection.tenant ||
+      current.account !== connection.account
+    ) {
+      return null
+    }
+    const projects = slack
+      ? runtime.pulseRouter().placeProjects(place.channel, root, place.authorSlackId)
+      : []
+    const channelProject = parseHqSlackChannels(rules)[place.channel]
+    if (channelProject) {
+      projects.push(channelProject)
+    }
+    const watch = runtime.pulseIntake().routeWatch(current, slack ? place.channel : place.ts, root)
+    return hqResolveRouterScope(placing, current, place.channel, projects, watch, confirmed)
+  }
+  const scope = resolve(channels)
+  if (!scope) {
     return null
   }
-  const projects = slack
-    ? runtime.pulseRouter().placeProjects(place.channel, root, place.authorSlackId)
-    : []
-  const channelProject = parseHqSlackChannels(channels)[place.channel]
-  if (channelProject) {
-    projects.push(channelProject)
+  const currentSource = () => {
+    let rules: string | null = null
+    if (slack) {
+      try {
+        rules = readFileSync(join(hqPath, HQ_SLACK_CHANNELS_FILE), 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          return false
+        }
+      }
+    }
+    return resolve(rules)?.key === scope.key
   }
-  const watch = runtime.pulseIntake().routeWatch(connection, slack ? place.channel : place.ts, root)
-  return hqResolveRouterScope(placing, connection, place.channel, projects, watch)
+  return { ...scope, currentSource }
 }
