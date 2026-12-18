@@ -17,10 +17,8 @@ import { hqJobRow } from '../hq-journal/hq-journal-jobs'
 import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { HQ_SLACK_CHANNELS_FILE, parseHqSlackChannels } from '../../shared/hq-slack-channels'
+import { hqRouterGuessContext } from './hq-router-guess'
+import { hqRouterAllowed, manualRouterPrompt } from './hq-router-guard'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -35,7 +33,11 @@ import {
   keepHqIntakeInNotes,
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
-import { guessHqIntake, type HqIntakeDraft } from './hq-slack-intake-suggest'
+import {
+  guessHqIntake,
+  hqIntakeFallbackSummary,
+  type HqIntakeDraft
+} from './hq-slack-intake-suggest'
 import { hqAnswerThreadOf, hqMarkSightings } from './hq-intake-answers'
 import {
   hqIntakeOwnerHandled,
@@ -65,7 +67,7 @@ import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
 import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
-import { hqIntakeAlreadyWith } from './hq-router-taken'
+import { hqIntakeAlreadyWith, routedCardInPrompt } from './hq-router-taken'
 
 const RAISED_LOOKBACK_MS = 8 * 24 * 60 * 60_000
 const ERROR_REPEAT_MS = 60 * 60_000
@@ -209,31 +211,25 @@ export function registerHqSlackIntake(
           )
       ),
     answers: intakeAnswers,
-    guess: (draft) =>
-      guessHqIntake(draft, {
-        pages: async () => {
-          const hqPath = store.getSettings().hqPath
-          return hqPath ? listHqProjectPages(hqPath) : []
-        },
-        channelProject: async (channel) => {
-          const hqPath = store.getSettings().hqPath
-          const text = hqPath
-            ? await readFile(join(hqPath, HQ_SLACK_CHANNELS_FILE), 'utf8').catch(() => null)
-            : null
-          return parseHqSlackChannels(text)[channel] ?? null
-        },
-        authorProjects: (slackUserId) => {
-          const person = people().find((entry) => entry.slackUserId === slackUserId)
-          return person
-            ? runtime
-                .pulseListWaitings({ status: 'open' })
-                .filter((waiting) => waiting.personId === person.id && waiting.project)
-                .map((waiting) => waiting.project ?? '')
-            : []
-        },
+    guess: async (draft) => {
+      const where = store.getSettings().hqPath
+      const context = await hqRouterGuessContext(runtime, where, draft, draft, false).catch(
+        () => null
+      )
+      if (!context || context.fixed) {
+        return {
+          repoId: context?.repoId ?? null,
+          project: context?.project ?? null,
+          summary: hqIntakeFallbackSummary(draft.text)
+        }
+      }
+      return guessHqIntake(draft, {
+        pages: context.pages,
+        channelProject: context.channelProject,
+        authorProjects: context.authorProjects,
         generate: async (prompt) => {
           const hqPath = store.getSettings().hqPath
-          return hqPath
+          return hqPath && where === hqPath && (await context.current())
             ? generateHqText(
                 prompt,
                 {
@@ -249,7 +245,8 @@ export function registerHqSlackIntake(
               )
             : { ok: false, error: 'No HQ folder is set.' }
         }
-      }),
+      })
+    },
     // Custom build (hq-request-ledger): switched on, the ledger's conversations are the cards.
     ledgerCards: () =>
       hqLedgerReplacesScout(store.getSettings())
@@ -416,17 +413,33 @@ export function registerHqSlackIntake(
     }
     // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
     // not a second copy in that chat; the card's close that follows records it.
-    const already = hqIntakeAlreadyWith(
-      text(prompt),
-      sessionId,
-      deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? []),
-      (key) => runtime.pulseRouter().sends(key)
+    const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
+    const already = hqIntakeAlreadyWith(text(prompt), sessionId, cards, (key) =>
+      runtime.pulseRouter().sends(key)
     )
     if (already) {
       console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
       return { ok: true }
     }
-    return (await deliverToNativeChat(sessionId, text(prompt), 'hq-slack-intake'))
+    const routed = cards.filter((card) => routedCardInPrompt(text(prompt), card))
+    let forward = text(prompt)
+    for (const card of routed) {
+      if (
+        !(await hqRouterAllowed(
+          runtime,
+          () => store.getSettings().hqPath,
+          card,
+          'manual',
+          sessionId
+        ))
+      ) {
+        return { ok: false, reason: 'chat-closed' }
+      }
+      if (!card.route?.scope || card.route.target !== sessionId) {
+        forward = manualRouterPrompt(forward, card)
+      }
+    }
+    return (await deliverToNativeChat(sessionId, forward, 'hq-slack-intake'))
       ? { ok: true }
       : { ok: false, reason: 'chat-closed' }
   })
