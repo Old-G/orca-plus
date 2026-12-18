@@ -1,6 +1,6 @@
 // Custom build (router DM burst, owner 18.12): whether a message is about a chat's own topic — a signal
 // («waits», bound thread, open topic) stands only then. Kept apart from hq-router.ts for its size.
-import type { HqRouterChat } from './hq-router-types'
+import type { HqRouterChat } from './hq-router'
 
 // Words that carry no topic: greetings, fillers and glue words of Russian and English chat.
 const TOPIC_STOP = new Set(
