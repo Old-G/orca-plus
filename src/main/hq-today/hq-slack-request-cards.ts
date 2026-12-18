@@ -115,7 +115,7 @@ export function hqReadRequests(
     }
     prior.push(card)
     const ids = [card.ts, ...(card.more ?? [])].map((ts) => keyOf(card.channel, ts))
-    if (card.sent || card.taken || handled.has(key)) {
+    if (card.waitingReview || card.sent || card.taken || handled.has(key)) {
       for (const id of ids) {
         closed.members.add(id)
       }

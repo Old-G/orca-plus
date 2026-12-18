@@ -3,6 +3,7 @@
 // the router is on.
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
+import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { hqSourceService } from '../../shared/hq-source-link'
 import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
@@ -38,6 +39,7 @@ export function hqExternalCardDepsFor(
         body: item.body ?? null,
         refId: item.refId ?? null
       }),
+    retire: (id) => void runtime.pulseMarkInboxDone(id, 'joined-answer'),
     chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
     ask: async (prompt) => {
       const hqPath = store.getSettings().hqPath
@@ -219,7 +221,9 @@ export async function hqAskCardOfSignal(
   }
   // Why: an answer a waiting took goes to its chat by itself and gets «✓ went to» there.
   if (
-    runtime.pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS).some((claim) => claim.link === link)
+    runtime
+      .pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS)
+      .some((claim) => hqSameExternalMessage(link, claim.link))
   ) {
     return skip('a waiting took it')
   }

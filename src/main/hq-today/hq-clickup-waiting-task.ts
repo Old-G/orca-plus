@@ -1,7 +1,8 @@
 import type { ClickUpComment } from '../../shared/clickup-types'
 import type { ClickUpTaskRef } from '../../shared/hq-clickup-waiting-source'
 import { parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
-import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
+import { hqAskedAt, hqReplySpeech } from '../../shared/hq-waiting-intent'
+import { clickUpCommentForOwner, clickUpTaggedNames } from '../../shared/hq-reply-addressee'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import type { AnswerRead } from './hq-clickup-waiting-contest'
 import type { HqClickUpWaitingDeps } from './hq-clickup-waiting-replies'
@@ -57,14 +58,15 @@ function answerComments(
 
 /** Why: on a busy task only what is addressed to the owner answers him — anyone's text reaches the chat. */
 function addressedTo(comment: ClickUpComment, username: string): boolean {
-  return comment.body.toLowerCase().includes(`@${username.toLowerCase()}`)
+  return (
+    clickUpTaggedNames(comment.body).length > 0 && clickUpCommentForOwner(comment.body, username)
+  )
 }
 
 /** Custom build (hq-clickup-new-ask, owner 04.11): a comment on the task that @mentions the owner with
- *  a question of its own is a new request, not an answer to an old one — it gets its own card. Replies
- *  under the asking comment still answer it, whatever they say. */
+ *  a question of its own gets its own card. */
 export function isNewAskOnTask(comment: ClickUpComment, username: string): boolean {
-  return addressedTo(comment, username) && comment.body.includes('?')
+  return addressedTo(comment, username) && hqReplySpeech(comment.body) === 'question'
 }
 
 /** The thread a question sits in when it was itself a reply; ClickUp threads are one level deep, so
@@ -115,7 +117,7 @@ export async function readAnswers(
 ): Promise<AnswerRead> {
   const comments = await deps.listComments(
     taskId,
-    waiting.createdAt,
+    hqAskedAt(waiting),
     ref.commentId ? [ref.parentId ?? ref.commentId] : []
   )
   const thread =
@@ -142,8 +144,8 @@ export async function readAnswers(
   const after = Math.max(
     baseline,
     question?.author?.id === viewer.id
-      ? (question.createdAt ?? waiting.createdAt)
-      : waiting.createdAt
+      ? (question.createdAt ?? hqAskedAt(waiting))
+      : hqAskedAt(waiting)
   )
   const since = Math.max(after, Math.round(Number(waiting.replyTs ?? 0) * 1000))
   const awaited = waiting.personId ? deps.clickUpUserId(waiting.personId) : null
@@ -161,8 +163,11 @@ export async function readAnswers(
   if (deps.accountCurrent && !deps.accountCurrent(viewer)) {
     throw new Error('ClickUp account changed')
   }
-  deps.observe?.(waiting.id, answering, taskId)
-  const mine = answering.filter((comment) => (takenBy.get(comment.id) ?? waiting.id) === waiting.id)
+  if (!deps.mechanical?.()) {
+    deps.observe?.(waiting.id, answering, taskId)
+  }
+  const claimant = (id: string) => takenBy.get(`comment:${id}`) ?? takenBy.get(id)
+  const mine = answering.filter((comment) => (claimant(comment.id) ?? waiting.id) === waiting.id)
   // Why the place (Codex 02.12): the owner's follow-up in the thread cuts only the thread's answers,
   // counted from an answer taken there — a task update beside it is another conversation.
   const place = ref.commentId ? replies : comments
@@ -186,8 +191,7 @@ export async function readAnswers(
     waiting.id,
     // Why a body: an attachment-only comment is no answer the waiting could take.
     tookAt ??
-      mine.find((comment) => bodied(comment) && takenBy.get(comment.id) === waiting.id)
-        ?.createdAt ??
+      mine.find((comment) => bodied(comment) && claimant(comment.id) === waiting.id)?.createdAt ??
       null,
     ownerAt,
     ownerCut
@@ -215,5 +219,5 @@ export async function readAnswers(
   // Why the thread's replies only: on the task, a comment may answer any question asked there.
   const own = new Set(ref.commentId ? replies.map((comment) => comment.id) : [])
   const parentId = viewer.workspaceId && question ? (thread ?? question.id) : null
-  return { waiting, taskId, fresh, own, asked, keep, parentId }
+  return { waiting, taskId, fresh, own, asked, keep, parentId, recipient: awaited, after }
 }

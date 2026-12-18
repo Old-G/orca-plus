@@ -1,0 +1,133 @@
+import {
+  hqReplyCandidates,
+  hqReplyGroups,
+  hqReplyIntent,
+  type HqReplyCandidate,
+  type HqReplyPart
+} from '../../shared/hq-waiting-intent'
+import type {
+  Gathered,
+  HqSlackWaitingDeps,
+  SlackReadApi,
+  SlackReadMessage
+} from './hq-slack-waiting-replies'
+import type { HqWaitingReviews } from './hq-waiting-review'
+
+type Part = HqReplyPart & {
+  message: SlackReadMessage
+  channel: string
+  threadTs: string | null
+}
+
+/** Read a message once, regardless of the number of open questions that saw it. */
+export async function matchSlackAnswers(
+  deps: HqSlackWaitingDeps,
+  api: SlackReadApi,
+  gathered: readonly Gathered[],
+  reviews?: HqWaitingReviews
+): Promise<Gathered[]> {
+  const entries = new Map<string, Part>()
+  const recipients = new Map<string, string | null>()
+  const others: HqReplyCandidate[] = deps.listOpen().map((waiting) => {
+    const recipient = waiting.personId ? deps.personSlackId(waiting.personId) : null
+    recipients.set(waiting.id, recipient)
+    return { waiting, recipient, place: 'elsewhere' }
+  })
+  const kept = new Map<string, Set<string>>()
+  const keep = (id: string, ts: string) => {
+    const parts = kept.get(id) ?? new Set()
+    parts.add(ts)
+    kept.set(id, parts)
+  }
+  for (const {
+    watch: { waiting, thread },
+    messages,
+    channelOf,
+    inThread,
+    asked,
+    ownerInPlace
+  } of gathered) {
+    const claimed = new Set([waiting.replyTs, ...(waiting.replyParts ?? [])])
+    for (const message of messages) {
+      if (waiting.replyTs && Number(message.ts) <= Number(waiting.replyTs)) {
+        if (claimed.has(message.ts)) {
+          keep(waiting.id, message.ts)
+        }
+        continue
+      }
+      const channel = channelOf.get(message.ts)
+      if (!channel) {
+        continue
+      }
+      const key = `${channel}:${message.ts}`
+      const own = inThread.has(message.ts)
+      const threadTs = own ? (message.threadTs ?? thread?.threadTs ?? null) : null
+      const turn = ownerInPlace.filter((ts) => Number(ts) < Number(message.ts)).length
+      const part: Part = entries.get(key) ?? {
+        message,
+        channel,
+        threadTs,
+        text: message.text,
+        at: Number(message.ts) * 1000,
+        author: message.user,
+        place: [channel, threadTs, turn].join(':'),
+        candidates: []
+      }
+      part.candidates.push({
+        waiting,
+        asked,
+        recipient: recipients.get(waiting.id) ?? null,
+        place: own ? 'thread' : 'conversation'
+      })
+      entries.set(key, part)
+    }
+  }
+  for (const part of entries.values()) {
+    part.candidates = hqReplyCandidates(part.candidates, others, part.at)
+  }
+  for (const group of hqReplyGroups([...entries.values()])) {
+    const { message, channel, threadTs, author, at, candidates } = group[0]
+    const text = group.map((part) => part.text).join('\n')
+    const decision = hqReplyIntent(text, author, candidates)
+    if (!decision || decision.kind === 'question') {
+      continue
+    }
+    if (decision.kind === 'ambiguous') {
+      if (reviews) {
+        const permalink = await api.permalink(channel, message.ts).catch(() => null)
+        const name = author
+          ? (deps.knownName(author) ?? (await api.userName(author).catch(() => author)))
+          : 'Someone'
+        reviews.show(
+          {
+            channel,
+            ts: message.ts,
+            threadTs,
+            authorSlackId: author,
+            author: name,
+            at,
+            text,
+            permalink,
+            venue: channel.startsWith('D') ? 'dm' : 'channel',
+            more: group.slice(1).map((part) => part.message.ts)
+          },
+          decision
+        )
+      }
+      continue
+    }
+    for (const part of group) {
+      keep(decision.waiting.id, part.message.ts)
+    }
+  }
+  return gathered.flatMap((found) => {
+    const { waiting } = found.watch
+    const selected = kept.get(waiting.id)
+    const messages = found.messages.filter((message) => selected?.has(message.ts))
+    return messages.some(
+      (message) => !waiting.replyTs || Number(message.ts) > Number(waiting.replyTs)
+    )
+      ? [{ ...found, messages }]
+      : []
+  })
+}

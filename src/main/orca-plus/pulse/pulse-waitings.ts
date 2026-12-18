@@ -18,6 +18,7 @@ import { getSession } from './pulse-sessions'
 import { successorsOf } from './pulse-chat-chain'
 import { pairWaitingWithSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
+import { hqJoinedClickUpReceipt } from '../../../shared/hq-intake-external'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
 
 const DIRECTIONS = ['on-me', 'on-them'] as const
@@ -350,13 +351,20 @@ function withHeld(held: PulseWaitingReply, next: PulseWaitingReply): PulseWaitin
   if (held.parts.every((ts) => carried.has(ts))) {
     return next
   }
+  const link = hqJoinedClickUpReceipt(held.link, next.link)
+  const sameAuthor = held.authorId === next.authorId && held.author === next.author
+  const body = (reply: PulseWaitingReply) =>
+    link && !sameAuthor && reply.authorId
+      ? `${reply.author ?? 'Someone'} (${reply.authorId}): ${reply.text}`
+      : reply.text
   return {
     ...next,
+    ...(link ? { link } : {}),
     // Why fit, not cut (Codex 16.12 e-ed307520): the held answer's parts stay claimed, so its text
     // must stay visible too, not trimmed away by a long newer one.
-    text: fitBodies([held.text, next.text]),
+    text: fitBodies([body(held), body(next)]),
     // Why: one author only lets the asking chat take the answer by itself.
-    author: held.author === next.author ? next.author : null,
+    author: sameAuthor ? next.author : null,
     authorId: held.authorId === next.authorId ? (next.authorId ?? null) : null,
     parts: [...new Set([...held.parts, ...next.parts])]
   }

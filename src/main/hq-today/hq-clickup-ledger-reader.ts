@@ -5,6 +5,7 @@
 // someone else's (С5). A comment linking a commit, MR or branch of one of his projects names that
 // project (С6). It only proposes: cards and the owner's buttons stay as they are.
 import type { ClickUpComment, ClickUpTask, ClickUpTaskSummary } from '../../shared/clickup-types'
+import { clickUpCommentForOwner, clickUpTaggedNames } from '../../shared/hq-reply-addressee'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ORCA_FOOTER, clickUpCommentsOldestFirst } from './hq-clickup-requests'
 
@@ -115,7 +116,10 @@ export function hqClickUpCommentForOwner(
   task: Pick<ClickUpTask, 'assignees' | 'creator'>,
   owner: { id: string; username: string }
 ): boolean {
-  if (body.toLowerCase().includes(`@${owner.username.toLowerCase()}`)) {
+  if (!clickUpCommentForOwner(body, owner.username)) {
+    return false
+  }
+  if (clickUpTaggedNames(body).length) {
     return true
   }
   const his = task.assignees.some((user) => user.id === owner.id) || task.creator?.id === owner.id

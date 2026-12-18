@@ -2,6 +2,7 @@
 // card for something from ClickUp, mail or GitLab — the card's `channel` names the service and its `ts` the
 // one thing in it (a ClickUp comment, a letter, an MR note), so one source is one card. No Slack message
 // stands behind it.
+import { parseClickUpWaitingRef } from './hq-clickup-waiting-source'
 import { hqSourceService } from './hq-source-link'
 
 export const HQ_EXTERNAL_CHANNELS = ['clickup', 'gmail', 'gitlab'] as const
@@ -37,12 +38,12 @@ export function hqExternalRefOfLink(
     return null
   }
   if (service === 'clickup') {
-    const comment = url.searchParams.get('comment')
-    const task = /\/t\/(?:\d+\/)?([^/?#]+)/.exec(url.pathname)?.[1] ?? null
-    if (comment) {
-      return { channel: 'clickup', ts: `comment:${comment}` }
+    const [ts] = hqClickUpCardIds(link)
+    const task = parseClickUpWaitingRef(link)
+    if (ts) {
+      return { channel: 'clickup', ts }
     }
-    return task ? { channel: 'clickup', ts: `task:${task}` } : null
+    return task && 'taskRef' in task ? { channel: 'clickup', ts: `task:${task.taskRef}` } : null
   }
   if (service === 'gmail') {
     // Why the last hash segment: Gmail's own links end in the letter's id (#inbox/<id>, #all/<id>).
@@ -54,4 +55,55 @@ export function hqExternalRefOfLink(
     return { channel: 'gitlab', ts: `note:${note}` }
   }
   return { channel: 'gitlab', ts: `page:${url.host}${url.pathname.replace(/\/+$/, '')}` }
+}
+
+/** The newest comment and every earlier one in a single receipt. The parent is never a reply. */
+export function hqClickUpMessageIds(link: string | null): string[] {
+  const ref = parseClickUpWaitingRef(link)
+  const id = ref && ('channelId' in ref ? ref.messageId : ref.commentId)
+  if (!id || !link) {
+    return []
+  }
+  const also = /[?&]also=([a-zA-Z0-9_,-]+)/.exec(link)?.[1] ?? ''
+  return [...new Set([id, ...also.split(',').filter(Boolean)])]
+}
+
+export function hqClickUpCardIds(link: string | null): string[] {
+  const ref = parseClickUpWaitingRef(link)
+  const prefix = ref && 'channelId' in ref ? `chat:${ref.channelId}:` : 'comment:'
+  return hqClickUpMessageIds(link).map((id) => prefix + id)
+}
+
+export function hqSameExternalMessage(a: string, b: string): boolean {
+  if (a === b) {
+    return true
+  }
+  const ids = hqClickUpCardIds(a)
+  return !!ids.length && hqClickUpCardIds(b).some((id) => ids.includes(id))
+}
+
+/** A delayed batch can leave the read window while the preceding reply is unread. */
+export function hqJoinedClickUpReceipt(
+  earlier?: string | null,
+  latest?: string | null
+): string | null {
+  const a = parseClickUpWaitingRef(earlier)
+  const b = parseClickUpWaitingRef(latest)
+  if (!a || !b || !latest || !latest.startsWith('https://') || a.workspaceId !== b.workspaceId) {
+    return null
+  }
+  const same =
+    'channelId' in a
+      ? 'channelId' in b && a.channelId === b.channelId
+      : 'taskRef' in b && a.taskRef === b.taskRef
+  const [newest, ...also] = hqClickUpMessageIds(latest)
+  const held = hqClickUpMessageIds(earlier ?? null)
+  if (!same || !newest || !held.length) {
+    return null
+  }
+  const ids = new Set([...held, ...also])
+  ids.delete(newest)
+  const url = new URL(latest)
+  url.searchParams.delete('also')
+  return url.href + (ids.size ? `${url.search ? '&' : '?'}also=${[...ids].join(',')}` : '')
 }

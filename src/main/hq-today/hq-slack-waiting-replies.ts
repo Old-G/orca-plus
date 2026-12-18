@@ -5,6 +5,10 @@
 // without opening the question's thread. A question asked on a task or in a channel does not: a DM
 // about something else is not its answer.
 /* eslint-disable max-lines -- Why: one reader over DMs, threads and the model pick; split when it next grows */
+import { clickUpQuestionRef } from '../../shared/hq-clickup-waiting-source'
+import { hqAskedAt } from '../../shared/hq-waiting-intent'
+import { matchSlackAnswers } from './hq-slack-waiting-intent'
+import type { HqWaitingReviews } from './hq-waiting-review'
 import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_GITLAB_AUTHOR_ID } from '../../shared/hq-mr-watch'
 import {
@@ -66,6 +70,7 @@ export type SlackReadApi = {
 
 export type HqSlackWaitingDeps = {
   listOpen: () => PulseWaiting[]
+  reviews?: (since: number) => HqWaitingReviews
   personSlackId: (personId: string) => string | null
   /** The name Orca+ knows a Slack user by, over their Slack display name. */
   knownName: (slackUserId: string) => string | null
@@ -84,9 +89,7 @@ export type HqSlackWaitingDeps = {
   listTaken?: () => PulseWaiting[]
   /** When answers started keeping all their Slack messages (replyParts); tests move it. */
   replyPartsSince?: number
-  /** Custom build (hq-feed-mechanical): no model reads the answers — every new message in the
-   *  question's place counts, a shared one goes to the last question asked, a DM is watched only for a
-   *  question asked there, and once the owner wrote after the answer it took, the talk is his. */
+  /** Mechanical replies are matched to a verified source before forwarding, without a model. */
   mechanical?: () => boolean
   /** Custom build (hq-waiting-reactions, 08.12): emoji names that, put by the person asked on the
    *  question, answer it «ok». Absent or empty = reactions are not read. */
@@ -145,10 +148,10 @@ async function watchesFor(
     if (waiting.direction !== 'on-them' || waiting.status !== 'open') {
       continue
     }
-    const created = slackTsAt(waiting.createdAt)
+    const created = slackTsAt(hqAskedAt(waiting))
     const done = handledTs(waiting, handled)
     const after = done && newer(done, created) ? done : created
-    const thread = parseSlackThreadRef(waiting.sourceRef)
+    const thread = parseSlackThreadRef(waiting.sourceRef || waiting.source)
     const personSlackId = waiting.personId ? deps.personSlackId(waiting.personId) : null
     let dm: Watch['dm'] = null
     if (now - waiting.createdAt <= HQ_SLACK_DM_WATCH_MS) {
@@ -156,6 +159,7 @@ async function watchesFor(
         dm = { channel: thread.channel, from: personSlackId }
       } else if (
         !waiting.sourceRef &&
+        !clickUpQuestionRef(waiting) &&
         !deps.mechanical?.() &&
         personSlackId &&
         personSlackId !== api.owner
@@ -266,6 +270,7 @@ async function readPass(
   questions: Map<string, string>
 ): Promise<{ count: number; pending: Set<string>; quiet: Set<string> } | null> {
   return deps.read(async (api) => {
+    const mechanical = !!deps.mechanical?.()
     const watches = await watchesFor(deps, api, handled)
     // Why one read per DM: several waitings on one person share it.
     const unbound = new Set(
@@ -335,9 +340,37 @@ async function readPass(
       }
     }
     const describe = describer(deps, api)
+    const reviews = gathered.length
+      ? deps.reviews?.(Math.min(...gathered.map((item) => Number(item.messages[0].ts) * 1000)))
+      : undefined
+    const available = reviews
+      ? gathered.map((found) => ({
+          ...found,
+          messages: found.messages.filter(
+            (message) => !reviews.held(found.channelOf.get(message.ts) ?? '', message.ts)
+          )
+        }))
+      : gathered
+    const selected = mechanical
+      ? await matchSlackAnswers(deps, api, available, reviews)
+      : await takeBursts(deps, available, describe, handled)
     let count = 0
-    for (const taken of await takeBursts(deps, gathered, describe, handled)) {
+    for (const taken of selected) {
+      if (mechanical !== !!deps.mechanical?.()) {
+        break
+      }
       try {
+        if (mechanical) {
+          const cut = ownerCutOf(
+            taken.watch.waiting,
+            taken.ownerInPlace,
+            ownerCut,
+            taken.messages[0]?.ts ?? null
+          )
+          if (cut) {
+            taken.messages = taken.messages.filter((message) => !newer(message.ts, cut))
+          }
+        }
         if (await record(deps, api, taken, describe)) {
           count += 1
         }
@@ -397,7 +430,8 @@ async function recordReactionAnswers(
 }
 
 /** A waiting's new messages since it last took one, once the person paused. */
-type Gathered = {
+export type Gathered = {
+  ownerInPlace: string[]
   watch: Watch
   messages: SlackReadMessage[]
   channelOf: Map<string, string>
@@ -430,7 +464,6 @@ function describer(deps: HqSlackWaitingDeps, api: SlackReadApi): Describe {
  *  its question to its answer. */
 type TakenRange = {
   waitingId: string
-  /** Why by ts alone: parts keep no channel, and a Slack ts is unique to the microsecond. */
   parts: ReadonlySet<string> | null
   from: string
   to: string
@@ -459,7 +492,7 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
       return []
     }
     const user = waiting.personId ? deps.personSlackId(waiting.personId) : null
-    const channel = parseSlackThreadRef(waiting.sourceRef)?.channel ?? null
+    const channel = parseSlackThreadRef(waiting.sourceRef || waiting.source)?.channel ?? null
     const legacy =
       !waiting.replyParts && (waiting.repliedAt ?? 0) < (deps.replyPartsSince ?? REPLY_PARTS_SINCE)
     // Why parts (Codex P1 15.12): the range claimed every message of the person asked up to a later
@@ -478,7 +511,7 @@ function takenRanges(deps: HqSlackWaitingDeps): TakenRange[] {
           {
             waitingId: waiting.id,
             parts,
-            from: slackTsAt(waiting.createdAt),
+            from: slackTsAt(hqAskedAt(waiting)),
             to: waiting.replyTs,
             user,
             channel
@@ -499,7 +532,7 @@ function isTaken(
       return false
     }
     if (range.parts) {
-      return range.parts.has(fullTs(message.ts))
+      return (!range.channel || range.channel === channel) && range.parts.has(fullTs(message.ts))
     }
     return (
       newer(message.ts, range.from) &&
@@ -548,7 +581,9 @@ async function gather(
     // Why (04.11): a new question in an old thread was read as the thread's first one, so the reply was
     // judged against a question from days before; what was asked is the owner's last message before it.
     const ownerBefore = replies
-      .filter((message) => message.user === api.owner && !newer(message.ts, after))
+      .filter(
+        (message) => message.user === api.owner && !newer(message.ts, slackTsAt(hqAskedAt(waiting)))
+      )
       .sort((a, b) => Number(b.ts) - Number(a.ts))[0]
     asked = ownerBefore ? plainSlackText(ownerBefore.text) || null : null
     ownerInPlace.push(...ownerTs(replies, api.owner))
@@ -569,7 +604,7 @@ async function gather(
     if (
       dm &&
       newer(message.ts, after) &&
-      (!dm.from || message.user === dm.from) &&
+      (!dm.from || message.user === dm.from || !!deps.mechanical?.()) &&
       !isTaken(taken, message, dm.channel, waiting.id) &&
       (!thread || !message.threadTs || message.threadTs === message.ts) &&
       !inOtherQuestionThread(message, dm.channel, thread, questionThreads) &&
@@ -582,9 +617,9 @@ async function gather(
   if (dm) {
     ownerInPlace.push(...(ownerTalk.ownerSaid.get(dm.channel) ?? []))
   }
-  const firstAnswer = [...found.keys()].sort((a, b) => Number(a) - Number(b))[0] ?? null
+  // Only a confirmed answer can start a takeover. A question or another person's DM cannot.
   const cut = deps.mechanical?.()
-    ? ownerCutOf(waiting, ownerInPlace, ownerTalk.ownerCut, firstAnswer)
+    ? ownerCutOf(waiting, ownerInPlace, ownerTalk.ownerCut, null)
     : null
   const messages = [...found.values()]
     .filter((message) => cut === null || !newer(message.ts, cut))
@@ -602,7 +637,7 @@ async function gather(
   }
   // Why kept when nothing is new: a waiting that already took these messages still owns them, so
   // another question that sees them too does not take them again.
-  return { watch, messages, channelOf, inThread, asked }
+  return { watch, messages, channelOf, inThread, asked, ownerInPlace }
 }
 
 /** Custom build (hq-slack-own-thread, owner 02.11: a person answered in the thread of the question, and
@@ -792,17 +827,13 @@ async function burstWinner(
   const [only] = ordered
   if (only && ordered.length === 1) {
     // Why: a reply in the question's thread answers it; a DM message may be about anything else.
-    if (deps.mechanical?.() || inThread(only)) {
+    if (inThread(only)) {
       return only
     }
     const { title } = only.found.watch.waiting
     return (await deps.isAnswer(title, await describe(only.messages)).catch(() => true))
       ? only
       : null
-  }
-  // Custom build (hq-feed-mechanical): no model — the last question asked takes what they share.
-  if (deps.mechanical?.()) {
-    return ordered.at(-1) ?? null
   }
   const shown = new Map<string, SlackReadMessage>()
   for (const { found, messages } of ordered) {
@@ -828,7 +859,7 @@ async function record(
   describe: Describe
 ): Promise<boolean> {
   const newest = messages.at(-1)
-  if (!newest) {
+  if (!newest || (watch.waiting.replyTs && !newer(newest.ts, watch.waiting.replyTs))) {
     return false
   }
   const text = await describe(messages)
@@ -841,7 +872,8 @@ async function record(
   return (
     deps.recordReply(watch.waiting.id, {
       text,
-      author: user ? (deps.knownName(user) ?? (await api.userName(user))) : null,
+      author:
+        authors.size === 1 && user ? (deps.knownName(user) ?? (await api.userName(user))) : null,
       ts: newest.ts,
       link,
       authorId: authors.size === 1 && onlyAuthor ? onlyAuthor : null,

@@ -22,7 +22,7 @@ export function clickUpCommentForOwner(body: string, ownerName: string): boolean
     return false
   }
   const text = synced ? body.slice(synced[0].length) : body
-  const mentions = clickUpMentionNames(text)
+  const mentions = clickUpTaggedNames(text)
   return mentions.length === 0 || mentions.some((mention) => namesMatch(mention, ownerName))
 }
 

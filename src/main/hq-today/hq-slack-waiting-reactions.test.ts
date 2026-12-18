@@ -224,13 +224,14 @@ describe('reaction answers (hq-waiting-reactions)', () => {
     dm.push({
       ts: tsOf(ASKED_AT + 3 * MIN),
       user: ANNA,
-      text: 'Wait, Monday',
+      text: 'Wait, we ship on Monday',
       threadTs: null,
       bot: false
     })
+    // Why: the mechanical match takes a text only when it shares a subject with the question.
     at(ASKED_AT + 5 * MIN)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
-    expect(db.getWaiting(asked.id)?.reply).toContain('Wait, Monday')
+    expect(db.getWaiting(asked.id)?.reply).toContain('Wait, we ship on Monday')
   })
 
   it('lets the reaction through once the text went to another question (mechanical feed)', async () => {

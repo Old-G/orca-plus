@@ -14,7 +14,11 @@ import {
   type HqIntake,
   type HqIntakeAiVia
 } from '../../shared/hq-slack-intake'
-import { hqExternalRefOfLink, hqIsExternalChannel } from '../../shared/hq-intake-external'
+import {
+  hqExternalRefOfLink,
+  hqIsExternalChannel,
+  hqClickUpCardIds
+} from '../../shared/hq-intake-external'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqAiWorthPrompt, parseHqAiWorth } from './hq-ai-marks-worth'
 import { hqIntakeFallbackSummary } from './hq-slack-intake-suggest'
@@ -36,6 +40,7 @@ export type HqExternalCardDeps = {
   cards: (includeDone: boolean) => readonly Pick<PulseInboxItem, 'id' | 'refId' | 'dedupeKey'>[]
   add: (item: PulseBellInput) => void
   rewrite: (id: string, item: PulseBellInput) => void
+  retire?: (id: string) => void
   chatTitle: (chat: string) => string | null
   /** The small model; null when it failed or is not set up. */
   ask: (prompt: string) => Promise<string | null>
@@ -111,19 +116,34 @@ async function classify(
 
 function findCard(
   deps: HqExternalCardDeps,
-  key: string,
-  includeDone: boolean
+  intake: HqIntake,
+  includeDone: boolean,
+  folded?: string[]
 ): { id: string; card: HqIntake } | null {
+  let first: { id: string; card: HqIntake } | null = null
+  const key = hqIntakeKey(intake)
+  const ids = intake.channel === 'clickup' ? hqClickUpCardIds(intake.permalink) : []
   for (const item of deps.cards(includeDone)) {
-    if (item.dedupeKey !== key) {
+    const exact = item.dedupeKey === key
+    if (!exact && (!ids.length || !item.dedupeKey?.startsWith('hq-intake:clickup:'))) {
       continue
     }
     const card = readHqIntake(item.refId)
-    if (card) {
-      return { id: item.id, card }
+    if (card && (exact || hqClickUpCardIds(card.permalink).some((id) => ids.includes(id)))) {
+      if (!folded || ids.length < 2) {
+        return { id: item.id, card }
+      }
+      if (card.sent || card.taken) {
+        continue
+      }
+      if (first) {
+        folded.push(item.id)
+      } else {
+        first = { id: item.id, card }
+      }
     }
   }
-  return null
+  return first
 }
 
 /** «✓ went to <chat>»: a source Orca+ or an agent passed to a chat. An open «Where to?» card of the same
@@ -148,17 +168,22 @@ export async function hqExternalSentCard(
     aiVia: options.via,
     ...(options.from ? { forwardedBy: options.from } : {})
   }
-  const key = hqIntakeKey(intake)
   const existing = (): HqExternalCardOutcome | null => {
-    const open = findCard(deps, key, false)
+    const folded: string[] = []
+    const open = findCard(deps, intake, false, folded)
     if (open) {
       if (open.card.sent || open.card.taken) {
         return 'kept'
       }
-      deps.rewrite(open.id, hqIntakeBellItem({ ...open.card, ...extra }))
+      const batch = hqClickUpCardIds(intake.permalink).length > 1
+      const card = batch ? { ...intake, ts: open.card.ts } : open.card
+      deps.rewrite(open.id, hqIntakeBellItem({ ...card, ...extra }))
+      for (const id of folded) {
+        deps.retire?.(id)
+      }
       return 'updated'
     }
-    return findCard(deps, key, true) ? 'kept' : null
+    return findCard(deps, intake, true) ? 'kept' : null
   }
   const prior = existing()
   if (prior) {
@@ -194,11 +219,11 @@ export async function hqExternalAskCard(
     return 'no-ref'
   }
   const key = hqIntakeKey(intake)
-  if (judged.has(key) || findCard(deps, key, true)) {
+  if (judged.has(key) || findCard(deps, intake, true)) {
     return 'kept'
   }
   const work = await isWork(deps, intake, null)
-  if (judged.has(key) || findCard(deps, key, true)) {
+  if (judged.has(key) || findCard(deps, intake, true)) {
     return 'kept'
   }
   if (work === null) {

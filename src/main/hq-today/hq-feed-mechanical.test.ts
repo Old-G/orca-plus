@@ -274,7 +274,7 @@ function slackSetup(mechanical = true) {
 }
 
 describe('Slack answers without a model', () => {
-  it('takes every new DM message for a question asked in the DM, asking no model', async () => {
+  it('keeps an unrelated DM out of the answer and still takes a matching update without a model', async () => {
     const { db, ann, dm, deps, isAnswer, at } = slackSetup()
     const asked = db.addWaiting({
       direction: 'on-them',
@@ -286,9 +286,14 @@ describe('Slack answers without a model', () => {
     })
     dm.push(msg(ASKED_AT + 60_000, ANN, 'something on another topic'))
     at(ASKED_AT + 160_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
+    expect(db.getWaiting(asked.id)?.reply).toBeNull()
+    dm.push(msg(ASKED_AT + 170_000, ANN, 'Phone hours are 9 to 5'))
+    at(ASKED_AT + 250_000)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
     expect(isAnswer).not.toHaveBeenCalled()
-    expect(db.getWaiting(asked.id)?.reply).toContain('something on another topic')
+    expect(db.getWaiting(asked.id)?.reply).toBe('Ann: Phone hours are 9 to 5')
+    db.close()
   })
 
   it('does not watch the DM for a question asked elsewhere', async () => {
