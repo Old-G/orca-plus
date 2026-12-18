@@ -3,6 +3,7 @@
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import { hqFoldDmBursts } from '../../shared/hq-dm-burst'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqDirectCard, saveUnmarkedRequests } from './hq-slack-request-cards'
 import { hqRouteNewMark, hqRouterRefs, type HqRoute } from '../../shared/hq-router'
@@ -278,7 +279,15 @@ export async function pollHqSlackIntake(
     if (requests.status === 'rejected') {
       deps.searchFailed?.()
     }
-    const mentioned = requests.status === 'fulfilled' ? requests.value : []
+    // Router DM burst: one card for a burst of one person's direct messages, none for noise or after
+    // the owner's reply; a 👾-marked message stands alone.
+    const folded = hqFoldDmBursts(
+      requests.status === 'fulfilled' ? requests.value : [],
+      new Set(
+        marks.status === 'fulfilled' ? marks.value.drafts.map((draft) => hqIntakeKey(draft)) : []
+      )
+    )
+    const mentioned = folded.drafts
     if (marks.status === 'rejected') {
       if (local && mentioned.length) {
         saveUnmarkedRequests(deps, mentioned, readAt - HQ_INTAKE_WINDOW_MS)
@@ -286,7 +295,7 @@ export async function pollHqSlackIntake(
       // A failed reaction read cannot retire existing cards or initialize the trial.
       throw marks.reason
     }
-    return { marked: marks.value, mentioned }
+    return { marked: marks.value, mentioned, ownerLatest: folded.ownerLatest }
   })
   // Why: no token or a failed read says nothing about which marks are gone.
   if (read === null) {
@@ -356,6 +365,11 @@ export async function pollHqSlackIntake(
       !ledger &&
       !intake.conversationId &&
       deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS &&
+      // Router DM burst: the owner wrote in that DM after the card's last message — it is answered.
+      !(
+        intake.directRequest &&
+        (read.ownerLatest.get(intake.channel) ?? 0) > (intake.lastAt ?? intake.at)
+      ) &&
       !answersWaiting(intake, answers, { loose: !intake.directRequest })
     ) {
       cards.set(key, intake)
