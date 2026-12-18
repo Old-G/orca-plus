@@ -36,6 +36,7 @@ import {
 import { hqRouterPasteAuthor } from '../../shared/hq-router-paste'
 import type { HqRouterCrumbLookup } from '../orca-plus/pulse/pulse-router'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import { hqRouterDmLines, withTimeout } from './hq-router-wait'
 
 export const HQ_ROUTER_FALLBACK_MODEL = 'haiku'
 
@@ -63,6 +64,9 @@ export type HqRouterDeps = {
     now: number
     conversationKey: string
   }) => HqRouterTopic[]
+  /** DM burst (owner 18.12): the author's DM with the owner over the last 24 h, oldest first, as
+   *  «Name: text» lines — the model's context. Read only when the model is asked, and only for a DM. */
+  dmContext?: (channel: string, now: number) => Promise<string[] | null>
   /** Our open questions to this author, by the chat that asked. */
   waitsOn: (slackUserId: string) => Map<string, string[]>
   /** POSTs the Decisions API body; null when no key is set. */
@@ -87,25 +91,6 @@ export function hqRouterLinkedMessage(
     }
   }
   return null
-}
-
-async function withTimeout<T>(
-  run: (signal: AbortSignal) => Promise<T>,
-  ms: number
-): Promise<T | null> {
-  const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort()
-      resolve(null)
-    }, ms)
-  })
-  try {
-    return await Promise.race([run(controller.signal).catch(() => null), timeout])
-  } finally {
-    clearTimeout(timer)
-  }
 }
 
 /** The route for one message. Never throws: with nothing to go on, the card asks the owner. */
@@ -191,6 +176,8 @@ export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): P
   if (bySignals) {
     return bySignals
   }
+  // Why only now (DM burst, owner 18.12): the Slack read is for the model; an exact signal needs none.
+  input.dmContext = await hqRouterDmLines(draft, deps.dmContext, now, deps.timeoutMs)
   const short = hqRouterShortlist(input)
   const topics = hqRouterOpenTopics(input)
   if (topics.length > 1) {
