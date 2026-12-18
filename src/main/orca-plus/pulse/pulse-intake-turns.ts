@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS hq_intake_turns (
   event TEXT PRIMARY KEY, operation TEXT NOT NULL, message TEXT NOT NULL,
   chat TEXT NOT NULL, scope TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS hq_project_turns (operation TEXT PRIMARY KEY);
 CREATE INDEX IF NOT EXISTS hq_intake_operation ON hq_intake_turns(operation);
 `
 
@@ -55,7 +56,12 @@ export function intakeTurns(core: () => PulseCore) {
         )
       }
     },
-    claim(card: HqIntake, turn: IntakeTurn): boolean {
+    hasProject(operation?: string) {
+      return operation
+        ? !!core().db.prepare('SELECT 1 FROM hq_project_turns WHERE operation=?').get(operation)
+        : !!core().db.prepare('SELECT 1 FROM hq_project_turns LIMIT 1').get()
+    },
+    claim(card: HqIntake, turn: IntakeTurn, projectLead = false): boolean {
       const c = core()
       return c.transaction(() => {
         const events = [...turnEvents(card).keys()]
@@ -72,6 +78,9 @@ export function intakeTurns(core: () => PulseCore) {
         for (const key of events) {
           insert.run(key, turn.operation, turn.message, turn.chat, turn.scope)
         }
+        if (projectLead) {
+          c.db.prepare('INSERT INTO hq_project_turns VALUES(?)').run(turn.operation)
+        }
         return true
       })
     },
@@ -81,7 +90,11 @@ export function intakeTurns(core: () => PulseCore) {
         .run(message, operation)
     },
     forget(operation: string) {
-      core().db.prepare('DELETE FROM hq_intake_turns WHERE operation=?').run(operation)
+      const c = core()
+      c.transaction(() => {
+        c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
+        c.db.prepare('DELETE FROM hq_intake_turns WHERE operation=?').run(operation)
+      })
     }
   }
 }
