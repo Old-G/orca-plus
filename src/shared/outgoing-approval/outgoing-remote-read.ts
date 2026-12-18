@@ -1,32 +1,69 @@
 import { ENV_FILE } from './outgoing-remote-upload'
 
-// Discard output and descriptor duplication have no file destination. Require a complete operand.
-const QUIET_REDIRECT = />>?(?:[ \t]*\/dev\/null|&[ \t]*[12-])(?=$|[ \t\r\n;&|)]|['"]$)/g
-
-function hasOtherOutputRedirect(command: string): boolean {
-  return command.replace(QUIET_REDIRECT, '').includes('>')
-}
-
-const SSH = String.raw`(?:[\w./-]*/)?ssh[ \t]+(?:-T[ \t]+|-p[ \t]+\d+[ \t]+|-o[ \t]+BatchMode=yes[ \t]+)*[\w.][\w.@-]*[ \t]+`
+const SSH = String.raw`(?:/usr/bin/)?ssh[ \t]+(?:-T[ \t]+|-p[ \t]+\d+[ \t]+|-o[ \t]+BatchMode=yes[ \t]+)*[\w.][\w.@-]*[ \t]+`
 const ENV_PATH = String.raw`[\w./-]*\.env(?:\.[\w-]+)*`
 const ENV_ARG = String.raw`(?:${ENV_PATH}|"${ENV_PATH}"|'${ENV_PATH}')`
-const READER_WORD = String.raw`(?:[^\s'"<>&|;()\\\x60$]+|"[^"\\\x60$\n]*"|'[^'\n]*')`
-const STEP_START = String.raw`(?:^|[;\n&|])[ \t]*(?:${SSH}['"]?)?`
-const WORD_END = String.raw`(?=$|[ \t\r\n;&|)]|['"]$)`
-const ENV_READER = new RegExp(
-  String.raw`${STEP_START}(?:(?:cat|grep|head|tail|stat|ls|test)[ \t]+(?:${READER_WORD}[ \t]+)*?${ENV_ARG}${WORD_END}|docker[ \t]+compose[ \t]+--env-file(?:[ \t]+|=)${ENV_ARG}(?=[ \t]+(?:config|ps|logs|images|top|version)[ \t]*(?:[12]?>|[;|&\n]|['"]?$)))`,
-  'g'
+const FILE_TEST = String.raw`-[efrsdL][ \t]+${ENV_ARG}`
+const STAT = String.raw`(?:stat[ \t]+|ls[ \t]+(?:-[ald]+[ \t]+)?)(?:--[ \t]+)?${ENV_ARG}`
+const KEY_TEST = String.raw`grep[ \t]+-q[ \t]+(?:--[ \t]+)?(?:'\^[A-Za-z_]\w*='|"\^[A-Za-z_]\w*=")[ \t]+${ENV_ARG}`
+const COMPOSE_PS = String.raw`docker[ \t]+compose[ \t]+--env-file(?:[ \t]+|=)${ENV_ARG}[ \t]+ps(?:[ \t]+(?:-[aq]|--all|--quiet))*`
+const ENV_PROBE = String.raw`(?:test[ \t]+${FILE_TEST}|\[[ \t]+${FILE_TEST}[ \t]+\]|\[\[[ \t]+${FILE_TEST}[ \t]+\]\]|${STAT}|${KEY_TEST}|${COMPOSE_PS})`
+const QUIET_REDIRECTS = String.raw`(?:[ \t]+[12]?(?:>>?[ \t]*/dev/null|>&[ \t]*[12-]))*`
+const PROBE_STEP = String.raw`(?:${ENV_PROBE}${QUIET_REDIRECTS}|cd[ \t]+/[\w./-]*)`
+const PROBE_SEQUENCE = new RegExp(
+  String.raw`^[ \t\n]*${PROBE_STEP}(?:[ \t]*(?:&&|\|\||;|\n)[ \t\n]*${PROBE_STEP})*[ \t\n]*$`
 )
-const INDIRECT_ENV_USE =
-  /\b(?:eval|source|xargs|parallel)\b|(?:^|[;&|\n])[ \t]*\.[ \t]|\b(?:curl|wget)\b[^\n;|]*\s(?:--data[\w-]*|--json|--form[\w-]*|--upload-file|-[dFT])(?:[=\s]|$)/
-const UNKNOWN_PIPE = /(?<!\|)\|(?!\||[ \t]*&?[ \t]*(?:grep|head|tail|wc|cut|jq)(?:[ \t]|$))/
+const SSH_PROBE = new RegExp(
+  String.raw`^${SSH}(?:'([^']+)'|"([^"]+)"|(${ENV_PROBE}))${QUIET_REDIRECTS}$`
+)
+const CONTENT_READER =
+  /(?:^|[\s;&|(])(?:[\w./-]*\/)?(?:cat|bat|head|tail|grep|egrep|rg|sed|awk|cut|less|more|strings|base64|xxd|od|dd|jq|yq|perl|ruby|python[\d.]*|node|curl|wget|ls|stat|test|\[\[?|source|eval|\.|docker\s+compose)(?=[ \t])[^\n;&|]*|<(?![<&(])[ \t]*[^\n;&|]*/g
+const ENV_GLOB = /(?:^|[\s/'"=<>:@])\.env(?=[*?[])/
+const COMPOSE_OPTION = String.raw`(?:[ \t]+(?:-f|--file|-p|--project-name|--project-directory)(?:=|[ \t]+)[\w./-]+)*`
+const COMPOSE_ENV_OUTPUT = new RegExp(
+  String.raw`(?:^|[\s/;&|(])docker[ \t]+compose${COMPOSE_OPTION}[ \t]+(?:--env-file(?:=|[ \t]+)[\w./-]+${COMPOSE_OPTION}[ \t]+config(?=$|[ \t\n;&|])|config(?=[ \t])[^\n;&|]*?[ \t]--environment(?=$|[ \t\n;&|]))`
+)
 
-function hasOnlyEnvReaders(command: string): boolean {
+function hasEnvReference(text: string): boolean {
   return (
-    !INDIRECT_ENV_USE.test(command) &&
-    !UNKNOWN_PIPE.test(command) &&
-    !ENV_FILE.test(command.replace(ENV_READER, (match) => match.replace(ENV_FILE, ' ')))
+    ENV_FILE.test(text) ||
+    ENV_GLOB.test(text) ||
+    ENV_FILE.test(text.replace(/["'\\@]/g, ' ')) ||
+    ENV_FILE.test(text.replace(/["'\\]/g, ''))
   )
+}
+
+function hasOnlyEnvProbes(command: string): boolean {
+  const text = command.replace(/^[ \t\n]+|[ \t\n]+$/g, '')
+  const ssh = SSH_PROBE.exec(text)
+  // A probe exempts the command only when every step in the same shell is recognized.
+  return PROBE_SEQUENCE.test(ssh?.[1] ?? ssh?.[2] ?? ssh?.[3] ?? text)
+}
+
+function holdsEnvAccess(raw: string, remoteCall: RegExp): boolean {
+  const command = raw.replace(/\\\r?\n/g, '')
+  const plain = command.replace(/["'\\]/g, '')
+  if (COMPOSE_ENV_OUTPUT.test(plain)) {
+    return true
+  }
+  if (!hasEnvReference(command)) {
+    return false
+  }
+  const remoteAt = command.search(remoteCall)
+  const access =
+    (remoteAt >= 0 && hasEnvReference(command.slice(remoteAt))) ||
+    [...plain.matchAll(CONTENT_READER)].some(([reader]) => hasEnvReference(reader))
+  return access && !hasOnlyEnvProbes(raw)
+}
+
+export function envAccessRule(remoteCall: RegExp) {
+  return {
+    service: 'shell',
+    operation: 'access a .env file',
+    pattern: /^/,
+    holds: (_segment: string, _command: string, _cwd: string | null, _at: number, raw: string) =>
+      holdsEnvAccess(raw, remoteCall)
+  }
 }
 
 const WRITING_TOOL =
@@ -35,9 +72,7 @@ const WRITING_TOOL =
 export function writesRemoteEnv(remoteText: string, command: string): boolean {
   return (
     ENV_FILE.test(remoteText) &&
-    (WRITING_TOOL.test(remoteText) ||
-      (remoteText.includes('>') &&
-        (hasOtherOutputRedirect(command) || !hasOnlyEnvReaders(command))))
+    (WRITING_TOOL.test(remoteText) || (remoteText.includes('>') && !hasOnlyEnvProbes(command)))
   )
 }
 
