@@ -1,5 +1,6 @@
 import { hqIntakeKey, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
+import type { HqDmOwnerReply } from '../../shared/hq-dm-burst'
 import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
 import { asSlackRecord, slackRequest } from './slack-request'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
@@ -102,24 +103,13 @@ export async function readSlackRequests({
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
   // Router DM burst: the owner's own messages in a DM say the burst before them was answered.
-  const ownerReplies = new Map<string, Set<number>>()
+  const ownerReplies = new Map<string, HqDmOwnerReply[]>()
   for (const { entry, floor } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
     const ts = asString(match.ts)
     const user = asString(match.user)
     const at = Math.round(Number(ts) * 1000)
-    if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
-      const venue = slackVenue(channel)
-      // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts.
-      if (venue === 'dm') {
-        ownerReplies.set(channel, (ownerReplies.get(channel) ?? new Set()).add(at))
-      }
-    }
-    // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
-    if (!channel || !ts || !user || user === owner || !Number.isFinite(at) || at < floor) {
-      continue
-    }
     const permalink = asString(match.permalink)
     const root =
       asString(match.thread_ts) ??
@@ -127,6 +117,18 @@ export async function readSlackRequests({
         ? new URL(permalink).searchParams.get('thread_ts')
         : null)
     const threadTs = root === ts ? null : root
+    if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
+      const venue = slackVenue(channel)
+      // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts. Why the root
+      // (Codex 18.12): a reply in one thread answers that thread only.
+      if (venue === 'dm' && ts) {
+        ownerReplies.set(channel, [...(ownerReplies.get(channel) ?? []), { at, root: threadTs }])
+      }
+    }
+    // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
+    if (!channel || !ts || !user || user === owner || !Number.isFinite(at) || at < floor) {
+      continue
+    }
     const raw = asString(match.text) ?? ''
     const key = hqIntakeKey({ channel, ts })
     if (seen.has(key)) {
@@ -176,7 +178,7 @@ export async function readSlackRequests({
   for (const draft of drafts) {
     const replies = ownerReplies.get(draft.channel)
     if (replies) {
-      draft.ownerReplies = [...replies]
+      draft.ownerReplies = replies
     }
   }
   return drafts.sort((a, b) => b.at - a.at)

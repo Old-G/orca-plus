@@ -16,6 +16,19 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
   }
 }
 
+/** A DM burst card without one of its folded messages (Codex 18.12: the owner marked it on its own): out
+ *  of `more`, and its lines out of the text when the card holds them as they are. */
+export function hqDmBurstWithout(card: HqIntake, message: { ts: string; text: string }): HqIntake {
+  const { more: _more, ...rest } = card
+  const more = (card.more ?? []).filter((ts) => ts !== message.ts)
+  const lines = card.text.split('\n')
+  const own = message.text.split('\n')
+  const at = lines.findIndex((_line, i) => i > 0 && own.every((line, j) => lines[i + j] === line))
+  const text =
+    at > 0 ? [...lines.slice(0, at), ...lines.slice(at + own.length)].join('\n') : card.text
+  return { ...rest, text, ...(more.length ? { more } : {}) }
+}
+
 /** DM bursts already sent, taken or handled: their keys and the keys of the messages folded in. */
 export function hqClosedDmBursts(
   raised: ReadonlyMap<string, string | null>,

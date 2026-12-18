@@ -123,6 +123,7 @@ describe('DM burst (owner 18.12)', () => {
     )
     expect(route).toMatchObject({ target: 'b', how: 'question', autoClass: 'question' })
     expect(jev).not.toHaveBeenCalled()
+    expect(route.topicVeto).toBeUndefined()
   })
   it('a question on another topic goes to the model, the waiting chat kept as a candidate', async () => {
     const bodies: Record<string, unknown>[] = []
@@ -146,6 +147,8 @@ describe('DM burst (owner 18.12)', () => {
     expect(criteria['1']).toContain('Odoo returns')
     expect(Object.values(criteria).join('\n')).toContain('holiday boxes')
     expect(route.how).toBe('model')
+    // Codex 18.12: the wait set aside on topic keeps the pick from the anchor's send by itself.
+    expect(route.topicVeto).toBe(true)
   })
   it('a short answer shows no topic of its own, so the question signal stands', async () => {
     const route = await routeHqIntake(
