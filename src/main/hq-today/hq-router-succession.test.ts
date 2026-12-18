@@ -449,16 +449,23 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     }
   }
 
-  it('the successor closed: the asker is woken first; only its Lead can take it if reopening fails', async () => {
-    const woken = forward({ leadOf: () => 'BOSS' })
-    expect(await forwardHqWaitingReply(woken, waiting())).toBe('woken')
-    expect(woken.sent).toEqual(['wake'])
-
-    const noWake = async (): Promise<boolean> => false
-    const toLead = forward({ reopen: noWake, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
+  it('the successor closed: its Lead takes the answer first; the asker is woken if the Lead refuses', async () => {
+    const toLead = forward({ leadOf: () => 'BOSS' })
     expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
     expect(toLead.sent).toEqual(['BOSS'])
 
+    const refusing = forward({ leadOf: () => 'BOSS' })
+    const woken = {
+      ...refusing,
+      deliver: async (id: string) => {
+        refusing.sent.push(id)
+        return false
+      }
+    }
+    expect(await forwardHqWaitingReply(woken, waiting())).toBe('woken')
+    expect(refusing.sent).toEqual(['BOSS', 'wake'])
+
+    const noWake = async (): Promise<boolean> => false
     const none = forward({ reopen: noWake })
     expect(await forwardHqWaitingReply(none, waiting())).toBe('kept')
     expect(none.sent).toEqual([])
@@ -493,7 +500,7 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     }
     const toLead = forward({ reopen, replace, leadOf: (id) => (id === 'L11' ? 'BOSS' : null) })
     expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
-    expect(order).toEqual(['reopen'])
+    expect(order).toEqual([])
     expect(toLead.sent).toEqual(['BOSS'])
 
     order.length = 0
@@ -548,7 +555,7 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     })
     expect(await forwardHqWaitingReply(deps, waiting())).toBe('to-lead')
     expect(deps.sent).toEqual(['BOSS'])
-    expect(order).toEqual(['reopen'])
+    expect(order).toEqual([])
     expect(cold).toEqual([])
   })
 })
@@ -602,7 +609,7 @@ it('keeps a waiting reserved through recovery and stops if the owner handled it 
     liveChat: (id) => id,
     chatName: (id) => id,
     canRecover: () => current,
-    leadOf: () => 'lead',
+    leadOf: () => null,
     now: () => 10,
     markDelivered: () => {},
     journal: () => {},
