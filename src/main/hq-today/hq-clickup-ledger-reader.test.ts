@@ -112,6 +112,7 @@ describe('ClickUp comments in the ledger', () => {
 
   it('a pass reads his tasks and the mailed ones, replies too, oldest first, from the last look', async () => {
     const ingested: HqLedgerSignal[] = []
+    const parents: (string | undefined)[] = []
     const other = task({ id: 't2', customId: null, url: 'https://app.clickup.com/t/t2' })
     const deps: HqClickUpLedgerDeps = {
       listMyTasks: async () => [mine],
@@ -137,13 +138,15 @@ describe('ClickUp comments in the ledger', () => {
       projectForList: () => 'acme-list',
       projectOfLinks: async (links) =>
         links.some((l) => l.includes('acme-shop')) ? 'acme-shop' : null,
-      ingest: (signal) => {
+      ingest: (signal, parentText) => {
         ingested.push(signal)
+        parents.push(parentText)
         return { conversationId: signal.key, step: 'new', added: true, waitingIds: [] }
       },
       now: () => 10_000_000
     }
     const result = await runHqClickUpLedgerReader(deps, { lastLookAt: 9_900_000 })
+    expect(parents).toEqual([undefined, ingested[0].text, undefined])
     expect(ingested.map((s) => [s.key, s.ts, s.project])).toEqual([
       ['clickup:DEV-100', 'comment:c1', 'acme-shop'],
       ['clickup:DEV-100', 'comment:r1', 'acme-list'],

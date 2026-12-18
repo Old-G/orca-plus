@@ -152,11 +152,13 @@ describe('an intake pass in flight at a disconnect', () => {
 describe('hqMailCardsUntilDisconnect', () => {
   it("a letter's card checked while the mailbox went adds nothing", () => {
     const added: string[] = []
+    const checks: string[] = []
     const deps = {
       cards: () => [],
       add: (item: { title: string }) => void added.push(item.title),
       rewrite: (_id: string, item: { title: string }) => void added.push(`re ${item.title}`),
       chatTitle: () => null,
+      noteCheck: (_provider: string, key: string) => checks.push(key),
       ask: async () => null,
       now: () => NOW
     }
@@ -174,8 +176,14 @@ describe('hqMailCardsUntilDisconnect', () => {
         listener()
       }
       before.add({ kind: 'hq-intake', title: 'dropped', dedupeKey: 'dropped' })
+      before.noteCheck('gmail', 'dropped', 'invalid')
+      expect(checks).toEqual([])
       before.rewrite('x', { kind: 'hq-intake', title: 'dropped', dedupeKey: 'dropped' })
-      hqMailCardsUntilDisconnect(deps).add({ kind: 'hq-intake', title: 'after', dedupeKey: 'after' })
+      hqMailCardsUntilDisconnect(deps).add({
+        kind: 'hq-intake',
+        title: 'after',
+        dedupeKey: 'after'
+      })
       expect(added).toEqual(['kept', 'after'])
     } finally {
       forget.stop()

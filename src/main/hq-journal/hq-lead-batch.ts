@@ -5,6 +5,7 @@
 // turn ends (what arrives meanwhile joins it); a message whose first line is NEEDS DECISION or
 // BLOCKED goes at once. C9: the batch used to wait a fixed 10 minutes and then for the turn's end,
 // so a DONE reached the Lead up to 20 minutes late, after the Lead had already moved on.
+import { reportUrgency } from './hq-report-notice'
 
 /** In userData: the held messages, so a restart of Orca+ does not lose them. */
 export const HQ_LEAD_BATCH_FILE = 'hq-lead-batch.json'
@@ -21,13 +22,9 @@ export const HQ_LEAD_BATCH_MAX_TRIES = 3
 /** How many times a restored batch whose receipt cannot be read is checked before the owner gets it. */
 export const HQ_LEAD_BATCH_MAX_CHECKS = 20
 
-// Why the optional id: «T3 BLOCKED: …» and «B1 NEEDS DECISION» are how workers name their row.
-const URGENT = /^(?:\S*\d\S*\s*[:·-]?\s*)?(NEEDS DECISION|BLOCKED)\b/i
-
 /** A report the Lead must see at once: its first line starts with NEEDS DECISION or BLOCKED. */
 export function hqLeadUrgent(text: string): boolean {
-  const first = text.split('\n').find((line) => line.trim() !== '') ?? ''
-  return URGENT.test(first.trim())
+  return reportUrgency(text) !== null
 }
 
 export type HqLeadHeld = {

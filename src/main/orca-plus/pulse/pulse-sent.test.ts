@@ -263,6 +263,35 @@ describe('review fixes (31.10)', () => {
 })
 
 describe('pairing a waiting with an ungated send', () => {
+  it('withholds a DM from a waiting for a different known person', () => {
+    const db = openDb()
+    const contact = db.upsertPerson({ name: 'Ann', slackUserId: 'U0ANN00001' })
+    db.ingestLedgerSignal({
+      key: DM,
+      ts: '1792000004.000100',
+      at: tick,
+      author: null,
+      authorId: 'U0OTHER001',
+      fromOwner: false,
+      text: 'Hello',
+      link: null,
+      reader: 'slack-api',
+      forOwner: true,
+      project: null,
+      title: 'Export'
+    })
+    db.recordAgentSend(send({}))
+    const waiting = db.addWaiting({
+      direction: 'on-them',
+      title: 'Export',
+      personId: contact.id,
+      source: 'slack',
+      sourceRef: DM,
+      agentSessionId: CHAT
+    })
+    expect(db.getWaitingRecord(waiting.id).sent_text).toBeNull()
+  })
+
   it('gives the chat’s next waiting the exact text and place of its last send', () => {
     const db = openDb()
     db.recordAgentSend(

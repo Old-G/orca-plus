@@ -50,6 +50,9 @@ export function forgetLedgerMail(core: PulseCore, before?: number): HqMailForget
   // Why: a deleted row's bytes otherwise stay in the file's free pages.
   core.db.pragma('secure_delete = ON')
   const result = core.transaction((): HqMailForgetResult => {
+    core.db
+      .prepare("DELETE FROM hq_external_checks WHERE provider='gmail' AND last_at < ?")
+      .run(before ?? Number.MAX_SAFE_INTEGER)
     const quiet = core.db
       .prepare(
         before === undefined
