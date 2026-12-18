@@ -7,7 +7,7 @@ import {
   hqJournalTitle,
   type HqSession
 } from '../../shared/hq-journal'
-import type { HqMayCloseResult } from '../../shared/hq-sessions'
+import { hqSessionClosed, type HqMayCloseResult } from '../../shared/hq-sessions'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqSubagentsHold } from './hq-live-subagents'
 import { HQ_REPORT_GRACE_MS } from './hq-session-cleanup'
@@ -86,6 +86,10 @@ export function hqRecordClose(
   /** Custom build (hq-smart-close): the sweep's own words for its close. */
   why?: string
 ): void {
+  // The close marker advances lastActivityAt once. A retry must not create a new journal key.
+  if (session && hqSessionClosed(session)) {
+    return
+  }
   deps.pulse.record([
     journal.row({
       workspace: session?.workspace ?? HQ_JOURNAL_ALL_ROOMS,
