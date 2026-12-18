@@ -45,7 +45,7 @@ import {
   type HqPlusWait
 } from '../../../../../shared/hq-plus-river-graph'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
-import type { HqChatRole } from '../../../../../shared/hq-chat-role'
+import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
@@ -209,7 +209,6 @@ const TAB_LABEL: Record<Tab, [string, string]> = {
 }
 
 export function HqPlusScreen(): React.JSX.Element {
-  const data = useHqPlusData()
   const layout = useHqPlusLayout()
   const spaces = useHqSpaces()
   const pages = useHqProjectPages()
@@ -375,6 +374,7 @@ export function HqPlusScreen(): React.JSX.Element {
   const [flashId, setFlashId] = useState<string | null>(null)
 
   const room = spaces.active?.slug ?? null
+  const data = useHqPlusData(undefined, room)
   const spaceBySlug = useMemo(
     () => new Map(spaces.spaces.map((space) => [space.slug, space])),
     [spaces.spaces]
@@ -891,14 +891,38 @@ export function HqPlusScreen(): React.JSX.Element {
     [waits, pages, roomOfProject, lanes, now, peopleState.people]
   )
 
+  const sessionsById = useMemo(
+    () => new Map(data.sessions?.sessions.map((session) => [session.sessionId, session])),
+    [data.sessions]
+  )
   const liveOf = (sessionId: string | null): HqLiveSession | null =>
-    sessionId
-      ? (data.sessions?.sessions.find((session) => session.sessionId === sessionId) ?? null)
-      : null
+    sessionId ? (sessionsById.get(sessionId) ?? null) : null
+  const leadTitles = useMemo(() => {
+    const titles = new Map<string, string>()
+    for (const { sessionId, workspace, title } of data.chatLinks?.leadTitles ?? []) {
+      if (
+        sessionsById.get(sessionId)?.workspace === workspace &&
+        (!room || room === workspace || workspace === HQ_PLUS_ANY_ROOM)
+      ) {
+        titles.set(sessionId, title)
+      }
+    }
+    return titles
+  }, [data.chatLinks, sessionsById, room])
   // Custom build (hq-chat-roles): the role a listed chat was launched with, for its tag in HQ+.
   // Custom build (hq-lead-always-shown): a lead launched without a role is known by its «LEAD ·» name.
-  const roleOfChat = (item: HqChatItem): HqChatRole | null =>
-    (item.kind === 'chat' ? liveOf(item.tab.entityId)?.role : null) ?? hqChatLeadRoleByName(item)
+  const roleOfChat = useCallback(
+    (item: HqChatItem): HqChatRole | null => {
+      if (item.kind === 'chat') {
+        if (leadTitles.has(item.tab.entityId)) {
+          return 'lead'
+        }
+        return sessionsById.get(item.tab.entityId)?.role ?? hqChatLeadRoleByName(item)
+      }
+      return hqChatLeadRoleByName(item)
+    },
+    [sessionsById, leadTitles]
+  )
   const showChat = (key: string): void => {
     hqPlusPickChat({ setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab }, key)
     acknowledgeHqChat(chatItems.find((item) => item.key === key))
@@ -1660,14 +1684,16 @@ export function HqPlusScreen(): React.JSX.Element {
       return null
     }
     // Custom build (hq-plus-board-any-room, lead 03.12): a Lead's workers by chat links, in any room.
+    const isLead = (item: HqChatItem) => hqChatRoleLeads(roleOfChat(item))
     const boardChats = hqPlusBoardChats({
+      isLead,
       items: chatItems,
       room,
       roomOfRepo,
       links: data.chatLinks
     })
     const view = hqPlusWorkView({
-      tree: hqPlusChatTree(boardChats, data.chatLinks),
+      tree: hqPlusChatTree(boardChats, data.chatLinks, isLead),
       links: data.chatLinks,
       sessions: hqPlusBoardSessions({
         sessions: data.sessions?.sessions ?? [],
@@ -1693,7 +1719,7 @@ export function HqPlusScreen(): React.JSX.Element {
       ...loose.filter((row) => row.item.group === 'needs').map((row) => row.item)
     ]
     return { ...view, needsYou, loose }
-  }, [layout, chatItems, roomOfRepo, data.chatLinks, data.sessions, room, dayStart])
+  }, [layout, chatItems, roomOfRepo, data.chatLinks, data.sessions, room, dayStart, roleOfChat])
   // T5e: a board row's «+» opens a chat in the main checkout of the row's project.
   const newChatTargets = useHqPlusNewChatTargets(NO_IDS)
   const workActions: HqPlusWorkActions = {
@@ -1720,7 +1746,8 @@ export function HqPlusScreen(): React.JSX.Element {
     colorOf: (item) => colorFor(item.repoId),
     tileOf: tileOfChat,
     colorOfProject: projectColor,
-    nameOf: (sessionId) => liveOf(sessionId)?.name ?? null,
+    nameOf: (sessionId) => leadTitles.get(sessionId) ?? liveOf(sessionId)?.name ?? null,
+    planTitleOf: (item) => (item.kind === 'chat' ? leadTitles.get(item.tab.entityId) : undefined),
     waitOf: (item) =>
       item.kind === 'chat'
         ? (allWaitsOnThem.find((wait) => wait.sessionId === item.tab.entityId) ?? null)
