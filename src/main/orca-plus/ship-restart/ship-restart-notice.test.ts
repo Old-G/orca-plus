@@ -79,6 +79,40 @@ describe('runShipRestartNotice', () => {
     expect(h.scheduled).toHaveLength(0)
   })
 
+  it('only skips verified finished chats and never skips the shipping chat', async () => {
+    const h = harness(
+      JSON.stringify({
+        ...JSON.parse(MARKER),
+        chats: ['finished', 'active', 'unknown', 'waiting', 'stale'],
+        settled: {
+          claude_abc: WRITTEN,
+          finished: WRITTEN,
+          unknown: WRITTEN,
+          waiting: WRITTEN,
+          stale: WRITTEN
+        }
+      }),
+      []
+    )
+    const delivered: string[] = []
+    h.deps.deliver = async (id) => {
+      delivered.push(id)
+      return true
+    }
+    h.deps.completedReply = async (id) => {
+      if (id === 'unknown') {
+        throw new Error('not available')
+      }
+      return {
+        text: id === 'waiting' ? 'Не закрывай' : 'Чат можно закрывать',
+        at: id === 'stale' ? WRITTEN - 300_000 : WRITTEN
+      }
+    }
+    await runShipRestartNotice(h.deps)
+    expect(delivered).toEqual(['claude_abc', 'active', 'unknown', 'waiting', 'stale'])
+    expect(h.marker()).toBeNull()
+  })
+
   it('stays silent without a marker', async () => {
     const h = harness(null, [true])
     await runShipRestartNotice(h.deps)
