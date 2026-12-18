@@ -7,7 +7,10 @@ import {
   insertCommandReceiptIfAbsent,
   readCommandReceipt
 } from '../native-chat/agent-session-journal/writing/command-receipt-table'
-import { admitWaitingReply } from '../orca-plus/waiting-replies/waiting-reply-admission'
+import {
+  admitWaitingReply,
+  readWaitingReplyReceipt
+} from '../orca-plus/waiting-replies/waiting-reply-admission'
 import {
   hqWaitingRouterSent,
   passHqWaitingReply,
@@ -45,7 +48,7 @@ function setup(deliverResult = true) {
 }
 
 describe('passHqWaitingReply', () => {
-  it('recovers a committed global receipt after a crash and a handoff, once per answer', async () => {
+  it.each(['handoff', 'lost target'])('recovers a receipt after %s', async (change) => {
     const { db, deps, answered } = setup()
     const journal = new Database(':memory:')
     try {
@@ -58,6 +61,8 @@ describe('passHqWaitingReply', () => {
       const scope = { kind: 'global' } as const
       const pass = {
         ...deps,
+        receipt: (row: PulseWaiting) =>
+          readWaitingReplyReceipt(row, async (id) => readCommandReceipt(journal, scope, id)),
         answerTarget: () => ({ sessionId: live, room: 'acme', memory: '' }),
         deliver: (row: PulseWaiting, _prompt: string, valid: () => boolean) =>
           admitWaitingReply(
@@ -95,11 +100,27 @@ describe('passHqWaitingReply', () => {
         )
       ).rejects.toThrow('interrupted')
       live = 'next'
-      expect(await passHqWaitingReply(pass, waiting.id)).toEqual({ ok: true, deliveredTo: 'first' })
+      const retry = change === 'handoff' ? pass : { ...pass, answerTarget: () => null }
+      expect(await passHqWaitingReply({ ...retry, expectedSessionId: 'next' }, waiting.id)).toEqual(
+        {
+          ok: false,
+          reason: 'gone',
+          alreadyRoutedElsewhere: true
+        }
+      )
+      expect(db.getWaiting(waiting.id)?.replyDeliveredAt).toBeNull()
+      expect(await passHqWaitingReply(retry, waiting.id)).toEqual({
+        ok: true,
+        deliveredTo: 'first'
+      })
       expect(db.getWaiting(waiting.id)?.replyDeliveredAt).toBeTypeOf('number')
       expect(db.getWaiting(waiting.id)?.replyDeliveredTo).toBe('first')
+      expect(db.getWaiting(waiting.id)?.agentSessionId).toBe('first')
       db.recordWaitingReply(waiting.id, { author: 'Ann', text: 'Updated', ts: '1792184310.1' })
-      expect(await passHqWaitingReply(pass, waiting.id)).toEqual({ ok: true, deliveredTo: 'next' })
+      expect(await passHqWaitingReply(pass, waiting.id)).toEqual({
+        ok: true,
+        deliveredTo: 'next'
+      })
       expect(
         journal
           .prepare('SELECT session_id FROM agent_session_command_receipts ORDER BY rowid')
@@ -107,6 +128,37 @@ describe('passHqWaitingReply', () => {
       ).toEqual([{ session_id: 'first' }, { session_id: 'next' }])
     } finally {
       journal.close()
+      db.close()
+    }
+  })
+
+  it('keeps the current answer pending on journal failure or replacement during lookup', async () => {
+    const { db, deps, answered } = setup()
+    try {
+      const waiting = answered({ agentSessionId: 'first' })
+      const busy = (row: PulseWaiting) =>
+        readWaitingReplyReceipt(row, async () => {
+          throw new Error('Journal full')
+        })
+      expect(await passHqWaitingReply({ ...deps, receipt: busy }, waiting.id)).toEqual({
+        ok: false,
+        reason: 'no-chat'
+      })
+      expect(db.getWaiting(waiting.id)?.replyDeliveredAt).toBeNull()
+      const receipt = async () => {
+        db.recordWaitingReply(waiting.id, { author: 'Ann', text: 'Updated', ts: '1792184310.1' })
+        return { sessionId: 'first' }
+      }
+      expect(await passHqWaitingReply({ ...deps, receipt }, waiting.id)).toEqual({
+        ok: false,
+        reason: 'gone'
+      })
+      expect(db.getWaiting(waiting.id)).toMatchObject({
+        reply: 'Updated',
+        replyDeliveredAt: null,
+        replyDeliveredTo: null
+      })
+    } finally {
       db.close()
     }
   })
