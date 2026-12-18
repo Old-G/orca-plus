@@ -40,8 +40,9 @@ function hqRouterSendFirstDeps(
   hqPath: () => string | null = () => null
 ): HqRouterSendFirstDeps {
   return {
-    deliver: async (chat, card) =>
+    deliver: async (chat, card, current) =>
       (await hqRouterAllowed(runtime, hqPath, card, 'send', chat)) &&
+      (!current || current()) &&
       deliverToNativeChat(
         chat,
         hqRouterSendFirstPrompt(
