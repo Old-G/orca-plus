@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { PulseCore } from './pulse-core'
+import { listChatLinks } from './pulse-chat-links'
 import { syncWorks } from './pulse-works'
 import { answerTarget } from './pulse-reply-target'
 import {
@@ -93,6 +94,22 @@ it('retains the question and both answers through close, restart, edit, rename a
   } finally {
     core.close()
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+it('binds an indexed title only to an unambiguous continuation in the plan room', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    syncWorks(core, [{ ...plan('a'), mtime: Date.now() }])
+    seed(core, 'next', 'work', lead)
+    expect(listChatLinks(core, 'private').leadTitles).toEqual([])
+    expect(listChatLinks(core, 'work').leadTitles).toEqual([
+      { sessionId: 'next', workspace: 'work', title: 'Audit' }
+    ])
+    seed(core, 'other', 'private', 'next')
+    expect(listChatLinks(core, 'work').leadTitles).toEqual([])
+  } finally {
+    core.close()
   }
 })
 it('keeps an ambiguous question separate and never copies mail into answer history', () => {

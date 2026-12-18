@@ -23,7 +23,7 @@ import { hqPlusDraftChip, hqPlusDraftTitle } from './hq-plus-draft-chip'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
-import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
+import { HqPlusRunHeader } from './HqPlusRunHeader'
 import { HqPlusRowActions } from './HqPlusRowActions'
 
 export type HqPlusWorkActions = {
@@ -41,6 +41,7 @@ export type HqPlusWorkActions = {
   colorOfProject: (project: string | null) => string | null
   /** A chat's name from the dispatcher, for a lead that is not on view. */
   nameOf: (sessionId: string) => string | null
+  planTitleOf?: (item: HqChatItem) => string | undefined
   /** What we wait for from a person on this chat's behalf. */
   waitOf: (item: HqChatItem) => HqPlusOtherWait | null
   /** T5e (board): × on a row — the same close the sidebar and the Feed use. */
@@ -222,10 +223,6 @@ function WorkRow({
   )
 }
 
-function RunTitle({ lead }: { lead: HqChatItem }): React.JSX.Element {
-  return <span className="hqw-rt">{useHqChatTitle(lead)}</span>
-}
-
 function Run({
   run,
   actions,
@@ -235,9 +232,17 @@ function Run({
   actions: HqPlusWorkActions
   board: boolean
 }): React.JSX.Element {
+  const [expanded, setExpanded] = useState(false)
   const { counts } = run
-  // T5: a closed lead's card keeps «+ chat» too, in the project of its first open chat.
-  const newChatAnchor = run.lead ?? run.hub ?? run.rows[0]?.item ?? null
+  const foldable = (row: HqPlusTreeRow) =>
+    board &&
+    !!run.hub &&
+    (row.depth > 0 || row.earlier) &&
+    row.item.group !== 'needs' &&
+    row.item.key !== actions.picked &&
+    !actions.draftOf?.(row.item)?.trim()
+  const canFold = run.rows.some(foldable)
+  const rows = expanded || !canFold ? run.rows : run.rows.filter((row) => !foldable(row))
   const summary = [
     plural(counts.chats, 'chat', 'chats'),
     plural(counts.projects, 'project', 'projects'),
@@ -249,34 +254,14 @@ function Run({
     .join(' · ')
   return (
     <section className="hqw-run">
-      <header className="hqw-run-h">
-        <span className="hqw-rk">LEAD</span>
-        {run.lead ? (
-          <RunTitle lead={run.lead} />
-        ) : (
-          <>
-            <span className="hqw-rt">
-              {(run.leadSession ? actions.nameOf(run.leadSession) : null) ??
-                translate('auto.hqPlus.work.closedLead', 'A closed chat')}
-            </span>
-            <span className="hqw-faint">
-              {translate('auto.hqPlus.work.leadNotOpen', 'not open')}
-            </span>
-          </>
-        )}
-        <span className="hqw-rs">{summary}</span>
-        {board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
-          <HqPlusNewChatMenu
-            key={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
-            worktreeId={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
-            align="end"
-          >
-            <button type="button" className="hqp-pill hqw-run-new">
-              {translate('auto.hqPlus.board.runNewChat', '+ chat')}
-            </button>
-          </HqPlusNewChatMenu>
-        ) : null}
-      </header>
+      <HqPlusRunHeader
+        run={run}
+        actions={actions}
+        board={board}
+        expanded={expanded}
+        summary={summary}
+        onToggle={canFold ? () => setExpanded(!expanded) : undefined}
+      />
       <div className="hqw-table">
         <div className="hqw-tr hqw-hd" aria-hidden="true">
           <span>{translate('auto.hqPlus.work.col.chat', 'Chat')}</span>
@@ -286,7 +271,7 @@ function Run({
           <span>{translate('auto.hqPlus.work.col.mr', 'MR')}</span>
           <span className="hqw-age">{translate('auto.hqPlus.work.col.age', 'Age')}</span>
         </div>
-        {run.rows.map((row) => (
+        {rows.map((row) => (
           <WorkRow key={row.item.key} row={row} actions={actions} board={board} />
         ))}
       </div>

@@ -282,7 +282,9 @@ export const HqLinkChatParams = z.object({
   // Custom build (hq-handoff-parked, T7): the started chat continues the caller's own handoff.
   handoff: z.boolean().optional()
 })
-export const HqChatLinksParams = z.object({})
+export const HqChatLinksParams = z.object({
+  leadTitleRoom: z.string().max(200).nullable().optional()
+})
 // Custom build (hq-handoff-auto): the chat that runs `orca agent launch` for its handoff asks first
 // whether Orca+ already started that handoff's new chat.
 export const HqHandoffClaimParams = z.object(CallerFields)

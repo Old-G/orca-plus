@@ -57,8 +57,9 @@ async function call(method: string, params?: Record<string, unknown>): Promise<u
   return response.result
 }
 
-export function useHqPlusData(room?: string | null): HqPlusData {
+export function useHqPlusData(room?: string | null, leadTitleRoom?: string | null): HqPlusData {
   const scope = useRef(room)
+  const titleRoom = useRef(leadTitleRoom)
   const [feed, setFeed] = useState<HqFeedResult | null>(null)
   const [waits, setWaits] = useState<PulseWaiting[]>([])
   const [people, setPeople] = useState<PulsePerson[]>([])
@@ -134,7 +135,7 @@ export function useHqPlusData(room?: string | null): HqPlusData {
       when('sessions', () => call('hq.sessions')),
       when('stats', () => call('hq.screenStats', {})),
       when('upcoming', () => call('automation.list', {})),
-      when('chatLinks', () => call('hq.chatLinks', {}))
+      when('chatLinks', () => call('hq.chatLinks', { leadTitleRoom: titleRoom.current }))
     ])
       .then(
         ([
@@ -241,6 +242,14 @@ export function useHqPlusData(room?: string | null): HqPlusData {
   // Why: the screen's buttons read at once; the bell and the timer go through the gap.
   const reload = useCallback((change?: unknown) => queue(change, true), [queue])
   const onWrite = useCallback((change?: unknown) => queue(change, false), [queue])
+
+  useEffect(() => {
+    if (titleRoom.current !== leadTitleRoom) {
+      titleRoom.current = leadTitleRoom
+      pending.current.add('chatLinks')
+      drain(true)
+    }
+  }, [drain, leadTitleRoom])
 
   useEffect(() => {
     alive.current = true

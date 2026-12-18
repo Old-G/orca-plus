@@ -2,6 +2,7 @@
 // screen. On top, the tree's chats that wait on the owner; below, one block per lead (a chat that
 // started others) with its chats in tree order; at the bottom, the work's closed chats active today.
 // Built from the same tree as «By work», so its links are the recorded facts, never names.
+import { hqStripRoleLabel } from '../../../../../shared/hq-chat-role'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { compareHqChatPlacement, type HqChatItem } from '../hq/hq-chat-list'
@@ -152,7 +153,13 @@ export function hqPlusWorkView({
   // T5: an open chat that started others is a lead even when every worker is closed — the tree drops it
   // (nothing hangs from it), so its card stays here on its own until the lead is closed too.
   const listed = new Set(runs.flatMap((run) => run.rows.map((row) => row.item.key)))
-  const startedSome = new Set((links?.links ?? []).map((link) => lineOf(link.parentSessionId)))
+  const startedSome = new Set(
+    (links?.links ?? [])
+      .filter(
+        (link) => link.via === 'launch' && lineOf(link.sessionId) !== lineOf(link.parentSessionId)
+      )
+      .map((link) => lineOf(link.parentSessionId))
+  )
   // Why by key (Codex 02.12): two open chats of one handoff chain are one card, headed by the newest open one
   // — the one furthest from the chain's first chat (a later chat may be closed).
   const hopsOf = (sessionId: string): number => {
@@ -265,4 +272,16 @@ export function hqPlusMrOf(text: string | null | undefined): string | null {
   }
   const bang = /(?:^|[\s(«"'[])!(\d+)\b/.exec(text)
   return bang ? `!${bang[1]}` : null
+}
+
+/** Generated tab labels may flatten the launch brief into its first line. */
+export function hqPlusWorkTopic(title: string): string {
+  const first = hqStripRoleLabel(hqPlusFirstLine(title) ?? '')
+    .trim()
+    .replace(/^T\d+[a-z\d]*\s*[·:|]\s*/i, '')
+  const topic = first.split(
+    /(?:[.!?]\s+|\s+(?=(?:От лида|From the lead|Продолжи по|Continue from|\p{Lu}\p{Ll}+ прямо поручил)(?:\s|$)))/u,
+    1
+  )[0]
+  return topic.trim() || first || title
 }
