@@ -1,8 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { observeRouter, routingToken } from './hq-router-observe'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as source from './hq-router-source'
+import { hqPlacementRevision, setHqSpaceLiveGroups } from './hq-spaces'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
@@ -371,4 +372,31 @@ it('requires all message roots of a saved DM to agree before using its combined 
   expect(
     sharedRouterScope({ ...group, threadTs: '1' }, (root) => (root === '1' ? scope : null))?.room
   ).toBe('work')
+})
+
+it('invalidates a pending send if the provider or its live repo placement changes', () => {
+  setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  try {
+    const room = join(folder, 'workspaces', 'work')
+    mkdirSync(room, { recursive: true })
+    const file = join(room, 'workspace.yaml')
+    writeFileSync(file, 'messenger: slack')
+    const repo = { id: 'repo', projectGroupId: 'work' }
+    setHqSpaceLiveGroups(() => ({ repos: [repo], groups: [] }))
+    const stamp = hqPlacementRevision(folder)
+    expect(hqPlacementRevision(folder)).toBe(stamp)
+    repo.projectGroupId = 'personal'
+    expect(hqPlacementRevision(folder)).not.toBe(stamp)
+    repo.projectGroupId = 'work'
+    writeFileSync(file, 'messenger: other')
+    expect(hqPlacementRevision(folder)).not.toBe(stamp)
+    const changed = hqPlacementRevision(folder)
+    mkdirSync(join(folder, 'projects'))
+    writeFileSync(join(folder, 'projects', 'acme.md'), '---\nproject: acme\n---')
+    expect(hqPlacementRevision(folder)).not.toBe(changed)
+  } finally {
+    setHqSpaceLiveGroups(null)
+    rmSync(folder, { recursive: true, force: true })
+  }
 })
