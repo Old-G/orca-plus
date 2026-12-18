@@ -475,7 +475,7 @@ export async function pollHqSlackIntake(
         ) {
           upgraded.add(key)
         }
-        cards.set(key, hqDirectCard(draft))
+        cards.set(key, hqDirectCard(draft, prev))
       }
       continue
     }

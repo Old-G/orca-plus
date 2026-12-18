@@ -3,12 +3,15 @@ import { answersWaiting } from './hq-intake-answers'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
-export function hqDirectCard(draft: HqIntakeDraft): HqIntake {
+export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
   return {
     ...draft,
     repoId: null,
     project: null,
-    summary: 'Choose a chat or mark this message in Slack.'
+    summary: 'Choose a chat or mark this message in Slack.',
+    // Why (DM burst, owner 18.12): the card is rebuilt from the draft each poll; the route it was given stays.
+    ...(prev?.route ? { route: prev.route } : {}),
+    ...(prev?.noChat ? { noChat: prev.noChat } : {})
   }
 }
 

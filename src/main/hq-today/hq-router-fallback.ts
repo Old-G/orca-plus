@@ -5,6 +5,7 @@
 // of sends (router_sends) keeps a later poll from starting another.
 import {
   hqRouterDispatcherPrompt,
+  hqRouterDmBurstPrompt,
   hqRouterNoChatChoice,
   hqRouterNoChatMayStart
 } from '../../shared/hq-router-fallback'
@@ -61,18 +62,30 @@ export function withNoChat(
   return { ...card, noChat, route: { ...route, target: 'new', level: 'new' } }
 }
 
+/** Why (DM burst, owner 18.12): a direct Slack DM (one burst, one card) — its own start, in an HQ chat. */
+function isDmBurst(card: HqIntake): boolean {
+  return card.directRequest === true && card.venue === 'dm' && card.via === 'mention'
+}
+
+/** The label the card shows for the HQ chat it went to. */
+function dmBurstChatTitle(card: HqIntake): string {
+  return `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 40)}`
+}
+
 /** A 👾 the router placed by a signal or a model — not a 🆕, a «no model answered», a paste or a mention. */
 function mayStartItself(card: HqIntake): boolean {
   const how = card.route?.how
   return (
     !card.pasted &&
-    card.via !== 'mention' &&
+    (card.via !== 'mention' || isDmBurst(card)) &&
     how !== 'new-mark' &&
     how !== 'fallback' &&
     card.route?.askFirst !== true &&
     card.route?.manual !== true
   )
 }
+
+const burstTried = new Set<string>()
 
 /** Starts the card's no-chat pick; the card as sent, or null when it did not start. */
 export async function startNoChat(
@@ -83,15 +96,27 @@ export async function startNoChat(
   if (!card.route || !noChat) {
     return null
   }
+  const burst = isDmBurst(card)
   const forward = hqIntakePrompt(card, {
-    projectName: noChat.project?.name ?? null,
+    projectName: burst ? null : (noChat.project?.name ?? null),
     note: ''
   })
-  const prompt = noChat.pick === 'hq' ? hqRouterDispatcherPrompt(forward) : forward
+  // Why (DM burst, owner 18.12): not sure where a DM belongs → an internal HQ chat that takes it up;
+  // it sends nothing to the author, and anything it sends out still goes through the owner's approval.
+  const prompt = burst
+    ? hqRouterDmBurstPrompt(forward)
+    : noChat.pick === 'hq'
+      ? hqRouterDispatcherPrompt(forward)
+      : forward
   const at = deps.now()
-  const started = await deps
-    .start(noChat.pick === 'project' ? (noChat.project?.repoId ?? null) : null, prompt, card)
+  const chat = await deps
+    .start(
+      noChat.pick === 'project' && !burst ? (noChat.project?.repoId ?? null) : null,
+      prompt,
+      card
+    )
     .catch(() => null)
+  const started = chat && burst ? { ...chat, title: dmBurstChatTitle(card) } : chat
   if (!started) {
     return null
   }
@@ -139,13 +164,20 @@ export async function applyNoChat(
       continue
     }
     let next = placed
+    // Why (DM burst, owner 18.12): a DM burst card is raised before its route is made, and the setting
+    // for starting by itself stays off for the rest — this case starts on its own while the limit has room.
+    const burst = isDmBurst(placed) && !burstTried.has(key)
     if (
       placed.noChat &&
-      !raised.has(key) &&
+      (burst || !raised.has(key)) &&
       mayStartItself(placed) &&
-      deps.autoOn() &&
+      (burst || deps.autoOn()) &&
       hqRouterNoChatMayStart(deps.freePercent(), deps.minFree())
     ) {
+      if (burst) {
+        // Why: a failed start is not repeated every poll — it would leave a chat behind each time.
+        burstTried.add(key)
+      }
       next = (await startNoChat(placed, deps)) ?? placed
       if (next.sent) {
         taken?.(next, true)
