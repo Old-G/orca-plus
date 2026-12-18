@@ -160,7 +160,12 @@ export function routerStartAllowed(
 }
 
 type Check = 'triage' | 'restore' | 'continue' | 'send' | 'manual' | 'start' | 'manual-start'
-export type RouterAdmission = { scope: string; current: () => boolean }
+export type RouterAdmission = {
+  source: HqRouterScope
+  scope: string
+  room: string
+  current: () => boolean
+}
 
 export function routerAdmission(
   scope: HqRouterScope,
@@ -173,7 +178,7 @@ export function routerAdmission(
       return false
     }
   }
-  return allowed() ? { scope: scope.key, current } : null
+  return allowed() ? { source: scope, scope: scope.key, room: scope.room, current } : null
 }
 
 export function requireCurrentRoute(admission: RouterAdmission, current?: () => boolean): void {
