@@ -1,7 +1,8 @@
+import { skipLegacyInTransaction } from './pulse-intake-turns'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../../shared/hq-slack-intake'
 import { ledgerVersion } from '../../../shared/hq-ledger-version'
 
-import type { PulseInboxInput } from '../../../shared/pulse-types'
+import type { PulseInboxInput, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseCore } from './pulse-core'
 import { optionalText } from './pulse-row-fields'
 
@@ -49,4 +50,24 @@ export function wantedCards(
       )
       .get(key, gone)
   return { wanted, settled, alreadyHandled }
+}
+
+export function resolveLedgerSkip(
+  core: PulseCore,
+  existing: PulseInboxItem,
+  change: 'read' | 'done',
+  action?: string
+) {
+  const { kind, refId } = existing
+  if (
+    change === 'done' &&
+    existing.doneAt === null &&
+    kind === HQ_INTAKE_KIND &&
+    (action === 'done' || action === 'skipped')
+  ) {
+    const card = readHqIntake(refId)
+    if (card?.conversationId) {
+      skipLegacyInTransaction(core, card)
+    }
+  }
 }
