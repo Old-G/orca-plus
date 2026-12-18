@@ -45,12 +45,23 @@ export function turnEvents(card: HqIntake): Map<string, string> {
   )
 }
 
+function lookupEvents(card: HqIntake) {
+  const keys = turnEvents(card)
+  if (card.conversationId) {
+    // A pre-versioned receipt has no proof of which reply was sent. It may block a resend, never confirm a card.
+    for (const [event, ts] of turnEvents({ ...card, conversationId: undefined })) {
+      keys.set(event, ts)
+    }
+  }
+  return keys
+}
+
 // Keep only identifiers while a submitted turn is unresolved. A rekeyed burst still finds its turn.
 export function intakeTurns(core: () => PulseCore) {
   return {
     any: () => !!core().db.prepare('SELECT 1 FROM hq_intake_turns LIMIT 1').get(),
     lookup(card: HqIntake) {
-      const keys = turnEvents(card)
+      const keys = lookupEvents(card)
       const rows = core()
         .db.prepare('SELECT * FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?))')
         .all(JSON.stringify([...keys.keys()]))
@@ -61,6 +72,7 @@ export function intakeTurns(core: () => PulseCore) {
       const operation = text(first, 'operation')
       return {
         operation,
+        legacy: !!card.conversationId && !turnEvents(card).has(text(first, 'event')),
         message: text(first, 'message'),
         chat: text(first, 'chat'),
         scope: text(first, 'scope'),
@@ -85,7 +97,7 @@ export function intakeTurns(core: () => PulseCore) {
             .prepare(
               'SELECT 1 FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?)) LIMIT 1'
             )
-            .get(JSON.stringify(events))
+            .get(JSON.stringify([...lookupEvents(card).keys()]))
         ) {
           return false
         }
