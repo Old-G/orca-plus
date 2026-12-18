@@ -61,7 +61,7 @@ export function addInboxItem(
   return core.transaction(() => addInboxItemInTransaction(core, input))
 }
 
-function addInboxItemInTransaction(
+export function addInboxItemInTransaction(
   core: PulseCore,
   input: PulseInboxInput
 ): PulseAddResult<PulseInboxItem> {
@@ -124,7 +124,7 @@ function update(core: PulseCore, id: string, change: 'read' | 'done', action?: s
   return core.transaction(() => updateInTransaction(core, id, change, action))
 }
 
-function updateInTransaction(
+export function updateInTransaction(
   core: PulseCore,
   id: string,
   change: 'read' | 'done',
