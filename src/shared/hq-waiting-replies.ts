@@ -2,6 +2,9 @@
 // writes watch.json — the Slack threads its open waitings sit in; the scout reads those threads and
 // writes replies.json — what the people answered; Orca+ hands each answer to the chat that waits.
 import type { PulseWaiting } from './pulse-types'
+import { clickUpWaitingUrl, parseClickUpWaitingRef } from './hq-clickup-waiting-source'
+import { hqSourceService } from './hq-source-link'
+export { clickUpWaitingUrl } from './hq-clickup-waiting-source'
 
 export const HQ_WAITING_WATCH_FILE = 'watch.json'
 export const HQ_WAITING_REPLIES_FILE = 'replies.json'
@@ -151,35 +154,11 @@ export function slackThreadUrl(ref: string | null | undefined): string | null {
 /** Custom build (hq-clickup-waiting): the task and the comment a ClickUp question was asked in. */
 export type ClickUpCommentRef = { taskRef: string; commentId: string | null }
 
-const CLICKUP_REF = /^clickup:([A-Za-z0-9-]+)(?::([0-9A-Za-z]+))?$/
-
-/** `clickup:<task>:<comment>`; the comment is optional. */
 export function parseClickUpCommentRef(ref: string | null | undefined): ClickUpCommentRef | null {
-  const match = CLICKUP_REF.exec(ref?.trim() ?? '')
-  return match ? { taskRef: match[1], commentId: match[2] ?? null } : null
-}
-
-/** Where «Open in ClickUp» goes; a custom id (DEV-1) needs the workspace in its link. A ClickUp
- *  link itself (a promise in a comment) opens as it is. */
-export function clickUpWaitingUrl(
-  ref: string | null | undefined,
-  workspaceId: string | null
-): string | null {
-  const link = ref?.trim() ?? ''
-  if (/^https:\/\/app\.clickup\.com\/t\/[^\s]+$/.test(link)) {
-    return link
-  }
-  const parsed = parseClickUpCommentRef(ref)
-  if (!parsed) {
-    return null
-  }
-  const custom = parsed.taskRef.includes('-')
-  if (custom && !workspaceId) {
-    return null
-  }
-  const task = custom ? `${workspaceId}/${parsed.taskRef}` : parsed.taskRef
-  const comment = parsed.commentId ? `?comment=${parsed.commentId}` : ''
-  return `https://app.clickup.com/t/${task}${comment}`
+  const parsed = parseClickUpWaitingRef(ref)
+  return parsed && 'taskRef' in parsed
+    ? { taskRef: parsed.taskRef, commentId: parsed.commentId }
+    : null
 }
 
 /** A Slack ts for a moment, so the scout skips what was said before the question. */
@@ -260,11 +239,53 @@ function oneLine(text: string): string {
   return quotable(text).replace(/\s+/g, ' ').trim().slice(0, 80)
 }
 
+export function hqWaitingEvidence(raw?: string | null): { service: string; link: string } | null {
+  const ref = raw?.trim()
+  if (!ref || ref.length > 2048 || /[\s"<>\\]/.test(ref)) {
+    return null
+  }
+  const clickup = parseClickUpWaitingRef(ref)
+  if (clickup) {
+    const where = 'channelId' in clickup ? 'ClickUp Chat' : 'ClickUp'
+    return { service: where, link: clickUpWaitingUrl(ref, null) ?? ref }
+  }
+  const slack = parseSlackMessageRef(ref)
+  if (slack && ref.startsWith('slack:')) {
+    const [seconds, fraction] = slack.ts.split('.')
+    const stamp = seconds + fraction.padEnd(6, '0')
+    return { service: 'Slack', link: `https://slack.com/archives/${slack.channel}/p${stamp}` }
+  }
+  const service = hqSourceService(ref)
+  if (!service || service === 'clickup') {
+    return null
+  }
+  const url = new URL(ref)
+  if (url.username || url.password || url.port) {
+    return null
+  }
+  url.search = ''
+  if (service === 'slack') {
+    const thread = parseSlackThreadRef(ref)
+    if (!thread || !slack) {
+      return null
+    }
+    url.hash = ''
+    if (thread.threadTs !== slack.ts) {
+      url.searchParams.set('thread_ts', thread.threadTs)
+    }
+  }
+  return { service: { slack: 'Slack', gitlab: 'GitLab', gmail: 'Gmail' }[service], link: url.href }
+}
+
 /** The turn the waiting chat receives; the answer is framed as someone else's words, not orders.
  *  Custom build (hq-reply-approve): the owner passed it on, so it names the project it belongs to and
  *  does not guess the venue — a DM may answer a question asked on a task. */
 export function hqWaitingReplyPrompt(
   waiting: Pick<PulseWaiting, 'id' | 'title' | 'reply' | 'replyAuthor' | 'project'> & {
+    source?: string | null
+    sourceRef?: string | null
+    questionLink?: string | null
+    replyLink?: string | null
     detail?: string | null
     nextAction?: string | null
   },
@@ -276,6 +297,10 @@ export function hqWaitingReplyPrompt(
   const project = waiting.project ? ` (project ${oneLine(waiting.project)})` : ''
   const note = passed.note?.trim()
   const detail = waiting.detail?.trim()
+  const question = hqWaitingEvidence(
+    waiting.questionLink ?? (waiting.sourceRef?.trim() || waiting.source)
+  )
+  const answer = hqWaitingEvidence(waiting.replyLink)
   // Why: with `askedElsewhere` the waiting belongs to another chat, so its plan is not this chat's.
   const next = passed.askedElsewhere ? undefined : waiting.nextAction?.trim()
   return [
@@ -286,6 +311,8 @@ export function hqWaitingReplyPrompt(
         : passed.byRule
           ? `Orca+ · an answer to your question${project}, passed on by the user's routing rule (a complete answer in the same thread). You asked: «${oneLine(waiting.title)}».`
           : `Orca+ · an answer the user passed to you${project}. You were waiting for: «${oneLine(waiting.title)}».`,
+    ...(question ? [`Question source · ${question.service} · ${question.link}`] : []),
+    ...(answer ? [`Answer source · ${answer.service} · ${answer.link}`] : []),
     // Custom build (hq-plus-person-replies): the question in full, so the answer reads in context.
     ...(unread && detail ? ['Your question:', '"""', quotable(detail.slice(0, 1500)), '"""'] : []),
     ...(note ? [`The user's note: ${note}`] : []),

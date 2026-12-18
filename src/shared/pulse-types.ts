@@ -68,6 +68,8 @@ export type PulseWaiting = {
   replySkipped?: boolean
   /** Codex 04.12: the chat the owner sent the answer to himself; null for the asker's line. */
   replyDeliveredTo?: string | null
+  /** Confirmed question permalink, independent of the answer's venue. */
+  questionLink?: string | null
   /** Custom build (hq-reply-source-link): where the answer was said, when known. */
   replyLink?: string | null
   /** Custom build (hq-plus-person-replies): the Slack / ClickUp user id that said the whole answer;

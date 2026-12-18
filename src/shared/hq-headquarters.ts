@@ -18,6 +18,14 @@ const question = z.object({
   id: z.string(),
   title: z.string(),
   source: z.string(),
+  reading: z
+    .object({
+      scope: z.string(),
+      checkedAt: z.number().nullable(),
+      attemptedAt: z.number().nullable(),
+      reason: z.string().nullable()
+    })
+    .optional(),
   clickupTask: z.string().optional(),
   observedAt: z.number().nullable().optional(),
   pending: z.boolean(),
@@ -73,6 +81,21 @@ export const headquartersSnapshot = z.object({
   cards: z.array(headquartersCard)
 })
 export type HeadquartersSnapshot = z.infer<typeof headquartersSnapshot>
+
+export function questionReading(
+  reading: NonNullable<HeadquartersCard['questions'][number]['reading']>,
+  format = (at: number) => new Date(at).toLocaleString()
+) {
+  const { scope, checkedAt, attemptedAt, reason } = reading
+  return [
+    scope,
+    reason,
+    reason && attemptedAt ? `Attempted ${format(attemptedAt)}` : null,
+    checkedAt ? `Last read ${format(checkedAt)}` : 'No confirmed read'
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
 
 export function readHeadquarters(value: unknown): HeadquartersSnapshot | null {
   const parsed = headquartersSnapshot.safeParse(value)

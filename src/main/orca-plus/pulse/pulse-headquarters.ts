@@ -12,6 +12,7 @@ import { currentReview } from './pulse-work-review'
 import { getSession } from './pulse-sessions'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { successorsOf } from './pulse-chat-chain'
+import { questionSource } from './pulse-clickup-checks'
 
 export function headquarters(core: PulseCore, room: string | null): HeadquartersSnapshot {
   const db = core.db
@@ -121,12 +122,14 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
   }
   const questions = db
     .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.reply_link,w.status,w.reply,w.reply_ts,w.reply_delivered_at,w.agent_session_id,w.reply_next,
-      w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,
+      w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,p.clickup_user_id,
+      k.checked_at,k.attempted_at,k.failure,k.read_scope,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(w.sent_at,w.created_at)) AS observed_at,
       CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
+    LEFT JOIN people p ON p.id=w.person_id LEFT JOIN hq_clickup_checks k ON k.question=w.id
     LEFT JOIN sessions s ON s.session_id=w.agent_session_id LEFT JOIN conversations c ON c.id=w.conversation_id
     WHERE w.direction='on-them' AND (w.status='open' OR q.question IS NOT NULL)
     AND (? IS NULL OR scope=?) ORDER BY COALESCE(w.replied_at,w.created_at) DESC`)
@@ -168,7 +171,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     const { history, pendingTs, pendingId } = readAnswerHistory(core, row, mail)
     const currentAsker = optionalText(row, 'agent_session_id')
     const open = row.status === 'open'
-    const source = optionalText(row, 'key')?.split(':')[0]
     const observedAt = optionalInteger(row, 'observed_at')
     card.at = Math.max(card.at, observedAt ?? 0)
     card.questions.push({
@@ -184,15 +186,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
           ? currentAsker
           : undefined,
       title,
-      clickupTask:
-        !mail && source === 'clickup'
-          ? /^clickup:([a-zA-Z0-9_-]{1,64})$/.exec(String(row.key))?.[1]
-          : undefined,
-      source: mail
-        ? 'Gmail'
-        : source && ['slack', 'clickup', 'gitlab'].includes(source)
-          ? source
-          : text(row, 'source'),
+      ...questionSource(row, mail, open),
       observedAt,
       open,
       pending: open && !!row.reply && row.reply_delivered_at == null,
