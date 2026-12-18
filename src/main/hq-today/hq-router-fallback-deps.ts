@@ -132,10 +132,11 @@ export function hqRouterNoChatDeps(
       )
     },
     minFree: () => store.getSettings().hqRouterNoChatMinFree ?? HQ_ROUTER_NO_CHAT_MIN_FREE,
-    start: async (repoId, prompt, card) => {
+    start: async (repoId, prompt, card, currentSource) => {
       const review = repoId === null
       const path = store.getSettings().hqPath
       const active = () =>
+        (card.channel !== 'clickup' || currentSource?.() === true) &&
         store.getSettings().hqPath === path &&
         store.getSettings().hqRouter !== 'off' &&
         (review ? available(card) : store.getSettings().hqRouterNoChatAuto === true)

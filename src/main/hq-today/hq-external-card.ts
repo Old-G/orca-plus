@@ -44,7 +44,7 @@ export type HqExternalCardDeps = {
   add: (item: PulseBellInput) => void
   rewrite: (id: string, item: PulseBellInput) => void
   retire?: (id: string) => void
-  triage?: (card: HqIntake) => Promise<HqIntake | null>
+  triage?: (card: HqIntake, current: () => boolean) => Promise<HqIntake | null>
   scopeOf?: (card: HqIntake) => Promise<HqRouterScope | null>
   chatTitle: (chat: string) => string | null
   /** The small model; null when it failed or is not set up. */
@@ -298,15 +298,23 @@ export async function hqExternalAskCard(
   deps.add(
     hqIntakeBellItem({ ...intake, at: intake.at || deps.now(), ...(pick ? { route: pick } : {}) })
   )
-  if (deps.triage && !pick && room && !room.watchedLead && intake.channel === 'clickup') {
-    const sent = await deps
-      .triage({
-        ...intake,
-        route: { ...hqUnassigned('No active chat for this comment'), scope: room.key }
-      })
-      .catch(() => null)
+  const current = source.current
+  const triage = intake.channel === 'clickup' && !pick && room?.dmHistory && !room.watchedLead
+  if (triage && deps.triage && current?.()) {
+    const route = { ...hqUnassigned('No active chat for this comment'), scope: room.key }
+    const sent = await deps.triage({ ...intake, route }, current).catch(() => null)
     const open = findCard(deps, intake, false)
-    if (sent?.sent && open && !open.card.sent && !open.card.taken && !open.card.waitingReview) {
+    if (
+      sent?.sent &&
+      current() &&
+      open &&
+      open.card.text === intake.text &&
+      open.card.sourceAccount === intake.sourceAccount &&
+      open.card.sourceScope === intake.sourceScope &&
+      !open.card.sent &&
+      !open.card.taken &&
+      !open.card.waitingReview
+    ) {
       deps.rewrite(open.id, hqIntakeBellItem({ ...sent, aiVia: 'forward' }))
     }
   }
