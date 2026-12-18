@@ -23,6 +23,7 @@ export const hqProjectsApi = {
   editSlackDraft: (edit) => ipcRenderer.invoke('hqProjects:editSlackDraft', edit),
   takeSlackDraft: (ref) => ipcRenderer.invoke('hqProjects:takeSlackDraft', ref),
   restoreSlackDraft: (ref) => ipcRenderer.invoke('hqProjects:restoreSlackDraft', ref),
+  startProjectLead: (ref) => ipcRenderer.invoke('hqProjects:startProjectLead', ref),
   startClickUpReview: (ref) => ipcRenderer.invoke('hqProjects:startClickUpReview', ref),
   mayCloseChat: (ref) => ipcRenderer.invoke('hqProjects:mayCloseChat', ref),
   shownChats: (tabIds) => ipcRenderer.invoke('hqProjects:shownChats', tabIds),
