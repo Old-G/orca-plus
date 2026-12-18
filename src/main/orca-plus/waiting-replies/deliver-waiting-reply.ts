@@ -7,6 +7,11 @@ import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-w
 import { sendAgentTurn } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
+import {
+  admitWaitingReply,
+  WAITING_REPLY_SENDER,
+  type WaitingAdmission
+} from './waiting-reply-admission'
 
 /** `operationId` is the send's idempotency key: reuse it on a retry of the same message. */
 export async function deliverToNativeChat(
@@ -49,6 +54,21 @@ export async function deliverToNativeChat(
   return true
 }
 
-export async function deliverWaitingReply(waiting: PulseWaiting, prompt: string): Promise<boolean> {
-  return waiting.agentSessionId ? deliverToNativeChat(waiting.agentSessionId, prompt) : false
+export async function deliverWaitingReply(
+  waiting: PulseWaiting,
+  prompt: string,
+  valid: () => boolean
+): Promise<WaitingAdmission> {
+  const sessionId = waiting.agentSessionId
+  const host = getStructuredAgentSessionHost()
+  if (!sessionId || !host) {
+    return null
+  }
+  return admitWaitingReply(
+    waiting,
+    () => getStructuredAgentSessionHost() === host && valid(),
+    (operationId) => host.deps.store.readCommandReceipt({ kind: 'global' }, operationId),
+    (operationId, validate) =>
+      deliverToNativeChat(sessionId, prompt, WAITING_REPLY_SENDER, operationId, validate)
+  )
 }
