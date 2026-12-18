@@ -178,6 +178,37 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
 
   afterEach(() => db.close())
 
+  it('holds a worker through report delivery and closes only a finished, accepted turn', async () => {
+    const sessionId = 'worker'
+    live = [chat(sessionId)]
+    db.recordJournal([journal({ sessionId, body: 'Done: DONE · shipped' })])
+    const report = db.listJournal({ sessionId, kind: HQ_JOURNAL_KIND.chatReport })[0]
+    const job = journal({
+      sessionId,
+      kind: 'chat.report-delivery',
+      source: 'worker-report',
+      status: 'open',
+      replyTo: report.id,
+      dedupeKey: `worker-report:${report.id}`
+    })
+    db.recordJournal([job])
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    db.recordJournal([{ ...job, status: 'done' }])
+    await service.sweep({ run: true })
+    expect(closed).toEqual([sessionId])
+  })
+
+  it('keeps a worker waiting on its lead even if its row was marked done', async () => {
+    live = [chat('worker')]
+    doneRows.add('worker')
+    db.recordJournal([
+      journal({ sessionId: 'worker', body: 'Done: WAITING FOR LEAD · Pick a version' })
+    ])
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+  })
+
   it('a DONE the chat sent its Lead closes the tab, the Lead is not told again', async () => {
     db.recordJournal([
       journal({ sessionId: 'sentdone' }),
