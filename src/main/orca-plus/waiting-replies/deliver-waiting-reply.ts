@@ -4,7 +4,10 @@
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { sendAgentTurn } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
+import {
+  sendAgentTurn,
+  type StructuredSessionTurnOutcome
+} from '../../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
 import {
@@ -23,11 +26,22 @@ export async function deliverToNativeChat(
   operationId = mintAgentSessionOperationId(Date.now()),
   validate?: () => void
 ): Promise<boolean> {
+  const outcome = await submitNativeTurn(sessionId, prompt, sender, operationId, validate)
+  return !!outcome && outcome.kind !== 'refused'
+}
+
+export async function submitNativeTurn(
+  sessionId: string,
+  prompt: string,
+  sender: string,
+  operationId: string,
+  validate?: () => void
+): Promise<StructuredSessionTurnOutcome | null> {
   const host = getStructuredAgentSessionHost()
   const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
   // Why: a chat with no live lease cannot take input; the relay tries again once it is open.
   if (!host || !fence) {
-    return false
+    return null
   }
   const body: AgentJournalMessageItem = {
     kind: 'message',
@@ -48,12 +62,12 @@ export async function deliverToNativeChat(
     }
   })
   if (outcome.kind === 'refused') {
-    return false
+    return outcome
   }
   // Custom build (chat-tab-reveal): a chat whose tab was closed still took the turn; it works
   // where the owner can see it, not unseen.
   await showNativeChatTab(sessionId)
-  return true
+  return outcome
 }
 
 export async function deliverWaitingReply(

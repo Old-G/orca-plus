@@ -41,6 +41,9 @@ export function hqPlusRouterSendsTo(intake: HqIntake): string | null {
  *  both, so the owner sees the disagreement. After a «not mine» the router's why is about its first pick,
  *  not the chat that has the card now, so it says so (Codex r1). */
 export function hqPlusRouterWhyLine(intake: HqIntake): string | null {
+  if (intake.deliveryPending) {
+    return 'Waiting for confirmation from the original chat. Use Send to check delivery.'
+  }
   const route = intake.route
   if (!route) {
     return null
