@@ -21,6 +21,7 @@ export function hqPlusBoardChats(input: {
   room: string | null
   roomOfRepo: ReadonlyMap<string, string>
   links: HqChatLinksResult | null
+  isLead?: (item: HqChatItem) => boolean
 }): HqChatItem[] {
   const { items, room, roomOfRepo, links } = input
   const inRoom = items.filter((item) => hqPlusInRoom(item, room, roomOfRepo))
@@ -31,7 +32,7 @@ export function hqPlusBoardChats(input: {
   // closed parent passing its children up — so inclusion and rendering agree. A line (its head and the
   // older chats after it) is on the board when any of its chats is in the room or it hangs under one.
   const keep = new Set(inRoom.map((item) => item.key))
-  const rows = hqPlusChatTree(items, links)
+  const rows = hqPlusChatTree(items, links, input.isLead)
   const marked: boolean[] = []
   for (let at = 0; at < rows.length; at += 1) {
     const head = rows[at]

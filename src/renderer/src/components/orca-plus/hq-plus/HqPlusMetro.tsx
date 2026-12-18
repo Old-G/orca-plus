@@ -8,7 +8,7 @@ import { translate } from '@/i18n/i18n'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import type { HqPlusWorkModel, HqPlusWorkRun } from './hq-plus-work-view'
+import { hqPlusWorkTopic, type HqPlusWorkModel, type HqPlusWorkRun } from './hq-plus-work-view'
 import { NeedCard, type HqPlusWorkActions } from './HqPlusWork'
 import {
   HQ_PLUS_METRO_STAGES,
@@ -45,34 +45,34 @@ function LineName({
   box: HqPlusMetroLineBox
   tone: string
   actions: HqPlusWorkActions
-}): React.JSX.Element {
-  if (run.hub) {
-    return <HubName hub={run.hub} box={box} tone={tone} slug={actions.slugOf(run.hub)} />
-  }
-  const name =
-    (run.leadSession ? actions.nameOf(run.leadSession) : null) ??
-    translate('auto.hqPlus.work.closedLead', 'A closed chat')
-  return (
-    <text x={184} y={box.y0 + 8} className="hqmt-ln" fill={tone}>
-      <title>{name}</title>
-      {clip(hqPlusMetroLineName(name), LINE_NAME_MAX)}
-      <tspan className="hqmt-ln-proj">{`  · ${translate('auto.hqPlus.work.leadNotOpen', 'not open')}`}</tspan>
-    </text>
-  )
+}): React.JSX.Element | null {
+  const target = run.hub ?? run.rows[0]?.item
+  return target ? (
+    <HubName
+      hub={target}
+      box={box}
+      tone={tone}
+      slug={actions.slugOf(target)}
+      plan={actions.planTitleOf?.(target)}
+    />
+  ) : null
 }
 
 function HubName({
   hub,
   box,
   tone,
-  slug
+  slug,
+  plan
 }: {
   hub: HqChatItem
   box: HqPlusMetroLineBox
   tone: string
   slug: string
+  plan?: string
 }): React.JSX.Element {
-  const title = useHqChatTitle(hub)
+  const name = useHqChatTitle(hub)
+  const title = plan?.trim() || hqPlusWorkTopic(name)
   return (
     <text x={184} y={box.y0 + 8} className="hqmt-ln" fill={tone}>
       <title>{title}</title>
