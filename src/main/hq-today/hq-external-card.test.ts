@@ -137,6 +137,23 @@ describe('«Where to?» for an item no chat has', () => {
     dmHistory: false
   }
 
+  it('records one scoped HQ delivery for a new request and never restarts it on refresh', async () => {
+    const b = board()
+    const fresh = observed()
+    const handed: string[] = []
+    b.deps.scopeOf = async () => ({ ...room, dmHistory: true })
+    b.deps.triage = async (request, current) => {
+      if (current()) {
+        handed.push(request.route?.scope ?? 'missing')
+      }
+      return { ...request, sent: { title: 'HQ', chat: 'first', at: 5000 } }
+    }
+    await hqExternalAskCard(b.deps, fresh, () => null, new Set())
+    await hqExternalAskCard(b.deps, fresh, () => null, new Set(), true)
+    expect(handed).toEqual(['acme-room'])
+    expect(b.card().sent?.chat).toBe('first')
+  })
+
   it('rebuilds the same open ClickUp card from a verified re-read and drops old suggestions', async () => {
     const b = board()
     const fresh = observed()
