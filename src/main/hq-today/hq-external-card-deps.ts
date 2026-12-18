@@ -1,6 +1,9 @@
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
+import { routerWorkSession } from './hq-router-chats'
+import type { HqRouterScope } from './hq-router-scope'
+import { routerScopeReader } from './hq-router-source'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
@@ -31,6 +34,7 @@ export function hqExternalCardDepsFor(
   runtime: OrcaRuntimeService
 ): HqExternalCardDeps {
   return {
+    scopeOf: routerScopeReader(runtime, () => store.getSettings().hqPath),
     cards: (includeDone) => runtime.pulseListInbox(includeDone, { kind: HQ_INTAKE_KIND }),
     add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
     rewrite: (id, item) =>
@@ -116,7 +120,8 @@ export function hqTaskChatRoute(
     'pulseListWaitings' | 'pulseListRecentSessions' | 'pulseRouter' | 'pulseGetSession'
   >,
   link: string | null,
-  taskIds: readonly string[]
+  taskIds: readonly string[],
+  scope?: HqRouterScope
 ): HqRoute | null {
   // Why whole ids: DEV-12 must not pick the chat of DEV-123.
   const ids = taskIds.map(
@@ -127,22 +132,28 @@ export function hqTaskChatRoute(
     !!value && ids.some((id) => id.test(value.toLowerCase()))
   const prefixOf = (ref: string): boolean =>
     !!link && link.startsWith(ref) && !/^[a-z0-9]/i.test(link.slice(ref.length))
-  const waitings = runtime
-    .pulseListWaitings({ direction: 'on-them' })
-    .filter(
-      (entry) =>
-        entry.status === 'open' &&
-        entry.agentSessionId &&
-        ((entry.sourceRef && prefixOf(entry.sourceRef)) ||
-          names(entry.sourceRef) ||
-          names(entry.title))
-    )
-  const route = (chat: string, why: string): HqRoute => {
+  const waitings = (
+    scope
+      ? runtime.pulseRouter().roomTaskWaitings(scope)
+      : runtime.pulseListWaitings({ direction: 'on-them' })
+  ).filter(
+    (entry) =>
+      entry.status === 'open' &&
+      entry.agentSessionId &&
+      ((entry.sourceRef && prefixOf(entry.sourceRef)) ||
+        names(entry.sourceRef) ||
+        names(entry.title))
+  )
+  const route = (chat: string, why: string): HqRoute | null => {
     const session = runtime.pulseGetSession(chat)
-    return hqMechanicalRoute(
+    if (scope && (!session || !routerWorkSession(runtime, scope, session))) {
+      return null
+    }
+    const choice = hqMechanicalRoute(
       { chat, title: runtime.pulseRouter().chatName(chat), project: session?.project ?? null },
       why
     )
+    return scope ? { ...choice, scope: scope.key, worktreeId: session?.worktreeId } : choice
   }
   const waiting = waitings[0]
   if (waitings.some((w) => w.agentSessionId !== waiting?.agentSessionId)) {
@@ -154,11 +165,14 @@ export function hqTaskChatRoute(
   if (ids.length === 0) {
     return null
   }
-  const chats = runtime
-    .pulseListRecentSessions(Date.now() - RECENT_CHATS_MS)
-    .filter(
-      (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
-    )
+  const since = Date.now() - RECENT_CHATS_MS
+  const chats = (
+    scope
+      ? runtime.pulseRouter().roomSessions(scope.room, since)
+      : runtime.pulseListRecentSessions(since)
+  ).filter(
+    (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
+  )
   const chat = chats.length === 1 ? chats[0] : null
   return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }
@@ -240,7 +254,9 @@ export async function hqAskCardOfSignal(
       parentText,
       at: signal.at
     },
-    hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
+    source === 'clickup'
+      ? (scope) => hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds, scope)
+      : hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
     judged
   )
   log(HQ_ASK_OUTCOME[outcome])

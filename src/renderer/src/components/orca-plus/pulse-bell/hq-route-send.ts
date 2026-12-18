@@ -1,5 +1,6 @@
 // Custom build (hq-slack-intake, hq-reply-approve): hands a prompt to the chosen chat — an open chat
 // through its composer (a closed one is brought back first), or a new chat of the chosen project.
+import type { HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
 import { toast } from 'sonner'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { translate } from '@/i18n/i18n'
@@ -66,10 +67,31 @@ export async function sendWithReopen(
  */
 export async function sendHqRoutePromptTo(
   target: HqRouteTarget,
-  prompt: string
+  prompt: string,
+  chosen?: HqIntakeSelection
 ): Promise<{ sent: boolean; sessionId: string | null }> {
+  const refused = () => {
+    toast.error(
+      translate(
+        'auto.hqRoute.checkSource',
+        'The card changed or this chat is outside its room. Reopen the card and choose a chat in the same room.'
+      )
+    )
+    return { sent: false, sessionId: null }
+  }
   if (target.kind === 'new') {
     const { startHqChatWithPrompt } = await import('../hq/hq-ask-chat')
+    if (chosen) {
+      const checked = await window.api.pulseBell.prepareIntakeStart?.(
+        target.worktreeId,
+        prompt,
+        chosen
+      )
+      if (!checked) {
+        return refused()
+      }
+      prompt = checked
+    }
     // Why (T6, owner 03.12): the new chat shows up in the list; the toast's Open is the owner's switch.
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name, {
       show: false
@@ -118,7 +140,7 @@ export async function sendHqRoutePromptTo(
   // Why (hq-router T4): a chat the router picked may have no tab here; with no workspace it is not reopened.
   const where = target.chat.worktreeId ? target.chat : null
   const result = await sendWithReopen(where, () =>
-    window.api.pulseBell.sendToChat(target.chat.sessionId, prompt)
+    window.api.pulseBell.sendToChat(target.chat.sessionId, prompt, chosen)
   )
   if (result.ok) {
     // Why: a closed chat with a live session takes the turn unseen; it comes back to the sidebar.
@@ -128,6 +150,9 @@ export async function sendHqRoutePromptTo(
     toast.success(translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: target.chat.title }))
     return { sent: true, sessionId: target.chat.sessionId }
   }
+  if (chosen && (result.reason === 'no-chat' || result.reason === 'gone')) {
+    return refused()
+  }
   toast.error(
     translate('auto.hqRoute.notTaken', 'The chat could not take it — open the chat and send again')
   )
@@ -135,6 +160,10 @@ export async function sendHqRoutePromptTo(
 }
 
 /** True once the prompt reached the chat; says so either way. */
-export async function sendHqRoutePrompt(target: HqRouteTarget, prompt: string): Promise<boolean> {
-  return (await sendHqRoutePromptTo(target, prompt)).sent
+export async function sendHqRoutePrompt(
+  target: HqRouteTarget,
+  prompt: string,
+  chosen?: HqIntakeSelection
+): Promise<boolean> {
+  return (await sendHqRoutePromptTo(target, prompt, chosen)).sent
 }
