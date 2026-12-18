@@ -1,5 +1,6 @@
 // Custom build (pulse): the bell's items. An item with a dedupe key is raised once while it is
 // open, so a producer can re-announce the same thing on every tick without piling up copies.
+import { wantedCards } from './pulse-inbox-desired'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { HQ_PLUS_REPLY_ACTION } from '../../../shared/hq-plus-log'
 import type {
@@ -289,12 +290,15 @@ export function syncInboxKind(
   desired: readonly (PulseInboxInput & { dedupeKey: string })[]
 ): { raised: number; closed: number } {
   return core.transaction(() => {
-    const wanted = new Map(desired.map((input) => [input.dedupeKey, input]))
+    const { wanted, settled, alreadyHandled } = wantedCards(core, kind, desired, INBOX_GONE_ACTION)
     // Custom build (pulse-hot-indexes): only this kind's open rows, not every open row of the bell.
     const open = listInbox(core, { kind })
     const openKeys = new Set(open.map((entry) => entry.dedupeKey))
     let closed = 0
     for (const item of open) {
+      if (item.dedupeKey && settled.has(item.dedupeKey)) {
+        continue
+      }
       const same = item.dedupeKey ? wanted.get(item.dedupeKey) : undefined
       // Custom build (hq-ledger-draft): a conversation's card learns its draft after it popped — the
       // words change in place, the card stays where it was and as read as it was.
@@ -329,12 +333,7 @@ export function syncInboxKind(
     }
     let raised = 0
     for (const input of wanted.values()) {
-      const answered = core.db
-        .prepare(
-          'SELECT 1 FROM inbox WHERE dedupe_key = ? AND done_at IS NOT NULL AND ' +
-            '(done_action IS NULL OR done_action != ?) LIMIT 1'
-        )
-        .get(input.dedupeKey, INBOX_GONE_ACTION)
+      const answered = alreadyHandled(input.dedupeKey)
       if (!answered && addInboxItemInTransaction(core, { ...input, kind }).created) {
         raised += 1
       }

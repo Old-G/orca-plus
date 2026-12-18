@@ -672,7 +672,7 @@ export function registerHqSlackIntake(
         (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&
         !sameIntakeUpdate(readIntake, readHqIntake(text(confirmedRef)))
       ) {
-        return
+        throw new Error('The request changed. Check the updated card before acting.')
       }
       if (asked === 'skipped' && item?.doneAt === null && readIntake?.conversationId) {
         runtime.pulseIntake().turns.skipLegacy(readIntake)
