@@ -137,12 +137,13 @@ export async function prepareDirectRequests(
   handled: ReadonlySet<string>,
   upgraded: Set<string>,
   fresh: ReadonlySet<string>
-): Promise<{ held: Set<string>; manual: Set<string> }> {
+): Promise<{ held: Set<string>; manual: Set<string>; reviewOnly: Set<string> }> {
   const held = new Set<string>()
   const manual = new Set<string>()
+  const reviewOnly = new Set<string>()
   const waitings = fresh.size ? (deps.dmWaitings?.() ?? []) : []
   for (const [key, original] of cards) {
-    if (!hqIsDirectDm(original) || handled.has(key) || original.sent || original.taken) {
+    if (!original.directRequest || handled.has(key) || original.sent || original.taken) {
       continue
     }
     if (!fresh.has(key)) {
@@ -155,6 +156,12 @@ export async function prepareDirectRequests(
       cards.set(key, card)
       upgraded.add(key)
     }
+    if (!hqIsDirectDm(card)) {
+      if (waitings.some((waiting) => hqMayAnswerDm(card, waiting))) {
+        manual.add(key)
+      }
+      continue
+    }
     const readyAt = hqDmReadyAt(card)
     if (readyAt > deps.now()) {
       held.add(key)
@@ -162,10 +169,12 @@ export async function prepareDirectRequests(
       continue
     }
     const pending = waitings.some((waiting) => hqMayAnswerDm(card, waiting))
-    const review =
-      pending || hqDmNeedsReview(card) || arrivedInsideHandledBurst(card, prior, handled)
-    if (review) {
+    const heldForOwner = pending || arrivedInsideHandledBurst(card, prior, handled)
+    const review = heldForOwner || hqDmNeedsReview(card)
+    if (heldForOwner || hqDmNeedsReview(card, true)) {
       manual.add(key)
+    } else if (review) {
+      reviewOnly.add(key)
     }
     const head = previous(card, prior)
     if (
@@ -184,5 +193,5 @@ export async function prepareDirectRequests(
       upgraded.add(key)
     }
   }
-  return { held, manual }
+  return { held, manual, reviewOnly }
 }

@@ -360,14 +360,15 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     expect(routes.size).toBe(1)
   })
 
-  it('starts one internal chat after quiet and never starts another for a new question', async () => {
+  it('starts one HQ review per distinct request after quiet', async () => {
     const { read, deps } = polls()
     const starts: string[] = []
     const parts = ['пожалуйста', 'проверь', 'этот', 'новый', 'счёт'].map((word, i) =>
       dm(200 + i * 4, word)
     )
-    deps.route = async () => ({ ...hqRouteNewMark(), how: 'model', auto: false })
+    deps.route = async () => ({ ...hqRouteNewMark(), how: 'model', auto: false, scope: 'work' })
     provideHqRouterNoChat({
+      triageSince: () => 0,
       autoOn: () => false,
       hqRepoId: () => null,
       gone: () => false,
@@ -392,7 +393,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
       await read(250, parts)
       await read(302, [...parts, dm(265, 'Когда релиз?')])
       await read(340, [...parts, dm(265, 'Когда релиз?')])
-      expect(starts).toEqual(['пожалуйста\nпроверь\nэтот\nновый\nсчёт'])
+      expect(starts).toEqual(['пожалуйста\nпроверь\nэтот\nновый\nсчёт', 'Когда релиз?'])
     } finally {
       provideHqRouterNoChat(undefined)
     }

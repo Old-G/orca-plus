@@ -61,6 +61,7 @@ import { generateHqText } from './hq-task-questions'
 import { hqIntakeOfConversation, hqLedgerCardReady } from './hq-ledger-cards'
 import { hqIntakeThreadOf } from './hq-intake-thread'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
+import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqLedgerReplacesScout } from './hq-ledger-cutover'
 import { hqRouterIntakeDeps, registerHqRouterLink } from './register-hq-router'
 import {
@@ -129,7 +130,7 @@ export function registerHqSlackIntake(
     const settings = store.getSettings()
     return (
       hqFeedMechanical(settings) &&
-      settings.hqLedger === 'on' &&
+      hqLedgerMode(settings) === 'on' &&
       settings.hqRouter !== 'off' &&
       settings.hqChatsView !== false
     )
