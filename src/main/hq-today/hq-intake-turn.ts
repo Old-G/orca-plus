@@ -29,6 +29,7 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
+  projectLead?: boolean
   discardUnused?: (destination: Destination) => Promise<void>
 }
 
@@ -154,7 +155,7 @@ export async function runIntakeTurn(
     }
     const operation = mintAgentSessionOperationId(Date.now())
     const turn = { operation, message: operation, chat: where.sessionId, scope }
-    if (!store.claim(card, turn)) {
+    if (!store.claim(card, turn, request.projectLead)) {
       return { state: 'pending' }
     }
     let refused = false
@@ -217,4 +218,34 @@ export function canLaunchIntake(runtime: OrcaRuntimeService, card: HqIntake) {
     !runtime.pulseIntake().turns.lookup(card) &&
     ![...turnEvents(card).keys()].some((key) => busy.has(key))
   )
+}
+
+/** Reconcile only the original admission. Never submit a second turn from a poll. */
+export async function checkProjectTurn(
+  store: TurnStore,
+  card: HqIntake,
+  recover: NativeTurns['recover'] = native.recover
+) {
+  const prior = store.lookup(card)
+  const keys = [...turnEvents(card).keys()]
+  if (
+    !prior ||
+    !store.hasProject(prior.operation) ||
+    keys.some((key) => busy.has(key)) ||
+    prior.matched.size !== keys.length ||
+    (card.sourceScope ?? card.route?.scope) !== prior.scope
+  ) {
+    return null
+  }
+  keys.forEach((key) => busy.add(key))
+  try {
+    const result = await recover(prior).catch(() => undefined)
+    const state = result === null ? 'rejected' : dispatchResult(result)
+    if (state === 'pending' || store.lookup(card)?.operation !== prior.operation) {
+      return null
+    }
+    return { state, prior }
+  } finally {
+    keys.forEach((key) => busy.delete(key))
+  }
 }

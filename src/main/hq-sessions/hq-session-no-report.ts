@@ -1,5 +1,10 @@
 // Custom build (hq-chain-parent, C5 30.11): the Lead's one line about a chat that closed without a report.
-import { HQ_JOURNAL_KIND, type HqJournalEntry } from '../../shared/hq-journal'
+import { reportUrgency } from '../../shared/hq-report-urgency'
+import {
+  HQ_JOURNAL_KIND,
+  HQ_JOURNAL_REPORT_SOURCE,
+  type HqJournalEntry
+} from '../../shared/hq-journal'
 import { hqSessionClosed, type HqLiveSession } from '../../shared/hq-sessions'
 import { hqReportStatus, hqSentReport, type HqReportStatus } from './hq-report-status'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
@@ -31,6 +36,22 @@ export function hqCleanupReportStatus(
     }
     const since = chat.lastActivityAt - REPORT_FRESH_MS
     const report = journal.lastReport(sessionId)
+    if (report?.source === 'chat-finished' && report.at >= since) {
+      const explicit = deps.pulse.list({
+        sessionId,
+        kind: HQ_JOURNAL_KIND.chatReport,
+        source: HQ_JOURNAL_REPORT_SOURCE,
+        limit: 1
+      })[0]
+      if (
+        explicit &&
+        explicit.status !== 'dropped' &&
+        reportUrgency(explicit.body ?? explicit.title) === 'WAITING FOR LEAD' &&
+        hqReportStatus(report.body) !== 'done'
+      ) {
+        return 'waiting'
+      }
+    }
     if (report && report.at >= since) {
       if (report.status === 'open' && report.needs !== 'nobody') {
         return 'waiting'
