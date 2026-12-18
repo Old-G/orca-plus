@@ -1,7 +1,8 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
 import { confirmedProject, projectLeadPrompt, withProjectLead } from './hq-project-lead'
-import { projectChats } from './hq-project-launch'
+import { projectIntakeEnabled } from './hq-project-intake-policy'
+import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
 import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
@@ -162,11 +163,13 @@ export function hqRouterNoChatDeps(
         return null
       }
       const resolve = () =>
-        confirmedProject(
-          admission.source,
-          card,
-          runtime.pulseRouter().roomWaitings(admission.source, card.authorSlackId, Date.now())
-        )
+        projectIntakeEnabled(store.getSettings(), admission.room, card)
+          ? confirmedProject(
+              admission.source,
+              card,
+              runtime.pulseRouter().roomWaitings(admission.source, card.authorSlackId, Date.now())
+            )
+          : null
       const project = resolve()
       const workspace = chats.workspaceFor(project?.repoId ?? null)
       if (!workspace || (repoId && project?.repoId !== repoId)) {
@@ -203,6 +206,9 @@ export function hqRouterNoChatDeps(
             return null
           }
           let lead = leads.find()
+          if (lead && !canReceiveProjectIntake(lead.sessionId)) {
+            return null
+          }
           const validate = () =>
             requireCurrentRoute(
               admission,
@@ -210,12 +216,14 @@ export function hqRouterNoChatDeps(
                 active() &&
                 resolve()?.repoId === project.repoId &&
                 chats.workspaceFor(project.repoId)?.worktreeId === workspace.worktreeId &&
+                (!lead || canReceiveProjectIntake(lead.sessionId)) &&
                 leads.find()?.sessionId === lead?.sessionId
             )
           const result = await intakeTurn(runtime, {
             card,
             scope: admission.scope,
             prompt: instruction,
+            projectLead: true,
             validate,
             discardUnused: leads.discard,
             target:

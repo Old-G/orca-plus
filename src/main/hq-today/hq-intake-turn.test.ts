@@ -5,7 +5,7 @@ import type { HqIntake } from '../../shared/hq-slack-intake'
 import { hqJoinDm } from '../../shared/hq-dm-burst'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { intakeTurns } from '../orca-plus/pulse/pulse-intake-turns'
-import { runIntakeTurn } from './hq-intake-turn'
+import { checkProjectTurn, runIntakeTurn } from './hq-intake-turn'
 
 const card: HqIntake = {
   channel: 'DANN01',
@@ -215,11 +215,26 @@ it('discards only a fresh launch definitively refused before or during submissio
           outcome === 'refused' || outcome === 'canceled' ? null : response(outcome)
       }
     )
-    if (outcome === 'canceled') {
-      await expect(result).rejects.toThrow('handled')
-    } else {
-      await result
-    }
+    await (outcome === 'canceled' ? expect(result).rejects.toThrow('handled') : result)
   }
   expect(discarded).toEqual(['canceled', 'refused'])
+})
+
+it('checks an automatic project receipt after restart without a second submission', async () => {
+  fixture()
+  const pending = { ...card, sourceScope: 'work' }
+  const store = intakeTurns(() => c)
+  const turn = { operation: 'op', message: 'msg', scope: 'work', chat: 'lead' }
+  expect(store.claim(pending, turn, true)).toBe(true)
+  const restored = intakeTurns(() => c)
+  const accepted = async () => response('accepted')
+  expect(
+    await checkProjectTurn(restored, { ...pending, sourceScope: 'other' }, accepted)
+  ).toBeNull()
+  expect(await checkProjectTurn(restored, pending, async () => response('pending'))).toBeNull()
+  const result = await checkProjectTurn(restored, pending, accepted)
+  expect(result).toMatchObject({ state: 'accepted', prior: { chat: 'lead', message: 'msg' } })
+  restored.forget(turn.operation)
+  expect(restored.hasProject()).toBe(false)
+  expect(await checkProjectTurn(restored, pending, accepted)).toBeNull()
 })
