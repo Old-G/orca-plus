@@ -168,6 +168,7 @@ export function registerHqSessions(
       const tabs = hqChatTabs(store)
       const seen = hqLiveSessions({
         sessions,
+        stored: (sessionId) => runtime.pulseGetSession(sessionId),
         agents: await agents(),
         tabs,
         shownChats: hqShownChats.shown(),

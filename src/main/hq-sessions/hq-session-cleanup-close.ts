@@ -4,6 +4,7 @@ import { HQ_JOURNAL_KIND } from '../../shared/hq-journal'
 import { hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
 import {
   HQ_OWNER_CLOSE_AFTER_MS,
+  HQ_REPORT_GRACE_MS,
   hqCoordinators,
   hqHandedToLive,
   hqLeadsAPlan,
@@ -82,7 +83,11 @@ export async function carryOutHqCleanup(
   let latest: { text: string; at: number } | null | undefined
   if (action.reason === 'owner') {
     latest = words
-    if (!latest || !hqSaysCanClose(latest.text)) {
+    if (
+      !latest ||
+      !hqSaysCanClose(latest.text) ||
+      (now && latest.at < now.lastActivityAt - HQ_REPORT_GRACE_MS)
+    ) {
       deps.log(`sweep: ${label} stays open: its last reply no longer says it can close`)
       return
     }
@@ -108,8 +113,12 @@ export async function carryOutHqCleanup(
     !now ||
     now.state !== 'done' ||
     now.midTurn ||
+    now.pinned ||
     hqChatInSight(now) ||
-    (action.reason === 'owner' && now.role !== null) ||
+    !now.tabOpen ||
+    now.role === 'lead' ||
+    now.worktreeId !== action.worktreeId ||
+    (action.reason === 'owner' && !action.reported && now.role !== null) ||
     hqOwnerIn(now, deps.now()) ||
     tooFresh
   ) {

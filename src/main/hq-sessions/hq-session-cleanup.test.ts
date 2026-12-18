@@ -102,6 +102,7 @@ describe('decideHqChatCleanup (A5)', () => {
           chat('waiting', { state: 'waiting' }),
           chat('closed', { state: 'closed', tabOpen: false }),
           chat('shown', { onScreen: true }),
+          chat('pinned', { pinned: true }),
           chat('read', { ownerAt: T0 - 10 * MIN }),
           chat('lead', { role: 'lead' }),
           chat('row')
@@ -195,6 +196,30 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(hqSaysCanClose(`${'x'.repeat(5000)}\nЧат можно закрывать`)).toBe(true)
     expect(hqSaysCanClose('Пожалуйста, не закрывай: жду Ann\nЧат можно закрывать')).toBe(false)
     expect(hqSaysCanClose('Готово. Не закрывай: жду Ann\nЧат можно закрывать')).toBe(false)
+  })
+
+  it('honors a fresh explicit finish from a worker with a retained task lock, even without a launch link', () => {
+    const sessions = [
+      chat('worker'),
+      chat('lead', { role: 'lead' }),
+      chat('waiting'),
+      chat('stale'),
+      chat('unreported')
+    ]
+    expect(
+      ids({
+        ...base,
+        sessions,
+        launch: () => null,
+        onRow: new Set(sessions.map((s) => s.sessionId)),
+        hasReport: (id) => id !== 'unreported',
+        reportStatus: (id) => (id === 'waiting' ? 'waiting' : null),
+        lastSaid: (id) => ({
+          text: 'Готово.\nЧат можно закрывать',
+          at: T0 - (id === 'stale' ? 5 : 3) * HOUR
+        })
+      })
+    ).toEqual(['worker:owner'])
   })
 
   it('closes a launch never used after 30 min, not a young one or one that worked', () => {
@@ -623,6 +648,18 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(db.listJournal({ kind: HQ_JOURNAL_KIND.sessionClose })).toHaveLength(1)
   })
 
+  it('stale reports cannot fill the sweep and block a later finished chat', async () => {
+    live = [
+      ...Array.from({ length: 5 }, (_, i) => chat(`old${i}`)),
+      chat('later', { lastActivityAt: T0 - 2 * HOUR })
+    ]
+    db.recordJournal(
+      live.map((s) => report(s.sessionId, s.sessionId === 'later' ? T0 - 2 * HOUR : T0 - 6 * HOUR))
+    )
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['later'])
+  })
+
   it('writes the real reason of its close, and keeps a chat whose newest reply asks the owner (07.12)', async () => {
     db.recordJournal([report('done1', T0 - 3 * HOUR), report('asks', T0 - 3 * HOUR)])
     live = [chat('done1')]
@@ -641,6 +678,18 @@ describe('the sweep and the send (A5, L3)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual(['done1'])
     expect(logged.some((line) => line.includes('its last reply waits for the owner'))).toBe(true)
+  })
+
+  it('rechecks the explicit finish of a worker with a retained row before closing', async () => {
+    db.recordJournal([report('row', T0 - 3 * HOUR)])
+    live = [chat('row')]
+    reply = { text: 'Закончил.\nЧат можно закрывать', at: T0 - 3 * HOUR }
+    lastReplies = [reply, { text: 'Не закрывай: жду CI', at: T0 - 3 * HOUR }]
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    lastReplies = null
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['row'])
   })
 
   it('owner chat closes in the sweep, reading the whole last reply, and logs hq-owner-autoclose (T1)', async () => {
