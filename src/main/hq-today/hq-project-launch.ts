@@ -12,7 +12,8 @@ import {
 } from '../hq-journal/hq-lead-plan-line'
 import { hqDoneRowChatsOf } from '../hq-sessions/hq-done-rows'
 import { hqChatSessionOf } from '../hq-sessions/hq-session-live'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { initialize, openingKey, pendingOpening } from './hq-project-first-turn'
+import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import {
@@ -32,6 +33,20 @@ import { routerRepo } from './hq-router-scope'
 type Project = { repoId: string; project: string | null; room: string }
 type Chat = Extract<HqBackgroundChatLaunch, { ok: true }>
 
+export function canReceiveProjectIntake(sessionId: string): boolean {
+  try {
+    const record = getStructuredAgentSessionHost()?.deps.store.getRecord(sessionId)
+    return (
+      record?.sessionId === sessionId &&
+      record.permissionMode === 'auto' &&
+      !!record.lease.runtimeFence &&
+      !record.lease.unreconciled
+    )
+  } catch {
+    return false
+  }
+}
+
 export async function projectChats(runtime: OrcaRuntimeService, store: Store, target: Project) {
   const path = store.getSettings().hqPath
   const repo = store.getRepo(target.repoId)
@@ -40,15 +55,34 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
   }
   const worktreeId = getRepoMainWorktreeId(repo)
   const plans = await hqReadPlanTexts(path)
-  const refs = hqPlanLeadRefsOf(plans)
   const pulse = runtime.pulseChats()
+  const resolved = new Map<string, string>()
+  const resolve = (word: string) => {
+    if (!resolved.has(word)) {
+      const previous = word.includes('/') ? null : runtime.pulseGetSession(word)
+      const current =
+        previous?.workspace === target.room && routerRepo(previous.worktreeId) === target.repoId
+          ? pulse.deliverySession(word)
+          : null
+      resolved.set(word, current ?? word)
+    }
+    return resolved.get(word) ?? word
+  }
+  const refs = hqPlanLeadRefsOf(plans).map((ref) => ({
+    ...ref,
+    current: ref.current.map(resolve),
+    was: ref.was.map(resolve)
+  }))
   const finished = hqDoneRowChatsOf(pulse.taskLocks(), plans, (id) =>
     runtime.pulseLiveSessionOf(id)
   )
   const planStates = new Map<string, 'active' | 'finished' | null>()
   const leadPlan = (id: string) => {
     if (!planStates.has(id)) {
-      const records = refs.filter((ref) => ref.current.includes(id))
+      const address = runtime.pulseGetSession(id)?.address
+      const records = refs.filter((ref) =>
+        ref.current.some((word) => word === id || word === id.slice(0, 8) || word === address)
+      )
       const active = records.some((ref) => {
         const plan = parseHqWorkPlan(ref.file, plans.get(ref.file) ?? '')
         return (
@@ -75,6 +109,10 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
   }
   const find = (parent?: string): Chat | null => {
     current()
+    const pending = pendingOpening(openingKey(target.repoId))
+    if (pending && (!parent || pending.chat.sessionId === parent)) {
+      throw new Error('The project lead is awaiting confirmation. Check it with Start lead.')
+    }
     const tabs = store.getWorkspaceSession().unifiedTabs
     if (!tabs) {
       throw new Error('Open tabs are unavailable.')
@@ -180,6 +218,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       }
       return result
     } catch (error) {
+      pulse.clearRole(result.sessionId)
       await discard(result)
       throw error
     }
@@ -218,36 +257,37 @@ export async function startProjectLead(
         room,
         project: place.hq ? null : place.project
       })
-      const lead = chats.find(parentSessionId)
+      const key = openingKey(repoId, parentSessionId)
+      const lead = pendingOpening(key) && !parentSessionId ? null : chats.find(parentSessionId)
       if (parentSessionId) {
         if (!lead) {
           throw new Error(
             'This lead is closed, inactive or assigned elsewhere. Open the current project lead.'
           )
         }
-        const worker = await chats.launch(agent, parentSessionId)
         const prompt = `You are a worker for ${JSON.stringify(chats.name)}. Wait for the task. Keep work in this project and report to your lead via orca hq report --done. Require human approval before sending anything externally or taking irreversible actions. ${teamReport}`
-        if (!(await deliverToNativeChat(worker.sessionId, prompt, 'hq-project'))) {
-          await chats.discard(worker)
-          throw new Error('The worker could not start.')
-        }
-        return worker
+        return initialize(
+          runtime,
+          store,
+          key,
+          () => chats.launch(agent, parentSessionId),
+          'worker',
+          prompt,
+          chats.discard
+        )
       }
-      if (lead) {
-        return lead
-      }
-      const created = await chats.launch(agent)
-      if (
-        !(await deliverToNativeChat(
-          created.sessionId,
+      return (
+        lead ??
+        initialize(
+          runtime,
+          store,
+          key,
+          () => chats.launch(agent),
+          'lead',
           projectLeadPrompt(chats.name, room),
-          'hq-project'
-        ))
-      ) {
-        await chats.discard(created)
-        throw new Error('The project lead could not start.')
-      }
-      return created
+          chats.discard
+        )
+      )
     })
   } catch (error) {
     return {
