@@ -130,23 +130,9 @@ export function intakeTurns(core: () => PulseCore) {
         .db.prepare('UPDATE hq_intake_turns SET message=? WHERE operation=?')
         .run(message, operation)
     },
-    // Skip is an explicit owner decision. Retire only legacy keys for this update, never another fragment.
     skipLegacy(card: HqIntake) {
-      if (!card.conversationId) {
-        return
-      }
-      const current = turnEvents(card)
       const c = core()
-      c.transaction(() => {
-        for (const key of lookupEvents(c, card, true).keys()) {
-          if (!current.has(key)) {
-            c.db
-              .prepare(`INSERT OR IGNORE INTO hq_legacy_intake_skips (thread, operation)
-              SELECT ?,operation FROM hq_intake_turns WHERE event=?`)
-              .run(legacyThread(card), key)
-          }
-        }
-      })
+      c.transaction(() => skipLegacyInTransaction(c, card))
     },
     // A burst can become several cards while queued. Release only the IDs accounted for by this card.
     acknowledge(operation: string, card: HqIntake) {
@@ -172,6 +158,22 @@ export function intakeTurns(core: () => PulseCore) {
         c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
         c.db.prepare('DELETE FROM hq_intake_turns WHERE operation=?').run(operation)
       })
+    }
+  }
+}
+
+// Called inside the same transaction that marks the exact ledger snapshot handled.
+export function skipLegacyInTransaction(c: PulseCore, card: HqIntake) {
+  if (!card.conversationId) {
+    return
+  }
+  const current = turnEvents(card)
+  for (const key of lookupEvents(c, card, true).keys()) {
+    if (!current.has(key)) {
+      c.db
+        .prepare(`INSERT OR IGNORE INTO hq_legacy_intake_skips (thread, operation)
+        SELECT ?,operation FROM hq_intake_turns WHERE event=?`)
+        .run(legacyThread(card), key)
     }
   }
 }

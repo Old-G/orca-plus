@@ -1,6 +1,6 @@
 // Custom build (pulse): the bell's items. An item with a dedupe key is raised once while it is
 // open, so a producer can re-announce the same thing on every tick without piling up copies.
-import { wantedCards } from './pulse-inbox-desired'
+import { wantedCards, resolveLedgerSkip } from './pulse-inbox-desired'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { HQ_PLUS_REPLY_ACTION } from '../../../shared/hq-plus-log'
 import type {
@@ -159,6 +159,7 @@ export function updateInTransaction(
   core.db
     .prepare('UPDATE inbox SET read_at = ?, done_at = ?, done_action = ? WHERE id = ?')
     .run(next.readAt, next.doneAt, next.doneAction, id)
+  resolveLedgerSkip(core, existing, change, action)
   core.emit(`inbox.${change}`, 'inbox', id, next)
   return next
 }
