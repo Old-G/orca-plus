@@ -3,7 +3,21 @@
 import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
-import { hqIntakeHasNoSlackMessage } from '../../shared/hq-slack-intake'
+import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+import { hqLedgerMode } from '../../shared/hq-ledger-mode'
+import { hqSessionClosed } from '../../shared/hq-sessions'
+import { hqSameExternalMessage } from '../../shared/hq-intake-external'
+import { limitHqChatToAuto } from './hq-background-chat'
+import { hqIntakeMessages } from './hq-router-taken'
+import { hqRouterLogKey } from './hq-intake-close-route'
+import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
+import {
+  HQ_INTAKE_KIND,
+  hqIntakeKey,
+  readHqIntake,
+  hqIntakeHasNoSlackMessage,
+  type HqIntake
+} from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { RateLimitService } from '../rate-limits/service/rate-limit-service'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -17,10 +31,58 @@ import type { HqRouterNoChatDeps } from './hq-router-fallback'
 export function hqRouterNoChatDeps(
   store: Store,
   runtime: OrcaRuntimeService,
-  rateLimits: Pick<RateLimitService, 'usageReading'>
+  rateLimits: Pick<RateLimitService, 'usageReading'> &
+    Partial<Pick<RateLimitService, 'requestUsageReading'>>
 ): HqRouterNoChatDeps {
+  const since = Date.now()
+  const triageSince = () => {
+    const settings = store.getSettings()
+    return settings.hqRouter !== 'off' &&
+      settings.hqRouterNoChatAuto !== false &&
+      settings.hqChatsView !== false &&
+      hqFeedMechanical(settings) &&
+      hqLedgerMode(settings) === 'on'
+      ? Math.max(since, Date.now() - 2 * 60 * 60_000)
+      : null
+  }
+  const available = (card: HqIntake) => {
+    const floor = triageSince()
+    if (floor === null || card.at < floor || card.at > Date.now()) {
+      return false
+    }
+    const router = runtime.pulseRouter()
+    const keys = new Set([hqIntakeKey(card)])
+    for (const message of hqIntakeMessages(card)) {
+      const key = hqRouterLogKey(message)
+      if (router.ownerChoice(key) || router.ownerClosedAuto(key) || router.sends(key).length) {
+        return false
+      }
+      keys.add(hqIntakeKey(message))
+    }
+    if (
+      card.channel === 'clickup' &&
+      card.permalink &&
+      runtime
+        .pulseListWaitingReplyClaims(floor)
+        .some((claim) => hqSameExternalMessage(card.permalink!, claim.link))
+    ) {
+      return false
+    }
+    return !runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: floor }).some((item) => {
+      if (!item.dedupeKey || !keys.has(item.dedupeKey)) {
+        return false
+      }
+      const live = readHqIntake(item.refId)
+      return (
+        item.doneAt !== null ||
+        !live ||
+        !!(live.sent || live.taken || live.waitingReview || live.notMine?.length)
+      )
+    })
+  }
   const chats = newMarkChatDeps(store, runtime)
   return {
+    triageSince,
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
     autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
     // Why (Codex R1): a DM burst starts a chat by itself — not after the owner turned the router off.
@@ -29,7 +91,10 @@ export function hqRouterNoChatDeps(
       const hq = store.getSettings().hqPath
       return store.getRepos().find((repo) => !!hq && repo.path === hq)?.id ?? null
     },
-    gone: (chat) => !runtime.pulseGetSession(chat),
+    gone: (chat) => {
+      const session = runtime.pulseGetSession(chat)
+      return !session || hqSessionClosed(session)
+    },
     freePercent: () => {
       const settings = store.getSettings()
       // Why: the background pause means the limit is near its end, whatever the last reading said.
@@ -43,6 +108,9 @@ export function hqRouterNoChatDeps(
         reading.status !== 'ok' ||
         Date.now() - reading.updatedAt > CLAUDE_BACKGROUND_READING_MAX_AGE_MS
       ) {
+        rateLimits.requestUsageReading?.('claude', {
+          notWithinMs: CLAUDE_BACKGROUND_READING_MAX_AGE_MS
+        })
         return null
       }
       return claudeActiveFreePercent(
@@ -54,12 +122,21 @@ export function hqRouterNoChatDeps(
     },
     minFree: () => store.getSettings().hqRouterNoChatMinFree ?? HQ_ROUTER_NO_CHAT_MIN_FREE,
     start: async (repoId, prompt, card) => {
+      const review = repoId === null
+      const path = store.getSettings().hqPath
+      const active = () =>
+        store.getSettings().hqPath === path &&
+        store.getSettings().hqRouter !== 'off' &&
+        (review ? available(card) : store.getSettings().hqRouterNoChatAuto === true)
+      if (!active() || (review && redactSecretLike(prompt) !== prompt)) {
+        return null
+      }
       const allowed = () =>
         hqRouterAdmission(
           runtime,
           () => store.getSettings().hqPath,
           card,
-          'start',
+          review ? 'triage' : 'start',
           undefined,
           repoId
         )
@@ -67,18 +144,26 @@ export function hqRouterNoChatDeps(
         return null
       }
       const workspace = chats.workspaceFor(repoId)
-      if (!workspace) {
+      if (!workspace || !active()) {
         return null
       }
       const launched = await chats.launch(workspace.worktreeId)
-      if (!launched.ok || !(await chats.limit(launched.sessionId))) {
+      if (
+        !launched.ok ||
+        !(await (review
+          ? limitHqChatToAuto(launched.sessionId, 'hq-router')
+          : chats.limit(launched.sessionId)))
+      ) {
         return null
       }
       const admission = await allowed()
       if (
         !admission ||
         !(await chats.deliver(launched.sessionId, prompt, () =>
-          requireCurrentRoute(admission, () => store.getSettings().hqRouter !== 'off')
+          requireCurrentRoute(
+            admission,
+            () => active() && chats.workspaceFor(repoId)?.worktreeId === workspace.worktreeId
+          )
         ))
       ) {
         return null

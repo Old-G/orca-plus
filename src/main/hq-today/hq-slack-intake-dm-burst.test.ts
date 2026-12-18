@@ -360,14 +360,15 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     expect(routes.size).toBe(1)
   })
 
-  it('starts one internal chat after quiet and never starts another for a new question', async () => {
+  it('starts one HQ review per distinct request after quiet', async () => {
     const { read, deps } = polls()
     const starts: string[] = []
     const parts = ['пожалуйста', 'проверь', 'этот', 'новый', 'счёт'].map((word, i) =>
       dm(200 + i * 4, word)
     )
-    deps.route = async () => ({ ...hqRouteNewMark(), how: 'model', auto: false })
+    deps.route = async () => ({ ...hqRouteNewMark(), how: 'model', auto: false, scope: 'work' })
     provideHqRouterNoChat({
+      triageSince: () => 0,
       autoOn: () => false,
       hqRepoId: () => null,
       gone: () => false,
@@ -392,7 +393,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
       await read(250, parts)
       await read(302, [...parts, dm(265, 'Когда релиз?')])
       await read(340, [...parts, dm(265, 'Когда релиз?')])
-      expect(starts).toEqual(['пожалуйста\nпроверь\nэтот\nновый\nсчёт'])
+      expect(starts).toEqual(['пожалуйста\nпроверь\nэтот\nновый\nсчёт', 'Когда релиз?'])
     } finally {
       provideHqRouterNoChat(undefined)
     }
@@ -512,6 +513,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     deps.ownerChoice = () => 'chosen'
     deps.routeAllowed = async (card, target) =>
       target === 'chosen' && (card.route?.scope ?? card.sourceScope) === 'work'
+    expect(await read(60, [head, detail])).toHaveLength(1)
     expect(await read(105, [head, detail])).toHaveLength(0)
     expect(deliveries).toEqual(['chosen / Вот подробности по DEV-101'])
   })
@@ -527,10 +529,48 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
       choice = 'second'
       return current?.() ?? true
     }
-    const cards = await read(110, [head, dm(60, 'Вот подробности по DEV-101')])
+    const detail = dm(60, 'Вот подробности по DEV-101')
+    await read(65, [head, detail])
+    const cards = await read(110, [head, detail])
     expect(choice).toBe('second')
     expect(sends.size).toBe(0)
     expect(cards).toMatchObject([{ route: { manual: true } }])
+  })
+
+  it('keeps a late middle fragment separate when the owner already sent both ends', async () => {
+    const { read, handled, deps, deliveries } = polls()
+    const head = dm(0, 'Check DEV-101')
+    const last = dm(14, 'Here are the details for DEV-101')
+    const middle = dm(8, 'Attachment for DEV-101')
+    expect(await read(15, [head, last])).toMatchObject([{ ts: head.ts, more: [last.ts] }])
+    handled.add(hqIntakeKey(head))
+    deps.ownerChoice = () => 'chosen'
+    const visible = [head, middle, last]
+    expect(await read(20, visible)).toMatchObject([{ ts: middle.ts }])
+    const after = await read(51, visible)
+    expect(after).toMatchObject([
+      {
+        ts: middle.ts,
+        text: middle.text,
+        route: { manual: true, auto: false }
+      }
+    ])
+    expect(after[0].route?.sendFirst).toBeFalsy()
+    expect(deliveries).toEqual([])
+  })
+
+  it('keeps a new question separate after an early manual choice', async () => {
+    const { read, handled, deps, deliveries } = polls()
+    const head = dm(0, 'Check DEV-101')
+    const ask = dm(10, 'When will DEV-101 be ready?')
+    await read(0, [head])
+    handled.add(hqIntakeKey(head))
+    deps.ownerChoice = () => 'chosen'
+    await read(12, [head, ask])
+    expect(await read(42, [head, ask])).toMatchObject([
+      { ts: ask.ts, text: ask.text, route: { manual: true, auto: false } }
+    ])
+    expect(deliveries).toEqual([])
   })
 
   it('an explicit mark during collection is routed immediately on its own', async () => {
