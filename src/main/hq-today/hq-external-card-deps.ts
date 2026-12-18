@@ -34,10 +34,19 @@ export function hqExternalCardDepsFor(
   runtime: OrcaRuntimeService
 ): HqExternalCardDeps {
   return {
-    triage: async (card) => {
+    triage: async (card, current) => {
       const key = hqIntakeKey(card)
       const cards = new Map([[key, card]])
-      await applyNoChat(cards, new Map([[key, null]]), new Set(), hqRouterNoChatNow())
+      await applyNoChat(
+        cards,
+        new Map([[key, null]]),
+        new Set(),
+        hqRouterNoChatNow(),
+        undefined,
+        undefined,
+        undefined,
+        current
+      )
       return cards.get(key) ?? null
     },
     scopeOf: routerScopeReader(runtime, () => store.getSettings().hqPath),
