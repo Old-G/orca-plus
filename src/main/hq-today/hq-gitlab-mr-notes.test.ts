@@ -198,6 +198,44 @@ describe('GitLab MR comments into the ledger (T14)', () => {
 })
 
 describe('pieces', () => {
+  it('leaves out the review bot writing under a person’s account, by its marks; his own words pass (18.12)', async () => {
+    const ann = { username: 'ann', name: 'Ann' }
+    const run = deps({
+      notes: [
+        note({
+          id: 11,
+          author: ann,
+          body: '🤖 AI Code Review · 2 new remarks.\n`ai-review-sha:b6da2c4c5a90d73d3351694f30c774961d8e284c`'
+        }),
+        note({
+          id: 12,
+          author: ann,
+          position: { new_path: 'src/a.ts', new_line: 56 },
+          body: '🟡 **Bug** retry() drops the last item.\n\nKeep it. `ai-key:a3ce0f8b50c85c49`'
+        }),
+        note({
+          id: 13,
+          author: ann,
+          body: '🤖 Reply · Fixed in the next commit `ai-reply:4518432933`'
+        }),
+        note({
+          id: 14,
+          author: ann,
+          body: '[shadow] Проверка «код ↔ Delta» (наблюдение)\n\n**Delta**'
+        }),
+        note({ id: 15, author: ann, body: 'Better move the timeout to config' }),
+        note({
+          id: 16,
+          author: ann,
+          body: '> 🤖 AI Code Review · …\n> `ai-review-sha:b6da2c4c5a90d73d`\n\nThe bot is wrong here, ai-review-sha:b6da2c4 is stale'
+        })
+      ]
+    })
+    await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+    // Why 16 passes: a person quoting the bot, or naming its mark in plain words, is still a person.
+    expect(run.ingested.map((signal) => signal.ts)).toEqual(['note:15', 'note:16'])
+  })
+
   it('finds task ids in an MR title', () => {
     expect(hqMrTitleTasks('DEV-18990 + DEV-1: fix')).toEqual(['DEV-18990'])
     expect(hqMrTitleTasks('DEV-18990, OPS-42 and DEV-18990')).toEqual(['DEV-18990', 'OPS-42'])
