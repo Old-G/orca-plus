@@ -4,6 +4,8 @@
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react'
+import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
+import { isRepoOnCatalogHost } from '../../../../../shared/execution-host/execution-host'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import {
   HQ_PLUS_ANY_ROOM,
@@ -1708,24 +1710,26 @@ export function HqPlusScreen({
     }
     // Custom build (hq-plus-board-any-room, lead 03.12): a Lead's workers by chat links, in any room.
     const isLead = (item: HqChatItem) => hqChatRoleLeads(roleOfChat(item))
+    const isProjectLead =
+      layout === 'board' ? (item: HqChatItem) => roleOfChat(item) === 'lead' : undefined
     const boardChats = hqPlusBoardChats({
       isLead,
+      isProjectLead,
       items: chatItems,
       room,
       roomOfRepo,
       links: data.chatLinks
     })
     const view = hqPlusWorkView({
-      tree: hqPlusChatTree(
-        boardChats,
-        data.chatLinks,
-        isLead,
-        layout === 'board' ? (item) => roleOfChat(item) === 'lead' : undefined
-      ),
+      tree: hqPlusChatTree(boardChats, data.chatLinks, isLead, isProjectLead),
       links: data.chatLinks,
       sessions: hqPlusBoardSessions({
         sessions: data.sessions?.sessions ?? [],
         room,
+        isProjectLead:
+          layout === 'board'
+            ? (session) => session.role === 'lead' || leadTitles.has(session.sessionId)
+            : undefined,
         boardSessionIds: new Set(
           boardChats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
         ),
@@ -1742,7 +1746,17 @@ export function HqPlusScreen({
     }
     const loose = hqPlusLooseRows(view, boardChats)
     return { ...view, loose }
-  }, [layout, chatItems, roomOfRepo, data.chatLinks, data.sessions, room, dayStart, roleOfChat])
+  }, [
+    layout,
+    chatItems,
+    roomOfRepo,
+    data.chatLinks,
+    data.sessions,
+    room,
+    dayStart,
+    roleOfChat,
+    leadTitles
+  ])
   const boardProjects = useMemo(
     () =>
       boardLayout && workModel
@@ -1771,14 +1785,20 @@ export function HqPlusScreen({
   )
   // T5e: a board row's «+» opens a chat in the main checkout of the row's project.
   const newChatTargets = useHqPlusNewChatTargets(NO_IDS)
+  const boardTargets = useMemo(
+    () => new Map(newChatTargets.map(({ repoId, worktreeId }) => [repoId, worktreeId])),
+    [newChatTargets]
+  )
+  const boardRepos = useMemo(
+    () => new Map(sidebarRepos.map((repo) => [repo.id, repo])),
+    [sidebarRepos]
+  )
   const workActions: HqPlusWorkActions = {
     now,
     picked: tab === 'session' ? chatKey : null,
     onOpen: (item) => showChat(item.key),
     closerOf: boardLayout ? closerOf : undefined,
-    newChatWorktreeOf: boardLayout
-      ? (item) => newChatTargets.find((target) => target.repoId === item.repoId)?.worktreeId ?? null
-      : undefined,
+    newChatWorktreeOf: boardLayout ? (item) => boardTargets.get(item.repoId) ?? null : undefined,
     onOpenClosed: (session) => {
       if (boardLayout && session.worktreeId) {
         void openExactBoardChat({ sessionId: session.sessionId, worktreeId: session.worktreeId })
@@ -1801,9 +1821,25 @@ export function HqPlusScreen({
     leadLabelOf: (item) =>
       item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.label : undefined,
     launch: boardLayout
-      ? (repoId, parentSessionId) => (
-          <HqPlusBoardLaunch repoId={repoId} parentSessionId={parentSessionId} />
-        )
+      ? (repoId, parent) => {
+          const repo = boardRepos.get(repoId)
+          const worktreeId = parent?.worktreeId ?? boardTargets.get(repoId)
+          const local =
+            repo &&
+            isRepoOnCatalogHost(repo) &&
+            (!parent ||
+              (parent.kind === 'chat' && parent.hostKind === 'local' && parent.tab.entityId)) &&
+            worktreeId &&
+            getKnownExecutionHostIdForWorktree(useAppStore.getState(), worktreeId) === 'local'
+          return (
+            <HqPlusBoardLaunch
+              repoId={repoId}
+              worktreeId={worktreeId}
+              local={Boolean(local)}
+              parentSessionId={parent?.kind === 'chat' ? parent.tab.entityId : undefined}
+            />
+          )
+        }
       : undefined,
     isWaiting: (item) => item.kind === 'chat' && liveOf(item.tab.entityId)?.state === 'waiting',
     ownerWaitOf: (item) =>

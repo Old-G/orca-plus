@@ -37,7 +37,7 @@ export function hqPlusBoardProjects({
     const name = (typeof label === 'string' && label.trim()) || repo.displayName
     const project = { repoId: repo.id, slug, name, runs: [] }
     projects.set(repo.id, project)
-    if (slugs.has(repo.id)) {
+    if (slugs.has(repo.id) && (!room || (roomOfRepo.get(repo.id) ?? room) === room)) {
       bySlug.set(slug.toLowerCase(), project)
     }
   }
