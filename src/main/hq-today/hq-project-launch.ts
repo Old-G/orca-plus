@@ -41,20 +41,27 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
   const worktreeId = getRepoMainWorktreeId(repo)
   const plans = await hqReadPlanTexts(path)
   const refs = hqPlanLeadRefsOf(plans)
-  const leadsPlan = (id: string) =>
-    refs.some((ref) => {
-      if (!ref.current.includes(id)) {
-        return false
-      }
-      const plan = parseHqWorkPlan(ref.file, plans.get(ref.file) ?? '')
-      return (
-        plan &&
-        !plan.closed &&
-        !plan.leadPaused &&
-        (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
-      )
-    })
   const pulse = runtime.pulseChats()
+  const finished = hqDoneRowChatsOf(pulse.taskLocks(), plans, (id) =>
+    runtime.pulseLiveSessionOf(id)
+  )
+  const planStates = new Map<string, 'active' | 'finished' | null>()
+  const leadPlan = (id: string) => {
+    if (!planStates.has(id)) {
+      const records = refs.filter((ref) => ref.current.includes(id))
+      const active = records.some((ref) => {
+        const plan = parseHqWorkPlan(ref.file, plans.get(ref.file) ?? '')
+        return (
+          plan &&
+          !plan.closed &&
+          !plan.leadPaused &&
+          (!plan.rows.length || plan.rows.some((row) => !hqPlanRowDone(row.status)))
+        )
+      })
+      planStates.set(id, active ? 'active' : records.length ? 'finished' : null)
+    }
+    return planStates.get(id)
+  }
   const current = () => {
     const live = store.getRepo(target.repoId)
     if (
@@ -72,9 +79,6 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
     if (!tabs) {
       throw new Error('Open tabs are unavailable.')
     }
-    const finished = hqDoneRowChatsOf(pulse.taskLocks(), plans, (id) =>
-      runtime.pulseLiveSessionOf(id)
-    )
     const leads = new Map<string, Chat>()
     const router = runtime.pulseRouter()
     for (const [tree, list] of Object.entries(tabs)) {
@@ -90,9 +94,13 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
           continue
         }
         const role = pulse.roleOf(id)
-        const supervisor =
-          parent && !role && (pulse.launchedSince(id, 0).length > 0 || leadsPlan(id))
-        if (parent ? !hqChatRoleLeads(role) && !supervisor : role !== 'lead') {
+        const plan = leadPlan(id)
+        const coordinator =
+          !role && (plan === 'active' || (parent && pulse.launchedSince(id, 0).length > 0))
+        if (
+          plan === 'finished' ||
+          (!coordinator && !(parent ? hqChatRoleLeads(role) : role === 'lead'))
+        ) {
           continue
         }
         const session = runtime.pulseGetSession(id)
@@ -213,7 +221,9 @@ export async function startProjectLead(
       const lead = chats.find(parentSessionId)
       if (parentSessionId) {
         if (!lead) {
-          throw new Error('This project lead is no longer open.')
+          throw new Error(
+            'This lead is closed, inactive or assigned elsewhere. Open the current project lead.'
+          )
         }
         const worker = await chats.launch(agent, parentSessionId)
         const prompt = `You are a worker for ${JSON.stringify(chats.name)}. Wait for the task. Keep work in this project and report to your lead via orca hq report --done. Require human approval before sending anything externally or taking irreversible actions. ${teamReport}`
