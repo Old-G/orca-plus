@@ -212,7 +212,13 @@ export async function hqRouterAdmission(
       : ownerPicked && !saved && check === 'manual-start' && repo
         ? { repo }
         : undefined
-    const scope = await readHqRouterScope(runtime, hqPath, card, confirmed)
+    const scope = await readHqRouterScope(
+      runtime,
+      hqPath,
+      card,
+      confirmed,
+      check === 'start' || check === 'manual-start'
+    )
     if (
       !scope ||
       (route?.scope && scope.key !== route.scope) ||
@@ -235,7 +241,13 @@ export async function hqRouterAdmission(
       )
     }
     const plans = await hqReadPlanTexts(hqPath)
-    const live = await readHqRouterScope(runtime, hqPath, card, confirmed)
+    const live = await readHqRouterScope(
+      runtime,
+      hqPath,
+      card,
+      confirmed,
+      check === 'send' || check === 'manual'
+    )
     if (!live || live.key !== scope.key) {
       return null
     }
