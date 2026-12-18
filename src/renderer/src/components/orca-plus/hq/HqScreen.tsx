@@ -1,5 +1,5 @@
 // Custom build (headquarters): keep the classic layout engines off the Lite path.
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useAppStore } from '@/store'
 import { Button } from '@/components/ui/button'
 import { useHqWebSettings } from './use-hq-web-settings'
@@ -7,9 +7,9 @@ import { useHqSpaces } from './use-hq-spaces'
 import { useHqPlusLayout } from '../hq-plus/hq-plus-layout'
 import { useHqPlusData } from '../hq-plus/use-hq-plus-data'
 
-const Classic = lazy(() =>
+const loadClassic = () =>
   import('../hq-plus/HqPlusScreen').then((m) => ({ default: m.HqPlusScreen }))
-)
+const Classic = lazy(loadClassic)
 const Headquarters = lazy(() =>
   import('../hq-plus/HeadquartersScreen').then((m) => ({ default: m.HeadquartersScreen }))
 )
@@ -37,6 +37,13 @@ function HqLayouts() {
   const layout = useHqPlusLayout()
   // Keep the last delta and tree while in Headquarters, without mounting the dock or polling.
   const data = useHqPlusData(undefined, room, layout !== 'headquarters')
+  useEffect(() => {
+    if (layout !== 'headquarters' || document.hidden) {
+      return
+    }
+    const preload = window.setTimeout(() => void loadClassic().catch(() => undefined), 350)
+    return () => window.clearTimeout(preload)
+  }, [layout])
   const pending = layout === 'board' ? <BoardPending /> : null
   return (
     <Suspense fallback={pending}>
