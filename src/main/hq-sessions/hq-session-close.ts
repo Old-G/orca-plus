@@ -10,9 +10,7 @@ import {
 import type { HqMayCloseResult } from '../../shared/hq-sessions'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqSubagentsHold } from './hq-live-subagents'
-
-// Why: a finished turn's report reaches the journal within one sync; older than this it is missing.
-const REPORT_GRACE_MS = 2 * 60_000
+import { HQ_REPORT_GRACE_MS } from './hq-session-cleanup'
 
 /** `cleanup`: its last turn must be reported; `handoff`: a new chat took it over; `empty`: it had no turn;
  *  `done` (C5, 02.12): its plan row is DONE — the Lead checked it, no turn report is asked for.
@@ -42,7 +40,7 @@ export async function hqCloseCheck(
   }
   if (session && reason === 'cleanup') {
     const report = journal.lastReport(sessionId)
-    if (!report || report.at < session.lastActivityAt - REPORT_GRACE_MS) {
+    if (!report || report.at < session.lastActivityAt - HQ_REPORT_GRACE_MS) {
       return { ok: false, why: 'its last turn has no report in the journal yet' }
     }
   }
@@ -104,8 +102,8 @@ export function hqRecordClose(
     })
   ])
   if (session) {
-    // Why: closing is not activity; a chat closed after a quiet day must not look fresh to continue.
-    deps.pulse.noteSessions([{ ...session, state: 'closed', at: session.lastActivityAt }])
+    // Match tab-close reconciliation: an equal-time replay of this turn must not undo the close.
+    deps.pulse.noteSessions([{ ...session, state: 'closed', at: session.lastActivityAt + 1 }])
   }
 }
 

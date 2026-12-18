@@ -548,11 +548,15 @@ describe('HQ+ session dispatcher', () => {
     db.recordJournal([report('claude_old', clock - 13 * HOUR, 'Refund cap merged')])
     expect(await service.mayClose('claude_old', 'cleanup')).toEqual({ ok: true })
     expect(rows(HQ_JOURNAL_KIND.sessionClose)[0]?.title).toBe('Closed to History: quiet 13 h')
+    // A lagging replay of this same turn must not reopen it. Actual new work still can.
+    noteOld(clock - 13 * HOUR)
     expect(db.getSession('claude_old')).toMatchObject({
       state: 'closed',
-      closedAt: clock - 13 * HOUR,
-      lastActivityAt: clock - 13 * HOUR
+      closedAt: clock - 13 * HOUR + 1,
+      lastActivityAt: clock - 13 * HOUR + 1
     })
+    noteOld(clock)
+    expect(db.getSession('claude_old')?.closedAt).toBeNull()
   })
 
   it('keeps a chat whose subagents still run, for a cleanup and a handoff alike (HX T1)', async () => {

@@ -246,7 +246,7 @@ describe('a --wake waiting', () => {
     answered('The orders live in the reporting replica.', { wake: true })
     const actions = await replies.route(null, { dryRun: false })
     expect(actions.map((action) => [action.kind, action.sessionId])).toEqual([['pass', 'lead-1']])
-    expect(order).toEqual(['reopen', 'deliver:lead-1'])
+    expect(order).toEqual(['deliver:lead-1'])
     expect(marked).toEqual([{ skipped: false, to: 'lead-1' }])
     expect(
       decisions()
