@@ -43,6 +43,15 @@ export const HQ_INTAKE_OPEN_ACTION = 'intake-open'
 
 export type HqIntakeVenue = 'dm' | 'group' | 'channel'
 
+export type HqDmPart = {
+  ts: string
+  at: number
+  length: number
+  links: string[]
+  files: string[]
+  permalink: string | null
+}
+
 export type HqIntake = {
   channel: string
   ts: string
@@ -61,6 +70,8 @@ export type HqIntake = {
   directRequest?: true
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
+  /** The original lines of a DM, for edits and partial search windows. */
+  dmParts?: HqDmPart[]
   /** When the last of them was said, ms. */
   lastAt?: number
   /** Custom build (hq-request-ledger): the ledger's conversation this card stands for — one card per
@@ -254,6 +265,42 @@ function strings(raw: object, key: string): string[] {
   return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []
 }
 
+function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
+  const parts = Reflect.get(raw, 'dmParts')
+  if (!Array.isArray(parts)) {
+    return {}
+  }
+  const ids = [ts, ...strings(raw, 'more')]
+  if (ids.length !== parts.length || ids.length < 2) {
+    return {}
+  }
+  const dmParts: HqDmPart[] = []
+  for (const [i, part] of parts.entries()) {
+    if (
+      !part ||
+      typeof part !== 'object' ||
+      text(part, 'ts') !== ids[i] ||
+      !Number.isFinite(part.at) ||
+      !Number.isSafeInteger(part.length) ||
+      part.length < 0
+    ) {
+      return {}
+    }
+    dmParts.push({
+      ts: ids[i],
+      at: part.at,
+      length: part.length,
+      links: strings(part, 'links'),
+      files: strings(part, 'files'),
+      permalink: text(part, 'permalink')
+    })
+  }
+  return dmParts.reduce((length, part) => length + part.length + 1, -1) ===
+    (text(raw, 'text') ?? '').length
+    ? { dmParts }
+    : {}
+}
+
 export function readHqIntake(refId: string | null): HqIntake | null {
   let raw: unknown
   try {
@@ -292,6 +339,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       ? { directRequest: true as const }
       : {}),
     ...(text(raw, 'via') === 'mention' ? { via: 'mention' as const } : {}),
+    ...readDmParts(raw, ts),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'
       ? { lastAt: Number(Reflect.get(raw, 'lastAt')) }
