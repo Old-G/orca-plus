@@ -174,9 +174,9 @@ export function routerOwnerChoice(core: PulseCore, key: string): string | null {
       .prepare('SELECT chat,via,at,off_at,done_at FROM slack_ai_marks WHERE channel=? AND ts=?')
       .all(place[1], place[2])
     if (marks.length) {
-      const active = marks.filter((mark) => mark.off_at === null)
+      const active = marks.filter((mark) => mark.off_at === null && mark.done_at === null)
       const [current] = active
-      if (active.length !== 1 || current.done_at !== null || typeof current.chat !== 'string') {
+      if (active.length !== 1 || typeof current.chat !== 'string') {
         return null
       }
       if (current.via === 'owner') {
