@@ -8,12 +8,14 @@ import {
   type Provider
 } from '../../../shared/hq-intake-event'
 import type { HqIntake } from '../../../shared/hq-slack-intake'
+import { INTAKE_TURN_TABLE, intakeTurns } from './pulse-intake-turns'
 import { finishDirectSend } from './pulse-inbox-card'
 import type { PulseCore } from './pulse-core'
 import { text, optionalText, optionalInteger, integer } from './pulse-row-fields'
 import { emitPulseChanged } from './pulse-change-events'
 
 export const INTAKE_TABLES = `
+${INTAKE_TURN_TABLE}
 CREATE TABLE IF NOT EXISTS hq_watches (
   id INTEGER PRIMARY KEY AUTOINCREMENT, connection TEXT NOT NULL, provider TEXT NOT NULL,
   place TEXT NOT NULL, thread TEXT NOT NULL, work_id TEXT NOT NULL REFERENCES hq_work(work_id),
@@ -148,6 +150,7 @@ export type ReactionClaim = { fingerprint: string; channel: string; timestamp: s
 
 export function intake(core: () => PulseCore) {
   return {
+    turns: intakeTurns(core),
     finishDirectSend: (id: string, card: HqIntake) => finishDirectSend(core(), id, card),
     externalCheck(provider: string, fingerprint: string, reason: 'invalid' | 'unavailable' | null) {
       const store = core()

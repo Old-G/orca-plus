@@ -75,6 +75,7 @@ function remainingMessages(latest: HqIntake, sent: ReadonlySet<string>): HqIntak
     project: null,
     repoId: null,
     waitingReview: [],
+    deliveryPending: undefined,
     summary:
       pending.text || pending.files.length
         ? 'New messages arrived during delivery. Review them before sending.'

@@ -1,0 +1,186 @@
+import { afterEach, expect, it } from 'vitest'
+import type { AgentSessionSendResult } from '../../shared/agent-session/agent-session-wire'
+import type { AgentJournalDispatchState } from '../../shared/agent-session/journal/agent-session-journal-types'
+import type { HqIntake } from '../../shared/hq-slack-intake'
+import { hqJoinDm } from '../../shared/hq-dm-burst'
+import { PulseCore } from '../orca-plus/pulse/pulse-core'
+import { intakeTurns } from '../orca-plus/pulse/pulse-intake-turns'
+import { runIntakeTurn } from './hq-intake-turn'
+
+const card: HqIntake = {
+  channel: 'DANN01',
+  ts: '2',
+  threadTs: null,
+  author: 'Ann',
+  authorSlackId: 'UANN',
+  venue: 'dm',
+  at: 2000,
+  text: 'Ready',
+  links: [],
+  files: [],
+  permalink: null,
+  via: 'mention',
+  directRequest: true,
+  project: null,
+  repoId: null,
+  summary: 'Choose a chat'
+}
+const request = { card, scope: 'work', owner: true, prompt: 'Check the report', validate: () => {} }
+function response(dispatchState: AgentJournalDispatchState): AgentSessionSendResult {
+  return {
+    clientMessageId: 'message',
+    submission: {
+      clientMessageId: 'message',
+      fence: 1,
+      payloadFingerprint: 'abc',
+      dispatchState,
+      providerItemId: null,
+      reason: null,
+      submittedAt: 2000,
+      resolvedAt: dispatchState === 'pending' ? null : 2001
+    }
+  }
+}
+
+let c: PulseCore
+afterEach(() => c.close())
+function fixture() {
+  c = new PulseCore(':memory:')
+  const opens: string[] = []
+  const submitted: string[] = []
+  let receipt: AgentSessionSendResult | undefined
+  const send = () =>
+    runIntakeTurn(
+      intakeTurns(() => c),
+      {
+        ...request,
+        target: async () => {
+          opens.push('chat')
+          return { sessionId: 'chat' }
+        }
+      },
+      {
+        recover: async (turn) => {
+          if (turn.chat !== 'chat' || turn.message !== 'message') {
+            throw new Error('wrong turn')
+          }
+          return receipt
+        },
+        submit: async (chat, prompt) => {
+          submitted.push(chat + prompt)
+          return receipt
+        }
+      }
+    )
+  return {
+    send,
+    opens,
+    submitted,
+    set: (value?: AgentSessionSendResult) => {
+      receipt = value
+    }
+  }
+}
+
+it('waits for provider acceptance across retries and concurrent New Chat clicks', async () => {
+  const f = fixture()
+  f.set(response('pending'))
+  const [a, b] = await Promise.all([f.send(), f.send()])
+  expect([a.state, b.state]).toEqual(['pending', 'pending'])
+  f.set()
+  expect((await f.send()).state).toBe('pending')
+  f.set(response('unknown'))
+  expect((await f.send()).state).toBe('pending')
+  f.set(response('accepted'))
+  expect(await f.send()).toMatchObject({ state: 'accepted', sessionId: 'chat', recovered: true })
+  expect(f.opens).toHaveLength(1)
+  expect(f.submitted).toHaveLength(1)
+  expect(intakeTurns(() => c).lookup(card)).toBeNull()
+})
+
+it('leaves rejected and withdrawn turns available without confirming a delivery', async () => {
+  const f = fixture()
+  f.set(response('rejected'))
+  expect((await f.send()).state).toBe('rejected')
+  f.set({
+    clientMessageId: 'message',
+    queued: { messageId: 'message', position: 1, state: 'waiting' }
+  })
+  expect((await f.send()).state).toBe('pending')
+  f.set({
+    clientMessageId: 'message',
+    queued: { messageId: 'message', position: 1, state: 'withdrawn' }
+  })
+  expect((await f.send()).state).toBe('rejected')
+  expect(f.opens).toHaveLength(2)
+  expect(f.submitted).toHaveLength(2)
+})
+
+it('recovers only the message already submitted when an earlier fragment changes the key', async () => {
+  const f = fixture()
+  f.set(response('pending'))
+  await f.send()
+  const late = { ...card, ts: '1', at: 1000, text: 'Late arrival' }
+  const extended = hqJoinDm([late, card])
+  const seen = await runIntakeTurn(
+    intakeTurns(() => c),
+    { ...request, card: extended, target: 'other' },
+    {
+      recover: async () => response('accepted'),
+      submit: async () => {
+        throw new Error('unexpected send')
+      }
+    }
+  )
+  expect(seen).toMatchObject({
+    state: 'accepted',
+    sessionId: 'chat',
+    admitted: { ts: card.ts, text: card.text }
+  })
+  expect(seen.state === 'accepted' && seen.admitted.more).toBeUndefined()
+})
+
+it('rejects a changed source on final admission without leaving an orphan reservation', async () => {
+  fixture()
+  const store = intakeTurns(() => c)
+  let changed = false
+  expect(
+    await runIntakeTurn(
+      store,
+      {
+        ...request,
+        target: 'chat',
+        validate: () => {
+          if (changed) {
+            throw new Error('changed')
+          }
+        }
+      },
+      {
+        recover: async () => undefined,
+        submit: async (_chat, _prompt, _id, validate) => {
+          changed = true
+          validate()
+          return response('accepted')
+        }
+      }
+    )
+  ).toMatchObject({ state: 'refused' })
+  expect(store.lookup(card)).toBeNull()
+})
+
+it('never retries across rooms and releases an interrupted pre-admission only on a verified absence', async () => {
+  const f = fixture()
+  f.set(response('pending'))
+  await f.send()
+  const store = intakeTurns(() => c)
+  const host = { recover: async () => null, submit: async () => response('accepted') }
+  expect(
+    (await runIntakeTurn(store, { ...request, scope: 'personal', target: 'other' }, host)).state
+  ).toBe('pending')
+  expect(store.any()).toBe(true)
+  expect((await runIntakeTurn(store, { ...request, target: 'chat' }, host)).state).toBe('rejected')
+  expect(store.any()).toBe(false)
+  expect(f.opens).toHaveLength(1)
+  expect(f.submitted).toHaveLength(1)
+})

@@ -7,7 +7,8 @@ import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
-import { limitHqChatToAuto } from './hq-background-chat'
+import { intakeTurn } from './hq-intake-turn'
+import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { hqIntakeMessages } from './hq-router-taken'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
@@ -76,11 +77,21 @@ export function hqRouterNoChatDeps(
       return (
         item.doneAt !== null ||
         !live ||
-        !!(live.sent || live.taken || live.waitingReview || live.notMine?.length)
+        !!(
+          live.sent ||
+          live.taken ||
+          live.waitingReview ||
+          live.notMine?.length ||
+          live.deliveryPending
+        ) ||
+        (card.channel === 'clickup' &&
+          (card.sourceAccount !== live.sourceAccount ||
+            card.sourceScope !== live.sourceScope ||
+            live.text !== card.text ||
+            live.permalink !== card.permalink))
       )
     })
   }
-  const chats = newMarkChatDeps(store, runtime)
   return {
     triageSince,
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
@@ -131,6 +142,7 @@ export function hqRouterNoChatDeps(
       if (!active() || (review && redactSecretLike(prompt) !== prompt)) {
         return null
       }
+      const chats = newMarkChatDeps(store, runtime, card)
       const allowed = () =>
         hqRouterAdmission(
           runtime,
@@ -140,43 +152,47 @@ export function hqRouterNoChatDeps(
           undefined,
           repoId
         )
-      if (!(await allowed())) {
-        return null
-      }
-      const workspace = chats.workspaceFor(repoId)
-      if (!workspace || !active()) {
-        return null
-      }
-      const launched = await chats.launch(workspace.worktreeId)
-      if (
-        !launched.ok ||
-        !(await (review
-          ? limitHqChatToAuto(launched.sessionId, 'hq-router')
-          : chats.limit(launched.sessionId)))
-      ) {
-        return null
-      }
       const admission = await allowed()
-      if (
-        !admission ||
-        !(await chats.deliver(launched.sessionId, prompt, () =>
-          requireCurrentRoute(
-            admission,
-            () => active() && chats.workspaceFor(repoId)?.worktreeId === workspace.worktreeId
-          )
-        ))
-      ) {
+      const workspace = chats.workspaceFor(repoId)
+      if (!admission || !workspace || !active()) {
+        return null
+      }
+      const worktreeId = workspace.worktreeId
+      const validate = () =>
+        requireCurrentRoute(
+          admission,
+          () => active() && chats.workspaceFor(repoId)?.worktreeId === worktreeId
+        )
+      const result = await intakeTurn(runtime, {
+        card,
+        scope: admission.scope,
+        prompt: review
+          ? `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`
+          : prompt,
+        validate,
+        target: async () => {
+          const launch = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+          if (!launch.ok || launch.worktreeId !== worktreeId) {
+            return null
+          }
+          const limited = review
+            ? await limitHqChatToAuto(launch.sessionId, 'hq-router')
+            : await chats.limit(launch.sessionId)
+          return limited ? { sessionId: launch.sessionId } : null
+        }
+      })
+      if (result.state !== 'accepted') {
         return null
       }
       // Why not bindChoice: the router chose, not the owner — the thread follows the chat as a hint only.
       if (!hqIntakeHasNoSlackMessage(card)) {
         runtime.pulseSetConversationChat(
           `slack:${card.channel}:${card.threadTs ?? card.ts}`,
-          launched.sessionId
+          result.sessionId
         )
       }
       return {
-        sessionId: launched.sessionId,
+        sessionId: result.sessionId,
         title: repoId ? `New chat in ${workspace.name}` : 'HQ dispatcher'
       }
     },

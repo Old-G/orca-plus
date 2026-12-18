@@ -37,7 +37,7 @@ import { startHqNewMarkChat } from './hq-new-mark-chat'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { intakeTurn } from './hq-intake-turn'
 import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
@@ -470,7 +470,7 @@ export function hqRouterIntakeDeps(
         if (!(await allowed())) {
           return false
         }
-        const deps = newMarkChatDeps(store, runtime)
+        const deps = newMarkChatDeps(store, runtime, intake)
         return startHqNewMarkChat(intake, {
           ...deps,
           deliver: async (id, prompt) => {
@@ -503,13 +503,14 @@ export function hqRouterIntakeDeps(
       // Why the time before the send (Codex 09.12): a turn that ends while the tab is revealed still
       // comes after the send, so the card's done and «не моё» see it.
       const at = Date.now()
-      const went = await deliverToNativeChat(
-        route.target,
-        hqIntakePrompt(sent, { projectName: route.project, note: '' }),
-        'hq-router',
-        undefined,
-        () => requireCurrentRoute(admission, on)
-      )
+      const outcome = await intakeTurn(runtime, {
+        card: intake,
+        target: route.target,
+        scope: admission.scope,
+        prompt: hqIntakePrompt(sent, { projectName: route.project, note: '' }),
+        validate: () => requireCurrentRoute(admission, on)
+      })
+      const went = outcome.state === 'accepted'
       // Router v4 T2: a full-auto send is in the chat event log as the send-first one is. Since its card
       // stays up (owner 09.12), it is in router_sends too — the card's OK, «не моё» and a waiting's
       // answer read who has the message there — and its outcome is `auto` at once, as the settle wrote it.

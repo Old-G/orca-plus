@@ -17,7 +17,29 @@ export type HqRouteTarget =
   | { kind: 'chat'; chat: Pick<HqRouteChat, 'sessionId' | 'worktreeId' | 'title'> }
   | { kind: 'new'; worktreeId: string; name: string }
 
-export type HqSendResult = { ok: true } | { ok: false; reason: 'gone' | 'no-chat' | 'chat-closed' }
+export type HqSendResult =
+  | { ok: true; deliveredTo?: string }
+  | { ok: false; reason: 'gone' | 'no-chat' | 'chat-closed'; intakeStatus?: 'pending' | 'rejected' }
+
+function intakeFailure(status: 'pending' | 'rejected' | 'remote') {
+  const message =
+    status === 'pending'
+      ? translate(
+          'auto.hqRoute.awaitingConfirmation',
+          'Waiting for the original chat to confirm delivery. Use Send again to check its status.'
+        )
+      : status === 'remote'
+        ? translate(
+            'auto.hqRoute.remoteUnavailable',
+            'New chats for these messages require a local workspace. Choose a local project in this room.'
+          )
+        : translate(
+            'auto.hqRoute.firstTurnRejected',
+            'The chat did not accept the message. The card is still open.'
+          )
+  toast.error(message)
+  return { sent: false, sessionId: null }
+}
 
 // Why lazy: reopening a chat pulls in the session-restore stack, needed only on a click.
 // T6 (owner 03.12): `show: false` brings the chat back to the list without taking the owner's open chat.
@@ -90,7 +112,16 @@ export async function sendHqRoutePromptTo(
       if (!checked) {
         return refused()
       }
+      if ('status' in checked) {
+        return intakeFailure(checked.status)
+      }
       if ('sessionId' in checked) {
+        if (checked.recovered) {
+          toast.success(
+            translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
+          )
+          return { sent: true, sessionId: checked.sessionId }
+        }
         if (checked.tabId) {
           useAppStore
             .getState()
@@ -154,12 +185,21 @@ export async function sendHqRoutePromptTo(
     window.api.pulseBell.sendToChat(target.chat.sessionId, prompt, chosen)
   )
   if (result.ok) {
+    if (result.deliveredTo && result.deliveredTo !== target.chat.sessionId) {
+      toast.success(
+        translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
+      )
+      return { sent: true, sessionId: result.deliveredTo }
+    }
     // Why: a closed chat with a live session takes the turn unseen; it comes back to the sidebar.
     if (where && !isHqRouteChatListed(where)) {
       await openHqRouteChat(where, { show: false, quiet: true }).catch(() => undefined)
     }
     toast.success(translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: target.chat.title }))
     return { sent: true, sessionId: target.chat.sessionId }
+  }
+  if (result.intakeStatus) {
+    return intakeFailure(result.intakeStatus)
   }
   if (chosen && (result.reason === 'no-chat' || result.reason === 'gone')) {
     return refused()
