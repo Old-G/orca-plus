@@ -307,3 +307,27 @@ it.each([true, false])(
     expect(submitted).toBe(0)
   }
 )
+
+it('never retries or confirms a ledger turn whose saved key predates versioning', async () => {
+  fixture()
+  const store = intakeTurns(() => c)
+  const ledger = { ...card, conversationId: 'thread', lastTs: '3' }
+  const old = { operation: 'legacy', message: 'm', chat: 'lead', scope: 'work' }
+  expect(store.claim(card, old)).toBe(true)
+  expect(store.claim(ledger, { ...old, operation: 'other' })).toBe(false)
+  let submitted = false
+  const recovered = await runIntakeTurn(
+    store,
+    { ...request, card: ledger, target: 'lead' },
+    {
+      recover: async () => response('accepted'),
+      submit: async () => {
+        submitted = true
+        return response('accepted')
+      }
+    }
+  )
+  expect(submitted).toBe(false)
+  expect(recovered.state).toBe('pending')
+  expect(store.lookup(ledger)?.operation).toBe('legacy')
+})

@@ -342,7 +342,8 @@ export function HqPlusTakePanel({
     }
     const where = target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
     if (intake) {
-      await window.api.pulseBell.closeIntake(item.id, 'sent', `Sent to ${where}`, sessionId)
+      const { closeIntake } = window.api.pulseBell
+      await closeIntake(item.id, 'sent', `Sent to ${where}`, sessionId, item.refId)
     } else if (draft) {
       await window.api.hqProjects.takeSlackDraft({ id: draft.id })
     }
