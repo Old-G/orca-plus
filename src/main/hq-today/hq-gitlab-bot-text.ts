@@ -10,10 +10,13 @@ const LAST_MARK = /`ai-(?:review-sha:[0-9a-f]{7,40}|key:[0-9a-f]{16}|reply:[\w-]
  *  completed.», and the spec check's «[shadow] Проверка «код ↔ Delta» …». */
 const HEAD =
   /^(?:🤖 AI Code Review (?:· |completed\.)|## 🤖 AI Code Review$|\[shadow\] Проверка «код ↔ Delta»)/u
+/** How the bot opens a comment that ends with a mark: a line remark's «🟡 **Ошибка** …» (severity, bold
+ *  label) or a thread reply's «🤖 Ответ · …». */
+const OPEN = /^(?:[🔴🟡🔵🟣] \*\*|🤖 )/u
 
 /**
- * Whether a GitLab comment is the review bot's by its text. Why only the bot's exact head, or a mark as
- * the very end and not in a quote: a person who quotes the bot, names its mark in a sentence or starts
+ * Whether a GitLab comment is the review bot's by its text. Why only the bot's exact head, or its opening
+ * together with a mark as the very end: a person who quotes the bot, names its mark in a sentence or starts
  * with «🤖 AI Code Review missed …» is still a person.
  */
 export function hqGitLabBotText(body: string | null | undefined): boolean {
@@ -23,5 +26,6 @@ export function hqGitLabBotText(body: string | null | undefined): boolean {
   }
   const lines = text.split('\n')
   const last = lines.at(-1)?.trim() ?? ''
-  return HEAD.test(lines[0].trim()) || (LAST_MARK.test(last) && !last.startsWith('>'))
+  const first = lines[0].trim()
+  return HEAD.test(first) || (OPEN.test(first) && LAST_MARK.test(last))
 }
