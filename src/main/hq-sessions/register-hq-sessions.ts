@@ -33,7 +33,7 @@ import {
   hqLiveSessions,
   hqAddressOpenChats,
   hqChatTabs,
-  type HqAgentSighting
+  hqChatInventory
 } from './hq-session-live'
 import { hqShownChats } from './hq-shown-chats'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
@@ -83,23 +83,6 @@ export function registerHqSessions(
     } catch {
       return null
     }
-  }
-  const agents = async (): Promise<HqAgentSighting[]> => {
-    const ps = await runtime.getWorktreePs(WORKTREE_PS_LIMIT).catch(() => null)
-    return (ps?.worktrees ?? []).flatMap((worktree) =>
-      worktree.agents.flatMap((agent) => {
-        const sessionId = hqChatSessionOf(agent.paneKey)
-        return sessionId
-          ? [
-              {
-                sessionId,
-                state: agent.mainAgent?.state ?? agent.state,
-                updatedAt: agent.updatedAt
-              }
-            ]
-          : []
-      })
-    )
   }
   const autoHandoff = (): boolean => store.getSettings().hqHandoffAutoStart !== false
   // Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes, by their own switch.
@@ -165,11 +148,14 @@ export function registerHqSessions(
           contextPct.set(session.sessionId, pct)
         }
       }
+      const ps = await runtime
+        .getWorktreePs(WORKTREE_PS_LIMIT, true, false, undefined, { includeSidebarHidden: true })
+        .catch(() => null)
       const tabs = hqChatTabs(store)
       const seen = hqLiveSessions({
         sessions,
         stored: (sessionId) => runtime.pulseGetSession(sessionId),
-        agents: await agents(),
+        ...hqChatInventory(ps, record),
         tabs,
         shownChats: hqShownChats.shown(),
         asking,
