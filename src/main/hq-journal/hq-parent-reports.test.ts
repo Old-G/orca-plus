@@ -385,3 +385,25 @@ it('closes a plain turn report quietly once no supervisor is left', async () => 
   expect(db.listJournal({ kind: 'chat.report-delivery', status: 'open' })).toEqual([])
   expect(sent).toEqual([])
 })
+
+it('carries lead questions, evidence and the continuation address once without turning them into owner actions', async () => {
+  const { threads, start, sent, relay } = setup()
+  await start()
+  const { entry } = await threads.report(
+    { sessionId: 'child' },
+    {
+      done: 'WAITING FOR LEAD · Which release?',
+      next: 'Verify the package',
+      links: ['https://example.test/build/12']
+    }
+  )
+  await relay.flush()
+  await relay.flush()
+  expect(sent).toHaveLength(1)
+  expect(entry.needs).toBe('nobody')
+  expect(sent[0].to).toBe('parent')
+  expect(sent[0].prompt).toContain('WAITING FOR LEAD')
+  expect(sent[0].prompt).toContain('Verify the package')
+  expect(sent[0].prompt).toContain('https://example.test/build/12')
+  expect(sent[0].prompt).toContain('Session: child')
+})

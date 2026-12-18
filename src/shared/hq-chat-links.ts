@@ -19,7 +19,14 @@ export type HqChatContinuation = { sessionId: string; fromSessionId: string }
 export type HqChatLinksResult = {
   links: HqChatLink[]
   continues: HqChatContinuation[]
-  leadTitles?: { sessionId: string; workspace: string; title: string }[]
+  projectLabels?: Record<string, string>
+  leadTitles?: {
+    sessionId: string
+    workspace: string
+    title: string
+    project?: string
+    label?: string
+  }[]
 }
 
 export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult {
@@ -28,8 +35,14 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
   }
   const links = Reflect.get(value, 'links')
   const continues = Reflect.get(value, 'continues')
+  const labels = Reflect.get(value, 'projectLabels')
   const titles = Reflect.get(value, 'leadTitles')
   return (
+    (labels === undefined ||
+      (!!labels &&
+        typeof labels === 'object' &&
+        !Array.isArray(labels) &&
+        Object.values(labels).every((name) => typeof name === 'string'))) &&
     (titles === undefined ||
       (Array.isArray(titles) &&
         titles.every(
@@ -37,7 +50,9 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
             entry &&
             typeof entry.sessionId === 'string' &&
             typeof entry.workspace === 'string' &&
-            typeof entry.title === 'string'
+            typeof entry.title === 'string' &&
+            (entry.project === undefined || typeof entry.project === 'string') &&
+            (entry.label === undefined || typeof entry.label === 'string')
         ))) &&
     Array.isArray(links) &&
     Array.isArray(continues) &&
