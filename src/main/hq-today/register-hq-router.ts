@@ -45,7 +45,12 @@ import { hqRouterContext, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
 import { hqRouterReview, taskProjects } from './hq-router-work'
-import { chatsStillScoped, hqRouterAllowed } from './hq-router-guard'
+import {
+  chatsStillScoped,
+  hqRouterAllowed,
+  hqRouterAdmission,
+  requireCurrentRoute
+} from './hq-router-guard'
 import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
 import { readHqSlackMessageDraft } from './hq-slack-message-draft'
 import {
@@ -460,14 +465,17 @@ export function hqRouterIntakeDeps(
       }
       if (route.how === 'new-mark') {
         const allowed = () =>
-          hqRouterAllowed(runtime, path, intake, 'start', undefined, intake.repoId)
+          hqRouterAdmission(runtime, path, intake, 'start', undefined, intake.repoId)
         if (!(await allowed())) {
           return false
         }
         const deps = newMarkChatDeps(store, runtime)
         return startHqNewMarkChat(intake, {
           ...deps,
-          deliver: async (id, prompt) => (await allowed()) && deps.deliver(id, prompt)
+          deliver: async (id, prompt) => {
+            const admission = await allowed()
+            return !!admission && deps.deliver(id, prompt, () => requireCurrentRoute(admission, on))
+          }
         })
       }
       if (route.target === 'new') {
@@ -475,7 +483,8 @@ export function hqRouterIntakeDeps(
       }
       // Why again (Codex 08.12): a new 👾 card's guess runs a model after the dispatch; the anchor's
       // target may have handed over or gone DONE meanwhile — then no send, the card stays.
-      if (!(await hqRouterAllowed(runtime, path, intake, 'send', route.target))) {
+      const admission = await hqRouterAdmission(runtime, path, intake, 'send', route.target)
+      if (!admission) {
         return false
       }
       let sent = intake
@@ -496,7 +505,9 @@ export function hqRouterIntakeDeps(
       const went = await deliverToNativeChat(
         route.target,
         hqIntakePrompt(sent, { projectName: route.project, note: '' }),
-        'hq-router'
+        'hq-router',
+        undefined,
+        () => requireCurrentRoute(admission, on)
       )
       // Router v4 T2: a full-auto send is in the chat event log as the send-first one is. Since its card
       // stays up (owner 09.12), it is in router_sends too — the card's OK, «не моё» and a waiting's
