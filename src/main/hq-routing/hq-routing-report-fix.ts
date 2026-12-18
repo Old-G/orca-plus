@@ -1,5 +1,5 @@
 // Custom build (hq-fix-now-p1-only): which findings of one Codex report «Fix now» hands to fixing chats.
-import { hqCodexFixFor, type HqAutonomyConfig } from '../../shared/hq-autonomy'
+import { hqCodexFixFor, hqCodexFixSkipped, type HqAutonomyConfig } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import type { HqRouteAction, HqRouteHandled } from '../../shared/hq-routing'
 import { hqCodexFixAddress, hqFindingLevel } from './hq-routing-codex-fix'
@@ -27,7 +27,8 @@ export function planHqReportFix(input: {
   let minorLeft = 0
   const byProject = new Map<string, { workspace: string; ids: string[] }>()
   for (const finding of input.findings) {
-    if (!finding.project) {
+    // Why (codex-fix-skip): Fixer fixes this project; a card or chat from here would be the second fixer.
+    if (!finding.project || hqCodexFixSkipped(input.autonomy, finding.project)) {
       continue
     }
     const level = hqFindingLevel(finding)

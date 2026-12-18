@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import {
   HQ_AUTONOMY_FILE,
   hqCodexFixLevelFor,
+  hqCodexFixSkipped,
   parseHqAutonomy,
   type HqAutonomyConfig
 } from '../../shared/hq-autonomy'
@@ -209,7 +210,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
             .list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
             .filter((row) => wanted.has(row.id))
         },
-        allowed: (project) => hqCodexFixLevelFor(autonomy, project) > 0,
+        allowed: (project) =>
+          hqCodexFixLevelFor(autonomy, project) > 0 && !hqCodexFixSkipped(autonomy, project),
         buildPrompt: async (launch, findings) => {
           const project = launch.project ?? ''
           const workspace = await deps.workspaceFor(project)
