@@ -1,6 +1,8 @@
 // Custom build (hq-plus-ui): what a card's buttons do, through the paths the rest of Orca+ already
 // uses — `chat.send` into a thread, the bell's own done marks, waits closed as `orca pulse wait` does,
 // a report handed to an HQ chat, and the Codex rule run now.
+import { markHqPlusDone } from './hq-plus-mark-done'
+export { markHqPlusDone }
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../../../shared/hq-plus-log'
 import type { HqReport } from '../../../../../shared/hq-reports'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
@@ -18,32 +20,6 @@ export type HqPlusResult = { ok: true } | { ok: false; message: string }
 
 const OK: HqPlusResult = { ok: true }
 const REPLY_KEEP = 300
-
-function noBell(): HqPlusResult {
-  return {
-    ok: false,
-    message: translate(
-      'auto.hqPlus.noBell',
-      'This window cannot reach the bell; answer on the Mac.'
-    )
-  }
-}
-
-export async function markHqPlusDone(
-  card: HqPlusCard,
-  action: string,
-  overAutoClose = false
-): Promise<HqPlusResult> {
-  if (!card.inbox || (card.inbox.doneAt && !overAutoClose)) {
-    return OK
-  }
-  const bell = window.api.pulseBell
-  if (!bell) {
-    return noBell()
-  }
-  await bell.markDone(card.inbox.id, action)
-  return OK
-}
 
 /** Custom build (hq-project-cards): «Skip» on a chat's question no bell item stands for — its journal
  *  row on the owner is done, so it leaves «Your move» (owner, 01.11). */
