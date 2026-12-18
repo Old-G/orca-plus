@@ -1,6 +1,6 @@
 // Custom build (hq-chain-parent, C5 30.11): the Lead's one line about a chat that closed without a report.
 import { HQ_JOURNAL_KIND, type HqJournalEntry } from '../../shared/hq-journal'
-import type { HqLiveSession } from '../../shared/hq-sessions'
+import { hqSessionClosed, type HqLiveSession } from '../../shared/hq-sessions'
 import { hqReportStatus, hqSentReport, type HqReportStatus } from './hq-report-status'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 
@@ -48,7 +48,8 @@ export async function tellLeadNoReport(
   try {
     const leadId = deps.launchOf?.(sessionId)?.by
     const lead = leadId ? deps.pulse.getSession(leadId) : null
-    if (!lead?.address) {
+    // A housekeeping notice must not bring a retired Lead back from History.
+    if (!lead?.address || hqSessionClosed(lead)) {
       return
     }
     const note = (await deps.doneRowNote?.(sessionId).catch(() => null)) ?? label
