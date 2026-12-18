@@ -15,6 +15,7 @@ import { pulseRouter } from '../orca-plus/pulse/pulse-router'
 import { intake, watch } from '../orca-plus/pulse/pulse-intake'
 import { syncWorks } from '../orca-plus/pulse/pulse-works'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { hqUnassigned } from './hq-router-triage'
 import { taskProjects } from './hq-router-work'
 import { hqRouterChats } from './hq-router-chats'
 import { hqRouterContext } from './hq-router-context'
@@ -453,6 +454,23 @@ it('only confirms an unscoped ClickUp card under the account and workspace that 
         true
       )
     ).toBeNull()
+    config.mockResolvedValue({
+      ...placing,
+      spaces: placing.spaces.map((s) => (s.slug === 'work' ? { ...s, tasks: 'clickup' } : s))
+    })
+    const verified = await source.readHqRouterScope(runtime, folder, item)
+    expect(verified?.room).toBe('work')
+    const review: HqIntake = {
+      ...item,
+      sourceScope: verified?.key,
+      route: { ...hqUnassigned('Unassigned comment'), scope: verified?.key }
+    }
+    const admit = () => hqRouterAdmission(runtime, () => folder, review, 'triage', undefined, null)
+    const fresh = await admit()
+    expect(fresh?.current()).toBe(true)
+    change('2', '10')
+    expect(fresh?.current()).toBe(false)
+    expect(await admit()).toBeNull()
   } finally {
     meta.mockRestore()
     credential.mockRestore()
