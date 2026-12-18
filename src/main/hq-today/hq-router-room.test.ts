@@ -1,7 +1,8 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { observeRouter, routingToken } from './hq-router-observe'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import * as source from './hq-router-source'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
@@ -16,6 +17,8 @@ import { hqRouterContext } from './hq-router-context'
 import { hqResolveRouterScope } from './hq-router-scope'
 import {
   chatsStillScoped,
+  hqRouterAdmission,
+  requireCurrentRoute,
   manualHqPrompt,
   manualRouterPrompt,
   routerStartAllowed,
@@ -310,4 +313,49 @@ it('allows an explicit new HQ chat with just the source and note, never an autom
   expect(prompt).toContain(card.text)
   expect(prompt).toContain('Review only')
   expect(prompt).not.toMatch(/private|acme.example/)
+})
+
+it('lets an explicit owner selection disambiguate two connected rooms without overriding a rule', () => {
+  setup()
+  const both = { ...placing, spaces: placing.spaces.map((s) => ({ ...s, tasks: 'clickup' })) }
+  const click = { ...account, provider: 'clickup' as const }
+  const select = (pick?: { room: string } | { repo: string }, projects: string[] = []) =>
+    hqResolveRouterScope(both, click, 'clickup', projects, null, pick)
+  expect(select()).toBeNull()
+  expect(select({ room: 'work' })).toMatchObject({ room: 'work', dmHistory: false })
+  expect(select({ repo: 'api' })).toMatchObject({ room: 'work' })
+  expect(select({ room: 'unconnected' })).toBeNull()
+  expect(select({ repo: 'unknown' })).toBeNull()
+  expect(select({ room: 'work' }, ['outside'])?.room).toBe('personal')
+  expect(select({ room: 'work' }, ['outside', 'support'])).toBeNull()
+  expect(hqResolveRouterScope(both, click, 'clickup', [], false, { room: 'work' })).toBeNull()
+})
+
+it('checks the source after reading plans and validates the recipient again at admission', async () => {
+  const { runtime } = setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const resolve = vi.spyOn(source, 'readHqRouterScope')
+  const direct = { ...card, text: 'Export details', links: [], directRequest: true as const }
+  try {
+    resolve.mockResolvedValueOnce(scope).mockResolvedValueOnce({ ...scope, key: 'changed' })
+    expect(await hqRouterAdmission(runtime, () => folder, direct, 'manual', 'worker')).toBeNull()
+    let active = true
+    resolve.mockResolvedValue({ ...scope, currentSource: () => active })
+    const allowed = await hqRouterAdmission(runtime, () => folder, direct, 'manual', 'worker')
+    expect(allowed?.scope).toBe(scope.key)
+    expect(await hqRouterAdmission(runtime, () => folder, direct, 'continue', 'worker')).toBeNull()
+    const early = { ...direct, sourceScope: allowed?.scope }
+    expect(
+      await hqRouterAdmission(runtime, () => folder, early, 'continue', 'worker')
+    ).not.toBeNull()
+    expect(await hqRouterAdmission(runtime, () => folder, early, 'continue', 'outside')).toBeNull()
+    active = false
+    expect(() => requireCurrentRoute(allowed!)).toThrow()
+    active = true
+    c.db.exec("UPDATE sessions SET workspace='personal' WHERE session_id='worker'")
+    expect(() => requireCurrentRoute(allowed!)).toThrow()
+  } finally {
+    resolve.mockRestore()
+    rmSync(folder, { recursive: true, force: true })
+  }
 })
