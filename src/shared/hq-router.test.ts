@@ -1,3 +1,4 @@
+import { hqRouterTopicMatch } from './hq-router-topic-match'
 import { describe, expect, it } from 'vitest'
 import {
   HQ_ROUTER_NEW,
@@ -414,5 +415,31 @@ describe('C2 bug 9: who a message may be routed to', () => {
       chat('a', { role: 'worker', state: 'closed', taskRef: 'DEV-10001' })
     ])
     expect(out).toHaveLength(1)
+  })
+})
+
+describe('hqRouterTopicMatch (DM burst, owner 18.12)', () => {
+  const robin = chat('s', {
+    title: 'LEAD · Robin 70%',
+    waitsOnAuthor: ['Robin refunds: approve the order']
+  })
+  it('needs two shared topic words, stems included', () => {
+    expect(hqRouterTopicMatch('Robin should answer the refunds without agents', robin)).toBe(true)
+    expect(hqRouterTopicMatch('Robin cannot change the delivery address', robin)).toBe(false)
+  })
+  it('a message with too few topic words of its own cannot show another topic', () => {
+    expect(hqRouterTopicMatch('ok, thanks', robin)).toBe(true)
+  })
+  it('keeps the chat of a signal on the shortlist when its topic does not match', () => {
+    const long = input({
+      text: 'warehouse access and delivery address rules for holiday boxes',
+      boundChat: 'old',
+      chats: [
+        ...Array.from({ length: 9 }, (_, i) => chat(`n${i}`, { lastActivityAt: NOW - i })),
+        chat('old', { lastActivityAt: NOW - 1_000_000 })
+      ]
+    })
+    expect(hqRouteBySignals(long)).toBeNull()
+    expect(hqRouterShortlist(long).map((c) => c.sessionId)).toContain('old')
   })
 })
