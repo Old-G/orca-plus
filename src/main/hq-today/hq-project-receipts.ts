@@ -94,7 +94,7 @@ export function projectReceiptPass(
           body: next.body ?? null,
           refId: next.refId ?? null
         })
-        store.forget(prior.operation)
+        store.acknowledge(prior.operation, card)
       }
     } finally {
       running = false
