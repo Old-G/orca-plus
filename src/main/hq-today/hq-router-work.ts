@@ -152,9 +152,9 @@ export function hqRouterWork(
       c.taskRef &&
       hqRouterRefs(c.taskRef).tasks.some((t) => tasks.includes(t))
   )
-  observe?.(watch ? [...assigned, watch] : assigned)
   const refs = tasks.join(', ')
   const watch = scope.watchedLead ? chats.find((c) => c.sessionId === scope.watchedLead) : null
+  observe?.(watch ? [...assigned, watch] : assigned)
   if (tasks.length > 1 || projects.length > 1 || (scope.watchedLead && !watch)) {
     return hqRouterReview(
       `Check the work for ${refs || 'this thread'} before choosing a chat`,

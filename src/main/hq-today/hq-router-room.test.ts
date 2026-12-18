@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { observeRouter, routingToken } from './hq-router-observe'
 import { afterEach, expect, it } from 'vitest'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
@@ -11,7 +14,13 @@ import { taskProjects } from './hq-router-work'
 import { hqRouterChats } from './hq-router-chats'
 import { hqRouterContext } from './hq-router-context'
 import { hqResolveRouterScope } from './hq-router-scope'
-import { chatsStillScoped, manualRouterPrompt, routerTargetAllowed } from './hq-router-guard'
+import {
+  chatsStillScoped,
+  manualHqPrompt,
+  manualRouterPrompt,
+  routerStartAllowed,
+  routerTargetAllowed
+} from './hq-router-guard'
 import { routeHqIntake } from './hq-router'
 import { routedCardInPrompt } from './hq-router-taken'
 import { gateAndLogRoute } from './hq-router-auto-gate'
@@ -110,14 +119,25 @@ function setup() {
     ('two','support','DEV-321 secret memo','on-me','agent',2,'archive',NULL),
     ('three','outside','DEV-321 secret project','on-them','agent',3,'outside','other');`)
   const model: string[] = []
-  const route = async (draft = card) => {
+  const route = async (draft = card, observe?: ReturnType<typeof observeRouter>) => {
     const waiting = router.roomWaitings(scope, draft.authorSlackId, now)
     const chats = hqRouterChats(runtime, now, null, null, null, {
       ...scope,
       focus: taskProjects(draft, waiting)
     })
     const result = await routeHqIntake(draft, {
-      ...hqRouterContext(runtime, scope, draft, chats, waiting, pages, plans, null),
+      ...hqRouterContext(
+        runtime,
+        scope,
+        draft,
+        chats,
+        waiting,
+        pages,
+        plans,
+        null,
+        observe?.candidates
+      ),
+      observe,
       jev: async (body) => {
         model.push(JSON.stringify(body))
         return null
@@ -140,6 +160,7 @@ it('uses a task in two old questions for other people to find a live HQ Lead, wi
   const { route, model, runtime } = setup()
   const result = await route()
   expect(runtime.pulseRouter().roomWaitings(scope, card.authorSlackId, now)).toHaveLength(2)
+  expect(runtime.pulseRouter().roomTaskWaitings(scope)).toEqual([])
   expect(result).toMatchObject({ project: 'support', target: lead, askFirst: true, auto: false })
   expect(result.sendFirst).toBeFalsy()
   expect(model).toEqual([])
@@ -248,4 +269,45 @@ it('requires an unambiguous connected place and invalidates the binding on a roo
   expect(hqResolveRouterScope(both, account, 'C100', [], matched())?.watchedLead).toBe(lead)
   c.db.prepare("UPDATE sessions SET workspace='personal' WHERE session_id=?").run(lead)
   expect(hqResolveRouterScope(both, account, 'C100', [], matched())).toBeNull()
+})
+
+it('observes a named task and records its lead without the ticket or the room', async () => {
+  const { route } = setup()
+  const dir = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const secret = 'b'.repeat(32)
+  try {
+    const observer = observeRouter({
+      ORCA_HQ_ROUTER_SHADOW_DIR: dir,
+      ORCA_HQ_ROUTER_SHADOW_KEY: secret
+    })!
+    const result = await route(card, observer)
+    expect(result.target).toBe(lead)
+    await observer.record('dm', now, result, result)
+    const folder = join(dir, 'router-observations')
+    const raw = readFileSync(join(folder, readdirSync(folder)[0]), 'utf8')
+    expect(JSON.parse(raw).candidates).toEqual([routingToken(secret, lead)])
+    expect(raw).not.toMatch(/DEV-321|support|acme|aaaaaaaa|D100/i)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+it('allows an explicit new HQ chat with just the source and note, never an automatic fallback there', async () => {
+  const { route } = setup()
+  const result = await route()
+  const ready = {
+    ...card,
+    project: 'support',
+    repoId: 'repo',
+    route: { ...result, why: 'private proposal', dmContext: ['Me: private history'] }
+  }
+  expect(routerStartAllowed(scope, ready, null, false)).toBe(false)
+  expect(routerStartAllowed(scope, ready, 'api', false)).toBe(false)
+  expect(routerStartAllowed(scope, ready, 'off', true)).toBe(false)
+  expect(routerStartAllowed(scope, ready, 'repo', false)).toBe(true)
+  expect(routerStartAllowed(scope, ready, null, true)).toBe(true)
+  const prompt = manualHqPrompt(ready, { id: 'test', refId: null, note: 'Review only' })
+  expect(prompt).toContain(card.text)
+  expect(prompt).toContain('Review only')
+  expect(prompt).not.toMatch(/private|acme.example/)
 })
