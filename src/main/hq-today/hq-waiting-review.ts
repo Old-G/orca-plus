@@ -6,6 +6,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
+import { hqDmParts, hqJoinDm, type HqDmBurstDraft } from '../../shared/hq-dm-burst'
 import { hqClickUpCardIds } from '../../shared/hq-intake-external'
 import { hqWaitingEvidence } from '../../shared/hq-waiting-replies'
 import type { HqReplyIntent } from '../../shared/hq-waiting-intent'
@@ -27,38 +28,63 @@ type Message = Pick<
   | 'text'
   | 'more'
   | 'sourceAccount'
->
+> & {
+  parts?: Pick<HqIntake, 'ts' | 'at' | 'text' | 'links' | 'files' | 'permalink'>[]
+}
 
 // A review can concern the middle of an existing DM. Keep its original key and all source parts.
-function reviewSource(message: Message, saved?: HqIntake) {
-  if (
-    !saved?.more?.length ||
-    saved.channel === 'clickup' ||
-    saved.venue !== 'dm' ||
-    saved.authorSlackId !== message.authorSlackId ||
-    saved.threadTs !== message.threadTs
-  ) {
-    return { ...message, text: message.text.slice(0, HQ_INTAKE_TEXT_MAX), links: [], files: [] }
+function reviewSource({ parts, ...message }: Message, saved?: HqIntake) {
+  const single = {
+    ...message,
+    text: message.text.slice(0, HQ_INTAKE_TEXT_MAX),
+    links: [],
+    files: []
   }
-  const ids = [...new Set([saved.ts, ...saved.more, message.ts, ...(message.more ?? [])])]
-  const text = saved.text.includes(message.text)
-    ? saved.text
-    : message.text.includes(saved.text)
-      ? message.text
-      : [saved.text, message.text].join('\n')
+  if (message.channel === 'clickup' || message.venue !== 'dm') {
+    return single
+  }
+  const prior =
+    saved?.venue === 'dm' &&
+    saved.channel === message.channel &&
+    saved.authorSlackId === message.authorSlackId &&
+    saved.threadTs === message.threadTs
+      ? saved
+      : undefined
+  const byId = new Map<string, HqDmBurstDraft>()
+  for (const part of prior ? hqDmParts(prior) : []) {
+    byId.set(part.ts, part)
+  }
+  // Older cards have no text boundaries. Keep the whole block and add only unseen IDs.
+  const legacy = prior?.more?.length && !prior.dmParts ? new Set([prior.ts, ...prior.more]) : null
+  for (const part of parts?.length ? parts : [single]) {
+    const block = legacy?.has(part.ts) ? prior : undefined
+    const ts = block?.ts ?? part.ts
+    const previous = byId.get(ts)
+    byId.set(ts, {
+      ...message,
+      ...(block ?? part),
+      text: block?.text ?? part.text.slice(0, HQ_INTAKE_TEXT_MAX),
+      links: [...new Set([...(previous?.links ?? []), ...part.links])],
+      files: [...new Set([...(previous?.files ?? []), ...part.files])],
+      permalink: block ? block.permalink : (previous?.permalink ?? part.permalink),
+      dmSeenAt: previous?.dmSeenAt
+    })
+  }
+  const { ts, at, lastAt, text, links, files, permalink, more, dmParts, dmSeenAt } = hqJoinDm(
+    [...byId.values()].sort((a, b) => Number(a.ts) - Number(b.ts))
+  )
   return {
     ...message,
-    ts: saved.ts,
-    at: saved.at,
-    permalink: saved.permalink,
-    files: saved.files,
-    links: saved.links,
-    more: ids.slice(1),
-    lastAt: Math.max(saved.lastAt ?? saved.at, message.at),
-    ...(text === saved.text && ids.length === saved.more.length + 1
-      ? { dmParts: saved.dmParts }
-      : {}),
-    text
+    ts,
+    at,
+    lastAt,
+    text,
+    links,
+    files,
+    permalink: permalink ?? null,
+    more,
+    dmParts,
+    dmSeenAt
   }
 }
 
@@ -83,7 +109,16 @@ export function hqWaitingReviews(
 ): HqWaitingReviews {
   const held = new Set<string>()
   const open = new Map<string, { id: string; refId: string; card: HqIntake }>()
-  for (const item of runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since })) {
+  // A card can gain new DM parts long after it was created.
+  const filter = { kind: HQ_INTAKE_KIND }
+  const items =
+    since === undefined
+      ? runtime.pulseListInbox(true, filter)
+      : [
+          ...runtime.pulseListInbox(false, filter),
+          ...runtime.pulseListInbox(true, { ...filter, doneSince: since })
+        ]
+  for (const item of items) {
     if (!item.dedupeKey || !item.refId) {
       continue
     }
@@ -112,7 +147,7 @@ export function hqWaitingReviews(
       if (
         existing &&
         !runtime
-          .pulseListInbox(false, { kind: HQ_INTAKE_KIND, since })
+          .pulseListInbox(false, filter)
           .some((item) => item.id === existing.id && item.refId === existing.refId)
       ) {
         return
