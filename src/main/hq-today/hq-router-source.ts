@@ -10,7 +10,7 @@ import {
 } from '../clickup/clickup-credential-store'
 import { getSlackReaderMetadata, hasSlackReaderToken } from '../slack/slack-reader-token-store'
 import { slackIdentity } from '../slack/slack-headquarters'
-import { readHqSpacePlacing } from './hq-spaces'
+import { hqPlacementRevision, readHqSpacePlacing } from './hq-spaces'
 import {
   hqResolveRouterScope,
   sharedRouterScope,
@@ -64,7 +64,8 @@ export async function readHqRouterScope(
   runtime: OrcaRuntimeService,
   hqPath: string | null | undefined,
   place: RouterPlace,
-  confirmed?: ConfirmedDestination
+  confirmed?: ConfirmedDestination,
+  checkPlacement = false
 ): Promise<HqRouterScope | null> {
   if (!hqPath || !place.ts) {
     return null
@@ -74,6 +75,7 @@ export async function readHqRouterScope(
     return null
   }
   const slack = connection.provider === 'slack'
+  const revision = checkPlacement ? hqPlacementRevision(hqPath) : null
   const [placing, channels] = await Promise.all([
     readHqSpacePlacing(hqPath),
     slack
@@ -110,8 +112,9 @@ export async function readHqRouterScope(
       return hqResolveRouterScope(placing, current, place.channel, projects, watch, confirmed)
     })
   }
+  const placementCurrent = () => !revision || hqPlacementRevision(hqPath) === revision
   const scope = resolve(channels)
-  if (!scope) {
+  if (!scope || !placementCurrent()) {
     return null
   }
   const currentSource = () => {
@@ -125,7 +128,7 @@ export async function readHqRouterScope(
         }
       }
     }
-    return resolve(rules)?.key === scope.key
+    return placementCurrent() && resolve(rules)?.key === scope.key
   }
   return { ...scope, currentSource }
 }
