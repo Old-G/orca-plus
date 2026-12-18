@@ -110,7 +110,24 @@ async function syncCompiledOutput(stagingDir, distDir, assertLockHeld) {
   return result
 }
 
-async function compileAndSync(packageDir, assertLockHeld) {
+async function compileWithDeclarations(packageDir, stagingDir) {
+  if (process.env.ORCA_PLUS_JS_ONLY === '1') {
+    throw new Error('JavaScript-only releases must not generate declarations')
+  }
+  const compile = await runProcess({
+    program: process.execPath,
+    args: [resolvePackageCompiler(packageDir), '-p', 'tsconfig.json', '--outDir', stagingDir],
+    cwd: packageDir,
+    timeoutMs: COMPILE_TIMEOUT_MS
+  })
+  if (compile.code !== 0) {
+    const detail = [compile.stdout, compile.stderr].filter(Boolean).join('\n').trim()
+    const reason = compile.timedOut ? 'timed out' : (compile.signal ?? compile.code)
+    throw new Error(`process-host compilation failed (${reason})${detail ? `:\n${detail}` : ''}`)
+  }
+}
+
+async function compileAndSync(packageDir, assertLockHeld, emit) {
   // Only the lock holder stages, so any staging directory left here is from a killed build.
   for (const name of readdirSync(packageDir)) {
     if (name.startsWith(STAGING_PREFIX)) {
@@ -120,24 +137,18 @@ async function compileAndSync(packageDir, assertLockHeld) {
   // Same depth as dist so emitted source-map paths are identical once moved.
   const stagingDir = join(packageDir, `${STAGING_PREFIX}${randomUUID().slice(0, 8)}`)
   try {
-    const compile = await runProcess({
-      program: process.execPath,
-      args: [resolvePackageCompiler(packageDir), '-p', 'tsconfig.json', '--outDir', stagingDir],
-      cwd: packageDir,
-      timeoutMs: COMPILE_TIMEOUT_MS
-    })
-    if (compile.code !== 0) {
-      const detail = [compile.stdout, compile.stderr].filter(Boolean).join('\n').trim()
-      const reason = compile.timedOut ? 'timed out' : (compile.signal ?? compile.code)
-      throw new Error(`process-host compilation failed (${reason})${detail ? `:\n${detail}` : ''}`)
-    }
+    await emit(packageDir, stagingDir)
     return await syncCompiledOutput(stagingDir, join(packageDir, 'dist'), assertLockHeld)
   } finally {
     rmSync(stagingDir, { recursive: true, force: true })
   }
 }
 
-export async function buildPackageDist(packageDir) {
+export function buildPackageDist(packageDir) {
+  return publishPackageDist(packageDir, compileWithDeclarations)
+}
+
+export async function publishPackageDist(packageDir, emit) {
   const lockfilePath = join(packageDir, LOCK_PATH)
   let compromised
   // Held across compile and sync so an older source snapshot cannot publish after a newer one.
@@ -158,7 +169,7 @@ export async function buildPackageDist(packageDir) {
     }
   }
   try {
-    const result = await compileAndSync(packageDir, assertLockHeld)
+    const result = await compileAndSync(packageDir, assertLockHeld, emit)
     assertLockHeld()
     return result
   } finally {
