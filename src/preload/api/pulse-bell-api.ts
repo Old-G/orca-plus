@@ -53,7 +53,7 @@ export type PulseBellApi = {
     worktreeId: string,
     prompt: string,
     chosen: HqIntakeSelection
-  ) => Promise<string | null>
+  ) => Promise<{ prompt: string } | { sessionId: string; tabId?: string } | null>
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
    *  when Slack could not be read. */
   intakeThread: (
