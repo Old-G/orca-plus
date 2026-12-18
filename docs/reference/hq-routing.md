@@ -24,7 +24,27 @@ Ann replies “The export is ready” under your question. In mechanical mode th
 - **Unassigned requests.** In mechanical mode, new actionable Slack DMs, mentions, 👾 marks and ClickUp comments classified as work can go to a project lead. The channel mapping, a task linked to an open question or an explicit project slug must point to one project in the verified room. A model suggestion alone cannot select the project.
 - **Project leads.** HQ uses a single open lead for that local repository and room, active in the past five days. If none qualifies, it starts one background lead with the request. If several qualify, choose the chat on the card. When the project is unclear, a new HQ chat checks the source and relevant context. New chats use Auto mode. Messages to people still require approval.
 - **On the desktop Board**, choose **Start lead** to open an existing project lead or start one. Choose **+ chat** under a lead to create a linked worker in the lead’s repository. The default agent is Claude. The dropdown also offers Codex.
-- **Limits and exceptions.** Review starts only for new messages received since startup within two hours, with a single verified source room and sufficient free Claude capacity (40% by default). Explicit choices, conflicting assignments, possible answers to open questions, unknown sources, mail and GitLab stay on their existing paths. Set `hqRouterNoChatAuto` to `false` to disable automatic startup. An explicit `true` also enables ordinary project launches. The router, ledger and chats view must be on for automatic HQ review.
+- **Limits and exceptions.** Review starts only for new messages received since startup within two hours, with a single verified source room and sufficient free Claude capacity (40% by default). Explicit choices, conflicting assignments, possible answers to open questions, unknown sources, mail and GitLab stay on their existing paths. Set `hqRouterNoChatAuto` to `false` to disable automatic startup. An explicit `true` also enables project launches for work marked by the owner. The router, ledger and chats view must be on for automatic HQ review.
+
+## Board and project routing
+
+Board keeps a card for each project. Active teams come first. Search by project or lead, expand the chat count to see workers, or use **No lead** for an independent HQ conversation. **Your move** identifies an owner decision. **WAITING FOR LEAD** holds a worker for its supervisor. Completed workers close to History after the report and the usual activity, draft, visibility and child-work checks.
+
+Automatic review in HQ works without a project policy. To let new requests reach project leads directly, save the following in `~/.config/orca-plus/project-intake.json` on the desktop host. Use the exact configured HQ path and the rooms you choose. Removing the file returns ordinary requests to HQ review. The app rechecks the policy at admission and requires an Auto session for automatic project intake.
+
+```json
+{ "hqPath": "/Users/me/HQ", "autoLeadRooms": ["work"] }
+```
+
+Optional display names live in `board-projects.json` in the HQ folder. Keys identify a room, project slug and optionally the plan prefix after its date. A label only changes presentation.
+
+```json
+{
+  "work": {
+    "store-api": { "label": "Store", "plans": { "catalog": "Catalog" } }
+  }
+}
+```
 
 ## What ClickUp checks
 

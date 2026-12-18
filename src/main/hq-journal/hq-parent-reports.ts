@@ -8,6 +8,7 @@ import {
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
+import { currentReport } from './hq-current-report'
 import { coversReport, notification, statusOf } from './hq-report-notice'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
@@ -141,16 +142,7 @@ export function createHqParentReports(deps: RelayDeps) {
       return
     }
     const current = () => {
-      const recent = pulse.list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatReport, limit: 2 })
-      const question = pulse.list({
-        sessionId: child,
-        kind: HQ_JOURNAL_KIND.chatReport,
-        needs: 'owner',
-        status: 'open',
-        limit: 1
-      })[0]
-      const latest =
-        question?.source === 'worker-report-recovery' ? recent[0] : (question ?? recent[0])
+      const { recent, latest } = currentReport(pulse, child)
       if (
         latest?.id !== report.id ||
         latest.status === 'dropped' ||

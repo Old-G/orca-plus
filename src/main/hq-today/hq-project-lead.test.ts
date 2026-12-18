@@ -15,6 +15,8 @@ import * as background from './hq-background-chat'
 import * as native from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
 import { hqUnassigned } from './hq-router-triage'
+import { projectIntakeEnabled } from './hq-project-intake-policy'
+import * as launches from './hq-project-launch'
 import { startProjectLead } from './hq-project-launch'
 import type { HqJournalService } from '../hq-journal/hq-journal-service'
 import { confirmedProject } from './hq-project-lead'
@@ -68,7 +70,7 @@ it('serializes two real intake reservations through one first launch and refuses
     const worktreeId = 'r1::/exporter'
     const tabs: { id: string; entityId: string; contentType: string }[] = []
     const store = {
-      getSettings: () => ({ hqPath, hqFeedMode: 'mechanical' }),
+      getSettings: () => ({ hqPath, hqFeedMode: 'mechanical', hqRouterNoChatAuto: true }),
       getRepo: () => ({ id: 'r1', path: '/exporter', displayName: 'exporter' }),
       getWorkspaceSession: () => ({ unifiedTabs: { [worktreeId]: tabs } })
     } as unknown as Store
@@ -92,6 +94,7 @@ it('serializes two real intake reservations through one first launch and refuses
       async (_runtime, _target, options) => launch(options?.role === 'worker' ? 'worker' : 'lead')
     )
     vi.spyOn(background, 'limitHqChatToAuto').mockResolvedValue(true)
+    const permission = vi.spyOn(launches, 'canReceiveProjectIntake').mockReturnValue(true)
     const deliveries: string[] = []
     vi.spyOn(native, 'submitNativeTurn').mockImplementation(
       async (id, _text, _sender, operation, validate) => {
@@ -118,6 +121,10 @@ it('serializes two real intake reservations through one first launch and refuses
     const send = (ts: string) => deps.start(null, 'Check', { ...card, ts, at: Date.now() })
     await Promise.all([send('1.001'), send('1.002')])
     expect(deliveries).toEqual(['lead-0', 'lead-0'])
+    permission.mockReturnValue(false)
+    expect(await send('1.009')).toBeNull()
+    expect(deliveries).toHaveLength(2)
+    permission.mockReturnValue(true)
     c.db.exec("UPDATE sessions SET state='closed' WHERE session_id='lead-0'")
     await send('1.003')
     expect(deliveries).toEqual(['lead-0', 'lead-0', 'lead-1'])
@@ -134,7 +141,6 @@ it('serializes two real intake reservations through one first launch and refuses
         spaces: [{ slug: 'work', repoIds: scope.repos, projects: scope.projects }]
       })
     } as unknown as HqJournalService
-    vi.spyOn(native, 'deliverToNativeChat').mockResolvedValue(true)
     const manual = (parentSessionId?: string) =>
       startProjectLead(runtime, store, journal, { repoId: 'r1', agent: 'codex', parentSessionId })
     expect(await manual()).toMatchObject({ ok: true, sessionId: 'lead-1' })
@@ -150,6 +156,23 @@ it('serializes two real intake reservations through one first launch and refuses
   } finally {
     vi.restoreAllMocks()
     c.close()
+    rmSync(hqPath, { recursive: true, force: true })
+  }
+})
+
+it('requires a matching owner policy to send ordinary requests beyond HQ', () => {
+  const hqPath = mkdtempSync(join(tmpdir(), 'project-intake-'))
+  try {
+    const policy = join(hqPath, 'test.json')
+    const direct = { ...card, via: 'mention' as const }
+    expect(projectIntakeEnabled({ hqPath }, 'work', direct, policy)).toBe(false)
+    writeFileSync(policy, JSON.stringify({ hqPath, autoLeadRooms: ['work'] }))
+    expect(projectIntakeEnabled({ hqPath }, 'work', direct, policy)).toBe(true)
+    expect(projectIntakeEnabled({ hqPath }, 'private', direct, policy)).toBe(false)
+    expect(
+      projectIntakeEnabled({ hqPath, hqRouterNoChatAuto: false }, 'work', direct, policy)
+    ).toBe(false)
+  } finally {
     rmSync(hqPath, { recursive: true, force: true })
   }
 })
