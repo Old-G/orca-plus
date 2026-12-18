@@ -293,6 +293,35 @@ describe('«Where to?» for an item no chat has', () => {
       ['DEV-123']
     )
 
+  it('keeps multiple active assignments manual instead of starting a third chat', async () => {
+    const b = board()
+    const current = { ...room, dmHistory: true }
+    const fake = {
+      ...runtime(),
+      pulseRouter: () => ({
+        roomTaskWaitings: () => [],
+        roomSessions: () =>
+          ['one', 'two'].map((sessionId) => ({ sessionId, closedAt: null, taskRef: 'DEV-123' }))
+      })
+    }
+    b.deps.scopeOf = async () => current
+    b.deps.triage = async (card) => ({ ...card, sent: { chat: 'third', title: null, at: 5000 } })
+    await hqExternalAskCard(
+      b.deps,
+      observed(),
+      (scope) =>
+        hqTaskChatRoute(
+          fake as unknown as Parameters<typeof hqTaskChatRoute>[0],
+          null,
+          ['DEV-123'],
+          scope
+        ),
+      new Set()
+    )
+    expect(b.card().route).toMatchObject({ manual: true, askFirst: true })
+    expect(b.card().sent).toBeUndefined()
+  })
+
   it('keeps a ClickUp request visible without asking a model or picking a chat if the room is unknown', async () => {
     const b = board()
     const outcome = await hqExternalAskCard(
