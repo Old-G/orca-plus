@@ -83,6 +83,12 @@ describe('hqFoldDmBursts', () => {
     )
     expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', '1090.000100'])
     expect(drafts[0].more).toBeUndefined()
+    const replied = hqFoldDmBursts(
+      [{ ...msg(0, 'первый вопрос'), ownerReplies: [1200 * 1000] }],
+      new Set(),
+      closed
+    )
+    expect(replied.ownerLatest.get('D1')).toBe(1200 * 1000)
   })
 
   it('does not fold a G-id conversation (it may be a private channel)', () => {
