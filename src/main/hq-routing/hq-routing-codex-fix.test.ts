@@ -182,4 +182,18 @@ describe('«Fix now» on a report', () => {
     })
     expect(actions).toEqual([])
   })
+
+  // Codex-fix-skip (18.12): Fixer fixes these projects; Orca+ opens no chat and no card for them.
+  it('«Fix now» passes over a project in codex_fix_skip and still takes the others', () => {
+    const { actions, handled, minorLeft } = planHqReportFix({
+      now: Date.parse('2026-12-18T20:00:00'),
+      findings: [finding('e-1', 'acme-api', '[P1] a'), finding('e-2', 'acme-hub', '[P1] b')],
+      autonomy: parseHqAutonomy('default: 1\ncodex_fix: 3\ncodex_fix_skip:\n  - acme-api'),
+      today: new Map(),
+      settled: new Map()
+    })
+    expect(actions.map((action) => action.project)).toEqual(['acme-hub'])
+    expect(handled).toEqual([])
+    expect(minorLeft).toBe(0)
+  })
 })

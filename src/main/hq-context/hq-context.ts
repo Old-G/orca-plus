@@ -7,6 +7,7 @@ import {
   HQ_AUTONOMY_FILE,
   hqAutonomyFor,
   hqCodexFixLevelFor,
+  hqCodexFixSkipped,
   hqCodexFixRefused
 } from '../../shared/hq-autonomy'
 import {
@@ -195,6 +196,7 @@ export function createHqContextService(deps: HqContextDeps): HqContextService {
       autonomy: hqAutonomyFor(autonomy, project),
       codexFix: hqCodexFixLevelFor(autonomy, project),
       codexFixRefused: hqCodexFixRefused(autonomy),
+      codexFixSkipped: hqCodexFixSkipped(autonomy, project),
       page:
         pageText === null
           ? null

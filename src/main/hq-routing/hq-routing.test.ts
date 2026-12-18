@@ -223,6 +223,21 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     ])
   })
 
+  it('the evening plan leaves a project in codex_fix_skip to Fixer', () => {
+    const [refund] = findings()
+    const other = { ...refund, id: 'e-other', project: 'kite-api', address: null }
+    const plan = planHqCodexFix({
+      routing: parseHqRouting(ROUTING),
+      now: at(19, 30),
+      findings: [{ ...refund, address: null }, other],
+      autonomy: parseHqAutonomy(`${AUTONOMY}\ncodex_fix_skip:\n  - acme-api`),
+      today: new Map(),
+      freePercent: 90,
+      manual: false
+    })
+    expect(plan.map((action) => action.project)).toEqual(['kite-api'])
+  })
+
   it('a failed launch tells the owner once and tries again within the hour', async () => {
     clock = at(19, 0)
     launchError = 'no repo'
