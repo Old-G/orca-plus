@@ -11,12 +11,8 @@ import {
   listGmailMessageRefs
 } from '../gmail/gmail-api'
 import { gmailAccount } from '../gmail/gmail-credential-store'
-import {
-  getClickUpTask,
-  getClickUpViewer,
-  listClickUpCommentReplies,
-  listClickUpTaskComments
-} from '../clickup/clickup-tasks'
+import { clickUpTaskReader } from '../clickup/clickup-tasks'
+import { clickUpConnectionRevision } from '../clickup/clickup-client'
 import { glabExecFileAsync } from '../git/command-runner/hosted-cli/glab-exec-file'
 import { hqClickUpListProjects } from './hq-clickup-list-projects'
 import { collectHqMailIntake, startHqMailIntake } from './hq-mail-intake'
@@ -43,8 +39,7 @@ import { startHqMailLedgerReader } from './hq-mail-ledger-reader'
 import { hqAskCardOfLetter } from './hq-external-card-deps'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
 import { hqMailboxGeneration, registerHqMailForget } from './hq-mail-forget'
-import { noteHqClickUpWatchedTask } from './hq-clickup-ledger-reader'
-import { startHqClickUpMailWatch } from './hq-clickup-mail-watch'
+import { noteHqClickUpWatchedTask, startHqClickUpMailWatch } from './hq-clickup-mail-watch'
 import { logHqRouterReader, withHqRouterReaderError } from './hq-router-reader-log'
 import { registerHqClickUpLedger } from './register-hq-clickup-ledger'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
@@ -319,25 +314,28 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
   startHqMailIntake({
     hqPath: () => store.getSettings().hqPath ?? null,
     enabled: () => hqCardReadersRun(store.getSettings()) && gmailAccount() !== null,
-    collect: async (hq) =>
-      collectHqMailIntake(hq, {
+    collect: async (hq) => {
+      const reader = clickUpTaskReader()
+      return collectHqMailIntake(hq, {
+        ...reader,
         listMailIds: listGmailMessageIds,
         getMail: getGmailMail,
         // Custom build (hq-clickup-ledger): a task ClickUp mailed about is read into the ledger too.
-        getTask: (ref) => {
-          noteHqClickUpWatchedTask(ref, Date.now())
-          return getClickUpTask(ref)
+        getTask: async (ref) => {
+          const task = await reader.getTask(ref)
+          if (task && reader.current()) {
+            noteHqClickUpWatchedTask(ref, Date.now())
+          }
+          return task
         },
-        listComments: listClickUpTaskComments,
-        listReplies: listClickUpCommentReplies,
-        viewer: getClickUpViewer,
         projectForList: await hqClickUpListProjects(
           hq,
           store.getSettings().hqProjectClickUpLists ?? {}
         ),
         mrMerged: () => kickMrWatch(),
         now: Date.now
-      }),
+      })
+    },
     onAdded: notifyHqSlackScoutChanged
   })
   registerMailLetters(store, runtime)
@@ -347,7 +345,7 @@ export function registerHqMailIntake(store: Store, runtime: OrcaRuntimeService):
       !!store.getSettings().hqPath &&
       hqFeedMechanical(store.getSettings()) &&
       gmailAccount() !== null,
-    generation: hqMailboxGeneration,
+    generation: () => `${hqMailboxGeneration()}:${clickUpConnectionRevision()}`,
     listMailIds: listGmailMessageIds,
     getMail: getGmailMail,
     note: noteHqClickUpWatchedTask,
