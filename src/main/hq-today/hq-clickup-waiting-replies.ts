@@ -1,4 +1,7 @@
 // Read ClickUp questions in their verified task, conversation or thread.
+import { hqAskedAt } from '../../shared/hq-waiting-intent'
+import type { HqWaitingReviews } from './hq-waiting-review'
+import { matchClickUpAnswers } from './hq-clickup-waiting-intent'
 import { hqReaderInterval } from './hq-reader-interval'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import {
@@ -14,7 +17,11 @@ import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { ClickUpQuestionUnavailable, readAnswers } from './hq-clickup-waiting-task'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { hqClickUpWaitingDueIds } from './hq-clickup-waiting-cadence'
-import { recordContested, type AnswerRead } from './hq-clickup-waiting-contest'
+import {
+  recordContested,
+  restoreClickUpClaims,
+  type AnswerRead
+} from './hq-clickup-waiting-contest'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 export { isNewAskOnTask } from './hq-clickup-waiting-task'
 
@@ -24,6 +31,7 @@ const FIRST_POLL_MS = 30_000
 
 export type HqClickUpWaitingDeps = {
   listOpen: () => PulseWaiting[]
+  reviews?: (since: number) => HqWaitingReviews
   /** The task's own id for a custom id such as DEV-123. */
   taskId: (taskRef: string, workspaceId?: string) => Promise<string | null>
   listComments: (
@@ -55,20 +63,6 @@ export type HqClickUpWaitingDeps = {
   listClaims?: () => readonly { waitingId: string; link: string }[]
 }
 
-/** The comment id an answer's link names («…?comment=<id>»), null for none. */
-function commentIdOf(link: string | null): string | null {
-  const ref = parseClickUpWaitingRef(link)
-  return !ref ? null : 'channelId' in ref ? ref.messageId : ref.commentId
-}
-
-/** Codex 16.12: every comment one reply carries — the linked newest plus the older ones in `also=`,
- *  so a claim on each survives a restart through the reply's link. */
-function commentIdsOf(link: string | null): string[] {
-  const newest = commentIdOf(link)
-  const also = newest && link ? (/[?&]also=([a-zA-Z0-9_,-]+)/.exec(link)?.[1] ?? '') : ''
-  return [...(newest ? [newest] : []), ...also.split(',').filter(Boolean)]
-}
-
 /** Records each open ClickUp waiting's answers not taken yet, as one reply in order; returns how many
  *  waitings got one. */
 export async function pollHqClickUpWaitingReplies(
@@ -82,6 +76,7 @@ export async function pollHqClickUpWaitingReplies(
   lastRead?: Map<string, number>,
   now: number = Date.now()
 ): Promise<number> {
+  const mechanical = !!deps.mechanical?.()
   const open = deps.listOpen()
   const openIds = new Set(open.map((waiting) => waiting.id))
   for (const id of lastRead?.keys() ?? []) {
@@ -136,29 +131,11 @@ export async function pollHqClickUpWaitingReplies(
     const legacy = 'taskRef' in ref && raw?.startsWith('clickup:')
     const startedAt = deps.startedAt ?? 0
     const baseline =
-      prior?.since ?? (waiting.createdAt < startedAt ? (legacy ? waiting.createdAt : startedAt) : 0)
+      prior?.since ??
+      (waiting.createdAt < startedAt ? (legacy ? hqAskedAt(waiting) : startedAt) : 0)
     return [{ ...item, baseline }]
   })
-  // Why (Codex 02.12): a comment two waitings both see (same task, same person) goes to one; the one
-  // that took it keeps it, and a claim is made before the answer is forwarded.
-  // Why first (Codex 03.12): the journal of answers taken keeps a claim its waiting's record lost to a
-  // newer answer; the first waiting to take a comment keeps it.
-  for (const claim of deps.listClaims?.() ?? []) {
-    for (const id of commentIdsOf(claim.link)) {
-      if (!takenBy.has(id)) {
-        takenBy.set(id, claim.waitingId)
-      }
-    }
-  }
-  for (const taken of [...(deps.listTaken?.() ?? []), ...open]) {
-    // T5: an answer held behind an unread one took its comments too.
-    const links = [taken.replyLink ?? null, taken.replyNext?.link ?? null]
-    for (const id of links.flatMap(commentIdsOf)) {
-      if (!takenBy.has(id)) {
-        takenBy.set(id, taken.id)
-      }
-    }
-  }
+  restoreClickUpClaims(takenBy, deps.listClaims?.() ?? [], [...(deps.listTaken?.() ?? []), ...open])
   // Why the resolved id, over every open waiting (Codex 16.12): a custom task ID and the internal one
   // name the same task, and every waiting on it contests its comments — T5: so they are read together.
   const taskIds = new Map<string, string | null>()
@@ -186,7 +163,7 @@ export async function pollHqClickUpWaitingReplies(
         )
         const after = Math.min(
           ...group.map(({ waiting }) =>
-            Math.max(waiting.createdAt, Number(waiting.replyTs ?? 0) * 1000)
+            Math.max(hqAskedAt(waiting), Number(waiting.replyTs ?? 0) * 1000)
           )
         )
         const roots = group.flatMap(({ ref }) =>
@@ -222,8 +199,13 @@ export async function pollHqClickUpWaitingReplies(
           checks?.record(waiting.id, now, 'ClickUp Chat reader unavailable')
           continue
         }
-        const identity = { id: viewer.id, workspaceId: viewer.workspaceId, recipient }
-        const chat = await deps.chat(ref, identity, waiting.createdAt)
+        const identity = {
+          id: viewer.id,
+          username: viewer.username,
+          workspaceId: viewer.workspaceId,
+          recipient
+        }
+        const chat = await deps.chat(ref, identity, hqAskedAt(waiting))
         const name = waiting.personId ? (deps.recipientName?.(waiting.personId) ?? null) : null
         read = chatAnswers(
           waiting,
@@ -267,7 +249,7 @@ export async function pollHqClickUpWaitingReplies(
         continue
       }
       checks?.record(waiting.id, now, { account, since: baseline, questionLink, scope: checked })
-      reads.push(read)
+      reads.push({ ...read, waiting: { ...read.waiting, questionLink } })
     } catch (error) {
       checks?.record(
         waiting.id,
@@ -292,7 +274,16 @@ export async function pollHqClickUpWaitingReplies(
     }
     return 0
   }
-  const answered = recordContested(reads, takenBy, deps.recordReply)
+  if (mechanical !== !!deps.mechanical?.()) {
+    return 0
+  }
+  const selected = matchClickUpAnswers(reads, open, deps, takenBy)
+  const answered = recordContested(
+    selected,
+    takenBy,
+    deps.recordReply,
+    mechanical ? deps.observe : undefined
+  )
   for (const { waiting } of allowed) {
     if (due && !due.has(waiting.id)) {
       continue
