@@ -43,7 +43,6 @@ describe('bot previews to the owner from news_bot', () => {
     ['a variable read from .env', DOTENV_VARIABLE],
     ['.env read inline', DOTENV_INLINE],
     ['the server env over ssh', SERVER_ENV],
-    ['curl with the shell variable', CURL_SHELL_VAR],
     [
       'curl with a braced variable',
       'curl -s https://api.telegram.org/bot$BOT_TOKEN/sendPhoto -F "chat_id=${OWNER_CHAT_ID}" -F photo=@a.jpg'
@@ -62,6 +61,11 @@ describe('bot previews to the owner from news_bot', () => {
 })
 
 describe('Telegram sends that still need approval', () => {
+  // Custom build (dotenv-approval): sourcing .env reads the file, so it is held since 19.12.
+  it('holds curl with a shell variable from a sourced .env', () => {
+    expect(bash(CURL_SHELL_VAR)?.operation).toBe('access a .env file')
+  })
+
   const swap = (from: string, to: string) => DOTENV_INLINE.replace(from, to)
 
   it.each([
