@@ -19,7 +19,6 @@ export function hqRouterNoChatDeps(
   runtime: OrcaRuntimeService,
   rateLimits: Pick<RateLimitService, 'usageReading'>
 ): HqRouterNoChatDeps {
-  const chats = newMarkChatDeps(store, runtime)
   return {
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
     autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
@@ -54,6 +53,7 @@ export function hqRouterNoChatDeps(
     },
     minFree: () => store.getSettings().hqRouterNoChatMinFree ?? HQ_ROUTER_NO_CHAT_MIN_FREE,
     start: async (repoId, prompt, card) => {
+      const chats = newMarkChatDeps(store, runtime, card)
       const allowed = () =>
         hqRouterAdmission(
           runtime,
