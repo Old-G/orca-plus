@@ -198,6 +198,24 @@ describe('GitLab MR comments into the ledger (T14)', () => {
 })
 
 describe('pieces', () => {
+  it('leaves out the review bot writing under a person’s account, by its marks; his own words pass (18.12)', async () => {
+    const ann = { username: 'ann', name: 'Ann' }
+    const run = deps({
+      notes: [
+        note({
+          id: 12,
+          author: ann,
+          position: { new_path: 'src/a.ts', new_line: 56 },
+          body: '🟡 **Bug** retry() drops the last item.\n\nKeep it. `ai-key:a3ce0f8b50c85c49`'
+        }),
+        note({ id: 15, author: ann, body: 'Better move the timeout to config' })
+      ]
+    })
+    await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+    // Why: the formats themselves are checked in hq-gitlab-bot-text.test.ts.
+    expect(run.ingested.map((signal) => signal.ts)).toEqual(['note:15'])
+  })
+
   it('finds task ids in an MR title', () => {
     expect(hqMrTitleTasks('DEV-18990 + DEV-1: fix')).toEqual(['DEV-18990'])
     expect(hqMrTitleTasks('DEV-18990, OPS-42 and DEV-18990')).toEqual(['DEV-18990', 'OPS-42'])
