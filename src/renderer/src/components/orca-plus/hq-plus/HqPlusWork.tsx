@@ -5,7 +5,8 @@
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
-import { hqPlusShortAge } from './hq-plus-short-age'
+import { Input } from '@/components/ui/input'
+import type { BoardProject } from './hq-plus-board-projects'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -13,19 +14,17 @@ import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import {
   HQ_PLUS_WORK_CLOSED_HEADING,
-  hqPlusFirstLine,
-  hqPlusMrOf,
-  hqPlusWorkTopic,
   type HqPlusWorkModel,
   type HqPlusWorkRun
 } from './hq-plus-work-view'
-import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
-import { hqPlusDraftChip, hqPlusDraftTitle } from './hq-plus-draft-chip'
+import { useHqPlusChatChip } from './use-hq-plus-chat-chip'
+import { hqPlusDraftChip } from './hq-plus-draft-chip'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusRunHeader } from './HqPlusRunHeader'
-import { HqPlusRowActions } from './HqPlusRowActions'
+import { boardUrgency, WorkRow, ProjectChip, StatusChip, lastReportOf } from './HqPlusWorkRow'
+export { lastReportOf }
 
 export type HqPlusWorkActions = {
   now: number
@@ -42,6 +41,10 @@ export type HqPlusWorkActions = {
   colorOfProject: (project: string | null) => string | null
   /** A chat's name from the dispatcher, for a lead that is not on view. */
   nameOf: (sessionId: string) => string | null
+  leadLabelOf?: (item: HqChatItem) => string | undefined
+  launch?: (repoId: string, parentSessionId?: string) => React.ReactNode
+  isWaiting?: (item: HqChatItem) => boolean
+  ownerWaitOf?: (item: HqChatItem) => string | undefined
   planTitleOf?: (item: HqChatItem) => string | undefined
   /** What we wait for from a person on this chat's behalf. */
   waitOf: (item: HqChatItem) => HqPlusOtherWait | null
@@ -57,14 +60,6 @@ export type HqPlusWorkActions = {
 
 const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
 
-export function lastReportOf(item: HqChatItem, reply: string | null): string | null {
-  return (
-    hqPlusFirstLine(reply ?? item.card?.lastAgentMessage) ??
-    hqPlusFirstLine(item.card?.askSummary) ??
-    null
-  )
-}
-
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
@@ -73,30 +68,6 @@ function plural(count: number, one: string, many: string): string {
 function draftsIn(rows: readonly HqPlusTreeRow[], actions: HqPlusWorkActions): string | null {
   const count = rows.filter((row) => actions.draftOf?.(row.item)?.trim()).length
   return count > 0 ? plural(count, 'draft', 'drafts') : null
-}
-
-function StatusChip({
-  chip,
-  draft
-}: {
-  chip: HqPlusChatChip | null
-  draft?: string | null
-}): React.JSX.Element {
-  return chip ? (
-    <span className="hqp-badge" data-tone={chip.tone} title={hqPlusDraftTitle(chip, draft)}>
-      {chip.label}
-    </span>
-  ) : (
-    <span className="hqw-faint">{translate('auto.hqPlus.side.nothing', 'Idle')}</span>
-  )
-}
-
-function ProjectChip({ name, color }: { name: string; color: string | null }): React.JSX.Element {
-  return (
-    <span className="hqw-chip" style={color ? { color } : undefined} title={name}>
-      {name}
-    </span>
-  )
 }
 
 export function NeedCard({
@@ -125,105 +96,6 @@ export function NeedCard({
   )
 }
 
-function WorkRow({
-  row,
-  actions,
-  board
-}: {
-  row: HqPlusTreeRow
-  actions: HqPlusWorkActions
-  board: boolean
-}): React.JSX.Element {
-  const { item } = row
-  const title = useHqChatTitle(item)
-  const { chip: real, live, reply } = useHqPlusChatChip(item, actions.now, true)
-  const draft = actions.draftOf?.(item) ?? null
-  const chip = hqPlusDraftChip(real, draft)
-  const waitsOn = actions.waitOf(item)
-  const last =
-    lastReportOf(item, reply) ??
-    (waitsOn
-      ? translate('auto.hqPlus.side.waitsFor', 'Waits for {{who}} · {{what}}', {
-          who: waitsOn.who ?? translate('auto.hqPlus.side.someone', 'someone'),
-          what: waitsOn.title
-        })
-      : null)
-  const mr = hqPlusMrOf(reply ?? item.card?.lastAgentMessage)
-  // T5c: the board's row wears the Feed card's look — the same .hqp-tile in the project's colour and the
-  // chat's name — so the colour comes from --hqp-room, the one variable the Feed's tile reads.
-  const tile = board ? actions.tileOf(item) : null
-  const button = (
-    <button
-      type="button"
-      className="hqw-tr"
-      data-you={item.group === 'needs' ? 'true' : undefined}
-      data-live={live ? 'true' : undefined}
-      aria-current={actions.picked === item.key ? 'true' : undefined}
-      title={
-        board
-          ? `${actions.slugOf(item)}${reply ? ` · ${hqPlusFirstLine(reply)?.slice(0, 300) ?? ''}` : ''}`
-          : reply
-            ? hqPlusFirstLine(reply)?.slice(0, 300)
-            : undefined
-      }
-      style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
-      data-tinted={tile?.color ? 'true' : undefined}
-      onClick={() => actions.onOpen(item)}
-    >
-      <span className="hqw-nm" style={{ '--hqw-depth': row.depth } as React.CSSProperties}>
-        {row.depth > 0 ? (
-          <span className="hqw-hook" aria-hidden="true">
-            ↳
-          </span>
-        ) : null}
-        {tile ? (
-          <span className="hqp-tile hqw-tile" aria-hidden="true">
-            {tile.letters}
-          </span>
-        ) : null}
-        {board ? (
-          // T5g (owner 26.11): the tile's two letters do not say which project — its name sits under the chat's.
-          <span className="hqw-nt">
-            <span className="hqw-tt">{actions.planTitleOf?.(item) || hqPlusWorkTopic(title)}</span>
-            <span className="hqw-proj">{actions.slugOf(item)}</span>
-          </span>
-        ) : (
-          <span className="hqw-tt">{title}</span>
-        )}
-        {row.children > 0 ? <span className="hqp-pc-kids">{row.children}</span> : null}
-      </span>
-      <span>
-        <ProjectChip name={actions.slugOf(item)} color={actions.colorOf(item)} />
-      </span>
-      <span>
-        <StatusChip chip={chip} draft={draft} />
-      </span>
-      <span className="hqw-last">{last ?? ''}</span>
-      <span className="hqw-mr">{mr ?? ''}</span>
-      <span className="hqw-age">
-        {item.sortAt
-          ? board
-            ? hqPlusShortAge(item.sortAt, actions.now)
-            : formatRelativeTime(item.sortAt, actions.now)
-          : ''}
-      </span>
-    </button>
-  )
-  if (!board) {
-    return button
-  }
-  // Why a wrapper: the row is a button, and a button cannot hold the + and × buttons.
-  return (
-    <div
-      className="hqw-row"
-      style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
-    >
-      {button}
-      <HqPlusRowActions item={item} title={title} actions={actions} />
-    </div>
-  )
-}
-
 function Run({
   run,
   actions,
@@ -241,20 +113,29 @@ function Run({
     (row.depth > 0 || row.earlier) &&
     row.item.group !== 'needs' &&
     row.item.key !== actions.picked &&
+    !boardUrgency(row.item) &&
+    !actions.isWaiting?.(row.item) &&
+    !actions.waitOf(row.item) &&
+    !actions.ownerWaitOf?.(row.item) &&
     !actions.draftOf?.(row.item)?.trim()
   const canFold = run.rows.some(foldable)
   const rows = expanded || !canFold ? run.rows : run.rows.filter((row) => !foldable(row))
-  const summary = [
-    plural(counts.chats, 'chat', 'chats'),
-    plural(counts.projects, 'project', 'projects'),
-    counts.working > 0 ? `${counts.working} working` : null,
-    counts.needsYou > 0 ? `${counts.needsYou} needs you` : null,
-    draftsIn(run.rows, actions)
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  const children = run.rows.filter((row) => row.depth > 0 && !row.earlier).length
+  const summary = actions.launch
+    ? children
+      ? plural(children, 'worker', 'workers')
+      : plural(counts.chats, 'chat', 'chats')
+    : [
+        plural(counts.chats, 'chat', 'chats'),
+        plural(counts.projects, 'project', 'projects'),
+        counts.working > 0 ? `${counts.working} working` : null,
+        counts.needsYou > 0 ? `${counts.needsYou} needs you` : null,
+        draftsIn(run.rows, actions)
+      ]
+        .filter(Boolean)
+        .join(' · ')
   return (
-    <section className="hqw-run">
+    <section className={board && actions.launch ? 'hqw-team' : 'hqw-run'}>
       <HqPlusRunHeader
         run={run}
         actions={actions}
@@ -264,16 +145,24 @@ function Run({
         onToggle={canFold ? () => setExpanded(!expanded) : undefined}
       />
       <div className="hqw-table">
-        <div className="hqw-tr hqw-hd" aria-hidden="true">
-          <span>{translate('auto.hqPlus.work.col.chat', 'Chat')}</span>
-          <span>{translate('auto.hqPlus.work.col.project', 'Project')}</span>
-          <span>{translate('auto.hqPlus.work.col.status', 'Status')}</span>
-          <span>{translate('auto.hqPlus.work.col.last', 'Last report')}</span>
-          <span>{translate('auto.hqPlus.work.col.mr', 'MR')}</span>
-          <span className="hqw-age">{translate('auto.hqPlus.work.col.age', 'Age')}</span>
-        </div>
+        {!board || !actions.launch ? (
+          <div className="hqw-tr hqw-hd" aria-hidden="true">
+            <span>{translate('auto.hqPlus.work.col.chat', 'Chat')}</span>
+            <span>{translate('auto.hqPlus.work.col.project', 'Project')}</span>
+            <span>{translate('auto.hqPlus.work.col.status', 'Status')}</span>
+            <span>{translate('auto.hqPlus.work.col.last', 'Last report')}</span>
+            <span>{translate('auto.hqPlus.work.col.mr', 'MR')}</span>
+            <span className="hqw-age">{translate('auto.hqPlus.work.col.age', 'Age')}</span>
+          </div>
+        ) : null}
         {rows.map((row) => (
-          <WorkRow key={row.item.key} row={row} actions={actions} board={board} />
+          <WorkRow
+            key={row.item.key}
+            row={row}
+            actions={actions}
+            board={board}
+            lead={board && run.hub === row.item}
+          />
         ))}
       </div>
     </section>
@@ -285,10 +174,14 @@ export function HqPlusWork({
   actions,
   newChat,
   pinned,
+  projects,
+  personalChat,
   board = false
 }: {
   /** Custom build (hq-router T4): rows pinned above the tree — «👾 Router». */
   pinned?: React.ReactNode
+  projects?: readonly BoardProject[]
+  personalChat?: React.ReactNode
   model: HqPlusWorkModel
   actions: HqPlusWorkActions
   /** Custom build (hq-plus-work-view, owner 07.11): «+ Chat» — a new chat in any project from Work. */
@@ -297,19 +190,83 @@ export function HqPlusWork({
   board?: boolean
 }): React.JSX.Element {
   const [showClosed, setShowClosed] = useState(false)
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLowerCase()
+  const shown = projects?.filter(
+    ({ name, slug, runs }) =>
+      !needle ||
+      [
+        name,
+        slug,
+        ...runs.flatMap(({ hub }) =>
+          hub ? [actions.leadLabelOf?.(hub), actions.planTitleOf?.(hub)] : []
+        )
+      ].some((text) => text?.toLowerCase().includes(needle))
+  )
+  const loose = model.loose ?? []
+  const card = (project: BoardProject): React.JSX.Element => {
+    const leads = project.runs.flatMap(({ hub }) => (hub ? [hub] : []))
+    const target = leads.length === 1 ? leads[0] : null
+    const heading = (
+      <>
+        <span className="hqw-slug">
+          {project.slug === project.name
+            ? translate('auto.hqPlus.work.col.project', 'Project')
+            : project.slug}
+        </span>
+        <strong>{project.name}</strong>
+      </>
+    )
+    return (
+      <section
+        key={project.repoId}
+        className="hqw-run hqw-project"
+        data-active={!!project.runs.length}
+      >
+        <header className="hqw-project-h">
+          {target ? (
+            <button type="button" className="hqw-identity" onClick={() => actions.onOpen(target)}>
+              {heading}
+            </button>
+          ) : (
+            <div className="hqw-identity">{heading}</div>
+          )}
+          {!leads.length ? actions.launch?.(project.repoId) : null}
+        </header>
+        {project.runs.map((run) => (
+          <Run key={run.key} run={run} actions={actions} board />
+        ))}
+      </section>
+    )
+  }
   return (
     <div
       className={board ? 'hqw hqw-board' : 'hqw'}
       aria-label={translate('auto.hqPlus.work.label', 'Work')}
     >
       {/* Router sticky (owner 27.11): «+ Chat» and «👾 Router» stay on top while the tree scrolls under them. */}
-      {newChat || pinned ? (
+      {newChat || pinned || projects ? (
         <div className="hqw-pin">
-          {newChat ? <div className="hqw-bar">{newChat}</div> : null}
+          {newChat || projects ? (
+            <div className="hqw-bar">
+              {projects ? (
+                <Input
+                  type="search"
+                  density="compact"
+                  className="hqw-search"
+                  aria-label={translate('auto.hqPlus.board.search', 'Find a project or lead')}
+                  placeholder={translate('auto.hqPlus.board.search', 'Find a project or lead')}
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+              ) : null}
+              {newChat}
+            </div>
+          ) : null}
           {pinned}
         </div>
       ) : null}
-      {model.needsYou.length > 0 ? (
+      {!board && model.needsYou.length > 0 ? (
         <section className="hqw-needs">
           <div className="hqw-needs-h">
             {translate('auto.hqPlus.work.needsYou', 'NEEDS YOU · {{count}}', {
@@ -323,7 +280,7 @@ export function HqPlusWork({
           </div>
         </section>
       ) : null}
-      {model.runs.length === 0 && !model.loose?.length ? (
+      {!board && model.runs.length === 0 ? (
         <p className="hqp-empty hqp-quiet">
           {translate(
             'auto.hqPlus.work.empty',
@@ -331,33 +288,40 @@ export function HqPlusWork({
           )}
         </p>
       ) : null}
-      {model.runs.map((run) => (
-        <Run key={run.key} run={run} actions={actions} board={board} />
-      ))}
-      {board && model.loose && model.loose.length > 0 ? (
+      {shown
+        ? shown.filter((project) => needle || project.runs.length).map(card)
+        : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} board={board} />)}
+      {board ? (
         <section className="hqw-run hqw-loose">
           <header className="hqw-run-h">
             <span className="hqw-rk">{translate('auto.hqPlus.board.noLead', 'NO LEAD')}</span>
             <span className="hqw-rs">
               {[
-                plural(model.loose.length, 'chat', 'chats'),
-                model.loose.some((row) => row.item.group === 'working')
-                  ? `${model.loose.filter((row) => row.item.group === 'working').length} working`
+                plural(loose.length, 'chat', 'chats'),
+                loose.some((row) => row.item.group === 'working')
+                  ? `${loose.filter((row) => row.item.group === 'working').length} working`
                   : null,
-                draftsIn(model.loose, actions)
+                draftsIn(loose, actions)
               ]
                 .filter(Boolean)
                 .join(' · ')}
             </span>
+            {personalChat}
           </header>
           <div className="hqw-table">
-            {model.loose.map((row) => (
+            {loose.map((row) => (
               <WorkRow key={row.item.key} row={row} actions={actions} board />
             ))}
           </div>
         </section>
       ) : null}
-      {model.closedActiveToday.length > 0 ? (
+      {shown?.length === 0 && needle ? (
+        <p className="hqp-empty hqp-quiet">
+          {translate('auto.hqPlus.side.newChatNone', 'no such project')}
+        </p>
+      ) : null}
+      {!needle && shown?.filter((project) => !project.runs.length).map(card)}
+      {!needle && model.closedActiveToday.length > 0 ? (
         <Collapsible open={showClosed} onOpenChange={setShowClosed}>
           <button
             type="button"
