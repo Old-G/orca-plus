@@ -5,12 +5,11 @@ import { app, powerMonitor } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { RpcDispatcher } from '../runtime/rpc/dispatcher'
-import { isTuiAgent } from '../../shared/agent-launch/catalog/tui-agent-config'
 import { getStoredSlackMetadata, loadStoredSlackTokens } from './slack-credential-store'
 import { createSlackInboundHandler, type SlackDeliveryOutcome } from './slack-inbound'
 import { getSlackNotificationChannel, sharedSlackThreadStore } from './slack-notification-channel'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
-import { slackIdentity } from './slack-intake-identity'
+import { slackIdentity } from './slack-identity'
 import { SlackSocket } from './slack-socket'
 import { isSlackPausedForThisInstance } from './slack-instance-gate'
 import { emitSlackReactionPush, slackReactionPushOf } from './slack-reaction-push'
@@ -119,6 +118,13 @@ async function sendToTerminal(
     : { kind: 'delivered' }
 }
 
+// Why: tui-agent-config's chunk reaches the agent, bot and CLI chunks, which GitHub PR refresh must not load at boot.
+let isTuiAgentLoaded: (value: string) => boolean = () => false
+async function loadTuiAgentCheck(): Promise<void> {
+  const { isTuiAgent } = await import('../../shared/agent-launch/catalog/tui-agent-config')
+  isTuiAgentLoaded = isTuiAgent
+}
+
 function createService(store: Store, runtime: OrcaRuntimeService): SlackSocket {
   // Why: a static import pulls the agent, bot and database chunks into the integrations chunk, which GitHub PR refresh loads at boot.
   let dispatcherPromise: Promise<RpcDispatcher> | null = null
@@ -140,7 +146,7 @@ function createService(store: Store, runtime: OrcaRuntimeService): SlackSocket {
   const handle = createSlackInboundHandler({
     readMetadata: getStoredSlackMetadata,
     threads: sharedSlackThreadStore,
-    isAgent: isTuiAgent,
+    isAgent: (value) => isTuiAgentLoaded(value),
     log,
     sendToTerminal: (paneKey, text) => sendToTerminal(runtime, loadDispatcher, paneKey, text),
     startWork: async (request) => {
@@ -250,8 +256,14 @@ export function installSlackSocketService(
     console.warn('[slack] Dev build: Slack paused (set ORCA_DEV_SLACK=1 to connect)')
     return null
   }
-  service = createService(store, runtime)
-  service.start()
+  const created = createService(store, runtime)
+  service = created
+  // Why: a message parsed before the agent list loads would take every agent name for a repo.
+  void loadTuiAgentCheck().finally(() => {
+    if (service === created) {
+      created.start()
+    }
+  })
   app.once('will-quit', () => service?.stop())
   // Custom build (slack-socket-watchdog): a connection from before the sleep is usually dead; a fresh
   // one at wake keeps 👾 instant instead of waiting for the heartbeat to notice.
