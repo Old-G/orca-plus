@@ -1,0 +1,87 @@
+import { createHash } from 'node:crypto'
+import type { HqIntake } from '../../../shared/hq-slack-intake'
+import type { PulseCore } from './pulse-core'
+import { text } from './pulse-row-fields'
+
+export const INTAKE_TURN_TABLE = `
+CREATE TABLE IF NOT EXISTS hq_intake_turns (
+  event TEXT PRIMARY KEY, operation TEXT NOT NULL, message TEXT NOT NULL,
+  chat TEXT NOT NULL, scope TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hq_intake_operation ON hq_intake_turns(operation);
+`
+
+export type IntakeTurn = {
+  operation: string
+  message: string
+  chat: string
+  scope: string
+}
+
+export function turnEvents(card: HqIntake): Map<string, string> {
+  return new Map(
+    [card.ts, ...(card.more ?? [])].map((ts) => [
+      createHash('sha256')
+        .update(JSON.stringify([card.channel, ts]))
+        .digest('hex'),
+      ts
+    ])
+  )
+}
+
+// Keep only identifiers while a submitted turn is unresolved. A rekeyed burst still finds its turn.
+export function intakeTurns(core: () => PulseCore) {
+  return {
+    any: () => !!core().db.prepare('SELECT 1 FROM hq_intake_turns LIMIT 1').get(),
+    lookup(card: HqIntake) {
+      const keys = turnEvents(card)
+      const rows = core()
+        .db.prepare('SELECT * FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?))')
+        .all(JSON.stringify([...keys.keys()]))
+      const first = rows[0]
+      if (!first) {
+        return null
+      }
+      const operation = text(first, 'operation')
+      return {
+        operation,
+        message: text(first, 'message'),
+        chat: text(first, 'chat'),
+        scope: text(first, 'scope'),
+        matched: new Set(
+          rows
+            .filter((row) => row.operation === operation)
+            .map((row) => keys.get(text(row, 'event')))
+        )
+      }
+    },
+    claim(card: HqIntake, turn: IntakeTurn): boolean {
+      const c = core()
+      return c.transaction(() => {
+        const events = [...turnEvents(card).keys()]
+        if (
+          c.db
+            .prepare(
+              'SELECT 1 FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?)) LIMIT 1'
+            )
+            .get(JSON.stringify(events))
+        ) {
+          return false
+        }
+        const insert = c.db.prepare('INSERT INTO hq_intake_turns VALUES(?,?,?,?,?)')
+        for (const key of events) {
+          insert.run(key, turn.operation, turn.message, turn.chat, turn.scope)
+        }
+        return true
+      })
+    },
+    message(operation: string, message: string) {
+      core()
+        .db.prepare('UPDATE hq_intake_turns SET message=? WHERE operation=?')
+        .run(message, operation)
+    },
+    forget(operation: string) {
+      core().db.prepare('DELETE FROM hq_intake_turns WHERE operation=?').run(operation)
+    }
+  }
+}
