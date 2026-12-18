@@ -40,6 +40,7 @@ import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waitin
 import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
+import { readHqRouterDmContext } from './hq-router-dm-context'
 import { readHqSlackMessageDraft } from './hq-slack-message-draft'
 import {
   HQ_ROUTER_FALLBACK_MODEL,
@@ -299,6 +300,7 @@ export function hqRouterIntakeDeps(
       boundChat: (conversationKey) => router.boundChat(conversationKey),
       history: (slackUserId) => router.authorHistory(slackUserId),
       topics: (lookup) => router.topics(lookup),
+      dmContext: (channel, now) => readHqRouterDmContext(cache, channel, now),
       thread: async (channel, threadTs) => {
         const read = await readHqThread(cache, channel, threadTs)
         threadText = read ?? []

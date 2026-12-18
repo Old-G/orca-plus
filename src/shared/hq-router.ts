@@ -5,6 +5,7 @@
 import { hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
 import { hqRouterSingleLiveWork } from './hq-router-auto'
 import { hqProjectLiveChat } from './hq-router-succession'
+import { hqRouterTopicMatch } from './hq-router-topic-match'
 import type { HqSessionState } from './hq-journal'
 import type {
   HqRoute,
@@ -120,6 +121,10 @@ export function hqRouterShortlist(input: HqRouterInput): HqRouterChat[] {
   // Why open questions first (variant b, 26.11): an answer most often answers what we asked.
   const order = [
     ...recent.filter((chat) => chat.waitsOnAuthor.length > 0),
+    // Why (DM burst, owner 18.12): a chat a signal named but whose topic did not match stays a candidate.
+    ...[input.boundChat, ...(input.topics ?? []).map((topic) => topic.chat)].flatMap((id) =>
+      id ? (byId.get(id) ?? []) : []
+    ),
     ...input.history.flatMap((id) => byId.get(id) ?? []),
     ...recent.filter(
       (chat) =>
@@ -221,7 +226,10 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     }
   }
   const bound = input.boundChat ? byId.get(input.boundChat) : undefined
-  if (bound) {
+  // Why the topic check (DM burst, owner 18.12): a thread a chat merely posted in is a hint, and the same
+  // person talks about several things — a message about another subject goes to the model. The owner's
+  // own choice (boundByChoice) stands.
+  if (bound && (input.boundByChoice === true || hqRouterTopicMatch(input.text, bound))) {
     const conflict = namesOther(bound.sessionId)
     const why = `This thread already went to ${quote(bound.title)}${conflict ? ' — check the task against the other chat' : ''}`
     return routeTo(bound, 'thread', why, candidates, {
@@ -230,7 +238,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     })
   }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
-  if (asking.length === 1) {
+  if (asking.length === 1 && hqRouterTopicMatch(input.text, asking[0])) {
     const [chat] = asking
     const asked = `We asked them: ${quote(chat.waitsOnAuthor[0])}`
     const autoClass = namesOther(chat.sessionId) ? null : 'question'
@@ -259,7 +267,7 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     })
   }
   const topics = hqRouterOpenTopics(input)
-  if (topics.length === 1) {
+  if (topics.length === 1 && hqRouterTopicMatch(input.text, topics[0].chat, topics[0].topic.text)) {
     const [{ chat, topic }] = topics
     const said = topic.text
       ? ` — ${topic.source === 'waiting' ? 'we asked' : 'last'}: ${quote(topic.text)}`
