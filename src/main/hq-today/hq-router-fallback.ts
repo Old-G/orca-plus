@@ -26,7 +26,8 @@ export type HqRouterNoChatDeps = {
   start: (
     repoId: string | null,
     prompt: string,
-    card: HqIntake
+    card: HqIntake,
+    currentSource?: () => boolean
   ) => Promise<{ sessionId: string; title: string } | null>
   /** The router's record of sends for this message (router_sends), oldest first. */
   sends: (key: string) => readonly { chat: string; at: number; refusedAt: number | null }[]
@@ -101,7 +102,8 @@ function triageCard(card: HqIntake): HqIntake {
 /** Starts the card's no-chat pick; the card as sent, or null when it did not start. */
 export async function startNoChat(
   card: HqIntake,
-  deps: HqRouterNoChatDeps
+  deps: HqRouterNoChatDeps,
+  currentSource?: () => boolean
 ): Promise<HqIntake | null> {
   const noChat = card.noChat
   if (!card.route || !noChat) {
@@ -118,7 +120,8 @@ export async function startNoChat(
     .start(
       hq ? null : (noChat.project?.repoId ?? null),
       hq ? hqRouterDispatcherPrompt(forward) : forward,
-      card
+      card,
+      currentSource
     )
     .catch(() => null)
   if (!started) {
@@ -156,7 +159,8 @@ export async function applyNoChat(
   noteMark?: (key: string, outcome: string) => void,
   handled: ReadonlySet<string> = new Set(),
   /** Router v3 T1: the 🤖 on the message once the new chat took it. */
-  taken?: (card: HqIntake, on: boolean) => void
+  taken?: (card: HqIntake, on: boolean) => void,
+  currentSource?: () => boolean
 ): Promise<void> {
   if (!deps) {
     return
@@ -192,7 +196,7 @@ export async function applyNoChat(
       // Reserve all fragments before the asynchronous launch. A failed launch leaves a manual card.
       attempts.set(deps, tried)
       keys.forEach((id) => tried.add(id))
-      next = (await startNoChat(placed, deps)) ?? next
+      next = (await startNoChat(placed, deps, currentSource)) ?? next
       if (next.sent) {
         taken?.(next, true)
       }
