@@ -167,9 +167,14 @@ describe('recordAgentSend', () => {
     expect(db.listLedgerConversations()[0].state).toBe('wait')
   })
 
-  it.each(['agent', 'slack'])('fills a late DM receipt on a %s waiting', (source) => {
+  it.each([
+    ['agent', null],
+    ['slack', null],
+    ['slack', 'ACME-4']
+  ] as const)('fills a late DM receipt on a %s waiting with task %s', (source, taskId) => {
     const db = openDb()
-    const decision = approve(db, 'Ann, can you share the Q3 file?', context({}))
+    const decision = approve(db, 'Ann, can you share the Q3 file?', context({ taskId }))
+    expect(db.listLedgerConversations()).toEqual([])
     const message = send({})
     const question = {
       direction: 'on-them',
@@ -184,6 +189,7 @@ describe('recordAgentSend', () => {
     expect(db.getWaitingRecord(waiting.id)).toMatchObject({
       decision_id: decision.id,
       source_ref: null,
+      sent_at: null,
       sent_ts: null
     })
     db.recordAgentSend(message)
