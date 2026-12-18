@@ -4,6 +4,7 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { bindChosenThread, logRoute } from '../orca-plus/pulse/pulse-router-graph'
 import { logChoice } from '../orca-plus/pulse/pulse-router-outcomes'
 import {
+  sameIntakeUpdate,
   hqIntakeCloseAction,
   hqIntakeCloseRoute,
   hqIntakeFollowUpsLeft,
@@ -185,4 +186,12 @@ describe('hqIntakeFollowUpsLeft (Codex 09.12)', () => {
       'slack:D1:100.000004|a|wrong-chat'
     ])
   })
+})
+
+it('refuses to close an inbox row replaced by a later reply during confirmation', () => {
+  const old = intake({ conversationId: 'thread', lastTs: '10' })
+  const next = { ...old, lastTs: '11', text: 'A second question' }
+  expect(sameIntakeUpdate(next, old)).toBe(false)
+  expect(sameIntakeUpdate(next, null)).toBe(false)
+  expect(sameIntakeUpdate({ ...old, deliveryPending: true }, old)).toBe(true)
 })
