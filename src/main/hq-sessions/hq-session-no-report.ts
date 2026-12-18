@@ -36,6 +36,7 @@ export function hqCleanupReportStatus(
     }
     const since = chat.lastActivityAt - REPORT_FRESH_MS
     const report = journal.lastReport(sessionId)
+    const sentReport = hqSentReport(sentRows(), chat.address, since)
     if (report?.source === 'chat-finished' && report.at >= since) {
       const explicit = deps.pulse.list({
         sessionId,
@@ -46,6 +47,7 @@ export function hqCleanupReportStatus(
       if (
         explicit &&
         explicit.status !== 'dropped' &&
+        !(sentReport?.status === 'done' && sentReport.at > explicit.at) &&
         reportUrgency(explicit.body ?? explicit.title) === 'WAITING FOR LEAD' &&
         hqReportStatus(report.body) !== 'done'
       ) {
@@ -66,7 +68,6 @@ export function hqCleanupReportStatus(
       report && report.at >= since && report.status !== 'dropped'
         ? hqReportStatus(report.body)
         : null
-    const sentReport = hqSentReport(sentRows(), chat.address, since)
     // Why the newer wins: closing words «DONE …» then a NEEDS DECISION sent to the Lead is a chat that waits.
     return sentReport && (!own || !report || sentReport.at >= report.at) ? sentReport.status : own
   }
