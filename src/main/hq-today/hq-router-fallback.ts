@@ -1,4 +1,4 @@
-// Fresh, unassigned requests get an internal HQ review. Explicit project launches remain opt-in.
+// Fresh, unassigned requests go to a verified project lead or an internal HQ review.
 import {
   hqRouterDispatcherPrompt,
   hqRouterNoChatChoice,
@@ -28,7 +28,11 @@ export type HqRouterNoChatDeps = {
     prompt: string,
     card: HqIntake,
     currentSource?: () => boolean
-  ) => Promise<{ sessionId: string; title: string } | null>
+  ) => Promise<{
+    sessionId: string
+    title: string
+    project?: { repoId: string; name: string }
+  } | null>
   /** The router's record of sends for this message (router_sends), oldest first. */
   sends: (key: string) => readonly { chat: string; at: number; refusedAt: number | null }[]
   recordSend: (key: string, chat: string, at: number) => void
@@ -127,6 +131,13 @@ export async function startNoChat(
   if (!started) {
     return null
   }
+  const destination = started.project
+    ? {
+        pick: 'project' as const,
+        project: started.project,
+        why: 'Verified project lead'
+      }
+    : noChat
   if (card.channel !== 'clickup') {
     const key = hqRouterLogKey(card)
     const messages = hqIntakeMessages(card)
@@ -137,14 +148,28 @@ export async function startNoChat(
     deps.rewriteOutcome(key, {
       chosen: started.sessionId,
       at,
-      reason: `no-chat-${noChat.pick}`,
+      reason: `no-chat-${destination.pick}`,
       by: 'router'
     })
   }
-  const title = hq
-    ? `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 60)}`
-    : started.title
-  return { ...card, sent: { chat: started.sessionId, title, at } }
+  const title =
+    destination.pick === 'hq'
+      ? `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 60)}`
+      : started.title
+  const routed = started.project
+    ? {
+        ...card,
+        repoId: started.project.repoId,
+        project: started.project.name,
+        route: {
+          ...card.route,
+          repoId: started.project.repoId,
+          project: started.project.name,
+          why: destination.why
+        }
+      }
+    : card
+  return { ...routed, noChat: destination, sent: { chat: started.sessionId, title, at } }
 }
 
 /**
@@ -203,7 +228,7 @@ export async function applyNoChat(
       noteMark?.(
         key,
         next.sent
-          ? `no chat → started ${placed.noChat.pick} ${next.sent.chat}`
+          ? `no chat → sent to ${next.noChat?.pick} ${next.sent.chat}`
           : 'no chat → start failed, the card asks'
       )
     }
