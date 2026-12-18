@@ -1716,7 +1716,12 @@ export function HqPlusScreen({
       links: data.chatLinks
     })
     const view = hqPlusWorkView({
-      tree: hqPlusChatTree(boardChats, data.chatLinks, isLead),
+      tree: hqPlusChatTree(
+        boardChats,
+        data.chatLinks,
+        isLead,
+        layout === 'board' ? (item) => roleOfChat(item) === 'lead' : undefined
+      ),
       links: data.chatLinks,
       sessions: hqPlusBoardSessions({
         sessions: data.sessions?.sessions ?? [],

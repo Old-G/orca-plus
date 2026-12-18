@@ -90,7 +90,9 @@ export function hqPlusChatTree(
   items: readonly HqChatItem[],
   links: HqChatLinksResult | null,
   /** Custom build (hq-lead-always-shown): a lead heads its own tree before it starts any chat. */
-  isLead: (item: HqChatItem) => boolean = () => false
+  isLead: (item: HqChatItem) => boolean = () => false,
+  /** Board gives independent project leads a team even when another open lead launched them. */
+  isProjectLead?: (item: HqChatItem) => boolean
 ): HqPlusTreeRow[] {
   const previous = new Map(
     (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
@@ -160,7 +162,9 @@ export function hqPlusChatTree(
       orphans.add(node)
     }
     // A relay to an existing lead doesn't turn it into the sender's worker.
-    const parent = !launchedLines.has(line) && isLead(node.head) ? null : parentNodeOf(line)
+    const independent =
+      isProjectLead?.(node.head) || (!launchedLines.has(line) && isLead(node.head))
+    const parent = independent ? null : parentNodeOf(line)
     if (parent && parent !== node) {
       parentOf.set(node, parent)
     }
