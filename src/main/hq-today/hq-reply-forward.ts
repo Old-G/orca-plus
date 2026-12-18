@@ -1,6 +1,5 @@
 // Custom build (hq-feed-mechanical, owner 02.12): in the mechanical feed a person's answer to a waiting
-// goes straight to the chat that asked — no REPLY card, no model reading it first. A closed chat is
-// reopened first (HX T1, owner 10.12); only when it cannot be, its lead,
+// goes straight to the chat that asked. For a closed worker, try its eligible open Lead, then the worker,
 // and last a new chat from its handoff (T14, Codex 11.12) — one order for every entry, deliverToClosedAsker. Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
 import {
@@ -40,7 +39,7 @@ export type HqReplyForwardDeps = {
   /** The live end of a chat's handoff chain. */
   liveChat: (sessionId: string) => string
   /** The chat's lead while that lead is open; null for none. */
-  leadOf: (sessionId: string) => string | null
+  leadOf: (sessionId: string, waiting: PulseWaiting) => string | null
   deliver: (sessionId: string, prompt: string, waiting: PulseWaiting) => Promise<boolean | null>
   /** Reopens the closed chat itself with the prompt; true once it took it. Starts no new chat. */
   reopen: (waiting: PulseWaiting, prompt: string) => Promise<boolean | null>
@@ -128,7 +127,7 @@ export function hqReplyForwardRow(
 
 function leadPrompt(chatName: string, prompt: string): string {
   return [
-    `Orca+ · the chat ${chatName} that asked this is closed and could not be reopened; you are its lead, so its answer comes to you.`,
+    `Orca+ · the chat ${chatName} that asked this is closed. You are its lead, so its answer comes to you.`,
     'Carry it on yourself or hand it to the chat that does the work now.',
     '',
     prompt
@@ -169,7 +168,7 @@ export async function forwardHqWaitingReply(
   return took.how
 }
 
-/** Where an answer to a closed asker went: the asker reopened, its Lead, a new chat. */
+/** Where an answer to a closed asker went: its Lead, the asker reopened, a new chat. */
 export type HqClosedAskerDelivery = {
   how: 'woken' | 'to-lead' | 'replaced'
   to: string
@@ -193,21 +192,21 @@ export async function deliverToClosedAsker(
       return null
     }
     const asker = { ...waiting, agentSessionId: live }
-    const reopened = await deps.reopen(asker, prompt)
-    if (reopened) {
-      return { how: 'woken', to: live }
-    }
-    if (reopened === null || !valid()) {
-      return null
-    }
-    const lead = deps.leadOf(live)
-    if (lead) {
+    const lead = deps.leadOf(live, asker)
+    if (lead && lead !== live) {
       const accepted = await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt), asker)
       if (accepted !== false) {
         return accepted ? { how: 'to-lead', to: lead } : null
       }
     }
     if (!valid()) {
+      return null
+    }
+    const reopened = await deps.reopen(asker, prompt)
+    if (reopened) {
+      return { how: 'woken', to: live }
+    }
+    if (reopened === null || !valid()) {
       return null
     }
     const replacement = await deps.replace?.(asker, prompt)
