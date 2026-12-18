@@ -1,6 +1,7 @@
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
+import { hqRouterReview } from './hq-router-work'
 import { routerWorkSession } from './hq-router-chats'
 import type { HqRouterScope } from './hq-router-scope'
 import { routerScopeReader } from './hq-router-source'
@@ -180,10 +181,17 @@ export function hqTaskChatRoute(
         names(entry.sourceRef) ||
         names(entry.title))
   )
+  const manual = () =>
+    scope
+      ? {
+          ...hqRouterReview('Check the existing assignments before choosing a chat'),
+          scope: scope.key
+        }
+      : null
   const route = (chat: string, why: string): HqRoute | null => {
     const session = runtime.pulseGetSession(chat)
     if (scope && (!session || !routerWorkSession(runtime, scope, session))) {
-      return null
+      return manual()
     }
     const choice = hqMechanicalRoute(
       { chat, title: runtime.pulseRouter().chatName(chat), project: session?.project ?? null },
@@ -193,7 +201,7 @@ export function hqTaskChatRoute(
   }
   const waiting = waitings[0]
   if (waitings.some((w) => w.agentSessionId !== waiting?.agentSessionId)) {
-    return null
+    return manual()
   }
   if (waiting?.agentSessionId) {
     return route(waiting.agentSessionId, `it waits on this: «${waiting.title.slice(0, 80)}»`)
@@ -209,7 +217,10 @@ export function hqTaskChatRoute(
   ).filter(
     (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
   )
-  const chat = chats.length === 1 ? chats[0] : null
+  if (chats.length > 1) {
+    return manual()
+  }
+  const chat = chats[0]
   return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }
 
