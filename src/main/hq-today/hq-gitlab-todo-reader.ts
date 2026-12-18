@@ -5,6 +5,7 @@
 import { hqReaderInterval } from './hq-reader-interval'
 import { hqMrChatFor, type HqMrChatDeps } from './hq-mr-chat'
 import { TODO_TITLE } from './hq-gitlab-todo-titles'
+import { hqGitLabBotText } from './hq-gitlab-bot-text'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
 import type { HqLedgerGuess } from '../orca-plus/pulse/pulse-ledger'
@@ -105,12 +106,17 @@ export function parseHqGitLabTodos(rows: readonly unknown[]): HqGitLabTodo[] {
   })
 }
 
-/** A bot or service account: by GitLab's naming of them, or named in HQ's config (`gitlab_bots`). */
-export function hqGitLabIsBot(username: string | null, listed: ReadonlySet<string>): boolean {
+/** A bot or service account: by GitLab's naming of them, or named in HQ's config (`gitlab_bots`); with
+ *  the comment's text, also the review bot writing under a person's account (hq-gitlab-bot-text). */
+export function hqGitLabIsBot(
+  username: string | null,
+  listed: ReadonlySet<string>,
+  body?: string
+): boolean {
   if (!username) {
     return true
   }
-  return BOT_NAME.test(username) || listed.has(username.toLowerCase())
+  return BOT_NAME.test(username) || listed.has(username.toLowerCase()) || hqGitLabBotText(body)
 }
 
 /** The conversation key of a to-do; null for anything but an MR's. */
@@ -153,7 +159,7 @@ export function hqGitLabTodoAsks(
   // open is his move — a reviewer's «fix this here» (С7). Merged, closed or approved, and GitLab's own
   // notices (cannot merge, failed pipeline), are not (С8).
   if (todo.mrAuthor?.toLowerCase() === ctx.owner.toLowerCase()) {
-    const person = !hqGitLabIsBot(todo.authorUsername, ctx.bots)
+    const person = !hqGitLabIsBot(todo.authorUsername, ctx.bots, todo.body)
     const open = todo.targetState === null || todo.targetState === 'opened'
     const turns =
       todo.action === 'mentioned' ||
@@ -162,7 +168,7 @@ export function hqGitLabTodoAsks(
     return person && open && turns
   }
   if (todo.action === 'mentioned') {
-    return !hqGitLabIsBot(todo.authorUsername, ctx.bots)
+    return !hqGitLabIsBot(todo.authorUsername, ctx.bots, todo.body)
   }
   const open = todo.targetState === null || todo.targetState === 'opened'
   return (
