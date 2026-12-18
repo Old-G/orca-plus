@@ -199,7 +199,16 @@ export function HqPlusWork({
         name,
         slug,
         ...runs.flatMap(({ hub }) =>
-          hub ? [actions.leadLabelOf?.(hub), actions.planTitleOf?.(hub)] : []
+          hub
+            ? [
+                actions.leadLabelOf?.(hub),
+                actions.planTitleOf?.(hub),
+                hub.card?.conversationName,
+                ...(hub.kind === 'chat'
+                  ? [hub.tab.customLabel, hub.tab.label, actions.nameOf(hub.tab.entityId)]
+                  : [])
+              ]
+            : []
         )
       ].some((text) => text?.toLowerCase().includes(needle))
   )
