@@ -2,6 +2,7 @@
 // Custom build (hq-plus-ui): HQ+ — the day's conversation with HQ in the middle (decisions as cards that
 // stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
+import { toast } from 'sonner'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react'
 import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
@@ -1310,7 +1311,14 @@ export function HqPlusScreen({
     },
     done: (item) => {
       if (item.kind === 'card' && hqPlusNeedsOwner(item) && canFinishHqPlusCard(item)) {
-        void finishHqPlusCard(item).then(data.reload)
+        void finishHqPlusCard(item)
+          .then((result) => {
+            if (!result.ok) {
+              toast.error(result.message)
+            }
+            data.reload()
+          })
+          .catch((error: unknown) => toast.error(String(error)))
       }
     },
     setFilter: (filter) => changeFeedFilter(KEY_FILTER[filter]),
