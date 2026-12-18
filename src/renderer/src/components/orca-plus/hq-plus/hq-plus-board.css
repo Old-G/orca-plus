@@ -453,3 +453,107 @@
   background: var(--hqp-soft-2);
   transition: background 0.4s;
 }
+
+.hqw-board .hqw-search {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 28px;
+  border: 1px solid var(--hqp-line-2);
+  border-radius: var(--radius-md);
+  padding-inline: 8px;
+  background: var(--hqp-card);
+  color: var(--hqp-fg);
+  font-size: 12px;
+}
+.hqw-project-h,
+.hqw-board .hqw-team .hqw-run-h,
+.hqw-board .hqw-loose .hqw-run-h {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-bottom: 0;
+}
+.hqw-identity {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+}
+.hqw-identity strong,
+.hqw-slug {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hqw-identity strong {
+  font-size: 14px;
+  color: var(--hqp-fg);
+}
+button.hqw-identity:hover strong {
+  color: var(--hqp-ice);
+}
+.hqw-slug {
+  max-width: 44%;
+  font-family: var(--hqp-mono);
+  font-size: 11px;
+  color: var(--hqp-mute);
+}
+.hqw-team {
+  border-top: 1px solid var(--hqp-line);
+}
+.hqw-team .hqw-run-open {
+  flex: 1 1 auto;
+}
+.hqw-team .hqw-run-open .hqw-rt {
+  font-size: 13px;
+}
+.hqw-launch {
+  display: inline-flex;
+  flex: none;
+  align-items: stretch;
+}
+.hqw-launch .hqp-pill:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.hqw-launch .hqp-pill:last-child {
+  display: grid;
+  place-items: center;
+  padding-inline: 4px;
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.hqw-board .hqw-tr > .hqw-detail {
+  grid-column: 1 / -1;
+  color: var(--hqp-mute);
+  font-size: 12px;
+}
+.hqw-board .hqw-tr > .hqw-ask {
+  color: var(--hqp-amber);
+}
+.hqw-team .hqw-tr[data-lead] .hqw-tt {
+  font-weight: 600;
+}
+.hqw-board .hqw-project[data-active='false'] + .hqw-project[data-active='false'] {
+  margin-top: -8px;
+}
+@container board-chats (min-width: 501px) {
+  .hqw-board .hqw-tr[data-urgent] {
+    grid-template-columns: minmax(0, 2fr) auto minmax(0, 1.6fr) 46px 34px;
+  }
+}
+.hqw-board .hqw-tr[data-urgent] .hqw-last,
+.hqw-board .hqw-tr > .hqw-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hqw-board .hqw-team .hqw-rs {
+  font-size: 11px;
+}
