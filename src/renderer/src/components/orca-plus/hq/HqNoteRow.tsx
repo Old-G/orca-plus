@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { ExternalLink, Inbox, MessagesSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { translate } from '@/i18n/i18n'
+import { getIntlLocale, translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { HQ_NOTE_SOURCE } from '../../../../../shared/hq-note-parse'
 import type { HqWaiting } from '../../../../../shared/hq-pulse-snapshot'
@@ -39,7 +39,7 @@ export function noteInitials(text: string): string {
 }
 
 export function noteDueLabel(dueAt: number): string {
-  return new Date(dueAt).toLocaleDateString(undefined, {
+  return new Date(dueAt).toLocaleDateString(getIntlLocale(), {
     weekday: 'short',
     day: 'numeric',
     month: 'numeric'
@@ -130,7 +130,7 @@ export function HqNoteRow({
     now - waiting.createdAt > REMIND_AFTER_MS
   const slackUrl = slackThreadUrl(waiting.sourceRef)
   // Custom build (hq-clickup-waiting): a question asked in a task opens there.
-  const clickUpUrl = clickUpWaitingUrl(waiting.sourceRef, clickUpWorkspaceId)
+  const clickUpUrl = clickUpWaitingUrl(waiting.sourceRef || waiting.source, clickUpWorkspaceId)
   const { agentSessionId, worktreeId } = waiting
   return (
     <li

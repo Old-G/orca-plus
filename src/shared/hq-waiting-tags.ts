@@ -100,7 +100,7 @@ export function hqWaitingSourceUrl(ref: string | null): string | null {
   if (kind === 'slack' && /^[A-Z0-9]+$/.test(first ?? '') && /^\d+\.\d+$/.test(second ?? '')) {
     return `https://slack.com/archives/${first}/p${second.replace('.', '')}`
   }
-  if (kind === 'clickup' && /^[\w-]+$/.test(first ?? '')) {
+  if (kind === 'clickup' && first !== 'chat' && /^[\w-]+$/.test(first ?? '')) {
     return `https://app.clickup.com/t/${first}`
   }
   return null
@@ -119,7 +119,10 @@ export function hqWaitingTaskRef(input: string): string | null {
  * Custom build (hq-plus-cards): the owner's words that asked become the detail's text when it has
  * none, ahead of its tag lines; a line that reads like a tag is dropped so it is not taken for one.
  */
-export function withHqWaitingAsked(detail: string | null, asked: string | null | undefined): string | null {
+export function withHqWaitingAsked(
+  detail: string | null,
+  asked: string | null | undefined
+): string | null {
   const words = (asked ?? '')
     .split('\n')
     .filter((line) => !LINE.test(line.trim()))

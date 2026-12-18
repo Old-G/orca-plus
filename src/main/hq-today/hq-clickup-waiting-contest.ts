@@ -8,6 +8,8 @@ import { fitBodies, HQ_WAITING_REPLY_MAX, slackTsAt } from '../../shared/hq-wait
 export type AnswerRead = {
   waiting: PulseWaiting
   taskId: string
+  chat?: { workspaceId: string; channelId: string; threadId: string | null }
+  parentId?: string | null
   /** Its answers since its last one, oldest first, before the contest with other waitings. */
   fresh: ClickUpComment[]
   /** The replies in the thread its question sits in — answers to it before any other. */
@@ -91,14 +93,22 @@ export function recordContested(
         continue
       }
       const older = answers.slice(0, -1)
-      const also = older.length > 0 ? `&also=${older.map((comment) => comment.id).join(',')}` : ''
+      const also =
+        older.length > 0
+          ? `${read.chat ? '?' : '&'}also=${older.map((comment) => comment.id).join(',')}`
+          : ''
+      const link = read.chat
+        ? `https://app.clickup.com/${read.chat.workspaceId}/chat/r/${read.chat.channelId}/t/${answer.id}`
+        : read.parentId && read.own.has(answer.id)
+          ? `https://app.clickup.com/t/${read.taskId}?comment=${read.parentId}&threadedComment=${answer.id}`
+          : `https://app.clickup.com/t/${read.taskId}?comment=${answer.id}`
       const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
       // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
       const took = recordReply(read.waiting.id, {
         text: fitBodies(answers.map((comment) => comment.body.trim())),
         author: answer.author?.username ?? null,
         ts: slackTsAt(answer.createdAt ?? Date.now()),
-        link: `https://app.clickup.com/t/${read.taskId}?comment=${answer.id}${also}`,
+        link: link + also,
         // Why one author only: the asking chat may get the answer by itself only when one person said it.
         authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
         asked: read.asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null,

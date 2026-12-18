@@ -25,6 +25,11 @@ CREATE TABLE IF NOT EXISTS hq_questions (
   question TEXT PRIMARY KEY REFERENCES waitings(id) ON DELETE CASCADE,
   work_id TEXT NOT NULL, asker TEXT, room TEXT, ambiguous INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS hq_clickup_checks (
+  question TEXT PRIMARY KEY REFERENCES waitings(id) ON DELETE CASCADE,
+  account TEXT, since INTEGER, checked_at INTEGER, attempted_at INTEGER, failure TEXT,
+  question_link TEXT, read_scope TEXT
+);
 CREATE TABLE IF NOT EXISTS hq_answers (
   question TEXT NOT NULL REFERENCES hq_questions(question) ON DELETE CASCADE,
   message TEXT NOT NULL, digest TEXT NOT NULL, at INTEGER NOT NULL, preview TEXT NOT NULL,
