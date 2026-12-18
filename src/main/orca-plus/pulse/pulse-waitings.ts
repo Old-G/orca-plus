@@ -1,6 +1,7 @@
 // Custom build (pulse): waitings — "Ann waits for my answer" (on-me) and "I wait for Ann" (on-them).
 /* eslint-disable max-lines -- Why: one module for every waiting operation, one function each; split when it next grows */
 import type { SqliteBindings, SqliteRow } from '../../sqlite/sqlite-statement'
+import type { HqLedgerSignal } from '../../../shared/hq-ledger'
 import type {
   PulseWaiting,
   PulseWaitingAdded,
@@ -10,13 +11,16 @@ import type {
   PulseWaitingReply,
   PulseWaitingStatus
 } from '../../../shared/pulse-types'
-import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
+import {
+  findDuplicateWaiting,
+  waitingQuestionAddress
+} from '../../../shared/pulse-waiting-similarity'
 import { conflictingSlackReply, fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
 import { getSession } from './pulse-sessions'
 import { successorsOf } from './pulse-chat-chain'
-import { pairWaitingWithSend } from './pulse-outbox'
+import { HQ_SENT_READER, pairWaitingWithSend, recipientFits, waitingSend } from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { hqJoinedClickUpReceipt } from '../../../shared/hq-intake-external'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
@@ -40,6 +44,9 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     dueAt: optionalInteger(row, 'due_at'),
     resolution: optionalText(row, 'resolution'),
     createdAt: integer(row, 'created_at'),
+    ...(typeof row.sent_ts === 'string'
+      ? { sentMessageId: row.sent_ts, sentAt: optionalInteger(row, 'sent_at') }
+      : {}),
     resolvedAt: optionalInteger(row, 'resolved_at'),
     agentSessionId: optionalText(row, 'agent_session_id'),
     wake: optionalInteger(row, 'wake') === 1,
@@ -68,11 +75,78 @@ export function getWaiting(core: PulseCore, id: string): PulseWaiting | null {
   return row ? toWaiting(row) : null
 }
 
+/** A delayed tool result may arrive after registration. Only an exact message or approval can backfill it. */
+export function confirmWaitingSend(
+  core: PulseCore,
+  conversationId: string,
+  send: HqLedgerSignal
+): void {
+  if (
+    send.reader !== HQ_SENT_READER ||
+    !send.fromOwner ||
+    send.key.startsWith('gmail:') ||
+    !send.sessionId
+  ) {
+    return
+  }
+  const open = core.db
+    .prepare(
+      `SELECT id, source, source_ref, decision_id, person_id FROM waitings
+      WHERE direction='on-them' AND status='open' AND agent_session_id=? AND created_at>=?
+        AND sent_ts IS NULL AND sent_at IS NULL AND (conversation_id IS NULL OR conversation_id=?)
+        AND NOT EXISTS (SELECT 1 FROM waitings WHERE conversation_id=? AND sent_ts=?)`
+    )
+    .all(send.sessionId, send.at, conversationId, conversationId, send.ts)
+  const matches = open.filter((row) => {
+    const source = text(row, 'source')
+    const ref = waitingQuestionAddress({ source, sourceRef: optionalText(row, 'source_ref') })
+    if (
+      (ref && ref.place !== send.key) ||
+      !recipientFits(core, optionalText(row, 'person_id'), send.key)
+    ) {
+      return false
+    }
+    if (row.decision_id) {
+      return (
+        row.decision_id === send.decisionId &&
+        (!ref?.message || ref.message === send.ts || ref.ref.startsWith('slack:'))
+      )
+    }
+    return (
+      ref?.message === send.ts &&
+      (!/^(?:slack|clickup|gitlab|gmail)$/.test(source) || send.key.startsWith(`${source}:`))
+    )
+  })
+  if (matches.length !== 1) {
+    return
+  }
+  const id = text(matches[0], 'id')
+  core.db
+    .prepare(
+      `UPDATE waitings SET conversation_id=?, sent_at=?, sent_ts=?, sent_text=?,
+       decision_id=?, draft_id=(SELECT draft_id FROM decisions WHERE id=?) WHERE id=?`
+    )
+    .run(
+      conversationId,
+      send.at,
+      send.ts,
+      send.text,
+      send.decisionId ?? null,
+      send.decisionId ?? null,
+      id
+    )
+  core.emit('waiting.updated', 'waiting', id, getWaiting(core, id))
+}
+
 export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWaitingAdded {
   return core.transaction(() => {
+    const createdAt = core.clock.now()
+    const send = waitingSend(core, input, createdAt)
+    const sourceRef = input.sourceRef ?? (send && (waitingQuestionAddress(input)?.ref ?? send.ref))
+    const outbound = send?.ts ? { sentMessageId: send.ts, sentAt: send.at } : {}
     if (!input.allowDuplicate) {
       const open = listWaitings(core, { status: 'open' })
-      const duplicate = findDuplicateWaiting(open, input)
+      const duplicate = findDuplicateWaiting(open, { ...input, ...outbound, sourceRef })
       if (duplicate) {
         return { ...duplicate, duplicate: true }
       }
@@ -86,11 +160,12 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
       detail: input.detail ?? null,
       nextAction: input.nextAction ?? null,
       source: input.source,
-      sourceRef: input.sourceRef ?? null,
+      sourceRef,
       status: 'open',
       dueAt: input.dueAt ?? null,
       resolution: null,
-      createdAt: core.clock.now(),
+      createdAt,
+      ...outbound,
       resolvedAt: null,
       agentSessionId: input.agentSessionId ?? null,
       wake: input.wake === true,
@@ -127,7 +202,7 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
         waiting.wake ? 1 : null
       )
     // Custom build (hq-request-ledger): what was sent, where and what it waits for.
-    pairWaitingWithSend(core, waiting, waiting.createdAt)
+    pairWaitingWithSend(core, waiting, send)
     bindQuestion(core, waiting)
     core.emit('waiting.added', 'waiting', waiting.id, waiting)
     return waiting
@@ -247,7 +322,7 @@ export function closeWaiting(
                              WHERE later.conversation_id = conversations.id AND later.direction = 'in'
                                AND later.at >= ?)`
       )
-      .run(id, existing.createdAt)
+      .run(id, existing.sentAt ?? existing.createdAt)
     core.emit(`waiting.${status}`, 'waiting', id, closed)
     return closed
   })
