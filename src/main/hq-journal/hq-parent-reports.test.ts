@@ -387,7 +387,7 @@ it('closes a plain turn report quietly once no supervisor is left', async () => 
 })
 
 it('carries lead questions, evidence and the continuation address once without turning them into owner actions', async () => {
-  const { threads, start, sent, relay } = setup()
+  const { threads, start, sent, relay, deps } = setup()
   await start()
   const { entry } = await threads.report(
     { sessionId: 'child' },
@@ -397,6 +397,17 @@ it('carries lead questions, evidence and the continuation address once without t
       links: ['https://example.test/build/12']
     }
   )
+  const summary = {
+    ...entry,
+    at: entry.at + 1,
+    body: 'Turn ended',
+    title: 'Turn ended',
+    source: 'chat-finished',
+    dedupeKey: 'last-summary'
+  }
+  const { id: _id, ...input } = summary
+  deps.pulse.record([input])
+  relay.observe(deps.pulse.list({ dedupeKey: 'last-summary' })[0])
   await relay.flush()
   await relay.flush()
   expect(sent).toHaveLength(1)
