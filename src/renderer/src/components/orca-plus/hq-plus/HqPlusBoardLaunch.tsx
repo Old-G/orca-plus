@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { toast } from 'sonner'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { translate } from '@/i18n/i18n'
 import {
   DropdownMenu,
@@ -14,12 +16,32 @@ import { openExactBoardChat } from '../hq/hq-open-chat-or-lead-live'
 
 export function HqPlusBoardLaunch({
   repoId,
+  worktreeId,
+  local,
   parentSessionId
 }: {
   repoId: string
+  worktreeId?: string
+  local: boolean
   parentSessionId?: string
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
+  if (!worktreeId) {
+    return (
+      <span className="hqw-faint">
+        {translate('auto.hqPlus.board.noWorkspace', 'No open workspace')}
+      </span>
+    )
+  }
+  if (!local || isWebClientLocation() || !window.api?.hqProjects?.startProjectLead) {
+    return (
+      <HqPlusNewChatMenu worktreeId={worktreeId} align="end">
+        <button type="button" className="hqp-pill hqw-run-new">
+          {translate('auto.hqPlus.board.runNewChat', '+ chat')}
+        </button>
+      </HqPlusNewChatMenu>
+    )
+  }
   const launch = async (agent?: 'claude' | 'codex'): Promise<void> => {
     const current = hqNewChatAsk()
     setBusy(true)

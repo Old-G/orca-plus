@@ -42,7 +42,7 @@ export type HqPlusWorkActions = {
   /** A chat's name from the dispatcher, for a lead that is not on view. */
   nameOf: (sessionId: string) => string | null
   leadLabelOf?: (item: HqChatItem) => string | undefined
-  launch?: (repoId: string, parentSessionId?: string) => React.ReactNode
+  launch?: (repoId: string, parent?: HqChatItem) => React.ReactNode
   isWaiting?: (item: HqChatItem) => boolean
   ownerWaitOf?: (item: HqChatItem) => string | undefined
   planTitleOf?: (item: HqChatItem) => string | undefined
