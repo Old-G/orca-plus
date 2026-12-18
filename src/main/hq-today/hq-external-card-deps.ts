@@ -200,7 +200,8 @@ export async function hqAskCardOfSignal(
   judged: Set<string>,
   link: string | null,
   taskIds: readonly string[],
-  parentText?: string
+  parentText?: string,
+  sourceAccount?: string
 ): Promise<HqLedgerResult> {
   const source: HqRouterReaderSource =
     signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
@@ -252,6 +253,7 @@ export async function hqAskCardOfSignal(
       text: signal.text,
       label: signal.title,
       parentText,
+      sourceAccount,
       at: signal.at
     },
     source === 'clickup'

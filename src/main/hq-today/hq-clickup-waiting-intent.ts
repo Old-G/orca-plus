@@ -29,7 +29,8 @@ export async function matchClickUpAnswers(
   reads: readonly AnswerRead[],
   open: readonly PulseWaiting[],
   deps: HqClickUpWaitingDeps,
-  taken: ReadonlyMap<string, string>
+  taken: ReadonlyMap<string, string>,
+  sourceAccount?: string
 ): Promise<readonly AnswerRead[]> {
   if (!reads.some((read) => read.fresh.length)) {
     return reads
@@ -108,6 +109,7 @@ export async function matchClickUpAnswers(
       await reviews?.show(
         {
           channel: 'clickup',
+          sourceAccount,
           ts: clickUpClaimKey(read, last.comment.id),
           threadTs: null,
           authorSlackId: null,

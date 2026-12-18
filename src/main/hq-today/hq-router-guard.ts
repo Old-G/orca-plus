@@ -197,6 +197,7 @@ export async function hqRouterAdmission(
     const saved = route?.scope ?? card.sourceScope
     if (
       !hqPath ||
+      (card.channel === 'clickup' && !saved && !card.sourceAccount) ||
       (!route?.scope && !manual && !(check === 'continue' && card.sourceScope)) ||
       (card.waitingReview && !manual) ||
       (check === 'start' && (route?.askFirst || route?.manual))

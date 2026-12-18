@@ -72,7 +72,7 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
               ?.slug ?? null)
           : null
       },
-      ingest: (signal, parentText) =>
+      ingest: (signal, parentText, sourceAccount) =>
         hqLedgerReads(store.getSettings())
           ? runtime.pulseIngestLedger(signal)
           : hqAskCardOfSignal(
@@ -81,7 +81,8 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
               judged,
               signal.link,
               clickUpTaskOf(signal.title),
-              parentText
+              parentText,
+              sourceAccount
             ),
       now: Date.now
     },
