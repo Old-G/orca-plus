@@ -19,6 +19,7 @@ export type HqChatContinuation = { sessionId: string; fromSessionId: string }
 export type HqChatLinksResult = {
   links: HqChatLink[]
   continues: HqChatContinuation[]
+  leadTitles?: { sessionId: string; workspace: string; title: string }[]
 }
 
 export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult {
@@ -27,7 +28,17 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
   }
   const links = Reflect.get(value, 'links')
   const continues = Reflect.get(value, 'continues')
+  const titles = Reflect.get(value, 'leadTitles')
   return (
+    (titles === undefined ||
+      (Array.isArray(titles) &&
+        titles.every(
+          (entry) =>
+            entry &&
+            typeof entry.sessionId === 'string' &&
+            typeof entry.workspace === 'string' &&
+            typeof entry.title === 'string'
+        ))) &&
     Array.isArray(links) &&
     Array.isArray(continues) &&
     links.every(
