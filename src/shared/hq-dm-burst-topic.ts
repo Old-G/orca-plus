@@ -15,6 +15,10 @@ export function hqDmQuestion(text: string): boolean {
   return /[?？]/u.test(plain) || QUESTION.test(plain)
 }
 
+export function hqDmRequest(text: string): boolean {
+  return REQUEST.test(text)
+}
+
 function references(text: string): string[][] {
   const { tasks, mrs, branches } = hqRouterRefs(text)
   tasks.push(...Array.from(text.matchAll(/\bDEV-\d\b/gi), (hit) => hit[0].toUpperCase()))
