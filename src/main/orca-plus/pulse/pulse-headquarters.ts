@@ -122,7 +122,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
   }
   const questions = db
     .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.reply_link,w.status,w.reply,w.reply_ts,w.reply_delivered_at,w.agent_session_id,w.reply_next,
-      w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,p.clickup_user_id,
+      w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,p.clickup_user_id,p.name AS waiting_on,
       k.checked_at,k.attempted_at,k.failure,k.read_scope,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
@@ -175,6 +175,8 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     card.at = Math.max(card.at, observedAt ?? 0)
     card.questions.push({
       id: question,
+      waitingOn:
+        !mail && open && scope ? (optionalText(row, 'waiting_on') ?? undefined) : undefined,
       pendingTs,
       pendingId,
       asker:

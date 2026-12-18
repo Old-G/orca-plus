@@ -8,7 +8,7 @@ import {
   type HeadquartersCard
 } from '../../../../../shared/hq-headquarters'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
-import { useHqSpaces, type HqSpacesView } from '../hq/use-hq-spaces'
+import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqChatSources } from '../hq/use-hq-chat-sources'
 import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
@@ -54,13 +54,13 @@ function showFeed() {
   setHqPlusLayout('current')
 }
 
-export function HeadquartersScreen() {
-  const spaces = useHqSpaces()
-  const room = useAppStore((s) => s.settings?.hqActiveSpace ?? null)
-  return <HeadquartersRoom key={room ?? ''} spaces={spaces} room={room} />
-}
-
-function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string | null }) {
+export function HeadquartersScreen({
+  spaces,
+  room
+}: {
+  spaces: HqSpacesView
+  room: string | null
+}) {
   const root = useHqPlusRootClass()
   const data = useHqPlusData(room)
   const snapshot = useMemo(() => readHeadquarters(data.feed?.headquarters), [data.feed])
@@ -93,6 +93,10 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
                 ? [
                     {
                       session: chat.tab.entityId,
+                      room: hqSpaceOf(spaces.spaces, {
+                        repoId: chat.repoId,
+                        project: chat.projectName
+                      })?.slug,
                       connectors: sources.get(chat.key),
                       title: chat.tab.customLabel || chat.tab.label || chat.projectName,
                       project: chat.projectName,
@@ -106,14 +110,14 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
             )
           )
         : [],
-    [snapshot, room, chats, sources]
+    [snapshot, room, chats, sources, spaces.spaces]
   )
   const [selection, setSelection] = useState<{ workId: string; lead: string | null } | null>(null)
   const [direct, setDirect] = useState(() =>
     takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
   )
   const [focus, setFocus] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const [menuCollapsed, setMenuCollapsed] = useState<boolean | null>(null)
   const [details, setDetails] = useState(false)
   const [pending, setPending] = useState(false)
   const byKey = direct ? chats.find((item) => item.key === direct) : null
@@ -130,7 +134,15 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
     : changedLead
       ? null
       : hqPlusChatOfSession(chats, selected?.lead ?? null)
-  const right = useHeadquartersResize('session', !focus)
+  const open = !!(selected || chat || direct)
+  const focused = focus && open
+  const collapsed = menuCollapsed ?? open
+  const right = useHeadquartersResize('session', open && !focused)
+  const dismiss = () => {
+    setSelection(null)
+    setDirect(null)
+    setFocus(false)
+  }
   const choose = (card: HeadquartersCard) => {
     hqChatPicked()
     setDirect(null)
@@ -186,144 +198,165 @@ function HeadquartersRoom({ spaces, room }: { spaces: HqSpacesView; room: string
         <OrcaPlusThemeMenu />
         <PulseBellButton />
       </header>
-      <div className="flex min-h-0 overflow-hidden bg-background text-foreground">
-        {!focus && (
+      <div className="@container flex min-h-0 overflow-hidden bg-background text-foreground">
+        <div
+          className={
+            focused ? 'hidden' : open ? 'hidden min-w-0 flex-1 @3xl:flex' : 'flex min-w-0 flex-1'
+          }
+        >
           <HeadquartersFeed
             cards={cards}
             current={selected?.workId ?? null}
             drafts={drafts}
             onPick={choose}
+            onMenu={() => setMenuCollapsed(!collapsed)}
+            retry={data.error ? data.reload : undefined}
             collapsed={collapsed}
             notice={notice}
           />
-        )}
-        {!focus && <Divider label="Resize chat" resize={right} />}
-        <div
-          ref={right.containerRef}
-          className={
-            focus ? 'flex min-w-0 flex-1 flex-col' : 'flex max-w-[56%] min-w-0 shrink-0 flex-col'
-          }
-        >
-          <div className="flex items-center gap-1 border-b px-2 py-1">
-            {!focus && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-pressed={!collapsed}
-                onClick={() => setCollapsed(!collapsed)}
-              >
-                Menu
-              </Button>
+        </div>
+        {open && (
+          <>
+            {!focused && (
+              <div className="hidden @3xl:flex">
+                <Divider label="Resize chat" resize={right} />
+              </div>
             )}
-            <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">
-              {selected?.title || 'Headquarters'}
-            </h2>
-            {selected && (
-              <HeadquartersChats
-                card={selected}
-                items={chats}
-                current={chat?.kind === 'chat' ? chat.tab.entityId : null}
-                onPick={viewChat}
-                onLead={() => choose(selected)}
-              />
-            )}
-            {selected && chat && (
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-expanded={details}
-                onClick={() => setDetails(!details)}
-              >
-                Details
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" onClick={() => setFocus(!focus)}>
-              {focus ? 'Show feed' : 'Focus'}
-            </Button>
-          </div>
-          {selected && (details || !chat) && (
             <div
+              ref={right.containerRef}
               className={
-                chat
-                  ? 'scrollbar-sleek max-h-[40%] overflow-auto border-b'
-                  : 'scrollbar-sleek overflow-auto'
+                focused
+                  ? 'flex min-w-0 flex-1 flex-col'
+                  : 'flex min-w-0 flex-1 flex-col @3xl:max-w-[56%] @3xl:flex-none'
               }
             >
-              <WorkCheckpoint card={selected}>
-                {chat?.kind === 'chat' && <WorkAgents key={chat.key} item={chat} />}
-                <HeadquartersAnswers card={selected} reload={data.reload} />
-                <HeadquartersBrain
-                  key={`brain:${selected.result?.token ?? selected.workId}`}
-                  card={selected}
-                />
-                {changedLead && selected.lead && (
-                  <Button variant="outline" onClick={() => choose(selected)}>
-                    Open new lead
-                  </Button>
+              <div className="flex items-center gap-1 border-b px-2 py-1">
+                <h2 className="min-w-0 flex-1 truncate px-1 text-sm font-semibold">
+                  {selected?.title || 'Headquarters'}
+                </h2>
+                {selected && (
+                  <HeadquartersChats
+                    card={selected}
+                    items={chats}
+                    current={chat?.kind === 'chat' ? chat.tab.entityId : null}
+                    onPick={viewChat}
+                    onLead={() => choose(selected)}
+                  />
                 )}
-                {!changedLead && !chat && selected.lead && selected.worktreeId && (
+                {selected && chat && (
                   <Button
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => {
-                      if (!selected.lead || !selected.worktreeId) {
-                        return
-                      }
-                      setPending(true)
-                      void openHqRouteChat(
-                        { sessionId: selected.lead, worktreeId: selected.worktreeId },
-                        { show: false }
-                      ).finally(() => setPending(false))
-                    }}
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={details}
+                    onClick={() => setDetails(!details)}
                   >
-                    {pending ? 'Restoring…' : 'Restore original chat'}
+                    Details
                   </Button>
                 )}
-                {(selected.decisions.length > 0 ||
-                  selected.review ||
-                  selected.questions.some((q) => q.pending)) && (
-                  <Button className="ml-1" variant="outline" onClick={showFeed}>
-                    Review in Feed
-                  </Button>
-                )}
-                <HeadquartersSources key={selected.workId} card={selected} reload={data.reload} />
-                <HeadquartersReview
-                  chats={chats}
-                  key={`review:${selected.result?.token ?? selected.workId}`}
-                  card={selected}
-                  reload={data.reload}
-                />
-              </WorkCheckpoint>
-            </div>
-          )}
-          {chat && (
-            <div className="hqp-pv min-h-0 flex-1 overflow-hidden">
-              <HqPlusChatSession
-                key={chat.key}
-                item={chat}
-                role={hqChatLeadRoleByName(chat)}
-                tile={{ letters: chat.projectName.slice(0, 2), color: colorOf(chat.repoId) }}
-                color={colorOf(chat.repoId)}
-                status={null}
-                siblings={chats.filter((c) => c.repoId === chat.repoId)}
-                onPick={viewChat}
-                closer={{ working: chat.group === 'working', close: () => closeHqPlusChat(chat) }}
-              />
-            </div>
-          )}
-          {!selected && !chat && (
-            <div className="m-auto max-w-sm p-6 text-sm text-muted-foreground">
-              {direct
-                ? 'Chat unavailable in this room.'
-                : 'Select work to see its history and open the lead chat.'}
-              {data.error && (
-                <Button variant="outline" onClick={() => data.reload()}>
-                  Retry
+                <Button
+                  className="hidden @3xl:inline-flex"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setFocus(!focus)}
+                >
+                  {focus ? 'Show work' : 'Focus'}
                 </Button>
+                <Button variant="ghost" size="sm" onClick={dismiss}>
+                  Close
+                </Button>
+              </div>
+              {selected && (details || !chat) && (
+                <div
+                  className={
+                    chat
+                      ? 'scrollbar-sleek max-h-[40%] overflow-auto border-b'
+                      : 'scrollbar-sleek overflow-auto'
+                  }
+                >
+                  <WorkCheckpoint card={selected}>
+                    {chat?.kind === 'chat' && <WorkAgents key={chat.key} item={chat} />}
+                    <HeadquartersAnswers card={selected} reload={data.reload} />
+                    <HeadquartersBrain
+                      key={`brain:${selected.result?.token ?? selected.workId}`}
+                      card={selected}
+                    />
+                    {changedLead && selected.lead && (
+                      <Button variant="outline" onClick={() => choose(selected)}>
+                        Open new lead
+                      </Button>
+                    )}
+                    {!changedLead && !chat && selected.lead && selected.worktreeId && (
+                      <Button
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() => {
+                          if (!selected.lead || !selected.worktreeId) {
+                            return
+                          }
+                          setPending(true)
+                          void openHqRouteChat(
+                            { sessionId: selected.lead, worktreeId: selected.worktreeId },
+                            { show: false }
+                          ).finally(() => setPending(false))
+                        }}
+                      >
+                        {pending ? 'Restoring…' : 'Restore original chat'}
+                      </Button>
+                    )}
+                    {(selected.decisions.length > 0 ||
+                      selected.review ||
+                      selected.questions.some((q) => q.pending)) && (
+                      <Button className="ml-1" variant="outline" onClick={showFeed}>
+                        Review in Feed
+                      </Button>
+                    )}
+                    <HeadquartersSources
+                      key={selected.workId}
+                      card={selected}
+                      reload={data.reload}
+                    />
+                    <HeadquartersReview
+                      chats={chats}
+                      key={`review:${selected.result?.token ?? selected.workId}`}
+                      card={selected}
+                      reload={data.reload}
+                    />
+                  </WorkCheckpoint>
+                </div>
+              )}
+              {chat && (
+                <div className="hqp-pv min-h-0 flex-1 overflow-hidden">
+                  <HqPlusChatSession
+                    key={chat.key}
+                    item={chat}
+                    role={hqChatLeadRoleByName(chat)}
+                    tile={{ letters: chat.projectName.slice(0, 2), color: colorOf(chat.repoId) }}
+                    color={colorOf(chat.repoId)}
+                    status={null}
+                    siblings={chats.filter((c) => c.repoId === chat.repoId)}
+                    onPick={viewChat}
+                    closer={{
+                      working: chat.group === 'working',
+                      close: () => closeHqPlusChat(chat)
+                    }}
+                  />
+                </div>
+              )}
+              {!selected && !chat && (
+                <div className="m-auto max-w-sm p-6 text-sm text-muted-foreground">
+                  {direct
+                    ? 'Chat unavailable in this room.'
+                    : 'Select work to see its history and open the lead chat.'}
+                  {data.error && (
+                    <Button variant="outline" onClick={() => data.reload()}>
+                      Retry
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
     </div>
   )

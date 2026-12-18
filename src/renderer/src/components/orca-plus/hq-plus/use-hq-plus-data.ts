@@ -57,7 +57,11 @@ async function call(method: string, params?: Record<string, unknown>): Promise<u
   return response.result
 }
 
-export function useHqPlusData(room?: string | null, leadTitleRoom?: string | null): HqPlusData {
+export function useHqPlusData(
+  room?: string | null,
+  leadTitleRoom?: string | null,
+  enabled = true
+): HqPlusData {
   const scope = useRef(room)
   const titleRoom = useRef(leadTitleRoom)
   const [feed, setFeed] = useState<HqFeedResult | null>(null)
@@ -66,9 +70,12 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
   const [sessions, setSessions] = useState<HqSessionsResult | null>(null)
   const [stats, setStats] = useState<HqPlusScreenStats | null>(null)
   const [upcoming, setUpcoming] = useState<HqPlusUpcoming[]>([])
-  const [chatLinks, setChatLinks] = useState<HqChatLinksResult | null>(null)
+  const [chatLinks, setChatLinks] = useState<{
+    room: string | null | undefined
+    value: HqChatLinksResult
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const alive = useRef(true)
+  const alive = useRef(enabled)
   const seen = useRef(new Map<string, string>())
   // Why: pulse writes come every few seconds and a read takes a while; overlapping reads only
   // queued behind each other, so one runs at a time and a request during it runs once after.
@@ -84,6 +91,9 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
   const urgent = useRef(false)
 
   const drain = useCallback((atOnce?: boolean) => {
+    if (!alive.current) {
+      return
+    }
     if (running.current) {
       urgent.current ||= atOnce === true
       return
@@ -112,6 +122,7 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
     running.current = true
     lastStart.current = Date.now()
     const headquartersRoom = scope.current
+    const requestedTitleRoom = titleRoom.current
     const reads = new Set(pending.current)
     pending.current.clear()
     const skip = Promise.resolve(SKIPPED)
@@ -135,7 +146,7 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
       when('sessions', () => call('hq.sessions')),
       when('stats', () => call('hq.screenStats', {})),
       when('upcoming', () => call('automation.list', {})),
-      when('chatLinks', () => call('hq.chatLinks', { leadTitleRoom: titleRoom.current }))
+      when('chatLinks', () => call('hq.chatLinks', { leadTitleRoom: requestedTitleRoom }))
     ])
       .then(
         ([
@@ -210,9 +221,10 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
           if (
             nextLinks.status === 'fulfilled' &&
             isHqChatLinksResult(nextLinks.value) &&
-            changed('chatLinks', nextLinks.value)
+            requestedTitleRoom === titleRoom.current &&
+            changed('chatLinks', [requestedTitleRoom, nextLinks.value])
           ) {
-            setChatLinks(nextLinks.value)
+            setChatLinks({ room: requestedTitleRoom, value: nextLinks.value })
           }
         }
       )
@@ -244,17 +256,25 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
   const onWrite = useCallback((change?: unknown) => queue(change, false), [queue])
 
   useEffect(() => {
-    if (titleRoom.current !== leadTitleRoom) {
+    if (enabled && titleRoom.current !== leadTitleRoom) {
       titleRoom.current = leadTitleRoom
       pending.current.add('chatLinks')
       drain(true)
     }
-  }, [drain, leadTitleRoom])
+  }, [drain, leadTitleRoom, enabled])
 
   useEffect(() => {
+    if (!enabled) {
+      return
+    }
     alive.current = true
     const queued = pending.current
-    reload()
+    // A quick layout round trip should still respect the pulse read gap.
+    if (seen.current.has('chatLinks') && !pending.current.has('chatLinks')) {
+      onWrite()
+    } else {
+      reload()
+    }
     const timer = setInterval(() => onWrite(), RELOAD_MS)
     // Why: the paired web client has no bell bridge; the timer alone keeps it fresh there.
     const unsubscribe = isWebClientLocation() ? () => {} : window.api.pulseBell.onChanged(onWrite)
@@ -275,7 +295,7 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
       document.removeEventListener('visibilitychange', onShown)
       unsubscribe()
     }
-  }, [reload, onWrite])
+  }, [reload, onWrite, enabled])
 
   return {
     feed,
@@ -284,7 +304,7 @@ export function useHqPlusData(room?: string | null, leadTitleRoom?: string | nul
     sessions,
     stats,
     upcoming,
-    chatLinks,
+    chatLinks: chatLinks && chatLinks.room === leadTitleRoom ? chatLinks.value : null,
     error,
     reload
   }

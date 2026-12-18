@@ -50,7 +50,7 @@ import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
 import { translate } from '@/i18n/i18n'
-import { useHqSpaces } from '../hq/use-hq-spaces'
+import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { HqCommandBox } from '../hq/HqCommandBox'
@@ -129,7 +129,7 @@ import { hqBrainFileTarget } from './hq-plus-brain-view'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import { HqPlusCenterBrowser, openHqPlusBrowserPage } from './HqPlusCenterBrowser'
 import { registerHqPlusCenterFile } from './hq-plus-center-file'
-import { useHqPlusData } from './use-hq-plus-data'
+import type { HqPlusData } from './use-hq-plus-data'
 import { putOffHqPlusCard, readHqPlusNotNow } from './hq-plus-not-now'
 import {
   dismissHqPlusChatCard,
@@ -149,7 +149,7 @@ import {
   hqPlusProjectChats,
   hqPlusTerminalTabMates
 } from './hq-plus-chats'
-import { setHqPlusLayout, useHqPlusLayout } from './hq-plus-layout'
+import { setHqPlusLayout, type HqPlusLayout } from './hq-plus-layout'
 import { HqPlusMapLayout } from './HqPlusMapLayout'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
 import { hqPlusBoardProjects } from './hq-plus-board-projects'
@@ -211,9 +211,15 @@ const TAB_LABEL: Record<Tab, [string, string]> = {
   browser: ['auto.hqPlus.tab.browser', 'Browser']
 }
 
-export function HqPlusScreen(): React.JSX.Element {
-  const layout = useHqPlusLayout()
-  const spaces = useHqSpaces()
+export function HqPlusScreen({
+  layout,
+  spaces,
+  data
+}: {
+  layout: Exclude<HqPlusLayout, 'headquarters'>
+  spaces: HqSpacesView
+  data: HqPlusData
+}): React.JSX.Element {
   const pages = useHqProjectPages()
   const now = useNow(TICK_MS)
   const hqPath = useAppStore((state) => state.settings?.hqPath ?? null)
@@ -348,8 +354,16 @@ export function HqPlusScreen(): React.JSX.Element {
   }
   // Custom build (hq-plus-ui): the chat open on the right — picked on the left, «Open» in the log, or a
   // chat started from HQ (the sidebar's new chat asks HQ to show it, as the classic HQ does).
-  const [chatKey, setChatKey] = useState<string | null>(requestedChat ?? view.chatKey)
   const { items: chatItems } = useHqChatList()
+  const [chatKey, setChatKey] = useState<string | null>(() => {
+    if (requestedChat || !spaces.active || !view.chatKey) {
+      return requestedChat ?? view.chatKey
+    }
+    const saved = chatItems.find((item) => item.key === view.chatKey)
+    return saved && spaces.shows({ repoId: saved.repoId, project: saved.projectName })
+      ? view.chatKey
+      : null
+  })
   // Custom build (hq-closed-loop): People — the left block, the right tab and the graph's members.
   const peopleState = useHqPeople()
   const [personKey, setPersonKey] = useState<string | null>(null)
@@ -377,7 +391,6 @@ export function HqPlusScreen(): React.JSX.Element {
   const [flashId, setFlashId] = useState<string | null>(null)
 
   const room = spaces.active?.slug ?? null
-  const data = useHqPlusData(undefined, room)
   const spaceBySlug = useMemo(
     () => new Map(spaces.spaces.map((space) => [space.slug, space])),
     [spaces.spaces]
