@@ -151,7 +151,7 @@ export async function sweepHqSessions(
         onRow: deps.planRowChats(),
         doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
         launch: (sessionId) => launchOf(sessionId),
-        hasReport: (sessionId) => journal.lastReport(sessionId) !== null,
+        hasReport: (sessionId, since = 0) => (journal.lastReport(sessionId)?.at ?? -1) >= since,
         reportStatus: hqCleanupReportStatus(deps, journal, live),
         // Why (hq-smart-close): without a reader nothing is held back by last words, as before.
         lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
