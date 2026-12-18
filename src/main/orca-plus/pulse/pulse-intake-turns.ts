@@ -20,6 +20,21 @@ export type IntakeTurn = {
 }
 
 export function turnEvents(card: HqIntake): Map<string, string> {
+  // A ledger thread keeps its root while each later reply has a distinct card.
+  if (card.conversationId) {
+    const event = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'ledger',
+          card.channel,
+          card.conversationId,
+          card.ts,
+          card.lastTs ?? card.ts
+        ])
+      )
+      .digest('hex')
+    return new Map([[event, card.ts]])
+  }
   return new Map(
     [card.ts, ...(card.more ?? [])].map((ts) => [
       createHash('sha256')
@@ -88,6 +103,22 @@ export function intakeTurns(core: () => PulseCore) {
       core()
         .db.prepare('UPDATE hq_intake_turns SET message=? WHERE operation=?')
         .run(message, operation)
+    },
+    // A burst can become several cards while queued. Release only the IDs accounted for by this card.
+    acknowledge(operation: string, card: HqIntake) {
+      const c = core()
+      c.transaction(() => {
+        c.db
+          .prepare(
+            'DELETE FROM hq_intake_turns WHERE operation=? AND event IN (SELECT value FROM json_each(?))'
+          )
+          .run(operation, JSON.stringify([...turnEvents(card).keys()]))
+        if (
+          !c.db.prepare('SELECT 1 FROM hq_intake_turns WHERE operation=? LIMIT 1').get(operation)
+        ) {
+          c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
+        }
+      })
     },
     forget(operation: string) {
       const c = core()

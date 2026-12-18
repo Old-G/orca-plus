@@ -2,6 +2,7 @@
 // `orca hq sessions`, a sweep every two minutes (queue, handoffs), and the close check chat cleanup
 // asks before it closes a chat.
 // Custom build (hq-handoff-auto): a new handoff also sweeps once its grace is over.
+import { projectReceiptPass } from '../hq-today/hq-project-receipts'
 import { startProjectLead } from '../hq-today/hq-project-launch'
 import { registerHqChatRolesIpc, withCoordinators } from './hq-chat-roles-ipc'
 import { BrowserWindow, ipcMain } from 'electron'
@@ -285,7 +286,12 @@ export function registerHqSessions(
       .sweep({ run: true })
       .catch((error: unknown) => console.warn('[hq-sessions] sweep failed:', error))
   }
+  const reconcileProjectReceipts = projectReceiptPass(runtime, () => store.getSettings().hqPath)
   const timer = setInterval(() => {
+    // The host can settle a queued ClickUp turn even with no Slack reader connected.
+    void reconcileProjectReceipts().catch(() =>
+      console.warn('[hq-router] Will recheck project receipts')
+    )
     if (
       store.getSettings().hqSessionDispatcher === 'off' &&
       !autoHandoff() &&
