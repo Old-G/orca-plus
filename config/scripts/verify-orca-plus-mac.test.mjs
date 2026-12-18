@@ -12,9 +12,11 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'vitest'
+import { test as vitest } from 'vitest'
 import { verifyOrcaPlusMac } from '../../scripts/verify-orca-plus-mac.mjs'
 
+// The fixture relies on POSIX executable bits and symlinks.
+const test = vitest.skipIf(process.platform === 'win32')
 const commit = '1'.repeat(40)
 const version = '1.4.220-plus.202612031105'
 const signed = [
@@ -211,6 +213,11 @@ test('a matching name cannot replace a teamless signing certificate', (t) => {
   assert.throws(() => verify({ signingIdentity: 'Test developer' }), /ORCA_PLUS_SIGN_IDENTITY/)
   tools.identity = () => 'c'.repeat(40)
   assert.notEqual(verify({ signingIdentity: 'Test developer' }).seal, seal)
+  tools.identity = () => {
+    throw new Error('no local key')
+  }
+  assert.equal(verify({ signingIdentity: 'C'.repeat(40) }).commit, commit)
+  assert.throws(() => verify({ signingIdentity: 'b'.repeat(40) }), /ORCA_PLUS_SIGN_IDENTITY/)
 })
 
 test('an interrupted install requires a trusted local or explicitly chosen signer', (t) => {
