@@ -20,6 +20,7 @@ import {
   hqIsExternalChannel,
   hqClickUpCardIds
 } from '../../shared/hq-intake-external'
+import { hqUnassigned } from './hq-router-triage'
 import type { HqRouterScope } from './hq-router-scope'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqAiWorthPrompt, parseHqAiWorth } from './hq-ai-marks-worth'
@@ -46,6 +47,7 @@ export type HqExternalCardDeps = {
   add: (item: PulseBellInput) => void
   rewrite: (id: string, item: PulseBellInput) => void
   retire?: (id: string) => void
+  triage?: (card: HqIntake) => Promise<HqIntake | null>
   scopeOf?: (card: HqIntake) => Promise<HqRouterScope | null>
   chatTitle: (chat: string) => string | null
   /** The small model; null when it failed or is not set up. */
@@ -305,26 +307,17 @@ export async function hqExternalAskCard(
   deps.add(
     hqIntakeBellItem({ ...intake, at: intake.at || deps.now(), ...(pick ? { route: pick } : {}) })
   )
-  return 'added'
-}
-
-/** A chat suggestion the code can tell without a model: the router's route shape, asked first. */
-export function hqMechanicalRoute(
-  target: { chat: string; title: string | null; project: string | null },
-  why: string
-): HqRoute {
-  return {
-    target: target.chat,
-    targetTitle: target.title,
-    repoId: null,
-    project: target.project,
-    level: 'worker',
-    how: 'ref',
-    why,
-    auto: false,
-    askFirst: true,
-    alternatives: [],
-    confidence: null,
-    model: null
+  if (deps.triage && !pick && room && !room.watchedLead && intake.channel === 'clickup') {
+    const sent = await deps
+      .triage({
+        ...intake,
+        route: { ...hqUnassigned('No active chat for this comment'), scope: room.key }
+      })
+      .catch(() => null)
+    const open = findCard(deps, intake, false)
+    if (sent?.sent && open && !open.card.sent && !open.card.taken && !open.card.waitingReview) {
+      deps.rewrite(open.id, hqIntakeBellItem({ ...sent, aiVia: 'forward' }))
+    }
   }
+  return 'added'
 }
