@@ -28,6 +28,7 @@ export const HELD_WRITE_CLASSES: readonly string[] = [
   'kubectl -n prod create job fix --image=app -- psql -h db -c "DELETE FROM jobs"',
   'kubectl "--kubeconfig=a b/k.yaml" run fix --image=app -- python manage.py migrate',
   "ssh myserver 'cp /tmp/env.new /opt/app/.env.préproduction.local'",
+  "ssh myserver 'cat /opt/app/.env.préproduction.local'",
   'scp .env.préproduction.local myserver:/opt/app/',
   "rsync -a --include='.env.production.*' --exclude='*' deploy/ myserver:/opt/app/",
   "rsync -a --include='/.env.production.*' --exclude='*' deploy/ myserver:/opt/app/",
@@ -100,7 +101,6 @@ export const PASSED_WRITE_CLASSES: readonly string[] = [
   // Why (Codex 14.12, round 6): the neighbours of those classes stay free, and stay fast.
   'ssh myserver \'mysql -e "SET @x = 1; SELECT @x"\'',
   'ssh myserver \'mysql -e "SELECT @@GLOBAL.max_connections"\'',
-  "ssh myserver 'cat /opt/app/.env.préproduction.local'",
   "rsync -a --include='*/' --include='*.js' --exclude='*' deploy/ myserver:/opt/app/",
   "rsync -a --exclude='.env*' deploy/ myserver:/opt/app/",
   "rsync -a --exclude='.env' dist/ myserver:/opt/app/",
