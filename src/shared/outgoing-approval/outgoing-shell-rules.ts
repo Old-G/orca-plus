@@ -6,7 +6,8 @@ import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
-import { ENV_FILE, uploadsEnvFile } from './outgoing-remote-upload'
+import { uploadsEnvFile } from './outgoing-remote-upload'
+import { isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import {
   CLI_OPTIONS,
   REMOTE_DB_URL_RULE,
@@ -199,20 +200,16 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
     return false
   }
   // Custom build (gate-narrow, remote-own-work): /tmp cleanups and the owner's listed deploys pass.
-  return REMOTE_DESTRUCTION.test(command) && !isOwnRemoteWork(command)
+  return (
+    REMOTE_DESTRUCTION.test(command) && !isExplicitSqlRead(command) && !isOwnRemoteWork(command)
+  )
 }
 
-// Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
-// writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
-// edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
-const WRITING_TOOL =
-  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln|rm)\s|>/
-const ENV_FILE_WRITE = { test: (text: string) => ENV_FILE.test(text) && WRITING_TOOL.test(text) }
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
 function holdsRemoteWrite(segment: string, command: string): boolean {
   const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
-  if (SSH_CONTROL.test(call)) {
+  if (SSH_CONTROL.test(call) || isExplicitSqlRead(command)) {
     return false
   }
   if (DB_CLIENT.test(call) && !SSH_ANYWHERE.test(command)) {
@@ -222,7 +219,7 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
     SCHEMA_MIGRATION.test(command) ||
     writesSql(command) ||
     // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
-    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(REMOTE_CALL))))
+    writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), command)
   )
 }
 
