@@ -259,6 +259,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     const parts = [dm(0, 'когда'), dm(8, 'будет'), dm(18, end)]
     expect(await read(0, parts.slice(0, 1))).toHaveLength(1)
     expect(await read(10, parts.slice(0, 2))).toHaveLength(1)
+    expect(await read(18, parts)).toHaveLength(1)
     expect(await read(47, parts)).toHaveLength(1)
     expect(routes.size).toBe(0)
     expect(await read(48, parts)).toMatchObject([
@@ -270,19 +271,92 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     ])
   })
 
+  it('keeps a lone question word manual when the rest arrives after a wake', async () => {
+    const { read } = polls()
+    const first = dm(0, 'когда')
+    const rest = dm(8, 'будет готово?')
+    await read(40, [first])
+    expect(await read(70, [first])).toMatchObject([{ route: { manual: true, auto: false } }])
+    await read(75, [first, rest])
+    expect(await read(105, [first, rest])).toMatchObject([
+      { ts: first.ts, text: 'когда\nбудет готово?', route: { manual: true, auto: false } }
+    ])
+  })
+
+  it('waits through a delayed middle reply and keeps the request with its source across restart', async () => {
+    const { read, deps, raised, routes } = polls()
+    let wake = 0
+    deps.wakeDmAt = (at) => {
+      wake = at
+    }
+    const first = dm(0, 'Задача https://app.clickup.com/t/acme-10', {
+      links: ['https://app.clickup.com/t/acme-10']
+    })
+    const middle = dm(5, 'Материалы для проверки', { files: ['draft.pdf'] })
+    const last = dm(23, 'Мне нужно понять, договор утвердили или нет')
+    const start = 36.904
+    const early = [last, first]
+    const all = [...early, middle]
+    expect(await read(start, early)).toMatchObject([{ ts: first.ts, more: [last.ts] }])
+    expect(wake).toBe((T0 + start + 30) * 1000)
+    await read(start + 16.096, early)
+    expect(routes.size).toBe(0)
+    expect(await read(start + 29, all)).toMatchObject([
+      { ts: first.ts, more: [middle.ts, last.ts], files: middle.files, links: first.links }
+    ])
+    expect(wake).toBe((T0 + start + 59) * 1000)
+    const restarted = polls()
+    for (const [key, saved] of raised) {
+      restarted.raised.set(key, saved)
+    }
+    await restarted.read(start + 30, all)
+    expect(restarted.routes.size).toBe(0)
+    expect(await restarted.read((wake - first.at) / 1000, all)).toMatchObject([
+      { ts: first.ts, more: [middle.ts, last.ts], route: { manual: true, auto: false } }
+    ])
+    const after = dm(176, 'Материалы для проверки с правками из другого отдела')
+    expect(await restarted.read(start + 180, [...all, after])).toMatchObject([
+      { ts: first.ts, more: [middle.ts, last.ts] },
+      { ts: after.ts }
+    ])
+    expect(await restarted.read(7201, [middle, last, after])).toMatchObject([
+      { ts: first.ts, more: [middle.ts, last.ts], files: middle.files, links: first.links },
+      { ts: after.ts }
+    ])
+  })
+
+  it.each([
+    'Мне нужно понять, договор утвердили или нет',
+    'Договор утвердили?',
+    'Ок, договор не готов'
+  ])('keeps an uncertain follow-up for review instead of forwarding it — %s', async (text) => {
+    const { read, handled, deps, deliveries } = polls()
+    const first = dm(0, 'Согласование договора')
+    const next = dm(60, text)
+    await read(0, [first])
+    handled.add(hqIntakeKey(first))
+    deps.ownerChoice = () => 'chosen'
+    await read(60, [first, next])
+    expect(await read(90, [first, next])).toMatchObject([
+      { ts: next.ts, text, route: { manual: true, auto: false } }
+    ])
+    expect(deliveries).toEqual([])
+  })
+
   it('stops collecting by the 90-second deadline, even as the fifth word arrives', async () => {
     const { read, routes } = polls()
+    const start = 40
     const words = ['прошу', 'сохранить', 'этот', 'новый', 'отчёт'].map((word, i) =>
       dm(i * 22, word)
     )
     for (let i = 1; i <= words.length; i++) {
-      expect(await read((i - 1) * 22, words.slice(0, i))).toHaveLength(1)
+      expect(await read(start + (i - 1) * 22, words.slice(0, i))).toHaveLength(1)
     }
     expect(routes.size).toBe(0)
-    expect(await read(90, words)).toMatchObject([
+    expect(await read(start + 90, words)).toMatchObject([
       { text: 'прошу\nсохранить\nэтот\nновый\nотчёт', route: { target: 'first' } }
     ])
-    await read(125, words)
+    await read(start + 125, words)
     expect(routes.size).toBe(1)
   })
 
@@ -311,6 +385,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     })
     try {
       await read(210, parts.slice(0, 3))
+      await read(216, parts)
       await read(245, parts)
       expect(starts).toEqual([])
       expect(await read(246, parts)).toMatchObject([{ sent: { chat: 'internal' } }])
@@ -327,7 +402,9 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     const { read } = polls()
     const head = dm(0, 'Посмотри отчёт')
     const detail = dm(120, 'Вот DEV-102')
+    await read(0, [head])
     expect(await read(45, [head])).toMatchObject([{ route: { target: 'first' } }])
+    await read(120, [detail])
     expect(await read(150, [detail])).toMatchObject([{ ts: head.ts, route: { target: 'second' } }])
     const edit = { ...detail, files: ['report.csv'] }
     expect(await read(7220, [edit])).toMatchObject([
@@ -355,7 +432,9 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
         createdAt: first.at - 10_000
       }
     ]
+    await read(0, [first])
     await read(30, [first])
+    await read(110, [first, next])
     const cards = await read(145, [first, next])
     expect(cards.map((card) => [card.ts, card.route?.target, !!card.route?.manual])).toEqual([
       [first.ts, 'first', true],
@@ -395,9 +474,10 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     handled.add(hqIntakeKey(first))
     deps.ownerChoice = () => 'chosen'
     expect(await read(80, [first, detail, file])).toHaveLength(1)
-    expect(await read(105, [first, detail, file])).toHaveLength(0)
+    expect(await read(110, [first, detail, file])).toHaveLength(0)
     expect(await read(130, [detail, file])).toHaveLength(0)
-    expect(await read(140, [dm(106, 'Когда релиз?')])).toMatchObject([{ route: { manual: true } }])
+    await read(140, [dm(106, 'Когда релиз?')])
+    expect(await read(170, [dm(106, 'Когда релиз?')])).toMatchObject([{ route: { manual: true } }])
     expect(deliveries).toEqual(['chosen / Вот подробности по DEV-101\n'])
   })
 
@@ -405,8 +485,10 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     const { read, handled, deps, deliveries } = polls()
     const first = dm(0, 'Проверь DEV-101')
     const detail = dm(60, 'Вот лог по DEV-101')
+    await read(0, [first])
     await read(35, [first])
     handled.add(hqIntakeKey(first))
+    await read(60, [first, detail])
     expect(await read(100, [first, detail])).toMatchObject([
       { route: { manual: true, target: 'first' } }
     ])
