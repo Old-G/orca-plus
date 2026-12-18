@@ -90,7 +90,18 @@ export async function sendHqRoutePromptTo(
       if (!checked) {
         return refused()
       }
-      prompt = checked
+      if ('sessionId' in checked) {
+        if (checked.tabId) {
+          useAppStore
+            .getState()
+            .setTabCustomLabel(checked.tabId, target.name, { recordInteraction: false })
+        }
+        toast.success(
+          translate('auto.hqRoute.started', 'Started a new chat: {{name}}', { name: target.name })
+        )
+        return { sent: true, sessionId: checked.sessionId }
+      }
+      prompt = checked.prompt
     }
     // Why (T6, owner 03.12): the new chat shows up in the list; the toast's Open is the owner's switch.
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name, {
