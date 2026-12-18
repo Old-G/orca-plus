@@ -17,6 +17,16 @@ function RunTitle({
   const title = useHqChatTitle(target)
   const plan = actions.planTitleOf?.(target)
   const topic = plan?.trim() || hqPlusWorkTopic(title)
+  if (actions.launch) {
+    return (
+      <button type="button" className="hqw-run-open" onClick={() => actions.onOpen(target)}>
+        <span className="hqw-rk">
+          {run.hub ? 'LEAD' : translate('auto.hqPlus.work.col.chat', 'Chat')}
+        </span>
+        <span className="hqw-rt">{actions.leadLabelOf?.(target)}</span>
+      </button>
+    )
+  }
   const projects = [...new Set(run.rows.map(({ item }) => actions.slugOf(item)))]
   const named = projects.filter((name) => name.toLowerCase() !== 'hq')
   const shown = named.length ? named : projects
@@ -68,7 +78,11 @@ export function HqPlusRunHeader({
       ) : (
         <span className="hqw-rs">{summary}</span>
       )}
-      {board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
+      {actions.launch ? (
+        run.hub?.kind === 'chat' ? (
+          actions.launch(run.hub.repoId, run.hub.tab.entityId)
+        ) : null
+      ) : board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
         <HqPlusNewChatMenu
           key={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
           worktreeId={actions.newChatWorktreeOf(newChatAnchor) ?? ''}
