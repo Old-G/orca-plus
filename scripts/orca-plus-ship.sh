@@ -161,7 +161,8 @@ for s in r if isinstance(r, list) else r.get('sessions') or []:
         continue
     if s.get('sessionId') and (s.get('midTurn') or s.get('state') == 'working'
                                or now - (s.get('lastActivityAt') or 0) <= window_ms):
-        print(s['sessionId'])"; } || echo "WARNING: the open chats were not read — none will be told to re-arm" >&2
+        settled = s.get('state') == 'done' and s.get('midTurn') is False
+        print(s['sessionId'], (s.get('lastActivityAt') or 0) if settled else 0)"; } || echo "WARNING: the open chats were not read — none will be told to re-arm" >&2
 }
 # Why: the selection survives a restart but the CLI login may not (plan 10.4); a mismatch means new
 # chats run under another org and lose its connectors. Empty output = nothing selected, skip.
@@ -237,8 +238,10 @@ write_restart_marker() {
   sha=$(git -C "$repo" rev-parse --short "$verified_commit") && [ -n "$sha" ] || return 1
   SESSION="$session" CHATS="$chats" SHA="$sha" python3 -c "
 import datetime, json, os
+rows = [line.split() for line in os.environ['CHATS'].splitlines() if line.strip()]
 print(json.dumps({'agentSessionId': os.environ['SESSION'] or None, 'sha': os.environ['SHA'],
-  'chats': [c for c in os.environ['CHATS'].split() if c],
+  'chats': [chat for chat, _ in rows],
+  'settled': {chat: int(at) for chat, at in rows if at.isdigit() and int(at) > 0},
   'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat()}))" >"$restart_marker.tmp" || return 1
   mv "$restart_marker.tmp" "$restart_marker"
 }
