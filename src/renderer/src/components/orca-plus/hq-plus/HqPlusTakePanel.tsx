@@ -95,17 +95,17 @@ async function loadRequest(item: PulseInboxItem): Promise<Request | null> {
     }
     // Custom build (hq-intake-thread, owner 03.11): the chat gets the thread whole and its links, not
     // the person's last lines; Slack unread, the card's own text goes as before.
-    const thread = intake.threadTs
-      ? await window.api.pulseBell.intakeThread(intake.channel, intake.threadTs).catch(() => null)
-      : null
-    const whole = thread && thread.lines.length > 0 ? thread : null
+    const whole =
+      !intake.conversationId && intake.threadTs
+        ? await window.api.pulseBell.intakeThread(intake.channel, intake.threadTs).catch(() => null)
+        : null
     return {
       title: item.title,
       author: intake.author,
-      text: whole ? whole.lines.join('\n') : intake.text,
+      text: whole?.lines.length ? whole.lines.join('\n') : intake.text,
       repoId: intake.repoId,
       draft: null,
-      ...(whole ? { thread: { links: whole.links } } : {})
+      ...(whole?.lines.length ? { thread: { links: whole.links } } : {})
     }
   }
   const ref = readHqSlackRequestRef(item.refId)
