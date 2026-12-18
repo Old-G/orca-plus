@@ -4,7 +4,7 @@ import { PulseCore } from './pulse-core'
 import { addInboxItem, getInboxItem, markInboxDone } from './pulse-inbox'
 import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../../shared/hq-slack-intake'
 import { hqJoinDm } from '../../../shared/hq-dm-burst'
-import { listInbox } from './pulse-inbox'
+import { listInbox, syncInboxKind } from './pulse-inbox'
 import { finishDirectSend, setInboxCard } from './pulse-inbox-card'
 
 const open: PulseCore[] = []
@@ -43,26 +43,27 @@ describe('setInboxCard: an open card rewritten in place (owner 10.12)', () => {
   })
 })
 
+const line = (ts: string, text: string): HqIntake => ({
+  channel: 'DANN01',
+  ts,
+  threadTs: null,
+  author: 'Ann',
+  authorSlackId: 'UANN',
+  venue: 'dm',
+  at: Number(ts) * 1000,
+  text,
+  files: [],
+  links: [],
+  permalink: null,
+  directRequest: true,
+  via: 'mention',
+  summary: 'Choose a chat',
+  project: null,
+  repoId: null
+})
+
 it('atomically closes only the admitted DM parts and keeps later arrivals available', () => {
   const c = core()
-  const line = (ts: string, text: string): HqIntake => ({
-    channel: 'DANN01',
-    ts,
-    threadTs: null,
-    author: 'Ann',
-    authorSlackId: 'UANN',
-    venue: 'dm',
-    at: Number(ts) * 1000,
-    text,
-    files: [],
-    links: [],
-    permalink: null,
-    directRequest: true,
-    via: 'mention',
-    summary: 'Choose a chat',
-    project: null,
-    repoId: null
-  })
   const a = line('1', 'Please check')
   const b = { ...line('2', 'The totals'), files: ['totals.csv'] }
   const d = line('4', 'for this month')
@@ -92,4 +93,27 @@ it('atomically closes only the admitted DM parts and keeps later arrivals availa
     files: b.files,
     waitingReview: []
   })
+})
+
+it('removes accepted IDs from the live card even after the oldest fragment replaces its key', () => {
+  const c = core()
+  const early = { ...line('1', 'Details'), files: ['new.txt'] }
+  const accepted = { ...line('2', 'Ready'), files: ['sent.txt'] }
+  const { record } = addInboxItem(c, { ...hqIntakeBellItem(accepted), kind: 'hq-intake' })
+  const combined = hqIntakeBellItem(hqJoinDm([early, accepted]))
+  syncInboxKind(c, 'hq-intake', [
+    { ...combined, kind: 'hq-intake', dedupeKey: combined.dedupeKey! }
+  ])
+  expect(getInboxItem(c, record.id)?.doneAction).toBe('gone')
+  expect(finishDirectSend(c, record.id, accepted)).toBe(true)
+  expect(getInboxItem(c, record.id)?.doneAction).toBe('sent')
+  const stillOpen = listInbox(c)
+  expect(stillOpen).toHaveLength(1)
+  expect(readHqIntake(stillOpen[0].refId)).toMatchObject({
+    ts: '1',
+    text: early.text,
+    files: early.files,
+    waitingReview: []
+  })
+  expect(JSON.stringify(stillOpen)).not.toContain('sent.txt')
 })

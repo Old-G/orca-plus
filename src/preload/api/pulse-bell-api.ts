@@ -48,12 +48,17 @@ export type PulseBellApi = {
     sessionId: string,
     prompt: string,
     chosen?: HqIntakeSelection
-  ) => Promise<HqWaitingReplyPassResult>
+  ) => Promise<HqWaitingReplyPassResult & { intakeStatus?: 'pending' | 'rejected' }>
   prepareIntakeStart?: (
     worktreeId: string,
     prompt: string,
     chosen: HqIntakeSelection
-  ) => Promise<{ prompt: string } | { sessionId: string; tabId?: string } | null>
+  ) => Promise<
+    | { prompt: string }
+    | { sessionId: string; tabId?: string; recovered?: boolean }
+    | { status: 'pending' | 'rejected' | 'remote' }
+    | null
+  >
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
    *  when Slack could not be read. */
   intakeThread: (
