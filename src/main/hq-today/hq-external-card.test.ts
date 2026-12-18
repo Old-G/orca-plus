@@ -1,7 +1,7 @@
 // Owner 10.12: Router cards for ClickUp, mail and GitLab — «✓ went to <chat>» and «Where to?».
 import { describe, expect, it } from 'vitest'
 import type { PulseBellInput } from '../../shared/pulse-bell'
-import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqAiCardDeps } from './hq-ai-marks-card'
 import { hqChatSendSourceCard, raiseHqAgentSourceCard } from './hq-agent-source-card'
 import {
@@ -119,6 +119,100 @@ describe('«✓ went to <chat>» for an item Orca+ passed on', () => {
 })
 
 describe('«Where to?» for an item no chat has', () => {
+  const observed = () =>
+    source({
+      link: 'https://app.clickup.com/t/acme?comment=q',
+      author: 'Ann',
+      sourceAccount: 'original',
+      current: () => true
+    })
+  const room = {
+    key: 'acme-room',
+    room: 'work',
+    projects: ['acme'],
+    repos: [],
+    projectOfRepo: new Map<string, string>(),
+    placeProject: null,
+    watchedLead: null,
+    dmHistory: false
+  }
+
+  it('rebuilds the same open ClickUp card from a verified re-read and drops old suggestions', async () => {
+    const b = board()
+    const fresh = observed()
+    await hqExternalAskCard(
+      b.deps,
+      { ...fresh, sourceAccount: undefined, current: undefined, text: 'Old text' },
+      route({ waitingChat: 's1' }),
+      new Set()
+    )
+    const deps = { ...b.deps, scopeOf: async () => room }
+    const id = b.items[0].id
+    expect(await hqExternalAskCard(deps, fresh, () => null, new Set(), true)).toBe('updated')
+    expect(b.items).toHaveLength(1)
+    expect(b.items[0].id).toBe(id)
+    expect(b.card()).toMatchObject({
+      sourceAccount: 'original',
+      sourceScope: room.key,
+      text: fresh.text
+    })
+    expect(b.card().route).toBeUndefined()
+    expect(b.asked).toHaveLength(1)
+    expect(
+      await hqExternalAskCard(deps, { ...fresh, sourceAccount: 'other' }, () => null, new Set())
+    ).toBe('unverified')
+    expect(b.card().sourceAccount).toBe('original')
+  })
+
+  it('does not upgrade by login, partial overlap, another task, or after a concurrent close or claim', async () => {
+    const b = board()
+    const fresh = observed()
+    await hqExternalAskCard(
+      b.deps,
+      { ...fresh, sourceAccount: undefined, current: undefined },
+      null,
+      new Set()
+    )
+    const original = b.items[0].refId
+    const read = (override: Partial<HqExternalSource> = {}) =>
+      hqExternalAskCard(b.deps, { ...fresh, ...override }, () => null, new Set())
+    await read({ current: undefined })
+    await read({ current: () => false })
+    await read({ link: 'https://app.clickup.com/t/other?comment=q' })
+    await read({ link: `${fresh.link}&also=r` })
+    await read({ at: fresh.at + 1 })
+    expect(b.items[0].refId).toBe(original)
+    b.deps.scopeOf = async () => {
+      b.items[0].done = true
+      return room
+    }
+    await read()
+    expect(b.items[0].refId).toBe(original)
+    b.items[0].done = false
+    b.deps.scopeOf = async () => {
+      b.deps.rewrite(
+        'i0',
+        hqIntakeBellItem({ ...b.card(), sent: { chat: 's1', title: null, at: 100 } })
+      )
+      return room
+    }
+    await read()
+    expect(b.card().sourceAccount).toBeUndefined()
+    expect(b.card().sent?.chat).toBe('s1')
+    expect(b.items).toHaveLength(1)
+  })
+
+  it('discards an in-flight work decision when the originating ClickUp session expires', async () => {
+    let current = true
+    const b = board(() => {
+      current = false
+      return '{"work": 1}'
+    })
+    b.deps.scopeOf = async () => room
+    const item = { ...observed(), current: () => current }
+    expect(await hqExternalAskCard(b.deps, item, () => null, new Set())).toBe('unverified')
+    expect(b.items).toHaveLength(0)
+  })
   it('retries malformed work decisions across readers and exposes persistent failures without dispatch', async () => {
     const db = new PulseDb(':memory:')
     try {

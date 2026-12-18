@@ -157,6 +157,37 @@ it('preserves both real sources for a reply under the wrong ClickUp question, ev
   expect(db.listInbox()).toHaveLength(1)
 })
 
+it('does not take over another ClickUp account’s open card or save a stale review', async () => {
+  const { db, reviews } = setup()
+  const item: HqIntake = {
+    channel: 'clickup',
+    ts: 'comment:q',
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: null,
+    venue: 'channel',
+    text: 'Ready',
+    at: now,
+    permalink: 'https://app.clickup.com/t/acme?comment=q',
+    sourceAccount: 'first',
+    repoId: null,
+    project: null,
+    summary: '',
+    links: [],
+    files: []
+  }
+  db.addInboxItem({ ...hqIntakeBellItem(item), kind: 'hq-intake' })
+  const before = db.listInbox()
+  const review = { kind: 'ambiguous' as const, choices: [], why: 'Select a question' }
+  await reviews().show({ ...item, sourceAccount: 'second' }, review, () => true)
+  expect(db.listInbox()).toEqual(before)
+  let active = true
+  const pending = reviews().show(item, review, () => active)
+  active = false
+  await pending
+  expect(db.listInbox()).toEqual(before)
+})
+
 it('matches two distinct task replies by subject and never by question number alone', async () => {
   const { db, ask, click, task } = setup()
   const first = ask('Выгрузка', 'clickup:task:q1')
