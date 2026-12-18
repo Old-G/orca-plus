@@ -1,6 +1,7 @@
 // Custom build (hq-router, plan router T1): the model step of the router — one Jev `choice` over the
 // shortlist's numbers and `new`, the fallback model's JSON, the route a pick makes — and a stored route
 // read back. No runtime imports beyond the router core: the offline eval runs these files as they are.
+import { hqRouterDmContextField } from './hq-router-dm-context'
 import {
   HQ_ROUTER_JEV_MODEL,
   HQ_ROUTER_NEW,
@@ -322,6 +323,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
           ]
         : []
     }),
+    ...hqRouterDmContextField(Reflect.get(raw, 'dmContext')),
     confidence: typeof confidence === 'number' ? confidence : null,
     model: str(raw, 'model')
   }

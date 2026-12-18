@@ -82,6 +82,8 @@ export type HqRoute = {
   }[]
   /** Router v4 T5: the anchor resolver's hint for a 👾 — the chat it found (null: none) and its one-line chain. */
   anchor?: { target: string | null; why: string }
+  /** Why (DM burst, owner 18.12): the author's DM over the last day, as the router read it — every forward of the card carries it as context. */
+  dmContext?: string[]
   /** The model's share for its pick, when a model chose. */
   confidence: number | null
   /** Which model answered, when one did. */
