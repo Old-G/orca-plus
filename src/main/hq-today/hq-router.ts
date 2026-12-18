@@ -34,22 +34,23 @@ import {
   HQ_NOTE_CHANNEL,
   HQ_ROUTER_TEXT_CHANNEL
 } from '../../shared/hq-slack-intake'
+import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
+import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import { hqRouterPasteAuthor } from '../../shared/hq-router-paste'
 import type { HqRouterCrumbLookup } from '../orca-plus/pulse/pulse-router'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import { hqRouterDmLines, withTimeout } from './hq-router-wait'
 
+export { hqRouterLinkedMessage }
 export const HQ_ROUTER_FALLBACK_MODEL = 'haiku'
 
 export type HqRouterDeps = {
   chats: () => HqRouterChat[] | Promise<HqRouterChat[]>
+  work?: (bound: readonly string[], thread: readonly string[]) => HqRoute | null
   /** The task our message (or the owner's earlier choice) bound this thread to (variant b, 26.11). */
-  binding?: (lookup: {
-    channel: string
-    threadTs: string | null
-    linked: { channel: string; ts: string } | null
-    at: number
-  }) => { task?: string; chat: string; source: 'approve' | 'choice' } | null
+  binding?: (
+    lookup: Omit<HqRouterCrumbLookup, 'footers'>
+  ) => { task?: string; chat: string; source: 'approve' | 'choice' } | null
   /** Router v2 T1: a work's chat now, its Lead once that closed, or neither (the card asks). */
   workTarget?: (work: string) => HqRouterCrumb
   crumb: (lookup: HqRouterCrumbLookup) => HqRouterCrumb | null
@@ -79,26 +80,14 @@ export type HqRouterDeps = {
   now: () => number
 }
 
-const SLACK_LINK = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/
-
-/** A link in the text to a Slack message, as channel and ts. */
-export function hqRouterLinkedMessage(
-  links: readonly string[]
-): { channel: string; ts: string } | null {
-  for (const link of links) {
-    const match = SLACK_LINK.exec(link)
-    if (match) {
-      return { channel: match[1], ts: `${match[2]}.${match[3]}` }
-    }
-  }
-  return null
-}
-
 /** The route for one message. Never throws: with nothing to go on, the card asks the owner. */
 export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): Promise<HqRoute> {
   const read: { lines?: string[]; veto?: boolean } = {}
   const routed = await routeHqIntakeRead(draft, deps, read)
   const route = read.veto ? { ...routed, topicVeto: true } : routed
+  if (!draft.newMark && hqLoopQuestion(draft.text) === 'own') {
+    return { ...route, askFirst: true, manual: true, auto: false, autoClass: null }
+  }
   // Why (DM burst, owner 18.12): the route keeps the DM lines it was made from, so the chat it ends in
   // (a pick, or a new HQ chat when it is not sure) gets them with the burst.
   return read.lines?.length ? { ...route, dmContext: read.lines } : route
@@ -147,6 +136,15 @@ async function routeHqIntakeRead(
             linked,
             at: draft.at
           })
+  const boundChat =
+    (binding?.source === 'choice' ? binding.chat : null) ?? deps.boundChat(conversationKey)
+  const work = deps.work?.(
+    [boundChat, crumb?.chat ?? crumb?.lead, binding?.chat].filter((id): id is string => !!id),
+    thread ?? []
+  )
+  if (work) {
+    return work
+  }
   const waits = draft.authorSlackId ? deps.waitsOn(draft.authorSlackId) : new Map()
   const chats = hqRouterEligible(
     [draft.text, ...(thread ?? [])].join('\n'),
@@ -169,8 +167,7 @@ async function routeHqIntakeRead(
               ? 'Slack group DM'
               : 'Slack channel',
     crumb,
-    boundChat:
-      (binding?.source === 'choice' ? binding.chat : null) ?? deps.boundChat(conversationKey),
+    boundChat,
     boundByChoice: binding?.source === 'choice',
     history: draft.authorSlackId ? deps.history(draft.authorSlackId) : [],
     chats,
