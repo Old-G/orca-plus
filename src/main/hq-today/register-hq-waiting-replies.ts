@@ -24,6 +24,7 @@ import {
   passHqWaitingReply,
   skipHqWaitingReply
 } from './hq-waiting-reply-pass'
+import { routerScopeReader } from './hq-router-source'
 import { hqWaitingReviews } from './hq-waiting-review'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
@@ -99,7 +100,12 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
 
   const cache = createSlackReaderCache()
   startHqSlackWaitingReplies({
-    reviews: (since) => hqWaitingReviews(runtime, since),
+    reviews: (since) =>
+      hqWaitingReviews(
+        runtime,
+        routerScopeReader(runtime, () => store.getSettings().hqPath),
+        since
+      ),
     listOpen,
     personSlackId: (id) => people().find((person) => person.id === id)?.slackUserId ?? null,
     knownName: (slackUserId) =>

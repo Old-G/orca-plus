@@ -52,6 +52,13 @@ export type HqDmPart = {
   permalink: string | null
 }
 
+export type HqIntakeSelection = {
+  id: string
+  refId: string | null
+  note?: string
+  text?: string
+}
+
 export type HqIntake = {
   channel: string
   ts: string
@@ -70,6 +77,8 @@ export type HqIntake = {
   directRequest?: true
   /** Questions to check against this source, kept out of automatic routing and delivery. */
   waitingReview?: string[]
+  /** Identifies the source on a manual card even without a proposed target. */
+  sourceScope?: string
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** The original lines of a DM, for edits and partial search windows. */
@@ -345,6 +354,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...(Array.isArray(Reflect.get(raw, 'waitingReview'))
       ? { waitingReview: strings(raw, 'waitingReview') }
       : {}),
+    ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmParts(raw, ts),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'

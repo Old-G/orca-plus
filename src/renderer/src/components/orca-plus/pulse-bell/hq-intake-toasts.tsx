@@ -97,7 +97,8 @@ function HqIntakeCard({
     }
     const { sent, sessionId } = await sendHqRoutePromptTo(
       target,
-      hqIntakePrompt(intake, { projectName: repoName(repoId), note })
+      hqIntakePrompt(intake, { projectName: repoName(repoId), note }),
+      { id: item.id, refId: item.refId, note }
     )
     if (sent) {
       await window.api.pulseBell.closeIntake(

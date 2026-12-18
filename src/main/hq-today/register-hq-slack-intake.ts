@@ -9,7 +9,8 @@ import {
   hqIntakeBellItem,
   hqIntakeKey,
   hqRouterNewMarkName,
-  readHqIntake
+  readHqIntake,
+  type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
@@ -18,7 +19,13 @@ import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterGuessContext } from './hq-router-guess'
-import { hqRouterAllowed, manualRouterPrompt } from './hq-router-guard'
+import {
+  guardedIntake,
+  hqRouterAllowed,
+  manualHqPrompt,
+  manualRouterPrompt
+} from './hq-router-guard'
+import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -407,42 +414,102 @@ export function registerHqSlackIntake(
     markRead: (itemId) => void runtime.pulseMarkInboxRead(itemId),
     markDone: (itemId, action) => void runtime.pulseMarkInboxDone(itemId, action)
   }
-  ipcMain.handle('hqIntake:sendToSession', async (_event, sessionId: unknown, prompt: unknown) => {
-    if (typeof sessionId !== 'string' || !text(prompt)) {
-      return { ok: false, reason: 'gone' }
-    }
-    // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
-    // not a second copy in that chat; the card's close that follows records it.
-    const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
-    const already = hqIntakeAlreadyWith(text(prompt), sessionId, cards, (key) =>
-      runtime.pulseRouter().sends(key)
-    )
-    if (already) {
-      console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
-      return { ok: true }
-    }
-    const routed = cards.filter((card) => routedCardInPrompt(text(prompt), card))
-    let forward = text(prompt)
-    for (const card of routed) {
+  const currentCard = (chosen: HqIntakeSelection) => {
+    const item = deps.openItems().find((row) => row.id === chosen.id && row.refId === chosen.refId)
+    return item ? readHqIntake(item.refId) : null
+  }
+  ipcMain.handle(
+    'hqIntake:prepareStart',
+    async (_event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
+      if (
+        !chosen ||
+        typeof worktreeId !== 'string' ||
+        typeof prompt !== 'string' ||
+        !prompt ||
+        (chosen.note !== undefined && typeof chosen.note !== 'string') ||
+        (chosen.text !== undefined && typeof chosen.text !== 'string')
+      ) {
+        return null
+      }
+      const card = currentCard(chosen)
+      if (!card) {
+        return null
+      }
+      if (!guardedIntake(card)) {
+        return prompt
+      }
+      const path = () => store.getSettings().hqPath
+      const repo = routerRepo(worktreeId)
+      const selected = repo ? store.getRepo(repo) : null
+      if (!selected) {
+        return null
+      }
+      const hq = !!path() && selected.path === path()
       if (
         !(await hqRouterAllowed(
           runtime,
-          () => store.getSettings().hqPath,
+          path,
           card,
-          'manual',
-          sessionId
-        ))
+          'manual-start',
+          undefined,
+          hq ? null : selected.id
+        )) ||
+        !currentCard(chosen) ||
+        store.getRepo(selected.id)?.path !== selected.path
       ) {
-        return { ok: false, reason: 'chat-closed' }
+        return null
       }
-      if (!card.route?.scope || card.route.target !== sessionId) {
-        forward = manualRouterPrompt(forward, card)
-      }
+      return hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card)
     }
-    return (await deliverToNativeChat(sessionId, forward, 'hq-slack-intake'))
-      ? { ok: true }
-      : { ok: false, reason: 'chat-closed' }
-  })
+  )
+  ipcMain.handle(
+    'hqIntake:sendToSession',
+    async (_event, sessionId: unknown, prompt: unknown, chosen?: HqIntakeSelection) => {
+      if (typeof sessionId !== 'string' || !text(prompt)) {
+        return { ok: false, reason: 'gone' }
+      }
+      // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
+      // not a second copy in that chat; the card's close that follows records it.
+      const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
+      const already = hqIntakeAlreadyWith(text(prompt), sessionId, cards, (key) =>
+        runtime.pulseRouter().sends(key)
+      )
+      if (already) {
+        console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
+        return { ok: true }
+      }
+      const selected = chosen ? currentCard(chosen) : null
+      if (chosen && !selected) {
+        return { ok: false, reason: 'gone' }
+      }
+      const routed = selected
+        ? [selected].filter(guardedIntake)
+        : cards.filter((card) => routedCardInPrompt(text(prompt), card))
+      let forward = text(prompt)
+      for (const card of routed) {
+        if (
+          !(await hqRouterAllowed(
+            runtime,
+            () => store.getSettings().hqPath,
+            card,
+            'manual',
+            sessionId
+          ))
+        ) {
+          return { ok: false, reason: 'no-chat' }
+        }
+        if (!card.route?.scope || card.route.target !== sessionId) {
+          forward = manualRouterPrompt(forward, card)
+        }
+      }
+      if (chosen && !currentCard(chosen)) {
+        return { ok: false, reason: 'gone' }
+      }
+      return (await deliverToNativeChat(sessionId, forward, 'hq-slack-intake'))
+        ? { ok: true }
+        : { ok: false, reason: 'chat-closed' }
+    }
+  )
   registerHqRouterLink(store, runtime, cache)
   ipcMain.handle('hqIntake:later', (_event, itemId: unknown, project: unknown, note: unknown) =>
     keepHqIntakeInNotes(deps, text(itemId), { project: text(project) || null, note: text(note) })

@@ -30,6 +30,7 @@ import {
 import type { PulseEntity, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseBellChange } from '../../../shared/pulse-bell-change'
 import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events'
+import { routerScopeReader } from '../../hq-today/hq-router-source'
 import { hqWaitingReviews } from '../../hq-today/hq-waiting-review'
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
 import { hqForwardingRecordReply } from '../../hq-today/register-hq-reply-forward'
@@ -373,7 +374,12 @@ export function registerPulseBell(
   // Custom build (hq-clickup-waiting): answers to questions asked in ClickUp comments, the same way.
   const clickUpTaskIds = new Map<string, string>()
   startHqClickUpWaitingReplies({
-    reviews: (since) => hqWaitingReviews(runtime, since),
+    reviews: (since) =>
+      hqWaitingReviews(
+        runtime,
+        routerScopeReader(runtime, () => store.getSettings().hqPath),
+        since
+      ),
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
     taskId: async (ref, workspaceId) => {
       const key = JSON.stringify([workspaceId, getClickUpStatus().viewer?.id, ref])

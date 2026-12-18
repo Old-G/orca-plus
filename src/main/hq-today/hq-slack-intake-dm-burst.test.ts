@@ -229,6 +229,31 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     return { read, raised, handled, routes, sends, deliveries, deps }
   }
 
+  it('keeps every part of an ambiguous reply manual when a later reaction marks its tail', async () => {
+    const { read, raised, deps, deliveries } = polls()
+    const tail = dm(8, 'Second part')
+    const held = {
+      ...dm(0, 'First part\nSecond part'),
+      waitingReview: [],
+      sourceScope: 'work',
+      more: [tail.ts],
+      summary: 'Choose the question'
+    }
+    raised.set(hqIntakeKey(held), JSON.stringify(held))
+    deps.route = async () => hqRouteNewMark()
+    deps.autoSend = async (card) => {
+      deliveries.push(card.text)
+      return true
+    }
+    const cards = await read(
+      60,
+      [],
+      [{ ...tail, via: undefined, directRequest: undefined, newMark: true }]
+    )
+    expect(cards).toMatchObject([{ text: held.text, waitingReview: [], sourceScope: 'work' }])
+    expect(deliveries).toEqual([])
+  })
+
   it.each([['готово?'], ['?']])('accumulates a fragmented question ending with %s', async (end) => {
     const { read, routes } = polls()
     const parts = [dm(0, 'когда'), dm(8, 'будет'), dm(18, end)]

@@ -182,6 +182,21 @@ describe('«Where to?» for an item no chat has', () => {
       ['DEV-123']
     )
 
+  it('keeps a ClickUp request visible without asking a model or picking a chat if the room is unknown', async () => {
+    const b = board()
+    const outcome = await hqExternalAskCard(
+      { ...b.deps, scopeOf: async () => null },
+      source({ parentText: 'private question' }),
+      () => route({ waitingChat: 's1' }),
+      new Set()
+    )
+    expect(outcome).toBe('added')
+    expect(b.asked).toHaveLength(0)
+    expect(b.card().route).toBeUndefined()
+    expect(b.card().text).toBe(source().text)
+    expect(JSON.stringify(b.items)).not.toContain('private question')
+  })
+
   it('a ClickUp tag gets a card with the chat that waits on the task as its suggestion', async () => {
     const b = board()
     expect(await hqExternalAskCard(b.deps, source(), route({ waitingChat: 's1' }), new Set())).toBe(
