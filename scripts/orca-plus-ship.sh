@@ -32,6 +32,7 @@ done
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 # C5: the commit this ship builds; a chat committing while the build runs must not count as shipped.
 ship_head=$(git -C "$repo" rev-parse HEAD)
+build_path="$HOME/.nvm/versions/node/v24.21.0/bin:$PATH"
 if [ "${ORCA_BUILD_COMMIT-$ship_head}" != "$ship_head" ]; then
   echo "orca-plus-ship: ORCA_BUILD_COMMIT must equal the full HEAD" >&2
   exit 1
@@ -86,7 +87,7 @@ shipped_commits() {
 step() { echo "[$(date +%T)] $*"; }
 verify_dist() {
   local result
-  result=$(node "$repo/scripts/verify-orca-plus-mac.mjs" "$ship_head") || return 1
+  result=$(PATH="$build_path" node "$repo/scripts/verify-orca-plus-mac.mjs" "$ship_head") || return 1
   read -r verified_commit version fingerprint signing_team new <<<"$result"
   if [ "$verified_commit" != "$ship_head" ] || [ -z "$fingerprint" ] || [ ! -d "$new" ]; then
     step "invalid verification result — abort"
@@ -100,7 +101,7 @@ verify_dist() {
 }
 verify_copy() {
   local result
-  result=$(node "$repo/scripts/verify-orca-plus-mac.mjs" "$ship_head" "$1" "$fingerprint") || return 1
+  result=$(PATH="$build_path" node "$repo/scripts/verify-orca-plus-mac.mjs" "$ship_head" "$1" "$fingerprint") || return 1
   if [ "$result" != "$verified_commit $version $fingerprint $signing_team $1" ]; then
     step "invalid verification result for $1"
     return 1
@@ -308,7 +309,7 @@ fi
 # Why: a ship cut off mid-copy (before staging, 24.10) left an app without Info.plist that cannot
 # start; then there is nothing to ask for a repo count, and the new app goes in all the same.
 installed_whole=1
-[ -f "$app/Contents/Info.plist" ] || installed_whole=0
+[ -f "$app/Contents/Info.plist" ] && [ -x "$app/Contents/MacOS/Orca Plus" ] || installed_whole=0
 [ "$installed_whole" = 0 ] && step "the installed Orca+ is incomplete — installing the new one over it"
 
 # Why: the repo count and Claude org below are read from the running app.
@@ -404,7 +405,7 @@ fi
 
 if [ "$build" = 1 ]; then
   step "build"
-  run env ORCA_BUILD_COMMIT="$ship_head" PATH="$HOME/.nvm/versions/node/v24.21.0/bin:$PATH" "$repo/scripts/build-orca-plus-mac.sh"
+  run env ORCA_BUILD_COMMIT="$ship_head" PATH="$build_path" "$repo/scripts/build-orca-plus-mac.sh"
   if [ "$dry" = 0 ]; then verify_dist; fi
 fi
 step "new app: $new"
@@ -488,13 +489,13 @@ restore_old_app() {
   rm -f "$restart_marker"
   if [ -e "$backup/Orca Plus.app.old" ]; then
     mv "$backup/Orca Plus.app.old" "$app"
-    launch_orca_plus
+    if [ "$installed_whole" = 1 ]; then launch_orca_plus; fi
   fi
   exit 1
 }
 if [ "$dry" = 0 ]; then
   # Never let the ERR trap launch a bundle that failed verification after the rename.
-  trap - ERR
+  trap - ERR EXIT
   if ! mv "$staged" "$app"; then
     step "swap failed — restoring the old app"
     restore_old_app
