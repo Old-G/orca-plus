@@ -8,7 +8,31 @@ vi.mock('./slack-request', async (importOriginal) => ({
   slackRequest: requestMock
 }))
 
-import { createSlackIntakeApi, slackMessageUrl, slackTextLinks } from './slack-reader-api'
+import {
+  createSlackIntakeApi,
+  createSlackReadApi,
+  createSlackReaderCache,
+  slackMessageUrl,
+  slackTextLinks
+} from './slack-reader-api'
+
+it('keeps file names separate from the original words without changing the answer read', async () => {
+  requestMock.mockResolvedValueOnce({
+    messages: [
+      {
+        user: 'UANN',
+        ts: '1800000000.000010',
+        subtype: 'file_share',
+        text: 'Ready',
+        files: [{ name: 'report.csv' }]
+      }
+    ]
+  })
+  const reader = createSlackReadApi('test', 'UOWNER', createSlackReaderCache())
+  expect(await reader.history('DANN001', '0')).toMatchObject([
+    { text: 'Ready [file: report.csv]', fileShare: { text: 'Ready', files: ['report.csv'] } }
+  ])
+})
 
 describe('createSlackIntakeApi', () => {
   it('reads only messages the owner marked with 👾, with links, files and permalink', async () => {
