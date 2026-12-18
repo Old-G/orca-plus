@@ -7,6 +7,8 @@ import {
   type WorkSource,
   type Provider
 } from '../../../shared/hq-intake-event'
+import type { HqIntake } from '../../../shared/hq-slack-intake'
+import { finishDirectSend } from './pulse-inbox-card'
 import type { PulseCore } from './pulse-core'
 import { text, optionalText, optionalInteger, integer } from './pulse-row-fields'
 import { emitPulseChanged } from './pulse-change-events'
@@ -146,6 +148,7 @@ export type ReactionClaim = { fingerprint: string; channel: string; timestamp: s
 
 export function intake(core: () => PulseCore) {
   return {
+    finishDirectSend: (id: string, card: HqIntake) => finishDirectSend(core(), id, card),
     externalCheck(provider: string, fingerprint: string, reason: 'invalid' | 'unavailable' | null) {
       const store = core()
       if (!reason) {
