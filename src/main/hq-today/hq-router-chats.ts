@@ -1,5 +1,7 @@
 // Custom build (hq-router, plan router T1/T4): the open chats a routed message may go to, as the router
 // reads them — with whether each is open, done or closed (owner 26.11: open chats first).
+import { scopedSession, routerRepo, type HqRouterScope } from './hq-router-scope'
+import type { HqSession } from '../../shared/hq-journal'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
@@ -22,6 +24,23 @@ const REPORTS_PER_CHAT = 2
 
 const ROLES = new Set(['lead', 'sublead', 'worker', 'review'])
 
+export function routerWorkSession(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  session: HqSession
+): boolean {
+  if (!scopedSession(scope, session) || hqSessionClosed(session)) {
+    return false
+  }
+  const router = runtime.pulseRouter()
+  const role = router.roleOf(session.sessionId)
+  return (
+    (role === 'lead' || role === 'sublead' || role === 'worker' || (!role && !!session.taskRef)) &&
+    !router.serviceChat(session.sessionId) &&
+    router.liveChat(session.sessionId) === session.sessionId
+  )
+}
+
 export function hqRouterChats(
   runtime: OrcaRuntimeService,
   now: number,
@@ -30,27 +49,35 @@ export function hqRouterChats(
   /** Chats whose every plan row is DONE (hqReadDoneRowChats); null when the plans could not be read. */
   finished: ReadonlySet<string> | null = null,
   /** The plans' `Lead chat:` lines (hqReadPlanLeadRefs); null when the plans could not be read. */
-  planLeads: readonly HqPlanLeadRef[] | null = null
+  planLeads: readonly HqPlanLeadRef[] | null = null,
+  scope?: HqRouterScope
 ): HqRouterChat[] {
   const since = now - CHATS_WINDOW_MS
+  const router = runtime.pulseRouter()
+  const sessions = scope
+    ? router.roomSessions(scope.room, since, scope.focus)
+    : runtime.pulseListRecentSessions(since)
+  const open = sessions.filter(
+    (session) =>
+      (scope
+        ? routerWorkSession(runtime, scope, session)
+        : !hqSessionClosed(session) && router.liveChat(session.sessionId) === session.sessionId) &&
+      // Why (02.12): a Lead whose plan names another Lead now answers every message «не моё».
+      !(planLeads && hqPlanLeadPassedOn(planLeads, session))
+  )
+  const ids = new Set(open.map((session) => session.sessionId))
   const reports = new Map<string, string[]>()
-  for (const entry of runtime.pulseListJournal({ kind: 'chat.report', since, limit: 300 })) {
+  const entries = scope?.focus?.tasks.length
+    ? []
+    : scope
+      ? router.roomReports(scope, since, [...ids])
+      : runtime.pulseListJournal({ kind: 'chat.report', since, limit: 300 })
+  for (const entry of entries) {
     const held = entry.sessionId ? (reports.get(entry.sessionId) ?? []) : null
     if (entry.sessionId && held && held.length < REPORTS_PER_CHAT) {
       reports.set(entry.sessionId, [...held, entry.title])
     }
   }
-  const router = runtime.pulseRouter()
-  const open = runtime.pulseListRecentSessions(since).filter(
-    (session) =>
-      !hqSessionClosed(session) &&
-      // Why: a chat that handed off sends its messages on; its successor is the one to offer.
-      // Router v3 T3: nor a Lead whose plan or team went to another Lead.
-      router.liveChat(session.sessionId) === session.sessionId &&
-      // Why (02.12): a Lead whose plan names another Lead now answers every message «не моё».
-      !(planLeads && hqPlanLeadPassedOn(planLeads, session))
-  )
-  const ids = new Set(open.map((session) => session.sessionId))
   return open.map((session) => {
     const role = router.roleOf(session.sessionId)
     const lead = router.leadOf(session.sessionId)
@@ -62,7 +89,7 @@ export function hqRouterChats(
         session.address ||
         session.sessionId,
       project: session.project,
-      repoId: session.worktreeId?.split('::')[0] || null,
+      repoId: routerRepo(session.worktreeId),
       worktreeId: session.worktreeId || null,
       role: role && ROLES.has(role) ? (role as HqRouterChat['role']) : null,
       leadId: lead && ids.has(lead) && lead !== session.sessionId ? lead : null,
@@ -86,10 +113,11 @@ export async function hqRouterChatsWithPlans(
   /** Codex 08.12: for an automatic send — a plan that could not be read throws, so no send rests on it. */
   strict = false,
   /** The plan texts a strict read used (hqRouterChatsNow checks them again). */
-  onTexts?: (texts: ReadonlyMap<string, string>) => void
+  onTexts?: (texts: ReadonlyMap<string, string>) => void,
+  scope?: HqRouterScope
 ): Promise<HqRouterChat[]> {
   if (!hqPath) {
-    return hqRouterChats(runtime, now, tabs, null, null)
+    return hqRouterChats(runtime, now, tabs, null, null, scope)
   }
   const locks = runtime.pulseChats().taskLocks()
   const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
@@ -103,12 +131,13 @@ export async function hqRouterChatsWithPlans(
       now,
       tabs,
       hqDoneRowChatsOf(locks, texts, liveSessionOf),
-      hqPlanLeadRefsOf(texts)
+      hqPlanLeadRefsOf(texts),
+      scope
     )
   }
   const finished = await hqReadDoneRowChats(hqPath, locks, liveSessionOf).catch(() => null)
   const planLeads = await hqReadPlanLeadRefs(hqPath).catch(() => null)
-  return hqRouterChats(runtime, now, tabs, finished, planLeads)
+  return hqRouterChats(runtime, now, tabs, finished, planLeads, scope)
 }
 
 /** A strict plan scan's texts, when it started and the folder runs/ resolved to then (hqRouterChatsNow reads
@@ -156,10 +185,11 @@ export function hqRouterChatsNow(
   tabs: ReadonlySet<string> | null,
   hqPath: string | null | undefined,
   target: string,
-  scan: HqRouterPlanScan | null
+  scan: HqRouterPlanScan | null,
+  scope?: HqRouterScope
 ): HqRouterChat[] {
   if (!hqPath) {
-    return hqRouterChats(runtime, Date.now(), tabs, null, null)
+    return hqRouterChats(runtime, Date.now(), tabs, null, null, scope)
   }
   if (!scan) {
     throw new Error('no plan scan to recheck against')
@@ -167,10 +197,11 @@ export function hqRouterChatsNow(
   const scanned = scan.texts
   const liveSessionOf = (id: string): string => runtime.pulseLiveSessionOf(id)
   const locks = runtime.pulseChats().taskLocks()
-  const address =
-    runtime
-      .pulseListRecentSessions(Date.now() - CHATS_WINDOW_MS)
-      .find((session) => session.sessionId === target)?.address ?? null
+  const address = scope
+    ? (runtime.pulseGetSession(target)?.address ?? null)
+    : (runtime
+        .pulseListRecentSessions(Date.now() - CHATS_WINDOW_MS)
+        .find((session) => session.sessionId === target)?.address ?? null)
   const tokens = new Set([target, target.slice(0, 8), address].filter((token) => !!token))
   const namesTarget = (name: string, text: string | undefined): boolean =>
     text !== undefined &&
@@ -232,7 +263,8 @@ export function hqRouterChatsNow(
     Date.now(),
     tabs,
     hqDoneRowChatsOf(locks, plans, liveSessionOf),
-    hqPlanLeadRefsOf(plans)
+    hqPlanLeadRefsOf(plans),
+    scope
   )
   return leadMoved ? chats.filter((chat) => chat.sessionId !== target) : chats
 }
