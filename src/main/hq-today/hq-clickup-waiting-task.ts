@@ -1,5 +1,5 @@
 import type { ClickUpComment } from '../../shared/clickup-types'
-import type { ClickUpTaskRef } from '../../shared/hq-clickup-waiting-source'
+import type { ClickUpTaskRef, ClickUpWaitingRef } from '../../shared/hq-clickup-waiting-source'
 import { parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
 import { hqAskedAt, hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { clickUpCommentForOwner, clickUpTaggedNames } from '../../shared/hq-reply-addressee'
@@ -69,16 +69,15 @@ export function isNewAskOnTask(comment: ClickUpComment, username: string): boole
   return addressedTo(comment, username) && hqReplySpeech(comment.body) === 'question'
 }
 
-/** The thread a question sits in when it was itself a reply; ClickUp threads are one level deep, so
- *  its answers land beside it. Null for a top-level question or one not found among recent threads. */
-async function threadOf(
+/** A compact id can be either a root or a reply. Only scan threads of this task. */
+async function questionRoot(
   deps: HqClickUpWaitingDeps,
   comments: readonly ClickUpComment[],
   questionId: string,
   parents: Map<string, string | null>
 ): Promise<string | null> {
   if (comments.some((comment) => comment.id === questionId)) {
-    return null
+    return questionId
   }
   const known = parents.get(questionId)
   if (known !== undefined) {
@@ -102,6 +101,37 @@ async function threadOf(
   return parent
 }
 
+export function listQuestionComments(
+  deps: HqClickUpWaitingDeps,
+  taskId: string,
+  group: readonly { waiting: PulseWaiting; ref: ClickUpWaitingRef; raw: string | null }[],
+  parents: Map<string, string | null>
+): Promise<ClickUpComment[]> {
+  const after = Math.min(
+    ...group.map(({ waiting }) => Math.max(hqAskedAt(waiting), Number(waiting.replyTs ?? 0) * 1000))
+  )
+  const roots: string[] = []
+  const compact: string[] = []
+  for (const { ref, raw } of group) {
+    if ('taskRef' in ref && ref.commentId) {
+      const parent = ref.parentId ?? parents.get(ref.commentId)
+      if (!parent && raw?.startsWith('clickup:')) {
+        compact.push(ref.commentId)
+      } else {
+        roots.push(parent ?? ref.commentId)
+      }
+    }
+  }
+  return deps.listComments(taskId, after, roots, async (history) => {
+    for (const id of compact) {
+      if (!(await questionRoot(deps, history, id, parents))) {
+        return false
+      }
+    }
+    return true
+  })
+}
+
 /** Reads one waiting's answers since its last one; the owner's takeover in the question's place is
  *  remembered in `ownerCut`. */
 export async function readAnswers(
@@ -109,19 +139,17 @@ export async function readAnswers(
   waiting: PulseWaiting,
   ref: ClickUpTaskRef,
   taskId: string,
+  comments: readonly ClickUpComment[],
   viewer: { id: string; username: string; workspaceId?: string },
   parents: Map<string, string | null>,
   ownerCut: Map<string, number>,
   takenBy: ReadonlyMap<string, string>,
   baseline: number
 ): Promise<AnswerRead> {
-  const comments = await deps.listComments(
-    taskId,
-    hqAskedAt(waiting),
-    ref.commentId ? [ref.parentId ?? ref.commentId] : []
-  )
-  const thread =
-    ref.parentId ?? (ref.commentId ? await threadOf(deps, comments, ref.commentId, parents) : null)
+  const root =
+    ref.parentId ??
+    (ref.commentId ? await questionRoot(deps, comments, ref.commentId, parents) : null)
+  const thread = root === ref.commentId ? null : root
   // The replies endpoint takes just an ID, so verify that its parent belongs to this task first.
   if (
     ref.commentId &&
