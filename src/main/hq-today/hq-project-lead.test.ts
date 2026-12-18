@@ -143,6 +143,8 @@ it('serializes two real intake reservations through one first launch and refuses
     chats.clearRole('lead-1')
     mkdirSync(join(hqPath, 'runs'))
     writeFileSync(join(hqPath, 'runs', 'plan.md'), 'Lead chat: project/lead (lead-1)\n')
+    await send('1.006')
+    expect(deliveries.at(-1)).toBe('lead-1')
     expect(await manual('lead-1')).toMatchObject({ ok: true, sessionId: 'worker-2' })
     expect(chats.reportParent('worker-2')?.sessionId).toBe('lead-1')
   } finally {
