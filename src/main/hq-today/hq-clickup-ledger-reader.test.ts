@@ -8,7 +8,7 @@ import {
   type HqClickUpLedgerDeps
 } from './hq-clickup-ledger-reader'
 
-const OWNER = { id: 'u-owner', username: 'owner' }
+const OWNER = { id: 'u-owner', username: 'owner', workspaceId: '123' }
 const ANN = { id: 'u-ann', username: 'Ann', email: null, color: null, initials: 'A' }
 
 function task(overrides: Partial<ClickUpTask> = {}): ClickUpTask {
@@ -26,7 +26,7 @@ function task(overrides: Partial<ClickUpTask> = {}): ClickUpTask {
     listId: 'l1',
     listName: 'AI',
     spaceId: null,
-    workspaceId: null,
+    workspaceId: OWNER.workspaceId,
     description: '',
     tags: [],
     creator: null,
@@ -115,6 +115,7 @@ describe('ClickUp comments in the ledger', () => {
     const parents: (string | undefined)[] = []
     const other = task({ id: 't2', customId: null, url: 'https://app.clickup.com/t/t2' })
     const deps: HqClickUpLedgerDeps = {
+      current: () => true,
       listMyTasks: async () => [mine],
       watchedTasks: () => ['t2'],
       getTask: async (ref) => (ref === 't1' ? mine : other),
@@ -161,6 +162,7 @@ describe('ClickUp comments in the ledger', () => {
     const got: string[] = []
     let now = 10_000_000
     const deps: HqClickUpLedgerDeps = {
+      current: () => true,
       listMyTasks: async () => [],
       watchedTasks: () => refs,
       getTask: async (ref) => {
@@ -191,6 +193,7 @@ describe('ClickUp comments in the ledger', () => {
     let failing = new Set(['t1', 't2'])
     let now = 10_000_000
     const deps: HqClickUpLedgerDeps = {
+      current: () => true,
       listMyTasks: async () => [],
       watchedTasks: () => ['t1', 't2', 't3'],
       getTask: async (ref) => {
@@ -241,6 +244,7 @@ describe('ClickUp comments in the ledger', () => {
     const ingested: string[] = []
     const other = task({ id: 't2', customId: null, url: 'https://app.clickup.com/t/t2' })
     const deps: HqClickUpLedgerDeps = {
+      current: () => true,
       listMyTasks: async () => [],
       watchedTasks: () => ['t2'],
       watchedSince: (ref) => (ref === 't2' ? 9_000_000 : null),
@@ -268,6 +272,7 @@ describe('ClickUp comments in the ledger', () => {
 it('only caches an unchanged task once its comment has reached intake', async () => {
   const cache = new Map<string, string>()
   const deps: HqClickUpLedgerDeps = {
+    current: () => true,
     listMyTasks: async () => [mine],
     watchedTasks: () => [],
     getTask: async () => mine,

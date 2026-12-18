@@ -1,7 +1,7 @@
 import { hqReaderInterval } from './hq-reader-interval'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+import { onClickUpTaskMail } from './hq-clickup-mail-watch'
 import {
-  onClickUpTaskMail,
   runHqClickUpLedgerReader,
   type HqClickUpLedgerDeps,
   type HqClickUpLedgerState
@@ -12,10 +12,12 @@ const FIRST_POLL_MS = 90_000
 
 /** Reads every five minutes while the ledger is on; a missing ClickUp connection just skips. */
 export function startHqClickUpLedgerReader(
-  deps: HqClickUpLedgerDeps & { enabled: () => boolean },
+  enabled: () => boolean,
+  reader: () => HqClickUpLedgerDeps,
   onError: (error: unknown) => void
 ): () => void {
   let state: HqClickUpLedgerState = { lastLookAt: null }
+  let current: (() => boolean) | undefined
   const talked = new Map<string, string>()
   const urgent = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -44,7 +46,7 @@ export function startHqClickUpLedgerReader(
       schedule()
       return
     }
-    if (!deps.enabled() || !claudeBackgroundAllows('ClickUp ledger')) {
+    if (!enabled() || !claudeBackgroundAllows('ClickUp ledger')) {
       urgent.clear()
       due = false
       return
@@ -58,6 +60,12 @@ export function startHqClickUpLedgerReader(
       urgent.delete(ref)
     }
     try {
+      const deps = reader()
+      if (!current?.()) {
+        state = { lastLookAt: null }
+        talked.clear()
+      }
+      current = deps.current
       if (full) {
         const result = await runHqClickUpLedgerReader(deps, state, talked)
         state = result.state
@@ -66,7 +74,12 @@ export function startHqClickUpLedgerReader(
         }
       } else if (refs.length) {
         // An email narrows the look to its tasks. Do not advance the normal cursor or discard unrelated cache entries.
-        const short = { ...deps, watchedTasks: () => refs, listMyTasks: async () => [] }
+        const watched = new Set(deps.watchedTasks())
+        const short = {
+          ...deps,
+          watchedTasks: () => refs.filter((ref) => watched.has(ref)),
+          listMyTasks: async () => []
+        }
         await runHqClickUpLedgerReader(short, { lastLookAt: last - 60 * 60_000 })
       }
     } catch (error) {

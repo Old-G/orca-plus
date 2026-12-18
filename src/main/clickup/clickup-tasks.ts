@@ -10,7 +10,7 @@ import {
   type ClickUpTaskSummary
 } from '../../shared/clickup-types'
 import { parseClickUpTaskReference } from '../../shared/clickup-task-reference'
-import { withClickUpSession, type ClickUpSession } from './clickup-client'
+import { clickUpReadSession, withClickUpSession, type ClickUpSession } from './clickup-client'
 import { ClickUpApiError, clickUpRequest, isClickUpAccessDenied } from './clickup-request'
 import {
   mapClickUpComments,
@@ -94,11 +94,15 @@ function taskPath(session: ClickUpSession, reference: { id: string; custom: bool
 async function readTask(
   session: ClickUpSession,
   reference: { id: string; custom: boolean },
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  verifyWorkspace = false
 ): Promise<ClickUpTask | null> {
   const task = mapClickUpTask(
     await clickUpRequest(session.token, taskPath(session, reference), { signal })
   )
+  if (verifyWorkspace && task && task.workspaceId !== session.workspaceId) {
+    throw new ClickUpApiError('Could not verify this task in the selected ClickUp workspace.')
+  }
   return task ? { ...task, workspaceId: task.workspaceId ?? session.workspaceId } : null
 }
 
@@ -147,11 +151,29 @@ export function searchClickUpTasks(
   })
 }
 
-export function getClickUpTask(taskRef: string): Promise<ClickUpTask | null> {
+function getTask(taskRef: string, verifyWorkspace: boolean): Promise<ClickUpTask | null> {
   return withClickUpSession((session) => {
     const reference = parseClickUpTaskReference(taskRef) ?? { id: taskRef.trim(), custom: false }
-    return readTask(session, reference)
+    return readTask(session, reference, undefined, verifyWorkspace)
   })
+}
+
+export function getClickUpTask(taskRef: string): Promise<ClickUpTask | null> {
+  return getTask(taskRef, false)
+}
+
+/** One connection for the entire pass, including mail-triggered reads and waiting reviews. */
+export function clickUpTaskReader() {
+  const { current, bind } = clickUpReadSession()
+  return {
+    current,
+    bind,
+    viewer: bind(getClickUpViewer),
+    listMyTasks: bind(() => listClickUpTasks({ scope: 'mine', includeDone: true }, 50)),
+    getTask: bind((ref: string) => getTask(ref, true)),
+    listComments: bind(listClickUpTaskComments),
+    listReplies: bind(listClickUpCommentReplies)
+  }
 }
 
 /** Custom build (hq-clickup-requests): the connected account's ClickUp user id. */

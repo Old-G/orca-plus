@@ -47,7 +47,7 @@ export type HqClickUpWaitingDeps = {
   recipientName?: (personId: string) => string | null
   checks?: () => ReturnType<typeof clickUpChecks>
   startedAt?: number
-  accountCurrent?: (viewer: { id: string; workspaceId?: string }) => boolean
+  accountCurrent?: () => boolean
   /** The ClickUp user id of the person a waiting is on, when known. */
   clickUpUserId: (personId: string) => string | null
   recordReply: (id: string, reply: PulseWaitingReply) => PulseWaiting | null
@@ -142,7 +142,7 @@ export async function pollHqClickUpWaitingReplies(
   const taskIds = new Map<string, string | null>()
   for (const { ref } of allowed) {
     if ('taskRef' in ref && !taskIds.has(ref.taskRef)) {
-      if (deps.accountCurrent && !deps.accountCurrent(viewer)) {
+      if (deps.accountCurrent && !deps.accountCurrent()) {
         break
       }
       taskIds.set(ref.taskRef, await deps.taskId(ref.taskRef, viewer.workspaceId).catch(() => null))
@@ -150,7 +150,7 @@ export async function pollHqClickUpWaitingReplies(
   }
   const source = deps
   const assertCurrent = () => {
-    if (source.accountCurrent && !source.accountCurrent(viewer)) {
+    if (source.accountCurrent && !source.accountCurrent()) {
       throw new Error('ClickUp account changed')
     }
   }
@@ -238,7 +238,7 @@ export async function pollHqClickUpWaitingReplies(
           questionLink = `https://app.clickup.com/t/${taskId}?comment=${read.parentId}&threadedComment=${ref.commentId}`
         }
       }
-      if (deps.accountCurrent && !deps.accountCurrent(viewer)) {
+      if (deps.accountCurrent && !deps.accountCurrent()) {
         checks?.record(waiting.id, now, 'ClickUp account changed')
         continue
       }
@@ -262,7 +262,7 @@ export async function pollHqClickUpWaitingReplies(
   // Why a contest first (T5, Codex 16.12): where waitings share a task, each comment is given to one of
   // them before any batch is recorded; a waiting that closed meanwhile takes nothing, and the comments
   // it was given go to the others in the next round.
-  if (deps.accountCurrent && !deps.accountCurrent(viewer)) {
+  if (deps.accountCurrent && !deps.accountCurrent()) {
     for (const { waiting } of reads) {
       checks?.record(waiting.id, now, 'ClickUp account changed')
     }
@@ -272,10 +272,7 @@ export async function pollHqClickUpWaitingReplies(
     return 0
   }
   const selected = await matchClickUpAnswers(reads, open, deps, takenBy, clickUpCardAccount(viewer))
-  if (
-    mechanical !== !!deps.mechanical?.() ||
-    (deps.accountCurrent && !deps.accountCurrent(viewer))
-  ) {
+  if (mechanical !== !!deps.mechanical?.() || (deps.accountCurrent && !deps.accountCurrent())) {
     return 0
   }
   const answered = recordContested(
@@ -299,8 +296,9 @@ export async function pollHqClickUpWaitingReplies(
 }
 
 // Why: not on every pulse change — those are frequent, and each pass costs ClickUp calls.
-export function startHqClickUpWaitingReplies(deps: HqClickUpWaitingDeps): () => void {
-  deps = { ...deps, startedAt: deps.startedAt ?? Date.now() }
+export function startHqClickUpWaitingReplies(reader: () => HqClickUpWaitingDeps): () => void {
+  const startedAt = Date.now()
+  let deps: HqClickUpWaitingDeps | undefined
   const parents = new Map<string, string | null>()
   const ownerCut = new Map<string, number>()
   const takenBy = new Map<string, string>()
@@ -308,6 +306,13 @@ export function startHqClickUpWaitingReplies(deps: HqClickUpWaitingDeps): () => 
   const flight = createDebouncedSingleFlight(
     async () => {
       if (claudeBackgroundAllows('ClickUp waiting replies')) {
+        if (!deps?.accountCurrent?.()) {
+          deps = { startedAt, ...reader() }
+          parents.clear()
+          ownerCut.clear()
+          takenBy.clear()
+          lastRead.clear()
+        }
         await pollHqClickUpWaitingReplies(deps, parents, ownerCut, takenBy, lastRead)
       }
     },

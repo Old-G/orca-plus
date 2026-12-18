@@ -4,7 +4,6 @@
 // took by itself (hq-ai-marks-card). Nobody has it → «Where to?» with a chat picker and, when the code can
 // tell, a chat suggestion. Only work gets a card: «спасибо», «ок», «привет» get none (the small model
 // decides; repeated failures go to the owner). Nothing is sent to people.
-import { createHash } from 'node:crypto'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import {
@@ -15,15 +14,11 @@ import {
   type HqIntake,
   type HqIntakeAiVia
 } from '../../shared/hq-slack-intake'
-import {
-  hqExternalRefOfLink,
-  hqIsExternalChannel,
-  hqClickUpCardIds
-} from '../../shared/hq-intake-external'
+import { hqExternalRefOfLink, hqClickUpCardIds } from '../../shared/hq-intake-external'
 import { hqUnassigned } from './hq-router-triage'
 import type { HqRouterScope } from './hq-router-scope'
 import type { HqRoute } from '../../shared/hq-router'
-import { hqAiWorthPrompt, parseHqAiWorth } from './hq-ai-marks-worth'
+import { checkKey, isWork, type CheckFailure } from './hq-external-work-check'
 import { hqIntakeFallbackSummary } from './hq-slack-intake-suggest'
 
 /** What a card knows of its source. */
@@ -37,6 +32,8 @@ export type HqExternalSource = {
   /** A verified parent in the same discussion, visible before this reply. */
   parentText?: string
   sourceAccount?: string
+  /** Live for the originating read only. Never serialized on the card. */
+  current?: () => boolean
   /** When it was written, ms; 0 unknown. */
   at: number
 }
@@ -64,9 +61,8 @@ export type HqExternalCardOutcome =
   | 'kept'
   | 'not-work'
   | 'check-failed'
+  | 'unverified'
   | 'no-ref'
-
-const WHERE = { clickup: 'ClickUp comments', gmail: 'emails', gitlab: 'GitLab comments' } as const
 
 /** The card for a source before it has a chat; null for a link no card can stand for. */
 export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
@@ -95,79 +91,15 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
   }
 }
 
-type CheckFailure = 'invalid' | 'unavailable'
-type WorkCheck = boolean | { reason: CheckFailure; attempts: number }
 const MAX_CHECKS = 3
-const checks = new WeakMap<HqExternalCardDeps['ask'], Map<string, Promise<WorkCheck>>>()
-
-function checkKey(intake: HqIntake, question: string | null, parent?: string) {
-  return createHash('sha256')
-    .update(
-      JSON.stringify([
-        hqIntakeKey(intake),
-        intake.permalink,
-        intake.sourceAccount,
-        intake.text,
-        intake.source,
-        question,
-        parent
-      ])
-    )
-    .digest('hex')
-}
-
-function isWork(
-  deps: HqExternalCardDeps,
-  intake: HqIntake,
-  question: string | null,
-  parent?: string
-) {
-  const pending = checks.get(deps.ask) ?? new Map<string, Promise<WorkCheck>>()
-  checks.set(deps.ask, pending)
-  const key = checkKey(intake, question, parent)
-  const existing = pending.get(key)
-  if (existing) {
-    return existing
-  }
-  const check = classify(deps, intake, key, question, parent).finally(() => pending.delete(key))
-  pending.set(key, check)
-  return check
-}
-
-/** Count a shared check once, even if two readers are waiting for it. */
-async function classify(
-  deps: HqExternalCardDeps,
-  intake: HqIntake,
-  key: string,
-  question: string | null,
-  parent?: string
-): Promise<WorkCheck> {
-  if (!intake.text.trim()) {
-    return false
-  }
-  const where = hqIsExternalChannel(intake.channel) ? WHERE[intake.channel] : 'messages'
-  const context = [intake.source, parent].filter(Boolean).join('\n')
-  const output = await deps
-    .ask(hqAiWorthPrompt(question, [intake.text], where, context))
-    .catch(() => null)
-  const index = output === null ? undefined : parseHqAiWorth(output, 1)
-  if (index === undefined) {
-    const reason = output === null ? 'unavailable' : 'invalid'
-    const attempts = deps.noteCheck(intake.channel, key, reason)
-    deps.warn?.(`[hq-external-card] ${intake.channel} work check ${reason} (attempt ${attempts})`)
-    return { reason, attempts }
-  }
-  deps.noteCheck(intake.channel, key, null)
-  return index === 0
-}
 
 function findCard(
   deps: HqExternalCardDeps,
   intake: HqIntake,
   includeDone: boolean,
   folded?: string[]
-): { id: string; card: HqIntake } | null {
-  let first: { id: string; card: HqIntake } | null = null
+) {
+  let first: { id: string; card: HqIntake; refId: string | null } | null = null
   const key = hqIntakeKey(intake)
   const ids = intake.channel === 'clickup' ? hqClickUpCardIds(intake.permalink) : []
   for (const item of deps.cards(includeDone)) {
@@ -178,7 +110,7 @@ function findCard(
     const card = readHqIntake(item.refId)
     if (card && (exact || hqClickUpCardIds(card.permalink).some((id) => ids.includes(id)))) {
       if (!folded || ids.length < 2) {
-        return { id: item.id, card }
+        return { id: item.id, card, refId: item.refId }
       }
       if (card.sent || card.taken) {
         continue
@@ -186,11 +118,59 @@ function findCard(
       if (first) {
         folded.push(item.id)
       } else {
-        first = { id: item.id, card }
+        first = { id: item.id, card, refId: item.refId }
       }
     }
   }
   return first
+}
+
+/** Rebuild only a single verified event. Never carry over an old route or other account's text. */
+async function refreshClickUpCard(
+  deps: HqExternalCardDeps,
+  intake: HqIntake,
+  prior: NonNullable<ReturnType<typeof findCard>>,
+  current: () => boolean
+): Promise<HqExternalCardOutcome> {
+  const { card } = prior
+  if (card.sent || card.taken || card.waitingReview || card.pasted || card.notMine?.length) {
+    return 'kept'
+  }
+  if (card.sourceAccount) {
+    return card.sourceAccount === intake.sourceAccount ? 'kept' : 'unverified'
+  }
+  if (
+    !current() ||
+    !intake.sourceAccount ||
+    card.sourceScope ||
+    card.route?.scope ||
+    card.channel !== 'clickup' ||
+    card.ts !== intake.ts ||
+    card.permalink !== intake.permalink ||
+    hqClickUpCardIds(intake.permalink).length !== 1 ||
+    !intake.at ||
+    card.at !== intake.at ||
+    card.author !== intake.author
+  ) {
+    return 'unverified'
+  }
+  const room = await deps.scopeOf?.(intake).catch(() => null)
+  if (!current() || room?.currentSource?.() === false) {
+    return 'unverified'
+  }
+  const open = findCard(deps, intake, false)
+  if (open?.id !== prior.id || open.refId !== prior.refId) {
+    return 'kept'
+  }
+  deps.rewrite(
+    open.id,
+    hqIntakeBellItem(
+      room
+        ? { ...intake, sourceScope: room.key }
+        : { ...intake, summary: 'Confirm the source room before choosing a chat.' }
+    )
+  )
+  return 'updated'
 }
 
 /** «✓ went to <chat>»: a source Orca+ or an agent passed to a chat. An open «Where to?» card of the same
@@ -258,19 +238,27 @@ export async function hqExternalAskCard(
   deps: HqExternalCardDeps,
   source: HqExternalSource,
   route: HqRoute | null | ((scope: HqRouterScope) => HqRoute | null),
-  judged: Set<string>
+  judged: Set<string>,
+  refreshOnly = false
 ): Promise<HqExternalCardOutcome> {
   const intake = hqExternalIntake(source)
   if (!intake) {
     return 'no-ref'
   }
+  const prior = findCard(deps, intake, !refreshOnly)
+  if (prior && intake.channel === 'clickup' && source.current) {
+    return refreshClickUpCard(deps, intake, prior, source.current)
+  }
   const version = checkKey(intake, null, source.parentText)
-  if (judged.has(version) || findCard(deps, intake, true)) {
+  if (refreshOnly || prior || judged.has(version)) {
     return 'kept'
   }
   const readScope = () => deps.scopeOf?.(intake).catch(() => null)
   const scoped = typeof route === 'function'
   const room = scoped && intake.sourceAccount ? await readScope() : null
+  if (source.current?.() === false) {
+    return 'unverified'
+  }
   if (scoped && !room) {
     if (findCard(deps, intake, true)) {
       return 'kept'
@@ -283,9 +271,12 @@ export async function hqExternalAskCard(
   if (room) {
     intake.sourceScope = room.key
   }
-  const work = await isWork(deps, intake, null, source.parentText)
+  const work = await isWork(deps, intake, null, source.parentText, source.current)
   if (room && (await readScope())?.key !== room.key) {
     return 'check-failed'
+  }
+  if (source.current?.() === false) {
+    return 'unverified'
   }
   if (judged.has(version) || findCard(deps, intake, true)) {
     return 'kept'

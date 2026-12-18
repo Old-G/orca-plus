@@ -52,18 +52,12 @@ import {
   collectHqClickUpRequests,
   startHqClickUpRequests
 } from '../../hq-today/hq-clickup-requests'
-import {
-  getClickUpTask,
-  getClickUpViewer,
-  listClickUpTaskComments,
-  listClickUpTasks
-} from '../../clickup/clickup-tasks'
+import { clickUpTaskReader } from '../../clickup/clickup-tasks'
 import {
   getClickUpChat,
   listWaitingTaskComments,
   listWaitingReplies
 } from '../../clickup/clickup-waiting'
-import { getClickUpStatus } from '../../clickup/clickup-client'
 import { listHqProjectPages } from '../../hq-project-pages/hq-project-pages'
 import { registerHqWaitingReplies } from '../../hq-today/register-hq-waiting-replies'
 import { startHqPromises } from '../../hq-today/register-hq-promises'
@@ -213,9 +207,7 @@ export function registerPulseBell(
     enabled: () => hqCardReadersRun(store.getSettings()),
     collect: async (hq) =>
       collectHqClickUpRequests(hq, {
-        listMyTasks: () => listClickUpTasks({ scope: 'mine', includeDone: true }, 50),
-        listComments: listClickUpTaskComments,
-        viewer: getClickUpViewer,
+        ...clickUpTaskReader(),
         projectForList: await hqClickUpListProjects(
           hq,
           store.getSettings().hqProjectClickUpLists ?? {}
@@ -372,61 +364,59 @@ export function registerPulseBell(
     replyNote: (waiting) => getHqReplyRouting()?.note(waiting) ?? { hold: false, why: null }
   })
   // Custom build (hq-clickup-waiting): answers to questions asked in ClickUp comments, the same way.
-  const clickUpTaskIds = new Map<string, string>()
-  startHqClickUpWaitingReplies({
-    reviews: (since) =>
-      hqWaitingReviews(
-        runtime,
-        routerScopeReader(runtime, () => store.getSettings().hqPath),
-        since
-      ),
-    listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-    taskId: async (ref, workspaceId) => {
-      const key = JSON.stringify([workspaceId, getClickUpStatus().viewer?.id, ref])
-      const known = clickUpTaskIds.get(key)
-      if (known) {
-        return known
-      }
-      const task = await getClickUpTask(ref)
-      const id = task && task.workspaceId === workspaceId ? task.id : null
-      if (id) {
-        clickUpTaskIds.set(key, id)
-      }
-      return id
-    },
-    listComments: listWaitingTaskComments,
-    listReplies: listWaitingReplies,
-    viewer: getClickUpViewer,
-    accountCurrent: (viewer) => {
-      const status = getClickUpStatus()
-      return (
-        status.viewer?.id === viewer.id &&
-        (status.selectedWorkspaceId ?? status.workspaces[0]?.id) === viewer.workspaceId
-      )
-    },
-    checks: () => runtime.pulseClickUpChecks(),
-    chat: getClickUpChat,
-    recipientName: (id) =>
-      runtime.pulseListPeople().find((person) => person.id === id)?.name ?? null,
-    clickUpUserId: (personId) =>
-      runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
-    // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
-    recordReply: hqForwardingRecordReply(store, runtime),
-    observe: slackLedger.seenClickUp,
-    mechanical: () => hqFeedMechanical(store.getSettings()),
-    // Why three days (as Slack's): a closed question keeps the comment it took while it is fresh.
-    listTaken: () =>
-      runtime
-        .pulseListWaitings({ direction: 'on-them' })
-        .filter(
-          (waiting) =>
-            waiting.status !== 'open' && (waiting.resolvedAt ?? 0) > Date.now() - 3 * 86_400_000
+  const recordClickUpReply = hqForwardingRecordReply(store, runtime)
+  startHqClickUpWaitingReplies(() => {
+    const reader = clickUpTaskReader()
+    const clickUpTaskIds = new Map<string, string>()
+    return {
+      reviews: (since) =>
+        hqWaitingReviews(
+          runtime,
+          routerScopeReader(runtime, () => store.getSettings().hqPath),
+          since
         ),
-    // Codex 03.12: claims survive a restart — an older comment a waiting took is in the change feed.
-    listClaims: () =>
-      runtime
-        .pulseListWaitingReplyClaims(Date.now() - 30 * 86_400_000)
-        .filter((claim) => claim.link.includes('app.clickup.com'))
+      listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
+      taskId: async (ref, workspaceId) => {
+        const key = JSON.stringify([workspaceId, ref])
+        const known = clickUpTaskIds.get(key)
+        if (known) {
+          return known
+        }
+        const task = await reader.getTask(ref)
+        const id = task && task.workspaceId === workspaceId ? task.id : null
+        if (id) {
+          clickUpTaskIds.set(key, id)
+        }
+        return id
+      },
+      listComments: reader.bind(listWaitingTaskComments),
+      listReplies: reader.bind(listWaitingReplies),
+      viewer: reader.viewer,
+      accountCurrent: reader.current,
+      checks: () => runtime.pulseClickUpChecks(),
+      chat: reader.bind(getClickUpChat),
+      recipientName: (id) =>
+        runtime.pulseListPeople().find((person) => person.id === id)?.name ?? null,
+      clickUpUserId: (personId) =>
+        runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
+      // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
+      recordReply: recordClickUpReply,
+      observe: slackLedger.seenClickUp,
+      mechanical: () => hqFeedMechanical(store.getSettings()),
+      // Why three days (as Slack's): a closed question keeps the comment it took while it is fresh.
+      listTaken: () =>
+        runtime
+          .pulseListWaitings({ direction: 'on-them' })
+          .filter(
+            (waiting) =>
+              waiting.status !== 'open' && (waiting.resolvedAt ?? 0) > Date.now() - 3 * 86_400_000
+          ),
+      // Codex 03.12: claims survive a restart — an older comment a waiting took is in the change feed.
+      listClaims: () =>
+        runtime
+          .pulseListWaitingReplyClaims(Date.now() - 30 * 86_400_000)
+          .filter((claim) => claim.link.includes('app.clickup.com'))
+    }
   })
 
   let timer: ReturnType<typeof setTimeout> | null = null
