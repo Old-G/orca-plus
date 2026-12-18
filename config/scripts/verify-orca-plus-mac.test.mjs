@@ -12,9 +12,11 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
-import { verifyOrcaPlusMac } from './verify-orca-plus-mac.mjs'
+import { test as vitest } from 'vitest'
+import { verifyOrcaPlusMac } from '../../scripts/verify-orca-plus-mac.mjs'
 
+// The fixture relies on POSIX executable bits and symlinks.
+const test = vitest.skipIf(process.platform === 'win32')
 const commit = '1'.repeat(40)
 const version = '1.4.220-plus.202612031105'
 const signed = [
@@ -27,7 +29,7 @@ const signed = [
 
 function fixture(t) {
   const repo = realpathSync(mkdtempSync(join(tmpdir(), 'verify orca plus-')))
-  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  t.onTestFinished(() => rmSync(repo, { recursive: true, force: true }))
   const app = join(repo, 'dist', 'mac-arm64', 'Orca Plus.app')
   const currentApp = join(repo, 'installed', 'Orca Plus.app')
   const contents = join(app, 'Contents')
@@ -71,6 +73,8 @@ function fixture(t) {
     plist: (file) => JSON.parse(readFileSync(file, 'utf8')),
     archs: (file) => readFileSync(file, 'utf8'),
     signature: () => signed,
+    certificate: () => 'b'.repeat(40),
+    identity: () => 'b'.repeat(40),
     verify: () => {}
   }
   function verify(options = {}) {
@@ -166,6 +170,9 @@ test('a copied or installed app must retain the original seal, even with matchin
   assert.throws(() => verify({ copy, fingerprint }), /bundle changed/)
   rmSync(currentApp, { recursive: true })
   renameSync(copy, currentApp)
+  tools.head = () => '2'.repeat(40)
+  assert.throws(() => verify({ copy: currentApp }), /pinned bundle fingerprint/)
+  assert.equal(verify({ copy: currentApp, fingerprint }).commit, commit)
   tools.signature = () => signed.replace('a'.repeat(40), 'c'.repeat(40))
   assert.throws(() => verify({ copy: currentApp, fingerprint }), /bundle changed/)
   tools.signature = () => signed
@@ -195,4 +202,43 @@ test('only the installed or explicitly configured signer may replace a signed ap
   assert.throws(() => verify({ signingIdentity: '-' }), /signed app with an ad hoc/)
   rmSync(currentApp, { recursive: true })
   assert.equal(verify({ signingIdentity: '-' }).hasTeam, false)
+})
+
+test('a matching name cannot replace a teamless signing certificate', (t) => {
+  const { tools, currentApp, verify } = fixture(t)
+  tools.signature = () => signed.replace('AAAAAAAAAA', 'not set')
+  const { seal } = verify()
+  tools.certificate = (app) => (app === currentApp ? 'b' : 'c').repeat(40)
+  assert.throws(verify, /installed app/)
+  assert.throws(() => verify({ signingIdentity: 'Test developer' }), /ORCA_PLUS_SIGN_IDENTITY/)
+  tools.identity = () => 'c'.repeat(40)
+  assert.notEqual(verify({ signingIdentity: 'Test developer' }).seal, seal)
+  tools.identity = () => {
+    throw new Error('no local key')
+  }
+  assert.equal(verify({ signingIdentity: 'C'.repeat(40) }).commit, commit)
+  assert.throws(() => verify({ signingIdentity: 'b'.repeat(40) }), /ORCA_PLUS_SIGN_IDENTITY/)
+})
+
+test('an interrupted install requires a trusted local or explicitly chosen signer', (t) => {
+  const { tools, currentApp, verify } = fixture(t)
+  let candidate = signed
+  tools.signature = (app) => {
+    if (app === currentApp) {
+      throw new Error('unreadable signature')
+    }
+    return candidate
+  }
+  assert.throws(verify, /ORCA_PLUS_SIGN_IDENTITY/)
+  assert.equal(verify({ signingIdentity: 'Test developer' }).commit, commit)
+  candidate = signed
+    .replace('Test developer', 'Orca+ Local Signing')
+    .replace('AAAAAAAAAA', 'not set')
+  assert.equal(verify().commit, commit)
+  tools.identity = () => 'd'.repeat(40)
+  assert.throws(verify, /ORCA_PLUS_SIGN_IDENTITY/)
+  mkdirSync(join(currentApp, 'Contents', 'MacOS'), { recursive: true })
+  writeFileSync(join(currentApp, 'Contents', 'Info.plist'), '{}')
+  writeFileSync(join(currentApp, 'Contents', 'MacOS', 'Orca Plus'), 'arm64', { mode: 0o755 })
+  assert.throws(verify, /unreadable signature/)
 })
