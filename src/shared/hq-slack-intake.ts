@@ -68,6 +68,8 @@ export type HqIntake = {
   /** Custom build (hq-slack-mentions): a message that @mentions the owner; absent = a 👾 mark. */
   via?: 'mention'
   directRequest?: true
+  /** Questions to check against this source, kept out of automatic routing and delivery. */
+  waitingReview?: string[]
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** The original lines of a DM, for edits and partial search windows. */
@@ -242,6 +244,7 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
             : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
       intake.summary,
+      ...(intake.waitingReview?.filter((link) => link.startsWith('https://')) ?? []),
       ...(nobody ? [nobody] : []),
       // Custom build (hq-router): where the router would send it and why.
       ...(intake.route ? [hqIntakeRouteLine(intake.route, intake.sent)] : []),
@@ -339,6 +342,9 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       ? { directRequest: true as const }
       : {}),
     ...(text(raw, 'via') === 'mention' ? { via: 'mention' as const } : {}),
+    ...(Array.isArray(Reflect.get(raw, 'waitingReview'))
+      ? { waitingReview: strings(raw, 'waitingReview') }
+      : {}),
     ...readDmParts(raw, ts),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'

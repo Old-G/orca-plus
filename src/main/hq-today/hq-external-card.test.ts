@@ -32,6 +32,12 @@ function board(model: (prompt: string) => string | null = workUnlessThanks) {
           dedupeKey: item.dedupeKey ?? null
         })),
     add: (item) => items.push({ ...item, id: `i${items.length}`, done: false }),
+    retire: (id) => {
+      const item = items.find((entry) => entry.id === id)
+      if (item) {
+        item.done = true
+      }
+    },
     rewrite: (id, item) => {
       const index = items.findIndex((entry) => entry.id === id)
       items[index] = { ...items[index]!, ...item }
@@ -285,3 +291,33 @@ it('keeps one authoritative receipt when readers and a chat see the same comment
   await hqExternalSentCard(b.deps, source(), 's1', { via: 'forward' })
   expect(b.items).toHaveLength(1)
 })
+
+it.each([true, false])(
+  'keeps one receipt for every part of a nested ClickUp reply, cards first = %s',
+  async (cardsFirst) => {
+    const b = board()
+    const link = 'https://app.clickup.com/t/task?comment='
+    const earlier = source({ link: `${link}a` })
+    const latest = source({ link: `${link}b` })
+    const batch = source({
+      link: `${link}q&threadedComment=b&also=a`,
+      text: 'First update and correction'
+    })
+    if (cardsFirst) {
+      await hqExternalAskCard(b.deps, earlier, null, new Set())
+      await hqExternalAskCard(b.deps, latest, null, new Set())
+    }
+    await hqExternalSentCard(b.deps, batch, 's1', { via: 'forward' })
+    expect(await hqExternalAskCard(b.deps, earlier, null, new Set())).toBe('kept')
+    expect(await hqExternalAskCard(b.deps, latest, null, new Set())).toBe('kept')
+    expect(b.items.filter((item) => !item.done)).toHaveLength(1)
+    expect(b.card()).toMatchObject({
+      sent: { chat: 's1' },
+      permalink: batch.link,
+      text: batch.text
+    })
+    expect(await hqExternalAskCard(b.deps, source({ link: `${link}q` }), null, new Set())).toBe(
+      'added'
+    )
+  }
+)
