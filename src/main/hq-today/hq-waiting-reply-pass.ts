@@ -9,12 +9,16 @@ import {
   parseSlackThreadRef
 } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
-import type { WaitingAdmission } from '../orca-plus/waiting-replies/waiting-reply-admission'
+import type {
+  WaitingAdmission,
+  WaitingReceipt
+} from '../orca-plus/waiting-replies/waiting-reply-admission'
 import type { HqAnswerPass } from './hq-intake-answers'
 
 export type HqWaitingReplyPassDeps = {
   listOpen: () => PulseWaiting[]
   expectedSessionId?: string
+  receipt?: (waiting: PulseWaiting) => Promise<WaitingReceipt>
   deliver: (
     waiting: PulseWaiting,
     prompt: string,
@@ -96,24 +100,36 @@ export async function passHqWaitingReply(
   if (!waiting || conflictingSlackReply(waiting.sourceRef, waiting.replyLink)) {
     return { ok: false, reason: 'gone' }
   }
-  const asker = waiting.agentSessionId
-  if (!asker) {
-    return { ok: false, reason: 'no-chat' }
-  }
-  // Why (owner 09.12): the owner's 👾 sent this very message to a chat a minute before it was read as
-  // the answer, and the answer went again to the chat that asked — which started a second chat on it.
-  // The router's send stands: the answer is marked as reached that chat, its text goes nowhere again.
-  const sentTo = deps.routerSent?.(waiting) ?? null
-  if (deps.expectedSessionId !== undefined && sentTo && sentTo !== deps.expectedSessionId) {
-    return { ok: false, reason: 'gone', alreadyRoutedElsewhere: true }
-  }
-  if (sentTo) {
-    deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
-    deps.log?.(`${waiting.id} already sent by the router to ${sentTo}; not passed again`)
-    return deps.answerTarget ? { ok: true, deliveredTo: sentTo } : { ok: true }
+  const sameAnswer = () => {
+    const current = pending(deps, waiting.id, waiting.replyTs ?? undefined)
+    return current &&
+      current.reply === waiting.reply &&
+      current.repliedAt === waiting.repliedAt &&
+      current.replyLink === waiting.replyLink
+      ? current
+      : null
   }
   passing.add(waitingId)
   try {
+    // A committed admission survives loss of the asker's room or a forked handoff.
+    const prior = deps.receipt ? await deps.receipt(waiting) : false
+    const current = deps.receipt ? sameAnswer() : waiting
+    if (!current) {
+      return { ok: false, reason: 'gone' }
+    }
+    const sentTo = prior ? prior.sessionId : deps.routerSent?.(current)
+    if (sentTo) {
+      if (deps.expectedSessionId !== undefined && sentTo !== deps.expectedSessionId) {
+        return { ok: false, reason: 'gone', alreadyRoutedElsewhere: true }
+      }
+      deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
+      deps.log?.(`${waiting.id} already accepted by ${sentTo}`)
+      return prior || deps.answerTarget ? { ok: true, deliveredTo: sentTo } : { ok: true }
+    }
+    const asker = waiting.agentSessionId
+    if (prior === null || !asker || current.agentSessionId !== asker) {
+      return { ok: false, reason: 'no-chat' }
+    }
     // Custom build (hq-request-ledger): the chat that asked may have handed its work on — the
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
     const exact = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
@@ -133,15 +149,8 @@ export async function passHqWaitingReply(
     // caller's last step, after the closed chat itself, its open Lead and the project's chat were tried.
     const body = [exact?.memory, prompt(waiting)].filter(Boolean).join('\n')
     const valid = () => {
-      const current = pending(deps, waiting.id, waiting.replyTs ?? undefined)
-      if (
-        !current ||
-        current.agentSessionId !== waiting.agentSessionId ||
-        current.reply !== waiting.reply ||
-        current.repliedAt !== waiting.repliedAt ||
-        current.replyLink !== waiting.replyLink ||
-        deps.routerSent?.(current)
-      ) {
+      const latest = sameAnswer()
+      if (!latest || latest.agentSessionId !== asker || deps.routerSent?.(latest)) {
         return false
       }
       const target = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
