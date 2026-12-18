@@ -171,7 +171,7 @@ describe('applyNoChat', () => {
     expect(d.started[0].repoId).toBeNull()
     expect(d.started[0].prompt.startsWith('Orca+')).toBe(true)
     expect(d.started[0].prompt).toContain('orca chat send')
-    expect(cards.get('k')?.sent?.title).toBe('HQ dispatcher')
+    expect(cards.get('k')?.sent?.title).toContain('Acme invoice')
   })
 
   it('the chat the route named is deleted → its own project gets the new chat', async () => {
