@@ -14,7 +14,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { taskProjects } from './hq-router-work'
 import { hqRouterChats } from './hq-router-chats'
 import { hqRouterContext } from './hq-router-context'
-import { hqResolveRouterScope } from './hq-router-scope'
+import { hqResolveRouterScope, sharedRouterScope } from './hq-router-scope'
 import {
   chatsStillScoped,
   hqRouterAdmission,
@@ -358,4 +358,17 @@ it('checks the source after reading plans and validates the recipient again at a
     resolve.mockRestore()
     rmSync(folder, { recursive: true, force: true })
   }
+})
+
+it('requires all message roots of a saved DM to agree before using its combined text', () => {
+  setup()
+  const group = { ...card, more: ['2', '3'] }
+  expect(sharedRouterScope(group, () => scope)?.room).toBe('work')
+  expect(sharedRouterScope(group, (root) => (root === '2' ? null : scope))).toBeNull()
+  expect(
+    sharedRouterScope(group, (root) => (root === '3' ? { ...scope, key: 'other' } : scope))
+  ).toBeNull()
+  expect(
+    sharedRouterScope({ ...group, threadTs: '1' }, (root) => (root === '1' ? scope : null))?.room
+  ).toBe('work')
 })
