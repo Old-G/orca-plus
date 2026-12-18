@@ -45,6 +45,8 @@ export type SlackReadMessage = {
   ts: string
   user: string | null
   text: string
+  /** File names are inline for answer matching, separate on a review card. */
+  fileShare?: { text: string; files: string[] }
   /** Set on thread replies; equal to `ts` on a thread's parent. */
   threadTs: string | null
   bot: boolean
