@@ -159,13 +159,43 @@ export function routerSentMessage(
 /** A suggestion or a router-initiated send does not confirm a chat for the next message. */
 export function routerOwnerChoice(core: PulseCore, key: string): string | null {
   const row = core.db
-    .prepare(
-      "SELECT chosen FROM router_log WHERE key = ? AND outcome IN ('sent', 'other') " +
-        "AND chosen IS NOT NULL AND chosen != 'new' AND (auto = 0 OR reason IN ('ok', 'wrong-chat')) " +
-        'AND NOT EXISTS (SELECT 1 FROM router_sends s WHERE s.key = router_log.key AND s.chat = router_log.chosen AND s.refused_at IS NOT NULL)'
-    )
-    .get(key) as { chosen: string } | undefined
-  return row?.chosen ?? null
+    .prepare(`SELECT chosen,outcome,chosen_at,
+      outcome IN ('sent','other') AND (auto=0 OR reason IN ('ok','wrong-chat')) AS confirmed
+      FROM router_log WHERE key=?`)
+    .get(key)
+  if (row?.outcome === 'cancelled' || row?.outcome === 'skipped') {
+    return null
+  }
+  let target = row?.confirmed === 1 && typeof row.chosen === 'string' ? row.chosen : null
+  const place = /^slack:([^:]+):([^:]+)$/.exec(key)
+  if (place) {
+    // The log keeps the first decision. Active owner marks track subsequent changes.
+    const marks = core.db
+      .prepare('SELECT chat,via,at,off_at,done_at FROM slack_ai_marks WHERE channel=? AND ts=?')
+      .all(place[1], place[2])
+    if (marks.length) {
+      const active = marks.filter((mark) => mark.off_at === null)
+      const [current] = active
+      if (active.length !== 1 || current.done_at !== null || typeof current.chat !== 'string') {
+        return null
+      }
+      if (current.via === 'owner') {
+        if (target && current.chat !== target && Number(current.at) < Number(row?.chosen_at)) {
+          return null
+        }
+        target = current.chat
+      } else if (current.chat !== target || marks.some((mark) => mark.via === 'owner')) {
+        return null
+      }
+    }
+  }
+  if (!target || target === 'new') {
+    return null
+  }
+  const refused = core.db
+    .prepare('SELECT 1 FROM router_sends WHERE key=? AND chat=? AND refused_at IS NOT NULL')
+    .get(key, target)
+  return refused ? null : target
 }
 
 /** Codex r3: the log says the card ended elsewhere than `chat` — the owner cancelled it or his reroute

@@ -417,6 +417,23 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     expect(deliveries).toEqual([])
   })
 
+  it('holds a continuation when the owner changes chats during the final scope check', async () => {
+    const { read, handled, deps, sends } = polls()
+    const head = dm(0, 'Review DEV-101')
+    await read(35, [head])
+    handled.add(hqIntakeKey(head))
+    let choice = 'first'
+    deps.ownerChoice = () => choice
+    deps.sendFirst!.deliver = async (_chat, _card, current) => {
+      choice = 'second'
+      return current?.() ?? true
+    }
+    const cards = await read(110, [head, dm(60, 'Вот подробности по DEV-101')])
+    expect(choice).toBe('second')
+    expect(sends.size).toBe(0)
+    expect(cards).toMatchObject([{ route: { manual: true } }])
+  })
+
   it('an explicit mark during collection is routed immediately on its own', async () => {
     const { read } = polls()
     const first = dm(0, 'Проверь DEV-101')
