@@ -3,6 +3,7 @@
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import { hqTriageCandidate } from './hq-router-triage'
 import { prepareDirectRequests } from './hq-slack-request-follow-up'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import {
@@ -697,7 +698,7 @@ export async function pollHqSlackIntake(
     }
   }
   const fresh = new Set(background ? read.mentioned.map((draft) => hqIntakeKey(draft)) : [])
-  const { held, manual } = await prepareDirectRequests(
+  const { held, manual, reviewOnly } = await prepareDirectRequests(
     deps,
     cards,
     read.prior,
@@ -714,6 +715,12 @@ export async function pollHqSlackIntake(
     background,
     held
   )
+  for (const key of reviewOnly) {
+    const card = cards.get(key)
+    if (card && !hqTriageCandidate(card)) {
+      manual.add(key)
+    }
+  }
   for (const key of manual) {
     const card = cards.get(key)
     if (card?.route && (!card.route.manual || card.route.auto || card.route.sendFirst)) {

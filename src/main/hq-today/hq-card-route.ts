@@ -1,5 +1,6 @@
 // Custom build (hq-router T7, owner 26.11): the route of a To work card that has none — read back from
 // the router's own record, else asked once.
+import { hqTriageRequest } from './hq-router-triage'
 import { hqDirectVersion } from './hq-slack-request-cards'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
@@ -99,7 +100,7 @@ export async function routeToWorkCards(
     if (
       card.via === 'mention' &&
       // Why (DM burst, owner 18.12): a direct DM card is routed too, so a not-sure one can open an HQ chat.
-      (!card.directRequest || card.venue === 'dm') &&
+      (!card.directRequest || card.venue === 'dm' || hqTriageRequest(card)) &&
       !held.has(key) &&
       !card.route &&
       !card.conversationId &&

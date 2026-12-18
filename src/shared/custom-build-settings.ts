@@ -126,10 +126,8 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     /** Router v3 T1: one person's marked messages in one thread or DM, each within this many minutes of the
      *  last, are one request — one card, one chat. Unset = 10; 0 = off. */
     hqRouterSeriesMinutes?: number
-    /** Router v3 T4 (owner 03.12): a fresh 👾 with no live chat starts a new chat in its project (or the HQ
-     *  dispatcher) by itself while Claude's free limit is at least `hqRouterNoChatMinFree` percent
-     *  (default 40). T11 (owner 04.12): default off — the card offers «New chat in X» and two near chats and
-     *  waits; true = starts by itself as in T4. */
+    /** Unset enables scoped internal HQ review in mechanical mode. False disables automatic starts,
+     *  true also permits project starts for explicitly marked work. */
     hqRouterNoChatAuto?: boolean
     hqRouterNoChatMinFree?: number
     /** Router v4 T2: days the chat event log (`chat_events` in orca-plus-pulse.db) keeps a row; unset or

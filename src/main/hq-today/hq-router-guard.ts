@@ -7,6 +7,7 @@ import {
 import { hqRouterTrailLines } from '../../shared/hq-router-fallback'
 import { hqRouterDmContextForwardLines } from '../../shared/hq-router-dm-context'
 import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
+import { hqTriageCandidate } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -158,7 +159,7 @@ export function routerStartAllowed(
   )
 }
 
-type Check = 'restore' | 'continue' | 'send' | 'manual' | 'start' | 'manual-start'
+type Check = 'triage' | 'restore' | 'continue' | 'send' | 'manual' | 'start' | 'manual-start'
 export type RouterAdmission = { scope: string; current: () => boolean }
 
 export function routerAdmission(
@@ -218,7 +219,7 @@ export async function hqRouterAdmission(
       hqPath,
       card,
       confirmed,
-      check === 'start' || check === 'manual-start'
+      check === 'triage' || check === 'start' || check === 'manual-start'
     )
     if (
       !scope ||
@@ -227,6 +228,19 @@ export async function hqRouterAdmission(
       path() !== hqPath
     ) {
       return null
+    }
+    if (check === 'triage') {
+      return routerAdmission(
+        scope,
+        () =>
+          path() === hqPath &&
+          !target &&
+          repo === null &&
+          !scope.watchedLead &&
+          scope.dmHistory &&
+          card.route?.scope === scope.key &&
+          hqTriageCandidate(card)
+      )
     }
     if (
       (check === 'send' || check === 'start') &&
