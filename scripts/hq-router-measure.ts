@@ -62,7 +62,8 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
   const offered = new Map(stream.filter((r) => !!r.target && !!r.how).map((r) => [r.key, r]))
   const choices = events
     ? db
-        .prepare(`SELECT ref AS key, session_id AS chat, at FROM chat_events
+        .prepare(`SELECT ref AS key, session_id AS chat, at,
+    CASE WHEN json_valid(detail) THEN json_extract(detail,'$.reason') END AS reason FROM chat_events
     WHERE kind='owner_choice' AND at >= ? AND at < ? AND session_id IS NOT NULL
     ORDER BY at,id`)
         .all(from, to)
@@ -111,7 +112,8 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
         ? log.chosen
         : null
     const chosen = loggedChoice ?? (last ? String(last.chat) : null)
-    const reason = visible ? log.reason : null
+    const reason = visible ? log.reason : typeof last?.reason === 'string' ? last.reason : null
+    const decidedAt = visible ? (log.outcomeAt ?? to) : Number(last?.at ?? to)
     const auto = route?.auto ?? log.auto
     const explicit =
       !!chosen &&
@@ -159,9 +161,8 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
       reason,
       chosenOpenedAt,
       lastSend:
-        sent.findLast(
-          (r) => r.key === log.key && active(r) && r.at >= log.at && r.at <= (log.outcomeAt ?? to)
-        )?.chat ?? null,
+        sent.findLast((r) => r.key === log.key && active(r) && r.at >= log.at && r.at <= decidedAt)
+          ?.chat ?? null,
       first,
       latest,
       started,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { recordAiTaken, releaseAiTaken } from './pulse-ai-marks'
+import { finishAiMark, recordAiTaken, releaseAiTaken } from './pulse-ai-marks'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
@@ -59,6 +59,19 @@ describe('routerSentMessage', () => {
     releaseAiTaken(c, { ...message, keep: 'b', at: NOW + 6 })
     expect(routerOwnerChoice(c, key)).toBe('b')
     recordRouterRefusal(c, key, 'b', NOW + 7, 'not mine')
+    expect(routerOwnerChoice(c, key)).toBeNull()
+  })
+
+  it('keeps a finished owner assignment as history when a new chat takes over', () => {
+    const c = core()
+    const message = { channel: 'D0ANN01', ts: '1800000000.000100' }
+    const key = `slack:${message.channel}:${message.ts}`
+    recordAiTaken(c, { ...message, chat: 'first', via: 'owner', at: NOW })
+    finishAiMark(c, { ...message, chat: 'first', at: NOW + 1 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+    recordAiTaken(c, { ...message, chat: 'current', via: 'owner', at: NOW + 2 })
+    expect(routerOwnerChoice(c, key)).toBe('current')
+    releaseAiTaken(c, { ...message, chat: 'current', at: NOW + 3 })
     expect(routerOwnerChoice(c, key)).toBeNull()
   })
 
