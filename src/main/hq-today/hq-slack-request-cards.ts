@@ -1,52 +1,176 @@
+import { createHash } from 'node:crypto'
+import {
+  HQ_DM_BURST_GAP_MS,
+  hqDmParts,
+  hqFoldDmBursts,
+  hqIsDirectDm,
+  hqJoinDm
+} from '../../shared/hq-dm-burst'
+import { hqDmRefConflict } from '../../shared/hq-dm-burst-topic'
+import { parseSlackThreadRef } from '../../shared/hq-waiting-replies'
+import type { PulseWaiting } from '../../shared/pulse-types'
+import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { answersWaiting } from './hq-intake-answers'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
+export function hqDirectVersion(draft: HqIntakeDraft): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        draft.threadTs,
+        draft.authorSlackId,
+        draft.author,
+        draft.text,
+        draft.permalink,
+        draft.links,
+        draft.files,
+        draft.more,
+        draft.dmParts
+      ])
+    )
+    .digest('hex')
+}
+
 export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
+  const { ownerReplies: _owner, route: _route, noChat: _placement, ...message } = draft
+  const same = prev && hqDirectVersion(prev) === hqDirectVersion(draft)
   return {
-    ...draft,
+    ...message,
     repoId: null,
     project: null,
     summary: 'Choose a chat or mark this message in Slack.',
-    // Why (DM burst, owner 18.12): the card is rebuilt from the draft each poll; the route it was given
-    // stays while the burst is the same — a follow-up line is routed again (Codex R1).
-    ...(prev?.route && prev.text === draft.text ? { route: prev.route } : {}),
-    ...(prev?.noChat && prev.text === draft.text ? { noChat: prev.noChat } : {})
+    ...(same && prev.route ? { route: prev.route } : {}),
+    ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
+    ...(prev?.notMine ? { notMine: prev.notMine } : {})
   }
 }
 
-/** A DM burst card without one of its folded messages (Codex 18.12: the owner marked it on its own): out
- *  of `more`, and its lines out of the text when the card holds them as they are. */
 export function hqDmBurstWithout(card: HqIntake, message: { ts: string; text: string }): HqIntake {
-  const { more: _more, ...rest } = card
+  if (card.dmParts) {
+    return hqDirectCard(hqJoinDm(hqDmParts(card).filter((part) => part.ts !== message.ts)))
+  }
+  // Older cards retained only the combined text and message IDs.
+  const { more: _more, lastAt: _lastAt, ...rest } = card
   const more = (card.more ?? []).filter((ts) => ts !== message.ts)
   const lines = card.text.split('\n')
   const own = message.text.split('\n')
   const at = lines.findIndex((_line, i) => i > 0 && own.every((line, j) => lines[i + j] === line))
   const text =
     at > 0 ? [...lines.slice(0, at), ...lines.slice(at + own.length)].join('\n') : card.text
-  return { ...rest, text, ...(more.length ? { more } : {}) }
+
+  return hqDirectCard({ ...rest, text, ...(more.length ? { more, lastAt: card.lastAt } : {}) })
 }
 
-/** DM bursts already sent, taken or handled: their keys and the keys of the messages folded in. */
-export function hqClosedDmBursts(
-  raised: ReadonlyMap<string, string | null>,
-  handled: ReadonlySet<string>
-): { heads: Set<string>; members: Set<string> } {
-  const heads = new Set<string>()
-  const members = new Set<string>()
-  for (const [key, payload] of raised) {
-    const intake = readHqIntake(payload)
-    if (!intake?.directRequest || !(intake.sent || intake.taken || handled.has(key))) {
+export type HqDmWaiting = Pick<PulseWaiting, 'sourceRef' | 'createdAt' | 'title' | 'detail'> & {
+  author: string | null
+}
+
+export function hqMayAnswerDm(card: HqIntakeDraft, waiting: HqDmWaiting): boolean {
+  if (waiting.author && waiting.author !== card.authorSlackId) {
+    return false
+  }
+  const thread = parseSlackThreadRef(waiting.sourceRef)
+  if (thread ? thread.channel !== card.channel : !!waiting.sourceRef || !waiting.author) {
+    return false
+  }
+  const after = Math.min(waiting.createdAt, thread ? Number(thread.threadTs) * 1000 : Infinity)
+  if ((card.lastAt ?? card.at) < after) {
+    return false
+  }
+  if (thread && thread.threadTs === card.threadTs) {
+    return true
+  }
+  return !hqDmRefConflict(
+    [waiting.title, waiting.detail].join('\n'),
+    [card.text, ...card.links].join('\n')
+  )
+}
+
+/** Rehydrate an open group before folding a partial Slack search. An edit can split it again. */
+export function hqReadRequests(
+  deps: HqSlackIntakeDeps,
+  requests: readonly HqIntakeDraft[],
+  marks: readonly HqIntakeDraft[]
+) {
+  const marked = new Set(marks.map((draft) => hqIntakeKey(draft)))
+  const seen = new Map(requests.map((draft) => [hqIntakeKey(draft), draft]))
+  const handled = deps.handled?.() ?? new Set()
+  const answers = deps.answers?.() ?? []
+  const prior: HqIntake[] = []
+  const closed = { heads: new Set<string>(), members: new Set<string>() }
+  const absorbed = new Set<string>()
+  const keyOf = (channel: string, ts: string) => hqIntakeKey({ channel, ts })
+  for (const [key, raw] of deps.raised()) {
+    const card = readHqIntake(raw)
+    if (
+      !card ||
+      card.venue !== 'dm' ||
+      card.pasted ||
+      card.aiVia ||
+      (!hqIsDirectDm(card) && (card.via || !card.route))
+    ) {
       continue
     }
-    heads.add(key)
-    for (const ts of intake.more ?? []) {
-      members.add(hqIntakeKey({ channel: intake.channel, ts }))
+    prior.push(card)
+    const ids = [card.ts, ...(card.more ?? [])].map((ts) => keyOf(card.channel, ts))
+    if (card.sent || card.taken || handled.has(key)) {
+      for (const id of ids) {
+        closed.members.add(id)
+      }
+      continue
+    }
+    if (!card.directRequest) {
+      continue
+    }
+    const last = card.lastAt ?? card.at
+    const nearby = requests.some(
+      (draft) =>
+        hqIsDirectDm(draft) &&
+        draft.channel === card.channel &&
+        draft.threadTs === card.threadTs &&
+        !!draft.authorSlackId &&
+        draft.authorSlackId === card.authorSlackId &&
+        draft.at > last &&
+        draft.at - last <= HQ_DM_BURST_GAP_MS
+    )
+    if (!nearby && !ids.some((id) => seen.has(id))) {
+      continue
+    }
+    if (card.dmParts || !card.more?.length) {
+      for (const part of hqDmParts(card)) {
+        const id = hqIntakeKey(part)
+        if (!seen.has(id) && !marked.has(id)) {
+          seen.set(id, part)
+        }
+      }
+    } else if (!ids.every((id) => seen.has(id))) {
+      for (const id of ids.slice(1)) {
+        closed.members.add(id)
+      }
+      seen.delete(key)
     }
   }
-  return { heads, members }
+  for (const [key, draft] of seen) {
+    if (!hqIsDirectDm(draft) || marked.has(key) || closed.members.has(key)) {
+      continue
+    }
+    if (
+      handled.has(key) ||
+      answersWaiting(draft, answers, { loose: false }) ||
+      deps.aiHas?.(draft) ||
+      deps.sendFirst?.sends(hqRouterLogKey(draft)).some((send) => send.refusedAt === null)
+    ) {
+      closed.members.add(key)
+    }
+    absorbed.add(key)
+  }
+  const folded = hqFoldDmBursts([...seen.values()], marked, closed)
+  for (const draft of folded.drafts) {
+    absorbed.delete(hqIntakeKey(draft))
+  }
+  return { mentioned: folded.drafts, absorbed, prior }
 }
 
 // Only insert new cards. A partial snapshot cannot safely replace the rest of the inbox.

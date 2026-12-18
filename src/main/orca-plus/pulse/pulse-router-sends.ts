@@ -156,7 +156,18 @@ export function routerSentMessage(
   return logged?.chosen ?? null
 }
 
-/** The pulse router's part for these (pulse-router.ts). */
+/** A suggestion or a router-initiated send does not confirm a chat for the next message. */
+export function routerOwnerChoice(core: PulseCore, key: string): string | null {
+  const row = core.db
+    .prepare(
+      "SELECT chosen FROM router_log WHERE key = ? AND outcome IN ('sent', 'other') " +
+        "AND chosen IS NOT NULL AND chosen != 'new' AND (auto = 0 OR reason IN ('ok', 'wrong-chat')) " +
+        'AND NOT EXISTS (SELECT 1 FROM router_sends s WHERE s.key = router_log.key AND s.chat = router_log.chosen AND s.refused_at IS NOT NULL)'
+    )
+    .get(key) as { chosen: string } | undefined
+  return row?.chosen ?? null
+}
+
 /** Codex r3: the log says the card ended elsewhere than `chat` — the owner cancelled it or his reroute
  *  («Wrong chat», another chat) chose another one — so a stale `sent.done` on the card is not his word. */
 export function routerEndedElsewhere(core: PulseCore, key: string, chat: string): boolean {
@@ -169,6 +180,7 @@ export function routerEndedElsewhere(core: PulseCore, key: string, chat: string)
 export function routerSendsApi(core: () => PulseCore) {
   return {
     ...aiMarksApi(core),
+    ownerChoice: (key: string): string | null => routerOwnerChoice(core(), key),
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
     recordSend: (key: string, chat: string, at: number): void =>
       recordRouterSend(core(), key, chat, at),

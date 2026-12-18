@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  HQ_DM_BURST_GAP_MS,
-  hqDmOwnerLatest,
-  hqFoldDmBursts,
-  hqIsDmNoise,
-  type HqDmBurstDraft
-} from './hq-dm-burst'
+import { HQ_DM_BURST_GAP_MS, hqFoldDmBursts, hqIsDmNoise, type HqDmBurstDraft } from './hq-dm-burst'
 import { hqIntakeKey } from './hq-slack-intake'
 
 describe('hqIsDmNoise', () => {
@@ -79,14 +73,14 @@ describe('hqFoldDmBursts', () => {
     expect(drafts[0].more).toEqual([`${1000 + gap}.000100`])
   })
 
-  it('drops the burst the owner answered but not the one after his reply', () => {
+  it('splits at a turn from the owner without guessing which message it answered', () => {
     const owner = [{ at: 1030 * 1000, root: null }]
-    const { drafts, ownerLatest } = hqFoldDmBursts([
+    const { drafts } = hqFoldDmBursts([
       { ...msg(0, 'вопрос'), ownerReplies: owner },
       { ...msg(60, 'ещё вопрос'), ownerReplies: owner }
     ])
-    expect(drafts.map((d) => d.ts)).toEqual(['1060.000100'])
-    expect(ownerLatest.get('D1|')).toBe(1030 * 1000)
+    expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', '1060.000100'])
+    expect(drafts[0]).not.toHaveProperty('ownerReplies')
   })
   it('keeps a message after a sent burst out of that burst', () => {
     const key = (ts: string) => hqIntakeKey({ channel: 'D1', ts })
@@ -98,12 +92,37 @@ describe('hqFoldDmBursts', () => {
     )
     expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', '1090.000100'])
     expect(drafts[0].more).toBeUndefined()
-    const replied = hqFoldDmBursts(
-      [{ ...msg(0, 'первый вопрос'), ownerReplies: [{ at: 1200 * 1000, root: null }] }],
-      new Set(),
-      closed
-    )
-    expect(replied.ownerLatest.get('D1|')).toBe(1200 * 1000)
+  })
+
+  it.each([
+    ['Когда релиз?', 'Доступ готов?'],
+    ['Проверь выгрузку', 'Выдай доступ'],
+    ['Проверь DEV-120', 'По DEV-121'],
+    ['<@UONE> договор', '<@UTWO> счёт'],
+    ['Проверь сборку', 'Кстати, почта лежит'],
+    ['When is the release?', 'Is access ready?']
+  ])('keeps %s separate from %s', (first, second) => {
+    const { drafts } = hqFoldDmBursts([msg(0, first), msg(10, second)])
+    expect(drafts.map((entry) => entry.text)).toEqual([first, second])
+  })
+
+  it('accepts only a specific answer and never persists the owner context', () => {
+    const first = msg(0, 'Когда релиз?')
+    const second = msg(10, 'Доступ готов?')
+    const ownerReplies = [
+      { at: first.at + 30_000, root: first.ts, text: 'Спасибо!' },
+      { at: first.at + 32_000, root: null, text: 'Счёт оплачен' },
+      { at: first.at + 35_000, root: second.ts, text: 'Доступ выдал' }
+    ]
+    const { drafts } = hqFoldDmBursts([{ ...first, ownerReplies }, second])
+    expect(drafts).toEqual([first])
+  })
+
+  it('does not close both the root and a follow-up in its thread on one ambiguous reply', () => {
+    const root = msg(0, 'Какой релиз?')
+    const child = { ...msg(30, 'Когда релиз?'), threadTs: root.ts }
+    const ownerReplies = [{ at: child.at + 30_000, root: root.ts, text: 'Релиз завтра' }]
+    expect(hqFoldDmBursts([{ ...root, ownerReplies }, child]).drafts).toHaveLength(2)
   })
 
   it('does not fold a G-id conversation (it may be a private channel)', () => {
@@ -114,21 +133,5 @@ describe('hqFoldDmBursts', () => {
     })
     const { drafts } = hqFoldDmBursts([g(0), g(30)])
     expect(drafts).toHaveLength(2)
-  })
-})
-
-describe('hqDmOwnerLatest (Codex 18.12)', () => {
-  const latest = new Map([
-    ['D1|R1', 5],
-    ['D1|', 3],
-    ['D1|100.1', 7]
-  ])
-  it('a thread card counts only replies in its thread', () => {
-    expect(hqDmOwnerLatest(latest, { channel: 'D1', ts: 'x', threadTs: 'R2' })).toBe(0)
-    expect(hqDmOwnerLatest(latest, { channel: 'D1', ts: 'x', threadTs: 'R1' })).toBe(5)
-  })
-  it('a top-level card counts the top level and the threads of its own messages', () => {
-    expect(hqDmOwnerLatest(latest, { channel: 'D1', ts: '99.1', threadTs: null })).toBe(3)
-    expect(hqDmOwnerLatest(latest, { channel: 'D1', ts: '99.1', more: ['100.1'] })).toBe(7)
   })
 })

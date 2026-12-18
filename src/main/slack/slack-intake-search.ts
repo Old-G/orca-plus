@@ -102,7 +102,7 @@ export async function readSlackRequests({
   }
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
-  // Router DM burst: the owner's own messages in a DM say the burst before them was answered.
+  // Only the intake uses this context to check whether a specific message was answered.
   const ownerReplies = new Map<string, HqDmOwnerReply[]>()
   for (const { entry, floor } of matches) {
     const match = asSlackRecord(entry)
@@ -121,8 +121,14 @@ export async function readSlackRequests({
       const venue = slackVenue(channel)
       // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts. Why the root
       // (Codex 18.12): a reply in one thread answers that thread only.
-      if (venue === 'dm' && ts) {
-        ownerReplies.set(channel, [...(ownerReplies.get(channel) ?? []), { at, root: threadTs }])
+      if (venue === 'dm' && ts && !match.bot_id && match.subtype !== 'bot_message') {
+        const replies = ownerReplies.get(channel) ?? []
+        replies.push({
+          at,
+          root: threadTs,
+          text: plainSlackText(asString(match.text) ?? '').slice(0, HQ_INTAKE_TEXT_MAX)
+        })
+        ownerReplies.set(channel, replies)
       }
     }
     // Why: bots and the owner's own messages (his agents post as him) are not requests to him.

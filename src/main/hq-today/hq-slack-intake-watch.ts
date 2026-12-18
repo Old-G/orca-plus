@@ -84,16 +84,42 @@ export function startHqSlackIntake(
   let fullDone = false
   let fullWanted = false
   let quickNext = false
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  let nextDm = Infinity
+  let stopped = false
+  const wakeDmAt = (at: number): void => {
+    if (stopped || nextDm <= at) {
+      return
+    }
+    clearTimeout(deadline)
+    nextDm = at
+    deadline = setTimeout(
+      () => {
+        nextDm = Infinity
+        fullWanted = true
+        void flight.runNow()
+      },
+      Math.max(0, at - deps.now())
+    )
+    deadline.unref?.()
+  }
   const flight = createDebouncedSingleFlight(
     async () => {
       const quick = quickNext && fullDone && !fullWanted
       quickNext = false
-      const read = await pollHqSlackIntake(deps, {
-        quick,
-        background: claudeBackgroundAllows('Slack mentions and card routes')
-      })
       if (!quick) {
         fullWanted = false
+        clearTimeout(deadline)
+        nextDm = Infinity
+      }
+      const read = await pollHqSlackIntake(
+        { ...deps, wakeDmAt },
+        {
+          quick,
+          background: claudeBackgroundAllows('Slack mentions and card routes')
+        }
+      )
+      if (!quick) {
         fullDone ||= read >= 0
       }
     },
@@ -123,6 +149,8 @@ export function startHqSlackIntake(
     retries.add(retry)
   })
   return () => {
+    stopped = true
+    clearTimeout(deadline)
     stopInterval()
     flight.dispose()
     unsubscribe?.()

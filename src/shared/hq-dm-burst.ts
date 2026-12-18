@@ -1,7 +1,22 @@
-// Custom build (router DM burst, owner 18.12): a person's direct messages said close together are one
-// card, and a burst of pure noise or one the owner already answered gets none (18.12: 9 cards for one
-// person in a morning). Pure; the intake poll and scripts/hq-router-replay-dm.ts use the same functions.
-import { HQ_INTAKE_TEXT_MAX, hqIntakeKey, type HqIntake } from './hq-slack-intake'
+import { hqDmQuestion, hqDmRefConflict, hqDmSharesTopic, hqDmTopicBreak } from './hq-dm-burst-topic'
+import { HQ_INTAKE_TEXT_MAX, hqIntakeKey } from './hq-slack-intake'
+import {
+  hqDmThreadKey,
+  hqIsDirectDm,
+  hqJoinDm,
+  type HqDmBurstDraft,
+  type HqDmOwnerReply
+} from './hq-dm-burst-parts'
+
+export {
+  hqDmThreadKey,
+  hqDmReadyAt,
+  hqIsDirectDm,
+  hqDmParts,
+  hqJoinDm,
+  type HqDmBurstDraft,
+  type HqDmOwnerReply
+} from './hq-dm-burst-parts'
 
 /** Messages of one author in one DM this close together (ms, between consecutive ones) are one burst. */
 export const HQ_DM_BURST_GAP_MS = 180000
@@ -160,80 +175,63 @@ export function hqIsDmNoise(text: string): boolean {
   return SOFT_START.test(flat) && !freeEnglish && !REQUEST_CUE.test(flat) && !ACTION_CUE.test(flat)
 }
 
-export type HqDmBurstDraft = Pick<
-  HqIntake,
-  | 'channel'
-  | 'ts'
-  | 'threadTs'
-  | 'authorSlackId'
-  | 'author'
-  | 'venue'
-  | 'text'
-  | 'links'
-  | 'files'
-  | 'at'
-  | 'via'
-  | 'directRequest'
-  | 'more'
-  | 'lastAt'
-> & {
-  /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
-  ownerReplies?: HqDmOwnerReply[]
+function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
+  if (
+    reply.at <= (burst.at(-1)?.at ?? 0) ||
+    !reply.text ||
+    hqIsDmNoise(reply.text) ||
+    hqDmQuestion(reply.text)
+  ) {
+    return false
+  }
+  const said = burst.map((line) => line.text).join('\n')
+  if (hqDmRefConflict(said, reply.text)) {
+    return false
+  }
+  const linked = burst.some(({ ts }) =>
+    reply.text?.includes(`/archives/${burst[0].channel}/p${ts.replace('.', '')}`)
+  )
+  if (linked || burst.some((line) => line.ts === reply.root)) {
+    return true
+  }
+  return !!reply.root && reply.root === burst[0].threadTs && hqDmSharesTopic(said, reply.text)
 }
 
-export type HqDmOwnerReply = { at: number; root: string | null }
-
-/** Codex 18.12 (missing-thread-scope): a DM's top level and each of its threads are separate talks. */
-export function hqDmThreadKey(channel: string, root: string | null | undefined): string {
-  return `${channel}|${root ?? ''}`
-}
-
-/** The owner's newest message (ms) in the talk of a DM card: its thread, or for a top-level card the top
- *  level and the threads of its own messages. */
-export function hqDmOwnerLatest(
-  ownerLatest: ReadonlyMap<string, number>,
-  card: { channel: string; ts: string; threadTs?: string | null; more?: string[] }
-): number {
-  const roots = card.threadTs ? [card.threadTs] : [null, card.ts, ...(card.more ?? [])]
-  return Math.max(
-    0,
-    ...roots.map((root) => ownerLatest.get(hqDmThreadKey(card.channel, root)) ?? 0)
+function sameThought(
+  burst: HqDmBurstDraft[],
+  next: HqDmBurstDraft,
+  owner: HqDmOwnerReply[]
+): boolean {
+  const prev = burst.at(-1)
+  if (!prev || next.at - (prev.lastAt ?? prev.at) > HQ_DM_BURST_GAP_MS) {
+    return false
+  }
+  if (
+    owner.some(
+      ({ root, at }) =>
+        at > prev.at &&
+        at < next.at &&
+        (root === prev.threadTs || burst.some((line) => line.ts === root))
+    )
+  ) {
+    return false
+  }
+  const text = burst.map((line) => line.text).join('\n')
+  if (text.length + next.text.length + 1 > HQ_INTAKE_TEXT_MAX) {
+    return false
+  }
+  const prior = burst.filter((line) => !hqIsDmNoise(line.text))
+  return (
+    !prior.length ||
+    hqIsDmNoise(next.text) ||
+    !hqDmTopicBreak(
+      prior.flatMap((line) => [line.text, ...line.links]).join('\n'),
+      [next.text, ...next.links].join('\n')
+    )
   )
 }
 
-function isDm(draft: HqDmBurstDraft): boolean {
-  // Why (Codex R1): a G-id may be a private channel, not a group DM — only a one-to-one DM folds.
-  return draft.directRequest === true && draft.venue === 'dm'
-}
-
-function joined<T extends HqDmBurstDraft>(burst: T[]): T {
-  const { ownerReplies: _owner, ...head } = burst[0]
-  if (burst.length === 1) {
-    return head as unknown as T
-  }
-  return {
-    ...head,
-    text: burst
-      .map((draft) => draft.text)
-      .join('\n')
-      .slice(0, HQ_INTAKE_TEXT_MAX),
-    links: [...new Set(burst.flatMap((draft) => draft.links))],
-    files: [...new Set(burst.flatMap((draft) => draft.files))],
-    more: [...new Set([...(head.more ?? []), ...burst.slice(1).map((draft) => draft.ts)])],
-    lastAt: Math.max(...burst.map((draft) => draft.at))
-  } as unknown as T
-}
-
-/**
- * Folds direct-message drafts into one draft per burst (first message's ts is the anchor, the rest are in
- * `more`). A burst of only noise, or one the owner wrote after, is left out. Other drafts pass through.
- * `keep`: keys of drafts that stand alone (a 👾-marked message has its own card).
- * `closed`: intake keys of bursts already sent or handled — their head stands alone (as before), the rest
- * of their messages are left out, so a message that comes after is a burst of its own, not folded under
- * a key the intake no longer looks at (Codex R1).
- * `ownerLatest`: per DM talk (hqDmThreadKey), the owner's newest message (ms), for cards raised before it.
- * Why the owner split: his reply in the middle of a burst ends it; what the person says after is new.
- */
+/** A mark stands alone. Sent members never reappear as independent requests. */
 export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   drafts: readonly T[],
   keep: ReadonlySet<string> = new Set(),
@@ -243,76 +241,69 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   }
 ): {
   drafts: T[]
-  ownerLatest: Map<string, number>
-  /** Bursts left without a card, with why (the replay prints them). */
   dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[]
 } {
   const out: T[] = []
   const dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[] = []
-  const ownerLatest = new Map<string, number>()
   const lanes = new Map<string, T[]>()
+  const replies = new Map<string, Set<HqDmOwnerReply>>()
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
-    // Why (Codex R1): the owner's reply counts even when it follows a burst already sent.
-    if (isDm(draft)) {
-      for (const { at, root } of draft.ownerReplies ?? []) {
-        const talk = hqDmThreadKey(draft.channel, root)
-        ownerLatest.set(talk, Math.max(ownerLatest.get(talk) ?? 0, at))
+    if (hqIsDirectDm(draft) && draft.ownerReplies?.length) {
+      const seen = replies.get(draft.channel) ?? new Set()
+      for (const reply of draft.ownerReplies) {
+        seen.add(reply)
       }
+      replies.set(draft.channel, seen)
     }
-    // A message folded into a sent or handled burst never comes back as its own card.
     if (closed.members.has(key) && !keep.has(key)) {
       continue
     }
-    if (!isDm(draft) || keep.has(key) || closed.heads.has(key)) {
-      out.push(draft)
+    if (!hqIsDirectDm(draft) || keep.has(key) || closed.heads.has(key)) {
+      out.push(draft.ownerReplies ? hqJoinDm([draft]) : draft)
       continue
     }
-    // Why the thread (Codex 18.12): two threads of one DM are two requests, never one card.
     const lane = `${hqDmThreadKey(draft.channel, draft.threadTs)}|${draft.authorSlackId ?? draft.author}`
-    lanes.set(lane, [...(lanes.get(lane) ?? []), draft])
+    const messages = lanes.get(lane) ?? []
+    messages.push(draft)
+    lanes.set(lane, messages)
   }
+  const byChannel = new Map<string, T[][]>()
   for (const lane of lanes.values()) {
-    // The owner's messages in this talk: its thread, or the top level and the threads of its messages.
-    const roots = new Set<string | null>(
-      lane[0].threadTs ? [lane[0].threadTs] : [null, ...lane.map((draft) => draft.ts)]
-    )
-    const owner = [
-      ...new Set(
-        lane.flatMap((draft) =>
-          (draft.ownerReplies ?? [])
-            .filter((reply) => roots.has(reply.root))
-            .map((reply) => reply.at)
-        )
-      )
-    ]
+    const owner = [...(replies.get(lane[0].channel) ?? [])]
     const bursts: T[][] = []
-    for (const draft of [...lane].sort((a, b) => a.at - b.at)) {
+    for (const draft of lane.sort((a, b) => a.at - b.at || a.ts.localeCompare(b.ts))) {
       const burst = bursts.at(-1)
-      const prev = burst?.at(-1)
-      if (
-        burst &&
-        prev &&
-        draft.at - prev.at <= HQ_DM_BURST_GAP_MS &&
-        !owner.some((at) => at > prev.at && at < draft.at)
-      ) {
+      if (burst && sameThought(burst, draft, owner)) {
         burst.push(draft)
       } else {
         bursts.push([draft])
       }
     }
+    const saved = byChannel.get(lane[0].channel) ?? []
+    saved.push(...bursts)
+    byChannel.set(lane[0].channel, saved)
+  }
+  // An answer in a thread can also name a top-level card. Ambiguous evidence closes neither.
+  for (const [channel, bursts] of byChannel) {
+    const owner = replies.get(channel) ?? []
+    const answered = new Set<T[]>()
+    for (const reply of owner) {
+      const matches = bursts.filter((burst) => addresses(reply, burst))
+      if (matches.length === 1) {
+        answered.add(matches[0])
+      }
+    }
     for (const burst of bursts) {
-      const last = burst.at(-1)?.at ?? 0
-      const answered = owner.some((at) => at > last)
       const onlyNoise = burst.every(
         (draft) => !draft.files.length && !draft.links.length && hqIsDmNoise(draft.text)
       )
-      if (answered || onlyNoise) {
-        dropped.push({ burst, reason: answered ? 'owner_after' : 'noise' })
+      if (answered.has(burst) || onlyNoise) {
+        dropped.push({ burst, reason: answered.has(burst) ? 'owner_after' : 'noise' })
       } else {
-        out.push(joined(burst))
+        out.push(hqJoinDm(burst))
       }
     }
   }
-  return { drafts: out, ownerLatest, dropped }
+  return { drafts: out, dropped }
 }
