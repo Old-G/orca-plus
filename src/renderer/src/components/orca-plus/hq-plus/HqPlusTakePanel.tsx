@@ -330,7 +330,13 @@ export function HqPlusTakePanel({
           },
           { projectName, note }
         )
-    const { sent, sessionId } = await sendHqRoutePromptTo(target, prompt)
+    const { sent, sessionId } = await sendHqRoutePromptTo(
+      target,
+      prompt,
+      intake
+        ? { id: item.id, refId: item.refId, note, ...(!request.thread ? { text } : {}) }
+        : undefined
+    )
     if (!sent) {
       return
     }

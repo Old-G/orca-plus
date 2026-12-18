@@ -267,6 +267,7 @@ export function hqRouterIntakeDeps(
 ): Pick<
   HqSlackIntakeDeps,
   | 'route'
+  | 'routeAllowed'
   | 'routerPreTrial'
   | 'newMarkPreTrial'
   | 'autoSend'
@@ -277,7 +278,7 @@ export function hqRouterIntakeDeps(
   | 'sendFirst'
   | 'taken'
   | 'seriesMs'
-> & { routeAllowed?: (card: HqIntake, target?: string) => Promise<boolean> } {
+> {
   const on = (): boolean => (store.getSettings().hqRouter ?? 'trial') !== 'off'
   if (!on()) {
     return {}

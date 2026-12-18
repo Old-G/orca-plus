@@ -390,9 +390,18 @@ export async function pollHqSlackIntake(
       deps.markSeen?.(draft)
     }
   }
+  const reviewing = new Set<string>()
+  for (const value of raised.values()) {
+    const held = readHqIntake(value)
+    if (held?.waitingReview) {
+      for (const ts of [held.ts, ...(held.more ?? [])]) {
+        reviewing.add(hqIntakeKey({ channel: held.channel, ts }))
+      }
+    }
+  }
   const unpassed = await hqPassMarkedAnswers(
     deps,
-    read.marked.drafts,
+    read.marked.drafts.filter((message) => !reviewing.has(hqIntakeKey(message))),
     answers,
     HQ_INTAKE_WINDOW_MS,
     { full: !opts.quick, at: readAt }
@@ -409,7 +418,9 @@ export async function pollHqSlackIntake(
         (!draft.directRequest || !markedKeys.has(hqIntakeKey(draft))) &&
         !answersWaiting(draft, answers, { loose: !draft.directRequest })
     )
-  ].sort((a, b) => a.at - b.at)
+  ]
+    .filter((draft) => !reviewing.has(hqIntakeKey(draft)))
+    .sort((a, b) => a.at - b.at)
   // Why (owner 09.12, Codex): a thread the router sent by itself stays up until his OK, also when its
   // message is then read as a person's answer — that answer is not passed again (it is with the chat);
   // so does one its chat gave back with «не моё», for his pick.
@@ -775,7 +786,7 @@ export function hqKeepLiveExternalCards(
     const intake = readHqIntake(payload)
     if (
       intake &&
-      (hqIsExternalChannel(intake.channel) || (intake.waitingReview && !cards.has(key))) &&
+      (hqIsExternalChannel(intake.channel) || intake.waitingReview) &&
       !handled.has(key) &&
       now - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS
     ) {

@@ -20,6 +20,7 @@ import {
   hqIsExternalChannel,
   hqClickUpCardIds
 } from '../../shared/hq-intake-external'
+import type { HqRouterScope } from './hq-router-scope'
 import type { HqRoute } from '../../shared/hq-router'
 import { hqAiWorthPrompt, parseHqAiWorth } from './hq-ai-marks-worth'
 import { hqIntakeFallbackSummary } from './hq-slack-intake-suggest'
@@ -44,6 +45,7 @@ export type HqExternalCardDeps = {
   add: (item: PulseBellInput) => void
   rewrite: (id: string, item: PulseBellInput) => void
   retire?: (id: string) => void
+  scopeOf?: (card: HqIntake) => Promise<HqRouterScope | null>
   chatTitle: (chat: string) => string | null
   /** The small model; null when it failed or is not set up. */
   ask: (prompt: string) => Promise<string | null>
@@ -250,7 +252,7 @@ export async function hqExternalSentCard(
 export async function hqExternalAskCard(
   deps: HqExternalCardDeps,
   source: HqExternalSource,
-  route: HqRoute | null,
+  route: HqRoute | null | ((scope: HqRouterScope) => HqRoute | null),
   judged: Set<string>
 ): Promise<HqExternalCardOutcome> {
   const intake = hqExternalIntake(source)
@@ -261,7 +263,25 @@ export async function hqExternalAskCard(
   if (judged.has(version) || findCard(deps, intake, true)) {
     return 'kept'
   }
+  const readScope = () => deps.scopeOf?.(intake).catch(() => null)
+  const scoped = typeof route === 'function'
+  const room = scoped ? await readScope() : null
+  if (scoped && !room) {
+    if (findCard(deps, intake, true)) {
+      return 'kept'
+    }
+    deps.add(
+      hqIntakeBellItem({ ...intake, summary: 'Confirm the source room before choosing a chat.' })
+    )
+    return 'added'
+  }
+  if (room) {
+    intake.sourceScope = room.key
+  }
   const work = await isWork(deps, intake, null, source.parentText)
+  if (room && (await readScope())?.key !== room.key) {
+    return 'check-failed'
+  }
   if (judged.has(version) || findCard(deps, intake, true)) {
     return 'kept'
   }
@@ -278,8 +298,9 @@ export async function hqExternalAskCard(
     judged.add(version)
     return 'not-work'
   }
+  const pick = typeof route === 'function' ? room && route(room) : route
   deps.add(
-    hqIntakeBellItem({ ...intake, at: intake.at || deps.now(), ...(route ? { route } : {}) })
+    hqIntakeBellItem({ ...intake, at: intake.at || deps.now(), ...(pick ? { route: pick } : {}) })
   )
   return 'added'
 }

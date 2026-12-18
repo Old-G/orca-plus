@@ -180,7 +180,8 @@ export function HqPlusRouterCardView({
     const prompt = await promptFor(intake, route?.project ?? intake.project)
     const sent = await sendHqRoutePrompt(
       { kind: 'chat', chat: { sessionId, worktreeId, title } },
-      prompt
+      prompt,
+      { id: item.id, refId: item.refId }
     )
     if (sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.

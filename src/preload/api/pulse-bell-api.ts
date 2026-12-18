@@ -1,4 +1,5 @@
 // Custom build (pulse-bell): the bell's inbox as the renderer sees it.
+import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type { BrainStep } from '../../shared/hq-brain-step'
 import type { SlackWatchCommand } from '../../shared/hq-intake-event'
 import type { ReviewCommand } from '../../shared/hq-work-review'
@@ -43,7 +44,16 @@ export type PulseBellApi = {
     to?: string | null
   ) => Promise<void>
   /** Custom build (hq-slack-intake): a prompt into a native chat; `chat-closed` when it has no live session. */
-  sendToChat: (sessionId: string, prompt: string) => Promise<HqWaitingReplyPassResult>
+  sendToChat: (
+    sessionId: string,
+    prompt: string,
+    chosen?: HqIntakeSelection
+  ) => Promise<HqWaitingReplyPassResult>
+  prepareIntakeStart?: (
+    worktreeId: string,
+    prompt: string,
+    chosen: HqIntakeSelection
+  ) => Promise<string | null>
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
    *  when Slack could not be read. */
   intakeThread: (
