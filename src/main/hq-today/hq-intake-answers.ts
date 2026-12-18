@@ -12,6 +12,8 @@ export type HqIntakeAnswer = {
   authorSlackId: string | null
   at: number
   ts?: string | null
+  /** Members or previously accepted parts suppress only the matching direct message. */
+  parts?: readonly string[]
   /** Router v2 T7: the waiting this answers, so a 👾 on the answer can pass it to its chat. */
   waitingId?: string
   /** Router v3 T2b: the thread the answer is in, null at the top level; undefined when not known. */
@@ -37,7 +39,10 @@ export function hqAnswerOfMessage(
     answers.find(
       (answer) =>
         !!answer.ts &&
-        answer.ts === draft.ts &&
+        (answer.ts === draft.ts || (draft.directRequest && answer.parts?.includes(draft.ts))) &&
+        (!draft.directRequest ||
+          !answer.authorSlackId ||
+          answer.authorSlackId === draft.authorSlackId) &&
         (!answer.channel || answer.channel === draft.channel)
     ) ?? null
   )
