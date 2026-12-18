@@ -22,7 +22,7 @@ type ShellRule = {
   /** Loopback-only calls are exempt: `segment` checks each matched command, `command` the whole text. */
   hostScope?: 'segment' | 'command'
   /** Narrows a match: only matched commands this accepts are held. */
-  holds?: (segment: string, command: string, cwd: string | null, at: number) => boolean
+  holds?: (segment: string, command: string, cwd: string | null, at: number, raw: string) => boolean
 }
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -152,7 +152,7 @@ const SHELL_RULES: ShellRule[] = [
     service: 'remote',
     operation: 'write to a server database or config',
     pattern: REMOTE_CALL,
-    holds: holdsRemoteWrite
+    holds: (segment, command, _cwd, _at, raw) => holdsRemoteWrite(segment, command, raw)
   },
   REMOTE_DB_URL_RULE,
   {
@@ -208,7 +208,7 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
 
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
-function holdsRemoteWrite(segment: string, command: string): boolean {
+function holdsRemoteWrite(segment: string, command: string, raw: string): boolean {
   const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
   if (SSH_CONTROL.test(call) || isExplicitSqlRead(command)) {
     return false
@@ -220,7 +220,7 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
     SCHEMA_MIGRATION.test(command) ||
     writesSql(command) ||
     // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
-    writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), command)
+    writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), raw)
   )
 }
 
@@ -277,7 +277,7 @@ export function classifyShellCommand(
   }
   // Why: a backslash-newline continues one command, so a flag on the next line still belongs to it.
   const normalized = command.replace(/\\\r?\n/g, ' ')
-  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd))
+  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd, command))
   if (!rule) {
     return null
   }
@@ -315,7 +315,7 @@ function isMessageUrl(url: URL): boolean {
   )
 }
 
-function isHeld(rule: ShellRule, command: string, cwd: string | null): boolean {
+function isHeld(rule: ShellRule, command: string, cwd: string | null, raw: string): boolean {
   if (rule.hostScope === 'command') {
     return rule.pattern.test(command) && !onlyLocalHosts(command)
   }
@@ -328,7 +328,7 @@ function isHeld(rule: ShellRule, command: string, cwd: string | null): boolean {
     const segment = segmentAt(command, match.index)
     return (
       !(rule.hostScope === 'segment' && onlyLocalHosts(segment)) &&
-      (rule.holds?.(segment, command, cwd, match.index) ?? true)
+      (rule.holds?.(segment, command, cwd, match.index, raw) ?? true)
     )
   })
 }
