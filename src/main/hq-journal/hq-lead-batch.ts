@@ -5,7 +5,7 @@
 // turn ends (what arrives meanwhile joins it); a message whose first line is NEEDS DECISION or
 // BLOCKED goes at once. C9: the batch used to wait a fixed 10 minutes and then for the turn's end,
 // so a DONE reached the Lead up to 20 minutes late, after the Lead had already moved on.
-import { reportUrgency } from './hq-report-notice'
+import { reportUrgency } from '../../shared/hq-report-urgency'
 
 /** In userData: the held messages, so a restart of Orca+ does not lose them. */
 export const HQ_LEAD_BATCH_FILE = 'hq-lead-batch.json'
