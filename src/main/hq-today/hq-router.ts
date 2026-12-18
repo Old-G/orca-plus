@@ -39,12 +39,16 @@ import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import { hqRouterPasteAuthor } from '../../shared/hq-router-paste'
 import type { HqRouterCrumbLookup } from '../orca-plus/pulse/pulse-router'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import type { observeRouter } from './hq-router-observe'
 import { hqRouterDmLines, withTimeout } from './hq-router-wait'
 
 export { hqRouterLinkedMessage }
 export const HQ_ROUTER_FALLBACK_MODEL = 'haiku'
 
+const venue = { dm: 'Slack DM', group: 'Slack group DM', channel: 'Slack channel' }
+
 export type HqRouterDeps = {
+  observe?: ReturnType<typeof observeRouter>
   chats: () => HqRouterChat[] | Promise<HqRouterChat[]>
   work?: (bound: readonly string[], thread: readonly string[]) => HqRoute | null
   /** The task our message (or the owner's earlier choice) bound this thread to (variant b, 26.11). */
@@ -153,6 +157,8 @@ async function routeHqIntakeRead(
       waitsOnAuthor: waits.get(chat.sessionId) ?? chat.waitsOnAuthor
     }))
   )
+  deps.observe?.candidates(chats)
+  const { channel, authorSlackId: slackUserId } = draft
   const input: HqRouterInput = {
     text: thread && thread.length > 1 ? thread.join('\n').slice(-3_500) : draft.text,
     author: draft.author,
@@ -161,11 +167,7 @@ async function routeHqIntakeRead(
         ? 'text the owner pasted'
         : draft.channel === HQ_NOTE_CHANNEL
           ? 'a line from the owner’s Notes'
-          : draft.venue === 'dm'
-            ? 'Slack DM'
-            : draft.venue === 'group'
-              ? 'Slack group DM'
-              : 'Slack channel',
+          : venue[draft.venue],
     crumb,
     boundChat,
     boundByChoice: binding?.source === 'choice',
@@ -173,13 +175,8 @@ async function routeHqIntakeRead(
     chats,
     // Why only a DM (owner 28.11): there an answer with no breadcrumb is to one of our talks with them.
     topics:
-      draft.authorSlackId && deps.topics && (draft.venue === 'dm' || draft.venue === 'group')
-        ? deps.topics({
-            slackUserId: draft.authorSlackId,
-            channel: draft.channel,
-            now,
-            conversationKey
-          })
+      slackUserId && deps.topics && (draft.venue === 'dm' || draft.venue === 'group')
+        ? deps.topics({ slackUserId, channel, now, conversationKey })
         : undefined,
     now
   }
@@ -200,6 +197,7 @@ async function routeHqIntakeRead(
       return byTopic
     }
   }
+  deps.observe?.shortlist(short)
   if (short.length === 0) {
     return hqRouteByModel(input, short, null, HQ_ROUTER_JEV_MODEL)
   }
@@ -232,6 +230,7 @@ async function routeByTopics(
   deps: HqRouterDeps
 ): Promise<HqRoute | null> {
   const chats = topics.map((hit) => hit.chat)
+  deps.observe?.shortlist(chats)
   const jev = deps.jev
   if (jev) {
     const response = await withTimeout(
