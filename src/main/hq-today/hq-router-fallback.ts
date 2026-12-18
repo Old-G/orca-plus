@@ -15,6 +15,8 @@ import { hqRouterLogKey } from './hq-intake-close-route'
 export type HqRouterNoChatDeps = {
   /** The setting: off = the card offers both and waits. */
   autoOn: () => boolean
+  /** False when the owner turned the router off; absent = on. */
+  routerOn?: () => boolean
   /** The HQ repo: never «the project» of a message. */
   hqRepoId: () => string | null
   /** True when the chat's session no longer exists — nothing can bring it back. */
@@ -166,7 +168,7 @@ export async function applyNoChat(
     let next = placed
     // Why (DM burst, owner 18.12): a DM burst card is raised before its route is made, and the setting
     // for starting by itself stays off for the rest — this case starts on its own while the limit has room.
-    const burst = isDmBurst(placed) && !burstTried.has(key)
+    const burst = isDmBurst(placed) && !burstTried.has(key) && (deps.routerOn?.() ?? true)
     if (
       placed.noChat &&
       (burst || !raised.has(key)) &&

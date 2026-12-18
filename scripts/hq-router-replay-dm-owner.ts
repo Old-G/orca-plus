@@ -34,6 +34,8 @@ for (const channel of channels) {
     const url = new URL('https://slack.com/api/conversations.history')
     url.searchParams.set('channel', channel)
     url.searchParams.set('oldest', String(oldest))
+    // Why (Codex R1): only the replayed day — a later reply is not an answer on that day.
+    url.searchParams.set('latest', String(oldest + 86_400))
     url.searchParams.set('limit', '200')
     if (cursor) {
       url.searchParams.set('cursor', cursor)

@@ -111,7 +111,8 @@ export async function readSlackRequests({
     const at = Math.round(Number(ts) * 1000)
     if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
       const venue = slackVenue(channel)
-      if (venue === 'dm' || venue === 'group') {
+      // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts.
+      if (venue === 'dm') {
         ownerReplies.set(channel, (ownerReplies.get(channel) ?? new Set()).add(at))
       }
     }
