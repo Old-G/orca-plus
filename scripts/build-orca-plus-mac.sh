@@ -80,7 +80,6 @@ else
 fi
 export ORCA_COMPUTER_MACOS_SIGN_IDENTITY="$mac_identity"
 if [ "$js_only" = 1 ]; then
-  export CSC_NAME="$mac_identity"
   if [ -n "${ORCA_PLUS_MODULES_FROM:-}" ]; then
     donor=$(cd "$ORCA_PLUS_MODULES_FROM" && pwd -P)
     # The pnpm store links are relative to the checkout depth.
