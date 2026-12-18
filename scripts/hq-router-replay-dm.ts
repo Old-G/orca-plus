@@ -66,7 +66,7 @@ lines.forEach((line) => {
     at,
     via: 'mention',
     directRequest: true,
-    ownerReplies: ownerByChannel.get(cells[col.src])
+    ownerReplies: ownerByChannel.get(cells[col.src])?.map((at) => ({ at, root: null }))
   })
 })
 const { drafts: folded, dropped } = hqFoldDmBursts(drafts)
