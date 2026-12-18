@@ -192,7 +192,7 @@ export async function readAnswers(
     ? [...replies.filter(counts), ...comments.filter(onTask)]
     : [...replies, ...comments.filter(onTask)]
   const answering = answerComments(candidates, after, viewer, ref.commentId)
-  if (deps.accountCurrent && !deps.accountCurrent(viewer)) {
+  if (deps.accountCurrent && !deps.accountCurrent()) {
     throw new Error('ClickUp account changed')
   }
   if (!deps.mechanical?.()) {
