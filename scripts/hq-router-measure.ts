@@ -60,6 +60,13 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
         .all(from, to) as RouteEvent[])
     : []
   const offered = new Map(stream.filter((r) => !!r.target && !!r.how).map((r) => [r.key, r]))
+  const choices = events
+    ? db
+        .prepare(`SELECT ref AS key, session_id AS chat, at FROM chat_events
+    WHERE kind='owner_choice' AND at >= ? AND at < ? AND session_id IS NOT NULL
+    ORDER BY at,id`)
+        .all(from, to)
+    : []
   const sent = sends
     ? (db
         .prepare(`SELECT key, chat, 'router' AS via, at, refused_at AS off
@@ -95,13 +102,16 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
     const active = (r: Handoff) => r.off === null || r.off >= to
     const owner = assignments.filter((r) => r.via === 'owner')
     const owners = owner.filter(active)
-    const outcome =
-      log.outcomeAt !== null && log.outcomeAt >= at && log.outcomeAt < to ? log.outcome : null
-    const chosen =
-      outcome && log.chosenAt !== null && log.chosenAt >= at && log.chosenAt < to
+    const decisions = choices.filter((r) => r.key === log.key && Number(r.at) >= at && !!r.chat)
+    const last = decisions.at(-1)
+    const visible = log.outcomeAt !== null && log.outcomeAt >= at && log.outcomeAt < to
+    const outcome = visible ? log.outcome : last ? 'sent' : null
+    const loggedChoice =
+      visible && log.chosenAt !== null && log.chosenAt >= at && log.chosenAt < to
         ? log.chosen
         : null
-    const reason = outcome ? log.reason : null
+    const chosen = loggedChoice ?? (last ? String(last.chat) : null)
+    const reason = visible ? log.reason : null
     const auto = route?.auto ?? log.auto
     const explicit =
       !!chosen &&
@@ -111,24 +121,31 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
           !reason?.startsWith('no-chat-') &&
           !reason?.startsWith('not-mine') &&
           (outcome === 'sent' || outcome === 'other' || outcome === 'paste')))
-    const first = explicit ? chosen : null
+    const first = decisions.length ? String(decisions[0].chat) : explicit ? chosen : null
     const latest =
-      owners.length === 1 ? owners[0].chat : owner.length || outcome === 'cancelled' ? null : first
+      owners.length === 1
+        ? owners[0].chat
+        : owner.length || outcome === 'cancelled'
+          ? null
+          : last
+            ? String(last.chat)
+            : first
     const openedAt = (id: string | null) =>
       id && opened ? Number(opened.get(id, to)?.opened) || null : null
     const chosenOpenedAt = openedAt(chosen)
     const target = route?.target ?? log.target
-    const started = !!chosen && !!chosenOpenedAt && chosenOpenedAt > at
-    if (started && chosen) {
-      starts.add(chosen)
+    const initial = first ?? chosen
+    const startTime = openedAt(initial)
+    const initialAt = decisions.length ? Number(decisions[0].at) : (log.chosenAt ?? to)
+    const started = !!initial && !!startTime && startTime > at && startTime <= initialAt
+    if (started && initial) {
+      starts.add(initial)
     }
     if (
-      chosen &&
-      launches.some(
-        (r) => r.chat === chosen && Number(r.at) >= at && Number(r.at) <= (log.chosenAt ?? to)
-      )
+      initial &&
+      launches.some((r) => r.chat === initial && Number(r.at) >= at && Number(r.at) <= initialAt)
     ) {
-      launched.add(chosen)
+      launched.add(initial)
     }
     const actual = assignments[0]?.chat ?? null
     const holder = [...new Set(assignments.filter(active).map((a) => a.chat))]
@@ -153,14 +170,14 @@ export function measuredDay(db: DatabaseSync, window: ReplayWindow) {
       top: ids(route?.top ?? log.top),
       event: !!route,
       holder: holder.length === 1 ? holder[0] : null,
-      reassigned: new Set(owner.map((r) => r.chat)).size > 1,
+      reassigned: new Set([...owner, ...decisions].map((r) => r.chat)).size > 1,
       ambiguous: holder.length > 1,
       stale:
         (!!log.outcome && !outcome && (log.outcomeAt ?? 0) < to) ||
         (!!outcome && !!log.chosen && !chosen),
       latency: assignments.length ? assignments[0].at - log.at : null,
       targetTask: target === log.target ? log.targetTask : null,
-      chosenTask: chosen ? log.chosenTask : null
+      chosenTask: first && loggedChoice === first ? log.chosenTask : null
     }
   })
   const { changes, ...counters } = countRouterDay(rows)
