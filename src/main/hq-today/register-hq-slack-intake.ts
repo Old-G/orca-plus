@@ -11,6 +11,7 @@ import {
   hqRouterNewMarkName,
   readHqIntake
 } from '../../shared/hq-slack-intake'
+import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqJobRow } from '../hq-journal/hq-journal-jobs'
 import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
@@ -93,7 +94,8 @@ export function registerHqSlackIntake(
       if (isHqReactionReply(waiting)) {
         return []
       }
-      const thread = parseSlackThreadRef(waiting.sourceRef)
+      const thread =
+        parseSlackThreadRef(waiting.replyLink) ?? parseSlackThreadRef(waiting.sourceRef)
       const at = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : 0
       // Why (T7): a question recorded with no place still has its answer's own ts, which ties it.
       return at > Date.now() - RAISED_LOOKBACK_MS
@@ -103,6 +105,7 @@ export function registerHqSlackIntake(
               authorSlackId: waiting.replyAuthorId ?? null,
               at,
               ts: waiting.replyTs,
+              parts: [...(waiting.replyParts ?? []), ...(waiting.replyClaims ?? [])],
               waitingId: waiting.id,
               threadTs: hqAnswerThreadOf(waiting.replyLink)
             }
@@ -152,24 +155,12 @@ export function registerHqSlackIntake(
           people().find((person) => person.slackUserId === userId)?.name ??
           (await names.userName(userId))
         let known: Set<string | null | undefined> | undefined
-        let waiting: ReturnType<typeof runtime.pulseListWaitings> | undefined
-        const allowDirect = (user: string, channel: string, root: string | null, at: number) => {
+        const allowDirect = (user: string) => {
           if (!directEnabled()) {
             return false
           }
           known ??= new Set(people().map((p) => p.slackUserId))
-          if (!known.has(user)) {
-            return false
-          }
-          waiting ??= runtime.pulseListWaitings({ direction: 'on-them', status: 'open' })
-          return !waiting.some((w) => {
-            const ref = parseSlackThreadRef(w.sourceRef)
-            return (
-              ref?.channel === channel &&
-              at >= w.createdAt &&
-              (root ? ref.threadTs === root : Date.now() - w.createdAt <= 7 * 86400000)
-            )
-          })
+          return known.has(user)
         }
         return run(
           createSlackIntakeApi(
@@ -187,7 +178,15 @@ export function registerHqSlackIntake(
       new Map(
         runtime
           .pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: Date.now() - RAISED_LOOKBACK_MS })
-          .flatMap((item) => (item.dedupeKey ? [[item.dedupeKey, item.refId] as const] : []))
+          .flatMap((item) => {
+            if (
+              !item.dedupeKey ||
+              (item.doneAction === INBOX_GONE_ACTION && readHqIntake(item.refId)?.directRequest)
+            ) {
+              return []
+            }
+            return [[item.dedupeKey, item.refId] as const]
+          })
       ),
     handled: () =>
       hqIntakeOwnerHandled(
@@ -263,6 +262,26 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    ownerChoice: (card) => {
+      const router = runtime.pulseRouter()
+      const chosen = router.ownerChoice(hqRouterLogKey(card))
+      if (chosen) {
+        return chosen
+      }
+      // A choice before the first proposal has no router_log row.
+      const mark = !card.route ? router.aiMarkOf(card.channel, card.ts) : null
+      return mark?.via === 'owner' && mark.doneAt === null ? mark.chat : null
+    },
+    dmWaitings: () => {
+      const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
+      return runtime.pulseListWaitings({ direction: 'on-them', status: 'open' }).map((waiting) => ({
+        sourceRef: waiting.sourceRef,
+        createdAt: waiting.createdAt,
+        title: waiting.title,
+        detail: waiting.detail,
+        author: waiting.personId ? (authors.get(waiting.personId) ?? null) : null
+      }))
+    },
     addDirect: (card) =>
       void runtime.pulseAddInboxItem({ ...hqIntakeBellItem(card), kind: HQ_INTAKE_KIND }),
     skipMentions: () => hqFeedMechanical(store.getSettings()) && !directEnabled(),
