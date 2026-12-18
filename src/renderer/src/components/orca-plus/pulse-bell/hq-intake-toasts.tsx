@@ -86,7 +86,27 @@ function HqIntakeCard({
           close()
         }
       })
-      .catch((error: unknown) => console.warn('[intake] action failed:', error))
+      .catch(async (error: unknown) => {
+        console.warn('[intake] action failed:', error)
+        const items = await window.api.pulseBell.list().catch(() => null)
+        const updated = items?.find((row) => row.id === item.id && row.doneAt === null)
+        if (updated && updated.refId !== item.refId) {
+          showHqIntakeCard(updated)
+          toast.error(
+            translate(
+              'auto.hqIntake.changed',
+              'The request changed. Review the new message before continuing.'
+            )
+          )
+        } else {
+          toast.error(
+            translate(
+              'auto.hqIntake.retry',
+              'Could not finish this action. Check the request and retry.'
+            )
+          )
+        }
+      })
       .finally(() => setBusy(false))
   }
   const send = async (): Promise<boolean> => {
