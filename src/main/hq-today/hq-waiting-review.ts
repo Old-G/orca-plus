@@ -26,6 +26,7 @@ type Message = Pick<
   | 'at'
   | 'text'
   | 'more'
+  | 'sourceAccount'
 >
 
 // A review can concern the middle of an existing DM. Keep its original key and all source parts.

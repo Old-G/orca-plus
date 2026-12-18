@@ -35,6 +35,7 @@ export type HqExternalSource = {
   label: string | null
   /** A verified parent in the same discussion, visible before this reply. */
   parentText?: string
+  sourceAccount?: string
   /** When it was written, ms; 0 unknown. */
   at: number
 }
@@ -83,6 +84,7 @@ export function hqExternalIntake(source: HqExternalSource): HqIntake | null {
     links: [],
     files: [],
     permalink: source.link,
+    ...(source.sourceAccount ? { sourceAccount: source.sourceAccount } : {}),
     at: source.at,
     ...(source.label ? { source: source.label } : {}),
     repoId: null,
@@ -102,6 +104,7 @@ function checkKey(intake: HqIntake, question: string | null, parent?: string) {
       JSON.stringify([
         hqIntakeKey(intake),
         intake.permalink,
+        intake.sourceAccount,
         intake.text,
         intake.source,
         question,
@@ -265,7 +268,7 @@ export async function hqExternalAskCard(
   }
   const readScope = () => deps.scopeOf?.(intake).catch(() => null)
   const scoped = typeof route === 'function'
-  const room = scoped ? await readScope() : null
+  const room = scoped && intake.sourceAccount ? await readScope() : null
   if (scoped && !room) {
     if (findCard(deps, intake, true)) {
       return 'kept'
