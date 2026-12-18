@@ -341,7 +341,7 @@ export async function pollHqSlackIntake(
     }
     // Owner 10.12: a ClickUp / mail / GitLab card (hq-external-card) is kept from the live rows at the
     // end (hqKeepLiveExternalCards), never from this snapshot.
-    if (intake && hqIsExternalChannel(intake.channel)) {
+    if (intake && (hqIsExternalChannel(intake.channel) || intake.waitingReview)) {
       continue
     }
     // Why (router v3 T2b, Codex 03.12): a card the router closed by itself still heads its series — a
@@ -775,7 +775,7 @@ export function hqKeepLiveExternalCards(
     const intake = readHqIntake(payload)
     if (
       intake &&
-      hqIsExternalChannel(intake.channel) &&
+      (hqIsExternalChannel(intake.channel) || (intake.waitingReview && !cards.has(key))) &&
       !handled.has(key) &&
       now - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS
     ) {

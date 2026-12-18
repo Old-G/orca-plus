@@ -1,5 +1,6 @@
 // Custom build (hq-intake-one-card, T7): which Slack messages are a person's answer to a waiting — the
 // answer's own card (REPLY) stands for them, so they raise no second «To work».
+import { hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
@@ -40,9 +41,7 @@ export function hqAnswerOfMessage(
       (answer) =>
         !!answer.ts &&
         (answer.ts === draft.ts || (draft.directRequest && answer.parts?.includes(draft.ts))) &&
-        (!draft.directRequest ||
-          !answer.authorSlackId ||
-          answer.authorSlackId === draft.authorSlackId) &&
+        (!answer.authorSlackId || answer.authorSlackId === draft.authorSlackId) &&
         (!answer.channel || answer.channel === draft.channel)
     ) ?? null
   )
@@ -63,9 +62,11 @@ export function answersWaiting(
   // Why: a 👾 is a deliberate ask, so it yields to an answer only when it is that very message.
   return (
     loose &&
+    hqReplySpeech(draft.text) !== 'question' &&
     answers.some(
       (answer) =>
         answer.channel === draft.channel &&
+        (answer.threadTs === undefined || answer.threadTs === draft.threadTs) &&
         (answer.authorSlackId === null || answer.authorSlackId === draft.authorSlackId) &&
         draft.at >= answer.at - ANSWER_SPAN_MS &&
         draft.at <= answer.at + 2 * 60_000
