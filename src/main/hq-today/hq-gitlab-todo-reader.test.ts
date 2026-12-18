@@ -122,6 +122,11 @@ describe('GitLab to-do signal', () => {
     expect(forOwner({ author: 'project_123_bot_9f2a' })).toBe(false)
     expect(forOwner({ author: 'review-bot' })).toBe(false)
     expect(forOwner({ author: 'acme-mcp' }, ['acme-mcp'])).toBe(false)
+    // Owner 18.12: the review bot writes under a person's account; its marks tell it apart.
+    expect(
+      forOwner({ author: 'bob', body: '🟡 **Bug** @owner x drops y `ai-key:a3ce0f8b50c85c49`' })
+    ).toBe(false)
+    expect(forOwner({ author: 'bob', body: '@owner please look' })).toBe(true)
     // «robot» and «abbott» are people's names, not bots.
     expect(hqGitLabIsBot('abbott', new Set())).toBe(false)
     expect(hqGitLabIsBot('service_account_group_1', new Set())).toBe(true)
