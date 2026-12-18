@@ -26,6 +26,11 @@ export type HqAutonomyConfig = {
     level: HqAutonomyLevel | null
     defaultLevel: HqAutonomyLevel | null
     projects: Record<string, HqAutonomyLevel>
+    /**
+     * Custom build (codex-fix-skip, owner 18.12): HQ slugs another fixer (Fixer) already works on; Orca+ starts
+     * no «Codex: починить» chat for them, so one MR is never fixed by two.
+     */
+    skip: string[]
   } | null
 }
 
@@ -106,7 +111,13 @@ function hasAlias(doc: ReturnType<typeof parseDocument>): boolean {
 }
 
 /** Codex 05.12, round 8: `project:` for `projects:` must not drop every project's own line unnoticed. */
-const HQ_AUTONOMY_KEYS = new Set(['default', 'codex_fix', 'projects', 'remote_no_approve'])
+const HQ_AUTONOMY_KEYS = new Set([
+  'default',
+  'codex_fix',
+  'codex_fix_skip',
+  'projects',
+  'remote_no_approve'
+])
 
 /** Codex 05.12, round 11: `projects:` indented under remote_no_approve by mistake must not vanish. */
 const HQ_REMOTE_KEYS = new Set(['hosts', 'containers', 'rm_paths', 'container_rm_paths', 'mktemp'])
@@ -140,7 +151,7 @@ function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
     return null
   }
   if (!doc || doc.contents === null) {
-    return { level: null, defaultLevel: null, projects: {} }
+    return { level: null, defaultLevel: null, projects: {}, skip: [] }
   }
   if (!isMap(doc.contents)) {
     return null
@@ -148,6 +159,7 @@ function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
   let level: HqAutonomyLevel | null | undefined
   let defaultLevel: HqAutonomyLevel | null | undefined
   let projects: unknown
+  let skipNode: unknown
   for (const pair of doc.contents.items) {
     const key = keyAsWritten(pair.key)
     if (key === null || !HQ_AUTONOMY_KEYS.has(key)) {
@@ -159,6 +171,8 @@ function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
       defaultLevel = strictLevel(pair.value)
     } else if (key === 'projects') {
       projects = pair.value
+    } else if (key === 'codex_fix_skip') {
+      skipNode = pair.value
     } else if (key === 'remote_no_approve' && !remoteBlockOk(pair.value)) {
       return null
     }
@@ -183,7 +197,30 @@ function readStrictCodexFix(text: string | null): HqAutonomyConfig['codexFix'] {
       own[slug] = projectLevel
     }
   }
-  return { level: level ?? null, defaultLevel: defaultLevel ?? null, projects: own }
+  const skip = readSkipList(skipNode)
+  if (skip === null) {
+    return null
+  }
+  return { level: level ?? null, defaultLevel: defaultLevel ?? null, projects: own, skip }
+}
+
+/** `codex_fix_skip:` empty or a list of plain slugs; anything else (a map, a quoted-wrong slug, a repeat) is refused. */
+function readSkipList(node: unknown): string[] | null {
+  if (node == null || (isScalar(node) && node.value === null)) {
+    return []
+  }
+  if (!isSeq(node)) {
+    return null
+  }
+  const slugs: string[] = []
+  for (const item of node.items) {
+    const slug = keyAsWritten(item)
+    if (slug === null || !HQ_PROJECT_SLUG.test(slug) || slugs.includes(slug)) {
+      return null
+    }
+    slugs.push(slug)
+  }
+  return slugs
 }
 
 function ownLevel(
@@ -220,6 +257,11 @@ export function hqCodexFixFor(
   const refused = hqCodexFixRefused(config)
   const note = refused ? HQ_AUTONOMY_REFUSED_NOTE : 'autonomy 0'
   return { level: hqCodexFixLevelFor(config, slug), note, refused }
+}
+
+/** Custom build (codex-fix-skip): a project Fixer fixes — no Codex fixing chat, no card asking for one. */
+export function hqCodexFixSkipped(config: HqAutonomyConfig, slug: string): boolean {
+  return config.codexFix?.skip.includes(slug) ?? false
 }
 
 export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAutonomyLevel {
