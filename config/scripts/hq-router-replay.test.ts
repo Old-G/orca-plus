@@ -240,3 +240,37 @@ it('records eligible candidates without content, answer injection or a second ro
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+it('recovers the first owner choice before and after a later rewrite of the log', () => {
+  const db = fixture()
+  try {
+    db.exec('DELETE FROM slack_ai_marks')
+    const choose = db.prepare(
+      "INSERT INTO chat_events(kind,at,ref,session_id) VALUES ('owner_choice',?,?,?)"
+    )
+    choose.run(at - 5, event, 'stale')
+    choose.run(at + 1000, event, 'chat-a')
+    choose.run(at + 2000, event, 'chat-b')
+    choose.run(window.to, event, 'future')
+    const before = measuredDay(db, { ...window, to: at + 1000 })
+    expect(before.rows[0].first).toBeNull()
+    const middle = measuredDay(db, { ...window, to: at + 2000 })
+    expect(middle.rows[0]).toMatchObject({
+      first: 'chat-a',
+      latest: 'chat-a',
+      chosen: 'chat-a',
+      chosenTask: null,
+      reassigned: false
+    })
+    expect(middle.counters.agreed).toBe(1)
+    expect(measuredDay(db, window).rows[0]).toMatchObject({
+      first: 'chat-a',
+      latest: 'chat-b',
+      chosen: 'chat-b',
+      chosenTask: null,
+      reassigned: true
+    })
+  } finally {
+    db.close()
+  }
+})
