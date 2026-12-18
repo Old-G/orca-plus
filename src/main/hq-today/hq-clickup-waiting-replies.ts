@@ -1,6 +1,7 @@
 // Read ClickUp questions in their verified task, conversation or thread.
 import { hqAskedAt } from '../../shared/hq-waiting-intent'
 import type { HqWaitingReviews } from './hq-waiting-review'
+import { clickUpCardAccount } from './hq-router-scope'
 import { matchClickUpAnswers } from './hq-clickup-waiting-intent'
 import { hqReaderInterval } from './hq-reader-interval'
 import type { ClickUpComment } from '../../shared/clickup-types'
@@ -270,7 +271,7 @@ export async function pollHqClickUpWaitingReplies(
   if (mechanical !== !!deps.mechanical?.()) {
     return 0
   }
-  const selected = await matchClickUpAnswers(reads, open, deps, takenBy)
+  const selected = await matchClickUpAnswers(reads, open, deps, takenBy, clickUpCardAccount(viewer))
   if (
     mechanical !== !!deps.mechanical?.() ||
     (deps.accountCurrent && !deps.accountCurrent(viewer))

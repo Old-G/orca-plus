@@ -18,6 +18,7 @@ import {
   type HqSlackWaitingDeps,
   type SlackReadMessage
 } from './hq-slack-waiting-replies'
+import { sameClickUpAccount } from './hq-router-scope'
 import { hqWaitingReviews } from './hq-waiting-review'
 import { answersWaiting } from './hq-intake-answers'
 
@@ -143,6 +144,10 @@ it('preserves both real sources for a reply under the wrong ClickUp question, ev
       'https://app.clickup.com/t/task?comment=q1'
     ]
   })
+  const original = readHqIntake(inbox[0].refId)!
+  expect(sameClickUpAccount(original, { id: '1', workspaceId: '123' })).toBe(true)
+  expect(sameClickUpAccount(original, { id: '2', workspaceId: '123' })).toBe(false)
+  expect(sameClickUpAccount(original, { id: '1', workspaceId: '456' })).toBe(false)
   click.listOpen = () => [first]
   expect(await pollHqClickUpWaitingReplies(click)).toBe(0)
   expect(await pollHqClickUpWaitingReplies({ ...click, mechanical: () => false })).toBe(0)
