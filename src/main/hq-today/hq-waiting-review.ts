@@ -95,7 +95,7 @@ function reviewIds(card: HqIntake) {
 
 export type HqWaitingReviews = {
   held: (channel: string, ts: string) => boolean
-  show: (message: Message, review: Review) => Promise<void>
+  show: (message: Message, review: Review, current?: () => boolean) => Promise<void>
 }
 
 /** Keep the decision on the source card, including after a restart or switching feed modes. */
@@ -136,14 +136,28 @@ export function hqWaitingReviews(
   }
   return {
     held: (channel, ts) => held.has(hqIntakeKey({ channel, ts })),
-    show: async (message, { choices, why }) => {
+    show: async (message, { choices, why }, current) => {
       const key = hqIntakeKey(message)
-      if (held.has(key)) {
+      if (held.has(key) || current?.() === false) {
         return
       }
       const existing = open.get(key)
       const source = reviewSource(message, existing?.card)
       const scope = await scopeOf(source).catch(() => null)
+      if (current?.() === false) {
+        return
+      }
+      if (existing && message.channel === 'clickup') {
+        const saved = existing.card
+        if (
+          saved.sent ||
+          saved.sourceAccount !== message.sourceAccount ||
+          (saved.sourceScope && saved.sourceScope !== scope?.key) ||
+          (saved.route?.scope && saved.route.scope !== scope?.key)
+        ) {
+          return
+        }
+      }
       if (
         existing &&
         !runtime
