@@ -82,7 +82,8 @@ export async function routeToWorkCards(
   for (const [key, card] of cards) {
     if (
       card.via === 'mention' &&
-      !card.directRequest &&
+      // Why (DM burst, owner 18.12): a direct DM card is routed too, so a not-sure one can open an HQ chat.
+      (!card.directRequest || card.venue === 'dm') &&
       !card.route &&
       !card.conversationId &&
       !handled.has(key)
