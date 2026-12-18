@@ -1,6 +1,6 @@
 // Custom build (hq-plus-routing): which Codex findings get a fixing chat now — the evening's open
 // P0/P1 rows nobody took yet, one chat per project and day — and what that chat is told.
-import { type HqAutonomyConfig, hqCodexFixFor } from '../../shared/hq-autonomy'
+import { type HqAutonomyConfig, hqCodexFixFor, hqCodexFixSkipped } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqThreadAddress } from '../../shared/hq-journal'
 import type { HqRouteAction, HqRouting } from '../../shared/hq-routing'
@@ -98,6 +98,7 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
       finding.status !== 'open' ||
       finding.address !== null ||
       !finding.project ||
+      hqCodexFixSkipped(input.autonomy, finding.project) ||
       (since !== null && finding.at < since)
     ) {
       continue
