@@ -34,6 +34,7 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     nextAction: optionalText(row, 'next_action'),
     source: text(row, 'source'),
     sourceRef: optionalText(row, 'source_ref'),
+    ...(typeof row.question_link === 'string' ? { questionLink: row.question_link } : {}),
     status: oneOf(row, 'status', STATUSES),
     dueAt: optionalInteger(row, 'due_at'),
     resolution: optionalText(row, 'resolution'),
@@ -58,10 +59,11 @@ function toWaiting(row: SqliteRow): PulseWaiting {
   }
 }
 
-/** Custom build (clickup-waiting-queue, T5): the held answer a row keeps as JSON; null for none or a
- *  value this build cannot read. */
+const WAITING_SELECT = `SELECT *, (SELECT question_link FROM hq_clickup_checks
+  WHERE question = waitings.id) AS question_link FROM waitings`
+
 export function getWaiting(core: PulseCore, id: string): PulseWaiting | null {
-  const row = core.db.prepare('SELECT * FROM waitings WHERE id = ?').get(id)
+  const row = core.db.prepare(`${WAITING_SELECT} WHERE id = ?`).get(id)
   return row ? toWaiting(row) : null
 }
 
@@ -459,7 +461,7 @@ export function listWaitings(core: PulseCore, filter: PulseWaitingFilter = {}): 
   add('person_id', filter.personId)
   add('project', filter.project)
   const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
-  const sql = `SELECT * FROM waitings${whereSql} ORDER BY created_at DESC, rowid DESC`
+  const sql = `${WAITING_SELECT}${whereSql} ORDER BY created_at DESC, rowid DESC`
   return core.db
     .prepare(sql)
     .all(...bindings)

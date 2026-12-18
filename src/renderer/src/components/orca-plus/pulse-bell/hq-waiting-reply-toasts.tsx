@@ -146,6 +146,8 @@ function HqWaitingReplyToast({
         {
           id: ref.waitingId,
           title: ref.question,
+          questionLink: ref.questionLink,
+          replyLink: ref.replyLink,
           reply: ref.reply,
           replyAuthor: ref.author,
           project: ref.project,
