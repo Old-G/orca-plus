@@ -163,6 +163,28 @@ describe('HQ+ «By work» tree', () => {
     expect(shape(rows)).toEqual(['top', '  leaf'])
   })
 
+  it('retains open leads after a closed launcher or a relay, without losing their workers', () => {
+    const rows = hqPlusChatTree(
+      [
+        chat('team', 'working', 4),
+        chat('child', 'working', 3),
+        chat('solo', 'working', 2),
+        chat('sender', 'quiet', 1)
+      ],
+      links([
+        ['team', 'old'],
+        ['child', 'team'],
+        ['solo', 'sender', 3, 'send']
+      ]),
+      (item) => item.key === 'team' || item.key === 'solo'
+    )
+    expect(rows.map((row) => [row.item.key, row.depth, row.startedBy])).toEqual([
+      ['team', 0, null],
+      ['child', 1, null],
+      ['solo', 0, null]
+    ])
+  })
+
   it('a chat whose starter was closed stays in the tree on its own, without a parent', () => {
     const rows = hqPlusChatTree(
       [chat('step-4', 'working', 30, 'hq'), chat('other', 'working', 40)],

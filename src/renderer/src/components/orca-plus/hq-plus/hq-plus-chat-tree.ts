@@ -159,7 +159,8 @@ export function hqPlusChatTree(
     if (launchedLines.has(line)) {
       orphans.add(node)
     }
-    const parent = parentNodeOf(line)
+    // A relay to an existing lead doesn't turn it into the sender's worker.
+    const parent = !launchedLines.has(line) && isLead(node.head) ? null : parentNodeOf(line)
     if (parent && parent !== node) {
       parentOf.set(node, parent)
     }
@@ -220,7 +221,7 @@ export function hqPlusChatTree(
       depth,
       children: node.children.length,
       earlier: false,
-      startedBy: depth === 0 ? leadOf(node) : null
+      startedBy: depth === 0 && !isLead(node.head) ? leadOf(node) : null
     })
     for (const item of node.earlier) {
       rows.push({ item, depth, children: 0, earlier: true, startedBy: null })
