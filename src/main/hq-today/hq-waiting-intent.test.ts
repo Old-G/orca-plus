@@ -553,6 +553,16 @@ it.each(['structured', 'legacy'])(
     messages.splice(1)
     expect(await pollHqSlackWaitingReplies(slack)).toBe(0)
     expect(db.listInbox()).toEqual(rows)
+    expect(db.intake.finishDirectSend(rows[0].id, head)).toBe(true)
+    const unsent = db.listInbox()
+    expect(unsent).toHaveLength(1)
+    expect(readHqIntake(unsent[0].refId)).toMatchObject({
+      ts: stamp(30),
+      text: 'Confirmed',
+      files: ['final.csv'],
+      links: [],
+      permalink: dmPart(30, 'Confirmed').permalink
+    })
   }
 )
 
