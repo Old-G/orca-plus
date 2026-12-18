@@ -26,6 +26,7 @@ describe('review bot by its text (18.12)', () => {
       hqGitLabBotText('Please drop the `ai-key:a3ce0f8b50c85c49` marker from the output')
     ).toBe(false)
     expect(hqGitLabBotText('Please remove the stale marker: `ai-key:0123456789abcdef`')).toBe(false)
+    expect(hqGitLabBotText('🟡 **Follow-up** see\n> x `ai-key:a3ce0f8b50c85c49`')).toBe(false)
     expect(hqGitLabBotText('🤖 AI Code Review missed the timeout regression')).toBe(false)
     expect(hqGitLabBotText('[shadow] env is broken')).toBe(false)
     expect(hqGitLabBotText('**New version `10e643b2` (context/a.md): rule** — @ann')).toBe(false)

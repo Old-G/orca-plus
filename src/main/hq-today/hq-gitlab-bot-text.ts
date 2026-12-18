@@ -16,7 +16,7 @@ const OPEN = /^(?:[🔴🟡🔵🟣] \*\*|🤖 )/u
 
 /**
  * Whether a GitLab comment is the review bot's by its text. Why only the bot's exact head, or its opening
- * together with a mark as the very end: a person who quotes the bot, names its mark in a sentence or starts
+ * together with a mark as the very end and not in a quote: a person who quotes the bot, names its mark in a sentence or starts
  * with «🤖 AI Code Review missed …» is still a person.
  */
 export function hqGitLabBotText(body: string | null | undefined): boolean {
@@ -27,5 +27,5 @@ export function hqGitLabBotText(body: string | null | undefined): boolean {
   const lines = text.split('\n')
   const last = lines.at(-1)?.trim() ?? ''
   const first = lines[0].trim()
-  return HEAD.test(first) || (OPEN.test(first) && LAST_MARK.test(last))
+  return HEAD.test(first) || (OPEN.test(first) && LAST_MARK.test(last) && !last.startsWith('>'))
 }
