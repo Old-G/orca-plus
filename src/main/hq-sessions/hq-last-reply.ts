@@ -25,7 +25,10 @@ export type HqLastReply = { text: string; at: number }
 
 /** The last assistant text and when it was seen; null when the turn has none or a prompt came after it.
  *  Throws when the journal cannot be read or its tail does not reach the turn's prompt. A reply of several parts is joined, so a «Не закрывай» in any part is seen. */
-export async function readHqLastReply(sessionId: string): Promise<HqLastReply | null> {
+export async function readHqLastReply(
+  sessionId: string,
+  requireCompletedTurn = false
+): Promise<HqLastReply | null> {
   const page = await readStructuredLineageJournalPage([sessionId], reachesTurnStart)
   if (!page) {
     // Why: unreadable is not «no reply»: the caller tries again on the next sweep.
@@ -37,6 +40,21 @@ export async function readHqLastReply(sessionId: string): Promise<HqLastReply | 
   const ordered = current.toSorted(
     (a, b) => a.sequence - b.sequence || (a.sequenceIndex ?? 0) - (b.sequenceIndex ?? 0)
   )
+  if (requireCompletedTurn) {
+    const turn = ordered.findLast((item) => item.body.kind === 'turn')
+    if (
+      !turn ||
+      turn.body.kind !== 'turn' ||
+      turn.body.state !== 'completed' ||
+      turn.body.outcome !== 'success' ||
+      ordered.some(
+        (item) =>
+          item.sequence > turn.sequence && item.body.kind === 'message' && item.body.role === 'user'
+      )
+    ) {
+      return null
+    }
+  }
   const parts: string[] = []
   let at = 0
   let reachedStart = false

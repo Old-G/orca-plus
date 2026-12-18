@@ -7,6 +7,8 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
+import { hqSaysCanClose } from '../../hq-sessions/hq-cleanup-reply'
+import type { HqLastReply } from '../../hq-sessions/hq-last-reply'
 import { deliverToNativeChat } from '../waiting-replies/deliver-waiting-reply'
 
 export const SHIP_RESTART_MARKER_FILE = 'orca-plus-ship-restart.json'
@@ -22,6 +24,7 @@ export type ShipRestartMarker = {
   writtenAt: number
   /** A9: chats whose alarms or turn the restart cut off. */
   chats: string[]
+  settled?: Record<string, number>
 }
 
 export function parseShipRestartMarker(text: string): ShipRestartMarker | null {
@@ -45,7 +48,19 @@ export function parseShipRestartMarker(text: string): ShipRestartMarker | null {
   if (typeof sha !== 'string' || !sha || (!agentSessionId && chats.length === 0)) {
     return null
   }
-  return Number.isFinite(writtenAt) ? { agentSessionId, sha, writtenAt, chats } : null
+  const rawSettled = Reflect.get(value, 'settled')
+  const settled: Record<string, number> = {}
+  if (rawSettled && typeof rawSettled === 'object') {
+    for (const chat of chats) {
+      const at = Reflect.get(rawSettled, chat)
+      if (typeof at === 'number' && at > 0 && at <= writtenAt) {
+        settled[chat] = at
+      }
+    }
+  }
+  return Number.isFinite(writtenAt)
+    ? { agentSessionId, sha, writtenAt, chats, ...(Object.keys(settled).length ? { settled } : {}) }
+    : null
 }
 
 export function shipRestartPrompt(sha: string): string {
@@ -84,6 +99,7 @@ export function remainingShipRestartMarker(
     agentSessionId:
       marker.agentSessionId && pending.has(marker.agentSessionId) ? marker.agentSessionId : null,
     sha: marker.sha,
+    settled: marker.settled,
     writtenAt: new Date(marker.writtenAt).toISOString(),
     chats: marker.chats.filter((chat) => pending.has(chat) && chat !== marker.agentSessionId)
   })
@@ -95,6 +111,7 @@ export type ShipRestartNoticeDeps = {
   writeMarker: (text: string) => Promise<void>
   /** True once the chat took the message, sent or queued. */
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  completedReply?: (sessionId: string) => Promise<HqLastReply | null>
   now: () => number
   /** When this app process started; a start held up (the Keychain window) must not age the marker. */
   startedAt: number
@@ -124,6 +141,20 @@ export async function runShipRestartNotice(deps: ShipRestartNoticeDeps): Promise
     // Why one by one: the host is shared, and a burst of turns at startup is what it least needs.
     let progressed = false
     for (const [sessionId, prompt] of pending) {
+      const settled = marker.settled?.[sessionId]
+      if (sessionId !== marker.agentSessionId && settled && deps.completedReply) {
+        const reply = await deps.completedReply(sessionId).catch(() => null)
+        if (
+          reply &&
+          reply.at >= settled - 120_000 &&
+          reply.at <= marker.writtenAt &&
+          hqSaysCanClose(reply.text)
+        ) {
+          pending.delete(sessionId)
+          progressed = true
+          continue
+        }
+      }
       const delivered = await deps.deliver(sessionId, prompt).catch((error: unknown) => {
         console.warn('[ship-restart-notice] delivery failed:', error)
         return false
@@ -167,6 +198,10 @@ export function startShipRestartNotice(): void {
     writeMarker: async (text) => {
       await writeFile(`${path}.tmp`, text)
       await rename(`${path}.tmp`, path)
+    },
+    completedReply: async (sessionId) => {
+      const { readHqLastReply } = await import('../../hq-sessions/hq-last-reply')
+      return readHqLastReply(sessionId, true)
     },
     deliver: (sessionId, prompt) =>
       deliverToNativeChat(sessionId, prompt, 'ship-restart-notice', operationIdFor(sessionId)),
