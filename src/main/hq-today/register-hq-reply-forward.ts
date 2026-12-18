@@ -154,7 +154,10 @@ function hqClosedAskerDeps(runtime: OrcaRuntimeService): HqClosedAskerDeps {
       )
     },
     // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
-    leadOf,
+    leadOf: (sessionId, waiting) => {
+      const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+      return target?.sessionId === sessionId && !target.sameSessionOnly ? leadOf(sessionId) : null
+    },
     deliver: (sessionId, prompt, waiting) =>
       recoverAnswer(runtime, waiting, prompt, sessionId, leadOf),
     reopen: hqReopenChat(runtime),

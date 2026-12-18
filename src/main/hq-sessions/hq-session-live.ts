@@ -29,6 +29,7 @@ export type HqChatTab = {
   lastFocusedAt: number | null
   /** On screen now: the active tab of the active workspace. */
   focused: boolean
+  pinned?: boolean
 }
 
 /** The native-chat tabs open in the workspace session, and which one is on screen. */
@@ -53,6 +54,7 @@ export function hqChatTabs(store: Pick<Store, 'getWorkspaceSession'>): HqChatTab
         sessionId,
         worktreeId,
         lastFocusedAt: tab.lastFocusedAt ?? null,
+        ...(tab.isPinned ? { pinned: true } : {}),
         focused: session.activeWorktreeId === worktreeId && activeGroup?.activeTabId === tab.id
       })
     }
@@ -74,6 +76,7 @@ export function hqChatTabIds(store: Pick<Store, 'getWorkspaceSession'>): Set<str
 
 export type HqLiveInputs = {
   sessions: readonly HqSession[]
+  stored?: (sessionId: string) => HqSession | null
   agents: readonly HqAgentSighting[]
   tabs: readonly HqChatTab[]
   /** Chats with a question to the owner still open. */
@@ -96,7 +99,11 @@ export type HqLiveInputs = {
 export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
   const agents = new Map(inputs.agents.map((agent) => [agent.sessionId, agent]))
   const tabs = new Map<string, HqChatTab>()
+  const pinned = new Set<string>()
   for (const tab of inputs.tabs) {
+    if (tab.pinned) {
+      pinned.add(tab.sessionId)
+    }
     const current = tabs.get(tab.sessionId)
     if (
       !current ||
@@ -110,7 +117,8 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
   const ids = new Set([...known.keys(), ...tabs.keys()])
   const live: HqLiveSession[] = []
   for (const sessionId of ids) {
-    const session = known.get(sessionId) ?? null
+    // Open tabs can outlive both the journal's time window and its row limit.
+    const session = known.get(sessionId) ?? inputs.stored?.(sessionId) ?? null
     const tab = tabs.get(sessionId) ?? null
     const agent = agents.get(sessionId) ?? null
     const worktreeId = session?.worktreeId ?? tab?.worktreeId ?? null
@@ -140,6 +148,7 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       onScreen: tab?.focused === true && inputs.windowFocused,
       ...(tab && inputs.shownChats?.has(sessionId) === true ? { shown: true } : {}),
       tabOpen: tab !== null,
+      ...(pinned.has(sessionId) ? { pinned: true } : {}),
       role: inputs.role?.(sessionId) ?? null,
       ...(successor && successor !== sessionId ? { handedOffTo: successor } : {})
     })

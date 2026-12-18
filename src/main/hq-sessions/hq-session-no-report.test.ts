@@ -266,6 +266,19 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(sent[0]?.text).toContain('T6 закончен без отчёта: проверка типов 0 ошибок')
   })
 
+  it('keeps a closed Lead in History when a DONE worker left no report', async () => {
+    doneRows = new Set(['rowdone'])
+    const lead = db.getSession('claude_lead')
+    if (!lead) {
+      throw new Error('missing lead')
+    }
+    db.noteSessions([{ ...lead, state: 'closed', at: T0 }])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['rowdone'])
+    expect(sent).toEqual([])
+  })
+
   it('a DONE row whose last turn never reached the journal closes too', async () => {
     doneRows = new Set(['rowdone'])
     db.noteSessions([
