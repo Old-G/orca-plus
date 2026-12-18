@@ -117,3 +117,22 @@ it('removes accepted IDs from the live card even after the oldest fragment repla
   })
   expect(JSON.stringify(stillOpen)).not.toContain('sent.txt')
 })
+
+it('raises new ledger content after a close without replaying handled snapshots or changed routing hints', () => {
+  const c = core()
+  const card = { ...line('1', 'Latest'), conversationId: 'thread', lastTs: '2' }
+  const first = hqIntakeBellItem(card)
+  const next = hqIntakeBellItem({ ...card, text: 'Earlier\nLatest' })
+  syncInboxKind(c, first.kind, [first])
+  markInboxDone(c, listInbox(c)[0].id, 'sent')
+  syncInboxKind(c, first.kind, [hqIntakeBellItem({ ...card, summary: 'Changed hint' })])
+  expect(listInbox(c)).toHaveLength(0)
+  syncInboxKind(c, first.kind, [next])
+  expect(listInbox(c)).toHaveLength(1)
+  expect(readHqIntake(listInbox(c)[0].refId)?.text).toBe('Earlier\nLatest')
+  markInboxDone(c, listInbox(c)[0].id, 'skipped')
+  for (const item of [first, next]) {
+    syncInboxKind(c, first.kind, [item])
+    expect(listInbox(c)).toHaveLength(0)
+  }
+})
