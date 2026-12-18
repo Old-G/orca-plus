@@ -17,7 +17,7 @@ Ann replies “The export is ready” under your question. In mechanical mode th
 
 ## Which chat gets the message?
 
-- **Answers.** HQ follows a verified handoff to the current chat. If the asking chat is closed, mechanical mode can reopen it, try its lead, then start a replacement from its handoff. An unresolved delivery stays available for review. Check Activity for the chat that received it.
+- **Answers.** HQ follows a verified handoff to the current chat. For a closed worker, HQ first checks for an eligible open lead in the same room. If there is no eligible lead or delivery was explicitly refused, it tries to reopen the worker, then restore its work from a handoff. For `sameSessionOnly`, only the original chat may receive the answer. If delivery is uncertain, the card stays available for review without a second send. Check Activity for the receiving chat.
 - **New Slack work.** HQ looks for active work in the source room. A task reference linked to one project can suggest its current HQ lead for confirmation. A new question, conflicting tasks or an unclear room can require your choice. A model suggestion alone cannot send to an existing chat.
 - **Slack reactions.** 👾 marks work for routing. Verified conversation history or a strong match with a reliable track record can route it directly. While evidence accumulates, eligible matches can go to a chat with instructions to check first. Set `hqRouterSendFirst` to `false` to disable this early send. 🆕 explicitly requests a new chat.
 - **Slack DMs.** The card appears immediately. Routing short fragments waits for 30 seconds of quiet, up to 90 seconds from the first message. An explicit mark skips the wait. A clear continuation can follow your previous choice.
