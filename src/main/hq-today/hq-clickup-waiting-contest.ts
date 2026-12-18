@@ -1,5 +1,6 @@
 // Custom build (clickup-waiting-queue, T5 16.12): where several open ClickUp waitings share a task, each
 // comment any of them could take is given to one before any answer is recorded.
+import { hqClickUpCardIds } from '../../shared/hq-intake-external'
 import type { ClickUpComment } from '../../shared/clickup-types'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { fitBodies, HQ_WAITING_REPLY_MAX, slackTsAt } from '../../shared/hq-waiting-replies'
@@ -8,6 +9,8 @@ import { fitBodies, HQ_WAITING_REPLY_MAX, slackTsAt } from '../../shared/hq-wait
 export type AnswerRead = {
   waiting: PulseWaiting
   taskId: string
+  recipient: string | null
+  after: number
   chat?: { workspaceId: string; channelId: string; threadId: string | null }
   parentId?: string | null
   /** Its answers since its last one, oldest first, before the contest with other waitings. */
@@ -18,6 +21,46 @@ export type AnswerRead = {
   asked: string | null
   /** Drops what the owner's takeover cuts from the comments the contest gave it (Codex 16.12). */
   keep?: (awarded: readonly ClickUpComment[]) => ClickUpComment[]
+}
+
+/** The first claim survives newer answers, unread queues and process restarts. */
+export function restoreClickUpClaims(
+  taken: Map<string, string>,
+  claims: readonly { waitingId: string; link: string }[],
+  waitings: readonly PulseWaiting[]
+): void {
+  const claim = (id: string, link?: string | null) => {
+    for (const key of hqClickUpCardIds(link ?? null)) {
+      if (!taken.has(key)) {
+        taken.set(key, id)
+      }
+    }
+  }
+  for (const { waitingId, link } of claims) {
+    claim(waitingId, link)
+  }
+  for (const waiting of waitings) {
+    claim(waiting.id, waiting.replyLink)
+    claim(waiting.id, waiting.replyNext?.link)
+  }
+}
+
+export function clickUpClaimKey(read: AnswerRead, id: string): string {
+  return `${read.chat ? read.taskId : 'comment'}:${id}`
+}
+
+export function clickUpAnswerLink(read: AnswerRead, answers: readonly ClickUpComment[]): string {
+  const answer = answers.at(-1)
+  if (!answer) {
+    throw new Error('No ClickUp reply to link')
+  }
+  const link = read.chat
+    ? `https://app.clickup.com/${read.chat.workspaceId}/chat/r/${read.chat.channelId}/t/${answer.id}`
+    : read.parentId && read.own.has(answer.id)
+      ? `https://app.clickup.com/t/${read.taskId}?comment=${read.parentId}&threadedComment=${answer.id}`
+      : `https://app.clickup.com/t/${read.taskId}?comment=${answer.id}`
+  const older = answers.slice(0, -1).map((comment) => comment.id)
+  return older.length ? `${link + (read.chat ? '?' : '&')}also=${older.join(',')}` : link
 }
 
 /** T5 (Codex 16.12): which waiting each comment several of them could take goes to — a reply in a
@@ -31,9 +74,10 @@ export function contestOwners(
   const at = new Map<string, number>()
   for (const read of reads) {
     for (const comment of read.fresh) {
-      if (!takenBy.has(comment.id)) {
-        contenders.set(comment.id, [...(contenders.get(comment.id) ?? []), read])
-        at.set(comment.id, comment.createdAt ?? 0)
+      const key = clickUpClaimKey(read, comment.id)
+      if (!takenBy.has(key)) {
+        contenders.set(key, [...(contenders.get(key) ?? []), read])
+        at.set(key, comment.createdAt ?? 0)
       }
     }
   }
@@ -47,7 +91,9 @@ export function contestOwners(
   // Thread replies first (T5): a reply answers the newest question asked in its thread before it, so a
   // newer question asked in an older one's thread takes the replies after it.
   for (const [id, list] of ordered) {
-    const inThread = list.filter((read) => read.own.has(id)).toSorted(byAge)
+    const inThread = list
+      .filter((read) => read.own.has(id.slice(id.lastIndexOf(':') + 1)))
+      .toSorted(byAge)
     const owner =
       inThread.findLast((read) => read.waiting.createdAt <= (at.get(id) ?? 0)) ?? inThread[0]
     if (owner) {
@@ -57,7 +103,7 @@ export function contestOwners(
   // Why the awarded replies (Codex 16.12 r1): a reply two waitings see answers only the one it went to.
   const hasAnswer = (read: AnswerRead): boolean =>
     read.waiting.replyTs !== null ||
-    read.fresh.some((comment) => owners.get(comment.id) === read.waiting.id)
+    read.fresh.some((comment) => owners.get(clickUpClaimKey(read, comment.id)) === read.waiting.id)
   for (const [id, list] of ordered) {
     if (owners.has(id)) {
       continue
@@ -76,7 +122,8 @@ export function contestOwners(
 export function recordContested(
   reads: readonly AnswerRead[],
   takenBy: Map<string, string>,
-  recordReply: (id: string, reply: PulseWaitingReply) => PulseWaiting | null
+  recordReply: (id: string, reply: PulseWaitingReply) => PulseWaiting | null,
+  observe?: (id: string, answers: readonly ClickUpComment[], taskId: string) => void
 ): Set<string> {
   const answered = new Set<string>()
   let left: readonly AnswerRead[] = reads
@@ -85,30 +132,30 @@ export function recordContested(
     const refused: AnswerRead[] = []
     for (const read of left) {
       const awarded = read.fresh.filter(
-        (comment) => (takenBy.get(comment.id) ?? owners.get(comment.id)) === read.waiting.id
+        (comment) =>
+          (takenBy.get(clickUpClaimKey(read, comment.id)) ??
+            owners.get(clickUpClaimKey(read, comment.id))) === read.waiting.id
       )
       const answers = read.keep ? read.keep(awarded) : awarded
       const answer = answers.at(-1)
       if (!answer) {
         continue
       }
-      const older = answers.slice(0, -1)
-      const also =
-        older.length > 0
-          ? `${read.chat ? '?' : '&'}also=${older.map((comment) => comment.id).join(',')}`
-          : ''
-      const link = read.chat
-        ? `https://app.clickup.com/${read.chat.workspaceId}/chat/r/${read.chat.channelId}/t/${answer.id}`
-        : read.parentId && read.own.has(answer.id)
-          ? `https://app.clickup.com/t/${read.taskId}?comment=${read.parentId}&threadedComment=${answer.id}`
-          : `https://app.clickup.com/t/${read.taskId}?comment=${answer.id}`
       const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
       // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
       const took = recordReply(read.waiting.id, {
-        text: fitBodies(answers.map((comment) => comment.body.trim())),
-        author: answer.author?.username ?? null,
+        text: fitBodies(
+          answers.map((comment) =>
+            authors.size === 1
+              ? comment.body.trim()
+              : `${comment.author?.username ?? 'Someone'} (${
+                  comment.author?.id ?? '?'
+                }): ${comment.body.trim()}`
+          )
+        ),
+        author: authors.size === 1 ? (answer.author?.username ?? null) : null,
         ts: slackTsAt(answer.createdAt ?? Date.now()),
-        link: link + also,
+        link: clickUpAnswerLink(read, answers),
         // Why one author only: the asking chat may get the answer by itself only when one person said it.
         authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
         asked: read.asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null,
@@ -119,9 +166,12 @@ export function recordContested(
       })
       if (took) {
         for (const comment of answers) {
-          takenBy.set(comment.id, read.waiting.id)
+          takenBy.set(clickUpClaimKey(read, comment.id), read.waiting.id)
         }
         answered.add(read.waiting.id)
+        if (!read.chat) {
+          observe?.(read.waiting.id, answers, read.taskId)
+        }
       } else {
         refused.push(read)
       }
