@@ -101,12 +101,20 @@ export async function readSlackRequests({
   }
   const seen = new Set<string>()
   const drafts: HqIntakeDraft[] = []
+  // Router DM burst: the owner's own messages in a DM say the burst before them was answered.
+  const ownerReplies = new Map<string, Set<number>>()
   for (const { entry, floor } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
     const ts = asString(match.ts)
     const user = asString(match.user)
     const at = Math.round(Number(ts) * 1000)
+    if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
+      const venue = slackVenue(channel)
+      if (venue === 'dm' || venue === 'group') {
+        ownerReplies.set(channel, (ownerReplies.get(channel) ?? new Set()).add(at))
+      }
+    }
     // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
     if (!channel || !ts || !user || user === owner || !Number.isFinite(at) || at < floor) {
       continue
@@ -164,5 +172,11 @@ export async function readSlackRequests({
       state?.windows.set(queries[i], page.value.next)
     }
   })
+  for (const draft of drafts) {
+    const replies = ownerReplies.get(draft.channel)
+    if (replies) {
+      draft.ownerReplies = [...replies]
+    }
+  }
   return drafts.sort((a, b) => b.at - a.at)
 }
