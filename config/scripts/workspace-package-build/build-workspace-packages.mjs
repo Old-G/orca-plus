@@ -104,6 +104,9 @@ function runPackageBuild(name) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  if (process.env.ORCA_PLUS_JS_ONLY === '1') {
+    throw new Error('JavaScript-only releases must not run the workspace build or postinstall')
+  }
   for (const { name, dir } of PACKAGES) {
     const packageDir = join(root, dir)
     // Hashed before building: an edit during the build leaves a stale stamp, never a skipped build.
