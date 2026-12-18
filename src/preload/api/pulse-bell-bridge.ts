@@ -25,8 +25,15 @@ export const pulseBellApi = {
   intakeThread: (channel, threadTs) => ipcRenderer.invoke('hqIntake:thread', channel, threadTs),
   keepIntakeInNotes: (itemId, project, note) =>
     ipcRenderer.invoke('hqIntake:later', itemId, project, note),
-  closeIntake: (itemId, action, resolution, sessionId) =>
-    ipcRenderer.invoke('hqIntake:close', itemId, action, resolution, sessionId ?? null),
+  closeIntake: (itemId, action, resolution, sessionId, confirmedRef) =>
+    ipcRenderer.invoke(
+      'hqIntake:close',
+      itemId,
+      action,
+      resolution,
+      sessionId ?? null,
+      confirmedRef ?? null
+    ),
   routeLink: (url) => ipcRenderer.invoke('hqRouter:routeLink', url),
   routeText: (text) => ipcRenderer.invoke('hqRouter:routeText', text),
   onChanged: (callback) => {

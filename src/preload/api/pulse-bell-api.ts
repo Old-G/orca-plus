@@ -78,7 +78,8 @@ export type PulseBellApi = {
     action: 'sent' | 'skipped' | 'cancelled' | 'ok',
     resolution: string,
     /** Custom build (hq-request-ledger): the chat that took it, so its thread stays with that chat. */
-    sessionId?: string | null
+    sessionId?: string | null,
+    confirmedRef?: string | null
   ) => Promise<void>
   /** Custom build (hq-router): a pasted Slack link becomes one routed «To work» card. */
   /** `existing`: the link is a message already marked with 👾 — its card is the one. */
