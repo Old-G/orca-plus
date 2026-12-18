@@ -32,6 +32,7 @@ const question = z.object({
   pendingId: z.string().optional(),
   pendingTs: z.string().optional(),
   asker: z.string().optional(),
+  waitingOn: z.string().optional(),
   open: z.boolean(),
   answers: z.array(answer)
 })
@@ -45,6 +46,7 @@ export const headquartersCard = z.object({
   previous: z.object({ finished: z.number(), total: z.number(), at: z.number() }).optional(),
   room: z.string().nullable(),
   project: z.string().nullable(),
+  projectLabel: z.string().optional(),
   title: z.string(),
   goal: z.string(),
   origin: z.string(),
@@ -186,7 +188,7 @@ export function worksFor(cards: HeadquartersCard[], section: HeadquartersSection
     if (section === 'Agents' && !card.lead) {
       return false
     }
-    if (section === 'Projects' && !card.project) {
+    if (section === 'Projects' && !card.project && !card.projectLabel) {
       return false
     }
     return (
@@ -195,23 +197,27 @@ export function worksFor(cards: HeadquartersCard[], section: HeadquartersSection
         card.title,
         sourceLabel(card),
         card.project,
+        card.projectLabel,
         card.address,
         card.goal,
         card.next,
         card.plan,
         card.decision,
         ...card.decisions.map((d) => d.title),
-        ...card.questions.map((q) => q.title)
+        ...card.questions.flatMap((q) => [q.title, q.waitingOn])
       ].some((s) => s?.toLowerCase().includes(query))
     )
   })
   if (section === 'Projects') {
-    result.sort((a, b) => (a.project ?? '').localeCompare(b.project ?? ''))
+    result.sort((a, b) =>
+      (a.projectLabel || a.project || '').localeCompare(b.projectLabel || b.project || '')
+    )
   }
   return result
 }
 
 export type OpenWorkChat = {
+  room?: string
   session: string
   connectors?: ConnectorSource[]
   title: string
@@ -254,7 +260,7 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
       revision: 0,
       lead: chat.session,
       connectors: chat.connectors,
-      room: snapshot.room,
+      room: snapshot.room ?? chat.room ?? null,
       project: chat.project,
       title: chat.title,
       goal: '',
