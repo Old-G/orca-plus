@@ -71,6 +71,20 @@ const ACK_WORDS = new Set([
   'помогла'
 ])
 const FILLER_WORDS = new Set([
+  // Codex 18.12 R2: English small talk («ok sounds good», «great work») stays noise.
+  'sounds',
+  'looks',
+  'work',
+  'job',
+  'that',
+  'this',
+  'is',
+  'it',
+  'the',
+  'so',
+  'really',
+  'too',
+  'you',
   'все',
   'всё',
   'теперь',
@@ -102,6 +116,10 @@ const SOFT_START =
   /^(?:(?:да|ну|ага)\s+)?(?:(?:все|всё)\s+)?(?:хорошо|отлично|ладно|понятно|ясно|супер|ок|окей|ok|okay|good|great|fine)(?=\s|$)/
 const REQUEST_CUE =
   /(?:^|\s)(?:давай\S*|пожалуйста|плиз|можешь\S*|можно|нужн\S*|надо|сделай\S*|проверь\S*|посмотри\S*|поправь\S*|напиши\S*|скинь\S*|пришли\S*|завтра|сегодня|позже|потом|когда|но|а|если|будем|будет|буду|please|can|could|need|let)(?=\s|$)|(?:йте|ите|ьте|мся|мся)(?=\s|$)/
+
+// Codex 18.12: an imperative after the acknowledgement («хорошо, вышли договор») is a request.
+const ACTION_CUE =
+  /(?:^|\s)(?:вышли|пришли|перешли|отправь|кинь|скинь|дай|глянь|добавь|обнови|поставь|запусти|открой|закрой|удали|верни|подскажи|скажи|ответь|почини|исправь|залей|выложи|расскажи|покажи|напомни|найди|поменяй|убери|оформи|согласуй|подготовь|зайди|прошу)\S*(?=\s|$)/
 
 /** True for a message that asks for nothing: a greeting, thanks, praise, «ok», a lone «?», only emoji. */
 export function hqIsDmNoise(text: string): boolean {
@@ -136,13 +154,17 @@ export function hqIsDmNoise(text: string): boolean {
     return true
   }
   const flat = sentence.join(' ')
-  return SOFT_START.test(flat) && !REQUEST_CUE.test(flat)
+  // Why only Russian free talk (Codex 18.12): an English word we do not know after «ok» may be a verb
+  // («ok send me the file») — the whole text must be small talk.
+  const freeEnglish = sentence.some((word) => /^[a-z]+$/.test(word) && !known(word))
+  return SOFT_START.test(flat) && !freeEnglish && !REQUEST_CUE.test(flat) && !ACTION_CUE.test(flat)
 }
 
 export type HqDmBurstDraft = Pick<
   HqIntake,
   | 'channel'
   | 'ts'
+  | 'threadTs'
   | 'authorSlackId'
   | 'author'
   | 'venue'
@@ -155,8 +177,28 @@ export type HqDmBurstDraft = Pick<
   | 'more'
   | 'lastAt'
 > & {
-  /** The owner's own messages (ms) seen in this DM; they are not drafts themselves. */
-  ownerReplies?: number[]
+  /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
+  ownerReplies?: HqDmOwnerReply[]
+}
+
+export type HqDmOwnerReply = { at: number; root: string | null }
+
+/** Codex 18.12 (missing-thread-scope): a DM's top level and each of its threads are separate talks. */
+export function hqDmThreadKey(channel: string, root: string | null | undefined): string {
+  return `${channel}|${root ?? ''}`
+}
+
+/** The owner's newest message (ms) in the talk of a DM card: its thread, or for a top-level card the top
+ *  level and the threads of its own messages. */
+export function hqDmOwnerLatest(
+  ownerLatest: ReadonlyMap<string, number>,
+  card: { channel: string; ts: string; threadTs?: string | null; more?: string[] }
+): number {
+  const roots = card.threadTs ? [card.threadTs] : [null, card.ts, ...(card.more ?? [])]
+  return Math.max(
+    0,
+    ...roots.map((root) => ownerLatest.get(hqDmThreadKey(card.channel, root)) ?? 0)
+  )
 }
 
 function isDm(draft: HqDmBurstDraft): boolean {
@@ -189,7 +231,7 @@ function joined<T extends HqDmBurstDraft>(burst: T[]): T {
  * `closed`: intake keys of bursts already sent or handled — their head stands alone (as before), the rest
  * of their messages are left out, so a message that comes after is a burst of its own, not folded under
  * a key the intake no longer looks at (Codex R1).
- * `ownerLatest`: per DM channel, the owner's newest message (ms), for cards raised before it.
+ * `ownerLatest`: per DM talk (hqDmThreadKey), the owner's newest message (ms), for cards raised before it.
  * Why the owner split: his reply in the middle of a burst ends it; what the person says after is new.
  */
 export function hqFoldDmBursts<T extends HqDmBurstDraft>(
@@ -213,8 +255,9 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
     const key = hqIntakeKey(draft)
     // Why (Codex R1): the owner's reply counts even when it follows a burst already sent.
     if (isDm(draft)) {
-      for (const at of draft.ownerReplies ?? []) {
-        ownerLatest.set(draft.channel, Math.max(ownerLatest.get(draft.channel) ?? 0, at))
+      for (const { at, root } of draft.ownerReplies ?? []) {
+        const talk = hqDmThreadKey(draft.channel, root)
+        ownerLatest.set(talk, Math.max(ownerLatest.get(talk) ?? 0, at))
       }
     }
     // A message folded into a sent or handled burst never comes back as its own card.
@@ -225,11 +268,24 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       out.push(draft)
       continue
     }
-    const lane = `${draft.channel}|${draft.authorSlackId ?? draft.author}`
+    // Why the thread (Codex 18.12): two threads of one DM are two requests, never one card.
+    const lane = `${hqDmThreadKey(draft.channel, draft.threadTs)}|${draft.authorSlackId ?? draft.author}`
     lanes.set(lane, [...(lanes.get(lane) ?? []), draft])
   }
   for (const lane of lanes.values()) {
-    const owner = [...new Set(lane.flatMap((draft) => draft.ownerReplies ?? []))]
+    // The owner's messages in this talk: its thread, or the top level and the threads of its messages.
+    const roots = new Set<string | null>(
+      lane[0].threadTs ? [lane[0].threadTs] : [null, ...lane.map((draft) => draft.ts)]
+    )
+    const owner = [
+      ...new Set(
+        lane.flatMap((draft) =>
+          (draft.ownerReplies ?? [])
+            .filter((reply) => roots.has(reply.root))
+            .map((reply) => reply.at)
+        )
+      )
+    ]
     const bursts: T[][] = []
     for (const draft of [...lane].sort((a, b) => a.at - b.at)) {
       const burst = bursts.at(-1)
