@@ -16,6 +16,7 @@ export type HqDmBurstDraft = Pick<
   | 'directRequest'
   | 'more'
   | 'dmParts'
+  | 'dmSeenAt'
   | 'lastAt'
 > & {
   /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
@@ -36,13 +37,14 @@ export function hqIsDirectDm(draft: HqDmBurstDraft): boolean {
 export const HQ_DM_QUIET_MS = 30_000
 export const HQ_DM_WAIT_MAX_MS = 90_000
 
-/** Only an unfinished short line needs time for the rest of the thought. */
+/** A late search result can be the middle of the thought. The oldest observation caps the wait. */
 export function hqDmReadyAt(card: HqDmBurstDraft): number {
-  const lastLength = card.dmParts?.at(-1)?.length ?? card.text.length
-  if (!hqIsDirectDm(card) || lastLength > 160) {
+  const parts = card.dmParts ?? [{ length: card.text.length, at: card.at, dmSeenAt: card.dmSeenAt }]
+  if (!hqIsDirectDm(card) || parts.every((part) => part.length > 160)) {
     return card.at
   }
-  return Math.min((card.lastAt ?? card.at) + HQ_DM_QUIET_MS, card.at + HQ_DM_WAIT_MAX_MS)
+  const seen = parts.map((part) => part.dmSeenAt ?? part.at)
+  return Math.min(Math.max(...seen) + HQ_DM_QUIET_MS, Math.min(...seen) + HQ_DM_WAIT_MAX_MS)
 }
 
 export function hqDmParts<T extends HqDmBurstDraft>(card: T): T[] {
@@ -71,9 +73,10 @@ export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
     more: [...new Set([...(head.more ?? []), ...burst.slice(1).map((draft) => draft.ts)])],
     ...(!head.more?.length
       ? {
-          dmParts: burst.map(({ ts, at, text, links, files, permalink }) => ({
+          dmParts: burst.map(({ ts, at, dmSeenAt, text, links, files, permalink }) => ({
             ts,
             at,
+            dmSeenAt,
             length: text.length,
             links,
             files,

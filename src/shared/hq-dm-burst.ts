@@ -1,6 +1,14 @@
-import { hqDmQuestion, hqDmRefConflict, hqDmSharesTopic, hqDmTopicBreak } from './hq-dm-burst-topic'
+import {
+  hqDmNegativeStatus,
+  hqDmQuestion,
+  hqDmRefConflict,
+  hqDmSharesTopic,
+  hqDmTopicBreak,
+  hqDmUncertain
+} from './hq-dm-burst-topic'
 import { HQ_INTAKE_TEXT_MAX, hqIntakeKey } from './hq-slack-intake'
 import {
+  hqDmParts,
   hqDmThreadKey,
   hqIsDirectDm,
   hqJoinDm,
@@ -85,47 +93,12 @@ const ACK_WORDS = new Set([
   'помог',
   'помогла'
 ])
-const FILLER_WORDS = new Set([
-  // Codex 18.12 R2: English small talk («ok sounds good», «great work») stays noise.
-  'sounds',
-  'looks',
-  'work',
-  'job',
-  'that',
-  'this',
-  'is',
-  'it',
-  'the',
-  'so',
-  'really',
-  'too',
-  'you',
-  'все',
-  'всё',
-  'теперь',
-  'уже',
-  'очень',
-  'тебе',
-  'вам',
-  'за',
-  'помощь',
-  'быстро',
-  'и',
-  'я',
-  'тоже',
-  'так',
-  'now',
-  'all',
-  'very',
-  'so',
-  'much',
-  'it',
-  'is',
-  'works',
-  'for',
-  'the',
-  'help'
-])
+const FILLER_WORDS = new Set(
+  (
+    'sounds looks work job that this is it the so really too you now all very much works for help ' +
+    'все всё теперь уже очень тебе вам за помощь быстро и я тоже так'
+  ).split(' ')
+)
 // A message that starts like this is an acknowledgement; the rest may be free talk if it asks nothing.
 const SOFT_START =
   /^(?:(?:да|ну|ага)\s+)?(?:(?:все|всё)\s+)?(?:хорошо|отлично|ладно|понятно|ясно|супер|ок|окей|ok|okay|good|great|fine)(?=\s|$)/
@@ -147,7 +120,11 @@ export function hqIsDmNoise(text: string): boolean {
     return true
   }
   // Small talk: no question, link, file or number, and short.
-  if (/[?？]|https?:|www\.|\d|`|@|#/.test(plain)) {
+  if (
+    /[?？]|https?:|www\.|\d|`|@|#/.test(plain) ||
+    hqDmNegativeStatus(plain) ||
+    hqDmQuestion(plain)
+  ) {
     return false
   }
   // Drop a leading address like «Анна,» (only when written with a comma/dash after it).
@@ -197,6 +174,32 @@ function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
   return !!reply.root && reply.root === burst[0].threadTs && hqDmSharesTopic(said, reply.text)
 }
 
+function subject(line: HqDmBurstDraft): string {
+  return [line.text, ...line.links].join('\n')
+}
+
+/** A short remark can share the display card without sharing its permission to send. */
+export function hqDmNeedsReview(card: HqDmBurstDraft): boolean {
+  if (hqDmUncertain(card.text)) {
+    return true
+  }
+  if (!card.dmParts || !card.threadTs) {
+    return false
+  }
+  const prior: string[] = []
+  for (const part of hqDmParts(card)) {
+    if (hqIsDmNoise(part.text)) {
+      continue
+    }
+    const next = subject(part)
+    if (prior.length && hqDmTopicBreak(prior.join('\n'), next)) {
+      return true
+    }
+    prior.push(next)
+  }
+  return false
+}
+
 function sameThought(
   burst: HqDmBurstDraft[],
   next: HqDmBurstDraft,
@@ -224,10 +227,12 @@ function sameThought(
   return (
     !prior.length ||
     hqIsDmNoise(next.text) ||
-    !hqDmTopicBreak(
-      prior.flatMap((line) => [line.text, ...line.links]).join('\n'),
-      [next.text, ...next.links].join('\n')
-    )
+    !hqDmTopicBreak(prior.map(subject).join('\n'), subject(next), {
+      previous: prev.text,
+      gapMs: next.at - (prev.lastAt ?? prev.at),
+      thread: !!prev.threadTs && !next.files.length && !ACTION_CUE.test(next.text.toLowerCase()),
+      source: prior.some((line) => line.links.length > 0 || line.files.length > 0)
+    })
   )
 }
 

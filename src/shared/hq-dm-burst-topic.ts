@@ -1,8 +1,11 @@
+import { HQ_DM_QUIET_MS, HQ_DM_WAIT_MAX_MS } from './hq-dm-burst-parts'
 import { hqRouterRefs } from './hq-router-refs'
 import { hqRouterTopicWords } from './hq-router-topic-match'
 
 const QUESTION =
-  /(?:^|[\n.!]\s*)(?:(?:а|и|но|and|but)\s+)?(?:когда|почему|зачем|куда|откуда|отчего|где|кто|что|сколько|как|како[еймя]|можно ли|можешь|можете|what|who|why|where|when|how|can you|could you)\s+\S/iu
+  /(?:^|[\n.!]\s*)(?:(?:а|и|но|and|but)\s+)?(?:когда|почему|зачем|куда|откуда|отчего|где|кто|что|сколько|как|како[еймя]|можно ли|можешь|можете|what|who|why|where|when|how|can you|could you)(?:\s+\S|$)/iu
+const INDIRECT_QUESTION =
+  /(?:^|[\s,])(?:(?:или|либо)\s+нет|or\s+not)(?=\s*$|[.!…\n])|(?:^|\s)(?:понять|уточнить|выяснить|узнать)\s*[,—:]?\s+(?:когда|почему|как|где|кто|что|\p{L}+\s+ли)(?=\s|$)|\b(?:know|check|confirm)\s+(?:if|whether)\b/iu
 const REQUEST =
   /(?:^|[\n.!?,]\s*)(?:(?:и|а|ещ[её]|пожалуйста|please|also|and)\s+)*(?:проверь|сделай|посмотри|отправь|выдай|пришли|дай|открой|обнови|поправь|нужно|надо|подскажи|скинь|check|send|review|cancel|update|fix|grant|share)\s+\S/iu
 const SEPARATE =
@@ -12,7 +15,19 @@ const DETAIL =
 
 export function hqDmQuestion(text: string): boolean {
   const plain = text.replace(/https?:\/\/\S+/gi, ' ').trim()
-  return /[?？]/u.test(plain) || QUESTION.test(plain)
+  return /[?？]/u.test(plain) || QUESTION.test(plain) || INDIRECT_QUESTION.test(plain)
+}
+
+export function hqDmNegativeStatus(text: string): boolean {
+  return /(?:^|[^\p{L}])(?:нет|нету|не\s+\p{L}+(?=\s*$|[.,!…\n])|не\s+(?:могу|можем|получается|удалось|работает|готов[ыао]?|доступ(?:ен|н[аоы]))|no|not|failed|missing)(?=$|[^\p{L}])/iu.test(
+    text
+  )
+}
+
+/** Even an ambiguous negation is insufficient evidence for an automatic handoff. */
+export function hqDmUncertain(text: string): boolean {
+  const plain = text.replace(/https?:\/\/\S+/gi, ' ')
+  return hqDmQuestion(plain) || hqDmNegativeStatus(plain) || /(?:^|[^\p{L}])не\s/iu.test(plain)
 }
 
 export function hqDmRequest(text: string): boolean {
@@ -43,7 +58,11 @@ export function hqDmSharesTopic(before: string, next: string): boolean {
 }
 
 /** Two independent asks stay separate even if both concern the same ticket. */
-export function hqDmTopicBreak(before: string, next: string): boolean {
+export function hqDmTopicBreak(
+  before: string,
+  next: string,
+  pending?: { previous: string; gapMs: number; thread: boolean; source: boolean }
+): boolean {
   if (hqDmRefConflict(before, next) || SEPARATE.test(next.trim())) {
     return true
   }
@@ -55,22 +74,55 @@ export function hqDmTopicBreak(before: string, next: string): boolean {
   ) {
     return false
   }
-  const priorAsk = lines.some((line) => hqDmQuestion(line) || REQUEST.test(line))
+  const priorAsk = hqDmQuestion(before) || REQUEST.test(before)
   const nextAsk = hqDmQuestion(next) || REQUEST.test(next)
   if (priorAsk && nextAsk) {
+    // An opening word may reach the quiet deadline before the rest of the question.
+    if (QUESTION.test(before) && !/[?？]/u.test(before) && !hqRouterTopicWords(before).size) {
+      return QUESTION.test(next) || REQUEST.test(next) || INDIRECT_QUESTION.test(next)
+    }
     return true
   }
-  if (DETAIL.test(next.trim()) || hqDmSharesTopic(before, next)) {
+  if (DETAIL.test(next.trim())) {
+    return false
+  }
+  // After a pause, sharing words with an earlier explanation need not answer the last question.
+  if (
+    pending &&
+    pending.gapMs > HQ_DM_WAIT_MAX_MS &&
+    hqDmQuestion(pending.previous) &&
+    !hqDmSharesTopic(pending.previous, next) &&
+    hqRouterTopicWords(next).size >= 2
+  ) {
+    return true
+  }
+  if (hqDmSharesTopic(before, next)) {
     return false
   }
   const left = hqRouterTopicWords(before).size
   const right = hqRouterTopicWords(next).size
+  // These exceptions are for display only. They cannot authorize a continuation or a waiting reply.
+  if (
+    pending &&
+    !priorAsk &&
+    pending.gapMs <= HQ_DM_QUIET_MS &&
+    !/https?:\/\//iu.test(next) &&
+    !references(next).some((group) => group.length)
+  ) {
+    const words = next.match(/[\p{L}\p{N}]+/gu) ?? []
+    if (pending.thread && !nextAsk && !hqDmUncertain(next) && left >= 4 && words.length <= 4) {
+      return false
+    }
+    if (pending.source && INDIRECT_QUESTION.test(next) && !/[?？]/u.test(next)) {
+      return false
+    }
+  }
   return (left >= 2 && right >= 2) || (left >= 2 && right >= 1 && nextAsk)
 }
 
 /** A short unspecific line can join a pending card. Sending it on needs positive evidence. */
 export function hqDmContinuation(before: string, next: string): boolean {
-  if (hqDmQuestion(next) || REQUEST.test(next) || hqDmTopicBreak(before, next)) {
+  if (hqDmUncertain(next) || REQUEST.test(next) || hqDmTopicBreak(before, next)) {
     return false
   }
   const previous = references(before)
