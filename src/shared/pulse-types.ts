@@ -48,6 +48,10 @@ export type PulseWaiting = {
   dueAt: number | null
   resolution: string | null
   createdAt: number
+  /** Unix ms of the confirmed outgoing message. Approvals have no send time. */
+  sentAt?: number | null
+  /** The source's message id within the question's conversation. */
+  sentMessageId?: string | null
   resolvedAt: number | null
   /** Custom build (hq-waiting-replies): the agent chat that waits, so an answer can reach it. */
   agentSessionId: string | null

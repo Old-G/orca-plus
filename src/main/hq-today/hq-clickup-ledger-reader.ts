@@ -83,7 +83,7 @@ export type HqClickUpLedgerDeps = {
   ownAccounts: () => Promise<ReadonlySet<string>>
   /** The HQ project a link names (a repo path segment), for commits, MRs and branches. */
   projectOfLinks: (links: readonly string[]) => Promise<string | null>
-  ingest: (signal: HqLedgerSignal) => HqLedgerResult | Promise<HqLedgerResult>
+  ingest: (signal: HqLedgerSignal, parentText?: string) => HqLedgerResult | Promise<HqLedgerResult>
   now: () => number
 }
 
@@ -227,7 +227,7 @@ export async function runHqClickUpLedgerReader(
     // Why once (Codex 15.12): a mail landing mid-read must not be cached as seen when `from` was
     // chosen without it.
     const mailSince = deps.watchedSince?.(ref) ?? null
-    let talk: { task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }
+    let talk: Awaited<ReturnType<typeof readClickUpTaskTalk>>
     try {
       talk = await readClickUpTaskTalk(deps, ref, (task) => {
         const key = talkKey(task, mailSince)
@@ -263,7 +263,7 @@ export async function runHqClickUpLedgerReader(
       const signal = hqLedgerSignalOfClickUp(task, comment, owner, project, ownAccounts)
       if (signal) {
         try {
-          if ((await deps.ingest(signal)).added) {
+          if ((await deps.ingest(signal, talk.parents?.get(comment.id))).added) {
             added++
           }
         } catch {
@@ -312,7 +312,12 @@ async function readClickUpTaskTalk(
   deps: HqClickUpLedgerDeps,
   ref: string,
   known: (task: ClickUpTask) => boolean
-): Promise<{ task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }> {
+): Promise<{
+  task: ClickUpTask | null
+  all: ClickUpComment[]
+  known?: boolean
+  parents?: Map<string, string>
+}> {
   const task = await deps.getTask(ref)
   if (!task) {
     return { task, all: [] }
@@ -321,11 +326,17 @@ async function readClickUpTaskTalk(
     return { task, all: [], known: true }
   }
   const all: ClickUpComment[] = []
+  const parents = new Map<string, string>()
   for (const comment of clickUpCommentsOldestFirst(await deps.listComments(task.id))) {
     all.push(comment)
     if ((comment.replyCount ?? 0) > 0) {
-      all.push(...(await deps.listReplies(comment.id)))
+      for (const reply of await deps.listReplies(comment.id)) {
+        if (comment.createdAt && reply.createdAt && comment.createdAt <= reply.createdAt) {
+          parents.set(reply.id, comment.body.slice(0, 800))
+        }
+        all.push(reply)
+      }
     }
   }
-  return { task, all }
+  return { task, all, parents }
 }
