@@ -29,6 +29,7 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
+  discardUnused?: (destination: Destination) => Promise<void>
 }
 
 export function dispatchResult(
@@ -143,7 +144,14 @@ export async function runIntakeTurn(
     if (!where) {
       return { state: 'refused' }
     }
-    validate()
+    try {
+      validate()
+    } catch (error) {
+      if (typeof target !== 'string') {
+        await request.discardUnused?.(where)
+      }
+      throw error
+    }
     const operation = mintAgentSessionOperationId(Date.now())
     const turn = { operation, message: operation, chat: where.sessionId, scope }
     if (!store.claim(card, turn)) {
@@ -168,6 +176,9 @@ export async function runIntakeTurn(
     const state = reply === null ? 'refused' : dispatchResult(reply)
     if (state !== 'pending') {
       store.forget(operation)
+    }
+    if (typeof target !== 'string' && (state === 'refused' || state === 'rejected')) {
+      await request.discardUnused?.(where)
     }
     return state === 'accepted'
       ? { ...where, state, admitted: card, recovered: false }

@@ -7,6 +7,7 @@ import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
+import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { intakeTurn } from './hq-intake-turn'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { hqIntakeMessages } from './hq-router-taken'
@@ -164,7 +165,12 @@ export function hqRouterNoChatDeps(
           admission,
           () => active() && chats.workspaceFor(repoId)?.worktreeId === worktreeId
         )
+      const discardUnused = (chat: { sessionId: string; tabId?: string }) =>
+        closeUnusedRouterChat(runtime, store, worktreeId, chat.sessionId, chat.tabId).catch(
+          (error: unknown) => console.warn('[hq-router] Unused chat kept', error)
+        )
       const result = await intakeTurn(runtime, {
+        discardUnused,
         card,
         scope: admission.scope,
         prompt: review
@@ -179,7 +185,11 @@ export function hqRouterNoChatDeps(
           const limited = review
             ? await limitHqChatToAuto(launch.sessionId, 'hq-router')
             : await chats.limit(launch.sessionId)
-          return limited ? { sessionId: launch.sessionId } : null
+          if (!limited) {
+            await discardUnused(launch)
+            return null
+          }
+          return { sessionId: launch.sessionId, tabId: launch.tabId }
         }
       })
       if (result.state !== 'accepted') {
