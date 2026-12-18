@@ -10,7 +10,7 @@ import { getStoredSlackMetadata, loadStoredSlackTokens } from './slack-credentia
 import { createSlackInboundHandler, type SlackDeliveryOutcome } from './slack-inbound'
 import { getSlackNotificationChannel, sharedSlackThreadStore } from './slack-notification-channel'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
-import { slackIdentity } from './slack-headquarters'
+import { slackIdentity } from './slack-intake-identity'
 import { SlackSocket } from './slack-socket'
 import { isSlackPausedForThisInstance } from './slack-instance-gate'
 import { emitSlackReactionPush, slackReactionPushOf } from './slack-reaction-push'

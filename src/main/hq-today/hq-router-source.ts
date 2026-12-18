@@ -9,7 +9,7 @@ import {
   hasStoredClickUpCredential
 } from '../clickup/clickup-credential-store'
 import { getSlackReaderMetadata, hasSlackReaderToken } from '../slack/slack-reader-token-store'
-import { slackIdentity } from '../slack/slack-headquarters'
+import { slackIdentity } from '../slack/slack-intake-identity'
 import { hqPlacementRevision, readHqSpacePlacing } from './hq-spaces'
 import {
   hqResolveRouterScope,

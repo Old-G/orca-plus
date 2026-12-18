@@ -10,7 +10,8 @@ import {
   setSlackTarget
 } from '../slack/slack-client'
 import { getSlackSocketService, installSlackSocketService } from '../slack/slack-socket-service'
-import { slackIdentity, slackWorkCommand } from '../slack/slack-headquarters'
+import { slackIdentity } from '../slack/slack-intake-identity'
+import { slackWorkCommand } from '../slack/slack-headquarters'
 import { connectSlackReader, disconnectSlackReader } from '../slack/slack-reader'
 
 function readArgs(value: unknown): Record<string, unknown> {
