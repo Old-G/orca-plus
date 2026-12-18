@@ -36,7 +36,8 @@ export function workBasis(card: HeadquartersCard) {
     card.related
       ?.map((member) => [member.sessionId, member.worktreeId])
       .sort(([a], [b]) => a.localeCompare(b)),
-    card.questions,
+    // A background check never changes the work under review.
+    card.questions.map(({ reading: _reading, ...question }) => question),
     card.decisions,
     card.sources?.map((s) => s.event).filter(Boolean)
   ])

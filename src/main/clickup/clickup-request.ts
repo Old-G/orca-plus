@@ -81,9 +81,11 @@ async function readClickUpError(response: Response): Promise<ClickUpApiError> {
 export async function clickUpRequest(
   token: string,
   path: string,
-  init: RequestInit = {}
+  init: RequestInit = {},
+  version: 'v2' | 'v3' = 'v2'
 ): Promise<unknown> {
-  const url = `${CLICKUP_API_BASE_URL}${path}`
+  const base = version === 'v3' ? 'https://api.clickup.com/api/v3' : CLICKUP_API_BASE_URL
+  const url = base + path
   await acquireSlot()
   try {
     return await withSpan(

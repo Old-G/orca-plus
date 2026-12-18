@@ -7,6 +7,7 @@ import {
   worksFor,
   withOpenChats,
   nextStep,
+  questionReading,
   workStatus,
   sourceLabel,
   type HeadquartersSection
@@ -192,6 +193,7 @@ export function MobileHeadquarters({
                 <Text style={hqpStyles.hint}>
                   {q.source} · {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
                 </Text>
+                {q.reading && <Text style={hqpStyles.hint}>{questionReading(q.reading)}</Text>}
                 <Text style={styles.title}>{q.title}</Text>
                 {q.answers.map((a) => (
                   <Text style={styles.body} key={a.id}>

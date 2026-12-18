@@ -3,7 +3,7 @@
 // replies each, about 200 ClickUp calls an hour — though most questions are days old. A question asked or
 // answered within the hour is still read every pass; an older one every few passes. Questions on one
 // task are read together, so the task's comments are listed once for all of them.
-import { parseClickUpCommentRef } from '../../shared/hq-waiting-replies'
+import { clickUpQuestionRef, parseClickUpWaitingRef } from '../../shared/hq-clickup-waiting-source'
 import type { PulseWaiting } from '../../shared/pulse-types'
 
 const HOUR_MS = 60 * 60_000
@@ -38,9 +38,12 @@ export function hqClickUpWaitingDueIds(
   const taskOf = (waiting: PulseWaiting): string | null => {
     const ref =
       waiting.direction === 'on-them' && waiting.status === 'open'
-        ? (parseClickUpCommentRef(waiting.sourceRef)?.taskRef ?? null)
+        ? parseClickUpWaitingRef(clickUpQuestionRef(waiting))
         : null
-    return ref === null ? null : (resolve(ref) ?? ref)
+    if (!ref) {
+      return null
+    }
+    return 'channelId' in ref ? `chat:${ref.channelId}` : (resolve(ref.taskRef) ?? ref.taskRef)
   }
   for (const waiting of open) {
     const read = lastRead.get(waiting.id)

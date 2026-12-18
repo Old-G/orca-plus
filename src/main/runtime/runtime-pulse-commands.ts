@@ -202,6 +202,10 @@ export class RuntimePulseCommands {
     return this.db().intake
   }
 
+  pulseClickUpChecks() {
+    return this.db().clickUpChecks()
+  }
+
   pulseReviewWork(input: unknown): boolean {
     return this.db().works.review(input)
   }
