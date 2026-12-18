@@ -209,7 +209,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(closed).toEqual([])
   })
 
-  it.each(['claude_lead', 'peer'])(
+  it.each(['claude_lead', 'successor', 'peer'])(
     'a DONE sent to %s clears the lead wait only for the supervisor',
     async (recipient) => {
       const sessionId = 'later'
@@ -218,7 +218,10 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
         journal({ sessionId, body: 'Done: WAITING FOR LEAD · choose', at: T0 - 8 * MIN }),
         journal({
           sessionId: recipient,
-          dedupeKey: `chat-send:${sessionId}:a`,
+          dedupeKey:
+            recipient === 'successor'
+              ? `chat-send:${sessionId}:lead:claude_lead:a`
+              : `chat-send:${sessionId}:a`,
           source: 'chat-send',
           kind: HQ_JOURNAL_KIND.chatMessage,
           title: 'From acme-api/later: DONE',
@@ -228,7 +231,7 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
         journal({ sessionId, source: 'chat-finished', body: 'Verified', at: T0 - 5 * MIN })
       ])
       await service.sweep({ run: true })
-      expect(closed).toEqual(recipient === 'claude_lead' ? [sessionId] : [])
+      expect(closed).toEqual(recipient === 'peer' ? [] : [sessionId])
     }
   )
 

@@ -189,7 +189,7 @@ export function hqIntakeAlreadyWith(
   sends: (key: string) => readonly HqRouterSend[]
 ): HqIntake | null {
   for (const card of cards) {
-    if (!card.permalink || !namesCard(prompt, card.permalink)) {
+    if (card.conversationId || !card.permalink || !namesCard(prompt, card.permalink)) {
       continue
     }
     const live = sends(hqRouterLogKey(card)).some(

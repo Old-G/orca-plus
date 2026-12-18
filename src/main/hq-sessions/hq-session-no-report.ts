@@ -46,11 +46,16 @@ export function hqCleanupReportStatus(
       })[0]
       const parent = deps.launchOf?.(sessionId)?.by
       const lead = parent && (deps.liveSessionOf?.(parent) ?? parent)
+      const prefix = `chat-send:${sessionId}:`
       const toLead =
         lead &&
         hqSentReport(
           sentRows().filter(
-            (row) => row.sessionId === lead && row.dedupeKey?.startsWith(`chat-send:${sessionId}:`)
+            (row) =>
+              row.dedupeKey?.startsWith(prefix) &&
+              (row.sessionId === lead ||
+                row.dedupeKey.startsWith(`${prefix}lead:current:`) ||
+                row.dedupeKey.startsWith(`${prefix}lead:${encodeURIComponent(lead)}:`))
           ),
           chat.address,
           since

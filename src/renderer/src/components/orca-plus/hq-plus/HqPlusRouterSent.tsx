@@ -198,7 +198,9 @@ export function HqPlusRouterTakenActions({
       await window.api.pulseBell.closeIntake(
         card.item.id,
         'skipped',
-        `Already in work · «${title}»`
+        `Already in work · «${title}»`,
+        null,
+        card.item.refId
       )
     })
   const permalink = card.intake.permalink

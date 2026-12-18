@@ -125,7 +125,7 @@ function HqIntakeCard({
     return true
   }
   const skip = async (): Promise<boolean> => {
-    await window.api.pulseBell.closeIntake(item.id, 'skipped', 'Skipped')
+    await window.api.pulseBell.closeIntake(item.id, 'skipped', 'Skipped', null, item.refId)
     return true
   }
   return (

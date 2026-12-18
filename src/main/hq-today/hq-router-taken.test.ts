@@ -417,6 +417,8 @@ describe('router v3 T1: «Send» to the chat that already has it', () => {
     const cards = [sentCard, other]
 
     expect(hqIntakeAlreadyWith(prompt(sentCard), 'a', cards, sends)).toBe(sentCard)
+    const ledger = { ...sentCard, conversationId: 'thread', lastTs: '3' }
+    expect(hqIntakeAlreadyWith(prompt(ledger), 'a', [ledger], sends)).toBeNull()
     // The same card from an older poll (no `sent` on it) is known by the router's record.
     expect(hqIntakeAlreadyWith(prompt(card()), 'a', [card(), other], sends)?.ts).toBe(sentCard.ts)
     expect(hqIntakeAlreadyWith(prompt(sentCard), 'b', cards, sends)).toBeNull()
