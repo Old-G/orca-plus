@@ -28,6 +28,44 @@ type Message = Pick<
   | 'more'
 >
 
+// A review can concern the middle of an existing DM. Keep its original key and all source parts.
+function reviewSource(message: Message, saved?: HqIntake) {
+  if (
+    !saved?.more?.length ||
+    saved.channel === 'clickup' ||
+    saved.venue !== 'dm' ||
+    saved.authorSlackId !== message.authorSlackId ||
+    saved.threadTs !== message.threadTs
+  ) {
+    return { ...message, text: message.text.slice(0, HQ_INTAKE_TEXT_MAX), links: [], files: [] }
+  }
+  const ids = [...new Set([saved.ts, ...saved.more, message.ts, ...(message.more ?? [])])]
+  const text = saved.text.includes(message.text)
+    ? saved.text
+    : message.text.includes(saved.text)
+      ? message.text
+      : [saved.text, message.text].join('\n')
+  return {
+    ...message,
+    ts: saved.ts,
+    at: saved.at,
+    permalink: saved.permalink,
+    files: saved.files,
+    links: saved.links,
+    more: ids.slice(1),
+    lastAt: Math.max(saved.lastAt ?? saved.at, message.at),
+    ...(text === saved.text && ids.length === saved.more.length + 1
+      ? { dmParts: saved.dmParts }
+      : {}),
+    text
+  }
+}
+
+function reviewIds(card: HqIntake) {
+  const parts = card.channel === 'clickup' ? hqClickUpCardIds(card.permalink) : (card.more ?? [])
+  return [card.ts, ...parts].map((ts) => hqIntakeKey({ channel: card.channel, ts }))
+}
+
 export type HqWaitingReviews = {
   held: (channel: string, ts: string) => boolean
   show: (message: Message, review: Review) => Promise<void>
@@ -43,7 +81,7 @@ export function hqWaitingReviews(
   since?: number
 ): HqWaitingReviews {
   const held = new Set<string>()
-  const open = new Map<string, { id: string; card: HqIntake }>()
+  const open = new Map<string, { id: string; refId: string; card: HqIntake }>()
   for (const item of runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since })) {
     if (!item.dedupeKey || !item.refId) {
       continue
@@ -52,13 +90,11 @@ export function hqWaitingReviews(
     if (!card || card.pasted) {
       continue
     }
-    const parts = card.channel === 'clickup' ? hqClickUpCardIds(card.permalink) : (card.more ?? [])
-    for (const ts of [card.ts, ...parts]) {
-      const key = hqIntakeKey({ channel: card.channel, ts })
+    for (const key of reviewIds(card)) {
       if (card.waitingReview || (card.sent && !card.aiVia) || card.taken) {
         held.add(key)
       } else if (item.doneAt === null) {
-        open.set(key, { id: item.id, card })
+        open.set(key, { id: item.id, refId: item.refId, card })
       }
     }
   }
@@ -70,7 +106,16 @@ export function hqWaitingReviews(
         return
       }
       const existing = open.get(key)
-      const scope = await scopeOf(message).catch(() => null)
+      const source = reviewSource(message, existing?.card)
+      const scope = await scopeOf(source).catch(() => null)
+      if (
+        existing &&
+        !runtime
+          .pulseListInbox(false, { kind: HQ_INTAKE_KIND, since })
+          .some((item) => item.id === existing.id && item.refId === existing.refId)
+      ) {
+        return
+      }
       const scoped = choices.filter((waiting) => {
         if (
           !scope ||
@@ -99,10 +144,7 @@ export function hqWaitingReviews(
       const card: HqIntake = {
         repoId: null,
         project: null,
-        links: [],
-        files: [],
-        ...message,
-        text: message.text.slice(0, HQ_INTAKE_TEXT_MAX),
+        ...source,
         ...(message.channel === 'clickup'
           ? {}
           : { via: 'mention' as const, directRequest: true as const }),
@@ -151,7 +193,9 @@ export function hqWaitingReviews(
       } else {
         runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND })
       }
-      held.add(key)
+      for (const id of reviewIds(card)) {
+        held.add(id)
+      }
     }
   }
 }

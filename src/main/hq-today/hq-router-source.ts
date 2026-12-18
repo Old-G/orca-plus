@@ -13,6 +13,7 @@ import { slackIdentity } from '../slack/slack-headquarters'
 import { readHqSpacePlacing } from './hq-spaces'
 import {
   hqResolveRouterScope,
+  sharedRouterScope,
   type HqRouterScope,
   type RouterPlace,
   type ConfirmedDestination
@@ -73,7 +74,6 @@ export async function readHqRouterScope(
     return null
   }
   const slack = connection.provider === 'slack'
-  const root = place.threadTs ?? place.ts
   const [placing, channels] = await Promise.all([
     readHqSpacePlacing(hqPath),
     slack
@@ -96,15 +96,19 @@ export async function readHqRouterScope(
     ) {
       return null
     }
-    const projects = slack
-      ? runtime.pulseRouter().placeProjects(place.channel, root, place.authorSlackId)
-      : []
     const channelProject = parseHqSlackChannels(rules)[place.channel]
-    if (channelProject) {
-      projects.push(channelProject)
-    }
-    const watch = runtime.pulseIntake().routeWatch(current, slack ? place.channel : place.ts, root)
-    return hqResolveRouterScope(placing, current, place.channel, projects, watch, confirmed)
+    return sharedRouterScope(place, (root) => {
+      const projects = slack
+        ? runtime.pulseRouter().placeProjects(place.channel, root, place.authorSlackId)
+        : []
+      if (channelProject) {
+        projects.push(channelProject)
+      }
+      const watch = runtime
+        .pulseIntake()
+        .routeWatch(current, slack ? place.channel : place.ts, root)
+      return hqResolveRouterScope(placing, current, place.channel, projects, watch, confirmed)
+    })
   }
   const scope = resolve(channels)
   if (!scope) {
