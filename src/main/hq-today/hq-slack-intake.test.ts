@@ -453,11 +453,12 @@ describe('pollHqSlackIntake', () => {
     expect(burst.synced[0]?.[0]?.body).toContain('Вот эти шесть')
 
     const card = burst.synced[0]?.[0]
-    const again = setup([], new Map([[card?.dedupeKey ?? '', card?.refId ?? null]]), async () => [
-      late,
-      second,
-      first
-    ])
+    const raised = () => new Map([[card?.dedupeKey ?? '', card?.refId ?? null]])
+    const pending = setup([], raised(), async () => [late, second, first])
+    pending.deps.pendingTurn = (entry) => entry.ts === first.ts
+    await pollHqSlackIntake(pending.deps)
+    expect(pending.synced[0]).toHaveLength(2)
+    const again = setup([], raised(), async () => [late, second, first])
     again.deps.handled = () => new Set([card?.dedupeKey ?? ''])
     await pollHqSlackIntake(again.deps)
     expect(again.synced[0]).toHaveLength(2)

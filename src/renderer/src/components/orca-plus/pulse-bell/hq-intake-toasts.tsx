@@ -105,7 +105,8 @@ function HqIntakeCard({
         item.id,
         'sent',
         `Sent to ${target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`}`,
-        sessionId
+        sessionId,
+        item.refId
       )
     }
     return sent

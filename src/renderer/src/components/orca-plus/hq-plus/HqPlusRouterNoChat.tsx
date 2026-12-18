@@ -75,7 +75,8 @@ export function HqPlusRouterNoTarget({
       card.item.id,
       'sent',
       `Sent to «${where.name}»`,
-      sent.sessionId
+      sent.sessionId,
+      card.item.refId
     )
   }
   const options = noChat

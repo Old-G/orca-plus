@@ -18,7 +18,7 @@ const REPORT_FRESH_MS = 2 * 60_000
  * follow-up reopened it). The chats' sent messages are read lazily, once per sweep.
  */
 export function hqCleanupReportStatus(
-  deps: Pick<HqSessionsDeps, 'pulse'>,
+  deps: Pick<HqSessionsDeps, 'pulse' | 'launchOf' | 'liveSessionOf'>,
   journal: HqSessionJournal,
   live: readonly HqLiveSession[]
 ): (sessionId: string) => HqReportStatus | null {
@@ -44,10 +44,21 @@ export function hqCleanupReportStatus(
         source: HQ_JOURNAL_REPORT_SOURCE,
         limit: 1
       })[0]
+      const parent = deps.launchOf?.(sessionId)?.by
+      const lead = parent && (deps.liveSessionOf?.(parent) ?? parent)
+      const toLead =
+        lead &&
+        hqSentReport(
+          sentRows().filter(
+            (row) => row.sessionId === lead && row.dedupeKey?.startsWith(`chat-send:${sessionId}:`)
+          ),
+          chat.address,
+          since
+        )
       if (
         explicit &&
         explicit.status !== 'dropped' &&
-        !(sentReport?.status === 'done' && sentReport.at > explicit.at) &&
+        !(toLead && toLead.status === 'done' && toLead.at > explicit.at) &&
         reportUrgency(explicit.body ?? explicit.title) === 'WAITING FOR LEAD' &&
         hqReportStatus(report.body) !== 'done'
       ) {

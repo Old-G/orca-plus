@@ -12,6 +12,22 @@ export type HqIntakeCloseRouteDeps = {
   now: number
 }
 
+// The inbox may reuse the same row for a newer ledger update during delivery.
+export function sameIntakeUpdate(current: HqIntake | null, sent: HqIntake | null): boolean {
+  if (!current?.conversationId && !sent?.conversationId) {
+    return true
+  }
+  return (
+    !!current &&
+    !!sent &&
+    current.conversationId === sent.conversationId &&
+    current.channel === sent.channel &&
+    current.ts === sent.ts &&
+    (current.lastTs ?? current.ts) === (sent.lastTs ?? sent.ts) &&
+    current.text === sent.text
+  )
+}
+
 /** The router log's key for a card: the marked message. */
 export function hqRouterLogKey(message: { channel: string; ts: string }): string {
   return `slack:${message.channel}:${message.ts}`
