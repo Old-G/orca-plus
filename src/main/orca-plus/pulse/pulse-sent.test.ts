@@ -166,6 +166,40 @@ describe('recordAgentSend', () => {
     expect(raw.conversation_id).toBe(db.listLedgerConversations()[0].id)
     expect(db.listLedgerConversations()[0].state).toBe('wait')
   })
+
+  it.each([
+    ['agent', null],
+    ['slack', null],
+    ['slack', 'ACME-4']
+  ] as const)('fills a late DM receipt on a %s waiting with task %s', (source, taskId) => {
+    const db = openDb()
+    const decision = approve(db, 'Ann, can you share the Q3 file?', context({ taskId }))
+    expect(db.listLedgerConversations()).toEqual([])
+    const message = send({})
+    const question = {
+      direction: 'on-them',
+      title: 'Ann: Q3 file',
+      source,
+      agentSessionId: CHAT
+    } as const
+    const other = db.upsertPerson({ name: 'Acme', slackUserId: 'U0ACME0001' })
+    const unrelated = db.addWaiting({ ...question, personId: other.id })
+    expect(db.getWaitingRecord(unrelated.id).decision_id).toBeNull()
+    const waiting = db.addWaiting(question)
+    expect(db.getWaitingRecord(waiting.id)).toMatchObject({
+      decision_id: decision.id,
+      source_ref: null,
+      sent_at: null,
+      sent_ts: null
+    })
+    db.recordAgentSend(message)
+    expect(db.getWaiting(waiting.id)).toMatchObject({
+      sourceRef: DM,
+      sentMessageId: '1792000005.000100',
+      sentAt: message.at
+    })
+    expect(db.addWaiting(question)).toMatchObject({ id: waiting.id, duplicate: true })
+  })
 })
 
 describe('the project of a recorded send', () => {
@@ -263,6 +297,65 @@ describe('review fixes (31.10)', () => {
 })
 
 describe('pairing a waiting with an ungated send', () => {
+  it('retries the last implicit registration but gives a repeated send its own waiting', () => {
+    const db = openDb()
+    const question = {
+      direction: 'on-them',
+      title: 'Ann: Q3 file',
+      source: 'slack',
+      agentSessionId: CHAT
+    } as const
+    for (const ts of ['1792000005.000100', '1792000006.000100']) {
+      db.recordAgentSend(send({ key: THREAD, ts, link: null }))
+      const waiting = db.addWaiting(question)
+      expect(waiting).toMatchObject({ sourceRef: THREAD, sentMessageId: ts })
+      expect(db.addWaiting(question)).toMatchObject({ id: waiting.id, duplicate: true })
+    }
+    expect(db.listWaitings({ status: 'open' })).toHaveLength(2)
+  })
+
+  it('does not treat an explicitly addressed question as an implicit registration', () => {
+    const db = openDb()
+    const question = {
+      direction: 'on-them',
+      title: 'Ann: Q3 file',
+      source: 'slack',
+      agentSessionId: CHAT
+    } as const
+    db.recordAgentSend(send({}))
+    const addressed = db.addWaiting({ ...question, sourceRef: DM })
+    expect(db.addWaiting(question).id).not.toBe(addressed.id)
+  })
+
+  it('withholds a DM from a waiting for a different known person', () => {
+    const db = openDb()
+    const contact = db.upsertPerson({ name: 'Ann', slackUserId: 'U0ANN00001' })
+    db.ingestLedgerSignal({
+      key: DM,
+      ts: '1792000004.000100',
+      at: tick,
+      author: null,
+      authorId: 'U0OTHER001',
+      fromOwner: false,
+      text: 'Hello',
+      link: null,
+      reader: 'slack-api',
+      forOwner: true,
+      project: null,
+      title: 'Export'
+    })
+    db.recordAgentSend(send({}))
+    const waiting = db.addWaiting({
+      direction: 'on-them',
+      title: 'Export',
+      personId: contact.id,
+      source: 'slack',
+      sourceRef: DM,
+      agentSessionId: CHAT
+    })
+    expect(db.getWaitingRecord(waiting.id).sent_text).toBeNull()
+  })
+
   it('gives the chat’s next waiting the exact text and place of its last send', () => {
     const db = openDb()
     db.recordAgentSend(

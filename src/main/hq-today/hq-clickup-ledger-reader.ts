@@ -4,7 +4,9 @@
 // move on any task; a question without a tag only on a task he is assigned to or wrote (С4), never on
 // someone else's (С5). A comment linking a commit, MR or branch of one of his projects names that
 // project (С6). It only proposes: cards and the owner's buttons stay as they are.
+import { clickUpCardAccount } from './hq-router-scope'
 import type { ClickUpComment, ClickUpTask, ClickUpTaskSummary } from '../../shared/clickup-types'
+import { clickUpCommentForOwner, clickUpTaggedNames } from '../../shared/hq-reply-addressee'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ORCA_FOOTER, clickUpCommentsOldestFirst } from './hq-clickup-requests'
 
@@ -74,7 +76,7 @@ export type HqClickUpLedgerDeps = {
   getTask: (ref: string) => Promise<ClickUpTask | null>
   listComments: (taskId: string) => Promise<ClickUpComment[]>
   listReplies: (commentId: string) => Promise<ClickUpComment[]>
-  viewer: () => Promise<{ id: string; username: string }>
+  viewer: () => Promise<{ id: string; username: string; workspaceId?: string }>
   /** The HQ project of a ClickUp list, from the owner's mapping. */
   projectForList: (listId: string | null) => string | null
   /** ClickUp accounts that write for the owner — the agents' account (HQ config
@@ -82,7 +84,11 @@ export type HqClickUpLedgerDeps = {
   ownAccounts: () => Promise<ReadonlySet<string>>
   /** The HQ project a link names (a repo path segment), for commits, MRs and branches. */
   projectOfLinks: (links: readonly string[]) => Promise<string | null>
-  ingest: (signal: HqLedgerSignal) => HqLedgerResult | Promise<HqLedgerResult>
+  ingest: (
+    signal: HqLedgerSignal,
+    parentText?: string,
+    sourceAccount?: string
+  ) => HqLedgerResult | Promise<HqLedgerResult>
   now: () => number
 }
 
@@ -115,7 +121,10 @@ export function hqClickUpCommentForOwner(
   task: Pick<ClickUpTask, 'assignees' | 'creator'>,
   owner: { id: string; username: string }
 ): boolean {
-  if (body.toLowerCase().includes(`@${owner.username.toLowerCase()}`)) {
+  if (!clickUpCommentForOwner(body, owner.username)) {
+    return false
+  }
+  if (clickUpTaggedNames(body).length) {
     return true
   }
   const his = task.assignees.some((user) => user.id === owner.id) || task.creator?.id === owner.id
@@ -223,7 +232,7 @@ export async function runHqClickUpLedgerReader(
     // Why once (Codex 15.12): a mail landing mid-read must not be cached as seen when `from` was
     // chosen without it.
     const mailSince = deps.watchedSince?.(ref) ?? null
-    let talk: { task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }
+    let talk: Awaited<ReturnType<typeof readClickUpTaskTalk>>
     try {
       talk = await readClickUpTaskTalk(deps, ref, (task) => {
         const key = talkKey(task, mailSince)
@@ -249,6 +258,10 @@ export async function runHqClickUpLedgerReader(
     const fresh = clickUpCommentsOldestFirst(all).filter(
       (comment) => (comment.createdAt ?? 0) >= from
     )
+    const sourceAccount =
+      task.workspaceId && task.workspaceId !== owner.workspaceId
+        ? undefined
+        : clickUpCardAccount(owner)
     const forList = deps.projectForList(task.listId)
     let complete = true
     for (const comment of fresh) {
@@ -259,7 +272,7 @@ export async function runHqClickUpLedgerReader(
       const signal = hqLedgerSignalOfClickUp(task, comment, owner, project, ownAccounts)
       if (signal) {
         try {
-          if ((await deps.ingest(signal)).added) {
+          if ((await deps.ingest(signal, talk.parents?.get(comment.id), sourceAccount)).added) {
             added++
           }
         } catch {
@@ -308,7 +321,12 @@ async function readClickUpTaskTalk(
   deps: HqClickUpLedgerDeps,
   ref: string,
   known: (task: ClickUpTask) => boolean
-): Promise<{ task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }> {
+): Promise<{
+  task: ClickUpTask | null
+  all: ClickUpComment[]
+  known?: boolean
+  parents?: Map<string, string>
+}> {
   const task = await deps.getTask(ref)
   if (!task) {
     return { task, all: [] }
@@ -317,11 +335,17 @@ async function readClickUpTaskTalk(
     return { task, all: [], known: true }
   }
   const all: ClickUpComment[] = []
+  const parents = new Map<string, string>()
   for (const comment of clickUpCommentsOldestFirst(await deps.listComments(task.id))) {
     all.push(comment)
     if ((comment.replyCount ?? 0) > 0) {
-      all.push(...(await deps.listReplies(comment.id)))
+      for (const reply of await deps.listReplies(comment.id)) {
+        if (comment.createdAt && reply.createdAt && comment.createdAt <= reply.createdAt) {
+          parents.set(reply.id, comment.body.slice(0, 800))
+        }
+        all.push(reply)
+      }
     }
   }
-  return { task, all }
+  return { task, all, parents }
 }

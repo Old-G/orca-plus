@@ -3,10 +3,12 @@
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
-import { hqDmOwnerLatest, hqFoldDmBursts } from '../../shared/hq-dm-burst'
+import { prepareDirectRequests } from './hq-slack-request-follow-up'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import {
-  hqClosedDmBursts,
+  hqReadRequests,
+  hqDirectVersion,
+  type HqDmWaiting,
   hqDirectCard,
   hqDmBurstWithout,
   saveUnmarkedRequests
@@ -104,6 +106,10 @@ export type HqSlackIntakeDeps = {
   ledgerCards?: () => HqIntake[] | null
   /** Direct requests are visible without a model or implicit handoff. */
   localRequests?: () => boolean
+  dmWaitings?: () => HqDmWaiting[]
+  ownerChoice?: (card: HqIntake) => string | null
+  routeAllowed?: HqCardRouteDeps['routeAllowed']
+  wakeDmAt?: (at: number) => void
   addDirect?: (card: HqIntake) => void
   searchFailed?: () => void
   skipMentions?: () => boolean
@@ -213,7 +219,7 @@ function routesMentionCard(
     !!deps.route &&
     card.via === 'mention' &&
     !card.conversationId &&
-    !card.route &&
+    (!card.route || (card.directRequest === true && !card.sent && !card.taken)) &&
     !handled.has(key)
   )
 }
@@ -284,16 +290,12 @@ export async function pollHqSlackIntake(
     if (requests.status === 'rejected') {
       deps.searchFailed?.()
     }
-    // Router DM burst: one card for a burst of one person's direct messages, none for noise or after
-    // the owner's reply; a 👾-marked message stands alone.
-    const folded = hqFoldDmBursts(
+    const folded = hqReadRequests(
+      deps,
       requests.status === 'fulfilled' ? requests.value : [],
-      new Set(
-        marks.status === 'fulfilled' ? marks.value.drafts.map((draft) => hqIntakeKey(draft)) : []
-      ),
-      hqClosedDmBursts(deps.raised(), deps.handled?.() ?? new Set())
+      marks.status === 'fulfilled' ? marks.value.drafts : []
     )
-    const mentioned = folded.drafts
+    const { mentioned } = folded
     if (marks.status === 'rejected') {
       if (local && mentioned.length) {
         saveUnmarkedRequests(deps, mentioned, readAt - HQ_INTAKE_WINDOW_MS)
@@ -301,7 +303,7 @@ export async function pollHqSlackIntake(
       // A failed reaction read cannot retire existing cards or initialize the trial.
       throw marks.reason
     }
-    return { marked: marks.value, mentioned, ownerLatest: folded.ownerLatest }
+    return { marked: marks.value, ...folded }
   })
   // Why: no token or a failed read says nothing about which marks are gone.
   if (read === null) {
@@ -339,7 +341,7 @@ export async function pollHqSlackIntake(
     }
     // Owner 10.12: a ClickUp / mail / GitLab card (hq-external-card) is kept from the live rows at the
     // end (hqKeepLiveExternalCards), never from this snapshot.
-    if (intake && hqIsExternalChannel(intake.channel)) {
+    if (intake && (hqIsExternalChannel(intake.channel) || intake.waitingReview)) {
       continue
     }
     // Why (router v3 T2b, Codex 03.12): a card the router closed by itself still heads its series — a
@@ -371,11 +373,7 @@ export async function pollHqSlackIntake(
       !ledger &&
       !intake.conversationId &&
       deps.now() - intake.at <= HQ_INTAKE_WINDOW_MS &&
-      // Router DM burst: the owner wrote in that DM after the card's last message — it is answered.
-      !(
-        intake.directRequest &&
-        hqDmOwnerLatest(read.ownerLatest, intake) > (intake.lastAt ?? intake.at)
-      ) &&
+      !(intake.directRequest && (read.absorbed.has(key) || handled.has(key))) &&
       !answersWaiting(intake, answers, { loose: !intake.directRequest })
     ) {
       cards.set(key, intake)
@@ -392,9 +390,18 @@ export async function pollHqSlackIntake(
       deps.markSeen?.(draft)
     }
   }
+  const reviewing = new Set<string>()
+  for (const value of raised.values()) {
+    const held = readHqIntake(value)
+    if (held?.waitingReview) {
+      for (const ts of [held.ts, ...(held.more ?? [])]) {
+        reviewing.add(hqIntakeKey({ channel: held.channel, ts }))
+      }
+    }
+  }
   const unpassed = await hqPassMarkedAnswers(
     deps,
-    read.marked.drafts,
+    read.marked.drafts.filter((message) => !reviewing.has(hqIntakeKey(message))),
     answers,
     HQ_INTAKE_WINDOW_MS,
     { full: !opts.quick, at: readAt }
@@ -411,7 +418,9 @@ export async function pollHqSlackIntake(
         (!draft.directRequest || !markedKeys.has(hqIntakeKey(draft))) &&
         !answersWaiting(draft, answers, { loose: !draft.directRequest })
     )
-  ].sort((a, b) => a.at - b.at)
+  ]
+    .filter((draft) => !reviewing.has(hqIntakeKey(draft)))
+    .sort((a, b) => a.at - b.at)
   // Why (owner 09.12, Codex): a thread the router sent by itself stays up until his OK, also when its
   // message is then read as a person's answer — that answer is not passed again (it is with the chat);
   // so does one its chat gave back with «не моё», for his pick.
@@ -493,10 +502,7 @@ export async function pollHqSlackIntake(
       ) {
         if (
           prev &&
-          (prev.text !== draft.text ||
-            prev.threadTs !== draft.threadTs ||
-            prev.permalink !== draft.permalink ||
-            JSON.stringify(prev.files) !== JSON.stringify(draft.files))
+          (prev.dmSeenAt !== draft.dmSeenAt || hqDirectVersion(prev) !== hqDirectVersion(draft))
         ) {
           upgraded.add(key)
         }
@@ -632,7 +638,7 @@ export async function pollHqSlackIntake(
     if (draft.newMark && route?.how === 'new-mark') {
       // Why (owner 28.11): the model's only job for 🆕 is the project — the card's guess (none → HQ).
       const guess = promoted ?? known ?? (await deps.guess(draft))
-      const placed = hqRouteNewMark(guess)
+      const placed = { ...route, ...hqRouteNewMark(guess) }
       const {
         via: _via,
         directRequest: _direct,
@@ -659,9 +665,8 @@ export async function pollHqSlackIntake(
       const { via: _via, directRequest: _direct, ...rest } = known
       card = route
         ? {
-            ...rest,
-            route,
-            ...promoted
+            ...(promoted ?? rest),
+            route
           }
         : known
       if (route) {
@@ -691,10 +696,45 @@ export async function pollHqSlackIntake(
       deps.taken?.(card, true)
     }
   }
+  const fresh = new Set(background ? read.mentioned.map((draft) => hqIntakeKey(draft)) : [])
+  const { held, manual } = await prepareDirectRequests(
+    deps,
+    cards,
+    read.prior,
+    handled,
+    upgraded,
+    fresh
+  )
+  const routedLedger = await routeToWorkCards(
+    deps,
+    cards,
+    ledger ?? [],
+    handled,
+    upgraded,
+    background,
+    held
+  )
+  for (const key of manual) {
+    const card = cards.get(key)
+    if (card?.route && (!card.route.manual || card.route.auto || card.route.sendFirst)) {
+      cards.set(key, {
+        ...card,
+        route: { ...card.route, manual: true, auto: false, sendFirst: false }
+      })
+      upgraded.add(key)
+    }
+  }
   // Router v2 T5 (owner 28.11): the middle zone's new cards go to their pick at once, and a chat that
   // answered «не моё» passes its card on or gives it back to the owner. Not a card he already handled
   // (02.12): its 👾 still on the message brought it back on every poll, frozen, and sent it again.
-  await applySendFirst(cards, raised, upgraded, deps.sendFirst, deps.noteMark, handled)
+  await applySendFirst(
+    cards,
+    raised,
+    upgraded,
+    deps.sendFirst,
+    deps.noteMark,
+    new Set([...handled, ...held])
+  )
   // Router v3 T2 (owner 03.12): a card the router sent whose chat is done with it closes by itself.
   if (deps.settle) {
     const done = hqRouterCloseDone(cards, handled, upgraded, deps.sendFirst, deps.noteMark)
@@ -702,16 +742,6 @@ export async function pollHqSlackIntake(
     // Why (owner 09.12): a thread sent by itself shows «done» in place and waits for his OK.
     settled.push(...done.filter(([, card]) => card.route?.auto !== true && !card.aiVia))
   }
-  // Custom build (hq-router T7): a mention card or a ledger conversation card has no route of its
-  // own; the router gives each one, once.
-  const routedLedger = await routeToWorkCards(
-    deps,
-    cards,
-    ledger ?? [],
-    handled,
-    upgraded,
-    background
-  )
   // Why: a mark a partial read did not reach is not known to be gone.
   if (!read.marked.complete) {
     for (const [key, payload] of raised) {
@@ -759,7 +789,7 @@ export function hqKeepLiveExternalCards(
     const intake = readHqIntake(payload)
     if (
       intake &&
-      hqIsExternalChannel(intake.channel) &&
+      (hqIsExternalChannel(intake.channel) || intake.waitingReview) &&
       !handled.has(key) &&
       now - (intake.sent?.at ?? intake.at) <= HQ_INTAKE_WINDOW_MS
     ) {

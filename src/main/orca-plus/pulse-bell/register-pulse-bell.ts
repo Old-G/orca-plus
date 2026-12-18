@@ -30,6 +30,8 @@ import {
 import type { PulseEntity, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseBellChange } from '../../../shared/pulse-bell-change'
 import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events'
+import { routerScopeReader } from '../../hq-today/hq-router-source'
+import { hqWaitingReviews } from '../../hq-today/hq-waiting-review'
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
 import { hqForwardingRecordReply } from '../../hq-today/register-hq-reply-forward'
 import { startHqScoutContext } from '../../hq-today/hq-scout-context'
@@ -53,10 +55,15 @@ import {
 import {
   getClickUpTask,
   getClickUpViewer,
-  listClickUpCommentReplies,
   listClickUpTaskComments,
   listClickUpTasks
 } from '../../clickup/clickup-tasks'
+import {
+  getClickUpChat,
+  listWaitingTaskComments,
+  listWaitingReplies
+} from '../../clickup/clickup-waiting'
+import { getClickUpStatus } from '../../clickup/clickup-client'
 import { listHqProjectPages } from '../../hq-project-pages/hq-project-pages'
 import { registerHqWaitingReplies } from '../../hq-today/register-hq-waiting-replies'
 import { startHqPromises } from '../../hq-today/register-hq-promises'
@@ -367,21 +374,40 @@ export function registerPulseBell(
   // Custom build (hq-clickup-waiting): answers to questions asked in ClickUp comments, the same way.
   const clickUpTaskIds = new Map<string, string>()
   startHqClickUpWaitingReplies({
+    reviews: (since) =>
+      hqWaitingReviews(
+        runtime,
+        routerScopeReader(runtime, () => store.getSettings().hqPath),
+        since
+      ),
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-    taskId: async (ref) => {
-      const known = clickUpTaskIds.get(ref)
+    taskId: async (ref, workspaceId) => {
+      const key = JSON.stringify([workspaceId, getClickUpStatus().viewer?.id, ref])
+      const known = clickUpTaskIds.get(key)
       if (known) {
         return known
       }
-      const id = (await getClickUpTask(ref))?.id ?? null
+      const task = await getClickUpTask(ref)
+      const id = task && task.workspaceId === workspaceId ? task.id : null
       if (id) {
-        clickUpTaskIds.set(ref, id)
+        clickUpTaskIds.set(key, id)
       }
       return id
     },
-    listComments: listClickUpTaskComments,
-    listReplies: listClickUpCommentReplies,
+    listComments: listWaitingTaskComments,
+    listReplies: listWaitingReplies,
     viewer: getClickUpViewer,
+    accountCurrent: (viewer) => {
+      const status = getClickUpStatus()
+      return (
+        status.viewer?.id === viewer.id &&
+        (status.selectedWorkspaceId ?? status.workspaces[0]?.id) === viewer.workspaceId
+      )
+    },
+    checks: () => runtime.pulseClickUpChecks(),
+    chat: getClickUpChat,
+    recipientName: (id) =>
+      runtime.pulseListPeople().find((person) => person.id === id)?.name ?? null,
     clickUpUserId: (personId) =>
       runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
     // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.

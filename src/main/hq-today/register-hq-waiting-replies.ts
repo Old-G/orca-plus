@@ -6,7 +6,7 @@ import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bel
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { onPulseChanged } from '../orca-plus/pulse/pulse-change-events'
-import { deliverWaitingReply } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { createSlackReadApi, createSlackReaderCache } from '../slack/slack-reader-api'
 import { getSlackReaderStatus, withSlackReader } from '../slack/slack-reader'
 import {
@@ -24,6 +24,8 @@ import {
   passHqWaitingReply,
   skipHqWaitingReply
 } from './hq-waiting-reply-pass'
+import { routerScopeReader } from './hq-router-source'
+import { hqWaitingReviews } from './hq-waiting-review'
 import { registerHqSlackIntake } from './register-hq-slack-intake'
 import { hqForwardingRecordReply } from './register-hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
@@ -98,6 +100,12 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
 
   const cache = createSlackReaderCache()
   startHqSlackWaitingReplies({
+    reviews: (since) =>
+      hqWaitingReviews(
+        runtime,
+        routerScopeReader(runtime, () => store.getSettings().hqPath),
+        since
+      ),
     listOpen,
     personSlackId: (id) => people().find((person) => person.id === id)?.slackUserId ?? null,
     knownName: (slackUserId) =>
@@ -122,7 +130,7 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
   })
   const passDeps = {
     listOpen,
-    deliver: deliverWaitingReply,
+    ...waitingReplyDelivery,
     answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
