@@ -77,7 +77,7 @@ const mac = {
     try {
       const prefix = join(dir, 'cert')
       run('/usr/bin/codesign', ['--display', `--extract-certificates=${prefix}`, path])
-      // macOS certificate requirements and security find-identity use the leaf's SHA-1.
+      // macOS certificate requirements use the leaf's SHA-1.
       return createHash('sha1')
         .update(readFileSync(`${prefix}0`))
         .digest('hex')
@@ -86,12 +86,14 @@ const mac = {
     }
   },
   identity(name) {
-    const identities = run('/usr/bin/security', ['find-identity', '-v', '-p', 'codesigning'])
-    const matches = [
-      ...identities.stdout.matchAll(/^\s*\d+\)\s+([a-f0-9]{40})\s+"([^"]+)"/gim)
-    ].filter(([, , label]) => label === name)
-    check(matches.length === 1, 'Expected one trusted signing identity')
-    return matches[0][1].toLowerCase()
+    const certificates = run('/usr/bin/security', ['find-certificate', '-a', '-Z', '-c', name])
+    const matches = new Set(
+      [...certificates.stdout.matchAll(/^SHA-1 hash:\s*([a-f0-9]{40})\s*$/gim)].map((match) =>
+        match[1].toLowerCase()
+      )
+    )
+    check(matches.size === 1, 'Expected one matching public signing certificate')
+    return [...matches][0]
   },
   verify(path, signer) {
     const trust = signer.adHoc
@@ -123,8 +125,13 @@ function checkSigner(candidate, current, configured, tools) {
     check(!current || current.adHoc, 'Cannot replace a signed app with an ad hoc build')
     check(!configured || configured === '-', 'Expected a certificate signature')
   } else if (configured) {
+    // Verification-only hosts can pin the public leaf hash without a signing key.
+    const pinned = /^[a-f0-9]{40}$/i.test(configured)
     check(
-      candidate.authority === configured && candidate.certificate === tools.identity(configured),
+      pinned
+        ? candidate.certificate === configured.toLowerCase()
+        : candidate.authority === configured &&
+            candidate.certificate === tools.identity(configured),
       'Signing identity differs from ORCA_PLUS_SIGN_IDENTITY'
     )
   } else if (current && !current.adHoc) {
