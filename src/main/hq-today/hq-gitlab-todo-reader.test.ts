@@ -123,7 +123,7 @@ describe('GitLab to-do signal', () => {
     expect(forOwner({ author: 'review-bot' })).toBe(false)
     expect(forOwner({ author: 'acme-mcp' }, ['acme-mcp'])).toBe(false)
     // Owner 18.12: the review bot writes under a person's account; its marks tell it apart.
-    expect(forOwner({ author: 'bob', body: 'Fix this `ai-key:a3ce0f8b50c85c49` @owner' })).toBe(
+    expect(forOwner({ author: 'bob', body: '@owner fix this `ai-key:a3ce0f8b50c85c49`' })).toBe(
       false
     )
     expect(forOwner({ author: 'bob', body: '@owner please look' })).toBe(true)

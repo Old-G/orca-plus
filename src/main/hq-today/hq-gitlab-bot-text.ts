@@ -3,40 +3,25 @@
 // them apart. Marks are the ones the review bot writes (its summary, line remarks, thread replies and
 // spec check).
 
-/** `ai-review-sha:<sha>` (review summary), `ai-key:<hex>` (a line remark), `ai-reply:<note id>` (a thread
- *  reply) — only as a code span, the way the bot writes them. */
-const MARK = /`ai-(?:review-sha:[0-9a-f]{7,40}|key:[0-9a-f]{6,64}|reply:[\w-]+)`/i
-/** The review summary's head (also as a `##` heading) and the spec check's first line. */
-const HEAD = /^(?:#{1,6}\s*)?🤖\s*AI Code Review\b|^\[shadow\]\s+Проверка «код ↔ Delta»/u
-
-/** The comment's own lines: without `> …` quotes, `>>>` quote blocks and fenced code blocks. */
-function ownLines(text: string): string[] {
-  const own: string[] = []
-  let block: string | null = null
-  for (const line of text.split('\n')) {
-    const fence = /^\s*(>>>|```|~~~)/.exec(line)?.[1] ?? null
-    if (block) {
-      if (fence === block) {
-        block = null
-      }
-    } else if (fence) {
-      block = fence
-    } else if (!/^\s*>/.test(line)) {
-      own.push(line)
-    }
-  }
-  return own
-}
+/** The bot ends every comment with one mark as a code span: `ai-review-sha:<sha>` (review summary),
+ *  `ai-key:<hex>` (a line remark), `ai-reply:<note id>` (a thread reply). */
+const LAST_MARK = /`ai-(?:review-sha:[0-9a-f]{7,40}|key:[0-9a-f]{16}|reply:[\w-]+)`$/i
+/** The first lines the bot writes: «🤖 AI Code Review · …», «## 🤖 AI Code Review», «🤖 AI Code Review
+ *  completed.», and the spec check's «[shadow] Проверка «код ↔ Delta» …». */
+const HEAD =
+  /^(?:🤖 AI Code Review (?:· |completed\.)|## 🤖 AI Code Review$|\[shadow\] Проверка «код ↔ Delta»)/u
 
 /**
- * Whether a GitLab comment is the review bot's by its text. Why marks only as code spans and never in a
- * quote or code block: a person who quotes the bot or writes «ai-review-sha» in plain words is still a
- * person.
+ * Whether a GitLab comment is the review bot's by its text. Why only the bot's exact head, or a mark as
+ * the very end and not in a quote: a person who quotes the bot, names its mark in a sentence or starts
+ * with «🤖 AI Code Review missed …» is still a person.
  */
 export function hqGitLabBotText(body: string | null | undefined): boolean {
   const text = body?.trim() ?? ''
   if (!text) {
     return false
   }
-  return HEAD.test(text) || ownLines(text).some((line) => MARK.test(line))
+  const lines = text.split('\n')
+  const last = lines.at(-1)?.trim() ?? ''
+  return HEAD.test(lines[0].trim()) || (LAST_MARK.test(last) && !last.startsWith('>'))
 }

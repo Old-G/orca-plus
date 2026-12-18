@@ -203,37 +203,17 @@ describe('pieces', () => {
     const run = deps({
       notes: [
         note({
-          id: 11,
-          author: ann,
-          body: '🤖 AI Code Review · 2 new remarks.\n`ai-review-sha:b6da2c4c5a90d73d3351694f30c774961d8e284c`'
-        }),
-        note({
           id: 12,
           author: ann,
           position: { new_path: 'src/a.ts', new_line: 56 },
           body: '🟡 **Bug** retry() drops the last item.\n\nKeep it. `ai-key:a3ce0f8b50c85c49`'
         }),
-        note({
-          id: 13,
-          author: ann,
-          body: '🤖 Reply · Fixed in the next commit `ai-reply:4518432933`'
-        }),
-        note({
-          id: 14,
-          author: ann,
-          body: '[shadow] Проверка «код ↔ Delta» (наблюдение)\n\n**Delta**'
-        }),
-        note({ id: 15, author: ann, body: 'Better move the timeout to config' }),
-        note({
-          id: 16,
-          author: ann,
-          body: '> 🤖 AI Code Review · …\n> `ai-review-sha:b6da2c4c5a90d73d`\n\nThe bot is wrong here, ai-review-sha:b6da2c4 is stale'
-        })
+        note({ id: 15, author: ann, body: 'Better move the timeout to config' })
       ]
     })
     await runHqGitLabMrNotes(run.deps, { cursor: 0 })
-    // Why 16 passes: a person quoting the bot, or naming its mark in plain words, is still a person.
-    expect(run.ingested.map((signal) => signal.ts)).toEqual(['note:15', 'note:16'])
+    // Why: the formats themselves are checked in hq-gitlab-bot-text.test.ts.
+    expect(run.ingested.map((signal) => signal.ts)).toEqual(['note:15'])
   })
 
   it('finds task ids in an MR title', () => {
