@@ -79,8 +79,8 @@ export function HqPlusRunHeader({
         <span className="hqw-rs">{summary}</span>
       )}
       {actions.launch ? (
-        run.hub?.kind === 'chat' ? (
-          actions.launch(run.hub.repoId, run.hub.tab.entityId)
+        run.hub ? (
+          actions.launch(run.hub.repoId, run.hub)
         ) : null
       ) : board && newChatAnchor && actions.newChatWorktreeOf?.(newChatAnchor) ? (
         <HqPlusNewChatMenu
