@@ -41,6 +41,7 @@ export function hqTriageRequest(draft: HqIntakeDraft): boolean {
     draft.taken ||
     draft.sent ||
     draft.waitingReview ||
+    draft.deliveryPending ||
     draft.conversationId ||
     draft.notMine?.length
   ) {

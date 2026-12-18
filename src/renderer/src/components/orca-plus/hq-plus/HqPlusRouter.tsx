@@ -20,7 +20,7 @@ import type { HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
 import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
-import { sendHqRoutePrompt } from '../pulse-bell/hq-route-send'
+import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import {
   hqPlusRouterCards,
   hqPlusRouterOthers,
@@ -178,14 +178,15 @@ export function HqPlusRouterCardView({
       known
     )
     const prompt = await promptFor(intake, route?.project ?? intake.project)
-    const sent = await sendHqRoutePrompt(
+    const result = await sendHqRoutePromptTo(
       { kind: 'chat', chat: { sessionId, worktreeId, title } },
       prompt,
       { id: item.id, refId: item.refId }
     )
-    if (sent) {
+    if (result.sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.
-      await window.api.pulseBell.closeIntake(item.id, 'sent', `Sent to «${title}»`, sessionId)
+      const note = result.sessionId === sessionId ? `Sent to «${title}»` : 'Delivery confirmed'
+      await window.api.pulseBell.closeIntake(item.id, 'sent', note, result.sessionId)
     }
   }
   const run = (work: () => Promise<void>): void => {

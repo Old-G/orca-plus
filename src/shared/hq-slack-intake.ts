@@ -45,6 +45,8 @@ export type HqIntakeVenue = 'dm' | 'group' | 'channel'
 
 export type HqDmPart = {
   ts: string
+  /** A legacy body can cover several IDs whose internal text boundaries were never stored. */
+  more?: string[]
   at: number
   dmSeenAt?: number
   length: number
@@ -82,6 +84,7 @@ export type HqIntake = {
   sourceScope?: string
   /** The original provider account, including the workspace, even when no room was resolved. */
   sourceAccount?: string
+  deliveryPending?: true
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** The original lines of a DM, for edits and partial search windows. */
@@ -257,6 +260,9 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
             ? `To work: ${intake.author} mentioned you`
             : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
+      ...(intake.deliveryPending
+        ? ['Waiting for chat confirmation. Send again to check the original delivery.']
+        : []),
       intake.summary,
       ...(intake.waitingReview?.filter((link) => link.startsWith('https://')) ?? []),
       ...(nobody ? [nobody] : []),
@@ -293,11 +299,12 @@ function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
     return {}
   }
   const ids = [ts, ...strings(raw, 'more')]
-  if (ids.length !== parts.length || ids.length < 2) {
+  if (parts.length < 2 || ids.length < parts.length) {
     return {}
   }
   const dmParts: HqDmPart[] = []
-  for (const [i, part] of parts.entries()) {
+  let i = 0
+  for (const part of parts) {
     if (
       !part ||
       typeof part !== 'object' ||
@@ -308,8 +315,13 @@ function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
     ) {
       return {}
     }
+    const more = strings(part, 'more')
+    if (!more.every((id, offset) => ids[i + offset + 1] === id)) {
+      return {}
+    }
     dmParts.push({
       ts: ids[i],
+      ...(more.length ? { more } : {}),
       at: part.at,
       ...readDmSeenAt(part),
       length: part.length,
@@ -317,6 +329,10 @@ function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
       files: strings(part, 'files'),
       permalink: text(part, 'permalink')
     })
+    i += more.length + 1
+  }
+  if (i !== ids.length || new Set(ids).size !== ids.length) {
+    return {}
   }
   return dmParts.reduce((length, part) => length + part.length + 1, -1) ===
     (text(raw, 'text') ?? '').length
@@ -368,6 +384,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmSeenAt(raw),
     ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
+    ...(Reflect.get(raw, 'deliveryPending') === true ? { deliveryPending: true as const } : {}),
     ...readDmParts(raw, ts),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'
