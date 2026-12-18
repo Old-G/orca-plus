@@ -91,6 +91,7 @@ function folded(card: HqIntake, draft: HqIntakeDraft): HqIntake {
 }
 
 export type HqSlackIntakeDeps = {
+  pendingTurn?: (card: HqIntake) => boolean
   /** Null when no reader token is saved. */
   read: <T>(run: (api: HqIntakeReadApi) => Promise<T>) => Promise<T | null>
   /** Bell items of this kind already raised (open or handled), by dedupe key. */
@@ -536,6 +537,8 @@ export async function pollHqSlackIntake(
             // Why (Codex 10.12, P1): a card a chat took by itself only shows where it went; a new 👾 in
             // its thread is routed itself, not sent on to that chat.
             !card.aiVia &&
+            !card.deliveryPending &&
+            !deps.pendingTurn?.(card) &&
             (handled.has(cardKey)
               ? // Router v3 T2b: a card the router closed by itself keeps its series (T1), no more.
                 routerClosed.has(cardKey) &&

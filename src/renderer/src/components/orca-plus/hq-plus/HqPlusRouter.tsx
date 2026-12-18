@@ -186,7 +186,7 @@ export function HqPlusRouterCardView({
     if (result.sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.
       const note = result.sessionId === sessionId ? `Sent to «${title}»` : 'Delivery confirmed'
-      await window.api.pulseBell.closeIntake(item.id, 'sent', note, result.sessionId)
+      await window.api.pulseBell.closeIntake(item.id, 'sent', note, result.sessionId, item.refId)
     }
   }
   const run = (work: () => Promise<void>): void => {

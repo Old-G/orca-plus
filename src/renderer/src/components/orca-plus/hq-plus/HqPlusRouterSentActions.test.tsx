@@ -75,7 +75,13 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
     expect(close.getAttribute('title')).toBe('Close the card. Nothing is sent.')
     fireEvent.click(close)
     expect(closeIntake).toHaveBeenCalledTimes(1)
-    expect(closeIntake).toHaveBeenCalledWith('item-1', 'ok', 'Sent to «Ann retro»', 'chat-ann')
+    expect(closeIntake).toHaveBeenCalledWith(
+      'item-1',
+      'ok',
+      'Sent to «Ann retro»',
+      'chat-ann',
+      undefined
+    )
     expect(sendToChat).not.toHaveBeenCalled()
     expect(onOther).not.toHaveBeenCalled()
     expect(openLive).not.toHaveBeenCalled()
