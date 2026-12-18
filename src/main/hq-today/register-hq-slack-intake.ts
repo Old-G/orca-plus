@@ -266,16 +266,7 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
-    ownerChoice: (card) => {
-      const router = runtime.pulseRouter()
-      const chosen = router.ownerChoice(hqRouterLogKey(card))
-      if (chosen) {
-        return chosen
-      }
-      // A choice before the first proposal has no router_log row.
-      const mark = !card.route ? router.aiMarkOf(card.channel, card.ts) : null
-      return mark?.via === 'owner' && mark.doneAt === null ? mark.chat : null
-    },
+    ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {
       const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
       return runtime.pulseListWaitings({ direction: 'on-them', status: 'open' }).map((waiting) => ({
