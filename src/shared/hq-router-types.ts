@@ -58,6 +58,8 @@ export type HqRouteLevel = 'worker' | 'lead' | 'new'
 export type HqRoute = {
   /** A session id, or `new`. */
   target: string
+  /** Fingerprint of the source connection, room and any explicit work binding at choice time. */
+  scope?: string
   targetTitle: string | null
   repoId: string | null
   /** The chosen chat's worktree, to reopen it when it has no tab or no live session. */

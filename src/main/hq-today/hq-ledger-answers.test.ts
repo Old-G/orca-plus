@@ -85,6 +85,14 @@ function setup(open: PulseWaiting[], over: { isAnswer?: boolean; pick?: number |
 }
 
 describe('ledger answers in shadow', () => {
+  it('covers the gap between sending a question and registering its waiting', async () => {
+    const t = setup([waiting({ sentAt: T0, createdAt: T0 + 10_000 })])
+    t.answers.seenSlack(message({ at: T0 - 1000 }), OWNER)
+    t.answers.seenSlack(message({ at: T0 + 5000 }), OWNER)
+    expect(await t.answers.judge()).toBe(1)
+    expect(t.recorded[0].ts).toBe(ts(T0 + 5000))
+  })
+
   it('takes a reply in the question thread without the model', async () => {
     const thread = 'slack:C0ACMEHUB1:1790000000.000100'
     const t = setup([waiting({ sourceRef: thread })])

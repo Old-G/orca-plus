@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { ClickUpComment, ClickUpTask } from '../../shared/clickup-types'
 import { runHqClickUpLedgerReader, type HqClickUpLedgerDeps } from './hq-clickup-ledger-reader'
 
-const OWNER = { id: 'u-owner', username: 'owner' }
+const OWNER = { id: 'u-owner', username: 'owner', workspaceId: '123' }
 const ANN = { id: 'u-ann', username: 'Ann', email: null, color: null, initials: 'A' }
 
 function task(overrides: Partial<ClickUpTask> = {}): ClickUpTask {
@@ -22,7 +22,7 @@ function task(overrides: Partial<ClickUpTask> = {}): ClickUpTask {
     listId: 'l1',
     listName: 'AI',
     spaceId: null,
-    workspaceId: null,
+    workspaceId: OWNER.workspaceId,
     description: '',
     tags: [],
     creator: null,
@@ -41,6 +41,7 @@ describe('ClickUp ledger reader requests', () => {
     let mailAt = 9_000_000
     const other = task({ id: 't2', customId: null, url: 'https://app.clickup.com/t/t2' })
     const deps: HqClickUpLedgerDeps = {
+      current: () => true,
       listMyTasks: async () => [],
       watchedTasks: () => ['t2'],
       watchedSince: () => mailAt,

@@ -4,9 +4,19 @@
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { sendAgentTurn } from '../../runtime/orchestration/turn-delivery/send-agent-turn'
+import {
+  sendAgentTurn,
+  type StructuredSessionTurnOutcome
+} from '../../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { showNativeChatTab } from './native-chat-tab-reveal'
+import {
+  admitWaitingReply,
+  readWaitingReplyReceipt,
+  WAITING_REPLY_SENDER,
+  type WaitingAdmission,
+  type WaitingReceipt
+} from './waiting-reply-admission'
 
 /** `operationId` is the send's idempotency key: reuse it on a retry of the same message. */
 export async function deliverToNativeChat(
@@ -16,11 +26,22 @@ export async function deliverToNativeChat(
   operationId = mintAgentSessionOperationId(Date.now()),
   validate?: () => void
 ): Promise<boolean> {
+  const outcome = await submitNativeTurn(sessionId, prompt, sender, operationId, validate)
+  return !!outcome && outcome.kind !== 'refused'
+}
+
+export async function submitNativeTurn(
+  sessionId: string,
+  prompt: string,
+  sender: string,
+  operationId: string,
+  validate?: () => void
+): Promise<StructuredSessionTurnOutcome | null> {
   const host = getStructuredAgentSessionHost()
   const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
   // Why: a chat with no live lease cannot take input; the relay tries again once it is open.
   if (!host || !fence) {
-    return false
+    return null
   }
   const body: AgentJournalMessageItem = {
     kind: 'message',
@@ -41,14 +62,43 @@ export async function deliverToNativeChat(
     }
   })
   if (outcome.kind === 'refused') {
-    return false
+    return outcome
   }
   // Custom build (chat-tab-reveal): a chat whose tab was closed still took the turn; it works
   // where the owner can see it, not unseen.
   await showNativeChatTab(sessionId)
-  return true
+  return outcome
 }
 
-export async function deliverWaitingReply(waiting: PulseWaiting, prompt: string): Promise<boolean> {
-  return waiting.agentSessionId ? deliverToNativeChat(waiting.agentSessionId, prompt) : false
+export async function deliverWaitingReply(
+  waiting: PulseWaiting,
+  prompt: string,
+  valid: () => boolean
+): Promise<WaitingAdmission> {
+  const sessionId = waiting.agentSessionId
+  const host = getStructuredAgentSessionHost()
+  if (!sessionId || !host) {
+    return null
+  }
+  return admitWaitingReply(
+    waiting,
+    () => getStructuredAgentSessionHost() === host && valid(),
+    (operationId) => host.deps.store.readCommandReceipt({ kind: 'global' }, operationId),
+    (operationId, validate) =>
+      deliverToNativeChat(sessionId, prompt, WAITING_REPLY_SENDER, operationId, validate)
+  )
+}
+
+export const waitingReplyDelivery = {
+  deliver: deliverWaitingReply,
+  async receipt(waiting: PulseWaiting): Promise<WaitingReceipt> {
+    const host = getStructuredAgentSessionHost()
+    if (!host) {
+      return null
+    }
+    const prior = await readWaitingReplyReceipt(waiting, (id) =>
+      host.deps.store.readCommandReceipt({ kind: 'global' }, id)
+    )
+    return getStructuredAgentSessionHost() === host ? prior : null
+  }
 }

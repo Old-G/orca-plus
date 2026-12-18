@@ -42,6 +42,7 @@ import { routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { leadOfChat } from './pulse-chat-supervision'
 import { answerTarget } from './pulse-reply-target'
 import { isClosed, placeOf, roleOf } from './pulse-router-succession'
+import { routerRoomReads } from './pulse-router-room'
 import { routerPersonTopics } from './pulse-router-topics'
 
 export { leadOfChat }
@@ -278,6 +279,7 @@ export function routerAuthorHistory(core: PulseCore, slackUserId: string): strin
 
 export function pulseRouter(core: () => PulseCore) {
   return {
+    ...routerRoomReads(core),
     crumb: (lookup: HqRouterCrumbLookup): HqRouterCrumb | null => routerCrumb(core(), lookup),
     boundChat: (key: string): string | null => routerBoundChat(core(), key),
     liveChatForCard: (input: Parameters<typeof routerLiveChatForCard>[1]): string | null =>

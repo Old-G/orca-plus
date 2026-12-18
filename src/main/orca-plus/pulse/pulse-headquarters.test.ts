@@ -284,6 +284,7 @@ it('keeps a legacy unread answer ahead of a new one and withholds the stale send
     expect(read().pendingTs).toBe('102')
     recordWaitingReply(core, 'q', { text: 'Correction', ts: '102', author: 'QA' })
     expect(read().pendingTs).toBeUndefined()
+    expect(answerTarget(core, 'q', '102')).toBeNull()
     expect(read().answers.map((a) => a.text)).toEqual(['First', 'Second', 'Correction'])
   } finally {
     core.close()

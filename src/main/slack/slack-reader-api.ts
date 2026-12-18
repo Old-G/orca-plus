@@ -40,11 +40,12 @@ function readMessage(value: unknown): SlackReadMessage | null {
   const files = (Array.isArray(raw.files) ? raw.files : [])
     .map((file) => asString(asSlackRecord(file).name))
     .filter((name): name is string => name !== null)
-    .map((name) => `[file: ${name}]`)
+  const text = asString(raw.text) ?? ''
   return {
     ts,
     user: asString(raw.user),
-    text: [asString(raw.text) ?? '', ...files].filter(Boolean).join(' '),
+    text: [text, ...files.map((name) => `[file: ${name}]`)].filter(Boolean).join(' '),
+    ...(files.length ? { fileShare: { text, files } } : {}),
     threadTs: asString(raw.thread_ts),
     bot: Boolean(raw.bot_id) || subtype === 'bot_message',
     latestReply: asString(raw.latest_reply)

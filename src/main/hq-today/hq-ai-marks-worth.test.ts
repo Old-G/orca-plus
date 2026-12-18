@@ -228,9 +228,9 @@ describe('hq-ai-marks-worth: the 🤖 and the card only on a message that gives 
 
   it('parses the pick and keeps the question out of a reply prompt', () => {
     expect(parseHqAiWorth('{"work": 2}', 3)).toBe(1)
-    expect(parseHqAiWorth('{"work": 4}', 3)).toBeNull()
+    expect(parseHqAiWorth('{"work": 4}', 3)).toBeUndefined()
     expect(parseHqAiWorth('{"work": null}', 3)).toBeNull()
-    expect(parseHqAiWorth('no', 3)).toBeNull()
+    expect(parseHqAiWorth('no', 3)).toBeUndefined()
     expect(hqAiWorthPrompt(null, ['a'])).not.toContain('had asked')
   })
 })

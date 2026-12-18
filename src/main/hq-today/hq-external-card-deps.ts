@@ -1,8 +1,12 @@
 // Custom build (owner 10.12): the ClickUp / mail / GitLab Router cards (hq-external-card) wired to Orca+ —
 // pulse's inbox, the router's chat names, the small model — installed once while the app runs, only while
 // the router is on.
+import { routerWorkSession } from './hq-router-chats'
+import type { HqRouterScope } from './hq-router-scope'
+import { routerScopeReader } from './hq-router-source'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
+import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { hqSourceService } from '../../shared/hq-source-link'
 import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
@@ -30,6 +34,7 @@ export function hqExternalCardDepsFor(
   runtime: OrcaRuntimeService
 ): HqExternalCardDeps {
   return {
+    scopeOf: routerScopeReader(runtime, () => store.getSettings().hqPath),
     cards: (includeDone) => runtime.pulseListInbox(includeDone, { kind: HQ_INTAKE_KIND }),
     add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
     rewrite: (id, item) =>
@@ -38,7 +43,10 @@ export function hqExternalCardDepsFor(
         body: item.body ?? null,
         refId: item.refId ?? null
       }),
+    retire: (id) => void runtime.pulseMarkInboxDone(id, 'joined-answer'),
     chatTitle: (chat) => runtime.pulseRouter().chatName(chat),
+    noteCheck: (provider, key, reason) =>
+      runtime.pulseIntake().externalCheck(provider, key, reason),
     ask: async (prompt) => {
       const hqPath = store.getSettings().hqPath
       if (!hqPath) {
@@ -112,7 +120,8 @@ export function hqTaskChatRoute(
     'pulseListWaitings' | 'pulseListRecentSessions' | 'pulseRouter' | 'pulseGetSession'
   >,
   link: string | null,
-  taskIds: readonly string[]
+  taskIds: readonly string[],
+  scope?: HqRouterScope
 ): HqRoute | null {
   // Why whole ids: DEV-12 must not pick the chat of DEV-123.
   const ids = taskIds.map(
@@ -123,22 +132,28 @@ export function hqTaskChatRoute(
     !!value && ids.some((id) => id.test(value.toLowerCase()))
   const prefixOf = (ref: string): boolean =>
     !!link && link.startsWith(ref) && !/^[a-z0-9]/i.test(link.slice(ref.length))
-  const waitings = runtime
-    .pulseListWaitings({ direction: 'on-them' })
-    .filter(
-      (entry) =>
-        entry.status === 'open' &&
-        entry.agentSessionId &&
-        ((entry.sourceRef && prefixOf(entry.sourceRef)) ||
-          names(entry.sourceRef) ||
-          names(entry.title))
-    )
-  const route = (chat: string, why: string): HqRoute => {
+  const waitings = (
+    scope
+      ? runtime.pulseRouter().roomTaskWaitings(scope)
+      : runtime.pulseListWaitings({ direction: 'on-them' })
+  ).filter(
+    (entry) =>
+      entry.status === 'open' &&
+      entry.agentSessionId &&
+      ((entry.sourceRef && prefixOf(entry.sourceRef)) ||
+        names(entry.sourceRef) ||
+        names(entry.title))
+  )
+  const route = (chat: string, why: string): HqRoute | null => {
     const session = runtime.pulseGetSession(chat)
-    return hqMechanicalRoute(
+    if (scope && (!session || !routerWorkSession(runtime, scope, session))) {
+      return null
+    }
+    const choice = hqMechanicalRoute(
       { chat, title: runtime.pulseRouter().chatName(chat), project: session?.project ?? null },
       why
     )
+    return scope ? { ...choice, scope: scope.key, worktreeId: session?.worktreeId } : choice
   }
   const waiting = waitings[0]
   if (waitings.some((w) => w.agentSessionId !== waiting?.agentSessionId)) {
@@ -150,11 +165,14 @@ export function hqTaskChatRoute(
   if (ids.length === 0) {
     return null
   }
-  const chats = runtime
-    .pulseListRecentSessions(Date.now() - RECENT_CHATS_MS)
-    .filter(
-      (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
-    )
+  const since = Date.now() - RECENT_CHATS_MS
+  const chats = (
+    scope
+      ? runtime.pulseRouter().roomSessions(scope.room, since)
+      : runtime.pulseListRecentSessions(since)
+  ).filter(
+    (session) => !hqSessionClosed(session) && (names(session.taskRef) || names(session.address))
+  )
   const chat = chats.length === 1 ? chats[0] : null
   return chat ? route(chat.sessionId, `the chat names ${taskIds[0]}`) : null
 }
@@ -181,7 +199,10 @@ export async function hqAskCardOfSignal(
   signal: HqLedgerSignal,
   judged: Set<string>,
   link: string | null,
-  taskIds: readonly string[]
+  taskIds: readonly string[],
+  parentText?: string,
+  sourceAccount?: string,
+  current?: () => boolean
 ): Promise<HqLedgerResult> {
   const source: HqRouterReaderSource =
     signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
@@ -208,7 +229,8 @@ export async function hqAskCardOfSignal(
   if (!signal.forOwner) {
     return skip('not for the owner')
   }
-  if (now - signal.at > ASK_FRESH_MS) {
+  const stale = now - signal.at > ASK_FRESH_MS
+  if (stale && !(source === 'clickup' && current && sourceAccount)) {
     return skip('older than 12 h')
   }
   if (!link) {
@@ -219,7 +241,9 @@ export async function hqAskCardOfSignal(
   }
   // Why: an answer a waiting took goes to its chat by itself and gets «✓ went to» there.
   if (
-    runtime.pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS).some((claim) => claim.link === link)
+    runtime
+      .pulseListWaitingReplyClaims(now - 2 * ASK_FRESH_MS)
+      .some((claim) => hqSameExternalMessage(link, claim.link))
   ) {
     return skip('a waiting took it')
   }
@@ -230,10 +254,16 @@ export async function hqAskCardOfSignal(
       author: signal.author ?? 'Someone',
       text: signal.text,
       label: signal.title,
+      parentText,
+      sourceAccount,
+      current,
       at: signal.at
     },
-    hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
-    judged
+    source === 'clickup'
+      ? (scope) => hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds, scope)
+      : hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
+    judged,
+    stale
   )
   log(HQ_ASK_OUTCOME[outcome])
   if (outcome === 'check-failed') {
@@ -249,6 +279,7 @@ export const HQ_ASK_OUTCOME: Record<HqExternalCardOutcome, string> = {
   kept: 'skip: a card exists or the model said no before',
   'not-work': 'skip: the model said not work',
   'check-failed': 'skip: the model check failed (asked again next pass)',
+  unverified: 'skip: could not verify the original ClickUp event and account',
   'no-ref': 'skip: no source link'
 }
 

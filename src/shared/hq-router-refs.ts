@@ -1,5 +1,20 @@
 import type { HqRouterChat } from './hq-router'
 
+const SLACK_LINK = /\/archives\/([A-Z0-9]+)\/p(\d{10})(\d{6})/
+
+/** A link in the text to a Slack message, as channel and ts. */
+export function hqRouterLinkedMessage(
+  links: readonly string[]
+): { channel: string; ts: string } | null {
+  for (const link of links) {
+    const match = SLACK_LINK.exec(link)
+    if (match) {
+      return { channel: match[1], ts: `${match[2]}.${match[3]}` }
+    }
+  }
+  return null
+}
+
 const DEV = /\bDEV-\d{2,7}\b/gi
 const MR =
   /(?:\/merge_requests\/(\d+)|\/pull\/(\d+)|(?:^|[\s(])!(\d{1,6})\b|\b(?:MR|PR)\s*#?(\d{1,6})\b)/gi

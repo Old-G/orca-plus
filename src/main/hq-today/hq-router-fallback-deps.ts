@@ -1,5 +1,6 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
+import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
 import { hqIntakeHasNoSlackMessage } from '../../shared/hq-slack-intake'
@@ -18,7 +19,6 @@ export function hqRouterNoChatDeps(
   runtime: OrcaRuntimeService,
   rateLimits: Pick<RateLimitService, 'usageReading'>
 ): HqRouterNoChatDeps {
-  const chats = newMarkChatDeps(store, runtime)
   return {
     // Why (T11, owner 04.12): the owner opens the new chat himself; only an explicit true starts one.
     autoOn: () => store.getSettings().hqRouterNoChatAuto === true,
@@ -53,6 +53,19 @@ export function hqRouterNoChatDeps(
     },
     minFree: () => store.getSettings().hqRouterNoChatMinFree ?? HQ_ROUTER_NO_CHAT_MIN_FREE,
     start: async (repoId, prompt, card) => {
+      const chats = newMarkChatDeps(store, runtime, card)
+      const allowed = () =>
+        hqRouterAdmission(
+          runtime,
+          () => store.getSettings().hqPath,
+          card,
+          'start',
+          undefined,
+          repoId
+        )
+      if (!(await allowed())) {
+        return null
+      }
       const workspace = chats.workspaceFor(repoId)
       if (!workspace) {
         return null
@@ -61,7 +74,13 @@ export function hqRouterNoChatDeps(
       if (!launched.ok || !(await chats.limit(launched.sessionId))) {
         return null
       }
-      if (!(await chats.deliver(launched.sessionId, prompt))) {
+      const admission = await allowed()
+      if (
+        !admission ||
+        !(await chats.deliver(launched.sessionId, prompt, () =>
+          requireCurrentRoute(admission, () => store.getSettings().hqRouter !== 'off')
+        ))
+      ) {
         return null
       }
       // Why not bindChoice: the router chose, not the owner — the thread follows the chat as a hint only.

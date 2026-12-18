@@ -18,7 +18,7 @@ import { join } from 'node:path'
 import { HQ_ROUTING_FILE } from '../../shared/hq-routing'
 import { HQ_JOURNAL_UNASSIGNED } from '../../shared/hq-journal'
 import { onPulseChanged, emitPulseChanged } from '../orca-plus/pulse/pulse-change-events'
-import { deliverWaitingReply } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqWaitingRouterSent, passHqWaitingReply } from '../hq-today/hq-waiting-reply-pass'
 import { generateHqText } from '../hq-today/hq-task-questions'
 import { getHqJournalService } from '../hq-journal/hq-journal-service'
@@ -161,7 +161,7 @@ export function registerHqRouting(
       passHqWaitingReply(
         {
           listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-          deliver: deliverWaitingReply,
+          ...waitingReplyDelivery,
           answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
           // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
           liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
@@ -179,7 +179,7 @@ export function registerHqRouting(
       ),
     // Custom build (pulse-wake, C2; T14c): the chat closed to wait — the one delivery order: reopen it,
     // its open Lead, the project's chat, a new chat from its handoff last.
-    wake: hqDeliverToClosedAsker(runtime, SENDER),
+    wake: hqDeliverToClosedAsker(runtime),
     // Custom build (hq-reply-owner-talk, owner 09.11): a thanks is handled as the card's Skip would.
     skip: (waitingId, replyTs, delivered, to) =>
       void hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered, to),

@@ -13,7 +13,7 @@ import {
   type HqRouterChat,
   type HqRouterInput
 } from './hq-router'
-import { isHqRouterAutoClass, type HqRouterAutoClass } from './hq-router-auto'
+import { isHqRouterAutoClass } from './hq-router-auto'
 import { hqRouterDmContextLines, hqRouterJevState } from './hq-router-dm-context'
 
 /** One line per candidate, as the model reads it. */
@@ -77,9 +77,7 @@ export const HQ_ROUTER_RULES_ONGOING = [
   '«dm_last_24h» is given, it is this person’s DM with the manager over the last day, oldest first («Me» is',
   'the manager): the message continues that conversation, so take its subject from there. A chat marked',
   '«earlier messages from this person went here» is where the manager sent their earlier messages: a mild',
-  'signal for a message with no clearer subject, never over a chat the message is plainly about. A chat',
-  'titled after this person («To work: <name>») is the manager’s own thread with them: the home of a',
-  'message that no other chat is plainly about, preferred to "new".'
+  'signal only. Choose "new" when the work is unclear. A person’s name alone cannot identify the work.'
 ].join(' ')
 
 /** The Decisions API body: one `choice` over the candidates' numbers and `new`. */
@@ -275,9 +273,12 @@ export function readHqRoute(raw: unknown): HqRoute | null {
   const how = str(raw, 'how')
   const alternatives = Reflect.get(raw, 'alternatives')
   const confidence = Reflect.get(raw, 'confidence')
+  const autoClass = Reflect.get(raw, 'autoClass')
   const askFirst = Reflect.get(raw, 'askFirst') === true
+  const scope = str(raw, 'scope')
   return {
     target,
+    ...(scope ? { scope } : {}),
     targetTitle: str(raw, 'targetTitle'),
     repoId: str(raw, 'repoId'),
     worktreeId: str(raw, 'worktreeId'),
@@ -304,9 +305,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     ...(!askFirst && Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
     ...anchorField(Reflect.get(raw, 'anchor')),
-    ...(isHqRouterAutoClass(Reflect.get(raw, 'autoClass'))
-      ? { autoClass: Reflect.get(raw, 'autoClass') as HqRouterAutoClass }
-      : {}),
+    ...(isHqRouterAutoClass(autoClass) ? { autoClass } : {}),
     alternatives: (Array.isArray(alternatives) ? alternatives : []).flatMap((entry: unknown) => {
       if (!entry || typeof entry !== 'object') {
         return []

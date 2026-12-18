@@ -30,6 +30,7 @@ import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outg
 import { pulseChats } from './pulse-chat-links'
 import { intake } from './pulse-intake'
 import { pulseWorks } from './pulse-works'
+import { clickUpChecks } from './pulse-clickup-checks'
 import { pulseChatEvents } from './pulse-chat-events'
 import { linkWaitingAnswer } from './pulse-ledger-answer'
 import { pulseLedgerShadow } from './pulse-ledger-answer-shadow'
@@ -152,6 +153,7 @@ export class PulseDb {
   /** Custom build (hx-work-card): one card per Lead plan, in the shade — read and rebuilt, never acted on. */
   readonly intake = intake(() => this.core)
   readonly works = pulseWorks(() => this.core)
+  readonly clickUpChecks = () => clickUpChecks(this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)
   /** Custom build (HX T2c): the owner's «Always for this» rules from Approve cards. */

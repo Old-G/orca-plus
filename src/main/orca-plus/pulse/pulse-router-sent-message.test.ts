@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { finishAiMark, recordAiTaken, releaseAiTaken } from './pulse-ai-marks'
 import { appendChatEvent } from './pulse-chat-events'
 import { PulseCore } from './pulse-core'
 import { logRoute } from './pulse-router-graph'
-import { cancelAutoOutcome, logOutcome, rewriteAutoOutcome } from './pulse-router-outcomes'
-import { recordRouterRefusal, recordRouterSend, routerSentMessage } from './pulse-router-sends'
+import {
+  cancelAutoOutcome,
+  logChoice,
+  logOutcome,
+  rewriteAutoOutcome
+} from './pulse-router-outcomes'
+import {
+  recordRouterRefusal,
+  recordRouterSend,
+  routerOwnerChoice,
+  routerSentMessage
+} from './pulse-router-sends'
 
 // Owner 09.12: the chat the router itself sent a Slack message to, read before a person's answer is passed.
 const NOW = Date.UTC(2026, 11, 9, 11, 51)
@@ -21,6 +32,49 @@ function core(): PulseCore {
 }
 
 describe('routerSentMessage', () => {
+  it('allows continuation only for a confirmed chat that has not refused the message', () => {
+    const c = core()
+    logRoute(c, { key: KEY, at: NOW, how: 'model', target: 'a', top: ['a'], auto: false })
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
+    logChoice(c, KEY, 'b', NOW + 1)
+    expect(routerOwnerChoice(c, KEY)).toBe('b')
+    recordRouterRefusal(c, KEY, 'b', NOW + 2, 'not mine')
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
+  })
+
+  it('follows the sole current owner assignment and never revives a released or refused choice', () => {
+    const c = core()
+    const message = { channel: 'D0ANN01', ts: '1800000000.000100' }
+    const key = `slack:${message.channel}:${message.ts}`
+    logRoute(c, { key, at: NOW, how: 'model', target: 'a', top: ['a'], auto: false })
+    logChoice(c, key, 'a', NOW + 1)
+    recordAiTaken(c, { ...message, chat: 'a', via: 'owner', at: NOW + 2 })
+    expect(routerOwnerChoice(c, key)).toBe('a')
+    releaseAiTaken(c, { ...message, chat: 'a', at: NOW + 3 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+    recordAiTaken(c, { ...message, chat: 'b', via: 'owner', at: NOW + 4 })
+    expect(routerOwnerChoice(c, key)).toBe('b')
+    recordAiTaken(c, { ...message, chat: 'c', via: 'owner', at: NOW + 5 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+    releaseAiTaken(c, { ...message, keep: 'b', at: NOW + 6 })
+    expect(routerOwnerChoice(c, key)).toBe('b')
+    recordRouterRefusal(c, key, 'b', NOW + 7, 'not mine')
+    expect(routerOwnerChoice(c, key)).toBeNull()
+  })
+
+  it('keeps a finished owner assignment as history when a new chat takes over', () => {
+    const c = core()
+    const message = { channel: 'D0ANN01', ts: '1800000000.000100' }
+    const key = `slack:${message.channel}:${message.ts}`
+    recordAiTaken(c, { ...message, chat: 'first', via: 'owner', at: NOW })
+    finishAiMark(c, { ...message, chat: 'first', at: NOW + 1 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+    recordAiTaken(c, { ...message, chat: 'current', via: 'owner', at: NOW + 2 })
+    expect(routerOwnerChoice(c, key)).toBe('current')
+    releaseAiTaken(c, { ...message, chat: 'current', at: NOW + 3 })
+    expect(routerOwnerChoice(c, key)).toBeNull()
+  })
+
   it('names the chat a live send went to, by channel and ts or by the ts alone', () => {
     const c = core()
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000000.000100')).toBeNull()
@@ -72,7 +126,9 @@ describe('routerSentMessage', () => {
       logOutcome(c, key, { outcome: 'auto', at: NOW, chosen: 'chat-a' })
     }
     log(KEY)
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
     cancelAutoOutcome(c, KEY, NOW + 1)
+    expect(routerOwnerChoice(c, KEY)).toBeNull()
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000000.000100')).toBeNull()
 
     const wrong = 'slack:D0AAAAAAAAA:1796000700.000100'
@@ -83,6 +139,7 @@ describe('routerSentMessage', () => {
       reason: 'wrong-chat',
       by: 'owner'
     })
+    expect(routerOwnerChoice(c, wrong)).toBe('chat-b')
     expect(routerSentMessage(c, 'D0AAAAAAAAA', '1796000700.000100')).toBe('chat-b')
   })
 })

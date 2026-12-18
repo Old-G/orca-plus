@@ -7,11 +7,15 @@ import {
   type WorkSource,
   type Provider
 } from '../../../shared/hq-intake-event'
+import type { HqIntake } from '../../../shared/hq-slack-intake'
+import { INTAKE_TURN_TABLE, intakeTurns } from './pulse-intake-turns'
+import { finishDirectSend } from './pulse-inbox-card'
 import type { PulseCore } from './pulse-core'
 import { text, optionalText, optionalInteger, integer } from './pulse-row-fields'
 import { emitPulseChanged } from './pulse-change-events'
 
 export const INTAKE_TABLES = `
+${INTAKE_TURN_TABLE}
 CREATE TABLE IF NOT EXISTS hq_watches (
   id INTEGER PRIMARY KEY AUTOINCREMENT, connection TEXT NOT NULL, provider TEXT NOT NULL,
   place TEXT NOT NULL, thread TEXT NOT NULL, work_id TEXT NOT NULL REFERENCES hq_work(work_id),
@@ -25,6 +29,10 @@ CREATE TABLE IF NOT EXISTS hq_received (
 );
 CREATE TABLE IF NOT EXISTS hq_reactions (
   fingerprint TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('pending','confirmed','uncertain'))
+);
+CREATE TABLE IF NOT EXISTS hq_external_checks (
+  fingerprint TEXT PRIMARY KEY, provider TEXT NOT NULL, reason TEXT NOT NULL,
+  attempts INTEGER NOT NULL, last_at INTEGER NOT NULL
 );`
 
 function hash(fields: unknown[]) {
@@ -142,6 +150,60 @@ export type ReactionClaim = { fingerprint: string; channel: string; timestamp: s
 
 export function intake(core: () => PulseCore) {
   return {
+    turns: intakeTurns(core),
+    finishDirectSend: (id: string, card: HqIntake) => finishDirectSend(core(), id, card),
+    externalCheck(provider: string, fingerprint: string, reason: 'invalid' | 'unavailable' | null) {
+      const store = core()
+      if (!reason) {
+        store.db.prepare('DELETE FROM hq_external_checks WHERE fingerprint=?').run(fingerprint)
+        return 0
+      }
+      const now = store.clock.now()
+      return store.transaction(() => {
+        store.db.prepare('DELETE FROM hq_external_checks WHERE last_at < ?').run(now - 86_400_000)
+        const row = store.db
+          .prepare(`INSERT INTO hq_external_checks VALUES(?,?,?,1,?)
+          ON CONFLICT(fingerprint) DO UPDATE SET attempts=attempts+1,
+            last_at=excluded.last_at,reason=excluded.reason RETURNING attempts`)
+          .get(fingerprint, provider, reason, now)
+        return Number(row?.attempts)
+      })
+    },
+    routeWatch: (
+      c: IntakeConnection,
+      place: string,
+      thread: string
+    ): { room: string; work: string; lead: string; revision: number } | false | null => {
+      const db = core().db
+      const row = db
+        .prepare(`SELECT a.room,a.work_id,w.lead,w.revision,p.key,r.lead AS assigned
+          FROM hq_watches a LEFT JOIN hq_work w USING(work_id,room)
+          LEFT JOIN works p ON p.key=w.plan_key AND p.gone_at IS NULL
+          LEFT JOIN hq_work_roles r ON r.work_id=w.work_id AND r.room=w.room AND r.original=w.lead
+          WHERE a.connection=? AND a.place=? AND a.thread=?`)
+        .get(owner(c), place, thread)
+      if (!row) {
+        return null
+      }
+      const lead = optionalText(row, 'assigned') ?? optionalText(row, 'lead')
+      if (
+        !row.key ||
+        !lead ||
+        !db
+          .prepare(
+            "SELECT 1 FROM sessions WHERE session_id=? AND workspace=? AND state<>'closed' AND closed_at IS NULL"
+          )
+          .get(lead, row.room)
+      ) {
+        return false
+      }
+      return {
+        room: text(row, 'room'),
+        work: text(row, 'work_id'),
+        lead,
+        revision: integer(row, 'revision')
+      }
+    },
     receive: (
       c: IntakeConnection,
       payload: unknown,

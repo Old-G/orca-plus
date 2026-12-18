@@ -9,17 +9,28 @@ import {
   hqIntakeBellItem,
   hqIntakeKey,
   hqRouterNewMarkName,
-  readHqIntake
+  readHqIntake,
+  type HqIntake,
+  type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
+import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqJobRow } from '../hq-journal/hq-journal-jobs'
 import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { listHqProjectPages } from '../hq-project-pages/hq-project-pages'
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import { HQ_SLACK_CHANNELS_FILE, parseHqSlackChannels } from '../../shared/hq-slack-channels'
+import { hqRouterGuessContext } from './hq-router-guess'
+import {
+  guardedIntake,
+  hqRouterAdmission,
+  requireCurrentRoute,
+  type RouterAdmission,
+  manualHqPrompt,
+  manualRouterPrompt
+} from './hq-router-guard'
+import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
+import { intakeTurn } from './hq-intake-turn'
+import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
@@ -34,7 +45,11 @@ import {
   keepHqIntakeInNotes,
   type HqIntakeActionDeps
 } from './hq-slack-intake-actions'
-import { guessHqIntake, type HqIntakeDraft } from './hq-slack-intake-suggest'
+import {
+  guessHqIntake,
+  hqIntakeFallbackSummary,
+  type HqIntakeDraft
+} from './hq-slack-intake-suggest'
 import { hqAnswerThreadOf, hqMarkSightings } from './hq-intake-answers'
 import {
   hqIntakeOwnerHandled,
@@ -64,7 +79,7 @@ import { hqIntakeMessages, hqRouterSeriesMs } from './hq-router-taken'
 import { hqAiAlreadyLine, hqAiMarks } from './hq-ai-marks'
 import { hqNoteRaisedKeys, hqNotesInConversations, startHqNoteCards } from './hq-note-cards'
 import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
-import { hqIntakeAlreadyWith } from './hq-router-taken'
+import { hqIntakeAlreadyWith, routedCardInPrompt } from './hq-router-taken'
 
 const RAISED_LOOKBACK_MS = 8 * 24 * 60 * 60_000
 const ERROR_REPEAT_MS = 60 * 60_000
@@ -93,7 +108,8 @@ export function registerHqSlackIntake(
       if (isHqReactionReply(waiting)) {
         return []
       }
-      const thread = parseSlackThreadRef(waiting.sourceRef)
+      const thread =
+        parseSlackThreadRef(waiting.replyLink) ?? parseSlackThreadRef(waiting.sourceRef)
       const at = waiting.replyTs ? Math.round(Number(waiting.replyTs) * 1000) : 0
       // Why (T7): a question recorded with no place still has its answer's own ts, which ties it.
       return at > Date.now() - RAISED_LOOKBACK_MS
@@ -103,6 +119,7 @@ export function registerHqSlackIntake(
               authorSlackId: waiting.replyAuthorId ?? null,
               at,
               ts: waiting.replyTs,
+              parts: [...(waiting.replyParts ?? []), ...(waiting.replyClaims ?? [])],
               waitingId: waiting.id,
               threadTs: hqAnswerThreadOf(waiting.replyLink)
             }
@@ -152,24 +169,12 @@ export function registerHqSlackIntake(
           people().find((person) => person.slackUserId === userId)?.name ??
           (await names.userName(userId))
         let known: Set<string | null | undefined> | undefined
-        let waiting: ReturnType<typeof runtime.pulseListWaitings> | undefined
-        const allowDirect = (user: string, channel: string, root: string | null, at: number) => {
+        const allowDirect = (user: string) => {
           if (!directEnabled()) {
             return false
           }
           known ??= new Set(people().map((p) => p.slackUserId))
-          if (!known.has(user)) {
-            return false
-          }
-          waiting ??= runtime.pulseListWaitings({ direction: 'on-them', status: 'open' })
-          return !waiting.some((w) => {
-            const ref = parseSlackThreadRef(w.sourceRef)
-            return (
-              ref?.channel === channel &&
-              at >= w.createdAt &&
-              (root ? ref.threadTs === root : Date.now() - w.createdAt <= 7 * 86400000)
-            )
-          })
+          return known.has(user)
         }
         return run(
           createSlackIntakeApi(
@@ -187,7 +192,15 @@ export function registerHqSlackIntake(
       new Map(
         runtime
           .pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: Date.now() - RAISED_LOOKBACK_MS })
-          .flatMap((item) => (item.dedupeKey ? [[item.dedupeKey, item.refId] as const] : []))
+          .flatMap((item) => {
+            if (
+              !item.dedupeKey ||
+              (item.doneAction === INBOX_GONE_ACTION && readHqIntake(item.refId)?.directRequest)
+            ) {
+              return []
+            }
+            return [[item.dedupeKey, item.refId] as const]
+          })
       ),
     handled: () =>
       hqIntakeOwnerHandled(
@@ -210,31 +223,25 @@ export function registerHqSlackIntake(
           )
       ),
     answers: intakeAnswers,
-    guess: (draft) =>
-      guessHqIntake(draft, {
-        pages: async () => {
-          const hqPath = store.getSettings().hqPath
-          return hqPath ? listHqProjectPages(hqPath) : []
-        },
-        channelProject: async (channel) => {
-          const hqPath = store.getSettings().hqPath
-          const text = hqPath
-            ? await readFile(join(hqPath, HQ_SLACK_CHANNELS_FILE), 'utf8').catch(() => null)
-            : null
-          return parseHqSlackChannels(text)[channel] ?? null
-        },
-        authorProjects: (slackUserId) => {
-          const person = people().find((entry) => entry.slackUserId === slackUserId)
-          return person
-            ? runtime
-                .pulseListWaitings({ status: 'open' })
-                .filter((waiting) => waiting.personId === person.id && waiting.project)
-                .map((waiting) => waiting.project ?? '')
-            : []
-        },
+    guess: async (draft) => {
+      const where = store.getSettings().hqPath
+      const context = await hqRouterGuessContext(runtime, where, draft, draft, false).catch(
+        () => null
+      )
+      if (!context || context.fixed) {
+        return {
+          repoId: context?.repoId ?? null,
+          project: context?.project ?? null,
+          summary: hqIntakeFallbackSummary(draft.text)
+        }
+      }
+      return guessHqIntake(draft, {
+        pages: context.pages,
+        channelProject: context.channelProject,
+        authorProjects: context.authorProjects,
         generate: async (prompt) => {
           const hqPath = store.getSettings().hqPath
-          return hqPath
+          return hqPath && where === hqPath && (await context.current())
             ? generateHqText(
                 prompt,
                 {
@@ -250,7 +257,8 @@ export function registerHqSlackIntake(
               )
             : { ok: false, error: 'No HQ folder is set.' }
         }
-      }),
+      })
+    },
     // Custom build (hq-request-ledger): switched on, the ledger's conversations are the cards.
     ledgerCards: () =>
       hqLedgerReplacesScout(store.getSettings())
@@ -263,11 +271,34 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
+    dmWaitings: () => {
+      const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
+      return runtime.pulseListWaitings({ direction: 'on-them', status: 'open' }).map((waiting) => ({
+        sourceRef: waiting.sourceRef,
+        createdAt: waiting.createdAt,
+        title: waiting.title,
+        detail: waiting.detail,
+        author: waiting.personId ? (authors.get(waiting.personId) ?? null) : null
+      }))
+    },
     addDirect: (card) =>
       void runtime.pulseAddInboxItem({ ...hqIntakeBellItem(card), kind: HQ_INTAKE_KIND }),
     skipMentions: () => hqFeedMechanical(store.getSettings()) && !directEnabled(),
     sync: (kind, items) => {
-      void runtime.pulseSyncInboxKind(kind, items)
+      const turns = runtime.pulseIntake().turns
+      const current =
+        turns.any() && kind === HQ_INTAKE_KIND
+          ? items.map((item) => {
+              const card = readHqIntake(item.refId ?? null)
+              if (!card || !turns.lookup(card)) {
+                return item
+              }
+              const shown = hqIntakeBellItem({ ...card, deliveryPending: true })
+              return { ...item, body: shown.body, refId: shown.refId, replaces: item.dedupeKey }
+            })
+          : items
+      void runtime.pulseSyncInboxKind(kind, current)
       // T0 (router v2): a card the bell just closed by itself (gone) gets its outcome now.
       if (kind === HQ_INTAKE_KIND) {
         runtime.pulseRouter().reconcileOutcomes(Date.now())
@@ -391,26 +422,208 @@ export function registerHqSlackIntake(
     markRead: (itemId) => void runtime.pulseMarkInboxRead(itemId),
     markDone: (itemId, action) => void runtime.pulseMarkInboxDone(itemId, action)
   }
-  ipcMain.handle('hqIntake:sendToSession', async (_event, sessionId: unknown, prompt: unknown) => {
-    if (typeof sessionId !== 'string' || !text(prompt)) {
-      return { ok: false, reason: 'gone' }
+  const recordOwnerSend = (intake: HqIntake, chat: string) => {
+    const router = runtime.pulseRouter()
+    hqIntakeCloseRoute(intake, chat, {
+      setConversationChat: (conversationKey, target) =>
+        runtime.pulseSetConversationChat(conversationKey, target),
+      bindChoice: (input) => router.bindChoice(input),
+      logChoice: (logKey, target, at) => router.logChoice(logKey, target, at),
+      now: Date.now()
+    })
+    hqAiMarks()?.take(hqIntakeMessages(intake), chat, 'owner')
+  }
+  const finishDirect = (id: string, card: HqIntake, chat: string, admission: RouterAdmission) => {
+    if (!card.directRequest || card.venue !== 'dm' || card.sent || card.taken || card.aiVia) {
+      return
     }
-    // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
-    // not a second copy in that chat; the card's close that follows records it.
-    const already = hqIntakeAlreadyWith(
-      text(prompt),
-      sessionId,
-      deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? []),
-      (key) => runtime.pulseRouter().sends(key)
+    const admitted = { ...card, deliveryPending: undefined, sourceScope: admission.scope }
+    closeHqIntake(
+      {
+        ...deps,
+        markDone: () => {
+          if (runtime.pulseIntake().finishDirectSend(id, admitted)) {
+            recordOwnerSend(admitted, chat)
+          }
+        }
+      },
+      id,
+      { action: 'sent', resolution: 'Sent to the selected chat' }
     )
-    if (already) {
-      console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
-      return { ok: true }
+  }
+  const currentCard = (chosen: HqIntakeSelection) => {
+    const item = deps.openItems().find((row) => row.id === chosen.id)
+    const live = item ? readHqIntake(item.refId) : null
+    if (!live || item?.refId === chosen.refId) {
+      return live
     }
-    return (await deliverToNativeChat(sessionId, text(prompt), 'hq-slack-intake'))
-      ? { ok: true }
-      : { ok: false, reason: 'chat-closed' }
-  })
+    const original = readHqIntake(chosen.refId)
+    // A pending badge can arrive while the journal is checking this very submission.
+    return original &&
+      JSON.stringify({ ...original, deliveryPending: undefined }) ===
+        JSON.stringify({ ...live, deliveryPending: undefined })
+      ? live
+      : null
+  }
+  ipcMain.handle(
+    'hqIntake:prepareStart',
+    async (_event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
+      if (
+        !chosen ||
+        typeof worktreeId !== 'string' ||
+        typeof prompt !== 'string' ||
+        !prompt ||
+        (chosen.note !== undefined && typeof chosen.note !== 'string') ||
+        (chosen.text !== undefined && typeof chosen.text !== 'string')
+      ) {
+        return null
+      }
+      const card = currentCard(chosen)
+      if (!card) {
+        return null
+      }
+      if (!guardedIntake(card)) {
+        return { prompt }
+      }
+      const path = () => store.getSettings().hqPath
+      const repo = routerRepo(worktreeId)
+      const selected = repo ? store.getRepo(repo) : null
+      if (!selected) {
+        return null
+      }
+      if (selected.connectionId) {
+        return { status: 'remote' }
+      }
+      const hq = !!path() && selected.path === path()
+      const current = () => {
+        const live = store.getRepo(selected.id)
+        return !!currentCard(chosen) && !!live && !live.connectionId && live.path === selected.path
+      }
+      const admission = await hqRouterAdmission(
+        runtime,
+        path,
+        card,
+        'manual-start',
+        undefined,
+        hq ? null : selected.id,
+        true
+      )
+      if (!admission || !current()) {
+        return null
+      }
+      const result = await intakeTurn(runtime, {
+        card,
+        scope: admission.scope,
+        owner: true,
+        prompt: hq ? manualHqPrompt(card, chosen) : manualRouterPrompt(prompt, card),
+        validate: () => requireCurrentRoute(admission, current),
+        target: async () => {
+          const start = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
+          if (
+            !start.ok ||
+            start.worktreeId !== worktreeId ||
+            !(await limitHqChatToAuto(start.sessionId, 'hq-slack-intake'))
+          ) {
+            return null
+          }
+          return { sessionId: start.sessionId, tabId: start.tabId }
+        }
+      }).catch(() => null)
+      if (!result) {
+        return null
+      }
+      if (result.state !== 'accepted') {
+        return { status: result.state === 'pending' ? 'pending' : 'rejected' }
+      }
+      finishDirect(chosen.id, result.admitted, result.sessionId, admission)
+      return { sessionId: result.sessionId, tabId: result.tabId, recovered: result.recovered }
+    }
+  )
+  ipcMain.handle(
+    'hqIntake:sendToSession',
+    async (_event, sessionId: unknown, prompt: unknown, chosen?: HqIntakeSelection) => {
+      if (typeof sessionId !== 'string' || !text(prompt)) {
+        return { ok: false, reason: 'gone' }
+      }
+      // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
+      // not a second copy in that chat; the card's close that follows records it.
+      const selected = chosen ? currentCard(chosen) : null
+      if (chosen && !selected) {
+        return { ok: false, reason: 'gone' }
+      }
+      const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
+      const already = hqIntakeAlreadyWith(text(prompt), sessionId, cards, (key) =>
+        runtime.pulseRouter().sends(key)
+      )
+      if (already) {
+        console.info('[hq-router] send skipped: the chat already has', hqRouterLogKey(already))
+        return { ok: true }
+      }
+      const routed = selected
+        ? [selected].filter(guardedIntake)
+        : cards.filter((card) => routedCardInPrompt(text(prompt), card))
+      let forward = text(prompt)
+      const admissions: RouterAdmission[] = []
+      for (const card of routed) {
+        const admission = await hqRouterAdmission(
+          runtime,
+          () => store.getSettings().hqPath,
+          card,
+          'manual',
+          sessionId,
+          undefined,
+          !!chosen
+        )
+        if (!admission) {
+          return { ok: false, reason: 'no-chat' }
+        }
+        admissions.push(admission)
+        if (!card.route?.scope || card.route.target !== sessionId) {
+          forward = manualRouterPrompt(forward, card)
+        }
+      }
+      const current = () => !chosen || !!currentCard(chosen)
+      if (!current()) {
+        return { ok: false, reason: 'gone' }
+      }
+      let denied = false
+      const validate = () => {
+        try {
+          for (const admission of admissions) {
+            requireCurrentRoute(admission, current)
+          }
+        } catch (error) {
+          denied = true
+          throw error
+        }
+      }
+      const [accepted] = admissions
+      const [source] = routed
+      if (!accepted || !source) {
+        return (await deliverToNativeChat(sessionId, forward, 'hq-slack-intake'))
+          ? { ok: true }
+          : { ok: false, reason: 'chat-closed' }
+      }
+      const result = await intakeTurn(runtime, {
+        card: source,
+        scope: accepted.scope,
+        owner: true,
+        target: sessionId,
+        prompt: forward,
+        validate
+      }).catch(() => null)
+      if (!result || result.state === 'refused') {
+        return { ok: false, reason: denied ? 'no-chat' : 'chat-closed' }
+      }
+      if (result.state !== 'accepted') {
+        return { ok: false, reason: 'no-chat', intakeStatus: result.state }
+      }
+      if (chosen && selected) {
+        finishDirect(chosen.id, result.admitted, result.sessionId, accepted)
+      }
+      return { ok: true, deliveredTo: result.sessionId }
+    }
+  )
   registerHqRouterLink(store, runtime, cache)
   ipcMain.handle('hqIntake:later', (_event, itemId: unknown, project: unknown, note: unknown) =>
     keepHqIntakeInNotes(deps, text(itemId), { project: text(project) || null, note: text(note) })
@@ -442,6 +655,9 @@ export function registerHqSlackIntake(
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
       const readIntake = item ? readHqIntake(item.refId) : null
+      if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
+        return
+      }
       // Custom build (hq-request-ledger): the thread taken into a chat stays with that chat. Router v3 T9:
       // «Close» (`ok`) on a sent card takes the chat that has it now, so it never sends anything.
       const closing = hqIntakeCloseAction(
@@ -503,16 +719,7 @@ export function registerHqSlackIntake(
       // Custom build (hq-request-ledger, hq-router graph 26.11): the owner's choice keeps the thread with
       // that chat, binds it to the task and goes into the router's log — the week's evidence.
       if (action === 'sent' && chat && intake) {
-        const router = runtime.pulseRouter()
-        hqIntakeCloseRoute(intake, chat, {
-          setConversationChat: (conversationKey, target) =>
-            runtime.pulseSetConversationChat(conversationKey, target),
-          bindChoice: (input) => router.bindChoice(input),
-          logChoice: (logKey, target, at) => router.logChoice(logKey, target, at),
-          now: Date.now()
-        })
-        // Owner 09.12: the owner's Send / New chat — the chat took the card's messages (🤖, ✅ on DONE).
-        hqAiMarks()?.take(hqIntakeMessages(intake), chat, 'owner')
+        recordOwnerSend(intake, chat)
       }
       // Router v2 T5: a card the router had sent by itself — «OK» or «Wrong chat» (a new chat comes with
       // no session id); the chat that had it ignores it, and the owner's chat is the outcome.

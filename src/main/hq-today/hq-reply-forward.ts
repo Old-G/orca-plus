@@ -41,9 +41,9 @@ export type HqReplyForwardDeps = {
   liveChat: (sessionId: string) => string
   /** The chat's lead while that lead is open; null for none. */
   leadOf: (sessionId: string) => string | null
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, waiting: PulseWaiting) => Promise<boolean | null>
   /** Reopens the closed chat itself with the prompt; true once it took it. Starts no new chat. */
-  reopen: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
+  reopen: (waiting: PulseWaiting, prompt: string) => Promise<boolean | null>
   /** Last resort: a new chat from the closed chat's handoff takes the prompt; its session id, or null. */
   replace?: (waiting: PulseWaiting, prompt: string) => Promise<string | null>
   /** `to` (owner 09.12): the chat the answer reached when it is not the asker — its 🤖 / ✅ record. */
@@ -193,15 +193,19 @@ export async function deliverToClosedAsker(
       return null
     }
     const asker = { ...waiting, agentSessionId: live }
-    if (await deps.reopen(asker, prompt)) {
+    const reopened = await deps.reopen(asker, prompt)
+    if (reopened) {
       return { how: 'woken', to: live }
     }
-    if (!valid()) {
+    if (reopened === null || !valid()) {
       return null
     }
     const lead = deps.leadOf(live)
-    if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
-      return { how: 'to-lead', to: lead }
+    if (lead) {
+      const accepted = await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt), asker)
+      if (accepted !== false) {
+        return accepted ? { how: 'to-lead', to: lead } : null
+      }
     }
     if (!valid()) {
       return null

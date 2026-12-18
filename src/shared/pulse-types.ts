@@ -48,6 +48,10 @@ export type PulseWaiting = {
   dueAt: number | null
   resolution: string | null
   createdAt: number
+  /** Unix ms of the confirmed outgoing message. Approvals have no send time. */
+  sentAt?: number | null
+  /** The source's message id within the question's conversation. */
+  sentMessageId?: string | null
   resolvedAt: number | null
   /** Custom build (hq-waiting-replies): the agent chat that waits, so an answer can reach it. */
   agentSessionId: string | null
@@ -68,6 +72,8 @@ export type PulseWaiting = {
   replySkipped?: boolean
   /** Codex 04.12: the chat the owner sent the answer to himself; null for the asker's line. */
   replyDeliveredTo?: string | null
+  /** Confirmed question permalink, independent of the answer's venue. */
+  questionLink?: string | null
   /** Custom build (hq-reply-source-link): where the answer was said, when known. */
   replyLink?: string | null
   /** Custom build (hq-plus-person-replies): the Slack / ClickUp user id that said the whole answer;
