@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { HQ_DM_BURST_GAP_MS, hqFoldDmBursts, hqIsDmNoise, type HqDmBurstDraft } from './hq-dm-burst'
+import {
+  HQ_DM_BURST_GAP_MS,
+  hqDmNeedsReview,
+  hqFoldDmBursts,
+  hqIsDmNoise,
+  type HqDmBurstDraft
+} from './hq-dm-burst'
 import { hqIntakeKey } from './hq-slack-intake'
 
 describe('hqIsDmNoise', () => {
@@ -43,6 +49,8 @@ describe('hqIsDmNoise', () => {
     'спасибо, вот ссылка https://x.y/z',
     // Codex 18.12: an acknowledgement in front of a request does not make it small talk.
     'ok send me the file',
+    'ок, документы не готовы',
+    'хорошо, оплаты нет',
     'хорошо, вышли договор',
     'ок, отправь счёт',
     'great, share the doc',
@@ -81,6 +89,39 @@ describe('hqFoldDmBursts', () => {
     ])
     expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', '1060.000100'])
     expect(drafts[0]).not.toHaveProperty('ownerReplies')
+  })
+
+  it('keeps a short aside with the explanation in its thread, without joining separate work', () => {
+    const thread = (sec: number, text: string) => ({ ...msg(sec, text), threadTs: '900.000100' })
+    const first = thread(
+      0,
+      'Доставка заказа задерживается до вечера, водитель предупредил диспетчера'
+    )
+    const detail = thread(16, 'Пробка у ворот склада 🚚')
+    const question = thread(20, 'Когда релиз?')
+    const next = thread(25, 'Кто дежурит?')
+    const { drafts } = hqFoldDmBursts([first, detail, question, next])
+    expect(drafts.map((entry) => entry.text)).toEqual([
+      [first.text, detail.text].join('\n'),
+      question.text,
+      next.text
+    ])
+    expect(hqDmNeedsReview(drafts[0])).toBe(true)
+    expect(hqDmNeedsReview(first)).toBe(false)
+    expect(hqFoldDmBursts([msg(0, first.text), msg(16, detail.text)]).drafts).toHaveLength(2)
+  })
+
+  it.each([
+    ['Доставка от <@UONE> задерживается до вечера', 'За складом <@UTWO>'],
+    ['Доставка по DEV-101 задерживается до вечера', 'Задержка доставки DEV-102'],
+    ['Когда пришлют документы?', 'Когда будет готово?'],
+    ['Проверить договор или нет', 'Что с договором?']
+  ])('keeps independent replies apart in the same thread for %s', (first, next) => {
+    const drafts = [msg(0, first), msg(15, next)].map((part) => ({
+      ...part,
+      threadTs: '900.000100'
+    }))
+    expect(hqFoldDmBursts(drafts).drafts).toHaveLength(2)
   })
   it('keeps a message after a sent burst out of that burst', () => {
     const key = (ts: string) => hqIntakeKey({ channel: 'D1', ts })

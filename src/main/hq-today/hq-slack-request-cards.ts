@@ -27,7 +27,7 @@ export function hqDirectVersion(draft: HqIntakeDraft): string {
         draft.links,
         draft.files,
         draft.more,
-        draft.dmParts
+        draft.dmParts?.map(({ dmSeenAt: _seen, ...part }) => part)
       ])
     )
     .digest('hex')
@@ -95,6 +95,7 @@ export function hqReadRequests(
   requests: readonly HqIntakeDraft[],
   marks: readonly HqIntakeDraft[]
 ) {
+  const observedAt = deps.now()
   const marked = new Set(marks.map((draft) => hqIntakeKey(draft)))
   const seen = new Map(requests.map((draft) => [hqIntakeKey(draft), draft]))
   const handled = deps.handled?.() ?? new Set()
@@ -142,7 +143,10 @@ export function hqReadRequests(
     if (card.dmParts || !card.more?.length) {
       for (const part of hqDmParts(card)) {
         const id = hqIntakeKey(part)
-        if (!seen.has(id) && !marked.has(id)) {
+        const current = seen.get(id)
+        if (current && part.dmSeenAt !== undefined) {
+          seen.set(id, { ...current, dmSeenAt: part.dmSeenAt })
+        } else if (!current && !marked.has(id)) {
           seen.set(id, part)
         }
       }
@@ -156,6 +160,9 @@ export function hqReadRequests(
   for (const [key, draft] of seen) {
     if (!hqIsDirectDm(draft) || marked.has(key) || closed.members.has(key)) {
       continue
+    }
+    if (draft.dmSeenAt === undefined) {
+      seen.set(key, { ...draft, dmSeenAt: observedAt })
     }
     if (
       handled.has(key) ||

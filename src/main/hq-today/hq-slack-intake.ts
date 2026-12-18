@@ -500,7 +500,10 @@ export async function pollHqSlackIntake(
         (!raised.has(key) || prev?.directRequest) &&
         (!prev || (prev.directRequest && !prev.taken && !prev.sent))
       ) {
-        if (prev && hqDirectVersion(prev) !== hqDirectVersion(draft)) {
+        if (
+          prev &&
+          (prev.dmSeenAt !== draft.dmSeenAt || hqDirectVersion(prev) !== hqDirectVersion(draft))
+        ) {
           upgraded.add(key)
         }
         cards.set(key, hqDirectCard(draft, prev))
