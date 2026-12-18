@@ -160,7 +160,8 @@ export type HqDmBurstDraft = Pick<
 }
 
 function isDm(draft: HqDmBurstDraft): boolean {
-  return draft.directRequest === true && (draft.venue === 'dm' || draft.venue === 'group')
+  // Why (Codex R1): a G-id may be a private channel, not a group DM — only a one-to-one DM folds.
+  return draft.directRequest === true && draft.venue === 'dm'
 }
 
 function joined<T extends HqDmBurstDraft>(burst: T[]): T {
@@ -185,12 +186,19 @@ function joined<T extends HqDmBurstDraft>(burst: T[]): T {
  * Folds direct-message drafts into one draft per burst (first message's ts is the anchor, the rest are in
  * `more`). A burst of only noise, or one the owner wrote after, is left out. Other drafts pass through.
  * `keep`: keys of drafts that stand alone (a 👾-marked message has its own card).
+ * `closed`: intake keys of bursts already sent or handled — their head stands alone (as before), the rest
+ * of their messages are left out, so a message that comes after is a burst of its own, not folded under
+ * a key the intake no longer looks at (Codex R1).
  * `ownerLatest`: per DM channel, the owner's newest message (ms), for cards raised before it.
  * Why the owner split: his reply in the middle of a burst ends it; what the person says after is new.
  */
 export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   drafts: readonly T[],
-  keep: ReadonlySet<string> = new Set()
+  keep: ReadonlySet<string> = new Set(),
+  closed: { heads: ReadonlySet<string>; members: ReadonlySet<string> } = {
+    heads: new Set(),
+    members: new Set()
+  }
 ): {
   drafts: T[]
   ownerLatest: Map<string, number>
@@ -202,8 +210,12 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   const ownerLatest = new Map<string, number>()
   const lanes = new Map<string, T[]>()
   for (const draft of drafts) {
-    if (!isDm(draft) || keep.has(hqIntakeKey(draft))) {
+    const key = hqIntakeKey(draft)
+    if (!isDm(draft) || keep.has(key) || closed.heads.has(key)) {
       out.push(draft)
+      continue
+    }
+    if (closed.members.has(key)) {
       continue
     }
     for (const at of draft.ownerReplies ?? []) {
