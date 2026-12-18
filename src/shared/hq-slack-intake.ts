@@ -1,6 +1,7 @@
 // Custom build (hq-slack-intake): a Slack message the owner marked with 👾 to take into work. It
 // pops as «To work» with a suggested project; the owner sends it to a chat of that project (or a new
 // one) with a note, or keeps it in Notes for later — with everything needed to know where it came from.
+import { hqRouterDmContextForwardLines } from './hq-router-dm-context'
 import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './hq-router-fallback'
 /* eslint-disable max-lines -- Why: router v3 T2 and T4 each add a card field to a file at the limit; split the reader out when it next grows */
 import type { PulseBellInput } from './pulse-bell'
@@ -418,6 +419,8 @@ export function hqIntakePrompt(
     '"""',
     quotable(intake.text),
     '"""',
+    // Why (DM burst, owner 18.12): one message — the burst, then the day of the DM as context.
+    ...hqRouterDmContextForwardLines(intake.route?.dmContext),
     'Read what it brings (open the thread, the links and the artifact), say in a few lines how it fits this project,',
     'and carry on with the work it calls for. Anything you send out still goes through the user’s approval.'
   ].join('\n')
