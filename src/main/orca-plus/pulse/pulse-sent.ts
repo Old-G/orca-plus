@@ -6,9 +6,10 @@
 import type { HqLedgerResult } from '../../../shared/hq-ledger'
 import type { PulseCore } from './pulse-core'
 import { ingestLedgerSignal } from './pulse-ledger'
+import { HQ_SENT_READER } from './pulse-outbox'
 import { appendSendEvent } from './pulse-chat-events'
 
-export const HQ_SENT_READER = 'sent'
+export { HQ_SENT_READER }
 
 export type HqAgentSend = {
   /** Conversation key, from `hqPlaceKey`'s forms. */

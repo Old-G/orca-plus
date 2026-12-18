@@ -10,7 +10,7 @@ import {
   type HqLedgerStep
 } from '../../../shared/hq-ledger'
 import type { PulseCore } from './pulse-core'
-import { closeWaiting } from './pulse-waitings'
+import { closeWaiting, confirmWaitingSend } from './pulse-waitings'
 import { ledgerRuleOf } from './pulse-ledger-feed'
 import { ledgerDmRuleIn } from './pulse-ledger-dm-rules'
 import { conversationLastAt, noteSendingChat } from './pulse-ledger-chat'
@@ -199,6 +199,7 @@ export function ingestLedgerSignal(core: PulseCore, signal: HqLedgerSignal): HqL
     // Custom build (hq-request-ledger): a send Orca+ saw go out carries its chat (null or not).
     if (signal.sessionId !== undefined || signal.decisionId !== undefined) {
       noteSendingChat(core, conversationId, signal)
+      confirmWaitingSend(core, conversationId, signal)
     }
     const linked = core.db
       .prepare(

@@ -49,7 +49,11 @@ export type HqSessionsService = {
    * chat on its thread, seeded from it, taking `work`; its session id, or null (dispatcher off, no
    * address, the chat did not start).
    */
-  wakeFrom: (request: { sessionId: string; work: string }) => Promise<string | null>
+  wakeFrom: (request: {
+    sessionId: string
+    work: string
+    deliver: HqSessionsDeps['deliver']
+  }) => Promise<string | null>
   /** Custom build (hq-lead-reassign): the chats now, nothing carried out. */
   live: () => Promise<HqLiveSession[]>
 }
@@ -181,7 +185,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
           return null
         }
         const done = await carryOutHqDispatch(
-          deps,
+          { ...deps, deliver: request.deliver },
           journal,
           deps.dispatcherCaller(),
           {

@@ -352,22 +352,28 @@ it('never bypasses an absent tab, a busy supervisor or a cross-host intermediate
   ).toHaveLength(1)
 })
 
-it('keeps an explicit block visible on Board when there is no open supervisor', async () => {
-  const { db, threads, start, relay, sent, show, deps } = setup()
-  await start()
-  show(false)
-  db.noteSessions([{ ...db.getSession('parent')!, state: 'closed', at: 20000 }])
-  const { entry } = await threads.report({ sessionId: 'child' }, { done: 'BLOCKED · no access' })
-  await relay.flush()
-  expect(db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
-  const later = createHqParentReports({ ...deps, now: () => 20000 + 10 * 60_000 })
-  await later.flush()
-  await later.flush()
-  expect(
-    db.listJournal({ source: 'worker-report-recovery', status: 'open' }).map((x) => x.replyTo)
-  ).toEqual([entry.id])
-  expect(sent).toEqual([])
-})
+it.each(['BLOCKED', 'T3 BLOCKED'])(
+  'keeps %s visible on Board when there is no open supervisor',
+  async (status) => {
+    const { db, threads, start, relay, sent, show, deps } = setup()
+    await start()
+    show(false)
+    db.noteSessions([{ ...db.getSession('parent')!, state: 'closed', at: 20000 }])
+    const { entry } = await threads.report(
+      { sessionId: 'child' },
+      { done: `${status} · no access` }
+    )
+    await relay.flush()
+    expect(db.listJournal({ source: 'worker-report-recovery' })).toEqual([])
+    const later = createHqParentReports({ ...deps, now: () => 20000 + 10 * 60_000 })
+    await later.flush()
+    await later.flush()
+    expect(
+      db.listJournal({ source: 'worker-report-recovery', status: 'open' }).map((x) => x.replyTo)
+    ).toEqual([entry.id])
+    expect(sent).toEqual([])
+  }
+)
 
 it('closes a plain turn report quietly once no supervisor is left', async () => {
   const { db, threads, start, deps, sent } = setup()

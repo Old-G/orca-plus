@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS hq_received (
 );
 CREATE TABLE IF NOT EXISTS hq_reactions (
   fingerprint TEXT PRIMARY KEY, state TEXT NOT NULL CHECK(state IN ('pending','confirmed','uncertain'))
+);
+CREATE TABLE IF NOT EXISTS hq_external_checks (
+  fingerprint TEXT PRIMARY KEY, provider TEXT NOT NULL, reason TEXT NOT NULL,
+  attempts INTEGER NOT NULL, last_at INTEGER NOT NULL
 );`
 
 function hash(fields: unknown[]) {
@@ -142,6 +146,23 @@ export type ReactionClaim = { fingerprint: string; channel: string; timestamp: s
 
 export function intake(core: () => PulseCore) {
   return {
+    externalCheck(provider: string, fingerprint: string, reason: 'invalid' | 'unavailable' | null) {
+      const store = core()
+      if (!reason) {
+        store.db.prepare('DELETE FROM hq_external_checks WHERE fingerprint=?').run(fingerprint)
+        return 0
+      }
+      const now = store.clock.now()
+      return store.transaction(() => {
+        store.db.prepare('DELETE FROM hq_external_checks WHERE last_at < ?').run(now - 86_400_000)
+        const row = store.db
+          .prepare(`INSERT INTO hq_external_checks VALUES(?,?,?,1,?)
+          ON CONFLICT(fingerprint) DO UPDATE SET attempts=attempts+1,
+            last_at=excluded.last_at,reason=excluded.reason RETURNING attempts`)
+          .get(fingerprint, provider, reason, now)
+        return Number(row?.attempts)
+      })
+    },
     receive: (
       c: IntakeConnection,
       payload: unknown,

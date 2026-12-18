@@ -11,6 +11,7 @@ import {
   type HqExternalSource
 } from './hq-external-card'
 import { hqTaskChatRoute } from './hq-external-card-deps'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
 
 const CLICKUP = 'https://app.clickup.com/t/31632516/DEV-123?comment=900'
 const GITLAB = 'https://gitlab.com/acme/app/-/merge_requests/12#note_77'
@@ -47,6 +48,7 @@ function board(model: (prompt: string) => string | null = workUnlessThanks) {
       asked.push(prompt)
       return model(prompt)
     },
+    noteCheck: () => 1,
     now: () => 5_000
   }
   const card = (index = 0): HqIntake => readHqIntake(items[index]?.refId ?? null)!
@@ -117,6 +119,42 @@ describe('«✓ went to <chat>» for an item Orca+ passed on', () => {
 })
 
 describe('«Where to?» for an item no chat has', () => {
+  it('retries malformed work decisions across readers and exposes persistent failures without dispatch', async () => {
+    const db = new PulseDb(':memory:')
+    try {
+      const results = ['{', '{}', '{"work":9}']
+      const b = board(() => results.shift() ?? null)
+      const item = source({ parentText: 'Can you export March?' })
+      const read = () =>
+        hqExternalAskCard({ ...b.deps, noteCheck: db.intake.externalCheck }, item, null, new Set())
+      expect(await Promise.all([read(), read()])).toEqual(['check-failed', 'check-failed'])
+      expect(await read()).toBe('check-failed')
+      expect(b.items).toHaveLength(0)
+      expect(await read()).toBe('added')
+      expect(await read()).toBe('kept')
+      expect(b.items).toHaveLength(1)
+      expect(b.card().sent).toBeUndefined()
+      expect(b.card().route).toBeUndefined()
+      expect(b.card().text).toBe(item.text)
+      expect(b.card().summary).toContain('unreadable result')
+      expect(b.asked[0]).toContain('Can you export March?')
+    } finally {
+      db.close()
+    }
+  })
+
+  it('only remembers explicit negative decisions, and rechecks an edited comment', async () => {
+    const results = [null, '{}', '{"work":null}', '{"work":1}']
+    const b = board(() => results.shift() ?? null)
+    const judged = new Set<string>()
+    const read = (text: string) => hqExternalAskCard(b.deps, source({ text }), null, judged)
+    expect(await read('Thanks')).toBe('check-failed')
+    expect(await read('Thanks')).toBe('check-failed')
+    expect(await read('Thanks')).toBe('not-work')
+    expect(await read('Thanks')).toBe('kept')
+    expect(await read('Thanks. Can you send the totals?')).toBe('added')
+  })
+
   const runtime = (over: { waitingChat?: string; sessionTask?: string } = {}) => ({
     pulseListWaitings: () =>
       over.waitingChat

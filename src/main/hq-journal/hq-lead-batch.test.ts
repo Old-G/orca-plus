@@ -161,6 +161,8 @@ describe('hqLeadUrgent', () => {
     expect(hqLeadUrgent('\n  NEEDS DECISION · T2')).toBe(true)
     expect(hqLeadUrgent('needs decision: a or b?')).toBe(true)
     expect(hqLeadUrgent('T3 BLOCKED: no key')).toBe(true)
+    expect(hqLeadUrgent('Done: T3 BLOCKED: no key')).toBe(true)
+    expect(hqLeadUrgent('Done: T3 NEEDS DECISION')).toBe(true)
     expect(hqLeadUrgent('so it is blocked')).toBe(false)
     expect(hqLeadUrgent('DONE · T1\nnot BLOCKED anymore')).toBe(false)
     expect(hqLeadUrgent('Not BLOCKED')).toBe(false)

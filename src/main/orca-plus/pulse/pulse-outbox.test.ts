@@ -42,6 +42,130 @@ function context(over: Partial<OutgoingSentContext>): OutgoingSentContext {
 }
 
 describe('outbox', () => {
+  it('fills the original timestamp when the sending tool reports after registration', () => {
+    const db = openDb()
+    const sentAt = tick
+    tick += 10_000
+    const waiting = db.addWaiting({
+      direction: 'on-them',
+      source: 'clickup',
+      sourceRef: 'clickup:DEV-1:A',
+      title: 'Export ready?',
+      agentSessionId: 'acme'
+    })
+    for (const id of ['B', 'A']) {
+      expect(db.getWaiting(waiting.id)?.sentAt).toBeUndefined()
+      db.recordAgentSend({
+        key: 'clickup:DEV-1',
+        ts: `comment:${id}`,
+        at: sentAt,
+        text: id,
+        link: null,
+        title: 'Export ready?',
+        project: null,
+        sessionId: 'acme',
+        call: { sessionId: null, toolUseId: null }
+      })
+    }
+    expect(db.getWaiting(waiting.id)?.sentAt).toBe(sentAt)
+    expect(db.getWaitingRecord(waiting.id).sent_text).toBe('A')
+    const next = db.addWaiting({
+      direction: 'on-them',
+      source: 'clickup',
+      sourceRef: 'clickup:DEV-1:B',
+      title: 'Export ready?',
+      agentSessionId: 'acme'
+    })
+    expect(db.getWaitingRecord(next.id).sent_text).toBe('B')
+  })
+
+  it('pairs the named message before recency and keeps equal titles apart across addresses', () => {
+    const db = openDb()
+    const ann = db.upsertPerson({ name: 'Ann' })
+    const question = {
+      direction: 'on-them',
+      title: 'Export ready?',
+      source: 'clickup',
+      personId: ann.id,
+      agentSessionId: 'acme'
+    } as const
+    const sentAt = tick
+    for (const [task, comment, delay] of [
+      ['DEV-1', 'A', 0],
+      ['DEV-1', 'B', 2000],
+      ['DEV-2', 'C', 2000]
+    ] as const) {
+      db.recordAgentSend({
+        key: `clickup:${task}`,
+        ts: `comment:${comment}`,
+        at: sentAt + delay,
+        text: `Question ${comment}`,
+        link: null,
+        title: 'Export ready?',
+        project: null,
+        sessionId: 'acme',
+        call: { sessionId: null, toolUseId: null }
+      })
+    }
+    tick += 10_000
+    const ambiguous = db.addWaiting({ ...question, sourceRef: 'clickup:DEV-1' })
+    expect(db.getWaitingRecord(ambiguous.id)).toMatchObject({ sent_text: null, sent_at: null })
+    const unknown = db.addWaiting({ ...question, sourceRef: 'clickup:DEV-1:Z' })
+    expect(db.getWaitingRecord(unknown.id).sent_text).toBeNull()
+    const first = db.addWaiting({ ...question, sourceRef: 'clickup:DEV-1:A' })
+    expect(first.sentAt).toBe(sentAt)
+    expect(db.getWaitingRecord(first.id)).toMatchObject({
+      sent_text: 'Question A',
+      sent_ts: 'comment:A',
+      sent_at: sentAt
+    })
+    expect(
+      db.addWaiting({ ...question, sourceRef: 'https://app.clickup.com/t/DEV-1?comment=A' })
+    ).toMatchObject({ id: first.id, duplicate: true })
+    const second = db.addWaiting({
+      ...question,
+      sourceRef: 'https://app.clickup.com/t/DEV-1?comment=A&threadedComment=B'
+    })
+    const third = db.addWaiting({ ...question, sourceRef: 'clickup:DEV-2:C' })
+    expect(db.getWaitingRecord(second.id).sent_text).toBe('Question B')
+    expect(db.getWaitingRecord(third.id).sent_text).toBe('Question C')
+    expect(db.listWaitings()).toHaveLength(5)
+    expect(db.getWaiting(second.id)?.sentAt).toBe(sentAt + 2000)
+  })
+
+  it('does not spend the outgoing message on the opposite direction or a different service', () => {
+    const db = openDb()
+    const question = {
+      direction: 'on-them',
+      source: 'clickup',
+      title: 'Export?',
+      agentSessionId: 'acme'
+    } as const
+    db.recordAgentSend({
+      key: 'clickup:DEV-1',
+      ts: 'comment:A',
+      at: tick,
+      text: 'Export?',
+      link: null,
+      title: 'Export?',
+      project: null,
+      sessionId: 'acme',
+      call: { sessionId: null, toolUseId: null }
+    })
+    const incoming = db.addWaiting({
+      ...question,
+      direction: 'on-me',
+      sourceRef: 'clickup:DEV-1:A'
+    })
+    const elsewhere = db.addWaiting({ ...question, source: 'slack' })
+    expect(db.getWaitingRecord(incoming.id).sent_text).toBeNull()
+    expect(db.getWaitingRecord(elsewhere.id).sent_text).toBeNull()
+    expect(db.addWaiting(question)).toMatchObject({
+      sourceRef: 'clickup:DEV-1:A',
+      sentMessageId: 'comment:A'
+    })
+  })
+
   it('an approved message joins its thread as the owner’s and the chat’s next waiting takes it', () => {
     const db = openDb()
     const { record } = db.addDraft({
@@ -64,6 +188,7 @@ describe('outbox', () => {
       agentSessionId: 'claude_s1'
     })
     const raw = db.getWaitingRecord(waiting.id)
+    expect(raw.sent_at).toBeNull()
     expect(raw).toMatchObject({
       decision_id: decision.id,
       draft_id: record.id,

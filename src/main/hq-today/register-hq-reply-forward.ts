@@ -5,10 +5,7 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import {
-  deliverToNativeChat,
-  deliverWaitingReply
-} from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { deliverWaitingReply } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { runHqReopenChatOnDesktop } from './hq-request-on-desktop'
 import { hqWaitingRouterSent, passHqWaitingReply } from './hq-waiting-reply-pass'
 import {
@@ -24,17 +21,52 @@ import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
-const SENDER = 'hq-reply-forward'
 function canRecover(runtime: OrcaRuntimeService, waiting: PulseWaiting, live: string): boolean {
   const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
   return target?.sessionId === live
 }
 
+async function recoverAnswer(
+  runtime: OrcaRuntimeService,
+  waiting: PulseWaiting,
+  prompt: string,
+  recipient: string,
+  leadOf?: (sessionId: string) => string | null
+): Promise<boolean | null> {
+  const current = () =>
+    runtime.pulseListWaitings({ status: 'open' }).find((entry) => entry.id === waiting.id)
+  const answer = current()
+  const target = () => runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+  const initial = target()
+  const live = waiting.agentSessionId
+  if (!answer || !initial || !live) {
+    return null
+  }
+  const result = await deliverWaitingReply({ ...answer, agentSessionId: recipient }, prompt, () => {
+    const address = target()
+    const latest = current()
+    return (
+      address?.sessionId === live &&
+      address.room === initial.room &&
+      address.assignment === initial.assignment &&
+      address.memory === initial.memory &&
+      (!leadOf || (!address.sameSessionOnly && leadOf(live) === recipient)) &&
+      !!latest &&
+      latest.replyTs === waiting.replyTs &&
+      latest.reply === waiting.reply &&
+      latest.repliedAt === answer.repliedAt
+    )
+  })
+  if (typeof result === 'object' && result !== null) {
+    return result.sessionId === recipient ? true : null
+  }
+  return result
+}
+
 /** Custom build (T14): reopens the closed chat itself and gives it the prompt; true once it took it. */
 function hqReopenChat(
-  runtime: OrcaRuntimeService,
-  sender: string
-): (waiting: PulseWaiting, prompt: string) => Promise<boolean> {
+  runtime: OrcaRuntimeService
+): (waiting: PulseWaiting, prompt: string) => Promise<boolean | null> {
   return async (waiting, prompt) => {
     if (!waiting.agentSessionId) {
       return false
@@ -51,8 +83,9 @@ function hqReopenChat(
         if (!canRecover(runtime, waiting, live)) {
           return false
         }
-        if (await deliverToNativeChat(live, prompt, sender)) {
-          return true
+        const accepted = await recoverAnswer(runtime, waiting, prompt, live)
+        if (accepted !== false) {
+          return accepted
         }
       }
     }
@@ -72,14 +105,42 @@ function hqReplaceChat(
       return null
     }
     const live = waiting.agentSessionId
-    if (!waiting.wake || !canRecover(runtime, waiting, live)) {
+    const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+    if (!waiting.wake || target?.sessionId !== live || target.sameSessionOnly) {
       return null
     }
-    return (await getHqSessions()?.wakeFrom({ sessionId: live, work: prompt })) ?? null
+    return (
+      (await getHqSessions()?.wakeFrom({
+        sessionId: live,
+        work: prompt,
+        deliver: async (next, body) => {
+          const session = runtime.pulseGetSession(next)
+          if (session?.parentSessionId !== live || session.workspace !== target.room) {
+            return false
+          }
+          return (
+            (await recoverAnswer(runtime, { ...waiting, agentSessionId: next }, body, next)) ===
+            true
+          )
+        }
+      })) ?? null
+    )
   }
 }
 
-function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClosedAskerDeps {
+function hqClosedAskerDeps(runtime: OrcaRuntimeService): HqClosedAskerDeps {
+  const leadOf = (sessionId: string) => {
+    const lead = runtime.pulseRouter().leadOf(sessionId)
+    const session = lead ? runtime.pulseGetSession(lead) : null
+    const asker = runtime.pulseGetSession(sessionId)
+    return lead &&
+      asker &&
+      session &&
+      session.workspace === asker.workspace &&
+      !hqSessionClosed(session)
+      ? lead
+      : null
+  }
   return {
     canRecover: (waiting, live) => {
       const session = runtime.pulseGetSession(live)
@@ -90,20 +151,10 @@ function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClose
       )
     },
     // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
-    leadOf: (sessionId) => {
-      const lead = runtime.pulseRouter().leadOf(sessionId)
-      const session = lead ? runtime.pulseGetSession(lead) : null
-      const asker = runtime.pulseGetSession(sessionId)
-      return lead &&
-        asker &&
-        session &&
-        session.workspace === asker.workspace &&
-        !hqSessionClosed(session)
-        ? lead
-        : null
-    },
-    deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, sender),
-    reopen: hqReopenChat(runtime, sender),
+    leadOf,
+    deliver: (sessionId, prompt, waiting) =>
+      recoverAnswer(runtime, waiting, prompt, sessionId, leadOf),
+    reopen: hqReopenChat(runtime),
     replace: hqReplaceChat(runtime),
     chatName: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8)
   }
@@ -115,10 +166,9 @@ function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClose
  * carries the live end of the asker's handoff chain as its chat.
  */
 export function hqDeliverToClosedAsker(
-  runtime: OrcaRuntimeService,
-  sender: string
+  runtime: OrcaRuntimeService
 ): (waiting: PulseWaiting, prompt: string) => Promise<HqClosedAskerDelivery | null> {
-  const deps = hqClosedAskerDeps(runtime, sender)
+  const deps = hqClosedAskerDeps(runtime)
   // Why the waiting's own chat as `live`: the router hands in the live end it resolved already.
   return async (waiting, prompt) =>
     waiting.agentSessionId
@@ -145,7 +195,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     mechanical: () => hqFeedMechanical(store.getSettings()),
     pass: (waitingId, replyTs, prompt) => passHqWaitingReply(passDeps, waitingId, replyTs, prompt),
     liveChat: (sessionId) => runtime.pulseRouter().liveChat(sessionId),
-    ...hqClosedAskerDeps(runtime, SENDER),
+    ...hqClosedAskerDeps(runtime),
     markDelivered: passDeps.markDelivered,
     journal: (rows) => void runtime.pulseRecordJournal(rows),
     now: Date.now,

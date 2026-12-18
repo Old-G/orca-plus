@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import Database from '../sqlite/sync-database'
+import { ensureCommandReceiptsTable } from '../native-chat/agent-session-journal/writing/command-receipt-schema'
+import {
+  insertCommandReceiptIfAbsent,
+  readCommandReceipt
+} from '../native-chat/agent-session-journal/writing/command-receipt-table'
+import { admitWaitingReply } from '../orca-plus/waiting-replies/waiting-reply-admission'
 import {
   hqWaitingRouterSent,
   passHqWaitingReply,
@@ -38,6 +45,107 @@ function setup(deliverResult = true) {
 }
 
 describe('passHqWaitingReply', () => {
+  it('recovers a committed global receipt after a crash and a handoff, once per answer', async () => {
+    const { db, deps, answered } = setup()
+    const journal = new Database(':memory:')
+    try {
+      journal.exec(
+        "CREATE TABLE agent_session_records(session_id TEXT PRIMARY KEY); INSERT INTO agent_session_records VALUES ('first'), ('next')"
+      )
+      ensureCommandReceiptsTable(journal)
+      const waiting = answered({ agentSessionId: 'first' })
+      let live = 'first'
+      const scope = { kind: 'global' } as const
+      const pass = {
+        ...deps,
+        answerTarget: () => ({ sessionId: live, room: 'acme', memory: '' }),
+        deliver: (row: PulseWaiting, _prompt: string, valid: () => boolean) =>
+          admitWaitingReply(
+            row,
+            valid,
+            async (id) => readCommandReceipt(journal, scope, id),
+            async (id, validate) => {
+              journal.exec('BEGIN IMMEDIATE')
+              validate()
+              const { inserted } = insertCommandReceiptIfAbsent(journal, scope, {
+                operationId: id,
+                callerKey: `trusted-local:hq-waiting-replies:${live}`,
+                status: 'accepted',
+                sessionId: live,
+                method: 'agentSession.send',
+                fingerprint: live,
+                acceptedAt: 1000,
+                result: { kind: 'queued-draft', messageId: id }
+              })
+              journal.exec('COMMIT')
+              expect(inserted).toBe(true)
+              return true
+            }
+          )
+      }
+      await expect(
+        passHqWaitingReply(
+          {
+            ...pass,
+            markDelivered: () => {
+              throw new Error('interrupted after admission')
+            }
+          },
+          waiting.id
+        )
+      ).rejects.toThrow('interrupted')
+      live = 'next'
+      expect(await passHqWaitingReply(pass, waiting.id)).toEqual({ ok: true, deliveredTo: 'first' })
+      expect(db.getWaiting(waiting.id)?.replyDeliveredAt).toBeTypeOf('number')
+      expect(db.getWaiting(waiting.id)?.replyDeliveredTo).toBe('first')
+      db.recordWaitingReply(waiting.id, { author: 'Ann', text: 'Updated', ts: '1792184310.1' })
+      expect(await passHqWaitingReply(pass, waiting.id)).toEqual({ ok: true, deliveredTo: 'next' })
+      expect(
+        journal
+          .prepare('SELECT session_id FROM agent_session_command_receipts ORDER BY rowid')
+          .all()
+      ).toEqual([{ session_id: 'first' }, { session_id: 'next' }])
+    } finally {
+      journal.close()
+      db.close()
+    }
+  })
+
+  it('holds the answer when the receipt is unreadable or the room changes at admission', async () => {
+    const { db, deps, answered } = setup()
+    try {
+      const waiting = answered({ agentSessionId: 'first' })
+      for (const unreadable of [true, false]) {
+        let room = 'acme'
+        const result = await passHqWaitingReply(
+          {
+            ...deps,
+            answerTarget: () => ({ sessionId: 'first', room, memory: '' }),
+            deliver: (row, _prompt, valid) =>
+              admitWaitingReply(
+                row,
+                valid,
+                async (operationId) =>
+                  unreadable
+                    ? { verdict: 'unreadable', operationId, scope: { kind: 'global' } }
+                    : { verdict: 'absent' },
+                async (_id, validate) => {
+                  room = 'private'
+                  validate()
+                  throw new Error('unexpected send')
+                }
+              )
+          },
+          waiting.id
+        )
+        expect(result).toEqual({ ok: false, reason: 'no-chat' })
+        expect(db.getWaiting(waiting.id)?.replyDeliveredAt).toBeNull()
+      }
+    } finally {
+      db.close()
+    }
+  })
+
   // Owner 09.12: his 👾 sent the message to a chat by itself (11:51:53); a minute later the same message
   // was read as a person's answer and passed again to the chat that asked, which started a second chat.
   it('an answer the router already sent to a chat is not passed again — marked as reached that chat', async () => {
