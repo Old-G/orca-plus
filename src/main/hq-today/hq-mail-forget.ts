@@ -23,6 +23,8 @@ export function hqMailCardsUntilDisconnect(deps: HqExternalCardDeps): HqExternal
   const mailbox = hqMailboxGeneration()
   return {
     ...deps,
+    noteCheck: (provider, key, reason) =>
+      hqMailboxGeneration() === mailbox ? deps.noteCheck(provider, key, reason) : 0,
     add: (item) => (hqMailboxGeneration() === mailbox ? deps.add(item) : undefined),
     rewrite: (id, item) => (hqMailboxGeneration() === mailbox ? deps.rewrite(id, item) : undefined)
   }
