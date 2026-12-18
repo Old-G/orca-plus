@@ -25,7 +25,8 @@ const dir = dirname(path)
 const ownerFile = join(dir, 'owner_dm_ts.tsv')
 const ownerByChannel = new Map<string, number[]>()
 if (existsSync(ownerFile)) {
-  for (const line of readFileSync(ownerFile, 'utf8').split(/\r?\n/).slice(1)) {
+  // No header row: a line that is not «channel<TAB>ts» (a header, «not checked: …») is skipped below.
+  for (const line of readFileSync(ownerFile, 'utf8').split(/\r?\n/)) {
     const [channel, ts] = line.split('\t')
     if (channel && Number.isFinite(Number(ts))) {
       ownerByChannel.set(channel, [
