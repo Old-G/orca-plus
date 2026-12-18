@@ -15,6 +15,7 @@ import {
   HQ_PLUS_WORK_CLOSED_HEADING,
   hqPlusFirstLine,
   hqPlusMrOf,
+  hqPlusWorkTopic,
   type HqPlusWorkModel,
   type HqPlusWorkRun
 } from './hq-plus-work-view'
@@ -183,7 +184,7 @@ function WorkRow({
         {board ? (
           // T5g (owner 26.11): the tile's two letters do not say which project — its name sits under the chat's.
           <span className="hqw-nt">
-            <span className="hqw-tt">{title}</span>
+            <span className="hqw-tt">{actions.planTitleOf?.(item) || hqPlusWorkTopic(title)}</span>
             <span className="hqw-proj">{actions.slugOf(item)}</span>
           </span>
         ) : (
