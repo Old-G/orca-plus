@@ -1,5 +1,6 @@
 // Custom build (hq-plus-ui): HQ+'s feed — the week's journal with the bell items it draws. Its own file
 // since T8b (the methods file had outgrown its line budget).
+import { readBoardLabels } from '../../../hq-today/hq-board-labels'
 import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
 import { HqFeedParams } from '../../../../shared/rpc-contract/hq-journal-params'
@@ -23,7 +24,23 @@ export const HQ_FEED_METHOD = defineMethod({
   handler: async (params, { runtime }) => {
     if (params.headquarters) {
       const { room, board } = params.headquarters
-      const snapshot = runtime.pulseHeadquarters(room)
+      const root = runtime.requireStore().getSettings().hqPath
+      const names = await readBoardLabels(root, room)
+      const data = runtime.pulseHeadquarters(room)
+      const snapshot =
+        names && root === runtime.requireStore().getSettings().hqPath
+          ? {
+              ...data,
+              cards: data.cards.map((card) => {
+                const label =
+                  (card.plan ? names.forPlan(card.plan, card.room ?? '')?.label : undefined) ??
+                  (card.project && Object.hasOwn(names.projects, card.project.toLowerCase())
+                    ? names.projects[card.project.toLowerCase()]
+                    : undefined)
+                return label ? { ...card, projectLabel: label } : card
+              })
+            }
+          : data
       const store = board ? runtime.openedAgentSessionRecordStore() : null
       const hostOf = (id: string | null, workspace: string | null) => {
         if (!store || !id || !workspace) {

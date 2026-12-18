@@ -1,6 +1,8 @@
 // Custom build (hq-plus-chat-tree, owner 04.11): which chat started or handed work to which. One parent
 // per chat, the first fact wins; a link that would close a loop — the parent already under the child,
 // or the two being one chat across a handoff — is not written.
+import { boardLeadTitles } from './pulse-board-titles'
+import type { BoardLabels } from '../../hq-today/hq-board-labels'
 import type {
   HqChatContinuation,
   HqChatLink,
@@ -109,36 +111,12 @@ function storedLinks(core: PulseCore): HqChatLink[] {
     }))
 }
 
-/** A plan names a single lead in its own room. Ambiguous assignments fall back to the tab title. */
-function boardLeadTitles(
-  core: PulseCore,
-  room: string | null
-): NonNullable<HqChatLinksResult['leadTitles']> {
-  const rows = core.db
-    .prepare(`SELECT COALESCE(r.lead,w.lead) AS id, w.room, p.title
-    FROM hq_work w JOIN works p ON w.plan_key=p.key
-    LEFT JOIN hq_work_roles r ON w.work_id=r.work_id AND w.room=r.room AND w.lead=r.original
-      AND EXISTS(SELECT 1 FROM hq_members m WHERE m.work_id=w.work_id AND m.session=r.lead)
-    JOIN sessions s ON s.session_id=COALESCE(r.lead,w.lead) AND s.workspace=w.room
-    WHERE p.gone_at IS NULL AND p.state!='done' AND (? IS NULL OR w.room=? OR w.room='_all') ORDER BY p.key`)
-    .all(room, room)
-  const labels = new Map<string, { workspace: string; title: string } | null>()
-  for (const row of rows) {
-    const id = uniqueContinuation(core, String(row.id))
-    if (id) {
-      labels.set(
-        id,
-        labels.has(id)
-          ? null
-          : { workspace: String(row.room), title: String(row.title).slice(0, 240) }
-      )
-    }
-  }
-  return [...labels].flatMap(([sessionId, label]) => (label ? [{ sessionId, ...label }] : []))
-}
-
 /** Every link and handoff step, newest first; the open chats they join can be weeks old. */
-export function listChatLinks(core: PulseCore, leadTitleRoom?: string | null): HqChatLinksResult {
+export function listChatLinks(
+  core: PulseCore,
+  leadTitleRoom?: string | null,
+  board?: BoardLabels
+): HqChatLinksResult {
   const links = storedLinks(core)
   const continues: HqChatContinuation[] = core.db
     .prepare(
@@ -153,7 +131,12 @@ export function listChatLinks(core: PulseCore, leadTitleRoom?: string | null): H
   return {
     links: withLeadMoves(core, [...links, ...sentBefore(core, links)]),
     continues,
-    ...(leadTitleRoom !== undefined ? { leadTitles: boardLeadTitles(core, leadTitleRoom) } : {})
+    ...(leadTitleRoom !== undefined
+      ? {
+          leadTitles: boardLeadTitles(core, leadTitleRoom, board),
+          ...(board ? { projectLabels: board.projects } : {})
+        }
+      : {})
   }
 }
 
@@ -309,8 +292,8 @@ export function pulseChats(core: () => PulseCore) {
     deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
-    list: (leadTitleRoom?: string | null): HqChatLinksResult =>
-      listChatLinks(core(), leadTitleRoom),
+    list: (leadTitleRoom?: string | null, board?: BoardLabels): HqChatLinksResult =>
+      listChatLinks(core(), leadTitleRoom, board),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),
