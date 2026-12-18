@@ -17,6 +17,9 @@ export function ensureWaitingNextColumn(db: Database.Database): void {
   if (!have.has('sent_ts')) {
     db.exec('ALTER TABLE waitings ADD COLUMN sent_ts TEXT')
   }
+  if (!have.has('implicit_source')) {
+    db.exec('ALTER TABLE waitings ADD COLUMN implicit_source INTEGER')
+  }
   // Custom build (pulse-wake, C2): `pulse wait add --wake` — the person's answer brings the chat back.
   if (!have.has('wake')) {
     db.exec('ALTER TABLE waitings ADD COLUMN wake INTEGER')
