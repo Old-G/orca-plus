@@ -192,6 +192,7 @@ it('refuses to close an inbox row replaced by a later reply during confirmation'
   const old = intake({ conversationId: 'thread', lastTs: '10' })
   const next = { ...old, lastTs: '11', text: 'A second question' }
   expect(sameIntakeUpdate(next, old)).toBe(false)
+  expect(sameIntakeUpdate({ ...old, text: 'Backfilled content' }, old)).toBe(false)
   expect(sameIntakeUpdate(next, null)).toBe(false)
   expect(sameIntakeUpdate({ ...old, deliveryPending: true }, old)).toBe(true)
 })
