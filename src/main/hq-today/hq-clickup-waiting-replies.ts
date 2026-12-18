@@ -277,7 +277,13 @@ export async function pollHqClickUpWaitingReplies(
   if (mechanical !== !!deps.mechanical?.()) {
     return 0
   }
-  const selected = matchClickUpAnswers(reads, open, deps, takenBy)
+  const selected = await matchClickUpAnswers(reads, open, deps, takenBy)
+  if (
+    mechanical !== !!deps.mechanical?.() ||
+    (deps.accountCurrent && !deps.accountCurrent(viewer))
+  ) {
+    return 0
+  }
   const answered = recordContested(
     selected,
     takenBy,
