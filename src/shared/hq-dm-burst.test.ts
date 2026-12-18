@@ -31,7 +31,9 @@ describe('hqIsDmNoise', () => {
     'Да, уже лучше',
     'Все хорошо, я тоже не считала это, как все восприняли',
     'Анна, спасибо за помощь 🙏',
-    'great, thanks so much'
+    'great, thanks so much',
+    'ok sounds good',
+    'great work'
   ])('%s is noise', (text) => expect(hqIsDmNoise(text)).toBe(true))
 
   it.each([
@@ -58,6 +60,7 @@ describe('hqFoldDmBursts', () => {
   const msg = (sec: number, text: string): HqDmBurstDraft => ({
     channel: 'D1',
     ts: `${1000 + sec}.000100`,
+    threadTs: null,
     authorSlackId: 'U1',
     author: 'A',
     venue: 'dm',

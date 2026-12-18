@@ -59,6 +59,7 @@ lines.forEach((line) => {
     ts,
     authorSlackId: cells[col.author],
     author: cells[col.author],
+    threadTs: null,
     venue: 'dm',
     text: cells[col.text80],
     links: [],

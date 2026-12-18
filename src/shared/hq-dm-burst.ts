@@ -71,6 +71,20 @@ const ACK_WORDS = new Set([
   'помогла'
 ])
 const FILLER_WORDS = new Set([
+  // Codex 18.12 R2: English small talk («ok sounds good», «great work») stays noise.
+  'sounds',
+  'looks',
+  'work',
+  'job',
+  'that',
+  'this',
+  'is',
+  'it',
+  'the',
+  'so',
+  'really',
+  'too',
+  'you',
   'все',
   'всё',
   'теперь',

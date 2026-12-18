@@ -186,11 +186,12 @@ async function routeHqIntakeRead(
         : undefined,
     now
   }
+  // Why before the signals (Codex 18.12 R2): a topic route found by signals is dispatchable too.
+  read.veto = hqRouterTopicVeto(input)
   const bySignals = hqRouteBySignals(input)
   if (bySignals) {
     return bySignals
   }
-  read.veto = hqRouterTopicVeto(input)
   // Why only now (DM burst, owner 18.12): the Slack read is for the model; an exact signal needs none.
   input.dmContext = await hqRouterDmLines(draft, deps.dmContext, now, deps.timeoutMs)
   read.lines = input.dmContext
