@@ -10,7 +10,7 @@ import {
   setSlackTarget
 } from '../slack/slack-client'
 import { getSlackSocketService, installSlackSocketService } from '../slack/slack-socket-service'
-import { slackIdentity } from '../slack/slack-intake-identity'
+import { slackIdentity } from '../slack/slack-identity'
 import { slackWorkCommand } from '../slack/slack-headquarters'
 import { connectSlackReader, disconnectSlackReader } from '../slack/slack-reader'
 
