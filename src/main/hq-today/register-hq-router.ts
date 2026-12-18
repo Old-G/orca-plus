@@ -23,6 +23,7 @@ import {
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { hqRouterSeriesMs, hqRouterTakenDeps } from './hq-router-taken-deps'
 import { anchorProofTarget, gateAndLogRoute } from './hq-router-auto-gate'
+import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import { readHqRoute } from '../../shared/hq-router-model'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
 import {
@@ -115,7 +116,7 @@ async function dispatchByAnchor(
   chats: () => Promise<HqRouterChat[]>,
   thread: readonly string[]
 ): Promise<HqRoute> {
-  if (!hint?.ok || !hqRouterDispatchable(routed)) {
+  if (!hint?.ok || !hqRouterDispatchable(routed) || hqLoopQuestion(draft.text) === 'own') {
     return routed
   }
   try {

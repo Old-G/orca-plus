@@ -8,7 +8,8 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { hqSourceService } from '../../shared/hq-source-link'
-import { HQ_INTAKE_KIND } from '../../shared/hq-slack-intake'
+import { applyNoChat, hqRouterNoChatNow } from './hq-router-fallback'
+import { HQ_INTAKE_KIND, hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { HqRoute } from '../../shared/hq-router'
@@ -17,7 +18,6 @@ import { ASK_FRESH_MS } from './hq-gitlab-mr-notes'
 import { hqExternalAskCard } from './hq-external-card'
 import {
   hqExternalSentCard,
-  hqMechanicalRoute,
   type HqExternalCardDeps,
   type HqExternalCardOutcome
 } from './hq-external-card'
@@ -34,6 +34,12 @@ export function hqExternalCardDepsFor(
   runtime: OrcaRuntimeService
 ): HqExternalCardDeps {
   return {
+    triage: async (card) => {
+      const key = hqIntakeKey(card)
+      const cards = new Map([[key, card]])
+      await applyNoChat(cards, new Map([[key, null]]), new Set(), hqRouterNoChatNow())
+      return cards.get(key) ?? null
+    },
     scopeOf: routerScopeReader(runtime, () => store.getSettings().hqPath),
     cards: (includeDone) => runtime.pulseListInbox(includeDone, { kind: HQ_INTAKE_KIND }),
     add: (item) => void runtime.pulseAddInboxItem({ ...item, kind: HQ_INTAKE_KIND }),
@@ -108,6 +114,27 @@ export function hqExternalAnswerCard(waiting: PulseWaiting, chat: string): void 
     chat,
     { via: 'forward', question: waiting.title }
   ).catch((error: unknown) => console.warn('[hq-external-card] answer card not raised:', error))
+}
+
+/** A chat suggestion the code can tell without a model: the router's route shape, asked first. */
+function hqMechanicalRoute(
+  target: { chat: string; title: string | null; project: string | null },
+  why: string
+): HqRoute {
+  return {
+    target: target.chat,
+    targetTitle: target.title,
+    repoId: null,
+    project: target.project,
+    level: 'worker',
+    how: 'ref',
+    why,
+    auto: false,
+    askFirst: true,
+    alternatives: [],
+    confidence: null,
+    model: null
+  }
 }
 
 const RECENT_CHATS_MS = 14 * 24 * 60 * 60_000
