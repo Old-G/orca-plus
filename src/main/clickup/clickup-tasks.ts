@@ -160,9 +160,10 @@ export function getClickUpViewerId(): Promise<string> {
 }
 
 /** Custom build (hq-clickup-waiting): the connected account's id and the name @mentions use. */
-export function getClickUpViewer(): Promise<{ id: string; username: string }> {
+export function getClickUpViewer(): Promise<{ id: string; username: string; workspaceId: string }> {
   return withClickUpSession(async (session) => ({
     id: session.viewer.id,
+    workspaceId: session.workspaceId,
     username: session.viewer.username
   }))
 }

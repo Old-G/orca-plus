@@ -3,11 +3,13 @@ import { useMemo, useState } from 'react'
 import { Bot, CircleHelp, FolderKanban, Inbox, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { getIntlLocale } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import { useSidebarResize } from '@/hooks/useSidebarResize'
 import {
   HQ_SECTIONS,
   nextStep,
+  questionReading,
   workStatus,
   sourceLabel,
   worksFor,
@@ -60,7 +62,7 @@ export function Divider({
 }
 
 function updateTime(at: number) {
-  return new Date(at).toLocaleString(undefined, {
+  return new Date(at).toLocaleString(getIntlLocale(), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -315,6 +317,11 @@ export function WorkCheckpoint({
             {q.source} {q.observedAt ? ` · thread activity ${updateTime(q.observedAt)}` : ''} ·{' '}
             {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
           </p>
+          {q.reading && (
+            <p className="text-xs text-muted-foreground">
+              {questionReading(q.reading, updateTime)}
+            </p>
+          )}
           <p className="font-medium">{q.title}</p>
           {q.answers.map((answer) => (
             <blockquote key={answer.id} className="border-l-2 pl-3">
