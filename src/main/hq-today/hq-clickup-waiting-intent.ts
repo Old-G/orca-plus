@@ -122,7 +122,8 @@ export async function matchClickUpAnswers(
             group.map((part) => part.comment)
           )
         },
-        decision
+        decision,
+        deps.accountCurrent
       )
       continue
     }
