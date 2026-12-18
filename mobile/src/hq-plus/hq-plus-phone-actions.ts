@@ -41,7 +41,11 @@ export function markHqPlusPhoneDone(
     return Promise.resolve(OK)
   }
   return attempt(async () => {
-    await runRpcOperation(client, hqPlusMarkDone, { id: item.id, action })
+    await runRpcOperation(client, hqPlusMarkDone, {
+      id: item.id,
+      action,
+      ...(item.kind === 'hq-intake' && item.refId ? { confirmedRef: item.refId } : {})
+    })
     return OK
   })
 }

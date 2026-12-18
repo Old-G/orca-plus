@@ -1,3 +1,5 @@
+import { HQ_INTAKE_KIND, readHqIntake } from '../../../../shared/hq-slack-intake'
+import { sameIntakeUpdate } from '../../../hq-today/hq-intake-close-route'
 import { defineMethod } from '../core'
 import { getHqProjectPagesService } from '../../../hq-project-pages/hq-project-pages-service'
 import { listHqProjectPages } from '../../../hq-project-pages/hq-project-pages'
@@ -29,7 +31,6 @@ import {
   PulseUpsertPersonParams
 } from '../../../../shared/rpc-contract/pulse-params'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../../../shared/outgoing-approval/outgoing-approval-bell'
-import { HQ_INTAKE_KIND } from '../../../../shared/hq-slack-intake'
 import { HQ_WAITING_REPLY_KIND } from '../../../../shared/hq-waiting-reply-bell'
 
 // Custom build (pulse): records behind Orca+'s headquarters views. No method here approves a
@@ -269,6 +270,12 @@ export const PULSE_METHODS = [
       const item = runtime.pulseListInbox(true).find((entry) => entry.id === params.id)
       if (item?.kind === OUTGOING_APPROVAL_BELL_KIND) {
         throw new Error('Approval cards close only when the owner decides them in Orca+.')
+      }
+      if (
+        item?.kind === HQ_INTAKE_KIND &&
+        !sameIntakeUpdate(readHqIntake(item.refId), readHqIntake(params.confirmedRef ?? null))
+      ) {
+        throw new Error('The request changed. Refresh the card before closing it.')
       }
       return runtime.pulseMarkInboxDone(params.id, params.action)
     }
