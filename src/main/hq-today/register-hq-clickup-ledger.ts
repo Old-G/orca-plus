@@ -72,10 +72,17 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
               ?.slug ?? null)
           : null
       },
-      ingest: (signal) =>
+      ingest: (signal, parentText) =>
         hqLedgerReads(store.getSettings())
           ? runtime.pulseIngestLedger(signal)
-          : hqAskCardOfSignal(runtime, signal, judged, signal.link, clickUpTaskOf(signal.title)),
+          : hqAskCardOfSignal(
+              runtime,
+              signal,
+              judged,
+              signal.link,
+              clickUpTaskOf(signal.title),
+              parentText
+            ),
       now: Date.now
     },
     // Why: a reader failing in silence leaves the conversations stale with no word anywhere.

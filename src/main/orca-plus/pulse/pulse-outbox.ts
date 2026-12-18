@@ -3,12 +3,15 @@
 // the draft, the decision and the place from it, so nobody retypes «what we asked» — also from a
 // message no card held, which the call's own result put in the ledger (pulse-sent.ts).
 import { hqPlaceKey } from '../../../shared/hq-ledger'
+import { waitingQuestionAddress } from '../../../shared/pulse-waiting-similarity'
+import type { PulseWaitingInput } from '../../../shared/pulse-types'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type { PulseCore } from './pulse-core'
 import { ingestLedgerSignal } from './pulse-ledger'
 
 /** Why: a chat records its waiting right after the send; older sends belong to another question. */
 export const HQ_OUTBOX_PAIR_MS = 30 * 60_000
+export const HQ_SENT_READER = 'sent'
 
 export type HqWaitingExpects = 'approve' | 'merge' | 'access' | 'data' | 'answer'
 
@@ -84,6 +87,7 @@ export function recordSentInLedger(
 
 type HqOutboxSend = {
   at: number
+  ts: string | null
   decisionId: string | null
   draftId: string | null
   text: string | null
@@ -94,6 +98,26 @@ type HqOutboxSend = {
 
 function str(value: unknown): string | null {
   return value == null ? null : String(value)
+}
+
+/** A known DM participant can disprove a match even when the thread id looks right. */
+export function recipientFits(
+  core: PulseCore,
+  personId: string | null | undefined,
+  place: string | null
+): boolean {
+  const dm = place && /^slack:(D[A-Z0-9]+):/.exec(place)
+  if (!personId || !dm) {
+    return true
+  }
+  return !core.db
+    .prepare(
+      `SELECT 1 FROM people p JOIN conversations c ON c.key LIKE ?
+     JOIN conversation_messages m ON m.conversation_id=c.id
+     WHERE p.id=? AND m.direction='in' AND m.author_id GLOB '[UW]*'
+       AND m.author_id<>p.slack_user_id LIMIT 1`
+    )
+    .get(`slack:${dm[1]}:%`, personId)
 }
 
 /** The ref a waiting keeps for a place: a Slack thread, a ClickUp comment (the form the ClickUp
@@ -109,49 +133,48 @@ function placeRef(place: string, ts: string, link: string | null): string | null
   return link && hqPlaceKey(link) === place ? link : null
 }
 
-/** Custom build (hq-request-ledger): the chat's latest message in the ledger that no waiting took —
- *  one the call's result recorded (ungated sends too), or an approved one — at a place `fits`. */
-function latestLedgerSend(
+function ledgerSends(
   core: PulseCore,
   sessionId: string,
-  since: number,
-  fits: (place: string | null) => boolean
-): HqOutboxSend | null {
+  now: number,
+  message: string | null
+): HqOutboxSend[] {
   const rows = core.db
     .prepare(
       `SELECT m.text, m.at, m.ts, m.link, m.decision_id, c.key, d.draft_id
          FROM conversation_messages m JOIN conversations c ON c.id = m.conversation_id
          LEFT JOIN decisions d ON d.id = m.decision_id
-        WHERE m.session_id = ? AND m.direction = 'out' AND m.at >= ?
+        WHERE m.session_id = ? AND m.direction = 'out' AND m.at <= ? AND (m.at >= ? OR m.ts = ?)
           AND NOT EXISTS (SELECT 1 FROM waitings w
-                           WHERE w.conversation_id = m.conversation_id AND w.sent_at = m.at)
+                           WHERE w.conversation_id = m.conversation_id
+                             AND (w.sent_ts = m.ts OR (w.sent_ts IS NULL AND w.sent_at = m.at)))
           AND (m.decision_id IS NULL
-               OR NOT EXISTS (SELECT 1 FROM waitings w WHERE w.decision_id = m.decision_id))
-        ORDER BY m.at DESC`
+               OR NOT EXISTS (SELECT 1 FROM waitings w WHERE w.decision_id = m.decision_id))`
     )
-    .all(sessionId, since)
-  const row = rows.find((candidate) => fits(String(candidate.key)))
-  if (!row) {
-    return null
-  }
-  const place = String(row.key)
-  return {
-    at: Number(row.at),
-    decisionId: str(row.decision_id),
-    draftId: str(row.draft_id),
-    text: str(row.text),
-    place,
-    ref: placeRef(place, String(row.ts), str(row.link))
-  }
+    .all(sessionId, now, now - HQ_OUTBOX_PAIR_MS, message)
+  return rows.map((row) => {
+    const place = String(row.key)
+    const ts = String(row.ts)
+    return {
+      at: Number(row.at),
+      ts: ts.startsWith('sent:') || place.startsWith('gmail:') ? null : ts,
+      decisionId: str(row.decision_id),
+      draftId: str(row.draft_id),
+      text: str(row.text),
+      place,
+      ref: placeRef(place, ts, str(row.link))
+    }
+  })
 }
 
-/** The chat's latest approval that is not in the ledger as a message of its own. */
-function latestApproval(
+/** Approvals without a confirmed message can supply a draft but never a read boundary. */
+function pendingApprovals(
   core: PulseCore,
   sessionId: string,
   since: number,
   fits: (place: string | null) => boolean
-): HqOutboxSend | null {
+): HqOutboxSend[] {
+  const pending: HqOutboxSend[] = []
   const rows = core.db
     .prepare(
       `SELECT d.id, d.draft_id, d.body, d.decided_at, d.context FROM decisions d
@@ -175,19 +198,81 @@ function latestApproval(
     if (!fits(place)) {
       continue
     }
-    return {
+    pending.push({
       at: Number(row.decided_at),
+      ts: null,
       decisionId: String(row.id),
       draftId: str(row.draft_id),
       text: str(row.body),
       place,
       ref: place && place.startsWith('slack:') ? place : null
-    }
+    })
   }
-  return null
+  return pending
 }
 
-/** Call inside the transaction that inserted the waiting: pairs it with its chat's latest send. */
+/** Resolve before deduplication so two implicitly addressed questions keep their own sends. */
+export function waitingSend(
+  core: PulseCore,
+  input: PulseWaitingInput,
+  now: number
+): HqOutboxSend | null {
+  if (input.direction !== 'on-them' || !input.agentSessionId) {
+    return null
+  }
+  const own = waitingQuestionAddress(input)
+  if (own && !own.place) {
+    return null
+  }
+  const service = /^(?:slack|clickup|gitlab|gmail)$/.test(input.source) ? input.source : null
+  if (service && own?.place && !own.place.startsWith(`${service}:`)) {
+    return null
+  }
+  const fits = (place: string | null): boolean =>
+    (!own || place === own.place) && (!service || place?.split(':')[0] === service)
+  const sends = ledgerSends(core, input.agentSessionId, now, own?.message ?? null).filter((send) =>
+    recipientFits(core, input.personId, send.place)
+  )
+  if (own?.message) {
+    const exact = sends.filter((s) => {
+      if (s.ts !== own.message) {
+        return false
+      }
+      // A top-level DM may share the conversation of an earlier message in this channel.
+      return (
+        fits(s.place) ||
+        (own.place?.startsWith('slack:D') &&
+          own.place.endsWith(`:${own.message}`) &&
+          s.place?.split(':')[1] === own.place.split(':')[1])
+      )
+    })
+    // A compact Slack ref may denote the thread, not the posted reply.
+    if (exact.length || !own.ref.startsWith('slack:')) {
+      return exact.length === 1 ? exact[0] : null
+    }
+    if (
+      core.db
+        .prepare(
+          `SELECT 1 FROM waitings w JOIN conversations c ON c.id=w.conversation_id
+       WHERE c.key=? AND w.sent_ts=? LIMIT 1`
+        )
+        .get(own.place, own.message)
+    ) {
+      return null
+    }
+  }
+  const candidates = sends.filter((s) => fits(s.place))
+  const approved = pendingApprovals(
+    core,
+    input.agentSessionId,
+    now - HQ_OUTBOX_PAIR_MS,
+    fits
+  ).filter((send) => recipientFits(core, input.personId, send.place))
+  const possible = [...candidates, ...approved]
+  return possible.length === 1 ? possible[0] : null
+}
+
+/** Called inside the transaction that inserted the waiting. */
 export function pairWaitingWithSend(
   core: PulseCore,
   waiting: {
@@ -197,21 +282,11 @@ export function pairWaitingWithSend(
     agentSessionId: string | null
     sourceRef: string | null
   },
-  now: number
+  send: HqOutboxSend | null
 ): void {
   core.db
     .prepare('UPDATE waitings SET expects = ? WHERE id = ?')
     .run(hqWaitingExpects(waiting.title), waiting.id)
-  if (!waiting.agentSessionId) {
-    return
-  }
-  const since = now - HQ_OUTBOX_PAIR_MS
-  // Why: a waiting that names its own place (thread B) is not about the chat's send elsewhere (A).
-  const own = hqPlaceKey(waiting.sourceRef)
-  const fits = (place: string | null): boolean => !own || !place || place === own
-  const recorded = latestLedgerSend(core, waiting.agentSessionId, since, fits)
-  const approved = latestApproval(core, waiting.agentSessionId, since, fits)
-  const send = recorded && (!approved || recorded.at >= approved.at) ? recorded : approved
   if (!send) {
     return
   }
@@ -221,11 +296,20 @@ export function pairWaitingWithSend(
   const conversationId = conversation ? String(conversation.id) : null
   core.db
     .prepare(
-      `UPDATE waitings SET decision_id = ?, draft_id = ?, sent_text = ?, sent_at = ?,
+      `UPDATE waitings SET decision_id = ?, draft_id = ?, sent_text = ?, sent_at = ?, sent_ts = ?,
          source_ref = COALESCE(source_ref, ?), conversation_id = COALESCE(conversation_id, ?)
        WHERE id = ?`
     )
-    .run(send.decisionId, send.draftId, send.text, send.at, send.ref, conversationId, waiting.id)
+    .run(
+      send.decisionId,
+      send.draftId,
+      send.text,
+      send.ts || send.place?.startsWith('gmail:') ? send.at : null,
+      send.ts,
+      send.ref,
+      conversationId,
+      waiting.id
+    )
   // Custom build (hq-request-ledger): asked there and waiting — the conversation is on them now.
   if (conversationId && waiting.direction !== 'on-me') {
     const moved = core.db
