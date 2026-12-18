@@ -25,6 +25,9 @@ export async function buildCli({
   compiler = process.env.ORCA_CLI_BUILD_COMPILER ?? (supportsTsrs() ? 'tsrs' : 'bun'),
   resolveBunExecutable = resolveTypecheckBunExecutable
 } = {}) {
+  if (process.env.ORCA_PLUS_JS_ONLY === '1') {
+    throw new Error('JavaScript-only releases must use build-orca-plus-js.mjs')
+  }
   if (compiler !== 'bun' && compiler !== 'tsrs') {
     throw new Error(`Invalid ORCA_CLI_BUILD_COMPILER: ${compiler}`)
   }

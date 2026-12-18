@@ -133,6 +133,9 @@ function runPackageBuild(name, inputs) {
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
+  if (process.env.ORCA_PLUS_JS_ONLY === '1') {
+    throw new Error('JavaScript-only releases must not run the workspace build or postinstall')
+  }
   for (const entry of PACKAGES) {
     const { name, dir } = entry
     const packageDir = join(root, dir)
