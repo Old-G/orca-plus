@@ -35,6 +35,8 @@ export type HqRouterInput = {
   chats: readonly HqRouterChat[]
   /** Router v2 T2: the author's open topics, newest first — read only for a DM with no breadcrumb. */
   topics?: readonly HqRouterTopic[]
+  /** The author's DM with the owner over the last 24 h, oldest first, as «Name: text» — the model's context. */
+  dmContext?: readonly string[]
   now: number
 }
 
