@@ -31,7 +31,20 @@ export function hqCleanupReportStatus(
     }
     const since = chat.lastActivityAt - REPORT_FRESH_MS
     const report = journal.lastReport(sessionId)
-    const own = report && report.at >= since ? hqReportStatus(report.body) : null
+    if (report && report.at >= since) {
+      if (report.status === 'open' && report.needs !== 'nobody') {
+        return 'waiting'
+      }
+      // Admission is durable. A pending worker report must not lose its live chat to the sweep.
+      const delivery = deps.pulse.list({ dedupeKey: `worker-report:${report.id}`, limit: 1 })[0]
+      if (delivery?.status === 'open' && delivery.replyTo === report.id) {
+        return 'waiting'
+      }
+    }
+    const own =
+      report && report.at >= since && report.status !== 'dropped'
+        ? hqReportStatus(report.body)
+        : null
     const sentReport = hqSentReport(sentRows(), chat.address, since)
     // Why the newer wins: closing words «DONE …» then a NEEDS DECISION sent to the Lead is a chat that waits.
     return sentReport && (!own || !report || sentReport.at >= report.at) ? sentReport.status : own
