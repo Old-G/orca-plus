@@ -81,6 +81,23 @@ describe('hqPlusBoardChats (lead board in any room)', () => {
     ])
   })
 
+  it('keeps cross-room workers but stops at independent project leads and their teams', () => {
+    const independent = (item: HqChatItem) => item === lead || item === other
+    const board = hqPlusBoardChats({
+      items,
+      room: 'personal',
+      roomOfRepo,
+      links: links([
+        ['w1', 'lead'],
+        ['other', 'lead'],
+        ['w1b', 'other']
+      ]),
+      isLead: independent,
+      isProjectLead: independent
+    })
+    expect(keys(board)).toEqual(['lead', 'mine', 'w1'])
+  })
+
   it('a chat of another room under no chat of this room stays out; no links — the room only', () => {
     expect(keys(hqPlusBoardChats({ items, room: 'personal', roomOfRepo, links: null }))).toEqual([
       'lead',
@@ -173,6 +190,17 @@ describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
       links: chain
     }).map((session) => session.sessionId)
     expect(ids).toEqual(['own', 'w1', 'w2'])
+  })
+
+  it('does not surface closed workers through another project lead in a different room', () => {
+    const board = hqPlusBoardSessions({
+      sessions,
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: chain,
+      isProjectLead: (session) => session.sessionId === 'w1'
+    })
+    expect(board.map((session) => session.sessionId)).toEqual(['own'])
   })
 
   it('a closed worker linked to the old Lead stays when only its continuation is on the board', () => {
