@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { HQ_DM_BURST_GAP_MS, hqFoldDmBursts, hqIsDmNoise, type HqDmBurstDraft } from './hq-dm-burst'
+import { hqIntakeKey } from './hq-slack-intake'
 
 describe('hqIsDmNoise', () => {
   it.each([
@@ -71,5 +72,26 @@ describe('hqFoldDmBursts', () => {
     ])
     expect(drafts.map((d) => d.ts)).toEqual(['1060.000100'])
     expect(ownerLatest.get('D1')).toBe(1030 * 1000)
+  })
+  it('keeps a message after a sent burst out of that burst', () => {
+    const key = (ts: string) => hqIntakeKey({ channel: 'D1', ts })
+    const closed = { heads: new Set([key('1000.000100')]), members: new Set([key('1030.000100')]) }
+    const { drafts } = hqFoldDmBursts(
+      [msg(0, 'первый вопрос'), msg(30, 'деталь'), msg(90, 'новый вопрос')],
+      new Set(),
+      closed
+    )
+    expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', '1090.000100'])
+    expect(drafts[0].more).toBeUndefined()
+  })
+
+  it('does not fold a G-id conversation (it may be a private channel)', () => {
+    const g = (sec: number) => ({
+      ...msg(sec, 'вопрос по задаче'),
+      channel: 'G1',
+      venue: 'group' as const
+    })
+    const { drafts } = hqFoldDmBursts([g(0), g(30)])
+    expect(drafts).toHaveLength(2)
   })
 })

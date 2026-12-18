@@ -1,4 +1,4 @@
-import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { answersWaiting } from './hq-intake-answers'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -9,10 +9,31 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     repoId: null,
     project: null,
     summary: 'Choose a chat or mark this message in Slack.',
-    // Why (DM burst, owner 18.12): the card is rebuilt from the draft each poll; the route it was given stays.
-    ...(prev?.route ? { route: prev.route } : {}),
-    ...(prev?.noChat ? { noChat: prev.noChat } : {})
+    // Why (DM burst, owner 18.12): the card is rebuilt from the draft each poll; the route it was given
+    // stays while the burst is the same — a follow-up line is routed again (Codex R1).
+    ...(prev?.route && prev.text === draft.text ? { route: prev.route } : {}),
+    ...(prev?.noChat && prev.text === draft.text ? { noChat: prev.noChat } : {})
   }
+}
+
+/** DM bursts already sent, taken or handled: their keys and the keys of the messages folded in. */
+export function hqClosedDmBursts(
+  raised: ReadonlyMap<string, string | null>,
+  handled: ReadonlySet<string>
+): { heads: Set<string>; members: Set<string> } {
+  const heads = new Set<string>()
+  const members = new Set<string>()
+  for (const [key, payload] of raised) {
+    const intake = readHqIntake(payload)
+    if (!intake?.directRequest || !(intake.sent || intake.taken || handled.has(key))) {
+      continue
+    }
+    heads.add(key)
+    for (const ts of intake.more ?? []) {
+      members.add(hqIntakeKey({ channel: intake.channel, ts }))
+    }
+  }
+  return { heads, members }
 }
 
 // Only insert new cards. A partial snapshot cannot safely replace the rest of the inbox.

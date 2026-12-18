@@ -37,7 +37,8 @@ export async function hqRouterDmLines(
   now: number,
   timeoutMs: number | undefined
 ): Promise<string[] | undefined> {
-  if ((draft.venue !== 'dm' && draft.venue !== 'group') || !dmContext) {
+  // Why (Codex R1): a G-id may be a private channel, not a group DM — only a one-to-one DM is read.
+  if (draft.venue !== 'dm' || !dmContext) {
     return undefined
   }
   const lines = await withTimeout(
