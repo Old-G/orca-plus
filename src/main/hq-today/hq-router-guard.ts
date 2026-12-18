@@ -159,67 +159,115 @@ export function routerStartAllowed(
 }
 
 type Check = 'restore' | 'continue' | 'send' | 'manual' | 'start' | 'manual-start'
-export async function hqRouterAllowed(
+export type RouterAdmission = { scope: string; current: () => boolean }
+
+export function routerAdmission(
+  scope: HqRouterScope,
+  allowed: () => boolean
+): RouterAdmission | null {
+  const current = () => {
+    try {
+      return (scope.currentSource?.() ?? true) && allowed()
+    } catch {
+      return false
+    }
+  }
+  return allowed() ? { scope: scope.key, current } : null
+}
+
+export function requireCurrentRoute(admission: RouterAdmission, current?: () => boolean): void {
+  if (!admission.current() || (current && !current())) {
+    throw new Error('Intake source or destination changed')
+  }
+}
+
+export async function hqRouterAdmission(
   runtime: OrcaRuntimeService,
   path: () => string | null | undefined,
   card: HqIntake,
   check: Check,
   target?: string,
-  repo?: string | null
-): Promise<boolean> {
+  repo?: string | null,
+  ownerPicked = false
+): Promise<RouterAdmission | null> {
   try {
     const hqPath = path()
     const route = card.route
+    const manual = check === 'manual' || check === 'manual-start'
+    const saved = route?.scope ?? card.sourceScope
     if (
       !hqPath ||
-      (!route?.scope && check !== 'manual' && check !== 'manual-start') ||
-      (card.waitingReview && check !== 'manual' && check !== 'manual-start') ||
+      (!route?.scope && !manual && !(check === 'continue' && card.sourceScope)) ||
+      (card.waitingReview && !manual) ||
       (check === 'start' && (route?.askFirst || route?.manual))
     ) {
-      return false
+      return null
     }
-    const scope = await readHqRouterScope(runtime, hqPath, card)
+    const room =
+      target && ownerPicked && !saved && check === 'manual'
+        ? runtime.pulseGetSession(target)?.workspace
+        : null
+    const confirmed = room
+      ? { room }
+      : ownerPicked && !saved && check === 'manual-start' && repo
+        ? { repo }
+        : undefined
+    const scope = await readHqRouterScope(runtime, hqPath, card, confirmed)
     if (
       !scope ||
       (route?.scope && scope.key !== route.scope) ||
       (card.sourceScope && card.sourceScope !== scope.key) ||
       path() !== hqPath
     ) {
-      return false
+      return null
     }
     if (
       (check === 'send' || check === 'start') &&
       !card.newMark &&
       hqLoopQuestion(card.text) === 'own'
     ) {
-      return false
+      return null
     }
     if (check === 'start' || check === 'manual-start') {
-      return routerStartAllowed(scope, card, repo, check === 'manual-start')
-    }
-    const plans = await hqReadPlanTexts(hqPath)
-    if (path() !== hqPath) {
-      return false
-    }
-    const allowed = (id: string) => routerTargetAllowed(runtime, scope, card, id, plans, true)
-    if (check === 'restore') {
-      return (
-        !!route &&
-        (route.target === 'new' || allowed(route.target)) &&
-        route.alternatives.every((other) => allowed(other.sessionId)) &&
-        (!route.anchor?.target || allowed(route.anchor.target))
+      return routerAdmission(
+        scope,
+        () => path() === hqPath && routerStartAllowed(scope, card, repo, manual)
       )
     }
-    if (!target || !routerTargetAllowed(runtime, scope, card, target, plans, check === 'manual')) {
-      return false
+    const plans = await hqReadPlanTexts(hqPath)
+    const live = await readHqRouterScope(runtime, hqPath, card, confirmed)
+    if (!live || live.key !== scope.key) {
+      return null
     }
-    if (check === 'manual') {
-      return true
-    }
-    return (
-      (!card.sent || allowed(card.sent.chat)) && (card.notMine ?? []).every((r) => allowed(r.chat))
-    )
+    const allowed = (id: string) => routerTargetAllowed(runtime, live, card, id, plans, true)
+    return routerAdmission(live, () => {
+      if (path() !== hqPath) {
+        return false
+      }
+      if (check === 'restore') {
+        return (
+          !!route &&
+          (route.target === 'new' || allowed(route.target)) &&
+          route.alternatives.every((other) => allowed(other.sessionId)) &&
+          (!route.anchor?.target || allowed(route.anchor.target))
+        )
+      }
+      if (!target || !routerTargetAllowed(runtime, live, card, target, plans, manual)) {
+        return false
+      }
+      return (
+        manual ||
+        ((!card.sent || allowed(card.sent.chat)) &&
+          (card.notMine ?? []).every((r) => allowed(r.chat)))
+      )
+    })
   } catch {
-    return false
+    return null
   }
+}
+
+export async function hqRouterAllowed(
+  ...args: Parameters<typeof hqRouterAdmission>
+): Promise<boolean> {
+  return !!(await hqRouterAdmission(...args))
 }

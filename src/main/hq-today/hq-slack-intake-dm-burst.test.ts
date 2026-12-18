@@ -417,6 +417,23 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     expect(deliveries).toEqual([])
   })
 
+  it('carries the verified source of an early owner choice before any suggestion was saved', async () => {
+    const { read, raised, handled, deps, deliveries } = polls()
+    const head = dm(0, 'Review DEV-101')
+    const detail = dm(60, 'Вот подробности по DEV-101')
+    const key = hqIntakeKey(head)
+    raised.set(
+      key,
+      JSON.stringify({ ...head, sourceScope: 'work', project: null, repoId: null, summary: '' })
+    )
+    handled.add(key)
+    deps.ownerChoice = () => 'chosen'
+    deps.routeAllowed = async (card, target) =>
+      target === 'chosen' && (card.route?.scope ?? card.sourceScope) === 'work'
+    expect(await read(105, [head, detail])).toHaveLength(0)
+    expect(deliveries).toEqual(['chosen / Вот подробности по DEV-101'])
+  })
+
   it('holds a continuation when the owner changes chats during the final scope check', async () => {
     const { read, handled, deps, sends } = polls()
     const head = dm(0, 'Review DEV-101')

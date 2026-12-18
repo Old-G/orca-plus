@@ -12,7 +12,7 @@ export type HqNewMarkChatDeps = {
   ) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
   /** True once the chat runs in Auto — the card quotes other people's words, so never Full access. */
   limit: (sessionId: string) => Promise<boolean>
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
   /** Keeps the thread with the new chat (the existing thread binding) and logs the choice. */
   bind: (intake: HqIntake, sessionId: string) => void
 }

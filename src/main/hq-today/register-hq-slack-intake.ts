@@ -22,6 +22,9 @@ import { hqRouterGuessContext } from './hq-router-guess'
 import {
   guardedIntake,
   hqRouterAllowed,
+  hqRouterAdmission,
+  requireCurrentRoute,
+  type RouterAdmission,
   manualHqPrompt,
   manualRouterPrompt
 } from './hq-router-guard'
@@ -443,7 +446,8 @@ export function registerHqSlackIntake(
           card,
           'manual-start',
           undefined,
-          hq ? null : selected.id
+          hq ? null : selected.id,
+          true
         )) ||
         !currentCard(chosen) ||
         store.getRepo(selected.id)?.path !== selected.path
@@ -477,28 +481,65 @@ export function registerHqSlackIntake(
         ? [selected].filter(guardedIntake)
         : cards.filter((card) => routedCardInPrompt(text(prompt), card))
       let forward = text(prompt)
+      const admissions: RouterAdmission[] = []
       for (const card of routed) {
-        if (
-          !(await hqRouterAllowed(
-            runtime,
-            () => store.getSettings().hqPath,
-            card,
-            'manual',
-            sessionId
-          ))
-        ) {
+        const admission = await hqRouterAdmission(
+          runtime,
+          () => store.getSettings().hqPath,
+          card,
+          'manual',
+          sessionId,
+          undefined,
+          !!chosen
+        )
+        if (!admission) {
           return { ok: false, reason: 'no-chat' }
         }
+        admissions.push(admission)
         if (!card.route?.scope || card.route.target !== sessionId) {
           forward = manualRouterPrompt(forward, card)
         }
       }
-      if (chosen && !currentCard(chosen)) {
+      const current = () => !chosen || !!currentCard(chosen)
+      if (!current()) {
         return { ok: false, reason: 'gone' }
       }
-      return (await deliverToNativeChat(sessionId, forward, 'hq-slack-intake'))
-        ? { ok: true }
-        : { ok: false, reason: 'chat-closed' }
+      let denied = false
+      const validate = () => {
+        try {
+          for (const admission of admissions) {
+            requireCurrentRoute(admission, current)
+          }
+        } catch (error) {
+          denied = true
+          throw error
+        }
+      }
+      const sent = await deliverToNativeChat(
+        sessionId,
+        forward,
+        'hq-slack-intake',
+        undefined,
+        validate
+      ).catch((error: unknown) => {
+        if (!denied) {
+          throw error
+        }
+        return false
+      })
+      if (!sent) {
+        return { ok: false, reason: denied ? 'no-chat' : 'chat-closed' }
+      }
+      const [accepted] = admissions
+      if (chosen && selected?.directRequest && accepted && !selected.route?.scope && current()) {
+        const item = hqIntakeBellItem({ ...selected, sourceScope: accepted.scope })
+        runtime.pulseSetInboxCard(chosen.id, {
+          title: item.title,
+          body: item.body ?? null,
+          refId: item.refId ?? null
+        })
+      }
+      return { ok: true }
     }
   )
   registerHqRouterLink(store, runtime, cache)

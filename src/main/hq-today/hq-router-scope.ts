@@ -8,10 +8,15 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { parseWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { getRepoIdFromWorktreeId } from '../../shared/worktree/id'
 
-export type RouterPlace = Pick<HqIntake, 'channel' | 'ts' | 'threadTs' | 'authorSlackId'>
+export type RouterPlace = Pick<HqIntake, 'channel' | 'ts' | 'threadTs' | 'authorSlackId'> & {
+  permalink?: string | null
+}
 type Watch = ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['routeWatch']>
 
+export type ConfirmedDestination = { room: string } | { repo: string }
+
 export type HqRouterScope = {
+  currentSource?: () => boolean
   key: string
   room: string
   projects: string[]
@@ -28,7 +33,8 @@ export function hqResolveRouterScope(
   connection: IntakeConnection,
   channel: string,
   projects: readonly string[],
-  watch: Watch
+  watch: Watch,
+  confirmed?: ConfirmedDestination
 ): HqRouterScope | null {
   if (
     !placing.complete ||
@@ -47,11 +53,20 @@ export function hqResolveRouterScope(
     return null
   }
   const placeProject = claims[0] ?? null
-  const rooms = sources.filter(
+  const connected = sources.filter(
     (space) =>
       (!watch || space.slug === watch.room) &&
       (!placeProject || space.projects.some((project) => project.toLowerCase() === placeProject))
   )
+  // Only a direct choice can disambiguate connected rooms. An existing rule always wins.
+  const rooms =
+    connected.length > 1 && confirmed && !watch && !placeProject
+      ? connected.filter((space) =>
+          'room' in confirmed
+            ? space.slug === confirmed.room
+            : space.repoIds.includes(confirmed.repo)
+        )
+      : connected
   if (rooms.length !== 1) {
     return null
   }
