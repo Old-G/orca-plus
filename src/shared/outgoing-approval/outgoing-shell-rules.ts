@@ -7,7 +7,7 @@ import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
-import { isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
+import { envAccessRule, isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import {
   CLI_OPTIONS,
   REMOTE_DB_URL_RULE,
@@ -167,7 +167,8 @@ const SHELL_RULES: ShellRule[] = [
     pattern: new RegExp(
       String.raw`${START}(?:kubectl\s+delete\b|terraform\s+destroy\b|fly\s+(?:apps\s+)?destroy\b|(?:npm|pnpm|yarn)\s+unpublish\b|aws\s+\S+\s+(?:rm|rb|delete-[\w-]+)\b)`
     )
-  }
+  },
+  envAccessRule(REMOTE_CALL)
 ]
 
 // Custom build (gate-narrow, owner 17.10): an ssh control call runs nothing on the server.
