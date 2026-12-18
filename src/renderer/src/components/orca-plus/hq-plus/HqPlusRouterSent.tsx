@@ -75,7 +75,15 @@ export function HqPlusRouterSentActions({
   // Router v3 T8/T9: «Close» is the old «OK» — the log gets `ok`, the thread stays there, nothing is sent.
   // `ok`, not `sent`: main takes the chat that has it now, so a card drawn before a move never reroutes.
   const onClose = (): void =>
-    run(() => window.api.pulseBell.closeIntake(card.item.id, 'ok', `Sent to «${title}»`, sent.chat))
+    run(() =>
+      window.api.pulseBell.closeIntake(
+        card.item.id,
+        'ok',
+        `Sent to «${title}»`,
+        sent.chat,
+        card.item.refId
+      )
+    )
   // Router v3 T8: only shows the chat; the card stays until «Close» or the chat is done.
   const onOpen = (): void =>
     run(async () => {
