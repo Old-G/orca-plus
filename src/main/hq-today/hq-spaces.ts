@@ -1,5 +1,6 @@
 // Custom build (hq-spaces): the workspaces under the global HQ — `workspaces/<slug>/workspace.yaml`
 // each — with the projects each one holds, resolved against HQ's project pages.
+import { readdirSync, statSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
@@ -46,6 +47,39 @@ type SpaceFiles = { files: { slug: string; file: HqSpaceFile }[]; complete: bool
 
 function isMissing(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && Reflect.get(error, 'code') === 'ENOENT')
+}
+
+// A native send can wait in a queue after its last async room read. Capture only placement inputs.
+export function hqPlacementRevision(hqPath: string): string {
+  const entries = (dir: string) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+    } catch (error) {
+      if (isMissing(error)) {
+        return []
+      }
+      throw error
+    }
+  }
+  const stamp = (path: string) => {
+    const info = statSync(path, { bigint: true, throwIfNoEntry: false })
+    return info ? [path, info.dev, info.ino, info.ctimeNs, info.mtimeNs, info.size].join(':') : path
+  }
+  const rooms = join(hqPath, HQ_SPACES_DIR)
+  const projects = join(hqPath, 'projects')
+  const live = liveGroups?.()
+  return JSON.stringify([
+    entries(rooms)
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => stamp(join(rooms, entry.name, HQ_SPACE_FILE)))
+      .sort(),
+    entries(projects)
+      .filter((entry) => entry.name.endsWith('.md'))
+      .map((entry) => stamp(join(projects, entry.name)))
+      .sort(),
+    live?.repos.map((repo) => [repo.id, repo.path, repo.projectGroupId]),
+    live?.groups.map((group) => [group.id, group.name, group.parentGroupId])
+  ])
 }
 
 /** `complete` is false when a workspace.yaml exists but could not be read or parsed. */
