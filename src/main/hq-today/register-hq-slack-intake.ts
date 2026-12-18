@@ -1,7 +1,6 @@
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
 /* eslint-disable max-lines -- Why: custom build (X1) adds the cancel branch to a file that was past the limit already; split it when it next grows */
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
-import { projectReceiptPass } from './hq-project-receipts'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { ipcMain } from 'electron'
 import {
@@ -103,7 +102,6 @@ export function registerHqSlackIntake(
   passAnswer?: HqSlackIntakeDeps['passAnswer']
 ): void {
   const people = () => runtime.pulseListPeople()
-  const reconcileProjectReceipts = projectReceiptPass(runtime, () => store.getSettings().hqPath)
   const routerDeps = hqRouterIntakeDeps(store, runtime, cache)
   const intakeAnswers = () =>
     runtime.pulseListWaitings({ direction: 'on-them' }).flatMap((waiting) => {
@@ -305,9 +303,6 @@ export function registerHqSlackIntake(
       // T0 (router v2): a card the bell just closed by itself (gone) gets its outcome now.
       if (kind === HQ_INTAKE_KIND) {
         runtime.pulseRouter().reconcileOutcomes(Date.now())
-        void reconcileProjectReceipts().catch(() =>
-          console.warn('[hq-router] Will recheck project receipts')
-        )
       }
     },
     now: Date.now,

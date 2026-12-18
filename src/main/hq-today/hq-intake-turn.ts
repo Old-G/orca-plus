@@ -127,7 +127,9 @@ export async function runIntakeTurn(
         store.forget(prior.operation)
         return { state, sessionId: prior.chat }
       }
-      const parts = hqDmParts(card).filter((part) => prior.matched.has(part.ts))
+      const parts = hqDmParts(card).filter((part) =>
+        [...turnEvents(part).values()].every((ts) => prior.matched.has(ts))
+      )
       if (
         !parts.length ||
         (!request.owner &&
@@ -137,8 +139,9 @@ export async function runIntakeTurn(
       ) {
         return { state: 'pending', sessionId: prior.chat }
       }
-      store.forget(prior.operation)
-      return { state, sessionId: prior.chat, admitted: hqJoinDm(parts), recovered: true }
+      const admitted = hqJoinDm(parts)
+      store.acknowledge(prior.operation, admitted)
+      return { state, sessionId: prior.chat, admitted, recovered: true }
     }
     validate()
     const where = typeof target === 'string' ? { sessionId: target } : await target()

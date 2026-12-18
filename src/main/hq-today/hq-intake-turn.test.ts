@@ -238,3 +238,72 @@ it('checks an automatic project receipt after restart without a second submissio
   expect(restored.hasProject()).toBe(false)
   expect(await checkProjectTurn(restored, pending, accepted)).toBeNull()
 })
+
+it('does not confirm a new ledger reply using the receipt of the thread root', async () => {
+  fixture()
+  const store = intakeTurns(() => c)
+  const original = { ...card, conversationId: 'thread', lastTs: '3' }
+  const newer = { ...original, lastTs: '4', text: 'Another question' }
+  const turn = { operation: 'old', message: 'msg', scope: 'work', chat: 'lead' }
+  expect(store.claim(original, turn)).toBe(true)
+  expect(store.lookup(newer)).toBeNull()
+  const submissions: string[] = []
+  const outcome = await runIntakeTurn(
+    store,
+    { ...request, card: newer, target: 'second' },
+    {
+      recover: async () => response('accepted'),
+      submit: async (id) => {
+        submissions.push(id)
+        return response('pending')
+      }
+    }
+  )
+  expect(outcome.state).toBe('pending')
+  expect(submissions).toEqual(['second'])
+  expect(store.lookup(original)?.operation).toBe('old')
+})
+
+it.each([true, false])(
+  'preserves the other fragment when confirming a split burst, project=%s',
+  async (project) => {
+    fixture()
+    const store = intakeTurns(() => c)
+    const a = { ...card, sourceScope: 'work' }
+    const b = { ...a, ts: '3', text: 'Second piece' }
+    const turn = { operation: 'pair', message: 'm', scope: 'work', chat: 'lead' }
+    expect(store.claim(hqJoinDm([a, b]), turn, project)).toBe(true)
+    let submitted = 0
+    for (const part of [b, a]) {
+      if (project) {
+        const result = await checkProjectTurn(store, part, async () => response('accepted'))
+        expect(result?.state).toBe('accepted')
+        store.acknowledge(turn.operation, part)
+      } else {
+        const result = await runIntakeTurn(
+          store,
+          { ...request, card: part, target: 'lead' },
+          {
+            recover: async () => response('accepted'),
+            submit: async () => {
+              submitted++
+              return response('accepted')
+            }
+          }
+        )
+        expect(result).toMatchObject({
+          state: 'accepted',
+          recovered: true,
+          admitted: { ts: part.ts }
+        })
+      }
+      expect(store.lookup(part)).toBeNull()
+      if (part === b) {
+        expect(store.lookup(a)?.operation).toBe('pair')
+        expect(store.hasProject('pair')).toBe(project)
+      }
+    }
+    expect(store.hasProject()).toBe(false)
+    expect(submitted).toBe(0)
+  }
+)
