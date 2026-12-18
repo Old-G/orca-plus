@@ -16,6 +16,7 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   project: null,
   level: 'new',
   how: 'model',
+  scope: 'work',
   why: 'Haiku: no open chat fits',
   auto: false,
   alternatives: [],
@@ -50,7 +51,7 @@ function noChatDeps(over: Partial<HqRouterNoChatDeps> = {}) {
   const started: { repoId: string | null; prompt: string }[] = []
   const sent: [string, string][] = []
   const deps: HqRouterNoChatDeps = {
-    // Why: the setting is off; a DM burst starts anyway.
+    triageSince: () => 0,
     autoOn: () => false,
     hqRepoId: () => 'repo-hq',
     gone: () => false,
@@ -133,4 +134,35 @@ describe('T3: a not-sure DM burst opens an internal HQ chat', () => {
     expect(cards.get('dm-k5')?.route?.dmContext).toEqual(CONTEXT)
     expect(readHqRoute(JSON.parse(JSON.stringify(route())))?.dmContext).toEqual(CONTEXT)
   })
+})
+
+it('reserves a channel mention across overlapping polls and leaves old and disabled requests alone', async () => {
+  const input = burst({
+    channel: 'C100',
+    venue: 'channel',
+    text: 'Could you check the export?',
+    route: undefined,
+    permalink: null
+  })
+  const cards = new Map([['mention', input]])
+  await routeToWorkCards(
+    {
+      now: () => 2_000,
+      route: async () => route({ target: 'weak', level: 'worker', dmContext: undefined })
+    },
+    cards,
+    [],
+    new Set(),
+    new Set()
+  )
+  const run = (d: HqRouterNoChatDeps) => applyNoChat(cards, new Map(), new Set(), d)
+  for (const triageSince of [() => 1_001, () => null]) {
+    const { deps, started } = noChatDeps({ triageSince })
+    await run(deps)
+    expect(started).toHaveLength(0)
+  }
+  const { deps, started } = noChatDeps()
+  await Promise.all([run(deps), run(deps)])
+  expect(started.map((start) => start.repoId)).toEqual([null])
+  expect(cards.get('mention')?.sent?.chat).toBe('chat-hq')
 })

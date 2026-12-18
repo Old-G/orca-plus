@@ -179,8 +179,8 @@ function subject(line: HqDmBurstDraft): string {
 }
 
 /** A short remark can share the display card without sharing its permission to send. */
-export function hqDmNeedsReview(card: HqDmBurstDraft): boolean {
-  if (hqDmUncertain(card.text)) {
+export function hqDmNeedsReview(card: HqDmBurstDraft, internalReview = false): boolean {
+  if (!internalReview && hqDmUncertain(card.text)) {
     return true
   }
   if (!card.dmParts || !card.threadTs) {

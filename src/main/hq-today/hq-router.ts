@@ -35,6 +35,7 @@ import {
   HQ_ROUTER_TEXT_CHANNEL
 } from '../../shared/hq-slack-intake'
 import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
+import { hqTriageGuess } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import { hqRouterPasteAuthor } from '../../shared/hq-router-paste'
 import type { HqRouterCrumbLookup } from '../orca-plus/pulse/pulse-router'
@@ -89,7 +90,7 @@ export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): P
   const read: { lines?: string[]; veto?: boolean } = {}
   const routed = await routeHqIntakeRead(draft, deps, read)
   const route = read.veto ? { ...routed, topicVeto: true } : routed
-  if (!draft.newMark && hqLoopQuestion(draft.text) === 'own') {
+  if (!draft.newMark && hqLoopQuestion(draft.text) === 'own' && !hqTriageGuess(route)) {
     return { ...route, askFirst: true, manual: true, auto: false, autoClass: null }
   }
   // Why (DM burst, owner 18.12): the route keeps the DM lines it was made from, so the chat it ends in

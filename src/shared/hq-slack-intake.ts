@@ -479,7 +479,7 @@ function hqIntakeWhat(intake: HqIntake): string {
 /** The turn a chat receives: the owner's note first, then the message as someone else's words. */
 export function hqIntakePrompt(
   intake: HqIntake,
-  target: { projectName: string | null; note: string }
+  target: { projectName: string | null; note: string; triage?: boolean }
 ): string {
   // Why (Codex 03.12 r2): the owner's note goes verbatim; the Send dedupe (hqIntakeAlreadyWith) reads the
   // source lines from their own section, between the last «From:» and the quote block, not from the note.
@@ -498,8 +498,12 @@ export function hqIntakePrompt(
     '"""',
     // Why (DM burst, owner 18.12): one message — the burst, then the day of the DM as context.
     ...hqRouterDmContextForwardLines(intake.route?.dmContext),
-    'Read what it brings (open the thread, the links and the artifact), say in a few lines how it fits this project,',
-    'and carry on with the work it calls for. Anything you send out still goes through the user’s approval.'
+    ...(target.triage
+      ? []
+      : [
+          'Read what it brings (open the thread, the links and the artifact), say in a few lines how it fits this project,',
+          'and carry on with the work it calls for. Anything you send out still goes through the user’s approval.'
+        ])
   ].join('\n')
 }
 

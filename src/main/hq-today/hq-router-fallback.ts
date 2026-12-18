@@ -1,19 +1,17 @@
-// Router v3 T4 (owner 03.12): the poll's step for a 👾 with no live chat — the router found none (`new`),
-// or the chat it named is gone. The card gets the no-chat pick (a new chat in the project, else the HQ
-// dispatcher); with `hqRouterNoChatAuto` on (off by default since T11, owner 04.12), a 👾 card new this
-// poll starts it by itself while Claude's free limit is above the floor, once — the router's own record
-// of sends (router_sends) keeps a later poll from starting another.
+// Fresh, unassigned requests get an internal HQ review. Explicit project launches remain opt-in.
 import {
   hqRouterDispatcherPrompt,
-  hqRouterDmBurstPrompt,
   hqRouterNoChatChoice,
   hqRouterNoChatMayStart
 } from '../../shared/hq-router-fallback'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeMessages } from './hq-router-taken'
+import { hqTriageCandidate } from './hq-router-triage'
 import { hqRouterLogKey } from './hq-intake-close-route'
 
 export type HqRouterNoChatDeps = {
-  /** The setting: off = the card offers both and waits. */
+  /** Earliest message eligible for internal review. Null disables review. */
+  triageSince?: () => number | null
   autoOn: () => boolean
   /** False when the owner turned the router off; absent = on. */
   routerOn?: () => boolean
@@ -64,22 +62,12 @@ export function withNoChat(
   return { ...card, noChat, route: { ...route, target: 'new', level: 'new' } }
 }
 
-/** Why (DM burst, owner 18.12): a direct Slack DM (one burst, one card) — its own start, in an HQ chat. */
-function isDmBurst(card: HqIntake): boolean {
-  return card.directRequest === true && card.venue === 'dm' && card.via === 'mention'
-}
-
-/** The label the card shows for the HQ chat it went to. */
-function dmBurstChatTitle(card: HqIntake): string {
-  return `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 40)}`
-}
-
 /** A 👾 the router placed by a signal or a model — not a 🆕, a «no model answered», a paste or a mention. */
 function mayStartItself(card: HqIntake): boolean {
   const how = card.route?.how
   return (
     !card.pasted &&
-    (card.via !== 'mention' || isDmBurst(card)) &&
+    card.via !== 'mention' &&
     how !== 'new-mark' &&
     how !== 'fallback' &&
     card.route?.askFirst !== true &&
@@ -87,7 +75,28 @@ function mayStartItself(card: HqIntake): boolean {
   )
 }
 
-const burstTried = new Set<string>()
+const attempts = new WeakMap<HqRouterNoChatDeps, Set<string>>()
+
+function triageCard(card: HqIntake): HqIntake {
+  const route = card.route
+  if (!route) {
+    return card
+  }
+  return {
+    ...card,
+    noChat: { pick: 'hq', project: null, why: 'No confirmed chat. HQ will check the request.' },
+    route: {
+      ...route,
+      target: 'new',
+      level: 'new',
+      targetTitle: null,
+      worktreeId: null,
+      repoId: null,
+      project: null,
+      why: 'HQ review before choosing a project or preparing a reply'
+    }
+  }
+}
 
 /** Starts the card's no-chat pick; the card as sent, or null when it did not start. */
 export async function startNoChat(
@@ -98,40 +107,41 @@ export async function startNoChat(
   if (!card.route || !noChat) {
     return null
   }
-  const burst = isDmBurst(card)
+  const hq = noChat.pick === 'hq'
   const forward = hqIntakePrompt(card, {
-    projectName: burst ? null : (noChat.project?.name ?? null),
-    note: ''
+    projectName: hq ? null : (noChat.project?.name ?? null),
+    note: '',
+    triage: hq
   })
-  // Why (DM burst, owner 18.12): not sure where a DM belongs → an internal HQ chat that takes it up;
-  // it sends nothing to the author, and anything it sends out still goes through the owner's approval.
-  const prompt = burst
-    ? hqRouterDmBurstPrompt(forward)
-    : noChat.pick === 'hq'
-      ? hqRouterDispatcherPrompt(forward)
-      : forward
   const at = deps.now()
-  const chat = await deps
+  const started = await deps
     .start(
-      noChat.pick === 'project' && !burst ? (noChat.project?.repoId ?? null) : null,
-      prompt,
+      hq ? null : (noChat.project?.repoId ?? null),
+      hq ? hqRouterDispatcherPrompt(forward) : forward,
       card
     )
     .catch(() => null)
-  const started = chat && burst ? { ...chat, title: dmBurstChatTitle(card) } : chat
   if (!started) {
     return null
   }
-  const key = hqRouterLogKey(card)
-  deps.recordSend(key, started.sessionId, at)
-  deps.markAuto(key)
-  deps.rewriteOutcome(key, {
-    chosen: started.sessionId,
-    at,
-    reason: `no-chat-${noChat.pick}`,
-    by: 'router'
-  })
-  return { ...card, sent: { chat: started.sessionId, title: started.title, at } }
+  if (card.channel !== 'clickup') {
+    const key = hqRouterLogKey(card)
+    const messages = hqIntakeMessages(card)
+    for (const message of messages.length ? messages : [card]) {
+      deps.recordSend(hqRouterLogKey(message), started.sessionId, at)
+    }
+    deps.markAuto(key)
+    deps.rewriteOutcome(key, {
+      chosen: started.sessionId,
+      at,
+      reason: `no-chat-${noChat.pick}`,
+      by: 'router'
+    })
+  }
+  const title = hq
+    ? `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 60)}`
+    : started.title
+  return { ...card, sent: { chat: started.sessionId, title, at } }
 }
 
 /**
@@ -155,7 +165,10 @@ export async function applyNoChat(
     if (handled.has(key) || !card.route || card.sent || card.notMine?.length) {
       continue
     }
-    const placed = withNoChat(card, deps)
+    const since = deps.triageSince?.()
+    const review =
+      since != null && card.at >= since && card.at <= deps.now() && hqTriageCandidate(card)
+    const placed = review ? triageCard(card) : withNoChat(card, deps)
     // Why: a poll that started the chat but crashed before saving the card — the record has the send.
     const earlier = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
     if (earlier && placed.noChat) {
@@ -165,22 +178,21 @@ export async function applyNoChat(
       }
       continue
     }
-    let next = placed
-    // Why (DM burst, owner 18.12): a DM burst card is raised before its route is made, and the setting
-    // for starting by itself stays off for the rest — this case starts on its own while the limit has room.
-    const burst = isDmBurst(placed) && !burstTried.has(key) && (deps.routerOn?.() ?? true)
+    let next = review ? card : placed
+    const tried = attempts.get(deps) ?? new Set<string>()
+    const messages = hqIntakeMessages(card)
+    const keys = messages.length ? messages.map(hqRouterLogKey) : [hqRouterLogKey(card)]
     if (
       placed.noChat &&
-      (burst || !raised.has(key)) &&
-      mayStartItself(placed) &&
-      (burst || deps.autoOn()) &&
+      (deps.routerOn?.() ?? true) &&
+      (review || (!raised.has(key) && mayStartItself(placed) && deps.autoOn())) &&
+      keys.every((id) => !tried.has(id) && !deps.sends(id).length) &&
       hqRouterNoChatMayStart(deps.freePercent(), deps.minFree())
     ) {
-      if (burst) {
-        // Why: a failed start is not repeated every poll — it would leave a chat behind each time.
-        burstTried.add(key)
-      }
-      next = (await startNoChat(placed, deps)) ?? placed
+      // Reserve all fragments before the asynchronous launch. A failed launch leaves a manual card.
+      attempts.set(deps, tried)
+      keys.forEach((id) => tried.add(id))
+      next = (await startNoChat(placed, deps)) ?? next
       if (next.sent) {
         taken?.(next, true)
       }

@@ -460,3 +460,44 @@ it('only confirms an unscoped ClickUp card under the account and workspace that 
     rmSync(folder, { recursive: true, force: true })
   }
 })
+
+it('admits an unassigned question only for internal HQ review with a stable, unique source', async () => {
+  const { runtime, route } = setup()
+  const draft: HqIntake = {
+    ...card,
+    text: 'Can you check DEV-567?',
+    links: [],
+    directRequest: true,
+    via: 'mention'
+  }
+  const proposal = await route(draft)
+  const request = { ...draft, route: { ...proposal, scope: scope.key } }
+  const resolve = vi.spyOn(source, 'readHqRouterScope')
+  const admit = (item: HqIntake) =>
+    hqRouterAdmission(runtime, () => 'hq', item, 'triage', undefined, null)
+  try {
+    let current = true
+    resolve.mockResolvedValue({ ...scope, currentSource: () => current })
+    const accepted = await admit(request)
+    expect(accepted?.current()).toBe(true)
+    current = false
+    expect(accepted?.current()).toBe(false)
+    expect(
+      await hqRouterAdmission(runtime, () => 'hq', request, 'start', undefined, null)
+    ).toBeNull()
+    current = true
+    for (const blocked of [
+      { ...request, waitingReview: ['pending'] },
+      { ...request, text: 'Thanks!' },
+      { ...request, text: 'Can you check? password=example' },
+      { ...request, route: { ...request.route, manual: true } },
+      { ...request, route: { ...request.route, askFirst: true } }
+    ]) {
+      expect(await admit(blocked)).toBeNull()
+    }
+    resolve.mockResolvedValue({ ...scope, dmHistory: false })
+    expect(await admit(request)).toBeNull()
+  } finally {
+    resolve.mockRestore()
+  }
+})

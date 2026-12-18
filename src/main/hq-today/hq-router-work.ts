@@ -1,3 +1,4 @@
+import { hqUnassigned } from './hq-router-triage'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqPlanRowDone } from '../../shared/hq-plan-rows'
@@ -165,6 +166,9 @@ export function hqRouterWork(
   const conflict = (id: string) =>
     bound.some((other) => other !== id) || (!!scope.watchedLead && id !== scope.watchedLead)
   if (!project) {
+    if (!watch && !assigned.length && !bound.length) {
+      return hqUnassigned(`No active assignment for ${refs}`)
+    }
     if (watch && !tasks.length && !conflict(watch.sessionId)) {
       return routeTo(watch, 'thread', 'This thread is linked to this work', [watch], {
         askFirst: true
@@ -199,6 +203,13 @@ export function hqRouterWork(
       ? confirmed
       : same.filter((c) => c.role === 'lead')
   observe?.(candidates)
+  if (
+    !candidates.length &&
+    !bound.length &&
+    (!scope.placeProject || scope.placeProject === project)
+  ) {
+    return hqUnassigned(`${refs} has no active chat`)
+  }
   const [choice] = candidates
   if (
     candidates.length === 1 &&
