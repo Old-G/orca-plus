@@ -21,8 +21,11 @@
 @media (max-width: 1220px) {
   .hqp-body[data-board='true'] {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(18rem, 55vh) minmax(14rem, 38vh) auto;
+    overflow-y: auto;
   }
   .hqp-body[data-board='true'] > .hqb-tree {
+    grid-row: 1;
     overflow: auto;
   }
   .hqp-body[data-board='true'] > .hqb-feed {
