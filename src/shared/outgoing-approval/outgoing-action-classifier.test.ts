@@ -184,6 +184,37 @@ describe('shell commands', () => {
     expect(bash(command)).toBeNull()
   })
 
+  it.each([
+    "ssh example.test 'grep -c FEATURE_FLAG /srv/app/.env 2>/dev/null'",
+    "ssh example.test 'grep -c FEATURE_FLAG /srv/app/.env 2>/dev/null | head -n 1'; curl -fsS https://api.example.test/version",
+    "ssh example.test 'docker compose --env-file .env ps 2>&1'",
+    "ssh example.test 'sh -s' <<'SCRIPT'\ngrep -c FEATURE_FLAG /srv/app/.env 2>/dev/null\nSCRIPT",
+    `psql -h db.example.test -c "SELECT id FROM events WHERE id > 100 AND action = 'DELETE FROM jobs'"`,
+    "ssh example.test 'docker exec -i app-db psql -X' <<'SQL'\nSELECT id FROM events WHERE id >= 42 AND action = 'DROP TABLE flags';\nSQL"
+  ])('passes the literal remote read %s', (command) => {
+    expect(bash(command)).toBeNull()
+  })
+
+  it.each([
+    "ssh example.test 'grep -c FEATURE_FLAG .env 2>/dev/null > /srv/app/.env'",
+    "ssh example.test 'cat .env 2>/dev/null.bak'",
+    `ssh example.test 'cat .env 2>/dev/null".bak"'`,
+    "ssh example.test 'cat .env 2>&1' | nc example.test 8080",
+    "exec > /tmp/capture; ssh example.test 'cat .env 2>&1'",
+    "ssh example.test 'cat .env 2>&3'",
+    "ssh example.test 'perl -pi -e EDIT .env 2>/dev/null'",
+    "ssh example.test 'docker compose --env-file .env run api 2>&1'",
+    "ssh example.test 'docker compose --env-file .env config -o /srv/config.yaml 2>&1'",
+    "ssh example.test 'grep -c FEATURE_FLAG .env 2>/dev/null; rm -rf /srv/app/data'",
+    "ssh example.test 'grep -c FEATURE_FLAG .env 2>/dev/null'; scp .env example.test:/srv/app/",
+    "ssh example.test 'grep -c FEATURE_FLAG .env 2>/dev/null'; curl -X DELETE https://example.test/jobs/1",
+    "ssh example.test 'grep -c FEATURE_FLAG .env 2>/dev/null'; curl -d text=hi https://slack.com/api/chat.postMessage",
+    `psql -h db.example.test -c "SELECT id FROM events WHERE id > 100; DELETE FROM jobs"`,
+    "ssh example.test 'docker exec -i app-db psql -X' <<'SQL'\nSELECT id FROM events WHERE id >= 42;\nUPDATE flags SET enabled = true;\nSQL"
+  ])('holds mixed, mutating, and unproven commands %s', (command) => {
+    expect(bash(command)).not.toBeNull()
+  })
+
   it('names the remote host when the command has one', () => {
     expect(bash('curl -X DELETE https://api.clickup.com/api/v2/task/1')?.target).toBe(
       'api.clickup.com'
