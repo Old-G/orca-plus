@@ -6,6 +6,7 @@ import {
   HQ_ROUTER_JEV_TIMEOUT_MS,
   HQ_ROUTER_JEV_URL,
   hqRouteBySignals,
+  hqRouterTopicVeto,
   hqRouteNewMark,
   hqRouterEligible,
   hqRouterOpenTopics,
@@ -95,8 +96,9 @@ export function hqRouterLinkedMessage(
 
 /** The route for one message. Never throws: with nothing to go on, the card asks the owner. */
 export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): Promise<HqRoute> {
-  const read: { lines?: string[] } = {}
-  const route = await routeHqIntakeRead(draft, deps, read)
+  const read: { lines?: string[]; veto?: boolean } = {}
+  const routed = await routeHqIntakeRead(draft, deps, read)
+  const route = read.veto ? { ...routed, topicVeto: true } : routed
   // Why (DM burst, owner 18.12): the route keeps the DM lines it was made from, so the chat it ends in
   // (a pick, or a new HQ chat when it is not sure) gets them with the burst.
   return read.lines?.length ? { ...route, dmContext: read.lines } : route
@@ -105,7 +107,7 @@ export async function routeHqIntake(draft: HqIntakeDraft, deps: HqRouterDeps): P
 async function routeHqIntakeRead(
   draft: HqIntakeDraft,
   deps: HqRouterDeps,
-  read: { lines?: string[] }
+  read: { lines?: string[]; veto?: boolean }
 ): Promise<HqRoute> {
   // Why first (owner 28.11): 🆕 is the owner's word that this is new work — no thread, crumb or chat is
   // read, so nothing can pull it into an old chat; the project comes from the card's guess.
@@ -184,6 +186,8 @@ async function routeHqIntakeRead(
         : undefined,
     now
   }
+  // Why before the signals (Codex 18.12 R2): a topic route found by signals is dispatchable too.
+  read.veto = hqRouterTopicVeto(input)
   const bySignals = hqRouteBySignals(input)
   if (bySignals) {
     return bySignals

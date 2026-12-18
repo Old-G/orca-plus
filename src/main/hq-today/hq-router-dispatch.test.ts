@@ -69,6 +69,11 @@ describe('hqRouterDispatchRoute', () => {
     expect(hqRouterDispatchRoute(guess, null, [chat('a')], '', TABS)).toBe(guess)
   })
 
+  it('never replaces a guess made after a signal was set aside on topic (Codex 18.12)', () => {
+    const vetoed = { ...guess, how: 'model' as const, topicVeto: true }
+    expect(hqRouterDispatchRoute(vetoed, send, [chat('a'), chat('b')], '', TABS)).toBe(vetoed)
+  })
+
   it('never replaces a strong route', () => {
     const thread: HqRoute = { ...guess, how: 'thread', target: 'b' }
     expect(hqRouterDispatchRoute(thread, send, [chat('a')], '', TABS)).toBe(thread)

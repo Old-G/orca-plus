@@ -59,6 +59,7 @@ lines.forEach((line) => {
     ts,
     authorSlackId: cells[col.author],
     author: cells[col.author],
+    threadTs: null,
     venue: 'dm',
     text: cells[col.text80],
     links: [],
@@ -66,7 +67,7 @@ lines.forEach((line) => {
     at,
     via: 'mention',
     directRequest: true,
-    ownerReplies: ownerByChannel.get(cells[col.src])
+    ownerReplies: ownerByChannel.get(cells[col.src])?.map((at) => ({ at, root: null }))
   })
 })
 const { drafts: folded, dropped } = hqFoldDmBursts(drafts)

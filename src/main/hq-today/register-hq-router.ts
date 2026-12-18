@@ -15,7 +15,7 @@ import {
 import type { HqRoute, HqRouterChat } from '../../shared/hq-router'
 import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
 import {
-  HQ_ROUTER_DISPATCH_HOWS,
+  hqRouterDispatchable,
   hqRouterAnchorRecheck,
   hqRouterDispatchRoute,
   hqIntakeWithSlackText
@@ -100,7 +100,7 @@ async function dispatchByAnchor(
   chats: () => Promise<HqRouterChat[]>,
   thread: readonly string[]
 ): Promise<HqRoute> {
-  if (!hint?.ok || !HQ_ROUTER_DISPATCH_HOWS.has(routed.how)) {
+  if (!hint?.ok || !hqRouterDispatchable(routed)) {
     return routed
   }
   try {

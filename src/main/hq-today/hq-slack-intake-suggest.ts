@@ -3,11 +3,12 @@
 // repository or its name in the text decides; otherwise the
 // projects the author's open questions are about, then a small model reading the HQ project list.
 import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { HqDmOwnerReply } from '../../shared/hq-dm-burst'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 
 export type HqIntakeDraft = Omit<HqIntake, 'repoId' | 'project' | 'summary'> & {
-  /** Router DM burst: the owner's own messages (ms) seen in this DM; the intake reads them, never keeps them. */
-  ownerReplies?: number[]
+  /** Router DM burst: the owner's own messages seen in this DM; the intake reads them, never keeps them. */
+  ownerReplies?: HqDmOwnerReply[]
 }
 export type HqIntakeGuess = Pick<HqIntake, 'repoId' | 'project' | 'summary'>
 
