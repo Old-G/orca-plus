@@ -187,13 +187,14 @@ describe('shell commands', () => {
   it.each([
     "ssh example.test 'test -f /srv/app/.env 2>/dev/null'",
     "ssh example.test '[ -e /srv/app/.env ]'",
-    "ssh example.test 'stat /srv/app/.env' && curl -fsS https://api.example.test/version",
+    'ssh example.test stat /srv/app/.env',
+    'test -f .env && stat .env',
     "ssh example.test 'cd /srv/app && ls -ld -- .env 2>/dev/null && docker compose --env-file=.env ps -q'",
+    "ssh example.test 'test -f .env; stat .env' 2>&1",
     `ssh example.test 'grep -q "^FEATURE_FLAG=" /srv/app/.env 2>/dev/null'`,
     "ssh example.test 'docker compose --env-file .env ps 2>&1'",
     "ssh example.test 'docker compose --env-file .env ps'",
     "ssh example.test 'docker compose --env-file config ps'",
-    "ssh example.test 'sh -s' <<'SCRIPT'\ntest -f /srv/app/.env 2>/dev/null\nSCRIPT",
     `psql -h db.example.test -c "SELECT id FROM events WHERE id > 100 AND action = 'DELETE FROM jobs'"`,
     "ssh example.test 'docker exec -i app-db psql -X' <<'SQL'\nSELECT id FROM events WHERE id >= 42 AND action = 'DROP TABLE flags';\nSQL"
   ])('passes the literal remote read %s', (command) => {
@@ -201,6 +202,18 @@ describe('shell commands', () => {
   })
 
   it.each([
+    "ssh example.test 'test -f .env 2>/dev/null; find . -delete'",
+    "ssh example.test 'find . -delete && test -f .env'",
+    "ssh example.test 'test -f .env\nfind . -delete'",
+    "ssh example.test 'test -f .env'; find . -delete",
+    "ssh example.test 'test -f .env' '; find . -delete'",
+    "ssh example.test 'stat /srv/app/.env' && curl -fsS https://api.example.test/version",
+    'test -f .env; find . -delete',
+    "ssh example.test 'stat .env | head -n 1'",
+    "ssh example.test 'sh -s' <<'SCRIPT'\ntest -f /srv/app/.env 2>/dev/null\nSCRIPT",
+    `ssh example.test 'bash -c "test -f .env 2>/dev/null"'`,
+    "/tmp/ssh example.test 'test -f .env 2>/dev/null'",
+    "ssh example.test 'test\\\n-f .env'",
     "ssh example.test 'test -f .env 2>/dev/null > /srv/app/.env'",
     "ssh example.test 'stat .env 2>/dev/null.bak'",
     `ssh example.test 'stat .env 2>/dev/null".bak"'`,
