@@ -184,3 +184,42 @@ it('never retries across rooms and releases an interrupted pre-admission only on
   expect(f.opens).toHaveLength(1)
   expect(f.submitted).toHaveLength(1)
 })
+
+it('discards only a fresh launch definitively refused before or during submission', async () => {
+  fixture()
+  const discarded: string[] = []
+  for (const outcome of ['canceled', 'refused', 'accepted', 'unknown', 'pending'] as const) {
+    let live = true
+    const result = runIntakeTurn(
+      intakeTurns(() => c),
+      {
+        ...request,
+        card: { ...card, ts: outcome },
+        owner: false,
+        validate: () => {
+          if (!live) {
+            throw new Error('handled')
+          }
+        },
+        target: async () => {
+          live = outcome !== 'canceled'
+          return { sessionId: outcome }
+        },
+        discardUnused: async ({ sessionId }) => {
+          discarded.push(sessionId)
+        }
+      },
+      {
+        recover: async () => undefined,
+        submit: async () =>
+          outcome === 'refused' || outcome === 'canceled' ? null : response(outcome)
+      }
+    )
+    if (outcome === 'canceled') {
+      await expect(result).rejects.toThrow('handled')
+    } else {
+      await result
+    }
+  }
+  expect(discarded).toEqual(['canceled', 'refused'])
+})
