@@ -1,9 +1,11 @@
 import { afterEach, expect, it } from 'vitest'
 import type { ClickUpComment } from '../../shared/clickup-types'
+import { hqDmParts, hqJoinDm } from '../../shared/hq-dm-burst'
 import { hqClickUpCardIds, hqSameExternalMessage } from '../../shared/hq-intake-external'
 import {
   hqIntakeBellItem,
   hqIntakeKey,
+  hqIntakePrompt,
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
@@ -45,7 +47,7 @@ function setup() {
       project: 'acme',
       allowDuplicate: true
     })
-  const reviews = () =>
+  const reviews = (since?: number) =>
     hqWaitingReviews(
       {
         pulseListInbox: (includeDone, filter) => db.listInbox({ ...filter, includeDone }),
@@ -63,7 +65,8 @@ function setup() {
         placeProject: null,
         watchedLead: null,
         dmHistory: false
-      })
+      }),
+      since
     )
   const common = {
     listOpen: () => db.listWaitings({ status: 'open' }),
@@ -460,4 +463,125 @@ it('keeps the original key and every message when the middle of an open DM needs
     expect(view.held(head.channel, ts)).toBe(true)
     expect(reviews().held(head.channel, ts)).toBe(true)
   }
+})
+
+function dmPart(delta: number, text: string): HqIntake {
+  return {
+    channel: 'DANN001',
+    ts: stamp(delta),
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: 'UANN',
+    venue: 'dm',
+    at: now + delta,
+    dmSeenAt: now + delta + 1,
+    text,
+    links: [],
+    files: [],
+    permalink: `https://acme.slack.com/archives/DANN001/p${stamp(delta).replace('.', '')}`,
+    via: 'mention',
+    directRequest: true,
+    repoId: null,
+    project: null,
+    summary: ''
+  }
+}
+
+it.each(['structured', 'legacy'])(
+  'forwards each overlapping DM part once from a %s card',
+  async (format) => {
+    const { db, ask, messages, slack, reviews } = setup()
+    ask('Export', `slack:DANN001:${stamp(-200)}`)
+    ask('Access', `slack:DANN001:${stamp(-100)}`)
+    const first = dmPart(0, 'Details')
+    const second = { ...dmPart(10, 'Ready\nconfirmed'), files: ['report.csv'] }
+    const third = { ...dmPart(20, 'Confirmed'), links: ['https://acme.example/report'] }
+    const head = hqJoinDm([first, second, third])
+    if (format === 'legacy') {
+      delete head.dmParts
+    }
+    db.addInboxItem({ ...hqIntakeBellItem(head), kind: 'hq-intake' })
+    messages.push(
+      {
+        ...message(30, 'Confirmed [file: final.csv]'),
+        fileShare: { text: 'Confirmed', files: ['final.csv'] }
+      },
+      {
+        ...message(20, 'Confirmed [file: notes.csv]'),
+        fileShare: { text: third.text, files: ['notes.csv'] }
+      },
+      message(10, second.text)
+    )
+    expect(await pollHqSlackWaitingReplies(slack)).toBe(0)
+    const rows = db.listInbox()
+    expect(rows).toHaveLength(1)
+    expect(rows[0].dedupeKey).toBe(hqIntakeKey(first))
+    const card = readHqIntake(rows[0].refId)!
+    expect(card).toMatchObject({
+      ts: first.ts,
+      more: [second.ts, third.ts, stamp(30)],
+      lastAt: now + 30,
+      text: 'Details\nReady\nconfirmed\nConfirmed\nConfirmed',
+      links: third.links,
+      files: ['report.csv', 'notes.csv', 'final.csv'],
+      permalink: first.permalink
+    })
+    if (format === 'structured') {
+      expect(hqDmParts(card)).toMatchObject([
+        { ts: first.ts, text: first.text, permalink: first.permalink },
+        { ts: second.ts, text: second.text, files: second.files, dmSeenAt: second.dmSeenAt },
+        {
+          ts: third.ts,
+          text: third.text,
+          links: third.links,
+          files: ['notes.csv'],
+          permalink: third.permalink
+        },
+        {
+          ts: stamp(30),
+          text: 'Confirmed',
+          files: ['final.csv'],
+          permalink: dmPart(30, 'Confirmed').permalink
+        }
+      ])
+    }
+    expect(hqIntakePrompt(card, { projectName: null, note: '' }).split('"""')[1]).toBe(
+      '\nDetails\nReady\nconfirmed\nConfirmed\nConfirmed\n'
+    )
+    const reread = reviews(now + 10)
+    expect([0, 10, 20, 30].every((at) => reread.held(first.channel, stamp(at)))).toBe(true)
+    messages.splice(1)
+    expect(await pollHqSlackWaitingReplies(slack)).toBe(0)
+    expect(db.listInbox()).toEqual(rows)
+  }
+)
+
+it('keeps a new topic visible when the first part of its batch was just held for review', async () => {
+  const { db, ask, messages, slack } = setup()
+  ask('Export', `slack:DANN001:${stamp(-200)}`)
+  ask('Access', `slack:DANN001:${stamp(-100)}`)
+  const head = hqJoinDm([dmPart(0, 'Details'), dmPart(10, 'Ready'), dmPart(20, 'Separately, yes')])
+  db.addInboxItem({ ...hqIntakeBellItem(head), kind: 'hq-intake' })
+  messages.push(message(10, 'Ready'), message(20, 'Separately, yes'), message(30, 'Confirmed'))
+  expect(await pollHqSlackWaitingReplies(slack)).toBe(0)
+  const cards = db.listInbox().map((item) => readHqIntake(item.refId)!)
+  expect(cards.map((card) => card.text).sort()).toEqual([
+    'Confirmed',
+    'Details\nReady\nSeparately, yes'
+  ])
+  expect(cards.flatMap((card) => [card.ts, ...(card.more ?? [])]).sort()).toEqual(
+    [0, 10, 20, 30].map(stamp)
+  )
+})
+
+it('does not deliver an earlier answer also included in a later review card', async () => {
+  const { db, ask, messages, slack } = setup()
+  const waiting = ask('Export', `slack:DANN001:${stamp(-200)}`)
+  ask('Access', `slack:DANN001:${stamp(-100)}`)
+  const head = hqJoinDm([dmPart(10, 'Export ready'), dmPart(20, 'Separately, yes')])
+  db.addInboxItem({ ...hqIntakeBellItem(head), kind: 'hq-intake' })
+  messages.push(message(10, 'Export ready'), message(20, 'Separately, yes'))
+  expect(await pollHqSlackWaitingReplies(slack)).toBe(0)
+  expect(db.getWaiting(waiting.id)?.reply).toBeNull()
+  expect(readHqIntake(db.listInbox()[0].refId)?.waitingReview).toHaveLength(2)
 })
