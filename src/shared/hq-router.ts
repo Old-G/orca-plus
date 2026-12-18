@@ -193,6 +193,22 @@ function withLead(chat: HqRouterChat, chats: readonly HqRouterChat[]): HqRouterC
 }
 
 /**
+ * Codex 18.12 (topic-veto-bypass): a bound thread or the one chat waiting on the author was set aside only
+ * because the message is about another subject. Such a message is a guess the owner confirms — the
+ * dispatcher must not turn it into a send by itself to another chat.
+ */
+export function hqRouterTopicVeto(input: HqRouterInput): boolean {
+  const bound = input.boundChat
+    ? input.chats.find((chat) => chat.sessionId === input.boundChat)
+    : undefined
+  if (bound && input.boundByChoice !== true && !hqRouterTopicMatch(input.text, bound)) {
+    return true
+  }
+  const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
+  return asking.length === 1 && !hqRouterTopicMatch(input.text, asking[0])
+}
+
+/**
  * The exact signals, strongest first; null when none fits and the model chooses. Each names its auto
  * class (T4); whether it sends by itself is the gate's call (hq-router-auto-gate), not this one's.
  */
