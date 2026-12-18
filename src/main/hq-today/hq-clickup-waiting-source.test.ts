@@ -229,6 +229,59 @@ it.each([1, 5, 6])('verifies a compact reply whose parent is on page %i', async 
   }
 })
 
+it('keeps reading older ClickUp threads when another parent lookup fails on the same task', async () => {
+  const { core, deps, ask, board } = setup()
+  try {
+    const failed = ask('clickup:ACME-4:11')
+    const readable = ask('clickup:ACME-4:21')
+    const owner = { id: '1', username: 'Owner' }
+    deps.listComments = listWaitingTaskComments
+    deps.listReplies = listWaitingReplies
+    vi.mocked(clickUpRequest).mockImplementation(async (_token, path) => {
+      if (path === '/comment/10/reply') {
+        throw new Error('Thread unavailable')
+      }
+      if (path === '/comment/20/reply') {
+        return {
+          comments: [
+            { id: '21', user: owner, date: now - 2000, comment_text: 'Ready?' },
+            {
+              id: '22',
+              user: { id: '2', username: 'Ann' },
+              date: now - 1000,
+              comment_text: 'Ready'
+            }
+          ]
+        }
+      }
+      if (path.includes('?start=')) {
+        return { comments: [{ id: '20', user: owner, date: now - 4000, reply_count: 2 }] }
+      }
+      return {
+        comments: Array.from({ length: 25 }, (_, i) => ({
+          id: i ? `c${i}` : '10',
+          date: now - 3000 - i,
+          user: owner,
+          reply_count: i ? 0 : 1
+        }))
+      }
+    })
+    expect(await pollHqClickUpWaitingReplies(deps)).toBe(1)
+    expect(getWaiting(core, readable.id)).toMatchObject({
+      questionLink: 'https://app.clickup.com/t/ACME-4?comment=20&threadedComment=21',
+      replyLink: 'https://app.clickup.com/t/ACME-4?comment=20&threadedComment=22',
+      reply: 'Ready'
+    })
+    const questions = board().flatMap((card) => card.questions)
+    expect(questions.find((q) => q.id === failed.id)?.reading).toMatchObject({
+      checkedAt: null,
+      reason: expect.any(String)
+    })
+  } finally {
+    core.close()
+  }
+})
+
 it('links a question and a fast answer within the same original task thread', async () => {
   const { core, deps, ask } = setup()
   try {
