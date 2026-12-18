@@ -15,10 +15,10 @@ export type HqIntakeGuess = Pick<HqIntake, 'repoId' | 'project' | 'summary'>
 const norm = (value: string): string => value.toLowerCase().replace(/[_\s]+/g, '-')
 
 /** A project named by a link path segment or by its slug in the text. */
-export function hqIntakeNamedProject(
+export function hqIntakeNamedProject<P extends Pick<HqProjectPage, 'slug'>>(
   draft: Pick<HqIntakeDraft, 'text' | 'links'>,
-  pages: readonly HqProjectPage[]
-): HqProjectPage | null {
+  pages: readonly P[]
+): P | null {
   const segments = new Set(
     draft.links.flatMap((link) => {
       try {
