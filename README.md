@@ -2,14 +2,16 @@
 > **Orca+ is an unofficial fork of [Orca](https://github.com/stablyai/orca)** by [Stably AI](https://github.com/stablyai). It is not affiliated with or endorsed by Stably AI. All credit for Orca goes to its authors; this fork keeps their MIT license and stays as close to upstream as possible, rebasing its own features on top of every upstream release (one commit per feature on the `custom` branch, trailer `Custom-Feature:`).
 >
 > **What the "+" adds**
+>
 > - **HQ** — one screen above all projects: agent chats as a messenger, Today (requests from Slack and ClickUp with Do / Just reply / Skip), Notes (who you wait for and what you promised), Feed, Reports, People, a project map, workspaces, «Ask HQ» across every source, a night shift queue
-> - **Autopilot around people** — an Approve card before any agent message to a person (Slack, ClickUp, Telegram), with the destination, a footer and a ref; replies to your questions come back to the chat that asked; drafts follow your tone and learn from your edits
+> - **Autopilot around people** — review agent messages to people (Slack, ClickUp, Telegram) on an Approve card. [HQ routing and feed modes](docs/reference/hq-routing.md) determine when replies go to a chat or wait for your choice. Drafts follow your tone and learn from your edits.
 > - **Native chat** — Claude chats with per-message effort (Jev on OpenRouter), subscription switching near the limit, auto-continue after a network drop, file links and diffs that open in the editor, read-aloud, voice prompts
 > - **Integrations** — ClickUp (tasks page, task changes sorted by a small model, «Investigate» on a change), Slack (agent updates in threads, answering agents from Slack), web push and an HQ page for the phone
 > - **Editor and look** — LSP in the editor and diff views, Finder copy/paste and Cmd+C/X/Z in the File Explorer, Orca as Claude Code's IDE, VS Code / Cursor themes, a background image, `custom.css`
 > - **Packaging** — `Orca Plus.app` (bundle id `com.oldg.orca-plus`) installs beside the stock Orca with its own profile, CLI (`orca-plus`) and URL scheme
 >
 > **Install on a Mac** (Apple silicon or Intel; there is no prebuilt download)
+>
 > 1. Node 24+ and Xcode Command Line Tools; `corepack enable`
 > 2. `git clone https://github.com/Old-G/orca-plus.git && cd orca-plus && corepack pnpm install`
 > 3. Once per Mac: `scripts/orca-plus-signing-cert.sh` — a local signing certificate, so macOS keeps Orca+'s privacy permissions across rebuilds (without it the build is signed ad hoc)
