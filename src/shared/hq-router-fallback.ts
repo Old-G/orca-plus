@@ -113,3 +113,14 @@ export function readHqRouterNoChat(raw: unknown): { noChat?: HqRouterNoChat } {
   const name = project && typeof project === 'object' ? text(project, 'name') : null
   return { noChat: { pick, project: repoId ? { repoId, name: name ?? repoId } : null, why } }
 }
+
+/** The turn a new internal HQ chat opens with for a DM the router is not sure about (DM burst, owner 18.12). */
+export function hqRouterDmBurstPrompt(forward: string): string {
+  return [
+    forward,
+    'Orca+ could not tell which chat this direct message belongs to, so it opened you as an internal HQ chat.',
+    'Nothing was sent to the author. Work out what they ask (the DM context above is background only),',
+    'find the project and the chat that should carry it (`orca hq sessions --json`, the HQ wiki) and hand it there with `orca chat send`,',
+    'or take it on yourself. Anything you send to a person still goes through the user’s approval.'
+  ].join('\n')
+}
