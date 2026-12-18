@@ -256,3 +256,40 @@ describe('pulse RPC methods', () => {
     expect(PULSE_METHODS.map((m) => m.name).filter((n) => /decide|deliver/i.test(n))).toEqual([])
   })
 })
+
+it('accepts a phone Done only for the displayed ledger version and releases its legacy wait', async () => {
+  const { call, commands } = setup()
+  const card = {
+    channel: 'DANN01',
+    ts: '1',
+    threadTs: null,
+    author: 'Ann',
+    authorSlackId: 'UANN',
+    venue: 'dm' as const,
+    text: 'Latest',
+    links: [],
+    files: [],
+    permalink: null,
+    at: 1000,
+    conversationId: 'thread',
+    lastTs: '2',
+    repoId: null,
+    project: null,
+    summary: 'Check'
+  }
+  const refId = JSON.stringify(card)
+  const { record } = commands.pulseAddInboxItem({ kind: 'hq-intake', title: 'Request', refId })
+  const turns = commands.pulseIntake().turns
+  turns.claim(
+    { ...card, conversationId: undefined },
+    { operation: 'legacy', message: 'message', chat: 'lead', scope: 'work' }
+  )
+  const done = (confirmedRef?: string) =>
+    call('pulse.markInboxDone', { id: record.id, action: 'done', confirmedRef })
+  await expect(done()).rejects.toThrow(/request changed/)
+  await expect(done(JSON.stringify({ ...card, text: 'Old' }))).rejects.toThrow(/request changed/)
+  expect(turns.lookup(card)?.legacy).toBe(true)
+  await done(refId)
+  expect(turns.lookup({ ...card, lastTs: '3' })).toBeNull()
+  expect(await call('pulse.listInbox')).toEqual([])
+})
