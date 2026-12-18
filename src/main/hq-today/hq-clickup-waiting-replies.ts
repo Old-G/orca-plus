@@ -11,10 +11,14 @@ import {
   parseClickUpWaitingRef
 } from '../../shared/hq-clickup-waiting-source'
 import type { clickUpChecks } from '../orca-plus/pulse/pulse-clickup-checks'
-import type { getClickUpChat } from '../clickup/clickup-waiting'
+import type { getClickUpChat, listWaitingTaskComments } from '../clickup/clickup-waiting'
 import { chatAnswers } from './hq-clickup-waiting-chat'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
-import { ClickUpQuestionUnavailable, readAnswers } from './hq-clickup-waiting-task'
+import {
+  ClickUpQuestionUnavailable,
+  listQuestionComments,
+  readAnswers
+} from './hq-clickup-waiting-task'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { hqClickUpWaitingDueIds } from './hq-clickup-waiting-cadence'
 import {
@@ -34,11 +38,7 @@ export type HqClickUpWaitingDeps = {
   reviews?: (since: number) => HqWaitingReviews
   /** The task's own id for a custom id such as DEV-123. */
   taskId: (taskRef: string, workspaceId?: string) => Promise<string | null>
-  listComments: (
-    taskId: string,
-    after: number,
-    roots: readonly string[]
-  ) => Promise<ClickUpComment[]>
+  listComments: typeof listWaitingTaskComments
   listReplies: (commentId: string) => Promise<ClickUpComment[]>
   /** The owner — the account ClickUp is connected with. */
   viewer: () => Promise<{ id: string; username: string; workspaceId?: string }>
@@ -155,28 +155,20 @@ export async function pollHqClickUpWaitingReplies(
   }
   deps = {
     ...source,
-    listComments: (taskId) =>
-      once(comments, taskId, () => {
-        assertCurrent()
-        const group = allowed.filter(
-          ({ ref }) => 'taskRef' in ref && taskIds.get(ref.taskRef) === taskId
-        )
-        const after = Math.min(
-          ...group.map(({ waiting }) =>
-            Math.max(hqAskedAt(waiting), Number(waiting.replyTs ?? 0) * 1000)
-          )
-        )
-        const roots = group.flatMap(({ ref }) =>
-          'taskRef' in ref && ref.commentId ? [ref.parentId ?? ref.commentId] : []
-        )
-        return source.listComments(taskId, after, roots)
-      }),
     listReplies: (commentId) =>
       once(replies, commentId, () => {
         assertCurrent()
         return source.listReplies(commentId)
       })
   }
+  const taskComments = (taskId: string) =>
+    once(comments, taskId, () => {
+      assertCurrent()
+      const group = allowed.filter(
+        ({ ref }) => 'taskRef' in ref && taskIds.get(ref.taskRef) === taskId
+      )
+      return listQuestionComments(deps, taskId, group, parents)
+    })
   const due = lastRead
     ? hqClickUpWaitingDueIds(
         allowed.map(({ waiting }) => waiting),
@@ -234,6 +226,7 @@ export async function pollHqClickUpWaitingReplies(
           waiting,
           ref,
           taskId,
+          await taskComments(taskId),
           viewer,
           parents,
           ownerCut,

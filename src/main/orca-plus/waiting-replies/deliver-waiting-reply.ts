@@ -9,8 +9,10 @@ import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox
 import { showNativeChatTab } from './native-chat-tab-reveal'
 import {
   admitWaitingReply,
+  readWaitingReplyReceipt,
   WAITING_REPLY_SENDER,
-  type WaitingAdmission
+  type WaitingAdmission,
+  type WaitingReceipt
 } from './waiting-reply-admission'
 
 /** `operationId` is the send's idempotency key: reuse it on a retry of the same message. */
@@ -71,4 +73,18 @@ export async function deliverWaitingReply(
     (operationId, validate) =>
       deliverToNativeChat(sessionId, prompt, WAITING_REPLY_SENDER, operationId, validate)
   )
+}
+
+export const waitingReplyDelivery = {
+  deliver: deliverWaitingReply,
+  async receipt(waiting: PulseWaiting): Promise<WaitingReceipt> {
+    const host = getStructuredAgentSessionHost()
+    if (!host) {
+      return null
+    }
+    const prior = await readWaitingReplyReceipt(waiting, (id) =>
+      host.deps.store.readCommandReceipt({ kind: 'global' }, id)
+    )
+    return getStructuredAgentSessionHost() === host ? prior : null
+  }
 }
