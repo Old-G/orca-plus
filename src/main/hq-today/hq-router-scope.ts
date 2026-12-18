@@ -10,9 +10,28 @@ import { getRepoIdFromWorktreeId } from '../../shared/worktree/id'
 
 export type RouterPlace = Pick<HqIntake, 'channel' | 'ts' | 'threadTs' | 'authorSlackId'> & {
   permalink?: string | null
+  sourceAccount?: string
   more?: readonly string[]
 }
 type Watch = ReturnType<ReturnType<OrcaRuntimeService['pulseIntake']>['routeWatch']>
+
+export function clickUpCardAccount(viewer: {
+  id: string
+  workspaceId?: string
+}): string | undefined {
+  return viewer.id && viewer.workspaceId
+    ? createHash('sha256')
+        .update(JSON.stringify(['clickup', viewer.workspaceId, viewer.id]))
+        .digest('hex')
+    : undefined
+}
+
+export function sameClickUpAccount(
+  place: Pick<RouterPlace, 'sourceAccount'>,
+  viewer: { id: string; workspaceId?: string }
+): boolean {
+  return !!place.sourceAccount && place.sourceAccount === clickUpCardAccount(viewer)
+}
 
 export type ConfirmedDestination = { room: string } | { repo: string }
 

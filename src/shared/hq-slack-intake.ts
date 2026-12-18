@@ -80,6 +80,8 @@ export type HqIntake = {
   waitingReview?: string[]
   /** Identifies the source on a manual card even without a proposed target. */
   sourceScope?: string
+  /** The original provider account, including the workspace, even when no room was resolved. */
+  sourceAccount?: string
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
   /** The original lines of a DM, for edits and partial search windows. */
@@ -365,6 +367,7 @@ export function readHqIntake(refId: string | null): HqIntake | null {
       : {}),
     ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
     ...readDmSeenAt(raw),
+    ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
     ...readDmParts(raw, ts),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'

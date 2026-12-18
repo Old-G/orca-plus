@@ -14,6 +14,7 @@ import { hqPlacementRevision, readHqSpacePlacing } from './hq-spaces'
 import {
   hqResolveRouterScope,
   sharedRouterScope,
+  sameClickUpAccount,
   type HqRouterScope,
   type RouterPlace,
   type ConfirmedDestination
@@ -26,7 +27,12 @@ function connectionFor(place: RouterPlace): IntakeConnection | null {
     const tenant =
       meta?.selectedWorkspaceId ?? (meta?.workspaces.length === 1 ? meta.workspaces[0].id : null)
     const workspace = parseClickUpWaitingRef(place.permalink)?.workspaceId
-    return meta && tenant && (!workspace || tenant === workspace) && hasStoredClickUpCredential()
+    return meta &&
+      tenant &&
+      (!workspace || tenant === workspace) &&
+      (!place.sourceAccount ||
+        sameClickUpAccount(place, { id: meta.viewer.id, workspaceId: tenant })) &&
+      hasStoredClickUpCredential()
       ? { provider: 'clickup', tenant, account: meta.viewer.id, self: [meta.viewer.id] }
       : null
   }
