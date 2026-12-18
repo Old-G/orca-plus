@@ -1,5 +1,6 @@
 // Custom build (hq-clickup-review, hq-plus-routing): a Claude chat Orca+ starts by itself — opened
 // beside the owner's work, never in front of it, its permission set before any task goes in.
+import { HQ_CHAT_ROLE_SESSION_OPTION, type HqChatRole } from '../../shared/hq-chat-role'
 import { randomUUID } from 'node:crypto'
 import type { RuntimeCommandsPart } from '../runtime/construction/runtime-commands-part'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -58,10 +59,11 @@ function readLaunchedChat(
     : null
 }
 
-/** An empty Claude chat; the task goes in only after `openHqChatWithFullAccess`. */
+/** An empty chat. Set permissions before submitting the task. */
 export async function launchHqBackgroundChat(
   runtime: OrcaRuntimeService,
-  target: HqBackgroundChatTarget
+  target: HqBackgroundChatTarget,
+  options?: { role: HqChatRole; agent?: 'claude' | 'codex' }
 ): Promise<HqBackgroundChatLaunch> {
   const dispatcher = new RpcDispatcher({
     runtime,
@@ -72,7 +74,10 @@ export async function launchHqBackgroundChat(
     authToken: '',
     method: 'agent.launch',
     params: {
-      agent: 'claude',
+      agent: options?.agent ?? 'claude',
+      ...(options
+        ? { surface: 'chat', sessionOptions: { [HQ_CHAT_ROLE_SESSION_OPTION]: options.role } }
+        : {}),
       target:
         target.kind === 'existing'
           ? { kind: 'existing', worktree: `id:${target.worktreeId}` }
@@ -94,7 +99,7 @@ export async function launchHqBackgroundChat(
   }
   const chat = readLaunchedChat(response.result)
   if (!chat) {
-    return { ok: false, error: 'Claude started in a terminal, not a chat.' }
+    return { ok: false, error: 'The agent started in a terminal.' }
   }
   const worktreeId = chat.worktreeId ?? (target.kind === 'existing' ? target.worktreeId : null)
   if (!worktreeId) {

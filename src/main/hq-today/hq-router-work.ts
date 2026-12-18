@@ -204,11 +204,12 @@ export function hqRouterWork(
       : same.filter((c) => c.role === 'lead')
   observe?.(candidates)
   if (
-    !candidates.length &&
+    (!candidates.length ||
+      (!assigned.length && !confirmed.length && !scope.watchedLead && !linked)) &&
     !bound.length &&
     (!scope.placeProject || scope.placeProject === project)
   ) {
-    return hqUnassigned(`${refs} has no active chat`)
+    return hqUnassigned(`${refs} has no assigned worker`)
   }
   const [choice] = candidates
   if (

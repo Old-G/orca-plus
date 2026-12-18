@@ -1,5 +1,7 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
+import { confirmedProject, projectLeadPrompt, withProjectLead } from './hq-project-lead'
+import { projectChats } from './hq-project-launch'
 import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
@@ -16,6 +18,7 @@ import { redactSecretLike } from '../../shared/crash-reporting/crash-report-reda
 import {
   HQ_INTAKE_KIND,
   hqIntakeKey,
+  hqIntakePrompt,
   readHqIntake,
   hqIntakeHasNoSlackMessage,
   type HqIntake
@@ -155,15 +158,85 @@ export function hqRouterNoChatDeps(
           repoId
         )
       const admission = await allowed()
-      const workspace = chats.workspaceFor(repoId)
-      if (!admission || !workspace || !active()) {
+      if (!admission || !active()) {
         return null
+      }
+      const resolve = () =>
+        confirmedProject(
+          admission.source,
+          card,
+          runtime.pulseRouter().roomWaitings(admission.source, card.authorSlackId, Date.now())
+        )
+      const project = resolve()
+      const workspace = chats.workspaceFor(project?.repoId ?? null)
+      if (!workspace || (repoId && project?.repoId !== repoId)) {
+        return null
+      }
+      const bind = (sessionId: string) => {
+        if (!hqIntakeHasNoSlackMessage(card)) {
+          try {
+            runtime.pulseSetConversationChat(
+              `slack:${card.channel}:${card.threadTs ?? card.ts}`,
+              sessionId
+            )
+          } catch (error) {
+            console.warn('[hq-router] Could not bind the accepted message', error)
+          }
+        }
+      }
+      if (project) {
+        if (store.getRepo(project.repoId)?.path === path) {
+          return null
+        }
+        return withProjectLead(project.repoId, async () => {
+          const leads = await projectChats(runtime, store, {
+            repoId: project.repoId,
+            project: project.name,
+            room: admission.room
+          })
+          const forward = hqIntakePrompt(
+            { ...card, route: undefined },
+            { projectName: project.name, note: '', triage: true }
+          )
+          const instruction = projectLeadPrompt(project.name, admission.room, forward)
+          if (redactSecretLike(instruction) !== instruction) {
+            return null
+          }
+          let lead = leads.find()
+          const validate = () =>
+            requireCurrentRoute(
+              admission,
+              () =>
+                active() &&
+                resolve()?.repoId === project.repoId &&
+                chats.workspaceFor(project.repoId)?.worktreeId === workspace.worktreeId &&
+                leads.find()?.sessionId === lead?.sessionId
+            )
+          const result = await intakeTurn(runtime, {
+            card,
+            scope: admission.scope,
+            prompt: instruction,
+            validate,
+            discardUnused: leads.discard,
+            target:
+              lead?.sessionId ??
+              (async () => {
+                lead = await leads.launch()
+                return lead
+              })
+          })
+          if (result.state !== 'accepted') {
+            return null
+          }
+          bind(result.sessionId)
+          return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
+        })
       }
       const worktreeId = workspace.worktreeId
       const validate = () =>
         requireCurrentRoute(
           admission,
-          () => active() && chats.workspaceFor(repoId)?.worktreeId === worktreeId
+          () => active() && chats.workspaceFor(null)?.worktreeId === worktreeId
         )
       const discardUnused = (chat: { sessionId: string; tabId?: string }) =>
         closeUnusedRouterChat(runtime, store, worktreeId, chat.sessionId, chat.tabId).catch(
@@ -173,19 +246,14 @@ export function hqRouterNoChatDeps(
         discardUnused,
         card,
         scope: admission.scope,
-        prompt: review
-          ? `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`
-          : prompt,
+        prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`,
         validate,
         target: async () => {
           const launch = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
           if (!launch.ok || launch.worktreeId !== worktreeId) {
             return null
           }
-          const limited = review
-            ? await limitHqChatToAuto(launch.sessionId, 'hq-router')
-            : await chats.limit(launch.sessionId)
-          if (!limited) {
+          if (!(await limitHqChatToAuto(launch.sessionId, 'hq-router'))) {
             await discardUnused(launch)
             return null
           }
@@ -195,17 +263,8 @@ export function hqRouterNoChatDeps(
       if (result.state !== 'accepted') {
         return null
       }
-      // Why not bindChoice: the router chose, not the owner — the thread follows the chat as a hint only.
-      if (!hqIntakeHasNoSlackMessage(card)) {
-        runtime.pulseSetConversationChat(
-          `slack:${card.channel}:${card.threadTs ?? card.ts}`,
-          result.sessionId
-        )
-      }
-      return {
-        sessionId: result.sessionId,
-        title: repoId ? `New chat in ${workspace.name}` : 'HQ dispatcher'
-      }
+      bind(result.sessionId)
+      return { sessionId: result.sessionId, title: 'HQ dispatcher' }
     },
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),

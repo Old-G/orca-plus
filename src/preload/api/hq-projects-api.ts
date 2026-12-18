@@ -27,6 +27,14 @@ import type {
 } from '../../shared/hq-slack-scout'
 
 export type HqProjectsApi = {
+  startProjectLead?: (ref: {
+    repoId: string
+    parentSessionId?: string
+    agent?: 'claude' | 'codex'
+  }) => Promise<
+    | { ok: true; sessionId: string; worktreeId: string; tabId?: string }
+    | { ok: false; error: string }
+  >
   list: () => Promise<HqProjectPagesResult>
   wikiTree: () => Promise<HqWikiTreeResult>
   wikiPage: (path: string) => Promise<HqWikiPageResult>
