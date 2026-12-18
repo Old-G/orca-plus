@@ -338,7 +338,6 @@ describe('own work of 06.11', () => {
     `set -e; T=${SP}/pp; rm -rf $T; mkdir -p $T; ssh myserver 'docker exec acme-agents tar -C /app -cf - profiles' | tar -C $T -xf -; diff -rq $T/profiles profiles || true`,
     `SP=${SP} && rm -rf $SP/iter2 && mkdir -p $SP/iter2/evals && git archive HEAD src profiles | tar -x -C $SP/iter2 && COPYFILE_DISABLE=1 tar -C $SP/iter2 -czf $SP/iter2.tgz . && scp -q $SP/iter2.tgz myserver:/tmp/open/ && ssh myserver 'docker exec -u 0 acme-agents rm -rf /tmp/acme-iter2'`,
     `S=/private/tmp/claude-501/s5x && rm -rf $S && mkdir -p $S && cp -R src $S/ && ssh myserver 'rm -rf /tmp/s5w' && scp -q -r $S/src myserver:/tmp/s5w`,
-    `S=${SP} && grep -E '^KEY=' .env > $S/eval.env && scp -q $S/eval.env myserver:/tmp/s5env/eval.env && rm -f $S/eval.env && ssh myserver 'docker exec -d --env-file /tmp/s5env/eval.env acme-agents true; rm -rf /tmp/s5env'`,
     // (c) a cleanup after a heredoc that only writes a data file or feeds Python: its text is no shell's.
     [
       `set -e; T=${SP}/pp; rm -rf $T; mkdir -p $T; .venv/bin/python - <<EOF`,
@@ -372,6 +371,15 @@ describe('own work of 06.11', () => {
     ].join('\n')
   ])('passes %s', (command) => {
     expect(held(command)).toBe(false)
+  })
+
+  // Custom build (dotenv-approval): copying .env keys to the server reads the file's content, so it needs approval.
+  it('holds a .env key copied to the server', () => {
+    expect(
+      held(
+        `S=${SP} && grep -E '^KEY=' .env > $S/eval.env && scp -q $S/eval.env myserver:/tmp/s5env/eval.env && rm -f $S/eval.env && ssh myserver 'docker exec -d --env-file /tmp/s5env/eval.env acme-agents true; rm -rf /tmp/s5env'`
+      )
+    ).toBe(true)
   })
 
   it.each([
