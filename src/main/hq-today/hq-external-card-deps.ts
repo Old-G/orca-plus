@@ -228,7 +228,8 @@ export async function hqAskCardOfSignal(
   link: string | null,
   taskIds: readonly string[],
   parentText?: string,
-  sourceAccount?: string
+  sourceAccount?: string,
+  current?: () => boolean
 ): Promise<HqLedgerResult> {
   const source: HqRouterReaderSource =
     signal.reader === HQ_CLICKUP_LEDGER_READER ? 'clickup' : 'mail'
@@ -255,7 +256,8 @@ export async function hqAskCardOfSignal(
   if (!signal.forOwner) {
     return skip('not for the owner')
   }
-  if (now - signal.at > ASK_FRESH_MS) {
+  const stale = now - signal.at > ASK_FRESH_MS
+  if (stale && !(source === 'clickup' && current && sourceAccount)) {
     return skip('older than 12 h')
   }
   if (!link) {
@@ -281,12 +283,14 @@ export async function hqAskCardOfSignal(
       label: signal.title,
       parentText,
       sourceAccount,
+      current,
       at: signal.at
     },
     source === 'clickup'
       ? (scope) => hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds, scope)
       : hqTaskChatRoute(runtime, link.split('?')[0] ?? link, taskIds),
-    judged
+    judged,
+    stale
   )
   log(HQ_ASK_OUTCOME[outcome])
   if (outcome === 'check-failed') {
@@ -302,6 +306,7 @@ export const HQ_ASK_OUTCOME: Record<HqExternalCardOutcome, string> = {
   kept: 'skip: a card exists or the model said no before',
   'not-work': 'skip: the model said not work',
   'check-failed': 'skip: the model check failed (asked again next pass)',
+  unverified: 'skip: could not verify the original ClickUp event and account',
   'no-ref': 'skip: no source link'
 }
 
