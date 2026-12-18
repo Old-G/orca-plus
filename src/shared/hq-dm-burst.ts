@@ -211,15 +211,19 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   const lanes = new Map<string, T[]>()
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
+    // Why (Codex R1): the owner's reply counts even when it follows a burst already sent.
+    if (isDm(draft)) {
+      for (const at of draft.ownerReplies ?? []) {
+        ownerLatest.set(draft.channel, Math.max(ownerLatest.get(draft.channel) ?? 0, at))
+      }
+    }
+    // A message folded into a sent or handled burst never comes back as its own card.
+    if (closed.members.has(key) && !keep.has(key)) {
+      continue
+    }
     if (!isDm(draft) || keep.has(key) || closed.heads.has(key)) {
       out.push(draft)
       continue
-    }
-    if (closed.members.has(key)) {
-      continue
-    }
-    for (const at of draft.ownerReplies ?? []) {
-      ownerLatest.set(draft.channel, Math.max(ownerLatest.get(draft.channel) ?? 0, at))
     }
     const lane = `${draft.channel}|${draft.authorSlackId ?? draft.author}`
     lanes.set(lane, [...(lanes.get(lane) ?? []), draft])
