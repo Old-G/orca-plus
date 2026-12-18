@@ -48,7 +48,7 @@ function placesOf(
   if (waiting.personId) {
     places.push(`person:${waiting.personId}`)
   }
-  const thread = parseSlackThreadRef(waiting.sourceRef)
+  const thread = parseSlackThreadRef(waiting.sourceRef || waiting.source)
   // Why one shared place: a person with no thread ref may resolve to the very DM another question names
   // by ref alone; that DM is unknown without a Slack call, so both kinds are read together — but only
   // while a question of the second kind is open, or every question with a person would be tied up.
@@ -93,7 +93,7 @@ export function hqSlackWaitingDueIds(
     return known
   }
   const isDmRef = (waiting: PulseWaiting): boolean =>
-    Boolean(parseSlackThreadRef(waiting.sourceRef)?.channel.startsWith('D'))
+    Boolean(parseSlackThreadRef(waiting.sourceRef || waiting.source)?.channel.startsWith('D'))
   // Why both kinds: the wildcard only bridges a DM ref to a person-only question that may resolve to it.
   const joinUnresolvedDms =
     open.some((waiting) => isDmRef(waiting) && !hasSlackId(waiting)) &&

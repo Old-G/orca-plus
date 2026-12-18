@@ -290,3 +290,9 @@ it('only caches an unchanged task once its comment has reached intake', async ()
   expect(next.added).toBe(1)
   expect(next.state.lastLookAt).toBe(10_000_000)
 })
+
+it('keeps a question addressed to another person out of the owner’s task intake', () => {
+  for (const body of ['@Guest, проверишь?', '[@Guest](#user_mention#9) проверишь?']) {
+    expect(hqLedgerSignalOfClickUp(mine, comment('c', body, 1), OWNER, null)?.forOwner).toBe(false)
+  }
+})
