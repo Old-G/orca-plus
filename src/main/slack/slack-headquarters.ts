@@ -1,9 +1,11 @@
 // Custom build (headquarters): reuse the installed bot, never the owner's reader credentials.
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { slackIdentity } from './slack-intake-identity'
+import { slackIdentity } from './slack-identity'
 import { loadStoredSlackTokens } from './slack-credential-store'
 import { slackRequest, SlackApiError } from './slack-request'
 import { isSlackPausedForThisInstance } from './slack-instance-gate'
+
+export { slackIdentity }
 
 export async function slackWorkCommand(runtime: OrcaRuntimeService, raw: unknown) {
   const identity = slackIdentity()
