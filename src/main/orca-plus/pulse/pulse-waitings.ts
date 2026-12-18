@@ -20,7 +20,13 @@ import type { PulseCore } from './pulse-core'
 import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
 import { getSession } from './pulse-sessions'
 import { successorsOf } from './pulse-chat-chain'
-import { HQ_SENT_READER, pairWaitingWithSend, recipientFits, waitingSend } from './pulse-outbox'
+import {
+  HQ_SENT_READER,
+  pairWaitingWithSend,
+  recipientFits,
+  sentPlaceRef,
+  waitingSend
+} from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { hqJoinedClickUpReceipt } from '../../../shared/hq-intake-external'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
@@ -102,6 +108,7 @@ export function confirmWaitingSend(
     const ref = waitingQuestionAddress({ source, sourceRef: optionalText(row, 'source_ref') })
     if (
       (ref && ref.place !== send.key) ||
+      (/^(?:slack|clickup|gitlab|gmail)$/.test(source) && !send.key.startsWith(`${source}:`)) ||
       !recipientFits(core, optionalText(row, 'person_id'), send.key)
     ) {
       return false
@@ -112,10 +119,7 @@ export function confirmWaitingSend(
         (!ref?.message || ref.message === send.ts || ref.ref.startsWith('slack:'))
       )
     }
-    return (
-      ref?.message === send.ts &&
-      (!/^(?:slack|clickup|gitlab|gmail)$/.test(source) || send.key.startsWith(`${source}:`))
-    )
+    return ref?.message === send.ts
   })
   if (matches.length !== 1) {
     return
@@ -124,13 +128,15 @@ export function confirmWaitingSend(
   core.db
     .prepare(
       `UPDATE waitings SET conversation_id=?, sent_at=?, sent_ts=?, sent_text=?,
-       decision_id=?, draft_id=(SELECT draft_id FROM decisions WHERE id=?) WHERE id=?`
+       source_ref=COALESCE(source_ref, ?), decision_id=?,
+       draft_id=(SELECT draft_id FROM decisions WHERE id=?) WHERE id=?`
     )
     .run(
       conversationId,
       send.at,
       send.ts,
       send.text,
+      sentPlaceRef(send.key, send.ts, send.link),
       send.decisionId ?? null,
       send.decisionId ?? null,
       id
@@ -142,9 +148,33 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
   return core.transaction(() => {
     const createdAt = core.clock.now()
     const send = waitingSend(core, input, createdAt)
-    const sourceRef = input.sourceRef ?? (send && (waitingQuestionAddress(input)?.ref ?? send.ref))
+    const address = waitingQuestionAddress(input)
+    const sessionId = input.agentSessionId ?? null
+    const implicit = !address && input.direction === 'on-them' && !!sessionId
+    const sourceRef = input.sourceRef?.trim() || (send && (address?.ref ?? send.ref))
     const outbound = send?.ts ? { sentMessageId: send.ts, sentAt: send.at } : {}
-    if (!input.allowDuplicate) {
+    // Only an unclaimed send distinguishes identical implicit registrations in the same chat.
+    if (!input.allowDuplicate && !(implicit && send)) {
+      if (implicit) {
+        const prior = core.db
+          .prepare(
+            `${WAITING_SELECT} WHERE status='open' AND implicit_source=1
+               AND agent_session_id=? AND source=? AND person_id IS ? AND project IS ?
+               AND worktree_id IS ? AND title=?
+             ORDER BY created_at DESC, rowid DESC LIMIT 1`
+          )
+          .get(
+            sessionId,
+            input.source,
+            input.personId ?? null,
+            input.project ?? null,
+            input.worktreeId ?? null,
+            input.title
+          )
+        if (prior) {
+          return { ...toWaiting(prior), duplicate: true }
+        }
+      }
       const open = listWaitings(core, { status: 'open' })
       const duplicate = findDuplicateWaiting(open, { ...input, ...outbound, sourceRef })
       if (duplicate) {
@@ -167,7 +197,7 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
       createdAt,
       ...outbound,
       resolvedAt: null,
-      agentSessionId: input.agentSessionId ?? null,
+      agentSessionId: sessionId,
       wake: input.wake === true,
       paneKey: input.paneKey ?? null,
       worktreeId: input.worktreeId ?? null,
@@ -180,8 +210,8 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
     core.db
       .prepare(
         'INSERT INTO waitings (id, direction, person_id, project, title, detail, source, ' +
-          'source_ref, status, due_at, created_at, agent_session_id, pane_key, worktree_id, next_action, wake) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'source_ref, status, due_at, created_at, agent_session_id, pane_key, worktree_id, next_action, wake, implicit_source) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
         waiting.id,
@@ -199,7 +229,8 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
         waiting.paneKey,
         waiting.worktreeId,
         waiting.nextAction ?? null,
-        waiting.wake ? 1 : null
+        waiting.wake ? 1 : null,
+        implicit && send ? 1 : null
       )
     // Custom build (hq-request-ledger): what was sent, where and what it waits for.
     pairWaitingWithSend(core, waiting, send)

@@ -4,8 +4,11 @@
 // message no card held, which the call's own result put in the ledger (pulse-sent.ts).
 import { hqPlaceKey } from '../../../shared/hq-ledger'
 import { waitingQuestionAddress } from '../../../shared/pulse-waiting-similarity'
-import type { PulseWaitingInput } from '../../../shared/pulse-types'
-import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
+import type { PulseWaiting, PulseWaitingInput } from '../../../shared/pulse-types'
+import {
+  parseOutgoingSentContext,
+  type OutgoingSentContext
+} from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type { PulseCore } from './pulse-core'
 import { ingestLedgerSignal } from './pulse-ledger'
 
@@ -122,7 +125,7 @@ export function recipientFits(
 
 /** The ref a waiting keeps for a place: a Slack thread, a ClickUp comment (the form the ClickUp
  *  reply poller reads), or a link that names the same place. */
-function placeRef(place: string, ts: string, link: string | null): string | null {
+export function sentPlaceRef(place: string, ts: string, link: string | null): string | null {
   if (place.startsWith('slack:')) {
     return place
   }
@@ -162,7 +165,7 @@ function ledgerSends(
       draftId: str(row.draft_id),
       text: str(row.text),
       place,
-      ref: placeRef(place, ts, str(row.link))
+      ref: sentPlaceRef(place, ts, str(row.link))
     }
   })
 }
@@ -172,7 +175,7 @@ function pendingApprovals(
   core: PulseCore,
   sessionId: string,
   since: number,
-  fits: (place: string | null) => boolean
+  fits: (place: string | null, slackUser?: string | null) => boolean
 ): HqOutboxSend[] {
   const pending: HqOutboxSend[] = []
   const rows = core.db
@@ -185,17 +188,20 @@ function pendingApprovals(
     )
     .all(since)
   for (const row of rows) {
-    let context: OutgoingSentContext | null = null
-    try {
-      context = row.context ? (JSON.parse(String(row.context)) as OutgoingSentContext) : null
-    } catch {
-      context = null
-    }
+    const context = parseOutgoingSentContext(str(row.context))
     if (context?.agentSessionId !== sessionId) {
       continue
     }
     const place = hqSentPlaceKey(context)
-    if (!fits(place)) {
+    // A DM opened by user id has a known recipient before the tool returns its channel.
+    const slackUser =
+      !place &&
+      context.service === 'Slack' &&
+      context.movedTo !== 'clickup' &&
+      /^[UW][A-Z0-9]{6,}$/.test(context.targetId ?? '')
+        ? context.targetId
+        : null
+    if (!fits(place, slackUser)) {
       continue
     }
     pending.push({
@@ -228,8 +234,14 @@ export function waitingSend(
   if (service && own?.place && !own.place.startsWith(`${service}:`)) {
     return null
   }
-  const fits = (place: string | null): boolean =>
-    (!own || place === own.place) && (!service || place?.split(':')[0] === service)
+  const fits = (place: string | null, slackUser?: string | null): boolean =>
+    (!own || place === own.place) &&
+    (!service || (slackUser ? 'slack' : place?.split(':')[0]) === service) &&
+    (!slackUser ||
+      !input.personId ||
+      !core.db
+        .prepare('SELECT 1 FROM people WHERE id=? AND slack_user_id<>?')
+        .get(input.personId, slackUser))
   const sends = ledgerSends(core, input.agentSessionId, now, own?.message ?? null).filter((send) =>
     recipientFits(core, input.personId, send.place)
   )
@@ -275,13 +287,7 @@ export function waitingSend(
 /** Called inside the transaction that inserted the waiting. */
 export function pairWaitingWithSend(
   core: PulseCore,
-  waiting: {
-    id: string
-    title: string
-    direction?: 'on-me' | 'on-them'
-    agentSessionId: string | null
-    sourceRef: string | null
-  },
+  waiting: Pick<PulseWaiting, 'id' | 'title' | 'direction'>,
   send: HqOutboxSend | null
 ): void {
   core.db

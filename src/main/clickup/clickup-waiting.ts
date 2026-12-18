@@ -24,17 +24,21 @@ export function getClickUpChat(
   })
 }
 
-/** Older questions can have fallen off the first 25 comments. */
+const COMMENT_PAGE_SIZE = 25
+const COMMENT_PAGE_LIMIT = 5
+
+/** Only top-level comments appear on these pages. Replies need a separate parent lookup. */
 export function listWaitingTaskComments(
   taskId: string,
   after: number,
-  roots: readonly string[]
+  roots: readonly string[],
+  foundParents?: (comments: readonly ClickUpComment[]) => Promise<boolean>
 ): Promise<ClickUpComment[]> {
   return withClickUpSession(async (session) => {
     const path = `/task/${encodeURIComponent(taskId)}/comment`
     const all = new Map<string, ClickUpComment>()
     let cursor = ''
-    for (let page = 0; page < 5; page++) {
+    for (let page = 0; page < COMMENT_PAGE_LIMIT; page++) {
       const comments = checkedComments(await clickUpRequest(session.token, path + cursor))
       const last = comments.at(-1)
       if (last && all.has(last.id)) {
@@ -43,11 +47,18 @@ export function listWaitingTaskComments(
       for (const comment of comments) {
         all.set(comment.id, comment)
       }
-      if (
-        comments.length < 25 ||
-        (last?.createdAt && last.createdAt <= after && roots.every((id) => all.has(id)))
-      ) {
-        return [...all.values()].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+      const end = comments.length < COMMENT_PAGE_SIZE
+      if (end || (last?.createdAt && last.createdAt <= after && roots.every((id) => all.has(id)))) {
+        const history = [...all.values()].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0))
+        // At the limit, let the caller reject each unverifiable question independently.
+        if (
+          end ||
+          page + 1 === COMMENT_PAGE_LIMIT ||
+          !foundParents ||
+          (await foundParents(history))
+        ) {
+          return history
+        }
       }
       if (!last?.createdAt) {
         throw new ClickUpApiError('Invalid ClickUp comment cursor.')

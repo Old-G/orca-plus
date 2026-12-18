@@ -5,7 +5,10 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { deliverWaitingReply } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import {
+  deliverWaitingReply,
+  waitingReplyDelivery
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { runHqReopenChatOnDesktop } from './hq-request-on-desktop'
 import { hqWaitingRouterSent, passHqWaitingReply } from './hq-waiting-reply-pass'
 import {
@@ -179,7 +182,7 @@ export function hqDeliverToClosedAsker(
 export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): HqReplyForwardDeps {
   const passDeps = {
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-    deliver: deliverWaitingReply,
+    ...waitingReplyDelivery,
     answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
