@@ -88,6 +88,42 @@ describe('decideHqChatCleanup (A5)', () => {
     ])
   })
 
+  // Owner 19.12: ~80 finished tabs sat 2–15 days; past 2 quiet days only waiting, coordinating or watched ones stay.
+  it('closes a finished chat quiet 2 days whatever held it, keeps waiting, coordinating and watched ones', () => {
+    const old = T0 - 3 * 24 * HOUR
+    const words: Record<string, string> = {
+      blocked: 'T18 BLOCKED: нет доступа\nЧат можно закрывать',
+      held: 'Не закрывай: жду ответа Глеба',
+      coord: 'Сделано.'
+    }
+    const sessions = [
+      chat('ended', { state: 'closed', lastActivityAt: old }),
+      chat('lead', { role: 'lead', lastActivityAt: old }),
+      chat('owner', { role: null, lastActivityAt: old }),
+      chat('row', { lastActivityAt: old }),
+      chat('young', { role: null, lastActivityAt: T0 - 24 * HOUR }),
+      chat('blocked', { lastActivityAt: old }),
+      chat('held', { role: null, lastActivityAt: old }),
+      chat('read', { lastActivityAt: old, ownerAt: T0 - 10 * MIN }),
+      chat('shown', { lastActivityAt: old, onScreen: true }),
+      chat('coord', { role: 'lead', lastActivityAt: old }),
+      chat('team', { state: 'working', midTurn: true })
+    ]
+    const planLeads = [{ file: 'p.md', current: ['acme-api/lead'], was: [], text: '' }]
+    expect(
+      new Set(
+        ids({
+          ...base,
+          onRow: new Set(['row']),
+          planLeads,
+          sessions,
+          launch: (id) => (id === 'team' ? { by: 'coord', at: T0 - HOUR } : null),
+          lastSaid: (id) => ({ text: words[id] ?? 'Готово.', at: old })
+        })
+      )
+    ).toEqual(new Set(['ended:stale', 'lead:stale', 'owner:stale', 'row:stale']))
+  })
+
   it('closes a finished launched chat quiet 2 h with a report, and a parked one at once', () => {
     expect(
       ids({
