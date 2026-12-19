@@ -288,7 +288,7 @@ refuse_dropped_commits() {
     step "WARNING — this build drops $n commits of the installed build ($since${branches:+; on $branches}); --drop-shipped given"
     return 0
   fi
-  step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --drop-shipped on the owner's word"
+  step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --drop-shipped on the owner's word (after a rollback to the backup: git config --unset orca.installed)"
   { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -30; } || true
   [ "$dry" = 1 ] && return 0
   orca_plus_cli hq job --job ship \
