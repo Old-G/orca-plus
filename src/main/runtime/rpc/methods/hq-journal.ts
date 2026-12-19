@@ -2,6 +2,7 @@
 import { journalEntryAsInput } from '../../../hq-journal/hq-journal-adapters'
 import { defineMethod } from '../core'
 import {
+  ChatPinParams,
   ChatSendParams,
   HqContextParams,
   HqConversationProjectParams,
@@ -151,6 +152,14 @@ export const HQ_JOURNAL_METHODS = [
       void hqChatSendSourceCard(params, result.sessionId)
       return result
     }
+  }),
+  // Custom build (hq-chat-pin, owner 19.12)
+  defineMethod({
+    name: 'chat.pin',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: ChatPinParams,
+    handler: async (params) => sessions().pin(params.target, params.pinned)
   }),
   // Custom build (hq-lead-of, A1)
   defineMethod({

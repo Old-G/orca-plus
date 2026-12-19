@@ -65,6 +65,7 @@ import {
   type HqPersonResult,
   type HqWhoResult
 } from '../hq-people-format'
+import { hqChatPinHandler } from './hq-chat-pin'
 import { hqSendForwardLine } from './hq-send-forward-line'
 import { hqStatusHint } from './hq-status-hint'
 
@@ -170,6 +171,10 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
     })
     printResult(result, json, formatHqThread)
   },
+
+  // Custom build (hq-chat-pin, owner 19.12)
+  'chat pin': hqChatPinHandler(true),
+  'chat unpin': hqChatPinHandler(false),
 
   'chat send': async ({ flags, client, json }) => {
     const result = await client.call<HqChatSendResult>('chat.send', {

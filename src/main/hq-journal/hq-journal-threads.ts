@@ -53,6 +53,8 @@ export type HqThreadsDeps = {
     /** Custom build (hq-chat-roles): the role a chat was launched with; a handoff carries it on. */
     roleOf?: (sessionId: string) => HqChatRole | null
     setRole?: (input: { sessionId: string; role: HqChatRole; at: number }) => void
+    /** Custom build (hq-chat-pin, owner 19.12): a pinned chat's messages are never batched. */
+    isPinned?: (sessionId: string) => boolean
   }
   /** The chat's name, as its tab shows it. */
   sessionName: (sessionId: string) => string | null

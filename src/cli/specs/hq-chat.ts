@@ -38,5 +38,26 @@ export const HQ_CHAT_COMMAND_SPECS: CommandSpec[] = [
       // Custom build (owner 10.12)
       "--source <url> names the ClickUp comment, email, GitLab comment or Slack message the text passes on: the owner's Router shows «✓ went to <chat>» with it. Without it, chat-to-chat messages make no card."
     ]
+  },
+  {
+    // Custom build (hq-chat-pin, owner 19.12)
+    path: ['chat', 'pin'],
+    summary: 'Pin a chat: HQ cleanup never closes it and messages to it are never batched',
+    usage: 'orca chat pin <session id|8-char prefix|project/task> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'target'],
+    positionalArgs: ['target'],
+    notes: [
+      'A thread address that several chats share is refused with the list; pin one by its sessionId.',
+      'A chat that handed off is followed to the chat that continues it.'
+    ],
+    examples: ['orca chat pin 1a2b3c4d']
+  },
+  {
+    path: ['chat', 'unpin'],
+    summary: 'Take the pin off a chat: cleanup may close it again',
+    usage: 'orca chat unpin <session id|8-char prefix|project/task> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'target'],
+    positionalArgs: ['target'],
+    examples: ['orca chat unpin 1a2b3c4d']
   }
 ]

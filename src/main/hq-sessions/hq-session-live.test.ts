@@ -9,6 +9,7 @@ import {
   hqLiveSessions,
   hqTabClosedNotes
 } from './hq-session-live'
+import { resolveHqPinTarget } from './hq-chat-pin'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 
 import {
@@ -155,6 +156,31 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     })
     expect(live.filter((s) => !s.tabOpen).map((s) => s.sessionId)).toEqual(['gone'])
     expect(live.find((s) => s.sessionId === 'gone')?.state).toBe('closed')
+  })
+
+  it('a chat the owner pinned in the db reads as pinned with no pinned tab, and a handoff chain ends at the live chat', () => {
+    const live = hqLiveSessions({
+      sessions: [known('kept'), known('other')],
+      agents: [],
+      tabs: [],
+      pinned: (sessionId) => sessionId === 'kept',
+      asking: new Set(),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: null, workspace: 'none' }),
+      windowFocused: false,
+      now: NOW
+    })
+    expect(live.filter((s) => s.pinned).map((s) => s.sessionId)).toEqual(['kept'])
+    expect(
+      resolveHqPinTarget(
+        [
+          { ...live[0], sessionId: 'old-chat-1', address: 'a/b', handedOffTo: 'new-chat-2' },
+          { ...live[0], sessionId: 'new-chat-2', address: 'a/b' }
+        ],
+        'a/b'
+      ).sessionId
+    ).toBe('new-chat-2')
   })
 
   it('takes the state from the live agent, the open question and the tab, in that order', () => {

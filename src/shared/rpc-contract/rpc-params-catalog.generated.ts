@@ -724,6 +724,7 @@ import { StatusGetParams } from './host-management/status-params'
 import { WslHostReconnectParams } from './host-management/wsl-host-reconnect-params'
 import { HqBoardReviewParams } from './hq-board-params'
 import {
+  ChatPinParams,
   ChatSendParams,
   HqAccuracyParams,
   HqAttributionSkipParams,
@@ -1958,6 +1959,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'browser.viewport': Viewport,
   'browser.wait': Wait,
   'browser.zoom': PageZoom,
+  'chat.pin': ChatPinParams,
   'chat.send': ChatSendParams,
   'clickup.addTaskComment': TaskComment,
   'clickup.connect': Connect,
