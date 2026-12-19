@@ -12,7 +12,7 @@ export function boardLeadTitles(
   const rows = core.db
     .prepare(`SELECT COALESCE(r.lead,w.lead) AS id, w.room, p.title, p.key, p.state
     FROM hq_work w JOIN works p ON w.plan_key=p.key
-    LEFT JOIN hq_work_roles r ON w.work_id=r.work_id AND w.room=r.room AND w.lead=r.original
+    LEFT JOIN hq_work_roles r ON p.state!='done' AND w.work_id=r.work_id AND w.room=r.room AND w.lead=r.original
       AND EXISTS(SELECT 1 FROM hq_members m WHERE m.work_id=w.work_id AND m.session=r.lead)
     JOIN sessions s ON s.session_id=COALESCE(r.lead,w.lead) AND s.workspace=w.room
     WHERE p.gone_at IS NULL AND (p.state!='done' OR s.state!='closed') AND (? IS NULL OR w.room=? OR w.room='_all') ORDER BY p.key`)
@@ -34,7 +34,7 @@ export function boardLeadTitles(
     }
     const id = uniqueContinuation(core, String(row.id))
     if (id) {
-      labels.set(id, labels.has(id) ? null : { workspace, title, ...hint })
+      labels.set(id, labels.has(id) ? { workspace, title: '' } : { workspace, title, ...hint })
     }
   }
   for (const [id, hint] of previous) {

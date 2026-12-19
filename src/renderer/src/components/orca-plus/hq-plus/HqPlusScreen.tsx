@@ -3,6 +3,7 @@
 // stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
 import { toast } from 'sonner'
+import { getRepoIdFromWorktreeId } from '../../../../../shared/worktree/id'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react'
 import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
@@ -1774,7 +1775,7 @@ export function HqPlusScreen({
       boardLayout && workModel
         ? hqPlusBoardProjects({
             repos: sidebarRepos,
-            hqRepoId: sidebarRepos.find((repo) => repo.path === hqPath)?.id,
+            hqRepoId: hqWorktreeId ? getRepoIdFromWorktreeId(hqWorktreeId) : undefined,
             aliases: data.chatLinks?.projectAliases,
             slugs: slugOfRepo,
             labels: data.chatLinks?.projectLabels,
@@ -1788,7 +1789,7 @@ export function HqPlusScreen({
     [
       boardLayout,
       workModel,
-      hqPath,
+      hqWorktreeId,
       sidebarRepos,
       slugOfRepo,
       data.chatLinks,
@@ -1846,7 +1847,7 @@ export function HqPlusScreen({
     },
     activePlanOf: (item) => item.kind === 'chat' && activePlans.has(item.tab.entityId),
     colorOfProject: projectColor,
-    nameOf: (sessionId) => leadTitles.get(sessionId)?.title ?? liveOf(sessionId)?.name ?? null,
+    nameOf: (sessionId) => leadTitles.get(sessionId)?.title || liveOf(sessionId)?.name || null,
     planTitleOf: (item) =>
       item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.title : undefined,
     leadLabelOf: (item) =>
