@@ -2,7 +2,7 @@
 // Every other write passes (owner's call, 02.10.2026).
 import type { PulseDraftKind } from '../pulse-types'
 import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action'
-import { heldClickUpOperatorCall } from './outgoing-clickup-operator-rules'
+import { clickUpChatInput, heldClickUpOperatorCall } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 
 // Why: local or private-only servers — the IDE bridge, browser automation (not covered in v1)
@@ -111,16 +111,17 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
   if (!held) {
     return null
   }
+  const operation = verbs.join(' ')
+  const chat = clickUpChatInput(service, operation, input)
   const bodyKey = BODY_KEYS.find((key) => typeof readField(input, key) === 'string')
   const body = bodyKey ? String(readField(input, bodyKey)) : compactJson(input)
   return {
     service,
-    operation: verbs.join(' '),
+    operation,
     draftKind: draftKindFor(service, tokens),
-    target:
-      /clickup/i.test(service) && isChatMessage(verbs)
-        ? readTarget(input, ['parent_message_id', 'message_id', ...TARGET_KEYS])
-        : readTarget(input),
+    target: chat
+      ? readTarget(chat, ['parent_message_id', 'message_id', ...TARGET_KEYS])
+      : readTarget(input),
     body: body.slice(0, MAX_OUTGOING_BODY_LENGTH),
     editField: bodyKey ?? null
   }

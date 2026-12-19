@@ -6,6 +6,7 @@ import type {
   OutgoingApprovalContext,
   OutgoingSourceMessage
 } from '../../../shared/outgoing-approval/outgoing-approval-bell'
+import { clickUpChatInput } from '../../../shared/outgoing-approval/outgoing-clickup-operator-rules'
 import { readInputString } from '../../../shared/outgoing-approval/outgoing-action'
 import {
   findOutgoingTask,
@@ -86,28 +87,13 @@ export async function describeOutgoingDraft(
   const leadName = call?.agentSessionId ? (sources.leadName?.(call.agentSessionId) ?? null) : null
   const taskId = call?.agentSessionId ? (sources.taskId?.(call.agentSessionId) ?? null) : null
   const crumb = { ...(leadName ? { leadName } : {}), ...(taskId ? { taskId } : {}) }
-  if (
-    call &&
-    draft.target &&
-    /clickup/i.test(call.service) &&
-    /chat message/.test(call.operation)
-  ) {
+  const chat = call && clickUpChatInput(call.service, call.operation, call.toolInput)
+  if (chat && draft.target) {
     const [task, targetName] = await Promise.all([
       outgoingTask(draft, chatName, sources),
-      sources.clickUpChatName?.(call.toolInput).catch(() => null)
+      sources.clickUpChatName?.(chat).catch(() => null)
     ])
-    const reply = readInputString(call.toolInput, 'parent_message_id') !== null
-    const place = targetName ?? draft.target
-    const broadcast = reply && call.toolInput?.send_reply_to_channel === true
-    return {
-      chatName,
-      task,
-      ...crumb,
-      targetName: reply
-        ? `${place} · ${broadcast ? 'thread reply + channel' : 'thread reply'}`
-        : (targetName ?? null),
-      replyingTo: reply ? 'a thread reply' : null
-    }
+    return { chatName, task, ...crumb, targetName: targetName ?? null }
   }
   const task = await outgoingTask(draft, chatName, sources)
   if (!call || !/slack/i.test(call.service) || !draft.target) {

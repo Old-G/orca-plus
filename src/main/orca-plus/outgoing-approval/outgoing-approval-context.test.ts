@@ -190,7 +190,7 @@ describe('describeOutgoingDraft', () => {
   })
 })
 
-it('names the ClickUp thread destination and flags replies also posted to the channel', async () => {
+it('looks up ClickUp thread and operator edit destinations', async () => {
   const input = { channel_id: 'ignored', parent_message_id: 'm', send_reply_to_channel: true }
   const held = draft('m', input, 'ClickUp')
   if (!held.call) {
@@ -200,14 +200,22 @@ it('names the ClickUp thread destination and flags replies also posted to the ch
   const lookup = vi.fn().mockResolvedValue('#Acme')
   expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
     {
-      targetName: '#Acme · thread reply + channel'
+      targetName: '#Acme'
     }
   )
   expect(lookup).toHaveBeenCalledWith(input)
   lookup.mockRejectedValueOnce(new Error('offline'))
   expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
     {
-      targetName: 'm · thread reply + channel'
+      targetName: null
     }
   )
+  held.call.operation = 'execute operator'
+  held.call.toolInput = {
+    model: 'chat_message',
+    operator: 'update',
+    parameters: { message_id: 'm', workspace_id: '9' }
+  }
+  await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))
+  expect(lookup).toHaveBeenLastCalledWith({ message_id: 'm', workspace_id: '9' })
 })

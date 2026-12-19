@@ -22,7 +22,7 @@ it('joins bare member ids to the selected workspace and refreshes on the next dr
   get
     .mockResolvedValueOnce({ id: 'c', type: 'DM', members: ['1', '2'] })
     .mockResolvedValueOnce(directory)
-  expect(await identify({ channel_id: 'c' })).toBe('DM with Ann')
+  expect(await identify({ channel_id: 'c' })).toBe('DM participants: Owner, Ann')
   expect(get).toHaveBeenCalledWith('stub', '/workspaces/9/chat/channels/c', {}, 'v3')
   get.mockResolvedValueOnce({ type: 'CHANNEL', name: 'new' })
   expect(await identify({ channel_id: 'c' })).toBe('#new')
@@ -32,15 +32,17 @@ it('reads the member endpoint for an unnamed direct chat', async () => {
   get
     .mockResolvedValueOnce({ type: 'DM' })
     .mockResolvedValueOnce({ data: [{ id: '1' }, { user: { id: 2, username: 'Ann' } }] })
-  expect(await identify({ channel_id: 'c' })).toBe('DM with Ann')
+  expect(await identify({ channel_id: 'c' })).toBe('DM participants: Owner, Ann')
   expect(get).toHaveBeenLastCalledWith('stub', '/workspaces/9/chat/channels/c/members', {}, 'v3')
 })
 
 it('names self and explicit users without a channel lookup', async () => {
-  expect(await identify({ user_ids: ['1'] })).toBe('DM with yourself (Owner)')
+  expect(await identify({ user_ids: ['1'] })).toBe('DM with Owner')
   get.mockResolvedValueOnce(directory)
   expect(await identify({ user_ids: ['2'] })).toBe('DM with Ann')
-  expect(get).toHaveBeenCalledTimes(1)
+  get.mockResolvedValueOnce(directory)
+  expect(await identify({ user_ids: ['1', '2'] })).toBe('DM with Owner, Ann')
+  expect(get).toHaveBeenCalledTimes(2)
 })
 
 it.each([{ parent_message_id: 'm', channel_id: 'ignored' }, { message_id: 'm' }])(

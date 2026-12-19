@@ -1,6 +1,7 @@
 // Custom build (outgoing-approval): the bell card for a held outgoing call.
 import type { PulseBellInput } from '../pulse-bell'
 import type { PulseDraft } from '../pulse-types'
+import { clickUpChatInput } from './outgoing-clickup-operator-rules'
 import { readInputString } from './outgoing-action'
 import type { OutgoingTaskRef } from './outgoing-footer'
 
@@ -83,7 +84,19 @@ export function outgoingApprovalHead(
   const linked = task?.url?.split(/[?#]/)[0]?.split('/').findLast(Boolean)
   const isTarget = Boolean(draft.target) && (task?.id === draft.target || linked === draft.target)
   const taskName = task?.name && isTarget ? `task «${task.name}»` : null
-  const target = context.targetName ?? taskName ?? draft.target
+  // Audience and message scope must survive a lookup timeout.
+  const call = draft.call
+  const chat = call && clickUpChatInput(call.service, call.operation, call.toolInput)
+  const parent = readInputString(chat, 'parent_message_id')
+  const message = readInputString(chat, 'message_id')
+  const scope = parent
+    ? `${chat?.send_reply_to_channel === true ? 'thread reply + channel' : 'thread reply'} ${parent}`
+    : message
+      ? `message ${message}`
+      : null
+  const target = scope
+    ? [scope, context.targetName].filter(Boolean).join(' · ')
+    : (context.targetName ?? taskName ?? draft.target)
   const inThread = readInputString(draft.call?.toolInput, 'thread_ts')
   const thread = inThread
     ? context.replyingTo

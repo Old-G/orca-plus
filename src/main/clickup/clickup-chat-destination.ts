@@ -26,15 +26,12 @@ async function directName(
     return null
   }
   const viewer = session.viewer.id
-  const others = members.filter(({ id }) => id !== viewer)
-  if (!explicit && !members.some(({ id }) => id === viewer)) {
-    return null
-  }
-  if (!others.length) {
-    return `DM with yourself (${session.viewer.username})`
-  }
+  // The MCP sender may differ from the desktop account. Never hide either participant.
+  const participants = members.map((entry) =>
+    entry.id === viewer ? { ...entry, name: session.viewer.username } : entry
+  )
   const names = new Map<string, string>()
-  if (others.some(({ name }) => !name)) {
+  if (participants.some(({ name }) => !name)) {
     // v3 can return bare user ids. Only the connected workspace may supply their names.
     const { teams } = record(await clickUpRequest(session.token, '/team'))
     const team = Array.isArray(teams)
@@ -47,8 +44,10 @@ async function directName(
       }
     }
   }
-  const resolved = others.map(({ id, name }) => name || names.get(id))
-  return resolved.every(Boolean) ? `DM with ${resolved.join(', ')}` : null
+  const resolved = participants.map(({ id, name }) => name || names.get(id))
+  return resolved.every(Boolean)
+    ? `${explicit ? 'DM with' : 'DM participants:'} ${resolved.join(', ')}`
+    : null
 }
 
 export async function getClickUpChatChannelName(input: unknown): Promise<string | null> {
