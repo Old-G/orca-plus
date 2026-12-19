@@ -176,7 +176,7 @@ export function useHqPlusFeedKeys(actions: HqPlusFeedKeyActions): void {
         now.done(selected)
       } else if (is('hqPlus.close')) {
         // Why: the card's own × asks first when the chat is working, so the key goes through it.
-        const close = row?.querySelector<HTMLButtonElement>('.hqp-x')
+        const close = row?.querySelector<HTMLButtonElement>('.hqp-x:not(.hqp-pin)')
         if (close) {
           handled()
           close.click()
