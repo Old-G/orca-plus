@@ -20,7 +20,8 @@
 //   - it holds no other checkout (a nested worktree or clone would go with it);
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
-//   - every change on its branch is already in the project's base branch (see landedIn()).
+//   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
+//     its branch on origin holds HEAD and it was idle 2 days (no commits of its own) or 14 (pushedProof()).
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -75,11 +76,13 @@ import {
   renderNight
 } from './orca-plus-worktree-sweep-report.mjs'
 import {
-  ORCA_CLI,
   parseArgs,
   checkoutKey,
   orcaEvidence,
   readOrca,
+  readOrcaPatiently,
+  reportNoOrca,
+  removeCheckout,
   readProcesses
 } from './orca-plus-worktree-sweep-orca.mjs'
 import {
@@ -89,9 +92,10 @@ import {
   gitTouchedAt,
   isMainCheckout,
   landedIn,
+  pushedGone,
+  serverProof,
   real,
-  repoBusy,
-  run
+  repoBusy
 } from './orca-plus-worktree-sweep-git.mjs'
 
 // ---- side effects below ----
@@ -110,6 +114,10 @@ function allCheckouts(orca) {
 
 /** The git half of the evidence: status, hidden tracked files, the proof it landed, its ignored files. */
 function gitEvidence(ev, path, mainPath, branch, ctx) {
+  ev.hasSubmodules = existsSync(join(path, '.gitmodules'))
+  if (ev.hasSubmodules) {
+    return
+  }
   const status = readStatus(path)
   ev.dirtyCount = status ? status.dirty.length : null
   if (ev.dirtyCount !== 0) {
@@ -125,6 +133,12 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
   if (!ev.landedIn && ctx.opts.fetch && ctx.opts.apply) {
     fetchOnce(mainPath, ctx.fetched)
     ev.landedIn = landedIn(path, mainPath, branch)
+  }
+  // Why --fetch gates it: a server lookup is network, like the fetch (a squash-merged MR leaves no trace in git).
+  // Owner 19.12: a branch on the server with nothing unpushed also goes, after 2/14 idle days (pushedProof).
+  if (!ev.landedIn && ctx.opts.fetch) {
+    ev.landedIn = serverProof(path, mainPath, branch, ev.idleMs)
+    ev.serverProven = !!ev.landedIn
   }
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
@@ -224,6 +238,7 @@ function gatherRepo(mainPath, ctx) {
       orcaActivityAt: known?.lastActivityAt ?? 0,
       orcaOpenTab: known?.openTab ?? false,
       landedIn: ev.landedIn,
+      serverProven: !!ev.serverProven,
       reasons,
       remove: reasons.length === 0
     })
@@ -268,11 +283,10 @@ function strayFolders(root, knownPaths) {
 }
 
 /**
- * Reads the worktree again right before it goes (Codex P1 24.11). With `live`, first no checkout in the
- * caches (a find that can take two minutes, so before the rest: Codex P1 24.11, third review), no process
- * in it and Orca's view unchanged; then, last so the removal follows at once, the same HEAD and branch,
- * nothing uncommitted or hidden, the ignored files still copyable — and with `sig`, the very ones just
- * copied. Returns `{ manifest }`, or `{ why }` when it must stay.
+ * Reads the worktree again right before it goes. With `live`, the slow checks first (no checkout in the caches,
+ * a pushed branch still HEAD on origin), then no process in it and Orca's view unchanged; last, so removal follows
+ * at once, the same HEAD and branch, nothing uncommitted or hidden, the ignored files still copyable — and with
+ * `sig`, the very ones just copied. Returns `{ manifest }`, or `{ why }` when it must stay.
  */
 function recheck(row, ctx, { live, sig }) {
   if (live) {
@@ -281,10 +295,11 @@ function recheck(row, ctx, { live, sig }) {
     if (!deep || deep.over || deep.nested || deep.unreadable) {
       return { why: 'its ignored files changed: too big, unreadable or a checkout inside' }
     }
+    const gone = pushedGone(row)
     const procs = readProcesses()
     const proc = procs ? processInside(procs, row.path) : 'running processes unread (lsof)'
-    if (proc) {
-      return { why: `a process works in it: ${proc}` }
+    if (gone || proc) {
+      return { why: gone ?? `a process works in it: ${proc}` }
     }
     const orca = readOrca(false)
     if (!orca) {
@@ -316,7 +331,7 @@ function recheck(row, ctx, { live, sig }) {
       hiddenCount: 0,
       landedIn: row.landedIn
     })
-    if (reasons.length > 0) {
+    if (reasons[0]) {
       return { why: reasons[0] }
     }
   }
@@ -328,7 +343,8 @@ function recheck(row, ctx, { live, sig }) {
   if ((ref.ok ? ref.out.replace(/^refs\/heads\//, '') : null) !== row.branch) {
     return { why: 'its branch changed since the check' }
   }
-  if (!landedIn(row.path, row.mainPath, row.branch)) {
+  // Why: a server proof (MR on the host, pushed branch) has no local trace; the HEAD check above holds it.
+  if (!row.serverProven && !landedIn(row.path, row.mainPath, row.branch)) {
     return { why: 'base changed since the check' }
   }
   const status = readStatus(row.path)
@@ -404,11 +420,7 @@ function removeLocked(row, ctx) {
     return { ok: false, step: 'check before removal', err: after.why }
   }
   // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
-  const removed = row.orcaId
-    ? run(ORCA_CLI, ['worktree', 'rm', '--worktree', `id:${row.orcaId}`, '--json'], {
-        timeout: 180_000
-      })
-    : git(row.mainPath, 'worktree', 'remove', row.path)
+  const removed = removeCheckout(row)
   if (!removed.ok || existsSync(row.path)) {
     return { ok: false, step: 'remove', err: removed.err || removed.out || 'folder still there' }
   }
@@ -522,12 +534,9 @@ function sweptRepos(opts, orca) {
 }
 
 function sweep(opts, now, log, logFile) {
-  const orca = readOrca()
+  const orca = readOrcaPatiently(opts)
   if (!orca) {
-    // Why: without Orca's view a live chat in a worktree is invisible; better to skip a night than to cut one.
-    console.error(
-      'worktree-sweep: Orca is not answering or its worktree list is cut short (orca worktree list/ps/repo list) — nothing removed'
-    )
+    reportNoOrca(opts, log)
     process.exit(opts.apply ? 0 : 1)
   }
   const repos = sweptRepos(opts, orca)
