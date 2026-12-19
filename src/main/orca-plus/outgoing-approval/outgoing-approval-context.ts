@@ -6,6 +6,7 @@ import type {
   OutgoingApprovalContext,
   OutgoingSourceMessage
 } from '../../../shared/outgoing-approval/outgoing-approval-bell'
+import { clickUpChatInput } from '../../../shared/outgoing-approval/outgoing-clickup-operator-rules'
 import { readInputString } from '../../../shared/outgoing-approval/outgoing-action'
 import {
   findOutgoingTask,
@@ -30,6 +31,11 @@ export type OutgoingContextSources = {
   ) => Omit<OutgoingSourceMessage, 'where'> | null
   /** The task's link and name from ClickUp; null when ClickUp cannot say. */
   clickUpTask: (id: string) => Promise<OutgoingTaskRef | null>
+  /** Custom build (approve-clickup-chat): `#channel` or `DM with Ann` for the actual destination. */
+  clickUpChatName?: (
+    input: unknown,
+    onChannel: (id: string | null) => void
+  ) => Promise<string | null>
 }
 
 const QUOTE_MAX = 80
@@ -81,10 +87,37 @@ export async function describeOutgoingDraft(
 ): Promise<OutgoingApprovalContext> {
   const call = draft.call
   const chatName = call?.agentSessionId ? sources.chatName(call.agentSessionId) : null
-  const task = await outgoingTask(draft, chatName, sources)
   const leadName = call?.agentSessionId ? (sources.leadName?.(call.agentSessionId) ?? null) : null
   const taskId = call?.agentSessionId ? (sources.taskId?.(call.agentSessionId) ?? null) : null
   const crumb = { ...(leadName ? { leadName } : {}), ...(taskId ? { taskId } : {}) }
+  const chat = call && clickUpChatInput(call.service, call.operation, call.toolInput)
+  if (chat && draft.target) {
+    // Return partial metadata before the gate's 3s timeout. A slow task or directory
+    // must not erase the channel already verified by reading the parent message.
+    let channel: string | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 2500)
+    })
+    try {
+      const destination = sources.clickUpChatName?.(chat, (id) => {
+        channel = id
+      })
+      const [task, name] = await Promise.all([
+        Promise.race([outgoingTask(draft, chatName, sources), deadline]),
+        Promise.race([destination?.catch(() => null), deadline])
+      ])
+      return {
+        chatName,
+        task,
+        ...crumb,
+        targetName: name ?? (channel ? `channel ${channel}` : null)
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  const task = await outgoingTask(draft, chatName, sources)
   if (!call || !/slack/i.test(call.service) || !draft.target) {
     return { chatName, task, ...crumb }
   }

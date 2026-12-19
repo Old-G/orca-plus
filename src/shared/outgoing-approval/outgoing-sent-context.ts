@@ -3,7 +3,11 @@
 // history can say more than «Slack · send message».
 import type { PulseDraft } from '../pulse-types'
 import { readInputString } from './outgoing-action'
-import { lastPathSegment, type OutgoingApprovalContext } from './outgoing-approval-bell'
+import {
+  clickUpMessagePlace,
+  lastPathSegment,
+  type OutgoingApprovalContext
+} from './outgoing-approval-bell'
 import { outgoingRef } from './outgoing-footer'
 
 export type OutgoingSentContext = {
@@ -63,7 +67,7 @@ export function outgoingSentContext(
   return {
     service: call?.service || null,
     operation: call?.operation || null,
-    targetName: named.targetName ?? null,
+    targetName: clickUpMessagePlace(draft, named.targetName) ?? named.targetName ?? null,
     targetId: draft.target,
     threadTs: extras.threadTs ?? (readInputString(call?.toolInput, 'thread_ts') || null),
     replyingTo: named.replyingTo ?? null,

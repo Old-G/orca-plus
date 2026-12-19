@@ -75,3 +75,12 @@ describe('isStandingRuleEligible', () => {
     expect(isStandingRuleEligible({ ...comment, entityType: 'list' })).toBe(false)
   })
 })
+
+describe('ClickUp Chat', () => {
+  it('never keeps or matches a standing rule, so a thread reply always gets its card', () => {
+    const base = { target: 'abc12-100', editField: 'content', draftKind: 'message' as const }
+    for (const operation of ['send chat message', 'update chat message']) {
+      expect(isStandingRuleEligible({ ...base, service: 'clickup', operation })).toBe(false)
+    }
+  })
+})

@@ -66,6 +66,8 @@ export function isStandingRuleEligible(action: StandingRuleAction): boolean {
     Boolean(action.operation) &&
     !NEVER_SERVICES.test(action.service.trim()) &&
     !NEVER_OPERATIONS.test(action.operation) &&
+    // Why: a ClickUp Chat reply names its thread by parent_message_id, which a channel rule cannot see.
+    !(/clickup/i.test(action.service) && /\bchat\b/.test(action.operation)) &&
     // Why: a ClickUp comment's rule is its task id (owner 11.12); a list or view comment is not one.
     (action.draftKind !== 'clickup-comment' ||
       action.entityType === undefined ||
