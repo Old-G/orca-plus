@@ -45,7 +45,7 @@ import { observeRouter } from './hq-router-observe'
 import { hqRouterContext, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
-import { hqRouterReview, taskProjects } from './hq-router-work'
+import { hqRouterReview, hqTargetRoute, taskProjects } from './hq-router-work'
 import {
   chatsStillScoped,
   hqRouterAllowed,
@@ -303,6 +303,9 @@ export function hqRouterIntakeDeps(
     const scope = await readHqRouterScope(runtime, hqPath, draft).catch(() => null)
     if (!hqPath || !scope || path() !== hqPath) {
       return review()
+    }
+    if (scope.hqTarget) {
+      return hqTargetRoute(runtime, draft, scope)
     }
     const router = runtime.pulseRouter()
     const waitings = draft.newMark

@@ -1,5 +1,5 @@
 import { hqUnassigned } from './hq-router-triage'
-import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
+import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqPlanRowDone } from '../../shared/hq-plan-rows'
 import { parseHqWorkPlan } from '../../shared/hq-work-plan'
@@ -20,6 +20,84 @@ import { hqPlanHeadLeadRefs } from '../hq-journal/hq-lead-plan-line'
 export type RouterWaitings = ReturnType<
   ReturnType<OrcaRuntimeService['pulseRouter']>['roomWaitings']
 >
+
+/** An open HQ chat (not a service chat) the owner or a binding points at. */
+export function hqChatSession(runtime: OrcaRuntimeService, id: string): HqSession | null {
+  const session = runtime.pulseGetSession(id)
+  return session &&
+    session.workspace === HQ_JOURNAL_ALL_ROOMS &&
+    session.project?.toLowerCase() === 'hq' &&
+    !hqSessionClosed(session) &&
+    !runtime.pulseRouter().serviceChat(id)
+    ? session
+    : null
+}
+
+/** The HQ chat this thread is bound to, if any. */
+export function boundHqChat(
+  runtime: OrcaRuntimeService,
+  card: Pick<HqIntakeDraft, 'channel' | 'ts' | 'threadTs' | 'at'>
+): HqSession | null {
+  const binding = runtime.pulseRouter().binding({
+    channel: card.channel,
+    threadTs: card.threadTs ?? card.ts,
+    linked: null,
+    at: card.at
+  })
+  return binding ? hqChatSession(runtime, binding.chat) : null
+}
+
+/** Null when the scope has no HQ rule or the pick is a room chat the usual checks decide. */
+export function hqTargetAllowed(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  card: Pick<HqIntakeDraft, 'channel' | 'ts' | 'threadTs' | 'at'>,
+  target: string,
+  manual: boolean
+): boolean | null {
+  if (!scope.hqTarget || (manual && !hqChatSession(runtime, target))) {
+    return null
+  }
+  // Why (20.12): a rule naming HQ lets the owner pick any HQ chat; by itself only the bound one.
+  return (
+    !!hqChatSession(runtime, target) &&
+    (manual || (!scope.placeProject && boundHqChat(runtime, card)?.sessionId === target))
+  )
+}
+
+/** A rule names HQ: only the bound HQ chat or a new HQ chat, and the owner confirms the rest. */
+export function hqTargetRoute(
+  runtime: OrcaRuntimeService,
+  draft: Pick<HqIntakeDraft, 'channel' | 'ts' | 'threadTs' | 'at'>,
+  scope: HqRouterScope
+): HqRoute {
+  const chat = scope.placeProject ? null : boundHqChat(runtime, draft)
+  const route = chat
+    ? routeTo(
+        {
+          sessionId: chat.sessionId,
+          title: `HQ · ${chat.sessionId.slice(0, 8)}`,
+          project: chat.project,
+          repoId: null,
+          worktreeId: chat.worktreeId,
+          role: null,
+          leadId: null,
+          taskRef: null,
+          lastReport: null,
+          waitsOnAuthor: [],
+          lastActivityAt: chat.lastActivityAt
+        },
+        'thread',
+        'A rule sends this place to HQ and this thread is bound to this HQ chat',
+        []
+      )
+    : hqRouterReview(
+        scope.placeProject
+          ? 'Two rules name this place, HQ and a project. Choose where it goes'
+          : 'A rule sends this place to HQ. Confirm a new HQ chat'
+      )
+  return { ...route, scope: scope.key }
+}
 
 export function hqRouterReview(why: string, choices: readonly HqRouterChat[] = []): HqRoute {
   return {

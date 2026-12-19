@@ -43,6 +43,8 @@ export type HqRouterScope = {
   repos: readonly string[]
   projectOfRepo: ReadonlyMap<string, string>
   placeProject: string | null
+  /** A rule names HQ: a destination above the rooms, not a project of the room. */
+  hqTarget: boolean
   watchedLead: string | null
   dmHistory: boolean
   focus?: { tasks: string[]; projects: string[] }
@@ -69,12 +71,16 @@ export function hqResolveRouterScope(
   const sources = placing.spaces.filter(
     (space) => space.messenger === connection.provider || space.tasks === connection.provider
   )
+  const named = [...new Set(projects.map((p) => p.toLowerCase()))]
+  // Why (20.12): HQ is a destination above the rooms; a room's lead watching the thread outranks it.
+  const hqTarget = !watch && named.includes('hq')
   // Why (19.12): a rule naming a project no room of this source holds cannot place it, so it must
   // not veto the owner's own pick; automatic routing still stops on it.
-  const claims = [...new Set(projects.map((p) => p.toLowerCase()))].filter(
+  const claims = named.filter(
     (claim) =>
-      !ownerPick ||
-      sources.some((space) => space.projects.some((project) => project.toLowerCase() === claim))
+      claim !== 'hq' &&
+      (!ownerPick ||
+        sources.some((space) => space.projects.some((project) => project.toLowerCase() === claim)))
   )
   if (claims.length > 1) {
     return null
@@ -121,7 +127,8 @@ export function hqResolveRouterScope(
         placeProject,
         watch,
         unique.toSorted(),
-        space.repoIds.toSorted()
+        space.repoIds.toSorted(),
+        ...(hqTarget ? ['hq-target'] : [])
       ])
     )
     .digest('hex')
@@ -132,6 +139,7 @@ export function hqResolveRouterScope(
     repos: space.repoIds,
     projectOfRepo: placing.projectOfRepo,
     placeProject,
+    hqTarget,
     watchedLead: watch?.lead ?? null,
     dmHistory: sources.length === 1 && !watch
   }
