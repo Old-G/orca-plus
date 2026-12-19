@@ -11,6 +11,7 @@
 import {
   HQ_CLEANUP_EMPTY_MS,
   HQ_CLEANUP_MAX_PER_SWEEP,
+  HQ_CLEANUP_STALE_MS,
   HQ_CLEANUP_QUIET_MS,
   hqChatInSight,
   type HqCleanupReason,
@@ -343,6 +344,36 @@ function heldBack(
   return hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)
 }
 
+/** Custom build (owner 19.12): ~80 tabs sat 2–15 days — owner-opened and codex-fix chats without the closing
+ *  line, workers on rows no one marked DONE, Leads with no live team, tabs whose process had ended. Past
+ *  HQ_CLEANUP_STALE_MS such a chat goes to History; a message with --revive (always, to a Lead) brings it back. */
+function staleOf(
+  session: HqLiveSession,
+  input: HqCleanupInput,
+  coordinators: ReadonlySet<string>
+): { reason: HqCleanupReason; why: string } | null {
+  const quiet = input.now - session.lastActivityAt
+  if (
+    !session.tabOpen ||
+    (session.state !== 'done' && session.state !== 'closed') ||
+    session.midTurn ||
+    hqChatInSight(session) ||
+    hqOwnerIn(session, input.now) ||
+    session.worktreeId === null ||
+    quiet < HQ_CLEANUP_STALE_MS ||
+    coordinators.has(session.sessionId) ||
+    input.reportStatus?.(session.sessionId) === 'waiting' ||
+    !input.lastSaid
+  ) {
+    return null
+  }
+  const said = input.lastSaid(session.sessionId)
+  if (said === undefined || hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)) {
+    return null
+  }
+  return { reason: 'stale', why: `finished, quiet ${minutes(quiet)}, nothing waits on it` }
+}
+
 /** The chats to close now, the quietest first, at most five. */
 export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   // Why (hq-smart-close): plans not read could name a chat as their Lead — then nothing closes, as with rows.
@@ -374,11 +405,12 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
-    if (!closable(session, onRow, input.now)) {
-      continue
-    }
-    const verdict = reasonOf(session, input, handedRowTo)
-    if (verdict && session.worktreeId && !heldBack(session, input, coordinators)) {
+    const usual = closable(session, onRow, input.now) ? reasonOf(session, input, handedRowTo) : null
+    const verdict =
+      usual && !heldBack(session, input, coordinators)
+        ? usual
+        : staleOf(session, input, coordinators)
+    if (verdict && session.worktreeId) {
       found.push({
         kind: 'cleanup',
         sessionId: session.sessionId,
