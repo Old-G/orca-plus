@@ -713,7 +713,10 @@ it('routes a marked HQ-rule message through the production entry point: send fir
     })
   } as unknown as OrcaRuntimeService
   const store = { getSettings: () => ({ hqPath: folder }), updateSettings() {} } as never
-  const { route } = hqRouterIntakeDeps(store, wired, {} as never)
+  const route = hqRouterIntakeDeps(store, wired, {} as never).route
+  if (!route) {
+    throw new Error('router off')
+  }
   try {
     const plain = (await route(card, { mark: true }))!
     expect(plain).toMatchObject({ target: 'folder', hqTarget: true })
@@ -725,6 +728,11 @@ it('routes a marked HQ-rule message through the production entry point: send fir
     const conflict = (await route(card, { mark: true }))!
     expect(conflict.sendFirst).toBeUndefined()
     expect(conflict.askFirst).toBe(true)
+    anchorTarget = 'outside'
+    const hidden = (await route(card, { mark: true }))!
+    expect(hidden.sendFirst).toBeUndefined()
+    expect(hidden.anchor?.why).not.toContain('private/secret')
+    expect(hidden.anchor?.target).not.toBe('outside')
     const placed = withNoChat(
       { ...card, project: 'support', repoId: 'repo', route: fresh },
       { gone: () => false, hqRepoId: () => null }
