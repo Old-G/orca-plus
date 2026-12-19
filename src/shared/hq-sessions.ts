@@ -103,6 +103,8 @@ export type HqLiveSession = {
   /** Its tab is open; a closed chat lives in History and is brought back to continue. */
   tabOpen: boolean
   pinned?: boolean
+  /** Custom build (hq-chat-pin): the owner's own pin (HQ+ button, `orca chat pin`); `pinned` adds a pinned tab. */
+  hqPin?: boolean
   /** Custom build (hq-chat-roles): the role it was launched with; null for a chat launched without one. */
   role: HqChatRole | null
   /**
