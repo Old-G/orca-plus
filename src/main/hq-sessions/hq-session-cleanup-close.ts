@@ -1,7 +1,7 @@
 // Custom build (hq-dispatcher-cleanup, A5): the sweep's own close of a chat it found finished — checked
 // again right before the tab closes, then written to the journal with its real reason (hq-smart-close, 07.12).
 import { HQ_JOURNAL_KIND } from '../../shared/hq-journal'
-import { hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
+import { HQ_CLEANUP_STALE_MS, hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
 import {
   HQ_OWNER_CLOSE_AFTER_MS,
   HQ_REPORT_GRACE_MS,
@@ -9,7 +9,8 @@ import {
   hqHandedToLive,
   hqLeadsAPlan,
   hqKeepsOpen,
-  hqSaysCanClose
+  hqSaysCanClose,
+  hqSaysWaiting
 } from './hq-session-cleanup'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import { hqOwnerIn } from './hq-session-decide'
@@ -36,8 +37,16 @@ export async function carryOutHqCleanup(
   }
   // Why (C5 review 02.12): a DONE row's chat is queued with or without a turn report; asking for one here
   // kept it open for good.
+  // Why (owner 19.12): a stale close writes its own words, as a DONE row's does; it needs no turn report.
+  const stale = action.reason === 'stale'
   const reason =
-    action.reason === 'parked' ? 'handoff' : action.reason === 'quiet' ? 'cleanup' : action.reason
+    action.reason === 'parked'
+      ? 'handoff'
+      : action.reason === 'quiet'
+        ? 'cleanup'
+        : action.reason === 'stale'
+          ? 'done'
+          : action.reason
   // Why (Codex 02.12): a DONE the chat sent while its row is open is checked as a quiet chat's report is.
   const checked = await hqCloseCheck(
     deps,
@@ -65,7 +74,8 @@ export async function carryOutHqCleanup(
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
   if (now && !hqHandedToLive(now, fresh)) {
-    if (!plans || hqLeadsAPlan(plans, now, deps.liveSessionOf)) {
+    // Why (owner 19.12): a finished plan keeps its Lead line for good; a stale Lead closes, --revive returns it.
+    if (!plans || (!stale && hqLeadsAPlan(plans, now, deps.liveSessionOf))) {
       deps.log(
         `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
       )
@@ -98,7 +108,7 @@ export async function carryOutHqCleanup(
       deps.log(`sweep: ${label} stays open: its last reply could not be read`)
       return
     }
-    if (hqKeepsOpen(words?.text)) {
+    if (hqKeepsOpen(words?.text) || hqSaysWaiting(words?.text)) {
       deps.log(`sweep: ${label} stays open: its last reply waits for the owner`)
       return
     }
@@ -108,10 +118,10 @@ export async function carryOutHqCleanup(
   const tooFresh =
     action.reason !== 'parked' &&
     deps.now() - Math.max(latest?.at ?? words?.at ?? 0, now?.lastActivityAt ?? 0) <
-      HQ_OWNER_CLOSE_AFTER_MS
+      (stale ? HQ_CLEANUP_STALE_MS : HQ_OWNER_CLOSE_AFTER_MS)
   if (
     !now ||
-    now.state !== 'done' ||
+    (now.state !== 'done' && !(stale && now.state === 'closed')) ||
     now.midTurn ||
     now.pinned ||
     hqChatInSight(now) ||
