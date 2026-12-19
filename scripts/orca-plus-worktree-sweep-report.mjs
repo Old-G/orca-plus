@@ -1,7 +1,7 @@
 // Custom build (worktree-sweep): the week's report scripts/orca-plus-worktree-sweep.mjs writes for
 // HQ → Reports — removed by repo, kept by reason, the newest night on top.
 import { readFileSync } from 'node:fs'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import { DAY_MS } from './orca-plus-worktree-sweep-rules.mjs'
 
 /** `2026-W48` — ISO week (Monday first) of a local date. */
@@ -42,7 +42,7 @@ export function reasonGroup(reason) {
 }
 
 const pad2 = (n) => String(n).padStart(2, '0')
-const nightTitle = (now) => {
+export const nightTitle = (now) => {
   const d = new Date(now)
   return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}`
 }
@@ -59,7 +59,7 @@ export function renderNight({ now, removed, kept, onClose, copies, attic }) {
   ]
   if (onClose.removed.length > 0 || onClose.kept.length > 0) {
     lines.push(
-      `On chat close since the last night: removed ${onClose.removed.length}${onClose.removed.length ? ` (${onClose.removed.join(', ')})` : ''}, kept ${onClose.kept.length}${onClose.kept.length ? ` (${onClose.kept.join(', ')})` : ''}.`,
+      `On chat close since the last run: removed ${onClose.removed.length}${onClose.removed.length ? ` (${onClose.removed.join(', ')})` : ''}, kept ${onClose.kept.length}${onClose.kept.length ? ` (${onClose.kept.join(', ')})` : ''}.`,
       ''
     )
   }
@@ -180,4 +180,25 @@ export function closesSince(logFile) {
     }
   }
   return { removed, kept, readTo: Buffer.byteLength(text) }
+}
+
+/**
+ * Whether this hourly run adds a section to the week's report: it removed something, a chat close did since
+ * the last section, or today has no section yet — so a quiet hour adds nothing.
+ */
+export function reportDue(opts, now, results, logFile) {
+  if (results.some((r) => r.result.ok)) {
+    return true
+  }
+  const onClose = closesSince(logFile)
+  if (onClose.removed.length > 0 || onClose.kept.length > 0) {
+    return true
+  }
+  try {
+    const text = readFileSync(join(opts.reportDir, `${isoWeek(now)}.md`), 'utf8')
+    // Why up to the footer: the owner's notes below it may carry a dated heading of their own.
+    return !text.split(REPORT_FOOTER)[0].includes(`## ${nightTitle(now)} `)
+  } catch {
+    return true
+  }
 }
