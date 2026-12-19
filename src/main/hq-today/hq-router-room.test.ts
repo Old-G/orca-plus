@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { observeRouter, routingToken } from './hq-router-observe'
@@ -32,6 +33,9 @@ import {
   routerTargetAllowed
 } from './hq-router-guard'
 import { routeHqIntake } from './hq-router'
+import { hqTargetRoute } from './hq-router-work'
+import { withNoChat } from './hq-router-fallback'
+import { hqRouterIntakeDeps } from './register-hq-router'
 import { routedCardInPrompt } from './hq-router-taken'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
@@ -553,6 +557,182 @@ it('lets the owner send a DM whose rule names a project outside every Slack room
     const automatic = await source.readHqRouterScope(runtime, folder, card)
     expect(automatic?.placeProject).toBe('support')
     expect((await existing())?.scope).toBe(automatic?.key)
+  } finally {
+    mocks.forEach((mock) => mock.mockRestore())
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+it('treats a rule naming HQ as a destination above the rooms: automatic only into the bound HQ chat, manual anywhere', async () => {
+  const { runtime } = setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const mocks = [
+    vi.spyOn(slackReader, 'hasSlackReaderToken').mockReturnValue(true),
+    vi
+      .spyOn(slackReader, 'getSlackReaderMetadata')
+      .mockReturnValue({ teamId: 'T1', user: { id: 'owner' } } as never),
+    vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null),
+    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+  ]
+  const rule = (project: string) =>
+    c.db
+      .prepare('INSERT OR REPLACE INTO ledger_rules(place,project,at) VALUES (?,?,1)')
+      .run(`dm:${card.authorSlackId}`, project)
+  const routed = (key: string, extra = {}) =>
+    ({
+      ...card,
+      newMark: true,
+      route: { scope: key, target: 'new', askFirst: false, ...extra }
+    }) as HqIntake
+  const admit = (draft: HqIntake, check: 'send' | 'start', target?: string, repo?: string) =>
+    hqRouterAdmission(runtime, () => folder, draft, check, target, repo)
+  try {
+    rule('HQ')
+    const hq = (await source.readHqRouterScope(runtime, folder, card))!
+    expect(hq.hqTarget).toBe(true)
+    expect(hq.placeProject).toBeNull()
+    expect(hq.room).toBe('work')
+    const draft = routed(hq.key)
+
+    expect(hqTargetRoute(runtime, card, hq)).toMatchObject({
+      target: 'new',
+      repoId: null,
+      askFirst: true
+    })
+    expect(await admit(draft, 'send', lead)).toBeNull()
+    c.db
+      .prepare(
+        "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, ?, ?, ?, ?, 'approve', 1)"
+      )
+      .run(card.channel, '1.1', card.ts, lead, lead)
+    const bound = hqTargetRoute(runtime, card, hq)
+    expect(bound).toMatchObject({ target: lead, scope: hq.key })
+    expect(bound.askFirst).toBeUndefined()
+    expect((await admit(draft, 'send', lead))?.room).toBe('work')
+    expect(await admit(draft, 'send', 'worker')).toBeNull()
+    expect(await admit(draft, 'start', undefined, 'api')).toBeNull()
+
+    const manual = (target: string) =>
+      hqRouterAdmission(runtime, () => folder, card, 'manual', target, undefined, true)
+    expect((await manual('worker'))?.room).toBe('work')
+    expect((await manual(lead))?.room).toBe('work')
+    expect(
+      (await hqRouterAdmission(runtime, () => folder, card, 'manual-start', undefined, null, true))
+        ?.room
+    ).toBe('work')
+    expect(
+      (await hqRouterAdmission(runtime, () => folder, card, 'manual-start', undefined, 'api', true))
+        ?.room
+    ).toBe('work')
+
+    writeFileSync(join(folder, 'slack-channels.yaml'), 'channels:\n  D100: support\n')
+    const two = (await source.readHqRouterScope(runtime, folder, card))!
+    expect(two.hqTarget).toBe(true)
+    expect(two.placeProject).toBe('support')
+    expect(hqTargetRoute(runtime, card, two)).toMatchObject({ target: 'new', askFirst: true })
+    expect(await admit(routed(two.key), 'send', lead)).toBeNull()
+    expect(await admit(routed(two.key), 'start', undefined, 'repo')).toBeNull()
+    expect((await manual('worker'))?.room).toBe('work')
+    expect((await manual(lead))?.room).toBe('work')
+  } finally {
+    mocks.forEach((mock) => mock.mockRestore())
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+it('keeps the saved scope key of a card whose claim is a project of the room', () => {
+  setup()
+  const old = createHash('sha256')
+    .update(
+      JSON.stringify([
+        'router-v5',
+        'slack',
+        'T1',
+        'owner',
+        'D100',
+        'work',
+        'support',
+        null,
+        ['integration', 'support'],
+        ['api', 'repo']
+      ])
+    )
+    .digest('hex')
+  const resolved = hqResolveRouterScope(placing, account, 'D100', ['support'], null)
+  expect(resolved?.key).toBe(old)
+  expect(resolved?.hqTarget).toBe(false)
+  expect(hqResolveRouterScope(placing, account, 'D100', ['HQ'], null)?.key).not.toBe(
+    hqResolveRouterScope(placing, account, 'D100', [], null)?.key
+  )
+  expect(
+    hqResolveRouterScope(placing, account, 'D100', ['HQ'], { room: 'work', lead })?.hqTarget
+  ).toBe(false)
+})
+
+it('routes a marked HQ-rule message through the production entry point: send first only for a plain 👾 the anchor agrees with', async () => {
+  const { runtime } = setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const mocks = [
+    vi.spyOn(slackReader, 'hasSlackReaderToken').mockReturnValue(true),
+    vi
+      .spyOn(slackReader, 'getSlackReaderMetadata')
+      .mockReturnValue({ teamId: 'T1', user: { id: 'owner' } } as never),
+    vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null),
+    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+  ]
+  c.db
+    .prepare('INSERT OR REPLACE INTO ledger_rules(place,project,at) VALUES (?,?,1)')
+    .run(`dm:${card.authorSlackId}`, 'HQ')
+  c.db.exec(
+    "INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at) VALUES ('folder','acme/hq-folder','_all',NULL,'working',1,1)"
+  )
+  c.db
+    .prepare(
+      "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, '1.1', ?, 'folder', 'folder', 'approve', 1)"
+    )
+    .run(card.channel, card.ts)
+  let anchorTarget = 'folder'
+  const wired = {
+    ...runtime,
+    pulseGetSession: runtime.pulseGetSession,
+    pulseRouter: runtime.pulseRouter,
+    pulseIntake: runtime.pulseIntake,
+    pulseRouterAnchor: () => ({
+      hint: () => ({
+        ok: true,
+        target: anchorTarget,
+        chain: [],
+        why: 'anchor',
+        anchor: { via: 'thread' }
+      })
+    })
+  } as unknown as OrcaRuntimeService
+  const store = { getSettings: () => ({ hqPath: folder }), updateSettings() {} } as never
+  const route = hqRouterIntakeDeps(store, wired, {} as never).route
+  if (!route) {
+    throw new Error('router off')
+  }
+  try {
+    const plain = (await route(card, { mark: true }))!
+    expect(plain).toMatchObject({ target: 'folder', hqTarget: true })
+    expect(plain.sendFirst).toBe(true)
+    const fresh = (await route({ ...card, newMark: true }, { mark: true }))!
+    expect(fresh).toMatchObject({ target: 'new', repoId: null, hqTarget: true, askFirst: true })
+    expect(fresh.sendFirst).toBeUndefined()
+    anchorTarget = 'worker'
+    const conflict = (await route(card, { mark: true }))!
+    expect(conflict.sendFirst).toBeUndefined()
+    expect(conflict.askFirst).toBe(true)
+    anchorTarget = 'outside'
+    const hidden = (await route(card, { mark: true }))!
+    expect(hidden.sendFirst).toBeUndefined()
+    expect(hidden.anchor?.why).not.toContain('private/secret')
+    expect(hidden.anchor?.target).not.toBe('outside')
+    const placed = withNoChat(
+      { ...card, project: 'support', repoId: 'repo', route: fresh },
+      { gone: () => false, hqRepoId: () => null }
+    )
+    expect(placed.noChat).toMatchObject({ pick: 'hq', project: null })
   } finally {
     mocks.forEach((mock) => mock.mockRestore())
     rmSync(folder, { recursive: true, force: true })

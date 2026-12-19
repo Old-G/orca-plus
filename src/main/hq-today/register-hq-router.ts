@@ -30,6 +30,7 @@ import {
   hqRouterChatsNow,
   hqRouterChatsWithPlans,
   hqRouterRunsDir,
+  routerWorkSession,
   type HqRouterPlanScan
 } from './hq-router-chats'
 import { hqRouterLogKey } from './hq-intake-close-route'
@@ -45,7 +46,7 @@ import { observeRouter } from './hq-router-observe'
 import { hqRouterContext, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
-import { hqRouterReview, taskProjects } from './hq-router-work'
+import { hqChatSession, hqRouterReview, hqTargetRoute, taskProjects } from './hq-router-work'
 import {
   chatsStillScoped,
   hqRouterAllowed,
@@ -305,6 +306,41 @@ export function hqRouterIntakeDeps(
       return review()
     }
     const router = runtime.pulseRouter()
+    if (scope.hqTarget) {
+      const raw = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
+      const inScope = (id: string) => {
+        const session = runtime.pulseGetSession(id)
+        return (
+          !!session && (!!hqChatSession(runtime, id) || routerWorkSession(runtime, scope, session))
+        )
+      }
+      const anchor = scopedAnchor(raw, inScope)
+      const route = hqTargetRoute(runtime, draft, scope)
+      // Why (20.12): an anchor outside the room still vetoes send-first, but its chat is not shown.
+      const hidden: HqRoute =
+        raw?.ok && !anchor
+          ? {
+              ...route,
+              anchor: {
+                target: 'outside-scope',
+                why: 'The reply anchors to a chat outside this room'
+              }
+            }
+          : withAnchorHint(route, anchor, draft.venue)
+      return gateAndLogRoute(
+        hidden,
+        {
+          mark: opts?.mark === true,
+          direct: draft.directRequest === true,
+          manual: opts?.manual === true,
+          settings,
+          router,
+          key: hqRouterLogKey(draft),
+          threadTs: draft.threadTs
+        },
+        Date.now()
+      )
+    }
     const waitings = draft.newMark
       ? []
       : router.roomWaitings(scope, draft.authorSlackId, Date.now())
