@@ -320,8 +320,8 @@ export async function settleHqPlusAgentDraft(
   }
 }
 
-/** Custom build (agent-permission): the owner's Approve / Reject on an agent's request goes back to the
- *  chat that asked (brought back if closed); then the draft is settled into the decisions. */
+/** Custom build (agent-permission): the owner's Approve / Reject on an agent's request is saved and goes
+ *  back to the chat that asked (brought back if closed); a note goes to that chat only. */
 export async function answerHqPlusPermission(
   card: HqPlusCard,
   outcome: 'approved' | 'rejected' | 'note',
@@ -335,25 +335,42 @@ export async function answerHqPlusPermission(
       message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
     }
   }
-  // Why (Codex 19.12, P1): the decision is reserved first, so a stale second click never reaches the agent.
+  const text = pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note)
   if (outcome !== 'note') {
-    const settled = await settleHqPlusAgentDraft(card, outcome)
-    if (!settled.ok) {
-      return settled
+    const id = card.entry?.refKind === 'draft' ? card.entry.refId : null
+    if (!id) {
+      return { ok: false, message: 'This card has no draft.' }
+    }
+    // Why (Codex 19.12, P1): main saves the answer and delivers it once; a failure keeps the card open.
+    try {
+      const done = await window.api.outgoingApproval.answerPermission(id, outcome, text, hqPath)
+      // Why (Codex 19.12, P1): a paired client has no such call and resolves nothing; never claim it sent.
+      if (done !== true) {
+        return {
+          ok: false,
+          message: translate(
+            'auto.hqPlus.permissionDesktopOnly',
+            'Answer this request in Orca on the desktop.'
+          )
+        }
+      }
+      return OK
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error)
+      return { ok: false, message: `The chat did not get the answer — press it again: ${why}` }
     }
   }
   if (!author) {
     return OK
   }
+  // Why (Codex 19.12, P1): exact — the chat that asked, never its successor or a replacement.
   const sent = await hqPlusCall('chat.send', {
     address: author,
-    text: pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note),
+    text,
     onClosed: 'revive',
+    exact: true,
     ...(hqPath ? { callerCwd: hqPath } : {})
   })
-  if (!sent.ok && outcome !== 'note') {
-    return { ok: false, message: `Decision saved, but the chat did not get it: ${sent.message}` }
-  }
   return sent.ok ? OK : sent
 }
 
