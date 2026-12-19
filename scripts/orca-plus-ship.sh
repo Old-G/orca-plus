@@ -304,14 +304,27 @@ if [ "$dry" = 0 ] && [ "$build" = 0 ]; then
 fi
 
 # Why (19.12): a ship from custom replaced the morning build from board-active and silently dropped
-# its 147 commits, the Headquarters tab among them. orca.shipped is the installed build's commit; a
+# its 147 commits, the Headquarters tab among them. The installed bundle's commit is the base; a
 # HEAD that does not contain it would take those commits away, so the ship stops before anything runs
 # (also before detaching, so the caller sees it). Merge the shipped branch in, or pass
 # --drop-shipped on the owner's word.
+# The installed bundle's own commit, as verify-orca-plus-mac.mjs reads it; empty when it has none.
+installed_bundle_commit() {
+  python3 -c 'import json, re, sys
+try:
+    commit = json.load(open(sys.argv[1])).get("commit") or ""
+except Exception:
+    commit = ""
+print(commit if re.fullmatch(r"[0-9a-f]{40}", commit) else "")' "$app/Contents/Resources/orca-local-build.json" 2>/dev/null || true
+}
+
 refuse_dropped_commits() {
   local since n
-  # orca.installed: the commit swapped in, even if its profile check failed; orca.shipped: the last verified ship.
-  since=$(git -C "$repo" config --get orca.installed 2>/dev/null) ||
+  # Why (Codex 20.12 P1): git config goes stale when an older ship script installs from another worktree;
+  # orca.installed / orca.shipped stand in only for a bundle that carries no commit.
+  since=$(installed_bundle_commit)
+  [ -n "$since" ] ||
+    since=$(git -C "$repo" config --get orca.installed 2>/dev/null) ||
     since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || since=""
   if [ -z "$since" ]; then
     [ -e "$app" ] || return 0
@@ -337,7 +350,7 @@ refuse_dropped_commits() {
     step "WARNING — this build drops $n commits of the installed build ($since${branches:+; on $branches}); --drop-shipped given"
     return 0
   fi
-  step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --drop-shipped on the owner's word (after a rollback to the backup: git config --unset orca.installed)"
+  step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --drop-shipped on the owner's word"
   { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -30; } || true
   [ "$dry" = 1 ] && return 0
   orca_plus_cli hq job --job ship \
