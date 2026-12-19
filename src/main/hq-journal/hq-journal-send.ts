@@ -193,10 +193,15 @@ export function createHqSend(
     const prompt = [head, ...passedOn, '"""', message.text, '"""'].join('\n')
     // Custom build (hq-lead-batch): a Lead takes other chats' messages in one turn; the owner's
     // own message from HQ+ and an urgent report go at once, with what was held.
-    // Custom build (hq-chat-pin): a pinned chat holds nothing new; what was held goes with this message.
-    const pinned = isPinned(target.sessionId)
+    // Custom build (hq-chat-pin): a pinned chat is never batched; anything held earlier goes on its timer.
     let batch =
-      !validate && !exact && deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
+      !validate &&
+      !exact &&
+      deps.leadBatch &&
+      isLead(target.sessionId) &&
+      !isPinned(target.sessionId)
+        ? deps.leadBatch
+        : null
     await batch?.ready
     // A reused address must never combine two different Leads' held messages.
     if (
@@ -208,7 +213,6 @@ export function createHqSend(
     const ownerTyping = scope.kind === 'overview' && !scope.sessionId
     const hold =
       batch !== null &&
-      !pinned &&
       !ownerTyping &&
       scope.sessionId !== target.sessionId &&
       !hqLeadUrgent(message.text)
