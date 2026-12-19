@@ -83,7 +83,6 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(ids(input(blocked))).toEqual([])
     // The Lead answered, the chat's next turn finished: the ordinary rules close it.
     expect(ids(input('T18 DONE · доступ есть, влил\nЧат можно закрывать'))).toEqual([
-      'owner:owner',
       'worker:quiet'
     ])
   })
@@ -169,17 +168,7 @@ describe('decideHqChatCleanup (A5)', () => {
     ).toEqual([])
   })
 
-  it('never closes a chat the owner opened himself unless it is parked', () => {
-    expect(
-      ids({
-        ...base,
-        launch: () => null,
-        sessions: [chat('mine'), chat('mine-parked', { handedOffTo: 'next' })]
-      })
-    ).toEqual(['mine-parked:parked'])
-  })
-
-  it('owner chat closes after a turn ending «Чат можно закрывать», once its Stop hooks had time (T1)', () => {
+  it('a launched chat closes after a turn ending «Чат можно закрывать», once its Stop hooks had time (T1)', () => {
     const said: Record<string, { text: string; at: number }> = {
       mine: { text: 'Готово.\n\nЧат можно закрывать', at: T0 - 3 * HOUR },
       fresh: { text: 'Готово.\nЧат можно закрывать', at: T0 - 30_000 },
@@ -193,7 +182,7 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(
       ids({
         ...base,
-        launch: () => null,
+        launch: launched(),
         reportStatus: (id) => (id === 'asked' ? 'waiting' : null),
         lastSaid: (id) => (id === 'asked' ? said.mine : (said[id] ?? null)),
         sessions: [
@@ -209,7 +198,8 @@ describe('decideHqChatCleanup (A5)', () => {
           chat('busy', { role: null, state: 'working', midTurn: true })
         ]
       })
-    ).toEqual(['mine:owner'])
+      // `old`: its words are a past turn's, so no owner close; quiet 2 h with a report, it closes as before
+    ).toEqual(['mine:owner', 'old:quiet', 'worker:owner'])
   })
 
   it('never closes a chat in sight — a pane or the right sidebar, window focused or not (05.12)', () => {
@@ -217,7 +207,7 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(
       ids({
         ...base,
-        launch: (id) => (id === 'side-worker' ? launched()() : null),
+        launch: launched(),
         hasReport: () => true,
         lastSaid: () => said,
         sessions: [
@@ -563,11 +553,31 @@ describe('decideHqChatCleanup (A5)', () => {
     expect(ids({ ...base, sessions: gone, lastSaid: () => keep })).toEqual([])
   })
 
-  it('an owner chat closes on «Чат можно закрывать» with no question (07.12)', () => {
-    const sessions = [chat('mine', { role: null })]
+  // Owner 19.12 (second time after 07.12): two chats he opened and was reading closed on an agent's last line.
+  it('closes on «Чат можно закрывать» only a launched chat; never an owner chat or a pinned one', () => {
     const done = { text: 'Выкачено, проверено.\nЧат можно закрывать', at: T0 - 3 * HOUR }
-    expect(ids({ ...base, launch: () => null, sessions, lastSaid: () => done })).toEqual([
-      'mine:owner'
+    const sessions = [
+      chat('mine', { role: null }),
+      chat('mine-on-row', { role: null }),
+      chat('mine-parked', { role: null, handedOffTo: 'next' }),
+      chat('worker'),
+      chat('pinned', { pinned: true }),
+      chat('pinned-old', { pinned: true, lastActivityAt: T0 - 5 * 24 * HOUR })
+    ]
+    expect(
+      ids({
+        ...base,
+        onRow: new Set(['mine-on-row']),
+        launch: (id) => (id.startsWith('mine') ? null : launched()()),
+        sessions,
+        lastSaid: () => done
+      })
+    ).toEqual(['mine-parked:parked', 'worker:owner'])
+    // a DONE report or a DONE plan row closes a launched chat as before, never a pinned one
+    const doneRow = new Set(['worker', 'pinned'])
+    const two = [chat('worker'), chat('pinned', { pinned: true })]
+    expect(ids({ ...base, doneRow, reportStatus: () => 'done', sessions: two })).toEqual([
+      'worker:done'
     ])
   })
 
@@ -750,16 +760,19 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(closed).toEqual(['row'])
   })
 
-  it('owner chat closes in the sweep, reading the whole last reply, and logs hq-owner-autoclose (T1)', async () => {
-    live = [chat('mine', { role: null })]
+  // Owner 19.12: «Чат можно закрывать» closes a launched chat, never one the owner opened himself.
+  it('closes a launched chat on its last words in the sweep, reading the whole reply; the owner chat stays (T1)', async () => {
+    db.recordJournal([report('w', T0 - 3 * HOUR)])
+    live = [chat('mine', { role: null }), chat('w')]
     reply = { text: `${'x'.repeat(5000)}\nСделано.\nЧат можно закрывать`, at: T0 - 3 * HOUR }
     await service.sweep({ run: true })
-    expect(closed).toEqual(['mine'])
+    expect(closed).toEqual(['w'])
     expect(logged.some((line) => line.startsWith('hq-owner-autoclose: closed'))).toBe(true)
   })
 
-  it('owner chat stays open when a newer turn ended its reply less than 2 min ago (T1)', async () => {
-    live = [chat('mine', { role: null })]
+  it('a chat stays open when a newer turn ended its reply less than 2 min ago (T1)', async () => {
+    db.recordJournal([report('w', T0 - 3 * HOUR)])
+    live = [chat('w')]
     lastReplies = [
       { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR },
       { text: 'Ещё готово.\nЧат можно закрывать', at: T0 - 30_000 }
@@ -768,8 +781,9 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(closed).toEqual([])
   })
 
-  it('owner chat stays open when its newest reply says «Не закрывай» by the time of the close (T1)', async () => {
-    live = [chat('mine', { role: null })]
+  it('a chat stays open when its newest reply says «Не закрывай» by the time of the close (T1)', async () => {
+    db.recordJournal([report('w', T0 - 3 * HOUR)])
+    live = [chat('w')]
     const replies = [
       { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR },
       { text: 'Не закрывай: жду Ann', at: T0 - 1_000 }
