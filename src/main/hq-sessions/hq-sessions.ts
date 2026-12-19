@@ -70,7 +70,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
     live: () => deps.live(),
 
     async pin(target, pinned) {
-      const chat = resolveHqPinTarget(await deps.live(), target)
+      const chat = resolveHqPinTarget(await deps.live(), target, pinned)
       if (!deps.pinChat) {
         throw new Error('Pinning is not available on this host.')
       }
