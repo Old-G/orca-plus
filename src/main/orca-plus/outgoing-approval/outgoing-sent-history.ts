@@ -1,6 +1,7 @@
 // Custom build (hq-sent-history): approvals decided before the history kept where a call went get
 // it back from what is still stored — the held call itself and the approval card's first line.
 import {
+  clickUpMessagePlace,
   OUTGOING_APPROVAL_BELL_KIND,
   splitOutgoingApprovalBody,
   type OutgoingApprovalContext
@@ -79,7 +80,7 @@ export async function backfillLegacySentContext(
     }
     sources.save(decision.id, {
       ...context,
-      targetName: named.targetName ?? null,
+      targetName: clickUpMessagePlace(draft, named.targetName) ?? named.targetName ?? null,
       replyingTo: named.replyingTo ?? null,
       chatName: named.chatName ?? null,
       worktreeId: context.agentSessionId ? sources.workspaceOf(context.agentSessionId) : null
