@@ -75,9 +75,10 @@ import {
   renderNight
 } from './orca-plus-worktree-sweep-report.mjs'
 import {
-  ORCA_CLI,
   orcaEvidence,
   readOrca,
+  readOrcaPatiently,
+  removeCheckout,
   readProcesses
 } from './orca-plus-worktree-sweep-orca.mjs'
 import {
@@ -87,9 +88,9 @@ import {
   gitTouchedAt,
   isMainCheckout,
   landedIn,
+  mergedOnServer,
   real,
-  repoBusy,
-  run
+  repoBusy
 } from './orca-plus-worktree-sweep-git.mjs'
 
 // ---- side effects below ----
@@ -132,6 +133,8 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
     fetchOnce(mainPath, ctx.fetched)
     ev.landedIn = landedIn(path, mainPath, branch)
   }
+  // Why --fetch gates it: a server lookup is network, like the fetch (a squash-merged MR leaves no trace in git).
+  ev.landedIn ||= ctx.opts.fetch ? mergedOnServer(path, mainPath, branch) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
@@ -386,11 +389,11 @@ function removeLocked(row, ctx) {
     return { ok: false, step: 'check before removal', err: after.why }
   }
   // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
-  const removed = row.orcaId
-    ? run(ORCA_CLI, ['worktree', 'rm', '--worktree', `id:${row.orcaId}`, '--json'], {
-        timeout: 180_000
-      })
-    : git(row.mainPath, 'worktree', 'remove', row.path)
+  const removed = removeCheckout(row)
+  if (removed.blocker) {
+    undo(copied.copy)
+    return { ok: false, step: 'remove', err: removed.blocker }
+  }
   if (!removed.ok || existsSync(row.path)) {
     return { ok: false, step: 'remove', err: removed.err || removed.out || 'folder still there' }
   }
@@ -562,7 +565,7 @@ function sweptRepos(opts, orca) {
 }
 
 function sweep(opts, now, log, logFile) {
-  const orca = readOrca()
+  const orca = readOrcaPatiently(opts)
   if (!orca) {
     // Why: without Orca's view a live chat in a worktree is invisible; better to skip a night than to cut one.
     console.error(
