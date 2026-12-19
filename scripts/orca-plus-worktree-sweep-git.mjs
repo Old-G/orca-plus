@@ -4,9 +4,11 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  DAY_MS,
   firstReflogCommit,
   lastReflogAt,
   parseWorktreePorcelain,
+  pushedProof,
   subjectsLanded
 } from './orca-plus-worktree-sweep-rules.mjs'
 
@@ -54,19 +56,60 @@ export function fetchOrigin(mainPath) {
       '--no-write-fetch-head',
       'origin'
     ],
-    {
-      timeout: 60_000,
-      killSignal: 'SIGKILL',
-      env: {
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_ASKPASS: 'false',
-        SSH_ASKPASS: 'false',
-        SSH_ASKPASS_REQUIRE: 'never',
-        GCM_INTERACTIVE: 'never',
-        ...batchSsh(mainPath)
-      }
-    }
+    quietRemote(mainPath)
   )
+}
+
+/** Options for a git command that talks to origin and can neither ask nor hang. */
+function quietRemote(mainPath) {
+  return {
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+    env: {
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_ASKPASS: 'false',
+      SSH_ASKPASS: 'false',
+      SSH_ASKPASS_REQUIRE: 'never',
+      GCM_INTERACTIVE: 'never',
+      ...batchSsh(mainPath)
+    }
+  }
+}
+
+/**
+ * `origin/<name>` when the branch tracks origin and the server's branch holds HEAD (nothing unpushed), else
+ * null. Asked of the server: a remote-tracking ref outlives a branch deleted there (fetch prunes nothing).
+ */
+export function pushedUpstream(wtPath, mainPath, branch) {
+  if (!branch) {
+    return null
+  }
+  const fmt = '%(upstream:remotename)%00%(upstream:remoteref)'
+  const up = git(wtPath, 'for-each-ref', `--format=${fmt}`, `refs/heads/${branch}`)
+  const [remote, ref] = up.ok ? up.out.split('\0') : []
+  if (remote !== 'origin' || !ref?.startsWith('refs/heads/')) {
+    return null
+  }
+  const ls = run('git', ['-C', mainPath, 'ls-remote', 'origin', ref], quietRemote(mainPath))
+  const line = ls.ok ? ls.out.split('\n').find((l) => l.endsWith(`\t${ref}`)) : null
+  const tip = line?.split('\t')[0]
+  const head = git(wtPath, 'rev-parse', 'HEAD')
+  if (!tip || !head.ok) {
+    return null
+  }
+  const holds = tip === head.out || git(wtPath, 'merge-base', '--is-ancestor', head.out, tip).ok
+  return holds ? `origin/${ref.slice('refs/heads/'.length)}` : null
+}
+
+/** The pushed-branch proof (see pushedProof); the server is asked only once 2 days have passed. */
+export function pushedLanding(wtPath, mainPath, branch, idleMs) {
+  if (idleMs === null || idleMs < 2 * DAY_MS) {
+    return null
+  }
+  const upstream = pushedUpstream(wtPath, mainPath, branch)
+  const start = upstream ? worktreeStart(wtPath) : null
+  const own = start ? git(wtPath, 'rev-list', '--count', `${start}..HEAD`) : null
+  return pushedProof({ upstream, ownCommits: own?.ok ? Number(own.out) : null, idleMs })
 }
 
 /**

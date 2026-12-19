@@ -20,7 +20,8 @@
 //   - it holds no other checkout (a nested worktree or clone would go with it);
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
-//   - every change on its branch is already in the project's base branch (see landedIn()).
+//   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
+//     its branch on origin holds HEAD and it was idle 2 days (no commits of its own) or 14 (pushedProof()).
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -90,6 +91,7 @@ import {
   isMainCheckout,
   landedIn,
   mergedOnServer,
+  pushedLanding,
   real,
   repoBusy
 } from './orca-plus-worktree-sweep-git.mjs'
@@ -140,6 +142,8 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
   }
   // Why --fetch gates it: a server lookup is network, like the fetch (a squash-merged MR leaves no trace in git).
   ev.landedIn ||= ctx.opts.fetch ? mergedOnServer(path, mainPath, branch) : null
+  // Why: Gleb 19.12 — a branch on the server with nothing unpushed goes after 2/14 idle days (pushedProof).
+  ev.landedIn ||= ctx.opts.fetch ? pushedLanding(path, mainPath, branch, ev.idleMs) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
