@@ -264,8 +264,13 @@ refuse_dropped_commits() {
   since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || since=""
   [ -n "$since" ] || return 0
   if ! git -C "$repo" rev-parse --verify --quiet "$since^{commit}" >/dev/null; then
-    step "installed build's commit $since is not in this repo — cannot check for dropped commits (git fetch?)"
-    return 0
+    if [ "$allow_dropped" = 1 ]; then
+      step "WARNING — installed build's commit $since is not in this repo; --allow-dropped-commits given"
+      return 0
+    fi
+    step "STOPPED — installed build's commit $since is not in this repo, so dropped commits cannot be ruled out. git fetch, or --allow-dropped-commits on the owner's word"
+    [ "$dry" = 1 ] && return 0
+    return 1
   fi
   git -C "$repo" merge-base --is-ancestor "$since" "$ship_head" && return 0
   n=$(git -C "$repo" rev-list --count "$ship_head..$since")
@@ -470,6 +475,12 @@ on_error() {
 }
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
+# Why: another ship may have installed a build while this one built or waited; check again before the swap.
+if ! refuse_dropped_commits; then
+  rm -f "$restart_marker"
+  drop_unused_backup
+  exit 1
+fi
 step "quit Orca+ (waits up to 3 minutes)"
 if [ "$dry" = 0 ]; then
   osascript -e "tell application id \"$bundle_id\" to quit" || true
