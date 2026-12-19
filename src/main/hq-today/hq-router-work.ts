@@ -68,10 +68,11 @@ export function hqTargetAllowed(
 /** A rule names HQ: only the bound HQ chat or a new HQ chat, and the owner confirms the rest. */
 export function hqTargetRoute(
   runtime: OrcaRuntimeService,
-  draft: Pick<HqIntakeDraft, 'channel' | 'ts' | 'threadTs' | 'at'>,
+  draft: Pick<HqIntakeDraft, 'channel' | 'ts' | 'threadTs' | 'at' | 'newMark'>,
   scope: HqRouterScope
 ): HqRoute {
-  const chat = scope.placeProject ? null : boundHqChat(runtime, draft)
+  // Why (20.12): a 🆕 is new work, so a bound HQ chat never takes it.
+  const chat = scope.placeProject || draft.newMark ? null : boundHqChat(runtime, draft)
   const route = chat
     ? routeTo(
         {
