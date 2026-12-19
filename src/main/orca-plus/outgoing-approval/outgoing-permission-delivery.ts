@@ -98,7 +98,8 @@ export async function answerAgentPermission(
     // attempt that used the current id rotates it, so overlapping attempts never send under a third.
     if (
       error instanceof NativeTurnRejectedError &&
-      current?.context.permissionDeliveryId === context.permissionDeliveryId
+      current &&
+      current.context.permissionDeliveryId === context.permissionDeliveryId
     ) {
       deps.pulse.setDecisionContextNotified(decisionId, {
         ...current.context,

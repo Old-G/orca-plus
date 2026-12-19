@@ -41,6 +41,7 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): void {
         outcome,
         text
       )
+      return true
     }
   )
 }

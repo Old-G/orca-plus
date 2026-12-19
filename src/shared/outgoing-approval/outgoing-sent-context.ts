@@ -119,6 +119,7 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
   const field = (key: string): string | null => text(Reflect.get(value, key))
   const deliveryId = field('permissionDeliveryId')
   const answerText = field('permissionText')
+  const deliveryState = field('permissionDelivery')
   return {
     service: field('service'),
     operation: field('operation'),
@@ -141,8 +142,8 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     hqProject: field('hqProject'),
     ...(field('workId') ? { workId: field('workId') } : {}),
     ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
-    ...(field('permissionDelivery') === 'pending' || field('permissionDelivery') === 'delivered'
-      ? { permissionDelivery: field('permissionDelivery') as 'pending' | 'delivered' }
+    ...(deliveryState === 'pending' || deliveryState === 'delivered'
+      ? { permissionDelivery: deliveryState }
       : {}),
     ...(deliveryId ? { permissionDeliveryId: deliveryId } : {}),
     ...(answerText ? { permissionText: answerText } : {})

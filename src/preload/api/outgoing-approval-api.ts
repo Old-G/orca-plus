@@ -18,11 +18,11 @@ export type OutgoingApprovalApi = {
   /** Custom build (hq-plus-side-blocks): settles a draft an agent added by hand (no held call). */
   settleAgentDraft: (draftId: string, outcome: 'approved' | 'rejected') => Promise<void>
   /** Custom build (agent-permission): the owner's answer to a chat's go-ahead request, saved and sent to
-   *  that chat; throws when the chat did not take it (the same press resends it). */
+   *  that chat; true once it did, throws when it did not (the same press resends it). */
   answerPermission: (
     draftId: string,
     outcome: 'approved' | 'rejected',
     text: string,
     hqPath: string | null
-  ) => Promise<void>
+  ) => Promise<boolean | undefined>
 }

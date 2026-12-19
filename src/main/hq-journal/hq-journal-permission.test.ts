@@ -50,21 +50,20 @@ describe('agent permission drafts in the journal', () => {
 
 // Why (Codex 19.12, P1): a decision the asking chat never got keeps its buttons, so the owner can resend it.
 describe('a permission decision not yet delivered', () => {
-  const decided = (permissionDelivery: 'pending' | 'delivered') =>
-    ({
-      id: 'x1',
-      kind: 'approval',
-      title: 't',
-      body: null,
-      outcome: 'approved',
-      project: null,
-      personId: null,
-      draftId: 'd1',
-      source: 'owner',
-      decidedAt: 2,
-      mirroredPath: null,
-      sentContext: readOutgoingSentContext({ agentSessionId: 'sess-1', permissionDelivery })
-    }) as PulseDecision
+  const decided = (permissionDelivery: 'pending' | 'delivered'): PulseDecision => ({
+    id: 'x1',
+    kind: 'approval',
+    title: 't',
+    body: null,
+    outcome: 'approved',
+    project: null,
+    personId: null,
+    draftId: 'd1',
+    source: 'owner',
+    decidedAt: 2,
+    mirroredPath: null,
+    sentContext: readOutgoingSentContext({ agentSessionId: 'sess-1', permissionDelivery })
+  })
 
   it('stays open until the chat takes it', () => {
     const asked = draft({ source: 'permission', target: 'sess-1', status: 'approved' })

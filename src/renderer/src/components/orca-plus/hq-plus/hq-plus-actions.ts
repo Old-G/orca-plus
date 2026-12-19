@@ -335,7 +335,17 @@ export async function answerHqPlusPermission(
     }
     // Why (Codex 19.12, P1): main saves the answer and delivers it once; a failure keeps the card open.
     try {
-      await window.api.outgoingApproval.answerPermission(id, outcome, text, hqPath)
+      const done = await window.api.outgoingApproval.answerPermission(id, outcome, text, hqPath)
+      // Why (Codex 19.12, P1): a paired client has no such call and resolves nothing; never claim it sent.
+      if (done !== true) {
+        return {
+          ok: false,
+          message: translate(
+            'auto.hqPlus.permissionDesktopOnly',
+            'Answer this request in Orca on the desktop.'
+          )
+        }
+      }
       return OK
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error)
