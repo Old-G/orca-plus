@@ -1,3 +1,4 @@
+import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
 import type { HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusWorkActions } from './HqPlusWork'
 import type { HqPlusWorkRun } from './hq-plus-work-view'
@@ -58,7 +59,8 @@ export function hqPlusBoardProjects({
     if (!head) {
       continue
     }
-    const sessionId = head.kind === 'chat' ? head.tab.entityId : null
+    const sessionId =
+      (!run.hub && run.leadSession) || (head.kind === 'chat' ? head.tab.entityId : null)
     const plan = sessionId ? plans.get(sessionId) : undefined
     const session = sessionId ? sessions.get(sessionId) : undefined
     const named = (slug?: string | null) => (slug ? bySlug.get(slug.toLowerCase()) : undefined)
@@ -113,7 +115,7 @@ function projectFromHeading(
   aliases: Record<string, string[]> = {}
 ) {
   const headings = titles.flatMap((title) =>
-    title
+    title && !/^orca\+\s*·/iu.test(title)
       ? [
           `${words(title.replace(/^\s*(?:\[Image #\d+\]\s*)+/i, '')).replace(/^(?:t\d+[a-z]* |lead |лид )+/u, '')} `
         ]
@@ -167,6 +169,8 @@ export function boardSections(
         run.rows.some(
           ({ item }) =>
             item.group === 'working' ||
+            (item.group === 'quiet' && !hqPlusChatIsIdle(item, actions.now)) ||
+            hqPlusChatWaitingLabel(item, item.card?.lastAgentMessage) ||
             item.group === 'needs' ||
             item.key === actions.picked ||
             actions.activePlanOf?.(item) ||
