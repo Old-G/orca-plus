@@ -4,7 +4,7 @@
 //
 //   node scripts/orca-plus-worktree-sweep.mjs            dry run: what would go and why the rest stays
 //   node scripts/orca-plus-worktree-sweep.mjs --apply    remove them
-//   options: --idle-hours <n> (default 24) · --json · --report-dir <dir> (writes <dir>/<ISO week>.md)
+//   options: --idle-hours <n> (default 1, fractions ok) · --json · --report-dir <dir> (<dir>/<ISO week>.md)
 //            --repo <main checkout> (repeatable; default: every local repo Orca has)
 //            --root <dir> (only worktrees under it; default: every linked worktree of those repos — next to
 //              the repo, in <repo>/.claude/worktrees, in ~/orca/workspaces, anywhere git has one)
@@ -21,7 +21,7 @@
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
 //   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
-//     its branch on origin holds HEAD and it was idle 2 days (no commits of its own) or 14 (pushedProof()).
+//     its branch on origin holds HEAD (pushedProof(); its local branch stays). Run hourly, so it goes at once.
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -73,6 +73,7 @@ import {
   closesSince,
   isoWeek,
   mergeWeekReport,
+  reportDue,
   renderNight
 } from './orca-plus-worktree-sweep-report.mjs'
 import {
@@ -93,6 +94,7 @@ import {
   isMainCheckout,
   isServerProof,
   landedIn,
+  mainCheckoutOf,
   pushedGone,
   serverProof,
   real,
@@ -135,9 +137,8 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
     fetchOnce(mainPath, ctx.fetched)
     ev.landedIn = landedIn(path, mainPath, branch)
   }
-  // Why --fetch gates it: a server lookup is network, like the fetch (a squash-merged MR leaves no trace in git).
-  // Owner 19.12: a branch on the server with nothing unpushed also goes, after 2/14 idle days (pushedProof).
-  ev.landedIn ||= ctx.opts.fetch ? serverProof(path, mainPath, branch, ev.idleMs) : null
+  // Why --fetch gates it: network, like the fetch (a squash merge leaves no trace); owner 19.12: pushed goes too.
+  ev.landedIn ||= ctx.opts.fetch ? serverProof(path, mainPath, branch) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
@@ -465,13 +466,6 @@ function pruneBackups(repos, now, log) {
   }
 }
 
-/** The main checkout of the repo a worktree belongs to (the first entry of `git worktree list`). */
-function mainCheckoutOf(wtPath) {
-  const listed = git(wtPath, 'worktree', 'list', '--porcelain')
-  const first = listed.ok ? parseWorktreePorcelain(listed.out)[0] : null
-  return first && !first.bare ? real(first.path) : null
-}
-
 /** «.claude/worktrees/x» for a worktree inside its repo, the folder name for one elsewhere. */
 function displayName(row) {
   const inside = relative(row.mainPath, row.path)
@@ -585,9 +579,8 @@ function sweep(opts, now, log, logFile) {
       pruneBackups(repos, now, log)
       pruneAttic(opts.attic, now, log)
     }
-    // Why the marker only with a report: the next report starts where this one read the log, so a chat
-    // close logged during or after this run is reported once, never skipped (Codex P3 24.11).
-    if (opts.reportDir && !opts.closedChat) {
+    // Why the marker only with a report: the next one reads the log from here, so no close is lost (Codex P3 24.11).
+    if (opts.reportDir && !opts.closedChat && reportDue(opts, now, results, logFile)) {
       const written = writeReport(opts, now, rows, results, logFile)
       report = written.file
       log({

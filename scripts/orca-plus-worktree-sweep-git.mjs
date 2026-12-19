@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  DAY_MS,
+  isPushedOnly,
   lastReflogAt,
   parseWorktreePorcelain,
   pushedProof
@@ -108,28 +108,9 @@ export function pushedUpstream(wtPath, branch) {
     : null
 }
 
-/** HEAD never moved since the worktree was made: the reflog starts at its creation and every entry is HEAD. */
-function untouchedSinceMade(wtPath) {
-  const gitDir = git(wtPath, 'rev-parse', '--absolute-git-dir')
-  try {
-    const lines = readFileSync(join(gitDir.out, 'logs', 'HEAD'), 'utf8')
-      .trimEnd()
-      .split('\n')
-    const head = git(wtPath, 'rev-parse', 'HEAD').out
-    return gitDir.ok && /^0+ /.test(lines[0]) && lines.every((l) => l.split(' ')[1] === head)
-  } catch {
-    return false
-  }
-}
-
-/** The pushed-branch proof (see pushedProof); the server is asked only once 2 days have passed. */
-export function pushedLanding(wtPath, branch, idleMs) {
-  if (idleMs === null || idleMs < 2 * DAY_MS) {
-    return null
-  }
-  const upstream = pushedUpstream(wtPath, branch)
-  const ownCommits = upstream && untouchedSinceMade(wtPath) ? 0 : null
-  return pushedProof({ upstream, ownCommits, idleMs })
+/** The pushed-branch proof (see pushedProof). */
+export function pushedLanding(wtPath, branch) {
+  return pushedProof(pushedUpstream(wtPath, branch))
 }
 
 /**
@@ -356,6 +337,10 @@ export function repoBusy(mainPath) {
  * does, so a later branch of the same name does not push where this one did. True when none is left.
  */
 export function deleteBranch(row) {
+  // Why: a branch only proven pushed is not in the base yet, so it stays, as `orca worktree rm` leaves it (owner 19.12).
+  if (isPushedOnly(row.landedIn)) {
+    return false
+  }
   if (!row.branch || !verified(row.mainPath, `refs/heads/${row.branch}`)) {
     return true
   }
@@ -384,12 +369,12 @@ export function fetchOnce(mainPath, fetched) {
   }
 }
 
-/** Merge proof read from the host (an MR/PR) or a pushed branch left idle; network, so only with --fetch. */
-export function serverProof(wtPath, mainPath, branch, idleMs) {
-  return mergedOnServer(wtPath, mainPath, branch) ?? pushedLanding(wtPath, branch, idleMs)
+/** Merge proof read from the host (an MR/PR) or a pushed branch; network, so only with --fetch. */
+export function serverProof(wtPath, mainPath, branch) {
+  return mergedOnServer(wtPath, mainPath, branch) ?? pushedLanding(wtPath, branch)
 }
 
-const SERVER_PROOF = /\((?:pushed, |merge request merged on the server\))/
+const SERVER_PROOF = /\((?:pushed|merge request merged on the server)\)/
 
 /** The proof came from the server (serverProof), not from the local base branch. */
 export function isServerProof(landed) {
@@ -398,8 +383,14 @@ export function isServerProof(landed) {
 
 /** Why a pushed-branch removal must stop now: the server no longer has HEAD there; null otherwise. */
 export function pushedGone(row) {
-  const pushed = row.landedIn?.includes('(pushed, ')
-  return pushed && !pushedUpstream(row.path, row.branch)
+  return isPushedOnly(row.landedIn) && !pushedUpstream(row.path, row.branch)
     ? 'its branch on origin no longer is HEAD'
     : null
+}
+
+/** The main checkout of the repo a worktree belongs to (the first entry of `git worktree list`). */
+export function mainCheckoutOf(wtPath) {
+  const listed = git(wtPath, 'worktree', 'list', '--porcelain')
+  const first = listed.ok ? parseWorktreePorcelain(listed.out)[0] : null
+  return first && !first.bare ? real(first.path) : null
 }
