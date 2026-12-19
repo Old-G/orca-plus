@@ -14,6 +14,11 @@ import { readHqFinishedChat, type HqHistorySource } from '../../shared/hq-chat-h
 import type { PulseDecision, PulseDraft, PulseWaiting } from '../../shared/pulse-types'
 import { HQ_FEED_SESSION_SAID_MIN } from '../hq-today/hq-feed-work'
 import type { HqPlace, HqRoomRef } from './hq-journal-rooms'
+import {
+  HQ_PERMISSION_JOURNAL_SOURCE,
+  isPulsePermissionDraft,
+  pulsePermissionAuthor
+} from '../../shared/pulse-permission'
 
 export type HqJournalPlacer = (ref: HqRoomRef) => HqPlace
 
@@ -162,9 +167,13 @@ export function draftJournal(
 ): HqJournalInput {
   const call = draft.call
   const context = decision?.sentContext
+  // Custom build (agent-permission): a go-ahead request sits in, and answers, the chat that asked.
+  const permission = isPulsePermissionDraft(draft)
+  const author = pulsePermissionAuthor(draft) ?? context?.agentSessionId ?? null
+  const sessionId = call?.agentSessionId ?? author
   const where = place({
     worktreeId: context?.worktreeId,
-    sessionId: call?.agentSessionId,
+    sessionId: sessionId ?? undefined,
     cwd: call?.cwd,
     project: draft.project ?? context?.project,
     channel: hqJournalChannel(call?.service)
@@ -178,16 +187,18 @@ export function draftJournal(
     at: draft.createdAt,
     project: where.project,
     address: null,
-    sessionId: call?.agentSessionId ?? null,
+    sessionId: sessionId ?? null,
     personId: draft.personId,
-    title: `Approve: ${draft.title ?? `${draft.kind} → ${draft.target ?? 'no target'}`}`,
+    title: permission
+      ? `Permission: ${draft.title ?? draft.body.split('\n')[0]?.slice(0, 80) ?? 'request'}`
+      : `Approve: ${draft.title ?? `${draft.kind} → ${draft.target ?? 'no target'}`}`,
     body: draft.body,
     needs: 'owner:approve',
     status,
     replyTo: null,
     refKind: 'draft',
     refId: draft.id,
-    source: 'approve-gate',
+    source: permission ? HQ_PERMISSION_JOURNAL_SOURCE : 'approve-gate',
     dedupeKey: `${HQ_JOURNAL_KIND.approveRequest}:${draft.id}`
   }
 }
@@ -210,9 +221,10 @@ export function decisionJournal(
   }
   const context = decision.sentContext
   const call = draft?.call
+  const author = draft ? pulsePermissionAuthor(draft) : null
   const where = place({
     worktreeId: context?.worktreeId,
-    sessionId: context?.agentSessionId ?? call?.agentSessionId,
+    sessionId: context?.agentSessionId ?? call?.agentSessionId ?? author ?? undefined,
     cwd: call?.cwd,
     project: context?.project ?? decision.project ?? draft?.project,
     channel: context?.movedTo ?? hqJournalChannel(context?.service ?? call?.service)
@@ -225,7 +237,7 @@ export function decisionJournal(
     at: decision.decidedAt,
     project: where.project,
     address: null,
-    sessionId: context?.agentSessionId ?? call?.agentSessionId ?? null,
+    sessionId: context?.agentSessionId ?? call?.agentSessionId ?? author,
     personId: decision.personId,
     title: `${OUTCOME[decision.outcome]}${to ? ` → ${to}` : ''}: ${decision.title}`,
     body: decision.body,
