@@ -1,0 +1,48 @@
+// Custom build (agent-permission, owner 19.12): an agent asking the owner for a go-ahead (a deploy, a prod
+// write) with `orca pulse draft add --kind permission`. Codex has no gate hook, so this is its Approve.
+// Stored as kind 'other' (the drafts table checks kind) with source 'permission' and the asking chat's
+// session id as target; the owner's Approve / Reject goes back to that chat, nothing is sent anywhere.
+import type { PulseDraft } from './pulse-types'
+
+export const PULSE_PERMISSION_SOURCE = 'permission'
+
+/** The journal source of a permission request's card; HQ+ shows Approve / Reject on it. */
+export const HQ_PERMISSION_JOURNAL_SOURCE = 'agent-permission'
+
+type DraftShape = Pick<PulseDraft, 'kind' | 'source' | 'target' | 'call'>
+
+/** A request for the owner's go-ahead: `--kind permission`, or an older `--kind other` with no addressee. */
+export function isPulsePermissionDraft(draft: DraftShape): boolean {
+  if (draft.call || draft.kind !== 'other') {
+    return false
+  }
+  return draft.source === PULSE_PERMISSION_SOURCE || !draft.target?.trim()
+}
+
+/** The chat that asked; null for an older request that did not say. */
+export function pulsePermissionAuthor(draft: DraftShape): string | null {
+  return isPulsePermissionDraft(draft) && draft.source === PULSE_PERMISSION_SOURCE
+    ? draft.target?.trim() || null
+    : null
+}
+
+/** What the asking chat reads when the owner answers on the card. */
+export function pulsePermissionAnswer(
+  outcome: 'approved' | 'rejected' | 'note',
+  title: string,
+  note: string
+): string {
+  const words = note.trim()
+  if (outcome === 'note') {
+    return `The owner about your request «${title.replace(/^(Approve|Permission):\s*/, '').trim()}» (not decided yet):\n${words}`
+  }
+  const head = outcome === 'approved' ? 'Approved by owner' : 'Rejected by owner'
+  const what = title.replace(/^(Approve|Permission):\s*/, '').trim()
+  return [
+    `${head}${outcome === 'rejected' && words ? `: ${words}` : ''}`,
+    what ? `Request: ${what}` : '',
+    outcome === 'approved' && words ? `Owner's note: ${words}` : ''
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
