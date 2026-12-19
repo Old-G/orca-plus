@@ -312,6 +312,8 @@ CREATE TABLE IF NOT EXISTS chat_roles (
   role TEXT NOT NULL CHECK (role IN ('lead', 'sublead', 'worker', 'review')),
   at INTEGER NOT NULL
 );
+-- Custom build (hq-chat-pin, owner 19.12): chats the owner pinned; cleanup never closes them, nothing is batched.
+CREATE TABLE IF NOT EXISTS chat_pins (session_id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 -- Custom build (HX T2c): «Always for this» on an Approve card; undo = DROP TABLE outgoing_rules.
 CREATE TABLE IF NOT EXISTS outgoing_rules (
   id TEXT PRIMARY KEY,

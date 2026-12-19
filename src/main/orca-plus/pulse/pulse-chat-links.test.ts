@@ -16,6 +16,19 @@ afterEach(() => {
 const link = (sessionId: string, parentSessionId: string, at = 1) =>
   ({ sessionId, parentSessionId, via: 'launch', at }) as const
 
+describe('chat pins', () => {
+  it('a pin is its own flag: set, kept once, taken back, never a role', () => {
+    const d = db()
+    d.chats.pin('c1', 1)
+    d.chats.pin('c1', 2)
+    expect(d.chats.isPinned('c1')).toBe(true)
+    expect(d.chats.isPinned('c2')).toBe(false)
+    expect(d.chats.roleOf('c1')).toBeNull()
+    d.chats.unpin('c1')
+    expect(d.chats.isPinned('c1')).toBe(false)
+  })
+})
+
 describe('chat links', () => {
   it('a launch makes the immediate parent responsible without rewriting its own role or accepting a relay', () => {
     const d = db()

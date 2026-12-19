@@ -14,6 +14,7 @@ import type { HqCaller } from '../hq-journal/hq-journal-rooms'
 import { carryOutHqDispatch, HqChatOpeningError } from './hq-session-act'
 import { decideHqDispatch } from './hq-session-decide'
 import { decideHqColdChat } from './hq-cold-chat'
+import { resolveHqPinTarget, type HqChatPinResult } from './hq-chat-pin'
 import { hqMayClose } from './hq-session-close'
 import {
   createHqSessionJournal,
@@ -56,6 +57,8 @@ export type HqSessionsService = {
   }) => Promise<string | null>
   /** Custom build (hq-lead-reassign): the chats now, nothing carried out. */
   live: () => Promise<HqLiveSession[]>
+  /** Custom build (hq-chat-pin): pin or unpin the chat `target` names (id, 8-char prefix or thread address). */
+  pin: (target: string, pinned: boolean) => Promise<HqChatPinResult>
 }
 
 export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
@@ -65,6 +68,15 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
 
   return {
     live: () => deps.live(),
+
+    async pin(target, pinned) {
+      const chat = resolveHqPinTarget(await deps.live(), target)
+      if (!deps.pinChat) {
+        throw new Error('Pinning is not available on this host.')
+      }
+      deps.pinChat(chat.sessionId, pinned)
+      return { sessionId: chat.sessionId, address: chat.address, pinned }
+    },
 
     async dispatch(caller, request) {
       const address = request.address.trim()

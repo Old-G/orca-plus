@@ -56,6 +56,8 @@ export type HqSessionsDeps = {
   subagentsHold?: (sessionId: string) => string | null
   /** Every chat now; the context share is read only for chats on `addresses`. */
   live: (addresses?: readonly string[]) => Promise<HqLiveSession[]>
+  /** Custom build (hq-chat-pin): write or take back the owner's pin. */
+  pinChat?: (sessionId: string, pinned: boolean) => void
   /** `orca chat send`: into the thread's chat, bringing a closed one back. */
   send: (caller: HqCaller, message: { address: string; text: string }) => Promise<HqChatSendResult>
   /** Where a new chat for the project opens: the old chat's workspace when given and still there. */

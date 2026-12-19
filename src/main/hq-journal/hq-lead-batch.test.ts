@@ -124,7 +124,8 @@ beforeEach(async () => {
       upsertPerson: (input) => db.upsertPerson(input),
       linkChat: (input) => db.chats.link(input),
       roleOf: (id) => db.chats.roleOf(id),
-      setRole: (input) => db.chats.setRole(input)
+      setRole: (input) => db.chats.setRole(input),
+      isPinned: (id) => db.chats.isPinned(id)
     },
     sessionName: (id) =>
       (
@@ -257,6 +258,16 @@ describe('Lead batch', () => {
     expect(delivered[0].prompt).toMatch(
       /^Orca\+ · a message from thread acme-api\/w-payouts-report:/
     )
+  })
+
+  it('never holds a message for a pinned Lead', async () => {
+    db.chats.pin('claude_lead', clock)
+    const sent = await threads.send(
+      { sessionId: 'claude_w1' },
+      { address: lead(), text: 'DONE · T1' }
+    )
+    expect(sent.heldUntil).toBeUndefined()
+    expect(delivered.map((item) => item.sessionId)).toEqual(['claude_lead'])
   })
 
   it('leaves chats without the lead role as they were', async () => {
