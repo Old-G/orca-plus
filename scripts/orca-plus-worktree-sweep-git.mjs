@@ -201,6 +201,21 @@ export function remoteRepo(url) {
 }
 
 /**
+ * The host gh/glab must ask for a remote's host, which may be an ssh alias (`ssh -G` reads the config, no
+ * connection). gitlab.com's ssh-over-443 host (altssh.gitlab.com) is not where its API lives.
+ */
+export function apiHost(host, resolve = sshHostname) {
+  const resolved = /^[a-z0-9][\w.-]*$/i.test(host) ? (resolve(host) ?? host) : host
+  return resolved.endsWith('.gitlab.com') ? 'gitlab.com' : resolved
+}
+
+function sshHostname(alias) {
+  const res = run('ssh', ['-G', alias], { timeout: 10_000, killSignal: 'SIGKILL' })
+  const line = res.ok ? res.out.split('\n').find((l) => l.startsWith('hostname ')) : null
+  return line ? line.slice('hostname '.length).trim().toLowerCase() || null : null
+}
+
+/**
  * A merge request from this branch merged on the server (squash or merge, branch deleted after) whose
  * head is exactly this worktree's HEAD, into a base branch. The commit hash match is the proof: later
  * commits on the branch would not match. Needs `glab` (GitLab) or `gh` (GitHub) signed in; any failure
@@ -211,10 +226,13 @@ export function mergedOnServer(wtPath, mainPath, branch) {
     return null
   }
   const head = git(wtPath, 'rev-parse', 'HEAD').out
-  const remote = remoteRepo(git(wtPath, 'remote', 'get-url', 'origin').out)
+  const url = git(wtPath, 'remote', 'get-url', 'origin').out
+  const remote = remoteRepo(url)
   if (!remote) {
     return null
   }
+  // Why: only an ssh remote names an ssh alias; an https host is already the real one.
+  remote.host = /^https?:\/\//i.test(url) ? remote.host : apiHost(remote.host)
   const targets = new Set(baseBranches(mainPath, wtPath).map((b) => b.replace(/^origin\//, '')))
   const opts = { cwd: wtPath, timeout: 30_000, killSignal: 'SIGKILL' }
   let merged = []
