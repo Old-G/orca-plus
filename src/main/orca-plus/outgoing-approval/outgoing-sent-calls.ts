@@ -129,6 +129,24 @@ function clickUpComment(hook: OutgoingSentHook, verbs: string[]): OutgoingSentMe
   )
 }
 
+function clickUpChatMessage(hook: OutgoingSentHook, verbs: string[]): OutgoingSentMessage | null {
+  if (!verbs.includes('chat') || !verbs.includes('message') || !verbs.includes('send')) {
+    return null
+  }
+  const input = hook.toolInput
+  const json = parseJsonText(responseText(hook.toolResponse))
+  const id = str(field(json, 'message_id')) ?? str(field(json, 'id'))
+  const channel = str(field(json, 'channel_id')) ?? inputText(input, 'channel_id')
+  if (!channel || !id || field(json, 'success') === false) {
+    return null
+  }
+  return message(
+    `clickup-chat:${channel}:${inputText(input, 'parent_message_id') ?? id}`,
+    `chat:${id}`,
+    inputText(input, 'content')
+  )
+}
+
 const MR_NOTE_WORDS = ['note', 'notes', 'comment', 'discussion', 'thread', 'reply']
 
 function gitLabMcpNote(hook: OutgoingSentHook, verbs: string[]): OutgoingSentMessage | null {
@@ -206,7 +224,7 @@ function mcpMessage(hook: OutgoingSentHook): OutgoingSentMessage | null {
     return slackMessage(hook, verbs)
   }
   if (/clickup/i.test(mcp.server)) {
-    return clickUpComment(hook, verbs)
+    return clickUpChatMessage(hook, verbs) ?? clickUpComment(hook, verbs)
   }
   if (/gitlab/i.test(mcp.server)) {
     return gitLabMcpNote(hook, verbs)

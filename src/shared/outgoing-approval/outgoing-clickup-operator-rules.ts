@@ -31,7 +31,9 @@ export function heldClickUpOperatorCall(server: string, tool: string, input: unk
   if (DESTRUCTIVE_OPERATORS.has(operator)) {
     return true
   }
-  if (/chat|message/i.test(model) && operator.startsWith('create')) {
+  const writesMessage =
+    operator.startsWith('create') || (/message/i.test(model) && operator.startsWith('update'))
+  if (/chat|message/i.test(model) && writesMessage) {
     return true
   }
   return /task/i.test(model) && operator.startsWith('update') && namesTaskText(field(input, 'body'))

@@ -30,6 +30,8 @@ export type OutgoingContextSources = {
   ) => Omit<OutgoingSourceMessage, 'where'> | null
   /** The task's link and name from ClickUp; null when ClickUp cannot say. */
   clickUpTask: (id: string) => Promise<OutgoingTaskRef | null>
+  /** Custom build (approve-clickup-chat): `#channel` or `DM with Ann` for a ClickUp Chat channel id. */
+  clickUpChatName?: (channelId: string) => Promise<string | null>
 }
 
 const QUOTE_MAX = 80
@@ -85,6 +87,12 @@ export async function describeOutgoingDraft(
   const leadName = call?.agentSessionId ? (sources.leadName?.(call.agentSessionId) ?? null) : null
   const taskId = call?.agentSessionId ? (sources.taskId?.(call.agentSessionId) ?? null) : null
   const crumb = { ...(leadName ? { leadName } : {}), ...(taskId ? { taskId } : {}) }
+  if (call && draft.target && /clickup/i.test(call.service) && /chat message/.test(call.operation)) {
+    const targetName = await sources.clickUpChatName?.(draft.target).catch(() => null)
+    // Why: a thread reply's parent text is not fetched, so the card only says it is one.
+    const replyingTo = readInputString(call.toolInput, 'parent_message_id') ? 'a thread reply' : null
+    return { chatName, task, ...crumb, targetName: targetName ?? null, replyingTo }
+  }
   if (!call || !/slack/i.test(call.service) || !draft.target) {
     return { chatName, task, ...crumb }
   }

@@ -59,6 +59,7 @@ const TARGET_KEYS = [
   'channel_id',
   'channel',
   'user_id',
+  'user_ids',
   'users',
   'to',
   'recipient',
@@ -131,6 +132,9 @@ function messagesAPerson(server: string, verbs: string[], input: unknown): boole
     return true
   }
   const writes = verbs.includes('create') || verbs.includes('update')
+  if (/clickup/i.test(server) && verbs.includes('update') && isChatMessage(verbs)) {
+    return true
+  }
   if (/zoho/i.test(server) && writes && verbs.includes('comment')) {
     return readField(input, 'isPublic') === true
   }
@@ -139,6 +143,10 @@ function messagesAPerson(server: string, verbs: string[], input: unknown): boole
     return Array.isArray(attendees) && attendees.length > 0
   }
   return false
+}
+
+function isChatMessage(verbs: string[]): boolean {
+  return verbs.includes('chat') && verbs.includes('message')
 }
 
 function isServiceToken(token: string, service: string): boolean {
@@ -152,6 +160,9 @@ function draftKindFor(service: string, tokens: string[]): PulseDraftKind {
   }
   if (clickUp && tokens.includes('create') && tokens.includes('task')) {
     return 'clickup-task'
+  }
+  if (clickUp && tokens.includes('update') && isChatMessage(tokens)) {
+    return 'message'
   }
   if (['send', 'reply', 'forward', 'schedule'].some((token) => tokens.includes(token))) {
     return 'message'
