@@ -26,14 +26,18 @@ export function resolveHqPinTarget(rows: readonly HqLiveSession[], target: strin
   const wanted = target.trim()
   const byId = new Map(rows.map((row) => [row.sessionId, row]))
   const exact = byId.get(wanted)
-  const matches = exact
-    ? [exact]
-    : rows.filter((row) =>
-        wanted.includes('/')
-          ? row.address === wanted
-          : wanted.length >= PREFIX_LEN && row.sessionId.startsWith(wanted)
-      )
-  const ends = [...new Map(matches.map((row) => [chainEnd(byId, row).sessionId, chainEnd(byId, row)])).values()]
+  // Why: a full id is that chat, even after a handoff, so a pin left on it can be taken off.
+  if (exact) {
+    return exact
+  }
+  const matches = rows.filter((row) =>
+    wanted.includes('/')
+      ? row.address === wanted
+      : wanted.length >= PREFIX_LEN && row.sessionId.startsWith(wanted)
+  )
+  const ends = [
+    ...new Map(matches.map((row) => [chainEnd(byId, row).sessionId, chainEnd(byId, row)])).values()
+  ]
   if (ends.length === 0) {
     throw new Error(`No chat ${wanted}; \`orca hq sessions --json\` lists the chats.`)
   }
