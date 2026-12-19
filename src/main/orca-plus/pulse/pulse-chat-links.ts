@@ -269,6 +269,21 @@ export function chatRoleOf(core: PulseCore, sessionId: string): HqChatRole | nul
   return isHqChatRole(role) ? role : null
 }
 
+/** Custom build (hq-chat-pin, owner 19.12): a pinned chat is never closed by cleanup nor batched. */
+export function pinChat(core: PulseCore, sessionId: string, at: number): void {
+  core.db
+    .prepare('INSERT INTO chat_pins (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING')
+    .run(sessionId, at)
+}
+
+export function unpinChat(core: PulseCore, sessionId: string): void {
+  core.db.prepare('DELETE FROM chat_pins WHERE session_id = ?').run(sessionId)
+}
+
+export function chatPinned(core: PulseCore, sessionId: string): boolean {
+  return Boolean(core.db.prepare('SELECT 1 AS one FROM chat_pins WHERE session_id = ?').get(sessionId))
+}
+
 /** Custom build (claude-handoff-model, owner 14.11): the chats `parentSessionId` started with
  *  `orca agent launch` at or after `since` (ms); a chat it only sent work to is not one of them. */
 export function chatsLaunchedSince(
@@ -298,6 +313,9 @@ export function pulseChats(core: () => PulseCore) {
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),
     clearRole: (sessionId: string): void => clearChatRole(core(), sessionId),
+    pin: (sessionId: string, at: number): void => pinChat(core(), sessionId, at),
+    unpin: (sessionId: string): void => unpinChat(core(), sessionId),
+    isPinned: (sessionId: string): boolean => chatPinned(core(), sessionId),
     launchedSince: (parentSessionId: string, since: number): string[] =>
       chatsLaunchedSince(core(), parentSessionId, since),
     successorSince: (sessionId: string, since: number): string | null =>

@@ -157,6 +157,13 @@ export const HqDispatchParams = z.object({
   dryRun: OptionalBoolean
 })
 
+// Custom build (hq-chat-pin, owner 19.12): pin or unpin a chat by session id, its 8-char prefix or address.
+export const ChatPinParams = z.object({
+  ...CallerFields,
+  target: requiredString('A chat is required: a session id or a thread address'),
+  pinned: z.boolean()
+})
+
 export const HqSessionsParams = z.object({
   ...CallerFields,
   /** Carry out what the sweep finds now (mode on); absent, it only lists. */
