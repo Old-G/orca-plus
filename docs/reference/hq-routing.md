@@ -28,7 +28,7 @@ Ann replies “The export is ready” under your question. In mechanical mode th
 
 ## Board and project routing
 
-Board keeps a card for each project. Active teams come first. Search by project or lead, expand the chat count to see workers, or use **No lead** for an independent HQ conversation. **Your move** identifies an owner decision. **WAITING FOR LEAD** holds a worker for its supervisor. Completed workers close to History after the report and the usual activity, draft, visibility and child-work checks.
+Board shows projects with an open team that has work in progress, an active plan, a selection, a draft or a pending decision or wait. **Other projects** expands idle and unopened projects. Search also finds them without expanding the list. Search by project or lead, expand the chat count to see workers, or use **No lead** for an independent HQ conversation. **Your move** identifies an owner decision. **WAITING FOR LEAD** holds a worker for its supervisor. Completed workers close to History after the report and the usual activity, draft, visibility and child-work checks.
 
 Automatic review in HQ works without a project policy. To let new requests reach project leads directly, save the following in `~/.config/orca-plus/project-intake.json` on the desktop host. Use the exact configured HQ path and the rooms you choose. Removing the file returns ordinary requests to HQ review. The app rechecks the policy at admission and requires an Auto session for automatic project intake.
 
@@ -36,12 +36,12 @@ Automatic review in HQ works without a project policy. To let new requests reach
 { "hqPath": "/Users/me/HQ", "autoLeadRooms": ["work"] }
 ```
 
-Optional display names live in `board-projects.json` in the HQ folder. Keys identify a room, project slug and optionally the plan prefix after its date. A label only changes presentation.
+Optional display names live in `board-projects.json` in the HQ folder. Keys identify a room, project slug and optionally the plan prefix after its date. A label only changes presentation. Use optional `aliases` for local names at the beginning of an HQ lead title. An unambiguous name can group an otherwise unassigned lead into an existing project in the visible room. Closing a plan keeps its display name for the original open lead without restoring the plan or changing routing.
 
 ```json
 {
   "work": {
-    "store-api": { "label": "Store", "plans": { "catalog": "Catalog" } }
+    "store-api": { "label": "Store", "aliases": ["Shop"], "plans": { "catalog": "Catalog" } }
   }
 }
 ```

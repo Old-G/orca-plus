@@ -3,6 +3,7 @@ import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqPlusBoardProjects } from './hq-plus-board-projects'
 import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 
 const chat = (
@@ -238,4 +239,42 @@ describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
       hqPlusBoardSessions({ sessions, room: null, boardSessionIds: new Set(), links: chain })
     ).toHaveLength(4)
   })
+})
+
+it('uses a unique lead heading only within the visible room and never changes the launch target', () => {
+  const head = chat('active', 'working', 2, 'home')
+  const run = {
+    key: 'lead:active',
+    lead: head,
+    leadSession: null,
+    hub: head,
+    rows: [{ item: head, depth: 0, children: 0, earlier: false, startedBy: null }],
+    counts: { chats: 1, projects: 1, working: 1, needsYou: 0 }
+  }
+  const placement = (room: string | null, title: string, plan?: string) => {
+    const projects = hqPlusBoardProjects({
+      repos: ['home', 'shop', 'store'].map((slug) => ({ id: `repo-${slug}`, displayName: slug })),
+      hqRepoId: 'repo-home',
+      slugs: new Map([
+        ['repo-shop', 'shop'],
+        ['repo-store', 'store']
+      ]),
+      labels: { shop: 'Atlas', store: 'Inventory' },
+      aliases: { shop: ['Атлас'], store: ['Склад'] },
+      plans: plan ? new Map([['active', { title, project: plan }]]) : new Map(),
+      sessions: new Map([['active', { project: 'home', name: title }]]),
+      room,
+      roomOfRepo: new Map([
+        ['repo-shop', 'work'],
+        ['repo-store', 'work']
+      ]),
+      runs: [run]
+    })
+    return projects.filter((p) => p.runs.length).map((p) => p.repoId)
+  }
+  expect(placement('work', 'Лид Атлас, проверка')).toEqual(['repo-shop'])
+  expect(placement('other', 'Лид Атлас, проверка')).toEqual(['repo-home'])
+  expect(placement(null, 'Discuss Atlas')).toEqual(['repo-home'])
+  expect(placement(null, 'Atlas', 'store')).toEqual(['repo-store'])
+  expect(run.hub.repoId).toBe('repo-home')
 })
