@@ -172,10 +172,9 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
   }
   const known = new Map(inputs.sessions.map((session) => [session.sessionId, session]))
   const ids = new Set([...known.keys(), ...tabs.keys()])
-  for (const sessionId of ids) {
-    if (inputs.pinned?.(sessionId)) {
-      pinned.add(sessionId)
-    }
+  const hqPins = new Set([...ids].filter((sessionId) => inputs.pinned?.(sessionId) === true))
+  for (const sessionId of hqPins) {
+    pinned.add(sessionId)
   }
   const live: HqLiveSession[] = []
   for (const sessionId of ids) {
@@ -224,6 +223,7 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       ...(tab && inputs.shownChats?.has(sessionId) === true ? { shown: true } : {}),
       tabOpen: tab !== null && !retired,
       ...(pinned.has(sessionId) ? { pinned: true } : {}),
+      ...(hqPins.has(sessionId) ? { hqPin: true } : {}),
       role: inputs.role?.(sessionId) ?? null,
       ...(successor && successor !== sessionId ? { handedOffTo: successor } : {})
     })
