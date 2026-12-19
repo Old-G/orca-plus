@@ -1,20 +1,22 @@
+/* eslint-disable max-lines -- Why: custom build (owner 19.12) adds the stale-close rule; the close rules read best in one file */
 // Close finished chats to History after their report or explicit final line. Keep active coordinators,
 // shown chats and unresolved questions, unless the chat handed its work to a live successor.
 import {
   HQ_CLEANUP_EMPTY_MS,
   HQ_CLEANUP_MAX_PER_SWEEP,
+  HQ_CLEANUP_STALE_MS,
   HQ_CLEANUP_QUIET_MS,
   hqChatInSight,
   type HqCleanupReason,
   type HqLiveSession,
   type HqSweepAction
 } from '../../shared/hq-sessions'
-import { hqKeepsOpen, hqSaysCanClose } from './hq-cleanup-reply'
+import { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting } from './hq-cleanup-reply'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import type { HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
 
-export { hqKeepsOpen, hqSaysCanClose }
+export { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting }
 
 /** Why: a launch's first sighting lands a moment after it; activity this close to the launch is no turn. */
 const EMPTY_ACTIVITY_SLACK_MS = 5 * 60_000
@@ -299,7 +301,38 @@ function heldBack(
   if (said === undefined) {
     return true
   }
-  return hqKeepsOpen(said?.text)
+  return hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)
+}
+
+/** Custom build (owner 19.12): ~80 tabs sat 2–15 days — owner-opened and codex-fix chats without the closing
+ *  line, workers on rows no one marked DONE, Leads with no live team, tabs whose process had ended. Past
+ *  HQ_CLEANUP_STALE_MS such a chat goes to History; a message with --revive (always, to a Lead) brings it back. */
+function staleOf(
+  session: HqLiveSession,
+  input: HqCleanupInput,
+  coordinators: ReadonlySet<string>
+): { reason: HqCleanupReason; why: string; noReport?: true; reported?: true } | null {
+  const quiet = input.now - session.lastActivityAt
+  if (
+    !session.tabOpen ||
+    session.pinned ||
+    (session.state !== 'done' && session.state !== 'closed') ||
+    session.midTurn ||
+    hqChatInSight(session) ||
+    hqOwnerIn(session, input.now) ||
+    session.worktreeId === null ||
+    quiet < HQ_CLEANUP_STALE_MS ||
+    coordinators.has(session.sessionId) ||
+    input.reportStatus?.(session.sessionId) === 'waiting' ||
+    !input.lastSaid
+  ) {
+    return null
+  }
+  const said = input.lastSaid(session.sessionId)
+  if (said === undefined || hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)) {
+    return null
+  }
+  return { reason: 'stale', why: `finished, quiet ${minutes(quiet)}, nothing waits on it` }
 }
 
 /** The chats to close now, the quietest first, at most five. */
@@ -333,20 +366,24 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
-    if (!closable(session, input.now)) {
-      continue
-    }
-    const verdict = onRow.has(session.sessionId)
-      ? explicitClose(session, input)
-      : reasonOf(session, input, handedRowTo)
+    const usual = closable(session, input.now)
+      ? onRow.has(session.sessionId)
+        ? explicitClose(session, input)
+        : reasonOf(session, input, handedRowTo)
+      : null
     // A stale report will fail the final check. Don't let it take a slot every sweep.
-    if (
-      (verdict?.reported || verdict?.reason === 'quiet') &&
+    const fresh =
+      (usual?.reported || usual?.reason === 'quiet') &&
       !input.hasReport(session.sessionId, session.lastActivityAt - HQ_REPORT_GRACE_MS)
-    ) {
-      continue
-    }
-    if (verdict && session.worktreeId && !heldBack(session, input, coordinators)) {
+        ? null
+        : usual
+    const ordinary = fresh && !heldBack(session, input, coordinators) ? fresh : null
+    // Why (Codex 19.12): a quiet close waits for a report the stale chat may never write; stale goes first.
+    const verdict =
+      ordinary && ordinary.reason !== 'quiet'
+        ? ordinary
+        : (staleOf(session, input, coordinators) ?? ordinary)
+    if (verdict && session.worktreeId) {
       found.push({
         kind: 'cleanup',
         sessionId: session.sessionId,

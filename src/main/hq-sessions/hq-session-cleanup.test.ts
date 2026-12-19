@@ -66,6 +66,64 @@ describe('decideHqChatCleanup (A5)', () => {
   const ids = (input: Parameters<typeof decideHqChatCleanup>[0]) =>
     decideHqChatCleanup(input).map((action) => `${action.sessionId}:${action.reason}`)
 
+  // Owner 19.12: a worker wrote «T18 BLOCKED …» and ended «Чат можно закрывать»; it closed before its Lead answered.
+  it('BLOCKED / NEEDS DECISION outranks «Чат можно закрывать», for an owner chat and a worker', () => {
+    const blocked = 'Сделал часть.\nT18 BLOCKED: нет доступа к GitLab\n\nЧат можно закрывать'
+    expect(hqSaysCanClose(blocked)).toBe(false)
+    expect(hqSaysCanClose('- **NEEDS DECISION**: катить?\nЧат можно закрывать')).toBe(false)
+    expect(hqSaysCanClose('Ретрай снял blocked by CI.\nЧат можно закрывать')).toBe(true)
+    const said = (text: string) => () => ({ text, at: T0 - 3 * HOUR })
+    const input = (text: string) => ({
+      ...base,
+      lastSaid: said(text),
+      planLeads: [],
+      sessions: [chat('owner', { role: null }), chat('worker')],
+      launch: (id: string) => (id === 'worker' ? { by: 'claude_lead', at: T0 - 4 * HOUR } : null)
+    })
+    expect(ids(input(blocked))).toEqual([])
+    // The Lead answered, the chat's next turn finished: the ordinary rules close it.
+    expect(ids(input('T18 DONE · доступ есть, влил\nЧат можно закрывать'))).toEqual([
+      'owner:owner',
+      'worker:quiet'
+    ])
+  })
+
+  // Owner 19.12: ~80 finished tabs sat 2–15 days; past 2 quiet days only waiting, coordinating or watched ones stay.
+  it('closes a finished chat quiet 2 days whatever held it, keeps waiting, coordinating and watched ones', () => {
+    const old = T0 - 3 * 24 * HOUR
+    const words: Record<string, string> = {
+      blocked: 'T18 BLOCKED: нет доступа\nЧат можно закрывать',
+      held: 'Не закрывай: жду ответа Глеба',
+      coord: 'Сделано.'
+    }
+    const sessions = [
+      chat('ended', { state: 'closed', lastActivityAt: old }),
+      chat('lead', { role: 'lead', lastActivityAt: old }),
+      chat('owner', { role: null, lastActivityAt: old }),
+      chat('row', { lastActivityAt: old }),
+      chat('young', { role: null, lastActivityAt: T0 - 24 * HOUR }),
+      chat('blocked', { lastActivityAt: old }),
+      chat('held', { role: null, lastActivityAt: old }),
+      chat('read', { lastActivityAt: old, ownerAt: T0 - 10 * MIN }),
+      chat('shown', { lastActivityAt: old, onScreen: true }),
+      chat('coord', { role: 'lead', lastActivityAt: old }),
+      chat('team', { state: 'working', midTurn: true })
+    ]
+    const planLeads = [{ file: 'p.md', current: ['acme-api/lead'], was: [], text: '' }]
+    expect(
+      new Set(
+        ids({
+          ...base,
+          onRow: new Set(['row']),
+          planLeads,
+          sessions,
+          launch: (id) => (id === 'team' ? { by: 'coord', at: T0 - HOUR } : null),
+          lastSaid: (id) => ({ text: words[id] ?? 'Готово.', at: old })
+        })
+      )
+    ).toEqual(new Set(['ended:stale', 'lead:stale', 'owner:stale', 'row:stale']))
+  })
+
   it('closes a finished launched chat quiet 2 h with a report, and a parked one at once', () => {
     expect(
       ids({

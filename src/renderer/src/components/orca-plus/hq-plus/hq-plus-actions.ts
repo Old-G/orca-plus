@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (agent-permission) adds the permission answer; the file was past the limit already */
 // Custom build (hq-plus-ui): what a card's buttons do, through the paths the rest of Orca+ already
 // uses — `chat.send` into a thread, the bell's own done marks, waits closed as `orca pulse wait` does,
 // a report handed to an HQ chat, and the Codex rule run now.
@@ -9,6 +10,7 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import { translate } from '@/i18n/i18n'
 import { startHqChatWithPrompt, startHqReportDecisions } from '../hq/hq-ask-chat'
 import { hqPlusCall } from './use-hq-plus-data'
+import { pulsePermissionAnswer } from '../../../../../shared/pulse-permission'
 import { hqResultField } from '../../../../../shared/hq-plus-rpc-readers'
 import { readPulseBellPaneRef, type PulseBellPaneRef } from '../../../../../shared/pulse-bell'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
@@ -316,6 +318,43 @@ export async function settleHqPlusAgentDraft(
   } catch (error) {
     return { ok: false, message: error instanceof Error ? error.message : String(error) }
   }
+}
+
+/** Custom build (agent-permission): the owner's Approve / Reject on an agent's request goes back to the
+ *  chat that asked (brought back if closed); then the draft is settled into the decisions. */
+export async function answerHqPlusPermission(
+  card: HqPlusCard,
+  outcome: 'approved' | 'rejected' | 'note',
+  note: string,
+  hqPath: string | null
+): Promise<HqPlusResult> {
+  const author = card.entry?.sessionId ?? card.sessionId
+  if (outcome === 'note' && !author) {
+    return {
+      ok: false,
+      message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
+    }
+  }
+  // Why (Codex 19.12, P1): the decision is reserved first, so a stale second click never reaches the agent.
+  if (outcome !== 'note') {
+    const settled = await settleHqPlusAgentDraft(card, outcome)
+    if (!settled.ok) {
+      return settled
+    }
+  }
+  if (!author) {
+    return OK
+  }
+  const sent = await hqPlusCall('chat.send', {
+    address: author,
+    text: pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note),
+    onClosed: 'revive',
+    ...(hqPath ? { callerCwd: hqPath } : {})
+  })
+  if (!sent.ok && outcome !== 'note') {
+    return { ok: false, message: `Decision saved, but the chat did not get it: ${sent.message}` }
+  }
+  return sent.ok ? OK : sent
 }
 
 /** An HQ chat sends the agent's draft as written; its send still stops at the owner's Approve. */

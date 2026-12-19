@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (agent-permission) adds the permission buttons; the file was past the limit already, split it when it next grows */
 // Custom build (hq-plus-ui): one decision in HQ+'s log — the agent's question, a held message, a
 // person's answer, a wait on the owner or a new report. Open while it waits; once decided it folds to
 // two lines that say what was chosen, and opens again on a click.
@@ -13,6 +14,7 @@ import {
 } from '../../../../../shared/hq-plus-log'
 import { HQ_JOB_UNDO } from '../../../../../shared/hq-journal'
 import { readPulseBellPaneRef } from '../../../../../shared/pulse-bell'
+import { HQ_PERMISSION_JOURNAL_SOURCE } from '../../../../../shared/pulse-permission'
 import { translate } from '@/i18n/i18n'
 import { OutgoingApprovalDecision } from '../outgoing-approval/OutgoingApprovalCard'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
@@ -29,6 +31,7 @@ import {
   hqPlusReportOf,
   markHqPlusDone,
   sendHqPlusAgentDraft,
+  answerHqPlusPermission,
   settleHqPlusAgentDraft,
   skipHqPlusOwner,
   replyOnHqPlusCard,
@@ -240,7 +243,7 @@ function replyActions(card: Card, actions: readonly CardAction[]): CardAction[] 
     label: translate('auto.hqPlus.reply.close', 'Close waiting')
   }
   const withClose =
-    skip < 0
+    skip === -1
       ? [...actions, route, close]
       : [...actions.slice(0, skip), route, close, ...actions.slice(skip)]
   return withClose.map((action) => {
@@ -452,6 +455,8 @@ export function HqPlusCardView({
 }): React.JSX.Element {
   const setExpanded = onExpand
   const [text, setText] = useState('')
+  const permission =
+    card.type === 'approve' && !card.inbox && card.entry?.source === HQ_PERMISSION_JOURNAL_SOURCE
   // Custom build (hq-plus-links): the pressed button, so a slow action (a new session) shows it works.
   const hidden = useRef(false)
   const { busy, pending, error, run } = useHqPlusRun(
@@ -805,6 +810,42 @@ export function HqPlusCardView({
         ...sourceButton
       ]
     }
+    // Custom build (agent-permission): an agent's go-ahead request is answered in its own chat.
+    if (open && permission) {
+      return [
+        {
+          id: 'permission-approve',
+          label: translate('auto.hqPlus.permission.approve', 'Approve'),
+          hint: translate(
+            'auto.hqPlus.permission.approveHint',
+            'The asking chat gets «Approved by owner» and the note, if any'
+          ),
+          main: true,
+          disabled: busy,
+          onClick: () =>
+            settle(
+              () => answerHqPlusPermission(card, 'approved', text, hqPath),
+              'permission-approve',
+              'approved'
+            )
+        },
+        {
+          id: 'permission-reject',
+          label: translate('auto.hqPlus.permission.reject', 'Reject'),
+          hint: translate(
+            'auto.hqPlus.permission.rejectHint',
+            'The asking chat gets «Rejected by owner» and the note, if any'
+          ),
+          disabled: busy,
+          onClick: () =>
+            settle(
+              () => answerHqPlusPermission(card, 'rejected', text, hqPath),
+              'permission-reject',
+              'skipped'
+            )
+        }
+      ]
+    }
     if (open && card.type === 'approve' && !card.inbox) {
       return [
         {
@@ -831,7 +872,25 @@ export function HqPlusCardView({
   })()
 
   const composer =
-    open && card.type === 'approve' && card.inbox ? (
+    open && permission ? (
+      <HqPlusComposer
+        id={`hqp-p-${card.id}`}
+        label={translate('auto.hqPlus.tellAgent', 'Tell agent')}
+        value={text}
+        busy={busy}
+        placeholder={translate(
+          'auto.hqPlus.permission.noteHint',
+          'Note for the agent, sent with Approve or Reject…'
+        )}
+        to={translate(
+          'auto.hqPlus.permission.noteTo',
+          'asking chat — with Approve / Reject, or alone with →'
+        )}
+        sendLabel={translate('auto.hqPlus.tellAgent', 'Tell agent')}
+        onChange={setText}
+        onSubmit={() => run(() => answerHqPlusPermission(card, 'note', text, hqPath))}
+      />
+    ) : open && card.type === 'approve' && card.inbox ? (
       <HqPlusComposer
         id={`hqp-t-${card.id}`}
         label={translate('auto.hqPlus.tellAgent', 'Tell agent')}
@@ -890,7 +949,17 @@ export function HqPlusCardView({
       error={error ?? settleError}
       footer={{ onCollapse: collapse }}
     >
-      {bare ? null : (
+      {bare || (open && permission) ? (
+        // Why (Codex 19.12, P1): an inbox row may hide the head; a go-ahead must show what it allows.
+        open && permission ? (
+          <>
+            <p className="hqp-q">
+              <HqPlusText text={card.title} />
+            </p>
+            {card.body ? <HqPlusSaidText text={card.body} /> : null}
+          </>
+        ) : null
+      ) : (
         <>
           {card.type === 'approve' ? null : card.type === 'reply' ? (
             <HqPlusSaidText text={questionOf(card)} />
