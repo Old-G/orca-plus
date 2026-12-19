@@ -309,6 +309,10 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     }
     const pulse = pulseDb()
     const draft = pulse.getDraft(id)
+    // Why (Codex 19.12, P1): the same decision again is a retry of a delivery that failed; a different one is refused.
+    if (draft && !draft.call && draft.status === outcome) {
+      return
+    }
     if (!draft || draft.call || draft.status !== 'pending') {
       throw new Error(`outgoing-approval: ${id} is not a pending agent draft`)
     }
