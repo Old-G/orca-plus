@@ -163,7 +163,6 @@ export function WorkRow({
           {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
         </span>
       ) : null}
-      {board && waiting && waiting !== last ? <span className="hqw-detail">{waiting}</span> : null}
     </button>
   )
   if (!board) {
@@ -171,16 +170,28 @@ export function WorkRow({
   }
   // Why a wrapper: the row is a button, and a button cannot hold the + and × buttons.
   return (
-    <div
-      className="hqw-row"
-      style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
-    >
-      {button}
-      <HqPlusRowActions
-        item={item}
-        title={title}
-        actions={lead && actions.launch ? { ...actions, newChatWorktreeOf: undefined } : actions}
-      />
-    </div>
+    <>
+      <div
+        className="hqw-row"
+        style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
+      >
+        {button}
+        <HqPlusRowActions
+          item={item}
+          title={title}
+          actions={lead && actions.launch ? { ...actions, newChatWorktreeOf: undefined } : actions}
+        />
+      </div>
+      {waiting && waiting !== last ? (
+        <details className="hqw-wait">
+          <summary>
+            {waitsOn?.who
+              ? translate('auto.hqPlus.board.awaiting', 'Waiting for {{who}}', { who: waitsOn.who })
+              : translate('auto.hqPlus.board.waitDetails', 'Waiting for a reply')}
+          </summary>
+          <div>{waitsOn?.title || waiting}</div>
+        </details>
+      ) : null}
+    </>
   )
 }

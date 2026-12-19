@@ -228,7 +228,9 @@ export function HqPlusWork({
           ) : (
             <div className="hqw-identity">{heading}</div>
           )}
-          {!leads.length ? actions.launch?.(project.repoId) : null}
+          {!leads.some((lead) => lead.repoId === project.repoId)
+            ? actions.launch?.(project.repoId)
+            : null}
         </header>
         {project.runs.map((run) => (
           <Run key={run.key} run={run} actions={actions} board />
