@@ -4,6 +4,7 @@ import { join } from 'node:path'
 type BoardLabel = { project: string; label: string }
 export type BoardLabels = {
   projects: Record<string, string>
+  aliases: Record<string, string[]>
   forPlan: (key: string, workspace: string) => BoardLabel | undefined
 }
 
@@ -17,6 +18,7 @@ export function parseBoardLabels(value: unknown, room: string | null): BoardLabe
   if (!object(value)) {
     return undefined
   }
+  const aliases = new Map<string, string[]>()
   const names = new Map<string, string | null>()
   const plans: { prefix: string; space: string; value: BoardLabel }[] = []
   for (const [space, entries] of Object.entries(value)) {
@@ -29,6 +31,12 @@ export function parseBoardLabels(value: unknown, room: string | null): BoardLabe
       }
       const project = slug.toLowerCase()
       names.set(project, names.has(project) ? null : entry.label.trim())
+      if (Array.isArray(entry.aliases)) {
+        aliases.set(
+          project,
+          entry.aliases.filter(validLabel).map((name) => name.trim())
+        )
+      }
       if (object(entry.plans)) {
         for (const [prefix, label] of Object.entries(entry.plans)) {
           if (/^[a-z0-9][\w.-]*$/i.test(prefix) && validLabel(label)) {
@@ -43,6 +51,7 @@ export function parseBoardLabels(value: unknown, room: string | null): BoardLabe
   )
   return {
     projects,
+    aliases: Object.fromEntries([...aliases].filter(([slug]) => names.get(slug))),
     forPlan(key, workspace) {
       const slug = key.replace(/^\d{4}-\d{2}-\d{2}-/, '')
       const matches = plans.filter(

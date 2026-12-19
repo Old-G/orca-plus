@@ -10,27 +10,36 @@ export function boardLeadTitles(
   board?: BoardLabels
 ): NonNullable<HqChatLinksResult['leadTitles']> {
   const rows = core.db
-    .prepare(`SELECT COALESCE(r.lead,w.lead) AS id, w.room, p.title, p.key
+    .prepare(`SELECT COALESCE(r.lead,w.lead) AS id, w.room, p.title, p.key, p.state
     FROM hq_work w JOIN works p ON w.plan_key=p.key
     LEFT JOIN hq_work_roles r ON w.work_id=r.work_id AND w.room=r.room AND w.lead=r.original
       AND EXISTS(SELECT 1 FROM hq_members m WHERE m.work_id=w.work_id AND m.session=r.lead)
     JOIN sessions s ON s.session_id=COALESCE(r.lead,w.lead) AND s.workspace=w.room
-    WHERE p.gone_at IS NULL AND p.state!='done' AND (? IS NULL OR w.room=? OR w.room='_all') ORDER BY p.key`)
+    WHERE p.gone_at IS NULL AND (p.state!='done' OR s.state!='closed') AND (? IS NULL OR w.room=? OR w.room='_all') ORDER BY p.key`)
     .all(room, room)
-  const labels = new Map<string, { workspace: string; title: string } | null>()
+  type Label = Omit<NonNullable<HqChatLinksResult['leadTitles']>[number], 'sessionId'>
+  const labels = new Map<string, Label | null>()
+  const previous = new Map<string, Label | null>()
   for (const row of rows) {
+    const workspace = String(row.room)
+    const title = String(row.title).slice(0, 240)
+    const hint = board?.forPlan(String(row.key), workspace)
+    if (row.state === 'done') {
+      // Preserve identity only for the original tab. A finished plan grants no role to it or its successors.
+      const id = String(row.id)
+      if (hint) {
+        previous.set(id, previous.has(id) ? null : { workspace, title, ...hint, displayOnly: true })
+      }
+      continue
+    }
     const id = uniqueContinuation(core, String(row.id))
     if (id) {
-      labels.set(
-        id,
-        labels.has(id)
-          ? null
-          : {
-              workspace: String(row.room),
-              title: String(row.title).slice(0, 240),
-              ...board?.forPlan(String(row.key), String(row.room))
-            }
-      )
+      labels.set(id, labels.has(id) ? null : { workspace, title, ...hint })
+    }
+  }
+  for (const [id, hint] of previous) {
+    if (!labels.has(id)) {
+      labels.set(id, hint)
     }
   }
   return [...labels].flatMap(([sessionId, label]) => (label ? [{ sessionId, ...label }] : []))
