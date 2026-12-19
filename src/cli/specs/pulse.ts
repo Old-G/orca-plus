@@ -94,9 +94,10 @@ export const PULSE_COMMAND_SPECS: CommandSpec[] = [
   },
   {
     path: ['pulse', 'draft', 'add'],
-    summary: 'Propose something to send; it waits for the owner to approve, edit or reject it',
+    summary:
+      'Propose something to send, or ask the owner for a go-ahead (--kind permission); it waits for the owner',
     usage:
-      'orca pulse draft add --kind <message|clickup-task|clickup-comment|other> --body <text> [--target <who|where>] [--title <text>] [--project <slug>] [--person <id|name>] [--fingerprint <key>] [--source <name>] [--source-ref <url|id>] [--json]',
+      'orca pulse draft add --kind <permission|message|clickup-task|clickup-comment|other> --body <text> [--target <who|where>] [--title <text>] [--project <slug>] [--person <id|name>] [--fingerprint <key>] [--source <name>] [--source-ref <url|id>] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'kind',
@@ -110,6 +111,7 @@ export const PULSE_COMMAND_SPECS: CommandSpec[] = [
       'source-ref'
     ],
     notes: [
+      'Need the owner\'s OK before a deploy, a prod write, money or anything irreversible? Use --kind permission --title "<what>" --body "<what, why, how to undo>": the owner gets Approve / Reject, and the answer («Approved by owner» / «Rejected by owner: …») comes back to this chat. Do not use other for that.',
       PERSON_NOTE,
       'Same --kind and --fingerprint as an earlier draft returns that draft, even a rejected one.'
     ]
