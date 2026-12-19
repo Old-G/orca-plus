@@ -44,7 +44,7 @@ export type HqRouterScope = {
   projectOfRepo: ReadonlyMap<string, string>
   placeProject: string | null
   /** A rule names HQ: a destination above the rooms, not a project of the room. */
-  hqTarget: boolean
+  hqTarget?: boolean
   watchedLead: string | null
   dmHistory: boolean
   focus?: { tasks: string[]; projects: string[] }
