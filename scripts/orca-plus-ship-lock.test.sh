@@ -13,7 +13,10 @@ for checkout in a b; do
   git init -q "$dir"
   git -C "$dir" -c user.name=Test -c user.email=test@example.invalid commit -q --allow-empty -m fixture
   git -C "$dir" config orca.shipped "$(git -C "$dir" rev-parse HEAD)"
-  sed '/^shipped_commits || true$/,$d' "$source_script" >"$dir/ship"
+  # Why: the fixture repo lacks the real installed commit; its orca.shipped is the base here.
+  sed -e '/^shipped_commits || true$/,$d' \
+    -e 's|"$app/Contents/Resources/orca-local-build.json"|"/nonexistent/orca-local-build.json"|' \
+    "$source_script" >"$dir/ship"
   ! grep -q '^run backup_profile$' "$dir/ship" || exit 1
   cat >>"$dir/ship" <<'FIXTURE'
 if [ "$dry" = 0 ] && [ "$repo" = "$(cd "$HOME/a" && pwd -P)" ]; then
