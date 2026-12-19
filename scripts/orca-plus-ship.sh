@@ -32,6 +32,19 @@ for arg in "$@"; do
   esac
 done
 
+# All worktrees install the same app. Hold the same open file across nohup/setsid
+# through the final ancestry check, swap and installed-commit write. Never unlink it.
+if [ "$dry" = 0 ]; then
+  ship_lock="$HOME/.orca-plus-ship.lock"
+  if [ "$detached" = 0 ] || ! python3 -c 'import os, sys; sys.exit(not os.path.samefile(9, sys.argv[1]))' "$ship_lock" 2>/dev/null; then
+    exec 9>>"$ship_lock"
+  fi
+  if ! /usr/bin/lockf -t 0 9; then
+    echo "orca-plus-ship: cannot acquire the install lock. Check for another ship before retrying." >&2
+    exit 5
+  fi
+fi
+
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 # C5: the commit this ship builds; a chat committing while the build runs must not count as shipped.
 ship_head=$(git -C "$repo" rev-parse HEAD)
