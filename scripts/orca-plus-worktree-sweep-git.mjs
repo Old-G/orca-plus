@@ -127,6 +127,26 @@ export function remoteRepo(url) {
 }
 
 /**
+ * The host gh/glab must ask for a remote's host, which may be an ssh alias (`ssh -G` reads the config, no
+ * connection). The ssh-over-443 hosts are not where the APIs live.
+ */
+const SSH_443 = new Map([
+  ['altssh.gitlab.com', 'gitlab.com'],
+  ['ssh.github.com', 'github.com']
+])
+export function apiHost(host, user = '', resolve = sshHostname) {
+  const dest = user && /^[\w.-]+$/.test(user) ? `${user}@${host}` : host
+  const resolved = /^[a-z0-9][\w.-]*$/i.test(host) ? (resolve(dest) ?? host) : host
+  return SSH_443.get(resolved) ?? resolved
+}
+
+function sshHostname(alias) {
+  const res = run('ssh', ['-G', alias], { timeout: 10_000, killSignal: 'SIGKILL' })
+  const line = res.ok ? res.out.split('\n').find((l) => l.startsWith('hostname ')) : null
+  return line ? line.slice('hostname '.length).trim().toLowerCase() || null : null
+}
+
+/**
  * A merge request from this branch merged on the server (squash or merge, branch deleted after) whose
  * head is exactly this worktree's HEAD, into a base branch. The commit hash match is the proof: later
  * commits on the branch would not match. Needs `glab` (GitLab) or `gh` (GitHub) signed in; any failure
@@ -137,9 +157,18 @@ export function mergedOnServer(wtPath, mainPath, branch) {
     return null
   }
   const head = git(wtPath, 'rev-parse', 'HEAD').out
-  const remote = remoteRepo(git(wtPath, 'remote', 'get-url', 'origin').out)
+  const url = git(wtPath, 'remote', 'get-url', 'origin').out
+  const remote = remoteRepo(url)
   if (!remote) {
     return null
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    // Why: an ssh remote may name an alias; a repo's own ssh command may read another config — unproven.
+    if (git(wtPath, 'config', '--get', 'core.sshCommand').ok) {
+      return null
+    }
+    const user = /^(?:ssh:\/\/)?([^@/:]+)@/.exec(url)?.[1] ?? ''
+    remote.host = apiHost(remote.host, user)
   }
   const targets = new Set(baseBranches(mainPath, wtPath).map((b) => b.replace(/^origin\//, '')))
   const opts = { cwd: wtPath, timeout: 30_000, killSignal: 'SIGKILL' }
