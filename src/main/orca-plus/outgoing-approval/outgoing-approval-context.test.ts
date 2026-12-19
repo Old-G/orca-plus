@@ -216,11 +216,19 @@ it('looks up ClickUp thread and operator edit destinations', async () => {
     operator: 'update',
     parameters: { message_id: 'm', workspace_id: '9' }
   }
-  await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))
-  expect(lookup).toHaveBeenLastCalledWith(
-    { message_id: 'm', workspace_id: '9' },
-    expect.any(Function)
+  const context = await describeOutgoingDraft(
+    held,
+    sources(
+      {},
+      {
+        clickUpChatName: async (args) => {
+          const params = Object.fromEntries(Object.entries(args ?? {}))
+          return params.message_id === 'm' && params.workspace_id === '9' ? '#Acme' : null
+        }
+      }
+    )
   )
+  expect(context.targetName).toBe('#Acme')
 })
 
 it('keeps the verified parent channel when the name times out', async () => {

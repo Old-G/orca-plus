@@ -52,7 +52,7 @@ async function directName(
 
 export async function getClickUpChatChannelName(
   input: unknown,
-  onChannel?: (id: string) => void
+  onChannel?: (id: string | null) => void
 ): Promise<string | null> {
   const args = record(input)
   return withClickUpSession(async (session) => {
@@ -88,6 +88,7 @@ export async function getClickUpChatChannelName(
       (channel.workspace_id != null && text(channel.workspace_id) !== session.workspaceId) ||
       (channel.id != null && text(channel.id) !== id)
     ) {
+      onChannel?.(null)
       return null
     }
     const type = text(channel.type).toUpperCase()

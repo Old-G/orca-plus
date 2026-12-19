@@ -32,7 +32,10 @@ export type OutgoingContextSources = {
   /** The task's link and name from ClickUp; null when ClickUp cannot say. */
   clickUpTask: (id: string) => Promise<OutgoingTaskRef | null>
   /** Custom build (approve-clickup-chat): `#channel` or `DM with Ann` for the actual destination. */
-  clickUpChatName?: (input: unknown, onChannel: (id: string) => void) => Promise<string | null>
+  clickUpChatName?: (
+    input: unknown,
+    onChannel: (id: string | null) => void
+  ) => Promise<string | null>
 }
 
 const QUOTE_MAX = 80

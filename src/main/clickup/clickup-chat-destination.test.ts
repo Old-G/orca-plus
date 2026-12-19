@@ -68,3 +68,14 @@ it('never guesses across workspaces, incomplete groups or a failed thread read',
   expect(await identify({ channel_id: 'ignored', parent_message_id: 'm' })).toBeNull()
   expect(get).toHaveBeenCalledTimes(3)
 })
+
+it('withdraws a parent fallback if the channel belongs to another workspace', async () => {
+  get
+    .mockResolvedValueOnce({ parent_channel: 'actual' })
+    .mockResolvedValueOnce({ id: 'actual', workspace_id: '8', name: 'Wrong' })
+  let fallback: string | null = 'unknown'
+  const name = await identify({ parent_message_id: 'm' }, (id) => {
+    fallback = id
+  })
+  expect(name ?? fallback).toBeNull()
+})
