@@ -1950,6 +1950,11 @@ button.hqp-allproj {
   color: var(--hqp-fg);
   background: var(--hqp-soft-2);
 }
+.hqp-x[data-pinned='true'],
+.hqp-qi-row > .hqp-x[data-pinned='true'] {
+  color: var(--hqp-fg);
+  opacity: 1;
+}
 .hqp-confirm {
   display: inline-flex;
   flex-wrap: wrap;

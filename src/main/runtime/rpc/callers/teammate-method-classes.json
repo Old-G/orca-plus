@@ -880,6 +880,7 @@
     "browser.profileListSourceSites",
     "browser.profileRefreshCookies",
     "browser.screencast.reclaimForDesktop",
+    "chat.pin",
     "chat.send",
     "clickup.addTaskComment",
     "clickup.connect",
