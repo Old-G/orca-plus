@@ -129,15 +129,16 @@ export function keepReasons(ev) {
 export const OUTSIDE_ROOT = 'outside --root'
 
 /**
- * Proof for a branch the server holds with nothing unpushed (`upstream`, else null): it goes after 2 days
- * idle with no commits of its own, after 14 days with some or when that is unknown (owner 19.12). Null keeps it.
+ * Proof for a branch the server holds with nothing unpushed (`upstream`, else null): its work is saved, so
+ * once no chat, agent or terminal is left in it the copy goes at once (owner 19.12). Null keeps it.
  */
-export function pushedProof({ upstream, ownCommits, idleMs }) {
-  if (!upstream || idleMs === null) {
-    return null
-  }
-  const days = ownCommits === 0 ? 2 : 14
-  return idleMs >= days * DAY_MS ? `${upstream} (pushed, idle ${days}+ days)` : null
+export function pushedProof(upstream) {
+  return upstream ? `${upstream} (pushed)` : null
+}
+
+/** A proof that only says the branch is on the server: its local branch stays, as `orca worktree rm` leaves it. */
+export function isPushedOnly(landedIn) {
+  return typeof landedIn === 'string' && landedIn.endsWith(' (pushed)')
 }
 
 /** `YYYYMMDD` of a backup ref, or null. */
