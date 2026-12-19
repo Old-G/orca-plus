@@ -58,7 +58,7 @@ export type HqSessionsService = {
   /** Custom build (hq-lead-reassign): the chats now, nothing carried out. */
   live: () => Promise<HqLiveSession[]>
   /** Custom build (hq-chat-pin): pin or unpin the chat `target` names (id, 8-char prefix or thread address). */
-  pin: (target: string, pinned: boolean) => Promise<HqChatPinResult>
+  pin: (target: string, pinned: boolean, exact?: boolean) => Promise<HqChatPinResult>
 }
 
 export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
@@ -69,8 +69,8 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   return {
     live: () => deps.live(),
 
-    async pin(target, pinned) {
-      const chat = resolveHqPinTarget(await deps.live(), target, pinned)
+    async pin(target, pinned, exact = false) {
+      const chat = resolveHqPinTarget(await deps.live(), target, pinned && !exact)
       if (!deps.pinChat) {
         throw new Error('Pinning is not available on this host.')
       }
