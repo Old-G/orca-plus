@@ -118,6 +118,75 @@ export function landedIn(wtPath, mainPath, branch) {
   return null
 }
 
+/** Host and `group/name` of a remote URL (scp-style or URL), so gh/glab ask this repo, never a default. */
+export function remoteRepo(url) {
+  const m =
+    /^(?:[\w.+-]+:\/\/)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url.trim()) ??
+    null
+  return m && m[2].includes('/') ? { host: m[1].toLowerCase(), path: m[2] } : null
+}
+
+/**
+ * A merge request from this branch merged on the server (squash or merge, branch deleted after) whose
+ * head is exactly this worktree's HEAD, into a base branch. The commit hash match is the proof: later
+ * commits on the branch would not match. Needs `glab` (GitLab) or `gh` (GitHub) signed in; any failure
+ * reads as «not proven».
+ */
+export function mergedOnServer(wtPath, mainPath, branch) {
+  if (!branch) {
+    return null
+  }
+  const head = git(wtPath, 'rev-parse', 'HEAD').out
+  const remote = remoteRepo(git(wtPath, 'remote', 'get-url', 'origin').out)
+  if (!remote) {
+    return null
+  }
+  const targets = new Set(baseBranches(mainPath, wtPath).map((b) => b.replace(/^origin\//, '')))
+  const opts = { cwd: wtPath, timeout: 30_000, killSignal: 'SIGKILL' }
+  let merged = []
+  try {
+    if (remote.host === 'github.com') {
+      const res = run(
+        'gh',
+        [
+          'pr',
+          'list',
+          '--repo',
+          `${remote.host}/${remote.path}`,
+          '--head',
+          branch,
+          '--state',
+          'merged',
+          '--json',
+          'headRefOid,baseRefName'
+        ],
+        opts
+      )
+      merged = res.ok
+        ? JSON.parse(res.out).map((m) => ({ sha: m.headRefOid, target: m.baseRefName }))
+        : []
+    } else {
+      const res = run(
+        'glab',
+        [
+          'api',
+          '--hostname',
+          remote.host,
+          `projects/${encodeURIComponent(remote.path)}/merge_requests?state=merged&per_page=20&source_branch=${encodeURIComponent(branch)}`
+        ],
+        opts
+      )
+      merged = res.ok
+        ? JSON.parse(res.out).map((m) => ({ sha: m.sha, target: m.target_branch }))
+        : []
+    }
+  } catch {
+    return null
+  }
+  const hit = merged.find((m) => m.sha === head && targets.has(m.target))
+  return hit ? `${hit.target} (merge request merged on the server)` : null
+}
+
 export function mtimeMs(path) {
   try {
     return statSync(path).mtimeMs
