@@ -57,9 +57,12 @@ export const HQ_CLEANUP_QUIET_MS = 2 * 60 * 60_000
 export const HQ_CLEANUP_EMPTY_MS = 30 * 60_000
 /** At most this many closes per sweep. */
 export const HQ_CLEANUP_MAX_PER_SWEEP = 5
+/** Custom build (owner 19.12): a finished chat this quiet closes to History whatever its role or plan row,
+ *  unless it waits (BLOCKED, a question, «Не закрывай») or coordinates live chats. */
+export const HQ_CLEANUP_STALE_MS = 2 * 24 * 60 * 60_000
 /** Why a chat is closed: parked after a handoff, quiet with a report, its plan row DONE, or a launch never used. */
 /** `owner`: the last turn explicitly ended «Чат можно закрывать». */
-export type HqCleanupReason = 'parked' | 'quiet' | 'done' | 'empty' | 'owner'
+export type HqCleanupReason = 'parked' | 'quiet' | 'done' | 'empty' | 'owner' | 'stale'
 
 /**
  * Custom build (hq-cold-handoff, L3 28.11, L1 measure №3): a message to a chat this quiet and this full

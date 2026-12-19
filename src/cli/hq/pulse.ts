@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (agent-permission) adds --kind permission; split the draft handlers out when this next grows */
 // Custom build (pulse): `orca pulse …` over the pulse.* RPC.
 import type {
   PulseAddResult,
@@ -13,6 +14,7 @@ import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags
 import { PULSE_WORK_HANDLERS } from './pulse-work'
 import { printResult } from '../output/command-result-output'
 import type { RuntimeClient } from '../runtime/client'
+import { PULSE_PERMISSION_SOURCE } from '../../shared/pulse-permission'
 import {
   formatDecisionList,
   formatDraftList,
@@ -23,6 +25,7 @@ import {
 } from '../pulse-format'
 
 const DEFAULT_SOURCE = 'agent'
+
 const DECISION_SEARCH_DEPTH = 2000
 
 function oneOfFlag<T extends string>(
@@ -189,11 +192,12 @@ export const PULSE_HANDLERS: Record<string, CommandHandler> = {
 
   'pulse wait list': async ({ flags, client, json }) => {
     const status = oneOfFlag(flags, 'status', ['open', 'resolved', 'cancelled', 'all'] as const)
+    const personId = await personIdFlag(client, flags, false)
     const [result, people] = await Promise.all([
       client.call<PulseWaiting[]>('pulse.listWaitings', {
         status: status === 'all' ? undefined : (status ?? 'open'),
         direction: oneOfFlag(flags, 'direction', ['on-me', 'on-them'] as const),
-        personId: await personIdFlag(client, flags, false),
+        personId,
         project: getOptionalStringFlag(flags, 'project')
       }),
       listPeople(client)
@@ -237,29 +241,43 @@ export const PULSE_HANDLERS: Record<string, CommandHandler> = {
   'pulse draft add': async ({ flags, client, json }) => {
     // Custom build (draft-from-chat): a chat's message is approved in that chat, by the gate on its
     // Slack/ClickUp call. A draft parked here surfaced in HQ+ as «Send via HQ» from another chat (owner 04.11).
-    if (process.env.CLAUDECODE === '1') {
+    const asked =
+      oneOfFlag(flags, 'kind', [
+        'message',
+        'clickup-task',
+        'clickup-comment',
+        'other',
+        'permission'
+      ] as const) ?? 'message'
+    // Custom build (agent-permission, owner 19.12): a go-ahead request is answered in the asking chat.
+    const permission = asked === 'permission'
+    if (process.env.CLAUDECODE === '1' && !permission) {
       throw new Error(DRAFT_FROM_CHAT)
     }
+    const author = permission
+      ? (getOptionalStringFlag(flags, 'target') ?? process.env.ORCA_AGENT_SESSION_ID)
+      : undefined
+    if (permission && !author) {
+      throw new Error(
+        '--kind permission is answered in the chat that asks; run it from an Orca chat or give --target <session id>'
+      )
+    }
     const result = await client.call<PulseAddResult<PulseDraft>>('pulse.addDraft', {
-      kind:
-        oneOfFlag(flags, 'kind', [
-          'message',
-          'clickup-task',
-          'clickup-comment',
-          'other'
-        ] as const) ?? 'message',
+      kind: permission ? 'other' : asked,
       body: getRequiredStringFlag(flags, 'body'),
-      target: getOptionalStringFlag(flags, 'target'),
+      target: permission ? author : getOptionalStringFlag(flags, 'target'),
       title: getOptionalStringFlag(flags, 'title'),
       project: getOptionalStringFlag(flags, 'project'),
       personId: await personIdFlag(client, flags, true),
       fingerprint: getOptionalStringFlag(flags, 'fingerprint'),
-      source: source(flags),
+      source: permission ? PULSE_PERMISSION_SOURCE : source(flags),
       sourceRef: getOptionalStringFlag(flags, 'source-ref')
     })
     printResult(result, json, ({ record, created }) =>
       created
-        ? `Draft ${record.id} waits for approval.`
+        ? permission
+          ? `Request ${record.id} is on the owner's card. «Approved by owner» or «Rejected by owner: …» comes to this chat; until then do not run what it asks.`
+          : `Draft ${record.id} waits for approval.`
         : `Draft ${record.id} already exists (${record.status}); nothing added.`
     )
   },
