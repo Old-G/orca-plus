@@ -90,8 +90,15 @@ export async function describeOutgoingDraft(
   if (call && draft.target && /clickup/i.test(call.service) && /chat message/.test(call.operation)) {
     const targetName = await sources.clickUpChatName?.(draft.target).catch(() => null)
     // Why: a thread reply's parent text is not fetched, so the card only says it is one.
-    const replyingTo = readInputString(call.toolInput, 'parent_message_id') ? 'a thread reply' : null
-    return { chatName, task, ...crumb, targetName: targetName ?? null, replyingTo }
+    const reply = readInputString(call.toolInput, 'parent_message_id') !== null
+    const place = targetName ?? draft.target
+    return {
+      chatName,
+      task,
+      ...crumb,
+      targetName: reply ? `${place} · thread reply` : (targetName ?? null),
+      replyingTo: reply ? 'a thread reply' : null
+    }
   }
   if (!call || !/slack/i.test(call.service) || !draft.target) {
     return { chatName, task, ...crumb }
