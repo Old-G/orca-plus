@@ -3,7 +3,12 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { lastReflogAt, parseWorktreePorcelain } from './orca-plus-worktree-sweep-rules.mjs'
+import {
+  DAY_MS,
+  lastReflogAt,
+  parseWorktreePorcelain,
+  pushedProof
+} from './orca-plus-worktree-sweep-rules.mjs'
 
 export function run(cmd, args, opts = {}) {
   try {
@@ -49,19 +54,82 @@ export function fetchOrigin(mainPath) {
       '--no-write-fetch-head',
       'origin'
     ],
-    {
-      timeout: 60_000,
-      killSignal: 'SIGKILL',
-      env: {
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_ASKPASS: 'false',
-        SSH_ASKPASS: 'false',
-        SSH_ASKPASS_REQUIRE: 'never',
-        GCM_INTERACTIVE: 'never',
-        ...batchSsh(mainPath)
-      }
-    }
+    quietRemote(mainPath)
   )
+}
+
+/** Options for a git command that talks to origin and can neither ask nor hang. */
+function quietRemote(mainPath) {
+  return {
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+    env: {
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_ASKPASS: 'false',
+      SSH_ASKPASS: 'false',
+      SSH_ASKPASS_REQUIRE: 'never',
+      GCM_INTERACTIVE: 'never',
+      ...batchSsh(mainPath)
+    }
+  }
+}
+
+const silentOrigins = new Set()
+
+/**
+ * `origin/<name>` when the branch tracks origin and the server's branch is exactly HEAD (nothing unpushed;
+ * no ancestry walk, which could fetch in a partial clone), else null. Asked of the server from the worktree:
+ * a remote-tracking ref outlives a branch deleted there. An origin that failed once is not asked again.
+ */
+export function pushedUpstream(wtPath, branch) {
+  if (!branch) {
+    return null
+  }
+  const fmt = '%(upstream:remotename)%00%(upstream:remoteref)'
+  const up = git(wtPath, 'for-each-ref', `--format=${fmt}`, `refs/heads/${branch}`)
+  const [remote, ref] = up.ok ? up.out.split('\0') : []
+  const url = git(wtPath, 'remote', 'get-url', 'origin')
+  if (
+    remote !== 'origin' ||
+    !ref?.startsWith('refs/heads/') ||
+    !url.ok ||
+    silentOrigins.has(url.out)
+  ) {
+    return null
+  }
+  const ls = run('git', ['-C', wtPath, 'ls-remote', 'origin', ref], quietRemote(wtPath))
+  if (!ls.ok) {
+    silentOrigins.add(url.out)
+  }
+  const line = ls.ok ? ls.out.split('\n').find((l) => l.endsWith(`\t${ref}`)) : null
+  const head = git(wtPath, 'rev-parse', 'HEAD')
+  return line && head.ok && line.split('\t')[0] === head.out
+    ? `origin/${ref.slice('refs/heads/'.length)}`
+    : null
+}
+
+/** HEAD never moved since the worktree was made: the reflog starts at its creation and every entry is HEAD. */
+function untouchedSinceMade(wtPath) {
+  const gitDir = git(wtPath, 'rev-parse', '--absolute-git-dir')
+  try {
+    const lines = readFileSync(join(gitDir.out, 'logs', 'HEAD'), 'utf8')
+      .trimEnd()
+      .split('\n')
+    const head = git(wtPath, 'rev-parse', 'HEAD').out
+    return gitDir.ok && /^0+ /.test(lines[0]) && lines.every((l) => l.split(' ')[1] === head)
+  } catch {
+    return false
+  }
+}
+
+/** The pushed-branch proof (see pushedProof); the server is asked only once 2 days have passed. */
+export function pushedLanding(wtPath, branch, idleMs) {
+  if (idleMs === null || idleMs < 2 * DAY_MS) {
+    return null
+  }
+  const upstream = pushedUpstream(wtPath, branch)
+  const ownCommits = upstream && untouchedSinceMade(wtPath) ? 0 : null
+  return pushedProof({ upstream, ownCommits, idleMs })
 }
 
 /**
@@ -95,6 +163,21 @@ export function isMainCheckout(path) {
 export const gitRaw = (cwd, ...args) => run('git', ['-C', cwd, ...args], { raw: true })
 export const verified = (cwd, ref) => git(cwd, 'rev-parse', '--verify', '-q', `${ref}^{commit}`).ok
 
+/** Branches a merge request may have targeted: the main checkout's branch, the remote default, main/master. */
+export function baseBranches(mainPath, wtPath) {
+  const names = []
+  const head = git(mainPath, 'rev-parse', '--abbrev-ref', 'HEAD')
+  if (head.ok && head.out !== 'HEAD') {
+    names.push(head.out)
+  }
+  const remoteHead = git(wtPath, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD')
+  if (remoteHead.ok && remoteHead.out) {
+    names.push(remoteHead.out, remoteHead.out.replace(/^origin\//, ''))
+  }
+  names.push('main', 'master', 'origin/main', 'origin/master')
+  return [...new Set(names)].filter((name) => verified(wtPath, name))
+}
+
 // Matching subjects or trees can still leave unique local commits behind.
 export function landedIn(wtPath, mainPath, branch) {
   const remotes = git(mainPath, 'remote')
@@ -116,6 +199,104 @@ export function landedIn(wtPath, mainPath, branch) {
     }
   }
   return null
+}
+
+/** Host and `group/name` of a remote URL (scp-style or URL), so gh/glab ask this repo, never a default. */
+export function remoteRepo(url) {
+  const m =
+    /^(?:[\w.+-]+:\/\/)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url.trim()) ??
+    null
+  return m && m[2].includes('/') ? { host: m[1].toLowerCase(), path: m[2] } : null
+}
+
+/**
+ * The host gh/glab must ask for a remote's host, which may be an ssh alias (`ssh -G` reads the config, no
+ * connection). The ssh-over-443 hosts are not where the APIs live.
+ */
+const SSH_443 = new Map([
+  ['altssh.gitlab.com', 'gitlab.com'],
+  ['ssh.github.com', 'github.com']
+])
+export function apiHost(host, user = '', resolve = sshHostname) {
+  const dest = user && /^[\w.-]+$/.test(user) ? `${user}@${host}` : host
+  const resolved = /^[a-z0-9][\w.-]*$/i.test(host) ? (resolve(dest) ?? host) : host
+  return SSH_443.get(resolved) ?? resolved
+}
+
+function sshHostname(alias) {
+  const res = run('ssh', ['-G', alias], { timeout: 10_000, killSignal: 'SIGKILL' })
+  const line = res.ok ? res.out.split('\n').find((l) => l.startsWith('hostname ')) : null
+  return line ? line.slice('hostname '.length).trim().toLowerCase() || null : null
+}
+
+/**
+ * A merge request from this branch merged on the server (squash or merge, branch deleted after) whose
+ * head is exactly this worktree's HEAD, into a base branch. The commit hash match is the proof: later
+ * commits on the branch would not match. Needs `glab` (GitLab) or `gh` (GitHub) signed in; any failure
+ * reads as «not proven».
+ */
+export function mergedOnServer(wtPath, mainPath, branch) {
+  if (!branch) {
+    return null
+  }
+  const head = git(wtPath, 'rev-parse', 'HEAD').out
+  const url = git(wtPath, 'remote', 'get-url', 'origin').out
+  const remote = remoteRepo(url)
+  if (!remote) {
+    return null
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    // Why: an ssh remote may name an alias; a repo's own ssh command may read another config — unproven.
+    if (git(wtPath, 'config', '--get', 'core.sshCommand').ok) {
+      return null
+    }
+    const user = /^(?:ssh:\/\/)?([^@/:]+)@/.exec(url)?.[1] ?? ''
+    remote.host = apiHost(remote.host, user)
+  }
+  const targets = new Set(baseBranches(mainPath, wtPath).map((b) => b.replace(/^origin\//, '')))
+  const opts = { cwd: wtPath, timeout: 30_000, killSignal: 'SIGKILL' }
+  let merged = []
+  try {
+    if (remote.host === 'github.com') {
+      const res = run(
+        'gh',
+        [
+          'pr',
+          'list',
+          '--repo',
+          `${remote.host}/${remote.path}`,
+          '--head',
+          branch,
+          '--state',
+          'merged',
+          '--json',
+          'headRefOid,baseRefName'
+        ],
+        opts
+      )
+      merged = res.ok
+        ? JSON.parse(res.out).map((m) => ({ sha: m.headRefOid, target: m.baseRefName }))
+        : []
+    } else {
+      const res = run(
+        'glab',
+        [
+          'api',
+          '--hostname',
+          remote.host,
+          `projects/${encodeURIComponent(remote.path)}/merge_requests?state=merged&per_page=20&source_branch=${encodeURIComponent(branch)}`
+        ],
+        opts
+      )
+      merged = res.ok
+        ? JSON.parse(res.out).map((m) => ({ sha: m.sha, target: m.target_branch }))
+        : []
+    }
+  } catch {
+    return null
+  }
+  const hit = merged.find((m) => m.sha === head && targets.has(m.target))
+  return hit ? `${hit.target} (merge request merged on the server)` : null
 }
 
 export function mtimeMs(path) {
@@ -201,4 +382,24 @@ export function fetchOnce(mainPath, fetched) {
     fetched.add(mainPath)
     fetchOrigin(mainPath)
   }
+}
+
+/** Merge proof read from the host (an MR/PR) or a pushed branch left idle; network, so only with --fetch. */
+export function serverProof(wtPath, mainPath, branch, idleMs) {
+  return mergedOnServer(wtPath, mainPath, branch) ?? pushedLanding(wtPath, branch, idleMs)
+}
+
+const SERVER_PROOF = /\((?:pushed, |merge request merged on the server\))/
+
+/** The proof came from the server (serverProof), not from the local base branch. */
+export function isServerProof(landed) {
+  return SERVER_PROOF.test(landed ?? '')
+}
+
+/** Why a pushed-branch removal must stop now: the server no longer has HEAD there; null otherwise. */
+export function pushedGone(row) {
+  const pushed = row.landedIn?.includes('(pushed, ')
+  return pushed && !pushedUpstream(row.path, row.branch)
+    ? 'its branch on origin no longer is HEAD'
+    : null
 }

@@ -57,6 +57,10 @@ export function keepReasons(ev) {
   if (!ev.underRoot) {
     reasons.push(OUTSIDE_ROOT)
   }
+  if (ev.hasSubmodules) {
+    // Why: Orca's removal may force past git's submodule refusal; a submodule-only commit would go (Codex P1 19.12).
+    reasons.push('has submodules')
+  }
   if (ev.locked) {
     reasons.push('locked')
   }
@@ -123,6 +127,18 @@ export function keepReasons(ev) {
 }
 
 export const OUTSIDE_ROOT = 'outside --root'
+
+/**
+ * Proof for a branch the server holds with nothing unpushed (`upstream`, else null): it goes after 2 days
+ * idle with no commits of its own, after 14 days with some or when that is unknown (owner 19.12). Null keeps it.
+ */
+export function pushedProof({ upstream, ownCommits, idleMs }) {
+  if (!upstream || idleMs === null) {
+    return null
+  }
+  const days = ownCommits === 0 ? 2 : 14
+  return idleMs >= days * DAY_MS ? `${upstream} (pushed, idle ${days}+ days)` : null
+}
 
 /** `YYYYMMDD` of a backup ref, or null. */
 export function backupRefDay(ref) {
