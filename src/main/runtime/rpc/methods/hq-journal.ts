@@ -159,7 +159,7 @@ export const HQ_JOURNAL_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: ChatPinParams,
-    handler: async (params) => sessions().pin(params.target, params.pinned)
+    handler: async (params) => sessions().pin(params.target, params.pinned, params.exact === true)
   }),
   // Custom build (hq-lead-of, A1)
   defineMethod({
