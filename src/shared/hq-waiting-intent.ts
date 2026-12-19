@@ -119,7 +119,7 @@ function matchesLink(link: string, waiting: PulseWaiting): boolean {
         named.taskRef === source.taskRef
 }
 
-const ticket = (text: string) => text.toUpperCase().match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? []
+const ticket = (text: string): string[] => text.toUpperCase().match(/\b[A-Z][A-Z0-9]+-\d+\b/g) ?? []
 
 function evidence(text: string, candidate: HqReplyCandidate) {
   const { asked, waiting } = candidate
