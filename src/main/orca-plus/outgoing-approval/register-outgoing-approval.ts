@@ -26,6 +26,8 @@ import {
 } from '../../../shared/outgoing-approval/outgoing-approval-options'
 import { describeOutgoingDraft, type OutgoingContextSources } from './outgoing-approval-context'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
+import { settleAgentDraft } from './outgoing-permission-delivery'
+import { registerPermissionAnswer } from './register-permission-answer'
 import { bindOwnCalls, isOwnGateDraft, runOwnCall } from './outgoing-own-calls'
 import { bindOutgoingGateEndpoint } from './outgoing-gate-endpoint'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
@@ -309,17 +311,10 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     if (typeof id !== 'string' || (outcome !== 'approved' && outcome !== 'rejected')) {
       throw new Error('outgoingApproval:settleAgentDraft needs a draft id and approved or rejected')
     }
-    const pulse = pulseDb()
-    const draft = pulse.getDraft(id)
-    // Why (Codex 19.12, P1): the same decision again is a retry of a delivery that failed; a different one is refused.
-    if (draft && !draft.call && draft.status === outcome) {
-      return
-    }
-    if (!draft || draft.call || draft.status !== 'pending') {
-      throw new Error(`outgoing-approval: ${id} is not a pending agent draft`)
-    }
-    pulse.decideDraft(id, outcome)
+    settleAgentDraft(pulseDb(), id, outcome)
   })
+
+  registerPermissionAnswer(pulseDb)
 
   ipcMain.handle(
     'outgoingApproval:decide',
