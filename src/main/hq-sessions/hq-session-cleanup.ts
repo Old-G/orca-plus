@@ -179,10 +179,9 @@ function reasonOf(
     return { reason: 'parked', why: `handed off to ${session.handedOffTo}` }
   }
   const launch = input.launch(session.sessionId)
-  // Why (owner 19.12, second time after 07.12): a chat the owner opened himself is his alone to close — an
-  // agent's «Чат можно закрывать» closed two he was reading. Only a handoff (above) or 2 quiet days (stale).
+  // Why: a chat the owner opened himself is his to close — unless its last turn says it can close (T1).
   if (!launch) {
-    return null
+    return explicitClose(session, input)
   }
   const status = input.reportStatus?.(session.sessionId) ?? null
   // Why (C4): a chat that waits for the owner stays, whatever else says it is finished.
@@ -241,21 +240,14 @@ function reasonOf(
     : null
 }
 
-/** Custom build (owner 19.12): opened by the owner — no chat launched it and it carries no role from a launch. */
-export function hqOwnerOpened(session: Pick<HqLiveSession, 'role'>, launched: boolean): boolean {
-  return !launched && session.role === null
-}
-
 // A finished worker can still hold a lock after the Lead moved its DONE row out of the plan.
 function explicitClose(
   session: HqLiveSession,
   input: HqCleanupInput
-): { reason: 'owner'; why: string; reported: true } | null {
-  const launched = !!input.launch(session.sessionId)
-  const assigned = input.onRow?.has(session.sessionId) || launched
+): { reason: 'owner'; why: string; noReport?: true; reported?: true } | null {
+  const assigned = input.onRow?.has(session.sessionId) || !!input.launch(session.sessionId)
   if (
-    !assigned ||
-    hqOwnerOpened(session, launched) ||
+    (!assigned && session.role !== null) ||
     session.role === 'lead' ||
     session.lastActivityAt <= 0 ||
     input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS
@@ -274,13 +266,13 @@ function explicitClose(
   ) {
     return null
   }
-  if (!input.hasReport(session.sessionId)) {
+  if (assigned && !input.hasReport(session.sessionId)) {
     return null
   }
   return {
     reason: 'owner',
-    why: `${launched ? 'launched by another chat' : 'held a plan row'}, its last turn ended «Чат можно закрывать»`,
-    reported: true
+    why: 'its last turn ended «Чат можно закрывать»',
+    ...(assigned ? { reported: true as const } : {})
   }
 }
 
@@ -340,11 +332,7 @@ function staleOf(
   if (said === undefined || hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)) {
     return null
   }
-  // Why (owner 19.12): the journal says it was the owner's own chat and what would have kept it.
-  const whose = hqOwnerOpened(session, !!input.launch(session.sessionId))
-    ? 'your own chat, not pinned: '
-    : ''
-  return { reason: 'stale', why: `${whose}finished, quiet ${minutes(quiet)}, nothing waits on it` }
+  return { reason: 'stale', why: `finished, quiet ${minutes(quiet)}, nothing waits on it` }
 }
 
 /** The chats to close now, the quietest first, at most five. */
