@@ -58,8 +58,14 @@ export type HqThreadsDeps = {
   sessionName: (sessionId: string) => string | null
   sessionWorkspace: (sessionId: string) => string | null
   sessionLocation?: (sessionId: string) => string | null
-  /** True once the native chat took the turn, sent or queued. */
-  deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
+  /** True once the native chat took the turn, sent or queued. With `operationId`, a retry under the same
+   *  id replays the first answer, and a turn the chat refused after admission throws. */
+  deliver: (
+    sessionId: string,
+    prompt: string,
+    validate?: () => void,
+    operationId?: string
+  ) => Promise<boolean>
   /** Asks the Orca+ window to bring a closed chat back; false when no window can. */
   reopen: (sessionId: string, worktreeId: string) => boolean
   wait: (ms: number) => Promise<void>
@@ -88,7 +94,16 @@ export type HqThreads = {
   /** `address` is a thread's `<project>/<task>` or a chat's session id. */
   send: (
     caller: HqCaller,
-    message: { address: string; text: string; replyTo?: string; onClosed?: HqSendOnClosed }
+    message: {
+      address: string
+      text: string
+      replyTo?: string
+      onClosed?: HqSendOnClosed
+      /** To the session id `address` names, never to a chat that continues or replaces it. */
+      exact?: boolean
+      /** With `exact`: one delivery however often it is retried; the journal keeps one row for it. */
+      operationId?: string
+    }
   ) => Promise<HqChatSendResult>
   /** Custom build (hq-lead-of, A1): the Lead of the caller's plan, or of `plan`. */
   lead: (caller: HqCaller, plan?: string) => Promise<HqLeadResult>

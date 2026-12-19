@@ -62,6 +62,7 @@ import {
   listDecisions,
   logDecision,
   setDecisionContext,
+  setDecisionContextNotified,
   setDecisionMirror,
   type PhoneDecision,
   type PulseDecisionListOptions
@@ -376,6 +377,10 @@ export class PulseDb {
   }
   setDecisionContext(id: string, context: OutgoingSentContext) {
     setDecisionContext(this.core, id, context)
+  }
+
+  setDecisionContextNotified(id: string, context: OutgoingSentContext) {
+    setDecisionContextNotified(this.core, id, context)
   }
 
   addInboxItem(input: PulseInboxInput) {

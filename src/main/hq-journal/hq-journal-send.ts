@@ -104,14 +104,23 @@ export function createHqSend(
 
   return guardOwnerReplies(deps, async (scope, message, validate) => {
     const onClosed = message.onClosed ?? 'revive'
-    const asked = await hqSendAddress(message.address.trim(), scope.sessionId, deps.leadOf)
+    // Why (Codex 19.12, P1): an owner's go-ahead answers the chat that asked, not whoever took its work.
+    const exact = message.exact === true
+    if (exact && message.address.includes('/')) {
+      throw new Error('An exact send needs a session id.')
+    }
+    const operationId = exact ? message.operationId : undefined
+    const asked = exact
+      ? message.address.trim()
+      : await hqSendAddress(message.address.trim(), scope.sessionId, deps.leadOf)
     let spot = await locate(asked)
     // Custom build (hq-lead-reassign): a chat moved to another Lead reaches that Lead when it writes
     // to one it had before — a brief or a plan read before the change still names the old one.
     const callerKey = scope.sessionId
       ? (deps.pulse.getSession(scope.sessionId)?.address ?? scope.sessionId)
       : null
-    const movedTo = callerKey ? (deps.pulse.leadMoveOf?.(callerKey, spot.key) ?? null) : null
+    const movedTo =
+      callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.key) ?? null) : null
     if (movedTo) {
       spot = await locate(movedTo)
     }
@@ -119,7 +128,7 @@ export function createHqSend(
     // what comes to it — a worker's report, a reply, a brief that still names the old address — to the
     // Lead now, so a handover does not depend on `orca hq reassign` or on the old Lead forwarding.
     // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
-    const ownerAimed = scope.kind === 'overview' && !scope.sessionId
+    const ownerAimed = (scope.kind === 'overview' && !scope.sessionId) || exact
     const tookOver = ownerAimed ? null : await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)
     const originalTarget = spot.target.sessionId
     if (tookOver) {
@@ -128,8 +137,9 @@ export function createHqSend(
     // Custom build (hq-handoff-parked, T7 25.11): a chat that handed off is parked — what is sent to it
     // goes to the chat that continues it, the end of its handoff chain. A brief, a plan or a Lead's
     // relay still names the old chat by its session id, and a closed one was even brought back for it.
-    const live = deliverySession(deps.pulse, spot.target.sessionId)
+    const live = exact ? spot.target.sessionId : deliverySession(deps.pulse, spot.target.sessionId)
     const successor =
+      !exact &&
       live !== spot.target.sessionId &&
       live !== scope.sessionId &&
       spot.target.sessionId !== scope.sessionId
@@ -174,7 +184,8 @@ export function createHqSend(
     const prompt = [head, ...passedOn, '"""', message.text, '"""'].join('\n')
     // Custom build (hq-lead-batch): a Lead takes other chats' messages in one turn; the owner's
     // own message from HQ+ and an urgent report go at once, with what was held.
-    let batch = !validate && deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
+    let batch =
+      !validate && !exact && deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
     await batch?.ready
     // A reused address must never combine two different Leads' held messages.
     if (
@@ -195,7 +206,9 @@ export function createHqSend(
     // Custom build (hq-cold-handoff, L3): a quiet, full chat is not woken; a new chat from its report takes it.
     validate?.()
     const cold =
-      batch || validate ? null : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId)
+      batch || validate || exact
+        ? null
+        : await hqColdChat(deps, target.sessionId, prompt, scope.sessionId)
     const deliveredTo = cold ?? target.sessionId
     if (batch && hold) {
       held = batch.hold(address, target.sessionId, prompt)
@@ -207,7 +220,8 @@ export function createHqSend(
         target,
         outgoing,
         closedMode === 'revive',
-        validate
+        validate,
+        operationId
       ).catch((error: unknown) => {
         if (prior) {
           batch?.restore(prior)
@@ -260,8 +274,8 @@ export function createHqSend(
     const parentHint = tookOver ? originalTarget : addressedLead ? 'current' : null
     const stamp = parentHint ? `lead:${encodeURIComponent(parentHint)}:` : ''
     const dedupeKey = scope.sessionId
-      ? `chat-send:${scope.sessionId}:${stamp}${randomUUID()}`
-      : `owner-send:${randomUUID()}`
+      ? `chat-send:${scope.sessionId}:${stamp}${operationId ?? randomUUID()}`
+      : `owner-send:${operationId ?? randomUUID()}`
     deps.pulse.record([
       {
         workspace: target.workspace,

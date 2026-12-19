@@ -177,11 +177,12 @@ export async function deliverOrReopen(
   target: { sessionId: string; worktreeId: string | null },
   prompt: string,
   revive = true,
-  validate?: () => void
+  validate?: () => void,
+  operationId?: string
 ): Promise<{ taken: boolean; reopened: boolean; worktreeId: string | null }> {
   let reopened = false
   validate?.()
-  let taken = await deps.deliver(target.sessionId, prompt, validate)
+  let taken = await deps.deliver(target.sessionId, prompt, validate, operationId)
   const worktreeId = target.worktreeId ?? deps.sessionWorkspace(target.sessionId)
   if (!taken) {
     validate?.()
@@ -191,7 +192,7 @@ export async function deliverOrReopen(
     for (let tries = 0; tries < REOPEN_TRIES && !taken; tries += 1) {
       await deps.wait(REOPEN_STEP_MS)
       validate?.()
-      taken = await deps.deliver(target.sessionId, prompt, validate)
+      taken = await deps.deliver(target.sessionId, prompt, validate, operationId)
     }
   }
   return { taken, reopened, worktreeId }
