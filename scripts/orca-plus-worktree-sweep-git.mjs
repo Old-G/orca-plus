@@ -202,11 +202,12 @@ export function remoteRepo(url) {
 
 /**
  * The host gh/glab must ask for a remote's host, which may be an ssh alias (`ssh -G` reads the config, no
- * connection). gitlab.com's ssh-over-443 host (altssh.gitlab.com) is not where its API lives.
+ * connection). The ssh-over-443 hosts are not where the APIs live.
  */
+const SSH_443 = { 'altssh.gitlab.com': 'gitlab.com', 'ssh.github.com': 'github.com' }
 export function apiHost(host, resolve = sshHostname) {
   const resolved = /^[a-z0-9][\w.-]*$/i.test(host) ? (resolve(host) ?? host) : host
-  return resolved.endsWith('.gitlab.com') ? 'gitlab.com' : resolved
+  return SSH_443[resolved] ?? resolved
 }
 
 function sshHostname(alias) {
@@ -232,7 +233,9 @@ export function mergedOnServer(wtPath, mainPath, branch) {
     return null
   }
   // Why: only an ssh remote names an ssh alias; an https host is already the real one.
-  remote.host = /^https?:\/\//i.test(url) ? remote.host : apiHost(remote.host)
+  // A repo's own ssh command (core.sshCommand) may read another config: then the alias stays as named.
+  const ownSsh = git(wtPath, 'config', '--get', 'core.sshCommand').ok
+  remote.host = /^https?:\/\//i.test(url) || ownSsh ? remote.host : apiHost(remote.host)
   const targets = new Set(baseBranches(mainPath, wtPath).map((b) => b.replace(/^origin\//, '')))
   const opts = { cwd: wtPath, timeout: 30_000, killSignal: 'SIGKILL' }
   let merged = []
