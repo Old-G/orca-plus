@@ -6,6 +6,7 @@
 #   scripts/orca-plus-ship.sh --no-build  ship the existing dist/mac-*/Orca Plus.app
 #   scripts/orca-plus-ship.sh --accept-findings  ship although Codex found P0/P1 (the owner said so)
 #   node scripts/verify-orca-plus-mac.mjs <full commit>  verify dist only, without shipping
+#   scripts/orca-plus-ship.sh --drop-shipped     ship although HEAD lacks commits of the installed build
 #
 # Before shipping Codex reviews the commits nobody reviewed yet (hq-commit-review's review.py,
 # rules in REVIEW.md); a new P0/P1 on changed lines stops the ship, a review that cannot run does not.
@@ -19,12 +20,14 @@ dry=0
 build=1
 detached=0
 accept_findings=0
+drop_shipped=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry=1 ;;
     --no-build) build=0 ;;
     --detached) detached=1 ;;
     --accept-findings) accept_findings=1 ;;
+    --drop-shipped) drop_shipped=1 ;;
     *) echo "orca-plus-ship: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -285,6 +288,23 @@ review_before_build() {
 new="$repo/dist/mac-*/Orca Plus.app"
 if [ "$dry" = 0 ] && [ "$build" = 0 ]; then
   verify_dist
+fi
+
+# Why (19.12): a ship from one branch silently removed features the previous ship had taken from another.
+# The installed build's commit (orca.shipped) must be in HEAD; checked before detaching so the caller sees it.
+shipped_in_head() {
+  local since n
+  since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || return 0
+  git -C "$repo" rev-parse --verify --quiet "$since^{commit}" >/dev/null || return 0
+  git -C "$repo" merge-base --is-ancestor "$since" "$ship_head" && return 0
+  n=$(git -C "$repo" rev-list --count "$ship_head..$since")
+  echo "orca-plus-ship: STOPPED — the installed build ($since) has $n commit(s) this HEAD lacks; this ship would remove them:" >&2
+  { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -15; } >&2 || true
+  echo "orca-plus-ship: merge that branch in first, or ship with --drop-shipped on the owner's word. Nothing changed." >&2
+  return 1
+}
+if [ "$detached" = 0 ] && [ "$drop_shipped" = 0 ] && ! shipped_in_head; then
+  exit 4
 fi
 
 # Why: quitting Orca+ kills the terminal that started us; re-exec detached before that point.
