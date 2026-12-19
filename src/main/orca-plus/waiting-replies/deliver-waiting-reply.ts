@@ -59,9 +59,8 @@ export function nativeTurnDispatch(
     return 'pending'
   }
   if ('queued' in read) {
-    return read.queued.state === 'returned' || read.queued.state === 'withdrawn'
-      ? 'rejected'
-      : 'queued'
+    // Why (Codex 20.12 P1): a returned row stays in the chat's queue with its own Retry; a new id would send twice.
+    return read.queued.state === 'withdrawn' ? 'rejected' : 'queued'
   }
   const state = read.submission.dispatchState
   return state === 'accepted' || state === 'rejected' ? state : 'pending'
@@ -92,7 +91,7 @@ export async function deliverAcceptedToNativeChat(
   }
   if (state === 'queued') {
     throw new NativeTurnQueuedError(
-      'The chat is busy: the answer waits in its queue until the current turn ends. The card stays open; press it again then.'
+      "The answer waits in the chat's queue; if the chat holds it, use Retry there. The card stays open until the chat takes it: press it again to check."
     )
   }
   // Why (Codex 19.12): a send still pending or unknown is not taken yet; a retry under the same id replays.

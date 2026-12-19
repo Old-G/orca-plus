@@ -54,6 +54,8 @@ if [ "${ORCA_BUILD_COMMIT-$ship_head}" != "$ship_head" ]; then
   exit 1
 fi
 app="/Applications/Orca Plus.app"
+# The installed bundle's build record; a test points it elsewhere.
+installed_build_json="${ORCA_PLUS_INSTALLED_BUILD_JSON:-$app/Contents/Resources/orca-local-build.json}"
 bundle_id=com.oldg.orca-plus
 profile="$HOME/Library/Application Support/orca-plus"
 backup="$HOME/orca-plus-backup-$(date +%Y%m%d-%H%M%S)"
@@ -315,7 +317,7 @@ try:
     commit = json.load(open(sys.argv[1])).get("commit") or ""
 except Exception:
     commit = ""
-print(commit if re.fullmatch(r"[0-9a-f]{40}", commit) else "")' "$app/Contents/Resources/orca-local-build.json" 2>/dev/null || true
+print(commit if re.fullmatch(r"[0-9a-f]{40}", commit) else "")' "$installed_build_json" 2>/dev/null || true
 }
 
 refuse_dropped_commits() {
