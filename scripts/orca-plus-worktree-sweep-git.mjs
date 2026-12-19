@@ -3,7 +3,12 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { lastReflogAt, parseWorktreePorcelain } from './orca-plus-worktree-sweep-rules.mjs'
+import {
+  DAY_MS,
+  lastReflogAt,
+  parseWorktreePorcelain,
+  pushedProof
+} from './orca-plus-worktree-sweep-rules.mjs'
 
 export function run(cmd, args, opts = {}) {
   try {
@@ -49,19 +54,82 @@ export function fetchOrigin(mainPath) {
       '--no-write-fetch-head',
       'origin'
     ],
-    {
-      timeout: 60_000,
-      killSignal: 'SIGKILL',
-      env: {
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_ASKPASS: 'false',
-        SSH_ASKPASS: 'false',
-        SSH_ASKPASS_REQUIRE: 'never',
-        GCM_INTERACTIVE: 'never',
-        ...batchSsh(mainPath)
-      }
-    }
+    quietRemote(mainPath)
   )
+}
+
+/** Options for a git command that talks to origin and can neither ask nor hang. */
+function quietRemote(mainPath) {
+  return {
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+    env: {
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_ASKPASS: 'false',
+      SSH_ASKPASS: 'false',
+      SSH_ASKPASS_REQUIRE: 'never',
+      GCM_INTERACTIVE: 'never',
+      ...batchSsh(mainPath)
+    }
+  }
+}
+
+const silentOrigins = new Set()
+
+/**
+ * `origin/<name>` when the branch tracks origin and the server's branch is exactly HEAD (nothing unpushed;
+ * no ancestry walk, which could fetch in a partial clone), else null. Asked of the server from the worktree:
+ * a remote-tracking ref outlives a branch deleted there. An origin that failed once is not asked again.
+ */
+export function pushedUpstream(wtPath, branch) {
+  if (!branch) {
+    return null
+  }
+  const fmt = '%(upstream:remotename)%00%(upstream:remoteref)'
+  const up = git(wtPath, 'for-each-ref', `--format=${fmt}`, `refs/heads/${branch}`)
+  const [remote, ref] = up.ok ? up.out.split('\0') : []
+  const url = git(wtPath, 'remote', 'get-url', 'origin')
+  if (
+    remote !== 'origin' ||
+    !ref?.startsWith('refs/heads/') ||
+    !url.ok ||
+    silentOrigins.has(url.out)
+  ) {
+    return null
+  }
+  const ls = run('git', ['-C', wtPath, 'ls-remote', 'origin', ref], quietRemote(wtPath))
+  if (!ls.ok) {
+    silentOrigins.add(url.out)
+  }
+  const line = ls.ok ? ls.out.split('\n').find((l) => l.endsWith(`\t${ref}`)) : null
+  const head = git(wtPath, 'rev-parse', 'HEAD')
+  return line && head.ok && line.split('\t')[0] === head.out
+    ? `origin/${ref.slice('refs/heads/'.length)}`
+    : null
+}
+
+/** HEAD never moved since the worktree was made: the reflog starts at its creation and every entry is HEAD. */
+function untouchedSinceMade(wtPath) {
+  const gitDir = git(wtPath, 'rev-parse', '--absolute-git-dir')
+  try {
+    const lines = readFileSync(join(gitDir.out, 'logs', 'HEAD'), 'utf8')
+      .trimEnd()
+      .split('\n')
+    const head = git(wtPath, 'rev-parse', 'HEAD').out
+    return gitDir.ok && /^0+ /.test(lines[0]) && lines.every((l) => l.split(' ')[1] === head)
+  } catch {
+    return false
+  }
+}
+
+/** The pushed-branch proof (see pushedProof); the server is asked only once 2 days have passed. */
+export function pushedLanding(wtPath, branch, idleMs) {
+  if (idleMs === null || idleMs < 2 * DAY_MS) {
+    return null
+  }
+  const upstream = pushedUpstream(wtPath, branch)
+  const ownCommits = upstream && untouchedSinceMade(wtPath) ? 0 : null
+  return pushedProof({ upstream, ownCommits, idleMs })
 }
 
 /**
@@ -94,6 +162,21 @@ export function isMainCheckout(path) {
 }
 export const gitRaw = (cwd, ...args) => run('git', ['-C', cwd, ...args], { raw: true })
 export const verified = (cwd, ref) => git(cwd, 'rev-parse', '--verify', '-q', `${ref}^{commit}`).ok
+
+/** Branches a merge request may have targeted: the main checkout's branch, the remote default, main/master. */
+export function baseBranches(mainPath, wtPath) {
+  const names = []
+  const head = git(mainPath, 'rev-parse', '--abbrev-ref', 'HEAD')
+  if (head.ok && head.out !== 'HEAD') {
+    names.push(head.out)
+  }
+  const remoteHead = git(wtPath, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD')
+  if (remoteHead.ok && remoteHead.out) {
+    names.push(remoteHead.out, remoteHead.out.replace(/^origin\//, ''))
+  }
+  names.push('main', 'master', 'origin/main', 'origin/master')
+  return [...new Set(names)].filter((name) => verified(wtPath, name))
+}
 
 // Matching subjects or trees can still leave unique local commits behind.
 export function landedIn(wtPath, mainPath, branch) {
@@ -299,4 +382,24 @@ export function fetchOnce(mainPath, fetched) {
     fetched.add(mainPath)
     fetchOrigin(mainPath)
   }
+}
+
+/** Merge proof read from the host (an MR/PR) or a pushed branch left idle; network, so only with --fetch. */
+export function serverProof(wtPath, mainPath, branch, idleMs) {
+  return mergedOnServer(wtPath, mainPath, branch) ?? pushedLanding(wtPath, branch, idleMs)
+}
+
+const SERVER_PROOF = /\((?:pushed, |merge request merged on the server\))/
+
+/** The proof came from the server (serverProof), not from the local base branch. */
+export function isServerProof(landed) {
+  return SERVER_PROOF.test(landed ?? '')
+}
+
+/** Why a pushed-branch removal must stop now: the server no longer has HEAD there; null otherwise. */
+export function pushedGone(row) {
+  const pushed = row.landedIn?.includes('(pushed, ')
+  return pushed && !pushedUpstream(row.path, row.branch)
+    ? 'its branch on origin no longer is HEAD'
+    : null
 }
