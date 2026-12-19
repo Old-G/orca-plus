@@ -3,6 +3,7 @@
 // agent exits, the pane is a shell and someone else's words would run as commands.
 import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { PulseWaiting } from '../../../shared/pulse-types'
+import type { AgentSessionSendResult } from '../../../shared/agent-session/agent-session-wire'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   sendAgentTurn,
@@ -35,8 +36,40 @@ export class NativeTurnRejectedError extends Error {
   readonly turnRejected = true
 }
 
-/** Custom build (agent-permission, Codex 19.12 P1): like deliverToNativeChat, under the caller's own
- *  operation id, and a turn the provider rejected after admission throws instead of counting as taken. */
+/** The chat holds the turn in its queue behind a running one; it is not taken until it is dispatched. */
+export class NativeTurnQueuedError extends Error {
+  readonly turnQueued = true
+}
+
+type DispatchState = 'accepted' | 'rejected' | 'pending' | 'queued'
+
+/** Where an admitted turn stands; `settled` is its queued row's settlement read, when there is one. */
+export function nativeTurnDispatch(
+  outcome: StructuredSessionTurnOutcome | null,
+  settled?: AgentSessionSendResult
+): DispatchState {
+  const read: AgentSessionSendResult | undefined =
+    settled ??
+    (outcome?.kind === 'queued'
+      ? { clientMessageId: outcome.clientMessageId, queued: outcome.queued }
+      : outcome?.kind === 'sent' && outcome.submission
+        ? { clientMessageId: outcome.clientMessageId, submission: outcome.submission }
+        : undefined)
+  if (!read) {
+    return 'pending'
+  }
+  if ('queued' in read) {
+    return read.queued.state === 'returned' || read.queued.state === 'withdrawn'
+      ? 'rejected'
+      : 'queued'
+  }
+  const state = read.submission.dispatchState
+  return state === 'accepted' || state === 'rejected' ? state : 'pending'
+}
+
+/** Custom build (agent-permission, Codex 19.12 + 20.12 P1): like deliverToNativeChat, under the caller's
+ *  own operation id; only a turn the provider accepted counts as taken. A queued turn throws
+ *  NativeTurnQueuedError and a rejected one NativeTurnRejectedError; a retry under the same id replays. */
 export async function deliverAcceptedToNativeChat(
   sessionId: string,
   prompt: string,
@@ -45,14 +78,25 @@ export async function deliverAcceptedToNativeChat(
   validate?: () => void
 ): Promise<boolean> {
   const outcome = await submitNativeTurn(sessionId, prompt, sender, operationId, validate)
-  if (outcome?.kind === 'sent' && outcome.submission?.dispatchState === 'rejected') {
+  let state = nativeTurnDispatch(outcome)
+  if (state === 'queued' && outcome?.kind === 'queued') {
+    // Why: a queued row dispatched since is followed to its submission, which says whether it was accepted.
+    const host = getStructuredAgentSessionHost()
+    const settled = await host
+      ?.waitForSendSettlement(sessionId, outcome.queued.messageId, { budgetMs: 1_500 })
+      .catch(() => undefined)
+    state = nativeTurnDispatch(outcome, settled?.value)
+  }
+  if (state === 'rejected') {
     throw new NativeTurnRejectedError('The chat refused the message; press it again to resend.')
   }
+  if (state === 'queued') {
+    throw new NativeTurnQueuedError(
+      'The chat is busy: the answer waits in its queue until the current turn ends. The card stays open; press it again then.'
+    )
+  }
   // Why (Codex 19.12): a send still pending or unknown is not taken yet; a retry under the same id replays.
-  return (
-    outcome?.kind === 'queued' ||
-    (outcome?.kind === 'sent' && outcome.submission?.dispatchState === 'accepted')
-  )
+  return state === 'accepted'
 }
 
 /** `orca chat send`'s delivery: under the sender's own operation id when it gives one. */
