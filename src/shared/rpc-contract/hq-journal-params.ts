@@ -161,7 +161,9 @@ export const HqDispatchParams = z.object({
 export const ChatPinParams = z.object({
   ...CallerFields,
   target: requiredString('A chat is required: a session id or a thread address'),
-  pinned: z.boolean()
+  pinned: z.boolean(),
+  /** HQ+ buttons: that very chat, never the one a handoff continued in. */
+  exact: OptionalBoolean
 })
 
 export const HqSessionsParams = z.object({
