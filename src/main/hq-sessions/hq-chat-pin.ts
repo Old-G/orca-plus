@@ -22,19 +22,25 @@ function chainEnd(rows: ReadonlyMap<string, HqLiveSession>, row: HqLiveSession):
   return current
 }
 
-export function resolveHqPinTarget(rows: readonly HqLiveSession[], target: string): HqLiveSession {
+export function resolveHqPinTarget(
+  rows: readonly HqLiveSession[],
+  target: string,
+  pinned = true
+): HqLiveSession {
   const wanted = target.trim()
   const byId = new Map(rows.map((row) => [row.sessionId, row]))
   const exact = byId.get(wanted)
-  // Why: a full id is that chat, even after a handoff, so a pin left on it can be taken off.
-  if (exact) {
+  // Why: an unpin by full id takes the pin off that very chat, even after a handoff.
+  if (exact && !pinned) {
     return exact
   }
-  const matches = rows.filter((row) =>
-    wanted.includes('/')
-      ? row.address === wanted
-      : wanted.length >= PREFIX_LEN && row.sessionId.startsWith(wanted)
-  )
+  const matches = exact
+    ? [exact]
+    : rows.filter((row) =>
+        wanted.includes('/')
+          ? row.address === wanted
+          : wanted.length >= PREFIX_LEN && row.sessionId.startsWith(wanted)
+      )
   const ends = [
     ...new Map(matches.map((row) => [chainEnd(byId, row).sessionId, chainEnd(byId, row)])).values()
   ]
