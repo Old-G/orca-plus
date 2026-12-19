@@ -117,6 +117,8 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     return null
   }
   const field = (key: string): string | null => text(Reflect.get(value, key))
+  const deliveryId = field('permissionDeliveryId')
+  const answerText = field('permissionText')
   return {
     service: field('service'),
     operation: field('operation'),
@@ -142,9 +144,7 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     ...(field('permissionDelivery') === 'pending' || field('permissionDelivery') === 'delivered'
       ? { permissionDelivery: field('permissionDelivery') as 'pending' | 'delivered' }
       : {}),
-    ...(field('permissionDeliveryId')
-      ? { permissionDeliveryId: field('permissionDeliveryId') }
-      : {}),
-    ...(field('permissionText') ? { permissionText: field('permissionText') } : {})
+    ...(deliveryId ? { permissionDeliveryId: deliveryId } : {}),
+    ...(answerText ? { permissionText: answerText } : {})
   }
 }

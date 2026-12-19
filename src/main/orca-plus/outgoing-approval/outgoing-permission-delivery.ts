@@ -2,13 +2,16 @@
 // saved first — with its full text and one delivery id — then sent to the chat that asked under that id.
 // Until that chat takes it the decision stays «pending»: the card stays open and a retry resends the
 // saved answer under the same id, so the chat gets it once; a different answer is refused.
-import { randomUUID } from 'node:crypto'
 import { readOutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import { pulsePermissionAuthor } from '../../../shared/pulse-permission'
 import type { PulseDecision } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
 import { NativeTurnRejectedError } from '../waiting-replies/deliver-waiting-reply'
+import { mintAgentSessionOperationId } from '../../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
+
+// Why (Codex 19.12): the native host takes only its own operation id format.
+const newDeliveryId = (): string => mintAgentSessionOperationId(Date.now())
 
 type Pulse = Pick<
   PulseDb,
@@ -61,7 +64,7 @@ export function settleAgentDraft(
     ? readOutgoingSentContext({
         agentSessionId: author,
         permissionDelivery: 'pending',
-        permissionDeliveryId: randomUUID(),
+        permissionDeliveryId: newDeliveryId(),
         permissionText: text
       })
     : null
@@ -90,11 +93,16 @@ export async function answerAgentPermission(
   try {
     await deps.send(author, context.permissionText ?? text, context.permissionDeliveryId ?? id)
   } catch (error) {
-    if (error instanceof NativeTurnRejectedError) {
-      // Why: a fresh id lets the next press reach the chat; the old one only replays the refusal.
+    const current = pendingDelivery(decisionOf(deps.pulse, id))
+    // Why: a fresh id lets the next press reach the chat; the old one only replays the refusal. Only the
+    // attempt that used the current id rotates it, so overlapping attempts never send under a third.
+    if (
+      error instanceof NativeTurnRejectedError &&
+      current?.context.permissionDeliveryId === context.permissionDeliveryId
+    ) {
       deps.pulse.setDecisionContextNotified(decisionId, {
-        ...context,
-        permissionDeliveryId: randomUUID()
+        ...current.context,
+        permissionDeliveryId: newDeliveryId()
       })
     }
     throw error

@@ -48,7 +48,11 @@ export async function deliverAcceptedToNativeChat(
   if (outcome?.kind === 'sent' && outcome.submission?.dispatchState === 'rejected') {
     throw new NativeTurnRejectedError('The chat refused the message; press it again to resend.')
   }
-  return !!outcome && outcome.kind !== 'refused'
+  // Why (Codex 19.12): a send still pending or unknown is not taken yet; a retry under the same id replays.
+  return (
+    outcome?.kind === 'queued' ||
+    (outcome?.kind === 'sent' && outcome.submission?.dispatchState === 'accepted')
+  )
 }
 
 /** `orca chat send`'s delivery: under the sender's own operation id when it gives one. */

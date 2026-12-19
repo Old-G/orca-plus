@@ -8,7 +8,7 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): void {
   // saved and delivered here in one step, so a lost window or a retry never sends it twice.
   ipcMain.handle(
     'outgoingApproval:answerPermission',
-    async (_event, id: unknown, outcome: unknown, text: unknown, hqPath: unknown) => {
+    async (_event, id: unknown, outcome: unknown, text: unknown) => {
       if (
         typeof id !== 'string' ||
         (outcome !== 'approved' && outcome !== 'rejected') ||
@@ -24,13 +24,17 @@ export function registerPermissionAnswer(pulseDb: () => PulseDb): void {
             if (!threads) {
               throw new Error('HQ chats are not ready yet; press it again in a moment.')
             }
-            await threads.send(typeof hqPath === 'string' && hqPath ? { cwd: hqPath } : {}, {
-              address: sessionId,
-              text: message,
-              onClosed: 'revive',
-              exact: true,
-              operationId
-            })
+            // Why (Codex 19.12): one fixed caller, so a retry under the same id sends the same prompt.
+            await threads.send(
+              {},
+              {
+                address: sessionId,
+                text: message,
+                onClosed: 'revive',
+                exact: true,
+                operationId
+              }
+            )
           }
         },
         id,
