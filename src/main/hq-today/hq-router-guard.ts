@@ -219,12 +219,14 @@ export async function hqRouterAdmission(
       : ownerPicked && !saved && check === 'manual-start' && repo
         ? { repo }
         : undefined
+    const ownerPick = ownerPicked && manual
     const scope = await readHqRouterScope(
       runtime,
       hqPath,
       card,
       confirmed,
-      check === 'triage' || check === 'start' || check === 'manual-start'
+      check === 'triage' || check === 'start' || check === 'manual-start',
+      ownerPick
     )
     if (
       !scope ||
@@ -266,7 +268,8 @@ export async function hqRouterAdmission(
       hqPath,
       card,
       confirmed,
-      check === 'send' || check === 'manual'
+      check === 'send' || check === 'manual',
+      ownerPick
     )
     if (!live || live.key !== scope.key) {
       return null
