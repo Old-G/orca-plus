@@ -273,11 +273,10 @@ function strayFolders(root, knownPaths) {
 }
 
 /**
- * Reads the worktree again right before it goes (Codex P1 24.11). With `live`, first no checkout in the
- * caches (a find that can take two minutes, so before the rest: Codex P1 24.11, third review), no process
- * in it and Orca's view unchanged; then, last so the removal follows at once, the same HEAD and branch,
- * nothing uncommitted or hidden, the ignored files still copyable — and with `sig`, the very ones just
- * copied. Returns `{ manifest }`, or `{ why }` when it must stay.
+ * Reads the worktree again right before it goes. With `live`, the slow checks first (no checkout in the caches,
+ * a pushed branch still HEAD on origin), then no process in it and Orca's view unchanged; last, so removal follows
+ * at once, the same HEAD and branch, nothing uncommitted or hidden, the ignored files still copyable — and with
+ * `sig`, the very ones just copied. Returns `{ manifest }`, or `{ why }` when it must stay.
  */
 function recheck(row, ctx, { live, sig }) {
   if (live) {
@@ -286,10 +285,11 @@ function recheck(row, ctx, { live, sig }) {
     if (!deep || deep.over || deep.nested || deep.unreadable) {
       return { why: 'its ignored files changed: too big, unreadable or a checkout inside' }
     }
+    const gone = pushedGone(row)
     const procs = readProcesses()
     const proc = procs ? processInside(procs, row.path) : 'running processes unread (lsof)'
-    if (proc) {
-      return { why: `a process works in it: ${proc}` }
+    if (gone || proc) {
+      return { why: gone ?? `a process works in it: ${proc}` }
     }
     const orca = readOrca(false)
     if (!orca) {
@@ -312,9 +312,8 @@ function recheck(row, ctx, { live, sig }) {
       hiddenCount: 0,
       landedIn: row.landedIn
     })
-    const why = reasons[0] ?? pushedGone(row)
-    if (why) {
-      return { why }
+    if (reasons[0]) {
+      return { why: reasons[0] }
     }
   }
   const head = git(row.path, 'rev-parse', 'HEAD')
