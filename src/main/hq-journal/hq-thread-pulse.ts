@@ -14,6 +14,7 @@ export function hqThreadPulse(runtime: OrcaRuntimeService) {
     linkChat: (input) => runtime.pulseChats().link(input),
     roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
     setRole: (input) => runtime.pulseChats().setRole(input),
+    isPinned: (sessionId) => runtime.pulseChats().isPinned(sessionId),
     leadMoveOf: (chat, lead) => runtime.pulseChats().leadMoveOf(chat, lead),
     deliverySession: (id) => runtime.pulseChats().deliverySession(id),
     liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId)

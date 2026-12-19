@@ -164,6 +164,7 @@ export const ROOT_HELP_TEXT_PRIMARY = [
   'Chats:',
   '  chat rename               Rename a chat tab',
   '  chat send                 Hand a message to the open chat working on a thread (address, sessionId or lead)',
+  '  chat pin|unpin            Pin a chat so HQ cleanup never closes it and messages to it are not batched',
   '',
   'HQ (journal, people, plans):',
   '  hq report                 Report a turn: done, owner question, blocked-by, next, links',

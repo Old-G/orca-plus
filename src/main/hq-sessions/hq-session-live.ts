@@ -140,6 +140,8 @@ export type HqLiveInputs = {
   name: (sessionId: string) => string | null
   /** Custom build (hq-chat-roles): the role the chat was launched with. */
   role?: (sessionId: string) => HqChatRole | null
+  /** Custom build (hq-chat-pin, owner 19.12): the owner pinned the chat; same effect as a pinned tab. */
+  pinned?: (sessionId: string) => boolean
   /** Custom build (hq-handoff-parked, T7): the chat that continues it after a handoff; null for none. */
   successor?: (sessionId: string) => string | null
   /** For a chat the journal has not seen yet: its project and room, by workspace. */
@@ -170,6 +172,11 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
   }
   const known = new Map(inputs.sessions.map((session) => [session.sessionId, session]))
   const ids = new Set([...known.keys(), ...tabs.keys()])
+  for (const sessionId of ids) {
+    if (inputs.pinned?.(sessionId)) {
+      pinned.add(sessionId)
+    }
+  }
   const live: HqLiveSession[] = []
   for (const sessionId of ids) {
     // Open tabs can outlive both the journal's time window and its row limit.

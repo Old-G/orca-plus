@@ -71,6 +71,15 @@ export function createHqSend(
     }
   }
 
+  const isPinned = (sessionId: string): boolean => {
+    try {
+      return deps.pulse.isPinned?.(sessionId) === true
+    } catch (error) {
+      console.warn('[hq-chat-pin] pin lookup failed:', error)
+      return false
+    }
+  }
+
   const liveDeps: HqSendLiveDeps = {
     getSession: (sessionId) => deps.pulse.getSession(sessionId),
     liveSessionOf: (id) => deliverySession(deps.pulse, id),
@@ -184,8 +193,11 @@ export function createHqSend(
     const prompt = [head, ...passedOn, '"""', message.text, '"""'].join('\n')
     // Custom build (hq-lead-batch): a Lead takes other chats' messages in one turn; the owner's
     // own message from HQ+ and an urgent report go at once, with what was held.
+    // Custom build (hq-chat-pin): a pinned chat is never batched.
     let batch =
-      !validate && !exact && deps.leadBatch && isLead(target.sessionId) ? deps.leadBatch : null
+      !validate && !exact && deps.leadBatch && isLead(target.sessionId) && !isPinned(target.sessionId)
+        ? deps.leadBatch
+        : null
     await batch?.ready
     // A reused address must never combine two different Leads' held messages.
     if (

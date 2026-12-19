@@ -167,6 +167,7 @@ export function registerHqSessions(
         contextPct,
         name: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
         role: (sessionId) => runtime.pulseChats().roleOf(sessionId),
+        pinned: (sessionId) => runtime.pulseChats().isPinned(sessionId),
         successor: (sessionId) => {
           const live = runtime.pulseLiveSessionOf(sessionId)
           return live === sessionId ? null : live
@@ -204,6 +205,10 @@ export function registerHqSessions(
         .coordinators(live.filter((s) => s.tabOpen).map((s) => s.sessionId))
       return withCoordinators(live, coordinators)
     },
+    pinChat: (sessionId, pinned) =>
+      pinned
+        ? runtime.pulseChats().pin(sessionId, Date.now())
+        : runtime.pulseChats().unpin(sessionId),
     send: async (caller, message) => {
       const threads = getHqThreads()
       if (!threads) {

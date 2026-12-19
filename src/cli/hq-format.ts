@@ -256,6 +256,7 @@ export function formatHqSessions(
         agoLabel(now, session.lastActivityAt),
         session.ownerAt !== null && now - session.ownerAt < 30 * 60_000 ? 'owner in it' : null,
         session.tabOpen ? null : '(History)',
+        session.pinned ? 'pinned' : null,
         session.sessionId
       ]
         .filter((part): part is string => part !== null)
