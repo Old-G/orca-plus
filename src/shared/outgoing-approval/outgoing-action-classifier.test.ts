@@ -96,12 +96,39 @@ describe('MCP call details', () => {
     ).toBeNull()
   })
 
+  it('holds ClickUp chat sends and edits with the addressee, passes chat reads', () => {
+    const chat = (tool: string, input: Record<string, unknown>) =>
+      classifyOutgoingToolCall(`mcp__clickup__clickup_${tool}`, input)
+    expect(chat('send_chat_message', { channel_id: 'abc12-100', content: 'Hi Ann' })).toMatchObject(
+      {
+        draftKind: 'message',
+        target: 'abc12-100',
+        body: 'Hi Ann'
+      }
+    )
+    expect(
+      chat('send_chat_message', { channel_id: 'abc12-100', parent_message_id: '1', content: 'Hi' })
+    ).toMatchObject({ target: '1' })
+    expect(chat('send_chat_message', { user_ids: ['7', '8'], content: 'Hi' })).toMatchObject({
+      target: '7, 8'
+    })
+    expect(chat('update_chat_message', { message_id: '1', content: 'Hi' })).toMatchObject({
+      target: '1',
+      draftKind: 'message'
+    })
+    for (const tool of ['get_chat_channels', 'get_chat_channel_messages', 'get_chat_message']) {
+      expect(chat(tool, { channel_id: 'abc12-100' })).toBeNull()
+    }
+    expect(chat('get_chat_message_replies', { message_id: '1' })).toBeNull()
+  })
+
   it('holds what the ClickUp operator tool deletes, merges, messages or retitles', () => {
     const run = (input: Record<string, unknown>) =>
       classifyOutgoingToolCall('mcp__claude_ai_ClickUp__clickup_execute_operator', input)
     expect(
       run({ model: 'task', operator: 'delete_many', body: { ids: ['1', '2'] } })
     ).not.toBeNull()
+    expect(run({ model: 'chat_message', operator: 'update', body: {} })).not.toBeNull()
     expect(run({ model: 'task', operator: 'merge', parameters: { task_id: '1' } })).not.toBeNull()
     expect(
       run({ model: 'chat_message', operator: 'create', body: { content: 'hi' } })
