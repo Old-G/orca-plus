@@ -116,7 +116,9 @@ export async function collectHqJournal(
     decisions.flatMap((decision) => (decision.draftId ? [[decision.draftId, decision]] : []))
   )
   for (const draft of drafts) {
-    if (draft.updatedAt >= since || draft.status === 'pending') {
+    // Why: a permission answer's delivery can settle long after the draft did; its card follows it.
+    const delivery = answers.get(draft.id)?.sentContext?.permissionDelivery
+    if (draft.updatedAt >= since || draft.status === 'pending' || delivery) {
       entries.push(draftJournal(draft, place, answers.get(draft.id) ?? null))
     }
   }
