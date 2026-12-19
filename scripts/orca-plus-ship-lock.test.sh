@@ -4,6 +4,8 @@
 set -euo pipefail
 [ "$(uname -s)" = Darwin ] || exit 0
 source_script=$(cd "$(dirname "$0")" && pwd)/orca-plus-ship.sh
+# Why: the fixture repo lacks the real installed commit; its orca.shipped is the base here.
+export ORCA_PLUS_INSTALLED_BUILD_JSON=/nonexistent/orca-local-build.json
 root=$(mktemp -d)
 export HOME="$root" TMPDIR="$root"
 unset ORCA_BUILD_COMMIT ORCA_PLUS_SHIP_FINGERPRINT
