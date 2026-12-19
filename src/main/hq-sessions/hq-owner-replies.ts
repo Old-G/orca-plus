@@ -8,7 +8,8 @@ import type { HqSessionsDeps } from './hq-session-journal'
 function mayBeClosed(session: HqLiveSession, now: number): boolean {
   return (
     session.tabOpen &&
-    session.state === 'done' &&
+    // Why (owner 19.12): a tab whose process ended (closed) may go stale too; its last words decide.
+    (session.state === 'done' || session.state === 'closed') &&
     !session.midTurn &&
     !hqChatInSight(session) &&
     session.worktreeId !== null &&

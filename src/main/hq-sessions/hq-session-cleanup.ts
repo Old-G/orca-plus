@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (owner 19.12) adds the BLOCKED line rule; the close rules read best in one file */
 // Custom build (hq-dispatcher-cleanup, A5 28.11): which open chats the dispatcher's sweep closes to
 // History by itself — only finished chats off every plan row, that the owner neither opened himself nor
 // is looking at: parked after a handoff, launched by another chat and quiet with a report, or launched
@@ -10,6 +11,7 @@
 import {
   HQ_CLEANUP_EMPTY_MS,
   HQ_CLEANUP_MAX_PER_SWEEP,
+  HQ_CLEANUP_STALE_MS,
   HQ_CLEANUP_QUIET_MS,
   hqChatInSight,
   type HqCleanupReason,
@@ -65,11 +67,21 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }
 
+// Why upper case: the report format; «blocked by CI» in prose is no status. Any line, with a row id or a list mark.
+const WAITS_LINE =
+  /^[\s*_>#-]*(?:\S*\d\S*\s*[:·-]?\s*)?[*_]*(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/mu
+
+/** Custom build (owner 19.12): a reply with a BLOCKED / NEEDS DECISION line waits for its Lead or the owner —
+ *  it outranks a closing «Чат можно закрывать»; the chat's next turn (the answer came) decides anew. */
+export function hqSaysWaiting(text: string | null | undefined): boolean {
+  return WAITS_LINE.test(text ?? '')
+}
+
 /** The reply's last line says the chat can close, and nothing in it asks to keep it open. */
 export function hqSaysCanClose(text: string | null | undefined): boolean {
   const body = text ?? ''
   const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
-  return CAN_CLOSE_LINE.test(last.trim()) && !hqKeepsOpen(body)
+  return CAN_CLOSE_LINE.test(last.trim()) && !hqKeepsOpen(body) && !hqSaysWaiting(body)
 }
 
 /** The chat handed off and its successor is alive: the only close its last words do not hold back. */
@@ -329,7 +341,37 @@ function heldBack(
   if (said === undefined) {
     return true
   }
-  return hqKeepsOpen(said?.text)
+  return hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)
+}
+
+/** Custom build (owner 19.12): ~80 tabs sat 2–15 days — owner-opened and codex-fix chats without the closing
+ *  line, workers on rows no one marked DONE, Leads with no live team, tabs whose process had ended. Past
+ *  HQ_CLEANUP_STALE_MS such a chat goes to History; a message with --revive (always, to a Lead) brings it back. */
+function staleOf(
+  session: HqLiveSession,
+  input: HqCleanupInput,
+  coordinators: ReadonlySet<string>
+): { reason: HqCleanupReason; why: string; noReport?: true; reported?: true } | null {
+  const quiet = input.now - session.lastActivityAt
+  if (
+    !session.tabOpen ||
+    (session.state !== 'done' && session.state !== 'closed') ||
+    session.midTurn ||
+    hqChatInSight(session) ||
+    hqOwnerIn(session, input.now) ||
+    session.worktreeId === null ||
+    quiet < HQ_CLEANUP_STALE_MS ||
+    coordinators.has(session.sessionId) ||
+    input.reportStatus?.(session.sessionId) === 'waiting' ||
+    !input.lastSaid
+  ) {
+    return null
+  }
+  const said = input.lastSaid(session.sessionId)
+  if (said === undefined || hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)) {
+    return null
+  }
+  return { reason: 'stale', why: `finished, quiet ${minutes(quiet)}, nothing waits on it` }
 }
 
 /** The chats to close now, the quietest first, at most five. */
@@ -363,11 +405,14 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
-    if (!closable(session, onRow, input.now)) {
-      continue
-    }
-    const verdict = reasonOf(session, input, handedRowTo)
-    if (verdict && session.worktreeId && !heldBack(session, input, coordinators)) {
+    const usual = closable(session, onRow, input.now) ? reasonOf(session, input, handedRowTo) : null
+    const ordinary = usual && !heldBack(session, input, coordinators) ? usual : null
+    // Why (Codex 19.12): a quiet close waits for a report the stale chat may never write; stale goes first.
+    const verdict =
+      ordinary && ordinary.reason !== 'quiet'
+        ? ordinary
+        : (staleOf(session, input, coordinators) ?? ordinary)
+    if (verdict && session.worktreeId) {
       found.push({
         kind: 'cleanup',
         sessionId: session.sessionId,
