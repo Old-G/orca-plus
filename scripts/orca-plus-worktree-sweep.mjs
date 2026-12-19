@@ -20,7 +20,8 @@
 //   - it holds no other checkout (a nested worktree or clone would go with it);
 //   - `git status` is empty — no edits, no untracked files — and no tracked file is hidden from it
 //     (assume-unchanged, skip-worktree);
-//   - every change on its branch is already in the project's base branch (see landedIn()).
+//   - every change on its branch is already in the project's base branch (see landedIn()), or — with --fetch —
+//     its branch on origin holds HEAD and it was idle 2 days (no commits of its own) or 14 (pushedProof()).
 // Right before the removal all of it is read again — HEAD, branch, status, ignored files, processes and
 // Orca's view — and a worktree that moved meanwhile stays; its branch goes only at the tip that was backed up.
 // Before a branch is deleted its tip is kept as refs/orca-plus-sweep/<YYYYMMDD>/<branch>-<sha12> for 30 days,
@@ -92,7 +93,8 @@ import {
   isMainCheckout,
   isServerProof,
   landedIn,
-  mergedOnServer,
+  pushedGone,
+  serverProof,
   real,
   repoBusy
 } from './orca-plus-worktree-sweep-git.mjs'
@@ -134,7 +136,8 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
     ev.landedIn = landedIn(path, mainPath, branch)
   }
   // Why --fetch gates it: a server lookup is network, like the fetch (a squash-merged MR leaves no trace in git).
-  ev.landedIn ||= ctx.opts.fetch ? mergedOnServer(path, mainPath, branch) : null
+  // Owner 19.12: a branch on the server with nothing unpushed also goes, after 2/14 idle days (pushedProof).
+  ev.landedIn ||= ctx.opts.fetch ? serverProof(path, mainPath, branch, ev.idleMs) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
@@ -277,11 +280,10 @@ function strayFolders(root, knownPaths) {
 }
 
 /**
- * Reads the worktree again right before it goes (Codex P1 24.11). With `live`, first no checkout in the
- * caches (a find that can take two minutes, so before the rest: Codex P1 24.11, third review), no process
- * in it and Orca's view unchanged; then, last so the removal follows at once, the same HEAD and branch,
- * nothing uncommitted or hidden, the ignored files still copyable — and with `sig`, the very ones just
- * copied. Returns `{ manifest }`, or `{ why }` when it must stay.
+ * Reads the worktree again right before it goes. With `live`, the slow checks first (no checkout in the caches,
+ * a pushed branch still HEAD on origin), then no process in it and Orca's view unchanged; last, so removal follows
+ * at once, the same HEAD and branch, nothing uncommitted or hidden, the ignored files still copyable — and with
+ * `sig`, the very ones just copied. Returns `{ manifest }`, or `{ why }` when it must stay.
  */
 function recheck(row, ctx, { live, sig }) {
   if (live) {
@@ -290,10 +292,11 @@ function recheck(row, ctx, { live, sig }) {
     if (!deep || deep.over || deep.nested || deep.unreadable) {
       return { why: 'its ignored files changed: too big, unreadable or a checkout inside' }
     }
+    const gone = pushedGone(row)
     const procs = readProcesses()
     const proc = procs ? processInside(procs, row.path) : 'running processes unread (lsof)'
-    if (proc) {
-      return { why: `a process works in it: ${proc}` }
+    if (gone || proc) {
+      return { why: gone ?? `a process works in it: ${proc}` }
     }
     const orca = readOrca(false)
     if (!orca) {
@@ -325,7 +328,7 @@ function recheck(row, ctx, { live, sig }) {
       hiddenCount: 0,
       landedIn: row.landedIn
     })
-    if (reasons.length > 0) {
+    if (reasons[0]) {
       return { why: reasons[0] }
     }
   }

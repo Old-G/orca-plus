@@ -25,6 +25,7 @@ import {
   isBackupExpired,
   isCacheName,
   keepReasons,
+  pushedProof,
   lastReflogAt,
   missingFromListing,
   parseHiddenTracked,
@@ -508,4 +509,17 @@ test("a checkout lock has one holder; a gone holder's lock is taken over, a live
     'no own or set-aside files left'
   )
   rmSync(attic, { recursive: true, force: true })
+})
+
+test('a pushed branch goes after 2 idle days without commits of its own, 14 with some or unknown', () => {
+  const day = 86_400_000
+  const at = (ownCommits, days, upstream = 'origin/x') =>
+    pushedProof({ upstream, ownCommits, idleMs: days === null ? null : days * day })
+  assert.equal(at(0, 1.9), null)
+  assert.match(at(0, 2), /pushed, idle 2\+ days/)
+  assert.equal(at(3, 13.9), null)
+  assert.equal(at(null, 13.9), null)
+  assert.match(at(3, 14), /pushed, idle 14\+ days/)
+  assert.equal(at(0, 30, null), null)
+  assert.equal(at(0, null), null)
 })
