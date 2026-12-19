@@ -306,8 +306,9 @@ export function hqRouterIntakeDeps(
     }
     const router = runtime.pulseRouter()
     if (scope.hqTarget) {
+      const anchor = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
       return gateAndLogRoute(
-        hqTargetRoute(runtime, draft, scope),
+        withAnchorHint(hqTargetRoute(runtime, draft, scope), anchor, draft.venue),
         {
           mark: opts?.mark === true,
           direct: draft.directRequest === true,
