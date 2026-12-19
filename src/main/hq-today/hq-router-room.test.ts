@@ -34,6 +34,7 @@ import {
 } from './hq-router-guard'
 import { routeHqIntake } from './hq-router'
 import { hqTargetRoute } from './hq-router-work'
+import { withNoChat } from './hq-router-fallback'
 import { routedCardInPrompt } from './hq-router-taken'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
@@ -670,4 +671,28 @@ it('keeps the saved scope key of a card whose claim is a project of the room', (
       revision: 1
     })?.hqTarget
   ).toBe(false)
+})
+
+it('sends a marked HQ-rule route through the gate and keeps its new chat in HQ despite a guessed project', () => {
+  const { runtime } = setup()
+  const hq = hqResolveRouterScope(placing, account, 'D100', ['HQ'], null)!
+  c.db.exec(
+    "INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at) VALUES ('folder','acme/hq-folder','_all',NULL,'working',1,1)"
+  )
+  c.db
+    .prepare(
+      "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, '1.1', ?, 'folder', 'folder', 'approve', 1)"
+    )
+    .run(card.channel, card.ts)
+  const bound = hqTargetRoute(runtime, card, hq)
+  expect(bound.target).toBe('folder')
+  const gate = { settings: {}, router: { autoRecords: () => new Map(), logRoute() {} }, key: 'k' }
+  expect(gateAndLogRoute(bound, { ...gate, mark: true }).sendFirst).toBe(true)
+  expect(gateAndLogRoute(bound, { ...gate, mark: false }).sendFirst).toBeUndefined()
+  const fresh = hqTargetRoute(runtime, { ...card, ts: '1.2' }, hq)
+  const placed = withNoChat(
+    { ...card, project: 'support', repoId: 'repo', route: fresh },
+    { gone: () => false, hqRepoId: () => null }
+  )
+  expect(placed.noChat).toMatchObject({ pick: 'hq', project: null })
 })

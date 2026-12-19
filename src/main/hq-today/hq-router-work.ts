@@ -21,12 +21,12 @@ export type RouterWaitings = ReturnType<
   ReturnType<OrcaRuntimeService['pulseRouter']>['roomWaitings']
 >
 
-/** An open HQ chat (not a service chat) the owner or a binding points at. */
+/** An open HQ chat (not a service chat); its project is HQ or none, as a chat in the HQ folder has. */
 export function hqChatSession(runtime: OrcaRuntimeService, id: string): HqSession | null {
   const session = runtime.pulseGetSession(id)
   return session &&
     session.workspace === HQ_JOURNAL_ALL_ROOMS &&
-    session.project?.toLowerCase() === 'hq' &&
+    (!session.project || session.project.toLowerCase() === 'hq') &&
     !hqSessionClosed(session) &&
     !runtime.pulseRouter().serviceChat(id)
     ? session
@@ -96,7 +96,7 @@ export function hqTargetRoute(
           ? 'Two rules name this place, HQ and a project. Choose where it goes'
           : 'A rule sends this place to HQ. Confirm a new HQ chat'
       )
-  return { ...route, scope: scope.key }
+  return { ...route, hqTarget: true, scope: scope.key }
 }
 
 export function hqRouterReview(why: string, choices: readonly HqRouterChat[] = []): HqRoute {

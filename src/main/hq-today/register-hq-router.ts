@@ -304,10 +304,22 @@ export function hqRouterIntakeDeps(
     if (!hqPath || !scope || path() !== hqPath) {
       return review()
     }
-    if (scope.hqTarget) {
-      return hqTargetRoute(runtime, draft, scope)
-    }
     const router = runtime.pulseRouter()
+    if (scope.hqTarget) {
+      return gateAndLogRoute(
+        hqTargetRoute(runtime, draft, scope),
+        {
+          mark: opts?.mark === true,
+          direct: draft.directRequest === true,
+          manual: opts?.manual === true,
+          settings,
+          router,
+          key: hqRouterLogKey(draft),
+          threadTs: draft.threadTs
+        },
+        Date.now()
+      )
+    }
     const waitings = draft.newMark
       ? []
       : router.roomWaitings(scope, draft.authorSlackId, Date.now())
