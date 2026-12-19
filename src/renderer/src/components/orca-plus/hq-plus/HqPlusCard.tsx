@@ -949,8 +949,8 @@ export function HqPlusCardView({
       error={error ?? settleError}
       footer={{ onCollapse: collapse }}
     >
-      {bare ? (
-        // Why (Codex 19.12, P1): an inbox row hides the head; a go-ahead must show what it allows.
+      {bare || (open && permission) ? (
+        // Why (Codex 19.12, P1): an inbox row may hide the head; a go-ahead must show what it allows.
         open && permission ? (
           <>
             <p className="hqp-q">
