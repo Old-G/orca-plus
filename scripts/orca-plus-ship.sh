@@ -5,6 +5,7 @@
 #   scripts/orca-plus-ship.sh             back up → build → stage → quit Orca+ → swap app → launch → verify
 #   scripts/orca-plus-ship.sh --no-build  ship the existing dist/mac-*/Orca Plus.app
 #   scripts/orca-plus-ship.sh --accept-findings  ship although Codex found P0/P1 (the owner said so)
+#   scripts/orca-plus-ship.sh --allow-dropped-commits  ship a HEAD that lacks commits of the installed build (the owner said so)
 #
 # Before anything else Codex reviews the commits nobody reviewed yet (hq-commit-review's review.py,
 # rules in REVIEW.md); a new P0/P1 on changed lines stops the ship, a review that cannot run does not.
@@ -18,12 +19,14 @@ dry=0
 build=1
 detached=0
 accept_findings=0
+allow_dropped=0
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry=1 ;;
     --no-build) build=0 ;;
     --detached) detached=1 ;;
     --accept-findings) accept_findings=1 ;;
+    --allow-dropped-commits) allow_dropped=1 ;;
     *) echo "orca-plus-ship: unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -250,6 +253,36 @@ review_before_build() {
     ${report:+--link "$report"} >/dev/null || true
   return 1
 }
+
+# Why (19.12): a ship from custom replaced the morning build from board-active and silently dropped
+# its 147 commits, the Headquarters tab among them. orca.shipped is the installed build's commit; a
+# HEAD that does not contain it would take those commits away, so the ship stops before anything runs
+# (also before detaching, so the caller sees it). Merge the shipped branch in, or pass
+# --allow-dropped-commits on the owner's word.
+refuse_dropped_commits() {
+  local since n
+  since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || since=""
+  [ -n "$since" ] || return 0
+  if ! git -C "$repo" rev-parse --verify --quiet "$since^{commit}" >/dev/null; then
+    step "installed build's commit $since is not in this repo — cannot check for dropped commits (git fetch?)"
+    return 0
+  fi
+  git -C "$repo" merge-base --is-ancestor "$since" "$ship_head" && return 0
+  n=$(git -C "$repo" rev-list --count "$ship_head..$since")
+  local branches
+  branches=$(git -C "$repo" branch --format='%(refname:short)' --contains "$since" 2>/dev/null | head -5 | tr '\n' ' ')
+  if [ "$allow_dropped" = 1 ]; then
+    step "WARNING — this build drops $n commits of the installed build ($since${branches:+; on $branches}); --allow-dropped-commits given"
+    return 0
+  fi
+  step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --allow-dropped-commits on the owner's word"
+  { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -30; } || true
+  [ "$dry" = 1 ] && return 0
+  orca_plus_cli hq job --job ship \
+    --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks — merge its branch in, or --allow-dropped-commits on the owner's word" >/dev/null || true
+  return 1
+}
+refuse_dropped_commits || exit 1
 
 # Why: quitting Orca+ kills the terminal that started us; re-exec detached before that point.
 # The flag is an argument, not an env var: `open` hands our env to the relaunched Orca+, so an
