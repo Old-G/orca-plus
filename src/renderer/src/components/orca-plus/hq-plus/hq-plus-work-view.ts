@@ -276,7 +276,9 @@ export function hqPlusMrOf(text: string | null | undefined): string | null {
 
 /** Generated tab labels may flatten the launch brief into its first line. */
 export function hqPlusWorkTopic(title: string): string {
-  const first = hqStripRoleLabel(hqPlusFirstLine(title) ?? '')
+  const first = hqStripRoleLabel(
+    (hqPlusFirstLine(title) ?? '').replace(/^(?:\[Image #\d+\]\s*)+/i, '')
+  )
     .trim()
     .replace(/^T\d+[a-z\d]*\s*[·:|]\s*/i, '')
   const topic = first.split(

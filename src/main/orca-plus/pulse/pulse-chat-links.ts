@@ -134,7 +134,7 @@ export function listChatLinks(
     ...(leadTitleRoom !== undefined
       ? {
           leadTitles: boardLeadTitles(core, leadTitleRoom, board),
-          ...(board ? { projectLabels: board.projects } : {})
+          ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {})
         }
       : {})
   }
