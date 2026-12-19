@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { outgoingSentContext } from './outgoing-sent-context'
 import type { PulseDraft } from '../pulse-types'
 import {
   outgoingApprovalBellItem,
@@ -214,4 +215,24 @@ describe('outgoingApprovalHeadChannel', () => {
     expect(outgoingApprovalHeadChannel('ClickUp · create comment → 1')).toBe('clickup')
     expect(outgoingApprovalHeadChannel('rm -rf build')).toBeNull()
   })
+})
+
+it('keeps the ClickUp broadcast and exact message visible with or without context', () => {
+  const draft = slackDraft({ parent_message_id: 'parent', send_reply_to_channel: true })
+  if (!draft.call) {
+    throw new Error('missing call')
+  }
+  draft.call.service = 'ClickUp'
+  draft.call.operation = 'send chat message'
+  draft.title = 'ClickUp'
+  expect(outgoingApprovalHead(draft)).toContain('thread reply + channel parent · unknown channel')
+  expect(outgoingSentContext(draft, { targetName: '#Acme' }).targetName).toBe(
+    'thread reply + channel parent · #Acme'
+  )
+  expect(outgoingApprovalHead(draft, { targetName: '#Acme' })).toContain(
+    'thread reply + channel parent · #Acme'
+  )
+  draft.call.operation = 'update chat message'
+  draft.call.toolInput = { message_id: 'edit' }
+  expect(outgoingApprovalHead(draft, { targetName: '#Acme' })).toContain('message edit · #Acme')
 })

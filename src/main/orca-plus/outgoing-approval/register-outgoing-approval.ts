@@ -34,6 +34,7 @@ import { createHqChatProjects } from '../../hq-journal/hq-chat-project'
 import { getHqJournalService } from '../../hq-journal/hq-journal-service'
 import { backfillLegacySentContext } from './outgoing-sent-history'
 import { createUnnamedSweep, NAME_LATER_SLACK_MS, slackOrLedgerName } from './outgoing-name-later'
+import { getClickUpChatChannelName } from '../../clickup/clickup-chat-destination'
 import { clickUpTaskRef, lastChatTask } from './outgoing-task-sources'
 import {
   decideOutgoingCall,
@@ -109,7 +110,8 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     taskId: (id) => pulseDb().router.ownerTask(id),
     lastTask: (id) => lastChatTask(pulseDb(), id),
     slackSource: (channel, threadTs) => pulseDb().slackSourceMessage(channel, threadTs),
-    clickUpTask: clickUpTaskRef
+    clickUpTask: clickUpTaskRef,
+    clickUpChatName: getClickUpChatChannelName
   }
   // Custom build (router v2 T1): the works a card offers, once per card.
   const works = createOutgoingWorkPlans({
