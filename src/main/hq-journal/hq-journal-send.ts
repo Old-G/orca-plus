@@ -109,6 +109,7 @@ export function createHqSend(
     if (exact && message.address.includes('/')) {
       throw new Error('An exact send needs a session id.')
     }
+    const operationId = exact ? message.operationId : undefined
     const asked = exact
       ? message.address.trim()
       : await hqSendAddress(message.address.trim(), scope.sessionId, deps.leadOf)
@@ -219,7 +220,8 @@ export function createHqSend(
         target,
         outgoing,
         closedMode === 'revive',
-        validate
+        validate,
+        operationId
       ).catch((error: unknown) => {
         if (prior) {
           batch?.restore(prior)
@@ -272,8 +274,8 @@ export function createHqSend(
     const parentHint = tookOver ? originalTarget : addressedLead ? 'current' : null
     const stamp = parentHint ? `lead:${encodeURIComponent(parentHint)}:` : ''
     const dedupeKey = scope.sessionId
-      ? `chat-send:${scope.sessionId}:${stamp}${randomUUID()}`
-      : `owner-send:${randomUUID()}`
+      ? `chat-send:${scope.sessionId}:${stamp}${operationId ?? randomUUID()}`
+      : `owner-send:${operationId ?? randomUUID()}`
     deps.pulse.record([
       {
         workspace: target.workspace,

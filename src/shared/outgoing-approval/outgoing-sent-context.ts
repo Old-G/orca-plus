@@ -46,6 +46,10 @@ export type OutgoingSentContext = {
   standingRuleId?: string | null
   /** Custom build (agent-permission): whether the asking chat has the owner's answer yet. */
   permissionDelivery?: 'pending' | 'delivered'
+  /** Custom build (agent-permission): the send's operation id, reused on a retry so the chat gets it once. */
+  permissionDeliveryId?: string
+  /** Custom build (agent-permission): the answer as first sent, note included; a retry sends it again. */
+  permissionText?: string
 }
 
 export type OutgoingSentExtras = {
@@ -137,6 +141,10 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
     ...(field('permissionDelivery') === 'pending' || field('permissionDelivery') === 'delivered'
       ? { permissionDelivery: field('permissionDelivery') as 'pending' | 'delivered' }
-      : {})
+      : {}),
+    ...(field('permissionDeliveryId')
+      ? { permissionDeliveryId: field('permissionDeliveryId') }
+      : {}),
+    ...(field('permissionText') ? { permissionText: field('permissionText') } : {})
   }
 }

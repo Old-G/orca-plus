@@ -26,7 +26,8 @@ import {
 } from '../../../shared/outgoing-approval/outgoing-approval-options'
 import { describeOutgoingDraft, type OutgoingContextSources } from './outgoing-approval-context'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
-import { markPermissionDelivered, settleAgentDraft } from './outgoing-permission-delivery'
+import { settleAgentDraft } from './outgoing-permission-delivery'
+import { registerPermissionAnswer } from './register-permission-answer'
 import { bindOwnCalls, isOwnGateDraft, runOwnCall } from './outgoing-own-calls'
 import { bindOutgoingGateEndpoint } from './outgoing-gate-endpoint'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
@@ -313,12 +314,7 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     settleAgentDraft(pulseDb(), id, outcome)
   })
 
-  ipcMain.handle('outgoingApproval:permissionDelivered', (_event, id: unknown) => {
-    if (typeof id !== 'string') {
-      throw new Error('outgoingApproval:permissionDelivered needs a draft id')
-    }
-    markPermissionDelivered(pulseDb(), id)
-  })
+  registerPermissionAnswer(pulseDb)
 
   ipcMain.handle(
     'outgoingApproval:decide',
