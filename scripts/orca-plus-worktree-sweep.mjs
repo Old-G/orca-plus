@@ -80,6 +80,7 @@ import {
   orcaEvidence,
   readOrca,
   readOrcaPatiently,
+  reportNoOrca,
   removeCheckout,
   readProcesses
 } from './orca-plus-worktree-sweep-orca.mjs'
@@ -529,10 +530,7 @@ function sweptRepos(opts, orca) {
 function sweep(opts, now, log, logFile) {
   const orca = readOrcaPatiently(opts)
   if (!orca) {
-    // Why: without Orca's view a live chat in a worktree is invisible; better to skip a night than to cut one.
-    console.error(
-      'worktree-sweep: Orca is not answering or its worktree list is cut short (orca worktree list/ps/repo list) — nothing removed'
-    )
+    reportNoOrca(opts, log)
     process.exit(opts.apply ? 0 : 1)
   }
   const repos = sweptRepos(opts, orca)
