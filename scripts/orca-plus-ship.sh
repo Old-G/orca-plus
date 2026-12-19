@@ -261,8 +261,16 @@ review_before_build() {
 # --allow-dropped-commits on the owner's word.
 refuse_dropped_commits() {
   local since n
-  since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || since=""
-  [ -n "$since" ] || return 0
+  # orca.installed: the commit swapped in, even if its profile check failed; orca.shipped: the last verified ship.
+  since=$(git -C "$repo" config --get orca.installed 2>/dev/null) ||
+    since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || since=""
+  if [ -z "$since" ]; then
+    [ -e "$app" ] || return 0
+    [ "$allow_dropped" = 1 ] && return 0
+    step "STOPPED — Orca+ is installed but this repo has no record of its commit (orca.installed / orca.shipped), so dropped commits cannot be ruled out. --allow-dropped-commits on the owner's word"
+    [ "$dry" = 1 ] && return 0
+    return 1
+  fi
   if ! git -C "$repo" rev-parse --verify --quiet "$since^{commit}" >/dev/null; then
     if [ "$allow_dropped" = 1 ]; then
       step "WARNING — installed build's commit $since is not in this repo; --allow-dropped-commits given"
@@ -504,6 +512,8 @@ if [ "$dry" = 0 ] && ! mv "$staged" "$app"; then
   launch_orca_plus
   exit 1
 fi
+# Why: the next ship's guard must see what is installed now, even if the profile check below fails.
+[ "$dry" = 1 ] || git -C "$repo" config orca.installed "$ship_head" || step "could not record the installed commit"
 
 # Why: a registered dist/ copy is what Spotlight, Raycast and `open -b` start next time.
 # A copy that was never registered fails with -10814; under set -e that ended the ship before launch.
