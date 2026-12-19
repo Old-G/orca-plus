@@ -1131,11 +1131,11 @@ export function HqPlusScreen({
           working: item.group === 'working',
           // Custom build (hq-chat-pin, owner 19.12)
           pin: {
-            pinned: liveOf(item.tab.entityId)?.pinned === true,
+            pinned: liveOf(item.tab.entityId)?.hqPin === true,
             toggle: () => {
               void hqPlusCall('chat.pin', {
                 target: item.tab.entityId,
-                pinned: liveOf(item.tab.entityId)?.pinned !== true
+                pinned: liveOf(item.tab.entityId)?.hqPin !== true
               }).then((result) => {
                 if (!result.ok) {
                   toast.error(result.message)
