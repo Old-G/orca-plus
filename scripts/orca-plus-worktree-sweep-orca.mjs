@@ -240,6 +240,19 @@ export function readOrcaPatiently(opts) {
   return orca
 }
 
+/** The night is skipped: a line in the sweep log (best effort) and the reason on stderr. */
+export function reportNoOrca(opts, log) {
+  try {
+    log({ event: 'skipped', trigger: opts.closedChat ? 'chat-close' : 'sweep', reason: 'no Orca' })
+  } catch {
+    // A log that cannot be written must not hide the reason below.
+  }
+  // Why: without Orca's view a live chat in a worktree is invisible; better to skip a night than to cut one.
+  console.error(
+    'worktree-sweep: Orca is not answering or its worktree list is cut short (orca worktree list/ps/repo list) — nothing removed'
+  )
+}
+
 /**
  * Removes the checkout through Orca (or git for one Orca does not list), never with --force: a refusal
  * (submodules, a file written since the check) keeps the checkout.
