@@ -1135,6 +1135,7 @@ export function HqPlusScreen({
             toggle: () => {
               void hqPlusCall('chat.pin', {
                 target: item.tab.entityId,
+                exact: true,
                 pinned: liveOf(item.tab.entityId)?.hqPin !== true
               }).then((result) => {
                 if (!result.ok) {
