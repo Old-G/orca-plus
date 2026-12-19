@@ -32,7 +32,7 @@ import { createHqChatProjects } from '../../hq-journal/hq-chat-project'
 import { getHqJournalService } from '../../hq-journal/hq-journal-service'
 import { backfillLegacySentContext } from './outgoing-sent-history'
 import { createUnnamedSweep, NAME_LATER_SLACK_MS, slackOrLedgerName } from './outgoing-name-later'
-import { getClickUpChatChannelName } from '../../clickup/clickup-chat'
+import { getClickUpChatChannelName } from '../../clickup/clickup-chat-destination'
 import { clickUpTaskRef, lastChatTask } from './outgoing-task-sources'
 import {
   decideOutgoingCall,

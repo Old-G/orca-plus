@@ -65,7 +65,7 @@ export async function getClickUpChatChannelName(input: unknown): Promise<string 
       // A reply follows its parent even if the caller provided a different channel.
       const body = record(await chat(`messages/${encodeURIComponent(messageId)}`))
       const message = record(body.data ?? body)
-      id = text(message.channel_id) || text(message.room_id)
+      id = text(message.parent_channel) || text(message.channel_id) || text(message.room_id)
     } else if (Array.isArray(args.user_ids) && args.user_ids.length) {
       return id ? null : directName(session, args.user_ids, true)
     }

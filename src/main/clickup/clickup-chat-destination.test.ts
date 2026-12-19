@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { getClickUpChatChannelName as identify } from './clickup-chat'
+import { getClickUpChatChannelName as identify } from './clickup-chat-destination'
 import { clickUpRequest } from './clickup-request'
 
 vi.mock('./clickup-client', () => ({
@@ -46,7 +46,9 @@ it('names self and explicit users without a channel lookup', async () => {
 it.each([{ parent_message_id: 'm', channel_id: 'ignored' }, { message_id: 'm' }])(
   'follows the actual message for %o',
   async (args) => {
-    get.mockResolvedValueOnce({ channel_id: 'actual' }).mockResolvedValueOnce({ name: 'Acme' })
+    get
+      .mockResolvedValueOnce({ data: { parent_channel: 'actual' } })
+      .mockResolvedValueOnce({ name: 'Acme' })
     expect(await identify(args)).toBe('#Acme')
     expect(get).toHaveBeenNthCalledWith(1, 'stub', '/workspaces/9/chat/messages/m', {}, 'v3')
     expect(get).toHaveBeenNthCalledWith(2, 'stub', '/workspaces/9/chat/channels/actual', {}, 'v3')
