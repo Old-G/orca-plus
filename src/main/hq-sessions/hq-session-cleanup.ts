@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (owner 19.12) adds the BLOCKED line rule; the close rules read best in one file */
 // Custom build (hq-dispatcher-cleanup, A5 28.11): which open chats the dispatcher's sweep closes to
 // History by itself — only finished chats off every plan row, that the owner neither opened himself nor
 // is looking at: parked after a handoff, launched by another chat and quiet with a report, or launched
@@ -65,11 +66,21 @@ export function hqKeepsOpen(text: string | null | undefined): boolean {
   return lines.some((line) => ENDS_ASKING.test(line) || OFFERS_CHOICE.test(line))
 }
 
+// Why upper case: the report format; «blocked by CI» in prose is no status. Any line, with a row id or a list mark.
+const WAITS_LINE =
+  /^[\s*_>#-]*(?:\S*\d\S*\s*[:·-]?\s*)?[*_]*(?:NEEDS DECISION|BLOCKED)(?![\p{L}\p{N}])/mu
+
+/** Custom build (owner 19.12): a reply with a BLOCKED / NEEDS DECISION line waits for its Lead or the owner —
+ *  it outranks a closing «Чат можно закрывать»; the chat's next turn (the answer came) decides anew. */
+export function hqSaysWaiting(text: string | null | undefined): boolean {
+  return WAITS_LINE.test(text ?? '')
+}
+
 /** The reply's last line says the chat can close, and nothing in it asks to keep it open. */
 export function hqSaysCanClose(text: string | null | undefined): boolean {
   const body = text ?? ''
   const last = body.split('\n').findLast((line) => line.trim() !== '') ?? ''
-  return CAN_CLOSE_LINE.test(last.trim()) && !hqKeepsOpen(body)
+  return CAN_CLOSE_LINE.test(last.trim()) && !hqKeepsOpen(body) && !hqSaysWaiting(body)
 }
 
 /** The chat handed off and its successor is alive: the only close its last words do not hold back. */
@@ -329,7 +340,7 @@ function heldBack(
   if (said === undefined) {
     return true
   }
-  return hqKeepsOpen(said?.text)
+  return hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)
 }
 
 /** The chats to close now, the quietest first, at most five. */

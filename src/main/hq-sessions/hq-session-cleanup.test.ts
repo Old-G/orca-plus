@@ -66,6 +66,28 @@ describe('decideHqChatCleanup (A5)', () => {
   const ids = (input: Parameters<typeof decideHqChatCleanup>[0]) =>
     decideHqChatCleanup(input).map((action) => `${action.sessionId}:${action.reason}`)
 
+  // Owner 19.12: a worker wrote «T18 BLOCKED …» and ended «Чат можно закрывать»; it closed before its Lead answered.
+  it('BLOCKED / NEEDS DECISION outranks «Чат можно закрывать», for an owner chat and a worker', () => {
+    const blocked = 'Сделал часть.\nT18 BLOCKED: нет доступа к GitLab\n\nЧат можно закрывать'
+    expect(hqSaysCanClose(blocked)).toBe(false)
+    expect(hqSaysCanClose('- **NEEDS DECISION**: катить?\nЧат можно закрывать')).toBe(false)
+    expect(hqSaysCanClose('Ретрай снял blocked by CI.\nЧат можно закрывать')).toBe(true)
+    const said = (text: string) => () => ({ text, at: T0 - 3 * HOUR })
+    const input = (text: string) => ({
+      ...base,
+      lastSaid: said(text),
+      planLeads: [],
+      sessions: [chat('owner', { role: null }), chat('worker')],
+      launch: (id: string) => (id === 'worker' ? { by: 'claude_lead', at: T0 - 4 * HOUR } : null)
+    })
+    expect(ids(input(blocked))).toEqual([])
+    // The Lead answered, the chat's next turn finished: the ordinary rules close it.
+    expect(ids(input('T18 DONE · доступ есть, влил\nЧат можно закрывать'))).toEqual([
+      'owner:owner',
+      'worker:quiet'
+    ])
+  })
+
   it('closes a finished launched chat quiet 2 h with a report, and a parked one at once', () => {
     expect(
       ids({
