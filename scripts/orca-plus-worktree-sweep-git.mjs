@@ -226,7 +226,7 @@ export function mergedOnServer(wtPath, mainPath, branch) {
           'pr',
           'list',
           '--repo',
-          remote.path,
+          `${remote.host}/${remote.path}`,
           '--head',
           branch,
           '--state',

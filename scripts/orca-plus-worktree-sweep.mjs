@@ -117,6 +117,7 @@ function allCheckouts(orca) {
 
 /** The git half of the evidence: status, hidden tracked files, the proof it landed, its ignored files. */
 function gitEvidence(ev, path, mainPath, branch, ctx) {
+  ev.hasSubmodules = existsSync(join(path, '.gitmodules'))
   const status = readStatus(path)
   ev.dirtyCount = status ? status.dirty.length : null
   if (ev.dirtyCount !== 0) {
