@@ -52,6 +52,8 @@ export const ChatSendParams = z.object({
   /** Custom build (chat-send-live, A2): a closed chat is brought back (`revive`, the default) or the
    *  send is refused (`refuse`, the CLI without --revive). */
   onClosed: z.enum(['revive', 'refuse']).optional(),
+  /** Custom build (agent-permission): to this session id itself — no successor, Lead or cold handoff. */
+  exact: z.boolean().optional(),
   /** Custom build (owner 10.12): the ClickUp / Gmail / GitLab / Slack link the message passes on — the
    *  Router gets a «✓ went to <chat>» card for it. */
   source: OptionalString
