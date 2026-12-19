@@ -209,8 +209,8 @@ const SSH_443 = new Map([
   ['ssh.github.com', 'github.com']
 ])
 export function apiHost(host, user = '', resolve = sshHostname) {
-  const dest = /^[\w.-]*$/.test(user) ? (user ? `${user}@${host}` : host) : null
-  const resolved = dest && /^[a-z0-9][\w.-]*$/i.test(host) ? (resolve(dest) ?? host) : host
+  const dest = user && /^[\w.-]+$/.test(user) ? `${user}@${host}` : host
+  const resolved = /^[a-z0-9][\w.-]*$/i.test(host) ? (resolve(dest) ?? host) : host
   return SSH_443.get(resolved) ?? resolved
 }
 
