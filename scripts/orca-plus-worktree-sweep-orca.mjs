@@ -2,7 +2,7 @@
 // scripts/orca-plus-worktree-sweep.mjs — Orca's worktrees, agents, terminals, tabs and git projects (asked
 // through its CLI), and which processes work where (lsof).
 import { existsSync } from 'node:fs'
-import { isMainCheckout, real, run } from './orca-plus-worktree-sweep-git.mjs'
+import { git, isMainCheckout, real, run } from './orca-plus-worktree-sweep-git.mjs'
 import { parseLsofCwd } from './orca-plus-worktree-sweep-rules.mjs'
 
 // Why a named CLI: Orca+ runs this from the app and names its bundled `orca`, so the answer comes from the
@@ -113,4 +113,39 @@ export function readProcesses() {
   })
   // lsof exits 1 when it could not read some process; what it did read is still good.
   return /^p\d+/m.test(res.out) ? parseLsofCwd(res.out) : null
+}
+
+const RETRY_WAITS_S = process.env.ORCA_PLUS_SWEEP_RETRY_S
+  ? process.env.ORCA_PLUS_SWEEP_RETRY_S.split(',').map(Number)
+  : [30, 60, 120, 240, 300, 300, 300, 300]
+
+/**
+ * Orca's view, asked again for a few minutes when it does not answer: after a sleep the nightly job starts
+ * before Orca is back. A chat close (Orca+ itself asks) and a dry run read once. The safety stays: still no
+ * answer means nothing is removed.
+ */
+export function readOrcaPatiently(opts) {
+  const waits = opts.apply && !opts.closedChat ? RETRY_WAITS_S : []
+  let orca = readOrca()
+  for (const seconds of waits) {
+    if (orca) {
+      break
+    }
+    console.error(`worktree-sweep: Orca is not answering — asking again in ${seconds} s`)
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, seconds * 1000)
+    orca = readOrca()
+  }
+  return orca
+}
+
+/**
+ * Removes the checkout through Orca (or git for one Orca does not list), never with --force: a refusal
+ * (submodules, a file written since the check) keeps the checkout.
+ */
+export function removeCheckout(row) {
+  return row.orcaId
+    ? run(ORCA_CLI, ['worktree', 'rm', '--worktree', `id:${row.orcaId}`, '--json'], {
+        timeout: 180_000
+      })
+    : git(row.mainPath, 'worktree', 'remove', row.path)
 }
