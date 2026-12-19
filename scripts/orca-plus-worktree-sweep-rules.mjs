@@ -57,6 +57,10 @@ export function keepReasons(ev) {
   if (!ev.underRoot) {
     reasons.push(OUTSIDE_ROOT)
   }
+  if (ev.hasSubmodules) {
+    // Why: Orca's removal may force past git's submodule refusal; a submodule-only commit would go (Codex P1 19.12).
+    reasons.push('has submodules')
+  }
   if (ev.locked) {
     reasons.push('locked')
   }
