@@ -19,7 +19,7 @@ import {
 import { routerWorkSession } from './hq-router-chats'
 import { scopedSession, scopedProject, type HqRouterScope } from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
-import { hqProjectLeads, taskProjects } from './hq-router-work'
+import { hqProjectLeads, hqTargetAllowed, taskProjects } from './hq-router-work'
 
 /** Old card hints can outlive the projects, reports and DMs they were derived from. */
 export function manualRouterPrompt(prompt: string, card: HqIntake): string {
@@ -73,6 +73,10 @@ export function routerTargetAllowed(
     card,
     runtime.pulseRouter().roomWaitings(scope, card.authorSlackId, Date.now())
   )
+  const hqVerdict = hqTargetAllowed(runtime, scope, card, target, manual)
+  if (hqVerdict !== null) {
+    return hqVerdict
+  }
   if (session.workspace === HQ_JOURNAL_ALL_ROOMS) {
     return (
       manual &&
@@ -138,7 +142,7 @@ export function routerStartAllowed(
   repo: string | null | undefined,
   manual: boolean
 ): boolean {
-  if (scope.watchedLead) {
+  if (scope.watchedLead || (scope.hqTarget && !manual)) {
     return false
   }
   if (!repo) {
