@@ -57,11 +57,14 @@ export function withNoChat(
   if (route.target !== 'new' && !deps.gone(route.target)) {
     return card
   }
+  // Why (20.12): a rule naming HQ outranks the guess from the text, so the new chat is an HQ one.
   const noChat = hqRouterNoChatChoice(
-    [
-      { repoId: route.repoId, project: route.project },
-      { repoId: card.repoId, project: card.project }
-    ],
+    route.hqTarget
+      ? []
+      : [
+          { repoId: route.repoId, project: route.project },
+          { repoId: card.repoId, project: card.project }
+        ],
     deps.hqRepoId()
   )
   return { ...card, noChat, route: { ...route, target: 'new', level: 'new' } }
