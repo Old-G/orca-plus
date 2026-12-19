@@ -31,8 +31,39 @@ export function heldClickUpOperatorCall(server: string, tool: string, input: unk
   if (DESTRUCTIVE_OPERATORS.has(operator)) {
     return true
   }
-  if (/chat|message/i.test(model) && operator.startsWith('create')) {
+  const writesMessage =
+    operator.startsWith('create') || (/message/i.test(model) && operator.startsWith('update'))
+  if (/chat|message/i.test(model) && writesMessage) {
     return true
   }
   return /task/i.test(model) && operator.startsWith('update') && namesTaskText(field(input, 'body'))
+}
+
+/** Operator edits put their destination in parameters, separate from the editable body. */
+export function clickUpChatInput(
+  service: string,
+  operation: string,
+  input: unknown
+): Record<string, unknown> | null {
+  if (!/clickup/i.test(service) || !input || typeof input !== 'object') {
+    return null
+  }
+  if (/\bchat message\b/.test(operation)) {
+    return Object.fromEntries(Object.entries(input))
+  }
+  if (
+    operation !== 'execute operator' ||
+    !/^(?:chat_)?message$/i.test(String(field(input, 'model'))) ||
+    field(input, 'operator') !== 'update'
+  ) {
+    return null
+  }
+  const params = field(input, 'parameters')
+  const message = field(params, 'message_id')
+  return typeof message === 'string' && message.trim()
+    ? {
+        message_id: message,
+        workspace_id: field(params, 'workspace_id') ?? field(input, 'workspace_id')
+      }
+    : null
 }

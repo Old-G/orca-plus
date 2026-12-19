@@ -2,7 +2,7 @@
 // Every other write passes (owner's call, 02.10.2026).
 import type { PulseDraftKind } from '../pulse-types'
 import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action'
-import { heldClickUpOperatorCall } from './outgoing-clickup-operator-rules'
+import { clickUpChatInput, heldClickUpOperatorCall } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 
 // Why: local or private-only servers — the IDE bridge, browser automation (not covered in v1)
@@ -59,6 +59,7 @@ const TARGET_KEYS = [
   'channel_id',
   'channel',
   'user_id',
+  'user_ids',
   'users',
   'to',
   'recipient',
@@ -110,13 +111,17 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
   if (!held) {
     return null
   }
+  const operation = verbs.join(' ')
+  const chat = clickUpChatInput(service, operation, input)
   const bodyKey = BODY_KEYS.find((key) => typeof readField(input, key) === 'string')
   const body = bodyKey ? String(readField(input, bodyKey)) : compactJson(input)
   return {
     service,
-    operation: verbs.join(' '),
+    operation,
     draftKind: draftKindFor(service, tokens),
-    target: readTarget(input),
+    target: chat
+      ? readTarget(chat, ['parent_message_id', 'message_id', ...TARGET_KEYS])
+      : readTarget(input),
     body: body.slice(0, MAX_OUTGOING_BODY_LENGTH),
     editField: bodyKey ?? null
   }
@@ -131,6 +136,9 @@ function messagesAPerson(server: string, verbs: string[], input: unknown): boole
     return true
   }
   const writes = verbs.includes('create') || verbs.includes('update')
+  if (/clickup/i.test(server) && verbs.includes('update') && isChatMessage(verbs)) {
+    return true
+  }
   if (/zoho/i.test(server) && writes && verbs.includes('comment')) {
     return readField(input, 'isPublic') === true
   }
@@ -139,6 +147,10 @@ function messagesAPerson(server: string, verbs: string[], input: unknown): boole
     return Array.isArray(attendees) && attendees.length > 0
   }
   return false
+}
+
+function isChatMessage(verbs: string[]): boolean {
+  return verbs.includes('chat') && verbs.includes('message')
 }
 
 function isServiceToken(token: string, service: string): boolean {
@@ -153,6 +165,9 @@ function draftKindFor(service: string, tokens: string[]): PulseDraftKind {
   if (clickUp && tokens.includes('create') && tokens.includes('task')) {
     return 'clickup-task'
   }
+  if (clickUp && tokens.includes('update') && isChatMessage(tokens)) {
+    return 'message'
+  }
   if (['send', 'reply', 'forward', 'schedule'].some((token) => tokens.includes(token))) {
     return 'message'
   }
@@ -163,8 +178,8 @@ function readField(input: unknown, key: string): unknown {
   return input && typeof input === 'object' ? Reflect.get(input, key) : undefined
 }
 
-function readTarget(input: unknown): string | null {
-  for (const key of TARGET_KEYS) {
+function readTarget(input: unknown, keys = TARGET_KEYS): string | null {
+  for (const key of keys) {
     const value = readField(input, key)
     if (typeof value === 'string' && value.trim()) {
       return value.trim()
