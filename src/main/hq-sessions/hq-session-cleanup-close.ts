@@ -1,7 +1,7 @@
 // Custom build (hq-dispatcher-cleanup, A5): the sweep's own close of a chat it found finished — checked
 // again right before the tab closes, then written to the journal with its real reason (hq-smart-close, 07.12).
 import { HQ_JOURNAL_KIND } from '../../shared/hq-journal'
-import { hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
+import { HQ_CLEANUP_STALE_MS, hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
 import {
   HQ_OWNER_CLOSE_AFTER_MS,
   hqCoordinators,
@@ -103,7 +103,7 @@ export async function carryOutHqCleanup(
       deps.log(`sweep: ${label} stays open: its last reply could not be read`)
       return
     }
-    if (hqKeepsOpen(words?.text) || (stale && hqSaysWaiting(words?.text))) {
+    if (hqKeepsOpen(words?.text) || hqSaysWaiting(words?.text)) {
       deps.log(`sweep: ${label} stays open: its last reply waits for the owner`)
       return
     }
@@ -113,7 +113,7 @@ export async function carryOutHqCleanup(
   const tooFresh =
     action.reason !== 'parked' &&
     deps.now() - Math.max(latest?.at ?? words?.at ?? 0, now?.lastActivityAt ?? 0) <
-      HQ_OWNER_CLOSE_AFTER_MS
+      (stale ? HQ_CLEANUP_STALE_MS : HQ_OWNER_CLOSE_AFTER_MS)
   if (
     !now ||
     (now.state !== 'done' && !(stale && now.state === 'closed')) ||

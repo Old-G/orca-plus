@@ -351,18 +351,26 @@ export async function answerHqPlusPermission(
       message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
     }
   }
-  if (author) {
-    const sent = await hqPlusCall('chat.send', {
-      address: author,
-      text: pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note),
-      onClosed: 'revive',
-      ...(hqPath ? { callerCwd: hqPath } : {})
-    })
-    if (!sent.ok || outcome === 'note') {
-      return sent.ok ? OK : sent
+  // Why (Codex 19.12, P1): the decision is reserved first, so a stale second click never reaches the agent.
+  if (outcome !== 'note') {
+    const settled = await settleHqPlusAgentDraft(card, outcome)
+    if (!settled.ok) {
+      return settled
     }
   }
-  return outcome === 'note' ? OK : settleHqPlusAgentDraft(card, outcome)
+  if (!author) {
+    return OK
+  }
+  const sent = await hqPlusCall('chat.send', {
+    address: author,
+    text: pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note),
+    onClosed: 'revive',
+    ...(hqPath ? { callerCwd: hqPath } : {})
+  })
+  if (!sent.ok && outcome !== 'note') {
+    return { ok: false, message: `Decision saved, but the chat did not get it: ${sent.message}` }
+  }
+  return sent.ok ? OK : sent
 }
 
 /** An HQ chat sends the agent's draft as written; its send still stops at the owner's Approve. */

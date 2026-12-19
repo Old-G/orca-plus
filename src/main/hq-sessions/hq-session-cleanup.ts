@@ -351,7 +351,7 @@ function staleOf(
   session: HqLiveSession,
   input: HqCleanupInput,
   coordinators: ReadonlySet<string>
-): { reason: HqCleanupReason; why: string } | null {
+): { reason: HqCleanupReason; why: string; noReport?: true; reported?: true } | null {
   const quiet = input.now - session.lastActivityAt
   if (
     !session.tabOpen ||
@@ -406,10 +406,12 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
     const usual = closable(session, onRow, input.now) ? reasonOf(session, input, handedRowTo) : null
+    const ordinary = usual && !heldBack(session, input, coordinators) ? usual : null
+    // Why (Codex 19.12): a quiet close waits for a report the stale chat may never write; stale goes first.
     const verdict =
-      usual && !heldBack(session, input, coordinators)
-        ? usual
-        : staleOf(session, input, coordinators)
+      ordinary && ordinary.reason !== 'quiet'
+        ? ordinary
+        : (staleOf(session, input, coordinators) ?? ordinary)
     if (verdict && session.worktreeId) {
       found.push({
         kind: 'cleanup',
