@@ -133,7 +133,7 @@ import { hqBrainFileTarget } from './hq-plus-brain-view'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import { HqPlusCenterBrowser, openHqPlusBrowserPage } from './HqPlusCenterBrowser'
 import { registerHqPlusCenterFile } from './hq-plus-center-file'
-import type { HqPlusData } from './use-hq-plus-data'
+import { hqPlusCall, type HqPlusData } from './use-hq-plus-data'
 import { putOffHqPlusCard, readHqPlusNotNow } from './hq-plus-not-now'
 import {
   dismissHqPlusChatCard,
@@ -1129,6 +1129,22 @@ export function HqPlusScreen({
     item.kind === 'chat'
       ? {
           working: item.group === 'working',
+          // Custom build (hq-chat-pin, owner 19.12)
+          pin: {
+            pinned: liveOf(item.tab.entityId)?.pinned === true,
+            toggle: () => {
+              void hqPlusCall('chat.pin', {
+                target: item.tab.entityId,
+                pinned: liveOf(item.tab.entityId)?.pinned !== true
+              }).then((result) => {
+                if (!result.ok) {
+                  toast.error(result.message)
+                  return
+                }
+                data.reload()
+              })
+            }
+          },
           close: () => {
             hqChatPicked()
             if (!closeHqPlusChat(item)) {
