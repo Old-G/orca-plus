@@ -20,12 +20,14 @@ export type HqChatLinksResult = {
   links: HqChatLink[]
   continues: HqChatContinuation[]
   projectLabels?: Record<string, string>
+  projectAliases?: Record<string, string[]>
   leadTitles?: {
     sessionId: string
     workspace: string
     title: string
     project?: string
     label?: string
+    displayOnly?: true
   }[]
 }
 
@@ -35,9 +37,17 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
   }
   const links = Reflect.get(value, 'links')
   const continues = Reflect.get(value, 'continues')
+  const aliases = Reflect.get(value, 'projectAliases')
   const labels = Reflect.get(value, 'projectLabels')
   const titles = Reflect.get(value, 'leadTitles')
   return (
+    (aliases === undefined ||
+      (!!aliases &&
+        typeof aliases === 'object' &&
+        !Array.isArray(aliases) &&
+        Object.values(aliases).every(
+          (names) => Array.isArray(names) && names.every((name) => typeof name === 'string')
+        ))) &&
     (labels === undefined ||
       (!!labels &&
         typeof labels === 'object' &&
@@ -51,6 +61,7 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
             typeof entry.sessionId === 'string' &&
             typeof entry.workspace === 'string' &&
             typeof entry.title === 'string' &&
+            (entry.displayOnly === undefined || entry.displayOnly === true) &&
             (entry.project === undefined || typeof entry.project === 'string') &&
             (entry.label === undefined || typeof entry.label === 'string')
         ))) &&

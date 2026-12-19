@@ -935,19 +935,23 @@ export function HqPlusScreen({
     }
     return titles
   }, [data.chatLinks, sessionsById, room])
+  const activePlans = useMemo(
+    () => new Set([...leadTitles].flatMap(([id, plan]) => (plan.displayOnly ? [] : [id]))),
+    [leadTitles]
+  )
   // Custom build (hq-chat-roles): the role a listed chat was launched with, for its tag in HQ+.
   // Custom build (hq-lead-always-shown): a lead launched without a role is known by its «LEAD ·» name.
   const roleOfChat = useCallback(
     (item: HqChatItem): HqChatRole | null => {
       if (item.kind === 'chat') {
-        if (leadTitles.has(item.tab.entityId)) {
+        if (activePlans.has(item.tab.entityId)) {
           return 'lead'
         }
         return sessionsById.get(item.tab.entityId)?.role ?? hqChatLeadRoleByName(item)
       }
       return hqChatLeadRoleByName(item)
     },
-    [sessionsById, leadTitles]
+    [sessionsById, activePlans]
   )
   const showChat = (key: string): void => {
     hqPlusPickChat({ setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab }, key)
@@ -1736,7 +1740,7 @@ export function HqPlusScreen({
         room,
         isProjectLead:
           layout === 'board'
-            ? (session) => session.role === 'lead' || leadTitles.has(session.sessionId)
+            ? (session) => session.role === 'lead' || activePlans.has(session.sessionId)
             : undefined,
         boardSessionIds: new Set(
           boardChats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
@@ -1763,13 +1767,15 @@ export function HqPlusScreen({
     room,
     dayStart,
     roleOfChat,
-    leadTitles
+    activePlans
   ])
   const boardProjects = useMemo(
     () =>
       boardLayout && workModel
         ? hqPlusBoardProjects({
             repos: sidebarRepos,
+            hqRepoId: sidebarRepos.find((repo) => repo.path === hqPath)?.id,
+            aliases: data.chatLinks?.projectAliases,
             slugs: slugOfRepo,
             labels: data.chatLinks?.projectLabels,
             plans: leadTitles,
@@ -1782,6 +1788,7 @@ export function HqPlusScreen({
     [
       boardLayout,
       workModel,
+      hqPath,
       sidebarRepos,
       slugOfRepo,
       data.chatLinks,
@@ -1801,6 +1808,15 @@ export function HqPlusScreen({
     () => new Map(sidebarRepos.map((repo) => [repo.id, repo])),
     [sidebarRepos]
   )
+  const leadProjects = useMemo(
+    () =>
+      new Map(
+        boardProjects?.flatMap((project) =>
+          project.runs.flatMap((run) => (run.hub ? [[run.hub.key, project] as const] : []))
+        )
+      ),
+    [boardProjects]
+  )
   const workActions: HqPlusWorkActions = {
     now,
     picked: tab === 'session' ? chatKey : null,
@@ -1819,15 +1835,23 @@ export function HqPlusScreen({
         void openHqRouteChat({ worktreeId: session.worktreeId, sessionId: session.sessionId })
       }
     },
-    slugOf: (item) => slugOfRepo.get(item.repoId) ?? item.projectName,
-    colorOf: (item) => colorFor(item.repoId),
-    tileOf: tileOfChat,
+    slugOf: (item) =>
+      leadProjects.get(item.key)?.slug ?? slugOfRepo.get(item.repoId) ?? item.projectName,
+    colorOf: (item) => colorFor(leadProjects.get(item.key)?.repoId ?? item.repoId),
+    tileOf: (item) => {
+      const project = leadProjects.get(item.key)
+      return project
+        ? { letters: hqPlusTileOf(project.slug, tileFamilies), color: colorFor(project.repoId) }
+        : tileOfChat(item)
+    },
+    activePlanOf: (item) => item.kind === 'chat' && activePlans.has(item.tab.entityId),
     colorOfProject: projectColor,
     nameOf: (sessionId) => leadTitles.get(sessionId)?.title ?? liveOf(sessionId)?.name ?? null,
     planTitleOf: (item) =>
       item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.title : undefined,
     leadLabelOf: (item) =>
-      item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.label : undefined,
+      (item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.label : undefined) ??
+      leadProjects.get(item.key)?.name,
     launch: boardLayout
       ? (repoId, parent) => {
           const repo = boardRepos.get(repoId)
