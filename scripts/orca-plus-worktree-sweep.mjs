@@ -390,10 +390,6 @@ function removeLocked(row, ctx) {
   }
   // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
   const removed = removeCheckout(row)
-  if (removed.blocker) {
-    undo(copied.copy)
-    return { ok: false, step: 'remove', err: removed.blocker }
-  }
   if (!removed.ok || existsSync(row.path)) {
     return { ok: false, step: 'remove', err: removed.err || removed.out || 'folder still there' }
   }

@@ -192,6 +192,14 @@ export function landedIn(wtPath, mainPath, branch) {
   return null
 }
 
+/** Host and `group/name` of a remote URL (scp-style or URL), so gh/glab ask this repo, never a default. */
+export function remoteRepo(url) {
+  const m =
+    /^(?:[\w.+-]+:\/\/)?(?:[^@/]+@)?([^/:]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/.exec(url.trim()) ??
+    null
+  return m && m[2].includes('/') ? { host: m[1].toLowerCase(), path: m[2] } : null
+}
+
 /**
  * A merge request from this branch merged on the server (squash or merge, branch deleted after) whose
  * head is exactly this worktree's HEAD, into a base branch. The commit hash match is the proof: later
@@ -203,15 +211,29 @@ export function mergedOnServer(wtPath, mainPath, branch) {
     return null
   }
   const head = git(wtPath, 'rev-parse', 'HEAD').out
-  const url = git(wtPath, 'remote', 'get-url', 'origin').out
+  const remote = remoteRepo(git(wtPath, 'remote', 'get-url', 'origin').out)
+  if (!remote) {
+    return null
+  }
   const targets = new Set(baseBranches(mainPath, wtPath).map((b) => b.replace(/^origin\//, '')))
   const opts = { cwd: wtPath, timeout: 30_000, killSignal: 'SIGKILL' }
   let merged = []
   try {
-    if (/github\.com/.test(url)) {
+    if (remote.host === 'github.com') {
       const res = run(
         'gh',
-        ['pr', 'list', '--head', branch, '--state', 'merged', '--json', 'headRefOid,baseRefName'],
+        [
+          'pr',
+          'list',
+          '--repo',
+          remote.path,
+          '--head',
+          branch,
+          '--state',
+          'merged',
+          '--json',
+          'headRefOid,baseRefName'
+        ],
         opts
       )
       merged = res.ok
@@ -222,7 +244,9 @@ export function mergedOnServer(wtPath, mainPath, branch) {
         'glab',
         [
           'api',
-          `projects/:id/merge_requests?state=merged&per_page=20&source_branch=${encodeURIComponent(branch)}`
+          '--hostname',
+          remote.host,
+          `projects/${encodeURIComponent(remote.path)}/merge_requests?state=merged&per_page=20&source_branch=${encodeURIComponent(branch)}`
         ],
         opts
       )
@@ -235,23 +259,6 @@ export function mergedOnServer(wtPath, mainPath, branch) {
   }
   const hit = merged.find((m) => m.sha === head && targets.has(m.target))
   return hit ? `${hit.target} (merge request merged on the server)` : null
-}
-
-/**
- * Why a checkout with submodules may not be force-removed, or null when it may: every submodule clean,
- * its HEAD on a remote branch, no local branch or stash that is not on a remote (git deletes the
- * submodule's own repo with the folder, so unpushed work would go with it).
- */
-export function submoduleBlocker(wtPath) {
-  const listed = git(wtPath, 'submodule', 'status', '--recursive')
-  if (!listed.ok) {
-    return 'submodules unreadable'
-  }
-  const script =
-    'test -z "$(git status --porcelain)" && test -n "$(git branch -r --contains HEAD)" && ' +
-    'test -z "$(git rev-list --branches --not --remotes -n 1)" && test -z "$(git stash list)"'
-  const check = git(wtPath, 'submodule', 'foreach', '--recursive', '--quiet', script)
-  return check.ok ? null : 'a submodule has uncommitted or unpushed work'
 }
 
 export function mtimeMs(path) {
