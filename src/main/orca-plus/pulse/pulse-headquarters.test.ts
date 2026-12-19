@@ -374,16 +374,24 @@ it('applies the project display label in its own room without renaming the plan'
     syncWorks(core, [{ ...plan('2026-01-05-store-sync'), mtime: Date.now() }])
     const labels = parseBoardLabels(
       {
-        work: { store: { label: 'Store', plans: { store: 'Catalog' } } },
-        personal: { games: { label: 'Private', plans: { store: 'Other' } } }
+        work: { store: { label: 'Store', aliases: ['Shop'], plans: { store: 'Catalog' } } },
+        personal: { games: { label: 'Private', aliases: ['Game'], plans: { store: 'Other' } } }
       },
       'work'
     )
     const result = listChatLinks(core, 'work', labels)
     expect(result.projectLabels).toEqual({ store: 'Store' })
+    expect(result.projectAliases).toEqual({ store: ['Shop'] })
     expect(result.leadTitles).toEqual([
       { sessionId: lead, workspace: 'work', project: 'store', title: 'Audit', label: 'Catalog' }
     ])
+    core.db.prepare("UPDATE works SET state='done' WHERE key=?").run('2026-01-05-store-sync')
+    expect(listChatLinks(core, 'work', labels).leadTitles).toEqual([
+      { ...result.leadTitles?.[0], displayOnly: true }
+    ])
+    expect(listChatLinks(core, 'other', labels).leadTitles).toEqual([])
+    core.db.prepare("UPDATE sessions SET state='closed' WHERE session_id=?").run(lead)
+    expect(listChatLinks(core, 'work', labels).leadTitles).toEqual([])
   } finally {
     core.close()
   }
