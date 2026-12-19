@@ -35,6 +35,7 @@ import {
 import { routeHqIntake } from './hq-router'
 import { hqTargetRoute } from './hq-router-work'
 import { withNoChat } from './hq-router-fallback'
+import { hqRouterIntakeDeps } from './register-hq-router'
 import { routedCardInPrompt } from './hq-router-taken'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { readHqRoute } from '../../shared/hq-router-model'
@@ -673,9 +674,20 @@ it('keeps the saved scope key of a card whose claim is a project of the room', (
   ).toBe(false)
 })
 
-it('sends a marked HQ-rule route through the gate and keeps its new chat in HQ despite a guessed project', () => {
+it('routes a marked HQ-rule message through the production entry point: send first only for a plain 👾 the anchor agrees with', async () => {
   const { runtime } = setup()
-  const hq = hqResolveRouterScope(placing, account, 'D100', ['HQ'], null)!
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const mocks = [
+    vi.spyOn(slackReader, 'hasSlackReaderToken').mockReturnValue(true),
+    vi
+      .spyOn(slackReader, 'getSlackReaderMetadata')
+      .mockReturnValue({ teamId: 'T1', user: { id: 'owner' } } as never),
+    vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null),
+    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+  ]
+  c.db
+    .prepare('INSERT OR REPLACE INTO ledger_rules(place,project,at) VALUES (?,?,1)')
+    .run(`dm:${card.authorSlackId}`, 'HQ')
   c.db.exec(
     "INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at) VALUES ('folder','acme/hq-folder','_all',NULL,'working',1,1)"
   )
@@ -684,15 +696,42 @@ it('sends a marked HQ-rule route through the gate and keeps its new chat in HQ d
       "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, '1.1', ?, 'folder', 'folder', 'approve', 1)"
     )
     .run(card.channel, card.ts)
-  const bound = hqTargetRoute(runtime, card, hq)
-  expect(bound.target).toBe('folder')
-  const gate = { settings: {}, router: { autoRecords: () => new Map(), logRoute() {} }, key: 'k' }
-  expect(gateAndLogRoute(bound, { ...gate, mark: true }).sendFirst).toBe(true)
-  expect(gateAndLogRoute(bound, { ...gate, mark: false }).sendFirst).toBeUndefined()
-  const fresh = hqTargetRoute(runtime, { ...card, ts: '1.2' }, hq)
-  const placed = withNoChat(
-    { ...card, project: 'support', repoId: 'repo', route: fresh },
-    { gone: () => false, hqRepoId: () => null }
-  )
-  expect(placed.noChat).toMatchObject({ pick: 'hq', project: null })
+  let anchorTarget = 'folder'
+  const wired = {
+    ...runtime,
+    pulseGetSession: runtime.pulseGetSession,
+    pulseRouter: runtime.pulseRouter,
+    pulseIntake: runtime.pulseIntake,
+    pulseRouterAnchor: () => ({
+      hint: () => ({
+        ok: true,
+        target: anchorTarget,
+        chain: [],
+        why: 'anchor',
+        anchor: { via: 'thread' }
+      })
+    })
+  } as unknown as OrcaRuntimeService
+  const store = { getSettings: () => ({ hqPath: folder }), updateSettings() {} } as never
+  const { route } = hqRouterIntakeDeps(store, wired, {} as never)
+  try {
+    const plain = (await route(card, { mark: true }))!
+    expect(plain).toMatchObject({ target: 'folder', hqTarget: true })
+    expect(plain.sendFirst).toBe(true)
+    const fresh = (await route({ ...card, newMark: true }, { mark: true }))!
+    expect(fresh).toMatchObject({ target: 'new', repoId: null, hqTarget: true, askFirst: true })
+    expect(fresh.sendFirst).toBeUndefined()
+    anchorTarget = 'worker'
+    const conflict = (await route(card, { mark: true }))!
+    expect(conflict.sendFirst).toBeUndefined()
+    expect(conflict.askFirst).toBe(true)
+    const placed = withNoChat(
+      { ...card, project: 'support', repoId: 'repo', route: fresh },
+      { gone: () => false, hqRepoId: () => null }
+    )
+    expect(placed.noChat).toMatchObject({ pick: 'hq', project: null })
+  } finally {
+    mocks.forEach((mock) => mock.mockRestore())
+    rmSync(folder, { recursive: true, force: true })
+  }
 })
