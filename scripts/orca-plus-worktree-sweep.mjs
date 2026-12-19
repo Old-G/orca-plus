@@ -75,11 +75,12 @@ import {
   renderNight
 } from './orca-plus-worktree-sweep-report.mjs'
 import {
-  ORCA_CLI,
   parseArgs,
   checkoutKey,
   orcaEvidence,
   readOrca,
+  readOrcaPatiently,
+  removeCheckout,
   readProcesses
 } from './orca-plus-worktree-sweep-orca.mjs'
 import {
@@ -88,10 +89,11 @@ import {
   git,
   gitTouchedAt,
   isMainCheckout,
+  isServerProof,
   landedIn,
+  mergedOnServer,
   real,
-  repoBusy,
-  run
+  repoBusy
 } from './orca-plus-worktree-sweep-git.mjs'
 
 // ---- side effects below ----
@@ -110,6 +112,10 @@ function allCheckouts(orca) {
 
 /** The git half of the evidence: status, hidden tracked files, the proof it landed, its ignored files. */
 function gitEvidence(ev, path, mainPath, branch, ctx) {
+  ev.hasSubmodules = existsSync(join(path, '.gitmodules'))
+  if (ev.hasSubmodules) {
+    return
+  }
   const status = readStatus(path)
   ev.dirtyCount = status ? status.dirty.length : null
   if (ev.dirtyCount !== 0) {
@@ -126,6 +132,8 @@ function gitEvidence(ev, path, mainPath, branch, ctx) {
     fetchOnce(mainPath, ctx.fetched)
     ev.landedIn = landedIn(path, mainPath, branch)
   }
+  // Why --fetch gates it: a server lookup is network, like the fetch (a squash-merged MR leaves no trace in git).
+  ev.landedIn ||= ctx.opts.fetch ? mergedOnServer(path, mainPath, branch) : null
   if (ev.landedIn) {
     const max = ctx.opts.maxCopyBytes
     const manifest = inspectIgnored(path, status, max, { deep: true })
@@ -328,7 +336,8 @@ function recheck(row, ctx, { live, sig }) {
   if ((ref.ok ? ref.out.replace(/^refs\/heads\//, '') : null) !== row.branch) {
     return { why: 'its branch changed since the check' }
   }
-  if (!landedIn(row.path, row.mainPath, row.branch)) {
+  // Why: a server proof holds for this HEAD (checked above); a pushed one was rechecked by pushedGone.
+  if (!isServerProof(row.landedIn) && !landedIn(row.path, row.mainPath, row.branch)) {
     return { why: 'base changed since the check' }
   }
   const status = readStatus(row.path)
@@ -404,11 +413,7 @@ function removeLocked(row, ctx) {
     return { ok: false, step: 'check before removal', err: after.why }
   }
   // Why no --delete-branch: Orca would delete the branch wherever it points by then; deleteBranch() checks.
-  const removed = row.orcaId
-    ? run(ORCA_CLI, ['worktree', 'rm', '--worktree', `id:${row.orcaId}`, '--json'], {
-        timeout: 180_000
-      })
-    : git(row.mainPath, 'worktree', 'remove', row.path)
+  const removed = removeCheckout(row)
   if (!removed.ok || existsSync(row.path)) {
     return { ok: false, step: 'remove', err: removed.err || removed.out || 'folder still there' }
   }
@@ -522,7 +527,7 @@ function sweptRepos(opts, orca) {
 }
 
 function sweep(opts, now, log, logFile) {
-  const orca = readOrca()
+  const orca = readOrcaPatiently(opts)
   if (!orca) {
     // Why: without Orca's view a live chat in a worktree is invisible; better to skip a night than to cut one.
     console.error(
