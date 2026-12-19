@@ -227,6 +227,10 @@ export function decideHqLeadClose(input: {
   movedAt: number
   now: number
 }): { close: true } | { close: false; why: string } {
+  // Custom build (hq-chat-pin, owner 19.12): the work moves on, a pinned old Lead stays open.
+  if (input.session.pinned) {
+    return { close: false, why: 'pinned' }
+  }
   if (input.now - input.movedAt < HQ_SESSION_LEAD_HANDOVER_GRACE_MS) {
     return { close: false, why: 'its chats moved a moment ago' }
   }
