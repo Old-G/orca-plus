@@ -290,20 +290,49 @@ if [ "$dry" = 0 ] && [ "$build" = 0 ]; then
   verify_dist
 fi
 
-# Why (19.12): a ship from one branch silently removed features the previous ship had taken from another.
-# The installed build's commit (orca.shipped) must be in HEAD; checked before detaching so the caller sees it.
-shipped_in_head() {
+# Why (19.12): a ship from custom replaced the morning build from board-active and silently dropped
+# its 147 commits, the Headquarters tab among them. orca.shipped is the installed build's commit; a
+# HEAD that does not contain it would take those commits away, so the ship stops before anything runs
+# (also before detaching, so the caller sees it). Merge the shipped branch in, or pass
+# --drop-shipped on the owner's word.
+refuse_dropped_commits() {
   local since n
-  since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || return 0
-  git -C "$repo" rev-parse --verify --quiet "$since^{commit}" >/dev/null || return 0
+  # orca.installed: the commit swapped in, even if its profile check failed; orca.shipped: the last verified ship.
+  since=$(git -C "$repo" config --get orca.installed 2>/dev/null) ||
+    since=$(git -C "$repo" config --get orca.shipped 2>/dev/null) || since=""
+  if [ -z "$since" ]; then
+    [ -e "$app" ] || return 0
+    [ "$drop_shipped" = 1 ] && return 0
+    step "STOPPED — Orca+ is installed but this repo has no record of its commit (orca.installed / orca.shipped), so dropped commits cannot be ruled out. --drop-shipped on the owner's word"
+    [ "$dry" = 1 ] && return 0
+    return 1
+  fi
+  if ! git -C "$repo" rev-parse --verify --quiet "$since^{commit}" >/dev/null; then
+    if [ "$drop_shipped" = 1 ]; then
+      step "WARNING — installed build's commit $since is not in this repo; --drop-shipped given"
+      return 0
+    fi
+    step "STOPPED — installed build's commit $since is not in this repo, so dropped commits cannot be ruled out. git fetch, or --drop-shipped on the owner's word"
+    [ "$dry" = 1 ] && return 0
+    return 1
+  fi
   git -C "$repo" merge-base --is-ancestor "$since" "$ship_head" && return 0
   n=$(git -C "$repo" rev-list --count "$ship_head..$since")
-  echo "orca-plus-ship: STOPPED — the installed build ($since) has $n commit(s) this HEAD lacks; this ship would remove them:" >&2
-  { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -15; } >&2 || true
-  echo "orca-plus-ship: merge that branch in first, or ship with --drop-shipped on the owner's word. Nothing changed." >&2
+  local branches
+  branches=$(git -C "$repo" branch --format='%(refname:short)' --contains "$since" 2>/dev/null | head -5 | tr '\n' ' ')
+  if [ "$drop_shipped" = 1 ]; then
+    step "WARNING — this build drops $n commits of the installed build ($since${branches:+; on $branches}); --drop-shipped given"
+    return 0
+  fi
+  step "STOPPED — the installed build ($since${branches:+, on $branches}) has $n commits this HEAD ($(git -C "$repo" rev-parse --short "$ship_head")) lacks; shipping would remove them. Merge that branch in first, or --drop-shipped on the owner's word (after a rollback to the backup: git config --unset orca.installed)"
+  { git -C "$repo" log --format='    %h %an — %s' "$ship_head..$since" | head -30; } || true
+  [ "$dry" = 1 ] && return 0
+  orca_plus_cli hq job --job ship \
+    --found "ship stopped ($(git -C "$repo" rev-parse --short "$ship_head")): the installed build ${since:0:11} has $n commits this HEAD lacks — merge its branch in, or --drop-shipped on the owner's word" >/dev/null || true
   return 1
 }
-if [ "$detached" = 0 ] && [ "$drop_shipped" = 0 ] && ! shipped_in_head; then
+# Why: detached, the caller already passed this check; exit 4 = stopped for dropped commits.
+if [ "$detached" = 0 ] && ! refuse_dropped_commits; then
   exit 4
 fi
 
@@ -492,6 +521,12 @@ on_error() {
 }
 trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 
+# Why: another ship may have installed a build while this one built or waited; check again before the swap.
+if ! refuse_dropped_commits; then
+  rm -f "$restart_marker"
+  drop_unused_backup
+  exit 4
+fi
 step "quit Orca+ (waits up to 3 minutes)"
 if [ "$dry" = 0 ]; then
   osascript -e "tell application id \"$bundle_id\" to quit" || true
@@ -531,6 +566,8 @@ if [ "$dry" = 0 ]; then
   fi
   trap 'on_error "$LINENO" "$BASH_COMMAND"' ERR
 fi
+# Why: the next ship's guard must see what is installed now, even if the profile check below fails.
+[ "$dry" = 1 ] || git -C "$repo" config orca.installed "$ship_head" || step "could not record the installed commit"
 
 # Why: a registered dist/ copy is what Spotlight, Raycast and `open -b` start next time.
 # A copy that was never registered fails with -10814; under set -e that ended the ship before launch.
