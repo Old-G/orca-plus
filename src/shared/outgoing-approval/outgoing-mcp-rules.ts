@@ -117,7 +117,10 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
     service,
     operation: verbs.join(' '),
     draftKind: draftKindFor(service, tokens),
-    target: readTarget(input),
+    target:
+      /clickup/i.test(service) && isChatMessage(verbs)
+        ? readTarget(input, ['parent_message_id', 'message_id', ...TARGET_KEYS])
+        : readTarget(input),
     body: body.slice(0, MAX_OUTGOING_BODY_LENGTH),
     editField: bodyKey ?? null
   }
@@ -174,8 +177,8 @@ function readField(input: unknown, key: string): unknown {
   return input && typeof input === 'object' ? Reflect.get(input, key) : undefined
 }
 
-function readTarget(input: unknown): string | null {
-  for (const key of TARGET_KEYS) {
+function readTarget(input: unknown, keys = TARGET_KEYS): string | null {
+  for (const key of keys) {
     const value = readField(input, key)
     if (typeof value === 'string' && value.trim()) {
       return value.trim()

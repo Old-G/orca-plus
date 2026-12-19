@@ -4,7 +4,7 @@ import { withSpan } from '../observability/tracer'
 import { asClickUpRecord } from './clickup-task-mapping'
 
 export const CLICKUP_API_BASE_URL = 'https://api.clickup.com/api/v2'
-export const CLICKUP_API_V3_BASE_URL = 'https://api.clickup.com/api/v3'
+const CLICKUP_API_V3_BASE_URL = 'https://api.clickup.com/api/v3'
 const REQUEST_TIMEOUT_MS = 30_000
 // Why: ClickUp rate-limits per token (100 req/min on most plans); a small cap
 // keeps paged list reads from bursting through it.
@@ -83,8 +83,9 @@ export async function clickUpRequest(
   token: string,
   path: string,
   init: RequestInit = {},
-  base: string = CLICKUP_API_BASE_URL
+  version: 'v2' | 'v3' = 'v2'
 ): Promise<unknown> {
+  const base = version === 'v3' ? CLICKUP_API_V3_BASE_URL : CLICKUP_API_BASE_URL
   const url = `${base}${path}`
   await acquireSlot()
   try {

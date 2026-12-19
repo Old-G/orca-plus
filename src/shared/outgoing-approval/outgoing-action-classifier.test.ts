@@ -99,18 +99,21 @@ describe('MCP call details', () => {
   it('holds ClickUp chat sends and edits with the addressee, passes chat reads', () => {
     const chat = (tool: string, input: Record<string, unknown>) =>
       classifyOutgoingToolCall(`mcp__clickup__clickup_${tool}`, input)
-    expect(chat('send_chat_message', { channel_id: 'abc12-100', content: 'Hi Ann' })).toMatchObject({
-      draftKind: 'message',
-      target: 'abc12-100',
-      body: 'Hi Ann'
-    })
+    expect(chat('send_chat_message', { channel_id: 'abc12-100', content: 'Hi Ann' })).toMatchObject(
+      {
+        draftKind: 'message',
+        target: 'abc12-100',
+        body: 'Hi Ann'
+      }
+    )
     expect(
       chat('send_chat_message', { channel_id: 'abc12-100', parent_message_id: '1', content: 'Hi' })
-    ).toMatchObject({ target: 'abc12-100' })
+    ).toMatchObject({ target: '1' })
     expect(chat('send_chat_message', { user_ids: ['7', '8'], content: 'Hi' })).toMatchObject({
       target: '7, 8'
     })
     expect(chat('update_chat_message', { message_id: '1', content: 'Hi' })).toMatchObject({
+      target: '1',
       draftKind: 'message'
     })
     for (const tool of ['get_chat_channels', 'get_chat_channel_messages', 'get_chat_message']) {

@@ -30,8 +30,8 @@ export type OutgoingContextSources = {
   ) => Omit<OutgoingSourceMessage, 'where'> | null
   /** The task's link and name from ClickUp; null when ClickUp cannot say. */
   clickUpTask: (id: string) => Promise<OutgoingTaskRef | null>
-  /** Custom build (approve-clickup-chat): `#channel` or `DM with Ann` for a ClickUp Chat channel id. */
-  clickUpChatName?: (channelId: string) => Promise<string | null>
+  /** Custom build (approve-clickup-chat): `#channel` or `DM with Ann` for the actual destination. */
+  clickUpChatName?: (input: unknown) => Promise<string | null>
 }
 
 const QUOTE_MAX = 80
@@ -83,23 +83,33 @@ export async function describeOutgoingDraft(
 ): Promise<OutgoingApprovalContext> {
   const call = draft.call
   const chatName = call?.agentSessionId ? sources.chatName(call.agentSessionId) : null
-  const task = await outgoingTask(draft, chatName, sources)
   const leadName = call?.agentSessionId ? (sources.leadName?.(call.agentSessionId) ?? null) : null
   const taskId = call?.agentSessionId ? (sources.taskId?.(call.agentSessionId) ?? null) : null
   const crumb = { ...(leadName ? { leadName } : {}), ...(taskId ? { taskId } : {}) }
-  if (call && draft.target && /clickup/i.test(call.service) && /chat message/.test(call.operation)) {
-    const targetName = await sources.clickUpChatName?.(draft.target).catch(() => null)
-    // Why: a thread reply's parent text is not fetched, so the card only says it is one.
+  if (
+    call &&
+    draft.target &&
+    /clickup/i.test(call.service) &&
+    /chat message/.test(call.operation)
+  ) {
+    const [task, targetName] = await Promise.all([
+      outgoingTask(draft, chatName, sources),
+      sources.clickUpChatName?.(call.toolInput).catch(() => null)
+    ])
     const reply = readInputString(call.toolInput, 'parent_message_id') !== null
     const place = targetName ?? draft.target
+    const broadcast = reply && call.toolInput?.send_reply_to_channel === true
     return {
       chatName,
       task,
       ...crumb,
-      targetName: reply ? `${place} · thread reply` : (targetName ?? null),
+      targetName: reply
+        ? `${place} · ${broadcast ? 'thread reply + channel' : 'thread reply'}`
+        : (targetName ?? null),
       replyingTo: reply ? 'a thread reply' : null
     }
   }
+  const task = await outgoingTask(draft, chatName, sources)
   if (!call || !/slack/i.test(call.service) || !draft.target) {
     return { chatName, task, ...crumb }
   }

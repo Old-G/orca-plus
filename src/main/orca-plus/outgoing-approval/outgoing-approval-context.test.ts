@@ -189,3 +189,25 @@ describe('describeOutgoingDraft', () => {
     ).toBe('DEV-8')
   })
 })
+
+it('names the ClickUp thread destination and flags replies also posted to the channel', async () => {
+  const input = { channel_id: 'ignored', parent_message_id: 'm', send_reply_to_channel: true }
+  const held = draft('m', input, 'ClickUp')
+  if (!held.call) {
+    throw new Error('missing call')
+  }
+  held.call.operation = 'send chat message'
+  const lookup = vi.fn().mockResolvedValue('#Acme')
+  expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
+    {
+      targetName: '#Acme · thread reply + channel'
+    }
+  )
+  expect(lookup).toHaveBeenCalledWith(input)
+  lookup.mockRejectedValueOnce(new Error('offline'))
+  expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
+    {
+      targetName: 'm · thread reply + channel'
+    }
+  )
+})

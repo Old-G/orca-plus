@@ -1,63 +1,99 @@
-// Custom build (approve-clickup-chat): names a ClickUp Chat channel for the Approve card — `#name`, or
-// `DM with Ann` for a direct chat. API v3 response shape is read tolerantly; any failure names nothing.
-import { withClickUpSession } from './clickup-client'
-import { CLICKUP_API_V3_BASE_URL, clickUpRequest } from './clickup-request'
-
-const names = new Map<string, string>()
-
-function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value))
-    : {}
-}
+// Custom build (approve-clickup-chat): resolve a held send or edit without retaining private names.
+import { withClickUpSession, type ClickUpSession } from './clickup-client'
+import { clickUpRequest } from './clickup-request'
+import { asClickUpRecord as record } from './clickup-task-mapping'
 
 function text(value: unknown): string {
   return typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
 }
 
-function memberName(member: unknown): { id: string; name: string } {
-  const entry = record(member)
-  const user = record(entry.user)
-  const pick = (source: Record<string, unknown>): string =>
-    text(source.username) || text(source.name) || text(source.email)
-  return { id: text(entry.id) || text(user.id), name: pick(entry) || pick(user) }
+function member(value: unknown): { id: string; name: string } {
+  const row = record(value)
+  const user = record(row.user ?? row)
+  return {
+    id: text(row.user_id) || text(user.id) || text(value),
+    name: text(user.username) || text(user.name) || text(user.email)
+  }
 }
 
-export async function getClickUpChatChannelName(channelId: string): Promise<string | null> {
-  const cached = names.get(channelId)
-  if (cached) {
-    return cached
-  }
-  try {
-    const found = await withClickUpSession(async (session) => {
-      const base = `/workspaces/${session.workspaceId}/chat/channels/${encodeURIComponent(channelId)}`
-      const body = record(await clickUpRequest(session.token, base, {}, CLICKUP_API_V3_BASE_URL))
-      const channel = record(body.data ?? body)
-      const name = text(channel.name)
-      const type = text(channel.type).toUpperCase()
-      if (name && type !== 'DM' && type !== 'GROUP_DM') {
-        return `#${name}`
-      }
-      const raw = await clickUpRequest(session.token, `${base}/members`, {}, CLICKUP_API_V3_BASE_URL)
-      const wrapper = record(raw)
-      const list = Array.isArray(raw)
-        ? raw
-        : Array.isArray(wrapper.data)
-          ? wrapper.data
-          : Array.isArray(wrapper.members)
-            ? wrapper.members
-            : []
-      const others = list
-        .map(memberName)
-        .filter((member) => member.name && member.id !== String(session.viewer.id))
-        .map((member) => member.name)
-      return others.length > 0 ? `DM with ${others.join(', ')}` : null
-    })
-    if (found) {
-      names.set(channelId, found)
-    }
-    return found
-  } catch {
+async function directName(
+  session: ClickUpSession,
+  list: unknown[],
+  explicit = false
+): Promise<string | null> {
+  const members = list.map(member)
+  if (!members.length || members.some(({ id }) => !id)) {
     return null
   }
+  const viewer = session.viewer.id
+  const others = members.filter(({ id }) => id !== viewer)
+  if (!explicit && !members.some(({ id }) => id === viewer)) {
+    return null
+  }
+  if (!others.length) {
+    return `DM with yourself (${session.viewer.username})`
+  }
+  const names = new Map<string, string>()
+  if (others.some(({ name }) => !name)) {
+    // v3 can return bare user ids. Only the connected workspace may supply their names.
+    const { teams } = record(await clickUpRequest(session.token, '/team'))
+    const team = Array.isArray(teams)
+      ? teams.map(record).find((item) => text(item.id) === session.workspaceId)
+      : undefined
+    if (Array.isArray(team?.members)) {
+      for (const entry of team.members) {
+        const user = member(entry)
+        names.set(user.id, user.name)
+      }
+    }
+  }
+  const resolved = others.map(({ id, name }) => name || names.get(id))
+  return resolved.every(Boolean) ? `DM with ${resolved.join(', ')}` : null
+}
+
+export async function getClickUpChatChannelName(input: unknown): Promise<string | null> {
+  const args = record(input)
+  return withClickUpSession(async (session) => {
+    if (args.workspace_id != null && text(args.workspace_id) !== session.workspaceId) {
+      return null
+    }
+    const chat = (path: string) =>
+      clickUpRequest(session.token, `/workspaces/${session.workspaceId}/chat/${path}`, {}, 'v3')
+    const messageId = text(args.parent_message_id) || text(args.message_id)
+    let id = text(args.channel_id)
+    if (messageId) {
+      // A reply follows its parent even if the caller provided a different channel.
+      const body = record(await chat(`messages/${encodeURIComponent(messageId)}`))
+      const message = record(body.data ?? body)
+      id = text(message.channel_id) || text(message.room_id)
+    } else if (Array.isArray(args.user_ids) && args.user_ids.length) {
+      return id ? null : directName(session, args.user_ids, true)
+    }
+    if (!id) {
+      return null
+    }
+    const path = `channels/${encodeURIComponent(id)}`
+    const body = record(await chat(path))
+    const channel = record(body.data ?? body)
+    if (
+      (channel.workspace_id != null && text(channel.workspace_id) !== session.workspaceId) ||
+      (channel.id != null && text(channel.id) !== id)
+    ) {
+      return null
+    }
+    const type = text(channel.type).toUpperCase()
+    if (type !== 'DM' && type !== 'GROUP_DM') {
+      return text(channel.name) ? `#${text(channel.name)}` : null
+    }
+    if (Array.isArray(channel.members) && channel.members.length) {
+      return directName(session, channel.members)
+    }
+    const raw = await chat(`${path}/members`)
+    const wrapper = record(raw)
+    if (wrapper.next_cursor || wrapper.has_more) {
+      return null
+    }
+    const list = Array.isArray(raw) ? raw : (wrapper.data ?? wrapper.members)
+    return Array.isArray(list) ? directName(session, list) : null
+  }).catch(() => null)
 }
