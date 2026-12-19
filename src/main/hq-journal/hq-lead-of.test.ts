@@ -67,6 +67,41 @@ const NOW = plan(
 )
 
 describe('orca hq lead (hq-lead-of, A1)', () => {
+  it('resolves a delegated job without a plan by exact session and preserves explicit plan selection', async () => {
+    const find = createHqLeadOf({
+      plans: async () => [],
+      getSession: (id) => SESSIONS.get(id) ?? null,
+      listSessionsByAddress: () => [],
+      reportParent: (id) => (id === WORKER ? { sessionId: LEAD_2, at: 1 } : null),
+      openTabs: () => new Set([LEAD_2])
+    })
+    await expect(find({ sessionId: WORKER })).resolves.toEqual({
+      sessionId: LEAD_2,
+      plan: null,
+      address: 'hq/lead-refunds-2',
+      open: true
+    })
+    await expect(find({ sessionId: WORKER, plan: 'missing' })).rejects.toThrow('No plan missing')
+    await expect(find({ sessionId: WORKER_2 })).rejects.toThrow('No plan')
+  })
+
+  it('keeps the immediate supervisor above a worker and never guesses a plan successor on a fork', async () => {
+    const find = createHqLeadOf({
+      plans: async () => [NOW],
+      getSession: (id) => SESSIONS.get(id) ?? null,
+      listSessionsByAddress: (address) =>
+        [...SESSIONS.values()].filter((s) => s.address === address),
+      reportParent: () => ({ sessionId: LEAD_1, at: 1 }),
+      deliverySession: (id) => (id === LEAD_2 ? null : id),
+      openTabs: () => new Set([LEAD_3])
+    })
+    await expect(find({ sessionId: WORKER })).resolves.toMatchObject({
+      sessionId: LEAD_1,
+      plan: null
+    })
+    await expect(find({ sessionId: WORKER, plan: NOW.file })).rejects.toThrow()
+  })
+
   it('reads the Lead from the «Lead chat:» line of the plan that names the chat, not the «was»', async () => {
     await expect(leadOf([NOW])({ sessionId: WORKER })).resolves.toEqual({
       plan: '2026-11-28-refunds.md',

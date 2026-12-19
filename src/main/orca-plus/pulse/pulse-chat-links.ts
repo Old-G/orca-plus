@@ -1,14 +1,17 @@
 // Custom build (hq-plus-chat-tree, owner 04.11): which chat started or handed work to which. One parent
 // per chat, the first fact wins; a link that would close a loop — the parent already under the child,
 // or the two being one chat across a handoff — is not written.
+import { boardLeadTitles } from './pulse-board-titles'
+import type { BoardLabels } from '../../hq-today/hq-board-labels'
 import type {
   HqChatContinuation,
   HqChatLink,
   HqChatLinksResult,
   HqChatLinkVia
 } from '../../../shared/hq-chat-links'
+import { reportParentOf, chatCoordinators, supervisorSuccessor } from './pulse-chat-supervision'
 import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
-import { liveSessionOf, successorSince } from './pulse-chat-chain'
+import { liveSessionOf, successorSince, uniqueContinuation } from './pulse-chat-chain'
 import {
   leadMoveOf,
   leadsReassignedTo,
@@ -109,7 +112,11 @@ function storedLinks(core: PulseCore): HqChatLink[] {
 }
 
 /** Every link and handoff step, newest first; the open chats they join can be weeks old. */
-export function listChatLinks(core: PulseCore): HqChatLinksResult {
+export function listChatLinks(
+  core: PulseCore,
+  leadTitleRoom?: string | null,
+  board?: BoardLabels
+): HqChatLinksResult {
   const links = storedLinks(core)
   const continues: HqChatContinuation[] = core.db
     .prepare(
@@ -123,7 +130,13 @@ export function listChatLinks(core: PulseCore): HqChatLinksResult {
     }))
   return {
     links: withLeadMoves(core, [...links, ...sentBefore(core, links)]),
-    continues
+    continues,
+    ...(leadTitleRoom !== undefined
+      ? {
+          leadTitles: boardLeadTitles(core, leadTitleRoom, board),
+          ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {})
+        }
+      : {})
   }
 }
 
@@ -273,9 +286,14 @@ export function chatsLaunchedSince(
 
 export function pulseChats(core: () => PulseCore) {
   return {
+    supervisorSuccessor: (id: string) => supervisorSuccessor(core(), id),
+    reportParent: (id: string) => reportParentOf(core(), id),
+    coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
+    deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
-    list: (): HqChatLinksResult => listChatLinks(core()),
+    list: (leadTitleRoom?: string | null, board?: BoardLabels): HqChatLinksResult =>
+      listChatLinks(core(), leadTitleRoom, board),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),

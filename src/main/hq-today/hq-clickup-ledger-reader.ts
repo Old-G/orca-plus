@@ -4,10 +4,11 @@
 // move on any task; a question without a tag only on a task he is assigned to or wrote (С4), never on
 // someone else's (С5). A comment linking a commit, MR or branch of one of his projects names that
 // project (С6). It only proposes: cards and the owner's buttons stay as they are.
+import { clickUpCardAccount } from './hq-router-scope'
 import type { ClickUpComment, ClickUpTask, ClickUpTaskSummary } from '../../shared/clickup-types'
+import { clickUpCommentForOwner, clickUpTaggedNames } from '../../shared/hq-reply-addressee'
 import type { HqLedgerResult, HqLedgerSignal } from '../../shared/hq-ledger'
 import { ORCA_FOOTER, clickUpCommentsOldestFirst } from './hq-clickup-requests'
-import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_CLICKUP_LEDGER_READER = 'clickup-api'
@@ -22,34 +23,8 @@ const OVERLAP_MS = 10 * 60_000
 const TASKS_PER_PASS = 30
 /** Why: a task that fails to read this many passes in a row is gone or closed to us, not a blip. */
 const TRIES_PER_TASK = 3
-const WATCHED_KEEP_MS = 3 * 24 * 60 * 60_000
-
-/** Tasks ClickUp mailed the owner about, by id or custom id, with when — the mail intake notes them. */
-const watched = new Map<string, number>()
-
-export function noteHqClickUpWatchedTask(ref: string, at: number): void {
-  watched.set(ref, Math.max(at, watched.get(ref) ?? 0))
-}
-
-/** Why an hour: ClickUp's mail can come after the reader's pass over that comment's time. */
-const WATCHED_BEFORE_MS = 60 * 60_000
-
-/** Where a mailed task's comments are read from: an hour before its newest mail. */
-export function hqClickUpWatchedSince(ref: string): number | null {
-  const at = watched.get(ref)
-  return at === undefined ? null : at - WATCHED_BEFORE_MS
-}
-
-export function hqClickUpWatchedTasks(now: number): string[] {
-  for (const [ref, at] of watched) {
-    if (at < now - WATCHED_KEEP_MS) {
-      watched.delete(ref)
-    }
-  }
-  return [...watched.keys()]
-}
-
 export type HqClickUpLedgerDeps = {
+  current: () => boolean
   /** Tasks assigned to the owner, most recently updated first. */
   listMyTasks: () => Promise<ClickUpTaskSummary[]>
   /** Tasks known from ClickUp's mail: tagged, watching, his own. */
@@ -60,7 +35,7 @@ export type HqClickUpLedgerDeps = {
   getTask: (ref: string) => Promise<ClickUpTask | null>
   listComments: (taskId: string) => Promise<ClickUpComment[]>
   listReplies: (commentId: string) => Promise<ClickUpComment[]>
-  viewer: () => Promise<{ id: string; username: string }>
+  viewer: () => Promise<{ id: string; username: string; workspaceId: string }>
   /** The HQ project of a ClickUp list, from the owner's mapping. */
   projectForList: (listId: string | null) => string | null
   /** ClickUp accounts that write for the owner — the agents' account (HQ config
@@ -68,7 +43,12 @@ export type HqClickUpLedgerDeps = {
   ownAccounts: () => Promise<ReadonlySet<string>>
   /** The HQ project a link names (a repo path segment), for commits, MRs and branches. */
   projectOfLinks: (links: readonly string[]) => Promise<string | null>
-  ingest: (signal: HqLedgerSignal) => HqLedgerResult
+  ingest: (
+    signal: HqLedgerSignal,
+    parentText: string | undefined,
+    sourceAccount: string,
+    current: () => boolean
+  ) => HqLedgerResult | Promise<HqLedgerResult>
   now: () => number
 }
 
@@ -80,6 +60,7 @@ export type HqClickUpLedgerState = {
   read?: string[]
   /** Custom build (Codex 03.11): the tasks whose read failed in this window, with how many times. */
   tries?: Record<string, number>
+  deferred?: Map<string, number>
 }
 
 const URL = /https?:\/\/[^\s<>()"']+/g
@@ -100,7 +81,10 @@ export function hqClickUpCommentForOwner(
   task: Pick<ClickUpTask, 'assignees' | 'creator'>,
   owner: { id: string; username: string }
 ): boolean {
-  if (body.toLowerCase().includes(`@${owner.username.toLowerCase()}`)) {
+  if (!clickUpCommentForOwner(body, owner.username)) {
+    return false
+  }
+  if (clickUpTaggedNames(body).length) {
     return true
   }
   const his = task.assignees.some((user) => user.id === owner.id) || task.creator?.id === owner.id
@@ -165,49 +149,81 @@ export async function runHqClickUpLedgerReader(
     deps.listMyTasks(),
     deps.ownAccounts()
   ])
+  const assertCurrent = () => {
+    if (!deps.current()) {
+      throw new Error('ClickUp connection changed. Comments will be read again.')
+    }
+  }
+  assertCurrent()
+  const sourceAccount = clickUpCardAccount(owner)
+  if (!sourceAccount) {
+    throw new Error('Could not verify the ClickUp account and workspace.')
+  }
+  const deferred = new Map(state.deferred)
   const refs = new Set<string>([
-    ...mine.filter((task) => (task.updatedAt ?? 0) >= since).map((task) => task.id),
+    ...mine
+      .filter((task) => deferred.has(task.id) || (task.updatedAt ?? 0) >= since)
+      .map((task) => task.id),
     ...deps.watchedTasks()
   ])
+  for (const ref of deferred.keys()) {
+    if (!refs.has(ref)) {
+      deferred.delete(ref)
+    }
+  }
   const read = new Set(state.read ?? [])
   // Why only the refs still here: a failed task no longer in view must not hold the window open.
   const tries = Object.fromEntries(
     Object.entries(state.tries ?? {}).filter(([ref]) => refs.has(ref))
   )
-  const todo = [...refs].filter((ref) => !read.has(ref))
+  const todo = [...refs]
+    .filter((ref) => !read.has(ref))
+    .sort((a, b) => (tries[a] ?? 0) - (tries[b] ?? 0))
+  const retry = (ref: string) => {
+    read.delete(ref)
+    const count = (state.tries?.[ref] ?? 0) + 1
+    if (count < TRIES_PER_TASK) {
+      tries[ref] = count
+    } else {
+      // A failing task releases this window but retains its own unread range.
+      read.add(ref)
+      delete tries[ref]
+      deferred.set(ref, Math.min(since, deferred.get(ref) ?? since))
+    }
+  }
   let added = 0
   // Why (pulse-main-stalls, 15.12): a task ClickUp mailed about stays in view for three days, and its
   // comments and replies were read again every five minutes (~400 ClickUp calls an hour). A comment
   // moves the task's `updatedAt` (the check below already leans on it), so while that and its mail
   // time are what the last full read saw, only the task itself is read.
   const talkKey = (task: ClickUpTask, mailSince: number | null): string | null =>
-    task.updatedAt ? `${task.updatedAt}|${mailSince ?? ''}` : null
+    task.updatedAt ? `${sourceAccount}|${task.updatedAt}|${mailSince ?? ''}` : null
   for (const ref of todo.slice(0, TASKS_PER_PASS)) {
     // Why once (Codex 15.12): a mail landing mid-read must not be cached as seen when `from` was
     // chosen without it.
     const mailSince = deps.watchedSince?.(ref) ?? null
-    let talk: { task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }
+    let talk: Awaited<ReturnType<typeof readClickUpTaskTalk>>
     try {
-      talk = await readClickUpTaskTalk(deps, ref, (task) => {
+      talk = await readClickUpTaskTalk(deps, ref, owner.workspaceId, (task) => {
         const key = talkKey(task, mailSince)
         return key !== null && talked.get(ref) === key
       })
     } catch {
+      assertCurrent()
       // Why (Codex 03.11): a failed read left unread keeps the window open, so its comments are read
       // on a later pass instead of slipping behind the cursor.
-      const tried = (tries[ref] ?? 0) + 1
-      if (tried < TRIES_PER_TASK) {
-        tries[ref] = tried
-      } else {
-        read.add(ref)
-        delete tries[ref]
-      }
+      retry(ref)
       continue
     }
+    assertCurrent()
     read.add(ref)
     delete tries[ref]
     const { task, all } = talk
-    const from = Math.min(since, mailSince ?? since)
+    const from = Math.min(since, mailSince ?? since, deferred.get(ref) ?? since)
+    if (!task && deferred.has(ref)) {
+      continue
+    }
+    deferred.delete(ref)
     if (!task || talk.known || (task.updatedAt ?? now) < from) {
       continue
     }
@@ -215,15 +231,32 @@ export async function runHqClickUpLedgerReader(
       (comment) => (comment.createdAt ?? 0) >= from
     )
     const forList = deps.projectForList(task.listId)
+    let complete = true
     for (const comment of fresh) {
       // Why С6 first: a commit or MR link says which repo the talk is about better than the list.
       const links = hqClickUpCodeLinks(comment.body)
       const project =
         (links.length > 0 ? await deps.projectOfLinks(links).catch(() => null) : null) ?? forList
+      assertCurrent()
       const signal = hqLedgerSignalOfClickUp(task, comment, owner, project, ownAccounts)
-      if (signal && deps.ingest(signal).added) {
-        added += 1
+      if (signal) {
+        try {
+          if (
+            (await deps.ingest(signal, talk.parents?.get(comment.id), sourceAccount, deps.current))
+              .added
+          ) {
+            added++
+          }
+        } catch {
+          complete = false
+        }
+        assertCurrent()
       }
+    }
+    if (!complete) {
+      deferred.set(ref, from)
+      retry(ref)
+      continue
     }
     const key = talkKey(task, mailSince)
     if (key !== null) {
@@ -239,13 +272,15 @@ export async function runHqClickUpLedgerReader(
   // once all are read the window closes where it began, so nothing said meanwhile is missed.
   const windowAt = state.windowAt ?? now
   const failed = Object.keys(tries).length > 0
+  const pending = deferred.size ? { deferred } : {}
   if (todo.length <= TASKS_PER_PASS && !failed) {
-    return { state: { lastLookAt: windowAt }, added }
+    return { state: { lastLookAt: windowAt, ...pending }, added }
   }
   return {
     state: {
       lastLookAt: state.lastLookAt ?? now - FIRST_LOOK_MS,
       windowAt,
+      ...pending,
       read: [...read],
       ...(failed ? { tries } : {})
     },
@@ -258,54 +293,36 @@ export async function runHqClickUpLedgerReader(
 async function readClickUpTaskTalk(
   deps: HqClickUpLedgerDeps,
   ref: string,
+  workspaceId: string,
   known: (task: ClickUpTask) => boolean
-): Promise<{ task: ClickUpTask | null; all: ClickUpComment[]; known?: boolean }> {
+): Promise<{
+  task: ClickUpTask | null
+  all: ClickUpComment[]
+  known?: boolean
+  parents?: Map<string, string>
+}> {
   const task = await deps.getTask(ref)
   if (!task) {
     return { task, all: [] }
+  }
+  if (task.workspaceId !== workspaceId || !deps.current()) {
+    throw new Error('Could not verify the ClickUp task workspace or account.')
   }
   if (known(task)) {
     return { task, all: [], known: true }
   }
   const all: ClickUpComment[] = []
+  const parents = new Map<string, string>()
   for (const comment of clickUpCommentsOldestFirst(await deps.listComments(task.id))) {
     all.push(comment)
     if ((comment.replyCount ?? 0) > 0) {
-      all.push(...(await deps.listReplies(comment.id)))
+      for (const reply of await deps.listReplies(comment.id)) {
+        if (comment.createdAt && reply.createdAt && comment.createdAt <= reply.createdAt) {
+          parents.set(reply.id, comment.body.slice(0, 800))
+        }
+        all.push(reply)
+      }
     }
   }
-  return { task, all }
-}
-
-const POLL_MS = 5 * 60_000
-const FIRST_POLL_MS = 90_000
-
-/** Reads every five minutes while the ledger is on; a missing ClickUp connection just skips. */
-export function startHqClickUpLedgerReader(
-  deps: HqClickUpLedgerDeps & { enabled: () => boolean },
-  onError: (error: unknown) => void
-): () => void {
-  let state: HqClickUpLedgerState = { lastLookAt: null }
-  const talked = new Map<string, string>()
-  let running = false
-  const tick = (): void => {
-    if (running || !deps.enabled() || !claudeBackgroundAllows('ClickUp ledger')) {
-      return
-    }
-    running = true
-    void runHqClickUpLedgerReader(deps, state, talked)
-      .then((result) => {
-        state = result.state
-      })
-      .catch(onError)
-      .finally(() => {
-        running = false
-      })
-  }
-  const first = setTimeout(tick, FIRST_POLL_MS)
-  const timer = setInterval(tick, POLL_MS)
-  return () => {
-    clearTimeout(first)
-    clearInterval(timer)
-  }
+  return { task, all, parents }
 }

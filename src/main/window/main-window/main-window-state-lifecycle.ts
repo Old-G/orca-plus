@@ -6,6 +6,7 @@ import {
   isWindowlessLaunch,
   showWindowWithoutStealingFocus
 } from '../activation/foreground-activation-policy'
+import { consumeShipHideRequest } from '../activation/macos-app-activation'
 import { MIN_HEIGHT, MIN_WIDTH, syncWindowChrome } from './main-window-visual-lifecycle'
 
 export type MainWindowStateLifecycle = {
@@ -75,6 +76,18 @@ export function installMainWindowStateLifecycle(args: {
     if (isWindowlessLaunch()) {
       return
     }
+    if (consumeShipHideRequest(mainWindow)) {
+      mainWindow.once('show', () => {
+        if (mainWindow.isDestroyed() || windowClosing) {
+          return
+        }
+        if (savedMaximized) {
+          mainWindow.maximize()
+        }
+        restoreFullScreen()
+      })
+      return
+    }
     if (revealInBackground) {
       // Maximizing a hidden window shows it active; Windows activates on any maximize, so it stays restored there.
       mainWindow.showInactive()
@@ -87,6 +100,9 @@ export function installMainWindowStateLifecycle(args: {
       }
       showWindowWithoutStealingFocus(mainWindow)
     }
+    restoreFullScreen()
+  }
+  function restoreFullScreen(): void {
     // Fullscreen needs a shown window; after maximize so leaving it returns there. Background launches must not take a Space.
     if (savedFullScreen && !isBackgroundLaunch() && !revealInBackground) {
       // macOS drops the request while the window can't take focus (display asleep or locked at an update relaunch).

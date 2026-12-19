@@ -9,7 +9,7 @@ import type { PulseCore } from './pulse-core'
 const MAX_HOPS = 32
 const LEADS = new Set(['lead', 'sublead'])
 
-function roleOf(core: PulseCore, sessionId: string): string | null {
+export function roleOf(core: PulseCore, sessionId: string): string | null {
   const row = core.db.prepare('SELECT role FROM chat_roles WHERE session_id = ?').get(sessionId)
   return row ? String(row.role) : null
 }
@@ -158,7 +158,7 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
   return current
 }
 
-function newestHandover(core: PulseCore, chain: readonly string[]): Handover | null {
+export function newestHandover(core: PulseCore, chain: readonly string[]): Handover | null {
   const newest = liveHandover(core, chain, chain)
   // Why (Codex 03.12 r1): the newest handover decides; one into the chain itself moves nothing further.
   return newest && !chain.includes(newest.next) ? newest : null

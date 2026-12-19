@@ -3,8 +3,62 @@
 // full feed the mail intake notes them; the mechanical feed stops the intake (it makes model cards), so a
 // tag on someone else's task never reached a card. This pass reads ClickUp's notification mail only to
 // note those tasks for the reader — no cards, no model, no files.
+import { hqReaderInterval } from './hq-reader-interval'
 import { hqMailEvent, type HqMail } from '../../shared/hq-mail-events'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+
+import { clickUpConnectionRevision } from '../clickup/clickup-client'
+
+const WATCHED_KEEP_MS = 3 * 24 * 60 * 60_000
+
+/** Tasks ClickUp mailed the owner about, by id or custom id, with when — the mail intake notes them. */
+const watched = new Map<string, number>()
+let watchedRevision = -1
+function currentWatch() {
+  const revision = clickUpConnectionRevision()
+  if (watchedRevision !== revision) {
+    watched.clear()
+    watchedRevision = revision
+  }
+  return watched
+}
+const watchers = new Set<(task: string) => void>()
+export function onClickUpTaskMail(fn: (task: string) => void) {
+  watchers.add(fn)
+  return () => {
+    watchers.delete(fn)
+  }
+}
+
+export function noteHqClickUpWatchedTask(ref: string, at: number): void {
+  if (at <= (currentWatch().get(ref) ?? 0)) {
+    return
+  }
+  watched.set(ref, at)
+  if (Date.now() - at <= 60 * 60_000) {
+    for (const notify of watchers) {
+      notify(ref)
+    }
+  }
+}
+
+/** Why an hour: ClickUp's mail can come after the reader's pass over that comment's time. */
+const WATCHED_BEFORE_MS = 60 * 60_000
+
+/** Where a mailed task's comments are read from: an hour before its newest mail. */
+export function hqClickUpWatchedSince(ref: string): number | null {
+  const at = currentWatch().get(ref)
+  return at === undefined ? null : at - WATCHED_BEFORE_MS
+}
+
+export function hqClickUpWatchedTasks(now: number): string[] {
+  for (const [ref, at] of currentWatch()) {
+    if (at < now - WATCHED_KEEP_MS) {
+      watched.delete(ref)
+    }
+  }
+  return [...watched.keys()]
+}
 
 /** Why a day: the reader keeps a mailed task three days; a restart should still see today's tags. */
 const FIRST_LOOK_MS = 24 * 60 * 60_000
@@ -61,7 +115,7 @@ const LOOK_EVERY_MS = 2 * 60_000
 export function startHqClickUpMailWatch(
   deps: HqClickUpMailWatchDeps & {
     enabled: () => boolean
-    generation: () => number
+    generation: () => string | number
     onError: (error: unknown) => void
   }
 ): () => void {
@@ -78,7 +132,17 @@ export function startHqClickUpMailWatch(
     }
     const started = generation
     running = true
-    void watchHqClickUpMail(deps, state)
+    void watchHqClickUpMail(
+      {
+        ...deps,
+        note: (ref, at) => {
+          if (deps.generation() === started) {
+            deps.note(ref, at)
+          }
+        }
+      },
+      state
+    )
       .then((next) => {
         if (deps.generation() === started) {
           state = next
@@ -90,9 +154,9 @@ export function startHqClickUpMailWatch(
       })
   }
   const first = setTimeout(look, 45_000)
-  const timer = setInterval(look, LOOK_EVERY_MS)
+  const stopInterval = hqReaderInterval(look, LOOK_EVERY_MS)
   return () => {
     clearTimeout(first)
-    clearInterval(timer)
+    stopInterval()
   }
 }

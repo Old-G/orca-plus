@@ -3,7 +3,8 @@
 // The half-minute pass stays as the insurance for a dropped socket and for removed marks.
 // The Claude background pause holds only the background part (owner 09.12): a 👾 is the owner's own
 // ask and the router picks its chat with Jev, so his marks reach the board in a pause too — the pause
-// had kept them off it for hours. Mentions and the routes of mention and ledger cards wait.
+// had kept them off it for hours. Local DM and mention cards need no model either.
+import { hqReaderInterval } from './hq-reader-interval'
 import { HQ_INTAKE_EMOJI, hqIntakeKey, hqRouterNewMarkName } from '../../shared/hq-slack-intake'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
@@ -83,16 +84,42 @@ export function startHqSlackIntake(
   let fullDone = false
   let fullWanted = false
   let quickNext = false
+  let deadline: ReturnType<typeof setTimeout> | undefined
+  let nextDm = Infinity
+  let stopped = false
+  const wakeDmAt = (at: number): void => {
+    if (stopped || nextDm <= at) {
+      return
+    }
+    clearTimeout(deadline)
+    nextDm = at
+    deadline = setTimeout(
+      () => {
+        nextDm = Infinity
+        fullWanted = true
+        void flight.runNow()
+      },
+      Math.max(0, at - deps.now())
+    )
+    deadline.unref?.()
+  }
   const flight = createDebouncedSingleFlight(
     async () => {
       const quick = quickNext && fullDone && !fullWanted
       quickNext = false
-      const read = await pollHqSlackIntake(deps, {
-        quick,
-        background: claudeBackgroundAllows('Slack mentions and card routes')
-      })
       if (!quick) {
         fullWanted = false
+        clearTimeout(deadline)
+        nextDm = Infinity
+      }
+      const read = await pollHqSlackIntake(
+        { ...deps, wakeDmAt },
+        {
+          quick,
+          background: claudeBackgroundAllows('Slack mentions and card routes')
+        }
+      )
+      if (!quick) {
         fullDone ||= read >= 0
       }
     },
@@ -102,11 +129,10 @@ export function startHqSlackIntake(
     },
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => {
+  const stopInterval = hqReaderInterval(() => {
     fullWanted = true
     void flight.runNow()
   }, POLL_MS)
-  timer.unref?.()
   flight.schedule()
   const retries = new Set<ReturnType<typeof setTimeout>>()
   const quickPass = (): void => {
@@ -123,7 +149,9 @@ export function startHqSlackIntake(
     retries.add(retry)
   })
   return () => {
-    clearInterval(timer)
+    stopped = true
+    clearTimeout(deadline)
+    stopInterval()
     flight.dispose()
     unsubscribe?.()
     for (const retry of retries) {

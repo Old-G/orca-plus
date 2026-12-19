@@ -2,6 +2,7 @@
 // what was said there. A chat reports its turn (`orca hq report`), reads a thread (`orca hq
 // thread`), and hands a message to another chat's thread (`orca chat send`), with the quote of
 // what it answers. A handoff keeps the address, so the next chat continues the same thread.
+import { randomUUID } from 'node:crypto'
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_MAX_LIMIT,
@@ -34,8 +35,10 @@ import type { HqLeadResult } from '../../shared/hq-lead-of'
 
 export type HqThreadsDeps = {
   enabled: () => boolean
+  onReport?: (entry: HqJournalEntry) => void
   scope: (caller: HqCaller) => Promise<HqCallerScope>
   pulse: HqThreadsPulseBase & {
+    deliverySession?: (id: string) => string | null
     listSessionsByAddress: (address: string) => HqSession[]
     getEntry: (id: string) => HqJournalEntry | null
     listPeople: () => PulsePerson[]
@@ -54,8 +57,9 @@ export type HqThreadsDeps = {
   /** The chat's name, as its tab shows it. */
   sessionName: (sessionId: string) => string | null
   sessionWorkspace: (sessionId: string) => string | null
+  sessionLocation?: (sessionId: string) => string | null
   /** True once the native chat took the turn, sent or queued. */
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, validate?: () => void) => Promise<boolean>
   /** Asks the Orca+ window to bring a closed chat back; false when no window can. */
   reopen: (sessionId: string, worktreeId: string) => boolean
   wait: (ms: number) => Promise<void>
@@ -113,9 +117,6 @@ function visible(scope: HqCallerScope, workspace: string): boolean {
 }
 
 export function createHqThreads(deps: HqThreadsDeps): HqThreads {
-  const latest = (query: { sessionId?: string; address?: string; source: string }) =>
-    deps.pulse.list({ ...query, limit: 1 })[0] ?? null
-
   /** `person:<id>` for a name or id, adding the person when the name is new. */
   const personNeeds = (value: string): string => {
     const wanted = value.replace(/^person:/, '').trim()
@@ -182,6 +183,7 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
           at
         }
       ])
+      const dedupeKey = `${HQ_JOURNAL_REPORT_SOURCE}:${sessionId}:${at}:${randomUUID()}`
       const row: HqJournalInput = {
         workspace,
         placement: 'firm',
@@ -200,15 +202,16 @@ export function createHqThreads(deps: HqThreadsDeps): HqThreads {
         refId: sessionId,
         links: (input.links ?? []).flatMap((link) => hqJournalLink(link)),
         source: HQ_JOURNAL_REPORT_SOURCE,
-        dedupeKey: `${HQ_JOURNAL_REPORT_SOURCE}:${sessionId}:${at}`,
+        dedupeKey,
         // Why: a chat's newer report answers for it; its older open question is no one's move now.
         supersedes: true
       }
       deps.pulse.record([row])
-      const entry = latest({ sessionId, source: HQ_JOURNAL_REPORT_SOURCE })
+      const entry = deps.pulse.list({ dedupeKey, limit: 1 })[0]
       if (!entry) {
         throw new Error('The report was not recorded.')
       }
+      deps.onReport?.(entry)
       return { entry, address }
     },
 

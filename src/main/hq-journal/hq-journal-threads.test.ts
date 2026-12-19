@@ -277,7 +277,7 @@ describe('HQ+ threads', () => {
     ).rejects.toThrow(/orca hq sessions --json/)
   })
 
-  it('keeps the address when a handoff hands the chat on, and settles its open question', async () => {
+  it('moves one unanswered question with the thread and retires the old reply target', async () => {
     const api = await threads.report(
       { sessionId: 'claude_api' },
       { done: 'Half done', ask: 'Ship it?', options: ['yes', 'no'] }
@@ -285,6 +285,22 @@ describe('HQ+ threads', () => {
     expect(api.entry.status).toBe('open')
     threads.handoff('claude_api', 'claude_api_2')
     expect(db.getJournalEntry(api.entry.id)?.status).toBe('done')
+    threads.handoff('claude_api', 'claude_api_2')
+    const pending = db.listJournal({
+      sessionId: 'claude_api_2',
+      kind: 'chat.report',
+      status: 'open'
+    })
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({
+      needs: 'owner:decide',
+      replyTo: api.entry.id,
+      body: 'Done: Half done\nQuestion: Ship it? (options: yes | no)'
+    })
+    await expect(
+      threads.send({}, { address: 'claude_api', text: 'No', replyTo: api.entry.id })
+    ).rejects.toThrow()
+
     expect(db.getSession('claude_api_2')).toMatchObject({
       address: api.address,
       parentSessionId: 'claude_api'
@@ -558,4 +574,62 @@ describe('HQ+ threads: `orca chat send lead` (hq-lead-of, A1)', () => {
     expect(next.entry.needs).toBe(`person:${zhenya.id}`)
     expect(db.listPeople()).toHaveLength(1)
   })
+})
+
+it('delivers a Board decision once to its asking session even when a later chat reused its address', async () => {
+  const ask = await threads.report({ sessionId: 'claude_api' }, { done: 'Check', ask: 'Release?' })
+  const original = db.getSession('claude_api')!
+  db.noteSessions([{ ...original, sessionId: 'other', at: clock + 1 }])
+  open.add('other')
+  const message = { address: ask.address, replyTo: ask.entry.id, text: 'Approved scope' }
+  const both = await Promise.allSettled([threads.send({}, message), threads.send({}, message)])
+  expect(both.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+  await expect(threads.send({}, message)).rejects.toThrow()
+  expect(delivered.map((d) => d.sessionId)).toEqual(['claude_api'])
+  expect(db.getJournalEntry(ask.entry.id)?.status).toBe('done')
+})
+
+it('refuses an unqualified revive when two live sessions share the address', async () => {
+  const { address } = await threads.report({ sessionId: 'claude_api' }, { done: 'Ready' })
+  db.noteSessions([{ ...db.getSession('claude_api')!, sessionId: 'other', at: clock + 1 }])
+  open.add('other')
+  const board = createHqThreads({ ...deps, openTabs: () => open })
+  await expect(board.send({}, { address, text: 'Stop', onClosed: 'revive' })).rejects.toThrow(
+    /2 chats are open/
+  )
+  expect(delivered).toEqual([])
+})
+
+it('does not send a stale answer after a different report closes its question during reopen', async () => {
+  const ask = await threads.report({ sessionId: 'claude_web' }, { done: 'Check', ask: 'Release?' })
+  const board = createHqThreads({
+    ...deps,
+    wait: async () => {
+      await threads.report({ sessionId: 'claude_web' }, { done: 'Already released' })
+    }
+  })
+  await expect(
+    board.send({}, { address: ask.address, replyTo: ask.entry.id, text: 'Yes' })
+  ).rejects.toThrow()
+  expect(delivered).toEqual([])
+})
+
+it('refuses a Board answer when the original session changes workspaces during restore', async () => {
+  const ask = await threads.report(
+    { sessionId: 'claude_web' },
+    { done: 'Candidate', ask: 'Continue?' }
+  )
+  let nativeWorkspace = 'r-web::/w/web'
+  const board = createHqThreads({
+    ...deps,
+    sessionWorkspace: () => nativeWorkspace,
+    wait: async () => {
+      nativeWorkspace = 'folder:another'
+    }
+  })
+  await expect(
+    board.send({}, { address: ask.address, replyTo: ask.entry.id, text: 'Use this version' })
+  ).rejects.toThrow()
+  expect(delivered).toEqual([])
+  expect(db.getJournalEntry(ask.entry.id)?.status).toBe('open')
 })

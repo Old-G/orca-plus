@@ -126,7 +126,8 @@ export const PulseListInboxParams = z
 
 export const PulseInboxItemRef = z.object({
   id: requiredString('Inbox item id is required'),
-  action: OptionalString
+  action: OptionalString,
+  confirmedRef: z.string().optional()
 })
 
 /** Custom build (hq-feed): a page of HQ's feed. */

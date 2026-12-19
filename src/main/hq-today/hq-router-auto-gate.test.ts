@@ -58,6 +58,33 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
 })
 
 describe('router v4 T6: a question needs the anchor', () => {
+  it('keeps a manual check even after a class qualifies for automatic delivery', () => {
+    const c = core()
+    decided(c, 'thread-choice', 30)
+    const choice = route({
+      how: 'thread',
+      autoClass: 'thread-choice',
+      askFirst: true,
+      sendFirst: true
+    })
+    const gated = withSendFirst(withAutoGate(choice, {}, router(c), NOW), true, {})
+    expect(gated.auto).toBe(false)
+    expect(gated.sendFirst).not.toBe(true)
+  })
+
+  it('requires a choice if a thread points to a different chat from the current anchor', () => {
+    const c = core()
+    decided(c, 'thread-choice', 30)
+    const conflict = route({
+      how: 'thread',
+      autoClass: 'thread-choice',
+      anchor: { target: 'b', why: 'handover' }
+    })
+    const gated = withSendFirst(withAutoGate(conflict, {}, router(c), NOW), true, {})
+    expect(gated).toMatchObject({ askFirst: true, auto: false })
+    expect(gated.sendFirst).not.toBe(true)
+  })
+
   it('sends by itself only when the anchor names the same chat; otherwise a card with the hint', () => {
     const c = core()
     decided(c, 'question', 30)
@@ -111,6 +138,10 @@ describe('router v2 T4: the auto gate', () => {
 
   it('T11: a weak head that was sent and done hands its series nothing either (Codex r3)', () => {
     const sent = { chat: 'chat-a', title: null, at: 1, done: { at: 2, report: '' } }
+    expect(
+      hqRouterSeriesRoute({ route: route({ how: 'thread', askFirst: true }), sent })
+    ).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'thread', manual: true }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'topic' }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'crumb' }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'ref' }), sent })).toMatchObject({

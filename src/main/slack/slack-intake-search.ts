@@ -1,0 +1,191 @@
+import { hqIntakeKey, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
+import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
+import type { HqDmOwnerReply } from '../../shared/hq-dm-burst'
+import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { asSlackRecord, slackRequest } from './slack-request'
+import { slackTextLinks, slackVenue } from './slack-intake-links'
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function mentionsOwner(text: string, owner: string): boolean {
+  return text.includes(`<@${owner}>`) || text.includes(`<@${owner}|`)
+}
+
+export type SlackSearchState = {
+  windows: Map<string, { since: number; page: number }>
+  partial: () => void
+}
+
+async function searchPages(token: string, query: string, since: number, state?: SlackSearchState) {
+  const pending = state?.windows.get(query)
+  const now = Date.now()
+  const floor = state
+    ? Math.max(now - 7 * 86400000, Math.min(since, pending?.since ?? since))
+    : since
+  let page = 1
+  const rows: unknown[] = []
+  // Keep the first page hot while older pages drain within the polling budget.
+  for (let i = 0; i < 3; i++) {
+    try {
+      const body = await slackRequest(token, 'search.messages', {
+        query,
+        sort: 'timestamp',
+        sort_dir: 'desc',
+        count: 50,
+        page
+      })
+      const messages = asSlackRecord(body.messages)
+      const matches = messages.matches
+      if (!Array.isArray(matches)) {
+        throw new Error('Slack search did not return a message list.')
+      }
+      rows.push(...matches)
+      const pages = Number(
+        asSlackRecord(messages.paging).pages ?? asSlackRecord(messages.pagination).page_count
+      )
+      const at = Number(asSlackRecord(matches.at(-1)).ts) * 1000
+      if (
+        !matches.length ||
+        (Number.isFinite(pages) ? page >= pages : matches.length < 50) ||
+        at < floor
+      ) {
+        return { rows, floor, next: { since: now - 60_000, page: 1 } }
+      }
+      page = page === 1 ? Math.max(2, pending?.page ?? 2) : page + 1
+    } catch (error) {
+      state?.partial()
+      if (!rows.length) {
+        throw error
+      }
+      break
+    }
+  }
+  return { rows, floor, next: { since: floor, page } }
+}
+
+export async function readSlackRequests({
+  token,
+  owner,
+  since,
+  name,
+  isBot,
+  direct,
+  state
+}: {
+  state?: SlackSearchState
+  token: string
+  owner: string
+  since: number
+  name: (id: string) => Promise<string>
+  isBot: (id: string) => Promise<boolean>
+  direct?: (user: string, channel: string, root: string | null, at: number) => boolean
+}): Promise<HqIntakeDraft[]> {
+  // Slack's with: query can omit a first mention in a channel the owner hasn't replied in.
+  const queries = direct ? [`with:<@${owner}>`, `<@${owner}>`] : [`<@${owner}>`]
+  const pages = await Promise.allSettled(
+    queries.map((query) => searchPages(token, query, since, state))
+  )
+  const matches: { entry: unknown; floor: number }[] = []
+  for (const page of pages) {
+    if (page.status === 'fulfilled') {
+      const { rows, floor } = page.value
+      for (const entry of rows) {
+        matches.push({ entry, floor: state ? floor : since })
+      }
+    } else if (pages.every((p) => p.status === 'rejected')) {
+      throw page.reason
+    } else {
+      console.warn('[hq-slack-intake] one Slack search failed, keeping the other results')
+    }
+  }
+  const seen = new Set<string>()
+  const drafts: HqIntakeDraft[] = []
+  // Only the intake uses this context to check whether a specific message was answered.
+  const ownerReplies = new Map<string, HqDmOwnerReply[]>()
+  for (const { entry, floor } of matches) {
+    const match = asSlackRecord(entry)
+    const channel = asString(asSlackRecord(match.channel).id)
+    const ts = asString(match.ts)
+    const user = asString(match.user)
+    const at = Math.round(Number(ts) * 1000)
+    const permalink = asString(match.permalink)
+    const root =
+      asString(match.thread_ts) ??
+      (permalink && URL.canParse(permalink)
+        ? new URL(permalink).searchParams.get('thread_ts')
+        : null)
+    const threadTs = root === ts ? null : root
+    if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
+      const venue = slackVenue(channel)
+      // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts. Why the root
+      // (Codex 18.12): a reply in one thread answers that thread only.
+      if (venue === 'dm' && ts && !match.bot_id && match.subtype !== 'bot_message') {
+        const replies = ownerReplies.get(channel) ?? []
+        replies.push({
+          at,
+          root: threadTs,
+          text: plainSlackText(asString(match.text) ?? '').slice(0, HQ_INTAKE_TEXT_MAX)
+        })
+        ownerReplies.set(channel, replies)
+      }
+    }
+    // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
+    if (!channel || !ts || !user || user === owner || !Number.isFinite(at) || at < floor) {
+      continue
+    }
+    const raw = asString(match.text) ?? ''
+    const key = hqIntakeKey({ channel, ts })
+    if (seen.has(key)) {
+      continue
+    }
+    if (direct) {
+      if (channel.startsWith('D')) {
+        if (!direct(user, channel, threadTs, at)) {
+          continue
+        }
+      } else if (!/^[CG][A-Z0-9]+$/.test(channel) || !mentionsOwner(raw, owner)) {
+        continue
+      }
+    }
+    seen.add(key)
+    // Why: apps (alert bots) post under a bot user, so a missing `user` alone does not catch them.
+    if (match.bot_id || match.subtype === 'bot_message' || (await isBot(user))) {
+      continue
+    }
+    if (direct && !raw.trim() && !Array.isArray(match.files)) {
+      continue
+    }
+    drafts.push({
+      channel,
+      ts,
+      threadTs,
+      ...(direct ? { directRequest: true as const } : {}),
+      author: await name(user),
+      authorSlackId: user,
+      venue: slackVenue(channel),
+      text: plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
+      links: slackTextLinks(raw),
+      files: (Array.isArray(match.files) ? match.files : [])
+        .map((file) => asString(asSlackRecord(file).name))
+        .filter((fileName): fileName is string => fileName !== null),
+      permalink,
+      at,
+      via: 'mention'
+    })
+  }
+
+  pages.forEach((page, i) => {
+    if (page.status === 'fulfilled') {
+      state?.windows.set(queries[i], page.value.next)
+    }
+  })
+  for (const draft of drafts) {
+    const replies = ownerReplies.get(draft.channel)
+    if (replies) {
+      draft.ownerReplies = replies
+    }
+  }
+  return drafts.sort((a, b) => b.at - a.at)
+}

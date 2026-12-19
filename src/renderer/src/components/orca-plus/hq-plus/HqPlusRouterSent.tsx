@@ -75,7 +75,15 @@ export function HqPlusRouterSentActions({
   // Router v3 T8/T9: «Close» is the old «OK» — the log gets `ok`, the thread stays there, nothing is sent.
   // `ok`, not `sent`: main takes the chat that has it now, so a card drawn before a move never reroutes.
   const onClose = (): void =>
-    run(() => window.api.pulseBell.closeIntake(card.item.id, 'ok', `Sent to «${title}»`, sent.chat))
+    run(() =>
+      window.api.pulseBell.closeIntake(
+        card.item.id,
+        'ok',
+        `Sent to «${title}»`,
+        sent.chat,
+        card.item.refId
+      )
+    )
   // Router v3 T8: only shows the chat; the card stays until «Close» or the chat is done.
   const onOpen = (): void =>
     run(async () => {
@@ -179,12 +187,20 @@ export function HqPlusRouterTakenActions({
         taken.chat,
         null
       )
-      await openHqChatOrLeadLive({ worktreeId: worktreeId || null, sessionId: taken.chat }, null)
+      const opened = await openHqChatOrLeadLive(
+        { worktreeId: worktreeId || null, sessionId: taken.chat },
+        null
+      )
+      if (opened.kind !== 'chat') {
+        return
+      }
       // Why: the owner saw where it is; the card has done its job (no router_log row, nothing learned).
       await window.api.pulseBell.closeIntake(
         card.item.id,
         'skipped',
-        `Already in work · «${title}»`
+        `Already in work · «${title}»`,
+        null,
+        card.item.refId
       )
     })
   const permalink = card.intake.permalink

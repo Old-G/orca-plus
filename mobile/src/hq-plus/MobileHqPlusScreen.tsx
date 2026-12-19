@@ -1,7 +1,7 @@
 // Custom build (hq-plus-phone): HQ+ on the phone, as the desktop's HQ+ laid out for one hand — the
 // feed in the centre, everything else in a drawer on the left (☰ or a swipe from the edge), views on
 // a panel from the right, links in a sheet from the bottom. The same reads and feed rules as the
-// desktop; approvals of outgoing messages show their text and stay on the Mac.
+// desktop. Board approvals require an explicit grant for this phone.
 // Custom build (hq-plus-phone-map): Feed | Map — the Map's tiles in the centre instead of the feed, a
 // project's screen from the right, the room's open chats in a sheet from the bottom.
 // Custom build (hq-project-cards): the feed is one card per project, the desktop's own cards.
@@ -10,14 +10,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, Text, View, type GestureResponderEvent } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
-import { hqPlusMatchesSearch } from '../../../src/shared/hq-plus-feed-filter'
-import { hqPlusDayStart, type HqPlusCard } from '../../../src/shared/hq-plus-log'
 import {
   hqPlusProjectCardOf,
-  hqPlusProjectFeed,
   type HqPlusProjectFilter
 } from '../../../src/shared/hq-plus-project-cards'
-import { HQ_DEFERRED_KIND } from '../../../src/shared/hq-morning-briefing'
 import { hqChatSessionHref } from '../hq/MobileHqChatList'
 import { MobileVoicePromptSheet } from '../hq/MobileVoicePromptSheet'
 import { hostStackHostRoute } from '../navigation/host-stack-navigation'
@@ -25,21 +21,22 @@ import { useRouteHandoff } from '../navigation/route-handoff'
 import { firstParam } from '../navigation/route-param-reader'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
-import { hqPlusPhoneChatOf, hqPlusPhoneFeed, hqPlusPhoneRoomOf } from './hq-plus-phone-feed'
+import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqp, hqpWeb } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
+import { MobileHeadquarters } from './MobileHeadquarters'
 import { MobileHqPlusComposer } from './MobileHqPlusComposer'
-import { MobileHqPlusDrawer, type HqpWeWait } from './MobileHqPlusDrawer'
+import { MobileHqPlusDrawer } from './MobileHqPlusDrawer'
 import { MobileHqPlusProjectFeed } from './MobileHqPlusProjectFeed'
 import type { HqpProjectContext } from './MobileHqPlusProjectParts'
-import { hqPlusPhoneProjectInput } from './hq-plus-phone-projects'
 import { MobileHqPlusHeader, type HqpLayout } from './MobileHqPlusHeader'
 import { MobileHqPlusLinkSheet } from './MobileHqPlusLinkSheet'
 import { MobileHqPlusMap } from './MobileHqPlusMap'
 import { MobileHqPlusMapLayers } from './MobileHqPlusMapLayers'
 import { MobileHqPlusPanel } from './MobileHqPlusPanel'
+import { useMobileProjectFeed } from './use-mobile-project-feed'
 import { useHqPlusPhoneData } from './use-hq-plus-phone-data'
 import { useHqPlusPhoneLinks } from './use-hq-plus-phone-links'
 import { useHqPlusPhoneMap } from './use-hq-plus-phone-map'
@@ -49,22 +46,21 @@ const EDGE = 24
 const SWIPE = 60
 
 // Why: the room and chip picked stay while the app runs, as the old HQ kept its workspace.
-let remembered: { room: string | null; filter: HqPlusProjectFilter; layout: HqpLayout } = {
-  room: null,
-  filter: 'all',
-  layout: 'feed'
-}
+type ViewState = { room: string | null; filter: HqPlusProjectFilter; layout: HqpLayout }
+let remembered: ViewState = { room: null, filter: 'all', layout: 'board' }
 
 export function MobileHqPlusScreen() {
-  const params = useLocalSearchParams<{ hostId?: string | string[] }>()
+  const params = useLocalSearchParams<{ hostId?: string | string[]; workId?: string | string[] }>()
   const hostId = firstParam(params.hostId)
   const router = useRouteHandoff()
   const insets = useSafeAreaInsets()
   const { client } = useHostClient(hostId)
   const [now, setNow] = useState(() => Date.now())
+  const initialWorkId = firstParam(params.workId) ?? null
   const [room, setRoom] = useState(remembered.room)
+  const [linkWork, setLinkWork] = useState(initialWorkId)
   const [filter, setFilter] = useState(remembered.filter)
-  const [layout, setLayout] = useState(remembered.layout)
+  const [layout, setLayout] = useState<HqpLayout>(initialWorkId ? 'board' : remembered.layout)
   const [search, setSearch] = useState<string | null>(null)
   const [drawer, setDrawer] = useState(false)
   const [view, setView] = useState<HqpView | null>(null)
@@ -76,7 +72,9 @@ export function MobileHqPlusScreen() {
   const [hqPath, setHqPath] = useState<string | null>(null)
   const touch = useRef<{ x: number; y: number } | null>(null)
   // Why: the project cards show whom we wait for, so the waits on people are read with the feed.
-  const data = useHqPlusPhoneData(client)
+  const workView = layout === 'headquarters' || layout === 'board'
+  const scope = linkWork && workView ? null : room
+  const data = useHqPlusPhoneData(client, workView ? scope : undefined, layout === 'board')
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
@@ -110,105 +108,23 @@ export function MobileHqPlusScreen() {
 
   const spaces = data.spaces
   // Why: a room the Mac removed falls back to All instead of an empty feed.
-  const activeRoom = room && spaces.some((space) => space.slug === room) ? room : null
+  const activeRoom = workView
+    ? scope
+    : room && spaces.some((space) => space.slug === room)
+      ? room
+      : null
   const roomName = spaces.find((space) => space.slug === activeRoom)?.name ?? 'All'
-  const names = useMemo(
-    () => new Map((data.pulse?.people ?? []).map((person) => [person.id, person.name])),
-    [data.pulse]
-  )
-  const feed = useMemo(
-    () =>
-      hqPlusPhoneFeed({
-        feed: data.feed,
-        spaces,
-        chats: data.chats,
-        room: activeRoom,
-        // Why: the project cards take the chip; the rows come unfiltered.
-        filter: 'all',
-        query: '',
-        personName: (id) => names.get(id) ?? null,
-        now
-      }),
-    [data.feed, spaces, data.chats, activeRoom, names, now]
-  )
-  const roomOfProject = useCallback(
-    (project: string | null) => (project ? hqPlusPhoneRoomOf(spaces, { project }) : null),
-    [spaces]
-  )
-  const roomChats = useMemo(
-    () =>
-      data.chats.filter(
-        (chat) =>
-          !activeRoom ||
-          hqPlusPhoneRoomOf(spaces, { repoId: chat.repoId, project: chat.projectName }) ===
-            activeRoom
-      ),
-    [data.chats, spaces, activeRoom]
-  )
-  const weWait = useMemo<HqpWeWait[]>(
-    () =>
-      (data.pulse?.waitings ?? [])
-        .filter(
-          (wait) =>
-            wait.direction === 'on-them' &&
-            (!activeRoom || roomOfProject(wait.project) === activeRoom)
-        )
-        .sort((a, b) => a.createdAt - b.createdAt)
-        .map((wait) => ({
-          ...wait,
-          who: wait.personId ? (names.get(wait.personId) ?? null) : null
-        })),
-    [data.pulse, activeRoom, roomOfProject, names]
-  )
-  // Custom build (hq-project-cards): the desktop's project cards from the phone's reads.
-  const projectInput = useMemo(
-    () =>
-      hqPlusPhoneProjectInput({
-        feed: data.feed,
-        spaces,
-        room: activeRoom,
-        shown: feed.shown,
-        waits: weWait,
-        chats: roomChats,
-        since: hqPlusDayStart(now)
-      }),
-    [data.feed, spaces, activeRoom, feed.shown, weWait, roomChats, now]
-  )
-  const projects = useMemo(
-    () =>
-      hqPlusProjectFeed({
-        ...projectInput,
-        filter,
-        search: search?.trim()
-          ? {
-              query: search,
-              matches: (item) => hqPlusMatchesSearch(item, search, (id) => names.get(id) ?? null)
-            }
-          : null
-      }),
-    [projectInput, filter, search, names]
-  )
-  const deferred = useMemo(
-    () =>
-      feed.all.filter(
-        (item): item is HqPlusCard =>
-          item.kind === 'card' &&
-          item.open &&
-          item.inbox?.kind === HQ_DEFERRED_KIND &&
-          (!activeRoom || item.room === activeRoom)
-      ),
-    [feed.all, activeRoom]
-  )
-  const colorByProject = useMemo(() => {
-    const colors = new Map<string, string>()
-    for (const chat of data.chats) {
-      if (chat.color) {
-        colors.set(chat.projectName, chat.color)
-      }
-    }
-    return colors
-  }, [data.chats])
-
+  const {
+    names,
+    feed,
+    roomOfProject,
+    roomChats,
+    weWait,
+    projectInput,
+    projects,
+    deferred,
+    colorByProject
+  } = useMobileProjectFeed(data, activeRoom, filter, search, now)
   const openChat = useCallback(
     (chat: HqChatWireItem) => {
       const href = hostId ? hqChatSessionHref(hostId, chat) : null
@@ -236,6 +152,7 @@ export function MobileHqPlusScreen() {
   })
   const toFeed = (next: HqPlusProjectFilter): void => {
     setFilter(next)
+    setLinkWork(null)
     setLayout('feed')
   }
   const pickLink = useHqPlusPhoneLinks({ client, hostId, hqPath, onNotice: setNotice })
@@ -268,6 +185,10 @@ export function MobileHqPlusScreen() {
     workspace: map.workspaceOf
   }
   const pickCard = (id: string): void => {
+    if (workView) {
+      setLayout('board')
+      setLinkWork(null)
+    }
     setDrawer(false)
     setFilter('all')
     setSearch(null)
@@ -311,7 +232,10 @@ export function MobileHqPlusScreen() {
         <MobileHqPlusHeader
           layout={layout}
           mapChats={map.chats.length}
-          onLayout={setLayout}
+          onLayout={(next) => {
+            setLinkWork(null)
+            setLayout(next)
+          }}
           onMapChats={() => map.setSheet(true)}
           spaces={spaces}
           room={activeRoom}
@@ -321,7 +245,10 @@ export function MobileHqPlusScreen() {
           counts={projects.counts}
           search={search}
           onMenu={() => setDrawer(true)}
-          onRoom={setRoom}
+          onRoom={(slug) => {
+            setLinkWork(null)
+            setRoom(slug)
+          }}
           onNewRoom={() => setNotice('Make a room on the Mac: HQ+ → «+» beside the rooms.')}
           onSearch={setSearch}
           onViews={() => setView('agents')}
@@ -329,6 +256,25 @@ export function MobileHqPlusScreen() {
         />
         {data.error && !data.feed ? (
           <Text style={styles.error}>{data.error}</Text>
+        ) : workView ? (
+          <MobileHeadquarters
+            key={JSON.stringify([hostId, scope, linkWork, layout])}
+            board={layout === 'board'}
+            inboxContext={layout === 'board' ? ctx : undefined}
+            focusCard={flash?.id}
+            client={client}
+            hostId={hostId}
+            onNavigate={(href) => router.push(href)}
+            feed={data.feed}
+            room={scope}
+            chats={strictRoomChats(roomChats, spaces, scope)}
+            search={search}
+            initialWorkId={linkWork}
+            onLeaveLink={() => setLinkWork(null)}
+            onOpen={openChat}
+            onRefresh={data.reload}
+            onFeed={() => toFeed(filter)}
+          />
         ) : layout === 'map' ? (
           <MobileHqPlusMap
             rooms={map.rooms}

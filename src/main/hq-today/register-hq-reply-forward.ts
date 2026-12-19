@@ -6,8 +6,8 @@ import { getHqSessions } from '../hq-sessions/hq-sessions'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import {
-  deliverToNativeChat,
-  deliverWaitingReply
+  deliverWaitingReply,
+  waitingReplyDelivery
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { runHqReopenChatOnDesktop } from './hq-request-on-desktop'
 import { hqWaitingRouterSent, passHqWaitingReply } from './hq-waiting-reply-pass'
@@ -19,31 +19,76 @@ import {
   type HqReplyForwardDeps
 } from './hq-reply-forward'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
-import { hqProjectLiveChat } from '../../shared/hq-router-succession'
-import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
-const SENDER = 'hq-reply-forward'
+function canRecover(runtime: OrcaRuntimeService, waiting: PulseWaiting, live: string): boolean {
+  const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+  return target?.sessionId === live
+}
+
+async function recoverAnswer(
+  runtime: OrcaRuntimeService,
+  waiting: PulseWaiting,
+  prompt: string,
+  recipient: string,
+  leadOf?: (sessionId: string) => string | null
+): Promise<boolean | null> {
+  const current = () =>
+    runtime.pulseListWaitings({ status: 'open' }).find((entry) => entry.id === waiting.id)
+  const answer = current()
+  const target = () => runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+  const initial = target()
+  const live = waiting.agentSessionId
+  if (!answer || !initial || !live) {
+    return null
+  }
+  const result = await deliverWaitingReply({ ...answer, agentSessionId: recipient }, prompt, () => {
+    const address = target()
+    const latest = current()
+    return (
+      address?.sessionId === live &&
+      address.room === initial.room &&
+      address.assignment === initial.assignment &&
+      address.memory === initial.memory &&
+      (!leadOf || (!address.sameSessionOnly && leadOf(live) === recipient)) &&
+      !!latest &&
+      latest.replyTs === waiting.replyTs &&
+      latest.reply === waiting.reply &&
+      latest.repliedAt === answer.repliedAt
+    )
+  })
+  if (typeof result === 'object' && result !== null) {
+    return result.sessionId === recipient ? true : null
+  }
+  return result
+}
 
 /** Custom build (T14): reopens the closed chat itself and gives it the prompt; true once it took it. */
 function hqReopenChat(
-  runtime: OrcaRuntimeService,
-  sender: string
-): (waiting: PulseWaiting, prompt: string) => Promise<boolean> {
+  runtime: OrcaRuntimeService
+): (waiting: PulseWaiting, prompt: string) => Promise<boolean | null> {
   return async (waiting, prompt) => {
     if (!waiting.agentSessionId) {
       return false
     }
-    const live = runtime.pulseLiveSessionOf(waiting.agentSessionId)
-    const worktreeId = runtime.pulseGetSession(live)?.worktreeId ?? waiting.worktreeId ?? null
+    const live = waiting.agentSessionId
+    const session = runtime.pulseGetSession(live)
+    if (!session || (!waiting.wake && hqSessionClosed(session))) {
+      return false
+    }
+    const worktreeId = session.worktreeId
     if (worktreeId && runHqReopenChatOnDesktop(live, worktreeId).ok) {
       for (let tries = 0; tries < WAKE_TRIES; tries += 1) {
         await new Promise<void>((resolve) => setTimeout(resolve, WAKE_STEP_MS))
-        if (await deliverToNativeChat(live, prompt, sender)) {
-          return true
+        if (!canRecover(runtime, waiting, live)) {
+          return false
+        }
+        const accepted = await recoverAnswer(runtime, waiting, prompt, live)
+        if (accepted !== false) {
+          return accepted
         }
       }
     }
@@ -62,53 +107,60 @@ function hqReplaceChat(
     if (!waiting.agentSessionId) {
       return null
     }
-    const live = runtime.pulseLiveSessionOf(waiting.agentSessionId)
-    return (await getHqSessions()?.wakeFrom({ sessionId: live, work: prompt })) ?? null
-  }
-}
-
-/** Why a day: a chat left idle longer is not «the live chat» an answer should land in unasked. */
-const PROJECT_CHAT_WINDOW_MS = 24 * 60 * 60_000
-
-/** Router v3 T3: the project's one live chat (a live lease, not handed on) for a waiting's answer. */
-function hqProjectChatFor(
-  runtime: OrcaRuntimeService,
-  waiting: PulseWaiting,
-  tried: readonly string[]
-): string | null {
-  const asker = waiting.agentSessionId ? runtime.pulseGetSession(waiting.agentSessionId) : null
-  const place = {
-    project: waiting.project ?? asker?.project ?? null,
-    worktreeId: waiting.worktreeId ?? asker?.worktreeId ?? null
-  }
-  const records = getStructuredAgentSessionHost()?.deps.store
-  const router = runtime.pulseRouter()
-  const live = runtime
-    .pulseListRecentSessions(Date.now() - PROJECT_CHAT_WINDOW_MS)
-    .filter(
-      (session) =>
-        !hqSessionClosed(session) &&
-        Boolean(records?.getRecord(session.sessionId)?.lease.runtimeFence) &&
-        router.liveChat(session.sessionId) === session.sessionId
+    const live = waiting.agentSessionId
+    const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+    if (!waiting.wake || target?.sessionId !== live || target.sameSessionOnly) {
+      return null
+    }
+    return (
+      (await getHqSessions()?.wakeFrom({
+        sessionId: live,
+        work: prompt,
+        deliver: async (next, body) => {
+          const session = runtime.pulseGetSession(next)
+          if (session?.parentSessionId !== live || session.workspace !== target.room) {
+            return false
+          }
+          return (
+            (await recoverAnswer(runtime, { ...waiting, agentSessionId: next }, body, next)) ===
+            true
+          )
+        }
+      })) ?? null
     )
-  return hqProjectLiveChat(live, place, tried)?.sessionId ?? null
+  }
 }
 
-/**
- * T14c: the steps of the one delivery order for an answer whose asker is closed — reopen, its open Lead,
- * the project's chat, a new chat last. The only place a replacement chat for an answer is wired.
- */
-function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClosedAskerDeps {
+function hqClosedAskerDeps(runtime: OrcaRuntimeService): HqClosedAskerDeps {
+  const leadOf = (sessionId: string) => {
+    const lead = runtime.pulseRouter().leadOf(sessionId)
+    const session = lead ? runtime.pulseGetSession(lead) : null
+    const asker = runtime.pulseGetSession(sessionId)
+    return lead &&
+      asker &&
+      session &&
+      session.workspace === asker.workspace &&
+      !hqSessionClosed(session)
+      ? lead
+      : null
+  }
   return {
-    // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
-    leadOf: (sessionId) => {
-      const lead = runtime.pulseRouter().leadOf(sessionId)
-      const session = lead ? runtime.pulseGetSession(lead) : null
-      return lead && session && !hqSessionClosed(session) ? lead : null
+    canRecover: (waiting, live) => {
+      const session = runtime.pulseGetSession(live)
+      return (
+        !!session &&
+        (!!waiting.wake || !hqSessionClosed(session)) &&
+        canRecover(runtime, waiting, live)
+      )
     },
-    projectChat: (waiting, tried) => hqProjectChatFor(runtime, waiting, tried),
-    deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, sender),
-    reopen: hqReopenChat(runtime, sender),
+    // Why the router's lookup: an `orca hq reassign` move wins over the Lead that launched the chat.
+    leadOf: (sessionId, waiting) => {
+      const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
+      return target?.sessionId === sessionId && !target.sameSessionOnly ? leadOf(sessionId) : null
+    },
+    deliver: (sessionId, prompt, waiting) =>
+      recoverAnswer(runtime, waiting, prompt, sessionId, leadOf),
+    reopen: hqReopenChat(runtime),
     replace: hqReplaceChat(runtime),
     chatName: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8)
   }
@@ -120,10 +172,9 @@ function hqClosedAskerDeps(runtime: OrcaRuntimeService, sender: string): HqClose
  * carries the live end of the asker's handoff chain as its chat.
  */
 export function hqDeliverToClosedAsker(
-  runtime: OrcaRuntimeService,
-  sender: string
+  runtime: OrcaRuntimeService
 ): (waiting: PulseWaiting, prompt: string) => Promise<HqClosedAskerDelivery | null> {
-  const deps = hqClosedAskerDeps(runtime, sender)
+  const deps = hqClosedAskerDeps(runtime)
   // Why the waiting's own chat as `live`: the router hands in the live end it resolved already.
   return async (waiting, prompt) =>
     waiting.agentSessionId
@@ -134,7 +185,8 @@ export function hqDeliverToClosedAsker(
 export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): HqReplyForwardDeps {
   const passDeps = {
     listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-    deliver: deliverWaitingReply,
+    ...waitingReplyDelivery,
+    answerTarget: (id: string, ts: string) => runtime.pulseRouter().answerTarget(id, ts),
     // Router v3 T3: handoffs and Lead handovers (plan, reassign) followed.
     liveChat: (sessionId: string) => runtime.pulseRouter().liveChat(sessionId),
     markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) =>
@@ -149,7 +201,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     mechanical: () => hqFeedMechanical(store.getSettings()),
     pass: (waitingId, replyTs, prompt) => passHqWaitingReply(passDeps, waitingId, replyTs, prompt),
     liveChat: (sessionId) => runtime.pulseRouter().liveChat(sessionId),
-    ...hqClosedAskerDeps(runtime, SENDER),
+    ...hqClosedAskerDeps(runtime),
     markDelivered: passDeps.markDelivered,
     journal: (rows) => void runtime.pulseRecordJournal(rows),
     now: Date.now,

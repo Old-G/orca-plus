@@ -3,6 +3,8 @@
 // Lead → the project's one live chat. Case 03.12 11:36: an answer went to the Lead that had handed its
 // plan on, and that Lead passed it on again (two hops).
 import { afterEach, describe, expect, it } from 'vitest'
+import { getWaiting } from '../orca-plus/pulse/pulse-waitings'
+import { answerTarget } from '../orca-plus/pulse/pulse-reply-target'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import {
   liveChatOf,
@@ -447,8 +449,8 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     }
   }
 
-  it('the successor closed: the asker is woken first; its Lead, then the project’s chat only when it cannot be (HX T1)', async () => {
-    const woken = forward({ leadOf: () => 'BOSS', projectChat: () => 'P1' })
+  it('the successor closed: the asker is woken first; only its Lead can take it if reopening fails', async () => {
+    const woken = forward({ leadOf: () => 'BOSS' })
     expect(await forwardHqWaitingReply(woken, waiting())).toBe('woken')
     expect(woken.sent).toEqual(['wake'])
 
@@ -457,19 +459,7 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(await forwardHqWaitingReply(toLead, waiting())).toBe('to-lead')
     expect(toLead.sent).toEqual(['BOSS'])
 
-    let tried: readonly string[] = []
-    const toProject = forward({
-      reopen: noWake,
-      projectChat: (_w, skip) => {
-        tried = skip
-        return 'P1'
-      }
-    })
-    expect(await forwardHqWaitingReply(toProject, waiting())).toBe('to-project')
-    expect(toProject.sent).toEqual(['P1'])
-    expect(tried).toEqual(expect.arrayContaining(['L10', 'L11']))
-
-    const none = forward({ reopen: noWake, projectChat: () => null })
+    const none = forward({ reopen: noWake })
     expect(await forwardHqWaitingReply(none, waiting())).toBe('kept')
     expect(none.sent).toEqual([])
   })
@@ -486,15 +476,12 @@ describe('the chain: closed → successor → Lead → the project’s live chat
       }),
       waiting()
     )
-    await forwardHqWaitingReply(
-      forward({ markDelivered, reopen: async () => false, projectChat: () => 'P1' }),
-      waiting()
-    )
-    await forwardHqWaitingReply(forward({ markDelivered, projectChat: () => null }), waiting())
-    expect(to).toEqual(['BOSS', 'P1', 'L11'])
+    await forwardHqWaitingReply(forward({ markDelivered, reopen: async () => false }), waiting())
+    await forwardHqWaitingReply(forward({ markDelivered }), waiting())
+    expect(to).toEqual(['BOSS', 'L11'])
   })
 
-  it('a new chat from the handoff only after the asker, its Lead and the project chat; it is named (T14)', async () => {
+  it('a new chat from the handoff only after the asker, its Lead; it is named (T14)', async () => {
     const order: string[] = []
     const replace = async (): Promise<string | null> => {
       order.push('replace')
@@ -515,7 +502,6 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     const replaced = forward({
       reopen,
       replace,
-      projectChat: () => null,
       markDelivered: (_id, _ts, _skipped, chat) => void to.push(chat),
       journal: (input) => void rows.push(...input)
     })
@@ -526,7 +512,7 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(rows[0].sessionId).toBe('NEW1')
     expect(rows[0].title).toContain('ушло: NEW1')
 
-    const nothing = forward({ reopen, replace: async () => null, projectChat: () => null })
+    const nothing = forward({ reopen, replace: async () => null })
     expect(await forwardHqWaitingReply(nothing, waiting())).toBe('kept')
   })
 
@@ -565,4 +551,76 @@ describe('the chain: closed → successor → Lead → the project’s live chat
     expect(order).toEqual(['reopen'])
     expect(cold).toEqual([])
   })
+})
+
+it('will not forward an answer across rooms, into a fork or after its question closed', () => {
+  const c = core()
+  for (const id of ['a', 'b', 'c']) {
+    session(c, id)
+  }
+  c.db
+    .prepare(
+      "INSERT INTO waitings(id,direction,title,source,status,created_at,agent_session_id,reply_ts,replied_at,reply) VALUES('q','on-them','Build','agent','open',1,'a','2',2,'Ready')"
+    )
+    .run()
+  c.db.prepare("UPDATE sessions SET parent_session_id='a' WHERE session_id='b'").run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+  c.db.prepare("INSERT INTO hq_questions VALUES ('q','chat:a','a','w',0)").run()
+  expect(answerTarget(c, 'q', '2')?.sessionId).toBe('b')
+  c.db.prepare("UPDATE sessions SET workspace='personal' WHERE session_id='b'").run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+  c.db
+    .prepare(
+      "UPDATE sessions SET workspace='w',parent_session_id='a' WHERE session_id IN ('b','c')"
+    )
+    .run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+  c.db.prepare('UPDATE sessions SET parent_session_id=NULL').run()
+  c.db.prepare("UPDATE hq_questions SET room=NULL, ambiguous=1 WHERE question='q'").run()
+  expect(answerTarget(c, 'q', '2')).toMatchObject({ sessionId: 'a', sameSessionOnly: true })
+  c.db.prepare("UPDATE waitings SET agent_session_id='b'").run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+  c.db.prepare("UPDATE waitings SET agent_session_id='a'").run()
+  c.db.prepare("UPDATE waitings SET status='resolved'").run()
+  expect(answerTarget(c, 'q', '2')).toBeNull()
+})
+
+it('keeps a waiting reserved through recovery and stops if the owner handled it while reopening', async () => {
+  const c = core()
+  session(c, 'sender')
+  c.db
+    .prepare(
+      "INSERT INTO waitings(id,direction,title,source,status,created_at,agent_session_id,reply_ts,replied_at,reply) VALUES('q','on-them','Build','agent','open',1,'sender','2',2,'Ready')"
+    )
+    .run()
+  const wait = getWaiting(c, 'q')!
+  let current = true
+  const reached: string[] = []
+  const deps: HqReplyForwardDeps = {
+    mechanical: () => true,
+    pass: async () => ({ ok: false, reason: 'chat-closed' }),
+    liveChat: (id) => id,
+    chatName: (id) => id,
+    canRecover: () => current,
+    leadOf: () => 'lead',
+    now: () => 10,
+    markDelivered: () => {},
+    journal: () => {},
+    deliver: async (id) => {
+      reached.push(id)
+      return true
+    },
+    reopen: async () => {
+      const other = await passHqWaitingReply(
+        { listOpen: () => [wait], deliver: async () => true, markDelivered: () => {} },
+        'q',
+        '2'
+      )
+      expect(other.ok).toBe(false)
+      current = false
+      return false
+    }
+  }
+  expect(await forwardHqWaitingReply(deps, wait)).toBe('kept')
+  expect(reached).toEqual([])
 })

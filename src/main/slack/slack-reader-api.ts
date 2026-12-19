@@ -1,5 +1,6 @@
 // Custom build (slack-reply-reader): the few Slack reads the answer watch makes with the owner's
 // token, shaped for it; DM channels and names are cached across passes.
+import { readSlackRequests, type SlackSearchState } from './slack-intake-search'
 import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waiting-replies'
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
@@ -39,11 +40,12 @@ function readMessage(value: unknown): SlackReadMessage | null {
   const files = (Array.isArray(raw.files) ? raw.files : [])
     .map((file) => asString(asSlackRecord(file).name))
     .filter((name): name is string => name !== null)
-    .map((name) => `[file: ${name}]`)
+  const text = asString(raw.text) ?? ''
   return {
     ts,
     user: asString(raw.user),
-    text: [asString(raw.text) ?? '', ...files].filter(Boolean).join(' '),
+    text: [text, ...files.map((name) => `[file: ${name}]`)].filter(Boolean).join(' '),
+    ...(files.length ? { fileShare: { text, files } } : {}),
     threadTs: asString(raw.thread_ts),
     bot: Boolean(raw.bot_id) || subtype === 'bot_message',
     latestReply: asString(raw.latest_reply)
@@ -158,43 +160,11 @@ export function createSlackReadApi(
   }
 }
 
-/** Links in Slack's markup, before it is flattened for reading. */
-export function slackTextLinks(text: string): string[] {
-  const links = new Set<string>()
-  for (const match of text.matchAll(/<(https?:\/\/[^|>]+)(?:\|[^>]*)?>/g)) {
-    links.add(match[1])
-  }
-  return [...links]
-}
+export { slackTextLinks, slackMessageUrl } from './slack-intake-links'
+import { slackVenue, slackTextLinks, slackMessageUrl, workspaceUrl } from './slack-intake-links'
 
-// Why: reactions.list carries no permalink; a link built from the workspace URL costs no call.
-const workspaceUrls = new Map<string, string | null>()
 const REACTION_PAGES = 5
 const QUICK_REACTIONS = 20
-
-async function workspaceUrl(token: string): Promise<string | null> {
-  if (!workspaceUrls.has(token)) {
-    workspaceUrls.set(token, asString((await slackRequest(token, 'auth.test')).url))
-  }
-  return workspaceUrls.get(token) ?? null
-}
-
-/** Slack's message link: `<workspace>/archives/<channel>/p<ts>`, with the thread for a reply. */
-export function slackMessageUrl(
-  base: string,
-  channel: string,
-  ts: string,
-  threadTs: string | null
-): string {
-  const link = `${base.replace(/\/?$/, '/')}archives/${channel}/p${ts.replace('.', '')}`
-  return threadTs && threadTs !== ts ? `${link}?thread_ts=${threadTs}&cid=${channel}` : link
-}
-
-function slackVenue(channel: string): HqIntakeDraft['venue'] {
-  return channel.startsWith('D') ? 'dm' : channel.startsWith('G') ? 'group' : 'channel'
-}
-
-const MENTION_PAGE = 50
 
 /** Custom build (hq-slack-intake): the owner's 👾-marked messages, newest first. */
 export function createSlackIntakeApi(
@@ -203,7 +173,9 @@ export function createSlackIntakeApi(
   name: (userId: string) => Promise<string>,
   isBot: (userId: string) => Promise<boolean> = async () => false,
   /** The second mark's emoji name (🆕, owner 28.11); null = off. */
-  newEmoji: string | null = null
+  newEmoji: string | null = null,
+  direct?: (user: string, channel: string, root: string | null, at: number) => boolean,
+  state?: SlackSearchState
 ): HqIntakeReadApi {
   return {
     marked: async (opts) => {
@@ -280,50 +252,6 @@ export function createSlackIntakeApi(
       }
       return { drafts, complete: !cursor }
     },
-    // Custom build (hq-slack-mentions): people's messages that @mention the owner, newest first.
-    mentioned: async (since) => {
-      const body = await slackRequest(token, 'search.messages', {
-        query: `<@${owner}>`,
-        sort: 'timestamp',
-        sort_dir: 'desc',
-        count: MENTION_PAGE
-      })
-      const matches = asSlackRecord(body.messages).matches
-      const drafts: HqIntakeDraft[] = []
-      for (const entry of Array.isArray(matches) ? matches : []) {
-        const match = asSlackRecord(entry)
-        const channel = asString(asSlackRecord(match.channel).id)
-        const ts = asString(match.ts)
-        const user = asString(match.user)
-        const at = Math.round(Number(ts) * 1000)
-        // Why: bots and the owner's own messages (his agents post as him) are not requests to him.
-        if (!channel || !ts || !user || user === owner || at < since) {
-          continue
-        }
-        // Why: apps (alert bots) post under a bot user, so a missing `user` alone does not catch them.
-        if (match.bot_id || match.subtype === 'bot_message' || (await isBot(user))) {
-          continue
-        }
-        const raw = asString(match.text) ?? ''
-        const permalink = asString(match.permalink)
-        drafts.push({
-          channel,
-          ts,
-          threadTs: permalink ? new URL(permalink).searchParams.get('thread_ts') : null,
-          author: await name(user),
-          authorSlackId: user,
-          venue: slackVenue(channel),
-          text: plainSlackText(raw).slice(0, HQ_INTAKE_TEXT_MAX),
-          links: slackTextLinks(raw),
-          files: (Array.isArray(match.files) ? match.files : [])
-            .map((file) => asString(asSlackRecord(file).name))
-            .filter((fileName): fileName is string => fileName !== null),
-          permalink,
-          at,
-          via: 'mention'
-        })
-      }
-      return drafts
-    }
+    mentioned: (since) => readSlackRequests({ token, owner, name, isBot, since, direct, state })
   }
 }

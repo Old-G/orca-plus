@@ -31,7 +31,7 @@ type Node = {
 }
 
 function sessionOf(item: HqChatItem): string | null {
-  return item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+  return item.kind === 'chat' ? item.tab.entityId || hqChatSessionId(item.tab.id) : null
 }
 
 /** Custom build (hq-stable-chat-order, owner 25.11): a line keeps its place by its newest chat's; what
@@ -90,7 +90,9 @@ export function hqPlusChatTree(
   items: readonly HqChatItem[],
   links: HqChatLinksResult | null,
   /** Custom build (hq-lead-always-shown): a lead heads its own tree before it starts any chat. */
-  isLead: (item: HqChatItem) => boolean = () => false
+  isLead: (item: HqChatItem) => boolean = () => false,
+  /** Board gives independent project leads a team even when another open lead launched them. */
+  isProjectLead?: (item: HqChatItem) => boolean
 ): HqPlusTreeRow[] {
   const previous = new Map(
     (links?.continues ?? []).map((step) => [step.sessionId, step.fromSessionId])
@@ -159,7 +161,10 @@ export function hqPlusChatTree(
     if (launchedLines.has(line)) {
       orphans.add(node)
     }
-    const parent = parentNodeOf(line)
+    // A relay to an existing lead doesn't turn it into the sender's worker.
+    const independent =
+      isProjectLead?.(node.head) || (!launchedLines.has(line) && isLead(node.head))
+    const parent = independent ? null : parentNodeOf(line)
     if (parent && parent !== node) {
       parentOf.set(node, parent)
     }
@@ -220,7 +225,7 @@ export function hqPlusChatTree(
       depth,
       children: node.children.length,
       earlier: false,
-      startedBy: depth === 0 ? leadOf(node) : null
+      startedBy: depth === 0 && !isLead(node.head) ? leadOf(node) : null
     })
     for (const item of node.earlier) {
       rows.push({ item, depth, children: 0, earlier: true, startedBy: null })

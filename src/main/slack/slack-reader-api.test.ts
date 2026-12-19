@@ -8,7 +8,31 @@ vi.mock('./slack-request', async (importOriginal) => ({
   slackRequest: requestMock
 }))
 
-import { createSlackIntakeApi, slackMessageUrl, slackTextLinks } from './slack-reader-api'
+import {
+  createSlackIntakeApi,
+  createSlackReadApi,
+  createSlackReaderCache,
+  slackMessageUrl,
+  slackTextLinks
+} from './slack-reader-api'
+
+it('keeps file names separate from the original words without changing the answer read', async () => {
+  requestMock.mockResolvedValueOnce({
+    messages: [
+      {
+        user: 'UANN',
+        ts: '1800000000.000010',
+        subtype: 'file_share',
+        text: 'Ready',
+        files: [{ name: 'report.csv' }]
+      }
+    ]
+  })
+  const reader = createSlackReadApi('test', 'UOWNER', createSlackReaderCache())
+  expect(await reader.history('DANN001', '0')).toMatchObject([
+    { text: 'Ready [file: report.csv]', fileShare: { text: 'Ready', files: ['report.csv'] } }
+  ])
+})
 
 describe('createSlackIntakeApi', () => {
   it('reads only messages the owner marked with 👾, with links, files and permalink', async () => {
@@ -180,6 +204,135 @@ describe('createSlackIntakeApi', () => {
     const drafts = await api.mentioned(0)
     expect(drafts.map((draft) => draft.authorSlackId)).toEqual(['UANN'])
     requestMock.mockReset()
+  })
+
+  it('keeps only allowed direct messages, with their thread, out of a mixed owner search', async () => {
+    const entry = {
+      user: 'UANN',
+      channel: { id: 'D1' },
+      ts: '1792600012.000100',
+      text: 'Question?',
+      permalink: 'https://acme.slack.com/archives/D1/p1792600012000100?thread_ts=1792600010.000100'
+    }
+    requestMock.mockResolvedValueOnce({
+      ok: true,
+      messages: {
+        matches: [
+          entry,
+          { ...entry, bot_id: 'B1' },
+          { ...entry, user: 'UOWNER' },
+          { ...entry, user: 'UOTHER' },
+          { ...entry, channel: { id: 'C1' } }
+        ]
+      }
+    })
+    const api = createSlackIntakeApi(
+      'test',
+      'UOWNER',
+      async (id) => id,
+      async () => false,
+      null,
+      (user) => user === 'UANN'
+    )
+    const found = await api.mentioned(0)
+    expect(found).toHaveLength(1)
+    expect(found[0]).toMatchObject({
+      directRequest: true,
+      authorSlackId: 'UANN',
+      threadTs: '1792600010.000100'
+    })
+    requestMock.mockReset()
+  })
+
+  it('reads a direct channel tag even when the separate DM search failed', async () => {
+    const entry = {
+      channel: { id: 'COWNER' },
+      ts: '1797499958.720629',
+      user: 'UANN',
+      text: '<@USECOND> <@UOWNER> can you check?'
+    }
+    requestMock.mockImplementation(async (_token, _method, params) => {
+      if (params.query !== '<@UOWNER>') {
+        throw new Error('DM search unavailable')
+      }
+      return {
+        messages: {
+          matches: [
+            entry,
+            entry,
+            { ...entry, ts: '1797499959.000100', text: '<@UOWNER2> only' },
+            { ...entry, ts: '1797499959.000200', user: 'UOWNER' },
+            { ...entry, ts: '1797499959.000300', bot_id: 'B1' }
+          ]
+        }
+      }
+    })
+    try {
+      const api = createSlackIntakeApi(
+        'test',
+        'UOWNER',
+        async (id) => id,
+        async () => false,
+        null,
+        () => false
+      )
+      const drafts = await api.mentioned(0)
+      expect(drafts).toMatchObject([
+        {
+          channel: 'COWNER',
+          via: 'mention',
+          venue: 'channel',
+          directRequest: true,
+          ts: '1797499958.720629'
+        }
+      ])
+    } finally {
+      requestMock.mockReset()
+    }
+  })
+
+  it('catches up beyond page one after sleep even when the first retry is partial', async () => {
+    const now = Date.now()
+    const entry = {
+      user: 'UANN',
+      channel: { id: 'COWNER' },
+      text: '<@UOWNER> check',
+      ts: String((now - 4 * 3600_000) / 1000),
+      thread_ts: '123.456'
+    }
+    const recent = { ...entry, ts: String((now - 60000) / 1000) }
+    let fail = true
+    const state = {
+      windows: new Map([['<@UOWNER>', { since: now - 5 * 3600_000, page: 1 }]]),
+      partial: () => {}
+    }
+    requestMock.mockImplementation(async (_token, _method, params) => {
+      if (params.page === 2 && fail) {
+        throw new Error('outage')
+      }
+      return {
+        messages: { matches: params.page === 1 ? [recent] : [recent, entry], paging: { pages: 2 } }
+      }
+    })
+    try {
+      const api = createSlackIntakeApi(
+        'test',
+        'UOWNER',
+        async (id) => id,
+        async () => false,
+        null,
+        undefined,
+        state
+      )
+      expect((await api.mentioned(now - 2 * 3600_000)).map((d) => d.ts)).toEqual([recent.ts])
+      fail = false
+      expect((await api.mentioned(now - 2 * 3600_000)).map((d) => [d.ts, d.threadTs])).toEqual([
+        [recent.ts, '123.456'],
+        [entry.ts, '123.456']
+      ])
+    } finally {
+      requestMock.mockReset()
+    }
   })
 
   it('collects each link once', () => {

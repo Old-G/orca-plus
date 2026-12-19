@@ -1,5 +1,7 @@
 // Custom build (hq-plus-ui): HQ+'s feed — the week's journal with the bell items it draws. Its own file
 // since T8b (the methods file had outgrown its line budget).
+import { readBoardLabels } from '../../../hq-today/hq-board-labels'
+import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
 import { HqFeedParams } from '../../../../shared/rpc-contract/hq-journal-params'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed-inbox'
@@ -20,6 +22,83 @@ export const HQ_FEED_METHOD = defineMethod({
   share: 'not-shared',
   params: HqFeedParams,
   handler: async (params, { runtime }) => {
+    if (params.headquarters) {
+      const { room, board } = params.headquarters
+      const root = runtime.requireStore().getSettings().hqPath
+      const names = await readBoardLabels(root, room)
+      const data = runtime.pulseHeadquarters(room)
+      const snapshot =
+        names && root === runtime.requireStore().getSettings().hqPath
+          ? {
+              ...data,
+              cards: data.cards.map((card) => {
+                const label =
+                  (card.plan ? names.forPlan(card.plan, card.room ?? '')?.label : undefined) ??
+                  (card.project && Object.hasOwn(names.projects, card.project.toLowerCase())
+                    ? names.projects[card.project.toLowerCase()]
+                    : undefined)
+                return label ? { ...card, projectLabel: label } : card
+              })
+            }
+          : data
+      const store = board ? runtime.openedAgentSessionRecordStore() : null
+      const hostOf = (id: string | null, workspace: string | null) => {
+        if (!store || !id || !workspace) {
+          return null
+        }
+        const location = store.getRecord(id)?.location
+        if (!location) {
+          return null
+        }
+        const key =
+          location.workspaceKind === 'folder' && !location.workspaceId.startsWith('folder:')
+            ? `folder:${location.workspaceId}`
+            : location.workspaceId
+        return workspace === key ? location.executionHostId : null
+      }
+      const headquarters = board
+        ? {
+            ...snapshot,
+            cards: snapshot.cards.map((card) => ({
+              ...card,
+              executionHostId: hostOf(card.lead, card.worktreeId),
+              related: card.related?.map((chat) => ({
+                ...chat,
+                executionHostId: hostOf(chat.sessionId, chat.worktreeId)
+              }))
+            }))
+          }
+        : snapshot
+      const decisionIds = new Set(headquarters.cards.flatMap((c) => c.decisions.map((d) => d.id)))
+      const entries = board
+        ? runtime
+            .pulseListJournal({ needs: 'owner', status: 'open', limit: HQ_JOURNAL_MAX_LIMIT })
+            .filter((e) => decisionIds.has(e.id) && (!room || e.workspace === room))
+        : []
+      const mechanical = board && hqFeedMechanical(runtime.requireStore().getSettings())
+      const links = new Set(
+        entries.flatMap((e) => (e.refId ? [JSON.stringify([e.refKind, e.refId])] : []))
+      )
+      const inbox = board
+        ? runtime.pulseListInbox(false).filter((item) => {
+            if (!HQ_PLUS_CARD_KINDS.has(item.kind) || (mechanical && hqFeedModelCard(item))) {
+              return false
+            }
+            if (room === null) {
+              return true
+            }
+            const session = readPulseBellSessionId(item.refId)
+            if (session) {
+              return runtime.pulseGetSession(session)?.workspace === room
+            }
+            return (
+              links.has(JSON.stringify(['inbox', item.id])) ||
+              links.has(JSON.stringify([item.refKind, item.refId]))
+            )
+          })
+        : []
+      return { entries, sessions: [], inbox, now: Date.now(), headquarters }
+    }
     const recent = runtime.pulseListJournal({
       since: params.since,
       limit: Math.min(params.limit ?? HQ_FEED_DEFAULT_LIMIT, HQ_JOURNAL_MAX_LIMIT)

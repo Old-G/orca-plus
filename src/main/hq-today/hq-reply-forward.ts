@@ -1,6 +1,5 @@
 // Custom build (hq-feed-mechanical, owner 02.12): in the mechanical feed a person's answer to a waiting
-// goes straight to the chat that asked — no REPLY card, no model reading it first. A closed chat is
-// reopened first (HX T1, owner 10.12); only when it cannot be, its lead, then the project's live chat,
+// goes straight to the chat that asked. For a closed worker, try its eligible open Lead, then the worker,
 // and last a new chat from its handoff (T14, Codex 11.12) — one order for every entry, deliverToClosedAsker. Each pass leaves a router.outcome line
 // (how=reply) for HQ+'s Activity. An answer that reached no chat keeps its REPLY card, as before.
 import {
@@ -10,6 +9,7 @@ import {
   type HqJournalInput,
   type HqJournalLink
 } from '../../shared/hq-journal'
+import { holdAnswerRecovery } from './hq-waiting-reply-pass'
 import { hqWaitingReplyPrompt, quotable } from '../../shared/hq-waiting-replies'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
@@ -23,13 +23,13 @@ export type HqReplyForwardOutcome =
   | 'gone'
   | 'passed'
   | 'to-lead'
-  | 'to-project'
   | 'woken'
   | 'replaced'
   | 'kept'
 
 export type HqReplyForwardDeps = {
   mechanical: () => boolean
+  canRecover?: (waiting: PulseWaiting, live: string) => boolean
   /** passHqWaitingReply bound to its deps. */
   pass: (
     waitingId: string,
@@ -39,12 +39,10 @@ export type HqReplyForwardDeps = {
   /** The live end of a chat's handoff chain. */
   liveChat: (sessionId: string) => string
   /** The chat's lead while that lead is open; null for none. */
-  leadOf: (sessionId: string) => string | null
-  /** Router v3 T3: the project's one live chat for the waiting, not one of `tried`; null for none or two. */
-  projectChat?: (waiting: PulseWaiting, tried: readonly string[]) => string | null
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  leadOf: (sessionId: string, waiting: PulseWaiting) => string | null
+  deliver: (sessionId: string, prompt: string, waiting: PulseWaiting) => Promise<boolean | null>
   /** Reopens the closed chat itself with the prompt; true once it took it. Starts no new chat. */
-  reopen: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
+  reopen: (waiting: PulseWaiting, prompt: string) => Promise<boolean | null>
   /** Last resort: a new chat from the closed chat's handoff takes the prompt; its session id, or null. */
   replace?: (waiting: PulseWaiting, prompt: string) => Promise<string | null>
   /** `to` (owner 09.12): the chat the answer reached when it is not the asker — its 🤖 / ✅ record. */
@@ -129,17 +127,8 @@ export function hqReplyForwardRow(
 
 function leadPrompt(chatName: string, prompt: string): string {
   return [
-    `Orca+ · the chat ${chatName} that asked this is closed and could not be reopened; you are its lead, so its answer comes to you.`,
+    `Orca+ · the chat ${chatName} that asked this is closed. You are its lead, so its answer comes to you.`,
     'Carry it on yourself or hand it to the chat that does the work now.',
-    '',
-    prompt
-  ].join('\n')
-}
-
-function projectPrompt(chatName: string, prompt: string): string {
-  return [
-    `Orca+ · the chat ${chatName} that asked this is closed and has no open Lead; you are the one live chat of its project.`,
-    'Carry it on if it is your work; else tell the owner whose it is.',
     '',
     prompt
   ].join('\n')
@@ -161,7 +150,7 @@ export async function forwardHqWaitingReply(
     deps.journal([hqReplyForwardRow(waiting, sessionId, deps.chatName(sessionId), deps.now())])
   const passed = await deps.pass(waiting.id, replyTs, hqForwardedReplyPrompt)
   if (passed.ok) {
-    went(deps.liveChat(waiting.agentSessionId))
+    went(passed.deliveredTo ?? deps.liveChat(waiting.agentSessionId))
     return 'passed'
   }
   if (passed.reason !== 'chat-closed') {
@@ -179,46 +168,50 @@ export async function forwardHqWaitingReply(
   return took.how
 }
 
-/** Where an answer to a closed asker went: the asker reopened, its Lead, the project's chat, a new chat. */
+/** Where an answer to a closed asker went: its Lead, the asker reopened, a new chat. */
 export type HqClosedAskerDelivery = {
-  how: 'woken' | 'to-lead' | 'to-project' | 'replaced'
+  how: 'woken' | 'to-lead' | 'replaced'
   to: string
 }
 
 /** What the one delivery order needs. */
 export type HqClosedAskerDeps = Pick<
   HqReplyForwardDeps,
-  'leadOf' | 'projectChat' | 'deliver' | 'reopen' | 'replace' | 'chatName'
+  'leadOf' | 'deliver' | 'reopen' | 'replace' | 'chatName' | 'canRecover'
 >
 
-/**
- * T14c (Codex 11.12, third repeat of fallback-order-inversion): the one order an answer takes when the
- * chat that asked is closed — every entry (mechanical feed, full-feed router `--wake`) goes through it,
- * none starts a chat any other way. HX T1 (owner 10.12): the asker reopened first — it holds the work's
- * memory; then its open Lead, then the project's one live chat; a new chat from its handoff only last.
- * `live` is the live end of the asker's handoff chain. Marks nothing: the caller records where it went.
- */
 export async function deliverToClosedAsker(
   deps: HqClosedAskerDeps,
   waiting: PulseWaiting,
   live: string,
   prompt: string
 ): Promise<HqClosedAskerDelivery | null> {
-  const asker = { ...waiting, agentSessionId: live }
-  if (await deps.reopen(asker, prompt)) {
-    return { how: 'woken', to: live }
-  }
-  const lead = deps.leadOf(live)
-  if (lead && (await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt)))) {
-    return { how: 'to-lead', to: lead }
-  }
-  const near = deps.projectChat?.(waiting, [waiting.agentSessionId ?? '', live, lead ?? ''])
-  const elsewhere = hqWaitingReplyPrompt(waiting, { forwarded: true, askedElsewhere: true })
-  if (near && (await deps.deliver(near, projectPrompt(deps.chatName(live), elsewhere)))) {
-    return { how: 'to-project', to: near }
-  }
-  const replacement = await deps.replace?.(asker, prompt)
-  return replacement ? { how: 'replaced', to: replacement } : null
+  return holdAnswerRecovery<HqClosedAskerDelivery | null>(waiting.id, async () => {
+    const valid = () => !deps.canRecover || deps.canRecover(waiting, live)
+    if (!valid()) {
+      return null
+    }
+    const asker = { ...waiting, agentSessionId: live }
+    const lead = deps.leadOf(live, asker)
+    if (lead && lead !== live) {
+      const accepted = await deps.deliver(lead, leadPrompt(deps.chatName(live), prompt), asker)
+      if (accepted !== false) {
+        return accepted ? { how: 'to-lead', to: lead } : null
+      }
+    }
+    if (!valid()) {
+      return null
+    }
+    const reopened = await deps.reopen(asker, prompt)
+    if (reopened) {
+      return { how: 'woken', to: live }
+    }
+    if (reopened === null || !valid()) {
+      return null
+    }
+    const replacement = await deps.replace?.(asker, prompt)
+    return replacement ? { how: 'replaced', to: replacement } : null
+  })
 }
 
 /**

@@ -1,10 +1,6 @@
 // Router v3 T4 (owner 03.12): a Router card with no live chat offers «New chat in X» (one project is
 // clear) and «HQ dispatcher» (an HQ chat that finds the place itself), the router's pick first.
-import {
-  hqRouterDispatcherPrompt,
-  hqRouterNoChatChoice,
-  type HqRouterNoChat
-} from '../../../../../shared/hq-router-fallback'
+import { hqRouterNoChatChoice, type HqRouterNoChat } from '../../../../../shared/hq-router-fallback'
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
 import type { HqPlusRouterCard } from './hq-plus-router'
 import { translate } from '@/i18n/i18n'
@@ -65,10 +61,10 @@ export function HqPlusRouterNoTarget({
       )
     }
     const forward = await prompt(card.intake, pick === 'project' ? (project?.name ?? null) : null)
-    const sent = await sendHqRoutePromptTo(
-      { kind: 'new', ...where },
-      pick === 'hq' ? hqRouterDispatcherPrompt(forward) : forward
-    )
+    const sent = await sendHqRoutePromptTo({ kind: 'new', ...where }, forward, {
+      id: card.item.id,
+      refId: card.item.refId
+    })
     if (!sent.sent) {
       return
     }
@@ -79,7 +75,8 @@ export function HqPlusRouterNoTarget({
       card.item.id,
       'sent',
       `Sent to «${where.name}»`,
-      sent.sessionId
+      sent.sessionId,
+      card.item.refId
     )
   }
   const options = noChat

@@ -137,7 +137,7 @@ describe('forwardHqWaitingReply', () => {
     expect(pass).not.toHaveBeenCalled()
   })
 
-  it('wakes a closed chat with its answer, else gives it to its open lead, else keeps the card', async () => {
+  it('tries an eligible Lead before waking the closed asker and stops on an unknown receipt', async () => {
     const closed = async (): Promise<HqWaitingReplyPassResult> => ({
       ok: false,
       reason: 'chat-closed',
@@ -163,10 +163,24 @@ describe('forwardHqWaitingReply', () => {
     )
     expect(woken.rows[0]).toMatchObject({ sessionId: 'chat-2' })
 
-    // HX T1: the asker is woken even with an open lead; the lead gets nothing.
     const withLead = forwardDeps(db, closed, { reopen: wake, leadOf: () => 'lead-1' })
-    expect(await forwardHqWaitingReply(withLead, answeredWaiting(db))).toBe('woken')
-    expect(withLead.sent).toHaveLength(0)
+    expect(await forwardHqWaitingReply(withLead, answeredWaiting(db))).toBe('to-lead')
+    expect(withLead.sent.map(([id]) => id)).toEqual(['lead-1'])
+    const uncertain = forwardDeps(db, closed, {
+      reopen: wake,
+      leadOf: () => 'lead-1',
+      deliver: async () => null
+    })
+    const pending = answeredWaiting(db)
+    expect(await forwardHqWaitingReply(uncertain, pending)).toBe('kept')
+    expect(db.getWaiting(pending.id)?.replyDeliveredAt).toBeNull()
+    expect(wake).toHaveBeenCalledTimes(1)
+    const refused = forwardDeps(db, closed, {
+      reopen: wake,
+      leadOf: () => 'lead-1',
+      deliver: async () => false
+    })
+    expect(await forwardHqWaitingReply(refused, answeredWaiting(db))).toBe('woken')
 
     const kept = forwardDeps(db, closed)
     const third = answeredWaiting(db)
@@ -274,7 +288,7 @@ function slackSetup(mechanical = true) {
 }
 
 describe('Slack answers without a model', () => {
-  it('takes every new DM message for a question asked in the DM, asking no model', async () => {
+  it('keeps an unrelated DM out of the answer and still takes a matching update without a model', async () => {
     const { db, ann, dm, deps, isAnswer, at } = slackSetup()
     const asked = db.addWaiting({
       direction: 'on-them',
@@ -286,9 +300,14 @@ describe('Slack answers without a model', () => {
     })
     dm.push(msg(ASKED_AT + 60_000, ANN, 'something on another topic'))
     at(ASKED_AT + 160_000)
+    expect(await pollHqSlackWaitingReplies(deps)).toBe(0)
+    expect(db.getWaiting(asked.id)?.reply).toBeNull()
+    dm.push(msg(ASKED_AT + 170_000, ANN, 'Phone hours are 9 to 5'))
+    at(ASKED_AT + 250_000)
     expect(await pollHqSlackWaitingReplies(deps)).toBe(1)
     expect(isAnswer).not.toHaveBeenCalled()
-    expect(db.getWaiting(asked.id)?.reply).toContain('something on another topic')
+    expect(db.getWaiting(asked.id)?.reply).toBe('Ann: Phone hours are 9 to 5')
+    db.close()
   })
 
   it('does not watch the DM for a question asked elsewhere', async () => {

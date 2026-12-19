@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { hqRouteNewMark, type HqRoute } from '../../shared/hq-router'
+import { hqFeedModelCard } from '../../shared/hq-feed-mechanical'
 import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { PulseBellInput } from '../../shared/pulse-bell'
@@ -111,6 +112,89 @@ describe('pollHqSlackIntake', () => {
     }
     return { deps, synced, guess }
   }
+
+  it('shows one mechanical channel mention before the mark, then promotes it with the latest text and project', async () => {
+    const tagged = draft('1792600100.000100', {
+      channel: 'COWNER',
+      venue: 'channel',
+      via: 'mention',
+      directRequest: true,
+      text: '<@UOTHER> <@UOWNER> can you check?'
+    })
+    const first = setup([], new Map(), async () => [tagged])
+    await pollHqSlackIntake({ ...first.deps, localRequests: () => true }, { background: false })
+    const initial = first.synced[0][0]
+    expect(initial).toBeDefined()
+    expect(hqFeedModelCard({ kind: 'hq-intake', refId: initial.refId ?? null })).toBe(false)
+    const mark = draft(tagged.ts, { channel: 'COWNER', venue: 'channel', text: '<@UOWNER> update' })
+    const next = setup([mark], new Map([[hqIntakeKey(mark), initial.refId ?? null]]), async () => [
+      tagged
+    ])
+    next.deps.route = async () => ({ ...hqRouteNewMark(), how: 'model', auto: false })
+    await pollHqSlackIntake(next.deps)
+    expect(next.synced[0]).toHaveLength(1)
+    const result = next.synced[0][0]
+    expect(result.replaces).toBe(initial.dedupeKey)
+    expect(JSON.parse(result.refId ?? '{}')).toMatchObject({
+      project: 'support-service',
+      text: mark.text,
+      route: { target: 'new', auto: false }
+    })
+  })
+
+  it('retains a new direct tag on reaction failure without starting a trial or retiring old cards', async () => {
+    const tag = draft('1792605540.000100', {
+      channel: 'COWNER',
+      venue: 'channel',
+      via: 'mention',
+      directRequest: true
+    })
+    const closed = { ...tag, ts: '1792605540.000200' }
+    const { deps, synced } = setup([], new Map([[hqIntakeKey(closed), JSON.stringify(closed)]]))
+    const added: HqIntake[] = []
+    await expect(
+      pollHqSlackIntake({
+        ...deps,
+        localRequests: () => true,
+        addDirect: (card) => void added.push(card),
+        route: async () => null,
+        routerPreTrial: () => expect.fail('no baseline without the first mark snapshot'),
+        read: async (run) =>
+          run({
+            marked: () => Promise.reject(new Error('reactions unavailable')),
+            mentioned: async () => [tag, tag, closed]
+          })
+      })
+    ).rejects.toThrow('reactions unavailable')
+    expect(added.map((card) => card.ts)).toEqual([tag.ts])
+    expect(added[0].route).toBeUndefined()
+    expect(synced).toEqual([])
+  })
+
+  it('one DM waits for a human without a model and a later owner mark upgrades the same message', async () => {
+    const d = draft('1792600100.000100')
+    const first = setup([], new Map(), async () => [{ ...d, via: 'mention', directRequest: true }])
+    first.deps.route = async () => {
+      throw new Error('no implicit routing')
+    }
+    expect(await pollHqSlackIntake(first.deps)).toBe(0)
+    const item = first.synced[0][0]
+    expect(item.title).toBe('Direct message · Анна')
+    const second = setup([d], new Map([[hqIntakeKey(d), item.refId ?? null]]))
+    second.deps.route = async () => ({
+      ...hqRouteNewMark({ repoId: null, project: null }),
+      how: 'thread',
+      target: 'chat',
+      auto: false
+    })
+    await pollHqSlackIntake(second.deps)
+    expect(second.synced[0]).toHaveLength(1)
+    const next = second.synced[0][0]
+    expect(next.dedupeKey).toBe(item.dedupeKey)
+    expect(next.replaces).toBe(item.dedupeKey)
+    expect(JSON.parse(next.refId ?? '{}').route.target).toBe('chat')
+    expect(JSON.parse(next.refId ?? '{}').directRequest).toBeUndefined()
+  })
 
   it('raises each recent mark with a guessed project, and only guesses once per message', async () => {
     const known: HqIntake = {
@@ -369,11 +453,12 @@ describe('pollHqSlackIntake', () => {
     expect(burst.synced[0]?.[0]?.body).toContain('Вот эти шесть')
 
     const card = burst.synced[0]?.[0]
-    const again = setup([], new Map([[card?.dedupeKey ?? '', card?.refId ?? null]]), async () => [
-      late,
-      second,
-      first
-    ])
+    const raised = () => new Map([[card?.dedupeKey ?? '', card?.refId ?? null]])
+    const pending = setup([], raised(), async () => [late, second, first])
+    pending.deps.pendingTurn = (entry) => entry.ts === first.ts
+    await pollHqSlackIntake(pending.deps)
+    expect(pending.synced[0]).toHaveLength(2)
+    const again = setup([], raised(), async () => [late, second, first])
     again.deps.handled = () => new Set([card?.dedupeKey ?? ''])
     await pollHqSlackIntake(again.deps)
     expect(again.synced[0]).toHaveLength(2)

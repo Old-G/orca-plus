@@ -43,6 +43,7 @@ export type HqJournalServiceDeps = {
   folderGroup: (folderWorkspaceId: string) => string | null
   sessionWorkspace: (sessionId: string) => string | null
   pulse: HqJournalPulse
+  onSynced?: () => void
   now: () => number
   log: (message: string) => void
 }
@@ -146,6 +147,7 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
     const result = deps.pulse.record(collected.entries)
     bellMark = collected.bellMark
     lastSync = now
+    deps.onSynced?.()
     if (result.added > 0 || result.settled > 0 || result.moved > 0) {
       deps.log(`journal: ${result.added} added, ${result.settled} settled, ${result.moved} moved`)
     }

@@ -1,6 +1,11 @@
 // Custom build (hq-chain-parent, C5 30.11): the Lead's one line about a chat that closed without a report.
-import { HQ_JOURNAL_KIND, type HqJournalEntry } from '../../shared/hq-journal'
-import type { HqLiveSession } from '../../shared/hq-sessions'
+import { reportUrgency } from '../../shared/hq-report-urgency'
+import {
+  HQ_JOURNAL_KIND,
+  HQ_JOURNAL_REPORT_SOURCE,
+  type HqJournalEntry
+} from '../../shared/hq-journal'
+import { hqSessionClosed, type HqLiveSession } from '../../shared/hq-sessions'
 import { hqReportStatus, hqSentReport, type HqReportStatus } from './hq-report-status'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 
@@ -13,7 +18,7 @@ const REPORT_FRESH_MS = 2 * 60_000
  * follow-up reopened it). The chats' sent messages are read lazily, once per sweep.
  */
 export function hqCleanupReportStatus(
-  deps: Pick<HqSessionsDeps, 'pulse'>,
+  deps: Pick<HqSessionsDeps, 'pulse' | 'launchOf' | 'liveSessionOf'>,
   journal: HqSessionJournal,
   live: readonly HqLiveSession[]
 ): (sessionId: string) => HqReportStatus | null {
@@ -31,8 +36,54 @@ export function hqCleanupReportStatus(
     }
     const since = chat.lastActivityAt - REPORT_FRESH_MS
     const report = journal.lastReport(sessionId)
-    const own = report && report.at >= since ? hqReportStatus(report.body) : null
     const sentReport = hqSentReport(sentRows(), chat.address, since)
+    if (report?.source === 'chat-finished' && report.at >= since) {
+      const explicit = deps.pulse.list({
+        sessionId,
+        kind: HQ_JOURNAL_KIND.chatReport,
+        source: HQ_JOURNAL_REPORT_SOURCE,
+        limit: 1
+      })[0]
+      const parent = deps.launchOf?.(sessionId)?.by
+      const lead = parent && (deps.liveSessionOf?.(parent) ?? parent)
+      const prefix = `chat-send:${sessionId}:`
+      const toLead =
+        lead &&
+        hqSentReport(
+          sentRows().filter(
+            (row) =>
+              row.dedupeKey?.startsWith(prefix) &&
+              (row.sessionId === lead ||
+                row.dedupeKey.startsWith(`${prefix}lead:current:`) ||
+                row.dedupeKey.startsWith(`${prefix}lead:${encodeURIComponent(lead)}:`))
+          ),
+          chat.address,
+          since
+        )
+      if (
+        explicit &&
+        explicit.status !== 'dropped' &&
+        !(toLead && toLead.status === 'done' && toLead.at > explicit.at) &&
+        reportUrgency(explicit.body ?? explicit.title) === 'WAITING FOR LEAD' &&
+        hqReportStatus(report.body) !== 'done'
+      ) {
+        return 'waiting'
+      }
+    }
+    if (report && report.at >= since) {
+      if (report.status === 'open' && report.needs !== 'nobody') {
+        return 'waiting'
+      }
+      // Admission is durable. A pending worker report must not lose its live chat to the sweep.
+      const delivery = deps.pulse.list({ dedupeKey: `worker-report:${report.id}`, limit: 1 })[0]
+      if (delivery?.status === 'open' && delivery.replyTo === report.id) {
+        return 'waiting'
+      }
+    }
+    const own =
+      report && report.at >= since && report.status !== 'dropped'
+        ? hqReportStatus(report.body)
+        : null
     // Why the newer wins: closing words «DONE …» then a NEEDS DECISION sent to the Lead is a chat that waits.
     return sentReport && (!own || !report || sentReport.at >= report.at) ? sentReport.status : own
   }
@@ -48,7 +99,8 @@ export async function tellLeadNoReport(
   try {
     const leadId = deps.launchOf?.(sessionId)?.by
     const lead = leadId ? deps.pulse.getSession(leadId) : null
-    if (!lead?.address) {
+    // A housekeeping notice must not bring a retired Lead back from History.
+    if (!lead?.address || hqSessionClosed(lead)) {
       return
     }
     const note = (await deps.doneRowNote?.(sessionId).catch(() => null)) ?? label

@@ -14,9 +14,11 @@ import type { WorkspaceSessionState } from '../../../shared/workspace-session/wo
 // Why: the closed chat's provider exits and its tab bookkeeping settles first; a tab opened in the
 // worktree meanwhile keeps it.
 export const CHAT_CLOSE_SWEEP_DELAY_MS = 15_000
+const RETRY_DELAYS = [2, 10, 30, 120, 360].map((minutes) => minutes * 60_000)
 
 export type ChatCloseSweepDeps = {
   enabled: () => boolean
+  needed?: (sessionId: string, worktreeId: string) => boolean
   /** The repo's main checkout: never swept. */
   isMainCheckout: (repoId: string, worktreePath: string) => boolean
   /** Tabs still open in the worktree under any of its keys, the closed chat's own tabs left out. */
@@ -31,7 +33,7 @@ export type ChatCloseSweepDeps = {
 
 export type ChatCloseSweepOutcome =
   | { kind: 'removed'; backup: string | null }
-  | { kind: 'kept'; reasons: string[] }
+  | { kind: 'kept'; reasons: string[]; retryKey?: string }
   | { kind: 'skipped'; why: string }
 
 let current: ChatCloseSweepDeps | null = null
@@ -47,6 +49,10 @@ function closedTabIds(surface: StructuredSessionSurface): string[] {
 }
 
 export function provideChatCloseWorktreeSweep(deps: ChatCloseSweepDeps | null): void {
+  for (const item of pending.values()) {
+    clearTimeout(item.timer)
+  }
+  pending.clear()
   current = deps
 }
 
@@ -71,16 +77,41 @@ export function sweepWorktreeAfterChatClose(
   const earlier = pending.get(worktreeId)
   clearTimeout(earlier?.timer)
   const tabIds = new Set([...(earlier?.tabIds ?? []), ...closedTabIds(surface)])
-  const timer = setTimeout(() => {
-    pending.delete(worktreeId)
-    void sweepClosedChatWorktree(deps, sessionId, worktreeId, tabIds)
-      .then((outcome) => deps.log(outcome.kind, { worktreeId, ...outcome }))
-      .catch((error: unknown) =>
-        deps.log('failed', { worktreeId, error: error instanceof Error ? error.message : error })
-      )
-  }, deps.delayMs)
-  timer.unref?.()
-  pending.set(worktreeId, { timer, tabIds })
+  const schedule = (attempt: number, key?: string) => {
+    const delay = attempt === 0 ? deps.delayMs : RETRY_DELAYS[attempt - 1]
+    if (delay === undefined || current !== deps) {
+      return
+    }
+    const timer = setTimeout(() => {
+      const active = () => current === deps && pending.get(worktreeId)?.timer === timer
+      if (!active()) {
+        return
+      }
+      void sweepClosedChatWorktree(deps, sessionId, worktreeId, key ? new Set() : tabIds, key)
+        .then((outcome) => {
+          deps.log(outcome.kind, { worktreeId, attempt, ...outcome })
+          if (
+            active() &&
+            outcome.kind === 'kept' &&
+            outcome.retryKey &&
+            (!key || key === outcome.retryKey)
+          ) {
+            schedule(attempt + 1, outcome.retryKey)
+          }
+        })
+        .catch((error: unknown) =>
+          deps.log('failed', { worktreeId, error: error instanceof Error ? error.message : error })
+        )
+        .finally(() => {
+          if (active()) {
+            pending.delete(worktreeId)
+          }
+        })
+    }, delay)
+    timer.unref?.()
+    pending.set(worktreeId, { timer, tabIds: key ? new Set() : tabIds })
+  }
+  schedule(0)
 }
 
 /**
@@ -114,7 +145,7 @@ export function countOpenTabs(
 }
 
 type SweepJson = {
-  rows?: { path?: string; reasons?: string[]; remove?: boolean }[]
+  rows?: { path?: string; reasons?: string[]; remove?: boolean; retryKey?: string }[]
   results?: { path?: string; result?: { ok?: boolean; backup?: string; step?: string } }[]
 }
 
@@ -137,6 +168,18 @@ export function readSweepOutcome(stdout: string, worktreePath: string): ChatClos
   if (!row) {
     return { kind: 'skipped', why: `not a linked worktree git knows: ${worktreePath}` }
   }
+  const key = row.retryKey
+  if (
+    key &&
+    /^[0-9a-f]{64}$/.test(key) &&
+    row.path === worktreePath &&
+    parsed.rows?.length === 1 &&
+    !row.remove &&
+    row.reasons?.length === 1 &&
+    row.reasons[0] === 'has work not in the base branch'
+  ) {
+    return { kind: 'kept', reasons: row.reasons, retryKey: key }
+  }
   return { kind: 'kept', reasons: row.reasons ?? [] }
 }
 
@@ -144,8 +187,12 @@ export async function sweepClosedChatWorktree(
   deps: ChatCloseSweepDeps,
   sessionId: string,
   worktreeId: string,
-  closedTabs: ReadonlySet<string> = new Set()
+  closedTabs: ReadonlySet<string> = new Set(),
+  retryKey?: string
 ): Promise<ChatCloseSweepOutcome> {
+  if (!deps.enabled() || deps.needed?.(sessionId, worktreeId)) {
+    return { kind: 'skipped', why: 'cleanup disabled or work still pending' }
+  }
   const parsed = splitWorktreeId(worktreeId)
   if (!parsed) {
     return { kind: 'skipped', why: 'not a repo worktree' }
@@ -164,7 +211,9 @@ export async function sweepClosedChatWorktree(
     '--worktree',
     parsed.worktreePath,
     '--closed-chat',
-    '--fetch',
+    '--closed-id',
+    worktreeId,
+    ...(retryKey ? ['--after-merge', retryKey] : []),
     '--apply',
     '--json'
   ])

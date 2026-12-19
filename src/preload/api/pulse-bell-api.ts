@@ -1,10 +1,26 @@
 // Custom build (pulse-bell): the bell's inbox as the renderer sees it.
+import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
+import type { BrainStep } from '../../shared/hq-brain-step'
+import type { SlackWatchCommand } from '../../shared/hq-intake-event'
+import type { ReviewCommand } from '../../shared/hq-work-review'
 import type { PulseBellInput } from '../../shared/pulse-bell'
 import type { PulseInboxItem } from '../../shared/pulse-types'
 import type { PulseBellChange } from '../../shared/pulse-bell-change'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 
 export type PulseBellApi = {
+  brainAvailable?: (room: string) => Promise<boolean>
+  brainStep?: (
+    room: string,
+    workId: string,
+    question: string,
+    page: number
+  ) => Promise<BrainStep | null>
+  slackWork?: (
+    input: SlackWatchCommand
+  ) => Promise<'saved' | 'unavailable' | 'conflict' | 'confirmed' | 'uncertain'>
+  boardGrant?: (id: string, pairedAt: number, allow?: boolean) => Promise<boolean>
+  reviewWork?: (input: ReviewCommand) => Promise<boolean>
   list: () => Promise<PulseInboxItem[]>
   markRead: (ids: string[]) => Promise<void>
   markDone: (id: string, action?: string) => Promise<void>
@@ -14,7 +30,11 @@ export type PulseBellApi = {
   onChanged: (callback: (change?: PulseBellChange) => void) => () => void
   /** Custom build (hq-reply-approve): hands a person's answer to the chat that waits for it. */
   /** `replyTs`: the answer the owner was shown; a newer one is not passed or skipped with it. */
-  passWaitingReply: (waitingId: string, replyTs?: string) => Promise<HqWaitingReplyPassResult>
+  passWaitingReply: (
+    waitingId: string,
+    replyTs?: string,
+    expectedSessionId?: string
+  ) => Promise<HqWaitingReplyPassResult>
   /** `delivered` (router v3 T2b): the answer went to a chat by the owner's hand, not skipped;
    *  `to`: that chat's session id, null when the launch did not name it. */
   skipWaitingReply: (
@@ -24,7 +44,21 @@ export type PulseBellApi = {
     to?: string | null
   ) => Promise<void>
   /** Custom build (hq-slack-intake): a prompt into a native chat; `chat-closed` when it has no live session. */
-  sendToChat: (sessionId: string, prompt: string) => Promise<HqWaitingReplyPassResult>
+  sendToChat: (
+    sessionId: string,
+    prompt: string,
+    chosen?: HqIntakeSelection
+  ) => Promise<HqWaitingReplyPassResult & { intakeStatus?: 'pending' | 'rejected' }>
+  prepareIntakeStart?: (
+    worktreeId: string,
+    prompt: string,
+    chosen: HqIntakeSelection
+  ) => Promise<
+    | { prompt: string }
+    | { sessionId: string; tabId?: string; recovered?: boolean }
+    | { status: 'pending' | 'rejected' | 'remote' }
+    | null
+  >
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
    *  when Slack could not be read. */
   intakeThread: (
@@ -44,7 +78,8 @@ export type PulseBellApi = {
     action: 'sent' | 'skipped' | 'cancelled' | 'ok',
     resolution: string,
     /** Custom build (hq-request-ledger): the chat that took it, so its thread stays with that chat. */
-    sessionId?: string | null
+    sessionId?: string | null,
+    confirmedRef?: string | null
   ) => Promise<void>
   /** Custom build (hq-router): a pasted Slack link becomes one routed «To work» card. */
   /** `existing`: the link is a message already marked with 👾 — its card is the one. */

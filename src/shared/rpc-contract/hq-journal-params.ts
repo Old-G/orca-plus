@@ -163,6 +163,9 @@ export const HqSessionsParams = z.object({
 
 // Custom build (hq-plus-ui): the owner's HQ+ screen reads every room's whole rows at once.
 export const HqFeedParams = z.object({
+  headquarters: z
+    .object({ room: z.string().max(200).nullable(), board: z.boolean().optional() })
+    .optional(),
   since: OptionalFiniteNumber,
   limit: OptionalPositiveInt,
   // Custom build (hq-plus-feed-trim): leave out bell items raised and settled before this (the day's start).
@@ -279,7 +282,9 @@ export const HqLinkChatParams = z.object({
   // Custom build (hq-handoff-parked, T7): the started chat continues the caller's own handoff.
   handoff: z.boolean().optional()
 })
-export const HqChatLinksParams = z.object({})
+export const HqChatLinksParams = z.object({
+  leadTitleRoom: z.string().max(200).nullable().optional()
+})
 // Custom build (hq-handoff-auto): the chat that runs `orca agent launch` for its handoff asks first
 // whether Orca+ already started that handoff's new chat.
 export const HqHandoffClaimParams = z.object(CallerFields)

@@ -35,6 +35,8 @@ export type HqRouterInput = {
   chats: readonly HqRouterChat[]
   /** Router v2 T2: the author's open topics, newest first — read only for a DM with no breadcrumb. */
   topics?: readonly HqRouterTopic[]
+  /** The author's DM with the owner over the last 24 h, oldest first, as «Name: text» — the model's context. */
+  dmContext?: readonly string[]
   now: number
 }
 
@@ -56,6 +58,8 @@ export type HqRouteLevel = 'worker' | 'lead' | 'new'
 export type HqRoute = {
   /** A session id, or `new`. */
   target: string
+  /** Fingerprint of the source connection, room and any explicit work binding at choice time. */
+  scope?: string
   targetTitle: string | null
   repoId: string | null
   /** The chosen chat's worktree, to reopen it when it has no tab or no live session. */
@@ -71,6 +75,7 @@ export type HqRoute = {
   sendFirst?: boolean // T5: the middle zone — a 👾 sent to its pick at once; «Wrong chat» undoes it
   manual?: boolean // Router v4 T6h: the tail of a question — never sent or started by the router, the owner picks
   askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
+  topicVeto?: boolean // Codex 18.12: a signal was set aside on topic — the anchor never sends it by itself
   /** Two other open chats, best first (a «new» pick always shows them). */
   alternatives: {
     sessionId: string
@@ -80,6 +85,8 @@ export type HqRoute = {
   }[]
   /** Router v4 T5: the anchor resolver's hint for a 👾 — the chat it found (null: none) and its one-line chain. */
   anchor?: { target: string | null; why: string }
+  /** Why (DM burst, owner 18.12): the author's DM over the last day, as the router read it — every forward of the card carries it as context. */
+  dmContext?: string[]
   /** The model's share for its pick, when a model chose. */
   confidence: number | null
   /** Which model answered, when one did. */

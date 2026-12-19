@@ -3,21 +3,37 @@ import type { PreloadApi } from '../api-types'
 import { readPulseBellChange } from '../../shared/pulse-bell-change'
 
 export const pulseBellApi = {
+  brainAvailable: (room) => ipcRenderer.invoke('pulseBell:brainAvailable', room),
+  brainStep: (room, workId, question, page) =>
+    ipcRenderer.invoke('pulseBell:brainStep', room, workId, question, page),
+  slackWork: (input) => ipcRenderer.invoke('slack:work', input),
+  boardGrant: (id, pairedAt, allow) =>
+    ipcRenderer.invoke('pulseBell:boardGrant', id, pairedAt, allow),
+  reviewWork: (input) => ipcRenderer.invoke('pulseBell:reviewWork', input),
   list: () => ipcRenderer.invoke('pulseBell:list'),
   markRead: (ids) => ipcRenderer.invoke('pulseBell:markRead', ids),
   markDone: (id, action) => ipcRenderer.invoke('pulseBell:markDone', id, action),
   syncKind: (kind, items) => ipcRenderer.invoke('pulseBell:syncKind', kind, items),
-  passWaitingReply: (waitingId, replyTs) =>
-    ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs),
+  passWaitingReply: (waitingId, replyTs, expectedSessionId) =>
+    ipcRenderer.invoke('hqWaitingReply:pass', waitingId, replyTs, expectedSessionId),
   skipWaitingReply: (waitingId, replyTs, delivered, to) =>
     ipcRenderer.invoke('hqWaitingReply:skip', waitingId, replyTs, delivered, to ?? null),
-  sendToChat: (sessionId, prompt) =>
-    ipcRenderer.invoke('hqIntake:sendToSession', sessionId, prompt),
+  sendToChat: (sessionId, prompt, chosen) =>
+    ipcRenderer.invoke('hqIntake:sendToSession', sessionId, prompt, chosen),
+  prepareIntakeStart: (worktreeId, prompt, chosen) =>
+    ipcRenderer.invoke('hqIntake:prepareStart', worktreeId, prompt, chosen),
   intakeThread: (channel, threadTs) => ipcRenderer.invoke('hqIntake:thread', channel, threadTs),
   keepIntakeInNotes: (itemId, project, note) =>
     ipcRenderer.invoke('hqIntake:later', itemId, project, note),
-  closeIntake: (itemId, action, resolution, sessionId) =>
-    ipcRenderer.invoke('hqIntake:close', itemId, action, resolution, sessionId ?? null),
+  closeIntake: (itemId, action, resolution, sessionId, confirmedRef) =>
+    ipcRenderer.invoke(
+      'hqIntake:close',
+      itemId,
+      action,
+      resolution,
+      sessionId ?? null,
+      confirmedRef ?? null
+    ),
   routeLink: (url) => ipcRenderer.invoke('hqRouter:routeLink', url),
   routeText: (text) => ipcRenderer.invoke('hqRouter:routeText', text),
   onChanged: (callback) => {

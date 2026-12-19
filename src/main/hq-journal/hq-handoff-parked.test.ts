@@ -45,6 +45,7 @@ beforeEach(() => {
       linkChat: (input) => db.chats.link(input),
       roleOf: (id) => db.chats.roleOf(id),
       setRole: (input) => db.chats.setRole(input),
+      deliverySession: (id) => db.chats.deliverySession(id),
       liveSessionOf: (id) => db.chats.liveSessionOf(id)
     },
     sessionName: (id) => (id === 'claude_old' ? 'W · Payouts' : null),
@@ -208,4 +209,48 @@ describe('a chat that handed off is parked (hq-handoff-parked)', () => {
     expect(sent.sessionId).toBe('claude_old')
     expect(sent.forwardedFrom).toBeUndefined()
   })
+})
+
+it('does not transfer a work thread or close its questions across a room boundary', async () => {
+  const { entry } = await threads.report(
+    { sessionId: 'claude_old' },
+    { done: 'Review', ask: 'Release?' }
+  )
+  const old = db.getSession('claude_old')!
+  db.noteSessions([
+    { ...old, sessionId: 'claude_new', address: 'home/personal', workspace: 'personal', at: clock }
+  ])
+  const q = db.addWaiting({
+    direction: 'on-them',
+    source: 'agent',
+    title: 'Ready?',
+    agentSessionId: old.sessionId
+  })
+  expect(threads.handoff(old.sessionId, 'claude_new')).toBe(false)
+  expect(db.getJournalEntry(entry.id)?.status).toBe('open')
+  expect(db.moveOpenWaitingsToChat(old.sessionId, 'claude_new')).toEqual([])
+  expect(db.getWaiting(q.id)?.agentSessionId).toBe(old.sessionId)
+  expect(db.getSession('claude_new')?.address).toBe('home/personal')
+})
+
+it('does not reopen an already closed successor on handoff replay', async () => {
+  await handedOff()
+  db.noteSessions([{ ...db.getSession('claude_new')!, state: 'closed', at: clock }])
+  expect(threads.handoff('claude_old', 'claude_new')).toBe(true)
+  expect(db.getSession('claude_new')?.state).toBe('closed')
+  expect(threads.handoff('claude_old', 'unrelated')).toBe(false)
+  expect(db.getSession('unrelated')).toBeNull()
+})
+
+it('never uses the most active fork as an implicit recipient', async () => {
+  await handedOff()
+  const source = db.getSession('claude_old')!
+  db.noteSessions([
+    { ...source, sessionId: 'fork', parentSessionId: source.sessionId, at: clock + 100 }
+  ])
+  open.add('fork')
+  await expect(threads.send({}, { address: 'claude_old', text: 'Review this' })).rejects.toThrow(
+    /unique continuation/
+  )
+  expect(delivered).toEqual([])
 })

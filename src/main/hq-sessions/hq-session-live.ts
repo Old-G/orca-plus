@@ -5,6 +5,14 @@ import { hqSessionClosed, type HqLiveSession } from '../../shared/hq-sessions'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import type { Store } from '../persistence/loading-store/store'
 
+import {
+  isNativeLocalLocation,
+  LOCAL_EXECUTION_HOST_ID
+} from '../../shared/execution-host/execution-host'
+import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
+import type { RuntimeWorktreePsResult } from '../../shared/worktree/catalog/runtime-worktree-contracts'
+import { splitWorktreeId } from '../../shared/worktree/id'
+
 const NATIVE_CHAT_TAB = 'structured-agent-session-'
 
 /** The chat a tab or pane key belongs to (`structured-agent-session-<id>[:<tab>]`); null for others. */
@@ -23,12 +31,58 @@ export type HqAgentSighting = {
   updatedAt: number
 }
 
+export function hqChatInventory(
+  ps: RuntimeWorktreePsResult | null,
+  record: (sessionId: string) => AgentSessionRecord | null
+) {
+  const agents: HqAgentSighting[] = (ps?.worktrees ?? []).flatMap((worktree) =>
+    worktree.agents.flatMap((agent) => {
+      const sessionId = hqChatSessionOf(agent.paneKey)
+      return sessionId
+        ? [
+            {
+              sessionId,
+              state: agent.mainAgent?.state ?? agent.state,
+              updatedAt: agent.updatedAt
+            }
+          ]
+        : []
+    })
+  )
+  const retired = (id: string, worktree: string, closedAt: number) => {
+    if (!ps || ps.truncated || !ps.hostScope?.hostIds.includes(LOCAL_EXECUTION_HOST_ID)) {
+      return false
+    }
+    const saved = record(id)
+    const repo = splitWorktreeId(worktree)?.repoId
+    return (
+      !!repo &&
+      !!saved &&
+      isNativeLocalLocation(saved.location) &&
+      saved.location.workspaceKind === 'git-worktree' &&
+      saved.location.workspaceId === worktree &&
+      saved.lease.claimStatus === 'released' &&
+      !saved.lease.unreconciled &&
+      saved.lastTurn?.state === 'settled' &&
+      saved.lastTurn.at <= closedAt &&
+      (saved.reopenedAt ?? 0) <= closedAt &&
+      ps.worktrees.some(
+        (w) => w.repoId === repo && w.hostId === LOCAL_EXECUTION_HOST_ID && w.isMainWorktree
+      ) &&
+      !ps.worktrees.some((w) => w.worktreeId === worktree || w.priorWorktreeIds?.includes(worktree))
+    )
+  }
+  return { agents, retired }
+}
+
 export type HqChatTab = {
   sessionId: string
   worktreeId: string
   lastFocusedAt: number | null
+  createdAt?: number
   /** On screen now: the active tab of the active workspace. */
   focused: boolean
+  pinned?: boolean
 }
 
 /** The native-chat tabs open in the workspace session, and which one is on screen. */
@@ -41,7 +95,11 @@ export function hqChatTabs(store: Pick<Store, 'getWorkspaceSession'>): HqChatTab
       (group) => group.id === session.activeGroupIdByWorktree?.[worktreeId]
     )
     for (const tab of list) {
-      const sessionId = hqChatSessionOf(tab.id)
+      if (tab.contentType && tab.contentType !== 'agent-session') {
+        continue
+      }
+      const sessionId =
+        (tab.contentType === 'agent-session' && tab.entityId) || hqChatSessionOf(tab.id)
       if (!sessionId) {
         continue
       }
@@ -49,6 +107,8 @@ export function hqChatTabs(store: Pick<Store, 'getWorkspaceSession'>): HqChatTab
         sessionId,
         worktreeId,
         lastFocusedAt: tab.lastFocusedAt ?? null,
+        createdAt: tab.createdAt,
+        ...(tab.isPinned ? { pinned: true } : {}),
         focused: session.activeWorktreeId === worktreeId && activeGroup?.activeTabId === tab.id
       })
     }
@@ -70,6 +130,8 @@ export function hqChatTabIds(store: Pick<Store, 'getWorkspaceSession'>): Set<str
 
 export type HqLiveInputs = {
   sessions: readonly HqSession[]
+  stored?: (sessionId: string) => HqSession | null
+  retired?: (sessionId: string, worktreeId: string, closedAt: number) => boolean
   agents: readonly HqAgentSighting[]
   tabs: readonly HqChatTab[]
   /** Chats with a question to the owner still open. */
@@ -91,12 +153,27 @@ export type HqLiveInputs = {
 
 export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
   const agents = new Map(inputs.agents.map((agent) => [agent.sessionId, agent]))
-  const tabs = new Map(inputs.tabs.map((tab) => [tab.sessionId, tab]))
+  const tabs = new Map<string, HqChatTab>()
+  const pinned = new Set<string>()
+  for (const tab of inputs.tabs) {
+    if (tab.pinned) {
+      pinned.add(tab.sessionId)
+    }
+    const current = tabs.get(tab.sessionId)
+    if (
+      !current ||
+      (tab.focused && !current.focused) ||
+      (tab.focused === current.focused && (tab.lastFocusedAt ?? 0) > (current.lastFocusedAt ?? 0))
+    ) {
+      tabs.set(tab.sessionId, tab)
+    }
+  }
   const known = new Map(inputs.sessions.map((session) => [session.sessionId, session]))
   const ids = new Set([...known.keys(), ...tabs.keys()])
   const live: HqLiveSession[] = []
   for (const sessionId of ids) {
-    const session = known.get(sessionId) ?? null
+    // Open tabs can outlive both the journal's time window and its row limit.
+    const session = known.get(sessionId) ?? inputs.stored?.(sessionId) ?? null
     const tab = tabs.get(sessionId) ?? null
     const agent = agents.get(sessionId) ?? null
     const worktreeId = session?.worktreeId ?? tab?.worktreeId ?? null
@@ -109,6 +186,19 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
           : !tab || session?.state === 'closed'
             ? 'closed'
             : 'done'
+    // A removed checkout can leave a saved tab. Keep the history and drafts intact.
+    const retired =
+      state === 'closed' &&
+      tab &&
+      !agent &&
+      !tab.focused &&
+      !pinned.has(sessionId) &&
+      !inputs.shownChats?.has(sessionId) &&
+      session?.closedAt != null &&
+      session.worktreeId === tab.worktreeId &&
+      tab.createdAt !== undefined &&
+      Math.max(tab.createdAt, tab.lastFocusedAt ?? 0) < session.closedAt &&
+      inputs.retired?.(sessionId, tab.worktreeId, session.closedAt)
     const successor = inputs.successor?.(sessionId) ?? null
     live.push({
       sessionId,
@@ -122,10 +212,11 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
         agent?.state === 'working' || agent?.state === 'waiting' || agent?.state === 'blocked',
       lastActivityAt: Math.max(session?.lastActivityAt ?? 0, agent?.updatedAt ?? 0),
       contextPct: inputs.contextPct.get(sessionId) ?? session?.contextPct ?? null,
-      ownerAt: tab ? (tab.focused ? inputs.now : tab.lastFocusedAt) : null,
+      ownerAt: tab && !retired ? (tab.focused ? inputs.now : tab.lastFocusedAt) : null,
       onScreen: tab?.focused === true && inputs.windowFocused,
       ...(tab && inputs.shownChats?.has(sessionId) === true ? { shown: true } : {}),
-      tabOpen: tab !== null,
+      tabOpen: tab !== null && !retired,
+      ...(pinned.has(sessionId) ? { pinned: true } : {}),
       role: inputs.role?.(sessionId) ?? null,
       ...(successor && successor !== sessionId ? { handedOffTo: successor } : {})
     })

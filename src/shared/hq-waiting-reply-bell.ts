@@ -3,7 +3,7 @@
 // it never reaches the chat on its own.
 import type { PulseBellInput } from './pulse-bell'
 import type { PulseWaiting } from './pulse-types'
-import { clickUpWaitingUrl, slackThreadUrl } from './hq-waiting-replies'
+import { clickUpWaitingUrl, hqWaitingEvidence, slackThreadUrl } from './hq-waiting-replies'
 import { readHqWaitingTags } from './hq-waiting-tags'
 
 export const HQ_WAITING_REPLY_KIND = 'hq-waiting-reply'
@@ -32,13 +32,15 @@ export type HqWaitingReplyRef = {
   author: string
   replyTs: string
   reply: string
+  questionLink?: string | null
+  replyLink?: string | null
   /** Custom build (hq-reply-source-link): where it was said — the answer, else the question. */
   link: string | null
 }
 
 export type HqWaitingReplyPassResult =
-  | { ok: true }
-  | { ok: false; reason: 'gone' | 'no-chat' }
+  | { ok: true; deliveredTo?: string }
+  | { ok: false; reason: 'gone' | 'no-chat'; alreadyRoutedElsewhere?: true }
   /** Custom build (hq-request-ledger, 19.7): the chain's live end is closed — the owner picks
    *  between reopening it and a new chat that gets `prompt`. */
   | { ok: false; reason: 'chat-closed'; liveSessionId?: string; prompt?: string }
@@ -78,10 +80,14 @@ export function hqWaitingReplyBellItems(
       author,
       replyTs: waiting.replyTs,
       reply: waiting.reply,
+      questionLink: hqWaitingEvidence(waiting.questionLink ?? (waiting.sourceRef || waiting.source))
+        ?.link,
+      replyLink: hqWaitingEvidence(waiting.replyLink)?.link,
       link:
+        clickUpWaitingUrl(waiting.replyLink, null) ??
         waiting.replyLink ??
         slackThreadUrl(waiting.sourceRef) ??
-        clickUpWaitingUrl(waiting.sourceRef, null)
+        clickUpWaitingUrl(waiting.questionLink ?? (waiting.sourceRef || waiting.source), null)
     }
     const chat = waiting.agentSessionId !== null
     return [
@@ -144,6 +150,8 @@ export function readHqWaitingReplyRef(refId: string | null): HqWaitingReplyRef |
     author: field('author') ?? 'Someone',
     replyTs,
     reply: field('reply') ?? '',
+    questionLink: field('questionLink'),
+    replyLink: field('replyLink'),
     link: field('link')
   }
 }

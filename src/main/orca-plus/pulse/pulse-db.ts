@@ -28,7 +28,9 @@ import type {
 } from '../../../shared/pulse-types'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import { pulseChats } from './pulse-chat-links'
+import { intake } from './pulse-intake'
 import { pulseWorks } from './pulse-works'
+import { clickUpChecks } from './pulse-clickup-checks'
 import { pulseChatEvents } from './pulse-chat-events'
 import { linkWaitingAnswer } from './pulse-ledger-answer'
 import { pulseLedgerShadow } from './pulse-ledger-answer-shadow'
@@ -61,6 +63,7 @@ import {
   logDecision,
   setDecisionContext,
   setDecisionMirror,
+  type PhoneDecision,
   type PulseDecisionListOptions
 } from './pulse-decisions'
 import {
@@ -148,7 +151,9 @@ export class PulseDb {
   /** Custom build (hq-plus-chat-tree): handoff chains and which chat started which. */
   readonly chats = pulseChats(() => this.core)
   /** Custom build (hx-work-card): one card per Lead plan, in the shade — read and rebuilt, never acted on. */
+  readonly intake = intake(() => this.core)
   readonly works = pulseWorks(() => this.core)
+  readonly clickUpChecks = () => clickUpChecks(this.core)
   /** Custom build (hq-router): what the 👾 router reads — crumbs, bound threads, an author's chats. */
   readonly router = pulseRouter(() => this.core)
   /** Custom build (HX T2c): the owner's «Always for this» rules from Approve cards. */
@@ -175,6 +180,23 @@ export class PulseDb {
 
   constructor(path: (string & {}) | ':memory:', clock: Partial<PulseClock> = {}) {
     this.core = new PulseCore(path, clock)
+  }
+
+  boardGrant(device: string, pairedAt: number, allow?: boolean): string | null {
+    const db = this.core.db
+    if (allow === true) {
+      db.prepare('INSERT OR REPLACE INTO hq_phone_access VALUES (?,?,?)').run(
+        device,
+        pairedAt,
+        this.core.clock.newId()
+      )
+    } else if (allow === false) {
+      db.prepare('DELETE FROM hq_phone_access WHERE device=? AND paired_at=?').run(device, pairedAt)
+    }
+    const grant = db
+      .prepare('SELECT grant_id FROM hq_phone_access WHERE device=? AND paired_at=?')
+      .get(device, pairedAt)?.grant_id
+    return typeof grant === 'string' ? grant : null
   }
 
   upsertPerson(input: PulsePersonInput) {
@@ -322,9 +344,13 @@ export class PulseDb {
     id: string,
     outcome: PulseApprovalOutcome,
     editedBody?: string,
-    sentContext?: OutgoingSentContext | null
+    sentContext?: OutgoingSentContext | null,
+    phone?: PhoneDecision
   ) {
-    return decideDraft(this.core, id, outcome, editedBody, sentContext ?? null)
+    return decideDraft(this.core, id, outcome, editedBody, sentContext ?? null, phone)
+  }
+  decidedOnPhone(id: string): boolean {
+    return !!this.core.db.prepare('SELECT 1 FROM hq_phone_decisions WHERE draft_id=?').get(id)
   }
   markDraftDelivery(id: string, status: 'sent' | 'failed') {
     return markDraftDelivery(this.core, id, status)

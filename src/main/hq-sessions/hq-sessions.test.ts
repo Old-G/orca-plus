@@ -19,6 +19,7 @@ let offers: HqHandoffOfferRef[]
 let sent: { address: string; text: string }[]
 let sendFails: boolean | 'after-delivery'
 let limitFails: boolean
+let delivery: 'yes' | 'no' | 'unknown'
 let launched: string[]
 let delivered: { sessionId: string; prompt: string }[]
 // Custom build (hq-chat-roles): the thread a new chat already holds when its first turn goes in.
@@ -105,6 +106,7 @@ beforeEach(() => {
   offers = []
   sent = []
   sendFails = false
+  delivery = 'yes'
   limitFails = false
   launched = []
   delivered = []
@@ -158,6 +160,12 @@ beforeEach(() => {
     limit: async () => !limitFails,
     nameChat: async () => {},
     deliver: async (sessionId, prompt) => {
+      if (delivery === 'unknown') {
+        throw new Error('Outcome unknown')
+      }
+      if (delivery === 'no') {
+        return false
+      }
       addressAtDelivery.push(db.getSession(sessionId)?.address ?? null)
       delivered.push({ sessionId, prompt })
       return true
@@ -263,6 +271,26 @@ describe('HQ+ session dispatcher', () => {
   })
 
   // Custom build (hq-chat-roles): an empty chat left on the thread would be continued with full access.
+  it('releases a refused successor but keeps the thread if acknowledgement was lost', async () => {
+    db.recordJournal([report('claude_old', clock - 2 * HOUR, 'Refund cap drafted')])
+    live = [chat()]
+    noteOld(clock - 2 * HOUR)
+    sendFails = true
+    const send = () =>
+      service.dispatch({ cwd: '/w/api' }, { address: 'acme-api/refunds', prompt: 'Ship it' })
+    delivery = 'no'
+    await expect(send()).rejects.toThrow('did not take')
+    expect(db.chats.liveSessionOf('claude_old')).toBe('claude_old')
+    expect(db.getSession('claude_new1')).toMatchObject({
+      address: null,
+      state: 'closed',
+      parentSessionId: null
+    })
+    delivery = 'unknown'
+    await expect(send()).rejects.toThrow('Outcome unknown')
+    expect(db.chats.liveSessionOf('claude_old')).toBe('claude_new2')
+  })
+
   it('gives the thread back when the new chat cannot be switched to Full access', async () => {
     // Why seeded: a chat the old one cannot take is started from it, with its parent link.
     db.recordJournal([report('claude_old', clock - 2 * HOUR, 'Refund cap drafted')])
@@ -520,11 +548,20 @@ describe('HQ+ session dispatcher', () => {
     db.recordJournal([report('claude_old', clock - 13 * HOUR, 'Refund cap merged')])
     expect(await service.mayClose('claude_old', 'cleanup')).toEqual({ ok: true })
     expect(rows(HQ_JOURNAL_KIND.sessionClose)[0]?.title).toBe('Closed to History: quiet 13 h')
+    expect(await service.mayClose('claude_old', 'cleanup')).toEqual({ ok: true })
+    expect(rows(HQ_JOURNAL_KIND.sessionClose)).toHaveLength(1)
+    // A lagging replay of this same turn must not reopen it. Actual new work still can.
+    noteOld(clock - 13 * HOUR)
     expect(db.getSession('claude_old')).toMatchObject({
       state: 'closed',
-      closedAt: clock - 13 * HOUR,
-      lastActivityAt: clock - 13 * HOUR
+      closedAt: clock - 13 * HOUR + 1,
+      lastActivityAt: clock - 13 * HOUR + 1
     })
+    noteOld(clock)
+    expect(db.getSession('claude_old')?.closedAt).toBeNull()
+    db.recordJournal([report('claude_old', clock, 'Refunds verified')])
+    expect(await service.mayClose('claude_old', 'cleanup')).toEqual({ ok: true })
+    expect(rows(HQ_JOURNAL_KIND.sessionClose)).toHaveLength(2)
   })
 
   it('keeps a chat whose subagents still run, for a cleanup and a handoff alike (HX T1)', async () => {

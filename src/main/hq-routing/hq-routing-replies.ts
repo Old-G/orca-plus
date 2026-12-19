@@ -44,7 +44,6 @@ const OWNER_TALK_NOTE = 'Your move in Slack: this answers you, not the chat'
 const WAKE_NOTE: Record<HqClosedAskerDelivery['how'], string> = {
   woken: 'the closed chat was brought back',
   'to-lead': 'the asking chat is closed; its open Lead took the answer',
-  'to-project': "the asking chat is closed; the project's live chat took the answer",
   replaced: 'the asking chat is closed; a new chat from its handoff took the answer'
 }
 
@@ -76,7 +75,7 @@ export type HqReplyRoutingDeps = {
   changed?: () => void
   /**
    * Custom build (pulse-wake, C2; T14c): a `--wake` waiting whose chat is closed — the one delivery order
-   * (deliverToClosedAsker: the chat reopened, its open Lead, the project's chat, a new chat last); where
+   * (deliverToClosedAsker: its open Lead, the chat reopened, a new chat last); where
    * the answer went, or null. Never a chat started any other way.
    */
   wake?: (waiting: PulseWaiting, prompt: string) => Promise<HqClosedAskerDelivery | null>
@@ -243,7 +242,13 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
     const passed = await deps.pass(waiting.id, replyTs, passPrompt)
     const who = author(waiting)
     if (passed.ok) {
-      const done = action(waiting, 'pass', {})
+      const done = action(
+        waiting,
+        'pass',
+        passed.deliveredTo
+          ? { sessionId: passed.deliveredTo, address: deps.address(passed.deliveredTo) }
+          : {}
+      )
       await record(
         waiting,
         done,
@@ -286,7 +291,7 @@ export function createHqReplyRouting(deps: HqReplyRoutingDeps): HqReplyRouting {
         : null
     if (woke) {
       // Why: `skip` is the same mark as a delivered answer; the chat that took it has it now.
-      deps.skip(waiting.id, replyTs, true, woke.how === 'woken' ? undefined : woke.to)
+      deps.skip(waiting.id, replyTs, true, woke.to === waiting.agentSessionId ? undefined : woke.to)
       const done = action(waiting, 'pass', {
         note: WAKE_NOTE[woke.how],
         sessionId: woke.to,

@@ -171,6 +171,25 @@ describe('GitLab MR comments into the ledger (T14)', () => {
     expect(run.ifNone[0]).toEqual(['gitlab:acme/app!7', 'chat-1'])
   })
 
+  it('deduplicates page boundaries and never closes a conversation on partial MR data', async () => {
+    const closed: string[] = []
+    const run = deps({
+      listOpenMrs: async () => [MR_ROW, MR_ROW, { error: 'unavailable' }],
+      listNotes: async (_project, _iid, _size, page) =>
+        page === 1
+          ? Array.from({ length: 50 }, (_, id) => note({ id: id + 1 }))
+          : [note({ id: 50 }), note({ id: 51 })],
+      openKeys: () => ['gitlab:acme/app!8'],
+      close: (key) => {
+        closed.push(key)
+      }
+    })
+    await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+    expect(run.ingested).toHaveLength(51)
+    expect(new Set(run.ingested.map((row) => row.ts)).size).toBe(51)
+    expect(closed).toEqual([])
+  })
+
   it('throws on an answer that is not a list, so a failed read is reported, not taken as no comments', async () => {
     const run = deps({ listOpenMrs: async () => ({ message: '401 Unauthorized' }) })
     await expect(runHqGitLabMrNotes(run.deps, { cursor: 0 })).rejects.toThrow(/list of merge/)
@@ -179,6 +198,24 @@ describe('GitLab MR comments into the ledger (T14)', () => {
 })
 
 describe('pieces', () => {
+  it('leaves out the review bot writing under a person’s account, by its marks; his own words pass (18.12)', async () => {
+    const ann = { username: 'ann', name: 'Ann' }
+    const run = deps({
+      notes: [
+        note({
+          id: 12,
+          author: ann,
+          position: { new_path: 'src/a.ts', new_line: 56 },
+          body: '🟡 **Bug** retry() drops the last item.\n\nKeep it. `ai-key:a3ce0f8b50c85c49`'
+        }),
+        note({ id: 15, author: ann, body: 'Better move the timeout to config' })
+      ]
+    })
+    await runHqGitLabMrNotes(run.deps, { cursor: 0 })
+    // Why: the formats themselves are checked in hq-gitlab-bot-text.test.ts.
+    expect(run.ingested.map((signal) => signal.ts)).toEqual(['note:15'])
+  })
+
   it('finds task ids in an MR title', () => {
     expect(hqMrTitleTasks('DEV-18990 + DEV-1: fix')).toEqual(['DEV-18990'])
     expect(hqMrTitleTasks('DEV-18990, OPS-42 and DEV-18990')).toEqual(['DEV-18990', 'OPS-42'])

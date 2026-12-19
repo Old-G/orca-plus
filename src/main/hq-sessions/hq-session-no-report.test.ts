@@ -178,6 +178,63 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
 
   afterEach(() => db.close())
 
+  it('holds a worker through report delivery and closes only a finished, accepted turn', async () => {
+    const sessionId = 'worker'
+    live = [chat(sessionId)]
+    db.recordJournal([journal({ sessionId, body: 'Done: DONE · shipped' })])
+    const report = db.listJournal({ sessionId, kind: HQ_JOURNAL_KIND.chatReport })[0]
+    const job = journal({
+      sessionId,
+      kind: 'chat.report-delivery',
+      source: 'worker-report',
+      status: 'open',
+      replyTo: report.id,
+      dedupeKey: `worker-report:${report.id}`
+    })
+    db.recordJournal([job])
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    db.recordJournal([{ ...job, status: 'done' }])
+    await service.sweep({ run: true })
+    expect(closed).toEqual([sessionId])
+  })
+
+  it('keeps a worker waiting on its lead even if its row was marked done', async () => {
+    live = [chat('worker')]
+    doneRows.add('worker')
+    db.recordJournal([
+      journal({ sessionId: 'worker', body: 'Done: WAITING FOR LEAD · Pick a version' })
+    ])
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+  })
+
+  it.each(['claude_lead', 'successor', 'peer'])(
+    'a DONE sent to %s clears the lead wait only for the supervisor',
+    async (recipient) => {
+      const sessionId = 'later'
+      live = [chat(sessionId)]
+      db.recordJournal([
+        journal({ sessionId, body: 'Done: WAITING FOR LEAD · choose', at: T0 - 8 * MIN }),
+        journal({
+          sessionId: recipient,
+          dedupeKey:
+            recipient === 'successor'
+              ? `chat-send:${sessionId}:lead:claude_lead:a`
+              : `chat-send:${sessionId}:a`,
+          source: 'chat-send',
+          kind: HQ_JOURNAL_KIND.chatMessage,
+          title: 'From acme-api/later: DONE',
+          body: 'DONE · released',
+          at: T0 - 6 * MIN
+        }),
+        journal({ sessionId, source: 'chat-finished', body: 'Verified', at: T0 - 5 * MIN })
+      ])
+      await service.sweep({ run: true })
+      expect(closed).toEqual(recipient === 'peer' ? [] : [sessionId])
+    }
+  )
+
   it('a DONE the chat sent its Lead closes the tab, the Lead is not told again', async () => {
     db.recordJournal([
       journal({ sessionId: 'sentdone' }),
@@ -264,6 +321,19 @@ describe('the sweep closes a chat without a report to its Lead (C5)', () => {
     expect(sent).toHaveLength(1)
     expect(sent[0]?.address).toBe('acme-api/lead')
     expect(sent[0]?.text).toContain('T6 закончен без отчёта: проверка типов 0 ошибок')
+  })
+
+  it('keeps a closed Lead in History when a DONE worker left no report', async () => {
+    doneRows = new Set(['rowdone'])
+    const lead = db.getSession('claude_lead')
+    if (!lead) {
+      throw new Error('missing lead')
+    }
+    db.noteSessions([{ ...lead, state: 'closed', at: T0 }])
+    live = [chat('rowdone')]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['rowdone'])
+    expect(sent).toEqual([])
   })
 
   it('a DONE row whose last turn never reached the journal closes too', async () => {

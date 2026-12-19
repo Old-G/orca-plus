@@ -1,19 +1,20 @@
-// Router v3 T4 (owner 03.12): the poll's step for a 👾 with no live chat — the router found none (`new`),
-// or the chat it named is gone. The card gets the no-chat pick (a new chat in the project, else the HQ
-// dispatcher); with `hqRouterNoChatAuto` on (off by default since T11, owner 04.12), a 👾 card new this
-// poll starts it by itself while Claude's free limit is above the floor, once — the router's own record
-// of sends (router_sends) keeps a later poll from starting another.
+// Fresh, unassigned requests go to a verified project lead or an internal HQ review.
 import {
   hqRouterDispatcherPrompt,
   hqRouterNoChatChoice,
   hqRouterNoChatMayStart
 } from '../../shared/hq-router-fallback'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeMessages } from './hq-router-taken'
+import { hqTriageCandidate } from './hq-router-triage'
 import { hqRouterLogKey } from './hq-intake-close-route'
 
 export type HqRouterNoChatDeps = {
-  /** The setting: off = the card offers both and waits. */
+  /** Earliest message eligible for internal review. Null disables review. */
+  triageSince?: () => number | null
   autoOn: () => boolean
+  /** False when the owner turned the router off; absent = on. */
+  routerOn?: () => boolean
   /** The HQ repo: never «the project» of a message. */
   hqRepoId: () => string | null
   /** True when the chat's session no longer exists — nothing can bring it back. */
@@ -25,8 +26,13 @@ export type HqRouterNoChatDeps = {
   start: (
     repoId: string | null,
     prompt: string,
-    card: HqIntake
-  ) => Promise<{ sessionId: string; title: string } | null>
+    card: HqIntake,
+    currentSource?: () => boolean
+  ) => Promise<{
+    sessionId: string
+    title: string
+    project?: { repoId: string; name: string }
+  } | null>
   /** The router's record of sends for this message (router_sends), oldest first. */
   sends: (key: string) => readonly { chat: string; at: number; refusedAt: number | null }[]
   recordSend: (key: string, chat: string, at: number) => void
@@ -69,41 +75,101 @@ function mayStartItself(card: HqIntake): boolean {
     card.via !== 'mention' &&
     how !== 'new-mark' &&
     how !== 'fallback' &&
+    card.route?.askFirst !== true &&
     card.route?.manual !== true
   )
+}
+
+const attempts = new WeakMap<HqRouterNoChatDeps, Set<string>>()
+
+function triageCard(card: HqIntake): HqIntake {
+  const route = card.route
+  if (!route) {
+    return card
+  }
+  return {
+    ...card,
+    noChat: { pick: 'hq', project: null, why: 'No confirmed chat. HQ will check the request.' },
+    route: {
+      ...route,
+      target: 'new',
+      level: 'new',
+      targetTitle: null,
+      worktreeId: null,
+      repoId: null,
+      project: null,
+      why: 'HQ review before choosing a project or preparing a reply'
+    }
+  }
 }
 
 /** Starts the card's no-chat pick; the card as sent, or null when it did not start. */
 export async function startNoChat(
   card: HqIntake,
-  deps: HqRouterNoChatDeps
+  deps: HqRouterNoChatDeps,
+  currentSource?: () => boolean
 ): Promise<HqIntake | null> {
   const noChat = card.noChat
   if (!card.route || !noChat) {
     return null
   }
+  const hq = noChat.pick === 'hq'
   const forward = hqIntakePrompt(card, {
-    projectName: noChat.project?.name ?? null,
-    note: ''
+    projectName: hq ? null : (noChat.project?.name ?? null),
+    note: '',
+    triage: hq
   })
-  const prompt = noChat.pick === 'hq' ? hqRouterDispatcherPrompt(forward) : forward
   const at = deps.now()
   const started = await deps
-    .start(noChat.pick === 'project' ? (noChat.project?.repoId ?? null) : null, prompt, card)
+    .start(
+      hq ? null : (noChat.project?.repoId ?? null),
+      hq ? hqRouterDispatcherPrompt(forward) : forward,
+      card,
+      currentSource
+    )
     .catch(() => null)
   if (!started) {
     return null
   }
-  const key = hqRouterLogKey(card)
-  deps.recordSend(key, started.sessionId, at)
-  deps.markAuto(key)
-  deps.rewriteOutcome(key, {
-    chosen: started.sessionId,
-    at,
-    reason: `no-chat-${noChat.pick}`,
-    by: 'router'
-  })
-  return { ...card, sent: { chat: started.sessionId, title: started.title, at } }
+  const destination = started.project
+    ? {
+        pick: 'project' as const,
+        project: started.project,
+        why: 'Verified project lead'
+      }
+    : noChat
+  if (card.channel !== 'clickup') {
+    const key = hqRouterLogKey(card)
+    const messages = hqIntakeMessages(card)
+    for (const message of messages.length ? messages : [card]) {
+      deps.recordSend(hqRouterLogKey(message), started.sessionId, at)
+    }
+    deps.markAuto(key)
+    deps.rewriteOutcome(key, {
+      chosen: started.sessionId,
+      at,
+      reason: `no-chat-${destination.pick}`,
+      by: 'router'
+    })
+  }
+  const title =
+    destination.pick === 'hq'
+      ? `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 60)}`
+      : started.title
+  const routed = started.project
+    ? {
+        ...card,
+        repoId: started.project.repoId,
+        project: started.project.name,
+        route: {
+          ...card.route,
+          repoId: started.project.repoId,
+          project: started.project.name,
+          why: destination.why
+        }
+      }
+    : card
+  return { ...routed, noChat: destination, sent: { chat: started.sessionId, title, at } }
 }
 
 /**
@@ -118,7 +184,8 @@ export async function applyNoChat(
   noteMark?: (key: string, outcome: string) => void,
   handled: ReadonlySet<string> = new Set(),
   /** Router v3 T1: the 🤖 on the message once the new chat took it. */
-  taken?: (card: HqIntake, on: boolean) => void
+  taken?: (card: HqIntake, on: boolean) => void,
+  currentSource?: () => boolean
 ): Promise<void> {
   if (!deps) {
     return
@@ -127,7 +194,10 @@ export async function applyNoChat(
     if (handled.has(key) || !card.route || card.sent || card.notMine?.length) {
       continue
     }
-    const placed = withNoChat(card, deps)
+    const since = deps.triageSince?.()
+    const review =
+      since != null && card.at >= since && card.at <= deps.now() && hqTriageCandidate(card)
+    const placed = review ? triageCard(card) : withNoChat(card, deps)
     // Why: a poll that started the chat but crashed before saving the card — the record has the send.
     const earlier = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
     if (earlier && placed.noChat) {
@@ -137,22 +207,28 @@ export async function applyNoChat(
       }
       continue
     }
-    let next = placed
+    let next = review ? card : placed
+    const tried = attempts.get(deps) ?? new Set<string>()
+    const messages = hqIntakeMessages(card)
+    const keys = messages.length ? messages.map(hqRouterLogKey) : [hqRouterLogKey(card)]
     if (
       placed.noChat &&
-      !raised.has(key) &&
-      mayStartItself(placed) &&
-      deps.autoOn() &&
+      (deps.routerOn?.() ?? true) &&
+      (review || (!raised.has(key) && mayStartItself(placed) && deps.autoOn())) &&
+      keys.every((id) => !tried.has(id) && !deps.sends(id).length) &&
       hqRouterNoChatMayStart(deps.freePercent(), deps.minFree())
     ) {
-      next = (await startNoChat(placed, deps)) ?? placed
+      // Reserve all fragments before the asynchronous launch. A failed launch leaves a manual card.
+      attempts.set(deps, tried)
+      keys.forEach((id) => tried.add(id))
+      next = (await startNoChat(placed, deps, currentSource)) ?? next
       if (next.sent) {
         taken?.(next, true)
       }
       noteMark?.(
         key,
         next.sent
-          ? `no chat → started ${placed.noChat.pick} ${next.sent.chat}`
+          ? `no chat → sent to ${next.noChat?.pick} ${next.sent.chat}`
           : 'no chat → start failed, the card asks'
       )
     }

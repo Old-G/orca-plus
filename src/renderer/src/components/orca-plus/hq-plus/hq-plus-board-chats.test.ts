@@ -3,6 +3,7 @@ import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { structuredAgentSessionTabId } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { HqChatItem } from '../hq/hq-chat-list'
+import { hqPlusBoardProjects } from './hq-plus-board-projects'
 import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
 
 const chat = (
@@ -79,6 +80,23 @@ describe('hqPlusBoardChats (lead board in any room)', () => {
       'w1',
       'w1b'
     ])
+  })
+
+  it('keeps cross-room workers but stops at independent project leads and their teams', () => {
+    const independent = (item: HqChatItem) => item === lead || item === other
+    const board = hqPlusBoardChats({
+      items,
+      room: 'personal',
+      roomOfRepo,
+      links: links([
+        ['w1', 'lead'],
+        ['other', 'lead'],
+        ['w1b', 'other']
+      ]),
+      isLead: independent,
+      isProjectLead: independent
+    })
+    expect(keys(board)).toEqual(['lead', 'mine', 'w1'])
   })
 
   it('a chat of another room under no chat of this room stays out; no links — the room only', () => {
@@ -175,6 +193,17 @@ describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
     expect(ids).toEqual(['own', 'w1', 'w2'])
   })
 
+  it('does not surface closed workers through another project lead in a different room', () => {
+    const board = hqPlusBoardSessions({
+      sessions,
+      room: 'personal',
+      boardSessionIds: new Set(['lead']),
+      links: chain,
+      isProjectLead: (session) => session.sessionId === 'w1'
+    })
+    expect(board.map((session) => session.sessionId)).toEqual(['own'])
+  })
+
   it('a closed worker linked to the old Lead stays when only its continuation is on the board', () => {
     const ids = hqPlusBoardSessions({
       sessions,
@@ -210,4 +239,42 @@ describe('hqPlusBoardSessions (closed chats on the lead board)', () => {
       hqPlusBoardSessions({ sessions, room: null, boardSessionIds: new Set(), links: chain })
     ).toHaveLength(4)
   })
+})
+
+it('uses a unique lead heading only within the visible room and never changes the launch target', () => {
+  const head = chat('active', 'working', 2, 'home')
+  const run = {
+    key: 'lead:active',
+    lead: head,
+    leadSession: null,
+    hub: head,
+    rows: [{ item: head, depth: 0, children: 0, earlier: false, startedBy: null }],
+    counts: { chats: 1, projects: 1, working: 1, needsYou: 0 }
+  }
+  const placement = (room: string | null, title: string, plan?: string) => {
+    const projects = hqPlusBoardProjects({
+      repos: ['home', 'shop', 'store'].map((slug) => ({ id: `repo-${slug}`, displayName: slug })),
+      hqRepoId: 'repo-home',
+      slugs: new Map([
+        ['repo-shop', 'shop'],
+        ['repo-store', 'store']
+      ]),
+      labels: { shop: 'Atlas', store: 'Inventory' },
+      aliases: { shop: ['Атлас'], store: ['Склад'] },
+      plans: plan ? new Map([['active', { title, project: plan }]]) : new Map(),
+      sessions: new Map([['active', { project: 'home', name: title }]]),
+      room,
+      roomOfRepo: new Map([
+        ['repo-shop', 'work'],
+        ['repo-store', 'work']
+      ]),
+      runs: [run]
+    })
+    return projects.filter((p) => p.runs.length).map((p) => p.repoId)
+  }
+  expect(placement('work', 'Лид Атлас, проверка')).toEqual(['repo-shop'])
+  expect(placement('other', 'Лид Атлас, проверка')).toEqual(['repo-home'])
+  expect(placement(null, 'Discuss Atlas')).toEqual(['repo-home'])
+  expect(placement(null, 'Atlas', 'store')).toEqual(['repo-store'])
+  expect(run.hub.repoId).toBe('repo-home')
 })

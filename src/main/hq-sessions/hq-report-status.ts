@@ -15,7 +15,7 @@ export function hqReportStatus(body: string | null | undefined): HqReportStatus 
   if (hqLeadUrgent(first)) {
     return 'waiting'
   }
-  return DONE.test(first.trim()) ? 'done' : null
+  return DONE.test(first.trim().replace(/^Done:\s*/, '')) ? 'done' : null
 }
 
 /**

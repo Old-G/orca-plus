@@ -2,23 +2,37 @@
 // that waits, or skip it. Either way the answer counts as handled and leaves the bell.
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 import {
+  conflictingSlackReply,
   hqWaitingReplyPrompt,
   isHqReactionReply,
   parseSlackMessageRef,
   parseSlackThreadRef
 } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
+import type {
+  WaitingAdmission,
+  WaitingReceipt
+} from '../orca-plus/waiting-replies/waiting-reply-admission'
 import type { HqAnswerPass } from './hq-intake-answers'
 
 export type HqWaitingReplyPassDeps = {
   listOpen: () => PulseWaiting[]
-  /** True once the native chat took the turn, sent or queued. */
-  deliver: (waiting: PulseWaiting, prompt: string) => Promise<boolean>
+  expectedSessionId?: string
+  receipt?: (waiting: PulseWaiting) => Promise<WaitingReceipt>
+  deliver: (
+    waiting: PulseWaiting,
+    prompt: string,
+    valid: () => boolean
+  ) => Promise<WaitingAdmission>
   /** `skipped` (router v3 T2b): handled without reaching a chat; `to`: the chat that took it, when not
    *  the asker's line. */
   markDelivered: (id: string, replyTs: string | undefined, skipped?: boolean, to?: string) => void
   /** Custom build (hq-request-ledger): the live end of the chat's handoff chain. */
   liveChat?: (sessionId: string) => string
+  answerTarget?: (
+    id: string,
+    ts: string
+  ) => { sessionId: string; memory: string; room?: string; assignment?: string } | null
   /** Owner 09.12: the chat the router itself already sent this answer's Slack message to; null for none. */
   routerSent?: (waiting: PulseWaiting) => string | null
   log?: (message: string) => void
@@ -62,6 +76,18 @@ function pending(
 // Why: Pass in the card and in the bell at once must not send the answer twice.
 const passing = new Set<string>()
 
+export async function holdAnswerRecovery<T>(id: string, run: () => Promise<T>): Promise<T | null> {
+  if (passing.has(id)) {
+    return null
+  }
+  passing.add(id)
+  try {
+    return await run()
+  } finally {
+    passing.delete(id)
+  }
+}
+
 /** `chat-closed`: the chat has no live session now; the caller reopens it and tries again. */
 export async function passHqWaitingReply(
   deps: HqWaitingReplyPassDeps,
@@ -71,36 +97,87 @@ export async function passHqWaitingReply(
   prompt: (waiting: PulseWaiting) => string = hqWaitingReplyPrompt
 ): Promise<HqWaitingReplyPassResult> {
   const waiting = passing.has(waitingId) ? null : pending(deps, waitingId, replyTs)
-  if (!waiting) {
+  if (!waiting || conflictingSlackReply(waiting.sourceRef, waiting.replyLink)) {
     return { ok: false, reason: 'gone' }
   }
-  if (!waiting.agentSessionId) {
-    return { ok: false, reason: 'no-chat' }
-  }
-  // Why (owner 09.12): the owner's 👾 sent this very message to a chat a minute before it was read as
-  // the answer, and the answer went again to the chat that asked — which started a second chat on it.
-  // The router's send stands: the answer is marked as reached that chat, its text goes nowhere again.
-  const sentTo = deps.routerSent?.(waiting) ?? null
-  if (sentTo) {
-    deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
-    deps.log?.(`${waiting.id} already sent by the router to ${sentTo}; not passed again`)
-    return { ok: true }
+  const sameAnswer = () => {
+    const current = pending(deps, waiting.id, waiting.replyTs ?? undefined)
+    return current &&
+      current.reply === waiting.reply &&
+      current.repliedAt === waiting.repliedAt &&
+      current.replyLink === waiting.replyLink
+      ? current
+      : null
   }
   passing.add(waitingId)
   try {
+    // A committed admission survives loss of the asker's room or a forked handoff.
+    const prior = deps.receipt ? await deps.receipt(waiting) : false
+    const current = deps.receipt ? sameAnswer() : waiting
+    if (!current) {
+      return { ok: false, reason: 'gone' }
+    }
+    const sentTo = prior ? prior.sessionId : deps.routerSent?.(current)
+    if (sentTo) {
+      if (deps.expectedSessionId !== undefined && sentTo !== deps.expectedSessionId) {
+        return { ok: false, reason: 'gone', alreadyRoutedElsewhere: true }
+      }
+      deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, sentTo)
+      deps.log?.(`${waiting.id} already accepted by ${sentTo}`)
+      return prior || deps.answerTarget ? { ok: true, deliveredTo: sentTo } : { ok: true }
+    }
+    const asker = waiting.agentSessionId
+    if (prior === null || !asker || current.agentSessionId !== asker) {
+      return { ok: false, reason: 'no-chat' }
+    }
     // Custom build (hq-request-ledger): the chat that asked may have handed its work on — the
     // answer goes to the chat that continues it (handoffs and Lead handovers, router v3 T3).
-    const live = deps.liveChat?.(waiting.agentSessionId) ?? waiting.agentSessionId
+    const exact = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
+    if (deps.answerTarget && !exact) {
+      return { ok: false, reason: 'no-chat' }
+    }
+    const live = exact?.sessionId ?? deps.liveChat?.(asker) ?? asker
+    if (
+      deps.expectedSessionId !== undefined &&
+      (waiting.agentSessionId !== deps.expectedSessionId || live !== deps.expectedSessionId)
+    ) {
+      return { ok: false, reason: 'gone' }
+    }
     // Router v3 T3 (03.12): never back to the asker once it handed its work on — it only passed the
     // answer on again (two hops); a successor that cannot take it is the caller's (its Lead, the project).
     // T14b (Codex 11.12, a repeat): a pass starts no chat — no cold handoff here. A new chat is only the
     // caller's last step, after the closed chat itself, its open Lead and the project's chat were tried.
-    const delivered = await deps.deliver({ ...waiting, agentSessionId: live }, prompt(waiting))
-    if (!delivered) {
-      return { ok: false, reason: 'chat-closed', liveSessionId: live, prompt: prompt(waiting) }
+    const body = [exact?.memory, prompt(waiting)].filter(Boolean).join('\n')
+    const valid = () => {
+      const latest = sameAnswer()
+      if (!latest || latest.agentSessionId !== asker || deps.routerSent?.(latest)) {
+        return false
+      }
+      const target = deps.answerTarget?.(waiting.id, waiting.replyTs ?? '')
+      return exact
+        ? target?.sessionId === live &&
+            target.room === exact.room &&
+            target.memory === exact.memory &&
+            target.assignment === exact.assignment
+        : (deps.liveChat?.(asker) ?? asker) === live
     }
-    deps.markDelivered(waiting.id, waiting.replyTs ?? undefined)
-    return { ok: true }
+    const delivered = await deps.deliver({ ...waiting, agentSessionId: live }, body, valid)
+    if (delivered === null) {
+      return { ok: false, reason: 'no-chat' }
+    }
+    if (!delivered) {
+      return { ok: false, reason: 'chat-closed', liveSessionId: live, prompt: body }
+    }
+    const destination = delivered === true ? live : delivered.sessionId
+    if (deps.expectedSessionId !== undefined && destination !== deps.expectedSessionId) {
+      return { ok: false, reason: 'gone', alreadyRoutedElsewhere: true }
+    }
+    if (destination === waiting.agentSessionId && delivered === true) {
+      deps.markDelivered(waiting.id, waiting.replyTs ?? undefined)
+    } else {
+      deps.markDelivered(waiting.id, waiting.replyTs ?? undefined, false, destination)
+    }
+    return exact || delivered !== true ? { ok: true, deliveredTo: destination } : { ok: true }
   } finally {
     passing.delete(waitingId)
   }

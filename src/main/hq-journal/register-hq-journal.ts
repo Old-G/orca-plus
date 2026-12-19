@@ -9,10 +9,11 @@ import { effortJournal } from './hq-effort-journal'
 import { hqRouterNotePaste } from '../hq-today/hq-router-paste-match'
 import { hqPlaceOf } from './hq-journal-rooms'
 import { provideAutoEffortLog } from '../native-chat/auto-effort/native-chat-auto-effort'
+import { registerHqParentReports } from './register-hq-parent-reports'
 import { registerHqBoard } from './register-hq-board'
-import { createHqThreads, provideHqThreads, type HqThreadsDeps } from './hq-journal-threads'
-import { hqDeliverLeadBatch, hqLeadBatchGiveUp, hqLeadBatchSession } from './hq-journal-send'
-import { createHqLeadBatch, HQ_LEAD_BATCH_FILE, parseHqLeadHeld } from './hq-lead-batch'
+import { hqThreadPulse } from './hq-thread-pulse'
+import { createHqThreads, provideHqThreads } from './hq-journal-threads'
+import { registerHqLeadBatch } from './register-hq-lead-batch'
 import { registerHqSessions } from '../hq-sessions/register-hq-sessions'
 import { registerHqChatEventsRetention } from './hq-chat-events-retention'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
@@ -28,7 +29,6 @@ import { provideNativeChatTabReveal } from '../orca-plus/waiting-replies/native-
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
 import { existsSync } from 'node:fs'
-import { readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
@@ -99,7 +99,9 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     }
   })
   const enabled = (): boolean => store.getSettings().hqPlusJournalEnabled !== false
+  let parentReports: ReturnType<typeof registerHqParentReports> | undefined
   const service = createHqJournalService({
+    onSynced: () => parentReports?.synced(),
     enabled,
     hqPath: () => store.getSettings().hqPath ?? null,
     repos: () =>
@@ -152,23 +154,28 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   registerHqContext(store, runtime, service)
   // Custom build (hq-plus-brain): the «Brain» screen's host side.
   registerHqBrain(store, runtime)
-  const threadPulse = {
-    record: (inputs) => runtime.pulseRecordJournal(inputs),
-    list: (query) => runtime.pulseListJournal(query),
-    getSession: (sessionId) => runtime.pulseGetSession(sessionId),
-    noteSessions: (inputs) => runtime.pulseNoteSessions(inputs),
-    listSessionsByAddress: (address) => runtime.pulseListSessionsByAddress(address),
-    getEntry: (id) => runtime.pulseGetJournalEntry(id),
-    listPeople: () => runtime.pulseListPeople(),
-    upsertPerson: (input) => runtime.pulseUpsertPerson(input),
-    linkChat: (input) => runtime.pulseChats().link(input),
-    roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
-    setRole: (input) => runtime.pulseChats().setRole(input),
-    leadMoveOf: (chat, lead) => runtime.pulseChats().leadMoveOf(chat, lead),
-    liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId)
-  } satisfies HqThreadsDeps['pulse']
+  const threadPulse = hqThreadPulse(runtime)
   // Custom build (chat-send-live, A2): a send reaches an open chat; the tabs say which are open.
   const openTabs = (): ReadonlySet<string> | null => hqChatTabIds(store)
+  const sameHost = (a: string, b: string) => {
+    const first = record(a)?.location
+    const second = record(b)?.location
+    return (
+      !!first &&
+      !!second &&
+      first.executionHostId === second.executionHostId &&
+      first.wslDistro === second.wslDistro
+    )
+  }
+  parentReports = registerHqParentReports({
+    pulse: threadPulse,
+    enabled,
+    openTabs,
+    scope: (caller) => service.scope(caller),
+    successor: (id) => runtime.pulseChats().supervisorSuccessor(id),
+    sameHost,
+    parent: (id) => runtime.pulseChats().reportParent(id)
+  })
   const planTexts = async () => {
     const hq = store.getSettings().hqPath
     if (!hq) {
@@ -177,13 +184,17 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     return hqReadPlanTexts(hq)
   }
   // Custom build (hq-lead-successor, R3a): what comes to a Lead whose plan names a new Lead goes there.
-  const leadSuccessor = createHqLeadSuccessor({
+  const leadLookup = {
     // Why no HQ folder → no plans (T12): `orca hq reassign` works without one, and its recorded move must still apply.
     plans: async () => (store.getSettings().hqPath ? planTexts() : []),
     getSession: threadPulse.getSession,
     listSessionsByAddress: threadPulse.listSessionsByAddress,
+    deliverySession: threadPulse.deliverySession,
     liveSessionOf: threadPulse.liveSessionOf,
-    openTabs,
+    openTabs
+  }
+  const leadSuccessor = createHqLeadSuccessor({
+    ...leadLookup,
     roleOf: (sessionId) => threadPulse.roleOf?.(sessionId) ?? null,
     reassignedTo: (lead) => runtime.pulseChats().leadsReassignedTo(lead),
     launchedBy: (sessionId) =>
@@ -196,51 +207,30 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     pulse: threadPulse,
     leadSuccessor,
     sessionWorkspace,
-    deliver: (sessionId: string, prompt: string) =>
-      deliverToNativeChat(sessionId, prompt, 'hq-chat-send'),
+    sessionLocation: (id: string) => JSON.stringify(record(id)?.location) ?? null,
+    deliver: (sessionId: string, prompt: string, validate?: () => void) =>
+      deliverToNativeChat(sessionId, prompt, 'hq-chat-send', undefined, validate),
     reopen: (sessionId: string, worktreeId: string) =>
       runHqReopenChatOnDesktop(sessionId, worktreeId).ok,
     wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
   }
-  // Custom build (hq-lead-batch): a Lead's messages from other chats wait here for one turn.
-  const leadBatchFile = join(app.getPath('userData'), HQ_LEAD_BATCH_FILE)
-  const leadBatch = createHqLeadBatch({
-    busy: (held) => {
-      const status = getStructuredAgentSessionHost()?.readStatusSummary(
-        hqLeadBatchSession(threadPulse, held)
-      )?.status
-      return status === 'working' || status === 'attention'
-    },
-    flush: (held, prompt) => hqDeliverLeadBatch(delivery, held, prompt),
-    giveUp: (held, prompt) =>
-      hqLeadBatchGiveUp({ pulse: threadPulse, now: Date.now }, held, prompt),
-    load: async () => parseHqLeadHeld(await readFile(leadBatchFile, 'utf8').catch(() => '[]')),
-    // Why: written aside and renamed, so a crash mid-write cannot leave a cut file that reads as none.
-    save: async (held) => {
-      await writeFile(`${leadBatchFile}.tmp`, JSON.stringify(held))
-      await rename(`${leadBatchFile}.tmp`, leadBatchFile)
-    },
-    now: Date.now,
-    schedule: (run, ms) => {
-      const timer = setTimeout(run, ms)
-      timer.unref?.()
-      return () => clearTimeout(timer)
-    },
-    log: (message) => console.warn('[hq-lead-batch]', message)
+  const leadBatch = registerHqLeadBatch(app.getPath('userData'), {
+    ...delivery,
+    openTabs,
+    sameHost,
+    enabled,
+    successor: (id) => runtime.pulseChats().supervisorSuccessor(id)
   })
-  void leadBatch.start()
   provideHqThreads(
     createHqThreads({
       ...delivery,
+      onReport: parentReports.observe,
       enabled,
       openTabs,
       // Custom build (hq-lead-of, A1): the Lead of a chat's plan, as the plan's «Lead chat:» line names it.
       leadOf: createHqLeadOf({
-        plans: planTexts,
-        getSession: threadPulse.getSession,
-        listSessionsByAddress: threadPulse.listSessionsByAddress,
-        liveSessionOf: threadPulse.liveSessionOf,
-        openTabs
+        ...leadLookup,
+        reportParent: (sessionId) => runtime.pulseChats().reportParent(sessionId)
       }),
       scope: (caller) => service.scope(caller),
       // Custom build (hq-cold-handoff, L3): the dispatcher decides; off by default.
@@ -281,6 +271,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
         getSession: (sessionId) => runtime.pulseGetSession(sessionId),
         listSessionsByAddress: (address) => runtime.pulseListSessionsByAddress(address),
         liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
+        deliverySession: threadPulse.deliverySession,
         record: (inputs) => runtime.pulseRecordJournal(inputs),
         roleOf: (sessionId) => runtime.pulseChats().roleOf(sessionId),
         setRole: (input) => runtime.pulseChats().setRole(input)

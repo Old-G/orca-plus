@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { Store } from '../../persistence/loading-store/store'
 import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
@@ -72,12 +73,67 @@ function runSweepScript(args: readonly string[]): Promise<string | null> {
   })
 }
 
-export function registerChatCloseWorktreeSweep(store: Store): void {
+export function registerChatCloseWorktreeSweep(store: Store, runtime: OrcaRuntimeService): void {
   provideChatCloseWorktreeSweep({
     // Why packaged only: a dev build's `orca` on PATH answers for the installed Orca+, not for it.
     enabled: () => app.isPackaged && store.getSettings().worktreeSweepOnChatClose !== false,
-    isMainCheckout: (repoId, worktreePath) =>
-      store.getRepos().some((repo) => repo.id === repoId && repo.path === worktreePath),
+    isMainCheckout: (repoId, worktreePath) => {
+      const repo = store.getRepos().find((item) => item.id === repoId)
+      return (
+        !repo ||
+        repo.path === worktreePath ||
+        repo.kind === 'folder' ||
+        !!repo.connectionId ||
+        (repo.executionHostId ?? 'local') !== 'local'
+      )
+    },
+    needed: (session, worktree) => {
+      const ids = new Set(runtime.pulseListWorktreeSessions(worktree, 0).map((s) => s.sessionId))
+      ids.add(session)
+      const belongs = (id: string) => ids.has(id)
+      if (
+        runtime
+          .pulseListDrafts('pending')
+          .some((d) => d.call?.agentSessionId && belongs(d.call.agentSessionId))
+      ) {
+        return true
+      }
+      for (const sessionId of ids) {
+        if (
+          runtime.pulseListJournal({
+            sessionId,
+            status: 'open',
+            kind: 'chat.report-delivery',
+            limit: 1
+          }).length ||
+          runtime.pulseListJournal({
+            sessionId,
+            status: 'open',
+            kind: 'chat.report',
+            needs: 'owner',
+            limit: 1
+          }).length ||
+          runtime.pulseListJournal({
+            refId: sessionId,
+            status: 'open',
+            kind: 'chat.report-delivery',
+            limit: 1
+          }).length
+        ) {
+          return true
+        }
+      }
+      if (
+        runtime
+          .pulseListWaitings({ status: 'open' })
+          .some((w) => w.worktreeId === worktree || (w.agentSessionId && belongs(w.agentSessionId)))
+      ) {
+        return true
+      }
+      return runtime
+        .pulseListWorks()
+        .some((work) => work.state !== 'done' && work.chats.some(belongs))
+    },
     openTabs: (worktreeId, closedTabIds) =>
       countOpenTabs(store.getWorkspaceSession(), worktreeId, closedTabIds),
     stillRunning: (sessionId) => getStructuredAgentSessionHost()?.hasSession(sessionId) ?? false,

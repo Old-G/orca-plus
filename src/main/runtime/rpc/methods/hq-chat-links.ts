@@ -1,5 +1,6 @@
 // Custom build (hq-plus-chat-tree, owner 04.11): the chat a launch started, under the chat that ran it,
 // and every link for HQ+'s «By work» tree. A launch from no chat links nothing.
+import { readBoardLabels } from '../../../hq-today/hq-board-labels'
 import { defineMethod } from '../core'
 import {
   HqChatLinksParams,
@@ -30,13 +31,13 @@ export const HQ_CHAT_LINK_METHODS = [
       // it its thread, as Orca+'s own start does — the address, role, open questions and waitings — so
       // what is sent to the old chat reaches the new one and the old one is parked.
       if (params.handoff === true && params.sessionId !== caller) {
-        // Custom build (hq-handoff-once, owner 27.11): Orca+'s own start sees this one is under way.
-        getClaudeHandoffClaims().started(caller, params.sessionId)
         if (getHqThreads()?.handoff(caller, params.sessionId) !== true) {
           console.warn(
-            `[hq-chat-links] handoff ${caller} → ${params.sessionId} not recorded: HQ+ is off or the old chat is unknown`
+            '[hq-chat-links] cannot confirm the handoff, leaving the original chat and waitings in place'
           )
+          return { linked: false }
         }
+        getClaudeHandoffClaims().started(caller, params.sessionId)
         try {
           runtime.pulseMoveOpenWaitingsToChat(caller, params.sessionId)
         } catch (error) {
@@ -59,7 +60,17 @@ export const HQ_CHAT_LINK_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqChatLinksParams,
-    handler: async (_params, { runtime }) => runtime.pulseChats().list()
+    handler: async (params, { runtime }) => {
+      const room = params.leadTitleRoom
+      if (room === undefined) {
+        return runtime.pulseChats().list()
+      }
+      const root = runtime.requireStore().getSettings().hqPath
+      const labels = await readBoardLabels(root, room)
+      return runtime
+        .pulseChats()
+        .list(room, root === runtime.requireStore().getSettings().hqPath ? labels : undefined)
+    }
   }),
   // Custom build (A8): «To work» opens the chat already carrying the card's work, not a new one.
   defineMethod({

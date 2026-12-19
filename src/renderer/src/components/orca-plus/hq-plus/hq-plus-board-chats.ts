@@ -21,6 +21,8 @@ export function hqPlusBoardChats(input: {
   room: string | null
   roomOfRepo: ReadonlyMap<string, string>
   links: HqChatLinksResult | null
+  isLead?: (item: HqChatItem) => boolean
+  isProjectLead?: (item: HqChatItem) => boolean
 }): HqChatItem[] {
   const { items, room, roomOfRepo, links } = input
   const inRoom = items.filter((item) => hqPlusInRoom(item, room, roomOfRepo))
@@ -31,7 +33,7 @@ export function hqPlusBoardChats(input: {
   // closed parent passing its children up — so inclusion and rendering agree. A line (its head and the
   // older chats after it) is on the board when any of its chats is in the room or it hangs under one.
   const keep = new Set(inRoom.map((item) => item.key))
-  const rows = hqPlusChatTree(items, links)
+  const rows = hqPlusChatTree(items, links, input.isLead, input.isProjectLead)
   const marked: boolean[] = []
   for (let at = 0; at < rows.length; at += 1) {
     const head = rows[at]
@@ -58,7 +60,8 @@ export function hqPlusBoardChats(input: {
   // or closing the last worker drops a Lead's continuation from another room.
   const lineOf = hqPlusLineOf(links)
   const lineOfItem = (item: HqChatItem): string | null => {
-    const sessionId = item.kind === 'chat' ? hqChatSessionId(item.tab.id) : null
+    const sessionId =
+      item.kind === 'chat' ? item.tab.entityId || hqChatSessionId(item.tab.id) : null
     return sessionId ? lineOf(sessionId) : null
   }
   const keptLines = new Set(
@@ -85,6 +88,7 @@ export function hqPlusBoardSessions<
   sessions: readonly S[]
   room: string | null
   boardSessionIds: ReadonlySet<string>
+  isProjectLead?: (session: S) => boolean
   links: HqChatLinksResult | null
 }): S[] {
   const { sessions, room, boardSessionIds, links } = input
@@ -96,6 +100,11 @@ export function hqPlusBoardSessions<
   const lineOf = hqPlusLineOf(links)
   const { parentOfLine } = hqPlusParentOfLine(links, lineOf)
   const boardLines = new Set([...boardSessionIds].map(lineOf))
+  const independent = new Set(
+    sessions.flatMap((session) =>
+      input.isProjectLead?.(session) ? [lineOf(session.sessionId)] : []
+    )
+  )
   const underBoard = (sessionId: string): boolean => {
     let current = lineOf(sessionId)
     // Why (Codex r2): a closed continuation of a chat on the board is on the board's own line.
@@ -104,6 +113,9 @@ export function hqPlusBoardSessions<
     }
     const seen = new Set([current])
     for (let hop = 0; hop < MAX_HOPS; hop += 1) {
+      if (independent.has(current)) {
+        return false
+      }
       const parent = parentOfLine.get(current)
       if (!parent) {
         return false

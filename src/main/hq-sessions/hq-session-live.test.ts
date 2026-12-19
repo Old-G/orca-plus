@@ -4,10 +4,17 @@ import type { HqLiveSession } from '../../shared/hq-sessions'
 import {
   hqAddressOpenChats,
   hqChatSessionOf,
+  hqChatInventory,
+  hqChatTabs,
   hqLiveSessions,
   hqTabClosedNotes
 } from './hq-session-live'
 import { hqSessionClosed } from '../../shared/hq-sessions'
+
+import {
+  agentSessionLeaseFixture,
+  agentSessionRecordFixture
+} from '../../shared/agent-session/lifecycle/records/agent-session-record.test-fixture'
 
 const NOW = new Date(2026, 9, 24, 15, 0).getTime()
 
@@ -37,6 +44,119 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
     expect(hqChatSessionOf('terminal-7')).toBeNull()
   })
 
+  it('keeps the conversation in a reopened slot and ignores the stale id on a reused tab', () => {
+    const store = {
+      getWorkspaceSession: () => ({
+        unifiedTabs: {
+          'repo::/app': [
+            { contentType: 'agent-session', id: 'agent-chat-tab-v1-1', entityId: 'real' },
+            { contentType: 'agent-session', id: 'structured-agent-session-stale', entityId: 'new' },
+            { contentType: 'terminal', id: 'structured-agent-session-shell', entityId: 'shell' }
+          ]
+        }
+      })
+    } as unknown as Parameters<typeof hqChatTabs>[0]
+    expect(hqChatTabs(store).map((t) => t.sessionId)).toEqual(['real', 'new'])
+  })
+
+  it('tabs outside the recent journal window retain their closure and last activity', () => {
+    const live = hqLiveSessions({
+      sessions: [],
+      stored: (id) => known(id, { state: id === 'gone' ? 'closed' : 'done' }),
+      agents: [],
+      tabs: ['gone', 'old'].map((sessionId) => ({
+        sessionId,
+        worktreeId: 'w',
+        lastFocusedAt: null,
+        focused: false
+      })),
+      asking: new Set(),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: null, workspace: 'none' }),
+      windowFocused: false,
+      now: NOW
+    })
+    expect(live.find((s) => s.sessionId === 'gone')?.state).toBe('closed')
+    expect(live.find((s) => s.sessionId === 'old')).toMatchObject({
+      state: 'done',
+      lastActivityAt: NOW - 3_600_000
+    })
+  })
+
+  it('omits a closed checkout remnant only with retirement proof and no new tab activity', () => {
+    const ids = [
+      'gone',
+      'manual',
+      'pinned',
+      'visible',
+      'waiting',
+      'active',
+      'unknown',
+      'remote',
+      'reopened'
+    ]
+    const ps = {
+      hostScope: { hostIds: ['local'], omittedHostIds: [] },
+      truncated: false,
+      worktrees: [
+        {
+          worktreeId: 'r-api::/w/main',
+          repoId: 'r-api',
+          hostId: 'local',
+          isMainWorktree: true,
+          agents: []
+        }
+      ]
+    } as unknown as NonNullable<Parameters<typeof hqChatInventory>[0]>
+    const record = (id: string) => {
+      if (id === 'unknown') {
+        return null
+      }
+      const row = agentSessionRecordFixture(
+        agentSessionLeaseFixture({ claimStatus: 'released', sessionId: id })
+      )
+      row.location.workspaceId = 'r-api::/w/api'
+      row.lastTurn = { state: 'settled', at: NOW - 1000 }
+      if (id === 'remote') {
+        row.location.executionHostId = 'ssh:remote'
+      }
+      if (id === 'reopened') {
+        row.reopenedAt = NOW
+      }
+      return row
+    }
+    expect(
+      hqChatInventory({ ...ps, truncated: true }, record).retired(
+        'gone',
+        'r-api::/w/api',
+        NOW - 1000
+      )
+    ).toBe(false)
+    const live = hqLiveSessions({
+      sessions: ids.map((id) => known(id, { state: 'closed', closedAt: NOW - 1000 })),
+      agents: [{ sessionId: 'active', state: 'working', updatedAt: NOW }],
+      tabs: ids.map((sessionId) => ({
+        sessionId,
+        worktreeId: 'r-api::/w/api',
+        focused: false,
+        pinned: sessionId === 'pinned',
+        createdAt: sessionId === 'manual' ? NOW : NOW - 2000,
+        lastFocusedAt: null
+      })),
+      retired: hqChatInventory(ps, record).retired,
+      asking: new Set(['waiting']),
+      shownChats: new Set(['visible']),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: null, workspace: 'acme' }),
+      windowFocused: false,
+      now: NOW
+    })
+    expect(live.filter((s) => !s.tabOpen).map((s) => s.sessionId)).toEqual(['gone'])
+    expect(live.find((s) => s.sessionId === 'gone')?.state).toBe('closed')
+  })
+
   it('takes the state from the live agent, the open question and the tab, in that order', () => {
     const read = (windowFocused: boolean) =>
       hqLiveSessions({
@@ -51,6 +171,12 @@ describe('HQ+ session dispatcher: what each chat is doing now', () => {
             focused: false
           },
           { sessionId: 'idle', worktreeId: 'r-api::/w/api', lastFocusedAt: null, focused: true },
+          {
+            sessionId: 'idle',
+            worktreeId: 'r-api::/w/api',
+            lastFocusedAt: NOW - 1000,
+            focused: false
+          },
           { sessionId: 'fresh', worktreeId: 'r-kite::/w/kite', lastFocusedAt: null, focused: false }
         ],
         asking: new Set(['asks']),

@@ -37,7 +37,7 @@ export type HqRouterSend = {
 
 export type HqRouterSendFirstDeps = {
   /** Sends the card to the chat with the «check first» instruction; true when the chat took it. */
-  deliver: (chat: string, card: HqIntake) => Promise<boolean>
+  deliver: (chat: string, card: HqIntake, current?: () => boolean) => Promise<boolean>
   /** Chats' finished turns since a moment, any order. */
   finishedTurns: (since: number) => readonly HqRouterFinishedTurn[]
   /** The auto row's outcome: the router sent it to `chosen` (send first or the runner-up). */
@@ -133,7 +133,14 @@ export async function sendFirstCard(
   note?: (outcome: string) => void
 ): Promise<HqIntake> {
   const route = card.route
-  if (!route?.sendFirst || route.auto || route.target === 'new' || card.sent) {
+  if (
+    !route?.sendFirst ||
+    route.askFirst ||
+    route.manual ||
+    route.auto ||
+    route.target === 'new' ||
+    card.sent
+  ) {
     return card
   }
   const key = logKey(card)

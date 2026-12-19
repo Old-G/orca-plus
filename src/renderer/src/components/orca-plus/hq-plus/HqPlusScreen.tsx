@@ -1,8 +1,13 @@
+/* eslint-disable max-lines -- Existing HQ shell owns the panel and native composer state. */
 // Custom build (hq-plus-ui): HQ+ — the day's conversation with HQ in the middle (decisions as cards that
 // stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
+import { toast } from 'sonner'
+import { getRepoIdFromWorktreeId } from '../../../../../shared/worktree/id'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
 import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react'
+import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
+import { isRepoOnCatalogHost } from '../../../../../shared/execution-host/execution-host'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import {
   HQ_PLUS_ANY_ROOM,
@@ -44,12 +49,12 @@ import {
   type HqPlusWait
 } from '../../../../../shared/hq-plus-river-graph'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
-import type { HqChatRole } from '../../../../../shared/hq-chat-role'
+import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
 import { translate } from '@/i18n/i18n'
-import { useHqSpaces } from '../hq/use-hq-spaces'
+import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
 import { HqCommandBox } from '../hq/HqCommandBox'
@@ -69,7 +74,8 @@ import { onHqTabRequested, takeRequestedHqTab } from '../hq/hq-view'
 import { onHqReportRequested, takeRequestedHqReport } from '../hq/hq-report-target'
 import { PulseBellButton } from '../pulse-bell/PulseBellButton'
 import { openHqRouteChat } from '../pulse-bell/hq-route-send'
-import { openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
+import { hqChatPicked } from '../hq/hq-chat-ask'
+import { openExactBoardChat, openHqChatOrLeadLive } from '../hq/hq-open-chat-or-lead-live'
 import { hqPlusPickChat } from './hq-plus-chat-pick'
 import { hqApproveCardDraft } from '../hq/hq-open-chat-or-lead'
 import { hqPlusThreadKey, type HqPlusLogContext } from './HqPlusLog'
@@ -127,7 +133,7 @@ import { hqBrainFileTarget } from './hq-plus-brain-view'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import { HqPlusCenterBrowser, openHqPlusBrowserPage } from './HqPlusCenterBrowser'
 import { registerHqPlusCenterFile } from './hq-plus-center-file'
-import { useHqPlusData } from './use-hq-plus-data'
+import type { HqPlusData } from './use-hq-plus-data'
 import { putOffHqPlusCard, readHqPlusNotNow } from './hq-plus-not-now'
 import {
   dismissHqPlusChatCard,
@@ -139,17 +145,20 @@ import { HqPlusFeedSearch } from './HqPlusFeedSearch'
 import { useHqPlusNewMarks } from './use-hq-plus-new-marks'
 import { useHqPlusFeedKeys } from './use-hq-plus-feed-keys'
 import { readHqPlusProjectFilter, saveHqPlusProjectFilter } from './HqPlusFeedBar'
+import { closeHqPlusChat } from './hq-plus-close-chat'
 import {
-  closeHqPlusChat,
   hqPlusChatIsIdle,
   hqPlusChatOfSession,
   hqPlusLiveChats,
   hqPlusProjectChats,
   hqPlusTerminalTabMates
 } from './hq-plus-chats'
-import { setHqPlusLayout, useHqPlusLayout } from './hq-plus-layout'
+import { setHqPlusLayout, type HqPlusLayout } from './hq-plus-layout'
 import { HqPlusMapLayout } from './HqPlusMapLayout'
 import { HqPlusLayoutSwitch } from './HqPlusLayoutSwitch'
+import { hqPlusBoardProjects } from './hq-plus-board-projects'
+import { HqPlusBoardLaunch } from './HqPlusBoardLaunch'
+import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import { HqPlusMetro } from './HqPlusMetro'
 import { hqPlusLooseRows, hqPlusWorkView } from './hq-plus-work-view'
@@ -206,11 +215,15 @@ const TAB_LABEL: Record<Tab, [string, string]> = {
   browser: ['auto.hqPlus.tab.browser', 'Browser']
 }
 
-export function HqPlusScreen(): React.JSX.Element {
-  const data = useHqPlusData()
-  // Custom build (hq-plus-map): the Map layout behind its switch; the current one stays the default.
-  const layout = useHqPlusLayout()
-  const spaces = useHqSpaces()
+export function HqPlusScreen({
+  layout,
+  spaces,
+  data
+}: {
+  layout: Exclude<HqPlusLayout, 'headquarters'>
+  spaces: HqSpacesView
+  data: HqPlusData
+}): React.JSX.Element {
   const pages = useHqProjectPages()
   const now = useNow(TICK_MS)
   const hqPath = useAppStore((state) => state.settings?.hqPath ?? null)
@@ -345,8 +358,16 @@ export function HqPlusScreen(): React.JSX.Element {
   }
   // Custom build (hq-plus-ui): the chat open on the right — picked on the left, «Open» in the log, or a
   // chat started from HQ (the sidebar's new chat asks HQ to show it, as the classic HQ does).
-  const [chatKey, setChatKey] = useState<string | null>(requestedChat ?? view.chatKey)
   const { items: chatItems } = useHqChatList()
+  const [chatKey, setChatKey] = useState<string | null>(() => {
+    if (requestedChat || !spaces.active || !view.chatKey) {
+      return requestedChat ?? view.chatKey
+    }
+    const saved = chatItems.find((item) => item.key === view.chatKey)
+    return saved && spaces.shows({ repoId: saved.repoId, project: saved.projectName })
+      ? view.chatKey
+      : null
+  })
   // Custom build (hq-closed-loop): People — the left block, the right tab and the graph's members.
   const peopleState = useHqPeople()
   const [personKey, setPersonKey] = useState<string | null>(null)
@@ -584,8 +605,13 @@ export function HqPlusScreen(): React.JSX.Element {
         }
       }
     }
+    for (const space of spaces.spaces) {
+      for (const id of space.repoIds) {
+        rooms.set(id, space.slug)
+      }
+    }
     return rooms
-  }, [pages, roomOfProject])
+  }, [pages, roomOfProject, spaces.spaces])
   const keptProjectIds = useAppStore((state) => state.settings?.hqKeptProjectIds) ?? NO_IDS
   const markedChatKeys = useAppStore((state) => state.settings?.hqMarkedChatKeys) ?? NO_IDS
   // Custom build (hq-stable-chat-order): the sidebar's project order, which only the owner changes.
@@ -890,15 +916,44 @@ export function HqPlusScreen(): React.JSX.Element {
     [waits, pages, roomOfProject, lanes, now, peopleState.people]
   )
 
+  const sessionsById = useMemo(
+    () => new Map(data.sessions?.sessions.map((session) => [session.sessionId, session])),
+    [data.sessions]
+  )
   const liveOf = (sessionId: string | null): HqLiveSession | null =>
-    sessionId
-      ? (data.sessions?.sessions.find((session) => session.sessionId === sessionId) ?? null)
-      : null
+    sessionId ? (sessionsById.get(sessionId) ?? null) : null
+  const leadTitles = useMemo(() => {
+    const plans = data.chatLinks?.leadTitles ?? []
+    const titles = new Map<string, (typeof plans)[number]>()
+    for (const plan of plans) {
+      const { sessionId, workspace } = plan
+      if (
+        sessionsById.get(sessionId)?.workspace === workspace &&
+        (!room || room === workspace || workspace === HQ_PLUS_ANY_ROOM)
+      ) {
+        titles.set(sessionId, plan)
+      }
+    }
+    return titles
+  }, [data.chatLinks, sessionsById, room])
+  const activePlans = useMemo(
+    () => new Set([...leadTitles].flatMap(([id, plan]) => (plan.displayOnly ? [] : [id]))),
+    [leadTitles]
+  )
   // Custom build (hq-chat-roles): the role a listed chat was launched with, for its tag in HQ+.
   // Custom build (hq-lead-always-shown): a lead launched without a role is known by its «LEAD ·» name.
-  const roleOfChat = (item: HqChatItem): HqChatRole | null =>
-    (item.kind === 'chat' ? liveOf(item.tab.entityId)?.role : null) ??
-    hqChatLeadRoleByName(item)
+  const roleOfChat = useCallback(
+    (item: HqChatItem): HqChatRole | null => {
+      if (item.kind === 'chat') {
+        if (activePlans.has(item.tab.entityId)) {
+          return 'lead'
+        }
+        return sessionsById.get(item.tab.entityId)?.role ?? hqChatLeadRoleByName(item)
+      }
+      return hqChatLeadRoleByName(item)
+    },
+    [sessionsById, activePlans]
+  )
   const showChat = (key: string): void => {
     hqPlusPickChat({ setRouterOpen, setPanelCard, setTake, setChatKey, setChatFolded, setTab }, key)
     acknowledgeHqChat(chatItems.find((item) => item.key === key))
@@ -945,6 +1000,9 @@ export function HqPlusScreen(): React.JSX.Element {
       }
     }
     const live = liveOf(sessionId)
+    if (layout === 'board' && sessionId) {
+      return () => void openExactBoardChat({ sessionId, worktreeId: live?.worktreeId ?? null })
+    }
     if (!live?.worktreeId) {
       // Why (T9): a card's chat missing from the recent list still has a Lead to open with its draft.
       return sessionId && draft
@@ -1072,7 +1130,10 @@ export function HqPlusScreen(): React.JSX.Element {
       ? {
           working: item.group === 'working',
           close: () => {
-            closeHqPlusChat(item)
+            hqChatPicked()
+            if (!closeHqPlusChat(item)) {
+              return
+            }
             if (chatKey === item.key) {
               setChatKey(null)
             }
@@ -1088,7 +1149,9 @@ export function HqPlusScreen(): React.JSX.Element {
           terminal: true,
           mates: hqPlusTerminalTabMates(chatItems, item),
           close: () => {
-            closeHqPlusChat(item)
+            if (!closeHqPlusChat(item)) {
+              return
+            }
             if (chatKey === item.key) {
               setChatKey(null)
             }
@@ -1253,7 +1316,14 @@ export function HqPlusScreen(): React.JSX.Element {
     },
     done: (item) => {
       if (item.kind === 'card' && hqPlusNeedsOwner(item) && canFinishHqPlusCard(item)) {
-        void finishHqPlusCard(item).then(data.reload)
+        void finishHqPlusCard(item)
+          .then((result) => {
+            if (!result.ok) {
+              toast.error(result.message)
+            }
+            data.reload()
+          })
+          .catch((error: unknown) => toast.error(String(error)))
       }
     },
     setFilter: (filter) => changeFeedFilter(KEY_FILTER[filter]),
@@ -1652,18 +1722,27 @@ export function HqPlusScreen(): React.JSX.Element {
       return null
     }
     // Custom build (hq-plus-board-any-room, lead 03.12): a Lead's workers by chat links, in any room.
+    const isLead = (item: HqChatItem) => hqChatRoleLeads(roleOfChat(item))
+    const isProjectLead =
+      layout === 'board' ? (item: HqChatItem) => roleOfChat(item) === 'lead' : undefined
     const boardChats = hqPlusBoardChats({
+      isLead,
+      isProjectLead,
       items: chatItems,
       room,
       roomOfRepo,
       links: data.chatLinks
     })
     const view = hqPlusWorkView({
-      tree: hqPlusChatTree(boardChats, data.chatLinks),
+      tree: hqPlusChatTree(boardChats, data.chatLinks, isLead, isProjectLead),
       links: data.chatLinks,
       sessions: hqPlusBoardSessions({
         sessions: data.sessions?.sessions ?? [],
         room,
+        isProjectLead:
+          layout === 'board'
+            ? (session) => session.role === 'lead' || activePlans.has(session.sessionId)
+            : undefined,
         boardSessionIds: new Set(
           boardChats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
         ),
@@ -1679,24 +1758,77 @@ export function HqPlusScreen(): React.JSX.Element {
       return view
     }
     const loose = hqPlusLooseRows(view, boardChats)
-    // A loose chat that waits on the owner is in «Needs you» too, as one under a lead is.
-    const needsYou = [
-      ...view.needsYou,
-      ...loose.filter((row) => row.item.group === 'needs').map((row) => row.item)
+    return { ...view, loose }
+  }, [
+    layout,
+    chatItems,
+    roomOfRepo,
+    data.chatLinks,
+    data.sessions,
+    room,
+    dayStart,
+    roleOfChat,
+    activePlans
+  ])
+  const boardProjects = useMemo(
+    () =>
+      boardLayout && workModel
+        ? hqPlusBoardProjects({
+            repos: sidebarRepos,
+            hqRepoId: hqWorktreeId ? getRepoIdFromWorktreeId(hqWorktreeId) : undefined,
+            aliases: data.chatLinks?.projectAliases,
+            slugs: slugOfRepo,
+            labels: data.chatLinks?.projectLabels,
+            plans: leadTitles,
+            sessions: sessionsById,
+            runs: workModel.runs,
+            room,
+            roomOfRepo
+          })
+        : undefined,
+    [
+      boardLayout,
+      workModel,
+      hqWorktreeId,
+      sidebarRepos,
+      slugOfRepo,
+      data.chatLinks,
+      leadTitles,
+      sessionsById,
+      room,
+      roomOfRepo
     ]
-    return { ...view, needsYou, loose }
-  }, [layout, chatItems, roomOfRepo, data.chatLinks, data.sessions, room, dayStart])
+  )
   // T5e: a board row's «+» opens a chat in the main checkout of the row's project.
   const newChatTargets = useHqPlusNewChatTargets(NO_IDS)
+  const boardTargets = useMemo(
+    () => new Map(newChatTargets.map(({ repoId, worktreeId }) => [repoId, worktreeId])),
+    [newChatTargets]
+  )
+  const boardRepos = useMemo(
+    () => new Map(sidebarRepos.map((repo) => [repo.id, repo])),
+    [sidebarRepos]
+  )
+  const leadProjects = useMemo(
+    () =>
+      new Map(
+        boardProjects?.flatMap((project) =>
+          project.runs.flatMap((run) => (run.hub ? [[run.hub.key, project] as const] : []))
+        )
+      ),
+    [boardProjects]
+  )
   const workActions: HqPlusWorkActions = {
     now,
     picked: tab === 'session' ? chatKey : null,
     onOpen: (item) => showChat(item.key),
     closerOf: boardLayout ? closerOf : undefined,
-    newChatWorktreeOf: boardLayout
-      ? (item) => newChatTargets.find((target) => target.repoId === item.repoId)?.worktreeId ?? null
-      : undefined,
+    newChatWorktreeOf: boardLayout ? (item) => boardTargets.get(item.repoId) ?? null : undefined,
     onOpenClosed: (session) => {
+      if (boardLayout && session.worktreeId) {
+        void openExactBoardChat({ sessionId: session.sessionId, worktreeId: session.worktreeId })
+        return
+      }
       const open = openChat(session.sessionId)
       if (open) {
         open()
@@ -1704,11 +1836,51 @@ export function HqPlusScreen(): React.JSX.Element {
         void openHqRouteChat({ worktreeId: session.worktreeId, sessionId: session.sessionId })
       }
     },
-    slugOf: (item) => slugOfRepo.get(item.repoId) ?? item.projectName,
-    colorOf: (item) => colorFor(item.repoId),
-    tileOf: tileOfChat,
+    slugOf: (item) =>
+      leadProjects.get(item.key)?.slug ?? slugOfRepo.get(item.repoId) ?? item.projectName,
+    colorOf: (item) => colorFor(leadProjects.get(item.key)?.repoId ?? item.repoId),
+    tileOf: (item) => {
+      const project = leadProjects.get(item.key)
+      return project
+        ? { letters: hqPlusTileOf(project.slug, tileFamilies), color: colorFor(project.repoId) }
+        : tileOfChat(item)
+    },
+    activePlanOf: (item) => item.kind === 'chat' && activePlans.has(item.tab.entityId),
     colorOfProject: projectColor,
-    nameOf: (sessionId) => liveOf(sessionId)?.name ?? null,
+    nameOf: (sessionId) => leadTitles.get(sessionId)?.title || liveOf(sessionId)?.name || null,
+    planTitleOf: (item) =>
+      item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.title : undefined,
+    leadLabelOf: (item) =>
+      (item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.label : undefined) ??
+      leadProjects.get(item.key)?.name,
+    launch: boardLayout
+      ? (repoId, parent) => {
+          const repo = boardRepos.get(repoId)
+          const worktreeId = parent?.worktreeId ?? boardTargets.get(repoId)
+          const local =
+            repo &&
+            isRepoOnCatalogHost(repo) &&
+            (!parent ||
+              (parent.kind === 'chat' && parent.hostKind === 'local' && parent.tab.entityId)) &&
+            worktreeId &&
+            getKnownExecutionHostIdForWorktree(useAppStore.getState(), worktreeId) === 'local'
+          return (
+            <HqPlusBoardLaunch
+              repoId={repoId}
+              worktreeId={worktreeId}
+              local={Boolean(local)}
+              parentSessionId={parent?.kind === 'chat' ? parent.tab.entityId : undefined}
+            />
+          )
+        }
+      : undefined,
+    isWaiting: (item) => item.kind === 'chat' && liveOf(item.tab.entityId)?.state === 'waiting',
+    ownerWaitOf: (item) =>
+      item.kind === 'chat'
+        ? data.waits.find(
+            (wait) => wait.direction === 'on-me' && wait.agentSessionId === item.tab.entityId
+          )?.title
+        : undefined,
     waitOf: (item) =>
       item.kind === 'chat'
         ? (allWaitsOnThem.find((wait) => wait.sessionId === item.tab.entityId) ?? null)
@@ -2084,6 +2256,18 @@ export function HqPlusScreen(): React.JSX.Element {
                 model={workModel}
                 actions={workActions}
                 board
+                projects={boardProjects}
+                personalChat={
+                  hqWorktreeId ? (
+                    <HqPlusNewChatMenu worktreeId={hqWorktreeId} align="end">
+                      <button type="button" className="hqp-pill hqw-run-new">
+                        {translate('auto.hqPlus.board.runNewChat', '+ chat')}
+                      </button>
+                    </HqPlusNewChatMenu>
+                  ) : (
+                    workNewChat
+                  )
+                }
                 pinned={workPinned}
                 newChat={workNewChat}
               />

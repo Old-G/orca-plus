@@ -6,6 +6,7 @@
 // except in the mechanical feed (hq-feed-mechanical, 02.12): there a comment skips the ledger and goes
 // straight to the chat on the MR's branch; with no such chat, nothing happens.
 /* eslint-disable max-lines -- Why: the file was past the limit before owner 10.12's «Where to?» branch; split the chat lookup out when it next grows */
+import { hqReaderInterval } from './hq-reader-interval'
 import type { HqMrChatDeps } from './hq-mr-chat'
 import { hqPlaceKey, type HqLedgerResult, type HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
@@ -143,7 +144,8 @@ export type HqGitLabMrNoteContext = {
 
 /**
  * The ledger signal of one comment; null for GitLab's own lines, the owner's account (him or his
- * chats), bots, and a comment that names the owner — his To-Do list brings that one already.
+ * chats), bots (by account or, owner 18.12, by the review bot's marks in the text), and a comment
+ * that names the owner — his To-Do list brings that one already.
  */
 export function hqLedgerSignalOfMrNote(
   mr: HqGitLabOpenMr,
@@ -156,7 +158,7 @@ export function hqLedgerSignalOfMrNote(
     note.system ||
     !body ||
     username === ctx.owner.toLowerCase() ||
-    hqGitLabIsBot(note.authorUsername, ctx.bots) ||
+    hqGitLabIsBot(note.authorUsername, ctx.bots, body) ||
     (!ctx.keepMentions &&
       new RegExp(`(^|[^\\w.-])@${escapeRegExp(ctx.owner)}(?![\\w-]|\\.\\w)`, 'i').test(body))
   ) {
@@ -194,7 +196,7 @@ export type HqGitLabMrNotesDeps = {
   /** The owner's open MRs in the groups HQ follows, as GitLab's JSON. */
   listOpenMrs: (owner: string) => Promise<unknown>
   /** The newest comments of one MR, as GitLab's JSON. */
-  listNotes: (projectId: number, iid: number, perPage: number) => Promise<unknown>
+  listNotes: (projectId: number, iid: number, perPage: number, page: number) => Promise<unknown>
   owner: () => Promise<string>
   bots: () => Promise<string[]>
   projects: () => Promise<string[]>
@@ -205,6 +207,7 @@ export type HqGitLabMrNotesDeps = {
   /** Gives a conversation its chat only when it has none: the MR's own, a ClickUp task its title names. */
   setChatIfNone?: (key: string, sessionId: string) => void
   /** The places of this reader's conversations that still show. */
+  listComplete?: () => boolean
   openKeys?: () => string[]
   /** Its MR is no longer open (merged or closed): the conversation is done. */
   close?: (key: string) => void
@@ -232,6 +235,7 @@ export type HqGitLabMrNotesState = {
   chats?: Map<string, { chat: string | null; at: number }>
   /** An MR whose comments could not be read, with the time its unread comments start from. */
   retry?: Map<string, number>
+  pages?: Map<string, number>
 }
 
 /** Owner 10.12: how fresh an MR comment without a chat must be for a «Where to?» card. */
@@ -290,9 +294,18 @@ export async function runHqGitLabMrNotes(
   }
   const failed: string[] = []
   const retry = new Map<string, number>()
+  const pages = new Map<string, number>()
   const open = new Set<string>()
   const mrs = parseHqGitLabOpenMrs(rows)
+  const complete =
+    Array.isArray(rows) && rows.length === mrs.length && (deps.listComplete?.() ?? true)
+  const seen = new Set<string>()
   for (const mr of mrs) {
+    const identity = `${mr.projectId}:${mr.iid}`
+    if (seen.has(identity)) {
+      continue
+    }
+    seen.add(identity)
     const project = hqMrProjectOfRepo(mr.repo, projects)
     const mrKey = hqPlaceKey(mr.url)
     if (mrKey) {
@@ -301,12 +314,30 @@ export async function runHqGitLabMrNotes(
     // Why: an MR that failed keeps its own start, so the pass cursor moving on skips none of its comments.
     const owed = mrKey ? state.retry?.get(mrKey) : undefined
     const from = owed === undefined ? since : Math.min(owed, since)
-    let notes: HqGitLabMrNote[] = []
+    const notes = new Map<string, HqGitLabMrNote>()
+    let page = 1
     try {
-      notes =
-        owed !== undefined || mr.updatedAt >= from
-          ? parseHqGitLabMrNotes(await deps.listNotes(mr.projectId, mr.iid, NOTES_PER_MR))
-          : []
+      if (owed !== undefined || mr.updatedAt >= from) {
+        for (let i = 0; i < 3; i++) {
+          const raw = await deps.listNotes(mr.projectId, mr.iid, NOTES_PER_MR, page)
+          const batch = parseHqGitLabMrNotes(raw)
+          for (const note of batch) {
+            notes.set(note.id, note)
+          }
+          if (
+            !Array.isArray(raw) ||
+            raw.length < NOTES_PER_MR ||
+            batch.some((note) => note.createdAt > 0 && note.createdAt < from)
+          ) {
+            break
+          }
+          page = page === 1 && mrKey ? Math.max(2, state.pages?.get(mrKey) ?? 2) : page + 1
+          if (i === 2 && mrKey) {
+            pages.set(mrKey, page)
+            retry.set(mrKey, from)
+          }
+        }
+      }
     } catch (error) {
       // Why: one MR GitLab will not show (moved, access lost) must not stop the others' comments.
       failed.push(
@@ -314,11 +345,12 @@ export async function runHqGitLabMrNotes(
       )
       if (mrKey) {
         retry.set(mrKey, from)
+        pages.set(mrKey, page)
       }
     }
     const toForward: { note: HqGitLabMrNote; signal: HqLedgerSignal }[] = []
     // Why oldest first: the ledger's state follows the newest message it was given.
-    for (const note of notes.toSorted((a, b) => a.createdAt - b.createdAt)) {
+    for (const note of [...notes.values()].toSorted((a, b) => a.createdAt - b.createdAt)) {
       if (note.createdAt < from) {
         continue
       }
@@ -345,15 +377,23 @@ export async function runHqGitLabMrNotes(
     for (const { note, signal } of toForward) {
       // Why caught: one comment a chat could not take must not stop the MRs after it.
       if (chat) {
-        await deps
-          .forward?.(chat, mr, note, signal)
-          .catch((error: unknown) => deps.warn?.('MR comment not forwarded', String(error)))
+        const passed = await deps.forward?.(chat, mr, note, signal).catch((error: unknown) => {
+          deps.warn?.('MR comment not forwarded', String(error))
+          return false
+        })
+        if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
+          retry.set(mrKey, from)
+        }
       } else if (now - note.createdAt <= ASK_FRESH_MS) {
         // Owner 10.12: no chat has the branch — the owner picks one; only fresh comments, so a first
         // look back does not raise a pile of old ones.
-        await deps
-          .askNoChat?.(mr, note, signal)
-          .catch((error: unknown) => deps.warn?.('MR comment card not raised', String(error)))
+        const raised = await deps.askNoChat?.(mr, note, signal).catch((error: unknown) => {
+          deps.warn?.('MR comment card not raised', String(error))
+          return false
+        })
+        if (raised === false && mrKey) {
+          retry.set(mrKey, from)
+        }
       }
     }
     const key = hqPlaceKey(mr.url)
@@ -369,7 +409,14 @@ export async function runHqGitLabMrNotes(
   }
   // Why: a merged or closed MR leaves the open list; its comment card has nothing left to act on.
   // The list is whole here — a failed read of it threw above.
-  if (deps.close) {
+  if (!complete) {
+    for (const [key, at] of state.retry ?? []) {
+      if (!open.has(key)) {
+        retry.set(key, at)
+      }
+    }
+  }
+  if (complete && deps.close) {
     for (const key of deps.openKeys?.() ?? []) {
       if (!open.has(key)) {
         deps.close(key)
@@ -384,7 +431,7 @@ export async function runHqGitLabMrNotes(
       chats.delete(cacheKey)
     }
   }
-  return { cursor: now, chats, retry }
+  return { cursor: complete ? now : state.cursor, chats, retry, pages }
 }
 
 export function startHqGitLabMrNotes(
@@ -401,12 +448,11 @@ export function startHqGitLabMrNotes(
     onError,
     FIRST_POLL_MS
   )
-  const timer = setInterval(() => void flight.runNow(), POLL_MS)
-  timer.unref?.()
+  const stopInterval = hqReaderInterval(() => void flight.runNow(), POLL_MS)
   flight.schedule()
   return {
     stop: () => {
-      clearInterval(timer)
+      stopInterval()
       flight.dispose()
     }
   }

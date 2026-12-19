@@ -86,7 +86,27 @@ function HqIntakeCard({
           close()
         }
       })
-      .catch((error: unknown) => console.warn('[intake] action failed:', error))
+      .catch(async (error: unknown) => {
+        console.warn('[intake] action failed:', error)
+        const items = await window.api.pulseBell.list().catch(() => null)
+        const updated = items?.find((row) => row.id === item.id && row.doneAt === null)
+        if (updated && updated.refId !== item.refId) {
+          showHqIntakeCard(updated)
+          toast.error(
+            translate(
+              'auto.hqIntake.changed',
+              'The request changed. Review the new message before continuing.'
+            )
+          )
+        } else {
+          toast.error(
+            translate(
+              'auto.hqIntake.retry',
+              'Could not finish this action. Check the request and retry.'
+            )
+          )
+        }
+      })
       .finally(() => setBusy(false))
   }
   const send = async (): Promise<boolean> => {
@@ -97,14 +117,16 @@ function HqIntakeCard({
     }
     const { sent, sessionId } = await sendHqRoutePromptTo(
       target,
-      hqIntakePrompt(intake, { projectName: repoName(repoId), note })
+      hqIntakePrompt(intake, { projectName: repoName(repoId), note }),
+      { id: item.id, refId: item.refId, note }
     )
     if (sent) {
       await window.api.pulseBell.closeIntake(
         item.id,
         'sent',
         `Sent to ${target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`}`,
-        sessionId
+        sessionId,
+        item.refId
       )
     }
     return sent
@@ -123,7 +145,7 @@ function HqIntakeCard({
     return true
   }
   const skip = async (): Promise<boolean> => {
-    await window.api.pulseBell.closeIntake(item.id, 'skipped', 'Skipped')
+    await window.api.pulseBell.closeIntake(item.id, 'skipped', 'Skipped', null, item.refId)
     return true
   }
   return (

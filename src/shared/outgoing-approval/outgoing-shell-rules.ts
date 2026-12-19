@@ -6,7 +6,8 @@ import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
-import { ENV_FILE, uploadsEnvFile } from './outgoing-remote-upload'
+import { uploadsEnvFile } from './outgoing-remote-upload'
+import { envAccessRule, isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import {
   CLI_OPTIONS,
   REMOTE_DB_URL_RULE,
@@ -21,7 +22,7 @@ type ShellRule = {
   /** Loopback-only calls are exempt: `segment` checks each matched command, `command` the whole text. */
   hostScope?: 'segment' | 'command'
   /** Narrows a match: only matched commands this accepts are held. */
-  holds?: (segment: string, command: string, cwd: string | null, at: number) => boolean
+  holds?: (segment: string, command: string, cwd: string | null, at: number, raw: string) => boolean
 }
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -151,7 +152,7 @@ const SHELL_RULES: ShellRule[] = [
     service: 'remote',
     operation: 'write to a server database or config',
     pattern: REMOTE_CALL,
-    holds: holdsRemoteWrite
+    holds: (segment, command, _cwd, _at, raw) => holdsRemoteWrite(segment, command, raw)
   },
   REMOTE_DB_URL_RULE,
   {
@@ -166,7 +167,8 @@ const SHELL_RULES: ShellRule[] = [
     pattern: new RegExp(
       String.raw`${START}(?:kubectl\s+delete\b|terraform\s+destroy\b|fly\s+(?:apps\s+)?destroy\b|(?:npm|pnpm|yarn)\s+unpublish\b|aws\s+\S+\s+(?:rm|rb|delete-[\w-]+)\b)`
     )
-  }
+  },
+  envAccessRule(REMOTE_CALL)
 ]
 
 // Custom build (gate-narrow, owner 17.10): an ssh control call runs nothing on the server.
@@ -199,20 +201,16 @@ function holdsRemoteDestruction(segment: string, command: string): boolean {
     return false
   }
   // Custom build (gate-narrow, remote-own-work): /tmp cleanups and the owner's listed deploys pass.
-  return REMOTE_DESTRUCTION.test(command) && !isOwnRemoteWork(command)
+  return (
+    REMOTE_DESTRUCTION.test(command) && !isExplicitSqlRead(command) && !isOwnRemoteWork(command)
+  )
 }
 
-// Why broad (Codex round 2, owner rule «cut the surface»): a file named .env (or .env.<stage>) and any
-// writing tool in the same server command go to a card — a `cp .env /tmp/bak` card is cheap, a missed
-// edit is not. `cat .env`, `grep KEY .env` and `--env-file .env` alone stay free.
-const WRITING_TOOL =
-  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln|rm)\s|>/
-const ENV_FILE_WRITE = { test: (text: string) => ENV_FILE.test(text) && WRITING_TOOL.test(text) }
 const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
 /** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
-function holdsRemoteWrite(segment: string, command: string): boolean {
+function holdsRemoteWrite(segment: string, command: string, raw: string): boolean {
   const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
-  if (SSH_CONTROL.test(call)) {
+  if (SSH_CONTROL.test(call) || isExplicitSqlRead(command)) {
     return false
   }
   if (DB_CLIENT.test(call) && !SSH_ANYWHERE.test(command)) {
@@ -222,7 +220,7 @@ function holdsRemoteWrite(segment: string, command: string): boolean {
     SCHEMA_MIGRATION.test(command) ||
     writesSql(command) ||
     // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
-    ENV_FILE_WRITE.test(command.slice(Math.max(0, command.search(REMOTE_CALL))))
+    writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), raw)
   )
 }
 
@@ -279,7 +277,7 @@ export function classifyShellCommand(
   }
   // Why: a backslash-newline continues one command, so a flag on the next line still belongs to it.
   const normalized = command.replace(/\\\r?\n/g, ' ')
-  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd))
+  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd, command))
   if (!rule) {
     return null
   }
@@ -317,7 +315,7 @@ function isMessageUrl(url: URL): boolean {
   )
 }
 
-function isHeld(rule: ShellRule, command: string, cwd: string | null): boolean {
+function isHeld(rule: ShellRule, command: string, cwd: string | null, raw: string): boolean {
   if (rule.hostScope === 'command') {
     return rule.pattern.test(command) && !onlyLocalHosts(command)
   }
@@ -330,7 +328,7 @@ function isHeld(rule: ShellRule, command: string, cwd: string | null): boolean {
     const segment = segmentAt(command, match.index)
     return (
       !(rule.hostScope === 'segment' && onlyLocalHosts(segment)) &&
-      (rule.holds?.(segment, command, cwd, match.index) ?? true)
+      (rule.holds?.(segment, command, cwd, match.index, raw) ?? true)
     )
   })
 }

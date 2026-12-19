@@ -198,6 +198,22 @@ export class RuntimePulseCommands {
     return this.db().works.get(key)
   }
 
+  pulseIntake() {
+    return this.db().intake
+  }
+
+  pulseClickUpChecks() {
+    return this.db().clickUpChecks()
+  }
+
+  pulseReviewWork(input: unknown): boolean {
+    return this.db().works.review(input)
+  }
+
+  pulseHeadquarters(room: string | null) {
+    return this.db().works.headquarters(room)
+  }
+
   pulseListWorks(): PulseWorkCard[] {
     return this.db().works.list()
   }

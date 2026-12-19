@@ -2,8 +2,10 @@
 // pasted as a link) goes, and why — exact signals in code first (a footer breadcrumb, a thread already
 // bound to a chat, a task / MR / branch the message names), then one model choice over eight open
 // chats. The card says why in words the code writes, never the model. Auto sends: hq-router-auto.
+import { hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
 import { hqRouterSingleLiveWork } from './hq-router-auto'
 import { hqProjectLiveChat } from './hq-router-succession'
+import { hqRouterTopicMatch } from './hq-router-topic-match'
 import type { HqSessionState } from './hq-journal'
 import type {
   HqRoute,
@@ -13,6 +15,7 @@ import type {
   HqRouterTopic
 } from './hq-router-types'
 
+export { hqRouterRefMatches, hqRouterRefs } from './hq-router-refs'
 export type {
   HqRoute,
   HqRouteHow,
@@ -35,6 +38,7 @@ export const HQ_ROUTER_FRESH_LEAD_MS = 5 * 24 * 60 * 60_000
 export type HqRouterChat = {
   sessionId: string
   title: string
+  address?: string | null
   project: string | null
   /** The repo its worktree belongs to; the card needs it to name the chat. */
   repoId: string | null
@@ -82,23 +86,6 @@ export function hqRouterByState<T extends Pick<HqRouterChat, 'state'>>(chats: re
 export const quote = (title: string): string =>
   `«${title.replace(/\s+/g, ' ').trim().slice(0, 60)}»`
 
-const DEV = /\bDEV-\d{2,7}\b/gi
-const MR =
-  /(?:\/merge_requests\/(\d+)|\/pull\/(\d+)|(?:^|[\s(])!(\d{1,6})\b|\b(?:MR|PR)\s*#?(\d{1,6})\b)/gi
-// Why this shape: a branch is named with a slash and a hyphen (`feat/new-thing`); links are cut first.
-const BRANCH = /(?:^|[\s`'"(])([a-z][\w.-]*\/[\w.-]*-[\w./-]*[\w])(?=$|[\s`'".,;:)])/gim
-
-/** Task ids, MR numbers and branch names the text names, as the strings a chat would carry. */
-export function hqRouterRefs(text: string): { tasks: string[]; mrs: string[]; branches: string[] } {
-  const tasks = [...new Set([...text.matchAll(DEV)].map((m) => m[0].toUpperCase()))]
-  const mrs = [
-    ...new Set([...text.matchAll(MR)].map((m) => m[1] ?? m[2] ?? m[3] ?? m[4]).filter(Boolean))
-  ]
-  const bare = text.replace(/https?:\/\/\S+/g, ' ')
-  const branches = [...new Set([...bare.matchAll(BRANCH)].map((m) => m[1]))]
-  return { tasks, mrs, branches }
-}
-
 /**
  * C2 bug 9 (B3 30.11): the chats a message may be routed to. A worker or reviewer whose plan rows are all
  * DONE is out; so is a closed or done one whose task is not the one the text names — a Slack answer about
@@ -121,37 +108,6 @@ export function hqRouterEligible<T extends HqRouterChat>(text: string, chats: re
   })
 }
 
-function carries(chat: HqRouterChat, needle: RegExp): boolean {
-  return [chat.taskRef, chat.title, chat.lastReport].some((field) => !!field && needle.test(field))
-}
-
-const escape = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-/** The open chats that carry a ref the message names, and which ref matched. */
-export function hqRouterRefMatches(
-  text: string,
-  chats: readonly HqRouterChat[]
-): { chat: HqRouterChat; ref: string }[] {
-  const refs = hqRouterRefs(text)
-  const needles = [
-    ...refs.tasks.map((ref) => ({ ref, re: new RegExp(`\\b${escape(ref)}\\b`, 'i') })),
-    ...refs.mrs.map((ref) => ({
-      ref: `MR !${ref}`,
-      re: new RegExp(`(?:!|merge_requests/|pull/|MR\\s*#?|PR\\s*#?)${ref}\\b`, 'i')
-    })),
-    ...refs.branches.map((ref) => ({ ref, re: new RegExp(escape(ref), 'i') }))
-  ]
-  const out: { chat: HqRouterChat; ref: string }[] = []
-  for (const { ref, re } of needles) {
-    for (const chat of chats) {
-      if (carries(chat, re) && !out.some((hit) => hit.chat.sessionId === chat.sessionId)) {
-        out.push({ chat, ref })
-      }
-    }
-  }
-  return out
-}
-
 /**
  * The eight chats the model chooses from, in this order: where the owner sent this author before,
  * chats waiting on the author, fresh Leads, then the most recently active — open chats above done
@@ -165,6 +121,10 @@ export function hqRouterShortlist(input: HqRouterInput): HqRouterChat[] {
   // Why open questions first (variant b, 26.11): an answer most often answers what we asked.
   const order = [
     ...recent.filter((chat) => chat.waitsOnAuthor.length > 0),
+    // Why (DM burst, owner 18.12): a chat a signal named but whose topic did not match stays a candidate.
+    ...[input.boundChat, ...(input.topics ?? []).map((topic) => topic.chat)].flatMap((id) =>
+      id ? (byId.get(id) ?? []) : []
+    ),
     ...input.history.flatMap((id) => byId.get(id) ?? []),
     ...recent.filter(
       (chat) =>
@@ -216,7 +176,7 @@ export function routeTo(
     how,
     why,
     auto: false,
-    alternatives: hqRouterByState(others)
+    alternatives: hqRouterByState([...new Set(others)])
       .filter((other) => other.sessionId !== chat.sessionId)
       .slice(0, 2)
       .map(hqRouteAlternative),
@@ -233,15 +193,40 @@ function withLead(chat: HqRouterChat, chats: readonly HqRouterChat[]): HqRouterC
 }
 
 /**
+ * Codex 18.12 (topic-veto-bypass): a bound thread or the one chat waiting on the author was set aside only
+ * because the message is about another subject. Such a message is a guess the owner confirms — the
+ * dispatcher must not turn it into a send by itself to another chat.
+ */
+export function hqRouterTopicVeto(input: HqRouterInput): boolean {
+  const bound = input.boundChat
+    ? input.chats.find((chat) => chat.sessionId === input.boundChat)
+    : undefined
+  if (bound && input.boundByChoice !== true && !hqRouterTopicMatch(input.text, bound)) {
+    return true
+  }
+  const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
+  return asking.length === 1 && !hqRouterTopicMatch(input.text, asking[0])
+}
+
+/**
  * The exact signals, strongest first; null when none fits and the model chooses. Each names its auto
  * class (T4); whether it sends by itself is the gate's call (hq-router-auto-gate), not this one's.
  */
 export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
   const byId = new Map(input.chats.map((chat) => [chat.sessionId, chat]))
   const short = hqRouterShortlist(input)
-  const hits = hqRouterRefMatches(input.text, input.chats)
+  const hits = hqRouterRefMatches(input.text, input.chats, true)
+  hits.sort(
+    (a, b) =>
+      STATE_RANK[a.chat.state ?? 'open'] - STATE_RANK[b.chat.state ?? 'open'] ||
+      Number(levelOf(a.chat) === 'lead') - Number(levelOf(b.chat) === 'lead') ||
+      Number(b.via === 'task') - Number(a.via === 'task') ||
+      Number(b.via === 'address') - Number(a.via === 'address') ||
+      b.chat.lastActivityAt - a.chat.lastActivityAt
+  )
   // Why (T4): a text naming another chat's task is a hint the talk moved on — no class, he confirms by hand.
   const namesOther = (id: string): boolean => hits.some((hit) => hit.chat.sessionId !== id)
+  const candidates = [...hits.map((hit) => hit.chat), ...short]
   if (input.crumb) {
     const chat = input.crumb.chat ? byId.get(input.crumb.chat) : undefined
     const lead = input.crumb.lead ? byId.get(input.crumb.lead) : undefined
@@ -257,40 +242,48 @@ export function hqRouteBySignals(input: HqRouterInput): HqRoute | null {
     }
   }
   const bound = input.boundChat ? byId.get(input.boundChat) : undefined
-  if (bound) {
-    return routeTo(bound, 'thread', `This thread already went to ${quote(bound.title)}`, short, {
-      autoClass:
-        input.boundByChoice === true && !namesOther(bound.sessionId) ? 'thread-choice' : null
+  // Why the topic check (DM burst, owner 18.12): a thread a chat merely posted in is a hint, and the same
+  // person talks about several things — a message about another subject goes to the model. The owner's
+  // own choice (boundByChoice) stands.
+  if (bound && (input.boundByChoice === true || hqRouterTopicMatch(input.text, bound))) {
+    const conflict = namesOther(bound.sessionId)
+    const why = `This thread already went to ${quote(bound.title)}${conflict ? ' — check the task against the other chat' : ''}`
+    return routeTo(bound, 'thread', why, candidates, {
+      autoClass: input.boundByChoice === true && !conflict ? 'thread-choice' : null,
+      ...(conflict ? { askFirst: true } : {})
     })
   }
   const asking = input.chats.filter((chat) => chat.waitsOnAuthor.length > 0)
-  if (asking.length === 1) {
+  if (asking.length === 1 && hqRouterTopicMatch(input.text, asking[0])) {
     const [chat] = asking
     const asked = `We asked them: ${quote(chat.waitsOnAuthor[0])}`
     const autoClass = namesOther(chat.sessionId) ? null : 'question'
-    return routeTo(chat, 'question', asked, short, { autoClass })
+    return routeTo(chat, 'question', asked, candidates, {
+      autoClass,
+      ...(autoClass ? {} : { askFirst: true })
+    })
   }
   if (hits.length > 0) {
     // Why the worker over its Lead: the chat started for the task is the one doing it; an open one first.
-    const sorted = [...hits].sort(
-      (a, b) =>
-        STATE_RANK[a.chat.state ?? 'open'] - STATE_RANK[b.chat.state ?? 'open'] ||
-        Number(levelOf(a.chat) === 'lead') - Number(levelOf(b.chat) === 'lead') ||
-        b.chat.lastActivityAt - a.chat.lastActivityAt
-    )
-    const { chat, ref } = sorted[0]
+    const { chat, ref, via } = hits[0]
+    const viaAddress = via === 'address'
     const others = [
-      ...sorted.slice(1).map((hit) => hit.chat),
+      ...hits.slice(1).map((hit) => hit.chat),
       ...withLead(chat, input.chats),
       ...short
     ]
     const more = hits.length > 1 ? ` (${hits.length - 1} more chats name it)` : ''
-    return routeTo(chat, 'ref', `${ref} is ${quote(chat.title)}'s work${more}`, others, {
-      autoClass: hqRouterSingleLiveWork(hqRouterRefs(input.text), chat, hits) ? 'single-ref' : null
+    const single = !viaAddress && hqRouterSingleLiveWork(hqRouterRefs(input.text), chat, hits)
+    const why = viaAddress
+      ? `${ref} appears in the address of ${quote(chat.title)}`
+      : `${ref} is ${quote(chat.title)}'s work`
+    return routeTo(chat, 'ref', why + more, others, {
+      autoClass: single ? 'single-ref' : null,
+      ...(!single && (viaAddress || hits.length > 1) ? { askFirst: true } : {})
     })
   }
   const topics = hqRouterOpenTopics(input)
-  if (topics.length === 1) {
+  if (topics.length === 1 && hqRouterTopicMatch(input.text, topics[0].chat, topics[0].topic.text)) {
     const [{ chat, topic }] = topics
     const said = topic.text
       ? ` — ${topic.source === 'waiting' ? 'we asked' : 'last'}: ${quote(topic.text)}`

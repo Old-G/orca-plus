@@ -3,8 +3,10 @@
 // that everyone sees, so from here on it creates the file.
 /* eslint-disable max-lines -- Why: the bell wires every producer main owns; split the producers out when it next grows */
 import { hqCardReadersRun, hqFeedMechanical, hqLedgerReads } from '../../../shared/hq-feed-mode'
+import { readBrainStep, type BrainWorkReader } from '../../hq-brain/brain-work-context'
 import { closeHqEarlierRequests } from './close-hq-earlier-requests'
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { resumeHqReaders } from '../../hq-today/hq-reader-interval'
 import type { Store } from '../../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { RateLimitService } from '../../rate-limits/service/rate-limit-service'
@@ -28,6 +30,8 @@ import {
 import type { PulseEntity, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseBellChange } from '../../../shared/pulse-bell-change'
 import { onPulseChanged, pulseChangeTouches } from '../pulse/pulse-change-events'
+import { routerScopeReader } from '../../hq-today/hq-router-source'
+import { hqWaitingReviews } from '../../hq-today/hq-waiting-review'
 import { startHqClickUpWaitingReplies } from '../../hq-today/hq-clickup-waiting-replies'
 import { hqForwardingRecordReply } from '../../hq-today/register-hq-reply-forward'
 import { startHqScoutContext } from '../../hq-today/hq-scout-context'
@@ -48,13 +52,12 @@ import {
   collectHqClickUpRequests,
   startHqClickUpRequests
 } from '../../hq-today/hq-clickup-requests'
+import { clickUpTaskReader } from '../../clickup/clickup-tasks'
 import {
-  getClickUpTask,
-  getClickUpViewer,
-  listClickUpCommentReplies,
-  listClickUpTaskComments,
-  listClickUpTasks
-} from '../../clickup/clickup-tasks'
+  getClickUpChat,
+  listWaitingTaskComments,
+  listWaitingReplies
+} from '../../clickup/clickup-waiting'
 import { listHqProjectPages } from '../../hq-project-pages/hq-project-pages'
 import { registerHqWaitingReplies } from '../../hq-today/register-hq-waiting-replies'
 import { startHqPromises } from '../../hq-today/register-hq-promises'
@@ -96,8 +99,10 @@ function broadcastChanged(change: PulseBellChange): void {
 export function registerPulseBell(
   store: Store,
   runtime: OrcaRuntimeService,
-  rateLimits: RateLimitService
+  rateLimits: RateLimitService,
+  corporate: BrainWorkReader | null = null
 ): void {
+  powerMonitor.on('resume', resumeHqReaders)
   // Custom build (hq-plus-one-request): a decided newest request takes its talk's earlier ones along.
   // Any write — a click here, the phone, a sent reply, a sync — so after every pulse change, once.
   // Why «rejected»: Skip's decision — the request asks nothing more; «Done for you» can bring it back.
@@ -202,9 +207,7 @@ export function registerPulseBell(
     enabled: () => hqCardReadersRun(store.getSettings()),
     collect: async (hq) =>
       collectHqClickUpRequests(hq, {
-        listMyTasks: () => listClickUpTasks({ scope: 'mine', includeDone: true }, 50),
-        listComments: listClickUpTaskComments,
-        viewer: getClickUpViewer,
+        ...clickUpTaskReader(),
         projectForList: await hqClickUpListProjects(
           hq,
           store.getSettings().hqProjectClickUpLists ?? {}
@@ -361,42 +364,59 @@ export function registerPulseBell(
     replyNote: (waiting) => getHqReplyRouting()?.note(waiting) ?? { hold: false, why: null }
   })
   // Custom build (hq-clickup-waiting): answers to questions asked in ClickUp comments, the same way.
-  const clickUpTaskIds = new Map<string, string>()
-  startHqClickUpWaitingReplies({
-    listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
-    taskId: async (ref) => {
-      const known = clickUpTaskIds.get(ref)
-      if (known) {
-        return known
-      }
-      const id = (await getClickUpTask(ref))?.id ?? null
-      if (id) {
-        clickUpTaskIds.set(ref, id)
-      }
-      return id
-    },
-    listComments: listClickUpTaskComments,
-    listReplies: listClickUpCommentReplies,
-    viewer: getClickUpViewer,
-    clickUpUserId: (personId) =>
-      runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
-    // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
-    recordReply: hqForwardingRecordReply(store, runtime),
-    observe: slackLedger.seenClickUp,
-    mechanical: () => hqFeedMechanical(store.getSettings()),
-    // Why three days (as Slack's): a closed question keeps the comment it took while it is fresh.
-    listTaken: () =>
-      runtime
-        .pulseListWaitings({ direction: 'on-them' })
-        .filter(
-          (waiting) =>
-            waiting.status !== 'open' && (waiting.resolvedAt ?? 0) > Date.now() - 3 * 86_400_000
+  const recordClickUpReply = hqForwardingRecordReply(store, runtime)
+  startHqClickUpWaitingReplies(() => {
+    const reader = clickUpTaskReader()
+    const clickUpTaskIds = new Map<string, string>()
+    return {
+      reviews: (since) =>
+        hqWaitingReviews(
+          runtime,
+          routerScopeReader(runtime, () => store.getSettings().hqPath),
+          since
         ),
-    // Codex 03.12: claims survive a restart — an older comment a waiting took is in the change feed.
-    listClaims: () =>
-      runtime
-        .pulseListWaitingReplyClaims(Date.now() - 30 * 86_400_000)
-        .filter((claim) => claim.link.includes('app.clickup.com'))
+      listOpen: () => runtime.pulseListWaitings({ status: 'open' }),
+      taskId: async (ref, workspaceId) => {
+        const key = JSON.stringify([workspaceId, ref])
+        const known = clickUpTaskIds.get(key)
+        if (known) {
+          return known
+        }
+        const task = await reader.getTask(ref)
+        const id = task && task.workspaceId === workspaceId ? task.id : null
+        if (id) {
+          clickUpTaskIds.set(key, id)
+        }
+        return id
+      },
+      listComments: reader.bind(listWaitingTaskComments),
+      listReplies: reader.bind(listWaitingReplies),
+      viewer: reader.viewer,
+      accountCurrent: reader.current,
+      checks: () => runtime.pulseClickUpChecks(),
+      chat: reader.bind(getClickUpChat),
+      recipientName: (id) =>
+        runtime.pulseListPeople().find((person) => person.id === id)?.name ?? null,
+      clickUpUserId: (personId) =>
+        runtime.pulseListPeople().find((person) => person.id === personId)?.clickupUserId ?? null,
+      // Custom build (hq-feed-mechanical): in the mechanical feed each answer goes to its chat as it lands.
+      recordReply: recordClickUpReply,
+      observe: slackLedger.seenClickUp,
+      mechanical: () => hqFeedMechanical(store.getSettings()),
+      // Why three days (as Slack's): a closed question keeps the comment it took while it is fresh.
+      listTaken: () =>
+        runtime
+          .pulseListWaitings({ direction: 'on-them' })
+          .filter(
+            (waiting) =>
+              waiting.status !== 'open' && (waiting.resolvedAt ?? 0) > Date.now() - 3 * 86_400_000
+          ),
+      // Codex 03.12: claims survive a restart — an older comment a waiting took is in the change feed.
+      listClaims: () =>
+        runtime
+          .pulseListWaitingReplyClaims(Date.now() - 30 * 86_400_000)
+          .filter((claim) => claim.link.includes('app.clickup.com'))
+    }
   })
 
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -422,6 +442,35 @@ export function registerPulseBell(
     }, BROADCAST_DEBOUNCE_MS)
   })
 
+  ipcMain.handle(
+    'pulseBell:brainAvailable',
+    (_event, room: unknown) => !!corporate && room === corporate.room && corporate.authorized()
+  )
+  ipcMain.handle(
+    'pulseBell:brainStep',
+    async (_event, room: unknown, work: unknown, question: unknown, page: unknown) => {
+      if (
+        !corporate ||
+        typeof room !== 'string' ||
+        room !== corporate.room ||
+        typeof page !== 'number'
+      ) {
+        return null
+      }
+      const linked = () =>
+        runtime
+          .pulseHeadquarters(room)
+          .cards.find((c) => c.workId === work && !c.review)
+          ?.questions.find((q) => q.id === question)?.clickupTask
+      const task = linked()
+      if (!task) {
+        return null
+      }
+      const snapshot = await readBrainStep(corporate, room, task, page)
+      return snapshot && linked() === task ? snapshot : null
+    }
+  )
+  ipcMain.handle('pulseBell:reviewWork', (_event, input: unknown) => runtime.pulseReviewWork(input))
   ipcMain.handle('pulseBell:list', (): PulseInboxItem[] => runtime.pulseListInbox(false))
   ipcMain.handle('pulseBell:markRead', (_event, ids: unknown) => {
     for (const id of Array.isArray(ids) ? ids : []) {

@@ -161,6 +161,8 @@ describe('hqLeadUrgent', () => {
     expect(hqLeadUrgent('\n  NEEDS DECISION · T2')).toBe(true)
     expect(hqLeadUrgent('needs decision: a or b?')).toBe(true)
     expect(hqLeadUrgent('T3 BLOCKED: no key')).toBe(true)
+    expect(hqLeadUrgent('Done: T3 BLOCKED: no key')).toBe(true)
+    expect(hqLeadUrgent('Done: T3 NEEDS DECISION')).toBe(true)
     expect(hqLeadUrgent('so it is blocked')).toBe(false)
     expect(hqLeadUrgent('DONE · T1\nnot BLOCKED anymore')).toBe(false)
     expect(hqLeadUrgent('Not BLOCKED')).toBe(false)
@@ -448,4 +450,142 @@ describe('a batch on its way to the Lead', () => {
     await settle()
     expect(file()).toEqual([])
   })
+})
+
+it('never combines a held report with a different lead reusing the address', async () => {
+  const address = lead()
+  await threads.send({ sessionId: 'claude_w1' }, { address, text: 'DONE · original' })
+  db.noteSessions([
+    { ...db.getSession('claude_lead')!, sessionId: 'replacement', at: clock + 1000 }
+  ])
+  db.chats.setRole({ sessionId: 'replacement', role: 'lead', at: clock + 1000 })
+  await threads.send({ sessionId: 'claude_w2' }, { address: 'replacement', text: 'BLOCKED · new' })
+  expect(delivered.map((d) => d.sessionId)).toEqual(['replacement'])
+  expect(delivered[0].prompt).not.toContain('DONE · original')
+  await advance(HQ_LEAD_BATCH_SETTLE_MS)
+  expect(delivered.map((d) => d.sessionId)).toEqual(['replacement', 'claude_lead'])
+  expect(delivered[1].prompt).toContain('DONE · original')
+})
+
+it('does not admit a delayed batch on a closed or replaced workspace', async () => {
+  const item: HqLeadHeld = {
+    address: lead(),
+    sessionId: 'claude_lead',
+    prompts: ['A'],
+    since: clock,
+    dueAt: clock,
+    tries: 0
+  }
+  const pulse = {
+    getSession: (id: string) => db.getSession(id),
+    listSessionsByAddress: (address: string) => db.listSessionsByAddress(address),
+    deliverySession: db.chats.deliverySession
+  }
+  const deps = {
+    pulse,
+    openTabs: () => new Set<string>(),
+    sessionWorkspace: () => 'new-folder',
+    deliver,
+    reopen: () => true,
+    wait: async () => {},
+    sendHeld: async () => true
+  }
+  expect(await hqDeliverLeadBatch(deps, item, 'A', 'op')).toBe(false)
+  expect(
+    await hqDeliverLeadBatch({ ...deps, openTabs: () => new Set(['claude_lead']) }, item, 'A', 'op')
+  ).toBe(false)
+})
+
+it('B7: a batch admitted before a crash is dropped on restart, not merged with a newer one', async () => {
+  const lead = 'chat/lead-acme'
+  const admittedBatch: HqLeadHeld = {
+    address: lead,
+    sessionId: 'claude_lead',
+    prompts: ['DONE · T1'],
+    since: 1_000,
+    dueAt: 6_000,
+    tries: 0
+  }
+  const newer: HqLeadHeld = { ...admittedBatch, prompts: ['DONE · T2'], since: 2_000, dueAt: 7_000 }
+  let disk: HqLeadHeld[] = [newer, admittedBatch]
+  const sent: string[] = []
+  const pending: { run: () => void }[] = []
+  const restarted = createHqLeadBatch({
+    busy: () => false,
+    flush: async (_held, prompt) => {
+      sent.push(prompt)
+      return true
+    },
+    giveUp: () => {},
+    admitted: async (held) => held.since === admittedBatch.since,
+    load: async () => disk,
+    save: async (held) => {
+      disk = held
+    },
+    now: () => 10_000,
+    schedule: (run) => {
+      pending.push({ run })
+      return () => {}
+    },
+    log: () => {}
+  })
+  await restarted.start()
+  for (const timer of pending.splice(0)) {
+    timer.run()
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(sent).toEqual(['DONE · T2'])
+  expect(disk).toEqual([])
+})
+
+it('B7: with no chat host yet, restored batches stay apart and unsent until receipts can be read', async () => {
+  const first: HqLeadHeld = {
+    address: 'chat/lead-acme',
+    sessionId: 'claude_lead',
+    prompts: ['DONE · T1'],
+    since: 1_000,
+    dueAt: 6_000,
+    tries: 0
+  }
+  const newer: HqLeadHeld = { ...first, prompts: ['DONE · T2'], since: 2_000, dueAt: 7_000 }
+  let disk: HqLeadHeld[] = [newer, first]
+  let hostUp = false
+  const sent: string[] = []
+  let pending: (() => void)[] = []
+  const restarted = createHqLeadBatch({
+    busy: () => false,
+    flush: async (_held, prompt) => {
+      sent.push(prompt)
+      return true
+    },
+    giveUp: () => {},
+    admitted: async (held) => (hostUp ? held.since === first.since : null),
+    load: async () => disk,
+    save: async (held) => {
+      disk = held
+    },
+    now: () => 10_000,
+    schedule: (run) => {
+      pending.push(run)
+      return () => {}
+    },
+    log: () => {}
+  })
+  const runTimers = async (): Promise<void> => {
+    const due = pending
+    pending = []
+    for (const run of due) {
+      run()
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+  await restarted.start()
+  await runTimers()
+  expect(sent).toEqual([])
+  expect(disk).toHaveLength(2)
+  hostUp = true
+  await runTimers()
+  await runTimers()
+  expect(sent).toEqual(['DONE · T2'])
+  expect(disk).toEqual([])
 })

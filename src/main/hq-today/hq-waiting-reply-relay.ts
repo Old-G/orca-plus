@@ -12,6 +12,7 @@ import {
   parseHqWaitingReplies,
   slackTsAt
 } from '../../shared/hq-waiting-replies'
+import { hqAskedAt } from '../../shared/hq-waiting-intent'
 import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 
@@ -69,7 +70,7 @@ export async function relayHqWaitingReplies(deps: HqWaitingReplyRelayDeps): Prom
   for (const reply of replies) {
     const waiting = byId.get(reply.waitingId)
     // Why: a thread's earlier messages are not answers to a question asked after them.
-    if (!waiting || Number(reply.ts) <= Number(slackTsAt(waiting.createdAt))) {
+    if (!waiting || Number(reply.ts) <= Number(slackTsAt(hqAskedAt(waiting)))) {
       continue
     }
     deps.recordReply(waiting.id, { text: reply.text, author: reply.author, ts: reply.ts })

@@ -1,0 +1,179 @@
+import { ledgerVersion } from '../../../shared/hq-ledger-version'
+import { createHash } from 'node:crypto'
+import type { HqIntake } from '../../../shared/hq-slack-intake'
+import type { PulseCore } from './pulse-core'
+import { text } from './pulse-row-fields'
+
+export const INTAKE_TURN_TABLE = `
+CREATE TABLE IF NOT EXISTS hq_intake_turns (
+  event TEXT PRIMARY KEY, operation TEXT NOT NULL, message TEXT NOT NULL,
+  chat TEXT NOT NULL, scope TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hq_project_turns (operation TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS hq_legacy_intake_skips (
+  thread TEXT NOT NULL, operation TEXT NOT NULL, PRIMARY KEY(thread,operation)
+);
+CREATE INDEX IF NOT EXISTS hq_intake_operation ON hq_intake_turns(operation);
+`
+
+export type IntakeTurn = {
+  operation: string
+  message: string
+  chat: string
+  scope: string
+}
+
+export function turnEvents(card: HqIntake): Map<string, string> {
+  // A ledger thread keeps its root while each later reply has a distinct card.
+  if (card.conversationId) {
+    const event = createHash('sha256').update(ledgerVersion(card)).digest('hex')
+    return new Map([[event, card.ts]])
+  }
+  return new Map(
+    [card.ts, ...(card.more ?? [])].map((ts) => [
+      createHash('sha256')
+        .update(JSON.stringify([card.channel, ts]))
+        .digest('hex'),
+      ts
+    ])
+  )
+}
+
+function legacyThread(card: HqIntake) {
+  return createHash('sha256')
+    .update(JSON.stringify([card.channel, card.conversationId, card.ts]))
+    .digest('hex')
+}
+
+function lookupEvents(c: PulseCore, card: HqIntake, includeSkipped = false) {
+  const keys = turnEvents(card)
+  if (!card.conversationId) {
+    return keys
+  }
+  const legacy = [
+    ['ledger', card.channel, card.conversationId, card.ts, card.lastTs ?? card.ts],
+    [card.channel, card.ts]
+  ]
+  // Skipping a legacy ledger card never releases a separate direct-message reservation.
+  for (const parts of legacy) {
+    const key = createHash('sha256').update(JSON.stringify(parts)).digest('hex')
+    if (
+      includeSkipped ||
+      !c.db
+        .prepare(`SELECT 1 FROM hq_intake_turns t JOIN hq_legacy_intake_skips s
+      ON t.operation=s.operation WHERE t.event=? AND s.thread=?`)
+        .get(key, legacyThread(card))
+    ) {
+      keys.set(key, card.ts)
+    }
+  }
+  return keys
+}
+
+// Keep only identifiers while a submitted turn is unresolved. A rekeyed burst still finds its turn.
+export function intakeTurns(core: () => PulseCore) {
+  return {
+    any: () => !!core().db.prepare('SELECT 1 FROM hq_intake_turns LIMIT 1').get(),
+    lookup(card: HqIntake) {
+      const keys = lookupEvents(core(), card)
+      const rows = core()
+        .db.prepare('SELECT * FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?))')
+        .all(JSON.stringify([...keys.keys()]))
+      const first = rows[0]
+      if (!first) {
+        return null
+      }
+      const operation = text(first, 'operation')
+      return {
+        operation,
+        legacy: !!card.conversationId && !turnEvents(card).has(text(first, 'event')),
+        message: text(first, 'message'),
+        chat: text(first, 'chat'),
+        scope: text(first, 'scope'),
+        matched: new Set(
+          rows
+            .filter((row) => row.operation === operation)
+            .map((row) => keys.get(text(row, 'event')))
+        )
+      }
+    },
+    hasProject(operation?: string) {
+      return operation
+        ? !!core().db.prepare('SELECT 1 FROM hq_project_turns WHERE operation=?').get(operation)
+        : !!core().db.prepare('SELECT 1 FROM hq_project_turns LIMIT 1').get()
+    },
+    claim(card: HqIntake, turn: IntakeTurn, projectLead = false): boolean {
+      const c = core()
+      return c.transaction(() => {
+        const events = [...turnEvents(card).keys()]
+        if (
+          c.db
+            .prepare(
+              'SELECT 1 FROM hq_intake_turns WHERE event IN (SELECT value FROM json_each(?)) LIMIT 1'
+            )
+            .get(JSON.stringify([...lookupEvents(c, card).keys()]))
+        ) {
+          return false
+        }
+        const insert = c.db.prepare('INSERT INTO hq_intake_turns VALUES(?,?,?,?,?)')
+        for (const key of events) {
+          insert.run(key, turn.operation, turn.message, turn.chat, turn.scope)
+        }
+        if (projectLead) {
+          c.db.prepare('INSERT INTO hq_project_turns VALUES(?)').run(turn.operation)
+        }
+        return true
+      })
+    },
+    message(operation: string, message: string) {
+      core()
+        .db.prepare('UPDATE hq_intake_turns SET message=? WHERE operation=?')
+        .run(message, operation)
+    },
+    skipLegacy(card: HqIntake) {
+      const c = core()
+      c.transaction(() => skipLegacyInTransaction(c, card))
+    },
+    // A burst can become several cards while queued. Release only the IDs accounted for by this card.
+    acknowledge(operation: string, card: HqIntake) {
+      const c = core()
+      c.transaction(() => {
+        c.db
+          .prepare(
+            'DELETE FROM hq_intake_turns WHERE operation=? AND event IN (SELECT value FROM json_each(?))'
+          )
+          .run(operation, JSON.stringify([...turnEvents(card).keys()]))
+        if (
+          !c.db.prepare('SELECT 1 FROM hq_intake_turns WHERE operation=? LIMIT 1').get(operation)
+        ) {
+          c.db.prepare('DELETE FROM hq_legacy_intake_skips WHERE operation=?').run(operation)
+          c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
+        }
+      })
+    },
+    forget(operation: string) {
+      const c = core()
+      c.transaction(() => {
+        c.db.prepare('DELETE FROM hq_legacy_intake_skips WHERE operation=?').run(operation)
+        c.db.prepare('DELETE FROM hq_project_turns WHERE operation=?').run(operation)
+        c.db.prepare('DELETE FROM hq_intake_turns WHERE operation=?').run(operation)
+      })
+    }
+  }
+}
+
+// Called inside the same transaction that marks the exact ledger snapshot handled.
+export function skipLegacyInTransaction(c: PulseCore, card: HqIntake) {
+  if (!card.conversationId) {
+    return
+  }
+  const current = turnEvents(card)
+  for (const key of lookupEvents(c, card, true).keys()) {
+    if (!current.has(key)) {
+      c.db
+        .prepare(`INSERT OR IGNORE INTO hq_legacy_intake_skips (thread, operation)
+        SELECT ?,operation FROM hq_intake_turns WHERE event=?`)
+        .run(legacyThread(card), key)
+    }
+  }
+}

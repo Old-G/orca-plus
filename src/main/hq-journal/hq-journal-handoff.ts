@@ -13,12 +13,34 @@ export function hqHandOff(
   toSessionId: string
 ): boolean {
   const from = deps.pulse.getSession(fromSessionId)
-  if (!from || !deps.enabled()) {
+  if (!from || !deps.enabled() || !toSessionId || fromSessionId === toSessionId) {
     return false
   }
-  const at = deps.now()
   // Why: a chat started by `orca agent launch` is known already, in its own worktree and project.
   const own = deps.pulse.getSession(toSessionId)
+  if (
+    own &&
+    (own.workspace !== from.workspace ||
+      (own.parentSessionId && own.parentSessionId !== fromSessionId))
+  ) {
+    return false
+  }
+  const continueTo = deps.pulse.deliverySession ?? deps.pulse.liveSessionOf
+  const continued = continueTo?.(fromSessionId)
+  if (
+    continued === null ||
+    (continued && continued !== fromSessionId && continued !== toSessionId)
+  ) {
+    return false
+  }
+  if (own && continueTo && continueTo(toSessionId) !== toSessionId) {
+    return false
+  }
+  const dedupeKey = `session.handoff:${fromSessionId}:${toSessionId}`
+  if (own?.parentSessionId === fromSessionId && deps.pulse.list({ dedupeKey, limit: 1 }).length) {
+    return true
+  }
+  const at = deps.now()
   deps.pulse.noteSessions([
     {
       ...from,
@@ -43,7 +65,22 @@ export function hqHandOff(
     })
     .filter((entry) => entry.kind === HQ_JOURNAL_KIND.chatReport && entry.dedupeKey)
   deps.pulse.record([
-    ...asked.map((entry) => journalEntryAsInput(entry, { status: 'done' })),
+    ...asked.flatMap((entry) => [
+      journalEntryAsInput(entry, { status: 'done' }),
+      journalEntryAsInput(entry, {
+        at,
+        project: own?.project ?? from.project,
+        sessionId: toSessionId,
+        address: from.address ?? own?.address ?? entry.address,
+        body: entry.body,
+        links: entry.links,
+        refKind: 'session',
+        refId: toSessionId,
+        replyTo: entry.id,
+        source: 'handoff',
+        dedupeKey: `${dedupeKey}:question:${entry.id}`
+      })
+    ]),
     {
       workspace: from.workspace,
       placement: 'firm',
@@ -60,7 +97,7 @@ export function hqHandOff(
       refKind: 'session',
       refId: fromSessionId,
       source: 'handoff',
-      dedupeKey: `session.handoff:${fromSessionId}:${toSessionId}`
+      dedupeKey
     }
   ])
   return true

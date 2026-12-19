@@ -1,5 +1,6 @@
 // Custom build (pulse): the bell's items. An item with a dedupe key is raised once while it is
 // open, so a producer can re-announce the same thing on every tick without piling up copies.
+import { wantedCards, resolveLedgerSkip } from './pulse-inbox-desired'
 import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { HQ_PLUS_REPLY_ACTION } from '../../../shared/hq-plus-log'
 import type {
@@ -61,7 +62,7 @@ export function addInboxItem(
   return core.transaction(() => addInboxItemInTransaction(core, input))
 }
 
-function addInboxItemInTransaction(
+export function addInboxItemInTransaction(
   core: PulseCore,
   input: PulseInboxInput
 ): PulseAddResult<PulseInboxItem> {
@@ -124,7 +125,7 @@ function update(core: PulseCore, id: string, change: 'read' | 'done', action?: s
   return core.transaction(() => updateInTransaction(core, id, change, action))
 }
 
-function updateInTransaction(
+export function updateInTransaction(
   core: PulseCore,
   id: string,
   change: 'read' | 'done',
@@ -158,6 +159,7 @@ function updateInTransaction(
   core.db
     .prepare('UPDATE inbox SET read_at = ?, done_at = ?, done_action = ? WHERE id = ?')
     .run(next.readAt, next.doneAt, next.doneAction, id)
+  resolveLedgerSkip(core, existing, change, action)
   core.emit(`inbox.${change}`, 'inbox', id, next)
   return next
 }
@@ -289,12 +291,15 @@ export function syncInboxKind(
   desired: readonly (PulseInboxInput & { dedupeKey: string })[]
 ): { raised: number; closed: number } {
   return core.transaction(() => {
-    const wanted = new Map(desired.map((input) => [input.dedupeKey, input]))
+    const { wanted, settled, alreadyHandled } = wantedCards(core, kind, desired, INBOX_GONE_ACTION)
     // Custom build (pulse-hot-indexes): only this kind's open rows, not every open row of the bell.
     const open = listInbox(core, { kind })
     const openKeys = new Set(open.map((entry) => entry.dedupeKey))
     let closed = 0
     for (const item of open) {
+      if (item.dedupeKey && settled.has(item.dedupeKey)) {
+        continue
+      }
       const same = item.dedupeKey ? wanted.get(item.dedupeKey) : undefined
       // Custom build (hq-ledger-draft): a conversation's card learns its draft after it popped — the
       // words change in place, the card stays where it was and as read as it was.
@@ -329,12 +334,7 @@ export function syncInboxKind(
     }
     let raised = 0
     for (const input of wanted.values()) {
-      const answered = core.db
-        .prepare(
-          'SELECT 1 FROM inbox WHERE dedupe_key = ? AND done_at IS NOT NULL AND ' +
-            '(done_action IS NULL OR done_action != ?) LIMIT 1'
-        )
-        .get(input.dedupeKey, INBOX_GONE_ACTION)
+      const answered = alreadyHandled(input.dedupeKey)
       if (!answered && addInboxItemInTransaction(core, { ...input, kind }).created) {
         raised += 1
       }

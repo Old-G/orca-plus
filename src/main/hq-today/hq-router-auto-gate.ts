@@ -17,12 +17,15 @@ export function withAutoGate(
   router: { autoRecords: (since: number) => Map<string, { n: number; right: number }> },
   now: number = Date.now()
 ): HqRoute {
+  if (route.askFirst) {
+    return { ...route, auto: false, sendFirst: undefined }
+  }
   // Router v4 T4: the dispatcher's send by the anchor is decided already (its own evidence rule).
   if (route.how === 'new-mark' || route.how === 'anchor') {
     return route
   }
   // Router v4 T6 (lead 16.12, P2): an open waiting on the author does not prove the answer is about it.
-  if (!questionProven(route)) {
+  if (!questionProven(route) || conflictsWithThread(route)) {
     return unprovenQuestion(route)
   }
   // Why (Codex 04.12): a weak route (topic, crumb) waits for «Send» whatever its class's record (T11).
@@ -43,6 +46,7 @@ export function gateAndLogRoute(
   routed: HqRoute,
   input: {
     mark: boolean
+    direct?: boolean
     settings: Parameters<typeof withAutoGate>[1] & { hqRouterSendFirst?: boolean }
     router: Parameters<typeof withAutoGate>[2] & { logRoute: (entry: RouterLogEntry) => void }
     key: string
@@ -70,7 +74,7 @@ export function gateAndLogRoute(
     // Why (T5): the middle zone sends too, so its row is auto=1; a failed send writes it back to 0.
     auto: done.auto || done.sendFirst === true,
     autoClass: done.autoClass,
-    replace: input.mark,
+    replace: input.mark || input.direct === true,
     // Router v4 T2: the owner's reaction for the chat event log; a paste or a To work card has none.
     mark: input.mark ? (done.how === 'new-mark' ? 'new' : 'intake') : null,
     threadTs: input.threadTs ?? null
@@ -101,12 +105,22 @@ export function questionProven(route: HqRoute): boolean {
   )
 }
 
+function conflictsWithThread(route: HqRoute): boolean {
+  return route.how === 'thread' && !!route.anchor?.target && route.anchor.target !== route.target
+}
+
 /** A `question` route with no anchor behind it: the owner's card, its pick shown as the hint. */
 function unprovenQuestion(route: HqRoute): HqRoute {
   const note = route.anchor?.target
     ? 'our last message to them came from another chat'
     : 'no message of ours to them names this chat'
-  return { ...route, auto: false, askFirst: true, why: `${route.why} — check: ${note}` }
+  return {
+    ...route,
+    auto: false,
+    sendFirst: undefined,
+    askFirst: true,
+    why: `${route.why} — check: ${note}`
+  }
 }
 
 /**
@@ -127,6 +141,7 @@ export function withSendFirst(
     route.target !== 'new' &&
     route.askFirst !== true &&
     questionProven(route) &&
+    !conflictsWithThread(route) &&
     settings.hqRouterSendFirst !== false
   return middle ? { ...route, sendFirst: true } : route
 }

@@ -5,6 +5,7 @@ import type { HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_PROMPT_HEADS,
   hqIntakeHasNoSlackMessage,
+  hqIntakeSourceLines,
   type HqIntake
 } from '../../shared/hq-slack-intake'
 import type { HqRouterSend, HqRouterSendFirstDeps } from './hq-router-send-first'
@@ -82,7 +83,7 @@ export function hqRouterSeriesRoute(card: Pick<HqIntake, 'route' | 'sent'>): HqR
   // Router v4 T5 (Codex r2): the head's anchor proves the head, not the follow-up; it stays behind.
   const route = card.route ? { ...card.route, anchor: undefined } : null
   // Why (Codex r2/r3, T11): a weak route (topic, crumb) hands its series nothing, sent and done or not.
-  if (!route || !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)) {
+  if (!route || route.askFirst || route.manual || !HQ_ROUTER_SEND_FIRST_HOWS.has(route.how)) {
     return null
   }
   if (card.sent?.done) {
@@ -138,6 +139,18 @@ export function hqRouterTakenMarker(deps: {
 }
 
 /** The line a card's prompt names its own message by (hqIntakeSourceLines). */
+export function routedCardInPrompt(prompt: string, card: HqIntake): boolean {
+  if (hqIntakeHasNoSlackMessage(card) && card.channel !== 'clickup') {
+    return false
+  }
+  return (
+    (!!card.permalink && namesCard(prompt, card.permalink)) ||
+    (!card.permalink &&
+      prompt.startsWith(HQ_INTAKE_PROMPT_HEADS[0]) &&
+      sourceSection(prompt.split('\n')).join('\n').startsWith(hqIntakeSourceLines(card).join('\n')))
+  )
+}
+
 function namesCard(prompt: string, permalink: string): boolean {
   return sourceSection(prompt.split('\n')).some(
     (line) => line === `Message: ${permalink}` || line === `Source: ${permalink}`
@@ -176,7 +189,7 @@ export function hqIntakeAlreadyWith(
   sends: (key: string) => readonly HqRouterSend[]
 ): HqIntake | null {
   for (const card of cards) {
-    if (!card.permalink || !namesCard(prompt, card.permalink)) {
+    if (card.conversationId || !card.permalink || !namesCard(prompt, card.permalink)) {
       continue
     }
     const live = sends(hqRouterLogKey(card)).some(

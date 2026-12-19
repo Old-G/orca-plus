@@ -76,6 +76,8 @@ import {
   renderNight
 } from './orca-plus-worktree-sweep-report.mjs'
 import {
+  parseArgs,
+  checkoutKey,
   orcaEvidence,
   readOrca,
   readOrcaPatiently,
@@ -85,10 +87,11 @@ import {
 } from './orca-plus-worktree-sweep-orca.mjs'
 import {
   deleteBranch,
-  fetchOrigin,
+  fetchOnce,
   git,
   gitTouchedAt,
   isMainCheckout,
+  isServerProof,
   landedIn,
   pushedGone,
   serverProof,
@@ -97,14 +100,6 @@ import {
 } from './orca-plus-worktree-sweep-git.mjs'
 
 // ---- side effects below ----
-
-/** `git fetch` of the repo's remote, once per run, so a merge request merged an hour ago reads as merged. */
-function fetchOnce(mainPath, fetched) {
-  if (!fetched.has(mainPath)) {
-    fetched.add(mainPath)
-    fetchOrigin(mainPath)
-  }
-}
 
 /** Every checkout Orca or git knows on this machine: a worktree holding one of them stays. */
 function allCheckouts(orca) {
@@ -219,7 +214,19 @@ function gatherRepo(mainPath, ctx) {
       }
     }
     const reasons = keepReasons(ev)
+    const key = opts.closedChat ? checkoutKey(path, mainPath, wt.head, wt.branch, known) : null
+    if (
+      (opts.closedId && opts.closedId !== known?.id) ||
+      (opts.afterMerge && opts.afterMerge !== key)
+    ) {
+      reasons.push('the closed workspace changed')
+    }
+    const retryKey =
+      key && reasons.length === 1 && reasons[0] === 'has work not in the base branch'
+        ? key
+        : undefined
     rows.push({
+      retryKey,
       repo: basename(mainPath),
       mainPath,
       path,
@@ -296,12 +303,21 @@ function recheck(row, ctx, { live, sig }) {
       return { why: 'Orca is not answering' }
     }
     const known = orca.byPath.get(row.path)
+    if (
+      ctx.opts.afterMerge &&
+      checkoutKey(row.path, row.mainPath, row.head, row.branch, known) !== ctx.opts.afterMerge
+    ) {
+      return { why: 'the closed workspace changed' }
+    }
     if ((known?.lastActivityAt ?? 0) > row.orcaActivityAt) {
       return { why: 'active in Orca since the check' }
     }
     // Why: a chat close does not count the tabs (Orca+ did), but one opened since then keeps it (Codex P2 24.11).
     if (known?.openTab && !row.orcaOpenTab) {
       return { why: 'a tab opened in it in Orca since the check' }
+    }
+    if ((known?.id ?? null) !== row.orcaId) {
+      return { why: 'workspace or base changed since the check' }
     }
     const reasons = keepReasons({
       ...orcaEvidence(known, ctx.opts),
@@ -323,6 +339,10 @@ function recheck(row, ctx, { live, sig }) {
   const ref = git(row.path, 'symbolic-ref', '-q', 'HEAD')
   if ((ref.ok ? ref.out.replace(/^refs\/heads\//, '') : null) !== row.branch) {
     return { why: 'its branch changed since the check' }
+  }
+  // Why: a server proof holds for this HEAD (checked above); a pushed one was rechecked by pushedGone.
+  if (!isServerProof(row.landedIn) && !landedIn(row.path, row.mainPath, row.branch)) {
+    return { why: 'base changed since the check' }
   }
   const status = readStatus(row.path)
   if (!status || status.dirty.length > 0) {
@@ -445,64 +465,6 @@ function pruneBackups(repos, now, log) {
   }
 }
 
-function parseArgs(argv) {
-  const opts = {
-    apply: false,
-    json: false,
-    root: null,
-    idleHours: 24,
-    repos: [],
-    worktrees: [],
-    closedChat: false,
-    fetch: false,
-    reportDir: null,
-    maxCopyBytes: 1024 * 1024 ** 2,
-    attic: join(homedir(), 'Library', 'Application Support', 'orca-plus', 'worktree-sweep-copies')
-  }
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i]
-    if (arg === '--apply') {
-      opts.apply = true
-    } else if (arg === '--json') {
-      opts.json = true
-    } else if (arg === '--root') {
-      opts.root = real(argv[++i])
-    } else if (arg === '--idle-hours') {
-      opts.idleHours = Number(argv[++i])
-    } else if (arg === '--repo') {
-      opts.repos.push(real(argv[++i]))
-    } else if (arg === '--worktree') {
-      opts.worktrees.push(real(argv[++i]))
-    } else if (arg === '--closed-chat') {
-      opts.closedChat = true
-    } else if (arg === '--fetch') {
-      opts.fetch = true
-    } else if (arg === '--report-dir') {
-      opts.reportDir = argv[++i]
-    } else if (arg === '--max-copy-mb') {
-      opts.maxCopyBytes = Number(argv[++i]) * 1024 ** 2
-    } else if (arg === '--attic') {
-      opts.attic = argv[++i]
-    } else if (arg === '--log') {
-      opts.logFile = argv[++i]
-    } else {
-      throw new Error(`unknown option: ${arg}`)
-    }
-  }
-  if (!Number.isFinite(opts.idleHours) || opts.idleHours < 1) {
-    throw new Error('--idle-hours must be ≥ 1')
-  }
-  if (!Number.isFinite(opts.maxCopyBytes) || opts.maxCopyBytes <= 0) {
-    throw new Error('--max-copy-mb must be > 0')
-  }
-  if (opts.closedChat && opts.worktrees.length === 0) {
-    throw new Error(
-      '--closed-chat needs --worktree: it skips the wait for one worktree, not for all'
-    )
-  }
-  return opts
-}
-
 /** The main checkout of the repo a worktree belongs to (the first entry of `git worktree list`). */
 function mainCheckoutOf(wtPath) {
   const listed = git(wtPath, 'worktree', 'list', '--porcelain')
@@ -616,11 +578,13 @@ function sweep(opts, now, log, logFile) {
         })
       }
     }
-    for (const repo of repos) {
-      git(repo, 'worktree', 'prune')
+    if (!opts.worktrees.length) {
+      for (const repo of repos) {
+        git(repo, 'worktree', 'prune')
+      }
+      pruneBackups(repos, now, log)
+      pruneAttic(opts.attic, now, log)
     }
-    pruneBackups(repos, now, log)
-    pruneAttic(opts.attic, now, log)
     // Why the marker only with a report: the next report starts where this one read the log, so a chat
     // close logged during or after this run is reported once, never skipped (Codex P3 24.11).
     if (opts.reportDir && !opts.closedChat) {

@@ -1,6 +1,7 @@
 // Custom build (pulse): waitings — "Ann waits for my answer" (on-me) and "I wait for Ann" (on-them).
 /* eslint-disable max-lines -- Why: one module for every waiting operation, one function each; split when it next grows */
 import type { SqliteBindings, SqliteRow } from '../../sqlite/sqlite-statement'
+import type { HqLedgerSignal } from '../../../shared/hq-ledger'
 import type {
   PulseWaiting,
   PulseWaitingAdded,
@@ -10,11 +11,24 @@ import type {
   PulseWaitingReply,
   PulseWaitingStatus
 } from '../../../shared/pulse-types'
-import { findDuplicateWaiting } from '../../../shared/pulse-waiting-similarity'
-import { fitBodies } from '../../../shared/hq-waiting-replies'
+import {
+  findDuplicateWaiting,
+  waitingQuestionAddress
+} from '../../../shared/pulse-waiting-similarity'
+import { conflictingSlackReply, fitBodies } from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
-import { pairWaitingWithSend } from './pulse-outbox'
+import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
+import { getSession } from './pulse-sessions'
+import { successorsOf } from './pulse-chat-chain'
+import {
+  HQ_SENT_READER,
+  pairWaitingWithSend,
+  recipientFits,
+  sentPlaceRef,
+  waitingSend
+} from './pulse-outbox'
 import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
+import { hqJoinedClickUpReceipt } from '../../../shared/hq-intake-external'
 import { withHqWaitingAsked } from '../../../shared/hq-waiting-tags'
 
 const DIRECTIONS = ['on-me', 'on-them'] as const
@@ -31,10 +45,14 @@ function toWaiting(row: SqliteRow): PulseWaiting {
     nextAction: optionalText(row, 'next_action'),
     source: text(row, 'source'),
     sourceRef: optionalText(row, 'source_ref'),
+    ...(typeof row.question_link === 'string' ? { questionLink: row.question_link } : {}),
     status: oneOf(row, 'status', STATUSES),
     dueAt: optionalInteger(row, 'due_at'),
     resolution: optionalText(row, 'resolution'),
     createdAt: integer(row, 'created_at'),
+    ...(typeof row.sent_ts === 'string'
+      ? { sentMessageId: row.sent_ts, sentAt: optionalInteger(row, 'sent_at') }
+      : {}),
     resolvedAt: optionalInteger(row, 'resolved_at'),
     agentSessionId: optionalText(row, 'agent_session_id'),
     wake: optionalInteger(row, 'wake') === 1,
@@ -55,32 +73,110 @@ function toWaiting(row: SqliteRow): PulseWaiting {
   }
 }
 
-/** Custom build (clickup-waiting-queue, T5): the held answer a row keeps as JSON; null for none or a
- *  value this build cannot read. */
-function heldReply(json: string | null): PulseWaitingReply | null {
-  if (!json) {
-    return null
-  }
-  try {
-    const value = JSON.parse(json) as Partial<PulseWaitingReply> | null
-    return value && typeof value.text === 'string' && typeof value.ts === 'string'
-      ? (value as PulseWaitingReply)
-      : null
-  } catch {
-    return null
-  }
-}
+const WAITING_SELECT = `SELECT *, (SELECT question_link FROM hq_clickup_checks
+  WHERE question = waitings.id) AS question_link FROM waitings`
 
 export function getWaiting(core: PulseCore, id: string): PulseWaiting | null {
-  const row = core.db.prepare('SELECT * FROM waitings WHERE id = ?').get(id)
+  const row = core.db.prepare(`${WAITING_SELECT} WHERE id = ?`).get(id)
   return row ? toWaiting(row) : null
+}
+
+/** A delayed tool result may arrive after registration. Only an exact message or approval can backfill it. */
+export function confirmWaitingSend(
+  core: PulseCore,
+  conversationId: string,
+  send: HqLedgerSignal
+): void {
+  if (
+    send.reader !== HQ_SENT_READER ||
+    !send.fromOwner ||
+    send.key.startsWith('gmail:') ||
+    !send.sessionId
+  ) {
+    return
+  }
+  const open = core.db
+    .prepare(
+      `SELECT id, source, source_ref, decision_id, person_id FROM waitings
+      WHERE direction='on-them' AND status='open' AND agent_session_id=? AND created_at>=?
+        AND sent_ts IS NULL AND sent_at IS NULL AND (conversation_id IS NULL OR conversation_id=?)
+        AND NOT EXISTS (SELECT 1 FROM waitings WHERE conversation_id=? AND sent_ts=?)`
+    )
+    .all(send.sessionId, send.at, conversationId, conversationId, send.ts)
+  const matches = open.filter((row) => {
+    const source = text(row, 'source')
+    const ref = waitingQuestionAddress({ source, sourceRef: optionalText(row, 'source_ref') })
+    if (
+      (ref && ref.place !== send.key) ||
+      (/^(?:slack|clickup|gitlab|gmail)$/.test(source) && !send.key.startsWith(`${source}:`)) ||
+      !recipientFits(core, optionalText(row, 'person_id'), send.key)
+    ) {
+      return false
+    }
+    if (row.decision_id) {
+      return (
+        row.decision_id === send.decisionId &&
+        (!ref?.message || ref.message === send.ts || ref.ref.startsWith('slack:'))
+      )
+    }
+    return ref?.message === send.ts
+  })
+  if (matches.length !== 1) {
+    return
+  }
+  const id = text(matches[0], 'id')
+  core.db
+    .prepare(
+      `UPDATE waitings SET conversation_id=?, sent_at=?, sent_ts=?, sent_text=?,
+       source_ref=COALESCE(source_ref, ?), decision_id=?,
+       draft_id=(SELECT draft_id FROM decisions WHERE id=?) WHERE id=?`
+    )
+    .run(
+      conversationId,
+      send.at,
+      send.ts,
+      send.text,
+      sentPlaceRef(send.key, send.ts, send.link),
+      send.decisionId ?? null,
+      send.decisionId ?? null,
+      id
+    )
+  core.emit('waiting.updated', 'waiting', id, getWaiting(core, id))
 }
 
 export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWaitingAdded {
   return core.transaction(() => {
-    if (!input.allowDuplicate) {
+    const createdAt = core.clock.now()
+    const send = waitingSend(core, input, createdAt)
+    const address = waitingQuestionAddress(input)
+    const sessionId = input.agentSessionId ?? null
+    const implicit = !address && input.direction === 'on-them' && !!sessionId
+    const sourceRef = input.sourceRef?.trim() || (send && (address?.ref ?? send.ref))
+    const outbound = send?.ts ? { sentMessageId: send.ts, sentAt: send.at } : {}
+    // Only an unclaimed send distinguishes identical implicit registrations in the same chat.
+    if (!input.allowDuplicate && !(implicit && send)) {
+      if (implicit) {
+        const prior = core.db
+          .prepare(
+            `${WAITING_SELECT} WHERE status='open' AND implicit_source=1
+               AND agent_session_id=? AND source=? AND person_id IS ? AND project IS ?
+               AND worktree_id IS ? AND title=?
+             ORDER BY created_at DESC, rowid DESC LIMIT 1`
+          )
+          .get(
+            sessionId,
+            input.source,
+            input.personId ?? null,
+            input.project ?? null,
+            input.worktreeId ?? null,
+            input.title
+          )
+        if (prior) {
+          return { ...toWaiting(prior), duplicate: true }
+        }
+      }
       const open = listWaitings(core, { status: 'open' })
-      const duplicate = findDuplicateWaiting(open, input)
+      const duplicate = findDuplicateWaiting(open, { ...input, ...outbound, sourceRef })
       if (duplicate) {
         return { ...duplicate, duplicate: true }
       }
@@ -94,13 +190,14 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
       detail: input.detail ?? null,
       nextAction: input.nextAction ?? null,
       source: input.source,
-      sourceRef: input.sourceRef ?? null,
+      sourceRef,
       status: 'open',
       dueAt: input.dueAt ?? null,
       resolution: null,
-      createdAt: core.clock.now(),
+      createdAt,
+      ...outbound,
       resolvedAt: null,
-      agentSessionId: input.agentSessionId ?? null,
+      agentSessionId: sessionId,
       wake: input.wake === true,
       paneKey: input.paneKey ?? null,
       worktreeId: input.worktreeId ?? null,
@@ -113,8 +210,8 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
     core.db
       .prepare(
         'INSERT INTO waitings (id, direction, person_id, project, title, detail, source, ' +
-          'source_ref, status, due_at, created_at, agent_session_id, pane_key, worktree_id, next_action, wake) ' +
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'source_ref, status, due_at, created_at, agent_session_id, pane_key, worktree_id, next_action, wake, implicit_source) ' +
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       )
       .run(
         waiting.id,
@@ -132,10 +229,12 @@ export function addWaiting(core: PulseCore, input: PulseWaitingInput): PulseWait
         waiting.paneKey,
         waiting.worktreeId,
         waiting.nextAction ?? null,
-        waiting.wake ? 1 : null
+        waiting.wake ? 1 : null,
+        implicit && send ? 1 : null
       )
     // Custom build (hq-request-ledger): what was sent, where and what it waits for.
-    pairWaitingWithSend(core, waiting, waiting.createdAt)
+    pairWaitingWithSend(core, waiting, send)
+    bindQuestion(core, waiting)
     core.emit('waiting.added', 'waiting', waiting.id, waiting)
     return waiting
   })
@@ -175,15 +274,39 @@ export function moveOpenWaitingsToChat(
   toSessionId: string
 ): PulseWaiting[] {
   return core.transaction(() => {
+    if (!toSessionId || fromSessionId === toSessionId) {
+      return []
+    }
+    const from = getSession(core, fromSessionId)
+    const to = getSession(core, toSessionId)
+    const next = successorsOf(core, fromSessionId)
+    if (
+      (from && to && from.workspace !== to.workspace) ||
+      (to?.parentSessionId && to.parentSessionId !== fromSessionId) ||
+      next.length > 1 ||
+      (next.length === 1 && next[0] !== toSessionId)
+    ) {
+      return []
+    }
     const moved = listWaitings(core, { status: 'open' }).filter(
       (waiting) => waiting.agentSessionId === fromSessionId
     )
     const update = core.db.prepare(
-      'UPDATE waitings SET agent_session_id = ?, pane_key = NULL WHERE id = ?'
+      'UPDATE waitings SET agent_session_id = ?, worktree_id = ?, pane_key = NULL WHERE id = ?'
     )
     return moved.map((waiting) => {
-      update.run(toSessionId, waiting.id)
-      const updated: PulseWaiting = { ...waiting, agentSessionId: toSessionId, paneKey: null }
+      // Keep the origin for scope and fork checks even for a question predating hq_questions.
+      if (from) {
+        bindQuestion(core, waiting)
+      }
+      const worktreeId = to?.worktreeId ?? waiting.worktreeId ?? null
+      update.run(toSessionId, worktreeId, waiting.id)
+      const updated: PulseWaiting = {
+        ...waiting,
+        agentSessionId: toSessionId,
+        worktreeId,
+        paneKey: null
+      }
       core.emit('waiting.updated', 'waiting', waiting.id, updated)
       return updated
     })
@@ -230,7 +353,7 @@ export function closeWaiting(
                              WHERE later.conversation_id = conversations.id AND later.direction = 'in'
                                AND later.at >= ?)`
       )
-      .run(id, existing.createdAt)
+      .run(id, existing.sentAt ?? existing.createdAt)
     core.emit(`waiting.${status}`, 'waiting', id, closed)
     return closed
   })
@@ -334,13 +457,20 @@ function withHeld(held: PulseWaitingReply, next: PulseWaitingReply): PulseWaitin
   if (held.parts.every((ts) => carried.has(ts))) {
     return next
   }
+  const link = hqJoinedClickUpReceipt(held.link, next.link)
+  const sameAuthor = held.authorId === next.authorId && held.author === next.author
+  const body = (reply: PulseWaitingReply) =>
+    link && !sameAuthor && reply.authorId
+      ? `${reply.author ?? 'Someone'} (${reply.authorId}): ${reply.text}`
+      : reply.text
   return {
     ...next,
+    ...(link ? { link } : {}),
     // Why fit, not cut (Codex 16.12 e-ed307520): the held answer's parts stay claimed, so its text
     // must stay visible too, not trimmed away by a long newer one.
-    text: fitBodies([held.text, next.text]),
+    text: fitBodies([body(held), body(next)]),
     // Why: one author only lets the asking chat take the answer by itself.
-    author: held.author === next.author ? next.author : null,
+    author: sameAuthor ? next.author : null,
     authorId: held.authorId === next.authorId ? (next.authorId ?? null) : null,
     parts: [...new Set([...held.parts, ...next.parts])]
   }
@@ -361,6 +491,10 @@ export function recordWaitingReply(
     if (!existing || existing.status !== 'open') {
       return null
     }
+    if (conflictingSlackReply(existing.sourceRef, reply.link)) {
+      return null
+    }
+    observeAnswer(core, existing, reply)
     const newest = existing.replyNext?.ts ?? existing.replyTs
     if (newest !== null && Number(newest) >= Number(reply.ts)) {
       return null
@@ -419,6 +553,7 @@ export function markWaitingReplyDelivered(
     // only while the waiting is open — a closed one is neither passed nor shown; r2: the held answer stays
     // on the row (not deleted), so it is not lost. The handled answer is what is returned.
     if (delivered.replyNext && delivered.status === 'open') {
+      observeAnswer(core, delivered, delivered.replyNext)
       writeReply(core, delivered, delivered.replyNext)
     }
     return delivered
@@ -440,7 +575,7 @@ export function listWaitings(core: PulseCore, filter: PulseWaitingFilter = {}): 
   add('person_id', filter.personId)
   add('project', filter.project)
   const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
-  const sql = `SELECT * FROM waitings${whereSql} ORDER BY created_at DESC, rowid DESC`
+  const sql = `${WAITING_SELECT}${whereSql} ORDER BY created_at DESC, rowid DESC`
   return core.db
     .prepare(sql)
     .all(...bindings)

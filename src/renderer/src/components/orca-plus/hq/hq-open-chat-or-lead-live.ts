@@ -30,9 +30,11 @@ async function call(method: string, params: Record<string, unknown>): Promise<un
 }
 
 function worktreeOfOpenTab(sessionId: string): string | null {
-  const tabId = structuredAgentSessionTabId(sessionId)
   const tabs = useAppStore.getState().unifiedTabsByWorktree
-  return Object.keys(tabs).find((id) => tabs[id]?.some((tab) => tab.id === tabId)) ?? null
+  const matching = Object.keys(tabs).filter((id) =>
+    tabs[id]?.some((tab) => tab.contentType === 'agent-session' && tab.entityId === sessionId)
+  )
+  return matching.length === 1 ? matching[0] : null
 }
 
 async function withWorktree(chat: HqChatTarget): Promise<HqChatTarget> {
@@ -72,6 +74,19 @@ async function openLive(chat: HqChatTarget, current: () => boolean): Promise<boo
   return outcome === 'opened'
 }
 
+export async function openExactBoardChat(chat: HqChatTarget): Promise<HqOpenOutcome> {
+  const current = hqNewChatAsk()
+  const opened = await openLive(chat, current).catch(() => false)
+  if (!current()) {
+    return { kind: 'cancelled' }
+  }
+  if (!opened) {
+    toast.error('This chat could not be reopened. Its work and saved draft are unchanged.')
+    return { kind: 'none' }
+  }
+  return { kind: 'chat' }
+}
+
 const liveDeps: Omit<HqOpenDeps, 'open'> = {
   leadsOf: async (sessionId) => {
     const found: HqChatTarget[] = []
@@ -103,6 +118,9 @@ export async function openHqChatOrLeadLive(
   chat: HqChatTarget,
   draft: string | null
 ): Promise<HqOpenOutcome> {
+  if (draft === null) {
+    return openExactBoardChat(chat)
+  }
   // Why: only the newest ask may still show a fallback chat; a chat the owner picks ends it too.
   const current = hqNewChatAsk()
   const outcome = await openHqChatOrLead(chat, draft, {

@@ -1,3 +1,4 @@
+import { hqRouterTopicMatch } from './hq-router-topic-match'
 import { describe, expect, it } from 'vitest'
 import {
   HQ_ROUTER_NEW,
@@ -5,6 +6,7 @@ import {
   hqRouterChatState,
   hqRouterEligible,
   hqRouterRefs,
+  hqRouterRefMatches,
   hqRouterShortlist,
   type HqRouterChat,
   type HqRouterInput
@@ -86,13 +88,42 @@ describe('router signals', () => {
     expect(hqRouteBySignals(input({ chats, text: 'nothing here' }))).toBeNull()
   })
 
+  it('keeps an exact task in a renamed chat address as a suggestion through storage', () => {
+    const worker = chat('worker', { address: 'acme/w-dev-321-export' })
+    const chats = [
+      chat('longer', { address: 'acme/w-dev-3210' }),
+      chat('project', { address: 'acme-dev-321/w-inbox' }),
+      chat('moved', { address: worker.address, taskRef: 'DEV-456' }),
+      worker
+    ]
+    const route = hqRouteBySignals(input({ chats, text: 'about DEV-321' }))
+    expect(route).toMatchObject({ target: 'worker', how: 'ref', autoClass: null, askFirst: true })
+    expect(hqRouterRefMatches('DEV-321', chats, true).map((hit) => hit.chat.sessionId)).toEqual([
+      'worker'
+    ])
+    const newer = chat('report', { lastReport: 'Sent DEV-321 to the worker', lastActivityAt: NOW })
+    expect(hqRouteBySignals(input({ chats: [newer, worker], text: 'DEV-321' }))).toMatchObject({
+      target: 'worker',
+      askFirst: true
+    })
+    expect(readHqRoute(JSON.parse(JSON.stringify(route)))).toMatchObject({
+      askFirst: true,
+      auto: false
+    })
+    const bound = hqRouteBySignals(
+      input({ chats, text: 'about DEV-321', boundChat: 'project', boundByChoice: true })
+    )
+    expect(bound).toMatchObject({ target: 'project', askFirst: true, autoClass: null })
+    expect(bound?.alternatives[0]?.sessionId).toBe('worker')
+  })
+
   it("a bound thread whose reply names another chat's task is not sent by itself", () => {
     const chats = [chat('a'), chat('b', { taskRef: 'DEV-1234' })]
     expect(
       hqRouteBySignals(
         input({ chats, boundChat: 'a', boundByChoice: true, text: 'also DEV-1234 please' })
       )
-    ).toMatchObject({ target: 'a', how: 'thread', auto: false, autoClass: null })
+    ).toMatchObject({ target: 'a', how: 'thread', auto: false, autoClass: null, askFirst: true })
     expect(
       hqRouteBySignals(
         input({ chats, boundChat: 'b', boundByChoice: true, text: 'also DEV-1234 please' })
@@ -266,6 +297,9 @@ describe('router model step', () => {
   it('keeps a route through storage', () => {
     const route = hqRouteByModel(input(), short, { pick: 'a', ranked: [], confidence: 0.5 }, 'Jev')
     expect(readHqRoute(JSON.parse(JSON.stringify(route)))).toEqual(route)
+    const held = readHqRoute({ ...route, askFirst: true, auto: true, sendFirst: true })
+    expect(held).toMatchObject({ askFirst: true, auto: false })
+    expect(held?.sendFirst).not.toBe(true)
     expect(readHqRoute({ target: 'a' })).toBeNull()
   })
 
@@ -381,5 +415,31 @@ describe('C2 bug 9: who a message may be routed to', () => {
       chat('a', { role: 'worker', state: 'closed', taskRef: 'DEV-10001' })
     ])
     expect(out).toHaveLength(1)
+  })
+})
+
+describe('hqRouterTopicMatch (DM burst, owner 18.12)', () => {
+  const robin = chat('s', {
+    title: 'LEAD · Robin 70%',
+    waitsOnAuthor: ['Robin refunds: approve the order']
+  })
+  it('needs two shared topic words, stems included', () => {
+    expect(hqRouterTopicMatch('Robin should answer the refunds without agents', robin)).toBe(true)
+    expect(hqRouterTopicMatch('Robin cannot change the delivery address', robin)).toBe(false)
+  })
+  it('a message with too few topic words of its own cannot show another topic', () => {
+    expect(hqRouterTopicMatch('ok, thanks', robin)).toBe(true)
+  })
+  it('keeps the chat of a signal on the shortlist when its topic does not match', () => {
+    const long = input({
+      text: 'warehouse access and delivery address rules for holiday boxes',
+      boundChat: 'old',
+      chats: [
+        ...Array.from({ length: 9 }, (_, i) => chat(`n${i}`, { lastActivityAt: NOW - i })),
+        chat('old', { lastActivityAt: NOW - 1_000_000 })
+      ]
+    })
+    expect(hqRouteBySignals(long)).toBeNull()
+    expect(hqRouterShortlist(long).map((c) => c.sessionId)).toContain('old')
   })
 })

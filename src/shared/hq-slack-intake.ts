@@ -1,6 +1,7 @@
 // Custom build (hq-slack-intake): a Slack message the owner marked with 👾 to take into work. It
 // pops as «To work» with a suggested project; the owner sends it to a chat of that project (or a new
 // one) with a note, or keeps it in Notes for later — with everything needed to know where it came from.
+import { hqRouterDmContextForwardLines } from './hq-router-dm-context'
 import { hqRouterTrailLines, readHqRouterNoChat, type HqRouterNoChat } from './hq-router-fallback'
 /* eslint-disable max-lines -- Why: router v3 T2 and T4 each add a card field to a file at the limit; split the reader out when it next grows */
 import type { PulseBellInput } from './pulse-bell'
@@ -42,6 +43,25 @@ export const HQ_INTAKE_OPEN_ACTION = 'intake-open'
 
 export type HqIntakeVenue = 'dm' | 'group' | 'channel'
 
+export type HqDmPart = {
+  ts: string
+  /** A legacy body can cover several IDs whose internal text boundaries were never stored. */
+  more?: string[]
+  at: number
+  dmSeenAt?: number
+  length: number
+  links: string[]
+  files: string[]
+  permalink: string | null
+}
+
+export type HqIntakeSelection = {
+  id: string
+  refId: string | null
+  note?: string
+  text?: string
+}
+
 export type HqIntake = {
   channel: string
   ts: string
@@ -57,8 +77,20 @@ export type HqIntake = {
   at: number
   /** Custom build (hq-slack-mentions): a message that @mentions the owner; absent = a 👾 mark. */
   via?: 'mention'
+  directRequest?: true
+  /** Questions to check against this source, kept out of automatic routing and delivery. */
+  waitingReview?: string[]
+  /** Identifies the source on a manual card even without a proposed target. */
+  sourceScope?: string
+  /** The original provider account, including the workspace, even when no room was resolved. */
+  sourceAccount?: string
+  deliveryPending?: true
   /** Custom build (hq-intake-one-card): later messages of the same burst folded into this card. */
   more?: string[]
+  /** The original lines of a DM, for edits and partial search windows. */
+  dmParts?: HqDmPart[]
+  /** First observation of this DM message, independent of Slack search delay. */
+  dmSeenAt?: number
   /** When the last of them was said, ms. */
   lastAt?: number
   /** Custom build (hq-request-ledger): the ledger's conversation this card stands for — one card per
@@ -142,12 +174,12 @@ export function hqIntakeHasNoSlackMessage(intake: Pick<HqIntake, 'channel'>): bo
 /** Custom build (hq-router T4, owner 26.11): a Router card — a 👾 mark, a pasted link or pasted text —
  *  not a mention or a ledger conversation, which the router also routes but which keep their look. */
 export function hqIntakeIsRouterCard(
-  intake: Pick<HqIntake, 'via' | 'conversationId' | 'pasted' | 'channel'>
+  intake: Pick<HqIntake, 'via' | 'conversationId' | 'pasted' | 'channel' | 'directRequest'>
 ): boolean {
   if (intake.pasted || hqIntakeIsPastedText(intake)) {
     return true
   }
-  return intake.via !== 'mention' && !intake.conversationId
+  return (intake.via !== 'mention' || !!intake.directRequest) && !intake.conversationId
 }
 
 export function hqIntakeVenueLabel(
@@ -217,15 +249,22 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
   const external = hqIsExternalChannel(intake.channel)
   return {
     kind: HQ_INTAKE_KIND,
-    title: external
-      ? intake.sent
-        ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
-        : `Where to? ${intake.author}`
-      : intake.via === 'mention'
-        ? `To work: ${intake.author} mentioned you`
-        : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
+    title:
+      intake.directRequest && intake.venue === 'dm'
+        ? `Direct message · ${intake.author}`
+        : external
+          ? intake.sent
+            ? `✓ ${intake.author} → ${intake.sent.title ?? intake.sent.chat}`
+            : `Where to? ${intake.author}`
+          : intake.via === 'mention'
+            ? `To work: ${intake.author} mentioned you`
+            : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
+      ...(intake.deliveryPending
+        ? ['Waiting for chat confirmation. Send again to check the original delivery.']
+        : []),
       intake.summary,
+      ...(intake.waitingReview?.filter((link) => link.startsWith('https://')) ?? []),
       ...(nobody ? [nobody] : []),
       // Custom build (hq-router): where the router would send it and why.
       ...(intake.route ? [hqIntakeRouteLine(intake.route, intake.sent)] : []),
@@ -247,6 +286,58 @@ function text(raw: object, key: string): string | null {
 function strings(raw: object, key: string): string[] {
   const value = Reflect.get(raw, key)
   return Array.isArray(value) ? value.filter((entry) => typeof entry === 'string') : []
+}
+
+function readDmSeenAt(raw: object): { dmSeenAt?: number } {
+  const dmSeenAt = Reflect.get(raw, 'dmSeenAt')
+  return Number.isSafeInteger(dmSeenAt) && dmSeenAt >= 0 ? { dmSeenAt } : {}
+}
+
+function readDmParts(raw: object, ts: string): { dmParts?: HqDmPart[] } {
+  const parts = Reflect.get(raw, 'dmParts')
+  if (!Array.isArray(parts)) {
+    return {}
+  }
+  const ids = [ts, ...strings(raw, 'more')]
+  if (parts.length < 2 || ids.length < parts.length) {
+    return {}
+  }
+  const dmParts: HqDmPart[] = []
+  let i = 0
+  for (const part of parts) {
+    if (
+      !part ||
+      typeof part !== 'object' ||
+      text(part, 'ts') !== ids[i] ||
+      !Number.isFinite(part.at) ||
+      !Number.isSafeInteger(part.length) ||
+      part.length < 0
+    ) {
+      return {}
+    }
+    const more = strings(part, 'more')
+    if (!more.every((id, offset) => ids[i + offset + 1] === id)) {
+      return {}
+    }
+    dmParts.push({
+      ts: ids[i],
+      ...(more.length ? { more } : {}),
+      at: part.at,
+      ...readDmSeenAt(part),
+      length: part.length,
+      links: strings(part, 'links'),
+      files: strings(part, 'files'),
+      permalink: text(part, 'permalink')
+    })
+    i += more.length + 1
+  }
+  if (i !== ids.length || new Set(ids).size !== ids.length) {
+    return {}
+  }
+  return dmParts.reduce((length, part) => length + part.length + 1, -1) ===
+    (text(raw, 'text') ?? '').length
+    ? { dmParts }
+    : {}
 }
 
 export function readHqIntake(refId: string | null): HqIntake | null {
@@ -281,7 +372,20 @@ export function readHqIntake(refId: string | null): HqIntake | null {
     files: strings(raw, 'files'),
     permalink: text(raw, 'permalink'),
     at: typeof at === 'number' ? at : 0,
+    ...(Reflect.get(raw, 'directRequest') === true &&
+    (venue === 'dm' || venue === 'channel' || venue === 'group') &&
+    text(raw, 'via') === 'mention'
+      ? { directRequest: true as const }
+      : {}),
     ...(text(raw, 'via') === 'mention' ? { via: 'mention' as const } : {}),
+    ...(Array.isArray(Reflect.get(raw, 'waitingReview'))
+      ? { waitingReview: strings(raw, 'waitingReview') }
+      : {}),
+    ...(text(raw, 'sourceScope') ? { sourceScope: text(raw, 'sourceScope') ?? '' } : {}),
+    ...readDmSeenAt(raw),
+    ...(text(raw, 'sourceAccount') ? { sourceAccount: text(raw, 'sourceAccount') ?? '' } : {}),
+    ...(Reflect.get(raw, 'deliveryPending') === true ? { deliveryPending: true as const } : {}),
+    ...readDmParts(raw, ts),
     ...(strings(raw, 'more').length > 0 ? { more: strings(raw, 'more') } : {}),
     ...(typeof Reflect.get(raw, 'lastAt') === 'number'
       ? { lastAt: Number(Reflect.get(raw, 'lastAt')) }
@@ -392,7 +496,7 @@ function hqIntakeWhat(intake: HqIntake): string {
 /** The turn a chat receives: the owner's note first, then the message as someone else's words. */
 export function hqIntakePrompt(
   intake: HqIntake,
-  target: { projectName: string | null; note: string }
+  target: { projectName: string | null; note: string; triage?: boolean }
 ): string {
   // Why (Codex 03.12 r2): the owner's note goes verbatim; the Send dedupe (hqIntakeAlreadyWith) reads the
   // source lines from their own section, between the last «From:» and the quote block, not from the note.
@@ -409,8 +513,14 @@ export function hqIntakePrompt(
     '"""',
     quotable(intake.text),
     '"""',
-    'Read what it brings (open the thread, the links and the artifact), say in a few lines how it fits this project,',
-    'and carry on with the work it calls for. Anything you send out still goes through the user’s approval.'
+    // Why (DM burst, owner 18.12): one message — the burst, then the day of the DM as context.
+    ...hqRouterDmContextForwardLines(intake.route?.dmContext),
+    ...(target.triage
+      ? []
+      : [
+          'Read what it brings (open the thread, the links and the artifact), say in a few lines how it fits this project,',
+          'and carry on with the work it calls for. Anything you send out still goes through the user’s approval.'
+        ])
   ].join('\n')
 }
 

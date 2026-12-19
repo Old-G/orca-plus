@@ -1,0 +1,191 @@
+import { hqPlusChatIsIdle, hqPlusChatWaitingLabel } from './hq-plus-chats'
+import type { HqChatItem } from '../hq/hq-chat-list'
+import type { HqPlusWorkActions } from './HqPlusWork'
+import type { HqPlusWorkRun } from './hq-plus-work-view'
+
+export type BoardProject = {
+  repoId: string
+  slug: string
+  name: string
+  runs: HqPlusWorkRun[]
+}
+
+type LeadPlan = { project?: string; label?: string; title: string }
+
+/** A lead's plan may name a different project from the checkout that hosts its chat. */
+export function hqPlusBoardProjects({
+  hqRepoId,
+  aliases,
+  repos,
+  slugs,
+  labels,
+  plans,
+  sessions,
+  runs,
+  room,
+  roomOfRepo
+}: {
+  hqRepoId?: string
+  aliases?: Record<string, string[]>
+  repos: readonly { id: string; displayName: string }[]
+  slugs: ReadonlyMap<string, string>
+  labels?: Record<string, string>
+  plans: ReadonlyMap<string, LeadPlan>
+  sessions: ReadonlyMap<string, { project: string | null; name?: string | null }>
+  runs: readonly HqPlusWorkRun[]
+  room: string | null
+  roomOfRepo: ReadonlyMap<string, string>
+}): BoardProject[] {
+  const projects = new Map<string, BoardProject>()
+  const bySlug = new Map<string, BoardProject>()
+  const duplicates = new Set<string>()
+  for (const repo of repos) {
+    const slug = slugs.get(repo.id) ?? repo.displayName
+    const label = labels?.[slug.toLowerCase()]
+    const name = (typeof label === 'string' && label.trim()) || repo.displayName
+    const project = { repoId: repo.id, slug, name, runs: [] }
+    projects.set(repo.id, project)
+    if (slugs.has(repo.id) && (!room || (roomOfRepo.get(repo.id) ?? room) === room)) {
+      const key = slug.toLowerCase()
+      if (bySlug.has(key)) {
+        duplicates.add(key)
+      }
+      bySlug.set(key, project)
+    }
+  }
+  duplicates.forEach((key) => bySlug.delete(key))
+  for (const run of runs) {
+    const head = run.hub ?? run.rows[0]?.item
+    if (!head) {
+      continue
+    }
+    const sessionId =
+      (!run.hub && run.leadSession) || (head.kind === 'chat' ? head.tab.entityId : null)
+    const plan = sessionId ? plans.get(sessionId) : undefined
+    const session = sessionId ? sessions.get(sessionId) : undefined
+    const named = (slug?: string | null) => (slug ? bySlug.get(slug.toLowerCase()) : undefined)
+    const assigned = named(plan?.project) ?? named(session?.project)
+    const inferred =
+      run.hub &&
+      head.repoId === hqRepoId &&
+      (!assigned || assigned.repoId === hqRepoId) &&
+      !plan?.project
+        ? projectFromHeading(
+            [
+              plan?.title,
+              head.kind === 'chat' ? head.tab.customLabel : null,
+              head.card?.conversationName,
+              session?.name,
+              head.kind === 'chat' ? head.tab.label : null
+            ],
+            bySlug,
+            aliases
+          )
+        : undefined
+    const project = inferred ?? assigned ?? projects.get(head.repoId)
+    if (project) {
+      project.runs.push(run)
+    } else {
+      // The dashboard can still hold a tab while the sidebar reloads.
+      projects.set(head.repoId, {
+        repoId: head.repoId,
+        slug: head.projectName,
+        name: head.projectName,
+        runs: [run]
+      })
+    }
+  }
+  return [...projects.values()]
+    .filter(({ repoId, runs }) => runs.length || !room || (roomOfRepo.get(repoId) ?? room) === room)
+    .sort((a, b) => Number(!!b.runs.length) - Number(!!a.runs.length))
+}
+
+function words(text: string) {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+}
+
+// A heading is a display hint only. Never alter the tab, launch destination, or team membership.
+function projectFromHeading(
+  titles: (string | null | undefined)[],
+  projects: Map<string, BoardProject>,
+  aliases: Record<string, string[]> = {}
+) {
+  const headings = titles.flatMap((title) =>
+    title && !/^orca\+\s*·/iu.test(title)
+      ? [
+          `${words(title.replace(/^\s*(?:\[Image #\d+\]\s*)+/i, '')).replace(/^(?:t\d+[a-z]* |lead |лид )+/u, '')} `
+        ]
+      : []
+  )
+  const matches = new Set<BoardProject>()
+  for (const [slug, project] of projects) {
+    const names = [slug, project.name, ...(Object.hasOwn(aliases, slug) ? aliases[slug] : [])]
+    for (const name of names) {
+      const prefix = words(name)
+      if (prefix.length >= 3 && headings.some((title) => title.startsWith(`${prefix} `))) {
+        matches.add(project)
+      }
+    }
+  }
+  return matches.size === 1 ? [...matches][0] : undefined
+}
+
+export function boardSections(
+  projects: readonly BoardProject[],
+  needle: string,
+  actions: HqPlusWorkActions,
+  urgent: (item: HqChatItem) => boolean
+) {
+  const shown = projects.filter(
+    ({ name, slug, runs }) =>
+      !needle ||
+      [
+        name,
+        slug,
+        ...runs.flatMap(({ hub }) =>
+          hub
+            ? [
+                actions.leadLabelOf?.(hub),
+                actions.planTitleOf?.(hub),
+                hub.card?.conversationName,
+                ...(hub.kind === 'chat'
+                  ? [hub.tab.customLabel, hub.tab.label, actions.nameOf(hub.tab.entityId)]
+                  : [])
+              ]
+            : []
+        )
+      ].some((text) => text?.toLowerCase().includes(needle))
+  )
+  const active: BoardProject[] = []
+  const other: BoardProject[] = []
+  for (const project of shown) {
+    const running =
+      needle ||
+      project.runs.some((run) =>
+        run.rows.some(
+          ({ item }) =>
+            item.group === 'working' ||
+            (item.group === 'quiet' && !hqPlusChatIsIdle(item, actions.now)) ||
+            hqPlusChatWaitingLabel(item, item.card?.lastAgentMessage) ||
+            item.group === 'needs' ||
+            item.key === actions.picked ||
+            actions.activePlanOf?.(item) ||
+            actions.isWaiting?.(item) ||
+            actions.ownerWaitOf?.(item) ||
+            actions.waitOf(item) ||
+            actions.draftOf?.(item)?.trim() ||
+            urgent(item)
+        )
+      )
+    if (running) {
+      active.push(project)
+    } else {
+      other.push(project)
+    }
+  }
+  return { active, other }
+}

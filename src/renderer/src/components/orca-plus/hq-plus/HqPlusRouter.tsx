@@ -20,7 +20,7 @@ import type { HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
 import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
-import { sendHqRoutePrompt } from '../pulse-bell/hq-route-send'
+import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import {
   hqPlusRouterCards,
   hqPlusRouterOthers,
@@ -132,7 +132,7 @@ function sureOf(intake: HqIntake): { label: string; tone: 'sure' | 'mid' | 'low'
 async function promptFor(intake: HqIntake, projectName: string | null): Promise<string> {
   // Why (hq-intake-thread): the chat gets the thread whole, as «To work» sends it.
   const thread =
-    intake.threadTs && !hqIntakeHasNoSlackMessage(intake)
+    !intake.conversationId && intake.threadTs && !hqIntakeHasNoSlackMessage(intake)
       ? await window.api.pulseBell.intakeThread(intake.channel, intake.threadTs).catch(() => null)
       : null
   const whole = thread && thread.lines.length > 0 ? thread : null
@@ -161,6 +161,8 @@ export function HqPlusRouterCardView({
   onTake: (item: PulseInboxItem) => void
   badges?: readonly HqPlusBadge[]
 }): React.JSX.Element {
+  const skip = (id: string, ref: string | null) =>
+    window.api.pulseBell.closeIntake(id, 'skipped', 'Skipped in the router', null, ref)
   const { item, intake } = card
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
@@ -178,13 +180,15 @@ export function HqPlusRouterCardView({
       known
     )
     const prompt = await promptFor(intake, route?.project ?? intake.project)
-    const sent = await sendHqRoutePrompt(
+    const result = await sendHqRoutePromptTo(
       { kind: 'chat', chat: { sessionId, worktreeId, title } },
-      prompt
+      prompt,
+      { id: item.id, refId: item.refId }
     )
-    if (sent) {
+    if (result.sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.
-      await window.api.pulseBell.closeIntake(item.id, 'sent', `Sent to «${title}»`, sessionId)
+      const note = result.sessionId === sessionId ? `Sent to «${title}»` : 'Delivery confirmed'
+      await window.api.pulseBell.closeIntake(item.id, 'sent', note, result.sessionId, item.refId)
     }
   }
   const run = (work: () => Promise<void>): void => {
@@ -294,11 +298,7 @@ export function HqPlusRouterCardView({
             className="hqp-opt"
             data-ghost="true"
             disabled={busy}
-            onClick={() =>
-              run(() =>
-                window.api.pulseBell.closeIntake(item.id, 'skipped', 'Skipped in the router')
-              )
-            }
+            onClick={() => run(() => skip(item.id, item.refId))}
           >
             {translate('auto.hqIntake.skip', 'Skip')}
           </button>

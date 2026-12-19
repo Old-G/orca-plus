@@ -2,7 +2,9 @@
 // `orca hq sessions`, a sweep every two minutes (queue, handoffs), and the close check chat cleanup
 // asks before it closes a chat.
 // Custom build (hq-handoff-auto): a new handoff also sweeps once its grace is over.
-import { registerHqChatRolesIpc } from './hq-chat-roles-ipc'
+import { projectReceiptPass } from '../hq-today/hq-project-receipts'
+import { startProjectLead } from '../hq-today/hq-project-launch'
+import { registerHqChatRolesIpc, withCoordinators } from './hq-chat-roles-ipc'
 import { BrowserWindow, ipcMain } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
@@ -33,7 +35,7 @@ import {
   hqLiveSessions,
   hqAddressOpenChats,
   hqChatTabs,
-  type HqAgentSighting
+  hqChatInventory
 } from './hq-session-live'
 import { hqShownChats } from './hq-shown-chats'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
@@ -84,23 +86,6 @@ export function registerHqSessions(
       return null
     }
   }
-  const agents = async (): Promise<HqAgentSighting[]> => {
-    const ps = await runtime.getWorktreePs(WORKTREE_PS_LIMIT).catch(() => null)
-    return (ps?.worktrees ?? []).flatMap((worktree) =>
-      worktree.agents.flatMap((agent) => {
-        const sessionId = hqChatSessionOf(agent.paneKey)
-        return sessionId
-          ? [
-              {
-                sessionId,
-                state: agent.mainAgent?.state ?? agent.state,
-                updatedAt: agent.updatedAt
-              }
-            ]
-          : []
-      })
-    )
-  }
   const autoHandoff = (): boolean => store.getSettings().hqHandoffAutoStart !== false
   // Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes, by their own switch.
   const cleanupMode = () =>
@@ -124,6 +109,9 @@ export function registerHqSessions(
     hqShownChats.report(`window:${windowId}`, tabIds)
   })
   registerHqChatRolesIpc(() => runtime.pulseChats())
+  ipcMain.handle('hqProjects:startProjectLead', (_event, ref: unknown) =>
+    startProjectLead(runtime, store, journal, ref)
+  )
   const service = createHqSessions({
     mode: () => store.getSettings().hqSessionDispatcher ?? HQ_SESSION_DISPATCH_DEFAULT_MODE,
     enabled: () => store.getSettings().hqPlusJournalEnabled !== false,
@@ -165,10 +153,14 @@ export function registerHqSessions(
           contextPct.set(session.sessionId, pct)
         }
       }
+      const ps = await runtime
+        .getWorktreePs(WORKTREE_PS_LIMIT, true, false, undefined, { includeSidebarHidden: true })
+        .catch(() => null)
       const tabs = hqChatTabs(store)
       const seen = hqLiveSessions({
         sessions,
-        agents: await agents(),
+        stored: (sessionId) => runtime.pulseGetSession(sessionId),
+        ...hqChatInventory(ps, record),
         tabs,
         shownChats: hqShownChats.shown(),
         asking,
@@ -207,7 +199,10 @@ export function registerHqSessions(
         tabs,
         shown: hqShownChats.shown()
       })
-      return live
+      const coordinators = runtime
+        .pulseChats()
+        .coordinators(live.filter((s) => s.tabOpen).map((s) => s.sessionId))
+      return withCoordinators(live, coordinators)
     },
     send: async (caller, message) => {
       const threads = getHqThreads()
@@ -291,7 +286,12 @@ export function registerHqSessions(
       .sweep({ run: true })
       .catch((error: unknown) => console.warn('[hq-sessions] sweep failed:', error))
   }
+  const reconcileProjectReceipts = projectReceiptPass(runtime, () => store.getSettings().hqPath)
   const timer = setInterval(() => {
+    // The host can settle a queued ClickUp turn even with no Slack reader connected.
+    void reconcileProjectReceipts().catch(() =>
+      console.warn('[hq-router] Will recheck project receipts')
+    )
     if (
       store.getSettings().hqSessionDispatcher === 'off' &&
       !autoHandoff() &&

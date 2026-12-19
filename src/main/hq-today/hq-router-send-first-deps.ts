@@ -2,13 +2,14 @@
 // chat's native session, «не моё» is read from the chats' finished turns, outcomes go to router_log.
 // Router not-mine loop (02.12): sends and refusals go to router_sends; a chat is sent a message only while
 // it is open, not handed off, and not a Lead whose plan names another Lead now.
+import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { readHqFinishedChat } from '../../shared/hq-chat-history'
 import { hqRouterMessageRef, hqRouterSendFirstPrompt } from '../../shared/hq-router-send-first'
 import { hqIntakePrompt } from '../../shared/hq-slack-intake'
 import { PULSE_BELL_KIND } from '../../shared/pulse-bell'
 import { hqPlanLeadPassedOn, hqReadPlanLeadRefs } from '../hq-journal/hq-lead-plan-line'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { intakeTurn } from './hq-intake-turn'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import type { HqRouterSendFirstDeps } from './hq-router-send-first'
@@ -39,15 +40,23 @@ function hqRouterSendFirstDeps(
   hqPath: () => string | null = () => null
 ): HqRouterSendFirstDeps {
   return {
-    deliver: (chat, card) =>
-      deliverToNativeChat(
-        chat,
-        hqRouterSendFirstPrompt(
+    deliver: async (chat, card, current) => {
+      const admission = await hqRouterAdmission(runtime, hqPath, card, 'send', chat)
+      if (!admission || (current && !current())) {
+        return false
+      }
+      const result = await intakeTurn(runtime, {
+        card,
+        target: chat,
+        scope: admission.scope,
+        prompt: hqRouterSendFirstPrompt(
           hqIntakePrompt(card, { projectName: card.route?.project ?? card.project, note: '' }),
           hqRouterMessageRef(hqRouterLogKey(card))
         ),
-        'hq-router'
-      ),
+        validate: () => requireCurrentRoute(admission, current)
+      })
+      return result.state === 'accepted'
+    },
     finishedTurns: (since) =>
       runtime
         .pulseListInbox(true, { kind: PULSE_BELL_KIND.agentFinished, since })

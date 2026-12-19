@@ -6,7 +6,7 @@ import type { PulseCore } from './pulse-core'
 const MAX_HOPS = 32
 
 /** The chats that continued `sessionId`, newest handoff first. */
-function successorsOf(core: PulseCore, sessionId: string): string[] {
+export function successorsOf(core: PulseCore, sessionId: string): string[] {
   // Custom build (c6b-cpu): INDEXED BY — without it SQLite walks every handoff row by
   // journal_by_kind_session (to feed the UNION's order), 117 µs a call against 3 µs, and HQ+ asks this for
   // every recent chat on every sessions read (1.6 s of the main thread a minute, 30.11).
@@ -73,4 +73,27 @@ export function successorSince(core: PulseCore, sessionId: string, since: number
     )
     .get(sessionId, since, sessionId, since, sessionId)
   return row ? String(row.next) : null
+}
+
+/** Delivery cannot use the activity tie-breaker of the history view. */
+export function uniqueContinuation(core: PulseCore, start: string): string | null {
+  const get = core.db.prepare('SELECT workspace FROM sessions WHERE session_id=?')
+  const room = get.get(start)?.workspace
+  const seen = new Set<string>()
+  let id = start
+  while (!seen.has(id) && seen.size < MAX_HOPS) {
+    seen.add(id)
+    if (id !== start && (!room || get.get(id)?.workspace !== room)) {
+      return null
+    }
+    const next = successorsOf(core, id)
+    if (!next.length) {
+      return id
+    }
+    if (next.length > 1) {
+      return null
+    }
+    id = next[0]
+  }
+  return null
 }
