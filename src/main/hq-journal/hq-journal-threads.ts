@@ -88,7 +88,14 @@ export type HqThreads = {
   /** `address` is a thread's `<project>/<task>` or a chat's session id. */
   send: (
     caller: HqCaller,
-    message: { address: string; text: string; replyTo?: string; onClosed?: HqSendOnClosed }
+    message: {
+      address: string
+      text: string
+      replyTo?: string
+      onClosed?: HqSendOnClosed
+      /** To the session id `address` names, never to a chat that continues or replaces it. */
+      exact?: boolean
+    }
   ) => Promise<HqChatSendResult>
   /** Custom build (hq-lead-of, A1): the Lead of the caller's plan, or of `plan`. */
   lead: (caller: HqCaller, plan?: string) => Promise<HqLeadResult>

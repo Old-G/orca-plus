@@ -337,16 +337,26 @@ export async function answerHqPlusPermission(
   if (!author) {
     return OK
   }
+  // Why (Codex 19.12, P1): exact — the chat that asked, never its successor or a replacement.
   const sent = await hqPlusCall('chat.send', {
     address: author,
     text: pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note),
     onClosed: 'revive',
+    exact: true,
     ...(hqPath ? { callerCwd: hqPath } : {})
   })
-  if (!sent.ok && outcome !== 'note') {
-    return { ok: false, message: `Decision saved, but the chat did not get it: ${sent.message}` }
+  if (!sent.ok) {
+    return outcome === 'note'
+      ? sent
+      : {
+          ok: false,
+          message: `Decision saved, but the chat did not get it — press it again to resend: ${sent.message}`
+        }
   }
-  return sent.ok ? OK : sent
+  if (outcome !== 'note' && card.entry?.refKind === 'draft') {
+    await window.api.outgoingApproval.permissionDelivered(card.entry.refId).catch(() => {})
+  }
+  return OK
 }
 
 /** An HQ chat sends the agent's draft as written; its send still stops at the owner's Approve. */

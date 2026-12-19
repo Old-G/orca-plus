@@ -44,6 +44,8 @@ export type OutgoingSentContext = {
   workId?: string | null
   /** Custom build (HX T2c): the owner's «Always for this» rule that approved it without a card. */
   standingRuleId?: string | null
+  /** Custom build (agent-permission): whether the asking chat has the owner's answer yet. */
+  permissionDelivery?: 'pending' | 'delivered'
 }
 
 export type OutgoingSentExtras = {
@@ -132,6 +134,9 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
       field('movedTo') === 'clickup' ? 'clickup' : field('movedTo') === 'slack' ? 'slack' : null,
     hqProject: field('hqProject'),
     ...(field('workId') ? { workId: field('workId') } : {}),
-    ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {})
+    ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
+    ...(field('permissionDelivery') === 'pending' || field('permissionDelivery') === 'delivered'
+      ? { permissionDelivery: field('permissionDelivery') as 'pending' | 'delivered' }
+      : {})
   }
 }
