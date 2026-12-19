@@ -304,6 +304,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     ...(askFirst ? { askFirst: true } : {}),
     ...(!askFirst && Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
+    ...(Reflect.get(raw, 'hqTarget') === true ? { hqTarget: true } : {}),
     ...anchorField(Reflect.get(raw, 'anchor')),
     ...(isHqRouterAutoClass(autoClass) ? { autoClass } : {}),
     alternatives: (Array.isArray(alternatives) ? alternatives : []).flatMap((entry: unknown) => {
