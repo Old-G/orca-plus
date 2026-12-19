@@ -189,3 +189,75 @@ describe('describeOutgoingDraft', () => {
     ).toBe('DEV-8')
   })
 })
+
+it('looks up ClickUp thread and operator edit destinations', async () => {
+  const input = { channel_id: 'ignored', parent_message_id: 'm', send_reply_to_channel: true }
+  const held = draft('m', input, 'ClickUp')
+  if (!held.call) {
+    throw new Error('missing call')
+  }
+  held.call.operation = 'send chat message'
+  const lookup = vi.fn().mockResolvedValue('#Acme')
+  expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
+    {
+      targetName: '#Acme'
+    }
+  )
+  expect(lookup).toHaveBeenCalledWith(input, expect.any(Function))
+  lookup.mockRejectedValueOnce(new Error('offline'))
+  expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
+    {
+      targetName: null
+    }
+  )
+  held.call.operation = 'execute operator'
+  held.call.toolInput = {
+    model: 'chat_message',
+    operator: 'update',
+    parameters: { message_id: 'm', workspace_id: '9' }
+  }
+  const context = await describeOutgoingDraft(
+    held,
+    sources(
+      {},
+      {
+        clickUpChatName: async (args) => {
+          const params = Object.fromEntries(Object.entries(args ?? {}))
+          return params.message_id === 'm' && params.workspace_id === '9' ? '#Acme' : null
+        }
+      }
+    )
+  )
+  expect(context.targetName).toBe('#Acme')
+})
+
+it('keeps the verified parent channel when the name times out', async () => {
+  vi.useFakeTimers()
+  try {
+    const held = draft(
+      'm',
+      { parent_message_id: 'm', channel_id: 'ignored', send_reply_to_channel: true },
+      'ClickUp'
+    )
+    if (!held.call) {
+      throw new Error('missing call')
+    }
+    held.call.operation = 'send chat message'
+    const pending = describeOutgoingDraft(
+      held,
+      sources(
+        {},
+        {
+          clickUpChatName: (_, onChannel) => {
+            onChannel('actual')
+            return new Promise<string | null>(() => {})
+          }
+        }
+      )
+    )
+    await vi.advanceTimersByTimeAsync(2501)
+    expect((await pending).targetName).toBe('channel actual')
+  } finally {
+    vi.useRealTimers()
+  }
+})
