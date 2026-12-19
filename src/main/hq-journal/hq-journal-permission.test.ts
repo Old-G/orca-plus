@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draftJournal } from './hq-journal-adapters'
-import type { PulseDraft } from '../../shared/pulse-types'
+import type { PulseDecision, PulseDraft } from '../../shared/pulse-types'
+import { readOutgoingSentContext } from '../../shared/outgoing-approval/outgoing-sent-context'
 
 const place = () => ({ room: 'orca-custom', project: 'orca-custom', hq: false, firm: true })
 
@@ -44,5 +45,37 @@ describe('agent permission drafts in the journal', () => {
     expect(entry.title).toBe('Approve: Deploy flowbridge')
     const other = draftJournal(draft({ target: 'clickup list 9' }), place, null)
     expect(other.source).toBe('approve-gate')
+  })
+})
+
+// Why (Codex 19.12, P1): a decision the asking chat never got keeps its buttons, so the owner can resend it.
+describe('a permission decision not yet delivered', () => {
+  const decided = (permissionDelivery: 'pending' | 'delivered'): PulseDecision => ({
+    id: 'x1',
+    kind: 'approval',
+    title: 't',
+    body: null,
+    outcome: 'approved',
+    project: null,
+    personId: null,
+    draftId: 'd1',
+    source: 'owner',
+    decidedAt: 2,
+    mirroredPath: null,
+    sentContext: readOutgoingSentContext({ agentSessionId: 'sess-1', permissionDelivery })
+  })
+
+  it('stays open until the chat takes it', () => {
+    const asked = draft({ source: 'permission', target: 'sess-1', status: 'approved' })
+    expect(draftJournal(asked, place, decided('pending')).status).toBe('open')
+    expect(draftJournal(asked, place, decided('delivered')).status).toBe('done')
+    expect(draftJournal(asked, place, null).status).toBe('done')
+  })
+
+  it('keeps the delivery state through the stored JSON', () => {
+    expect(
+      readOutgoingSentContext(JSON.parse(JSON.stringify(decided('pending').sentContext)))
+        ?.permissionDelivery
+    ).toBe('pending')
   })
 })

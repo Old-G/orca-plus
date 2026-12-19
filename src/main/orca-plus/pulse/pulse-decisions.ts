@@ -23,6 +23,7 @@ export type PulseDecisionListOptions = {
   limit?: number
   unmirrored?: boolean
   kind?: PulseDecisionKind
+  draftId?: string
 }
 const OUTCOMES = ['approved', 'edited', 'rejected'] as const
 
@@ -164,6 +165,20 @@ export function setDecisionContext(
   core.db.prepare('UPDATE decisions SET context = ? WHERE id = ?').run(JSON.stringify(context), id)
 }
 
+/** Like setDecisionContext, and followers (HQ+'s feed) hear of it. */
+export function setDecisionContextNotified(
+  core: PulseCore,
+  id: string,
+  context: OutgoingSentContext
+): void {
+  core.transaction(() => {
+    core.db
+      .prepare('UPDATE decisions SET context = ? WHERE id = ?')
+      .run(JSON.stringify(context), id)
+    core.emit('decision.context', 'decision', id, context)
+  })
+}
+
 /** Records where the decision was mirrored in HQ (4.4). */
 export function setDecisionMirror(core: PulseCore, id: string, path: string): void {
   core.transaction(() => {
@@ -183,11 +198,16 @@ export function listDecisions(
 ): PulseDecision[] {
   const where = [
     options.unmirrored ? 'mirrored_path IS NULL' : null,
-    options.kind ? 'kind = ?' : null
+    options.kind ? 'kind = ?' : null,
+    options.draftId ? 'draft_id = ?' : null
   ].filter((clause): clause is string => clause !== null)
   const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
   const sql = `SELECT * FROM decisions${whereSql} ORDER BY decided_at DESC, rowid DESC LIMIT ?`
-  const bindings = options.kind ? [options.kind, options.limit ?? 100] : [options.limit ?? 100]
+  const bindings = [
+    ...(options.kind ? [options.kind] : []),
+    ...(options.draftId ? [options.draftId] : []),
+    options.limit ?? 100
+  ]
   return core.db
     .prepare(sql)
     .all(...bindings)

@@ -178,8 +178,14 @@ export function draftJournal(
     project: draft.project ?? context?.project,
     channel: hqJournalChannel(call?.service)
   })
+  // Why (Codex 19.12, P1): a decision the asking chat never got stays open, so the owner can resend it.
+  const undelivered = permission && context?.permissionDelivery === 'pending'
   const status: HqJournalStatus =
-    draft.status === 'pending' ? 'open' : draft.status === 'rejected' ? 'dropped' : 'done'
+    draft.status === 'pending' || undelivered
+      ? 'open'
+      : draft.status === 'rejected'
+        ? 'dropped'
+        : 'done'
   return {
     workspace: hqJournalRoom(where),
     placement: hqJournalPlacement(where),

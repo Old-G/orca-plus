@@ -254,3 +254,17 @@ it('never uses the most active fork as an implicit recipient', async () => {
   )
   expect(delivered).toEqual([])
 })
+
+// Why (Codex 19.12, P1): an owner's go-ahead must reach the chat that asked, never its successor.
+it('an exact send reaches the asking chat itself after a handoff, brought back when closed', async () => {
+  await handedOff()
+  open.delete('claude_old')
+  const sent = await threads.send(
+    {},
+    { address: 'claude_old', text: 'Approved by owner', exact: true }
+  )
+  expect(sent.sessionId).toBe('claude_old')
+  expect(sent.forwardedFrom).toBeUndefined()
+  expect(reopened).toEqual(['claude_old'])
+  expect(delivered).toEqual(['claude_old'])
+})

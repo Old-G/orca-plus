@@ -30,6 +30,43 @@ export async function deliverToNativeChat(
   return !!outcome && outcome.kind !== 'refused'
 }
 
+/** The chat refused the turn after admission; the same operation id would replay that refusal. */
+export class NativeTurnRejectedError extends Error {
+  readonly turnRejected = true
+}
+
+/** Custom build (agent-permission, Codex 19.12 P1): like deliverToNativeChat, under the caller's own
+ *  operation id, and a turn the provider rejected after admission throws instead of counting as taken. */
+export async function deliverAcceptedToNativeChat(
+  sessionId: string,
+  prompt: string,
+  sender: string,
+  operationId: string,
+  validate?: () => void
+): Promise<boolean> {
+  const outcome = await submitNativeTurn(sessionId, prompt, sender, operationId, validate)
+  if (outcome?.kind === 'sent' && outcome.submission?.dispatchState === 'rejected') {
+    throw new NativeTurnRejectedError('The chat refused the message; press it again to resend.')
+  }
+  // Why (Codex 19.12): a send still pending or unknown is not taken yet; a retry under the same id replays.
+  return (
+    outcome?.kind === 'queued' ||
+    (outcome?.kind === 'sent' && outcome.submission?.dispatchState === 'accepted')
+  )
+}
+
+/** `orca chat send`'s delivery: under the sender's own operation id when it gives one. */
+export function hqChatSendDelivery(
+  sessionId: string,
+  prompt: string,
+  validate?: () => void,
+  operationId?: string
+): Promise<boolean> {
+  return operationId
+    ? deliverAcceptedToNativeChat(sessionId, prompt, 'hq-chat-send', operationId, validate)
+    : deliverToNativeChat(sessionId, prompt, 'hq-chat-send', undefined, validate)
+}
+
 export async function submitNativeTurn(
   sessionId: string,
   prompt: string,

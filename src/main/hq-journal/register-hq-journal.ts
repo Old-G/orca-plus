@@ -24,7 +24,7 @@ import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lea
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
 import { hqChatTabIds } from '../hq-sessions/hq-session-live'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { hqChatSendDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { provideNativeChatTabReveal } from '../orca-plus/waiting-replies/native-chat-tab-reveal'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { runHqReopenChatOnDesktop } from '../hq-today/hq-request-on-desktop'
@@ -208,8 +208,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     leadSuccessor,
     sessionWorkspace,
     sessionLocation: (id: string) => JSON.stringify(record(id)?.location) ?? null,
-    deliver: (sessionId: string, prompt: string, validate?: () => void) =>
-      deliverToNativeChat(sessionId, prompt, 'hq-chat-send', undefined, validate),
+    deliver: hqChatSendDelivery,
     reopen: (sessionId: string, worktreeId: string) =>
       runHqReopenChatOnDesktop(sessionId, worktreeId).ok,
     wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))

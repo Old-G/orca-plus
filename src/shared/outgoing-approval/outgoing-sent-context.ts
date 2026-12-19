@@ -44,6 +44,12 @@ export type OutgoingSentContext = {
   workId?: string | null
   /** Custom build (HX T2c): the owner's «Always for this» rule that approved it without a card. */
   standingRuleId?: string | null
+  /** Custom build (agent-permission): whether the asking chat has the owner's answer yet. */
+  permissionDelivery?: 'pending' | 'delivered'
+  /** Custom build (agent-permission): the send's operation id, reused on a retry so the chat gets it once. */
+  permissionDeliveryId?: string
+  /** Custom build (agent-permission): the answer as first sent, note included; a retry sends it again. */
+  permissionText?: string
 }
 
 export type OutgoingSentExtras = {
@@ -111,6 +117,9 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     return null
   }
   const field = (key: string): string | null => text(Reflect.get(value, key))
+  const deliveryId = field('permissionDeliveryId')
+  const answerText = field('permissionText')
+  const deliveryState = field('permissionDelivery')
   return {
     service: field('service'),
     operation: field('operation'),
@@ -132,6 +141,11 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
       field('movedTo') === 'clickup' ? 'clickup' : field('movedTo') === 'slack' ? 'slack' : null,
     hqProject: field('hqProject'),
     ...(field('workId') ? { workId: field('workId') } : {}),
-    ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {})
+    ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
+    ...(deliveryState === 'pending' || deliveryState === 'delivered'
+      ? { permissionDelivery: deliveryState }
+      : {}),
+    ...(deliveryId ? { permissionDeliveryId: deliveryId } : {}),
+    ...(answerText ? { permissionText: answerText } : {})
   }
 }
