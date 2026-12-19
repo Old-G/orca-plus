@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { Input } from '@/components/ui/input'
-import type { BoardProject } from './hq-plus-board-projects'
+import { boardSections, type BoardProject } from './hq-plus-board-projects'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -43,6 +43,7 @@ export type HqPlusWorkActions = {
   nameOf: (sessionId: string) => string | null
   leadLabelOf?: (item: HqChatItem) => string | undefined
   launch?: (repoId: string, parent?: HqChatItem) => React.ReactNode
+  activePlanOf?: (item: HqChatItem) => boolean
   isWaiting?: (item: HqChatItem) => boolean
   ownerWaitOf?: (item: HqChatItem) => string | undefined
   planTitleOf?: (item: HqChatItem) => string | undefined
@@ -190,27 +191,14 @@ export function HqPlusWork({
   board?: boolean
 }): React.JSX.Element {
   const [showClosed, setShowClosed] = useState(false)
+  const [showOther, setShowOther] = useState(false)
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
-  const shown = projects?.filter(
-    ({ name, slug, runs }) =>
-      !needle ||
-      [
-        name,
-        slug,
-        ...runs.flatMap(({ hub }) =>
-          hub
-            ? [
-                actions.leadLabelOf?.(hub),
-                actions.planTitleOf?.(hub),
-                hub.card?.conversationName,
-                ...(hub.kind === 'chat'
-                  ? [hub.tab.customLabel, hub.tab.label, actions.nameOf(hub.tab.entityId)]
-                  : [])
-              ]
-            : []
-        )
-      ].some((text) => text?.toLowerCase().includes(needle))
+  const { active, other } = boardSections(
+    projects ?? [],
+    needle,
+    actions,
+    (item) => !!boardUrgency(item)
   )
   const loose = model.loose ?? []
   const card = (project: BoardProject): React.JSX.Element => {
@@ -230,7 +218,7 @@ export function HqPlusWork({
       <section
         key={project.repoId}
         className="hqw-run hqw-project"
-        data-active={!!project.runs.length}
+        data-active={active.includes(project)}
       >
         <header className="hqw-project-h">
           {target ? (
@@ -266,7 +254,10 @@ export function HqPlusWork({
                   aria-label={translate('auto.hqPlus.board.search', 'Find a project or lead')}
                   placeholder={translate('auto.hqPlus.board.search', 'Find a project or lead')}
                   value={query}
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => {
+                    setQuery(event.target.value)
+                    setShowOther(false)
+                  }}
                 />
               ) : null}
               {newChat}
@@ -297,8 +288,8 @@ export function HqPlusWork({
           )}
         </p>
       ) : null}
-      {shown
-        ? shown.filter((project) => needle || project.runs.length).map(card)
+      {projects
+        ? active.map(card)
         : model.runs.map((run) => <Run key={run.key} run={run} actions={actions} board={board} />)}
       {board ? (
         <section className="hqw-run hqw-loose">
@@ -324,12 +315,27 @@ export function HqPlusWork({
           </div>
         </section>
       ) : null}
-      {shown?.length === 0 && needle ? (
+      {projects && !active.length && needle ? (
         <p className="hqp-empty hqp-quiet">
           {translate('auto.hqPlus.side.newChatNone', 'no such project')}
         </p>
       ) : null}
-      {!needle && shown?.filter((project) => !project.runs.length).map(card)}
+      {!needle && other.length > 0 ? (
+        <>
+          <button
+            type="button"
+            className="hqp-idle-h hqw-closed-h"
+            aria-expanded={showOther}
+            onClick={() => setShowOther(!showOther)}
+          >
+            <span className="hqp-caret" data-open={showOther} aria-hidden="true">
+              ▸
+            </span>
+            {translate('auto.hqPlus.board.otherProjects', 'Other projects')} · {other.length}
+          </button>
+          {showOther ? other.map(card) : null}
+        </>
+      ) : null}
       {!needle && model.closedActiveToday.length > 0 ? (
         <Collapsible open={showClosed} onOpenChange={setShowClosed}>
           <button
