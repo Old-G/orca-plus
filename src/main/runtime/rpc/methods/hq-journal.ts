@@ -144,7 +144,8 @@ export const HQ_JOURNAL_METHODS = [
         address: params.address,
         text: params.text,
         replyTo: params.replyTo,
-        onClosed: params.onClosed
+        onClosed: params.onClosed,
+        exact: params.exact
       })
       // Custom build (owner 10.12): an agent passed a ClickUp / mail / GitLab / Slack item on — a card.
       void hqChatSendSourceCard(params, result.sessionId)

@@ -198,7 +198,8 @@ function pendingApprovals(
     .all(since)
   for (const row of rows) {
     const context = parseOutgoingSentContext(str(row.context))
-    if (context?.agentSessionId !== sessionId) {
+    // Why (Codex 19.12): an answer to a chat's own go-ahead request is no message to anyone.
+    if (context?.agentSessionId !== sessionId || context.permissionDelivery) {
       continue
     }
     const place = hqSentPlaceKey(context)
