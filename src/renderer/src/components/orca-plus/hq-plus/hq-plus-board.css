@@ -563,3 +563,24 @@ button.hqw-identity:hover strong {
 .hqw-board .hqw-team .hqw-rs {
   font-size: 11px;
 }
+
+.hqw-board .hqw-wait {
+  padding: 4px 12px 6px;
+  color: var(--hqp-mute);
+  font-size: 12px;
+}
+.hqw-board .hqw-wait summary {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hqw-board .hqw-wait summary:hover,
+.hqw-board .hqw-wait summary:focus-visible {
+  color: var(--hqp-ice);
+}
+.hqw-board .hqw-wait[open] div {
+  padding: 6px 0 2px;
+  overflow-wrap: anywhere;
+  color: var(--hqp-fg);
+}
