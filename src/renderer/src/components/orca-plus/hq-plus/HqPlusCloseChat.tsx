@@ -57,7 +57,7 @@ export function HqPlusCloseChat({
       {closer.pin && !closer.dismiss ? (
         <button
           type="button"
-          className="hqp-x"
+          className="hqp-x hqp-pin"
           data-pinned={closer.pin.pinned ? 'true' : undefined}
           aria-pressed={closer.pin.pinned}
           aria-label={
