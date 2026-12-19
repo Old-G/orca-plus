@@ -71,7 +71,8 @@ export async function readHqRouterScope(
   hqPath: string | null | undefined,
   place: RouterPlace,
   confirmed?: ConfirmedDestination,
-  checkPlacement = false
+  checkPlacement = false,
+  ownerPick = false
 ): Promise<HqRouterScope | null> {
   if (!hqPath || !place.ts) {
     return null
@@ -115,7 +116,15 @@ export async function readHqRouterScope(
       const watch = runtime
         .pulseIntake()
         .routeWatch(current, slack ? place.channel : place.ts, root)
-      return hqResolveRouterScope(placing, current, place.channel, projects, watch, confirmed)
+      return hqResolveRouterScope(
+        placing,
+        current,
+        place.channel,
+        projects,
+        watch,
+        confirmed,
+        ownerPick
+      )
     })
   }
   const placementCurrent = () => !revision || hqPlacementRevision(hqPath) === revision

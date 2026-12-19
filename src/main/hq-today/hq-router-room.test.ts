@@ -4,6 +4,8 @@ import { observeRouter, routingToken } from './hq-router-observe'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as source from './hq-router-source'
 import * as clickUp from '../clickup/clickup-credential-store'
+import * as slackReader from '../slack/slack-reader-token-store'
+import * as slackBot from '../slack/slack-identity'
 import * as spaces from './hq-spaces'
 import { clickUpCardAccount } from './hq-router-scope'
 import { hqPlacementRevision, setHqSpaceLiveGroups } from './hq-spaces'
@@ -517,5 +519,42 @@ it('admits an unassigned question only for internal HQ review with a stable, uni
     expect(await admit(request)).toBeNull()
   } finally {
     resolve.mockRestore()
+  }
+})
+
+it('lets the owner send a DM whose rule names a project outside every Slack room, for both a new and an existing chat', async () => {
+  const { runtime } = setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const mocks = [
+    vi.spyOn(slackReader, 'hasSlackReaderToken').mockReturnValue(true),
+    vi
+      .spyOn(slackReader, 'getSlackReaderMetadata')
+      .mockReturnValue({ teamId: 'T1', user: { id: 'owner' } } as never),
+    vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null),
+    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+  ]
+  const rule = (project: string) =>
+    c.db
+      .prepare('INSERT OR REPLACE INTO ledger_rules(place,project,at) VALUES (?,?,1)')
+      .run(`dm:${card.authorSlackId}`, project)
+  const existing = () =>
+    hqRouterAdmission(runtime, () => folder, card, 'manual', 'worker', undefined, true)
+  const fresh = () =>
+    hqRouterAdmission(runtime, () => folder, card, 'manual-start', undefined, 'api', true)
+  try {
+    rule('outside')
+    expect(await source.readHqRouterScope(runtime, folder, card)).toBeNull()
+    expect((await existing())?.room).toBe('work')
+    expect((await fresh())?.room).toBe('work')
+    expect(
+      await hqRouterAdmission(runtime, () => folder, card, 'manual', 'worker', undefined, false)
+    ).toBeNull()
+    rule('support')
+    const automatic = await source.readHqRouterScope(runtime, folder, card)
+    expect(automatic?.placeProject).toBe('support')
+    expect((await existing())?.scope).toBe(automatic?.key)
+  } finally {
+    mocks.forEach((mock) => mock.mockRestore())
+    rmSync(folder, { recursive: true, force: true })
   }
 })
