@@ -54,7 +54,8 @@ export function hqResolveRouterScope(
   channel: string,
   projects: readonly string[],
   watch: Watch,
-  confirmed?: ConfirmedDestination
+  confirmed?: ConfirmedDestination,
+  ownerPick = false
 ): HqRouterScope | null {
   if (
     !placing.complete ||
@@ -68,7 +69,13 @@ export function hqResolveRouterScope(
   const sources = placing.spaces.filter(
     (space) => space.messenger === connection.provider || space.tasks === connection.provider
   )
-  const claims = [...new Set(projects.map((p) => p.toLowerCase()))]
+  // Why (19.12): a rule naming a project no room of this source holds cannot place it, so it must
+  // not veto the owner's own pick; automatic routing still stops on it.
+  const claims = [...new Set(projects.map((p) => p.toLowerCase()))].filter(
+    (claim) =>
+      !ownerPick ||
+      sources.some((space) => space.projects.some((project) => project.toLowerCase() === claim))
+  )
   if (claims.length > 1) {
     return null
   }
