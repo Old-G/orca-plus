@@ -123,7 +123,7 @@ export function parseArgs(argv) {
     apply: false,
     json: false,
     root: null,
-    idleHours: 24,
+    idleHours: 1,
     repos: [],
     worktrees: [],
     closedChat: false,
@@ -172,8 +172,8 @@ export function parseArgs(argv) {
       throw new Error(`unknown option: ${arg}`)
     }
   }
-  if (!Number.isFinite(opts.idleHours) || opts.idleHours < 1) {
-    throw new Error('--idle-hours must be ≥ 1')
+  if (!Number.isFinite(opts.idleHours) || opts.idleHours <= 0) {
+    throw new Error('--idle-hours must be > 0')
   }
   if (!Number.isFinite(opts.maxCopyBytes) || opts.maxCopyBytes <= 0) {
     throw new Error('--max-copy-mb must be > 0')

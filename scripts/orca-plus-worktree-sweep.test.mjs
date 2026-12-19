@@ -46,6 +46,7 @@ import {
   ignoredManifest,
   lockCheckout
 } from './orca-plus-worktree-sweep-files.mjs'
+import { deleteBranch } from './orca-plus-worktree-sweep-git.mjs'
 
 const HOUR = 3_600_000
 const finished = {
@@ -511,15 +512,40 @@ test("a checkout lock has one holder; a gone holder's lock is taken over, a live
   rmSync(attic, { recursive: true, force: true })
 })
 
-test('a pushed branch goes after 2 idle days without commits of its own, 14 with some or unknown', () => {
-  const day = 86_400_000
-  const at = (ownCommits, days, upstream = 'origin/x') =>
-    pushedProof({ upstream, ownCommits, idleMs: days === null ? null : days * day })
-  assert.equal(at(0, 1.9), null)
-  assert.match(at(0, 2), /pushed, idle 2\+ days/)
-  assert.equal(at(3, 13.9), null)
-  assert.equal(at(null, 13.9), null)
-  assert.match(at(3, 14), /pushed, idle 14\+ days/)
-  assert.equal(at(0, 30, null), null)
-  assert.equal(at(0, null), null)
+test('a removed copy keeps a branch only proven pushed, and deletes a merged one', () => {
+  // Why: an inherited GIT_DIR or GIT_CONFIG* would point git at a real repo; user config may sign commits.
+  for (const key of Object.keys(process.env).filter((k) => k.startsWith('GIT_'))) {
+    delete process.env[key]
+  }
+  process.env.GIT_CONFIG_GLOBAL = '/dev/null'
+  process.env.GIT_CONFIG_NOSYSTEM = '1'
+  const repo = mkdtempSync(join(tmpdir(), 'sweep-branch-'))
+  const sh = (...args) =>
+    execFileSync('git', ['-C', repo, ...args], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Ann',
+        GIT_AUTHOR_EMAIL: 'ann@acme.example',
+        GIT_COMMITTER_NAME: 'Ann',
+        GIT_COMMITTER_EMAIL: 'ann@acme.example'
+      }
+    }).trim()
+  sh('init', '-q', '-b', 'main')
+  sh('commit', '-q', '--allow-empty', '-m', 'base')
+  sh('branch', 'feat/x')
+  sh('branch', 'feat/y')
+  const head = sh('rev-parse', 'HEAD')
+  const row = (branch, landedIn) => ({
+    mainPath: repo,
+    path: join(repo, 'gone'),
+    branch,
+    head,
+    landedIn
+  })
+  assert.equal(deleteBranch(row('feat/x', pushedProof('origin/feat/x'))), false)
+  assert.equal(sh('rev-parse', 'feat/x'), head)
+  assert.equal(deleteBranch(row('feat/y', 'main (merged)')), true)
+  assert.equal(sh('branch', '--list', 'feat/y'), '')
+  rmSync(repo, { recursive: true, force: true })
 })
