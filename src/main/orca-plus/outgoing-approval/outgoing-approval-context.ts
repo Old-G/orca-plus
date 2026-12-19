@@ -32,7 +32,7 @@ export type OutgoingContextSources = {
   /** The task's link and name from ClickUp; null when ClickUp cannot say. */
   clickUpTask: (id: string) => Promise<OutgoingTaskRef | null>
   /** Custom build (approve-clickup-chat): `#channel` or `DM with Ann` for the actual destination. */
-  clickUpChatName?: (input: unknown) => Promise<string | null>
+  clickUpChatName?: (input: unknown, onChannel: (id: string) => void) => Promise<string | null>
 }
 
 const QUOTE_MAX = 80
@@ -89,11 +89,30 @@ export async function describeOutgoingDraft(
   const crumb = { ...(leadName ? { leadName } : {}), ...(taskId ? { taskId } : {}) }
   const chat = call && clickUpChatInput(call.service, call.operation, call.toolInput)
   if (chat && draft.target) {
-    const [task, targetName] = await Promise.all([
-      outgoingTask(draft, chatName, sources),
-      sources.clickUpChatName?.(chat).catch(() => null)
-    ])
-    return { chatName, task, ...crumb, targetName: targetName ?? null }
+    // Return partial metadata before the gate's 3s timeout. A slow task or directory
+    // must not erase the channel already verified by reading the parent message.
+    let channel: string | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), 2500)
+    })
+    try {
+      const destination = sources.clickUpChatName?.(chat, (id) => {
+        channel = id
+      })
+      const [task, name] = await Promise.all([
+        Promise.race([outgoingTask(draft, chatName, sources), deadline]),
+        Promise.race([destination?.catch(() => null), deadline])
+      ])
+      return {
+        chatName,
+        task,
+        ...crumb,
+        targetName: name ?? (channel ? `channel ${channel}` : null)
+      }
+    } finally {
+      clearTimeout(timer)
+    }
   }
   const task = await outgoingTask(draft, chatName, sources)
   if (!call || !/slack/i.test(call.service) || !draft.target) {

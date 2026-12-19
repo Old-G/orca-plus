@@ -203,7 +203,7 @@ it('looks up ClickUp thread and operator edit destinations', async () => {
       targetName: '#Acme'
     }
   )
-  expect(lookup).toHaveBeenCalledWith(input)
+  expect(lookup).toHaveBeenCalledWith(input, expect.any(Function))
   lookup.mockRejectedValueOnce(new Error('offline'))
   expect(await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))).toMatchObject(
     {
@@ -217,5 +217,39 @@ it('looks up ClickUp thread and operator edit destinations', async () => {
     parameters: { message_id: 'm', workspace_id: '9' }
   }
   await describeOutgoingDraft(held, sources({}, { clickUpChatName: lookup }))
-  expect(lookup).toHaveBeenLastCalledWith({ message_id: 'm', workspace_id: '9' })
+  expect(lookup).toHaveBeenLastCalledWith(
+    { message_id: 'm', workspace_id: '9' },
+    expect.any(Function)
+  )
+})
+
+it('keeps the verified parent channel when the name times out', async () => {
+  vi.useFakeTimers()
+  try {
+    const held = draft(
+      'm',
+      { parent_message_id: 'm', channel_id: 'ignored', send_reply_to_channel: true },
+      'ClickUp'
+    )
+    if (!held.call) {
+      throw new Error('missing call')
+    }
+    held.call.operation = 'send chat message'
+    const pending = describeOutgoingDraft(
+      held,
+      sources(
+        {},
+        {
+          clickUpChatName: (_, onChannel) => {
+            onChannel('actual')
+            return new Promise<string | null>(() => {})
+          }
+        }
+      )
+    )
+    await vi.advanceTimersByTimeAsync(2501)
+    expect((await pending).targetName).toBe('channel actual')
+  } finally {
+    vi.useRealTimers()
+  }
 })

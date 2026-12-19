@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { outgoingSentContext } from './outgoing-sent-context'
 import type { PulseDraft } from '../pulse-types'
 import {
   outgoingApprovalBellItem,
@@ -224,7 +225,10 @@ it('keeps the ClickUp broadcast and exact message visible with or without contex
   draft.call.service = 'ClickUp'
   draft.call.operation = 'send chat message'
   draft.title = 'ClickUp'
-  expect(outgoingApprovalHead(draft)).toContain('thread reply + channel parent')
+  expect(outgoingApprovalHead(draft)).toContain('thread reply + channel parent · unknown channel')
+  expect(outgoingSentContext(draft, { targetName: '#Acme' }).targetName).toBe(
+    'thread reply + channel parent · #Acme'
+  )
   expect(outgoingApprovalHead(draft, { targetName: '#Acme' })).toContain(
     'thread reply + channel parent · #Acme'
   )

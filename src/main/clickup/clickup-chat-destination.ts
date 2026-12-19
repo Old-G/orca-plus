@@ -50,7 +50,10 @@ async function directName(
     : null
 }
 
-export async function getClickUpChatChannelName(input: unknown): Promise<string | null> {
+export async function getClickUpChatChannelName(
+  input: unknown,
+  onChannel?: (id: string) => void
+): Promise<string | null> {
   const args = record(input)
   return withClickUpSession(async (session) => {
     if (args.workspace_id != null && text(args.workspace_id) !== session.workspaceId) {
@@ -64,6 +67,12 @@ export async function getClickUpChatChannelName(input: unknown): Promise<string 
       // A reply follows its parent even if the caller provided a different channel.
       const body = record(await chat(`messages/${encodeURIComponent(messageId)}`))
       const message = record(body.data ?? body)
+      if (
+        (message.id != null && text(message.id) !== messageId) ||
+        (message.workspace_id != null && text(message.workspace_id) !== session.workspaceId)
+      ) {
+        return null
+      }
       id = text(message.parent_channel) || text(message.channel_id) || text(message.room_id)
     } else if (Array.isArray(args.user_ids) && args.user_ids.length) {
       return id ? null : directName(session, args.user_ids, true)
@@ -71,6 +80,7 @@ export async function getClickUpChatChannelName(input: unknown): Promise<string 
     if (!id) {
       return null
     }
+    onChannel?.(id)
     const path = `channels/${encodeURIComponent(id)}`
     const body = record(await chat(path))
     const channel = record(body.data ?? body)
