@@ -1,4 +1,8 @@
 // Custom build (hq-ai-marks card, owner 10.12): rewriting an open card in place, apart from pulse-inbox.
+import { isIncomingReview } from '../../../shared/hq-incoming-review'
+import { incomingOrigin, originKey, type IncomingOrigin } from '../../hq-today/hq-incoming-origin'
+import { incomingKey } from '../../hq-today/hq-incoming-hold'
+import { readOrigin } from './pulse-incoming-index'
 import { hqDmParts, hqJoinDm } from '../../../shared/hq-dm-burst'
 import {
   hqIntakeKey,
@@ -15,6 +19,56 @@ import {
   INBOX_GONE_ACTION
 } from './pulse-inbox'
 
+// Advance the version only in the same transaction as the still-open note.
+function advanceNote(
+  core: PulseCore,
+  previous: string | null,
+  next: string | null,
+  proof: IncomingOrigin
+) {
+  const old = readHqIntake(previous)
+  const card = readHqIntake(next)
+  if (
+    !old ||
+    !card ||
+    old.channel !== 'gitlab' ||
+    card.channel !== old.channel ||
+    old.ts !== card.ts ||
+    old.at !== card.at ||
+    !old.permalink ||
+    old.permalink !== card.permalink ||
+    !proof.sourceAccount ||
+    old.sourceAccount !== proof.sourceAccount ||
+    card.sourceAccount !== proof.sourceAccount
+  ) {
+    return false
+  }
+  const key = originKey(old.channel, old.ts)
+  const prior = readOrigin(core, key)
+  if (
+    !prior ||
+    !proof.sourceAuthorId ||
+    !proof.sourceProjectId ||
+    prior.sourceAccount !== proof.sourceAccount ||
+    prior.sourceAuthorId !== proof.sourceAuthorId ||
+    prior.sourceProjectId !== proof.sourceProjectId ||
+    !prior.sourceUpdatedAt ||
+    !proof.sourceUpdatedAt ||
+    !(Date.parse(proof.sourceUpdatedAt) > Date.parse(prior.sourceUpdatedAt)) ||
+    Date.parse(prior.sourceUpdatedAt) < old.at
+  ) {
+    return false
+  }
+  return !!core.db
+    .prepare(`UPDATE hq_incoming_origins SET metadata=? WHERE event=?
+    AND EXISTS(SELECT 1 FROM hq_incoming_events WHERE event=? AND operation IS NULL)`)
+    .run(
+      JSON.stringify({ ...prior, sourceUpdatedAt: proof.sourceUpdatedAt }),
+      key,
+      incomingKey(old.channel, old.ts)
+    ).changes
+}
+
 /** Custom build (hq-ai-marks card, owner 10.12): an open card takes new words and payload in place — a
  *  card already up for a message a chat just took learns that chat; its place, read state and key stay. */
 export function setInboxCard(
@@ -25,19 +79,30 @@ export function setInboxCard(
   // Why (Codex 10.12): the transaction publishes the change to the board; a bare emit does not.
   core.transaction(() => {
     const existing = getInboxItem(core, id)
-    if (
-      !existing ||
-      existing.doneAt !== null ||
-      (existing.title === change.title &&
-        existing.body === change.body &&
-        existing.refId === change.refId)
+    if (!existing || existing.doneAt !== null) {
+      return
+    }
+    const proof = incomingOrigin(change)
+    if (proof) {
+      if (!isIncomingReview(existing) || !advanceNote(core, existing.refId, change.refId, proof)) {
+        return
+      }
+    } else if (
+      existing.title === change.title &&
+      existing.body === change.body &&
+      existing.refId === change.refId
     ) {
       return
     }
     core.db
       .prepare('UPDATE inbox SET title = ?, body = ?, ref_id = ? WHERE id = ?')
       .run(change.title, change.body, change.refId, id)
-    core.emit('inbox.updated', 'inbox', id, { ...existing, ...change })
+    core.emit('inbox.updated', 'inbox', id, {
+      ...existing,
+      title: change.title,
+      body: change.body,
+      refId: change.refId
+    })
   })
 }
 

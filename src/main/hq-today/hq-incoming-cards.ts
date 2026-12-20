@@ -9,7 +9,7 @@ import { isIncomingReview } from '../../shared/hq-incoming-review'
 import type { HqLedgerSignal } from '../../shared/hq-ledger'
 import { hqExternalIntake } from './hq-external-card'
 import { holdIntake, intakeKeys } from './hq-incoming-hold'
-import { originKey, type IncomingOrigin } from './hq-incoming-origin'
+import { originKey, withIncomingOrigin, type IncomingOrigin } from './hq-incoming-origin'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
 type Reader = Pick<
@@ -55,13 +55,18 @@ export function reviewExternalSignal(
     if (!prior || !isIncomingReview(existing) || prior.sourceAccount !== origin.sourceAccount) {
       return true
     }
-    if (prior.text !== card.text || prior.author !== card.author) {
+    const gitLab = card.channel === 'gitlab'
+    if (gitLab && !origin.sourceAccount) {
+      return true
+    }
+    if (gitLab || prior.text !== card.text || prior.author !== card.author) {
       const update = hqIntakeBellItem(card)
-      runtime.pulseSetInboxCard(existing.id, {
+      const change = {
         title: update.title,
         body: update.body ?? null,
         refId: update.refId ?? null
-      })
+      }
+      runtime.pulseSetInboxCard(existing.id, gitLab ? withIncomingOrigin(change, origin) : change)
     }
     return true
   }
