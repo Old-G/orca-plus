@@ -86,6 +86,8 @@ import { BOTS_ITEM_SET_VERSION_RUNTIME_CAPABILITY } from '../../../shared/bots/b
 import { resolveAvailableWindowsTerminalShell } from '../../../shared/shell/launch/windows-terminal-shell'
 import { readCachedGitBashAvailability } from '../../pty/shell-startup/git-bash'
 import { buildRuntimeStatusDegradations } from './runtime-status-degradations'
+import { getHqThreads } from '../../hq-journal/hq-journal-threads'
+import { CHAT_SEND_EXACT_CAPABILITY } from '../../../shared/rpc-contract/hq-journal-params'
 
 export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEvents {
   private cachedCapabilitiesMask = -1
@@ -141,6 +143,7 @@ export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEve
     const desktopBrowserBridge = isDesktopBrowserBridgeHostEnabled()
     const olderUnreadHost = process.env.ORCA_E2E_OLDER_UNREAD_HOST === '1'
     const mobileWebBundle = hasValidBundledMobileWebBundle()
+    const servesChatSend = getHqThreads() !== null
 
     const settings = this.store?.getSettings?.()
     const floatingWorkspaceEnabled = settings?.floatingTerminalEnabled === true
@@ -178,7 +181,8 @@ export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEve
       (clientPagesTakeAnyProfile ? 1 << 23 : 0) |
       (floatingWorkspaceEnabled ? 1 << 24 : 0) |
       (supportsEngineScreencast ? 1 << 25 : 0) |
-      (localStreamSidecar ? 1 << 26 : 0)
+      (localStreamSidecar ? 1 << 26 : 0) |
+      (servesChatSend ? 1 << 30 : 0)
 
     let capabilities = this.cachedCapabilities
     if (capabilities === null || capabilitiesMask !== this.cachedCapabilitiesMask) {
@@ -239,7 +243,9 @@ export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEve
         ...(desktopBrowserBridge ? [DESKTOP_BROWSER_BRIDGE_RUNTIME_CAPABILITY] : []),
         ...darkSwitchRuntimeCapabilities(),
         // Dev/serve installs may lack or have a partial out/mobile-web; advertise only when manifest.json validates.
-        ...(mobileWebBundle ? [MOBILE_WEB_BUNDLE_CAPABILITY] : [])
+        ...(mobileWebBundle ? [MOBILE_WEB_BUNDLE_CAPABILITY] : []),
+        // Custom build (chat-send-exact-cap): only a host serving chat.send keeps its exact.
+        ...(servesChatSend ? [CHAT_SEND_EXACT_CAPABILITY] : [])
       )
       Object.freeze(capabilities)
       this.cachedCapabilitiesMask = capabilitiesMask
