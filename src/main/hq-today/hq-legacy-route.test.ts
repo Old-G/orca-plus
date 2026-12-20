@@ -133,7 +133,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
         body: { blocks: { text: string }[] }
       }
     ) => {
-      if (capture.refuse) {
+      if (capture.refuse && request.envelope.sessionId === 'new') {
         return { ok: false, error: { code: 'outcome-unknown', message: 'receipt unreadable' } }
       }
       capture.checkpoint('beforeRun')
