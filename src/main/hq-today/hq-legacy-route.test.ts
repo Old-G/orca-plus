@@ -14,7 +14,16 @@ import type { Store } from '../persistence/loading-store/store'
 
 const capture = vi.hoisted(() => ({
   worktree: '',
+  settlement: 'accepted' as
+    | 'accepted'
+    | 'withdrawn'
+    | 'waiting'
+    | 'returned'
+    | 'missing'
+    | 'changed'
+    | 'exception',
   receipt: null as null | {
+    fingerprint: string
     sessionId: string
     method: string
     status: string
@@ -77,10 +86,44 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
         })
       }
     },
+    waitForSendSettlement: async (session: string, messageId: string) => {
+      if (capture.settlement === 'exception') {
+        throw new Error('lost connection')
+      }
+      if (capture.settlement === 'missing') {
+        return null
+      }
+      if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
+        const { incomingBody } = await import('./hq-incoming-receipt')
+        return {
+          value: {
+            clientMessageId: messageId,
+            submission: {
+              clientMessageId: messageId,
+              dispatchState: 'accepted',
+              payloadFingerprint: incomingBody(
+                session,
+                capture.settlement === 'changed' ? 'edited' : capture.committed.at(-1)!
+              )
+            }
+          }
+        }
+      }
+      return {
+        value: { clientMessageId: messageId, queued: { messageId, state: capture.settlement } }
+      }
+    },
+    journalReads: () => ({
+      submissionBody: () => ({
+        kind: 'message',
+        role: 'user',
+        blocks: [{ type: 'text', text: capture.committed.at(-1) }]
+      })
+    }),
     send: async (
       caller: { callerKey: string },
       request: {
-        envelope: { clientOperationId: string; sessionId: string }
+        envelope: { clientOperationId: string; sessionId: string; payloadFingerprint: string }
         beforeRun?: () => void
         admitting?: () => void
         body: { blocks: { text: string }[] }
@@ -93,6 +136,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
       capture.committed.push(request.body.blocks[0].text)
       capture.receipt = {
         sessionId: request.envelope.sessionId,
+        fingerprint: request.envelope.payloadFingerprint,
         method: 'agentSession.send',
         status: 'accepted',
         callerKey: caller.callerKey,
@@ -119,6 +163,7 @@ afterEach(() => {
   capture.discarded.length = 0
   capture.checkpoint = () => {}
   capture.receipt = null
+  capture.settlement = 'accepted'
   capture.folder = 'local'
   manual = false
 })
@@ -338,4 +383,63 @@ it('recovers a picked destination without opening a second chat, including a man
   expect(await earlierDelivery(runtime, incomingInput(runtime, item.id)!, false)).toMatchObject({
     kind: 'unknown'
   })
+})
+
+it.each(['withdrawn', 'waiting', 'returned', 'missing', 'changed', 'exception'] as const)(
+  'does not acknowledge or repeat an admitted picker draft with %s settlement',
+  async (state) => {
+    const { runtime, store, current } = setup()
+    capture.settlement = state
+    const first = await startLegacyRoute(runtime, store, capture.worktree, 'held', current)
+    expect(first).toEqual({ status: state === 'withdrawn' ? 'rejected' : 'pending' })
+    expect((await deliverLegacyRoute('other', 'second', current)).ok).toBe(false)
+    expect(await startLegacyRoute(runtime, store, capture.worktree, 'third', current)).toEqual(
+      first
+    )
+    expect(db.listInbox()).toHaveLength(1)
+    expect(db.listWaitings()[0].replyDeliveredAt).toBeNull()
+    expect(capture.launched).toHaveLength(1)
+    expect(capture.committed).toEqual(['held'])
+    expect(capture.discarded).toEqual([])
+  }
+)
+
+it('a withdrawal after initial admission stays unacknowledged on both picker paths', async () => {
+  const { runtime, store, current } = setup()
+  capture.settlement = 'waiting'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'queued', current)).toEqual({
+    status: 'pending'
+  })
+  capture.settlement = 'withdrawn'
+  expect(await deliverLegacyRoute('other', 'new choice', current)).toMatchObject({
+    ok: false,
+    intakeStatus: 'rejected'
+  })
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'new choice', current)).toEqual({
+    status: 'rejected'
+  })
+  expect(capture.committed).toEqual(['queued'])
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.discarded).toHaveLength(0)
+  expect(db.listWaitings()[0].replyDeliveredAt).toBeNull()
+})
+
+it('does not discard a potentially used chat when native admission loses its result', async () => {
+  const { runtime, store, current } = setup()
+  capture.checkpoint = (phase) => {
+    if (phase === 'committed') {
+      throw new Error('native result lost')
+    }
+  }
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'uncertain', current)).toEqual({
+    status: 'pending'
+  })
+  capture.checkpoint = () => {}
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'retry', current)).toEqual({
+    sessionId: 'new',
+    recovered: true
+  })
+  expect(capture.committed).toEqual(['uncertain'])
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.discarded).toHaveLength(0)
 })

@@ -1,3 +1,4 @@
+import { pickedWaitingOutcome } from './hq-incoming-legacy'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { coversScout } from '../../shared/hq-covered-slack'
 import { withHqTakeEffort } from '../../shared/hq-triage'
@@ -139,18 +140,33 @@ export async function deliverLegacyRoute(sessionId: string, prompt: string, curr
   }
   if (current.waiting) {
     // Share the legacy receipt with Pass and Board even if the picker switches modes before Skip.
-    const receipt = await deliverWaitingReply(
-      { ...current.waiting, agentSessionId: sessionId },
-      prompt,
-      () => generation === legacyGeneration() && current()
-    )
-    if (receipt === true) {
-      return { ok: true } as const
+    const pending = { ok: false, reason: 'no-chat', intakeStatus: 'pending' } as const
+    try {
+      const receipt = await deliverWaitingReply(
+        { ...current.waiting, agentSessionId: sessionId },
+        prompt,
+        () => generation === legacyGeneration() && current()
+      )
+      if (receipt === false) {
+        return current() ? closed : gone
+      }
+      if (!receipt) {
+        return current() ? pending : gone
+      }
+      const destination = receipt === true ? sessionId : receipt.sessionId
+      const state = await pickedWaitingOutcome(current.waiting, destination)
+      if (state === 'withdrawn') {
+        return { ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const
+      }
+      if (state !== 'accepted' || !current()) {
+        return pending
+      }
+      return receipt === true
+        ? ({ ok: true } as const)
+        : ({ ok: true, deliveredTo: destination } as const)
+    } catch {
+      return pending
     }
-    if (receipt) {
-      return { ok: true, deliveredTo: receipt.sessionId } as const
-    }
-    return receipt === false && current() ? closed : gone
   }
   try {
     const delivered = await deliverToNativeChat(
@@ -216,7 +232,13 @@ export async function startLegacyRoute(
       return null
     }
     if (previous) {
-      return { sessionId: previous.sessionId, recovered: true }
+      const state = await pickedWaitingOutcome(current.waiting, previous.sessionId).catch(
+        () => 'unknown'
+      )
+      if (state === 'accepted' && valid()) {
+        return { sessionId: previous.sessionId, recovered: true }
+      }
+      return state === 'withdrawn' ? rejected : ({ status: 'pending' } as const)
     }
   }
   const picked = current.scoutTake
@@ -260,6 +282,9 @@ export async function startLegacyRoute(
     )
   )
   if (!result.ok) {
+    if ('intakeStatus' in result) {
+      return { status: result.intakeStatus }
+    }
     return discardEmpty()
   }
   if ('deliveredTo' in result && result.deliveredTo && result.deliveredTo !== sessionId) {
