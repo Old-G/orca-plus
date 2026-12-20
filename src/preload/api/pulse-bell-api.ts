@@ -1,4 +1,5 @@
 // Custom build (pulse-bell): the bell's inbox as the renderer sees it.
+import type { IncomingReviewRequest, IncomingReviewResult } from '../../shared/hq-incoming-review'
 import type { HqIntakeSelection } from '../../shared/hq-slack-intake'
 import type { BrainStep } from '../../shared/hq-brain-step'
 import type { SlackWatchCommand } from '../../shared/hq-intake-event'
@@ -9,6 +10,7 @@ import type { PulseBellChange } from '../../shared/pulse-bell-change'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
 
 export type PulseBellApi = {
+  incomingReview?: (request: IncomingReviewRequest) => Promise<IncomingReviewResult>
   brainAvailable?: (room: string) => Promise<boolean>
   brainStep?: (
     room: string,

@@ -90,7 +90,8 @@ export async function sendWithReopen(
 export async function sendHqRoutePromptTo(
   target: HqRouteTarget,
   prompt: string,
-  chosen?: HqIntakeSelection
+  chosen?: HqIntakeSelection,
+  available?: () => Promise<boolean>
 ): Promise<{ sent: boolean; sessionId: string | null }> {
   const refused = () => {
     toast.error(
@@ -133,6 +134,9 @@ export async function sendHqRoutePromptTo(
         return { sent: true, sessionId: checked.sessionId }
       }
       prompt = checked.prompt
+    }
+    if (available && !(await available())) {
+      return { sent: false, sessionId: null }
     }
     // Why (T6, owner 03.12): the new chat shows up in the list; the toast's Open is the owner's switch.
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name, {
@@ -181,9 +185,12 @@ export async function sendHqRoutePromptTo(
   }
   // Why (hq-router T4): a chat the router picked may have no tab here; with no workspace it is not reopened.
   const where = target.chat.worktreeId ? target.chat : null
-  const result = await sendWithReopen(where, () =>
-    window.api.pulseBell.sendToChat(target.chat.sessionId, prompt, chosen)
-  )
+  const result = await sendWithReopen(where, async () => {
+    if (available && !(await available())) {
+      return { ok: false, reason: 'gone' }
+    }
+    return window.api.pulseBell.sendToChat(target.chat.sessionId, prompt, chosen)
+  })
   if (result.ok) {
     if (result.deliveredTo && result.deliveredTo !== target.chat.sessionId) {
       toast.success(
@@ -200,6 +207,9 @@ export async function sendHqRoutePromptTo(
   }
   if (result.intakeStatus) {
     return intakeFailure(result.intakeStatus)
+  }
+  if (available && result.reason === 'gone') {
+    return { sent: false, sessionId: null }
   }
   if (chosen && (result.reason === 'no-chat' || result.reason === 'gone')) {
     return refused()

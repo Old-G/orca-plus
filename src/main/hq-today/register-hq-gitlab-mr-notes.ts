@@ -1,3 +1,5 @@
+import { incomingGitLabAccount } from './hq-incoming-source-account'
+import { reviewExternalSignal } from './hq-incoming-cards'
 // Custom build (hq-mr-comments, T14 of plan 2026-11-14): wires the MR comment reader to glab, HQ's
 // config (`gitlab_groups`, `gitlab_bots`), its projects and the ledger.
 import type { Store } from '../persistence/loading-store/store'
@@ -49,6 +51,7 @@ export function registerHqGitLabMrNotes(
   glabJson: (host: string, path: string) => Promise<unknown>
 ): void {
   let owner: string | null = null
+  let account: string | undefined
   // Owner 10.12: MR comments the small model already turned down for a «Where to?» card.
   const judged = new Set<string>()
   // Why: a full page may have more MRs behind it; their cards must not close as if merged.
@@ -63,6 +66,19 @@ export function registerHqGitLabMrNotes(
       enabled: () =>
         hqFeedMechanical(store.getSettings()) || store.getSettings().hqLedger !== 'off',
       mechanical: () => hqFeedMechanical(store.getSettings()),
+      review: (mr, note, signal) => {
+        reviewExternalSignal(
+          runtime,
+          { ...signal, text: note.body.trim() },
+          {
+            sourceAccount: account,
+            sourceProjectId: mr.projectId,
+            sourceAuthorId: note.authorId,
+            sourceUpdatedAt: note.updatedAt
+          },
+          Date.now()
+        )
+      },
       forward: async (chat, mr, note, signal) => {
         const passed = await forwardHqMrNote(
           {
@@ -139,7 +155,9 @@ export function registerHqGitLabMrNotes(
         ),
       owner: async () => {
         if (!owner) {
-          const username = usernameOf(await glabJson(HQ_MR_HOST, 'user'))
+          const viewer = await glabJson(HQ_MR_HOST, 'user')
+          const username = usernameOf(viewer)
+          account = incomingGitLabAccount(viewer)
           if (!username) {
             throw new Error('GitLab did not say whose merge requests these are')
           }

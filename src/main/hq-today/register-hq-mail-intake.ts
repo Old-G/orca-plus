@@ -1,3 +1,6 @@
+import { withIncomingOrigin } from './hq-incoming-origin'
+import { incomingManual } from './hq-incoming-hold'
+import { incomingGitLabAccount } from './hq-incoming-source-account'
 // Custom build (hq-mail-intake): the mail intake's live sources — Gmail, ClickUp, GitLab through glab
 // and the pulse waitings — bound once at startup, with Settings' Gmail IPC.
 /* eslint-disable max-lines -- Why: owner 10.12 adds the mechanical feed's letter cards to a file at the limit; split the readers out when it next grows */
@@ -72,6 +75,9 @@ async function gitLabMr(ref: HqMrRef): Promise<HqMrState | null> {
     return null
   }
   const base = `projects/${encodeURIComponent(ref.projectPath)}/merge_requests/${ref.iid}`
+  const account = incomingManual()
+    ? incomingGitLabAccount(await glabJson(ref.host, 'user').catch(() => null))
+    : undefined
   const mr = await glabJson(ref.host, base)
   const state = text(field(mr, 'state'))
   if (!state) {
@@ -79,20 +85,27 @@ async function gitLabMr(ref: HqMrRef): Promise<HqMrState | null> {
   }
   const approvals = await glabJson(ref.host, `${base}/approvals`).catch(() => null)
   const approvedBy = field(approvals, 'approved_by')
-  return {
-    state,
-    title: text(field(mr, 'title')) ?? '',
-    // Why: only a link back to the same host becomes the card's «Open in GitLab».
-    url:
-      sameHost(text(field(mr, 'web_url')), ref.host) ??
-      `https://${ref.host}/${ref.projectPath}/-/merge_requests/${ref.iid}`,
-    mergedBy: text(field(field(mr, 'merged_by'), 'name')),
-    mergedAt: text(field(mr, 'merged_at')),
-    closedAt: text(field(mr, 'closed_at')),
-    approvedBy: Array.isArray(approvedBy)
-      ? approvedBy.flatMap((entry) => text(field(field(entry, 'user'), 'name')) ?? [])
-      : []
-  }
+  return withIncomingOrigin(
+    {
+      state,
+      title: text(field(mr, 'title')) ?? '',
+      // Why: only a link back to the same host becomes the card's «Open in GitLab».
+      url:
+        sameHost(text(field(mr, 'web_url')), ref.host) ??
+        `https://${ref.host}/${ref.projectPath}/-/merge_requests/${ref.iid}`,
+      mergedBy: text(field(field(mr, 'merged_by'), 'name')),
+      mergedAt: text(field(mr, 'merged_at')),
+      closedAt: text(field(mr, 'closed_at')),
+      approvedBy: Array.isArray(approvedBy)
+        ? approvedBy.flatMap((entry) => text(field(field(entry, 'user'), 'name')) ?? [])
+        : []
+    },
+    {
+      sourceAccount: account,
+      sourceProjectId: Number(field(mr, 'project_id')) || undefined,
+      sourceUpdatedAt: text(field(mr, 'updated_at')) ?? undefined
+    }
+  )
 }
 
 // Why: a new conversation's project is a small judgement, as for the Slack reader.

@@ -12,6 +12,7 @@ import { hqPlusLook, type HqPlusBadge } from '../../../../../shared/hq-plus-kind
 import { HQ_JOURNAL_KIND } from '../../../../../shared/hq-journal'
 import { translate } from '@/i18n/i18n'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
+import { incomingRow, type IncomingContext } from './IncomingReviewCard'
 import { HqPlusCardView } from './HqPlusCard'
 import { HqPlusConversationCard } from './HqPlusConversationCard'
 import { HqPlusBadges } from './HqPlusBadge'
@@ -33,7 +34,7 @@ import { hqPlusPointerOver } from './hq-plus-pointer-hold'
 
 const BOTTOM_SLACK_PX = 40
 
-export type HqPlusLogContext = {
+export type HqPlusLogContext = IncomingContext & {
   hqPath: string | null
   hqWorktreeId: string | null
   roomColor: (room: string) => string | null
@@ -128,6 +129,10 @@ function LogItem({
         <span className="hqp-tm">{clock(item.at)}</span>
       </div>
     )
+  }
+  const incoming = incomingRow(item, ctx, bare)
+  if (incoming) {
+    return incoming
   }
   const look = hqPlusLook(item)
   const key = hqPlusThreadKey(item)

@@ -1,3 +1,4 @@
+import { incomingManual, holdWaiting } from './hq-incoming-hold'
 // Custom build (hq-feed-mechanical, owner 02.12): the live wiring of the mechanical feed's answer
 // forwarding — the chat that asked, its lead, or the closed chat brought back — shared by the Slack,
 // ClickUp and MR answer readers so each records an answer the same way.
@@ -25,6 +26,9 @@ import { hqMarkAnswerDelivered } from './hq-ai-marks-deps'
 const WAKE_TRIES = 15
 const WAKE_STEP_MS = 1_000
 function canRecover(runtime: OrcaRuntimeService, waiting: PulseWaiting, live: string): boolean {
+  if (holdWaiting(waiting)) {
+    return false
+  }
   const target = runtime.pulseRouter().answerTarget(waiting.id, waiting.replyTs ?? '')
   return target?.sessionId === live
 }
@@ -49,6 +53,7 @@ async function recoverAnswer(
     const address = target()
     const latest = current()
     return (
+      !holdWaiting(waiting) &&
       address?.sessionId === live &&
       address.room === initial.room &&
       address.assignment === initial.assignment &&
@@ -71,7 +76,7 @@ function hqReopenChat(
   runtime: OrcaRuntimeService
 ): (waiting: PulseWaiting, prompt: string) => Promise<boolean | null> {
   return async (waiting, prompt) => {
-    if (!waiting.agentSessionId) {
+    if (holdWaiting(waiting) || !waiting.agentSessionId) {
       return false
     }
     const live = waiting.agentSessionId
@@ -104,7 +109,7 @@ function hqReplaceChat(
   runtime: OrcaRuntimeService
 ): (waiting: PulseWaiting, prompt: string) => Promise<string | null> {
   return async (waiting, prompt) => {
-    if (!waiting.agentSessionId) {
+    if (holdWaiting(waiting) || !waiting.agentSessionId) {
       return null
     }
     const live = waiting.agentSessionId
@@ -198,7 +203,7 @@ export function hqReplyForwardDeps(store: Store, runtime: OrcaRuntimeService): H
     log: (message: string) => console.log('[hq-reply-forward]', message)
   }
   return {
-    mechanical: () => hqFeedMechanical(store.getSettings()),
+    mechanical: () => !incomingManual() && hqFeedMechanical(store.getSettings()),
     pass: (waitingId, replyTs, prompt) => passHqWaitingReply(passDeps, waitingId, replyTs, prompt),
     liveChat: (sessionId) => runtime.pulseRouter().liveChat(sessionId),
     ...hqClosedAskerDeps(runtime),
@@ -215,7 +220,11 @@ export function hqForwardingRecordReply(
   runtime: OrcaRuntimeService
 ): (id: string, reply: PulseWaitingReply) => PulseWaiting | null {
   return forwardingRecordReply(
-    (id, reply) => runtime.pulseRecordWaitingReply(id, reply),
+    (id, reply) =>
+      runtime.pulseRecordWaitingReply(
+        id,
+        incomingManual() ? { ...reply, keepUnread: true } : reply
+      ),
     hqReplyForwardDeps(store, runtime)
   )
 }

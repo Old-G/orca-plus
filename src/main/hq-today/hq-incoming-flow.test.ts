@@ -1,0 +1,340 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { hqWaitingReplyBellItems } from '../../shared/hq-waiting-reply-bell'
+import { composeWorktreeId } from '../../shared/worktree/id'
+import { bindIncomingHold } from './hq-incoming-hold'
+import { incomingSlackAccount } from './hq-incoming-source-account'
+import { withIncomingOrigin } from './hq-incoming-origin'
+import { registerIncomingReview } from './hq-incoming-service'
+import type { IncomingReviewRequest, IncomingReviewResult } from '../../shared/hq-incoming-review'
+import type { Store } from '../persistence/loading-store/store'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+
+type Receiver = (event: unknown, raw: unknown) => Promise<IncomingReviewResult>
+const src = vi.hoisted(() => ({
+  receiver: null as Receiver | null,
+  meta: { teamId: 'T000001', user: { id: 'U000001' } },
+  location: {
+    workspaceId: '',
+    workspaceKind: 'git-worktree',
+    executionHostId: 'local',
+    wslDistro: null
+  },
+  fence: 'lease-1',
+  text: 'Ready',
+  calls: [] as string[],
+  packets: [] as string[],
+  active: true,
+  account: 'U000002'
+}))
+vi.mock('electron', () => ({
+  ipcMain: {
+    handle: (_method: string, receiver: Receiver) => {
+      src.receiver = receiver
+    }
+  }
+}))
+vi.mock('../ipc/ui', () => ({ isTrustedUIRendererMainFrame: () => true }))
+vi.mock('./hq-incoming-policy', () => ({
+  incomingPolicy: () => ({ mode: () => 'manual', warning: () => undefined })
+}))
+vi.mock('./hq-router-source', () => ({
+  readHqRouterScope: async () => ({
+    key: 'scope',
+    room: 'room',
+    projects: ['example'],
+    repos: ['repo'],
+    projectOfRepo: new Map([['repo', 'example']]),
+    placeProject: 'example',
+    watchedLead: null,
+    dmHistory: false,
+    currentSource: () => src.active
+  })
+}))
+vi.mock('./hq-background-chat', () => ({
+  launchHqBackgroundChat: () => {
+    throw new Error('Unexpected launch')
+  }
+}))
+vi.mock('./hq-router-unused-chat', () => ({}))
+vi.mock('../slack/slack-reader-token-store', () => ({
+  getSlackReaderMetadata: () => src.meta,
+  hasSlackReaderToken: () => true
+}))
+vi.mock('../slack/slack-reader', () => ({
+  withSlackReader: (run: (token: string, owner: string) => unknown) =>
+    run('fixture', src.meta.user.id)
+}))
+vi.mock('../slack/slack-request', () => ({
+  asSlackRecord: (v: unknown) => v ?? {},
+  slackRequest: async (_access: string, method: string) => {
+    src.calls.push(method)
+    if (method === 'auth.test') {
+      return {
+        team_id: src.meta.teamId,
+        user_id: src.meta.user.id,
+        url: 'https://example.slack.com/'
+      }
+    }
+    if (method === 'users.info') {
+      return { user: { id: src.account, is_bot: false } }
+    }
+    if (method === 'conversations.replies') {
+      return {
+        messages: [
+          {
+            type: 'message',
+            text: src.text,
+            user: src.account,
+            ts: '1800000001.000000',
+            thread_ts: '1799999999.000000'
+          }
+        ]
+      }
+    }
+    throw new Error('Unexpected Slack call')
+  }
+}))
+vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
+  const host = {
+    isSessionTabVisible: () => true,
+    deps: {
+      store: {
+        getRecord: () => ({
+          location: src.location,
+          permissionMode: 'auto',
+          provider: 'fixture',
+          lease: { runtimeFence: src.fence }
+        }),
+        readCommandReceipt: async () => ({ verdict: 'absent' })
+      }
+    }
+  }
+  return { getStructuredAgentSessionHost: () => host }
+})
+vi.mock('../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
+  sendAgentTurn: async ({
+    turn
+  }: {
+    turn: {
+      beforeRun: () => void
+      admitting: () => void
+      body: { blocks: { text: string }[] }
+      operationId: string
+    }
+  }) => {
+    turn.beforeRun()
+    turn.admitting()
+    src.packets.push(turn.body.blocks[0].text)
+    return {
+      kind: 'sent',
+      clientMessageId: turn.operationId,
+      submission: { dispatchState: 'accepted' }
+    }
+  }
+}))
+let db: PulseDb
+afterEach(() => {
+  bindIncomingHold(undefined)
+  src.receiver = null
+  src.packets.length = 0
+  src.calls.length = 0
+  src.fence = 'lease-1'
+  src.text = 'Ready'
+  src.location.executionHostId = 'local'
+  db?.close()
+})
+function fixture(legacy = false, fail = false) {
+  db = new PulseDb(':memory:')
+  const worktreeId = composeWorktreeId('repo', '/example')
+  src.location.workspaceId = worktreeId
+  db.noteSessions([
+    {
+      sessionId: 'chat',
+      address: 'team/worker',
+      workspace: 'room',
+      worktreeId,
+      project: 'example',
+      state: 'waiting',
+      taskRef: 'T1',
+      agent: 'fixture',
+      contextPct: null,
+      parentSessionId: null,
+      at: 1700000000000
+    }
+  ])
+  const host = {
+    pulseIntake: () => db.intake,
+    pulseRouter: () => db.router,
+    pulseListWaitings: () => db.listWaitings({ status: 'open' }),
+    pulseHeadquarters: (room: string) => db.works.headquarters(room),
+    pulseGetSession: (id: string) => db.getSession(id)
+  }
+  const settings = {
+    getSettings: () => ({ hqPath: '/example' }),
+    getRepo: () => ({ id: 'repo', kind: 'git', path: '/example' })
+  }
+  if (fail) {
+    vi.spyOn(db.intake.reviews, 'initialize').mockImplementation(() => {
+      throw new Error('unavailable')
+    })
+  }
+  registerIncomingReview(settings as unknown as Store, host as unknown as OrcaRuntimeService)
+  const asked = db.addWaiting({
+    direction: 'on-them',
+    agentSessionId: 'chat',
+    project: 'example',
+    worktreeId,
+    source: 'slack',
+    sourceRef: 'slack:C000001:1799999999.000000',
+    title: 'Is it ready?'
+  })
+  const waiting = db.recordWaitingReply(
+    asked.id,
+    withIncomingOrigin(
+      {
+        author: 'Reviewer',
+        authorId: src.account,
+        text: 'Reviewer: Ready',
+        ts: '1800000001.000000',
+        link: 'https://example.slack.com/archives/C000001/p1800000001000000?thread_ts=1799999999.000000&cid=C000001'
+      },
+      {
+        sourceAccount: legacy ? undefined : incomingSlackAccount(),
+        sourceAuthorId: src.account,
+        sourceThread: '1799999999.000000'
+      }
+    )
+  )!
+  const item = db.addInboxItem(hqWaitingReplyBellItems([waiting], () => null)[0]).record
+  const frame = {}
+  const call = (request: IncomingReviewRequest) =>
+    src.receiver!({ sender: { id: 1, mainFrame: frame }, senderFrame: frame }, request)
+  return { call, item }
+}
+it.each(['approved', 'edit', 'fence', 'remote'])(
+  'runs a synthetic waiting through the actual desktop review and durable admission: %s',
+  async (change) => {
+    const { call, item } = fixture()
+    const seen = await call({ type: 'inspect', itemId: item.id })
+    expect(seen.kind).toBe('review')
+    if (seen.kind !== 'review') {
+      return
+    }
+    const { review } = seen
+    expect(src.calls).toEqual([])
+    expect(review.blockers).toEqual([])
+    expect(review.suggested).toBeTruthy()
+    const target = review.targets.find((r) => r.id === review.suggested)!
+    const preview = await call({
+      type: 'preview',
+      itemId: item.id,
+      revision: review.revision,
+      target: target.id,
+      workId: target.workId,
+      body: 'Check only',
+      note: 'No changes'
+    })
+    expect(preview.kind).toBe('preview')
+    if (preview.kind !== 'preview') {
+      return
+    }
+    expect(src.packets).toEqual([])
+    if (change === 'edit') {
+      src.text = 'Stop'
+    }
+    if (change === 'fence') {
+      src.fence = 'lease-2'
+    }
+    if (change === 'remote') {
+      src.location.executionHostId = 'ssh:fixture'
+    }
+    const request = { type: 'confirm' as const, token: preview.token }
+    const result = await call(request)
+    expect((await call(request)).kind).toBe('changed')
+    if (change !== 'approved') {
+      expect(result.kind).toBe('changed')
+      expect(src.packets).toEqual([])
+      expect(db.listInbox()).toHaveLength(1)
+      return
+    }
+    expect(result.kind).toBe('accepted')
+    expect(src.packets).toEqual([preview.packet])
+    expect(db.listInbox()).toHaveLength(0)
+    expect(db.listWaitings()[0].replyDeliveredTo).toBe('chat')
+    expect(src.calls).toEqual([
+      'auth.test',
+      'users.info',
+      'conversations.replies',
+      'auth.test',
+      'users.info',
+      'conversations.replies'
+    ])
+  }
+)
+
+it('keeps an older answer without account proof inspectable and locally skippable', async () => {
+  const { call, item } = fixture(true)
+  const result = await call({ type: 'inspect', itemId: item.id })
+  expect(result.kind).toBe('review')
+  if (result.kind !== 'review') {
+    return
+  }
+  expect(result.review.blockers.length).toBeGreaterThan(0)
+  expect(result.review.targets).toHaveLength(0)
+  expect(result.review.link).toContain('example.slack.com')
+  expect(result.review.canSkip).toBe(true)
+  expect(
+    (await call({ type: 'skip', revision: result.review.revision, itemId: item.id })).kind
+  ).toBe('skipped')
+  expect(src.packets).toHaveLength(0)
+})
+it('keeps the host review barrier and diagnostics when initial inbox reconciliation fails', async () => {
+  const { call, item } = fixture(false, true)
+  expect(await call({ type: 'mode' })).toMatchObject({
+    kind: 'mode',
+    mode: 'manual',
+    warning: expect.any(String)
+  })
+  expect((await call({ type: 'inspect', itemId: item.id })).kind).toBe('review')
+  expect((await call({ type: 'setMode', mode: 'legacy' })).kind).toBe('denied')
+  expect(src.packets).toHaveLength(0)
+})
+it('releases preparation after a failed launch and requires a fresh review even to skip', async () => {
+  const { call, item } = fixture()
+  const seen = await call({ type: 'inspect', itemId: item.id })
+  if (seen.kind !== 'review') {
+    throw new Error('Missing review')
+  }
+  const { review } = seen
+  const target = review.targets.find((r) => r.kind === 'new')
+  if (!target) {
+    throw new Error('Missing scoped project')
+  }
+  const preview = await call({
+    type: 'preview',
+    itemId: item.id,
+    revision: review.revision,
+    target: target.id,
+    workId: target.workId,
+    body: 'Review',
+    note: ''
+  })
+  if (preview.kind !== 'preview') {
+    throw new Error(preview.kind)
+  }
+  expect((await call({ type: 'confirm', token: preview.token })).kind).toBe('rejected')
+  expect((await call({ type: 'skip', itemId: item.id, revision: review.revision })).kind).toBe(
+    'changed'
+  )
+  const next = await call({ type: 'inspect', itemId: item.id })
+  if (next.kind !== 'review') {
+    throw new Error('Missing retry')
+  }
+  expect(next.review.canSkip).toBe(true)
+  expect(next.review.targets.length).toBeGreaterThan(0)
+  expect((await call({ type: 'skip', itemId: item.id, revision: next.review.revision })).kind).toBe(
+    'skipped'
+  )
+  expect(src.packets).toHaveLength(0)
+})

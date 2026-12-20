@@ -1,3 +1,5 @@
+import { incomingSlackAccount } from './hq-incoming-source-account'
+import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from './hq-incoming-hold'
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
 /* eslint-disable max-lines -- Why: custom build (X1) adds the cancel branch to a file that was past the limit already; split it when it next grows */
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
@@ -178,17 +180,27 @@ export function registerHqSlackIntake(
           known ??= new Set(people().map((p) => p.slackUserId))
           return known.has(user)
         }
-        return run(
-          createSlackIntakeApi(
-            token,
-            owner,
-            name,
-            (userId) => names.isBot(userId),
-            hqRouterNewMarkName(store.getSettings()),
-            directEnabled() ? allowDirect : undefined,
-            directEnabled() ? search : undefined
-          )
+        const accountProof = incomingSlackAccount()
+        const api = createSlackIntakeApi(
+          token,
+          owner,
+          name,
+          (userId) => names.isBot(userId),
+          hqRouterNewMarkName(store.getSettings()),
+          directEnabled() ? allowDirect : undefined,
+          directEnabled() ? search : undefined
         )
+        const capture = (d: HqIntakeDraft) =>
+          incomingManual() && accountProof && accountProof === incomingSlackAccount()
+            ? { ...d, sourceAccount: accountProof }
+            : d
+        return run({
+          marked: async (opts) => {
+            const result = await api.marked(opts)
+            return { ...result, drafts: result.drafts.map(capture) }
+          },
+          mentioned: async (since) => (await api.mentioned(since)).map(capture)
+        })
       }),
     raised: () =>
       new Map(
@@ -456,6 +468,9 @@ export function registerHqSlackIntake(
   }
   const currentCard = (chosen: HqIntakeSelection) => {
     const item = deps.openItems().find((row) => row.id === chosen.id)
+    if (protectIncoming(item)) {
+      return null
+    }
     const live = item ? readHqIntake(item.refId) : null
     if (!live || item?.refId === chosen.refId) {
       return live
@@ -568,6 +583,12 @@ export function registerHqSlackIntake(
       const routed = selected
         ? [selected].filter(guardedIntake)
         : cards.filter((card) => routedCardInPrompt(text(prompt), card))
+      if (
+        routed.some(holdIntake) ||
+        (!chosen && legacyPromptHeld(text(prompt), runtime.pulseListInbox(false)))
+      ) {
+        return { ok: false, reason: 'gone' }
+      }
       let forward = text(prompt)
       const admissions: RouterAdmission[] = []
       for (const card of routed) {
@@ -667,6 +688,9 @@ export function registerHqSlackIntake(
       const item = runtime
         .pulseListInbox(true, { kind: HQ_INTAKE_KIND })
         .find((i) => i.id === text(itemId))
+      if (protectIncoming(item)) {
+        throw new Error('Review this incoming request on the Board.')
+      }
       const readIntake = item ? readHqIntake(item.refId) : null
       if (
         (asked === 'sent' || asked === 'ok' || asked === 'skipped') &&

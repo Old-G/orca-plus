@@ -1,3 +1,4 @@
+import { holdWaiting, holdAnswer } from './hq-incoming-hold'
 // Custom build (hq-reply-approve): what the owner's buttons on an answer do — pass it to the chat
 // that waits, or skip it. Either way the answer counts as handled and leaves the bell.
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
@@ -97,12 +98,17 @@ export async function passHqWaitingReply(
   prompt: (waiting: PulseWaiting) => string = hqWaitingReplyPrompt
 ): Promise<HqWaitingReplyPassResult> {
   const waiting = passing.has(waitingId) ? null : pending(deps, waitingId, replyTs)
-  if (!waiting || conflictingSlackReply(waiting.sourceRef, waiting.replyLink)) {
+  if (
+    !waiting ||
+    holdWaiting(waiting) ||
+    conflictingSlackReply(waiting.sourceRef, waiting.replyLink)
+  ) {
     return { ok: false, reason: 'gone' }
   }
   const sameAnswer = () => {
     const current = pending(deps, waiting.id, waiting.replyTs ?? undefined)
     return current &&
+      !holdWaiting(current) &&
       current.reply === waiting.reply &&
       current.repliedAt === waiting.repliedAt &&
       current.replyLink === waiting.replyLink
@@ -193,6 +199,12 @@ export function skipHqWaitingReply(
 ): void {
   // Why (Codex r2): a Skip that landed while the owner's Send to… was in flight leaves the answer
   // delivered-and-skipped; a real delivery still upgrades it, so it skips the pending check (the store guards).
+  if (
+    holdAnswer(waitingId, replyTs ?? '') ||
+    (!replyTs && deps.listOpen().some((w) => w.id === waitingId && holdWaiting(w)))
+  ) {
+    return
+  }
   if (delivered && delivered.to) {
     // Why (Codex 04.12): the chat the owner picked has it, not the asker — a 👾 nearby points there.
     deps.markDelivered(waitingId, replyTs, false, delivered.to)

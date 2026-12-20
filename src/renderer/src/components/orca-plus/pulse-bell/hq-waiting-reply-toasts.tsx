@@ -2,6 +2,7 @@
 // is picked, and the owner sends the answer there — or to any chat of any project — with a note,
 // skips it, or leaves it in the bell for later. One card per answer: a DM message can answer several
 // chats waiting on her, and each stays on the card until it is sent or skipped.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { useState } from 'react'
 import { ExternalLink, MessageSquareReply } from 'lucide-react'
 import { toast } from 'sonner'
@@ -249,7 +250,7 @@ export function groupHqWaitingReplies(items: readonly PulseInboxItem[]): Map<str
   const groups = new Map<string, Target[]>()
   for (const item of items) {
     const ref = item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
-    if (!ref) {
+    if (!ref || isIncomingReview(item)) {
       continue
     }
     const answer = `${ref.author}:${ref.replyTs}`

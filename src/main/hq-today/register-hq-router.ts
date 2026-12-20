@@ -1,3 +1,4 @@
+import { holdIntake } from './hq-incoming-hold'
 // Custom build (hq-router, plan router T1, owner 26.11): the 👾 router wired to Orca+ — open chats from
 // the journal, crumbs and bound threads from Orca+'s records, Jev with the key from Orca+'s environment
 // (or the env file the settings name), the small Claude model as the fallback.
@@ -497,6 +498,9 @@ export function hqRouterIntakeDeps(
     // and, since 28.11, a message he marked 🆕, which starts a new chat.
     autoSend: async (intake: HqIntake) => {
       const route = intake.route
+      if (holdIntake(intake)) {
+        return false
+      }
       if (!on() || route?.auto !== true || !route.scope || route.manual || route.askFirst) {
         return false
       }

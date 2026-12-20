@@ -1,6 +1,7 @@
 // Custom build (hq-plus-inbox, owner 02.11: variant B; 04.11: one stream): HQ+'s feed as one stream read
 // top to bottom, oldest first, newest at the bottom — Approves waiting, chats that ask, the
 // people's conversations — each row naming its project and opening to the same card the project cards show. «We wait», «Working» and «Done today» are one line above, opened on a click.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { useEffect, useRef, useState } from 'react'
 import type {
   HqPlusProjectFeed as Feed,
@@ -138,7 +139,9 @@ export function HqPlusInbox({
     if (row.type === 'approve') {
       return (
         <div key={row.line.id} className="hqpc-ap hqpi-ap" id={`hqp-${row.line.id}`}>
-          <span className="hqpi-of">{project(row.slug, row.unsorted).name}</span>
+          {!isIncomingReview(row.line.card?.inbox) && (
+            <span className="hqpi-of">{project(row.slug, row.unsorted).name}</span>
+          )}
           <HqPlusLogCards items={[row.line.card]} ctx={ctx.log} bare />
         </div>
       )

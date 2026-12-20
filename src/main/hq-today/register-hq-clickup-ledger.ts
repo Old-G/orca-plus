@@ -1,3 +1,4 @@
+import { reviewExternalSignal } from './hq-incoming-cards'
 // Custom build (hq-clickup-ledger, owner 03.11, plan stage 20.4): the ClickUp reader of the request
 // ledger, wired to the ClickUp API, the HQ project pages and the pulse database.
 import { hqFeedMechanical, hqLedgerReads } from '../../shared/hq-feed-mode'
@@ -69,8 +70,21 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
                 ?.slug ?? null)
             : null
         },
-        ingest: (signal, parentText, sourceAccount, current) =>
-          hqLedgerReads(store.getSettings())
+        ingest: (signal, parentText, sourceAccount, current, sourceThread) => {
+          if (!current()) {
+            throw new Error('The ClickUp connection changed during the read.')
+          }
+          if (
+            reviewExternalSignal(
+              runtime,
+              signal,
+              { sourceAccount, sourceThread, sourceAuthorId: signal.authorId ?? undefined },
+              Date.now()
+            )
+          ) {
+            return { conversationId: '', step: 'new' as const, added: false, waitingIds: [] }
+          }
+          return hqLedgerReads(store.getSettings())
             ? runtime.pulseIngestLedger(signal)
             : hqAskCardOfSignal(
                 runtime,
@@ -81,7 +95,8 @@ export function registerHqClickUpLedger(store: Store, runtime: OrcaRuntimeServic
                 parentText,
                 sourceAccount,
                 current
-              ),
+              )
+        },
         now: Date.now
       }
     },
