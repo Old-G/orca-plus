@@ -9,6 +9,7 @@ import { incomingInput, type IncomingInput } from './hq-incoming-input'
 import type { IncomingRefresh } from './hq-incoming-source-refresh'
 import { incomingScope, type IncomingHost } from './hq-incoming-scope'
 import { reviewMemory } from './hq-incoming-targets'
+import { routerRepo, scopedProject } from './hq-router-scope'
 export type AnalysisReader = (input: IncomingAnalysisInput) => IncomingAnalysis
 export type PreparedIncoming = NonNullable<Awaited<ReturnType<typeof prepareIncoming>>>
 export async function prepareIncoming(
@@ -70,11 +71,34 @@ export async function prepareIncoming(
       ...(link ? { url: link } : {})
     }
   ]
+  const unassigned =
+    !!answer &&
+    source === 'slack' &&
+    !!input.waiting &&
+    !input.waiting.agentSessionId &&
+    !answer.sessionId
+  const scopedQuestion =
+    unassigned &&
+    scope &&
+    scope.currentSource?.() &&
+    ((!input.waiting?.project && !input.waiting?.worktreeId) ||
+      scopedProject(
+        scope,
+        input.waiting?.project ?? null,
+        routerRepo(input.waiting?.worktreeId ?? null)
+      )) &&
+    (!scope.placeProject ||
+      !input.waiting?.project ||
+      scope.placeProject.toLowerCase() === input.waiting.project.toLowerCase()) &&
+    verified?.current() &&
+    verified.account === input.origin.sourceAccount &&
+    verified.quote?.question?.text &&
+    live?.question?.text === verified.quote.question.text
   let question: string | null = null
   if (
     answer &&
     scope &&
-    input.address?.room === scope.room &&
+    (input.address?.room === scope.room || scopedQuestion) &&
     !live?.problem &&
     !(source === 'clickup' && verified && !live?.question)
   ) {
@@ -141,6 +165,11 @@ export async function prepareIncoming(
     })
   }
   const blockers = [...input.conflicts]
+  if (unassigned && !question && !live?.problem) {
+    blockers.push(
+      'Не удалось подтвердить вопрос в рабочей области источника. Проверьте исходный вопрос в Slack.'
+    )
+  }
   if (live?.problem) {
     blockers.push(live.problem)
   }

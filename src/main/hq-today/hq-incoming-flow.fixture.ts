@@ -1,3 +1,5 @@
+import { structuredAgentSessionMessageSendMutation } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { vi } from 'vitest'
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
 
@@ -166,3 +168,27 @@ vi.mock('../slack/slack-request', () => ({
     throw new Error('Unexpected Slack call')
   }
 }))
+
+export function message(text: string) {
+  return {
+    kind: 'message' as const,
+    role: 'user' as const,
+    blocks: [{ type: 'text' as const, text }]
+  }
+}
+export function commandProof(id: string, text: string) {
+  return structuredAgentSessionMessageSendMutation({
+    sessionId: 'chat',
+    clientOperationId: id,
+    expectedRuntimeFence: null,
+    body: message(text),
+    delivery: 'queue-if-active'
+  }).envelope.payloadFingerprint
+}
+export function bodyProof(text: string) {
+  return agentSessionSendBodyFingerprint('chat', {
+    kind: 'message',
+    role: 'user',
+    blocks: [{ type: 'text', text }]
+  })
+}
