@@ -1,3 +1,4 @@
+import { reviewIdentity } from './hq-incoming-duplicate'
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
 import {
   agentSessionSendBodyFingerprint,
@@ -11,7 +12,7 @@ import {
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { incomingHash } from './hq-incoming-hold'
 import { incomingInput, type IncomingInput } from './hq-incoming-input'
-import { exactWithdrawal, incomingDispatch } from './hq-incoming-receipt'
+import { exactWithdrawal, incomingDispatch, verifiedQueueMessage } from './hq-incoming-receipt'
 
 const unconfirmed: IncomingReviewResult = {
   kind: 'unknown',
@@ -72,14 +73,18 @@ export async function earlierDelivery(
   const receipt = proof.receipt
   const value = result.value
   if ('queued' in value) {
+    const queued = await verifiedQueueMessage(receipt.result, operation, async () =>
+      (await host.journalReads(sessionId)).submission(operation)
+    )
     if (
-      receipt.result.kind !== 'queued-draft' ||
+      host !== getStructuredAgentSessionHost() ||
+      queued !== operation ||
       value.clientMessageId !== operation ||
       value.queued.messageId !== operation
     ) {
       return unconfirmed
     }
-    if (exactWithdrawal(value, operation, receipt.result.messageId)) {
+    if (exactWithdrawal(value, operation, queued)) {
       if (incomingInput(runtime, item.id)?.basis !== input.basis) {
         return unconfirmed
       }
@@ -144,6 +149,7 @@ export async function earlierDelivery(
       session: sessionId,
       provider: source,
       changes: 0,
+      identity: reviewIdentity(input),
       previous: true
     })
   ) {
