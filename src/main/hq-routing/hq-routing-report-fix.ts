@@ -1,8 +1,13 @@
 // Custom build (hq-fix-now-p1-only, hq-fix-p2): which findings of one Codex report «Fix now» hands to fixing chats.
-import { hqCodexFixFor, hqCodexFixSkipped, type HqAutonomyConfig } from '../../shared/hq-autonomy'
+import { hqCodexFixFor, type HqAutonomyConfig } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { HQ_FIX_MAX_LEVEL, type HqRouteAction, type HqRouteHandled } from '../../shared/hq-routing'
-import { hqBySeverity, hqCodexFixAddress, hqFindingLevel } from './hq-routing-codex-fix'
+import {
+  hqBySeverity,
+  hqCodexFixAddress,
+  hqFindingLevel,
+  hqLeftToFixer
+} from './hq-routing-codex-fix'
 
 /**
  * Custom build (hq-fix-now-p1-only, hq-fix-p2): «Fix now» on a report — every P0–P2 finding no chat took yet
@@ -21,21 +26,28 @@ export function planHqReportFix(input: {
   settled: ReadonlyMap<string, string | null>
   /** Custom build (hq-fix-start-retry): findings whose fixing chat never started — not handled, the retry has them. */
   unstarted?: ReadonlySet<string>
+  /** Custom build (codex-fix-skip, owner 20.12): findings of a codex_fix_skip project in no open MR. */
+  outsideMr?: ReadonlySet<string>
 }): { actions: HqRouteAction[]; handled: HqRouteHandled[]; minorLeft: number } {
   const handled: HqRouteHandled[] = []
   let minorLeft = 0
   const byProject = new Map<string, { workspace: string; ids: string[] }>()
   for (const finding of input.findings) {
-    // Why (codex-fix-skip): Fixer fixes this project; a card or chat from here would be the second fixer.
-    if (!finding.project || hqCodexFixSkipped(input.autonomy, finding.project)) {
+    if (!finding.project) {
+      continue
+    }
+    const taken = finding.address !== null || input.settled.has(finding.id)
+    // Why (codex-fix-skip): Fixer fixes this open MR; a card or chat from here would be the second fixer.
+    // Why taken first (Codex 20.12): a chat already took it outside an MR; Fix now still reports it handled.
+    if (!taken && hqLeftToFixer(input.autonomy, finding, input.outsideMr)) {
       continue
     }
     const level = hqFindingLevel(finding)
-    // Why (Codex 20.12): a P2 journaled before 20.12 is a done note; a chat it went to could not be retried.
+    const serious = level !== null && level <= HQ_FIX_MAX_LEVEL
+    // Why (Codex 20.12): a P2 journaled before 20.12 is a done note; a new chat for it could not be retried.
     const legacyNote =
       level === HQ_FIX_MAX_LEVEL && finding.status === 'done' && finding.needs === 'nobody'
-    const serious = level !== null && level <= HQ_FIX_MAX_LEVEL && !legacyNote
-    if (finding.address !== null || input.settled.has(finding.id)) {
+    if (taken) {
       // Why (Codex 09.12): a minor one an older build took is not listed as handled.
       // Why (owner 11.12): a chat that never started is not handling it; the start retry reports it.
       if (!serious || (input.unstarted?.has(finding.id) && !input.settled.has(finding.id))) {
@@ -49,7 +61,7 @@ export function planHqReportFix(input: {
       })
       continue
     }
-    if (!serious) {
+    if (!serious || legacyNote) {
       minorLeft += 1
       continue
     }

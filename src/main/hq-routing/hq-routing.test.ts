@@ -63,6 +63,7 @@ let limitFails: boolean
 let workspaceGone: boolean
 let files: Record<string, string>
 let starts: Record<string, { state: 'started' | 'failed' | 'pending'; prompt: string | null }>
+let onOpenMr: boolean | null
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -74,6 +75,7 @@ beforeEach(() => {
   limitFails = false
   workspaceGone = false
   starts = {}
+  onOpenMr = null
   const rooms: Record<string, string> = { 'Acme API': 'acme-api', Kite: 'kite' }
   db.recordJournal(
     codexReviewJournal(REPORT_NAME, REPORT, ({ project }) => ({
@@ -123,6 +125,7 @@ beforeEach(() => {
     },
     freePercent: () => free,
     fixerStart: async (sessionId) => starts[sessionId] ?? null,
+    commitsOnOpenMr: async () => onOpenMr,
     now: () => clock,
     log: () => {}
   })
@@ -236,6 +239,27 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
       manual: false
     })
     expect(plan.map((action) => action.project)).toEqual(['kite-api'])
+  })
+
+  // Codex-fix-skip (owner 20.12): Fixer takes only open MRs; a finding in commits already on main has no other owner.
+  it('a project in codex_fix_skip gets a fixing chat for commits on main, none for commits in an open MR', async () => {
+    files['/hq/autonomy.yaml'] = `${AUTONOMY}codex_fix_skip:\n  - acme-api\n`
+    clock = at(21, 40)
+    onOpenMr = true
+    expect((await routing.run()).actions.map((action) => action.project)).toEqual(['kite'])
+    expect((await routing.run({ report: `updates/${REPORT_NAME}` })).actions).toEqual([
+      expect.objectContaining({ project: 'kite' })
+    ])
+    onOpenMr = null
+    expect((await routing.run()).actions.map((action) => action.project)).toEqual(['kite'])
+    expect(launched).toEqual([])
+    onOpenMr = false
+    expect((await routing.run()).actions.map((action) => [action.project, action.kind])).toEqual([
+      ['acme-api', 'open'],
+      ['kite', 'suggest']
+    ])
+    expect(launched).toHaveLength(1)
+    expect(findings()[0]).toMatchObject({ address: 'acme-api/codex-fix-2026-10-24' })
   })
 
   it('a failed launch tells the owner once and tries again within the hour', async () => {

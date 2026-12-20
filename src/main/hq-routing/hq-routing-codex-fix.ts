@@ -85,6 +85,19 @@ export type HqCodexFixPlanInput = {
   since?: number
   /** Custom build (hq-review-ship): fixing chats each finding key already went to (hqFixRounds). */
   rounds?: ReadonlyMap<string, number>
+  /** Custom build (codex-fix-skip, owner 20.12): findings of a codex_fix_skip project in no open MR — a chat takes them. */
+  outsideMr?: ReadonlySet<string>
+}
+
+/** Custom build (codex-fix-skip, owner 20.12): Fixer fixes only open MRs; a finding outside one stays Orca+'s. */
+export function hqLeftToFixer(
+  autonomy: HqAutonomyConfig,
+  finding: Pick<HqJournalEntry, 'id' | 'project'>,
+  outsideMr: ReadonlySet<string> | undefined
+): boolean {
+  return (
+    !!finding.project && hqCodexFixSkipped(autonomy, finding.project) && !outsideMr?.has(finding.id)
+  )
 }
 
 export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
@@ -107,7 +120,7 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
       finding.status !== 'open' ||
       finding.address !== null ||
       !finding.project ||
-      hqCodexFixSkipped(input.autonomy, finding.project) ||
+      hqLeftToFixer(input.autonomy, finding, input.outsideMr) ||
       (since !== null && finding.at < since)
     ) {
       continue
