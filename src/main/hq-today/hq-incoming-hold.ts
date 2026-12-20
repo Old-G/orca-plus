@@ -92,15 +92,6 @@ export function clickUpScoutComment(id: string) {
   const match = /^clickup:([A-Za-z0-9-]+):([A-Za-z0-9]+)$/.exec(id)
   return match ? { task: match[1], comment: match[2] } : null
 }
-// Why (Codex 20.12 P1): the scout card and the ledger's card for one comment are one thing.
-function requestKeys(id: string) {
-  const slack = /^([CDG][A-Z0-9]+):(\d+\.\d+)$/.exec(id)
-  const clickUp = clickUpScoutComment(id)
-  return [
-    slack ? incomingKey(slack[1], slack[2]) : incomingKey('request', id),
-    ...(clickUp ? [incomingKey('clickup', `comment:${clickUp.comment}`)] : [])
-  ]
-}
 export function incomingKeys(item: Item) {
   if (item.kind === HQ_INTAKE_KIND) {
     const card = readHqIntake(item.refId ?? null)
@@ -122,7 +113,8 @@ export function incomingKeys(item: Item) {
     if (!ref || /^(?:mail|gmail)[:_-]/i.test(ref.id)) {
       return []
     }
-    return requestKeys(ref.id)
+    const slack = /^([CDG][A-Z0-9]+):(\d+\.\d+)$/.exec(ref.id)
+    return [slack ? incomingKey(slack[1], slack[2]) : incomingKey('request', ref.id)]
   }
   return []
 }
@@ -134,7 +126,8 @@ export function holdRequest(id: string) {
   if (/^(?:mail|gmail)[:_-]/i.test(id)) {
     return false
   }
-  return held(requestKeys(id))
+  const slack = /^([CDG][A-Z0-9]+):(\d+\.\d+)$/.exec(id)
+  return held([slack ? incomingKey(slack[1], slack[2]) : incomingKey('request', id)])
 }
 export function heldInboxAction(id: string) {
   try {
