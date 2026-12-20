@@ -87,7 +87,7 @@ describe('«Fix now» result line', () => {
     ).toEqual({
       ok: true,
       complete: true,
-      text: 'All P0/P1 findings already handled — kite P1 (kite/codex-fix)'
+      text: 'All P0–P2 findings already handled — kite P1 (kite/codex-fix)'
     })
     expect(hqFixNowSummary({ actions: [], handled: [] })).toEqual({
       ok: false,
@@ -96,7 +96,7 @@ describe('«Fix now» result line', () => {
     })
   })
 
-  // Owner 09.12: «Fix now» fixes only P0/P1; the line says how many minor ones it left.
+  // Owner 09.12: «Fix now» fixes P0–P2 (P2 since 20.12); the line says how many minor ones it left.
   it('names the minor findings it left', () => {
     expect(hqFixNowSummary({ actions: [action({})], handled: [], minorLeft: 9 })).toEqual({
       ok: true,
@@ -110,7 +110,7 @@ describe('«Fix now» result line', () => {
         minorLeft: 2
       }).text
     ).toBe(
-      'All P0/P1 findings already handled — kite P1 (kite/codex-fix) · minor left: 2 (fixed only on your request)'
+      'All P0–P2 findings already handled — kite P1 (kite/codex-fix) · minor left: 2 (fixed only on your request)'
     )
   })
 
@@ -118,7 +118,7 @@ describe('«Fix now» result line', () => {
     expect(hqFixNowSummary({ actions: [], handled: [], minorLeft: 74 })).toEqual({
       ok: true,
       complete: true,
-      text: 'No P0/P1 — 74 minor findings left, fixed only on your request'
+      text: 'No P0–P2 — 74 minor findings left, fixed only on your request'
     })
   })
 

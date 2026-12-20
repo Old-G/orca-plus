@@ -99,7 +99,7 @@ export type HqRouteResult = {
   actions: HqRouteAction[]
   /** Custom build (hq-fix-now-all): with a report given, its findings some chat already took. */
   handled?: HqRouteHandled[]
-  /** Custom build (hq-fix-now-p1-only): with a report given, its P2/P3 findings no chat took — left for the owner's ask. */
+  /** Custom build (hq-fix-now-p1-only): with a report given, its P3 and unlevelled findings no chat took — left for the owner's ask (P2 are fixed since 20.12). */
   minorLeft?: number
   /** Custom build (hq-fix-now-p1-only): the report's findings were read up to the journal's limit — some may be unseen. */
   partial?: boolean
@@ -118,3 +118,6 @@ export type HqMergeSlotResult =
   | { project: string; action: 'take'; holder: string; ok: true; renewed: boolean }
   | { project: string; action: 'take'; holder: string; ok: false; since: number }
   | { project: string; action: 'release'; holder: string; ok: boolean }
+
+/** Custom build (hq-fix-p2, owner 20.12 «чтобы P2 тоже фиксились сами»): P0–P2 go to a fixing chat; P3 only counts. */
+export const HQ_FIX_MAX_LEVEL = 2

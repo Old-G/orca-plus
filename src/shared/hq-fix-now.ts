@@ -24,14 +24,14 @@ function minor(count: number): string {
 }
 
 /**
- * `ok`: some chat took findings; `complete`: no P0/P1 is left waiting or failed to start. Minor findings
+ * `ok`: some chat took findings; `complete`: no P0–P2 is left waiting or failed to start. Minor findings
  * (P2/P3) never hold the report open — the owner asks for them in a chat (owner 09.12).
  */
 export function hqFixNowSummary(
   result: Pick<HqRouteResult, 'actions' | 'handled' | 'minorLeft' | 'partial' | 'startFailed'>
 ): FixNowSummary {
   const summary = summarize(result)
-  // Why (Codex 12.12): a fixing chat that never started still holds its P0/P1 findings — the report stays open.
+  // Why (Codex 12.12): a fixing chat that never started still holds its P0–P2 findings — the report stays open.
   const unstarted = result.startFailed ?? []
   if (unstarted.length > 0) {
     const resent = unstarted.filter((item) => item.state === 'retried').length
@@ -54,7 +54,7 @@ export function hqFixNowSummary(
       result.actions.length === 0 && (result.handled ?? []).length === 0 ? '' : `${summary.text} · `
     return { ...summary, complete: false, text: `${base}${note}` }
   }
-  // Why (Codex 09.12): a read cut at the journal's limit may have missed P0/P1 rows, so the report stays open.
+  // Why (Codex 09.12): a read cut at the journal's limit may have missed P0–P2 rows, so the report stays open.
   return result.partial === true
     ? {
         ...summary,
@@ -82,7 +82,7 @@ function summarize(
     list.map((action) => `${action.project}${action.note ? ` (${action.note})` : ''}`).join(', ')
   if (result.actions.length === 0) {
     if (handled.length > 0) {
-      const taken = `All P0/P1 findings already handled — ${handled.map(handledLabel).join(', ')}`
+      const taken = `All P0–P2 findings already handled — ${handled.map(handledLabel).join(', ')}`
       return {
         ok: true,
         complete: true,
@@ -93,7 +93,7 @@ function summarize(
       ? {
           ok: true,
           complete: true,
-          text: `No P0/P1 — ${minorLeft === 1 ? '1 minor finding' : `${minorLeft} minor findings`} left, fixed only on your request`
+          text: `No P0–P2 — ${minorLeft === 1 ? '1 minor finding' : `${minorLeft} minor findings`} left, fixed only on your request`
         }
       : { ok: false, complete: false, text: 'This report has no findings in the journal.' }
   }
