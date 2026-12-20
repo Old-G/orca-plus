@@ -1,7 +1,12 @@
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
 import type { ReviewState } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import { incomingBody, directDispatch, incomingDispatch } from './hq-incoming-receipt'
+import {
+  incomingBody,
+  directDispatch,
+  incomingDispatch,
+  exactWithdrawal
+} from './hq-incoming-receipt'
 import { incomingInput } from './hq-incoming-input'
 import { earlierDelivery } from './hq-incoming-legacy'
 import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -98,6 +103,19 @@ export function incomingDelivery(host: IncomingHost) {
     if (prior.message && prior.message !== message) {
       return outcome('unknown')
     }
+    if ('queued' in result.value && result.value.queued.state === 'withdrawn') {
+      if (
+        !exactWithdrawal(
+          result.value,
+          message,
+          receipt.result.kind === 'queued-draft' ? receipt.result.messageId : undefined
+        ) ||
+        (!prior.message && message !== prior.operation)
+      ) {
+        return outcome('unknown')
+      }
+      return outcome(db.settle(prior.operation, itemId, 'rejected', receipt.sessionId, message))
+    }
     const fingerprint = db.fingerprint(prior.operation)
     if (!fingerprint) {
       return outcome('unknown')
@@ -165,6 +183,19 @@ export function incomingDelivery(host: IncomingHost) {
       }
       let chat = route.session
       let started = false
+      let admitting = false
+      const guardFailure = new Error('Incoming review changed before admission.')
+      const refusedBeforeWrite = async () => {
+        if (admitting || native !== getStructuredAgentSessionHost()) {
+          return false
+        }
+        const proof = await native.deps.store
+          .readCommandReceipt({ kind: 'global' }, operation)
+          .catch(() => null)
+        return (
+          native === getStructuredAgentSessionHost() && !admitting && proof?.verdict === 'absent'
+        )
+      }
       const unsent = (): IncomingReviewResult =>
         db.abandon(operation, item.id)
           ? {
@@ -209,7 +240,7 @@ export function incomingDelivery(host: IncomingHost) {
             nativeStamp(destination, route.worktree, !route.session) !== stamp ||
             db.status(item.id)?.operation !== operation
           ) {
-            throw new Error('Incoming review changed before admission.')
+            throw guardFailure
           }
         }
         check()
@@ -218,18 +249,29 @@ export function incomingDelivery(host: IncomingHost) {
           return unsent()
         }
         started = true
-        const result = await submitNativeTurn(destination, packet, sender, operation, check)
+        const result = await submitNativeTurn(destination, packet, sender, operation, check, () => {
+          admitting = true
+        })
         const message =
           result?.kind === 'queued'
             ? result.queued.messageId
             : result?.kind === 'sent'
               ? result.clientMessageId
               : undefined
-        const state = directDispatch(result, operation, fingerprint)
+        let state = directDispatch(result, operation, fingerprint)
+        if (!result || (result.kind === 'refused' && state === 'rejected')) {
+          state = (await refusedBeforeWrite()) ? 'rejected' : 'unknown'
+        }
         const saved = db.settle(operation, item.id, state, destination, message)
         return outcome(saved)
-      } catch {
-        return started ? outcome(db.settle(operation, item.id, 'unknown')) : unsent()
+      } catch (error) {
+        if (!started) {
+          return unsent()
+        }
+        if (error === guardFailure && chat && (await refusedBeforeWrite())) {
+          return outcome(db.settle(operation, item.id, 'rejected', chat))
+        }
+        return outcome(db.settle(operation, item.id, 'unknown'))
       }
     }
   }

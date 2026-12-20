@@ -302,3 +302,36 @@ it('lets the owner skip after an aborted launch but refuses a late admission fro
   expect(store.claim({ ...claim, operation: 'skip' }, true)).toBe(true)
   expect(store.stats()).toMatchObject({ skipped: 1, accepted: 0, pending: 0 })
 })
+it('persists an authenticated legacy withdrawal across a restart and leaves its event held for the owner', () => {
+  let { policy, store } = open()
+  policy.set('manual')
+  const { waiting, item } = record()
+  const card = db.addInboxItem(item).record
+  const operation = 'old-attempt'
+  const keys = waitingKeys(waiting)
+  const claim = {
+    item: card,
+    operation,
+    keys,
+    session: 'first',
+    provider: 'slack' as const,
+    changes: 0,
+    previous: 'withdrawn' as const
+  }
+  expect(store.claim(claim)).toBe(false)
+  store.legacy(operation, 'first')
+  expect(store.claim({ ...claim, session: 'other' })).toBe(false)
+  expect(store.claim(claim)).toBe(true)
+  db.close()
+  ;({ policy, store } = open())
+  policy.set('legacy')
+  expect(store.legacyWithdrawn(operation)).toBe(true)
+  expect(store.held(keys)).toBe(true)
+  expect(store.prior(keys)).toBeNull()
+  expect(db.listInbox()).toHaveLength(1)
+  expect(db.listWaitings()[0].replyDeliveredAt).toBeNull()
+  expect(
+    store.claim({ item: card, operation: 'next', keys, provider: 'slack', changes: 0 }, true)
+  ).toBe(true)
+  expect(store.stats()).toMatchObject({ accepted: 0, skipped: 1, pending: 0 })
+})

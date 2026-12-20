@@ -1,3 +1,5 @@
+import { AGENT_SESSION_NOT_ATTACHED } from '../native-chat/agent-session-wire/operations/structured-agent-session-mutation-refusals'
+import { structuredAgentSessionMessageSendMutation } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqWaitingReplyBellItems } from '../../shared/hq-waiting-reply-bell'
@@ -33,6 +35,11 @@ const src = vi.hoisted(() => ({
   observed: '' as string,
   settled: '' as string,
   original: false,
+  initialBody: '',
+  receiptChanged: false,
+  detachment: 'none' as 'none' | 'before' | 'during' | 'receipt',
+  withdrawal: 'none' as 'none' | 'exact' | 'other' | 'journal',
+  bodyMissing: false,
   lost: false,
   refusedAfterDisconnect: false,
   account: 'U000002'
@@ -119,9 +126,25 @@ vi.mock('../slack/slack-request', () => ({
 vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
   const host = {
     isSessionTabVisible: () => true,
+    journalReads: async (session: string) => ({
+      submissionBody: async (id: string) =>
+        src.bodyMissing || id !== src.observed || session !== 'chat' ? null : message(src.settled)
+    }),
     waitForSendSettlement: async (sessionId: string, operation: string) => {
       if (!src.settled || sessionId !== 'chat' || src.observed !== operation) {
         return undefined
+      }
+      if (src.withdrawal !== 'none') {
+        return {
+          value: {
+            clientMessageId: operation,
+            queued: {
+              messageId: src.withdrawal === 'other' ? 'another' : operation,
+              state: 'withdrawn',
+              position: 0
+            }
+          }
+        }
       }
       if (src.dispatch === 'returned') {
         return {
@@ -163,7 +186,11 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
                   callerKey: src.original
                     ? 'trusted-local:hq-waiting-replies:chat'
                     : 'trusted-local:hq-incoming-review:chat',
-                  result: { kind: 'queued-draft', messageId: id }
+                  fingerprint: src.receiptChanged ? 'mismatch' : commandProof(id, src.initialBody),
+                  result:
+                    src.withdrawal === 'journal'
+                      ? { kind: 'journal-row', epoch: 1, sequence: 1 }
+                      : { kind: 'queued-draft', messageId: id }
                 }
               }
             : { verdict: 'absent' }
@@ -183,10 +210,21 @@ vi.mock('../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
       operationId: string
     }
   }) => {
-    turn.beforeRun()
-    turn.admitting()
+    const detached = { kind: 'refused', refusal: AGENT_SESSION_NOT_ATTACHED }
+    if (src.detachment === 'before') {
+      return detached
+    }
+    if (src.detachment === 'receipt') {
+      src.observed = turn.operationId
+      return detached
+    }
     if (src.dispatch === 'refused') {
       return { kind: 'refused', refusal: { code: 'agent_session_operation_invalid' } }
+    }
+    turn.beforeRun()
+    turn.admitting()
+    if (src.detachment === 'during') {
+      return detached
     }
     if (src.refusedAfterDisconnect) {
       src.observed = turn.operationId
@@ -212,6 +250,22 @@ vi.mock('../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
     }
   }
 }))
+function message(text: string) {
+  return {
+    kind: 'message' as const,
+    role: 'user' as const,
+    blocks: [{ type: 'text' as const, text }]
+  }
+}
+function commandProof(id: string, text: string) {
+  return structuredAgentSessionMessageSendMutation({
+    sessionId: 'chat',
+    clientOperationId: id,
+    expectedRuntimeFence: null,
+    body: message(text),
+    delivery: 'queue-if-active'
+  }).envelope.payloadFingerprint
+}
 function bodyProof(text: string) {
   return agentSessionSendBodyFingerprint('chat', {
     kind: 'message',
@@ -222,6 +276,11 @@ function bodyProof(text: string) {
 let db: PulseDb
 afterEach(() => {
   bindIncomingHold(undefined)
+  src.detachment = 'none'
+  src.withdrawal = 'none'
+  src.bodyMissing = false
+  src.initialBody = ''
+  src.receiptChanged = false
   src.receiver = null
   src.dispatch = 'accepted'
   src.original = false
@@ -533,6 +592,7 @@ it('reconciles the old queue after activation without resending, skipping or app
   const waiting = db.listWaitings()[0]
   src.observed = waitingReplyOperationId(waiting)
   src.original = true
+  src.initialBody = hqWaitingReplyPrompt(waiting, { forwarded: true })
   const check = { type: 'status' as const, itemId: item.id }
   const seen = await call({ type: 'inspect', itemId: item.id })
   if (seen.kind !== 'review') {
@@ -578,6 +638,81 @@ it('does not release a queued message on a contradictory refusal', async () => {
   expect(await call({ type: 'inspect', itemId: item.id })).toMatchObject({
     kind: 'review',
     review: { canSkip: false, state: 'queued' }
+  })
+  expect(src.packets).toHaveLength(1)
+})
+
+it.each(['before', 'during', 'receipt'] as const)(
+  'distinguishes loss of the session %s admission from uncertain delivery',
+  async (phase) => {
+    src.detachment = phase
+    const { call, item, result } = await sendOnce()
+    expect(result.kind).toBe(phase === 'before' ? 'rejected' : 'unknown')
+    const next = await call({ type: 'inspect', itemId: item.id })
+    expect(next).toMatchObject({ kind: 'review', review: { canSkip: phase === 'before' } })
+    expect(src.packets).toHaveLength(0)
+  }
+)
+it('authenticates the historical checkpoint instead of regenerating it with the current work', async () => {
+  const { call, item } = fixture(true)
+  const waiting = db.listWaitings()[0]
+  src.observed = waitingReplyOperationId(waiting)
+  src.original = true
+  src.initialBody = `Old checkpoint\n${hqWaitingReplyPrompt(waiting, { forwarded: true })}`
+  src.settled = src.initialBody
+  const status = { type: 'status' as const, itemId: item.id }
+  src.bodyMissing = true
+  expect((await call(status)).kind).toBe('unknown')
+  src.bodyMissing = false
+  src.receiptChanged = true
+  expect((await call(status)).kind).toBe('unknown')
+  src.receiptChanged = false
+  expect((await call(status)).kind).toBe('accepted')
+  expect(db.listInbox()).toHaveLength(0)
+  expect(src.calls).toEqual([])
+  expect(src.packets).toEqual([])
+})
+it('pins an authenticated old withdrawal and keeps it resolved if the native receipt later goes away', async () => {
+  const { call, item } = fixture(true)
+  src.original = true
+  src.observed = waitingReplyOperationId(db.listWaitings()[0])
+  src.settled = 'draft'
+  const status = { type: 'status' as const, itemId: item.id }
+  src.dispatch = 'returned'
+  expect((await call(status)).kind).toBe('queued')
+  src.withdrawal = 'other'
+  expect((await call(status)).kind).toBe('unknown')
+  src.withdrawal = 'journal'
+  expect((await call(status)).kind).toBe('unknown')
+  src.withdrawal = 'exact'
+  expect((await call(status)).kind).toBe('rejected')
+  src.lost = true
+  const next = await call({ type: 'inspect', itemId: item.id })
+  if (next.kind !== 'review') {
+    throw new Error('No review')
+  }
+  expect(next.review.canSkip).toBe(true)
+  expect((await call({ type: 'skip', itemId: item.id, revision: next.review.revision })).kind).toBe(
+    'skipped'
+  )
+  expect(src.packets).toEqual([])
+})
+it('requires an exact queue withdrawal even when the old Board never stored a body hash', async () => {
+  src.dispatch = 'queued'
+  const { call, item, preview } = await sendOnce()
+  vi.spyOn(db.intake.reviews, 'fingerprint').mockReturnValue(null)
+  src.settled = preview.packet
+  const status = { type: 'status' as const, itemId: item.id }
+  expect((await call(status)).kind).toBe('unknown')
+  src.withdrawal = 'other'
+  expect((await call(status)).kind).toBe('unknown')
+  src.withdrawal = 'journal'
+  expect((await call(status)).kind).toBe('unknown')
+  src.withdrawal = 'exact'
+  expect((await call(status)).kind).toBe('rejected')
+  expect(await call({ type: 'inspect', itemId: item.id })).toMatchObject({
+    kind: 'review',
+    review: { canSkip: true }
   })
   expect(src.packets).toHaveLength(1)
 })
