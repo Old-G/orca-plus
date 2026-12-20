@@ -51,6 +51,7 @@ vi.mock('../hq/hq-view', () => ({ openHqScreen: mocks.openHqScreen }))
 const runHqSlackRequestAction = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../slack-requests/hq-slack-request-actions', () => ({ runHqSlackRequestAction }))
 
+import { hqPlusLayout, setHqPlusLayout } from '../hq-plus/hq-plus-layout'
 import { rememberedHqChat } from '../hq/hq-chat-open'
 import { closeFinishedPulseBellItemsForHqChat, runPulseBellAction } from './pulse-bell-actions'
 
@@ -85,6 +86,18 @@ beforeEach(() => {
 })
 
 describe('runPulseBellAction', () => {
+  it('opens Board from Headquarters without resolving a held card', async () => {
+    mocks.state = storeState('hq')
+    setHqPlusLayout('headquarters')
+    const item = bellItem('hq-intake', null)
+    item.actions = [{ id: 'hq-incoming-review', label: 'Review' }]
+    expect(await runPulseBellAction(item, 'hq-incoming-review')).toBe(false)
+    expect(hqPlusLayout()).toBe('board')
+    expect(mocks.openHqScreen).toHaveBeenCalledOnce()
+    expect(mocks.markDone).not.toHaveBeenCalled()
+    expect(mocks.markRead).not.toHaveBeenCalled()
+  })
+
   it('opens the morning briefing on HQ’s Today tab and closes the item', async () => {
     await runPulseBellAction(bellItem('hq-briefing', null), 'open')
     expect(mocks.openHqScreen).toHaveBeenCalledWith('today')

@@ -52,3 +52,26 @@ function subscribe(listener: () => void): () => void {
 export function useHqPlusLayout(): HqPlusLayout {
   return useSyncExternalStore(subscribe, hqPlusLayout, hqPlusLayout)
 }
+
+let approvalRequested = false
+const approvalListeners = new Set<() => void>()
+
+/** A click in the bell also targets Approve when the Board is loading or already open. */
+export function revealBoardApproval(): void {
+  approvalRequested = !approvalListeners.size
+  for (const show of approvalListeners) {
+    show()
+  }
+  setHqPlusLayout('board')
+}
+
+export function onBoardApproval(show: () => void): () => void {
+  approvalListeners.add(show)
+  if (approvalRequested) {
+    approvalRequested = false
+    show()
+  }
+  return () => {
+    approvalListeners.delete(show)
+  }
+}
