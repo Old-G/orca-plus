@@ -1,5 +1,5 @@
 // Custom build (hq-plus-routing): which Codex findings get a fixing chat now — the evening's open
-// P0/P1 rows nobody took yet, one chat per project and day — and what that chat is told.
+// rows the routing rules send (P0–P2 since 20.12) nobody took yet, one chat per project and day — and what that chat is told.
 import { type HqAutonomyConfig, hqCodexFixFor, hqCodexFixSkipped } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { hqThreadAddress } from '../../shared/hq-journal'
@@ -16,6 +16,15 @@ export const HQ_CODEX_FIX_MAX_ROUNDS = 3
 export function hqFindingLevel(entry: Pick<HqJournalEntry, 'title'>): number | null {
   const match = LEVEL.exec(entry.title)
   return match ? Number(match[1]) : null
+}
+
+/** Ids with the most serious first, so a chat fixes P0/P1 before it reaches the P2. */
+export function hqBySeverity(
+  findings: readonly HqJournalEntry[],
+  ids: readonly string[]
+): string[] {
+  const level = new Map(findings.map((finding) => [finding.id, hqFindingLevel(finding) ?? 9]))
+  return ids.toSorted((a, b) => (level.get(a) ?? 9) - (level.get(b) ?? 9))
 }
 
 /**
@@ -139,17 +148,26 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
     (input.freePercent !== null && input.freePercent >= input.routing.minFreePercent)
   // Why: an unread limit must not hold the evening forever; it lets one fixing chat through, no more.
   let unreadAllowance = input.freePercent === null && input.today.size === 0 ? 1 : 0
+  // Why (Codex 20.12): an unread limit lets one chat through — it goes to the project with the most serious finding.
+  const levelOf = new Map(input.findings.map((f) => [f.id, hqFindingLevel(f) ?? 9]))
+  const worst = (ids: readonly string[]): number =>
+    Math.min(...ids.map((id) => levelOf.get(id) ?? 9))
+  const fallback = [...byProject]
+    .filter(
+      ([project]) => !input.today.has(project) && hqCodexFixFor(input.autonomy, project).level > 0
+    )
+    .toSorted(([, a], [, b]) => worst(a.ids) - worst(b.ids))[0]?.[0]
   const fixActions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
     const { level, note, refused } = hqCodexFixFor(input.autonomy, project)
     const today = input.today.get(project)
-    const base = { project, workspace, findings: ids, level }
+    const base = { project, workspace, findings: hqBySeverity(input.findings, ids), level }
     if (level === 0) {
       return { ...base, kind: 'suggest', address: null, sessionId: null, note, refused }
     }
     if (today) {
       return { ...base, kind: 'continue', ...today, note: null }
     }
-    if (!limitOk && unreadAllowance > 0) {
+    if (!limitOk && unreadAllowance > 0 && project === fallback) {
       unreadAllowance -= 1
       return {
         ...base,
@@ -249,6 +267,12 @@ function mergeRules(project: string, address: string): string[] {
   ]
 }
 
+/** Custom build (hq-fix-p2, owner 20.12): the report's P2 are fixed; new P2 from this chat's own MR review are not, or it never ends. */
+const P2_RULES = [
+  'P2 из этого списка чинишь так же, как P0/P1, после них.',
+  'Новые P2 из ревью твоего MR (Codex) не чинишь — перечисли их в итоге одной строкой: иначе ревью и фиксы ходят по кругу. Новые P0/P1 из ревью — блокеры, их чинишь.'
+]
+
 export function hqCodexFixPrompt(input: {
   projectName: string
   /** The project's slug, for the merge slot and the journal. */
@@ -272,6 +296,8 @@ export function hqCodexFixPrompt(input: {
     ...findings,
     '"""',
     ...(input.commits.length > 0 ? ['', `Проверенные коммиты: ${input.commits.join(', ')}`] : []),
+    '',
+    ...P2_RULES,
     '',
     'По каждой находке сначала реши, нужно ли чинить:',
     '- «уже исправлено» — найди коммит, который это закрыл;',
@@ -298,6 +324,7 @@ export function hqCodexFixFollowUp(input: {
 }): string {
   return [
     'Orca+ · ещё находки Codex по этому проекту — тот же порядок: решить, починить с тестом, закрыть `orca hq settle`.',
+    ...P2_RULES,
     // Why (Codex 25.11): the owner may have changed the level since the first message; this one wins.
     `Уровень проекта сейчас ${input.level}, это важнее первого сообщения:`,
     ...levelRules(input.level, input.project, input.address),

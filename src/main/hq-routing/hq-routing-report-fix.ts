@@ -1,16 +1,20 @@
-// Custom build (hq-fix-now-p1-only): which findings of one Codex report «Fix now» hands to fixing chats.
+// Custom build (hq-fix-now-p1-only, hq-fix-p2): which findings of one Codex report «Fix now» hands to fixing chats.
 import { hqCodexFixFor, type HqAutonomyConfig } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
-import type { HqRouteAction, HqRouteHandled } from '../../shared/hq-routing'
-import { hqCodexFixAddress, hqFindingLevel, hqLeftToFixer } from './hq-routing-codex-fix'
+import { HQ_FIX_MAX_LEVEL, type HqRouteAction, type HqRouteHandled } from '../../shared/hq-routing'
+import {
+  hqBySeverity,
+  hqCodexFixAddress,
+  hqFindingLevel,
+  hqLeftToFixer
+} from './hq-routing-codex-fix'
 
 /**
- * Custom build (hq-fix-now-p1-only): «Fix now» on a report — every P0/P1 finding no chat took yet goes,
- * whatever the rules' levels and hour say. One chat per project: today's fixing chat takes more, a
- * level-0 project asks first. A taken finding is reported as handled, with the commit it was closed with
- * when there is one. Why (owner 09.12, replaces hq-fix-now-all): «Fix now» fixes only critical bugs; minor
- * ones (P2/P3, or no level) are fixed only when the owner asks for them in a chat — a report of 11 P1 and
- * 74 minor opened up to 12 chats and burnt the limit on trifles. They are only counted, as `minorLeft`.
+ * Custom build (hq-fix-now-p1-only, hq-fix-p2): «Fix now» on a report — every P0–P2 finding no chat took yet
+ * goes, P2 after P0/P1, whatever the rules' levels and hour say. One chat per project: today's fixing chat
+ * takes more, a level-0 project asks first. A taken finding is reported as handled, with the commit it was
+ * closed with when there is one. Why (owner 20.12, replaces 09.12 «P0/P1 only»): P2 are fixed too — the
+ * review prompt keeps them few (Trigger/Harm, at most 5); P3 and unlevelled are only counted, as `minorLeft`.
  */
 export function planHqReportFix(input: {
   now: number
@@ -39,9 +43,12 @@ export function planHqReportFix(input: {
       continue
     }
     const level = hqFindingLevel(finding)
-    const serious = level !== null && level <= 1
+    const serious = level !== null && level <= HQ_FIX_MAX_LEVEL
+    // Why (Codex 20.12): a P2 journaled before 20.12 is a done note; a new chat for it could not be retried.
+    const legacyNote =
+      level === HQ_FIX_MAX_LEVEL && finding.status === 'done' && finding.needs === 'nobody'
     if (taken) {
-      // Why (Codex 09.12): a minor one an older build took is not listed as a handled P0/P1.
+      // Why (Codex 09.12): a minor one an older build took is not listed as handled.
       // Why (owner 11.12): a chat that never started is not handling it; the start retry reports it.
       if (!serious || (input.unstarted?.has(finding.id) && !input.settled.has(finding.id))) {
         continue
@@ -54,7 +61,7 @@ export function planHqReportFix(input: {
       })
       continue
     }
-    if (!serious) {
+    if (!serious || legacyNote) {
       minorLeft += 1
       continue
     }
@@ -64,7 +71,7 @@ export function planHqReportFix(input: {
   }
   const actions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
     const { level, note, refused } = hqCodexFixFor(input.autonomy, project)
-    const base = { project, workspace, findings: ids, level }
+    const base = { project, workspace, findings: hqBySeverity(input.findings, ids), level }
     const today = input.today.get(project)
     if (level === 0) {
       return { ...base, kind: 'suggest', address: null, sessionId: null, note, refused }
