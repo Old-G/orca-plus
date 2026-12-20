@@ -643,9 +643,13 @@ if [ "$dry" = 0 ]; then
     git -C "$repo" config orca.shipped "$verified_commit" || step "could not record the shipped commit"
     orca_plus_cli hq job --job ship --did "Orca+ $version installed ($commit), profile intact${review_said:+; $review_said}" >/dev/null || true
     # Custom build (rollback-copies): only a verified pair (old app + profile) may replace older copies.
-    date -u +%Y-%m-%dT%H:%M:%SZ >"$backup/.orca-plus-rollback-complete"
-    step "prune rollback copies, keeping only this one"
-    prune_backups "$backup"
+    if [ -f "$backup/Orca Plus.app.old/Contents/Info.plist" ]; then
+      date -u +%Y-%m-%dT%H:%M:%SZ >"$backup/.orca-plus-rollback-complete"
+      step "prune rollback copies, keeping only this one"
+      prune_backups "$backup"
+    else
+      step "no old app in $backup — older rollback copies stay"
+    fi
   else
     step "MISMATCH — check above. Old app and profile are in $backup"
     orca_plus_cli hq job --job ship --found "Orca+ $version ($commit) installed, profile check failed; old app and profile in $backup" \

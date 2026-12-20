@@ -8,14 +8,14 @@
 //   options: --keep <dir> (keep this complete copy: the backup a verified ship just made)
 //            --in-ship (the caller holds ~/.orca-plus-ship.lock) · --json · --home <dir>
 //
-// A copy is a folder in home named orca-plus-backup-<YYYYMMDD>-<HHMMSS> (orca-plus-ship.sh) or .orca-*rollback*
-// (made by hand). Only a copy holding COMPLETE_MARK and a profile (`Local State` with `agent-sessions` or
-// `agent-session-domain.db`) can be the one kept: orca-plus-ship.sh writes the mark after a verified ship, when the
-// backup holds the old app and its profile. Older copies go only when they are nothing but a backup — a profile, or
-// the ship's backup layout, maybe inside single wrapper folders; anything else (a patch, notes) may be the only copy
-// and is listed for a person to check, never removed. Copies made after the kept one stay. --apply and --mark
-// without --in-ship run under the ship lock (macOS lockf), so a ship cannot start mid-prune and a running ship
-// stops the prune. Symlinks are never followed or removed.
+// A copy is a folder in home named orca-plus-backup-<YYYYMMDD>-<HHMMSS> (made by orca-plus-ship.sh) or
+// .orca-*rollback* (made by hand). Hand-made folders are only listed, never removed (owner 21.12): they may hold
+// the only copy of a patch or a note. A ship copy goes only when it holds nothing but the ship's backup layout
+// around a real profile (`Local State` file with an `agent-sessions` folder or an `agent-session-domain.db` file),
+// and only once a newer ship copy is usable: COMPLETE_MARK (written after a verified ship), that layout and the old
+// app (`Orca Plus.app.old`). Copies made after the kept one stay. --apply and --mark without --in-ship run under
+// the ship lock (macOS lockf), so a ship cannot start mid-prune and a running ship stops the prune. Symlinks are
+// never followed or removed.
 import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -50,41 +50,51 @@ function entries(dir) {
   }
 }
 
-export function holdsProfile(dir, depth = PROFILE_DEPTH) {
-  const list = entries(dir)
-  const names = new Set(list.map((e) => e.name))
-  if (
-    names.has('Local State') &&
-    (names.has('agent-sessions') || names.has('agent-session-domain.db'))
-  ) {
-    return true
+function lstatOrNull(path) {
+  try {
+    return lstatSync(path)
+  } catch {
+    return null
   }
-  if (depth === 0) {
-    return false
-  }
-  // Why skip .app: an app bundle holds thousands of files and never a profile.
-  return list.some(
-    (e) => e.isDirectory() && !e.name.endsWith('.app') && holdsProfile(join(dir, e.name), depth - 1)
+}
+const isFile = (path) => Boolean(lstatOrNull(path)?.isFile())
+const isDir = (path) => Boolean(lstatOrNull(path)?.isDirectory())
+
+// Why lstat: a dangling or redirected symlink is not a profile.
+export function isProfileDir(dir) {
+  return (
+    isFile(join(dir, 'Local State')) &&
+    (isDir(join(dir, 'agent-sessions')) || isFile(join(dir, 'agent-session-domain.db')))
   )
 }
 
-// Nothing but a backup: a profile itself, the ship's layout around one, or a single folder wrapping either.
-export function isPureBackup(dir, depth = PROFILE_DEPTH) {
-  if (holdsProfile(dir, 0)) {
+export function holdsProfile(dir, depth = PROFILE_DEPTH) {
+  if (isProfileDir(dir)) {
     return true
   }
-  const list = entries(dir)
-  if (list.length > 0 && list.every((e) => SHIP_LAYOUT.has(e.name))) {
-    const profile = list.find((e) => e.name === 'profile')
-    return Boolean(profile?.isDirectory()) && holdsProfile(join(dir, 'profile'), 0)
-  }
+  // Why skip .app: an app bundle holds thousands of files and never a profile.
   return (
     depth > 0 &&
-    list.length === 1 &&
-    list[0].isDirectory() &&
-    isPureBackup(join(dir, list[0].name), depth - 1)
+    entries(dir).some(
+      (e) =>
+        e.isDirectory() && !e.name.endsWith('.app') && holdsProfile(join(dir, e.name), depth - 1)
+    )
   )
 }
+
+// Nothing but what orca-plus-ship.sh writes, around a real profile.
+export function isShipBackup(dir) {
+  const list = entries(dir)
+  return (
+    list.every((e) => SHIP_LAYOUT.has(e.name)) &&
+    isDir(join(dir, 'profile')) &&
+    isProfileDir(join(dir, 'profile'))
+  )
+}
+
+const hasOldApp = (dir) =>
+  isDir(join(dir, 'Orca Plus.app.old')) &&
+  isFile(join(dir, 'Orca Plus.app.old', 'Contents', 'Info.plist'))
 
 // Why the min: a folder's mtime moves forward with every write, its birth time does not; Linux may have none.
 function bornMs(path) {
@@ -104,9 +114,11 @@ export function listCopies(home) {
       copies.push({
         path,
         born: bornMs(path),
+        byShip: SHIP_COPY.test(e.name),
         profile: holdsProfile(path),
-        pure: isPureBackup(path),
-        complete: existsSync(join(path, COMPLETE_MARK))
+        removable: SHIP_COPY.test(e.name) && isShipBackup(path),
+        oldApp: hasOldApp(path),
+        complete: isFile(join(path, COMPLETE_MARK))
       })
     } catch {
       // Why: a copy removed between the listing and the stat is simply gone.
@@ -114,6 +126,8 @@ export function listCopies(home) {
   }
   return copies.sort((a, b) => a.born - b.born)
 }
+
+const usable = (c) => c.removable && c.complete && c.oldApp
 
 export function planPrune({ home, keep = null }) {
   const copies = listCopies(home)
@@ -123,13 +137,13 @@ export function planPrune({ home, keep = null }) {
     if (!anchor) {
       throw new Error(`--keep ${keep} is not a rollback copy in ${resolve(home)}`)
     }
-    if (!anchor.complete || !anchor.profile) {
+    if (!usable(anchor)) {
       throw new Error(
-        `--keep ${keep} is not a finished backup (needs ${COMPLETE_MARK} and a profile)`
+        `--keep ${keep} is not a usable ship backup (needs ${COMPLETE_MARK}, profile, old app)`
       )
     }
   } else {
-    anchor = copies.findLast((c) => c.complete && c.profile)
+    anchor = copies.findLast(usable)
   }
   if (!anchor) {
     return { copies, anchor: null, remove: [] }
@@ -137,7 +151,7 @@ export function planPrune({ home, keep = null }) {
   return {
     copies,
     anchor,
-    remove: copies.filter((c) => c !== anchor && c.born < anchor.born && c.pure)
+    remove: copies.filter((c) => c !== anchor && c.born < anchor.born && c.removable)
   }
 }
 
@@ -226,10 +240,15 @@ export function markComplete({ home = homedir(), dir, inShip = false }) {
     return underShipLock(home, ['--mark', resolve(dir)])
   }
   const copy = listCopies(home).find((c) => c.path === resolve(dir))
-  if (!copy || !copy.profile) {
-    throw new Error(`--mark ${dir} is not a rollback copy holding a profile in ${resolve(home)}`)
+  if (!copy || !copy.removable || !copy.oldApp) {
+    throw new Error(
+      `--mark ${dir} is not a ship backup with a profile and the old app in ${resolve(home)}`
+    )
   }
-  writeFileSync(join(copy.path, COMPLETE_MARK), `${new Date().toISOString()} marked by hand\n`)
+  // Why wx: never follow or overwrite whatever already sits at the mark's path.
+  writeFileSync(join(copy.path, COMPLETE_MARK), `${new Date().toISOString()} marked by hand\n`, {
+    flag: 'wx'
+  })
   return emptyResult({ marked: copy.path })
 }
 
@@ -260,14 +279,22 @@ export function describe(result, apply) {
         : result.removed.includes(c.path)
           ? 'removed'
           : `FAILED: ${result.failed.find((f) => f.path === c.path)?.err}`
-    } else if (anchorPath && c.born < result.anchor.born) {
-      verdict = 'keep (not only a backup: check by hand)'
+    } else if (!c.byShip) {
+      verdict = 'keep (made by hand: check it yourself)'
+    } else if (!c.removable) {
+      verdict = 'keep (unexpected files: check by hand)'
     } else if (anchorPath) {
       verdict = 'keep (made after the newest)'
     } else {
-      verdict = 'keep (no complete copy yet)'
+      verdict = 'keep (no usable ship copy yet)'
     }
-    const kind = c.complete ? 'complete' : c.pure ? 'backup' : c.profile ? 'mixed' : 'no profile'
+    const kind = usable(c)
+      ? 'complete'
+      : c.removable
+        ? 'backup'
+        : c.profile
+          ? 'mixed'
+          : 'no profile'
     lines.push(`  ${verdict.padEnd(34)} ${at(c)}  ${kind.padEnd(10)}  ${c.path}`)
   }
   return lines

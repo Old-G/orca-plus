@@ -1,4 +1,4 @@
-// Custom build (rollback-copies): only profile copies older than the newest complete one go, nothing else in home.
+// Custom build (rollback-copies): only ship copies older than the newest usable one go; hand-made folders never.
 // Run: node --test scripts/orca-plus-rollback-copies.test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -16,23 +17,28 @@ import { join, relative } from 'node:path'
 import { test } from 'node:test'
 import { COMPLETE_MARK, markComplete, pruneRollbackCopies } from './orca-plus-rollback-copies.mjs'
 
-const HOUR = 3600 * 1000
 const now = Date.now()
-
-function profileAt(dir, layout = 'agent-sessions') {
-  mkdirSync(dir, { recursive: true })
-  if (layout === 'agent-sessions') {
-    mkdirSync(join(dir, 'agent-sessions'))
-  } else {
-    writeFileSync(join(dir, 'agent-session-domain.db'), '')
-  }
+function profileAt(dir) {
+  mkdirSync(join(dir, 'agent-sessions'), { recursive: true })
   writeFileSync(join(dir, 'Local State'), '{}')
 }
-function complete(copy) {
-  writeFileSync(join(copy, COMPLETE_MARK), 'x')
+function shipCopy(home, stamp, { oldApp = true, done = true } = {}) {
+  const dir = join(home, `orca-plus-backup-${stamp}`)
+  mkdirSync(join(dir, 'profile'), { recursive: true })
+  writeFileSync(join(dir, 'profile', 'agent-session-domain.db'), '')
+  writeFileSync(join(dir, 'profile', 'Local State'), '{}')
+  writeFileSync(join(dir, 'state.sha'), '')
+  if (oldApp) {
+    mkdirSync(join(dir, 'Orca Plus.app.old', 'Contents'), { recursive: true })
+    writeFileSync(join(dir, 'Orca Plus.app.old', 'Contents', 'Info.plist'), '')
+  }
+  if (done) {
+    writeFileSync(join(dir, COMPLETE_MARK), 'x')
+  }
+  return dir
 }
 function age(dir, hours) {
-  const t = new Date(now - hours * HOUR)
+  const t = new Date(now - hours * 3600_000)
   utimesSync(dir, t, t)
 }
 function withHome(fn) {
@@ -44,92 +50,91 @@ function withHome(fn) {
   }
 }
 
-test('keeps the newest complete copy; removes only older profile copies', () =>
+test('removes only older ship copies; hand-made folders and odd ship copies stay', () =>
   withHome((home) => {
-    const oldShip = join(home, 'orca-plus-backup-20261219-232547')
-    profileAt(join(oldShip, 'profile'), 'db')
-    const older = join(home, '.orca-rollback-20261220.ab12')
-    profileAt(join(older, 'previous', 'profile'))
-    const notes = join(home, '.orca-notes-rollback.zz')
-    mkdirSync(notes)
-    writeFileSync(join(notes, 'fix.patch'), 'diff')
-    const mixed = join(home, '.orca-mixed-rollback.yy')
-    profileAt(join(mixed, 'backup', 'profile'))
-    writeFileSync(join(mixed, 'router.patch'), 'diff')
-    const ship = join(home, 'orca-plus-backup-20261220-232547')
-    profileAt(join(ship, 'profile'))
-    complete(ship)
-    const interrupted = join(home, '.orca-router-24a9d5b-rollback.qec1uz2f')
-    profileAt(join(interrupted, 'before-router', 'backup-232547', 'profile'))
+    const oldShip = shipCopy(home, '20261218-100000', { oldApp: false, done: false })
+    const oddShip = shipCopy(home, '20261219-100000')
+    writeFileSync(join(oddShip, 'notes.txt'), 'mine')
+    const handPure = join(home, '.orca-rollback-20261220.ab12')
+    profileAt(handPure)
+    const handMixed = join(home, '.orca-router-24a9d5b-rollback.qec1uz2f')
+    profileAt(handMixed)
+    writeFileSync(join(handMixed, 'router.patch'), 'diff')
+    const ship = shipCopy(home, '20261220-232547')
+    const unfinished = shipCopy(home, '20261221-090000', { done: false })
     const outside = join(home, 'outside')
     profileAt(outside)
     symlinkSync(outside, join(home, '.orca-old-rollback-link'))
-    writeFileSync(join(home, 'orca-plus-backup-orca-data-20261001-subs.json'), '{}')
     age(oldShip, 30)
-    age(older, 20)
-    age(notes, 15)
-    age(mixed, 14)
+    age(oddShip, 25)
+    age(handPure, 20)
+    age(handMixed, 15)
     age(ship, 10)
-    age(interrupted, 3)
+    age(unfinished, 3)
 
     const r = pruneRollbackCopies({ home, apply: true, inShip: true })
-    assert.deepEqual(r.removed.sort(), [older, oldShip].sort())
+    assert.equal(r.anchor.path, ship)
+    assert.deepEqual(r.removed, [oldShip])
     for (const kept of [
+      oddShip,
+      handPure,
+      handMixed,
       ship,
-      interrupted,
-      notes,
-      mixed,
+      unfinished,
       outside,
       join(home, '.orca-old-rollback-link')
     ]) {
       assert.ok(existsSync(kept), kept)
     }
-
-    const shipEnd = join(home, 'orca-plus-backup-20261221-090000')
-    profileAt(join(shipEnd, 'profile'))
-    complete(shipEnd)
+    const shipEnd = shipCopy(home, '20261221-120000')
     const end = pruneRollbackCopies({
       home: relative(process.cwd(), home),
       apply: true,
       inShip: true,
       keep: shipEnd
     })
-    assert.deepEqual(end.removed.sort(), [ship, interrupted].sort())
-    assert.ok(existsSync(shipEnd) && existsSync(notes) && existsSync(mixed))
+    assert.deepEqual(end.removed.sort(), [ship, unfinished].sort())
+    for (const kept of [oddShip, handPure, handMixed, shipEnd]) {
+      assert.ok(existsSync(kept), kept)
+    }
   }))
 
-test('an unfinished copy never lets older ones go', () =>
+test('an unusable copy never lets older ones go; --mark designates a checked one', () =>
   withHome((home) => {
-    const usable = join(home, '.orca-router-24a9d5b-rollback.qec1uz2f')
-    profileAt(join(usable, 'profile'))
-    age(usable, 10)
-    profileAt(join(home, 'orca-plus-backup-20261221-100000', 'profile'))
+    const first = shipCopy(home, '20261218-100000', { done: false })
+    age(first, 30)
+    const noApp = shipCopy(home, '20261219-100000', { oldApp: false })
+    age(noApp, 20)
+    const fake = shipCopy(home, '20261220-100000')
+    rmSync(join(fake, 'profile', 'Local State'))
+    symlinkSync(join(home, 'missing'), join(fake, 'profile', 'Local State'))
+    age(fake, 10)
+    const hand = join(home, '.orca-rollback-x')
+    profileAt(hand)
+    writeFileSync(join(hand, COMPLETE_MARK), 'x')
+
     const r = pruneRollbackCopies({ home, apply: true, inShip: true })
     assert.equal(r.anchor, null)
     assert.deepEqual(r.removed, [])
     assert.throws(
-      () =>
-        pruneRollbackCopies({
-          home,
-          apply: true,
-          inShip: true,
-          keep: join(home, 'orca-plus-backup-20261221-100000')
-        }),
-      /not a finished backup/
+      () => pruneRollbackCopies({ home, inShip: true, keep: noApp }),
+      /not a usable ship backup/
     )
     assert.throws(
       () => pruneRollbackCopies({ home, keep: join(home, 'nope') }),
       /not a rollback copy/
     )
-    assert.ok(existsSync(usable))
-    rmSync(join(home, 'orca-plus-backup-20261221-100000'), { recursive: true })
-    const emptied = join(home, 'orca-plus-backup-20261221-110000')
-    mkdirSync(emptied)
-    complete(emptied)
-    assert.deepEqual(pruneRollbackCopies({ home, apply: true, inShip: true }).removed, [])
-    assert.throws(() => markComplete({ home, dir: emptied, inShip: true }), /holding a profile/)
-    markComplete({ home, dir: usable, inShip: true })
-    assert.equal(pruneRollbackCopies({ home, inShip: true }).anchor.path, usable)
+    assert.throws(() => markComplete({ home, dir: noApp, inShip: true }), /old app/)
+    assert.throws(() => markComplete({ home, dir: hand, inShip: true }), /not a ship backup/)
+
+    const target = join(home, 'target.txt')
+    writeFileSync(target, 'keep me')
+    symlinkSync(target, join(first, COMPLETE_MARK))
+    assert.throws(() => markComplete({ home, dir: first, inShip: true }), /EEXIST/)
+    assert.equal(readFileSync(target, 'utf8'), 'keep me')
+    rmSync(join(first, COMPLETE_MARK))
+    markComplete({ home, dir: first, inShip: true })
+    assert.equal(pruneRollbackCopies({ home, inShip: true }).anchor.path, first)
   }))
 
 test(
@@ -137,26 +142,24 @@ test(
   { skip: process.platform !== 'darwin' },
   async () => {
     const home = mkdtempSync(join(tmpdir(), 'rollback-copies-'))
+    const lock = join(home, '.orca-plus-ship.lock')
+    writeFileSync(lock, '')
+    const holder = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sh', '-c', 'echo held; read _'])
+    const exited = new Promise((r) => holder.on('exit', r))
     try {
-      const old = join(home, '.orca-rollback-old')
-      profileAt(join(old, 'profile'))
+      const old = shipCopy(home, '20261220-100000', { done: false })
       age(old, 5)
-      const ship = join(home, 'orca-plus-backup-20261221-100000')
-      profileAt(join(ship, 'profile'))
-      complete(ship)
-      const lock = join(home, '.orca-plus-ship.lock')
-      writeFileSync(lock, '')
-      const holder = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sh', '-c', 'echo held; read _'])
-      const exited = new Promise((r) => holder.on('exit', r))
+      shipCopy(home, '20261221-100000')
       await new Promise((r) => holder.stdout.once('data', r))
       assert.equal(pruneRollbackCopies({ home, apply: true }).skipped, 'a ship is running')
       assert.ok(existsSync(old))
       holder.stdin.end()
       await exited
-      const r = pruneRollbackCopies({ home, apply: true })
-      assert.deepEqual(r.removed, [old])
+      assert.deepEqual(pruneRollbackCopies({ home, apply: true }).removed, [old])
       assert.ok(existsSync(lock), 'the lock file keeps its inode')
     } finally {
+      holder.stdin.end()
+      await exited
       rmSync(home, { recursive: true, force: true })
     }
   }

@@ -638,7 +638,9 @@ async function main() {
             : `Rollback copies: FAILED — ${rollback.error}`
       )
     }
-    process.exit(opts.apply ? 0 : 1)
+    // Why exitCode: process.exit can cut a piped report short.
+    process.exitCode = opts.apply ? 0 : 1
+    return
   }
   const { rows, strays, results, report } = swept
   if (opts.json) {
