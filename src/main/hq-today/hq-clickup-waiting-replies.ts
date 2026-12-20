@@ -279,7 +279,8 @@ export async function pollHqClickUpWaitingReplies(
     selected,
     takenBy,
     deps.recordReply,
-    mechanical ? deps.observe : undefined
+    mechanical ? deps.observe : undefined,
+    clickUpCardAccount(viewer)
   )
   for (const { waiting } of allowed) {
     if (due && !due.has(waiting.id)) {

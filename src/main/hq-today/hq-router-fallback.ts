@@ -1,3 +1,4 @@
+import { holdIntake } from './hq-incoming-hold'
 // Fresh, unassigned requests go to a verified project lead or an internal HQ review.
 import {
   hqRouterDispatcherPrompt,
@@ -194,7 +195,7 @@ export async function applyNoChat(
     return
   }
   for (const [key, card] of cards) {
-    if (handled.has(key) || !card.route || card.sent || card.notMine?.length) {
+    if (holdIntake(card) || handled.has(key) || !card.route || card.sent || card.notMine?.length) {
       continue
     }
     const since = deps.triageSince?.()

@@ -1,3 +1,4 @@
+import { holdIntake } from './hq-incoming-hold'
 // Custom build (hq-mr-comments, T14 of plan 2026-11-14): a person's plain comment on one of the owner's
 // open MRs reaches the request ledger — GitLab puts it in his To-Do list only when it names him, so a
 // reviewer's «move this to config» was seen nowhere. The MR's conversation goes with the chat working
@@ -49,6 +50,8 @@ export type HqGitLabMrNote = {
   system: boolean
   authorName: string | null
   authorUsername: string | null
+  authorId?: string
+  updatedAt?: string
   createdAt: number
   /** For a comment on a line of the diff: «src/a.ts:42». */
   place: string | null
@@ -120,6 +123,8 @@ export function parseHqGitLabMrNotes(rows: unknown): HqGitLabMrNote[] {
         system: field(row, 'system') === true,
         authorName: str(field(author, 'name')),
         authorUsername: str(field(author, 'username')),
+        authorId: field(author, 'id') ? String(field(author, 'id')) : undefined,
+        updatedAt: str(field(row, 'updated_at')) ?? undefined,
         createdAt: time(field(row, 'created_at')),
         place: path ? (typeof line === 'number' ? `${path}:${String(line)}` : path) : null
       }
@@ -213,6 +218,7 @@ export type HqGitLabMrNotesDeps = {
   close?: (key: string) => void
   /** Custom build (hq-feed-mechanical): comments go to the MR's chat (`forward`), not the ledger. */
   mechanical?: () => boolean
+  review?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal) => void
   forward?: (
     chat: string,
     mr: HqGitLabOpenMr,
@@ -358,9 +364,13 @@ export async function runHqGitLabMrNotes(
         owner,
         bots: botSet,
         project,
-        keepMentions: mechanical
+        keepMentions: mechanical || holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })
       })
-      if (signal && mechanical) {
+      if (signal && holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
+        if (!deps.wasForwarded?.(note.id)) {
+          deps.review?.(mr, note, signal)
+        }
+      } else if (signal && mechanical) {
         // Why here (Codex 02.12): the polling overlap brings back comments already sent; each would
         // otherwise force a fresh listing of every worktree.
         if (!deps.wasForwarded?.(note.id)) {
@@ -376,7 +386,11 @@ export async function runHqGitLabMrNotes(
         : null
     for (const { note, signal } of toForward) {
       // Why caught: one comment a chat could not take must not stop the MRs after it.
-      if (chat) {
+      if (holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
+        if (!deps.wasForwarded?.(note.id)) {
+          deps.review?.(mr, note, signal)
+        }
+      } else if (chat) {
         const passed = await deps.forward?.(chat, mr, note, signal).catch((error: unknown) => {
           deps.warn?.('MR comment not forwarded', String(error))
           return false

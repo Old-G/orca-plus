@@ -1,11 +1,10 @@
+import { holdIntake } from './hq-incoming-hold'
 import {
   hqIntakeHasNoSlackMessage,
   hqIntakePrompt,
   type HqIntake,
   type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
-import { hqRouterTrailLines } from '../../shared/hq-router-fallback'
-import { hqRouterDmContextForwardLines } from '../../shared/hq-router-dm-context'
 import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
 import { hqTriageCandidate } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
@@ -21,17 +20,7 @@ import { scopedSession, scopedProject, type HqRouterScope } from './hq-router-sc
 import { readHqRouterScope } from './hq-router-source'
 import { hqProjectLeads, hqTargetAllowed, taskProjects } from './hq-router-work'
 
-/** Old card hints can outlive the projects, reports and DMs they were derived from. */
-export function manualRouterPrompt(prompt: string, card: HqIntake): string {
-  const trail = hqRouterTrailLines(card).join('\n')
-  const dm = hqRouterDmContextForwardLines(card.route?.dmContext).join('\n')
-  const remove = (text: string, part: string) => {
-    const index = part ? text.lastIndexOf(`\n${part}\n`) : -1
-    return index < 0 ? text : text.slice(0, index) + text.slice(index + part.length + 1)
-  }
-  return remove(remove(prompt, dm), trail)
-}
-
+export { manualRouterPrompt } from './hq-router-manual-prompt'
 export function chatsStillScoped(
   runtime: OrcaRuntimeService,
   scope: HqRouterScope,
@@ -204,6 +193,9 @@ export async function hqRouterAdmission(
     const hqPath = path()
     const route = card.route
     const manual = check === 'manual' || check === 'manual-start'
+    if (holdIntake(card) && !manual && check !== 'restore') {
+      return null
+    }
     const saved = route?.scope ?? card.sourceScope
     if (
       !hqPath ||

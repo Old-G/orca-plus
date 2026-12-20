@@ -2,6 +2,8 @@
 // Custom build (hq-plus-ui): HQ+ — the day's conversation with HQ in the middle (decisions as cards that
 // stay in place), what waits on the owner and the live chats on the left, Граф / Река / Сессия / a report
 // on the right, rooms above and Orca's composer below. Every button goes through the paths agents use.
+import type { IncomingCard } from './incoming-review'
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { toast } from 'sonner'
 import { getRepoIdFromWorktreeId } from '../../../../../shared/worktree/id'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
@@ -53,6 +55,7 @@ import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { translate } from '@/i18n/i18n'
 import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
@@ -226,8 +229,8 @@ export function HqPlusScreen({
 }): React.JSX.Element {
   const pages = useHqProjectPages()
   const now = useNow(TICK_MS)
-  const hqPath = useAppStore((state) => state.settings?.hqPath ?? null)
-  const hqWorktreeId = useAppStore((state) =>
+  const hqPath = useAppStoreKey('settings', (settings) => settings?.hqPath ?? null)
+  const hqWorktreeId = useAppStoreFields(['settings', 'repos', 'worktreesByRepo'], (state) =>
     findHqWorktreeId(state.settings?.hqPath, state.repos, state.worktreesByRepo)
   )
   // Custom build (hq-plus-ui-v5): the screen comes back as the owner left it.
@@ -318,7 +321,7 @@ export function HqPlusScreen({
   const [browserFull, setBrowserFull] = useState(false)
   /** Shows Orca's browser in the center, on `url` when given; false when this workspace cannot browse. */
   // Why: the HQ folder's workspace holds the browser tab; without it, the workspace open in Orca does.
-  const activeWorktreeId = useAppStore((state) => state.activeWorktreeId)
+  const activeWorktreeId = useAppStoreKey('activeWorktreeId')
   const browserWorktreeId = hqWorktreeId ?? activeWorktreeId
   const showBrowser = (url: string | null): boolean => {
     if (!browserWorktreeId || !openHqPlusBrowserPage(browserWorktreeId, url)) {
@@ -526,7 +529,7 @@ export function HqPlusScreen({
             journalKind: entry?.kind ?? null
           }
         }
-        return notNow.has(hqPlusNotNowKey(placed))
+        return !isIncomingReview(placed.inbox) && notNow.has(hqPlusNotNowKey(placed))
           ? { ...placed, open: false, done: { by: 'status' as const, status: 'not-now' } }
           : placed
       }),
@@ -534,7 +537,15 @@ export function HqPlusScreen({
   )
   // Why: what has no room (HQ's own rows, a bell item of an unknown project) shows in All only — a
   // held Approve excepted.
-  const roomItems = useMemo(() => all.filter((item) => hqPlusInRoom(item, room)), [all, room])
+  const roomItems = useMemo(
+    () =>
+      all.filter(
+        (item) =>
+          hqPlusInRoom(item, room) ||
+          (item.kind === 'card' && item.room === HQ_PLUS_ANY_ROOM && isIncomingReview(item.inbox))
+      ),
+    [all, room]
+  )
   // Why: what HQ+ has on screen is seen; the quiet count on its tab is for what came while away.
   useEffect(() => {
     const unreadIds = new Set(
@@ -612,10 +623,12 @@ export function HqPlusScreen({
     }
     return rooms
   }, [pages, roomOfProject, spaces.spaces])
-  const keptProjectIds = useAppStore((state) => state.settings?.hqKeptProjectIds) ?? NO_IDS
-  const markedChatKeys = useAppStore((state) => state.settings?.hqMarkedChatKeys) ?? NO_IDS
+  const keptProjectIds =
+    useAppStoreKey('settings', (settings) => settings?.hqKeptProjectIds) ?? NO_IDS
+  const markedChatKeys =
+    useAppStoreKey('settings', (settings) => settings?.hqMarkedChatKeys) ?? NO_IDS
   // Custom build (hq-stable-chat-order): the sidebar's project order, which only the owner changes.
-  const sidebarRepos = useAppStore((state) => state.repos)
+  const sidebarRepos = useAppStoreKey('repos')
   const repoOrder = useMemo(() => sidebarRepos.map((repo) => repo.id), [sidebarRepos])
   // Custom build (hq-plus-chats-by-project): the left column lists chats by project, as the classic HQ.
   const sideChats = useMemo(
@@ -720,7 +733,7 @@ export function HqPlusScreen({
   )
   // Custom build (hq-plus-work-view): one tile per project everywhere; a family's shared first word
   // (every project of one company) is read off the projects themselves.
-  const repoNames = useAppStore((state) => state.repos)
+  const repoNames = useAppStoreKey('repos')
   const tileFamilies = useMemo(
     () =>
       hqPlusTileFamilies([
@@ -802,6 +815,28 @@ export function HqPlusScreen({
         : null,
     [layout, projectInput]
   )
+  const incoming = useMemo(() => (hqPath ? new Map<string, IncomingCard>() : undefined), [hqPath])
+  const [reviewIndex, setReviewIndex] = useState<ReadonlyMap<string, string>>(() => new Map())
+  const indexIncoming = useCallback((id: string, words: string) => {
+    const text = words.toLocaleLowerCase()
+    setReviewIndex((prev) => (prev.get(id) === text ? prev : new Map(prev).set(id, text)))
+  }, [])
+  useEffect(() => {
+    if (!incoming || !data.feed?.inbox) {
+      return
+    }
+    const current = new Set(data.feed.inbox.filter(isIncomingReview).map((item) => item.id))
+    for (const [id, card] of incoming) {
+      const view = card.current()
+      if (!current.has(id) && !view.busy && (view.outcome || !Object.keys(view.edits).length)) {
+        incoming.delete(id)
+      }
+    }
+    setReviewIndex((prev) => {
+      const next = new Map([...prev].filter(([id]) => current.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [data.feed, incoming])
   const projectFeed = useMemo(
     () =>
       hqPlusProjectFeed({
@@ -811,11 +846,17 @@ export function HqPlusScreen({
           ? {
               query: search.query,
               matches: (item) =>
-                hqPlusMatchesSearch(item, search.query, (id) => names.get(id) ?? null)
+                hqPlusMatchesSearch(item, search.query, (id) => names.get(id) ?? null) ||
+                (item.kind === 'card' &&
+                  !!item.inbox &&
+                  isIncomingReview(item.inbox) &&
+                  !!reviewIndex
+                    .get(item.inbox.id)
+                    ?.includes(search.query.trim().toLocaleLowerCase()))
             }
           : null
       }),
-    [projectInput, feedFilter, search.query, names]
+    [projectInput, feedFilter, search.query, names, reviewIndex]
   )
   // Why: the keys, ⌘F and «Done» walk the lines on view, in the order the cards show them.
   const feedItems = useMemo(
@@ -836,6 +877,11 @@ export function HqPlusScreen({
     () =>
       search.query.trim()
         ? projectFeed.cards.flatMap((card) => [
+            ...(card.shown.approve
+              ? card.approve
+                  .filter((line) => isIncomingReview(line.card.inbox))
+                  .map((line) => line.id)
+              : []),
             ...[...(card.shown.you ? card.you : []), ...(card.shown.fyi ? card.fyi : [])].map(
               (line) => line.id
             ),
@@ -1189,6 +1235,8 @@ export function HqPlusScreen({
     openLink
   }
   const ctx: HqPlusLogContext = {
+    incoming,
+    indexIncoming,
     hqPath,
     hqWorktreeId,
     roomColor,
@@ -1256,6 +1304,9 @@ export function HqPlusScreen({
       chatItems.some((entry) => entry.key === paneKey) ? () => showChat(paneKey) : null,
     tileOfRepo,
     toWork: (item) => {
+      if (isIncomingReview(item)) {
+        return
+      }
       setPanelCard(false)
       setTake(item)
       setChatFolded(false)
@@ -1590,7 +1641,9 @@ export function HqPlusScreen({
             card.body
           ) : take ? (
             <HqPlusTakePanel
-              item={take}
+              item={
+                data.feed?.inbox?.find((row) => row.id === take.id && isIncomingReview(row)) ?? take
+              }
               onCancel={() => setTake(null)}
               onDone={(sessionId) => {
                 data.reload()

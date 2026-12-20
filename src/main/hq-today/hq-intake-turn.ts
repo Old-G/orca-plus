@@ -1,3 +1,4 @@
+import { holdIntake } from './hq-incoming-hold'
 import type { AgentSessionSendResult } from '../../shared/agent-session/agent-session-wire'
 import {
   HQ_INTAKE_KIND,
@@ -106,7 +107,13 @@ export async function runIntakeTurn(
   request: Request,
   host: NativeTurns = native
 ): Promise<Outcome> {
-  const { card, scope, validate, target, prompt } = request
+  const { card, scope, target, prompt } = request
+  const validate = () => {
+    if (holdIntake(card)) {
+      throw new Error('Review this incoming message on the Board first.')
+    }
+    request.validate()
+  }
   const keys = [...turnEvents(card).keys()]
   if (keys.some((key) => busy.has(key))) {
     return { state: 'pending' }

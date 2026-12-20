@@ -2,6 +2,7 @@
 // ClickUp task or MR (the mention, the person's answer, «No answer» reminders, the waiting's own rows)
 // folds into one card that shows the conversation and sits at its newest message. The folded cards
 // keep their own buttons inside it.
+import { isIncomingReview } from './hq-incoming-review'
 import type { HqJournalEntry } from './hq-journal'
 import { HQ_JOURNAL_KIND } from './hq-journal'
 import { hqPlaceKey } from './hq-ledger'
@@ -102,7 +103,8 @@ function placeOfInbox(item: PulseInboxItem, places: Places): string | null {
         return null
       }
       const known = intake.conversationId ? places.conversation(intake.conversationId) : null
-      return known ?? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}`
+      const source = isIncomingReview(item) ? hqPlaceKey(intake.permalink) : null
+      return known ?? source ?? `slack:${intake.channel}:${intake.threadTs ?? intake.ts}`
     }
     case HQ_WAITING_REPLY_KIND:
       return places.waiting(readHqWaitingReplyRef(item.refId)?.waitingId ?? null)
@@ -199,14 +201,15 @@ export function hqPlusFoldConversations(
   const answersOf = new Map<string, HqWaitingReplyRef[]>()
   for (const item of items) {
     // Custom build (hq-router T4, owner 26.11): a Router card stays its own card, «→ chat» and «Send» on it.
-    const key = hqPlusIsRouterItem(item) ? null : placeOf(item, entryById, places)
+    const held = item.kind === 'card' && isIncomingReview(item.inbox)
+    const key = !held && hqPlusIsRouterItem(item) ? null : placeOf(item, entryById, places)
     if (key) {
       groups.set(key, [...(groups.get(key) ?? []), item])
       // Custom build (hq-plus-answer-cards): an answer stays its own card, beside its conversation.
       const answer = hqPlusAnswerOf(item)
       if (answer) {
         answersOf.set(key, [...(answersOf.get(key) ?? []), answer])
-      } else {
+      } else if (!held) {
         keyOfItem.set(item, key)
       }
     }

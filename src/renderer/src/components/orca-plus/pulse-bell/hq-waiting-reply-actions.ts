@@ -11,7 +11,7 @@ import { useAppStore } from '@/store'
 import { startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { translate } from '@/i18n/i18n'
 import { openHqRouteChat, sendWithReopen } from './hq-route-send'
-import { withHqWaitingReplyReserved } from './hq-waiting-reply-reservation'
+import { legacyReplyAvailable, withHqWaitingReplyReserved } from './hq-waiting-reply-reservation'
 
 function chatRef(ref: HqWaitingReplyRef) {
   return ref.worktreeId && ref.sessionId
@@ -68,6 +68,9 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
         // Why (Codex 03.12 r1): while a new chat's delivery is pending, another click is ignored.
         onClick: () =>
           void withHqWaitingReplyReserved(ref, undefined, async () => {
+            if (!(await legacyReplyAvailable(ref))) {
+              return
+            }
             const started = await startHqChatWithPrompt(worktreeId, prompt, `${ref.author}: answer`)
             if (!started.ok) {
               toast.error(started.message)
@@ -148,6 +151,9 @@ export async function runHqWaitingReplyAction(
   ref: HqWaitingReplyRef,
   actionId: string
 ): Promise<boolean> {
+  if (actionId === HQ_WAITING_REPLY_ACTION.close && !(await legacyReplyAvailable(ref))) {
+    return false
+  }
   if (actionId === HQ_WAITING_REPLY_ACTION.deliver) {
     return passHqWaitingReply(ref)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.open) {

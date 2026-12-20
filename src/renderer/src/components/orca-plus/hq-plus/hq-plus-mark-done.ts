@@ -1,3 +1,4 @@
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../../../../shared/hq-slack-intake'
 
 import type { HqPlusCard } from '../../../../../shared/hq-plus-log'
@@ -22,6 +23,9 @@ export async function markHqPlusDone(
 ): Promise<HqPlusResult> {
   if (!card.inbox || (card.inbox.doneAt && !overAutoClose)) {
     return OK
+  }
+  if (isIncomingReview(card.inbox)) {
+    return { ok: false, message: translate('auto.hqIncoming.open', 'Review in Board → Approve') }
   }
   const bell = window.api.pulseBell
   if (!bell) {

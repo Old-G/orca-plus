@@ -1,3 +1,4 @@
+import { incomingManual, holdWaiting, holdAnswer } from '../hq-today/hq-incoming-hold'
 // Custom build (hq-plus-routing): starts HQ+'s routing — HQ/routing.yaml read and carried out every
 // five minutes, and `orca hq route` for a look or a run by hand.
 import { readFile } from 'node:fs/promises'
@@ -141,7 +142,8 @@ export function registerHqRouting(
   })
   // Custom build (hq-plus-person-replies): `person.reply` — answers to the chat that asked, or a card.
   const replies = createHqReplyRouting({
-    listWaitings: () => runtime.pulseListWaitings({ direction: 'on-them' }),
+    listWaitings: () =>
+      runtime.pulseListWaitings({ direction: 'on-them' }).filter((w) => !holdWaiting(w)),
     changed: emitPulseChanged,
     judge: async (prompt) => {
       const hq = hqPath()
@@ -184,7 +186,10 @@ export function registerHqRouting(
     wake: hqDeliverToClosedAsker(runtime),
     // Custom build (hq-reply-owner-talk, owner 09.11): a thanks is handled as the card's Skip would.
     skip: (waitingId, replyTs, delivered, to) =>
-      void hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered, to),
+      void (
+        !holdAnswer(waitingId, replyTs) &&
+        hqMarkAnswerDelivered(runtime, waitingId, replyTs, !delivered, to)
+      ),
     address: (sessionId) => runtime.pulseGetSession(sessionId)?.address ?? null,
     asked: (personId) => {
       const person = runtime.pulseListPeople().find((entry) => entry.id === personId)
@@ -222,6 +227,7 @@ export function registerHqRouting(
     if (
       !hq ||
       store.getSettings().hqPlusJournalEnabled === false ||
+      incomingManual() ||
       hqFeedMechanical(store.getSettings())
     ) {
       return { actions: [], problems: [] as string[] }

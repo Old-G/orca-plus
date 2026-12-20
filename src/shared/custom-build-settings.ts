@@ -60,6 +60,8 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
      *  person's answer goes straight to the chat that asked; full — the ledger, triage, drafts and the
      *  rest as before (hq-feed-mode). */
     hqFeedMode?: 'mechanical' | 'full'
+    /** Local Board review before handing incoming messages to an agent. */
+    hqIncomingReview?: 'manual' | 'legacy'
     /** Custom build (hq-open-loops): the open-loop detector is off or reports what it finds
      *  to the HQ+ journal; default report (hq-open-loops-mode). */
     hqOpenLoops?: HqOpenLoopsMode
