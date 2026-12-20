@@ -17,6 +17,7 @@ import {
   type HqJournalInput
 } from '../../shared/hq-journal'
 import {
+  HQ_FIX_MAX_LEVEL,
   HQ_ROUTING_FILE,
   HQ_ROUTING_KIND,
   HQ_ROUTING_SOURCE,
@@ -464,7 +465,7 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
     return mapAtMost(actions, CARRY_AT_ONCE, one)
   }
 
-  // Custom build (hq-fix-now-p1-only): the owner pressed «Fix now» on a report — its P0/P1 findings, now.
+  // Custom build (hq-fix-now-p1-only, hq-fix-p2): the owner pressed «Fix now» on a report — its P0–P2 findings, now.
   const runReport = async (
     hqPath: string,
     report: string,
@@ -500,9 +501,9 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       settled,
       unstarted: unstarted.ids
     })
-    // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0/P1 is unconfirmed.
+    // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0–P2 is unconfirmed.
     const seriousIds = new Set(
-      rows.filter((row) => (hqFindingLevel(row) ?? 9) <= 1).map((row) => row.id)
+      rows.filter((row) => (hqFindingLevel(row) ?? 9) <= HQ_FIX_MAX_LEVEL).map((row) => row.id)
     )
     const startFailedRows = unstarted.list.filter((item) =>
       item.findings.some((id) => (item.state === 'unconfirmed' ? seriousIds : ids).has(id))

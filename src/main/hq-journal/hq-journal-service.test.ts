@@ -51,7 +51,7 @@ async function writeHq(): Promise<void> {
       '',
       '## kite · коммитов: 1',
       '',
-      '- **[P2] Name the kite colour constant** — `src/kite.ts:3`',
+      '- **[P3] Name the kite colour constant** — `src/kite.ts:3`',
       '  Magic number.',
       ''
     ].join('\n')

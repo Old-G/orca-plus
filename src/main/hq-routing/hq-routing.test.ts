@@ -15,7 +15,7 @@ const REPORT = `# Codex за день — Acme API, Kite — 24.10
 
 - **[P1] Refund cap ignores partial refunds** — \`src/refund.ts:40-44\`
   A second partial refund passes the cap.
-- **[P2] Log line repeats the amount** — \`src/refund.ts:51\`
+- **[P3] Log line repeats the amount** — \`src/refund.ts:51\`
 
 Коммиты: \`1111111aaa\`, \`2222222bbb\`
 
@@ -252,7 +252,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect((await routing.run()).actions[0]).toMatchObject({ kind: 'open' })
   })
 
-  it('«Fix now» on a report takes the P0/P1 left, leaves minor ones and names what a chat already has', async () => {
+  it('«Fix now» on a report takes the P0–P2 left, leaves P3 and names what a chat already has', async () => {
     clock = at(21, 40)
     await routing.run()
     const [refund] = findings()
@@ -277,7 +277,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     ])
     clock = at(22, 10)
     const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
-    // Why (owner 09.12): the P2 left in acme-api is fixed only when the owner asks for it.
+    // Why (owner 20.12): only a P3 is left; P2 go to the fixing chat (hq-routing-codex-fix.test.ts).
     expect(result.actions.map((action) => [action.project, action.kind])).toEqual([
       ['kite', 'suggest']
     ])
@@ -386,7 +386,7 @@ describe('HQ+ routing: Codex findings to a fixing chat', () => {
     expect(open.filter((title) => title.includes('autonomy.yaml refused'))).toEqual([])
   })
 
-  it('«Fix now» opens a chat for the P1 only, with the rules for merging alongside others', async () => {
+  it('«Fix now» opens a chat for the P1, not the P3, with the rules for merging alongside others', async () => {
     clock = at(10, 0)
     const result = await routing.run({ manual: true, report: `updates/${REPORT_NAME}` })
     expect(result.actions.find((action) => action.project === 'acme-api')).toMatchObject({

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { HQ_AUTONOMY_REFUSED_NOTE, parseHqAutonomy } from '../../shared/hq-autonomy'
 import type { HqJournalEntry } from '../../shared/hq-journal'
-import { hqCodexFixFollowUp, hqCodexFixPrompt } from './hq-routing-codex-fix'
+import { codexReviewJournal } from '../hq-journal/hq-journal-codex-review'
+import { parseHqRouting } from './hq-routing-rules'
+import { hqCodexFixFollowUp, hqCodexFixPrompt, planHqCodexFix } from './hq-routing-codex-fix'
 import { planHqReportFix } from './hq-routing-report-fix'
 
 const prompt = (project: string, level: number): string =>
@@ -134,53 +136,32 @@ describe('the fixing chat level', () => {
   })
 })
 
-// Owner 09.12: «Fix now» fixes only critical bugs; minor ones only on a separate ask.
+// Owner 20.12 (replaces 09.12 «only on a separate ask»): P2 are fixed too, after P0/P1 in the same chat.
 describe('«Fix now» on a report', () => {
   const finding = (id: string, project: string, title: string): HqJournalEntry =>
     ({ id, project, workspace: 'acme', address: null, title }) as HqJournalEntry
   const plan = (findings: HqJournalEntry[]) =>
     planHqReportFix({
-      now: Date.parse('2026-12-09T20:30:00'),
+      now: Date.parse('2026-12-20T20:30:00'),
       findings,
       autonomy: parseHqAutonomy('default: 1\ncodex_fix: 3'),
       today: new Map(),
       settled: new Map()
     })
 
-  it('opens a chat on the P0/P1 only and counts the minor ones left', () => {
+  it('hands P0–P2 to one chat per project, P2 after P1, and counts only P3 and unlevelled as left', () => {
     const { actions, minorLeft } = plan([
-      finding('e-1', 'acme-api', '[P1] Refund cap bypassed'),
-      finding('e-2', 'acme-api', '[P2] Log line repeats the amount'),
+      finding('e-1', 'acme-api', '[P2] Log line repeats the amount'),
+      finding('e-2', 'acme-api', '[P1] Refund cap bypassed'),
       finding('e-3', 'acme-hub', '[P3] Typo in the help text'),
       finding('e-4', 'acme-hub', 'No level at all'),
-      finding('e-5', 'kite', '[P0] Token written to the log')
+      finding('e-5', 'kite', '[P2] Wrong total in the digest')
     ])
     expect(actions.map((action) => [action.project, action.kind, action.findings])).toEqual([
-      ['acme-api', 'open', ['e-1']],
+      ['acme-api', 'open', ['e-2', 'e-1']],
       ['kite', 'open', ['e-5']]
     ])
-    expect(minorLeft).toBe(3)
-  })
-
-  it('opens no chat on a report of minor findings alone', () => {
-    const { actions, handled, minorLeft } = plan([
-      finding('e-1', 'acme-api', '[P2] Log line repeats the amount'),
-      finding('e-2', 'acme-api', '[P3] Typo')
-    ])
-    expect(actions).toEqual([])
-    expect(handled).toEqual([])
     expect(minorLeft).toBe(2)
-  })
-
-  it('does not hand a minor finding to today’s fixing chat either', () => {
-    const { actions } = planHqReportFix({
-      now: Date.parse('2026-12-09T20:30:00'),
-      findings: [finding('e-1', 'acme-api', '[P2] Log line repeats the amount')],
-      autonomy: parseHqAutonomy('default: 1\ncodex_fix: 3'),
-      today: new Map([['acme-api', { sessionId: 'claude_1', address: 'acme-api/codex-fix' }]]),
-      settled: new Map()
-    })
-    expect(actions).toEqual([])
   })
 
   // Codex-fix-skip (18.12): Fixer fixes these projects; Orca+ opens no chat and no card for them.
@@ -195,5 +176,46 @@ describe('«Fix now» on a report', () => {
     expect(actions.map((action) => action.project)).toEqual(['acme-hub'])
     expect(handled).toEqual([])
     expect(minorLeft).toBe(0)
+  })
+})
+
+// Owner 20.12: «сделай чтобы P2 тоже фиксились сами» — the evening report's P2 reach the fixing chat.
+describe('the evening run', () => {
+  const REPORT = [
+    '## acme-api · 2 commits',
+    '- **[P2] Log line repeats the amount** — `src/pay.ts:10-12`',
+    '  Class: duplicate-log. Trigger: every refund. Harm: support sees two lines.',
+    '- **[P1] Refund cap bypassed** — `src/refund.ts:4-9`',
+    '  Class: missing-check. Any refund over the cap goes through.',
+    '- **[P3] Typo** — `src/help.ts:1`',
+    '  Class: typo. Help text.'
+  ].join('\n')
+  const rows = codexReviewJournal('codex-review-2026-12-20T18-30.md', REPORT, () => ({
+    hq: false,
+    room: 'acme',
+    project: 'acme-api',
+    firm: true
+  })).map((row, index) => ({ ...row, id: `e-${index + 1}` }) as HqJournalEntry)
+
+  it('opens one chat with P1 first and P2 after it; P3 stays a note', () => {
+    expect(rows.map((row) => [row.title.slice(0, 4), row.status])).toEqual([
+      ['[P2]', 'open'],
+      ['[P1]', 'open'],
+      ['[P3]', 'done']
+    ])
+    const actions = planHqCodexFix({
+      routing: parseHqRouting(
+        'review.finding:\n  - when: {sev: [P0, P1, P2]}\n    at: "19:00"\n    do: open_session\n'
+      ),
+      now: Date.parse('2026-12-20T19:05:00'),
+      findings: rows.filter((row) => row.status === 'open'),
+      autonomy: parseHqAutonomy('default: 1\ncodex_fix: 3'),
+      today: new Map(),
+      freePercent: 80,
+      manual: false
+    })
+    expect(actions.map((action) => [action.project, action.kind, action.findings])).toEqual([
+      ['acme-api', 'open', ['e-2', 'e-1']]
+    ])
   })
 })
