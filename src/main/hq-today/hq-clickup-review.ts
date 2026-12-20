@@ -31,7 +31,7 @@ export type HqClickUpReviewDeps = {
   /** True once the chat runs in Auto, not Full access. */
   limit: (sessionId: string) => Promise<boolean>
   /** False when the chat is closed and cannot take the message. */
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, validate: () => void) => Promise<boolean>
   /** Null when the active Claude account's usage is unread. */
   freePercent: () => number | null
   now: () => number
@@ -73,6 +73,22 @@ function opened(review: Pick<HqClickUpReview, 'worktreeId' | 'tabId'>): HqClickU
   }
 }
 
+async function deliverReview(deps: HqClickUpReviewDeps, id: string, chat: string, prompt: string) {
+  const validate = () => {
+    if (holdRequest(id)) {
+      throw new Error('Review this request on the Board first.')
+    }
+  }
+  try {
+    return !holdRequest(id) && (await deps.deliver(chat, prompt, validate))
+  } catch (error) {
+    if (holdRequest(id)) {
+      return false
+    }
+    throw error
+  }
+}
+
 /** The task's open chat takes the card; false when there is none or it is closed. */
 async function continueReview(
   hqPath: string,
@@ -84,7 +100,7 @@ async function continueReview(
   if (
     holdRequest(card.id) ||
     !review ||
-    !(await deps.deliver(review.sessionId, hqClickUpReviewFollowUp(card, taskId)))
+    !(await deliverReview(deps, card.id, review.sessionId, hqClickUpReviewFollowUp(card, taskId)))
   ) {
     return false
   }
@@ -134,7 +150,7 @@ async function launchReview(
       }
     }
     const prompt = hqClickUpReviewPrompt(card, taskId, workspace.name)
-    if (holdRequest(card.id) || !(await deps.deliver(launched.sessionId, prompt))) {
+    if (!(await deliverReview(deps, card.id, launched.sessionId, prompt))) {
       return { ok: false, error: 'The chat did not take the task.' }
     }
     const review: HqClickUpReview = {

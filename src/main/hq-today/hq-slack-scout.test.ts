@@ -1,3 +1,4 @@
+import { bindIncomingHold } from './hq-incoming-hold'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -303,4 +304,21 @@ describe('HQ Slack scout files', () => {
     const result = await readHqSlackScout(hq)
     expect(result.ok && result.drafts.map((entry) => entry.id)).toEqual(['C1:1'])
   })
+})
+
+it('refuses ClickUp creation when an incoming scout action became held', async () => {
+  scoutFile('config.yaml', 'list_id: 9015\n')
+  const createTask = vi.fn(async () => ({ ok: false as const, error: 'unexpected' }))
+  bindIncomingHold({ active: () => true, held: () => false })
+  try {
+    const result = await createHqSlackScoutTask(
+      hq,
+      { id: 'C1:1.0', title: 'Test', description: '' },
+      deps(createTask)
+    )
+    expect(result.ok).toBe(false)
+    expect(createTask).not.toHaveBeenCalled()
+  } finally {
+    bindIncomingHold(undefined)
+  }
 })

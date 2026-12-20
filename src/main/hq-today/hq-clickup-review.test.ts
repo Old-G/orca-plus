@@ -1,3 +1,4 @@
+import { bindIncomingHold } from './hq-incoming-hold'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -64,6 +65,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  bindIncomingHold(undefined)
   await rm(hq, { recursive: true, force: true })
 })
 
@@ -80,7 +82,8 @@ describe('«Разобрать»', () => {
     expect(d.limit).toHaveBeenCalledWith('s1')
     expect(d.deliver).toHaveBeenCalledWith(
       's1',
-      expect.stringContaining('orca pulse review reply --task t1')
+      expect.stringContaining('orca pulse review reply --task t1'),
+      expect.any(Function)
     )
     expect(d.limit.mock.invocationCallOrder[0]).toBeLessThan(
       d.deliver.mock.invocationCallOrder[0] ?? 0
@@ -95,6 +98,26 @@ describe('«Разобрать»', () => {
       await replyHqClickUpReview(hq, { taskId: 't1', reply: 'Это to do.' }, () => NOW)
     ).toEqual({ ok: true })
     expect((await shown())[0]).toMatchObject({ kind: 'answer', description: 'Это to do.' })
+  })
+
+  it('does not hand off a ClickUp review when manual approval starts during native admission', async () => {
+    await writeCards([card('c1')])
+    let active = false
+    let committed = false
+    bindIncomingHold({ active: () => active, held: () => false })
+    const result = await startHqClickUpReview(hq, 'c1', {
+      ...deps(),
+      deliver: async (_id, _prompt, validate) => {
+        validate()
+        active = true
+        validate()
+        committed = true
+        return true
+      }
+    })
+    expect(result.ok).toBe(false)
+    expect(committed).toBe(false)
+    expect((await shown())[0]?.review).toBeUndefined()
   })
 
   it('gives the chat no task when it cannot be switched to Auto', async () => {
@@ -120,7 +143,11 @@ describe('«Разобрать»', () => {
 
     await writeCards([card('c2')])
     await routeHqClickUpReviews(hq, [card('c2')], d)
-    expect(d.deliver).toHaveBeenCalledWith('s1', expect.stringContaining('новые изменения'))
+    expect(d.deliver).toHaveBeenCalledWith(
+      's1',
+      expect.stringContaining('новые изменения'),
+      expect.any(Function)
+    )
     expect(d.launch).toHaveBeenCalledOnce()
     const [next] = await shown()
     expect(next).toMatchObject({ id: 'c2', kind: 'fyi', review: { state: 'running' } })

@@ -71,6 +71,12 @@ export async function launchWorkItemDirect(
     const { repo } = context
     const promptDelivery = args.promptDelivery ?? 'draft'
     const { itemType, itemNumber } = getDirectWorkItemIdentity(item)
+    if (
+      args.hqScoutHandoff &&
+      (context.target.kind === 'environment' || !(await args.hqScoutHandoff.current()))
+    ) {
+      return 'cancelled'
+    }
     const setupDecision = await prepareDirectWorkItemSetup(
       repo,
       context.executionHostId,
@@ -171,6 +177,9 @@ export async function launchWorkItemDirect(
     if (args.signal?.aborted) {
       return 'cancelled'
     }
+    if (args.hqScoutHandoff && !(await args.hqScoutHandoff.current())) {
+      return 'cancelled'
+    }
     creationAccepted = true
     args.onCreateAccepted?.()
     const result = await createDirectWorkItemWorktree({
@@ -193,6 +202,21 @@ export async function launchWorkItemDirect(
       repoId
     })
 
+    if (args.hqScoutHandoff) {
+      if (
+        otherOwner ||
+        !(await args.hqScoutHandoff.current()) ||
+        !(await args.hqScoutHandoff.submit(worktreeId, draftContent))
+      ) {
+        return 'cancelled'
+      }
+      activateAndRevealWorktree(worktreeId, {
+        sidebarRevealBehavior: 'auto',
+        setup: result.setup,
+        defaultTabs: result.defaultTabs
+      })
+      return true
+    }
     const launchPreparation = await prepareDirectWorkItemAgentLaunch({
       worktreeId,
       worktreePath,

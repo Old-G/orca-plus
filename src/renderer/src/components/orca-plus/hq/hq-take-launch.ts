@@ -2,12 +2,16 @@
 // by «Take» on a ClickUp task and «Do» on a Slack request.
 import type { PersistedNativeChatSessionOptions } from '../../../../../shared/native-chat/input/native-chat-session-options'
 import { launchWorkItemDirect } from '@/lib/workspace/creation/work-item/launch-work-item-direct'
-import type { LaunchableWorkItem } from '@/lib/workspace/creation/work-item/launch-work-item-direct-types'
+import type {
+  LaunchableWorkItem,
+  LaunchWorkItemDirectArgs
+} from '@/lib/workspace/creation/work-item/launch-work-item-direct-types'
 import { useAppStore } from '@/store'
 import type { HqTakenSession } from './hq-triage-decisions'
 
 export async function launchHqTakeInRepo(args: {
   item: LaunchableWorkItem
+  hqScoutHandoff?: LaunchWorkItemDirectArgs['hqScoutHandoff']
   repoId: string
   sessionOptions: PersistedNativeChatSessionOptions
   openModalFallback: () => void
@@ -18,6 +22,7 @@ export async function launchHqTakeInRepo(args: {
   // Why: upstream's launch may also answer 'cancelled' (the owner closed the setup prompt) — not launched.
   const result = await launchWorkItemDirect({
     item: args.item,
+    ...(args.hqScoutHandoff ? { hqScoutHandoff: args.hqScoutHandoff } : {}),
     repoId: args.repoId,
     agentOverride: 'claude',
     promptDelivery: 'submit-after-ready',
