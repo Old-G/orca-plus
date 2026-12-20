@@ -81,6 +81,11 @@ export type HqRoutingDeps = {
   nameChat: (sessionId: string, name: string) => Promise<void>
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
   freePercent: () => number | null
+  /**
+   * Custom build (codex-fix-skip, owner 20.12): whether reviewed commits sit in an open MR (Fixer's); false when
+   * they are on the default branch or pushed nowhere, null when unreadable — then Fixer keeps them.
+   */
+  commitsOnOpenMr?: (repoPath: string, commits: readonly string[]) => Promise<boolean | null>
   /** Custom build (hq-fix-start-retry): whether a fixing chat's Claude started; null when unreadable. */
   fixerStart?: (sessionId: string) => Promise<HqFixerStart | null>
   /** Hands a chat that never started its task again; defaults to `deliver`. */
@@ -159,6 +164,40 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       : []
   }
 
+  /** Custom build (codex-fix-skip, owner 20.12): open findings of codex_fix_skip projects whose commits are in no open MR. */
+  const outsideMr = async (
+    hqPath: string,
+    findings: readonly HqJournalEntry[],
+    autonomy: HqAutonomyConfig
+  ): Promise<Set<string>> => {
+    const out = new Set<string>()
+    const { commitsOnOpenMr } = deps
+    const asked = new Map<string, Promise<boolean | null>>()
+    for (const finding of findings) {
+      if (
+        !commitsOnOpenMr ||
+        !finding.project ||
+        finding.address !== null ||
+        finding.status !== 'open' ||
+        !hqCodexFixSkipped(autonomy, finding.project)
+      ) {
+        continue
+      }
+      const workspace = await deps.workspaceFor(finding.project)
+      const commits = workspace ? await commitsOf(hqPath, [finding]) : []
+      if (!workspace || commits.length === 0) {
+        continue
+      }
+      const key = `${workspace.repoPath}\n${commits.join(' ')}`
+      const onMr = asked.get(key) ?? commitsOnOpenMr(workspace.repoPath, commits).catch(() => null)
+      asked.set(key, onMr)
+      if ((await onMr) === false) {
+        out.add(finding.id)
+      }
+    }
+    return out
+  }
+
   const take = (findings: HqJournalEntry[], address: string): void => {
     deps.pulse.record(findings.map((finding) => journalEntryAsInput(finding, { address })))
   }
@@ -210,8 +249,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
             .list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
             .filter((row) => wanted.has(row.id))
         },
-        allowed: (project) =>
-          hqCodexFixLevelFor(autonomy, project) > 0 && !hqCodexFixSkipped(autonomy, project),
+        // Why (codex-fix-skip, owner 20.12): a skip project gets a launch only for findings outside an open MR.
+        allowed: (project) => hqCodexFixLevelFor(autonomy, project) > 0,
         buildPrompt: async (launch, findings) => {
           const project = launch.project ?? ''
           const workspace = await deps.workspaceFor(project)
@@ -498,7 +537,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       autonomy,
       today: todaysChats(now),
       settled,
-      unstarted: unstarted.ids
+      unstarted: unstarted.ids,
+      outsideMr: await outsideMr(hqPath, rows, autonomy)
     })
     // Why (Codex 12.12): minor findings never hold a report open, so only a chat holding a P0/P1 is unconfirmed.
     const seriousIds = new Set(
@@ -567,7 +607,8 @@ export function createHqRouting(deps: HqRoutingDeps): HqRoutingService {
       since: options.since,
       rounds: hqFixRounds(
         deps.pulse.list({ kind: HQ_JOURNAL_KIND.reviewFinding, limit: HQ_JOURNAL_MAX_LIMIT })
-      )
+      ),
+      outsideMr: await outsideMr(hqPath, open, autonomy)
     })
     if (dryRun) {
       return { dryRun, actions, startFailed: unstarted.list, problems }
