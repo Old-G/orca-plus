@@ -3,7 +3,7 @@ import '../../orchestration/db/contract-constants'
 import '../../orchestration/db/messages/mailbox-routing-page'
 import '../../orchestration/db/dispatch-row-writer'
 import '../../orchestration/db/attempt-outcome-projection'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -16,26 +16,37 @@ import { sendRequest } from '../server/runtime-rpc-test-harness'
 import { STATUS_METHODS } from './host-management/status'
 import { HQ_JOURNAL_METHODS } from './hq-journal'
 
-const db = new PulseDb(':memory:')
-const open = new Set(['claude_old', 'claude_new'])
-const delivered: string[] = []
-let clock = 1_000_000
+const cleanup: (() => unknown)[] = []
 
-afterEach(() => provideHqThreads(null))
+afterEach(async () => {
+  provideHqThreads(null)
+  for (const step of cleanup.splice(0).toReversed()) {
+    await step()
+  }
+})
 
 // Why: an external client sends exact only where status.get names it; a dropped exact reaches a successor chat.
 it('a host naming chat.send.exact delivers an exact, revive send to the named chat after its handoff', async () => {
+  const db = new PulseDb(':memory:')
+  cleanup.push(() => db.close())
+  const open = new Set(['claude_old', 'claude_new'])
+  const delivered: string[] = []
+  let clock = 1_000_000
   const userDataPath = mkdtempSync(join(tmpdir(), 'orca-chat-send-exact-'))
+  cleanup.push(() => rmSync(userDataPath, { recursive: true, force: true }))
   const runtime = new OrcaRuntimeService()
   const methods = [...STATUS_METHODS, ...HQ_JOURNAL_METHODS]
   const server = new OrcaRuntimeRpcServer({ runtime, methods, userDataPath })
   await server.start()
+  cleanup.push(() => server.stop())
   const { authToken, transports } = readRuntimeMetadata(userDataPath)!
   const call = (method: string, params?: Record<string, unknown>) =>
     sendRequest(transports[0]!.endpoint, { id: method, authToken, method, params })
   const named = { result: { capabilities: expect.arrayContaining(['chat.send.exact']) } }
 
-  expect(await call('status.get')).not.toMatchObject(named)
+  const before = await call('status.get')
+  expect(before).toMatchObject({ ok: true, result: { capabilities: expect.any(Array) } })
+  expect(before).not.toMatchObject(named)
   const threads = createHqThreads({
     enabled: () => true,
     scope: async (caller) => ({
@@ -79,8 +90,6 @@ it('a host naming chat.send.exact delivers an exact, revive send to the named ch
     exact: true,
     onClosed: 'revive'
   })
-  await server.stop()
-  db.close()
   expect(sent).toMatchObject({ ok: true, result: { sessionId: 'claude_old', reopened: true } })
   expect(delivered).toEqual(['claude_old'])
 })
