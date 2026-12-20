@@ -81,6 +81,8 @@ import { RELAY_LINK_LANES_CAPABILITY } from '../../../shared/remote-runtime/prot
 import { darkSwitchRuntimeCapabilities } from '../construction/dark-switch-runtime-capabilities'
 import { supportsDurableTerminalPromptDelivery } from '../terminal/input/durable-terminal-prompt-delivery-support'
 import { BOTS_ITEM_SET_VERSION_RUNTIME_CAPABILITY } from '../../../shared/bots/items/bot-item-version-capability'
+import { getHqThreads } from '../../hq-journal/hq-journal-threads'
+import { CHAT_SEND_EXACT_CAPABILITY } from '../../../shared/rpc-contract/hq-journal-params'
 
 type Capabilities = NonNullable<RuntimeStatus['capabilities']>
 
@@ -98,6 +100,8 @@ export type AdvertisedCapabilityFacts = {
 export class AdvertisedRuntimeCapabilities {
   private mask = -1
   private streamedFind = false
+  /** Custom build (chat-send-exact-cap): its own cache key, the mask has no bit left. */
+  private chatSend = false
   private capabilities: Capabilities | null = null
 
   read(facts: AdvertisedCapabilityFacts): Capabilities {
@@ -137,6 +141,7 @@ export class AdvertisedRuntimeCapabilities {
     const olderUnreadHost = process.env.ORCA_E2E_OLDER_UNREAD_HOST === '1'
     const mobileWebBundle = hasValidBundledMobileWebBundle()
     const linkLanes = sharedHostOneLinkOn()
+    const servesChatSend = getHqThreads() !== null
 
     // Renderer-backed floating browser tabs mount only while the floating panel setting is enabled.
     const supportsFloatingWorkspaceBrowser = hasRenderer
@@ -180,7 +185,8 @@ export class AdvertisedRuntimeCapabilities {
     if (
       capabilities === null ||
       capabilitiesMask !== this.mask ||
-      supportsStreamedFind !== this.streamedFind
+      supportsStreamedFind !== this.streamedFind ||
+      servesChatSend !== this.chatSend
     ) {
       capabilities = RUNTIME_CAPABILITIES.filter(
         (capability) =>
@@ -242,11 +248,14 @@ export class AdvertisedRuntimeCapabilities {
         ...darkSwitchRuntimeCapabilities(),
         ...(linkLanes ? [RELAY_LINK_LANES_CAPABILITY] : []),
         // Dev/serve installs may lack or have a partial out/mobile-web; advertise only when manifest.json validates.
-        ...(mobileWebBundle ? [MOBILE_WEB_BUNDLE_CAPABILITY] : [])
+        ...(mobileWebBundle ? [MOBILE_WEB_BUNDLE_CAPABILITY] : []),
+        // Custom build (chat-send-exact-cap): only a host serving chat.send keeps its exact.
+        ...(servesChatSend ? [CHAT_SEND_EXACT_CAPABILITY] : [])
       )
       Object.freeze(capabilities)
       this.mask = capabilitiesMask
       this.streamedFind = supportsStreamedFind
+      this.chatSend = servesChatSend
       this.capabilities = capabilities
     }
     return capabilities

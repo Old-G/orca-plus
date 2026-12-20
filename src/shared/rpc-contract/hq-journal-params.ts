@@ -59,6 +59,10 @@ export const ChatSendParams = z.object({
   source: OptionalString
 })
 
+/** Custom build (chat-send-exact-cap, 20.12): in `status.get` capabilities where `chat.send` keeps
+ *  `exact` — a client checks this, not the app stamp (a rebuilt old commit gets a new stamp). */
+export const CHAT_SEND_EXACT_CAPABILITY = 'chat.send.exact'
+
 // Custom build (hq-lead-of, A1): `orca hq lead` — the Lead of the caller's plan, or of `plan`.
 export const HqLeadParams = z.object({ ...CallerFields, plan: OptionalString })
 // Custom build (hq-organism, B1): `orca hq board`.
