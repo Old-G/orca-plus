@@ -175,14 +175,17 @@ export function MobileHqPlusHeader({
             <Text style={styles.roomName}>+</Text>
           </Pressable>
         </ScrollView>
-        <Icon
-          label="Search the feed"
-          glyph={Search}
-          onPress={() => onSearch(search === null ? '' : null)}
-        />
+        {/* The overview carries its own search field. */}
+        {layout === 'headquarters' ? null : (
+          <Icon
+            label="Search the feed"
+            glyph={Search}
+            onPress={() => onSearch(search === null ? '' : null)}
+          />
+        )}
         <Icon label="Agents and views" glyph={Waypoints} onPress={onViews} />
       </View>
-      {search !== null ? (
+      {search !== null && layout !== 'headquarters' ? (
         <View style={styles.searchRow}>
           <TextInput
             autoFocus
