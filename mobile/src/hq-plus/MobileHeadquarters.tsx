@@ -111,16 +111,16 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
+  const matched = useMemo(
+    () => (board ? worksFor(cards, 'Feed', search ?? '') : []),
+    [board, cards, search]
+  )
   const shown = useMemo(
     () =>
-      board
-        ? worksFor(cards, 'Feed', search ?? '')
-            .filter((c) => lane === 'All' || boardLane(c) === lane)
-            .sort(
-              (a, b) => lanes.indexOf(boardLane(a)) - lanes.indexOf(boardLane(b)) || b.at - a.at
-            )
-        : [],
-    [board, cards, search, lane]
+      matched
+        .filter((c) => lane === 'All' || boardLane(c) === lane)
+        .sort((a, b) => lanes.indexOf(boardLane(a)) - lanes.indexOf(boardLane(b)) || b.at - a.at),
+    [matched, lane]
   )
   const selected = cards.find((card) => card.workId === workId)
   if (!board && (failed || !feed || !snapshot || snapshot.room !== room)) {
