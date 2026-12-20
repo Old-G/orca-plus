@@ -1,3 +1,4 @@
+import { holdWaiting } from './hq-incoming-hold'
 import { withIncomingOrigin, incomingOrigin } from './hq-incoming-origin'
 // Custom build (slack-reply-reader): answers to what the chats wait for, read straight from Slack with
 // the owner's own token (no model, no connector). A question asked in a thread waits for replies in
@@ -279,11 +280,16 @@ async function readPass(
     }
     const dmMessages = new Map<string, SlackReadMessage[]>()
     const ownerSaid = new Map<string, string[]>()
+    const ownerQuestions = new Map<string, SlackReadMessage[]>()
     for (const [channel, oldest] of dmOldest) {
       try {
         const top = await api.history(channel, tsBefore(oldest, HQ_SLACK_DM_THREAD_LOOKBACK_MS))
         const found = answers(top, api.owner)
         const own = ownerTs(top, api.owner)
+        ownerQuestions.set(
+          channel,
+          top.filter((m) => m.user === api.owner && !m.bot)
+        )
         // Bound questions read their own replies below. Only a question without a root needs discovery.
         for (const parent of unbound.has(channel) ? top : []) {
           if (
@@ -319,6 +325,7 @@ async function readPass(
       try {
         const found = await gather(deps, api, watch, dmMessages, taken, questionThreads, {
           ownerSaid,
+          ownerQuestions,
           ownerCut,
           pending,
           quiet
@@ -432,6 +439,7 @@ export type Gathered = {
   inThread: Set<string>
   /** Custom build (hq-plus-cards): the owner's message that opened the thread — what was asked. */
   asked?: string | null
+  sourceQuestionTs?: string
 }
 
 type Describe = (list: readonly SlackReadMessage[]) => Promise<string>
@@ -545,6 +553,7 @@ async function gather(
   questionThreads: ReadonlySet<string> = new Set(),
   ownerTalk: {
     ownerSaid: Map<string, string[]>
+    ownerQuestions?: Map<string, SlackReadMessage[]>
     ownerCut: Map<string, string>
     pending?: Set<string>
     quiet?: Set<string>
@@ -558,6 +567,7 @@ async function gather(
   const channelOf = new Map<string, string>()
   const inThread = new Set<string>()
   let asked: string | null = null
+  let sourceQuestionTs: string | undefined
   const ownerInPlace: string[] = []
   if (thread) {
     let replies: SlackReadMessage[] = []
@@ -580,6 +590,7 @@ async function gather(
       )
       .sort((a, b) => Number(b.ts) - Number(a.ts))[0]
     asked = ownerBefore ? plainSlackText(ownerBefore.text) || null : null
+    sourceQuestionTs = asked ? ownerBefore?.ts : undefined
     ownerInPlace.push(...ownerTs(replies, api.owner))
     for (const message of answers(replies, api.owner)) {
       if (
@@ -610,6 +621,14 @@ async function gather(
   }
   if (dm) {
     ownerInPlace.push(...(ownerTalk.ownerSaid.get(dm.channel) ?? []))
+    if (!asked) {
+      const ownTs = waiting.sentMessageId ?? thread?.threadTs
+      const exact = ownerTalk.ownerQuestions?.get(dm.channel)?.find((m) => m.ts === ownTs)
+      if (exact) {
+        asked = plainSlackText(exact.text) || null
+        sourceQuestionTs = asked ? exact.ts : undefined
+      }
+    }
   }
   // Only a confirmed answer can start a takeover. A question or another person's DM cannot.
   const cut = deps.mechanical?.()
@@ -631,7 +650,7 @@ async function gather(
   }
   // Why kept when nothing is new: a waiting that already took these messages still owns them, so
   // another question that sees them too does not take them again.
-  return { watch, messages, channelOf, inThread, asked, ownerInPlace }
+  return { watch, messages, channelOf, inThread, asked, ownerInPlace, sourceQuestionTs }
 }
 
 /** Custom build (hq-slack-own-thread, owner 02.11: a person answered in the thread of the question, and
@@ -849,9 +868,13 @@ async function burstWinner(
 async function record(
   deps: HqSlackWaitingDeps,
   api: SlackReadApi,
-  { watch, messages, channelOf, asked }: Gathered,
+  { watch, messages: batch, channelOf, asked, sourceQuestionTs }: Gathered,
   describe: Describe
 ): Promise<boolean> {
+  // Slice before rendering: Slack text can itself contain newlines and repeated words.
+  const previous = watch.waiting.replyTs
+  const messages =
+    previous && holdWaiting(watch.waiting) ? batch.filter((m) => newer(m.ts, previous)) : batch
   const newest = messages.at(-1)
   if (!newest || (watch.waiting.replyTs && !newer(newest.ts, watch.waiting.replyTs))) {
     return false
@@ -882,7 +905,8 @@ async function record(
         {
           ...incomingOrigin(api),
           sourceAuthorId: onlyAuthor || undefined,
-          sourceThread: newest.threadTs
+          sourceThread: newest.threadTs,
+          ...(sourceQuestionTs ? { sourceQuestionTs } : {})
         }
       )
     ) !== null
