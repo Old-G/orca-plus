@@ -37,6 +37,7 @@ const capture = vi.hoisted(() => ({
   limited: [] as string[],
   committed: [] as string[],
   operations: [] as string[],
+  sessions: [] as string[],
   discarded: [] as string[],
   checkpoint: (_phase: string) => {}
 }))
@@ -137,6 +138,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
       request.admitting?.()
       capture.committed.push(request.body.blocks[0].text)
       capture.operations.push(request.envelope.clientOperationId)
+      capture.sessions.push(request.envelope.sessionId)
       capture.receipt = {
         sessionId: request.envelope.sessionId,
         fingerprint: request.envelope.payloadFingerprint,
@@ -168,6 +170,7 @@ afterEach(() => {
   capture.limited.length = 0
   capture.committed.length = 0
   capture.operations.length = 0
+  capture.sessions.length = 0
   capture.discarded.length = 0
   capture.checkpoint = () => {}
   capture.receipt = null
@@ -522,4 +525,73 @@ it('settles a pending first turn before an edited draft goes out in the same cha
   expect(capture.committed).toEqual(['first', 'first', 'first edited'])
   expect(capture.operations[1]).toBe(capture.operations[0])
   expect(capture.operations[2]).not.toBe(capture.operations[0])
+})
+
+it('settles a pending first turn in its own chat before the picker switches to an existing chat', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+  expect(await deliverLegacyRoute('other', 'first', current)).toEqual({
+    ok: false,
+    reason: 'no-chat',
+    intakeStatus: 'pending'
+  })
+  expect(capture.sessions).toEqual(['new', 'new'])
+  capture.settlement = 'accepted'
+  expect(await deliverLegacyRoute('other', 'first', current)).toEqual({
+    ok: true,
+    deliveredTo: 'new'
+  })
+  expect(capture.sessions).toEqual(['new', 'new', 'new'])
+  expect(new Set(capture.operations).size).toBe(1)
+})
+
+it('a turn left pending in an existing chat is settled there before a new chat is launched', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await deliverLegacyRoute('other', 'first', current)
+  capture.settlement = 'accepted'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first', current)).toEqual({
+    sessionId: 'other',
+    recovered: true
+  })
+  expect(capture.launched).toHaveLength(0)
+  expect(capture.sessions).toEqual(['other', 'other'])
+})
+
+it('never sends an edited draft to the old project chat after the project changes', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+  const moved = composeWorktreeId('repo', '/fixture-moved')
+  expect(await startLegacyRoute(runtime, store, moved, 'first edited', current)).toEqual({
+    status: 'pending'
+  })
+  capture.settlement = 'accepted'
+  expect(await startLegacyRoute(runtime, store, moved, 'first edited', current)).toEqual({
+    sessionId: 'new',
+    recovered: true
+  })
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.committed).toEqual(['first', 'first', 'first'])
+})
+
+it('launches in the new project once the old chat rejected the pending first turn', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+  capture.settlement = 'withdrawn'
+  const moved = composeWorktreeId('repo', '/fixture-moved')
+  capture.worktree = moved
+  expect(await startLegacyRoute(runtime, store, moved, 'first edited', current)).toEqual({
+    status: 'rejected'
+  })
+  expect(capture.sessions.slice(0, 3)).toEqual(['new', 'new', 'new'])
+  capture.settlement = 'accepted'
+  expect(await startLegacyRoute(runtime, store, moved, 'first edited', current)).toEqual({
+    sessionId: 'new',
+    tabId: 'tab'
+  })
+  expect(capture.launched).toHaveLength(3)
+  expect(capture.committed.at(-1)).toBe('first edited')
 })
