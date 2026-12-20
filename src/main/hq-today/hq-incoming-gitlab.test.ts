@@ -162,3 +162,55 @@ it('advances a pending note and its proof together, only for a newer edit by the
     db.close()
   }
 })
+
+it('rereads pending GitLab notes by ID when creation-order pagination has already stopped', async () => {
+  bindIncomingHold({ active: () => true, held: () => false })
+  const reviewed: string[] = []
+  const requested: string[] = []
+  const old = iso(-86_400_000)
+  const note = (id: number) => ({
+    id,
+    created_at: old,
+    updated_at: iso(0),
+    body: 'Updated',
+    author: { username: 'reviewer', name: 'Reviewer', id: 5 }
+  })
+  await runHqGitLabMrNotes(
+    {
+      enabled: () => true,
+      listOpenMrs: async () => [
+        {
+          project_id: 12,
+          iid: 7,
+          web_url: link,
+          source_branch: 'sample',
+          updated_at: iso(1)
+        }
+      ],
+      listNotes: async () => Array.from({ length: 50 }, (_, i) => note(i + 100)),
+      pendingNotes: () => ['42', '43', '44', '45', 'bad', '42'],
+      readPendingNote: async (_mr, id) => {
+        requested.push(id)
+        return {
+          ...note(id === '43' ? 50 : Number(id)),
+          project_id: id === '44' ? 13 : 12,
+          noteable_type: 'MergeRequest',
+          noteable_iid: id === '45' ? 8 : 7
+        }
+      },
+      owner: async () => 'owner',
+      projects: async () => ['sample'],
+      bots: async () => [],
+      ingest: () => {
+        throw new Error('unexpected ledger write')
+      },
+      review: (_mr, n) => {
+        reviewed.push(n.id)
+      },
+      now: () => at + 100
+    },
+    { cursor: at }
+  )
+  expect(requested).toEqual(['42', '43', '44', '45'])
+  expect(reviewed).toEqual(['42'])
+})

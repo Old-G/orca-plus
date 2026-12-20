@@ -1,4 +1,6 @@
-import { holdIntake } from './hq-incoming-hold'
+import { holdIntake, intakeKeys } from './hq-incoming-hold'
+import { isIncomingReview } from '../../shared/hq-incoming-review'
+import { HQ_INTAKE_KIND, readHqIntake } from '../../shared/hq-slack-intake'
 import { originKey } from './hq-incoming-origin'
 import { incomingGitLabAccount } from './hq-incoming-source-account'
 import { reviewExternalSignal } from './hq-incoming-cards'
@@ -62,14 +64,54 @@ export function registerHqGitLabMrNotes(
     [...(parseHqScoutConfigValues(await readConfig()).get(name) ?? '').matchAll(/[\w./-]+/g)].map(
       (match) => match[0]
     )
+  const verifyReader = async () => {
+    const viewer = await glabJson(HQ_MR_HOST, 'user')
+    if (!account || incomingGitLabAccount(viewer) !== account || usernameOf(viewer) !== owner) {
+      owner = null
+      throw new Error('GitLab account changed during the review poll.')
+    }
+  }
   startHqGitLabMrNotes(
     {
       // Custom build (hq-feed-mechanical): no model reads here, so the mechanical feed keeps it on.
       enabled: () =>
         hqFeedMechanical(store.getSettings()) || store.getSettings().hqLedger !== 'off',
       mechanical: () => hqFeedMechanical(store.getSettings()),
-      pendingReview: (noteId) =>
-        !!runtime.pulseIntake().reviews.origin(originKey('gitlab', `note:${noteId}`)),
+      pendingNotes: (mr) => {
+        const reviews = runtime.pulseIntake().reviews
+        return runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND }).flatMap((item) => {
+          if (!isIncomingReview(item)) {
+            return []
+          }
+          const card = readHqIntake(item.refId)
+          const id = card && /^note:([1-9]\d*)$/.exec(card.ts)?.[1]
+          if (
+            !card ||
+            card.channel !== 'gitlab' ||
+            !id ||
+            card.permalink !== `${mr.url}#note_${id}` ||
+            card.sourceAccount !== account ||
+            reviews.prior(intakeKeys(card))
+          ) {
+            return []
+          }
+          const proof = reviews.origin(originKey(card.channel, card.ts))
+          return proof?.sourceProjectId === mr.projectId &&
+            proof.sourceAccount === account &&
+            proof.sourceUpdatedAt &&
+            Date.parse(proof.sourceUpdatedAt) < mr.updatedAt
+            ? [id]
+            : []
+        })
+      },
+      readPendingNote: async (mr, id) => {
+        const note = await glabJson(
+          HQ_MR_HOST,
+          `projects/${String(mr.projectId)}/merge_requests/${String(mr.iid)}/notes/${id}`
+        )
+        await verifyReader()
+        return note
+      },
       review: (mr, note, signal) => {
         reviewExternalSignal(
           runtime,
@@ -167,15 +209,7 @@ export function registerHqGitLabMrNotes(
               holdIntake({ channel: 'gitlab', ts: `note:${String(Reflect.get(note, 'id'))}` })
           )
         ) {
-          const viewer = await glabJson(HQ_MR_HOST, 'user')
-          if (
-            !account ||
-            incomingGitLabAccount(viewer) !== account ||
-            usernameOf(viewer) !== owner
-          ) {
-            owner = null
-            throw new Error('GitLab account changed during the review poll.')
-          }
+          await verifyReader()
         }
         return notes
       },
