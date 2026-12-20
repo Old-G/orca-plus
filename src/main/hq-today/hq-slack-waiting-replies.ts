@@ -21,6 +21,9 @@ import type { PulseWaiting, PulseWaitingReply } from '../../shared/pulse-types'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import { isSlackAuthError, SlackApiError } from '../slack/slack-request'
+import { plainSlackText } from '../slack/slack-plain-text'
+
+export { plainSlackText }
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
 import { hqWaitingReactionReply, type SlackReactedMessage } from './hq-slack-waiting-reactions'
 import {
@@ -111,18 +114,6 @@ const isTokenFailure = (error: unknown): boolean =>
   isSlackAuthError(error) || (error instanceof SlackApiError && error.code === 'missing_scope')
 const newer = (a: string, b: string): boolean => Number(a) > Number(b)
 const tsBefore = (ts: string, ms: number): string => (Number(ts) - ms / 1000).toFixed(6)
-
-/** Slack's link and mention markup, readable for the chat. */
-export function plainSlackText(text: string): string {
-  return text
-    .replace(/<(https?:\/\/[^|>]+)\|([^>]+)>/g, '$2 ($1)')
-    .replace(/<(https?:\/\/[^>]+)>/g, '$1')
-    .replace(/<mailto:[^|>]+\|([^>]+)>/g, '$1')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
-    .trim()
-}
 
 /** What was already handed over (delivered or skipped) is not offered again. */
 function handledTs(waiting: PulseWaiting, handled: Map<string, string>): string | null {

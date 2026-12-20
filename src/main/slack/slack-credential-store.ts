@@ -10,7 +10,7 @@ import {
   readStoredCredentialTokenSync,
   removeCredentialFilesInOrder
 } from '../credentials/custom-credential-file-sync'
-import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
+import { getProfileUserDataPath } from './slack-profile-dir'
 import type { SlackPerson, SlackTarget } from '../../shared/slack-types'
 import { asSlackRecord } from './slack-request'
 

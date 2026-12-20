@@ -1,7 +1,7 @@
 import { hqIntakeKey, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
 import type { HqDmOwnerReply } from '../../shared/hq-dm-burst'
-import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { plainSlackText } from './slack-plain-text'
 import { asSlackRecord, slackRequest } from './slack-request'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
 

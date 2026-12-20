@@ -1,7 +1,7 @@
 // Custom build (hq-request-ledger): the Slack read the request ledger makes with the owner's token —
 // one search over his DMs and the threads he takes part in.
 import type { HqSlackLedgerMessage, HqSlackLedgerReadApi } from '../hq-today/hq-slack-ledger-reader'
-import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { plainSlackText } from './slack-plain-text'
 import { withSlackFooterBlock } from './slack-footer-block'
 import { asSlackRecord, isSlackAuthError, SlackApiError, slackRequest } from './slack-request'
 

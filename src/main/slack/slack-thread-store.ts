@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { writeCredentialFileAtomic } from '../credentials/integration-credential-file'
-import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
+import { getProfileUserDataPath } from './slack-profile-dir'
 import { asSlackRecord } from './slack-request'
 
 export type SlackThreadPane = { paneKey: string; surface: 'terminal' | 'agent-session' }
