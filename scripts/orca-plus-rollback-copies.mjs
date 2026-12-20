@@ -67,12 +67,19 @@ function canAccess(path, mode) {
     return false
   }
 }
-// Why access: a restore copies the profile back, so the ship user must be able to read it.
 const readableFile = (path) => isFile(path) && canAccess(path, constants.R_OK)
 const listableDir = (path) => isDir(path) && canAccess(path, constants.R_OK | constants.X_OK)
 
 // Why lstat: a dangling or redirected symlink is not a profile.
 export function isProfileDir(dir) {
+  return (
+    isFile(join(dir, 'Local State')) &&
+    (isDir(join(dir, 'agent-sessions')) || isFile(join(dir, 'agent-session-domain.db')))
+  )
+}
+
+// Why only for the kept copy: a restore copies it back, so the ship user must be able to read it.
+export function isReadableProfile(dir) {
   return (
     readableFile(join(dir, 'Local State')) &&
     (listableDir(join(dir, 'agent-sessions')) || readableFile(join(dir, 'agent-session-domain.db')))
@@ -137,6 +144,7 @@ export function listCopies(home) {
         profile: holdsProfile(path),
         removable: SHIP_COPY.test(e.name) && isShipBackup(path),
         oldApp: hasOldApp(path),
+        readable: isReadableProfile(join(path, 'profile')),
         complete: isFile(join(path, COMPLETE_MARK))
       })
     } catch {
@@ -146,7 +154,7 @@ export function listCopies(home) {
   return copies.sort((a, b) => a.born - b.born)
 }
 
-const usable = (c) => c.removable && c.complete && c.oldApp
+const usable = (c) => c.removable && c.complete && c.oldApp && c.readable
 
 export function planPrune({ home, keep = null }) {
   const copies = listCopies(home)
@@ -158,7 +166,7 @@ export function planPrune({ home, keep = null }) {
     }
     if (!usable(anchor)) {
       throw new Error(
-        `--keep ${keep} is not a usable ship backup (needs ${COMPLETE_MARK}, profile, old app)`
+        `--keep ${keep} is not a usable ship backup (needs ${COMPLETE_MARK}, readable profile, old app)`
       )
     }
   } else {
@@ -259,9 +267,9 @@ export function markComplete({ home = homedir(), dir, inShip = false }) {
     return underShipLock(home, ['--mark', resolve(dir)])
   }
   const copy = listCopies(home).find((c) => c.path === resolve(dir))
-  if (!copy || !copy.removable || !copy.oldApp) {
+  if (!copy || !copy.removable || !copy.oldApp || !copy.readable) {
     throw new Error(
-      `--mark ${dir} is not a ship backup with a profile and the old app in ${resolve(home)}`
+      `--mark ${dir} is not a ship backup with a readable profile and the old app in ${resolve(home)}`
     )
   }
   // Why wx: never follow or overwrite whatever already sits at the mark's path.
