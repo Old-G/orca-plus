@@ -218,7 +218,8 @@ export type HqGitLabMrNotesDeps = {
   close?: (key: string) => void
   /** Custom build (hq-feed-mechanical): comments go to the MR's chat (`forward`), not the ledger. */
   mechanical?: () => boolean
-  pendingReview?: (noteId: string) => boolean
+  pendingNotes?: (mr: HqGitLabOpenMr) => string[]
+  readPendingNote?: (mr: HqGitLabOpenMr, noteId: string) => Promise<unknown>
   review?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal) => void
   forward?: (
     chat: string,
@@ -322,6 +323,7 @@ export async function runHqGitLabMrNotes(
     const owed = mrKey ? state.retry?.get(mrKey) : undefined
     const from = owed === undefined ? since : Math.min(owed, since)
     const notes = new Map<string, HqGitLabMrNote>()
+    const pending = new Set<string>()
     let page = 1
     try {
       if (owed !== undefined || mr.updatedAt >= from) {
@@ -344,6 +346,27 @@ export async function runHqGitLabMrNotes(
             retry.set(mrKey, from)
           }
         }
+        // Creation-ordered paging can stop before an edited note. Fetch only already-held IDs.
+        for (const id of new Set(deps.pendingNotes?.(mr))) {
+          if (!/^[1-9]\d*$/.test(id) || !holdIntake({ channel: 'gitlab', ts: `note:${id}` })) {
+            continue
+          }
+          pending.add(id)
+          if (!notes.has(id) && deps.readPendingNote) {
+            const raw = await deps.readPendingNote(mr, id).catch(() => null)
+            if (
+              field(raw, 'project_id') !== mr.projectId ||
+              field(raw, 'noteable_iid') !== mr.iid ||
+              field(raw, 'noteable_type') !== 'MergeRequest'
+            ) {
+              continue
+            }
+            const [note] = parseHqGitLabMrNotes([raw])
+            if (note?.id === id) {
+              notes.set(id, note)
+            }
+          }
+        }
       }
     } catch (error) {
       // Why: one MR GitLab will not show (moved, access lost) must not stop the others' comments.
@@ -362,9 +385,9 @@ export async function runHqGitLabMrNotes(
         note.createdAt < from &&
         !(
           note.updatedAt &&
-          time(note.updatedAt) >= from &&
+          time(note.updatedAt) >= note.createdAt &&
           holdIntake({ channel: 'gitlab', ts: `note:${note.id}` }) &&
-          deps.pendingReview?.(note.id)
+          pending.has(note.id)
         )
       ) {
         continue
