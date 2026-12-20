@@ -7,6 +7,9 @@ import { isIncomingReview } from '../../../shared/hq-incoming-review'
 
 // These are admission receipts. Event keys are opaque and never include a message body.
 export const INCOMING_TABLES = `
+CREATE TABLE IF NOT EXISTS hq_incoming_links(
+ operation TEXT PRIMARY KEY, inbox TEXT NOT NULL, identity TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS hq_incoming_origins (
  event TEXT PRIMARY KEY, metadata TEXT NOT NULL
 );
@@ -42,6 +45,13 @@ export function readOrigin(core: PulseCore, event: string): IncomingOrigin | und
   return typeof raw?.metadata === 'string' ? JSON.parse(raw.metadata) : undefined
 }
 
+export function hasIncomingAttempt(core: PulseCore, id: string) {
+  return !!core.db
+    .prepare(
+      "SELECT 1 FROM hq_incoming_operations WHERE item=? AND state IN ('reserved','queued','unknown','accepted') LIMIT 1"
+    )
+    .get(incomingHash(id))
+}
 export function incomingHeld(core: PulseCore, keys: string[]) {
   return (
     !!keys.length &&

@@ -1,4 +1,7 @@
 import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import type { AgentJournalSubmission } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { agentJournalSubmissionProvenUnwritten } from '../../shared/agent-session/requests/agent-session-queued-submission'
+import type { CommandReceiptResult } from '../native-chat/agent-session-journal/writing/command-receipt-schema'
 import type { AgentSessionSendResult } from '../../shared/agent-session/agent-session-wire'
 import type { StructuredSessionTurnOutcome } from '../runtime/orchestration/turn-delivery/send-agent-turn'
 import type { ReviewState } from '../orca-plus/pulse/pulse-incoming-reviews'
@@ -45,6 +48,33 @@ export function incomingDispatch(
   return row.keptAsQueuedMessageId || row.queuedMessageId ? 'queued' : 'rejected'
 }
 
+export async function verifiedQueueMessage(
+  binding: CommandReceiptResult,
+  operation: string,
+  read: () => Promise<AgentJournalSubmission | undefined>
+) {
+  if (binding.kind === 'queued-draft') {
+    return binding.messageId
+  }
+  if (binding.kind !== 'journal-row') {
+    return undefined
+  }
+  const first = await Promise.resolve()
+    .then(read)
+    .catch(() => undefined)
+  if (
+    !first ||
+    first.clientMessageId !== operation ||
+    first.keptAsQueuedMessageId !== operation ||
+    first.dispatchState !== 'rejected' ||
+    first.queuedMessageId !== undefined ||
+    !agentJournalSubmissionProvenUnwritten(first)
+  ) {
+    return undefined
+  }
+  return operation
+}
+
 export function exactWithdrawal(
   value: AgentSessionSendResult,
   message: string,
@@ -57,6 +87,19 @@ export function exactWithdrawal(
     'queued' in value &&
     value.queued.messageId === message &&
     value.queued.state === 'withdrawn'
+  )
+}
+
+/** The journal returns these from an empty command before changing either queue or submissions. */
+export function emptyAdmissionRefusal(result: StructuredSessionTurnOutcome | null) {
+  if (result?.kind !== 'refused' || result.refusal.code !== 'agent_session_operation_invalid') {
+    return false
+  }
+  const reason = result.refusal.details?.reason
+  return (
+    reason === 'queueTooLarge' ||
+    reason === 'continuationSuperseded' ||
+    reason === 'messagesUnsettled'
   )
 }
 
