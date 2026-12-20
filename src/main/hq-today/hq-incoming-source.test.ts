@@ -4,6 +4,7 @@ import type { PulseWaiting } from '../../shared/pulse-types'
 import { verifyIncomingSource, type IncomingSourceInput } from './hq-incoming-source'
 import { incomingGitLabAccount, incomingSlackAccount } from './hq-incoming-source-account'
 import { clickUpCardAccount } from './hq-router-scope'
+import { fitBodies } from '../../shared/hq-waiting-replies'
 
 const source = vi.hoisted(() => ({
   slack: vi.fn<(method: string, args?: Record<string, unknown>) => unknown>(),
@@ -117,6 +118,14 @@ async function held(input: IncomingSourceInput) {
   expect(await verifyIncomingSource(input)).toEqual({ ok: false, reason: expect.any(String) })
 }
 
+async function fresh(input: IncomingSourceInput) {
+  const result = await verifyIncomingSource(input, 'refresh')
+  if (!result.ok || !result.current() || !result.quote) {
+    throw new Error('Unverified source')
+  }
+  return result.quote
+}
+
 describe('Slack source verification', () => {
   const root = '1799999999.000000'
   const link =
@@ -167,6 +176,29 @@ describe('Slack source verification', () => {
   }
 
   beforeEach(() => slack([head, tail]))
+
+  it('rebuilds the entire saved Slack series by ID, preserving multiline corrections and edit stamps', async () => {
+    const full = `First\nReviewer: ${'unchanged '.repeat(500)}end`
+    const original = fitBodies([`Reviewer: ${full}`, 'Reviewer: Next & last'], '\n')
+    const item = input()
+    const clipped = { ...item, original, waiting: { ...item.waiting, reply: original } }
+    slack([{ ...head, text: full }, tail])
+    await held(clipped)
+    expect((await fresh(clipped)).original).toBe(`Reviewer: ${full}\nReviewer: Next & last`)
+    const edited = { ...head, text: 'Correction', edited: { user, ts: '1800000002.000000' } }
+    slack([edited, tail])
+    expect((await fresh(clipped)).original).toBe('Reviewer: Correction\nReviewer: Next & last')
+    for (const row of [
+      { ...tail, user: 'U000009' },
+      { ...tail, thread_ts: null },
+      { ...tail, bot_id: 'B000009' }
+    ]) {
+      slack([edited, row])
+      expect((await verifyIncomingSource(clipped, 'refresh')).ok).toBe(false)
+    }
+    slack([{ ...edited, edited: { user: 'U000001', ts: '1800000002.000000' } }, tail])
+    expect((await verifyIncomingSource(clipped, 'refresh')).ok).toBe(false)
+  })
 
   it('binds a whole reply to the same Slack IDs through edits and invalidates a replaced connection', async () => {
     const reply = await accepted(input())
@@ -410,6 +442,36 @@ describe('ClickUp source verification', () => {
     expect(edited.version).not.toBe(current.version)
   })
 
+  it('expands only the exact ClickUp ledger excerpt from the same task, author and comment', async () => {
+    const link = 'https://app.clickup.com/t/aa12?comment=3'
+    const full = `${'Line\n'.repeat(1200)}last line`
+    const original = full.slice(0, 2000)
+    const intake = { ...card('clickup', 'comment:3', link, original), sourceAccount }
+    const value = {
+      provider: 'clickup' as const,
+      link,
+      author: name,
+      sourceAuthorId: author.id,
+      original,
+      intake,
+      waiting: null
+    }
+    taskReader([{ ...tail, comment_text: full }], [])
+    await held(value)
+    expect((await fresh(value)).original).toBe(full)
+    const shorter = original.slice(0, -1)
+    expect(
+      (
+        await verifyIncomingSource(
+          { ...value, original: shorter, intake: { ...intake, text: shorter } },
+          'refresh'
+        )
+      ).ok
+    ).toBe(false)
+    taskReader([{ ...tail, id: '4', comment_text: full }], [])
+    expect((await verifyIncomingSource(value, 'refresh')).ok).toBe(false)
+  })
+
   it('binds the task reply to the original viewer question, including a nested question', async () => {
     const reply = replies()
     taskReader([{ ...root, user: author }], [head, tail])
@@ -444,7 +506,7 @@ describe('ClickUp source verification', () => {
     await held(replies())
   })
 
-  function chat(direct: boolean, recipient = '200', changed = false) {
+  function chat(direct: boolean, recipient = '200', changed = false, question = 'Ready?') {
     const channel = '/workspaces/20/chat/channels/example'
     const messages = [head, tail].map(({ id, date, comment_text }) => ({
       id,
@@ -471,7 +533,7 @@ describe('ClickUp source verification', () => {
             id: 'q',
             date: at - 3000,
             user_id: '100',
-            content: 'Ready?',
+            content: question,
             parent_channel: 'example'
           }
         }
@@ -501,6 +563,10 @@ describe('ClickUp source verification', () => {
       waiting: { ...dm.waiting, sourceRef: 'clickup:chat:example:q' }
     }
     expect((await accepted(thread)).identity).not.toBe(direct.identity)
+    const question = `${'Long question '.repeat(120)}final words`
+    chat(false, '200', false, question)
+    expect((await fresh(thread)).question?.text).toBe(question)
+    await held({ ...thread, question: 'Stale question' })
     await held({ ...thread, sourceThread: 'other' })
   })
 })
@@ -587,6 +653,25 @@ describe('GitLab source verification', () => {
     expect(result.current()).toBe(false)
     expect(other.identity).toBe(result.identity)
     expect(other.version).not.toBe(result.version)
+  })
+
+  it('reads only the pinned GitLab note and refreshes a newer revision without accepting a rollback', async () => {
+    const full = `${'First '.repeat(1000)}end`
+    const original = full.slice(0, 4000)
+    const value = { ...input, original, intake: { ...input.intake, text: original } }
+    gitlab(mr, { ...note, body: full })
+    await held(value)
+    expect((await fresh(value)).original).toBe(full)
+    const updated_at = new Date(at + 1000).toISOString()
+    gitlab(mr, { ...note, body: 'Edited again', updated_at })
+    expect((await fresh(value)).original).toBe('Edited again')
+    gitlab(mr, { ...note, body: 'Wrong version' })
+    expect((await verifyIncomingSource(value, 'refresh')).ok).toBe(false)
+    expect(
+      (await verifyIncomingSource({ ...value, sourceUpdatedAt: updated_at }, 'refresh')).ok
+    ).toBe(false)
+    gitlab(mr, { ...note, author: { ...author, id: 201 }, updated_at })
+    expect((await verifyIncomingSource(value, 'refresh')).ok).toBe(false)
   })
 
   it('holds a changed note or role even if its text and display name agree', async () => {
