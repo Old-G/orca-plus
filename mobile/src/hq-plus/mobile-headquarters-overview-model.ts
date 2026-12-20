@@ -14,6 +14,17 @@ import {
   type OverviewProject
 } from '../../../src/shared/hq-overview'
 
+// Keep addresses and the exact source on the work screen, outside the compact overview.
+export function overviewExcerpt(value: string | null | undefined) {
+  return (value ?? '')
+    .replace(/^Someone waits on the owner:\s*/i, '')
+    .replace(/(?:https?|file|orca):\/\/\S+/giu, '')
+    .replace(/(?:^|\s)(?:[^\s:]+::)?(?:\/(?:[^\s/]+\/)+|[A-Za-z]:\\)\S+/gu, ' ')
+    .replace(/(?:^|\s)_(?:all|unassigned)(?=\s|$)/gu, ' ')
+    .replace(/\s+/gu, ' ')
+    .trim()
+}
+
 export type OverviewPhoneRow =
   | { kind: 'project'; key: string; project: OverviewProject; open: boolean }
   | { kind: 'work'; key: string; card: HeadquartersCard; last: boolean }

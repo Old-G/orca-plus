@@ -9,20 +9,27 @@ import { offerMobileVoicePrompt } from '../hq/mobile-voice-prompt'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { insertDictationText } from '../dictation/mobile-dictation-text-insertion'
 import { askHqFromPhone } from './hq-plus-phone-actions'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useOverviewPalette } from './hq-overview-phone-theme'
 import { HQP_TOUCH, hqp } from './hq-plus-phone-theme'
 
 export function MobileHqPlusComposer({
   client,
+  overview = false,
   roomName,
   bottom,
   onNotice
 }: {
   client: RpcClient | null
+  overview?: boolean
   roomName: string
   /** The home indicator's inset. */
   bottom: number
   onNotice: (text: string) => void
 }) {
+  const t = useMobileTranslation()
+  const palette = useOverviewPalette()
+  const glyph = overview ? palette.onAccent : hqp.ink
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const dictation = useMobileDictation({
@@ -64,42 +71,64 @@ export function MobileHqPlusComposer({
   }
   const hasText = text.trim().length > 0
   return (
-    <View style={[styles.bar, { paddingBottom: bottom + 8 }]}>
-      <View style={styles.box}>
+    <View
+      style={[
+        styles.bar,
+        { paddingBottom: bottom + 8 },
+        overview && { backgroundColor: palette.bg, borderTopColor: palette.line }
+      ]}
+    >
+      <View
+        style={[
+          styles.box,
+          overview && { backgroundColor: palette.field, borderColor: palette.line }
+        ]}
+      >
         <TextInput
           value={text}
           onChangeText={setText}
           editable={!busy}
           multiline
-          placeholder="Write to HQ…"
-          placeholderTextColor={hqp.faint}
-          accessibilityLabel="Write to HQ"
-          style={styles.input}
+          placeholder={t('headquarters.write', 'Write to HQ…')}
+          placeholderTextColor={overview ? palette.faint : hqp.faint}
+          accessibilityLabel={t('headquarters.writeLabel', 'Write to HQ')}
+          numberOfLines={overview ? 1 : undefined}
+          style={[styles.input, overview && { color: palette.fg }]}
           testID="hq-plus-composer"
         />
-        <Text style={styles.to} numberOfLines={1}>
+        <Text
+          style={[styles.to, overview && { color: palette.faint, maxWidth: '38%' }]}
+          numberOfLines={1}
+        >
           → {roomName}
         </Text>
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={hasText ? 'Send' : dictation.isRecording ? 'Stop dictation' : 'Dictate'}
+        accessibilityLabel={
+          hasText
+            ? t('headquarters.send', 'Send')
+            : dictation.isRecording
+              ? t('headquarters.stop', 'Stop dictation')
+              : t('headquarters.dictate', 'Dictate')
+        }
         disabled={busy || !client}
         onPress={hasText ? send : mic}
         style={({ pressed }) => [
           styles.round,
+          overview && { backgroundColor: palette.accent },
           dictation.isRecording && styles.recording,
           (pressed || busy) && styles.pressed
         ]}
       >
         {hasText ? (
-          <ArrowUp size={20} color={hqp.ink} strokeWidth={2.2} />
+          <ArrowUp size={20} color={glyph} strokeWidth={2.2} />
         ) : dictation.isRecording ? (
-          <Square size={16} color={hqp.ink} fill={hqp.ink} />
+          <Square size={16} color={glyph} fill={hqp.ink} />
         ) : dictation.isProcessing ? (
           <Text style={styles.roundGlyph}>…</Text>
         ) : (
-          <Mic size={20} color={hqp.ink} strokeWidth={2} />
+          <Mic size={20} color={glyph} strokeWidth={2} />
         )}
       </Pressable>
     </View>

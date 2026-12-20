@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
-import { overviewPhoneProjectKey, overviewPhoneView } from './mobile-headquarters-overview-model'
+import {
+  overviewExcerpt,
+  overviewPhoneProjectKey,
+  overviewPhoneView
+} from './mobile-headquarters-overview-model'
 
 const base: HeadquartersCard = {
   workId: 'a',
@@ -26,6 +30,15 @@ const base: HeadquartersCard = {
   questions: [],
   decisions: []
 }
+it('removes presentation boilerplate and technical locations without dropping the decision or changing the source', () => {
+  const source =
+    'Someone waits on the owner: Не выпускать №4821 до 12:00. https://example.invalid/notes/4821'
+  expect(overviewExcerpt(source)).toBe('Не выпускать №4821 до 12:00.')
+  expect(overviewExcerpt('Store /workspace/project/notes _all _unassigned')).toBe('Store')
+  expect(overviewExcerpt('Заказ 3/4 готов?')).toBe('Заказ 3/4 готов?')
+  expect(overviewExcerpt('orca://chat/session')).toBe('')
+})
+
 const cards: HeadquartersCard[] = [
   { ...base, decisions: [{ id: 'd', title: 'Не выкатывать до 12:00?', source: 'Plan' }] },
   { ...base, workId: 'b', title: 'Refund emails', at: 2 },

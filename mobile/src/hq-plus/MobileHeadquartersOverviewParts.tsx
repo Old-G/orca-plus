@@ -13,23 +13,23 @@ import {
 } from 'lucide-react-native'
 import type { HeadquartersCard, HeadquartersSection } from '../../../src/shared/hq-headquarters'
 import {
-  OVERVIEW_LABELS,
   OVERVIEW_STATUSES,
-  overviewAge,
   overviewHue,
   overviewInitials,
-  overviewLine,
   overviewProgress,
   overviewProjectName,
   overviewStatus,
   overviewWaitingOn,
   type OverviewAsk,
-  type OverviewAskReason,
   type OverviewCounts,
   type OverviewFilter,
   type OverviewProject,
   type OverviewStatus
 } from '../../../src/shared/hq-overview'
+import type { Translate } from '../i18n/mobile-i18n'
+import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
+import { overviewExcerpt } from './mobile-headquarters-overview-model'
+import { statusName, reasonName, shortAge, phoneWorkLine } from './mobile-headquarters-copy'
 import { overviewStyles as styles } from './mobile-headquarters-overview-styles'
 import type { OverviewPalette } from './hq-overview-phone-theme'
 
@@ -40,14 +40,6 @@ const SIGNS = {
   unled: UserX,
   quiet: CircleDashed
 } as const
-
-const ASK_REASONS: Record<OverviewAskReason, string> = {
-  decision: 'Decision needed',
-  answer: 'Unread answer',
-  changed: 'Changed since your decision',
-  reported: 'Result to check',
-  chat: 'Chat waits for your reply'
-}
 
 export function StatusSign({
   status,
@@ -71,11 +63,12 @@ export function StatusChip({
   status: OverviewStatus
   palette: OverviewPalette
 }) {
+  const t = useMobileTranslation()
   const tone = palette.status[status]
   return (
     <View style={[styles.statusChip, { backgroundColor: tone.soft }]}>
       <StatusSign status={status} palette={palette} size={13} />
-      <Text style={[styles.statusChipLabel, { color: tone.fg }]}>{OVERVIEW_LABELS[status]}</Text>
+      <Text style={[styles.statusChipLabel, { color: tone.fg }]}>{statusName(t, status)}</Text>
     </View>
   )
 }
@@ -93,6 +86,7 @@ export function OverviewFilters({
   palette: OverviewPalette
   onFilter: (filter: OverviewFilter) => void
 }) {
+  const t = useMobileTranslation()
   return (
     <ScrollView
       horizontal
@@ -100,7 +94,7 @@ export function OverviewFilters({
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.filters}
       accessibilityRole="toolbar"
-      accessibilityLabel="Filter by status"
+      accessibilityLabel={t('headquarters.filters', 'Filter by status')}
     >
       {filters.map((name) => {
         const on = name === filter
@@ -109,7 +103,8 @@ export function OverviewFilters({
             key={name}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={`${OVERVIEW_LABELS[name]}, ${counts[name]}`}
+            aria-pressed={on}
+            accessibilityLabel={`${statusName(t, name)}, ${counts[name]}`}
             onPress={() => onFilter(name)}
             style={styles.filterTouch}
           >
@@ -126,7 +121,7 @@ export function OverviewFilters({
                 <StatusSign status={name} palette={palette} color={on ? palette.bg : undefined} />
               )}
               <Text style={[styles.filterLabel, { color: on ? palette.bg : palette.fg }]}>
-                {OVERVIEW_LABELS[name]}
+                {statusName(t, name)}
               </Text>
               <Text style={[styles.filterCount, { color: on ? palette.bg : palette.mute }]}>
                 {counts[name]}
@@ -137,10 +132,6 @@ export function OverviewFilters({
       })}
     </ScrollView>
   )
-}
-
-function projectLabel(card: HeadquartersCard) {
-  return overviewProjectName(card) || 'No project'
 }
 
 export function OverviewAsks({
@@ -158,60 +149,89 @@ export function OverviewAsks({
   onOpen: (card: HeadquartersCard) => void
   onAll: () => void
 }) {
+  const t = useMobileTranslation()
+  const locale = useMobileUiLocale()
   const tone = palette.status.needs
   return (
     <View style={styles.asks}>
       <View style={styles.asksHead}>
         <StatusSign status="needs" palette={palette} size={16} />
         <Text accessibilityRole="header" style={[styles.asksTitle, { color: palette.fg }]}>
-          Needs a decision
+          {t('headquarters.askTitle', 'Needs a decision')}
         </Text>
         {total > asks.length ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`All ${total} that need you`}
+            accessibilityLabel={t('headquarters.allDecisions', 'All {{total}} that need you', {
+              total
+            })}
             onPress={onAll}
             style={styles.asksAll}
           >
-            <Text style={[styles.asksAllLabel, { color: palette.accent }]}>All {total}</Text>
+            <Text style={[styles.asksAllLabel, { color: palette.accent }]}>
+              {t('headquarters.allCount', 'All {{total}}', { total })}
+            </Text>
             <ChevronRight size={15} color={palette.accent} strokeWidth={2.2} />
           </Pressable>
         ) : null}
       </View>
-      {asks.map((ask) => (
-        <Pressable
-          key={ask.card.workId}
-          accessibilityRole="button"
-          accessibilityHint="Opens the work with its decision"
-          onPress={() => onOpen(ask.card)}
-          style={({ pressed }) => [
-            styles.ask,
-            { backgroundColor: palette.surface, borderColor: palette.line },
-            pressed && { backgroundColor: palette.pressed }
-          ]}
-        >
-          <View style={[styles.askEdge, { backgroundColor: tone.fg }]} />
-          <View style={styles.askBody}>
-            <Text style={[styles.askReason, { color: tone.fg }]}>{ASK_REASONS[ask.reason]}</Text>
-            <Text numberOfLines={6} style={[styles.askText, { color: palette.fg }]}>
-              {ask.text}
-            </Text>
-            <Text numberOfLines={1} style={[styles.meta, { color: palette.mute }]}>
-              {[projectLabel(ask.card), ask.person, overviewAge(ask.at, now)]
-                .filter(Boolean)
-                .join(' · ')}
-            </Text>
-          </View>
-          <ChevronRight size={18} color={palette.faint} strokeWidth={2} />
-        </Pressable>
-      ))}
+      {asks.map((ask) => {
+        const name =
+          overviewExcerpt(overviewProjectName(ask.card)) ||
+          t('headquarters.noProject', 'No project')
+        const person = ask.card.questions.find((q) => q.pending)?.waitingOn
+        const context = [
+          ask.reason !== 'decision' && reasonName(t, ask.reason),
+          overviewExcerpt(person)
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        const text =
+          overviewExcerpt(ask.text) ||
+          overviewExcerpt(ask.card.title) ||
+          t('headquarters.open', 'Open work')
+        const age = shortAge(t, locale, ask.at, now)
+        return (
+          <Pressable
+            key={ask.card.workId}
+            accessibilityRole="button"
+            accessibilityLabel={[name, text, context, age].filter(Boolean).join('. ')}
+            accessibilityHint={t('headquarters.openHint', 'Opens the work with its decision')}
+            onPress={() => onOpen(ask.card)}
+            style={({ pressed }) => [
+              styles.ask,
+              { backgroundColor: palette.surface, borderColor: palette.line },
+              pressed && { backgroundColor: palette.pressed }
+            ]}
+          >
+            <View style={[styles.askEdge, { backgroundColor: tone.fg }]} />
+            <View style={styles.askBody}>
+              <View style={styles.projectTop}>
+                <Text numberOfLines={1} style={[styles.askReason, { color: tone.fg }]}>
+                  {name}
+                </Text>
+                <Text numberOfLines={1} style={[styles.age, { color: palette.mute }]}>
+                  {age}
+                </Text>
+              </View>
+              <Text style={[styles.askText, { color: palette.fg }]}>{text}</Text>
+              {context ? (
+                <Text numberOfLines={2} style={[styles.meta, { color: palette.mute }]}>
+                  {context}
+                </Text>
+              ) : null}
+            </View>
+            <ChevronRight size={18} color={palette.faint} strokeWidth={2} />
+          </Pressable>
+        )
+      })}
     </View>
   )
 }
 
-function countsLabel(counts: OverviewCounts) {
+function countsLabel(t: Translate, counts: OverviewCounts) {
   return OVERVIEW_STATUSES.filter((status) => counts[status] > 0)
-    .map((status) => `${counts[status]} ${OVERVIEW_LABELS[status].toLowerCase()}`)
+    .map((status) => `${counts[status]} ${statusName(t, status).toLowerCase()}`)
     .join(', ')
 }
 
@@ -230,18 +250,23 @@ export function OverviewProjectRow({
   palette: OverviewPalette
   onToggle: () => void
 }) {
-  const name = project.name || 'No project'
+  const t = useMobileTranslation()
+  const locale = useMobileUiLocale()
+  const label = overviewExcerpt(project.name)
+  const name = label || t('headquarters.noProject', 'No project')
+  const area = overviewExcerpt(project.area)
   const mark = palette.marks[overviewHue(project.key, palette.marks.length)]
   const present = OVERVIEW_STATUSES.filter((status) => project.counts[status] > 0)
   const top = project.rows[0]
+  const summary =
+    overviewExcerpt(top?.title) || overviewExcerpt(top?.goal) || overviewExcerpt(top?.next)
   const Fold = open ? ChevronDown : ChevronRight
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={foldable ? { expanded: open } : undefined}
-      accessibilityLabel={[name, project.area, countsLabel(project.counts)]
-        .filter(Boolean)
-        .join(', ')}
+      aria-expanded={foldable ? open : undefined}
+      accessibilityLabel={[name, area, countsLabel(t, project.counts)].filter(Boolean).join(', ')}
       disabled={!foldable}
       onPress={onToggle}
       style={({ pressed }) => [
@@ -251,10 +276,8 @@ export function OverviewProjectRow({
       ]}
     >
       <View style={[styles.mark, { backgroundColor: mark.soft }]}>
-        {project.name ? (
-          <Text style={[styles.markLabel, { color: mark.fg }]}>
-            {overviewInitials(project.name)}
-          </Text>
+        {label ? (
+          <Text style={[styles.markLabel, { color: mark.fg }]}>{overviewInitials(name)}</Text>
         ) : (
           <CircleDashed size={16} color={mark.fg} strokeWidth={2} />
         )}
@@ -264,12 +287,14 @@ export function OverviewProjectRow({
           <Text numberOfLines={1} style={[styles.projectName, { color: palette.fg }]}>
             {name}
           </Text>
-          {project.area ? (
+          {area ? (
             <Text numberOfLines={1} style={[styles.projectArea, { color: palette.mute }]}>
-              {project.area}
+              {area}
             </Text>
           ) : null}
-          <Text style={[styles.age, { color: palette.faint }]}>{overviewAge(project.at, now)}</Text>
+          <Text numberOfLines={1} style={[styles.age, { color: palette.faint }]}>
+            {shortAge(t, locale, project.at, now)}
+          </Text>
         </View>
         <View style={styles.legend}>
           {present.map((status) => (
@@ -289,9 +314,9 @@ export function OverviewProjectRow({
             ))}
           </View>
         </View>
-        {!open && top ? (
+        {!open && summary && summary !== name ? (
           <Text numberOfLines={1} style={[styles.meta, { color: palette.mute }]}>
-            {top.title}
+            {summary}
           </Text>
         ) : null}
       </View>
@@ -318,27 +343,32 @@ export function OverviewWorkRow({
   palette: OverviewPalette
   onOpen: () => void
 }) {
+  const t = useMobileTranslation()
+  const locale = useMobileUiLocale()
   const status = overviewStatus(card)
-  const title = (section === 'Goals' && card.goal) || card.title
-  const line = section === 'Agents' ? card.address || card.lead || '' : overviewLine(card, title)
+  const title =
+    overviewExcerpt((section === 'Goals' && card.goal) || card.title) ||
+    t('headquarters.open', 'Open work')
+  const line = overviewExcerpt(section === 'Agents' ? card.address : phoneWorkLine(t, card, title))
   const waitingOn = status === 'waiting' ? overviewWaitingOn(card) : null
   const progress = overviewProgress(card)
   const meta = [
-    waitingOn && `Waiting on ${waitingOn}`,
-    progress && `${progress.finished} of ${progress.total} steps closed`,
-    overviewAge(card.at, now)
+    waitingOn && t('headquarters.waitingOn', 'Waiting on {{person}}', { person: waitingOn }),
+    progress && t('headquarters.progress', '{{finished}} of {{total}} steps closed', progress),
+    shortAge(t, locale, card.at, now)
   ].filter(Boolean)
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${OVERVIEW_LABELS[status]}. ${title}`}
+      accessibilityLabel={`${statusName(t, status)}. ${title}`}
       accessibilityState={{ selected: recent }}
+      aria-pressed={recent}
       onPress={onOpen}
       style={({ pressed }) => [
         styles.work,
         { borderColor: palette.line },
         !last && styles.workDivider,
-        recent && { backgroundColor: palette.surface },
+        recent && { backgroundColor: palette.status.going.soft },
         pressed && { backgroundColor: palette.pressed }
       ]}
     >
@@ -349,13 +379,13 @@ export function OverviewWorkRow({
         <Text numberOfLines={3} style={[styles.workTitle, { color: palette.fg }]}>
           {title}
         </Text>
-        {line ? (
+        {line && line !== title ? (
           <Text numberOfLines={2} style={[styles.workLine, { color: palette.mute }]}>
             {line}
           </Text>
         ) : null}
-        <Text numberOfLines={1} style={[styles.meta, { color: palette.faint }]}>
-          <Text style={{ color: palette.status[status].fg }}>{OVERVIEW_LABELS[status]}</Text>
+        <Text style={[styles.meta, { color: palette.faint }]}>
+          <Text style={{ color: palette.status[status].fg }}>{statusName(t, status)}</Text>
           {` · ${meta.join(' · ')}`}
         </Text>
         {progress ? (

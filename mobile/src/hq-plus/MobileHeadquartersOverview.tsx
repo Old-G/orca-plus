@@ -1,6 +1,6 @@
 // Custom build (headquarters): the phone overview — search, status filters with counts, up to three
 // asks, then projects that unfold into their real works. One vertical list, no forced width.
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Search, X } from 'lucide-react-native'
@@ -9,7 +9,9 @@ import {
   type HeadquartersCard,
   type HeadquartersSection
 } from '../../../src/shared/hq-headquarters'
-import { OVERVIEW_LABELS, type OverviewFilter } from '../../../src/shared/hq-overview'
+import type { OverviewFilter } from '../../../src/shared/hq-overview'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { statusName, sectionName } from './mobile-headquarters-copy'
 import { HQP_TOUCH } from './hq-plus-phone-theme'
 import { useOverviewPalette } from './hq-overview-phone-theme'
 import {
@@ -23,8 +25,6 @@ import {
   OverviewProjectRow,
   OverviewWorkRow
 } from './MobileHeadquartersOverviewParts'
-
-const sectionLabel = (section: HeadquartersSection) => (section === 'Feed' ? 'Overview' : section)
 
 export function MobileHeadquartersOverview({
   cards,
@@ -45,6 +45,17 @@ export function MobileHeadquartersOverview({
   onRefresh: () => void
 }) {
   const palette = useOverviewPalette()
+  const t = useMobileTranslation()
+  const list = useRef<FlatList<OverviewPhoneRow>>(null)
+  const resetTop = () => list.current?.scrollToOffset({ offset: 0, animated: false })
+  const changeSearch = (value: string | null) => {
+    resetTop()
+    onSearch(value)
+  }
+  const pickFilter = (value: OverviewFilter) => {
+    resetTop()
+    setFilter(value)
+  }
   const insets = useSafeAreaInsets()
   const [section, setSection] = useState<HeadquartersSection>('Feed')
   const [filter, setFilter] = useState<OverviewFilter>('all')
@@ -78,22 +89,31 @@ export function MobileHeadquartersOverview({
   const reset = () => {
     setSection('Feed')
     setFilter('all')
-    onSearch(null)
+    changeSearch(null)
   }
   const empty =
     view.total === 0
-      ? { text: 'No work in this room yet.', action: null }
+      ? { text: t('headquarters.empty', 'No work in this room yet.'), action: null }
       : query.trim() && view.matched === 0
         ? {
-            text: `Nothing matches “${query.trim()}”.`,
-            action: { label: 'Clear search', run: () => onSearch(null) }
+            text: t('headquarters.noMatches', 'Nothing matches “{{query}}”.', {
+              query: query.trim()
+            }),
+            action: {
+              label: t('headquarters.clear', 'Clear search'),
+              run: () => changeSearch(null)
+            }
           }
         : {
             text:
               filter === 'all'
-                ? `Nothing in ${sectionLabel(section)} yet.`
-                : `No work is “${OVERVIEW_LABELS[filter]}” right now.`,
-            action: { label: 'Show all work', run: reset }
+                ? t('headquarters.emptySection', 'Nothing in {{section}} yet.', {
+                    section: sectionName(t, section)
+                  })
+                : t('headquarters.emptyFilter', 'No work in “{{filter}}” right now.', {
+                    filter: statusName(t, filter)
+                  }),
+            action: { label: t('headquarters.showAll', 'Show all work'), run: reset }
           }
   return (
     <View style={[styles.root, { backgroundColor: palette.bg }]} testID="mobile-hq-overview">
@@ -102,15 +122,15 @@ export function MobileHeadquartersOverview({
           <Search size={17} color={palette.faint} strokeWidth={2} />
           <TextInput
             value={query}
-            onChangeText={(text) => onSearch(text || null)}
+            onChangeText={(text) => changeSearch(text || null)}
             onKeyPress={(event) => {
               if (event.nativeEvent.key === 'Escape') {
-                onSearch(null)
+                changeSearch(null)
               }
             }}
-            placeholder="Search work, project, person"
+            placeholder={t('headquarters.search', 'Search work, project, person')}
             placeholderTextColor={palette.faint}
-            accessibilityLabel="Search Headquarters"
+            accessibilityLabel={t('headquarters.searchLabel', 'Search Headquarters')}
             autoCapitalize="none"
             autoCorrect={false}
             returnKeyType="search"
@@ -119,8 +139,8 @@ export function MobileHeadquartersOverview({
           {query ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
-              onPress={() => onSearch(null)}
+              accessibilityLabel={t('headquarters.clear', 'Clear search')}
+              onPress={() => changeSearch(null)}
               style={styles.clear}
             >
               <X size={17} color={palette.mute} strokeWidth={2.2} />
@@ -134,10 +154,11 @@ export function MobileHeadquartersOverview({
           counts={view.counts}
           filter={filter}
           palette={palette}
-          onFilter={setFilter}
+          onFilter={pickFilter}
         />
       </View>
       <FlatList<OverviewPhoneRow>
+        ref={list}
         data={view.rows}
         extraData={extra}
         keyExtractor={(row) => row.key}
@@ -154,7 +175,7 @@ export function MobileHeadquartersOverview({
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.sections}
               accessibilityRole="toolbar"
-              accessibilityLabel="Sections"
+              accessibilityLabel={t('headquarters.sections', 'Sections')}
             >
               {HQ_SECTIONS.map((name) => {
                 const on = name === section
@@ -163,7 +184,11 @@ export function MobileHeadquartersOverview({
                     key={name}
                     accessibilityRole="button"
                     accessibilityState={{ selected: on }}
-                    onPress={() => setSection(name)}
+                    aria-pressed={on}
+                    onPress={() => {
+                      resetTop()
+                      setSection(name)
+                    }}
                     style={[styles.section, on && { borderBottomColor: palette.accent }]}
                   >
                     <Text
@@ -173,7 +198,7 @@ export function MobileHeadquartersOverview({
                         on && styles.sectionLabelOn
                       ]}
                     >
-                      {sectionLabel(name)}
+                      {sectionName(t, name)}
                     </Text>
                   </Pressable>
                 )
@@ -186,7 +211,13 @@ export function MobileHeadquartersOverview({
                 now={now}
                 palette={palette}
                 onOpen={open}
-                onAll={() => setFilter('needs')}
+                onAll={() => {
+                  const needed = view.rows.flatMap((row) =>
+                    row.kind === 'project' && row.project.counts.needs ? [row.key] : []
+                  )
+                  setExpanded((current) => new Set([...current, ...needed]))
+                  pickFilter('needs')
+                }}
               />
             ) : null}
           </>

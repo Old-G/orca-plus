@@ -16,6 +16,8 @@ import {
 } from '../session/native-chat/agent-session/open-mobile-structured-session'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { HqpButtons, HqpButton } from './mobile-hq-plus-parts'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useOverviewPalette } from './hq-overview-phone-theme'
 import { hqpStyles } from './hq-plus-phone-theme'
 
 export const lanes = ['All', 'Needs you', 'Routing', 'Active', 'Waiting', 'Closed'] as const
@@ -217,6 +219,8 @@ export function BoardChats({
   chats,
   ...props
 }: BoardChatProps & { card: HeadquartersCard; chats: HqChatWireItem[] }) {
+  const t = useMobileTranslation()
+  const palette = useOverviewPalette()
   const [showClosed, setShowClosed] = useState(false)
   const rows = new Map<string, HqChatWireItem[]>()
   for (const chat of chats) {
@@ -257,7 +261,11 @@ export function BoardChats({
           label: card.address ?? card.project ?? 'Lead'
         })
       ) : (
-        <Text style={hqpStyles.hint}>No confirmed lead for this work.</Text>
+        <Text
+          style={[hqpStyles.hint, !props.board && !card.members.length && { color: palette.mute }]}
+        >
+          {t('headquarters.missingLead', 'No confirmed lead for this work.')}
+        </Text>
       )}
       {opened.map(action)}
       {closed.length ? (
