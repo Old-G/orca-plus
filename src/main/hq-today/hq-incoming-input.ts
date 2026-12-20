@@ -19,7 +19,7 @@ import { originKey } from './hq-incoming-origin'
 import { hqWaitingRouterSent } from './hq-waiting-reply-pass'
 import { hqRouterLogKey } from './hq-intake-close-route'
 
-function requestLink(ref: string | null) {
+export function requestLink(ref: string | null) {
   try {
     const value: unknown = ref ? JSON.parse(ref) : null
     const link = value && typeof value === 'object' ? Reflect.get(value, 'link') : null
@@ -29,7 +29,7 @@ function requestLink(ref: string | null) {
   }
 }
 export type IncomingInput = NonNullable<ReturnType<typeof incomingInput>>
-export function incomingInput(runtime: OrcaRuntimeService, id: string) {
+export function incomingInput(runtime: OrcaRuntimeService, id: string, scout?: HqIntake) {
   const db = runtime.pulseIntake().reviews
   const item = db.item(id)
   if (!item || !isIncomingReview(item)) {
@@ -53,8 +53,13 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string) {
     hqWaitingEvidence(waiting?.questionLink ?? waiting?.sourceRef ?? answer?.questionLink)?.link ??
     null
   const projected = !!shown?.conversationId || item.kind === HQ_SLACK_REQUEST_BELL_KIND
+  const direct =
+    item.kind === HQ_SLACK_REQUEST_BELL_KIND && scout && scout.permalink === raw ? scout : null
   const restored =
-    projected && source === 'slack' ? resolveSlackProjection(runtime, shown, item.refId, raw) : null
+    direct ??
+    (projected && source === 'slack'
+      ? resolveSlackProjection(runtime, shown, item.refId, raw)
+      : null)
   const intake = restored ?? shown
   const original =
     projected && !restored
@@ -64,7 +69,14 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string) {
   const entry = answer
     ? originKey(`waiting:${answer.waitingId}`, answer.replyTs)
     : intake
-      ? originKey(projected ? `ledger:${intake.channel}` : intake.channel, intake.ts)
+      ? originKey(
+          direct
+            ? `scout:${intake.channel}`
+            : projected
+              ? `ledger:${intake.channel}`
+              : intake.channel,
+          intake.ts
+        )
       : null
   const stored = entry && (!projected || restored) ? db.origin(entry) : undefined
   const origin = {
