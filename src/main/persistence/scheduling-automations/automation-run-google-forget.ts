@@ -4,10 +4,11 @@
 // times and status, and that a Gmail or Calendar event started it.
 import { isFinalAutomationRunStatus } from '../../../shared/automations/history/automation-run'
 import type { AutomationRun } from '../../../shared/automations/history/automation-run'
+import { GOOGLE_RUN_EVENT_KEEP_MS } from '../../../shared/automation-google-triggers'
 import type { AutomationRunOperations } from './automation-run-operations'
 import { computeUpdatedRunsDelta } from '../loading-store/automation-state/automation-runs-change-tracker'
 
-export const GOOGLE_RUN_EVENT_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+export { GOOGLE_RUN_EVENT_KEEP_MS }
 
 /** `occurredBefore` keeps the runs of events after it: the same address connected again. */
 export type GoogleRunForget = { account: string; occurredBefore?: number } | { before: number }

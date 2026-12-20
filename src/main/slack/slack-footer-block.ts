@@ -3,7 +3,7 @@
 // holds it. The Slack readers add it back to the text they hand on, and the router's breadcrumb and the
 // ledger read it as they read a footer in the text, older messages included.
 import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
-import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { plainSlackText } from './slack-plain-text'
 import { asSlackRecord } from './slack-request'
 
 /** The footer lines a message carries in its context blocks; empty when it has none. */

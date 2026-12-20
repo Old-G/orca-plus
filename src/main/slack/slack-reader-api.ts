@@ -5,7 +5,7 @@ import type { SlackReadApi, SlackReadMessage } from '../hq-today/hq-slack-waitin
 import type { HqIntakeReadApi } from '../hq-today/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
 import { HQ_INTAKE_EMOJI, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
-import { plainSlackText } from '../hq-today/hq-slack-waiting-replies'
+import { plainSlackText } from './slack-plain-text'
 import { withSlackFooterBlock } from './slack-footer-block'
 import { readSlackReactions } from './slack-reactions-get'
 import { asSlackRecord, SlackApiError, slackRequest } from './slack-request'
