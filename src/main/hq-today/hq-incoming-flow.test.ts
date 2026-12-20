@@ -1,12 +1,13 @@
-import { src } from './hq-incoming-flow.fixture'
+import { src, message, commandProof, bodyProof } from './hq-incoming-flow.fixture'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { AGENT_SESSION_NOT_ATTACHED } from '../native-chat/agent-session-wire/operations/structured-agent-session-mutation-refusals'
-import { structuredAgentSessionMessageSendMutation } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqWaitingReplyBellItems } from '../../shared/hq-waiting-reply-bell'
 import { composeWorktreeId } from '../../shared/worktree/id'
 import { hqWaitingReplyPrompt } from '../../shared/hq-waiting-replies'
-import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { waitingReplyOperationId } from '../orca-plus/waiting-replies/waiting-reply-admission'
 import { bindIncomingHold } from './hq-incoming-hold'
 import { incomingSlackAccount } from './hq-incoming-source-account'
@@ -144,30 +145,8 @@ vi.mock('../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
     }
   }
 }))
-function message(text: string) {
-  return {
-    kind: 'message' as const,
-    role: 'user' as const,
-    blocks: [{ type: 'text' as const, text }]
-  }
-}
-function commandProof(id: string, text: string) {
-  return structuredAgentSessionMessageSendMutation({
-    sessionId: 'chat',
-    clientOperationId: id,
-    expectedRuntimeFence: null,
-    body: message(text),
-    delivery: 'queue-if-active'
-  }).envelope.payloadFingerprint
-}
-function bodyProof(text: string) {
-  return agentSessionSendBodyFingerprint('chat', {
-    kind: 'message',
-    role: 'user',
-    blocks: [{ type: 'text', text }]
-  })
-}
 let db: PulseDb
+let testFolder: string | undefined
 afterEach(() => {
   bindIncomingHold(undefined)
   src.detachment = 'none'
@@ -187,12 +166,17 @@ afterEach(() => {
   src.fence = 'lease-1'
   src.text = 'Ready'
   src.edit = ''
+  src.active = true
+  if (testFolder) {
+    rmSync(testFolder, { recursive: true, force: true })
+    testFolder = undefined
+  }
   src.question = 'Is it ready?'
   src.questionEdit = ''
   src.location.executionHostId = 'local'
   db?.close()
 })
-function fixture(legacy = false, fail = false, quoted?: string, clickup = false) {
+function fixture(legacy = false, fail = false, quoted?: string, clickup = false, manual = false) {
   db = new PulseDb(':memory:')
   const worktreeId = composeWorktreeId('repo', '/example')
   src.location.workspaceId = worktreeId
@@ -218,8 +202,11 @@ function fixture(legacy = false, fail = false, quoted?: string, clickup = false)
     pulseHeadquarters: (room: string) => db.works.headquarters(room),
     pulseGetSession: (id: string) => db.getSession(id)
   }
+  if (manual) {
+    testFolder = mkdtempSync(join(tmpdir(), 'review-context-'))
+  }
   const settings = {
-    getSettings: () => ({ hqPath: '/example' }),
+    getSettings: () => ({ hqPath: testFolder ?? '/example' }),
     getRepo: () => ({ id: 'repo', kind: 'git', path: '/example' })
   }
   if (fail) {
@@ -228,9 +215,19 @@ function fixture(legacy = false, fail = false, quoted?: string, clickup = false)
     })
   }
   registerIncomingReview(settings as unknown as Store, host as unknown as OrcaRuntimeService)
+  if (manual) {
+    db.addWaiting({
+      direction: 'on-them',
+      agentSessionId: 'chat',
+      title: 'Check access',
+      source: 'manual',
+      project: 'example',
+      worktreeId
+    })
+  }
   const asked = db.addWaiting({
     direction: 'on-them',
-    agentSessionId: 'chat',
+    agentSessionId: manual ? null : 'chat',
     project: 'example',
     worktreeId,
     source: clickup ? 'clickup' : 'slack',
@@ -746,5 +743,66 @@ it.each(['clickup', 'slack'])(
     }
     expect((await call({ type: 'confirm', token: next.token })).kind).toBe('changed')
     expect(src.packets).toEqual([])
+  }
+)
+
+it('uses the verified question for a scoped Slack waiting without an asking session', async () => {
+  src.question = 'Which access rule applies?'
+  src.questionEdit = '1800000004.000000'
+  const { call, item } = fixture(false, false, 'Outdated excerpt', false, true)
+  const result = await call({ type: 'inspect', itemId: item.id })
+  if (result.kind !== 'review') {
+    throw new Error(result.kind)
+  }
+  const { review } = result
+  expect(review.blockers).toEqual([])
+  expect(review.targets.length).toBeGreaterThan(0)
+  expect(review.suggested).toBeNull()
+  expect(review.question).toBe(src.question)
+  const chosen = review.targets[0]
+  const preview = await call({
+    type: 'preview',
+    itemId: item.id,
+    revision: review.revision,
+    target: chosen.id,
+    workId: chosen.workId,
+    body: 'Inspect only',
+    note: ''
+  })
+  if (preview.kind !== 'preview') {
+    throw new Error(preview.kind)
+  }
+  expect(preview.packet).toContain(src.question)
+  expect(preview.packet).not.toContain('Outdated excerpt')
+  src.question = 'Replacement question'
+  expect((await call({ type: 'confirm', token: preview.token })).kind).toBe('changed')
+  expect(src.packets).toHaveLength(0)
+})
+it.each(['account', 'scope', 'question', 'author'])(
+  'does not forward a cached question from an unassigned Slack waiting when %s is unverified',
+  async (why) => {
+    const { call, item } = fixture(why === 'account', false, 'Stale local copy', false, true)
+    if (why === 'scope') {
+      src.active = false
+    }
+    if (why === 'question') {
+      src.question = ''
+    }
+    if (why === 'author') {
+      src.account = 'U999999'
+    }
+    try {
+      const result = await call({ type: 'inspect', itemId: item.id })
+      if (result.kind !== 'review') {
+        throw new Error(result.kind)
+      }
+      expect(result.review.question).toBeNull()
+      expect(result.review.blockers.length).toBeGreaterThan(0)
+      expect(result.review.targets).toHaveLength(0)
+      expect(result.review.suggested).toBeNull()
+      expect(src.packets).toHaveLength(0)
+    } finally {
+      src.account = 'U000002'
+    }
   }
 )
