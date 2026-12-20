@@ -14,6 +14,7 @@ import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { incomingHash, incomingKeys, waitingKeys } from './hq-incoming-hold'
+import { resolveSlackProjection } from './hq-incoming-projection'
 import { originKey } from './hq-incoming-origin'
 import { hqWaitingRouterSent } from './hq-waiting-reply-pass'
 import { hqRouterLogKey } from './hq-intake-close-route'
@@ -35,13 +36,13 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string) {
     return null
   }
   const answer = item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
-  const intake = item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
+  const shown = item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
   const waiting = answer
     ? (runtime.pulseListWaitings({ status: 'open' }).find((w) => w.id === answer.waitingId) ?? null)
     : null
   const raw =
     waiting?.replyLink ??
-    intake?.permalink ??
+    shown?.permalink ??
     answer?.replyLink ??
     answer?.link ??
     (item.kind === HQ_SLACK_REQUEST_BELL_KIND ? requestLink(item.refId) : null)
@@ -51,24 +52,36 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string) {
   const questionLink =
     hqWaitingEvidence(waiting?.questionLink ?? waiting?.sourceRef ?? answer?.questionLink)?.link ??
     null
-  const original = answer?.reply ?? intake?.text ?? item.body ?? ''
+  const projected = !!shown?.conversationId || item.kind === HQ_SLACK_REQUEST_BELL_KIND
+  const restored =
+    projected && source === 'slack' ? resolveSlackProjection(runtime, shown, item.refId, raw) : null
+  const intake = restored ?? shown
+  const original =
+    projected && !restored
+      ? 'Полное сообщение пока не подтверждено.'
+      : (answer?.reply ?? intake?.text ?? item.body ?? '')
   const author = answer?.author ?? intake?.author ?? 'Unknown'
   const entry = answer
     ? originKey(`waiting:${answer.waitingId}`, answer.replyTs)
     : intake
-      ? originKey(intake.channel, intake.ts)
+      ? originKey(projected ? `ledger:${intake.channel}` : intake.channel, intake.ts)
       : null
-  const stored = entry ? db.origin(entry) : undefined
+  const stored = entry && (!projected || restored) ? db.origin(entry) : undefined
   const origin = {
     ...stored,
-    sourceAccount: stored?.sourceAccount ?? intake?.sourceAccount,
+    sourceAccount:
+      projected && !restored ? undefined : (stored?.sourceAccount ?? intake?.sourceAccount),
     sourceAuthorId:
       stored?.sourceAuthorId ?? waiting?.replyAuthorId ?? intake?.authorSlackId ?? undefined,
     sourceThread: stored?.sourceThread === undefined ? intake?.threadTs : stored.sourceThread
   }
   const keys = [...new Set([...incomingKeys(item), ...(waiting ? waitingKeys(waiting) : [])])]
   const conflicts: string[] = []
-  if (!link || !raw || !origin.sourceAccount || source === 'unknown') {
+  if (projected && !restored) {
+    conflicts.push(
+      'В карточке только выдержка. Откройте источник и обновите карточку после повторного чтения. Без подтверждённого оригинала передача недоступна.'
+    )
+  } else if (!link || !raw || !origin.sourceAccount || source === 'unknown') {
     conflicts.push(
       'Исходная учётная запись или версия сообщения не подтверждена. Проверьте источник.'
     )
@@ -112,7 +125,8 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string) {
       intake.aiVia ||
       intake.deliveryPending ||
       runtime.pulseIntake().turns.lookup(intake) ||
-      [intake.ts, ...(intake.more ?? [])].some((ts) =>
+      (restored && shown && runtime.pulseIntake().turns.lookup(shown)) ||
+      [intake.ts, ...(intake.more ?? []), ...(restored && shown ? [shown.ts] : [])].some((ts) =>
         runtime
           .pulseRouter()
           .sends(hqRouterLogKey({ channel: intake.channel, ts }))
@@ -148,7 +162,7 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string) {
           sourceAccount: origin.sourceAccount
         }
       : null
-  const basis = incomingHash(incomingSnapshot(item), waiting, address, origin, keys)
+  const basis = incomingHash(incomingSnapshot(item), waiting, address, origin, keys, restored)
   return {
     item,
     keys,
