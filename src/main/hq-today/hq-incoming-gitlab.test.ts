@@ -3,7 +3,7 @@ import { readHqIntake } from '../../shared/hq-slack-intake'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { bindIncomingHold, incomingKeys } from './hq-incoming-hold'
 import { reviewExternalSignal } from './hq-incoming-cards'
-import { runHqGitLabMrNotes } from './hq-gitlab-mr-notes'
+import { runHqGitLabMrNotes, type HqGitLabMrNotesDeps } from './hq-gitlab-mr-notes'
 import { forwardHqMrNote } from './hq-reply-forward'
 import { originKey } from './hq-incoming-origin'
 
@@ -213,4 +213,63 @@ it('rereads pending GitLab notes by ID when creation-order pagination has alread
   )
   expect(requested).toEqual(['42', '43', '44', '45'])
   expect(reviewed).toEqual(['42'])
+})
+
+it('retries the pending ID after the MR leaves the creation window without routing a released note', async () => {
+  let manual = true
+  let now = at + 3_600_000
+  let available = false
+  const outcomes: string[] = []
+  bindIncomingHold({ active: () => manual, held: () => false })
+  const deps: HqGitLabMrNotesDeps = {
+    enabled: () => true,
+    mechanical: () => true,
+    listOpenMrs: async () => [{ project_id: 12, iid: 7, web_url: link, updated_at: iso(1) }],
+    listNotes: async () => {
+      if (available) {
+        throw new Error('Unexpected rescan')
+      }
+      return []
+    },
+    pendingNotes: () => ['42', '43'],
+    readPendingNote: async (_mr, id) => {
+      if (!available) {
+        throw new Error('Synthetic interruption')
+      }
+      if (id === '43') {
+        manual = false
+      }
+      return {
+        id,
+        created_at: id === '43' ? iso(3_590_000) : iso(-100_000),
+        updated_at: id === '43' ? iso(3_590_001) : iso(1),
+        body: 'Edited',
+        author: { username: 'reviewer', name: 'Reviewer', id: 5 },
+        project_id: 12,
+        noteable_iid: 7,
+        noteable_type: 'MergeRequest'
+      }
+    },
+    owner: async () => 'owner',
+    projects: async () => [],
+    bots: async () => [],
+    ingest: () => {
+      throw new Error('unexpected ledger write')
+    },
+    askNoChat: async () => outcomes.push('routed'),
+    review: (_mr, note) => {
+      outcomes.push(note.id)
+    },
+    now: () => now
+  }
+  const first = await runHqGitLabMrNotes(deps, { cursor: at })
+  available = true
+  now += 120_000
+  const second = await runHqGitLabMrNotes({ ...deps, pendingNotes: () => ['42'] }, first)
+  expect(outcomes).toEqual(['42'])
+  await runHqGitLabMrNotes({ ...deps, pendingNotes: () => ['43'] }, first)
+  expect(outcomes).toEqual(['42'])
+  manual = true
+  await runHqGitLabMrNotes(deps, second)
+  expect(outcomes).toEqual(['42'])
 })
