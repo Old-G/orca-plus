@@ -1,3 +1,4 @@
+import { scoutHandoff } from './hq-legacy-scout'
 // Custom build (hq-slack-requests): what the four answers to a Slack request do — the same from HQ's
 // card, the bell and the toast. Each records the owner's decision, so the scout never brings it back.
 import { useSyncExternalStore } from 'react'
@@ -65,7 +66,9 @@ function hqReplyStyleFiles(): HqReplyStyleFiles | null {
 // Why: the same ClickUp context HQ's «New tasks» uses, so a taken Slack task closes the same way.
 const HQ_TODAY_SOURCE_PROJECT = 'hq-today'
 
-function slackTakeDeps(): HqSlackTakeDeps {
+function slackTakeDeps(
+  handoff?: Exclude<Awaited<ReturnType<typeof scoutHandoff>>, false>
+): HqSlackTakeDeps {
   const sourceContext = readHqClickUpSourceContext(HQ_TODAY_SOURCE_PROJECT)
   return {
     listPages: async () => {
@@ -73,7 +76,16 @@ function slackTakeDeps(): HqSlackTakeDeps {
       return result.ok ? result.pages : []
     },
     repos: () => (useAppStore.getState().repos ?? []).filter(isGitRepoKind),
-    createTask: (draft) => window.api.hqProjects.createSlackDraftTask(draft),
+    createTask: async (draft) => {
+      if (handoff && !(await handoff.current())) {
+        return { ok: false, error: 'Review this request in Board Approve first.' }
+      }
+      const result = await window.api.hqProjects.createSlackDraftTask(draft)
+      if (result.ok) {
+        handoff?.created(result.taskId)
+      }
+      return result
+    },
     getTask: (taskId) => clickUpGetTask(sourceContext, taskId),
     listStatuses: (listId) => clickUpListStatuses(sourceContext, listId),
     setStatus: (taskId, status) => clickUpUpdateTaskStatus(sourceContext, taskId, status),
@@ -81,13 +93,16 @@ function slackTakeDeps(): HqSlackTakeDeps {
       launchHqTakeInRepo({
         item,
         repoId: repo.id,
+        hqScoutHandoff: handoff,
         sessionOptions: withHqTakeEffort(useAppStore.getState().settings?.nativeChatSessionOptions),
-        openModalFallback: () =>
-          useAppStore.getState().openModal('new-workspace-composer', {
-            linkedWorkItem: item,
-            initialRepoId: repo.id,
-            telemetrySource: 'sidebar'
-          })
+        openModalFallback: handoff
+          ? () => {}
+          : () =>
+              useAppStore.getState().openModal('new-workspace-composer', {
+                linkedWorkItem: item,
+                initialRepoId: repo.id,
+                telemetrySource: 'sidebar'
+              })
       }),
     remember: rememberHqTake,
     markTaken: (id) => window.api.hqProjects.takeSlackDraft({ id }),
@@ -110,7 +125,11 @@ export async function doHqSlackRequest(
     'id' | 'title' | 'description' | 'project' | 'permalink' | 'clickupTaskId'
   >
 ): Promise<boolean> {
-  const outcome = await takeHqSlackRequest(draft, slackTakeDeps())
+  const handoff = await scoutHandoff(draft.id, true)
+  if (handoff === false) {
+    return false
+  }
+  const outcome = await takeHqSlackRequest(draft, slackTakeDeps(handoff))
   switch (outcome.kind) {
     case 'needs-project':
       editHqSlackRequest(draft.id)
@@ -169,6 +188,10 @@ export async function doHqSlackRequest(
 export async function answerHqSlackRequest(
   draft: Pick<HqSlackScoutDraft, 'id' | 'permalink' | 'source'>
 ): Promise<boolean> {
+  const handoff = await scoutHandoff(draft.id)
+  if (handoff === false) {
+    return false
+  }
   if (draft.source === 'clickup') {
     openHqSlackRequest(draft.id, 'reply')
     return false
@@ -177,10 +200,17 @@ export async function answerHqSlackRequest(
   const state = useAppStore.getState()
   const hqWorktreeId = findHqWorktreeId(state.settings?.hqPath, state.repos, state.worktreesByRepo)
   if (thread && hqWorktreeId) {
-    const launched = launchHqCommand(hqWorktreeId, hqSlackReplyPrompt(thread, hqReplyStyleFiles()))
-    if (!launched.ok) {
-      toast.error(launched.message)
-      return false
+    const prompt = hqSlackReplyPrompt(thread, hqReplyStyleFiles())
+    if (handoff) {
+      if (!(await handoff.submit(hqWorktreeId, prompt))) {
+        return false
+      }
+    } else {
+      const launched = launchHqCommand(hqWorktreeId, prompt)
+      if (!launched.ok) {
+        toast.error(launched.message)
+        return false
+      }
     }
     toast.success(
       translate(

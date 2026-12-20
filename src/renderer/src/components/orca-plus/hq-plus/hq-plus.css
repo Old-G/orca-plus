@@ -104,9 +104,9 @@
       transparent 72%
     );
 }
-.hq-plus button,
+.hq-plus button:not(:where([data-incoming], [data-incoming] *)),
 .hq-plus input,
-.hq-plus textarea {
+.hq-plus textarea:not(:where([data-incoming] *)) {
   font: inherit;
   color: inherit;
 }

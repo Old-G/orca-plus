@@ -994,3 +994,68 @@ describe('Slack replies several questions in one thread see (Codex 16.12)', () =
     expect(db.getWaiting(older.id)?.reply ?? null).toBeNull()
   })
 })
+it.each([true, false])(
+  'a cumulative Slack read retains only new fragments after manual review (skip=%s)',
+  async (skip) => {
+    const { db, deps, thread, at, api } = setup()
+    const { bindIncomingHold, waitingKeys } = await import('./hq-incoming-hold')
+    const { hqWaitingReplyBellItems } = await import('../../shared/hq-waiting-reply-bell')
+    const { withIncomingOrigin, originKey } = await import('./hq-incoming-origin')
+    const root = '1792184199.000100'
+    api.permalink = async (channel, ts) =>
+      `https://example.slack.com/archives/${channel}/p${ts.replace('.', '')}?thread_ts=${root}`
+    deps.read = async (run) => run(withIncomingOrigin(api, { sourceAccount: 'test-account' }))
+    bindIncomingHold({ active: () => true, held: db.intake.reviews.held })
+    try {
+      const w = db.addWaiting({
+        direction: 'on-them',
+        title: 'Deployment',
+        source: 'slack',
+        sourceRef: `slack:CEXAMPLE:${root}`
+      })
+      const first = msg(ASKED_AT + 1000, ANNA, 'One', { threadTs: root })
+      const second = msg(ASKED_AT + 110000, ANNA, 'Two\ncontinued', { threadTs: root })
+      const third = msg(ASKED_AT + 115000, ANNA, 'Three', { threadTs: root })
+      thread.push(msg(ASKED_AT - 1000, OWNER, 'Deployment?', { ts: root, threadTs: root }), first)
+      at(ASKED_AT + 80000)
+      await pollHqSlackWaitingReplies(deps)
+      const pending = db.getWaiting(w.id)!
+      const item = db.addInboxItem(hqWaitingReplyBellItems([pending], () => null)[0]).record
+      thread.push(second, third)
+      at(ASKED_AT + 200000)
+      await pollHqSlackWaitingReplies(deps)
+      const held = db.getWaiting(w.id)?.replyNext
+      expect(held?.parts).toEqual([second.ts, third.ts])
+      expect(held?.text).not.toContain('One')
+      expect(held?.text).toContain('Two')
+      const reviews = db.intake.reviews
+      expect(reviews.origin(originKey(`waiting:${w.id}`, third.ts))).toMatchObject({
+        sourceQuestionTs: root
+      })
+      expect(
+        reviews.claim(
+          {
+            operation: 'op',
+            keys: waitingKeys(pending),
+            item,
+            provider: 'slack',
+            changes: 0,
+            session: 'chat'
+          },
+          skip
+        )
+      ).toBe(true)
+      if (!skip) {
+        expect(reviews.begin('op', item.id, 'chat')).toBe(true)
+        expect(reviews.settle('op', item.id, 'accepted', 'chat')).toBe('accepted')
+      }
+      const next = db.getWaiting(w.id)!
+      expect(next.replyTs).toBe(third.ts)
+      expect(next.replyParts).toEqual([second.ts, third.ts])
+      expect(reviews.prior(waitingKeys(next))).toBeNull()
+    } finally {
+      bindIncomingHold(undefined)
+      db.close()
+    }
+  }
+)

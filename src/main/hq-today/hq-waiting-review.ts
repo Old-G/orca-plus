@@ -1,3 +1,5 @@
+import { incomingOrigin, originKey } from './hq-incoming-origin'
+import { holdIntake } from './hq-incoming-hold'
 import {
   HQ_INTAKE_KIND,
   HQ_INTAKE_TEXT_MAX,
@@ -103,7 +105,8 @@ export function hqWaitingReviews(
   runtime: Pick<
     OrcaRuntimeService,
     'pulseListInbox' | 'pulseAddInboxItem' | 'pulseSetInboxCard' | 'pulseGetSession' | 'pulseRouter'
-  >,
+  > &
+    Partial<Pick<OrcaRuntimeService, 'pulseIntake'>>,
   scopeOf: (place: RouterPlace) => Promise<HqRouterScope | null>,
   since?: number
 ): HqWaitingReviews {
@@ -232,6 +235,10 @@ export function hqWaitingReviews(
             hqWaitingEvidence(waiting.questionLink ?? (waiting.sourceRef || waiting.source))
               ?.link ?? waiting.id
         )
+      }
+      const origin = incomingOrigin(message)
+      if (origin && holdIntake(card)) {
+        runtime.pulseIntake?.().reviews.capture(originKey(card.channel, card.ts), origin)
       }
       const item = hqIntakeBellItem(card)
       if (existing) {

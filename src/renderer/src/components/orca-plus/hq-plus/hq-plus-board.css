@@ -265,6 +265,22 @@
   max-height: min(60vh, 34rem);
   overflow-y: auto;
 }
+.hqb-fold[data-fold='approve'] > .hqb-fold-b:has(article[data-incoming]) {
+  max-height: min(66vh, 47rem);
+}
+.hqb-fold[data-fold='approve'] > .hqb-fold-b:has(article[data-incoming] [data-incoming-packet]) {
+  max-height: min(72vh, 66rem);
+}
+.hqb-fold[data-fold='approve'] .hqb-dock-list:has(article[data-incoming]) {
+  gap: 8px;
+  padding-inline: 0;
+  max-height: none;
+}
+.hqb-dock-list .hqpi-ap:has(article[data-incoming]) {
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
+  margin: 0;
+}
 .hqb-fold-h {
   flex: none;
   display: flex;
@@ -282,6 +298,11 @@
   font-weight: 600;
   text-align: left;
   cursor: pointer;
+}
+.hqb-fold-tools > .hqb-fold-h {
+  width: auto;
+  flex: 1 1 auto;
+  border-top: 0;
 }
 .hqb-fold:first-child > .hqb-fold-h {
   border-top: 0;

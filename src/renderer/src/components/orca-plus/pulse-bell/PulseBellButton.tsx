@@ -1,4 +1,8 @@
 // Custom build (pulse-bell): Orca+'s bell — what needs you across agents, handoffs and limits.
+import {
+  HQ_INCOMING_REVIEW_ACTION,
+  isIncomingReview
+} from '../../../../../shared/hq-incoming-review'
 import React, { useState } from 'react'
 import { Inbox, TriangleAlert } from 'lucide-react'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
@@ -28,6 +32,7 @@ function actionLabel(id: string, fallback: string): string {
 
 // Why: these take the user to another surface, so the popover must not cover it.
 const NAVIGATING_ACTIONS: readonly string[] = [
+  HQ_INCOMING_REVIEW_ACTION,
   PULSE_BELL_ACTION.open,
   PULSE_BELL_ACTION.launch,
   HQ_SLACK_REQUEST_ACTION.edit,
@@ -51,8 +56,14 @@ function PulseBellRow({
       .catch((error: unknown) => console.warn('[pulse-bell] action failed:', error))
       .finally(() => setBusy(false))
   }
-  const actions =
-    item.actions.length > 0
+  const actions = isIncomingReview(item)
+    ? [
+        {
+          id: HQ_INCOMING_REVIEW_ACTION,
+          label: translate('auto.hqIncoming.open', 'Review in Board → Approve')
+        }
+      ]
+    : item.actions.length > 0
       ? item.actions
       : [{ id: 'done', label: translate('auto.pulseBell.action.done', 'Done') }]
   return (

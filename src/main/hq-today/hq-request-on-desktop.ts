@@ -1,3 +1,4 @@
+import { holdRequest, heldInboxAction } from './hq-incoming-hold'
 // Custom build (hq-mobile): what the paired phone presses — Do / Just reply on a request, a bell
 // item's button — runs where that button's code lives, in the Orca+ window, exactly as it runs there.
 import type { HqRequestDesktopAction } from '../../shared/rpc-contract/hq-projects-params'
@@ -16,6 +17,9 @@ type Run = { ok: true } | { ok: false; error: string }
 const NO_WINDOW: Run = { ok: false, error: 'Orca+ has no open window on the Mac to run this in.' }
 
 export function runHqRequestOnDesktop(id: string, action: HqRequestDesktopAction): Run {
+  if (holdRequest(id)) {
+    return { ok: false, error: 'Review this incoming request on your Mac.' }
+  }
   return sender?.('hqProjects:runRequest', { id, action }) ? { ok: true } : NO_WINDOW
 }
 
@@ -30,6 +34,9 @@ export function runHqAskOnDesktop(text: string): Run {
 }
 
 export function runHqBellActionOnDesktop(itemId: string, actionId: string): Run {
+  if (heldInboxAction(itemId)) {
+    return { ok: false, error: 'Review this incoming request on your Mac.' }
+  }
   return sender?.('hqProjects:runBellAction', { itemId, actionId }) ? { ok: true } : NO_WINDOW
 }
 

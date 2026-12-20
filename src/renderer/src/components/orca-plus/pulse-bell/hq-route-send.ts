@@ -1,3 +1,4 @@
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 // Custom build (hq-slack-intake, hq-reply-approve): hands a prompt to the chosen chat — an open chat
 // through its composer (a closed one is brought back first), or a new chat of the chosen project.
 import type { HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
@@ -7,6 +8,8 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import type { HqRouteChat } from './hq-route-targets'
 import { hqChatKey } from '../hq/hq-chat-list'
+import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
+import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
@@ -20,6 +23,18 @@ export type HqRouteTarget =
 export type HqSendResult =
   | { ok: true; deliveredTo?: string }
   | { ok: false; reason: 'gone' | 'no-chat' | 'chat-closed'; intakeStatus?: 'pending' | 'rejected' }
+
+export function suggestBoardReview() {
+  toast.error(translate('auto.hqIncoming.open', 'Review in Board → Approve'), {
+    action: {
+      label: translate('auto.hqRoute.open', 'Open'),
+      onClick: () => {
+        revealBoardApproval()
+        openHqScreen()
+      }
+    }
+  })
+}
 
 function intakeFailure(status: 'pending' | 'rejected' | 'remote') {
   const message =
@@ -66,13 +81,19 @@ export async function sendWithReopen(
   chat: { worktreeId: string; sessionId: string } | null,
   send: () => Promise<HqSendResult>,
   /** T6: true only for the owner's own «Reopen» click; otherwise what the owner looks at stays. */
-  { show = false }: { show?: boolean } = {}
+  { show = false, available }: { show?: boolean; available?: () => Promise<boolean> } = {}
 ): Promise<HqSendResult> {
   let result = await send()
   if (!result.ok && result.reason === 'chat-closed' && chat) {
+    if (available && !(await available())) {
+      return { ok: false, reason: 'gone' }
+    }
     await openHqRouteChat(chat, { show })
     for (let tries = 0; tries < REOPEN_TRIES && !result.ok; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, REOPEN_STEP_MS))
+      if (available && !(await available())) {
+        return { ok: false, reason: 'gone' }
+      }
       result = await send()
       if (!result.ok && result.reason !== 'chat-closed') {
         break
@@ -90,9 +111,14 @@ export async function sendWithReopen(
 export async function sendHqRoutePromptTo(
   target: HqRouteTarget,
   prompt: string,
-  chosen?: HqIntakeSelection
+  chosen?: HqIntakeSelection,
+  available?: () => Promise<boolean>
 ): Promise<{ sent: boolean; sessionId: string | null }> {
   const refused = () => {
+    if (available) {
+      suggestBoardReview()
+      return { sent: false, sessionId: null }
+    }
     toast.error(
       translate(
         'auto.hqRoute.checkSource',
@@ -102,7 +128,9 @@ export async function sendHqRoutePromptTo(
     return { sent: false, sessionId: null }
   }
   if (target.kind === 'new') {
-    const { startHqChatWithPrompt } = await import('../hq/hq-ask-chat')
+    if (available && window.api.pulseBell.incomingReview && !chosen) {
+      return refused()
+    }
     if (chosen) {
       const checked = await window.api.pulseBell.prepareIntakeStart?.(
         target.worktreeId,
@@ -132,7 +160,14 @@ export async function sendHqRoutePromptTo(
         )
         return { sent: true, sessionId: checked.sessionId }
       }
+      if (available) {
+        return refused()
+      }
       prompt = checked.prompt
+    }
+    const { startHqChatWithPrompt } = await import('../hq/hq-ask-chat')
+    if (available && !(await available())) {
+      return { sent: false, sessionId: null }
     }
     // Why (T6, owner 03.12): the new chat shows up in the list; the toast's Open is the owner's switch.
     const started = await startHqChatWithPrompt(target.worktreeId, prompt, target.name, {
@@ -181,8 +216,29 @@ export async function sendHqRoutePromptTo(
   }
   // Why (hq-router T4): a chat the router picked may have no tab here; with no workspace it is not reopened.
   const where = target.chat.worktreeId ? target.chat : null
-  const result = await sendWithReopen(where, () =>
-    window.api.pulseBell.sendToChat(target.chat.sessionId, prompt, chosen)
+  const beforeReopen =
+    available ??
+    (chosen && window.api.pulseBell.incomingReview
+      ? async () => {
+          const rows = await window.api.pulseBell.list().catch(() => [])
+          return rows.some(
+            (item) =>
+              item.id === chosen.id &&
+              item.refId === chosen.refId &&
+              item.doneAt === null &&
+              !isIncomingReview(item)
+          )
+        }
+      : undefined)
+  const result = await sendWithReopen(
+    where,
+    async () => {
+      if (available && !(await available())) {
+        return { ok: false, reason: 'gone' }
+      }
+      return window.api.pulseBell.sendToChat(target.chat.sessionId, prompt, chosen)
+    },
+    { available: beforeReopen }
   )
   if (result.ok) {
     if (result.deliveredTo && result.deliveredTo !== target.chat.sessionId) {
@@ -200,6 +256,9 @@ export async function sendHqRoutePromptTo(
   }
   if (result.intakeStatus) {
     return intakeFailure(result.intakeStatus)
+  }
+  if (available && result.reason === 'gone') {
+    return refused()
   }
   if (chosen && (result.reason === 'no-chat' || result.reason === 'gone')) {
     return refused()

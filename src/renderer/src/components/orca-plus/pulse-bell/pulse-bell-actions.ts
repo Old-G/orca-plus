@@ -1,4 +1,5 @@
 // Custom build (pulse-bell): what each button of a bell item does. Unknown kinds only close.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { toast } from 'sonner'
 import {
   PULSE_BELL_ACTION,
@@ -30,6 +31,7 @@ import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { openChatInShownHq } from '../hq/hq-chat-open'
+import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
 import { openHqScreen } from '../hq/hq-view'
 import { requestHqReport } from '../hq/hq-report-target'
 import { HQ_REPORT_BELL_KIND, HQ_REPORT_OPEN_ACTION } from '../../../../../shared/hq-reports'
@@ -91,6 +93,11 @@ function openHqReport(path: string): void {
 
 /** Where a bell item leads, without answering it; a tap on its phone push opens the same place. */
 export function openPulseBellItemTarget(item: PulseInboxItem): boolean {
+  if (isIncomingReview(item)) {
+    revealBoardApproval()
+    openHqScreen()
+    return true
+  }
   if (item.kind === PULSE_BELL_KIND.agentWaiting || item.kind === PULSE_BELL_KIND.agentFinished) {
     const ref = readPulseBellPaneRef(item.refId)
     if (ref) {
@@ -151,6 +158,11 @@ export async function closeFinishedPulseBellItemsForHqChat(
  *  (hq-plus-instant): false when Pass, Close or a reminder's start did not go through, so HQ+ brings
  *  back a card it closed on the click. */
 export async function runPulseBellAction(item: PulseInboxItem, actionId: string): Promise<boolean> {
+  if (isIncomingReview(item)) {
+    revealBoardApproval()
+    openHqScreen()
+    return false
+  }
   const slackRequest =
     item.kind === HQ_SLACK_REQUEST_BELL_KIND ? readHqSlackRequestRef(item.refId) : null
   if (slackRequest) {

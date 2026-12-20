@@ -5,6 +5,8 @@
 // the owner's click (kept between restarts), never by a new card (approve-section, owner 02.12).
 import { useEffect, useRef, useState } from 'react'
 import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-project-cards'
+import { onBoardApproval } from './hq-plus-layout'
+import { IncomingModeControl } from './IncomingModeControl'
 import { HqPlusInbox } from './HqPlusInbox'
 import { hqPlusInboxPartCounts, type HqPlusInboxPart } from './hq-plus-inbox'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
@@ -42,6 +44,7 @@ export function HqPlusFold({
   locked = false,
   bodyClass,
   keepMounted = false,
+  action,
   children
 }: {
   id: HqPlusFoldId
@@ -51,9 +54,19 @@ export function HqPlusFold({
   bodyClass?: string
   /** Folded, the body is hidden, not removed: an unsent edit inside it survives the fold. */
   keepMounted?: boolean
+  action?: React.ReactNode
   children: React.ReactNode
 }): React.JSX.Element {
   const [stored, setStored] = useState(() => readHqPlusFold(id))
+  useEffect(() => {
+    if (id === 'approve') {
+      return onBoardApproval(() => {
+        saveHqPlusFold(id, true)
+        setStored(true)
+      })
+    }
+    return undefined
+  }, [id])
   const open = locked || stored
   const toggle = (): void => {
     if (locked) {
@@ -62,6 +75,21 @@ export function HqPlusFold({
     saveHqPlusFold(id, !stored)
     setStored(!stored)
   }
+  const trigger = (
+    <button
+      type="button"
+      className="hqb-fold-h"
+      aria-expanded={open}
+      aria-disabled={locked || undefined}
+      onClick={toggle}
+    >
+      <span className="hqb-fold-chev" aria-hidden="true">
+        {open ? '▾' : '▸'}
+      </span>
+      <span className="hqb-fold-t">{title}</span>
+      {count !== undefined && count > 0 ? <span className="hqpc-n">{count}</span> : null}
+    </button>
+  )
   return (
     <section
       className="hqb-fold"
@@ -70,19 +98,14 @@ export function HqPlusFold({
       data-empty={count === 0 ? 'true' : undefined}
       aria-label={title}
     >
-      <button
-        type="button"
-        className="hqb-fold-h"
-        aria-expanded={open}
-        aria-disabled={locked || undefined}
-        onClick={toggle}
-      >
-        <span className="hqb-fold-chev" aria-hidden="true">
-          {open ? '▾' : '▸'}
-        </span>
-        <span className="hqb-fold-t">{title}</span>
-        {count !== undefined && count > 0 ? <span className="hqpc-n">{count}</span> : null}
-      </button>
+      {action ? (
+        <div className="hqb-fold-tools flex min-w-0 shrink-0 items-center justify-between gap-1">
+          {trigger}
+          {action}
+        </div>
+      ) : (
+        trigger
+      )}
       {open || keepMounted ? (
         <div className={bodyClass ? `hqb-fold-b ${bodyClass}` : 'hqb-fold-b'} hidden={!open}>
           {children}
@@ -133,7 +156,13 @@ export function HqPlusBoardColumn({
   const nothingWaits = counts.approve + counts.asks + counts.notes === 0
   return (
     <div className="hqb-col">
-      <HqPlusFold id="approve" title="Approve" count={counts.approve} keepMounted>
+      <HqPlusFold
+        id="approve"
+        title="Approve"
+        count={counts.approve}
+        keepMounted
+        action={<IncomingModeControl onChanged={ctx.log.onChanged} />}
+      >
         {/* Why: the list mounts only with a card, so its «seen» set starts full and the search finds the
             feed's log first; the empty line is a plain paragraph. */}
         {counts.approve > 0 ? (
