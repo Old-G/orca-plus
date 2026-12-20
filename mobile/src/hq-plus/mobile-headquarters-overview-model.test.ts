@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import {
+  initialOverviewProjects,
+  linkedOverviewWork,
   overviewExcerpt,
   overviewPhoneProjectKey,
   overviewPhoneView
@@ -45,6 +47,21 @@ const cards: HeadquartersCard[] = [
   { ...base, workId: 'c', room: 'lab', title: 'Price import', at: 3 },
   { ...base, workId: 'd', project: '_unassigned', state: 'waiting', title: 'Loose note', at: 4 }
 ]
+
+it('keeps a deep-linked work only in a matching room and disambiguates identical requests', () => {
+  const twins = [cards[0], { ...cards[0], room: 'lab', workId: 'twin' }]
+  const snapshot = { room: null, cards: twins }
+  expect(linkedOverviewWork(snapshot, 'studio', 'a')).toBe('a')
+  expect(linkedOverviewWork(snapshot, 'lab', 'a')).toBeNull()
+  expect(linkedOverviewWork({ ...snapshot, room: 'foreign' }, null, 'a')).toBeNull()
+  expect(linkedOverviewWork(snapshot, null, 'removed')).toBeNull()
+  const expanded = initialOverviewProjects(twins, 'twin')
+  const view = overviewPhoneView(twins, 'Feed', '', 'all', expanded)
+  expect(view.asks.map((item) => item.area)).toEqual(['Studio', 'Lab'])
+  expect(view.rows.flatMap((row) => (row.kind === 'work' ? [row.card.workId] : []))).toEqual([
+    'twin'
+  ])
+})
 
 it('keeps counts, open projects and their works steady under filters and search', () => {
   const folded = overviewPhoneView(cards, 'Feed', '', 'all', new Set())

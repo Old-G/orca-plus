@@ -15,6 +15,7 @@ import { statusName, sectionName } from './mobile-headquarters-copy'
 import { HQP_TOUCH } from './hq-plus-phone-theme'
 import { useOverviewPalette } from './hq-overview-phone-theme'
 import {
+  initialOverviewProjects,
   overviewPhoneProjectKey,
   overviewPhoneView,
   type OverviewPhoneRow
@@ -59,7 +60,9 @@ export function MobileHeadquartersOverview({
   const insets = useSafeAreaInsets()
   const [section, setSection] = useState<HeadquartersSection>('Feed')
   const [filter, setFilter] = useState<OverviewFilter>('all')
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() =>
+    initialOverviewProjects(cards, recentWorkId)
+  )
   const query = search ?? ''
   const view = useMemo(
     () => overviewPhoneView(cards, section, query, filter, expanded),

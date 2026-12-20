@@ -68,6 +68,7 @@ function WorkRow({
       : card.origin === 'Chat'
         ? hqPlusWorkTopic(card.title)
         : card.title
+  const agent = section === 'Agents' ? card.address || card.lead : null
   const summary = summaryLine(card, title)
   const line = visibleAsks.some((ask) => ask.card === card && ask.text === summary) ? '' : summary
   const progress = overviewProgress(card)
@@ -93,6 +94,11 @@ function WorkRow({
         >
           {title}
         </span>
+        {agent && agent !== title && (
+          <span className="mt-0.5 block font-mono text-xs wrap-anywhere text-muted-foreground">
+            {agent}
+          </span>
+        )}
         <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
           <span className={cn('max-w-full truncate font-medium', tones[status])}>{label}</span>
           {card.lead && drafts.has(card.lead) && (
@@ -268,7 +274,13 @@ export function HeadquartersProjects({
           projects={projects}
           current={props.current}
           onPick={props.onPick}
-          onAll={onAllAsks}
+          onAll={() => {
+            const needed = projects
+              .filter((project) => project.counts.needs > 0)
+              .map((project) => project.key)
+            setOpen((previous) => new Set([...previous, ...needed]))
+            onAllAsks()
+          }}
           now={now}
         />
       )}

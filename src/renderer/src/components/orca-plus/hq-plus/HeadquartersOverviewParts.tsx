@@ -195,11 +195,10 @@ export function Asks({
             >
               <span className="flex w-full min-w-0 items-center gap-1.5 text-xs font-medium text-muted-foreground">
                 <CircleHelp aria-hidden="true" className={cn('size-4 shrink-0', tones.needs)} />
-                <span className="truncate">
-                  {[projectName(overviewProjectName(card)), project?.area]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
+                <span className="truncate">{projectName(overviewProjectName(card))}</span>
+                {project?.area && (
+                  <span className="max-w-[45%] shrink-0 wrap-anywhere">{project.area}</span>
+                )}
                 <span className="ml-auto shrink-0 tabular-nums">{ageLabel(at, now)}</span>
               </span>
               <span className="text-base leading-snug font-semibold wrap-anywhere">{text}</span>

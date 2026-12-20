@@ -20,7 +20,6 @@ import {
   overviewProjectName,
   overviewStatus,
   overviewWaitingOn,
-  type OverviewAsk,
   type OverviewCounts,
   type OverviewFilter,
   type OverviewProject,
@@ -28,7 +27,7 @@ import {
 } from '../../../src/shared/hq-overview'
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
-import { overviewExcerpt } from './mobile-headquarters-overview-model'
+import { overviewExcerpt, type PhoneAsk } from './mobile-headquarters-overview-model'
 import { statusName, reasonName, shortAge, phoneWorkLine } from './mobile-headquarters-copy'
 import { overviewStyles as styles } from './mobile-headquarters-overview-styles'
 import type { OverviewPalette } from './hq-overview-phone-theme'
@@ -142,7 +141,7 @@ export function OverviewAsks({
   onOpen,
   onAll
 }: {
-  asks: readonly OverviewAsk[]
+  asks: readonly PhoneAsk[]
   total: number
   now: number
   palette: OverviewPalette
@@ -179,8 +178,10 @@ export function OverviewAsks({
         const name =
           overviewExcerpt(overviewProjectName(ask.card)) ||
           t('headquarters.noProject', 'No project')
-        const person = ask.card.questions.find((q) => q.pending)?.waitingOn
+        const person =
+          ask.reason === 'answer' ? ask.card.questions.find((q) => q.pending)?.waitingOn : null
         const context = [
+          overviewExcerpt(ask.area),
           ask.reason !== 'decision' && reasonName(t, ask.reason),
           overviewExcerpt(person)
         ]
@@ -216,9 +217,7 @@ export function OverviewAsks({
               </View>
               <Text style={[styles.askText, { color: palette.fg }]}>{text}</Text>
               {context ? (
-                <Text numberOfLines={2} style={[styles.meta, { color: palette.mute }]}>
-                  {context}
-                </Text>
+                <Text style={[styles.meta, { color: palette.mute }]}>{context}</Text>
               ) : null}
             </View>
             <ChevronRight size={18} color={palette.faint} strokeWidth={2} />
