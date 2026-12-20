@@ -18,10 +18,12 @@ import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import {
-  deliverToNativeChat,
   deliverWaitingReply,
+  nativeTurnDispatch,
+  submitNativeTurn,
   waitingReplyDelivery
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
@@ -169,17 +171,24 @@ export async function deliverLegacyRoute(sessionId: string, prompt: string, curr
     }
   }
   try {
-    const delivered = await deliverToNativeChat(
+    const outcome = await submitNativeTurn(
       sessionId,
       prompt,
       'hq-slack-intake',
-      undefined,
+      mintAgentSessionOperationId(Date.now()),
       validate
     )
     if (blocked) {
       return gone
     }
-    return delivered ? ({ ok: true } as const) : current() ? closed : gone
+    if (!outcome || outcome.kind === 'refused') {
+      return current() ? closed : gone
+    }
+    // Why (Codex 20.12 P1): a turn the provider refused after admission was not delivered; the card stays.
+    // A queued or still pending turn stays admitted: a retry under a new id would send it twice.
+    return nativeTurnDispatch(outcome) === 'rejected'
+      ? ({ ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const)
+      : ({ ok: true } as const)
   } catch (error) {
     if (blocked) {
       return gone

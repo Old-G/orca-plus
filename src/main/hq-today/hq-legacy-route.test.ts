@@ -14,6 +14,7 @@ import type { Store } from '../persistence/loading-store/store'
 
 const capture = vi.hoisted(() => ({
   worktree: '',
+  sent: null as null | 'accepted' | 'rejected',
   settlement: 'accepted' as
     | 'accepted'
     | 'withdrawn'
@@ -144,6 +145,10 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
         result: { kind: 'queued-draft', messageId: request.envelope.clientOperationId }
       }
       capture.checkpoint('committed')
+      if (capture.sent) {
+        const submission = { clientMessageId: 'op', dispatchState: capture.sent }
+        return { ok: true, value: { clientMessageId: 'op', submission } }
+      }
       return {
         ok: true,
         value: { clientMessageId: 'op', queued: { messageId: 'op', state: 'waiting' } }
@@ -163,6 +168,7 @@ afterEach(() => {
   capture.discarded.length = 0
   capture.checkpoint = () => {}
   capture.receipt = null
+  capture.sent = null
   capture.settlement = 'accepted'
   capture.folder = 'local'
   manual = false
@@ -442,4 +448,18 @@ it('does not discard a potentially used chat when native admission loses its res
   expect(capture.committed).toEqual(['uncertain'])
   expect(capture.launched).toHaveLength(1)
   expect(capture.discarded).toHaveLength(0)
+})
+
+it('keeps a request card open when a new chat rejects its first turn', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.sent = 'rejected'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'task', current)).toEqual({
+    status: 'rejected'
+  })
+  expect(await deliverLegacyRoute('chat', 'again', current)).toMatchObject({
+    ok: false,
+    intakeStatus: 'rejected'
+  })
+  capture.sent = 'accepted'
+  expect(await deliverLegacyRoute('chat', 'taken', current)).toEqual({ ok: true })
 })
