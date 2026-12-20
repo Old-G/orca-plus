@@ -8,6 +8,7 @@ import {
   hqMrOutcome
 } from '../../shared/hq-mr-watch'
 import { slackTsAt } from '../../shared/hq-waiting-replies'
+import { HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import { readHqWaitingTags } from '../../shared/hq-waiting-tags'
 import { glabExecFileAsync } from '../git/command-runner/hosted-cli/glab-exec-file'
 import { hqGitLabIsBot } from './hq-gitlab-todo-reader'
@@ -120,12 +121,15 @@ async function verifyNote(
   input: IncomingSourceInput,
   mr: Request,
   owner: number,
-  noteId: string
+  noteId: string,
+  refresh: boolean
 ) {
   if (mr.state !== 'opened' || mr.author.id !== owner || mr.source_project_id !== mr.project_id) {
     return null
   }
   const row = note.parse(await read(`${base}/notes/${noteId}`))
+  const newer = refresh && Date.parse(row.updated_at) > Date.parse(input.sourceUpdatedAt ?? '')
+  const displayed = row.body.trim()
   if (
     String(row.id) !== noteId ||
     row.project_id !== mr.project_id ||
@@ -135,14 +139,15 @@ async function verifyNote(
     String(row.author.id) !== input.sourceAuthorId ||
     row.author.name !== input.author ||
     hqGitLabIsBot(row.author.username, new Set(), row.body) ||
-    row.updated_at !== input.sourceUpdatedAt ||
+    (!newer && row.updated_at !== input.sourceUpdatedAt) ||
     Date.parse(row.created_at) !== input.intake?.at ||
     Date.parse(row.updated_at) < Date.parse(row.created_at) ||
-    row.body.trim() !== input.original
+    !displayed ||
+    (!newer && (refresh ? displayed.slice(0, HQ_INTAKE_TEXT_MAX) : displayed) !== input.original)
   ) {
     return null
   }
-  return ['person', row]
+  return row
 }
 
 async function verifyFact(
@@ -202,7 +207,8 @@ let observation = 0
 
 export async function verifyGitLabSource(
   input: IncomingSourceInput,
-  url: URL
+  url: URL,
+  refresh: boolean
 ): Promise<SourceResult> {
   const ref = gitLabRef(input, url)
   if (!ref) {
@@ -228,8 +234,11 @@ export async function verifyGitLabSource(
   ) {
     return hold('GitLab returned a different project or merge request.')
   }
+  const comment = ref.noteId
+    ? await verifyNote(read, base, input, mr, owner.id, ref.noteId, refresh)
+    : null
   const content = ref.noteId
-    ? await verifyNote(read, base, input, mr, owner.id, ref.noteId)
+    ? comment && ['person', comment]
     : await verifyFact(read, base, input, mr, ref.repo)
   if (!content) {
     return hold('The GitLab author, comment or original merge request condition changed.')
@@ -245,6 +254,7 @@ export async function verifyGitLabSource(
     [ref.host, ref.projectId, ref.iid, ref.noteId ?? mr.state],
     [owner, mr, ...content],
     () => started === observation && !signal.aborted,
-    { ...ref, branch }
+    { ...ref, branch },
+    comment ? { original: comment.body } : undefined
   )
 }

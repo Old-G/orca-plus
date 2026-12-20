@@ -6,7 +6,10 @@ import { hold, type IncomingSourceInput, type SourceResult } from './hq-incoming
 
 export type { IncomingSourceInput, SourceResult } from './hq-incoming-source-types'
 
-export async function verifyIncomingSource(input: IncomingSourceInput): Promise<SourceResult> {
+export async function verifyIncomingSource(
+  input: IncomingSourceInput,
+  mode: 'match' | 'refresh' = 'match'
+): Promise<SourceResult> {
   try {
     const { provider, waiting, intake, link, author, original, sourceAccount } = input
     if (
@@ -55,11 +58,11 @@ export async function verifyIncomingSource(input: IncomingSourceInput): Promise<
     }
     switch (provider) {
       case 'slack':
-        return await verifySlackSource(input, url)
+        return await verifySlackSource(input, url, mode === 'refresh')
       case 'clickup':
-        return await verifyClickUpSource(input, url)
+        return await verifyClickUpSource(input, url, mode === 'refresh')
       case 'gitlab':
-        return await verifyGitLabSource(input, url)
+        return await verifyGitLabSource(input, url, mode === 'refresh')
       default:
         return hold('This source cannot be checked.')
     }

@@ -15,17 +15,9 @@ import { holdRequest, incomingHash } from './hq-incoming-hold'
 import { originKey } from './hq-incoming-origin'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { requestLink, type IncomingInput } from './hq-incoming-input'
-import { slackParts, readSlackQuestion } from './hq-incoming-source-slack'
+import { refreshPinnedSource, type IncomingRefresh } from './hq-incoming-source-refresh'
 
 type Reader = Pick<OrcaRuntimeService, 'pulseIntake'>
-export type SlackRefresh = {
-  scout?: HqIntake
-  question?: { link: string; text: string; changed: boolean }
-  version?: string
-  current?: () => boolean
-  problem?: string
-}
-
 const unavailable = {
   problem: 'Не удалось проверить оригинал в Slack. Сверьте источник и обновите карточку.'
 }
@@ -62,7 +54,7 @@ async function readScout(
   channel: string,
   ts: string,
   account: string
-): Promise<SlackRefresh | null> {
+): Promise<IncomingRefresh | null> {
   const thread = parseSlackThreadRef(link)
   if (!thread || thread.channel !== channel) {
     return null
@@ -139,22 +131,15 @@ async function readScout(
 export async function refreshIncomingSlack(
   runtime: Reader,
   input: IncomingInput
-): Promise<SlackRefresh | null> {
-  const { item, waiting, answer, raw, origin } = input
-  const scout = item.kind === HQ_SLACK_REQUEST_BELL_KIND && !input.intake
-  if (
-    input.source !== 'slack' ||
-    !raw ||
-    (!scout &&
-      (!waiting ||
-        !origin.sourceAccount ||
-        !(
-          origin.sourceQuestionTs ||
-          answer?.asked ||
-          waiting.questionLink ||
-          waiting.sentMessageId
-        )))
-  ) {
+): Promise<IncomingRefresh | null> {
+  const { item, raw } = input
+  if (input.source !== 'slack' || !raw) {
+    return null
+  }
+  if (input.waiting) {
+    return refreshPinnedSource(input)
+  }
+  if (item.kind !== HQ_SLACK_REQUEST_BELL_KIND || input.intake) {
     return null
   }
   try {
@@ -177,9 +162,7 @@ export async function refreshIncomingSlack(
     ) {
       return unavailable
     }
-    const proof = scout
-      ? runtime.pulseIntake().reviews.origin(originKey(`scout:${ref.channel}`, ref.ts))
-      : origin
+    const proof = runtime.pulseIntake().reviews.origin(originKey(`scout:${ref.channel}`, ref.ts))
     const meta = getSlackReaderMetadata()
     const account = incomingSlackAccount()
     if (
@@ -187,14 +170,13 @@ export async function refreshIncomingSlack(
       !meta ||
       !account ||
       proof.sourceAccount !== account ||
-      (scout &&
-        (readHqSlackRequestRef(item.refId)?.id !== `${ref.channel}:${ref.ts}` ||
-          proof.sourceRecord !== incomingHash(`${ref.channel}:${ref.ts}`, raw)))
+      readHqSlackRequestRef(item.refId)?.id !== `${ref.channel}:${ref.ts}` ||
+      proof.sourceRecord !== incomingHash(`${ref.channel}:${ref.ts}`, raw)
     ) {
       return unavailable
     }
     const current = () => getSlackReaderMetadata() === meta && incomingSlackAccount() === account
-    const result = await withSlackReader(async (token, owner): Promise<SlackRefresh | null> => {
+    const result = await withSlackReader(async (token, owner): Promise<IncomingRefresh | null> => {
       const auth = await slackRequest(token, 'auth.test')
       if (
         !current() ||
@@ -206,35 +188,7 @@ export async function refreshIncomingSlack(
       ) {
         return null
       }
-      if (scout) {
-        return readScout(token, owner, raw, ref.channel, ref.ts, account)
-      }
-      const request = {
-        ...origin,
-        provider: input.source,
-        link: raw,
-        waiting,
-        intake: null,
-        author: input.author,
-        original: input.original
-      }
-      const parts = slackParts(request, url)
-      const question = parts && (await readSlackQuestion(request, token, owner, parts, url.origin))
-      if (!question) {
-        return null
-      }
-      const cached = answer?.asked
-      const changed =
-        question.edited ||
-        !!(
-          cached &&
-          cached !== question.text &&
-          !(cached.length === 600 && question.text.startsWith(cached))
-        )
-      return {
-        question: { text: question.text, link: question.link, changed },
-        version: incomingHash(account, question.version)
-      }
+      return readScout(token, owner, raw, ref.channel, ref.ts, account)
     })
     return result && current() ? { ...result, current } : unavailable
   } catch {
