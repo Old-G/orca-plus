@@ -26,6 +26,8 @@ const src = vi.hoisted(() => ({
   },
   fence: 'lease-1',
   text: 'Ready',
+  question: 'Is it ready?',
+  questionEdit: '',
   calls: [] as string[],
   packets: [] as string[],
   active: true,
@@ -96,7 +98,15 @@ vi.mock('../slack/slack-request', () => ({
     if (method === 'conversations.history') {
       return {
         messages: [
-          { type: 'message', user: src.meta.user.id, ts: '1799999999.000000', text: 'Is it ready?' }
+          {
+            type: 'message',
+            user: src.meta.user.id,
+            ts: '1799999999.000000',
+            text: src.question,
+            ...(src.questionEdit
+              ? { edited: { ts: src.questionEdit, user: src.meta.user.id } }
+              : {})
+          }
         ]
       }
     }
@@ -233,10 +243,12 @@ afterEach(() => {
   src.calls.length = 0
   src.fence = 'lease-1'
   src.text = 'Ready'
+  src.question = 'Is it ready?'
+  src.questionEdit = ''
   src.location.executionHostId = 'local'
   db?.close()
 })
-function fixture(legacy = false, fail = false) {
+function fixture(legacy = false, fail = false, quoted?: string) {
   db = new PulseDb(':memory:')
   const worktreeId = composeWorktreeId('repo', '/example')
   src.location.workspaceId = worktreeId
@@ -286,6 +298,7 @@ function fixture(legacy = false, fail = false) {
     withIncomingOrigin(
       {
         author: 'Reviewer',
+        ...(quoted ? { asked: quoted } : {}),
         authorId: src.account,
         text: 'Reviewer: Ready',
         ts: '1800000001.000000',
@@ -294,6 +307,7 @@ function fixture(legacy = false, fail = false) {
       {
         sourceAccount: legacy ? undefined : incomingSlackAccount(),
         sourceAuthorId: src.account,
+        ...(quoted ? { sourceQuestionTs: '1799999999.000000' } : {}),
         sourceThread: '1799999999.000000'
       }
     )
@@ -386,6 +400,80 @@ it.each(['approved', 'edit', 'fence', 'remote'])(
     ])
   }
 )
+
+it('requires a new review after a question edit and displays its entire verified replacement', async () => {
+  const long = `${'Which release? '.repeat(70)}End of the owner question.`
+  src.question = long
+  const { call, item } = fixture(false, false, long)
+  const inspect = async () => {
+    const result = await call({ type: 'inspect', itemId: item.id })
+    if (result.kind !== 'review') {
+      throw new Error(result.kind)
+    }
+    return result.review
+  }
+  const before = await inspect()
+  expect(before.question).toBe(long)
+  const target = before.targets.find((candidate) => candidate.id === before.suggested)!
+  const preview = async (revision: string) =>
+    await call({
+      type: 'preview',
+      itemId: item.id,
+      revision,
+      body: 'Use the current answer only',
+      note: '',
+      target: target.id,
+      workId: target.workId
+    })
+  const packet = await preview(before.revision)
+  if (packet.kind !== 'preview') {
+    throw new Error(packet.kind)
+  }
+  expect(packet.packet).toContain(long)
+  src.question = 'Which deployment?'
+  src.questionEdit = '1800000004.000000'
+  expect((await call({ type: 'confirm', token: packet.token })).kind).toBe('changed')
+  expect(src.packets).toHaveLength(0)
+  expect((await preview(before.revision)).kind).toBe('changed')
+  const after = await inspect()
+  expect(after.question).toBe(src.question)
+  expect(after.revision).not.toBe(before.revision)
+  expect(after.doubts?.join(' ')).toContain('измен')
+  const next = await preview(after.revision)
+  if (next.kind !== 'preview') {
+    throw new Error(next.kind)
+  }
+  expect(next.packet).toContain(src.question)
+  expect(next.packet).not.toContain(long.slice(0, 200))
+  expect(src.packets).toHaveLength(0)
+  src.questionEdit = '1800000005.000000'
+  expect((await call({ type: 'confirm', token: next.token })).kind).toBe('changed')
+  expect(src.packets).toHaveLength(0)
+})
+
+it('withholds an oversized owner question instead of silently shortening the approved packet', async () => {
+  src.question = `${'Full question '.repeat(1800)}final words`
+  const { call, item } = fixture(false, false, src.question)
+  const result = await call({ type: 'inspect', itemId: item.id })
+  if (result.kind !== 'review') {
+    throw new Error(result.kind)
+  }
+  expect(result.review.question).toBe(src.question)
+  const target = result.review.targets.find((row) => row.id === result.review.suggested)!
+  expect(
+    await call({
+      type: 'preview',
+      itemId: item.id,
+      revision: result.review.revision,
+      body: 'Check',
+      note: '',
+      target: target.id,
+      workId: target.workId
+    })
+  ).toMatchObject({ kind: 'unavailable', message: expect.stringContaining('длинный') })
+  expect(src.packets).toHaveLength(0)
+  expect(db.listInbox()).toHaveLength(1)
+})
 
 it('keeps an older answer without account proof inspectable and locally skippable', async () => {
   const { call, item } = fixture(true)

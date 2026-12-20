@@ -1,3 +1,4 @@
+import { bindScoutReader } from '../../hq-today/hq-incoming-slack-refresh'
 import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
 import { holdWaiting } from '../../hq-today/hq-incoming-hold'
 // Custom build (pulse-bell): the bell's IPC, its live refresh, and the producers main owns
@@ -181,7 +182,10 @@ export function registerPulseBell(
     enabled: () => store.getSettings().hqChatsView !== false,
     readScout: readHqSlackScout,
     listPages: listHqProjectPages,
-    sync,
+    sync: (kind, items) => {
+      bindScoutReader(runtime, items)
+      sync(kind, items)
+    },
     onChanged: onHqSlackScoutChanged,
     covered: () => {
       const since = Date.now() - 2 * 24 * 60 * 60_000
