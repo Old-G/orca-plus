@@ -34,6 +34,7 @@ const src = vi.hoisted(() => ({
   settled: '' as string,
   original: false,
   lost: false,
+  refusedAfterDisconnect: false,
   account: 'U000002'
 }))
 vi.mock('electron', () => ({
@@ -150,7 +151,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
                 receipt: {
                   method: 'agentSession.send',
                   operationId: id,
-                  status: 'accepted',
+                  status: src.refusedAfterDisconnect ? 'rejected' : 'accepted',
                   sessionId: 'chat',
                   callerKey: src.original
                     ? 'trusted-local:hq-waiting-replies:chat'
@@ -179,6 +180,10 @@ vi.mock('../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
     turn.admitting()
     if (src.dispatch === 'refused') {
       return { kind: 'refused', refusal: { code: 'agent_session_operation_invalid' } }
+    }
+    if (src.refusedAfterDisconnect) {
+      src.observed = turn.operationId
+      throw new Error('lost reply')
     }
     src.packets.push(turn.body.blocks[0].text)
     src.observed = turn.operationId
@@ -216,6 +221,7 @@ afterEach(() => {
   src.observed = ''
   src.settled = ''
   src.lost = false
+  src.refusedAfterDisconnect = false
   src.packets.length = 0
   src.calls.length = 0
   src.fence = 'lease-1'
@@ -538,4 +544,31 @@ it('reconciles the old queue after activation without resending, skipping or app
   expect(src.packets).toHaveLength(0)
   expect(src.calls).toEqual([])
   expect(db.intake.reviews.stats().accepted).toBe(0)
+})
+it('requires a matching durable refusal after a disconnect and keeps an earlier queue reserved', async () => {
+  src.refusedAfterDisconnect = true
+  const { call, item, result } = await sendOnce()
+  expect(result.kind).toBe('unknown')
+  const status = { type: 'status' as const, itemId: item.id }
+  src.lost = true
+  expect((await call(status)).kind).toBe('unknown')
+  src.lost = false
+  src.original = true
+  expect((await call(status)).kind).toBe('unknown')
+  src.original = false
+  expect((await call(status)).kind).toBe('rejected')
+  const reopened = await call({ type: 'inspect', itemId: item.id })
+  expect(reopened).toMatchObject({ kind: 'review', review: { canSkip: true, state: 'open' } })
+  expect(src.packets).toEqual([])
+})
+it('does not release a queued message on a contradictory refusal', async () => {
+  src.dispatch = 'queued'
+  const { call, item } = await sendOnce()
+  src.refusedAfterDisconnect = true
+  expect((await call({ type: 'status', itemId: item.id })).kind).toBe('unknown')
+  expect(await call({ type: 'inspect', itemId: item.id })).toMatchObject({
+    kind: 'review',
+    review: { canSkip: false, state: 'queued' }
+  })
+  expect(src.packets).toHaveLength(1)
 })
