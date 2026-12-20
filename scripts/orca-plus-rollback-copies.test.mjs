@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { test } from 'node:test'
-import { COMPLETE_MARK, pruneRollbackCopies } from './orca-plus-rollback-copies.mjs'
+import { COMPLETE_MARK, markComplete, pruneRollbackCopies } from './orca-plus-rollback-copies.mjs'
 
 const HOUR = 3600 * 1000
 const now = Date.now()
@@ -53,6 +53,9 @@ test('keeps the newest complete copy; removes only older profile copies', () =>
     const notes = join(home, '.orca-notes-rollback.zz')
     mkdirSync(notes)
     writeFileSync(join(notes, 'fix.patch'), 'diff')
+    const mixed = join(home, '.orca-mixed-rollback.yy')
+    profileAt(join(mixed, 'backup', 'profile'))
+    writeFileSync(join(mixed, 'router.patch'), 'diff')
     const ship = join(home, 'orca-plus-backup-20261220-232547')
     profileAt(join(ship, 'profile'))
     complete(ship)
@@ -65,12 +68,20 @@ test('keeps the newest complete copy; removes only older profile copies', () =>
     age(oldShip, 30)
     age(older, 20)
     age(notes, 15)
+    age(mixed, 14)
     age(ship, 10)
     age(interrupted, 3)
 
     const r = pruneRollbackCopies({ home, apply: true, inShip: true })
     assert.deepEqual(r.removed.sort(), [older, oldShip].sort())
-    for (const kept of [ship, interrupted, notes, outside, join(home, '.orca-old-rollback-link')]) {
+    for (const kept of [
+      ship,
+      interrupted,
+      notes,
+      mixed,
+      outside,
+      join(home, '.orca-old-rollback-link')
+    ]) {
       assert.ok(existsSync(kept), kept)
     }
 
@@ -84,7 +95,7 @@ test('keeps the newest complete copy; removes only older profile copies', () =>
       keep: shipEnd
     })
     assert.deepEqual(end.removed.sort(), [ship, interrupted].sort())
-    assert.ok(existsSync(shipEnd) && existsSync(notes))
+    assert.ok(existsSync(shipEnd) && existsSync(notes) && existsSync(mixed))
   }))
 
 test('an unfinished copy never lets older ones go', () =>
@@ -111,6 +122,14 @@ test('an unfinished copy never lets older ones go', () =>
       /not a rollback copy/
     )
     assert.ok(existsSync(usable))
+    rmSync(join(home, 'orca-plus-backup-20261221-100000'), { recursive: true })
+    const emptied = join(home, 'orca-plus-backup-20261221-110000')
+    mkdirSync(emptied)
+    complete(emptied)
+    assert.deepEqual(pruneRollbackCopies({ home, apply: true, inShip: true }).removed, [])
+    assert.throws(() => markComplete({ home, dir: emptied, inShip: true }), /holding a profile/)
+    markComplete({ home, dir: usable, inShip: true })
+    assert.equal(pruneRollbackCopies({ home, inShip: true }).anchor.path, usable)
   }))
 
 test(
@@ -127,11 +146,13 @@ test(
       complete(ship)
       const lock = join(home, '.orca-plus-ship.lock')
       writeFileSync(lock, '')
-      const holder = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sleep', '1'])
-      await new Promise((r) => setTimeout(r, 300))
+      const holder = spawn('/usr/bin/lockf', ['-k', lock, '/bin/sh', '-c', 'echo held; read _'])
+      const exited = new Promise((r) => holder.on('exit', r))
+      await new Promise((r) => holder.stdout.once('data', r))
       assert.equal(pruneRollbackCopies({ home, apply: true }).skipped, 'a ship is running')
       assert.ok(existsSync(old))
-      await new Promise((r) => holder.on('exit', r))
+      holder.stdin.end()
+      await exited
       const r = pruneRollbackCopies({ home, apply: true })
       assert.deepEqual(r.removed, [old])
       assert.ok(existsSync(lock), 'the lock file keeps its inode')

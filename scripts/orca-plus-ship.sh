@@ -483,8 +483,6 @@ if [ "$dry" = 0 ]; then
       { rm -f "$backup/waits.ids"; step "WARNING: waits not read — the check after the restart skips them"; }
   fi
   "$repo/scripts/orca-plus-shared-config-snapshot.sh" save "$backup/shared"
-  # Custom build (rollback-copies): only a copy with this mark may replace older ones in the prune.
-  date -u +%Y-%m-%dT%H:%M:%SZ >"$backup/.orca-plus-rollback-complete"
 fi
 
 if [ "$build" = 1 ]; then
@@ -644,6 +642,8 @@ if [ "$dry" = 0 ]; then
     # C5: the next ship and `orca hq merge-slot` count commits from here. Revert: git config --unset orca.shipped.
     git -C "$repo" config orca.shipped "$verified_commit" || step "could not record the shipped commit"
     orca_plus_cli hq job --job ship --did "Orca+ $version installed ($commit), profile intact${review_said:+; $review_said}" >/dev/null || true
+    # Custom build (rollback-copies): only a verified pair (old app + profile) may replace older copies.
+    date -u +%Y-%m-%dT%H:%M:%SZ >"$backup/.orca-plus-rollback-complete"
     step "prune rollback copies, keeping only this one"
     prune_backups "$backup"
   else

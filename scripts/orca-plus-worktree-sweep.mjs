@@ -530,7 +530,7 @@ function sweep(opts, now, log, logFile) {
   const orca = readOrcaPatiently(opts)
   if (!orca) {
     reportNoOrca(opts, log)
-    process.exit(opts.apply ? 0 : 1)
+    return null
   }
   const repos = sweptRepos(opts, orca)
   const ctx = {
@@ -626,7 +626,21 @@ async function main() {
       log({ event: 'rollback-copies-failed', err: error.message })
     }
   }
-  const { rows, strays, results, report } = sweep(opts, now, log, logFile)
+  const swept = sweep(opts, now, log, logFile)
+  if (!swept) {
+    // Why: the rollback result is reported even on a night Orca cannot be read.
+    if (rollback) {
+      console.log(
+        opts.json
+          ? JSON.stringify({ apply: opts.apply, skipped: 'no Orca', rollback }, null, 1)
+          : describeRollback
+            ? describeRollback(rollback, opts.apply).join('\n')
+            : `Rollback copies: FAILED — ${rollback.error}`
+      )
+    }
+    process.exit(opts.apply ? 0 : 1)
+  }
+  const { rows, strays, results, report } = swept
   if (opts.json) {
     console.log(
       JSON.stringify(

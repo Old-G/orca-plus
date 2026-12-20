@@ -3,18 +3,20 @@
 // five ~13 GB copies left 13 GB free: ship chats made their own in mktemp folders and nobody removed them.
 //
 //   node scripts/orca-plus-rollback-copies.mjs            dry run: which copies would go and why the rest stay
-//   node scripts/orca-plus-rollback-copies.mjs --apply    remove the profile copies older than the newest complete one
+//   node scripts/orca-plus-rollback-copies.mjs --apply    remove the backups older than the newest complete one
+//   node scripts/orca-plus-rollback-copies.mjs --mark <dir>  call an existing backup complete (once, after a look)
 //   options: --keep <dir> (keep this complete copy: the backup a verified ship just made)
 //            --in-ship (the caller holds ~/.orca-plus-ship.lock) · --json · --home <dir>
 //
 // A copy is a folder in home named orca-plus-backup-<YYYYMMDD>-<HHMMSS> (orca-plus-ship.sh) or .orca-*rollback*
-// (made by hand). Only a copy holding COMPLETE_MARK can be the one kept: orca-plus-ship.sh writes it after the
-// profile copy succeeded, so a half-written or interrupted copy never replaces a usable one. Older copies go
-// only if they hold a profile (`Local State` with `agent-sessions` or `agent-session-domain.db`, within three
-// levels); a folder without one may be someone's notes and is listed for a person to check, never removed.
-// Copies made after the kept one stay. --apply without --in-ship runs under the ship lock (macOS lockf), so a
-// ship cannot start mid-prune and a running ship stops the prune. Symlinks are never followed or removed.
-import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
+// (made by hand). Only a copy holding COMPLETE_MARK and a profile (`Local State` with `agent-sessions` or
+// `agent-session-domain.db`) can be the one kept: orca-plus-ship.sh writes the mark after a verified ship, when the
+// backup holds the old app and its profile. Older copies go only when they are nothing but a backup — a profile, or
+// the ship's backup layout, maybe inside single wrapper folders; anything else (a patch, notes) may be the only copy
+// and is listed for a person to check, never removed. Copies made after the kept one stay. --apply and --mark
+// without --in-ship run under the ship lock (macOS lockf), so a ship cannot start mid-prune and a running ship
+// stops the prune. Symlinks are never followed or removed.
+import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -23,6 +25,20 @@ const SHIP_COPY = /^orca-plus-backup-\d{8}-\d{6}$/
 const HAND_COPY = /^\.orca-.*rollback/
 export const COMPLETE_MARK = '.orca-plus-rollback-complete'
 const PROFILE_DEPTH = 3
+// What orca-plus-ship.sh puts in a backup.
+const SHIP_LAYOUT = new Set([
+  'profile',
+  'Orca Plus.app.old',
+  'new',
+  'shared',
+  'state.sha',
+  'repos.count',
+  'automations.ids',
+  'waits.ids',
+  'rsync-errors.log',
+  '.DS_Store',
+  COMPLETE_MARK
+])
 const LOCKF = '/usr/bin/lockf'
 const LOCK_BUSY = 75
 
@@ -52,6 +68,24 @@ export function holdsProfile(dir, depth = PROFILE_DEPTH) {
   )
 }
 
+// Nothing but a backup: a profile itself, the ship's layout around one, or a single folder wrapping either.
+export function isPureBackup(dir, depth = PROFILE_DEPTH) {
+  if (holdsProfile(dir, 0)) {
+    return true
+  }
+  const list = entries(dir)
+  if (list.length > 0 && list.every((e) => SHIP_LAYOUT.has(e.name))) {
+    const profile = list.find((e) => e.name === 'profile')
+    return Boolean(profile?.isDirectory()) && holdsProfile(join(dir, 'profile'), 0)
+  }
+  return (
+    depth > 0 &&
+    list.length === 1 &&
+    list[0].isDirectory() &&
+    isPureBackup(join(dir, list[0].name), depth - 1)
+  )
+}
+
 // Why the min: a folder's mtime moves forward with every write, its birth time does not; Linux may have none.
 function bornMs(path) {
   const st = lstatSync(path)
@@ -71,6 +105,7 @@ export function listCopies(home) {
         path,
         born: bornMs(path),
         profile: holdsProfile(path),
+        pure: isPureBackup(path),
         complete: existsSync(join(path, COMPLETE_MARK))
       })
     } catch {
@@ -88,11 +123,13 @@ export function planPrune({ home, keep = null }) {
     if (!anchor) {
       throw new Error(`--keep ${keep} is not a rollback copy in ${resolve(home)}`)
     }
-    if (!anchor.complete) {
-      throw new Error(`--keep ${keep} has no ${COMPLETE_MARK}: not a finished backup`)
+    if (!anchor.complete || !anchor.profile) {
+      throw new Error(
+        `--keep ${keep} is not a finished backup (needs ${COMPLETE_MARK} and a profile)`
+      )
     }
   } else {
-    anchor = copies.findLast((c) => c.complete)
+    anchor = copies.findLast((c) => c.complete && c.profile)
   }
   if (!anchor) {
     return { copies, anchor: null, remove: [] }
@@ -100,7 +137,7 @@ export function planPrune({ home, keep = null }) {
   return {
     copies,
     anchor,
-    remove: copies.filter((c) => c !== anchor && c.born < anchor.born && c.profile)
+    remove: copies.filter((c) => c !== anchor && c.born < anchor.born && c.pure)
   }
 }
 
@@ -118,14 +155,11 @@ function emptyResult(extra) {
 }
 
 // Why a child under lockf: Node cannot hold a flock itself; -k keeps the lock file, whose inode the ship needs.
-function pruneUnderShipLock({ home, keep }) {
+function underShipLock(home, extra) {
   if (process.platform !== 'darwin' || !existsSync(LOCKF)) {
     return emptyResult({ skipped: 'the ship lock needs macOS lockf' })
   }
-  const args = [import.meta.filename, '--in-ship', '--apply', '--json', '--home', resolve(home)]
-  if (keep) {
-    args.push('--keep', resolve(keep))
-  }
+  const args = [import.meta.filename, '--in-ship', '--json', '--home', resolve(home), ...extra]
   const env = process.versions.electron
     ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
     : process.env
@@ -155,7 +189,7 @@ export function pruneRollbackCopies({
   log = () => {}
 } = {}) {
   if (apply && !inShip) {
-    const result = pruneUnderShipLock({ home, keep })
+    const result = underShipLock(home, ['--apply', ...(keep ? ['--keep', resolve(keep)] : [])])
     for (const path of result.removed) {
       log({ event: 'rollback-copy-removed', path, keptNewest: result.anchor?.path })
     }
@@ -186,12 +220,28 @@ export function pruneRollbackCopies({
   return emptyResult({ ...plan, removed, failed })
 }
 
+// Bootstrap: backups made before the mark existed get it once a person checked them (Codex P2 21.12).
+export function markComplete({ home = homedir(), dir, inShip = false }) {
+  if (!inShip) {
+    return underShipLock(home, ['--mark', resolve(dir)])
+  }
+  const copy = listCopies(home).find((c) => c.path === resolve(dir))
+  if (!copy || !copy.profile) {
+    throw new Error(`--mark ${dir} is not a rollback copy holding a profile in ${resolve(home)}`)
+  }
+  writeFileSync(join(copy.path, COMPLETE_MARK), `${new Date().toISOString()} marked by hand\n`)
+  return emptyResult({ marked: copy.path })
+}
+
 export function describe(result, apply) {
   if (result.error) {
     return [`Rollback copies: FAILED — ${result.error}`]
   }
   if (result.skipped) {
     return [`Rollback copies: left alone — ${result.skipped}`]
+  }
+  if (result.marked) {
+    return [`Rollback copies: marked complete ${result.marked}`]
   }
   const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000)
   const at = (c) => local(c.born).toISOString().slice(0, 16).replace('T', ' ')
@@ -210,14 +260,14 @@ export function describe(result, apply) {
         : result.removed.includes(c.path)
           ? 'removed'
           : `FAILED: ${result.failed.find((f) => f.path === c.path)?.err}`
-    } else if (!c.profile) {
-      verdict = 'keep (no profile: check by hand)'
+    } else if (anchorPath && c.born < result.anchor.born) {
+      verdict = 'keep (not only a backup: check by hand)'
     } else if (anchorPath) {
       verdict = 'keep (made after the newest)'
     } else {
       verdict = 'keep (no complete copy yet)'
     }
-    const kind = c.complete ? 'complete' : c.profile ? 'profile' : 'no profile'
+    const kind = c.complete ? 'complete' : c.pure ? 'backup' : c.profile ? 'mixed' : 'no profile'
     lines.push(`  ${verdict.padEnd(34)} ${at(c)}  ${kind.padEnd(10)}  ${c.path}`)
   }
   return lines
@@ -232,7 +282,7 @@ function value(argv, i, name) {
 }
 
 function parseArgs(argv) {
-  const opts = { apply: false, keep: null, inShip: false, json: false, home: homedir() }
+  const opts = { apply: false, keep: null, mark: null, inShip: false, json: false, home: homedir() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--apply') {
@@ -243,6 +293,8 @@ function parseArgs(argv) {
       opts.json = true
     } else if (a === '--keep') {
       opts.keep = value(argv, ++i, a)
+    } else if (a === '--mark') {
+      opts.mark = value(argv, ++i, a)
     } else if (a === '--home') {
       opts.home = value(argv, ++i, a)
     } else {
@@ -255,7 +307,7 @@ function parseArgs(argv) {
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   try {
     const opts = parseArgs(process.argv.slice(2))
-    const result = pruneRollbackCopies(opts)
+    const result = opts.mark ? markComplete({ ...opts, dir: opts.mark }) : pruneRollbackCopies(opts)
     if (opts.json) {
       console.log(JSON.stringify(result, null, 1))
     } else {
