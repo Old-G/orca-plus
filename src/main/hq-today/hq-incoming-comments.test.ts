@@ -16,6 +16,7 @@ const stamp = new Date(at).toISOString()
 const mr = 'https://gitlab.com/example/example/-/merge_requests/8'
 const owner = { id: 100, username: 'owner', state: 'active' }
 let remaining = 0
+const remote = vi.hoisted(() => ({ url: 'https://gitlab.com/example/example.git' }))
 vi.mock('../git/command-runner/hosted-cli/glab-exec-file', () => ({
   glabExecFileAsync: async (args: string[]) => {
     const [command, option, host, path] = args
@@ -68,7 +69,13 @@ vi.mock('../git/command-runner/hosted-cli/glab-exec-file', () => ({
   }
 }))
 vi.mock('../git/remotes/repo-remote-queries', () => ({
-  getRemoteUrl: async () => 'https://gitlab.com/example/example.git'
+  getRemoteUrl: async () => remote.url
+}))
+vi.mock('../github/repositories/github-ssh-host-alias-resolution', () => ({
+  resolveSshConfigHostname: async (host: string) =>
+    host === 'gitlab-alias'
+      ? { hostname: 'gitlab.com', resolved: true }
+      : { hostname: null, resolved: false }
 }))
 vi.mock('./hq-spaces', () => ({
   hqPlacementRevision: () => 1,
@@ -92,73 +99,78 @@ afterEach(() => {
   src.receiver = null
   src.text = 'Ready'
   src.edit = ''
+  remote.url = 'https://gitlab.com/example/example.git'
 })
+async function openCard(provider: string) {
+  db = new PulseDb(':memory:')
+  const runtime = {
+    pulseIntake: () => db.intake,
+    pulseRouter: () => db.router,
+    pulseHeadquarters: (room: string) => db.works.headquarters(room),
+    pulseListWaitingReplyClaims: () => [],
+    pulseListInbox: () => db.listInbox(),
+    pulseAddInboxItem: (input: Parameters<PulseDb['addInboxItem']>[0]) => db.addInboxItem(input),
+    pulseSetInboxCard: (id: string, change: Parameters<PulseDb['setInboxCard']>[1]) =>
+      db.setInboxCard(id, change)
+  } as unknown as OrcaRuntimeService
+  const store = {
+    getSettings: () => ({ hqPath: '/example', hqActiveSpace: 'room' }),
+    getRepo: () => ({ id: 'repo', kind: 'git', path: '/example' })
+  } as unknown as Store
+  registerIncomingReview(store, runtime)
+  const gitlab = provider === 'gitlab'
+  const link = gitlab ? `${mr}#note_90` : 'https://app.clickup.com/t/aa12?comment=3'
+  const full = `${'Long text '.repeat(640)}last line.`
+  src.text = full
+  const captured = reviewExternalSignal(
+    runtime,
+    {
+      key: gitlab ? 'gitlab:example/example!8' : 'clickup:aa12',
+      ts: gitlab ? 'note:90' : 'comment:3',
+      link,
+      at,
+      text: gitlab ? full : full.slice(0, 2000),
+      author: 'Reviewer',
+      authorId: '200',
+      fromOwner: false,
+      forOwner: true,
+      project: 'example',
+      title: 'Task',
+      reader: gitlab ? 'gitlab-mr-notes' : 'clickup-api'
+    },
+    gitlab
+      ? {
+          sourceAccount: incomingGitLabAccount(owner),
+          sourceAuthorId: '200',
+          sourceProjectId: 10,
+          sourceUpdatedAt: stamp
+        }
+      : {
+          sourceAccount: clickUpCardAccount({ id: '100', workspaceId: '20' }),
+          sourceAuthorId: '200'
+        },
+    at
+  )
+  expect(captured).toBe(true)
+  const item = db.listInbox()[0]
+  expect(readHqIntake(item.refId)?.text.length).toBe(gitlab ? 4000 : 2000)
+  const run = (request: IncomingReviewRequest) => {
+    remaining = 1
+    return src.receiver!({ sender: src.primary, senderFrame: src.primary.mainFrame }, request)
+  }
+  const inspect = async () => {
+    const result = await run({ type: 'inspect', itemId: item.id })
+    if (result.kind !== 'review') {
+      throw new Error(result.kind)
+    }
+    return result.review
+  }
+  return { item, run, inspect, full }
+}
 it.each(['gitlab', 'clickup'])(
   'previews a full %s comment from a clipped card and never accepts the previous version',
   async (provider) => {
-    db = new PulseDb(':memory:')
-    const runtime = {
-      pulseIntake: () => db.intake,
-      pulseRouter: () => db.router,
-      pulseHeadquarters: (room: string) => db.works.headquarters(room),
-      pulseListWaitingReplyClaims: () => [],
-      pulseListInbox: () => db.listInbox(),
-      pulseAddInboxItem: (input: Parameters<PulseDb['addInboxItem']>[0]) => db.addInboxItem(input),
-      pulseSetInboxCard: (id: string, change: Parameters<PulseDb['setInboxCard']>[1]) =>
-        db.setInboxCard(id, change)
-    } as unknown as OrcaRuntimeService
-    const store = {
-      getSettings: () => ({ hqPath: '/example', hqActiveSpace: 'room' }),
-      getRepo: () => ({ id: 'repo', kind: 'git', path: '/example' })
-    } as unknown as Store
-    registerIncomingReview(store, runtime)
-    const gitlab = provider === 'gitlab'
-    const link = gitlab ? `${mr}#note_90` : 'https://app.clickup.com/t/aa12?comment=3'
-    const full = `${'Long text '.repeat(640)}last line.`
-    src.text = full
-    const captured = reviewExternalSignal(
-      runtime,
-      {
-        key: gitlab ? 'gitlab:example/example!8' : 'clickup:aa12',
-        ts: gitlab ? 'note:90' : 'comment:3',
-        link,
-        at,
-        text: gitlab ? full : full.slice(0, 2000),
-        author: 'Reviewer',
-        authorId: '200',
-        fromOwner: false,
-        forOwner: true,
-        project: 'example',
-        title: 'Task',
-        reader: gitlab ? 'gitlab-mr-notes' : 'clickup-api'
-      },
-      gitlab
-        ? {
-            sourceAccount: incomingGitLabAccount(owner),
-            sourceAuthorId: '200',
-            sourceProjectId: 10,
-            sourceUpdatedAt: stamp
-          }
-        : {
-            sourceAccount: clickUpCardAccount({ id: '100', workspaceId: '20' }),
-            sourceAuthorId: '200'
-          },
-      at
-    )
-    expect(captured).toBe(true)
-    const item = db.listInbox()[0]
-    expect(readHqIntake(item.refId)?.text.length).toBe(gitlab ? 4000 : 2000)
-    const run = (request: IncomingReviewRequest) => {
-      remaining = 1
-      return src.receiver!({ sender: src.primary, senderFrame: src.primary.mainFrame }, request)
-    }
-    const inspect = async () => {
-      const result = await run({ type: 'inspect', itemId: item.id })
-      if (result.kind !== 'review') {
-        throw new Error(result.kind)
-      }
-      return result.review
-    }
+    const { item, run, inspect, full } = await openCard(provider)
     const review = await inspect()
     expect(review.blockers).toEqual([])
     expect(review.original).toBe(full)
@@ -191,3 +203,17 @@ it.each(['gitlab', 'clickup'])(
     expect(db.listInbox()).toEqual([item])
   }
 )
+
+it('offers a destination when the checkout origin is an account-specific ssh alias', async () => {
+  remote.url = 'git@gitlab-alias:example/example.git'
+  const { inspect } = await openCard('gitlab')
+  const review = await inspect()
+  expect(review.targets.some((t) => t.kind === 'new')).toBe(true)
+})
+
+it('offers no destination when the ssh alias resolves to another host', async () => {
+  remote.url = 'git@unknown-alias:example/example.git'
+  const { inspect } = await openCard('gitlab')
+  const review = await inspect()
+  expect(review.targets.some((t) => t.kind === 'new')).toBe(false)
+})

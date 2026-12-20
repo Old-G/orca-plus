@@ -36,6 +36,7 @@ const capture = vi.hoisted(() => ({
   launched: [] as unknown[],
   limited: [] as string[],
   committed: [] as string[],
+  operations: [] as string[],
   discarded: [] as string[],
   checkpoint: (_phase: string) => {}
 }))
@@ -135,6 +136,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
       capture.checkpoint('admitting')
       request.admitting?.()
       capture.committed.push(request.body.blocks[0].text)
+      capture.operations.push(request.envelope.clientOperationId)
       capture.receipt = {
         sessionId: request.envelope.sessionId,
         fingerprint: request.envelope.payloadFingerprint,
@@ -165,6 +167,7 @@ afterEach(() => {
   capture.launched.length = 0
   capture.limited.length = 0
   capture.committed.length = 0
+  capture.operations.length = 0
   capture.discarded.length = 0
   capture.checkpoint = () => {}
   capture.receipt = null
@@ -462,4 +465,31 @@ it('keeps a request card open when a new chat rejects its first turn', async () 
   })
   capture.sent = 'accepted'
   expect(await deliverLegacyRoute('chat', 'taken', current)).toEqual({ ok: true })
+})
+
+it('keeps a queued legacy request open and retries it under the same operation id', async () => {
+  const { current } = setup(true)
+  capture.settlement = 'waiting'
+  expect(await deliverLegacyRoute('chat', 'queued text', current)).toEqual({
+    ok: false,
+    reason: 'no-chat',
+    intakeStatus: 'pending'
+  })
+  capture.settlement = 'accepted'
+  expect(await deliverLegacyRoute('chat', 'queued text', current)).toEqual({ ok: true })
+  expect(capture.operations).toHaveLength(2)
+  expect(capture.operations[1]).toBe(capture.operations[0])
+})
+
+it('reports a withdrawn queued legacy request as rejected and resends it under a new id', async () => {
+  const { current } = setup(true)
+  capture.settlement = 'withdrawn'
+  expect(await deliverLegacyRoute('chat', 'queued text', current)).toEqual({
+    ok: false,
+    reason: 'no-chat',
+    intakeStatus: 'rejected'
+  })
+  capture.settlement = 'accepted'
+  expect(await deliverLegacyRoute('chat', 'queued text', current)).toEqual({ ok: true })
+  expect(capture.operations[1]).not.toBe(capture.operations[0])
 })

@@ -19,11 +19,10 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import {
   deliverWaitingReply,
-  nativeTurnDispatch,
   submitNativeTurn,
   waitingReplyDelivery
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
+import { legacyTurn } from './hq-legacy-turn'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
@@ -170,12 +169,13 @@ export async function deliverLegacyRoute(sessionId: string, prompt: string, curr
       return pending
     }
   }
+  const turn = legacyTurn(sessionId, prompt)
   try {
     const outcome = await submitNativeTurn(
       sessionId,
       prompt,
       'hq-slack-intake',
-      mintAgentSessionOperationId(Date.now()),
+      turn.operationId,
       validate
     )
     if (blocked) {
@@ -184,11 +184,17 @@ export async function deliverLegacyRoute(sessionId: string, prompt: string, curr
     if (!outcome || outcome.kind === 'refused') {
       return current() ? closed : gone
     }
-    // Why (Codex 20.12 P1): a turn the provider refused after admission was not delivered; the card stays.
-    // A queued or still pending turn stays admitted: a retry under a new id would send it twice.
-    return nativeTurnDispatch(outcome) === 'rejected'
-      ? ({ ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const)
-      : ({ ok: true } as const)
+    const state = await turn.settle(outcome)
+    // A turn the provider refused was not delivered; one still queued or pending is not taken either.
+    // Both keep the card open, and a retry of the pending one replays its operation id.
+    if (state === 'accepted') {
+      return { ok: true } as const
+    }
+    return {
+      ok: false,
+      reason: 'no-chat',
+      intakeStatus: state === 'rejected' ? 'rejected' : 'pending'
+    } as const
   } catch (error) {
     if (blocked) {
       return gone
