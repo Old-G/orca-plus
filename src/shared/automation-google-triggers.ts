@@ -1,6 +1,9 @@
 // Gmail and Calendar automation rules: matched on the host that holds the Google sign-in, so they
 // are never sent to Orca Cloud and an older cloud never sees them.
 
+/** How long a Google run event is kept before the host forgets it. */
+export const GOOGLE_RUN_EVENT_KEEP_MS = 30 * 24 * 60 * 60 * 1000
+
 export const GOOGLE_EVENT_SOURCES = ['gmail', 'calendar'] as const
 export type GoogleEventSource = (typeof GOOGLE_EVENT_SOURCES)[number]
 

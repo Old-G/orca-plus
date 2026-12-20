@@ -1,13 +1,12 @@
 // Google rules ride the host's automation tick beside Look around, on desktop and `orca serve` alike.
 import { access } from 'node:fs/promises'
-import { isGoogleTrigger } from '../../shared/automation-google-triggers'
 import type { AutomationService } from '../automations/automation-service'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { googleTriggerStatePath } from './google-trigger-state-path'
 import type { RetirableGoogleTriggerChecker } from './google-trigger-retire'
 // Custom build (google-disconnect-forget)
-import { GOOGLE_RUN_EVENT_KEEP_MS } from '../persistence/scheduling-automations/automation-run-google-forget'
+import { GOOGLE_RUN_EVENT_KEEP_MS, isGoogleTrigger } from '../../shared/automation-google-triggers'
 import { onGoogleAccountRemoved } from './google-account-forget'
 
 const TICK_MS = 60_000
