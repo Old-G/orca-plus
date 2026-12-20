@@ -118,6 +118,15 @@ export function readProcesses() {
   return /^p\d+/m.test(res.out) ? parseLsofCwd(res.out) : null
 }
 
+// Custom build (rollback-copies): a path flag without a value must not turn into a full run that prunes home.
+function scopeValue(argv, i, name) {
+  const v = argv[i]
+  if (!v || v.startsWith('--')) {
+    throw new Error(`${name} needs a path`)
+  }
+  return v
+}
+
 export function parseArgs(argv) {
   const opts = {
     apply: false,
@@ -139,13 +148,13 @@ export function parseArgs(argv) {
     } else if (arg === '--json') {
       opts.json = true
     } else if (arg === '--root') {
-      opts.root = real(argv[++i])
+      opts.root = real(scopeValue(argv, ++i, arg))
     } else if (arg === '--idle-hours') {
       opts.idleHours = Number(argv[++i])
     } else if (arg === '--repo') {
-      opts.repos.push(real(argv[++i]))
+      opts.repos.push(real(scopeValue(argv, ++i, arg)))
     } else if (arg === '--worktree') {
-      opts.worktrees.push(real(argv[++i]))
+      opts.worktrees.push(real(scopeValue(argv, ++i, arg)))
     } else if (arg === '--closed-id') {
       opts.closedId = argv[++i]
       if (!opts.closedId) {
@@ -161,13 +170,13 @@ export function parseArgs(argv) {
     } else if (arg === '--fetch') {
       opts.fetch = true
     } else if (arg === '--report-dir') {
-      opts.reportDir = argv[++i]
+      opts.reportDir = scopeValue(argv, ++i, arg)
     } else if (arg === '--max-copy-mb') {
       opts.maxCopyBytes = Number(argv[++i]) * 1024 ** 2
     } else if (arg === '--attic') {
-      opts.attic = argv[++i]
+      opts.attic = scopeValue(argv, ++i, arg)
     } else if (arg === '--log') {
-      opts.logFile = argv[++i]
+      opts.logFile = scopeValue(argv, ++i, arg)
     } else {
       throw new Error(`unknown option: ${arg}`)
     }
