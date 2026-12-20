@@ -1,3 +1,4 @@
+import { linkIncoming, duplicateReviews } from './pulse-incoming-duplicates'
 import { submissionBoundary } from './pulse-incoming-index'
 import type { PulseCore } from './pulse-core'
 import { getInboxItem, listInbox, updateInTransaction } from './pulse-inbox'
@@ -38,6 +39,7 @@ type Claim = {
   changes: number
   session?: string
   previous?: true | 'withdrawn'
+  identity?: string | null
 }
 
 function operation(core: PulseCore, id: string) {
@@ -231,6 +233,7 @@ export function incomingReviews(open: () => PulseCore) {
             'UPDATE hq_incoming_events SET operation=? WHERE event IN (SELECT value FROM json_each(?))'
           )
           .run(id, JSON.stringify(keys))
+        linkIncoming(core, id, item.id, claim.identity)
         if (previous) {
           return true
         }
@@ -243,6 +246,7 @@ export function incomingReviews(open: () => PulseCore) {
       })
     },
     ...submissionBoundary(open),
+    ...duplicateReviews(open),
     bind(id: string, session: string) {
       return (
         open()

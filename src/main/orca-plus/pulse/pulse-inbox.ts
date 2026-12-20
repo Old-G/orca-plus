@@ -1,5 +1,5 @@
 import { mergeIncoming } from './pulse-incoming-coalesce'
-import { reviewInboxActions } from './pulse-incoming-index'
+import { reviewInboxActions, hasIncomingAttempt } from './pulse-incoming-index'
 import { isIncomingReview } from '../../../shared/hq-incoming-review'
 // Custom build (pulse): the bell's items. An item with a dedupe key is raised once while it is
 // open, so a producer can re-announce the same thing on every tick without piling up copies.
@@ -272,6 +272,9 @@ export function syncInboxKind(
       // Custom build (hq-ledger-draft): a conversation's card learns its draft after it popped — the
       // words change in place, the card stays where it was and as read as it was.
       if (same?.replaces && (same.refId ?? null) !== item.refId) {
+        if (isIncomingReview(item) && hasIncomingAttempt(core, item.id)) {
+          continue
+        }
         const changed = {
           title: same.title,
           body: same.body ?? null,
@@ -291,7 +294,7 @@ export function syncInboxKind(
             item.dedupeKey?.startsWith(input.replaces) &&
             !openKeys.has(input.dedupeKey)
         )
-        if (successor) {
+        if (successor && !isIncomingReview(item)) {
           refreshInTransaction(core, item, { ...successor, kind })
           openKeys.add(successor.dedupeKey)
           continue

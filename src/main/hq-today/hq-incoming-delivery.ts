@@ -1,11 +1,14 @@
+import { duplicateStatus, reviewIdentity } from './hq-incoming-duplicate'
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
 import type { ReviewState } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   incomingBody,
   directDispatch,
+  emptyAdmissionRefusal,
   incomingDispatch,
-  exactWithdrawal
+  exactWithdrawal,
+  verifiedQueueMessage
 } from './hq-incoming-receipt'
 import { incomingInput } from './hq-incoming-input'
 import { earlierDelivery } from './hq-incoming-legacy'
@@ -47,7 +50,7 @@ function outcome(state: ReviewState): IncomingReviewResult {
 export function incomingDelivery(host: IncomingHost) {
   const { runtime, store } = host
   const db = runtime.pulseIntake().reviews
-  const status = async (itemId: string): Promise<IncomingReviewResult> => {
+  const oneStatus = async (itemId: string): Promise<IncomingReviewResult> => {
     const prior = db.status(itemId)
     if (!prior || prior.state === 'rejected') {
       const input = incomingInput(runtime, itemId)
@@ -104,12 +107,12 @@ export function incomingDelivery(host: IncomingHost) {
       return outcome('unknown')
     }
     if ('queued' in result.value && result.value.queued.state === 'withdrawn') {
+      const queued = await verifiedQueueMessage(receipt.result, prior.operation, async () =>
+        (await native.journalReads(receipt.sessionId)).submission(prior.operation)
+      )
       if (
-        !exactWithdrawal(
-          result.value,
-          message,
-          receipt.result.kind === 'queued-draft' ? receipt.result.messageId : undefined
-        ) ||
+        native !== getStructuredAgentSessionHost() ||
+        !exactWithdrawal(result.value, message, queued) ||
         (!prior.message && message !== prior.operation)
       ) {
         return outcome('unknown')
@@ -134,14 +137,16 @@ export function incomingDelivery(host: IncomingHost) {
     }
     return outcome(db.settle(prior.operation, itemId, state, receipt.sessionId, message))
   }
+  const status = (id: string) => duplicateStatus(runtime, id, oneStatus)
   return {
     status,
     previous: ({ input }: PreparedIncoming) => earlierDelivery(runtime, input, false),
-    skip({ input }: PreparedIncoming) {
+    skip({ input, review }: PreparedIncoming) {
       return db.claim(
         {
           item: input.item,
           keys: input.keys,
+          identity: reviewIdentity(input, review?.original),
           operation: mintAgentSessionOperationId(Date.now()),
           provider: input.source,
           changes: 0
@@ -150,7 +155,7 @@ export function incomingDelivery(host: IncomingHost) {
       )
     },
     async send(
-      { input }: PreparedIncoming,
+      { input, review }: PreparedIncoming,
       route: IncomingRoute,
       packet: string,
       changes: number,
@@ -175,6 +180,7 @@ export function incomingDelivery(host: IncomingHost) {
           keys,
           operation,
           provider: source,
+          identity: reviewIdentity(input, review?.original),
           changes,
           session: route.session ?? undefined
         })
@@ -185,16 +191,24 @@ export function incomingDelivery(host: IncomingHost) {
       let started = false
       let admitting = false
       const guardFailure = new Error('Incoming review changed before admission.')
-      const refusedBeforeWrite = async () => {
-        if (admitting || native !== getStructuredAgentSessionHost()) {
+      const refusedBeforeWrite = async (emptyJournalRefusal = false) => {
+        if ((admitting && !emptyJournalRefusal) || native !== getStructuredAgentSessionHost()) {
           return false
         }
         const proof = await native.deps.store
           .readCommandReceipt({ kind: 'global' }, operation)
           .catch(() => null)
-        return (
-          native === getStructuredAgentSessionHost() && !admitting && proof?.verdict === 'absent'
-        )
+        if (native !== getStructuredAgentSessionHost() || proof?.verdict !== 'absent') {
+          return false
+        }
+        if (!admitting) {
+          return true
+        }
+        if (!chat || !emptyJournalRefusal) {
+          return false
+        }
+        const response = await native.sendAnswer(chat, operation).catch(() => null)
+        return response?.kind === 'absent' && native === getStructuredAgentSessionHost()
       }
       const unsent = (): IncomingReviewResult =>
         db.abandon(operation, item.id)
@@ -260,7 +274,7 @@ export function incomingDelivery(host: IncomingHost) {
               : undefined
         let state = directDispatch(result, operation, fingerprint)
         if (!result || (result.kind === 'refused' && state === 'rejected')) {
-          state = (await refusedBeforeWrite()) ? 'rejected' : 'unknown'
+          state = (await refusedBeforeWrite(emptyAdmissionRefusal(result))) ? 'rejected' : 'unknown'
         }
         const saved = db.settle(operation, item.id, state, destination, message)
         return outcome(saved)
