@@ -9,6 +9,7 @@ import {
   type HqJournalInput,
   type HqJournalLink
 } from '../../shared/hq-journal'
+import { holdIntake } from './hq-incoming-hold'
 import { holdAnswerRecovery } from './hq-waiting-reply-pass'
 import { hqWaitingReplyPrompt, quotable } from '../../shared/hq-waiting-replies'
 import type { HqWaitingReplyPassResult } from '../../shared/hq-waiting-reply-bell'
@@ -258,7 +259,7 @@ export function forwardingRecordReply(
 export type HqMrNoteForwardDeps = {
   /** True when the line of this ref is in the journal already — passed before a restart. */
   forwarded: (dedupeKey: string) => boolean
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, validate: () => void) => Promise<boolean>
   chatName: (sessionId: string) => string
   journal: (rows: HqJournalInput[]) => void
   now: () => number
@@ -309,7 +310,13 @@ export async function forwardHqMrNote(
   if (deps.forwarded(hqMrNoteDedupeKey(note.noteId))) {
     return false
   }
-  if (!(await deps.deliver(chat, hqMrNotePrompt(note)))) {
+  const held = () => holdIntake({ channel: 'gitlab', ts: `note:${note.noteId}` })
+  const validate = () => {
+    if (held()) {
+      throw new Error('GitLab comment now requires owner review.')
+    }
+  }
+  if (held() || !(await deps.deliver(chat, hqMrNotePrompt(note), validate))) {
     return false
   }
   deps.journal([
