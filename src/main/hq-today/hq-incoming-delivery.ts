@@ -78,8 +78,12 @@ export function incomingDelivery(host: IncomingHost) {
     ) {
       return outcome('unknown')
     }
-    if (receipt.status !== 'accepted') {
-      return outcome(prior.state)
+    if (receipt.status === 'rejected') {
+      // A prior queue/admission conflicts with this refusal. It may have retained its own Retry.
+      if (prior.state !== 'unknown' || prior.message || !db.fingerprint(prior.operation)) {
+        return outcome('unknown')
+      }
+      return outcome(db.settle(prior.operation, itemId, 'rejected', receipt.sessionId))
     }
     const message =
       receipt.result.kind === 'queued-draft'
