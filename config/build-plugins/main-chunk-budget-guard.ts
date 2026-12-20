@@ -246,7 +246,7 @@ export function createMainChunkBudgetGuardPlugin(): Plugin {
         guardedEntries
       )
       assertIsolatedLazyChunks(allMainChunks, byFileName)
-      assertIntegrationsChunkIsolated(allMainChunks, byFileName)
+      assertIntegrationsChunkIsolated(allMainChunks, byFileName, (id) => this.getModuleInfo(id))
       assertBrowserHubInLazyBrowserChunk(byFileName)
 
       const backendEntry = entryByName.get('backend-entry')
