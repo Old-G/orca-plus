@@ -1,0 +1,144 @@
+import { pickedWaitingOutcome } from './hq-incoming-legacy'
+import type { PulseWaiting } from '../../shared/pulse-types'
+import {
+  deliverWaitingReply,
+  submitNativeTurn
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
+import { legacyGeneration } from './hq-incoming-hold'
+
+export type LegacyCheck = (() => boolean) & {
+  waiting?: PulseWaiting
+  scoutTake?: boolean
+  key?: string
+}
+
+const gone = { ok: false, reason: 'gone' } as const
+const closed = { ok: false, reason: 'chat-closed' } as const
+const pendingTurn = { ok: false, reason: 'no-chat', intakeStatus: 'pending' } as const
+
+/** Where a card's earlier turn, left pending in its chat, stands after one more replay there. */
+export async function settleEarlierTurn(current: LegacyCheck) {
+  const earlier = pendingLegacyStart.get(current.key)
+  if (!earlier) {
+    return 'none' as const
+  }
+  const result = await sendLegacyTurn(earlier.sessionId, earlier.prompt, current)
+  if (!result.ok && result.reason === 'gone') {
+    return 'gone' as const
+  }
+  if (!result.ok && 'intakeStatus' in result && result.intakeStatus === 'pending') {
+    return 'pending' as const
+  }
+  pendingLegacyStart.set(current.key, null)
+  return result.ok ? ('accepted' as const) : ('dropped' as const)
+}
+
+export async function deliverLegacyRoute(
+  sessionId: string,
+  prompt: string,
+  current: LegacyCheck,
+  chat?: { worktreeId: string; tabId?: string }
+) {
+  if (current.waiting) {
+    return sendLegacyTurn(sessionId, prompt, current)
+  }
+  // Why (Codex 21.12 P1): both picker modes share one record; a card's pending turn settles in its own chat first.
+  const earlier = pendingLegacyStart.get(current.key)
+  if (earlier && (earlier.sessionId !== sessionId || earlier.prompt !== prompt)) {
+    const state = await settleEarlierTurn(current)
+    if (state === 'gone') {
+      return gone
+    }
+    if (state === 'pending') {
+      return pendingTurn
+    }
+    if (state === 'accepted' && earlier.sessionId !== sessionId) {
+      return { ok: true, deliveredTo: earlier.sessionId } as const
+    }
+  }
+  const result = await sendLegacyTurn(sessionId, prompt, current)
+  pendingLegacyStart.set(
+    current.key,
+    !result.ok && 'intakeStatus' in result && result.intakeStatus === 'pending'
+      ? { worktreeId: chat?.worktreeId, tabId: chat?.tabId, sessionId, prompt }
+      : null
+  )
+  return result
+}
+
+async function sendLegacyTurn(sessionId: string, prompt: string, current: LegacyCheck) {
+  let blocked = false
+  const generation = legacyGeneration()
+  const validate = () => {
+    if (generation !== legacyGeneration() || !current()) {
+      blocked = true
+      throw new Error('Reopen this message in Board Approve.')
+    }
+  }
+  if (!current()) {
+    return gone
+  }
+  if (current.waiting) {
+    // Share the legacy receipt with Pass and Board even if the picker switches modes before Skip.
+    const pending = pendingTurn
+    try {
+      const receipt = await deliverWaitingReply(
+        { ...current.waiting, agentSessionId: sessionId },
+        prompt,
+        () => generation === legacyGeneration() && current()
+      )
+      if (receipt === false) {
+        return current() ? closed : gone
+      }
+      if (!receipt) {
+        return current() ? pending : gone
+      }
+      const destination = receipt === true ? sessionId : receipt.sessionId
+      const state = await pickedWaitingOutcome(current.waiting, destination)
+      if (state === 'withdrawn') {
+        return { ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const
+      }
+      if (state !== 'accepted' || !current()) {
+        return pending
+      }
+      return receipt === true
+        ? ({ ok: true } as const)
+        : ({ ok: true, deliveredTo: destination } as const)
+    } catch {
+      return pending
+    }
+  }
+  const turn = legacyTurn(sessionId, prompt)
+  try {
+    const outcome = await submitNativeTurn(
+      sessionId,
+      prompt,
+      'hq-slack-intake',
+      turn.operationId,
+      validate
+    )
+    if (blocked) {
+      return gone
+    }
+    if (!outcome || outcome.kind === 'refused') {
+      return current() ? closed : gone
+    }
+    const state = await turn.settle(outcome)
+    // A turn the provider refused was not delivered; one still queued or pending is not taken either.
+    // Both keep the card open, and a retry of the pending one replays its operation id.
+    if (state === 'accepted') {
+      return { ok: true } as const
+    }
+    return {
+      ok: false,
+      reason: 'no-chat',
+      intakeStatus: state === 'rejected' ? 'rejected' : 'pending'
+    } as const
+  } catch (error) {
+    if (blocked) {
+      return gone
+    }
+    throw error
+  }
+}
