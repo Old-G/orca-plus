@@ -87,9 +87,7 @@ export function hqLeftToFixer(
   outsideMr: ReadonlySet<string> | undefined
 ): boolean {
   return (
-    !!finding.project &&
-    hqCodexFixSkipped(autonomy, finding.project) &&
-    !outsideMr?.has(finding.id)
+    !!finding.project && hqCodexFixSkipped(autonomy, finding.project) && !outsideMr?.has(finding.id)
   )
 }
 

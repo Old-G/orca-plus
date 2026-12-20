@@ -34,13 +34,18 @@ async function defaultBranch(repoPath: string): Promise<string | null> {
  */
 export async function hqCommitsOnOpenMr(
   repoPath: string,
-  commits: readonly string[]
+  commits: readonly string[],
+  options: { fetch: boolean } = { fetch: true }
 ): Promise<boolean | null> {
   if (commits.length === 0) {
     return null
   }
-  // Why: stale remote refs would show a merged MR as open; a failed fetch reads what is there.
-  await lines(repoPath, ['fetch', '--quiet', '--prune', 'origin'])
+  // Why: stale refs may miss an MR opened elsewhere; unfetched, «outside an MR» is not known (a preview never fetches).
+  const fetched =
+    options.fetch && (await lines(repoPath, ['fetch', '--quiet', '--prune', 'origin']))
+  if (options.fetch && !fetched) {
+    return null
+  }
   const main = await defaultBranch(repoPath)
   if (!main) {
     return null

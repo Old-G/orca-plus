@@ -29,13 +29,18 @@ export function planHqReportFix(input: {
   let minorLeft = 0
   const byProject = new Map<string, { workspace: string; ids: string[] }>()
   for (const finding of input.findings) {
+    if (!finding.project) {
+      continue
+    }
+    const taken = finding.address !== null || input.settled.has(finding.id)
     // Why (codex-fix-skip): Fixer fixes this open MR; a card or chat from here would be the second fixer.
-    if (!finding.project || hqLeftToFixer(input.autonomy, finding, input.outsideMr)) {
+    // Why taken first (Codex 20.12): a chat already took it outside an MR; Fix now still reports it handled.
+    if (!taken && hqLeftToFixer(input.autonomy, finding, input.outsideMr)) {
       continue
     }
     const level = hqFindingLevel(finding)
     const serious = level !== null && level <= 1
-    if (finding.address !== null || input.settled.has(finding.id)) {
+    if (taken) {
       // Why (Codex 09.12): a minor one an older build took is not listed as a handled P0/P1.
       // Why (owner 11.12): a chat that never started is not handling it; the start retry reports it.
       if (!serious || (input.unstarted?.has(finding.id) && !input.settled.has(finding.id))) {
