@@ -1,11 +1,10 @@
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
 import type { ReviewState } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import {
-  nativeTurnDispatch,
-  submitNativeTurn,
-  waitingReplyDelivery
-} from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { incomingBody, directDispatch, incomingDispatch } from './hq-incoming-receipt'
+import { incomingInput } from './hq-incoming-input'
+import { earlierDelivery } from './hq-incoming-legacy'
+import { submitNativeTurn } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
@@ -45,8 +44,17 @@ export function incomingDelivery(host: IncomingHost) {
   const db = runtime.pulseIntake().reviews
   const status = async (itemId: string): Promise<IncomingReviewResult> => {
     const prior = db.status(itemId)
-    if (!prior) {
-      return changed
+    if (!prior || prior.state === 'rejected') {
+      const input = incomingInput(runtime, itemId)
+      if (input?.waiting) {
+        const earlier = await earlierDelivery(runtime, input, true)
+        if (earlier) {
+          return earlier
+        }
+      }
+      if (!prior) {
+        return changed
+      }
     }
     if (!['unknown', 'queued', 'reserved'].includes(prior.state)) {
       return outcome(prior.state)
@@ -70,8 +78,12 @@ export function incomingDelivery(host: IncomingHost) {
     ) {
       return outcome('unknown')
     }
-    if (receipt.status !== 'accepted') {
-      return outcome(prior.state)
+    if (receipt.status === 'rejected') {
+      // A prior queue/admission conflicts with this refusal. It may have retained its own Retry.
+      if (prior.state !== 'unknown' || prior.message || !db.fingerprint(prior.operation)) {
+        return outcome('unknown')
+      }
+      return outcome(db.settle(prior.operation, itemId, 'rejected', receipt.sessionId))
     }
     const message =
       receipt.result.kind === 'queued-draft'
@@ -83,19 +95,30 @@ export function incomingDelivery(host: IncomingHost) {
     if (!result?.value || native !== getStructuredAgentSessionHost()) {
       return outcome(prior.state)
     }
-    const state = nativeTurnDispatch(null, result.value)
-    return outcome(
-      db.settle(
-        prior.operation,
-        itemId,
-        state === 'pending' ? 'unknown' : state,
-        receipt.sessionId,
-        message
-      )
-    )
+    if (prior.message && prior.message !== message) {
+      return outcome('unknown')
+    }
+    const fingerprint = db.fingerprint(prior.operation)
+    if (!fingerprint) {
+      return outcome('unknown')
+    }
+    const state = incomingDispatch(result.value, message, [fingerprint])
+    if (
+      state === 'unknown' &&
+      'submission' in result.value &&
+      result.value.submission.payloadFingerprint !== fingerprint
+    ) {
+      return {
+        kind: 'unknown',
+        message:
+          'Текст в очереди изменён или недоступен. Приём согласованного текста не подтверждён. Повторная отправка заблокирована.'
+      }
+    }
+    return outcome(db.settle(prior.operation, itemId, state, receipt.sessionId, message))
   }
   return {
     status,
+    previous: ({ input }: PreparedIncoming) => earlierDelivery(runtime, input, false),
     skip({ input }: PreparedIncoming) {
       return db.claim(
         {
@@ -119,8 +142,9 @@ export function incomingDelivery(host: IncomingHost) {
       if (!native || !valid()) {
         return changed
       }
-      if (input.waiting && (await waitingReplyDelivery.receipt(input.waiting)) !== false) {
-        return changed
+      const earlier = await earlierDelivery(runtime, input, true)
+      if (earlier) {
+        return earlier
       }
       if (!valid() || native !== getStructuredAgentSessionHost()) {
         return changed
@@ -189,7 +213,8 @@ export function incomingDelivery(host: IncomingHost) {
           }
         }
         check()
-        if (!db.begin(operation, item.id, destination)) {
+        const fingerprint = incomingBody(destination, packet)
+        if (!db.begin(operation, item.id, destination, fingerprint)) {
           return unsent()
         }
         started = true
@@ -200,14 +225,8 @@ export function incomingDelivery(host: IncomingHost) {
             : result?.kind === 'sent'
               ? result.clientMessageId
               : undefined
-        const state = nativeTurnDispatch(result)
-        const saved = db.settle(
-          operation,
-          item.id,
-          result?.kind === 'refused' ? 'rejected' : state === 'pending' ? 'unknown' : state,
-          destination,
-          message
-        )
+        const state = directDispatch(result, operation, fingerprint)
+        const saved = db.settle(operation, item.id, state, destination, message)
         return outcome(saved)
       } catch {
         return started ? outcome(db.settle(operation, item.id, 'unknown')) : unsent()

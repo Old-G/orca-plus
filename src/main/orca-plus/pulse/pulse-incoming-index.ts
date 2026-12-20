@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS hq_incoming_origins (
 );
 CREATE TABLE IF NOT EXISTS hq_incoming_activation(id INTEGER PRIMARY KEY, armed INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS hq_incoming_since (id INTEGER PRIMARY KEY, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS hq_incoming_packets(operation TEXT PRIMARY KEY, fingerprint TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS hq_incoming_legacy(operation TEXT PRIMARY KEY, session TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hq_incoming_staging(operation TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS hq_incoming_events (
  event TEXT PRIMARY KEY, operation TEXT
@@ -102,7 +104,25 @@ export function submissionBoundary(open: () => PulseCore) {
       const core = open()
       return core.transaction(() => release(core, id, incomingHash(item)))
     },
-    begin(id: string, item: string, session: string) {
+    fingerprint(id: string) {
+      const row = open()
+        .db.prepare('SELECT fingerprint FROM hq_incoming_packets WHERE operation=?')
+        .get(id)
+      return typeof row?.fingerprint === 'string' ? row.fingerprint : null
+    },
+    legacy(id: string, session?: string) {
+      const core = open()
+      if (session) {
+        core.db
+          .prepare('INSERT OR IGNORE INTO hq_incoming_legacy VALUES(?,?)')
+          .run(id, incomingHash(session))
+      }
+      const row = core.db
+        .prepare('SELECT session FROM hq_incoming_legacy WHERE operation=?')
+        .get(id)
+      return typeof row?.session === 'string' ? row.session : null
+    },
+    begin(id: string, item: string, session: string, fingerprint?: string) {
       const core = open()
       return core.transaction(() => {
         const ready = core.db
@@ -112,6 +132,9 @@ export function submissionBoundary(open: () => PulseCore) {
           .run(id, incomingHash(item), incomingHash(session))
         if (!ready.changes) {
           return false
+        }
+        if (fingerprint) {
+          core.db.prepare('INSERT INTO hq_incoming_packets VALUES(?,?)').run(id, fingerprint)
         }
         core.db.prepare('DELETE FROM hq_incoming_staging WHERE operation=?').run(id)
         return true
