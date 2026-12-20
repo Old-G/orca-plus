@@ -2,9 +2,12 @@ import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { IncomingInput } from './hq-incoming-input'
 import { verifyIncomingSource } from './hq-incoming-source'
 import type { IncomingSource } from './hq-incoming-source-types'
+import { refreshClickUpScout } from './hq-incoming-clickup-refresh'
 
 export type IncomingRefresh = {
   scout?: HqIntake
+  /** The ClickUp author id the authenticated read found; a scout file never supplies it. */
+  scoutAuthorId?: string
   verified?: IncomingSource
   question?: { link?: string; text: string; changed: boolean }
   version?: string
@@ -15,6 +18,9 @@ export type IncomingRefresh = {
 // Each action owns a fresh observation. Never write the full quote back to the inbox or waiting.
 export async function refreshPinnedSource(input: IncomingInput): Promise<IncomingRefresh | null> {
   const { waiting, intake, source, raw, origin, original, author, answer } = input
+  if (source === 'clickup' && !waiting && !intake) {
+    return refreshClickUpScout(input)
+  }
   if (
     !raw ||
     !origin.sourceAccount ||

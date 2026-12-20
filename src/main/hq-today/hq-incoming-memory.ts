@@ -37,7 +37,7 @@ export async function prepareIncoming(
   if (live && incomingInput(host.runtime, itemId)?.basis !== captured.basis) {
     return null
   }
-  const read = () => incomingInput(host.runtime, itemId, live?.scout)
+  const read = () => incomingInput(host.runtime, itemId, live?.scout, live?.scoutAuthorId)
   const input = live?.scout ? read() : captured
   if (!input) {
     return null

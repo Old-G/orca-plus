@@ -1,4 +1,7 @@
-import { HQ_SLACK_REQUEST_BELL_KIND } from '../../shared/hq-slack-request-bell'
+import {
+  HQ_SLACK_REQUEST_BELL_KIND,
+  readHqSlackRequestRef
+} from '../../shared/hq-slack-request-bell'
 import type { IncomingProvider } from '../../shared/hq-incoming-review'
 import { hqSourceService } from '../../shared/hq-source-link'
 import { HQ_WAITING_REPLY_KIND, readHqWaitingReplyRef } from '../../shared/hq-waiting-reply-bell'
@@ -9,11 +12,12 @@ import {
   parseSlackThreadRef
 } from '../../shared/hq-waiting-replies'
 import { HQ_INTAKE_KIND, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
+import { parseClickUpWaitingRef } from '../../shared/hq-clickup-waiting-source'
 import { hqClickUpCardIds } from '../../shared/hq-intake-external'
 import { isIncomingReview } from '../../shared/hq-incoming-review'
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { incomingHash, incomingKeys, waitingKeys } from './hq-incoming-hold'
+import { clickUpScoutComment, incomingHash, incomingKeys, waitingKeys } from './hq-incoming-hold'
 import { resolveSlackProjection } from './hq-incoming-projection'
 import { originKey } from './hq-incoming-origin'
 import { hqWaitingRouterSent } from './hq-waiting-reply-pass'
@@ -29,7 +33,26 @@ export function requestLink(ref: string | null) {
   }
 }
 export type IncomingInput = NonNullable<ReturnType<typeof incomingInput>>
-export function incomingInput(runtime: OrcaRuntimeService, id: string, scout?: HqIntake) {
+/** A ClickUp scout card is bound to the one comment its id names; only that read may stand for it. */
+function boundClickUpScout(refId: string | null, scout?: HqIntake) {
+  const bound = clickUpScoutComment(readHqSlackRequestRef(refId)?.id ?? '')
+  const read = parseClickUpWaitingRef(scout?.permalink)
+  return (
+    !!bound &&
+    scout?.channel === 'clickup' &&
+    scout.ts === `comment:${bound.comment}` &&
+    !!read &&
+    'taskRef' in read &&
+    read.commentId === bound.comment &&
+    read.taskRef === bound.task
+  )
+}
+export function incomingInput(
+  runtime: OrcaRuntimeService,
+  id: string,
+  scout?: HqIntake,
+  scoutAuthorId?: string
+) {
   const db = runtime.pulseIntake().reviews
   const item = db.item(id)
   if (!item || !isIncomingReview(item)) {
@@ -40,12 +63,18 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string, scout?: H
   const waiting = answer
     ? (runtime.pulseListWaitings({ status: 'open' }).find((w) => w.id === answer.waitingId) ?? null)
     : null
+  const requested = item.kind === HQ_SLACK_REQUEST_BELL_KIND ? requestLink(item.refId) : null
+  const direct =
+    requested && scout && (scout.permalink === requested || boundClickUpScout(item.refId, scout))
+      ? scout
+      : null
   const raw =
     waiting?.replyLink ??
     shown?.permalink ??
     answer?.replyLink ??
     answer?.link ??
-    (item.kind === HQ_SLACK_REQUEST_BELL_KIND ? requestLink(item.refId) : null)
+    direct?.permalink ??
+    requested
   const link = hqWaitingEvidence(raw)?.link ?? null
   const kind = hqSourceService(link ?? '')
   const source: IncomingProvider = kind === 'gmail' || !kind ? 'unknown' : kind
@@ -53,8 +82,6 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string, scout?: H
     hqWaitingEvidence(waiting?.questionLink ?? waiting?.sourceRef ?? answer?.questionLink)?.link ??
     null
   const projected = !!shown?.conversationId || item.kind === HQ_SLACK_REQUEST_BELL_KIND
-  const direct =
-    item.kind === HQ_SLACK_REQUEST_BELL_KIND && scout && scout.permalink === raw ? scout : null
   const restored =
     direct ??
     (projected && source === 'slack'
@@ -84,7 +111,10 @@ export function incomingInput(runtime: OrcaRuntimeService, id: string, scout?: H
     sourceAccount:
       projected && !restored ? undefined : (stored?.sourceAccount ?? intake?.sourceAccount),
     sourceAuthorId:
-      stored?.sourceAuthorId ?? waiting?.replyAuthorId ?? intake?.authorSlackId ?? undefined,
+      stored?.sourceAuthorId ??
+      waiting?.replyAuthorId ??
+      intake?.authorSlackId ??
+      (direct?.channel === 'clickup' ? scoutAuthorId : undefined),
     sourceThread: stored?.sourceThread === undefined ? intake?.threadTs : stored.sourceThread
   }
   const keys = [...new Set([...incomingKeys(item), ...(waiting ? waitingKeys(waiting) : [])])]
