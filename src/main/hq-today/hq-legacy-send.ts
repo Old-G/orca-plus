@@ -27,7 +27,8 @@ export async function settleEarlierTurn(current: LegacyCheck) {
   if (!result.ok && result.reason === 'gone') {
     return 'gone' as const
   }
-  if (!result.ok && 'intakeStatus' in result && result.intakeStatus === 'pending') {
+  // Why (Codex 21.12 P1): only a confirmed refusal frees the card; an unreadable outcome may have been taken.
+  if (!result.ok && !('intakeStatus' in result && result.intakeStatus === 'rejected')) {
     return 'pending' as const
   }
   pendingLegacyStart.set(current.key, null)
@@ -58,10 +59,19 @@ export async function deliverLegacyRoute(
     }
   }
   const result = await sendLegacyTurn(sessionId, prompt, current)
+  const kept = earlier?.sessionId === sessionId ? earlier : undefined
+  if (!result.ok && result.reason === 'chat-closed' && kept) {
+    return result
+  }
   pendingLegacyStart.set(
     current.key,
     !result.ok && 'intakeStatus' in result && result.intakeStatus === 'pending'
-      ? { worktreeId: chat?.worktreeId, tabId: chat?.tabId, sessionId, prompt }
+      ? {
+          worktreeId: chat?.worktreeId ?? kept?.worktreeId,
+          tabId: chat?.tabId ?? kept?.tabId,
+          sessionId,
+          prompt
+        }
       : null
   )
   return result

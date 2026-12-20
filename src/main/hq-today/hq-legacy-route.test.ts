@@ -38,6 +38,7 @@ const capture = vi.hoisted(() => ({
   committed: [] as string[],
   operations: [] as string[],
   sessions: [] as string[],
+  refuse: false,
   discarded: [] as string[],
   checkpoint: (_phase: string) => {}
 }))
@@ -132,6 +133,9 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
         body: { blocks: { text: string }[] }
       }
     ) => {
+      if (capture.refuse) {
+        return { ok: false, error: { code: 'outcome-unknown', message: 'receipt unreadable' } }
+      }
       capture.checkpoint('beforeRun')
       request.beforeRun?.()
       capture.checkpoint('admitting')
@@ -171,6 +175,7 @@ afterEach(() => {
   capture.committed.length = 0
   capture.operations.length = 0
   capture.sessions.length = 0
+  capture.refuse = false
   capture.discarded.length = 0
   capture.checkpoint = () => {}
   capture.receipt = null
@@ -594,4 +599,42 @@ it('launches in the new project once the old chat rejected the pending first tur
   })
   expect(capture.launched).toHaveLength(3)
   expect(capture.committed.at(-1)).toBe('first edited')
+})
+
+it('an unverifiable replay keeps the pending turn and never reroutes the card', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+  capture.refuse = true
+  expect(await deliverLegacyRoute('other', 'first', current)).toEqual({
+    ok: false,
+    reason: 'no-chat',
+    intakeStatus: 'pending'
+  })
+  expect(
+    await startLegacyRoute(runtime, store, composeWorktreeId('repo', '/moved'), 'x', current)
+  ).toEqual({
+    status: 'pending'
+  })
+  capture.refuse = false
+  capture.settlement = 'accepted'
+  expect(await deliverLegacyRoute('other', 'first', current)).toEqual({
+    ok: true,
+    deliveredTo: 'new'
+  })
+  expect(capture.sessions).toEqual(['new', 'new'])
+  expect(capture.launched).toHaveLength(1)
+})
+
+it("keeps the new chat's project when the same pending chat is picked again", async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+  await deliverLegacyRoute('new', 'first', current)
+  capture.settlement = 'accepted'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first edited', current)).toEqual(
+    { sessionId: 'new', tabId: 'tab' }
+  )
+  expect(capture.committed.at(-1)).toBe('first edited')
+  expect(capture.launched).toHaveLength(1)
 })
