@@ -103,3 +103,27 @@ export const hqpStyles = StyleSheet.create({
   pillLabel: { color: hqp.mute, fontSize: 12.5, fontWeight: '500' },
   link: { color: hqp.ice, fontSize: 13, fontWeight: '500', paddingVertical: 6 }
 })
+
+export const hqpScreenStyles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: hqp.bg },
+  screen: { flex: 1, overflow: 'hidden' },
+  error: { color: hqp.rose, fontSize: 14, padding: 24, textAlign: 'center', flex: 1 },
+  toast: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    alignItems: 'center',
+    zIndex: 12
+  },
+  toastText: {
+    backgroundColor: '#102230',
+    borderWidth: 1,
+    borderColor: hqp.line2,
+    color: hqp.fg,
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    fontSize: 13,
+    overflow: 'hidden'
+  }
+})

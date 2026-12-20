@@ -1,15 +1,6 @@
 // Custom build (headquarters)
 import { useEffect, useMemo, useState } from 'react'
-import {
-  FlatList,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type ViewStyle
-} from 'react-native'
+import { FlatList, Platform, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native'
 import {
   readHeadquarters,
   worksFor,
@@ -27,7 +18,11 @@ import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
 import { BoardChats, boardLane, lanes, type Lane } from './MobileBoardChats'
-import { hqp, hqpStyles, HQP_TOUCH } from './hq-plus-phone-theme'
+import { headquartersStyles as styles } from './mobile-headquarters-overview-styles'
+import { hqpStyles } from './hq-plus-phone-theme'
+import { MobileHeadquartersNotice } from './MobileHeadquartersNotice'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useOverviewPalette } from './hq-overview-phone-theme'
 import { MobileHeadquartersDetail } from './MobileHeadquartersDetail'
 import { MobileHeadquartersOverview } from './MobileHeadquartersOverview'
 
@@ -39,6 +34,7 @@ const covered = {
 
 export function MobileHeadquarters({
   board = false,
+  failed = false,
   inboxContext,
   focusCard,
   client = null,
@@ -57,6 +53,7 @@ export function MobileHeadquarters({
   onSearch
 }: {
   board?: boolean
+  failed?: boolean
   inboxContext?: HqpFeedContext
   focusCard?: string
   client?: RpcClient | null
@@ -74,6 +71,8 @@ export function MobileHeadquarters({
   onFeed: () => void
   onSearch: (query: string | null) => void
 }) {
+  const t = useMobileTranslation()
+  const palette = useOverviewPalette()
   const [lane, setLane] = useState<Lane>('All')
   const [inbox, setInbox] = useState(false)
   const incoming = useBoardInbox(feed, search)
@@ -112,19 +111,22 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
-  const matched = useMemo(() => worksFor(cards, 'Feed', search ?? ''), [cards, search])
   const shown = useMemo(
     () =>
       board
-        ? matched
+        ? worksFor(cards, 'Feed', search ?? '')
             .filter((c) => lane === 'All' || boardLane(c) === lane)
             .sort(
               (a, b) => lanes.indexOf(boardLane(a)) - lanes.indexOf(boardLane(b)) || b.at - a.at
             )
-        : matched,
-    [board, matched, lane]
+        : [],
+    [board, cards, search, lane]
   )
   const selected = cards.find((card) => card.workId === workId)
+  if (!board && (failed || !feed || !snapshot || snapshot.room !== room)) {
+    const mode = failed ? 'error' : feed && !snapshot ? 'unsupported' : 'loading'
+    return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onFeed} />
+  }
   if (!feed || (snapshot && snapshot.room !== room)) {
     return <Text style={styles.message}>Loading work…</Text>
   }
@@ -147,70 +149,91 @@ export function MobileHeadquarters({
     }
   }
   // The work's live parts, shared by the Board and the overview details.
+  const body = board ? styles.body : [styles.body, { color: palette.fg }]
+  const hint = board ? hqpStyles.hint : [hqpStyles.hint, { color: palette.mute }]
   const rest = selected ? (
     <>
-      <BoardChats
-        key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
-        card={selected}
-        chats={chats}
-        hostId={hostId}
-        client={client}
-        onNavigate={onNavigate}
-        onOpen={onOpen}
-        board={board}
-      />
-      {selected.goal ? <Text style={styles.body}>{selected.goal}</Text> : null}
+      <View
+        style={!board && (selected.lead || selected.members.length) ? styles.embedded : undefined}
+      >
+        <BoardChats
+          key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
+          card={selected}
+          chats={chats}
+          hostId={hostId}
+          client={client}
+          onNavigate={onNavigate}
+          onOpen={onOpen}
+          board={board}
+        />
+      </View>
+      {selected.goal ? <Text style={body}>{selected.goal}</Text> : null}
       {selected.total > 0 ? (
-        <Text style={hqpStyles.hint}>
-          {selected.finished}/{selected.total} steps closed
+        <Text style={hint}>
+          {board
+            ? `${selected.finished}/${selected.total} steps closed`
+            : t('headquarters.progress', '{{finished}} of {{total}} steps closed', {
+                finished: selected.finished,
+                total: selected.total
+              })}
           {selected.previous &&
-            ` · Previously ${selected.previous.finished}/${selected.previous.total}`}
+            ` · ${t('headquarters.previously', 'Previously')} ${selected.previous.finished}/${selected.previous.total}`}
         </Text>
       ) : null}
-      {selected.next ? <Text style={styles.body}>{selected.next}</Text> : null}
-      {selected.decision ? <Text style={styles.body}>{selected.decision}</Text> : null}
+      {selected.next ? <Text style={body}>{selected.next}</Text> : null}
+      {selected.decision ? <Text style={body}>{selected.decision}</Text> : null}
       {selected.result && (
-        <Text style={styles.body}>
-          Local review · {selected.result.stale ? 'Changed' : selected.result.phase} ·{' '}
-          {selected.result.evidence || selected.result.scope || selected.result.reason}
+        <Text style={body}>
+          {t('headquarters.review', 'Local review')} ·{' '}
+          {selected.result.stale
+            ? t('headquarters.resultChanged', 'Changed')
+            : selected.result.phase}{' '}
+          · {selected.result.evidence || selected.result.scope || selected.result.reason}
         </Text>
       )}
       {selected.sources?.map((s) => (
-        <Text key={JSON.stringify([s.place, s.thread])} style={hqpStyles.hint}>
-          {s.provider} · {s.count} updates ·{' '}
-          {s.last ? new Date(s.last).toLocaleString() : 'No events yet'}
+        <Text key={JSON.stringify([s.place, s.thread])} style={hint}>
+          {s.provider} · {t('headquarters.updates', 'Updates {{total}}', { total: s.count })} ·{' '}
+          {s.last ? new Date(s.last).toLocaleString() : t('headquarters.noEvents', 'No events yet')}
         </Text>
       ))}
       {inboxContext && <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />}
       {selected.decisions
         .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
         .map((d) => (
-          <Text key={d.id} style={styles.body}>
+          <Text key={d.id} style={body}>
             {d.source} · {d.title}
           </Text>
         ))}
       {selected.questions.map((q) => (
-        <View key={q.id} style={styles.thread}>
-          <Text style={hqpStyles.hint}>
-            {q.source} · {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
+        <View key={q.id} style={[styles.thread, !board && { borderTopColor: palette.line }]}>
+          <Text style={hint}>
+            {q.source} ·{' '}
+            {q.pending
+              ? t('headquarters.answer', 'Unread answer')
+              : q.open
+                ? t('headquarters.waiting', 'Waiting')
+                : t('headquarters.closed', 'Closed')}
           </Text>
-          {q.reading && <Text style={hqpStyles.hint}>{questionReading(q.reading)}</Text>}
-          <Text style={styles.title}>{q.title}</Text>
+          {q.reading && <Text style={hint}>{questionReading(q.reading)}</Text>}
+          <Text style={[styles.title, !board && { color: palette.fg }]}>{q.title}</Text>
           {q.answers.map((a) => (
-            <Text style={styles.body} key={a.id}>
-              {a.correction ? 'Correction · ' : ''}
+            <Text style={body} key={a.id}>
+              {a.correction ? `${t('headquarters.correction', 'Correction')} · ` : ''}
               {a.text}
             </Text>
           ))}
         </View>
       ))}
       {selected.result && (
-        <MobileWorkReview
-          key={selected.result.token}
-          client={client}
-          card={selected}
-          onChanged={onRefresh}
-        />
+        <View style={!board ? styles.embedded : undefined}>
+          <MobileWorkReview
+            key={selected.result.token}
+            client={client}
+            card={selected}
+            onChanged={onRefresh}
+          />
+        </View>
       )}
     </>
   ) : null
@@ -350,28 +373,3 @@ export function MobileHeadquarters({
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  feed: { flex: 1 },
-  detail: { padding: 14, gap: 12 },
-  message: { padding: 16, color: hqp.mute },
-  card: {
-    borderWidth: 1,
-    borderColor: hqp.line,
-    borderRadius: 12,
-    backgroundColor: hqp.card,
-    padding: 16,
-    gap: 8
-  },
-  thread: { borderTopWidth: 1, borderColor: hqp.line, paddingTop: 12, gap: 8 },
-  title: { color: hqp.fg, fontWeight: '600', fontSize: 16 },
-  body: { color: hqp.mute, fontSize: 14, lineHeight: 20 },
-  bar: { paddingHorizontal: 8, gap: 4 },
-  action: {
-    paddingHorizontal: 10,
-    minHeight: HQP_TOUCH,
-    justifyContent: 'center',
-    borderRadius: 12
-  },
-  active: { backgroundColor: hqp.soft2 }
-})

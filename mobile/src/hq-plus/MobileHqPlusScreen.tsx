@@ -7,7 +7,7 @@
 // Custom build (hq-project-cards): the feed is one card per project, the desktop's own cards.
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { StyleSheet, Text, View, type GestureResponderEvent } from 'react-native'
+import { Text, View, type GestureResponderEvent } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import {
@@ -23,9 +23,11 @@ import { useHostClient } from '../transport/connection/host-client-hooks'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
-import { hqp, hqpWeb } from './hq-plus-phone-theme'
+import { useOverviewPalette } from './hq-overview-phone-theme'
+import { hqpScreenStyles as styles, hqpWeb } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { MobileHeadquarters } from './MobileHeadquarters'
 import { MobileHqPlusComposer } from './MobileHqPlusComposer'
 import { MobileHqPlusDrawer } from './MobileHqPlusDrawer'
@@ -56,6 +58,8 @@ export function MobileHqPlusScreen() {
   const insets = useSafeAreaInsets()
   const { client } = useHostClient(hostId)
   const [now, setNow] = useState(() => Date.now())
+  const t = useMobileTranslation()
+  const palette = useOverviewPalette()
   const initialWorkId = firstParam(params.workId) ?? null
   const [room, setRoom] = useState(remembered.room)
   const [linkWork, setLinkWork] = useState(initialWorkId)
@@ -113,7 +117,9 @@ export function MobileHqPlusScreen() {
     : room && spaces.some((space) => space.slug === room)
       ? room
       : null
-  const roomName = spaces.find((space) => space.slug === activeRoom)?.name ?? 'All'
+  const roomName =
+    spaces.find((space) => space.slug === activeRoom)?.name ??
+    (layout === 'headquarters' ? t('headquarters.all', 'All') : 'All')
   const {
     names,
     feed,
@@ -227,7 +233,14 @@ export function MobileHqPlusScreen() {
   }
 
   return (
-    <SafeAreaView style={[styles.root, hqpWeb.grid]} edges={['top']} testID="mobile-hq-plus-screen">
+    <SafeAreaView
+      style={[
+        styles.root,
+        layout === 'headquarters' ? { backgroundColor: palette.bg } : hqpWeb.grid
+      ]}
+      edges={['top']}
+      testID="mobile-hq-plus-screen"
+    >
       <View style={styles.screen} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <MobileHqPlusHeader
           layout={layout}
@@ -254,12 +267,13 @@ export function MobileHqPlusScreen() {
           onViews={() => setView('agents')}
           onFilter={toFeed}
         />
-        {data.error && !data.feed ? (
+        {data.error && !data.feed && layout !== 'headquarters' ? (
           <Text style={styles.error}>{data.error}</Text>
         ) : workView ? (
           <MobileHeadquarters
             key={JSON.stringify([hostId, scope, linkWork, layout])}
             board={layout === 'board'}
+            failed={layout === 'headquarters' && !!data.error && !data.feed}
             inboxContext={layout === 'board' ? ctx : undefined}
             focusCard={flash?.id}
             client={client}
@@ -302,6 +316,7 @@ export function MobileHqPlusScreen() {
           />
         )}
         <MobileHqPlusComposer
+          overview={layout === 'headquarters'}
           client={client}
           roomName={roomName}
           bottom={insets.bottom}
@@ -388,27 +403,3 @@ export function MobileHqPlusScreen() {
     </SafeAreaView>
   )
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: hqp.bg },
-  screen: { flex: 1, overflow: 'hidden' },
-  error: { color: hqp.rose, fontSize: 14, padding: 24, textAlign: 'center', flex: 1 },
-  toast: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    alignItems: 'center',
-    zIndex: 12
-  },
-  toastText: {
-    backgroundColor: '#102230',
-    borderWidth: 1,
-    borderColor: hqp.line2,
-    color: hqp.fg,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    fontSize: 13,
-    overflow: 'hidden'
-  }
-})
