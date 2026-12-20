@@ -115,7 +115,8 @@ export async function submitNativeTurn(
   prompt: string,
   sender: string,
   operationId: string,
-  validate?: () => void
+  validate?: () => void,
+  enteringAdmission?: () => void
 ): Promise<StructuredSessionTurnOutcome | null> {
   const host = getStructuredAgentSessionHost()
   const fence = host?.deps.store.getRecord(sessionId)?.lease.runtimeFence
@@ -138,7 +139,17 @@ export async function submitNativeTurn(
       operationId,
       expectedRuntimeFence: fence,
       delivery: 'queue',
-      ...(validate ? { beforeRun: validate, admitting: validate } : {})
+      ...(validate
+        ? {
+            beforeRun: validate,
+            admitting: enteringAdmission
+              ? () => {
+                  validate()
+                  enteringAdmission()
+                }
+              : validate
+          }
+        : {})
     }
   })
   if (outcome.kind === 'refused') {

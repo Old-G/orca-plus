@@ -37,7 +37,7 @@ type Claim = {
   provider: IncomingProvider
   changes: number
   session?: string
-  previous?: boolean
+  previous?: true | 'withdrawn'
 }
 
 function operation(core: PulseCore, id: string) {
@@ -194,6 +194,16 @@ export function incomingReviews(open: () => PulseCore) {
         }
         if (!incomingKeys(item).every((k) => keys.includes(k))) {
           return false
+        }
+        if (claim.previous === 'withdrawn') {
+          if (skip || !session || !waitingOf(core, item)) {
+            return false
+          }
+          const result = core.db
+            .prepare(`INSERT INTO hq_incoming_operations(operation,item,snapshot,session,state,provider,changes)
+          SELECT operation,?,?,session,'rejected',?,0 FROM hq_incoming_legacy WHERE operation=? AND session=?`)
+            .run(incomingHash(item.id), incomingSnapshot(item), provider, id, incomingHash(session))
+          return result.changes === 1
         }
         const previous = claim.previous === true
         if (previous && (skip || !session || !waitingOf(core, item))) {

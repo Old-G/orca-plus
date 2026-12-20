@@ -1,6 +1,8 @@
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
-import { hqReplyGitLabDone, hqReplyGitLabFact } from '../../shared/hq-reply-gitlab'
-import { hqWaitingReplyPrompt } from '../../shared/hq-waiting-replies'
+import {
+  agentSessionSendBodyFingerprint,
+  structuredAgentSessionMessageSendMutation
+} from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   readWaitingReplyReceipt,
@@ -9,7 +11,7 @@ import {
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { incomingHash } from './hq-incoming-hold'
 import { incomingInput, type IncomingInput } from './hq-incoming-input'
-import { incomingBody, incomingDispatch } from './hq-incoming-receipt'
+import { exactWithdrawal, incomingDispatch } from './hq-incoming-receipt'
 
 const unconfirmed: IncomingReviewResult = {
   kind: 'unknown',
@@ -28,20 +30,27 @@ export async function earlierDelivery(
   }
   const db = runtime.pulseIntake().reviews
   const operation = waitingReplyOperationId(waiting)
+  if (db.legacyWithdrawn(operation)) {
+    return null
+  }
   const host = getStructuredAgentSessionHost()
   if (!host) {
     return unconfirmed
   }
-  const prior = await readWaitingReplyReceipt(waiting, (id) =>
-    host.deps.store.readCommandReceipt({ kind: 'global' }, id)
-  )
+  const proof = await host.deps.store
+    .readCommandReceipt({ kind: 'global' }, operation)
+    .catch(() => null)
+  if (!proof) {
+    return unconfirmed
+  }
+  const prior = await readWaitingReplyReceipt(waiting, async () => proof)
   if (host !== getStructuredAgentSessionHost()) {
     return unconfirmed
   }
   if (prior === false) {
     return db.legacy(operation) ? unconfirmed : null
   }
-  if (!prior) {
+  if (!prior || proof.verdict !== 'readable' || proof.receipt.status !== 'accepted') {
     return unconfirmed
   }
   const { sessionId } = prior
@@ -60,24 +69,70 @@ export async function earlierDelivery(
   if (!result?.value || host !== getStructuredAgentSessionHost()) {
     return unconfirmed
   }
-  const byRule = hqReplyGitLabDone(waiting)
-    ? { ...waiting, reply: hqReplyGitLabFact(waiting.reply) }
-    : waiting
-  const prompts = [
-    hqWaitingReplyPrompt(waiting),
-    hqWaitingReplyPrompt(waiting, { forwarded: true }),
-    hqWaitingReplyPrompt(byRule, { byRule: true })
-  ]
-  const fingerprints = prompts
-    .flatMap((text) => [text, [input.address?.memory, text].filter(Boolean).join('\n')])
-    .map((text) => incomingBody(sessionId, text))
-  const state = incomingDispatch(result.value, operation, fingerprints)
-  if (state === 'queued') {
+  const receipt = proof.receipt
+  const value = result.value
+  if ('queued' in value) {
+    if (
+      receipt.result.kind !== 'queued-draft' ||
+      value.clientMessageId !== operation ||
+      value.queued.messageId !== operation
+    ) {
+      return unconfirmed
+    }
+    if (exactWithdrawal(value, operation, receipt.result.messageId)) {
+      if (incomingInput(runtime, item.id)?.basis !== input.basis) {
+        return unconfirmed
+      }
+      const released = db.claim({
+        item,
+        keys,
+        operation,
+        session: sessionId,
+        provider: source,
+        changes: 0,
+        previous: 'withdrawn'
+      })
+      return released
+        ? {
+            kind: 'rejected',
+            message: 'Прежний черновик отозван. Проверьте карточку заново или пропустите её.'
+          }
+        : unconfirmed
+    }
     return {
       kind: 'queued',
       message: 'Прежнее сообщение всё ещё в очереди. Проверяйте исходную передачу.'
     }
   }
+  if (value.submission.dispatchState !== 'accepted' || !receipt.fingerprint) {
+    return unconfirmed
+  }
+  // The original queue-if-active request, including its checkpoint, is bound by the command receipt.
+  const body = await Promise.resolve()
+    .then(() => host.journalReads(sessionId))
+    .then((reads) => reads.submissionBody(operation, { family: true }))
+    .catch(() => null)
+  if (
+    !body ||
+    body.kind !== 'message' ||
+    body.role !== 'user' ||
+    host !== getStructuredAgentSessionHost()
+  ) {
+    return unconfirmed
+  }
+  const envelope = structuredAgentSessionMessageSendMutation({
+    sessionId,
+    clientOperationId: operation,
+    expectedRuntimeFence: null,
+    body,
+    delivery: 'queue-if-active'
+  }).envelope
+  if (envelope.payloadFingerprint !== receipt.fingerprint) {
+    return unconfirmed
+  }
+  const state = incomingDispatch(value, operation, [
+    agentSessionSendBodyFingerprint(sessionId, body)
+  ])
   if (state !== 'accepted' || incomingInput(runtime, item.id)?.basis !== input.basis) {
     return unconfirmed
   }

@@ -47,3 +47,41 @@ it('releases only terminal rejection without a surviving draft', () => {
   }
   expect(directDispatch(null, operation, fingerprint)).toBe('unknown')
 })
+it('separates non-admission facts from lost ownership or an in-flight command', () => {
+  for (const reason of [
+    'sessionNotAttached',
+    'noLiveOwner',
+    'recordMissing',
+    'replaySuperseded',
+    'leaseMoved',
+    'ownerUnproven'
+  ] as const) {
+    const result = directDispatch(
+      {
+        kind: 'refused',
+        refusal: {
+          code: 'agent_session_ownership_unknown',
+          details: { reason },
+          message: 'untrusted status'
+        }
+      },
+      operation,
+      fingerprint
+    )
+    expect(result).toBe(
+      ['sessionNotAttached', 'noLiveOwner', 'recordMissing'].includes(reason)
+        ? 'rejected'
+        : 'unknown'
+    )
+  }
+  expect(
+    directDispatch(
+      {
+        kind: 'refused',
+        refusal: { code: 'agent_session_ownership_unknown', message: 'sessionNotAttached' }
+      },
+      operation,
+      fingerprint
+    )
+  ).toBe('unknown')
+})

@@ -110,6 +110,12 @@ export function submissionBoundary(open: () => PulseCore) {
         .get(id)
       return typeof row?.fingerprint === 'string' ? row.fingerprint : null
     },
+    legacyWithdrawn(id: string) {
+      return !!open()
+        .db.prepare(`SELECT 1 FROM hq_incoming_legacy l JOIN hq_incoming_operations o
+        ON l.operation=o.operation AND l.session=o.session WHERE l.operation=? AND o.state='rejected'`)
+        .get(id)
+    },
     legacy(id: string, session?: string) {
       const core = open()
       if (session) {
