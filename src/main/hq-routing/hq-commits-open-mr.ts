@@ -2,9 +2,12 @@
 // or already on the default branch (or pushed nowhere), where only an Orca+ fixing chat takes them.
 import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 
+const GIT_TIMEOUT_MS = 40_000
+
 async function lines(cwd: string, args: string[]): Promise<string[] | null> {
   try {
-    return (await gitExecFileAsync(args, { cwd })).stdout
+    // Why: a hung remote is killed, not left running past the router's deadline.
+    return (await gitExecFileAsync(args, { cwd, timeout: GIT_TIMEOUT_MS })).stdout
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
