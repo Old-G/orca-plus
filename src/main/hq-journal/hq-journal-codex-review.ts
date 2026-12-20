@@ -1,10 +1,11 @@
 // Custom build (hq-plus-journal): the findings of the evening Codex review (`HQ/updates/
 // codex-review-<date>T<HH-MM>.md`, written by the hq-commit-review skill) as journal rows, one per
-// finding. P0/P1 wait for a fixing agent; P2 are noted and need nobody.
+// finding. P0–P2 wait for a fixing agent (P2 since owner 20.12); P3 are noted and need nobody.
 import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { HQ_JOURNAL_KIND, type HqJournalInput } from '../../shared/hq-journal'
+import { HQ_FIX_MAX_LEVEL } from '../../shared/hq-routing'
 import { hqJournalPlacement, hqJournalRoom, type HqJournalPlacer } from './hq-journal-adapters'
 
 export const HQ_CODEX_REVIEW_DIR = 'updates'
@@ -77,7 +78,7 @@ export function codexReviewJournal(
   const file = `${HQ_CODEX_REVIEW_DIR}/${fileName}`
   return parseHqCodexReview(text).map((finding) => {
     const where = place({ project: finding.project })
-    const serious = finding.level <= 1
+    const serious = finding.level <= HQ_FIX_MAX_LEVEL
     return {
       workspace: hqJournalRoom(where),
       placement: hqJournalPlacement(where),
