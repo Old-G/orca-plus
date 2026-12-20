@@ -13,6 +13,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 type Receiver = (event: unknown, raw: unknown) => Promise<IncomingReviewResult>
 const src = vi.hoisted(() => ({
   receiver: null as Receiver | null,
+  primary: { id: 1, mainFrame: {} },
   meta: { teamId: 'T000001', user: { id: 'U000001' } },
   location: {
     workspaceId: '',
@@ -34,7 +35,11 @@ vi.mock('electron', () => ({
     }
   }
 }))
-vi.mock('../ipc/ui', () => ({ isTrustedUIRendererMainFrame: () => true }))
+vi.mock('../window/app-window-registry', () => ({ mainWindowWebContents: () => src.primary }))
+vi.mock('../ipc/ui', () => ({
+  isFullTrustUIRendererMainFrame: (event: { sender: typeof src.primary; senderFrame: unknown }) =>
+    event.senderFrame != null && event.senderFrame === event.sender.mainFrame
+}))
 vi.mock('./hq-incoming-policy', () => ({
   incomingPolicy: () => ({ mode: () => 'manual', warning: () => undefined })
 }))
@@ -207,11 +212,31 @@ function fixture(legacy = false, fail = false) {
     )
   )!
   const item = db.addInboxItem(hqWaitingReplyBellItems([waiting], () => null)[0]).record
-  const frame = {}
   const call = (request: IncomingReviewRequest) =>
-    src.receiver!({ sender: { id: 1, mainFrame: frame }, senderFrame: frame }, request)
+    src.receiver!({ sender: src.primary, senderFrame: src.primary.mainFrame }, request)
   return { call, item }
 }
+
+it('refuses another full-trust window and subframes even when storage is unavailable', async () => {
+  const { call } = fixture()
+  const secondary = { id: 2, mainFrame: {} }
+  const check = async () => {
+    expect((await call({ type: 'mode' })).kind).toBe('mode')
+    for (const event of [
+      { sender: secondary, senderFrame: secondary.mainFrame },
+      { sender: src.primary, senderFrame: {} }
+    ]) {
+      expect((await src.receiver!(event, { type: 'mode' })).kind).toBe('denied')
+      expect((await src.receiver!(event, { type: 'setMode', mode: 'legacy' })).kind).toBe('denied')
+    }
+  }
+  await check()
+  registerIncomingReview({} as Store, {} as OrcaRuntimeService)
+  await check()
+  expect(src.packets).toHaveLength(0)
+  expect(src.calls).toHaveLength(0)
+})
+
 it.each(['approved', 'edit', 'fence', 'remote'])(
   'runs a synthetic waiting through the actual desktop review and durable admission: %s',
   async (change) => {
