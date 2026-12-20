@@ -5,22 +5,55 @@ import type {
   IncomingReview
 } from '../../shared/hq-incoming-review'
 import { incomingHash } from './hq-incoming-hold'
-import { incomingInput } from './hq-incoming-input'
+import { incomingInput, type IncomingInput } from './hq-incoming-input'
+import type { SlackRefresh } from './hq-incoming-slack-refresh'
 import { incomingScope, type IncomingHost } from './hq-incoming-scope'
 import { reviewMemory } from './hq-incoming-targets'
 export type AnalysisReader = (input: IncomingAnalysisInput) => IncomingAnalysis
 export type PreparedIncoming = NonNullable<Awaited<ReturnType<typeof prepareIncoming>>>
-export async function prepareIncoming(host: IncomingHost, itemId: string, analyze: AnalysisReader) {
-  const input = incomingInput(host.runtime, itemId)
+export async function prepareIncoming(
+  host: IncomingHost,
+  itemId: string,
+  analyze: AnalysisReader,
+  refresh?: (input: IncomingInput) => Promise<SlackRefresh | null>
+) {
+  const captured = incomingInput(host.runtime, itemId)
+  if (!captured) {
+    return null
+  }
+  const { hqPath, hqActiveSpace } = host.store.getSettings()
+  if (hqActiveSpace && captured.address && captured.address.room !== hqActiveSpace) {
+    return null
+  }
+  const currentView = () => {
+    const settings = host.store.getSettings()
+    return settings.hqPath === hqPath && settings.hqActiveSpace === hqActiveSpace
+  }
+  const live =
+    refresh && !captured.stale && !host.runtime.pulseIntake().reviews.prior(captured.keys)
+      ? await refresh(captured)
+      : null
+  if (live && incomingInput(host.runtime, itemId)?.basis !== captured.basis) {
+    return null
+  }
+  const read = () => incomingInput(host.runtime, itemId, live?.scout)
+  const input = live?.scout ? read() : captured
   if (!input) {
     return null
   }
   const scope = input.stale ? null : await incomingScope(host, input).catch(() => null)
-  if (incomingInput(host.runtime, itemId)?.basis !== input.basis) {
+  if (read()?.basis !== input.basis || (live?.current && !live.current())) {
+    return null
+  }
+  if (!currentView() || (scope && hqActiveSpace && scope.room !== hqActiveSpace)) {
+    return null
+  }
+  if (live?.scout && !scope) {
     return null
   }
   const memory = scope ? reviewMemory(host, input, scope) : null
-  const { item, answer, source, original, author, link, questionLink, at } = input
+  const { item, answer, source, original, author, link, at } = input
+  const questionLink = live?.question?.link ?? input.questionLink
   const proof = memory?.work
   const sourceGroup = incomingHash('source', input.origin.sourceAccount, input.keys)
   const evidence: IncomingEvidence[] = [
@@ -36,8 +69,8 @@ export async function prepareIncoming(host: IncomingHost, itemId: string, analyz
     }
   ]
   let question: string | null = null
-  if (answer && scope && input.address?.room === scope.room) {
-    question = answer.asked || answer.question
+  if (answer && scope && input.address?.room === scope.room && !live?.problem) {
+    question = live?.question?.text || answer.asked || answer.question
     evidence.push({
       id: incomingHash(answer.waitingId),
       groupId: incomingHash('question', answer.waitingId),
@@ -78,6 +111,9 @@ export async function prepareIncoming(host: IncomingHost, itemId: string, analyz
     }
   }
   const doubts = [...(memory?.conflicts ?? [])]
+  if (live?.question?.changed) {
+    doubts.push('Вопрос в Slack изменился. Сверьте новую редакцию перед передачей.')
+  }
   if (input.intake?.waitingReview) {
     doubts.push('Возможны разные вопросы. Уточните дело и выберите чат.')
   }
@@ -94,6 +130,9 @@ export async function prepareIncoming(host: IncomingHost, itemId: string, analyz
     })
   }
   const blockers = [...input.conflicts]
+  if (live?.problem) {
+    blockers.push(live.problem)
+  }
   if (memory?.ambiguous && answer) {
     blockers.push('Уточните назначение по вопросу, прежде чем передавать ответ.')
   }
@@ -121,6 +160,9 @@ export async function prepareIncoming(host: IncomingHost, itemId: string, analyz
     : 'Проверь источник и объясни, какие действия нужны.'
   const revision = incomingHash(
     input.basis,
+    hqPath,
+    hqActiveSpace,
+    live?.version,
     scope?.key,
     memory?.basis,
     evidence,
@@ -181,7 +223,7 @@ export async function prepareIncoming(host: IncomingHost, itemId: string, analyz
     canSkip: !prior && !input.stale && !input.intake?.deliveryPending
   }
   const current = (targetId?: string) => {
-    if (incomingInput(host.runtime, itemId)?.basis !== input.basis) {
+    if (!currentView() || read()?.basis !== input.basis || (live?.current && !live.current())) {
       return false
     }
     if (!scope) {

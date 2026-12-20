@@ -11,6 +11,7 @@ import { incomingPolicy } from './hq-incoming-policy'
 import { incomingDelivery } from './hq-incoming-delivery'
 import { prepareIncoming } from './hq-incoming-memory'
 import { checkedAddress } from './hq-incoming-scope'
+import { refreshIncomingSlack } from './hq-incoming-slack-refresh'
 import { verifyIncomingSource } from './hq-incoming-source'
 import { analyzeIncoming } from './hq-incoming-analysis'
 
@@ -64,10 +65,11 @@ function install(store: Store, runtime: OrcaRuntimeService) {
   }
   let epoch = 0
   const commands = incomingCommands({
-    inspect: (id) => prepareIncoming(host, id, analyzeIncoming),
+    inspect: (id) =>
+      prepareIncoming(host, id, analyzeIncoming, (input) => refreshIncomingSlack(runtime, input)),
     check: ({ scope, input }, route) =>
       scope ? checkedAddress(host, input, scope, route) : Promise.resolve(null),
-    verify: async ({ input }) => {
+    verify: async ({ input, review }) => {
       const result = await verifyIncomingSource({
         provider: input.source,
         waiting: input.waiting,
@@ -75,7 +77,13 @@ function install(store: Store, runtime: OrcaRuntimeService) {
         link: input.raw ?? '',
         original: input.original,
         author: input.author,
-        question: input.answer?.asked ?? null,
+        question:
+          input.answer?.asked ||
+          input.origin.sourceQuestionTs ||
+          input.waiting?.sentMessageId ||
+          input.waiting?.questionLink
+            ? review.question
+            : null,
         ...input.origin
       })
       if (result.ok && input.source === 'gitlab') {

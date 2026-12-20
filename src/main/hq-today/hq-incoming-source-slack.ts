@@ -8,7 +8,7 @@ import {
 import { withSlackReader } from '../slack/slack-reader'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { asSlackRecord, slackRequest } from '../slack/slack-request'
-import { plainSlackText } from './hq-slack-waiting-replies'
+import { plainSlackText } from '../slack/slack-plain-text'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import {
   hold,
@@ -19,7 +19,7 @@ import {
 
 const TS = /^\d{10}\.\d{6}$/
 
-function slackParts(input: IncomingSourceInput, url: URL) {
+export function slackParts(input: IncomingSourceInput, url: URL) {
   const { waiting, intake, link, sourceThread } = input
   const ref = parseSlackMessageRef(link)
   const query = url.searchParams
@@ -73,7 +73,7 @@ function slackParts(input: IncomingSourceInput, url: URL) {
   return { channel: ref.channel, ids, root, author }
 }
 
-async function readQuestion(
+export async function readSlackQuestion(
   input: IncomingSourceInput,
   token: string,
   owner: string,
@@ -82,11 +82,12 @@ async function readQuestion(
 ) {
   const waiting = input.waiting
   if (!waiting) {
-    return []
+    return null
   }
   const { channel, root, ids } = parts
   const ref = waiting.questionLink || waiting.sourceRef || waiting.source
   const named = parseSlackMessageRef(ref)
+  const thread = parseSlackThreadRef(ref)?.threadTs ?? root
   const sent =
     waiting.sentMessageId && TS.test(waiting.sentMessageId) ? waiting.sentMessageId : null
   const ts = input.sourceQuestionTs ?? sent ?? named?.ts
@@ -94,7 +95,8 @@ async function readQuestion(
     !ts ||
     !TS.test(ts) ||
     ts >= ids[0] ||
-    (root && ts < root) ||
+    (thread && ts < thread) ||
+    (root && thread !== root) ||
     (sent && sent !== ts) ||
     (named && named.channel !== channel) ||
     (waiting.questionLink && (!named || named.ts !== ts)) ||
@@ -103,7 +105,7 @@ async function readQuestion(
     return null
   }
   const range = { channel, oldest: ts, latest: ts, inclusive: true, limit: 2 }
-  const parent = root && root !== ts ? root : null
+  const parent = thread && thread !== ts ? thread : null
   const batch = parent
     ? await slackRequest(token, 'conversations.replies', { ...range, ts: parent })
     : await slackRequest(token, 'conversations.history', range)
@@ -130,8 +132,7 @@ async function readQuestion(
     (question.thread_ts === ts ? null : (question.thread_ts ?? null)) !== parent ||
     (question.files !== undefined && (!Array.isArray(question.files) || question.files.length)) ||
     typeof question.text !== 'string' ||
-    !question.text.trim() ||
-    (input.question && plainSlackText(question.text) !== input.question)
+    !question.text.trim()
   ) {
     return null
   }
@@ -142,7 +143,13 @@ async function readQuestion(
   ) {
     return null
   }
-  return [ts, owner, parent, question.text, question.subtype, edit.ts, edit.user]
+  const query = parent ? `?thread_ts=${parent}&cid=${channel}` : ''
+  return {
+    text: plainSlackText(question.text),
+    link: `${origin}/archives/${channel}/p${ts.replace('.', '')}${query}`,
+    version: [ts, owner, parent, question.text, question.subtype, edit.ts, edit.user],
+    edited: !!question.edited
+  }
 }
 
 export async function verifySlackSource(
@@ -185,8 +192,13 @@ export async function verifySlackSource(
     ) {
       return hold('The Slack author could not be verified as a person.')
     }
-    const question = await readQuestion(input, token, owner, parts, url.origin)
-    if (!question || !current()) {
+    const question = input.waiting
+      ? await readSlackQuestion(input, token, owner, parts, url.origin)
+      : null
+    if (
+      (input.waiting && (!question || (input.question && question.text !== input.question))) ||
+      !current()
+    ) {
       return hold(
         'The original Slack question changed or could not be verified. Review the source.'
       )

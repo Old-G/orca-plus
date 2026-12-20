@@ -204,6 +204,47 @@ describe('Slack source verification', () => {
     await held(value)
   })
 
+  it('reads a nested owner question from its thread even when the answer is a plain DM', async () => {
+    const sourceQuestionTs = '1799999999.500000'
+    const permalink = 'https://example.slack.com/archives/D000001/p1800000001000000'
+    const message = { ...tail, thread_ts: null, text: 'Yes' }
+    const target = { ...question, ts: sourceQuestionTs, thread_ts: root }
+    const original = 'Reviewer: Yes'
+    const value = {
+      ...input(),
+      link: permalink,
+      sourceQuestionTs,
+      question: target.text,
+      original,
+      waiting: { ...waiting(permalink, user, original), sourceRef: `slack:D000001:${root}` }
+    }
+    source.slack.mockImplementation((method, args) => {
+      if (method === 'auth.test') {
+        return { user_id: 'U000001', team_id: 'T000001', url: 'https://example.slack.com/' }
+      }
+      if (method === 'users.info') {
+        return { user: { id: user, is_bot: false } }
+      }
+      if (
+        method === 'conversations.replies' &&
+        args?.ts === root &&
+        args.oldest === sourceQuestionTs
+      ) {
+        return { messages: [target] }
+      }
+      if (method === 'conversations.history' && args?.oldest === last) {
+        return { messages: [message] }
+      }
+      return { messages: [] }
+    })
+    await accepted(value)
+    await held({ ...value, waiting: { ...value.waiting, sourceRef: `slack:D000002:${root}` } })
+    await held({
+      ...value,
+      waiting: { ...value.waiting, sourceRef: 'slack:D000001:1799999998.000000' }
+    })
+  })
+
   it('verifies top-level DM parts in source order and rejects mismatched card boundaries', async () => {
     const permalink = 'https://example.slack.com/archives/D000001/p1800000000000000'
     const text = 'First\nNext & last'
