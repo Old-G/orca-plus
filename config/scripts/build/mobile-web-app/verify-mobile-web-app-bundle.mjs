@@ -143,24 +143,24 @@ export const MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP = [
   ['./h/[hostId]/agent-history/[worktreeId].tsx', 11],
   ['./h/[hostId]/automations.tsx', 16],
   ['./h/[hostId]/edit.tsx', 18],
-  ['./h/[hostId]/files/[worktreeId].tsx', 21],
-  ['./h/[hostId]/files/preview/[worktreeId].tsx', 28],
-  ['./h/[hostId]/group/[groupId].tsx', 35],
-  ['./h/[hostId]/history/[worktreeId].tsx', 36],
-  // Custom build (hq-mobile): HQ's route; its count is an estimate until the sweep script re-measures it.
-  ['./h/[hostId]/hq.tsx', 41],
-  ['./h/[hostId]/index.tsx', 46],
-  ['./h/[hostId]/items/[worktreeId].tsx', 46],
-  ['./h/[hostId]/mcp.tsx', 48],
-  ['./h/[hostId]/new-workspace.tsx', 53],
-  ['./h/[hostId]/pr/[worktreeId].tsx', 54],
-  ['./h/[hostId]/review/[worktreeId].tsx', 62],
-  ['./h/[hostId]/session/[worktreeId].tsx', 83],
-  ['./h/[hostId]/shared/[environmentId]/[sessionId].tsx', 92],
-  ['./h/[hostId]/shared/[environmentId]/index.tsx', 93],
-  ['./h/[hostId]/source-control/[worktreeId].tsx', 95],
-  ['./h/[hostId]/tasks.tsx', 100],
-  ['./h/_layout.tsx', 103]
+  ['./h/[hostId]/files/[worktreeId].tsx', 22],
+  ['./h/[hostId]/files/preview/[worktreeId].tsx', 29],
+  ['./h/[hostId]/group/[groupId].tsx', 37],
+  ['./h/[hostId]/history/[worktreeId].tsx', 38],
+  // Custom build (hq-mobile): HQ's route; re-measured 20.12 after the rebase (our HQ code shares chunks with main's routes).
+  ['./h/[hostId]/hq.tsx', 45],
+  ['./h/[hostId]/index.tsx', 56],
+  ['./h/[hostId]/items/[worktreeId].tsx', 55],
+  ['./h/[hostId]/mcp.tsx', 56],
+  ['./h/[hostId]/new-workspace.tsx', 61],
+  ['./h/[hostId]/pr/[worktreeId].tsx', 62],
+  ['./h/[hostId]/review/[worktreeId].tsx', 70],
+  ['./h/[hostId]/session/[worktreeId].tsx', 93],
+  ['./h/[hostId]/shared/[environmentId]/[sessionId].tsx', 103],
+  ['./h/[hostId]/shared/[environmentId]/index.tsx', 98],
+  ['./h/[hostId]/source-control/[worktreeId].tsx', 100],
+  ['./h/[hostId]/tasks.tsx', 106],
+  ['./h/_layout.tsx', 109]
 ]
 
 const sweptScripts = MOBILE_WEB_APP_BUNDLE_SCRIPT_SWEEP.map(([, scripts]) => scripts)
