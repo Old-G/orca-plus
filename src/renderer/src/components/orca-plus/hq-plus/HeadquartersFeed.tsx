@@ -1,9 +1,9 @@
 // Custom build (headquarters)
 import { useMemo, useState } from 'react'
-import { Bot, CircleHelp, FolderKanban, Inbox, Target } from 'lucide-react'
+import { Bot, CircleHelp, FolderKanban, Inbox, Layers, Target, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { getIntlLocale } from '@/i18n/i18n'
+import { getIntlLocale, translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import { useSidebarResize } from '@/hooks/useSidebarResize'
 import {
@@ -14,6 +14,12 @@ import {
   type HeadquartersCard,
   type HeadquartersSection
 } from '../../../../../shared/hq-headquarters'
+import {
+  overviewCounts,
+  overviewFilter,
+  type OverviewFilter
+} from '../../../../../shared/hq-overview'
+import { OverviewFilters } from './HeadquartersOverviewParts'
 import { HeadquartersProjects } from './HeadquartersProjects'
 import { HQ_PLUS_PANEL, readHqPlusPanelWidth, saveHqPlusPanelWidth } from './hq-plus-panel-widths'
 
@@ -96,7 +102,14 @@ export function HeadquartersFeed({
     () => HQ_SECTIONS.map((name) => ({ name, rows: worksFor(cards, name, query) })),
     [cards, query]
   )
-  const shown = groups.find((group) => group.name === section)?.rows ?? []
+  const [filter, setFilter] = useState<OverviewFilter>('all')
+  const matched = useMemo(
+    () => groups.find((group) => group.name === section)?.rows ?? [],
+    [groups, section]
+  )
+  const counts = useMemo(() => overviewCounts(matched), [matched])
+  const shown = useMemo(() => overviewFilter(matched, filter), [matched, filter])
+  const narrowed = !!query || filter !== 'all'
   const controls = groups.map(({ name, rows }) => {
     const Icon = icons[name]
     return (
@@ -188,24 +201,52 @@ export function HeadquartersFeed({
               Menu
             </Button>
           )}
+          <Layers aria-hidden="true" className="size-4 text-teal-700 dark:text-teal-300" />
           <h2 className="text-sm font-semibold">{section === 'Feed' ? 'Overview' : section}</h2>
-          <Input
-            className="ml-auto h-8 max-w-sm min-w-0 flex-[1_1_10rem]"
-            aria-label="Search work"
-            value={query}
-            placeholder="Find work or project"
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <div className="relative ml-auto max-w-sm min-w-0 flex-[1_1_10rem]">
+            <Input
+              className="h-8 pr-8"
+              aria-label="Search work"
+              value={query}
+              placeholder="Find work or project"
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+            />
+            {query && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                className="absolute top-1 right-1"
+                aria-label={translate('auto.hqPlus.overview.clearSearch', 'Clear search')}
+                onClick={() => setQuery('')}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
         </div>
+        <OverviewFilters counts={counts} value={filter} onChange={setFilter} />
         <div key={section} className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-3 pb-3">
           {notice || !shown.length ? (
             <p className="p-3 text-sm text-muted-foreground">
               {notice ||
-                (query
+                (narrowed
                   ? 'No matching work.'
                   : section === 'Decisions'
                     ? 'No open decisions.'
-                    : 'No work here yet.')}
+                    : 'No work here yet.')}{' '}
+              {!notice && narrowed && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setQuery('')
+                    setFilter('all')
+                  }}
+                >
+                  {translate('auto.hqPlus.overview.reset', 'Show all work')}
+                </Button>
+              )}
               {retry && (
                 <Button variant="outline" onClick={retry}>
                   Retry
@@ -215,6 +256,8 @@ export function HeadquartersFeed({
           ) : null}
           <HeadquartersProjects
             cards={shown}
+            asks={section === 'Feed' && filter === 'all' && !notice ? matched : null}
+            onAllAsks={() => setFilter('needs')}
             section={section}
             current={current}
             drafts={drafts}
