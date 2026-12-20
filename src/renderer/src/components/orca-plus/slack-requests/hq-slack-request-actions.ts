@@ -125,7 +125,7 @@ export async function doHqSlackRequest(
     'id' | 'title' | 'description' | 'project' | 'permalink' | 'clickupTaskId'
   >
 ): Promise<boolean> {
-  const handoff = await scoutHandoff(draft.id)
+  const handoff = await scoutHandoff(draft.id, true)
   if (handoff === false) {
     return false
   }

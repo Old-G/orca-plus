@@ -1,3 +1,4 @@
+import { scoutHandoff } from '../slack-requests/hq-legacy-scout'
 import { afterEach, expect, it, vi } from 'vitest'
 import {
   readHqWaitingReplyRef,
@@ -120,4 +121,33 @@ it('does not reopen a destination when the first attempted delivery became held'
   expect(result).toBe(false)
   expect(mocks.open).not.toHaveBeenCalled()
   expect(bridge.skipWaitingReply).not.toHaveBeenCalled()
+})
+
+it('opens a covered Notes request through one exact waiting row only in legacy mode', async () => {
+  const { item, bridge } = entry()
+  const root = 'C000001:1799999999.000000'
+  item.refId = JSON.stringify({
+    ...ref,
+    replyLink:
+      'https://example.slack.com/archives/C000001/p1800000001000000?thread_ts=1799999999.000000'
+  })
+  bridge.incomingReview.mockResolvedValue({ kind: 'mode', mode: 'legacy' })
+  const available = await scoutHandoff(root)
+  expect(available).toBeTruthy()
+  if (!available) {
+    throw new Error('No covered scout action')
+  }
+  await available.submit('work', 'known source')
+  expect(bridge.prepareIntakeStart).toHaveBeenCalledExactlyOnceWith('work', 'known source', {
+    id: item.id,
+    refId: item.refId,
+    scoutId: root
+  })
+  expect(await scoutHandoff('C000002:1799999999.000000')).toBe(false)
+  item.actions = [{ id: 'hq-incoming-review' }]
+  expect(await available.current()).toBe(false)
+  item.actions = []
+  bridge.incomingReview.mockResolvedValue({ kind: 'mode', mode: 'manual' })
+  expect(await scoutHandoff(root)).toBe(false)
+  expect(bridge.prepareIntakeStart).toHaveBeenCalledTimes(1)
 })

@@ -1,3 +1,7 @@
+import type { PulseWaiting } from '../../shared/pulse-types'
+import { coversScout } from '../../shared/hq-covered-slack'
+import { withHqTakeEffort } from '../../shared/hq-triage'
+import { parseWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
 import { claimLegacyCreation } from './hq-legacy-created-task'
 import { INBOX_GONE_ACTION } from '../orca-plus/pulse/pulse-inbox'
 import type { IpcMainInvokeEvent } from 'electron'
@@ -12,7 +16,11 @@ import { HQ_WAITING_REPLY_KIND, readHqWaitingReplyRef } from '../../shared/hq-wa
 import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
-import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import {
+  deliverToNativeChat,
+  deliverWaitingReply,
+  waitingReplyDelivery
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
@@ -20,16 +28,22 @@ import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { nativeStamp } from './hq-incoming-scope'
 import { routerRepo } from './hq-router-scope'
 
+type LegacyCheck = (() => boolean) & { waiting?: PulseWaiting; scoutTake?: boolean }
+
 const gone = { ok: false, reason: 'gone' } as const
 const closed = { ok: false, reason: 'chat-closed' } as const
 const rejected = { status: 'rejected' } as const
 
-export function primaryLegacySender(event: IpcMainInvokeEvent) {
+export function primaryLegacySender(event: IpcMainInvokeEvent, selected: LegacyCheck): LegacyCheck {
   const frame = event.senderFrame
-  return () =>
-    mainWindowWebContents() === event.sender &&
-    isFullTrustUIRendererMainFrame(event) &&
-    frame === event.sender.mainFrame
+  return Object.assign(
+    () =>
+      mainWindowWebContents() === event.sender &&
+      isFullTrustUIRendererMainFrame(event) &&
+      frame === event.sender.mainFrame &&
+      selected(),
+    selected
+  )
 }
 
 /** The legacy picker's exact open card. Current route admissions still own routed intake. */
@@ -37,7 +51,7 @@ export function legacyChoice(
   runtime: OrcaRuntimeService,
   chosen: HqIntakeSelection,
   starting = false
-) {
+): LegacyCheck | null {
   if (typeof chosen.id !== 'string' || typeof chosen.refId !== 'string') {
     return null
   }
@@ -47,8 +61,16 @@ export function legacyChoice(
     return null
   }
   const waiting = item.kind === HQ_WAITING_REPLY_KIND ? readHqWaitingReplyRef(item.refId) : null
-  const request =
-    item.kind === HQ_SLACK_REQUEST_BELL_KIND ? readHqSlackRequestRef(item.refId) : null
+  const direct = item.kind === HQ_SLACK_REQUEST_BELL_KIND ? readHqSlackRequestRef(item.refId) : null
+  if (
+    chosen.scoutId !== undefined &&
+    (!starting ||
+      typeof chosen.scoutId !== 'string' ||
+      (direct?.id !== chosen.scoutId && !coversScout(item, chosen.scoutId)))
+  ) {
+    return () => false
+  }
+  const request = direct ?? (chosen.scoutId ? { id: chosen.scoutId } : null)
   const intake = item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
   if (!waiting && !request && intake?.channel !== 'gitlab') {
     return null
@@ -65,7 +87,10 @@ export function legacyChoice(
   }
   const original = incomingSnapshot(item)
   const generation = legacyGeneration()
-  return () => {
+  const liveWaiting = () =>
+    runtime.pulseListWaitings({ status: 'open' }).find((row) => row.id === waiting?.waitingId)
+  const pinned = waiting ? liveWaiting() : undefined
+  const available = () => {
     const current = read()
     if (
       legacyGeneration() !== generation ||
@@ -78,12 +103,13 @@ export function legacyChoice(
       return false
     }
     if (waiting) {
-      const active = runtime
-        .pulseListWaitings({ status: 'open' })
-        .find((row) => row.id === waiting.waitingId)
+      const active = liveWaiting()
       return (
         !!active &&
+        !!pinned &&
+        active.repliedAt === pinned.repliedAt &&
         active.replyDeliveredAt === null &&
+        (!request || !holdRequest(request.id)) &&
         active.replyTs === waiting.replyTs &&
         active.reply === waiting.reply &&
         active.agentSessionId === waiting.sessionId &&
@@ -93,13 +119,13 @@ export function legacyChoice(
     }
     return !request || !holdRequest(request.id)
   }
+  return Object.assign(available, {
+    ...(!request && pinned ? { waiting: pinned } : {}),
+    ...(request && chosen.scoutTake === true ? { scoutTake: true } : {})
+  })
 }
 
-export async function deliverLegacyRoute(
-  sessionId: string,
-  prompt: string,
-  current: () => boolean
-) {
+export async function deliverLegacyRoute(sessionId: string, prompt: string, current: LegacyCheck) {
   let blocked = false
   const generation = legacyGeneration()
   const validate = () => {
@@ -110,6 +136,21 @@ export async function deliverLegacyRoute(
   }
   if (!current()) {
     return gone
+  }
+  if (current.waiting) {
+    // Share the legacy receipt with Pass and Board even if the picker switches modes before Skip.
+    const receipt = await deliverWaitingReply(
+      { ...current.waiting, agentSessionId: sessionId },
+      prompt,
+      () => generation === legacyGeneration() && current()
+    )
+    if (receipt === true) {
+      return { ok: true } as const
+    }
+    if (receipt) {
+      return { ok: true, deliveredTo: receipt.sessionId } as const
+    }
+    return receipt === false && current() ? closed : gone
   }
   try {
     const delivered = await deliverToNativeChat(
@@ -137,24 +178,59 @@ export async function startLegacyRoute(
   store: Store,
   worktreeId: string,
   prompt: string,
-  current: () => boolean
+  current: LegacyCheck
 ) {
-  const id = routerRepo(worktreeId)
-  const repo = id ? store.getRepo(id) : null
-  if (!repo || !isRepoOnCatalogHost(repo)) {
+  const location = () => {
+    const key = parseWorkspaceKey(worktreeId)
+    if (key?.type === 'folder') {
+      try {
+        const folder = runtime.resolveManagedFolderWorkspace(worktreeId)
+        return folder?.hostId === 'local' &&
+          !folder.connectionId &&
+          folder.workspace.id === key.folderWorkspaceId
+          ? JSON.stringify([
+              folder.workspace.id,
+              folder.workspace.folderPath,
+              folder.workspace.projectGroupId
+            ])
+          : null
+      } catch {
+        return null
+      }
+    }
+    const id = routerRepo(worktreeId)
+    const repo = id ? store.getRepo(id) : null
+    return repo && isRepoOnCatalogHost(repo) ? JSON.stringify([repo.id, repo.path]) : null
+  }
+  const expected = location()
+  if (!expected) {
     return { status: 'remote' } as const
   }
-  const valid = () => {
-    const live = store.getRepo(repo.id)
-    return current() && !!live && isRepoOnCatalogHost(live) && live.path === repo.path
-  }
+  const valid = () => current() && location() === expected
   if (!valid()) {
     return null
   }
+  if (current.waiting) {
+    const previous = await waitingReplyDelivery.receipt(current.waiting)
+    if (!valid() || previous === null) {
+      return null
+    }
+    if (previous) {
+      return { sessionId: previous.sessionId, recovered: true }
+    }
+  }
+  const picked = current.scoutTake
+    ? withHqTakeEffort(store.getSettings().nativeChatSessionOptions).claude
+    : null
+  const model = picked?.model?.trim()
+  const take =
+    model && /^[a-z0-9][a-z0-9.:/_-]{0,150}(?:\[1m\])?$/i.test(model)
+      ? { model, effort: 'high' as const }
+      : undefined
   const start = await launchHqBackgroundChat(
     runtime,
     { kind: 'existing', worktreeId },
-    { role: 'worker' }
+    { role: 'worker', ...(take ? { take } : {}) }
   )
   if (!start.ok) {
     return rejected
@@ -178,10 +254,17 @@ export async function startLegacyRoute(
   const result = await deliverLegacyRoute(
     sessionId,
     prompt,
-    () => !!stamp && valid() && nativeStamp(sessionId, worktreeId, true) === stamp
+    Object.assign(
+      () => !!stamp && valid() && nativeStamp(sessionId, worktreeId, true) === stamp,
+      current
+    )
   )
   if (!result.ok) {
     return discardEmpty()
+  }
+  if ('deliveredTo' in result && result.deliveredTo && result.deliveredTo !== sessionId) {
+    await discardEmpty()
+    return { sessionId: result.deliveredTo, recovered: true }
   }
   return { sessionId, tabId }
 }
