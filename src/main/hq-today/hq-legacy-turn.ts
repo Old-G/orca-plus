@@ -33,7 +33,7 @@ export function legacyTurn(sessionId: string, prompt: string) {
   }
 }
 
-type PendingStart = { worktreeId: string; sessionId: string; tabId: string; prompt: string }
+type PendingStart = { worktreeId: string; sessionId: string; tabId?: string; prompt: string }
 const pendingStarts = new Map<string, PendingStart>()
 
 /** The new chat of a legacy start whose first turn is still pending, by the card it answers. */
