@@ -1,7 +1,8 @@
-import { ipcMain } from 'electron'
+import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { isTrustedUIRendererMainFrame } from '../ipc/ui'
+import { isFullTrustUIRendererMainFrame } from '../ipc/ui'
+import { mainWindowWebContents } from '../window/app-window-registry'
 import { incomingReviewRequest, type IncomingReviewResult } from '../../shared/hq-incoming-review'
 import { hqMrMentions } from '../../shared/hq-mr-watch'
 import { incomingCommands, denied, unavailable } from './hq-incoming-commands'
@@ -13,6 +14,10 @@ import { checkedAddress } from './hq-incoming-scope'
 import { verifyIncomingSource } from './hq-incoming-source'
 import { analyzeIncoming } from './hq-incoming-analysis'
 
+function isPrimaryReviewFrame(event: IpcMainInvokeEvent): boolean {
+  return mainWindowWebContents() === event.sender && isFullTrustUIRendererMainFrame(event)
+}
+
 export function registerIncomingReview(store: Store, runtime: OrcaRuntimeService) {
   // Register a closed barrier before the first database or settings read.
   bindIncomingHold({ active: () => true, held: () => true })
@@ -21,7 +26,7 @@ export function registerIncomingReview(store: Store, runtime: OrcaRuntimeService
   } catch {
     bindIncomingHold({ active: () => true, held: () => true })
     ipcMain.handle('pulseBell:incomingReview', (event, raw: unknown) => {
-      if (!isTrustedUIRendererMainFrame(event)) {
+      if (!isPrimaryReviewFrame(event)) {
         return denied
       }
       const request = incomingReviewRequest.safeParse(raw)
@@ -99,9 +104,7 @@ function install(store: Store, runtime: OrcaRuntimeService) {
         const generation = epoch
         const frame = event.senderFrame
         const trusted = () =>
-          generation === epoch &&
-          isTrustedUIRendererMainFrame(event) &&
-          frame === event.sender.mainFrame
+          generation === epoch && isPrimaryReviewFrame(event) && frame === event.sender.mainFrame
         if (!trusted()) {
           return denied
         }
