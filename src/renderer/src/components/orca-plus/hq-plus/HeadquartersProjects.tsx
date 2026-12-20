@@ -1,16 +1,35 @@
 // Custom build (headquarters)
 import { useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Clock3, Folder, MessageCircleQuestion } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
+import { ChevronDown, ChevronRight, CircleCheck } from 'lucide-react'
+import { getIntlLocale, translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import {
   type HeadquartersCard,
   type HeadquartersSection,
-  nextStep,
-  sourceLabel,
   workStatus
 } from '../../../../../shared/hq-headquarters'
+import {
+  OVERVIEW_STATUSES,
+  overviewAge,
+  overviewHue,
+  overviewInitials,
+  overviewLine,
+  overviewProgress,
+  overviewProjects,
+  overviewStatus,
+  overviewWaitingOn,
+  type OverviewProject
+} from '../../../../../shared/hq-overview'
+import {
+  Asks,
+  fills,
+  focus,
+  icons,
+  marks,
+  overviewLabel,
+  projectName,
+  tones
+} from './HeadquartersOverviewParts'
 import { hqPlusWorkTopic } from './hq-plus-work-view'
 
 type Props = {
@@ -20,38 +39,7 @@ type Props = {
   onPick: (card: HeadquartersCard) => void
   updateTime: (at: number) => string
 }
-
-function priority(card: HeadquartersCard) {
-  if (
-    card.decisions.length ||
-    card.result?.stale ||
-    card.result?.phase === 'reported' ||
-    card.questions.some((q) => q.pending)
-  ) {
-    return 0
-  }
-  if (card.questions.some((q) => q.open) || card.state === 'waiting') {
-    return 1
-  }
-  if (card.review) {
-    return 3
-  }
-  return card.state === 'going' ? 2 : 4
-}
-
-function byProject(cards: HeadquartersCard[], section: HeadquartersSection) {
-  const groups = new Map<string, HeadquartersCard[]>()
-  for (const card of cards) {
-    const key = JSON.stringify([card.room, card.project?.toLowerCase(), card.projectLabel])
-    const rows = groups.get(key) ?? []
-    rows.push(card)
-    groups.set(key, rows)
-  }
-  const compare = (a: HeadquartersCard, b: HeadquartersCard) =>
-    priority(a) - priority(b) || b.at - a.at
-  const projects = Array.from(groups, ([key, rows]) => ({ key, rows: rows.sort(compare) }))
-  return section === 'Projects' ? projects : projects.sort((a, b) => compare(a.rows[0], b.rows[0]))
-}
+type Timed = Props & { now: number }
 
 function WorkRow({
   card,
@@ -59,153 +47,235 @@ function WorkRow({
   section,
   drafts,
   onPick,
-  updateTime
-}: Props & { card: HeadquartersCard }) {
+  updateTime,
+  open,
+  now
+}: Timed & {
+  card: HeadquartersCard
+  open: boolean
+}) {
   const selected = current === card.workId
-  const waiting = card.questions.find((q) => q.open && !q.pending)
-  const rank = priority(card)
-  const status =
-    rank === 0
-      ? 'Needs you'
-      : rank === 1
-        ? waiting?.waitingOn
-          ? `Waiting on ${waiting.waitingOn}`
-          : 'Waiting'
-        : card.review
-          ? 'No confirmed lead'
-          : workStatus(card)
+  const status = overviewStatus(card)
+  const Icon = status === 'quiet' && card.state === 'done' ? CircleCheck : icons[status]
+  const who = overviewWaitingOn(card)
+  const label =
+    status === 'quiet'
+      ? workStatus(card)
+      : status === 'waiting' && who
+        ? `${translate('auto.hqPlus.overview.waitingOn', 'Waiting on')} ${who}`
+        : overviewLabel(status)
   const title =
     section === 'Goals'
       ? card.goal
       : card.origin === 'Chat'
         ? hqPlusWorkTopic(card.title)
         : card.title
-  const lead = card.address || (section === 'Agents' ? card.lead : null)
-  const summary =
-    rank === 1
-      ? waiting?.title || card.next
-      : card.review
-        ? card.decisions[0]?.title || card.questions.find((q) => q.pending)?.title
-        : nextStep(card)
-  const source = sourceLabel(card)
+  const line = section === 'Agents' ? card.address || '' : overviewLine(card, title)
+  const progress = overviewProgress(card)
   return (
-    <Button
-      variant="ghost-inset"
+    <button
+      type="button"
       aria-pressed={selected}
       data-current={selected}
       onClick={() => onPick(card)}
       className={cn(
-        'h-auto w-full min-w-0 flex-col items-stretch gap-1 px-2 py-2 text-left font-normal whitespace-normal',
+        'flex w-full min-w-0 items-start gap-2 rounded-md py-1.5 pr-2 pl-11 text-left transition-colors hover:bg-accent/60',
+        focus,
         selected && 'bg-accent text-accent-foreground'
       )}
     >
-      <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        {rank === 0 && <MessageCircleQuestion className="size-3.5 text-foreground" />}
-        {rank === 1 && <Clock3 className="size-3.5" />}
-        <span className={cn('truncate', rank === 0 && 'font-semibold text-foreground')}>
-          {status}
+      <Icon aria-hidden="true" className={cn('mt-0.5 size-3.5 shrink-0', tones[status])} />
+      <span className="min-w-0 flex-1">
+        <span
+          className={cn(
+            'text-sm font-medium wrap-anywhere',
+            open ? 'line-clamp-2' : 'line-clamp-1'
+          )}
+        >
+          {title}
         </span>
-        {card.lead && drafts.has(card.lead) && <span>· Draft</span>}
-        <span className="ml-auto hidden shrink-0 text-2xs tabular-nums @xs:inline">
-          {updateTime(card.at)}
+        <span className="flex min-w-0 gap-1.5 text-xs text-muted-foreground">
+          <span className={cn('shrink-0 font-medium', tones[status])}>{label}</span>
+          {card.lead && drafts.has(card.lead) && (
+            <span className="shrink-0">· {translate('auto.hqPlus.overview.draft', 'Draft')}</span>
+          )}
+          {line && <span className="truncate">· {line}</span>}
         </span>
       </span>
-      <span className="line-clamp-2 font-medium wrap-anywhere">{title}</span>
-      {summary && summary !== title && summary !== card.title && summary !== status && (
-        <span className="line-clamp-2 text-xs wrap-anywhere">{summary}</span>
-      )}
-      {(lead || source || !!card.total || (card.review && rank < 2)) && (
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="truncate">
-            {[
-              lead && (card.plan ? `Lead · ${lead}` : lead),
-              source,
-              card.review && rank < 2 && 'No confirmed lead'
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </span>
-          {!!card.total && (
-            <span className="ml-auto shrink-0 tabular-nums">
-              {card.finished}/{card.total} steps
+      <span className="flex shrink-0 flex-col items-end gap-1 text-2xs text-muted-foreground tabular-nums">
+        <span title={updateTime(card.at)}>{overviewAge(card.at, now, getIntlLocale())}</span>
+        {progress && (
+          <span
+            className="flex items-center gap-1"
+            aria-label={`${progress.finished} ${translate('auto.hqPlus.overview.of', 'of')} ${progress.total} ${translate('auto.hqPlus.overview.steps', 'steps closed')}`}
+          >
+            <span
+              aria-hidden="true"
+              className="h-1 w-8 overflow-hidden rounded-full bg-foreground/10"
+            >
+              <span
+                className="block h-full bg-teal-600"
+                style={{ width: `${(progress.finished / progress.total) * 100}%` }}
+              />
             </span>
-          )}
-        </span>
-      )}
-    </Button>
+            <span aria-hidden="true">
+              {progress.finished}/{progress.total}
+            </span>
+          </span>
+        )}
+      </span>
+    </button>
   )
 }
 
 function Project({
-  rows,
-  showRoom,
+  project,
+  open,
+  onToggle,
   ...props
-}: Props & { rows: HeadquartersCard[]; showRoom: boolean }) {
-  const [expanded, setExpanded] = useState(false)
-  const first = rows[0]
-  const needs = rows.filter((c) => priority(c) === 0).length
-  const waits = rows.filter((c) => priority(c) === 1).length
-  const preview = rows.slice(0, rows[1] && priority(rows[1]) === 3 ? 1 : 2)
-  if (needs > 1 && waits) {
-    preview[1] = rows[needs]
-  }
-  const selected = rows.find((c) => c.workId === props.current)
-  if (selected && !preview.includes(selected)) {
-    preview.push(selected)
-  }
-  const hidden = rows.filter((c) => !preview.includes(c))
-  const more = hidden.length
-  const hiddenNeeds = hidden.filter((c) => priority(c) === 0).length
-  const hiddenWaits = hidden.filter((c) => priority(c) === 1).length
-  const unassigned = hidden.filter((c) => priority(c) === 3).length
+}: Timed & {
+  project: OverviewProject
+  open: boolean
+  onToggle: () => void
+}) {
+  const { rows, counts } = project
+  const picked = rows.find((card) => card.workId === props.current)
+  const shown = open ? rows : picked && picked !== rows[0] ? [rows[0], picked] : [rows[0]]
+  const name = projectName(project.name)
+  const present = OVERVIEW_STATUSES.filter((id) => counts[id] > 0)
+  const legend = present.map((id) => `${overviewLabel(id)} ${counts[id]}`).join(', ')
   return (
-    <Card size="sm" className="@container min-w-0 gap-0 border-border p-1.5 shadow-none">
-      <div className="mx-2 flex items-center gap-2 border-b pt-1 pb-2">
-        <Folder className="size-4 shrink-0 text-muted-foreground" />
-        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">
-          {first.projectLabel || first.project || 'No project'}
-          {showRoom && first.room && (
-            <span className="ml-2 text-xs font-normal text-muted-foreground">{first.room}</span>
+    <section className="min-w-0 border-b py-1.5 last:border-b-0">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className={cn(
+          'flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60',
+          focus
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'flex size-7 shrink-0 items-center justify-center rounded-md text-2xs font-semibold',
+            marks[overviewHue(project.key, marks.length)]
           )}
-        </h3>
-        <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
-      </div>
-      {(expanded ? rows : preview).map((card) => (
-        <WorkRow key={card.workId} card={card} {...props} />
-      ))}
-      {(more > 0 || expanded) && (
-        <Button
-          variant="ghost-muted-inset"
-          size="sm"
-          aria-expanded={expanded}
-          className="h-auto justify-start gap-1.5 px-2 py-1.5 text-xs whitespace-normal"
-          onClick={() => setExpanded(!expanded)}
         >
-          {expanded ? <ChevronDown /> : <ChevronRight />}
-          {expanded
-            ? 'Show less'
-            : [
-                `${more} more`,
-                hiddenNeeds > 0 && `${hiddenNeeds} ${hiddenNeeds === 1 ? 'needs' : 'need'} you`,
-                hiddenWaits > 0 && `${hiddenWaits} waiting`,
-                unassigned > 0 && `${unassigned} unassigned`
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-        </Button>
+          {overviewInitials(name)}
+        </span>
+        <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="truncate text-sm font-semibold">{name}</span>
+          {project.area && (
+            <span className="shrink-0 text-xs text-muted-foreground">{project.area}</span>
+          )}
+        </span>
+        <span
+          role="img"
+          aria-label={legend}
+          title={legend}
+          className="flex shrink-0 items-center gap-2"
+        >
+          {present.map((id) => {
+            const Icon = icons[id]
+            return (
+              <span
+                key={id}
+                className={cn('flex items-center gap-0.5 text-xs tabular-nums', tones[id])}
+              >
+                <Icon className="size-3.5" />
+                {counts[id]}
+              </span>
+            )
+          })}
+          <span aria-hidden="true" className="flex h-1 w-12 overflow-hidden rounded-full">
+            {present.map((id) => (
+              <span key={id} className={fills[id]} style={{ flexGrow: counts[id] }} />
+            ))}
+          </span>
+        </span>
+        {open ? (
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+        )}
+      </button>
+      {shown.map((card) => (
+        <WorkRow key={card.workId} card={card} open={open} {...props} />
+      ))}
+      {!open && rows.length > shown.length && (
+        <p className="pl-11 text-2xs text-muted-foreground" aria-hidden="true">
+          +{rows.length - shown.length} {translate('auto.hqPlus.overview.more', 'more')}
+        </p>
       )}
-    </Card>
+    </section>
   )
 }
 
-export function HeadquartersProjects({ cards, ...props }: Props & { cards: HeadquartersCard[] }) {
-  const projects = useMemo(() => byProject(cards, props.section), [cards, props.section])
-  const showRoom = new Set(cards.map((card) => card.room)).size > 1
-  return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))] items-start gap-3">
-      {projects.map(({ key, rows }) => (
-        <Project key={key} rows={rows} showRoom={showRoom} {...props} />
+export function HeadquartersProjects({
+  cards,
+  asks,
+  onAllAsks,
+  ...props
+}: Props & {
+  cards: HeadquartersCard[]
+  /** The unfiltered works of the section, when the decision zone is shown. */
+  asks: HeadquartersCard[] | null
+  onAllAsks: () => void
+}) {
+  const projects = useMemo(
+    () => overviewProjects(cards, props.section === 'Projects'),
+    [cards, props.section]
+  )
+  // Open projects are kept by key, so a filter, a search or fresh data never folds them.
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
+  // Ages are read once per mount: the list is rebuilt whenever its section opens.
+  const [now] = useState(() => Date.now())
+  const half = Math.ceil(projects.length / 2)
+  const column = (items: OverviewProject[]) => (
+    <div className="min-w-0">
+      {items.map((project) => (
+        <Project
+          key={project.key}
+          project={project}
+          open={open.has(project.key)}
+          onToggle={() => {
+            const next = new Set(open)
+            if (!next.delete(project.key)) {
+              next.add(project.key)
+            }
+            setOpen(next)
+          }}
+          {...props}
+          now={now}
+        />
       ))}
+    </div>
+  )
+  return (
+    <div className="@container">
+      {asks && (
+        <Asks
+          cards={asks}
+          current={props.current}
+          onPick={props.onPick}
+          onAll={onAllAsks}
+          now={now}
+        />
+      )}
+      {!!projects.length && (
+        <h3 className="mb-1 px-1 text-xs font-semibold tracking-wide uppercase">
+          {translate('auto.hqPlus.overview.projects', 'Projects')}
+          <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
+            {projects.length}
+          </span>
+        </h3>
+      )}
+      {/* Two fixed halves: opening a project only moves its own column. */}
+      <div className="grid gap-x-8 @3xl:grid-cols-2">
+        {column(projects.slice(0, half))}
+        {projects.length > 1 && column(projects.slice(half))}
+      </div>
     </div>
   )
 }
