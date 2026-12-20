@@ -1,3 +1,4 @@
+import type { HqIntakeSelection } from '../../../../../shared/hq-slack-intake'
 // Custom build (hq-reply-approve, Codex 04.12): one in-flight delivery per answer — Pass, Reopen, New chat
 // and the pickers' Send all reserve the same key, so two chats never take one answer.
 import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
@@ -8,7 +9,7 @@ import {
 } from '../../../../../shared/hq-waiting-reply-bell'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
-import { sendHqRoutePromptTo, type HqRouteTarget } from './hq-route-send'
+import { sendHqRoutePromptTo, suggestBoardReview, type HqRouteTarget } from './hq-route-send'
 
 type ReplyKeyRef = Pick<HqWaitingReplyRef, 'waitingId' | 'replyTs'>
 
@@ -37,10 +38,12 @@ export async function withHqWaitingReplyReserved<T>(
 }
 
 // A picker or a closed-chat offer can outlive the bell item that opened it.
-export async function legacyReplyAvailable(ref: HqWaitingReplyRef): Promise<boolean> {
+async function legacySelection(
+  ref: HqWaitingReplyRef
+): Promise<HqIntakeSelection | false | undefined> {
   const bell = window.api.pulseBell
   if (!bell.incomingReview) {
-    return true
+    return undefined
   }
   const rows = await bell.list().catch(() => [])
   const matches = rows.filter(
@@ -56,10 +59,14 @@ export async function legacyReplyAvailable(ref: HqWaitingReplyRef): Promise<bool
     !isIncomingReview(current) &&
     JSON.stringify(readHqWaitingReplyRef(current.refId)) === JSON.stringify(ref)
   ) {
-    return true
+    return { id: current.id, refId: current.refId }
   }
-  toast.error(translate('auto.hqIncoming.open', 'Review in Board → Approve'))
+  suggestBoardReview()
   return false
+}
+
+export async function legacyReplyAvailable(ref: HqWaitingReplyRef): Promise<boolean> {
+  return (await legacySelection(ref)) !== false
 }
 
 /** The owner's Send of an answer to a chat he picked; true once that chat took it. */
@@ -69,7 +76,11 @@ export async function sendHqWaitingReplyTo(
   prompt: string
 ): Promise<boolean> {
   const sent = await withHqWaitingReplyReserved(ref, null, async () => {
-    const result = await sendHqRoutePromptTo(target, prompt, undefined, () =>
+    const chosen = await legacySelection(ref)
+    if (chosen === false) {
+      return false
+    }
+    const result = await sendHqRoutePromptTo(target, prompt, chosen, () =>
       legacyReplyAvailable(ref)
     )
     if (result.sent) {

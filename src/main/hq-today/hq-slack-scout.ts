@@ -1,3 +1,5 @@
+import { holdRequest } from './hq-incoming-hold'
+import { noteLegacyCreation } from './hq-legacy-created-task'
 // Custom build (hq-slack-scout): HQ's side of the Slack scout's files — the drafts it wrote, the
 // owner's decisions on them and corrections to them, and the task a Create makes in ClickUp.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
@@ -309,6 +311,9 @@ export async function createHqSlackScoutTask(
       error: `No list_id in ${HQ_SLACK_SCOUT_DIR}/${HQ_SLACK_SCOUT_CONFIG_FILE}.`
     }
   }
+  if (holdRequest(draft.id)) {
+    return { ok: false, error: 'Review this request in Board Approve first.' }
+  }
   const created = await deps.createTask({
     listId: target.listId,
     name: draft.title,
@@ -319,6 +324,7 @@ export async function createHqSlackScoutTask(
   if (!created.ok) {
     return created
   }
+  noteLegacyCreation(draft.id, created.id)
   await recordDecision(hqPath, draft.id, {
     decision: 'created',
     at: deps.now(),

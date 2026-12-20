@@ -1,3 +1,9 @@
+import {
+  deliverLegacyRoute,
+  legacyChoice,
+  primaryLegacySender,
+  startLegacyRoute
+} from './hq-legacy-route'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from './hq-incoming-hold'
 // Custom build (hq-slack-intake): the 👾 watch and the «To work» card's buttons, wired to Orca+.
@@ -485,7 +491,7 @@ export function registerHqSlackIntake(
   }
   ipcMain.handle(
     'hqIntake:prepareStart',
-    async (_event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
+    async (event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
       if (
         !chosen ||
         typeof worktreeId !== 'string' ||
@@ -495,6 +501,11 @@ export function registerHqSlackIntake(
         (chosen.text !== undefined && typeof chosen.text !== 'string')
       ) {
         return null
+      }
+      const picked = legacyChoice(runtime, chosen, true)
+      if (picked) {
+        const trusted = primaryLegacySender(event)
+        return startLegacyRoute(runtime, store, worktreeId, prompt, () => trusted() && picked())
       }
       const card = currentCard(chosen)
       if (!card) {
@@ -559,12 +570,17 @@ export function registerHqSlackIntake(
   )
   ipcMain.handle(
     'hqIntake:sendToSession',
-    async (_event, sessionId: unknown, prompt: unknown, chosen?: HqIntakeSelection) => {
+    async (event, sessionId: unknown, prompt: unknown, chosen?: HqIntakeSelection) => {
       if (typeof sessionId !== 'string' || !text(prompt)) {
         return { ok: false, reason: 'gone' }
       }
       // Why (router v3 T1, 03.12 11:48): «Send» to the chat the router already gave this message is its «OK»,
       // not a second copy in that chat; the card's close that follows records it.
+      const picked = chosen ? legacyChoice(runtime, chosen) : null
+      if (picked) {
+        const trusted = primaryLegacySender(event)
+        return deliverLegacyRoute(sessionId, text(prompt), () => trusted() && picked())
+      }
       const selected = chosen ? currentCard(chosen) : null
       if (chosen && !selected) {
         return { ok: false, reason: 'gone' }
@@ -609,13 +625,20 @@ export function registerHqSlackIntake(
           forward = manualRouterPrompt(forward, card)
         }
       }
-      const current = () => !chosen || !!currentCard(chosen)
+      const current = () =>
+        !routed.some(holdIntake) &&
+        (chosen
+          ? !!currentCard(chosen)
+          : !legacyPromptHeld(text(prompt), runtime.pulseListInbox(false)))
       if (!current()) {
         return { ok: false, reason: 'gone' }
       }
       let denied = false
       const validate = () => {
         try {
+          if (!current()) {
+            throw new Error('Review the incoming message in Board Approve.')
+          }
           for (const admission of admissions) {
             requireCurrentRoute(admission, current)
           }
@@ -627,9 +650,7 @@ export function registerHqSlackIntake(
       const [accepted] = admissions
       const [source] = routed
       if (!accepted || !source) {
-        return (await deliverToNativeChat(sessionId, forward, 'hq-slack-intake'))
-          ? { ok: true }
-          : { ok: false, reason: 'chat-closed' }
+        return deliverLegacyRoute(sessionId, forward, current)
       }
       const result = await intakeTurn(runtime, {
         card: source,
