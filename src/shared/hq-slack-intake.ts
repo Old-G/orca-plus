@@ -56,6 +56,7 @@ export type HqDmPart = {
 }
 
 export type HqIntakeSelection = {
+  createdTaskId?: string
   id: string
   refId: string | null
   note?: string

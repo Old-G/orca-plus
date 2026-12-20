@@ -52,7 +52,8 @@ function reviewDeps(
         : launched
     },
     limit: (sessionId) => limitHqChatToAuto(sessionId, 'hq-clickup-review'),
-    deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-clickup-review'),
+    deliver: (sessionId, prompt, validate) =>
+      deliverToNativeChat(sessionId, prompt, 'hq-clickup-review', undefined, validate),
     freePercent: () => {
       const settings = store.getSettings()
       return claudeActiveFreePercent(

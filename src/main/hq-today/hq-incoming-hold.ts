@@ -19,8 +19,14 @@ type Policy = {
   item?: (id: string) => PulseInboxItem | null
 }
 let policy: Policy | undefined
+let generation = 0
+export const legacyGeneration = () => generation
+export function invalidateLegacyRoutes() {
+  generation++
+}
 export function bindIncomingHold(next: Policy | undefined) {
   policy = next
+  invalidateLegacyRoutes()
 }
 export function incomingManual() {
   try {

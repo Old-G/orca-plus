@@ -1,3 +1,4 @@
+import { invalidateLegacyRoutes } from './hq-incoming-hold'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -69,6 +70,7 @@ export function incomingPolicy(
       flag: 'wx'
     })
     renameSync(tmp, file)
+    invalidateLegacyRoutes()
     mode = 'manual'
     try {
       memory?.remember(next === 'manual')

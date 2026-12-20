@@ -319,7 +319,7 @@ export function HqPlusTakePanel({
     const { sent, sessionId } = await sendHqRoutePromptTo(
       target,
       prompt,
-      intake
+      intake || (draft && window.api.pulseBell.incomingReview)
         ? { id: item.id, refId: item.refId, note, ...(!request.thread ? { text } : {}) }
         : undefined
     )
