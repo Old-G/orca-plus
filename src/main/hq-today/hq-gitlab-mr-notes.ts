@@ -218,6 +218,7 @@ export type HqGitLabMrNotesDeps = {
   close?: (key: string) => void
   /** Custom build (hq-feed-mechanical): comments go to the MR's chat (`forward`), not the ledger. */
   mechanical?: () => boolean
+  pendingReview?: (noteId: string) => boolean
   review?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal) => void
   forward?: (
     chat: string,
@@ -357,7 +358,15 @@ export async function runHqGitLabMrNotes(
     const toForward: { note: HqGitLabMrNote; signal: HqLedgerSignal }[] = []
     // Why oldest first: the ledger's state follows the newest message it was given.
     for (const note of [...notes.values()].toSorted((a, b) => a.createdAt - b.createdAt)) {
-      if (note.createdAt < from) {
+      if (
+        note.createdAt < from &&
+        !(
+          note.updatedAt &&
+          time(note.updatedAt) >= from &&
+          holdIntake({ channel: 'gitlab', ts: `note:${note.id}` }) &&
+          deps.pendingReview?.(note.id)
+        )
+      ) {
         continue
       }
       const signal = hqLedgerSignalOfMrNote(mr, note, {
@@ -395,7 +404,11 @@ export async function runHqGitLabMrNotes(
           deps.warn?.('MR comment not forwarded', String(error))
           return false
         })
-        if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
+        if (passed === false && holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
+          if (!deps.wasForwarded?.(note.id)) {
+            deps.review?.(mr, note, signal)
+          }
+        } else if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
           retry.set(mrKey, from)
         }
       } else if (now - note.createdAt <= ASK_FRESH_MS) {

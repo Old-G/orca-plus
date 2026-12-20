@@ -1,3 +1,5 @@
+import { holdIntake } from './hq-incoming-hold'
+import { originKey } from './hq-incoming-origin'
 import { incomingGitLabAccount } from './hq-incoming-source-account'
 import { reviewExternalSignal } from './hq-incoming-cards'
 // Custom build (hq-mr-comments, T14 of plan 2026-11-14): wires the MR comment reader to glab, HQ's
@@ -66,6 +68,8 @@ export function registerHqGitLabMrNotes(
       enabled: () =>
         hqFeedMechanical(store.getSettings()) || store.getSettings().hqLedger !== 'off',
       mechanical: () => hqFeedMechanical(store.getSettings()),
+      pendingReview: (noteId) =>
+        !!runtime.pulseIntake().reviews.origin(originKey('gitlab', `note:${noteId}`)),
       review: (mr, note, signal) => {
         reviewExternalSignal(
           runtime,
@@ -83,7 +87,8 @@ export function registerHqGitLabMrNotes(
         const passed = await forwardHqMrNote(
           {
             forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
-            deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-mr-notes'),
+            deliver: (sessionId, prompt, validate) =>
+              deliverToNativeChat(sessionId, prompt, 'hq-mr-notes', undefined, validate),
             chatName: (sessionId) =>
               runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8),
             journal: (rows) => void runtime.pulseRecordJournal(rows),
@@ -148,11 +153,32 @@ export function registerHqGitLabMrNotes(
         )
         return lists.flat()
       },
-      listNotes: (projectId, iid, perPage, page) =>
-        glabJson(
+      listNotes: async (projectId, iid, perPage, page) => {
+        const notes = await glabJson(
           HQ_MR_HOST,
           `projects/${String(projectId)}/merge_requests/${String(iid)}/notes?sort=desc&order_by=created_at&per_page=${String(perPage)}&page=${String(page)}`
-        ),
+        )
+        if (
+          Array.isArray(notes) &&
+          notes.some(
+            (note) =>
+              note &&
+              typeof note === 'object' &&
+              holdIntake({ channel: 'gitlab', ts: `note:${String(Reflect.get(note, 'id'))}` })
+          )
+        ) {
+          const viewer = await glabJson(HQ_MR_HOST, 'user')
+          if (
+            !account ||
+            incomingGitLabAccount(viewer) !== account ||
+            usernameOf(viewer) !== owner
+          ) {
+            owner = null
+            throw new Error('GitLab account changed during the review poll.')
+          }
+        }
+        return notes
+      },
       owner: async () => {
         if (!owner) {
           const viewer = await glabJson(HQ_MR_HOST, 'user')
