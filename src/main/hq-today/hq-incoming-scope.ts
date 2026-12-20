@@ -69,7 +69,9 @@ async function originProjectRef(repoPath: string) {
   if (direct) {
     return direct
   }
-  const alias = parseGitLabProjectRefCandidate(url)
+  const alias = /^(?:ssh|git\+ssh):\/\/|^(?![a-z][a-z0-9+.-]*:\/\/)/i.test(url.trim())
+    ? parseGitLabProjectRefCandidate(url)
+    : null
   if (!alias) {
     return null
   }

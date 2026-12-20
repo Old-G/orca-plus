@@ -493,3 +493,19 @@ it('reports a withdrawn queued legacy request as rejected and resends it under a
   expect(await deliverLegacyRoute('chat', 'queued text', current)).toEqual({ ok: true })
   expect(capture.operations[1]).not.toBe(capture.operations[0])
 })
+
+it('retries a pending first turn in its own new chat instead of launching a second one', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first', current)).toEqual({
+    status: 'pending'
+  })
+  capture.settlement = 'accepted'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first', current)).toEqual({
+    sessionId: 'new',
+    tabId: 'tab'
+  })
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.operations).toHaveLength(2)
+  expect(capture.operations[1]).toBe(capture.operations[0])
+})
