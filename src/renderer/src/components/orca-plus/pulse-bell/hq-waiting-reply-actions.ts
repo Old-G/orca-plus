@@ -11,7 +11,11 @@ import { useAppStore } from '@/store'
 import { startHqChatWithPrompt } from '../hq/hq-ask-chat'
 import { translate } from '@/i18n/i18n'
 import { openHqRouteChat, sendWithReopen } from './hq-route-send'
-import { withHqWaitingReplyReserved } from './hq-waiting-reply-reservation'
+import {
+  legacyReplyAvailable,
+  sendHqWaitingReplyTo,
+  withHqWaitingReplyReserved
+} from './hq-waiting-reply-reservation'
 
 function chatRef(ref: HqWaitingReplyRef) {
   return ref.worktreeId && ref.sessionId
@@ -59,15 +63,26 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
             sendWithReopen(
               { worktreeId, sessionId: liveSessionId },
               () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
-              { show: true }
+              { show: true, available: () => legacyReplyAvailable(ref) }
             )
           ).then((result) => result && reportPassed(ref, result))
       },
       cancel: {
         label: translate('auto.hqWaitingReply.newChat', 'New chat'),
         // Why (Codex 03.12 r1): while a new chat's delivery is pending, another click is ignored.
-        onClick: () =>
+        onClick: () => {
+          if (window.api.pulseBell.incomingReview) {
+            void sendHqWaitingReplyTo(
+              ref,
+              { kind: 'new', worktreeId, name: `${ref.author}: answer` },
+              prompt
+            )
+            return
+          }
           void withHqWaitingReplyReserved(ref, undefined, async () => {
+            if (!(await legacyReplyAvailable(ref))) {
+              return
+            }
             const started = await startHqChatWithPrompt(worktreeId, prompt, `${ref.author}: answer`)
             if (!started.ok) {
               toast.error(started.message)
@@ -95,6 +110,7 @@ function offerClosedChat(ref: HqWaitingReplyRef, liveSessionId: string, prompt: 
               translate('auto.hqWaitingReply.newChatStarted', 'A new chat took the answer')
             )
           })
+        }
       }
     }
   )
@@ -136,8 +152,10 @@ async function passReserved(ref: HqWaitingReplyRef): Promise<boolean> {
   // Why: a closed chat the Mac names no live end of is brought back as before.
   const result =
     !first.ok && first.reason === 'chat-closed'
-      ? await sendWithReopen(chatRef(ref), () =>
-          window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs)
+      ? await sendWithReopen(
+          chatRef(ref),
+          () => window.api.pulseBell.passWaitingReply(ref.waitingId, ref.replyTs),
+          { available: () => legacyReplyAvailable(ref) }
         )
       : first
   return reportPassed(ref, result)
@@ -148,6 +166,9 @@ export async function runHqWaitingReplyAction(
   ref: HqWaitingReplyRef,
   actionId: string
 ): Promise<boolean> {
+  if (actionId === HQ_WAITING_REPLY_ACTION.close && !(await legacyReplyAvailable(ref))) {
+    return false
+  }
   if (actionId === HQ_WAITING_REPLY_ACTION.deliver) {
     return passHqWaitingReply(ref)
   } else if (actionId === HQ_WAITING_REPLY_ACTION.open) {

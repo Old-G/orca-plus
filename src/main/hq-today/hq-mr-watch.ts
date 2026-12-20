@@ -1,3 +1,4 @@
+import { incomingOrigin, withIncomingOrigin } from './hq-incoming-origin'
 // Custom build (hq-mr-watch): every few minutes, and at once when GitLab mails that an MR was merged,
 // each open waiting that names an MR is checked against GitLab. A merge (or the approval it waits for)
 // becomes the waiting's answer from «GitLab» — the usual answer card, passed to the chat only by the
@@ -118,13 +119,19 @@ export function createHqMrWatch(deps: HqMrWatchDeps): HqMrWatch {
           }
           const outcome = hqMrOutcome(ref, mr, intent, deps.now(), waiting.createdAt)
           if (outcome.done) {
-            const recorded = deps.recordReply(waiting.id, {
-              text: `${HQ_GITLAB_AUTHOR}: ${outcome.text}`,
-              author: HQ_GITLAB_AUTHOR,
-              ts: slackTsAt(outcome.at),
-              link: mr.url,
-              authorId: HQ_GITLAB_AUTHOR_ID
-            })
+            const recorded = deps.recordReply(
+              waiting.id,
+              withIncomingOrigin(
+                {
+                  text: `${HQ_GITLAB_AUTHOR}: ${outcome.text}`,
+                  author: HQ_GITLAB_AUTHOR,
+                  ts: slackTsAt(outcome.at),
+                  link: mr.url,
+                  authorId: HQ_GITLAB_AUTHOR_ID
+                },
+                { ...incomingOrigin(mr), sourceIntent: intent }
+              )
+            )
             if (recorded) {
               answered += 1
             }

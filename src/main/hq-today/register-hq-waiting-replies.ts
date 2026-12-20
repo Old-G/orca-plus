@@ -1,3 +1,6 @@
+import { withIncomingOrigin } from './hq-incoming-origin'
+import { incomingSlackAccount } from './hq-incoming-source-account'
+import { holdAnswer } from './hq-incoming-hold'
 // Custom build (hq-waiting-replies, slack-reply-reader, hq-reply-approve): everything between a
 // question a chat asked and the answer reaching it — the scout's files, Orca+'s own Slack reads, and
 // the owner's Pass / Skip on each answer.
@@ -110,7 +113,14 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     personSlackId: (id) => people().find((person) => person.id === id)?.slackUserId ?? null,
     knownName: (slackUserId) =>
       people().find((person) => person.slackUserId === slackUserId)?.name ?? null,
-    read: (run) => withSlackReader((token, owner) => run(createSlackReadApi(token, owner, cache))),
+    read: (run) =>
+      withSlackReader((token, owner) =>
+        run(
+          withIncomingOrigin(createSlackReadApi(token, owner, cache), {
+            sourceAccount: incomingSlackAccount()
+          })
+        )
+      ),
     recordReply,
     ...hqReplyJudges(store, runtime),
     mechanical: () => hqFeedMechanical(store.getSettings()),
@@ -151,9 +161,12 @@ export function registerHqWaitingReplies(store: Store, runtime: OrcaRuntimeServi
     const waiting =
       runtime.pulseListWaitings({ direction: 'on-them' }).find((entry) => entry.id === waitingId) ??
       null
+    if (holdAnswer(waitingId, replyTs)) {
+      return 'failed'
+    }
     const pass = await passHqWaitingReply(passDeps, waitingId, replyTs)
     const outcome = hqMarkedAnswerOutcome(pass, waiting, replyTs, place?.markedAfter ?? null)
-    if (place) {
+    if (place && !holdAnswer(waitingId, replyTs)) {
       await hqRouterAnswerFeedback(feedback, outcome, { waiting, place }).catch((error: unknown) =>
         console.warn('[hq-router] answer feedback failed:', error)
       )

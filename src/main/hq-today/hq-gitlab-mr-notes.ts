@@ -1,3 +1,4 @@
+import { holdIntake } from './hq-incoming-hold'
 // Custom build (hq-mr-comments, T14 of plan 2026-11-14): a person's plain comment on one of the owner's
 // open MRs reaches the request ledger — GitLab puts it in his To-Do list only when it names him, so a
 // reviewer's «move this to config» was seen nowhere. The MR's conversation goes with the chat working
@@ -49,6 +50,8 @@ export type HqGitLabMrNote = {
   system: boolean
   authorName: string | null
   authorUsername: string | null
+  authorId?: string
+  updatedAt?: string
   createdAt: number
   /** For a comment on a line of the diff: «src/a.ts:42». */
   place: string | null
@@ -120,6 +123,8 @@ export function parseHqGitLabMrNotes(rows: unknown): HqGitLabMrNote[] {
         system: field(row, 'system') === true,
         authorName: str(field(author, 'name')),
         authorUsername: str(field(author, 'username')),
+        authorId: field(author, 'id') ? String(field(author, 'id')) : undefined,
+        updatedAt: str(field(row, 'updated_at')) ?? undefined,
         createdAt: time(field(row, 'created_at')),
         place: path ? (typeof line === 'number' ? `${path}:${String(line)}` : path) : null
       }
@@ -213,6 +218,9 @@ export type HqGitLabMrNotesDeps = {
   close?: (key: string) => void
   /** Custom build (hq-feed-mechanical): comments go to the MR's chat (`forward`), not the ledger. */
   mechanical?: () => boolean
+  pendingNotes?: (mr: HqGitLabOpenMr) => string[]
+  readPendingNote?: (mr: HqGitLabOpenMr, noteId: string) => Promise<unknown>
+  review?: (mr: HqGitLabOpenMr, note: HqGitLabMrNote, signal: HqLedgerSignal) => void
   forward?: (
     chat: string,
     mr: HqGitLabOpenMr,
@@ -236,6 +244,7 @@ export type HqGitLabMrNotesState = {
   /** An MR whose comments could not be read, with the time its unread comments start from. */
   retry?: Map<string, number>
   pages?: Map<string, number>
+  noteRetries?: Map<string, Set<string>>
 }
 
 /** Owner 10.12: how fresh an MR comment without a chat must be for a «Where to?» card. */
@@ -295,6 +304,7 @@ export async function runHqGitLabMrNotes(
   const failed: string[] = []
   const retry = new Map<string, number>()
   const pages = new Map<string, number>()
+  const noteRetries = new Map(state.noteRetries)
   const open = new Set<string>()
   const mrs = parseHqGitLabOpenMrs(rows)
   const complete =
@@ -315,9 +325,11 @@ export async function runHqGitLabMrNotes(
     const owed = mrKey ? state.retry?.get(mrKey) : undefined
     const from = owed === undefined ? since : Math.min(owed, since)
     const notes = new Map<string, HqGitLabMrNote>()
+    const pending = new Set<string>()
     let page = 1
     try {
-      if (owed !== undefined || mr.updatedAt >= from) {
+      const scan = owed !== undefined || mr.updatedAt >= from
+      if (scan) {
         for (let i = 0; i < 3; i++) {
           const raw = await deps.listNotes(mr.projectId, mr.iid, NOTES_PER_MR, page)
           const batch = parseHqGitLabMrNotes(raw)
@@ -338,6 +350,44 @@ export async function runHqGitLabMrNotes(
           }
         }
       }
+      // A failed lookup of a held edit must survive the unrelated creation cursor.
+      const retryIds = state.noteRetries?.get(identity)
+      if (scan || retryIds?.size) {
+        const failedIds = new Set<string>()
+        for (const id of new Set(deps.pendingNotes?.(mr))) {
+          if (
+            (!scan && !retryIds?.has(id)) ||
+            !/^[1-9]\d*$/.test(id) ||
+            !holdIntake({ channel: 'gitlab', ts: `note:${id}` })
+          ) {
+            continue
+          }
+          pending.add(id)
+          if (!notes.has(id) && deps.readPendingNote) {
+            const raw = await deps.readPendingNote(mr, id).catch(() => null)
+            if (!raw) {
+              failedIds.add(id)
+              continue
+            }
+            if (
+              field(raw, 'project_id') !== mr.projectId ||
+              field(raw, 'noteable_iid') !== mr.iid ||
+              field(raw, 'noteable_type') !== 'MergeRequest'
+            ) {
+              continue
+            }
+            const [note] = parseHqGitLabMrNotes([raw])
+            if (note?.id === id) {
+              notes.set(id, note)
+            }
+          }
+        }
+        if (failedIds.size) {
+          noteRetries.set(identity, failedIds)
+        } else {
+          noteRetries.delete(identity)
+        }
+      }
     } catch (error) {
       // Why: one MR GitLab will not show (moved, access lost) must not stop the others' comments.
       failed.push(
@@ -351,16 +401,29 @@ export async function runHqGitLabMrNotes(
     const toForward: { note: HqGitLabMrNote; signal: HqLedgerSignal }[] = []
     // Why oldest first: the ledger's state follows the newest message it was given.
     for (const note of [...notes.values()].toSorted((a, b) => a.createdAt - b.createdAt)) {
-      if (note.createdAt < from) {
+      if (
+        note.createdAt < from &&
+        !(
+          note.updatedAt &&
+          time(note.updatedAt) >= note.createdAt &&
+          holdIntake({ channel: 'gitlab', ts: `note:${note.id}` }) &&
+          pending.has(note.id)
+        )
+      ) {
         continue
       }
       const signal = hqLedgerSignalOfMrNote(mr, note, {
         owner,
         bots: botSet,
         project,
-        keepMentions: mechanical
+        keepMentions: mechanical || holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })
       })
-      if (signal && mechanical) {
+      const held = holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })
+      if (signal && (pending.has(note.id) || held)) {
+        if (held && !deps.wasForwarded?.(note.id)) {
+          deps.review?.(mr, note, signal)
+        }
+      } else if (signal && mechanical) {
         // Why here (Codex 02.12): the polling overlap brings back comments already sent; each would
         // otherwise force a fresh listing of every worktree.
         if (!deps.wasForwarded?.(note.id)) {
@@ -376,12 +439,20 @@ export async function runHqGitLabMrNotes(
         : null
     for (const { note, signal } of toForward) {
       // Why caught: one comment a chat could not take must not stop the MRs after it.
-      if (chat) {
+      if (holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
+        if (!deps.wasForwarded?.(note.id)) {
+          deps.review?.(mr, note, signal)
+        }
+      } else if (chat) {
         const passed = await deps.forward?.(chat, mr, note, signal).catch((error: unknown) => {
           deps.warn?.('MR comment not forwarded', String(error))
           return false
         })
-        if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
+        if (passed === false && holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
+          if (!deps.wasForwarded?.(note.id)) {
+            deps.review?.(mr, note, signal)
+          }
+        } else if (passed === false && mrKey && now - note.createdAt <= ASK_FRESH_MS) {
           retry.set(mrKey, from)
         }
       } else if (now - note.createdAt <= ASK_FRESH_MS) {
@@ -431,7 +502,14 @@ export async function runHqGitLabMrNotes(
       chats.delete(cacheKey)
     }
   }
-  return { cursor: complete ? now : state.cursor, chats, retry, pages }
+  if (complete) {
+    for (const identity of noteRetries.keys()) {
+      if (!seen.has(identity)) {
+        noteRetries.delete(identity)
+      }
+    }
+  }
+  return { cursor: complete ? now : state.cursor, chats, retry, pages, noteRetries }
 }
 
 export function startHqGitLabMrNotes(

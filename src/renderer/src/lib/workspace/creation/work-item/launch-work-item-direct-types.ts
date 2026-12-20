@@ -32,6 +32,11 @@ export type LaunchableWorkItem = {
 }
 
 export type LaunchWorkItemDirectArgs = {
+  /** Only the HQ scout's host-checked first turn. Never transfer its prompt to the generic launcher. */
+  hqScoutHandoff?: {
+    current: () => Promise<boolean>
+    submit: (worktreeId: string, prompt: string) => Promise<boolean>
+  }
   signal?: AbortSignal
   onCreateAccepted?: () => void
   onFailureNotified?: () => void

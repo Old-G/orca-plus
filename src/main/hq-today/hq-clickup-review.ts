@@ -1,3 +1,4 @@
+import { holdRequest } from './hq-incoming-hold'
 // Custom build (hq-clickup-review): «Разобрать» on a ClickUp change — Claude in the task's project looks
 // into it and hands back a draft comment. A later change of the same task goes to that chat, and a
 // project switched on for it starts the chat by itself, within the day's limit and the Claude limit.
@@ -30,7 +31,7 @@ export type HqClickUpReviewDeps = {
   /** True once the chat runs in Auto, not Full access. */
   limit: (sessionId: string) => Promise<boolean>
   /** False when the chat is closed and cannot take the message. */
-  deliver: (sessionId: string, prompt: string) => Promise<boolean>
+  deliver: (sessionId: string, prompt: string, validate: () => void) => Promise<boolean>
   /** Null when the active Claude account's usage is unread. */
   freePercent: () => number | null
   now: () => number
@@ -72,6 +73,22 @@ function opened(review: Pick<HqClickUpReview, 'worktreeId' | 'tabId'>): HqClickU
   }
 }
 
+async function deliverReview(deps: HqClickUpReviewDeps, id: string, chat: string, prompt: string) {
+  const validate = () => {
+    if (holdRequest(id)) {
+      throw new Error('Review this request on the Board first.')
+    }
+  }
+  try {
+    return !holdRequest(id) && (await deps.deliver(chat, prompt, validate))
+  } catch (error) {
+    if (holdRequest(id)) {
+      return false
+    }
+    throw error
+  }
+}
+
 /** The task's open chat takes the card; false when there is none or it is closed. */
 async function continueReview(
   hqPath: string,
@@ -80,7 +97,11 @@ async function continueReview(
   review: HqClickUpReview | undefined,
   deps: HqClickUpReviewDeps
 ): Promise<boolean> {
-  if (!review || !(await deps.deliver(review.sessionId, hqClickUpReviewFollowUp(card, taskId)))) {
+  if (
+    holdRequest(card.id) ||
+    !review ||
+    !(await deliverReview(deps, card.id, review.sessionId, hqClickUpReviewFollowUp(card, taskId)))
+  ) {
     return false
   }
   await writeReview(hqPath, taskId, (current) => {
@@ -114,7 +135,7 @@ async function launchReview(
   starting.add(taskId)
   try {
     const workspace = await deps.workspaceFor(card.project)
-    if (!workspace) {
+    if (holdRequest(card.id) || !workspace) {
       return { ok: false, error: `Project ${card.project} is not open in Orca.` }
     }
     const launched = await deps.launch(workspace.worktreeId)
@@ -129,7 +150,7 @@ async function launchReview(
       }
     }
     const prompt = hqClickUpReviewPrompt(card, taskId, workspace.name)
-    if (!(await deps.deliver(launched.sessionId, prompt))) {
+    if (!(await deliverReview(deps, card.id, launched.sessionId, prompt))) {
       return { ok: false, error: 'The chat did not take the task.' }
     }
     const review: HqClickUpReview = {
@@ -153,6 +174,9 @@ export async function startHqClickUpReview(
   draftId: string,
   deps: HqClickUpReviewDeps
 ): Promise<HqClickUpReviewStart> {
+  if (holdRequest(draftId)) {
+    return { ok: false, error: 'Review this request on the Board first.' }
+  }
   const scout = await readHqSlackScout(hqPath, deps.now)
   const card = scout.ok ? scout.drafts.find((draft) => draft.id === draftId) : undefined
   if (!card?.clickupTaskId) {
@@ -207,6 +231,9 @@ export async function routeHqClickUpReviews(
     (await readText(join(hqPath, HQ_SLACK_SCOUT_DIR, HQ_SLACK_SCOUT_CONFIG_FILE))) ?? ''
   )
   for (const { card, taskId } of fresh) {
+    if (holdRequest(card.id)) {
+      continue
+    }
     const reviews = await readReviews(hqPath)
     if (await continueReview(hqPath, card, taskId, reviews[taskId], deps)) {
       continue

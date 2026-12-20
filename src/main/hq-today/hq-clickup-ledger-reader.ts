@@ -47,7 +47,8 @@ export type HqClickUpLedgerDeps = {
     signal: HqLedgerSignal,
     parentText: string | undefined,
     sourceAccount: string,
-    current: () => boolean
+    current: () => boolean,
+    sourceThread?: string
   ) => HqLedgerResult | Promise<HqLedgerResult>
   now: () => number
 }
@@ -242,8 +243,15 @@ export async function runHqClickUpLedgerReader(
       if (signal) {
         try {
           if (
-            (await deps.ingest(signal, talk.parents?.get(comment.id), sourceAccount, deps.current))
-              .added
+            (
+              await deps.ingest(
+                signal,
+                talk.parents?.get(comment.id),
+                sourceAccount,
+                deps.current,
+                talk.parentIds?.get(comment.id)
+              )
+            ).added
           ) {
             added++
           }
@@ -300,6 +308,7 @@ async function readClickUpTaskTalk(
   all: ClickUpComment[]
   known?: boolean
   parents?: Map<string, string>
+  parentIds?: Map<string, string>
 }> {
   const task = await deps.getTask(ref)
   if (!task) {
@@ -313,16 +322,18 @@ async function readClickUpTaskTalk(
   }
   const all: ClickUpComment[] = []
   const parents = new Map<string, string>()
+  const parentIds = new Map<string, string>()
   for (const comment of clickUpCommentsOldestFirst(await deps.listComments(task.id))) {
     all.push(comment)
     if ((comment.replyCount ?? 0) > 0) {
       for (const reply of await deps.listReplies(comment.id)) {
         if (comment.createdAt && reply.createdAt && comment.createdAt <= reply.createdAt) {
           parents.set(reply.id, comment.body.slice(0, 800))
+          parentIds.set(reply.id, comment.id)
         }
         all.push(reply)
       }
     }
   }
-  return { task, all, parents }
+  return { task, all, parents, parentIds }
 }

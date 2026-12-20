@@ -1,3 +1,4 @@
+import { protectIncoming } from '../../../hq-today/hq-incoming-hold'
 import { HQ_INTAKE_KIND, readHqIntake } from '../../../../shared/hq-slack-intake'
 import { sameIntakeUpdate } from '../../../hq-today/hq-intake-close-route'
 import { defineMethod } from '../core'
@@ -268,7 +269,7 @@ export const PULSE_METHODS = [
     handler: async (params, { runtime }) => {
       // Why: closing an approval card over RPC would hide a held call without deciding it.
       const item = runtime.pulseListInbox(true).find((entry) => entry.id === params.id)
-      if (item?.kind === OUTGOING_APPROVAL_BELL_KIND) {
+      if (protectIncoming(item) || item?.kind === OUTGOING_APPROVAL_BELL_KIND) {
         throw new Error('Approval cards close only when the owner decides them in Orca+.')
       }
       if (

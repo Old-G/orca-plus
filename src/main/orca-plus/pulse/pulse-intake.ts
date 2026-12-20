@@ -1,3 +1,5 @@
+import { INCOMING_TABLES } from './pulse-incoming-index'
+import { incomingReviews } from './pulse-incoming-reviews'
 // Custom build (headquarters): metadata only, no model, no dispatch and no second network reader.
 import { createHash } from 'node:crypto'
 import {
@@ -16,6 +18,7 @@ import { emitPulseChanged } from './pulse-change-events'
 
 export const INTAKE_TABLES = `
 ${INTAKE_TURN_TABLE}
+${INCOMING_TABLES}
 CREATE TABLE IF NOT EXISTS hq_watches (
   id INTEGER PRIMARY KEY AUTOINCREMENT, connection TEXT NOT NULL, provider TEXT NOT NULL,
   place TEXT NOT NULL, thread TEXT NOT NULL, work_id TEXT NOT NULL REFERENCES hq_work(work_id),
@@ -151,6 +154,7 @@ export type ReactionClaim = { fingerprint: string; channel: string; timestamp: s
 export function intake(core: () => PulseCore) {
   return {
     turns: intakeTurns(core),
+    reviews: incomingReviews(core),
     finishDirectSend: (id: string, card: HqIntake) => finishDirectSend(core(), id, card),
     externalCheck(provider: string, fingerprint: string, reason: 'invalid' | 'unavailable' | null) {
       const store = core()

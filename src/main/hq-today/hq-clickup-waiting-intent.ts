@@ -1,3 +1,4 @@
+import { withIncomingOrigin } from './hq-incoming-origin'
 import { clickUpTaggedNames } from '../../shared/hq-reply-addressee'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import type { ClickUpComment } from '../../shared/clickup-types'
@@ -107,21 +108,30 @@ export async function matchClickUpAnswers(
     if (decision.kind === 'ambiguous') {
       const last = group.at(-1) ?? group[0]
       await reviews?.show(
-        {
-          channel: 'clickup',
-          sourceAccount,
-          ts: clickUpClaimKey(read, last.comment.id),
-          threadTs: null,
-          authorSlackId: null,
-          venue: 'channel',
-          author: last.comment.author?.username || 'Someone',
-          at: last.at,
-          text,
-          permalink: clickUpAnswerLink(
-            read,
-            group.map((part) => part.comment)
-          )
-        },
+        withIncomingOrigin(
+          {
+            channel: 'clickup',
+            sourceAccount,
+            ts: clickUpClaimKey(read, last.comment.id),
+            threadTs: null,
+            authorSlackId: null,
+            venue: 'channel',
+            author: last.comment.author?.username || 'Someone',
+            at: last.at,
+            text,
+            permalink: clickUpAnswerLink(
+              read,
+              group.map((part) => part.comment)
+            )
+          },
+          {
+            sourceAccount,
+            sourceAuthorId: last.comment.author?.id,
+            sourceThread: read.own.has(last.comment.id)
+              ? (read.chat?.threadId ?? read.parentId ?? null)
+              : null
+          }
+        ),
         decision,
         deps.accountCurrent
       )

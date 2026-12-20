@@ -1,55 +1,16 @@
+import { mergeIncoming } from './pulse-incoming-coalesce'
+import { reviewInboxActions, hasIncomingAttempt } from './pulse-incoming-index'
+import { isIncomingReview } from '../../../shared/hq-incoming-review'
 // Custom build (pulse): the bell's items. An item with a dedupe key is raised once while it is
 // open, so a producer can re-announce the same thing on every tick without piling up copies.
 import { wantedCards, resolveLedgerSkip } from './pulse-inbox-desired'
-import type { SqliteRow } from '../../sqlite/sqlite-statement'
 import { HQ_PLUS_REPLY_ACTION } from '../../../shared/hq-plus-log'
-import type {
-  PulseAddResult,
-  PulseInboxAction,
-  PulseInboxInput,
-  PulseInboxItem
-} from '../../../shared/pulse-types'
+import type { PulseAddResult, PulseInboxInput, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseCore } from './pulse-core'
 import type { HqPlusFeedKeep } from '../../../shared/hq-plus-feed-inbox'
 import { inboxFeedKeepSql } from './pulse-inbox-feed-keep'
-import { integer, oneOf, optionalInteger, optionalText, text } from './pulse-row-fields'
 
-const URGENCIES = ['normal', 'urgent'] as const
-
-function readActions(raw: string): PulseInboxAction[] {
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) {
-      return []
-    }
-    return parsed.flatMap((entry: unknown) => {
-      const id: unknown = entry && typeof entry === 'object' ? Reflect.get(entry, 'id') : null
-      const label: unknown = entry && typeof entry === 'object' ? Reflect.get(entry, 'label') : null
-      return typeof id === 'string' && typeof label === 'string' ? [{ id, label }] : []
-    })
-  } catch {
-    return []
-  }
-}
-
-function toItem(row: SqliteRow): PulseInboxItem {
-  return {
-    id: text(row, 'id'),
-    kind: text(row, 'kind'),
-    title: text(row, 'title'),
-    body: optionalText(row, 'body'),
-    urgency: oneOf(row, 'urgency', URGENCIES),
-    refKind: optionalText(row, 'ref_kind'),
-    refId: optionalText(row, 'ref_id'),
-    actions: readActions(text(row, 'actions')),
-    dedupeKey: optionalText(row, 'dedupe_key'),
-    createdAt: integer(row, 'created_at'),
-    readAt: optionalInteger(row, 'read_at'),
-    doneAt: optionalInteger(row, 'done_at'),
-    doneAction: optionalText(row, 'done_action')
-  }
-}
-
+import { toItem } from './pulse-inbox-row'
 export function getInboxItem(core: PulseCore, id: string): PulseInboxItem | null {
   const row = core.db.prepare('SELECT * FROM inbox WHERE id = ?').get(id)
   return row ? toItem(row) : null
@@ -74,6 +35,10 @@ export function addInboxItemInTransaction(
       return { record: toItem(row), created: false }
     }
   }
+  const merged = mergeIncoming(core, input)
+  if (merged) {
+    return { record: merged, created: false }
+  }
   const item: PulseInboxItem = {
     id: core.clock.newId(),
     kind: input.kind,
@@ -82,7 +47,7 @@ export function addInboxItemInTransaction(
     urgency: input.urgency ?? 'normal',
     refKind: input.refKind ?? null,
     refId: input.refId ?? null,
-    actions: input.actions ?? [],
+    actions: reviewInboxActions(core, input),
     dedupeKey: input.dedupeKey ?? null,
     createdAt: core.clock.now(),
     readAt: null,
@@ -181,6 +146,9 @@ export function setInboxBody(core: PulseCore, id: string, body: string): void {
 
 /** Done with the button that was pressed, if any; done twice keeps the first answer. */
 export function markInboxDone(core: PulseCore, id: string, action?: string): PulseInboxItem {
+  if (isIncomingReview(getInboxItem(core, id))) {
+    throw new Error('Review this incoming message on the Board first.')
+  }
   return update(core, id, 'done', action)
 }
 
@@ -261,7 +229,7 @@ function refreshInTransaction(
     urgency: input.urgency ?? existing.urgency,
     refKind: input.refKind ?? null,
     refId: input.refId ?? null,
-    actions: input.actions ?? [],
+    actions: reviewInboxActions(core, input, existing),
     dedupeKey: input.dedupeKey,
     createdAt: core.clock.now(),
     readAt: null
@@ -304,11 +272,14 @@ export function syncInboxKind(
       // Custom build (hq-ledger-draft): a conversation's card learns its draft after it popped — the
       // words change in place, the card stays where it was and as read as it was.
       if (same?.replaces && (same.refId ?? null) !== item.refId) {
+        if (isIncomingReview(item) && hasIncomingAttempt(core, item.id)) {
+          continue
+        }
         const changed = {
           title: same.title,
           body: same.body ?? null,
           refId: same.refId ?? null,
-          actions: same.actions ?? []
+          actions: reviewInboxActions(core, { ...same, kind }, item)
         }
         core.db
           .prepare('UPDATE inbox SET title = ?, body = ?, ref_id = ?, actions = ? WHERE id = ?')
@@ -323,13 +294,15 @@ export function syncInboxKind(
             item.dedupeKey?.startsWith(input.replaces) &&
             !openKeys.has(input.dedupeKey)
         )
-        if (successor) {
+        if (successor && !isIncomingReview(item)) {
           refreshInTransaction(core, item, { ...successor, kind })
           openKeys.add(successor.dedupeKey)
           continue
         }
-        updateInTransaction(core, item.id, 'done', INBOX_GONE_ACTION)
-        closed += 1
+        if (!isIncomingReview(item)) {
+          updateInTransaction(core, item.id, 'done', INBOX_GONE_ACTION)
+          closed += 1
+        }
       }
     }
     let raised = 0

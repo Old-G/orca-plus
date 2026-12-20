@@ -1,6 +1,7 @@
 // Custom build (hq-slack-intake): a 👾-marked Slack message pops bottom-right as «To work» — who said
 // it and where, what it is in a line, the suggested project — and the owner sends it to a chat of
 // any project with a note, keeps it in Notes for later, or skips it.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { useState } from 'react'
 import { ExternalLink, Inbox } from 'lucide-react'
 import { toast } from 'sonner'
@@ -253,6 +254,9 @@ function HqIntakeCard({
 
 /** Pops the card for this bell item, also when it was put off before (bell, Notes). */
 export function showHqIntakeCard(item: PulseInboxItem): boolean {
+  if (isIncomingReview(item)) {
+    return false
+  }
   const intake = item.kind === HQ_INTAKE_KIND ? readHqIntake(item.refId) : null
   if (!intake) {
     return false
@@ -275,7 +279,10 @@ export function syncHqIntakeToasts(items: readonly PulseInboxItem[]): void {
     items
       // Custom build (hq-router T4): what he pasted into «👾 Router» is already on its screen.
       .filter(
-        (item) => item.kind === HQ_INTAKE_KIND && !item.dedupeKey?.startsWith(HQ_ROUTER_KEY_PREFIX)
+        (item) =>
+          item.kind === HQ_INTAKE_KIND &&
+          !isIncomingReview(item) &&
+          !item.dedupeKey?.startsWith(HQ_ROUTER_KEY_PREFIX)
       )
       .map((item) => [item.id, item])
   )

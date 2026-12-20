@@ -1,3 +1,9 @@
+import { holdIntake, intakeKeys } from './hq-incoming-hold'
+import { isIncomingReview } from '../../shared/hq-incoming-review'
+import { HQ_INTAKE_KIND, readHqIntake } from '../../shared/hq-slack-intake'
+import { originKey } from './hq-incoming-origin'
+import { incomingGitLabAccount } from './hq-incoming-source-account'
+import { reviewExternalSignal } from './hq-incoming-cards'
 // Custom build (hq-mr-comments, T14 of plan 2026-11-14): wires the MR comment reader to glab, HQ's
 // config (`gitlab_groups`, `gitlab_bots`), its projects and the ledger.
 import type { Store } from '../persistence/loading-store/store'
@@ -49,6 +55,7 @@ export function registerHqGitLabMrNotes(
   glabJson: (host: string, path: string) => Promise<unknown>
 ): void {
   let owner: string | null = null
+  let account: string | undefined
   // Owner 10.12: MR comments the small model already turned down for a «Where to?» card.
   const judged = new Set<string>()
   // Why: a full page may have more MRs behind it; their cards must not close as if merged.
@@ -57,17 +64,73 @@ export function registerHqGitLabMrNotes(
     [...(parseHqScoutConfigValues(await readConfig()).get(name) ?? '').matchAll(/[\w./-]+/g)].map(
       (match) => match[0]
     )
+  const verifyReader = async () => {
+    const viewer = await glabJson(HQ_MR_HOST, 'user')
+    if (!account || incomingGitLabAccount(viewer) !== account || usernameOf(viewer) !== owner) {
+      owner = null
+      throw new Error('GitLab account changed during the review poll.')
+    }
+  }
   startHqGitLabMrNotes(
     {
       // Custom build (hq-feed-mechanical): no model reads here, so the mechanical feed keeps it on.
       enabled: () =>
         hqFeedMechanical(store.getSettings()) || store.getSettings().hqLedger !== 'off',
       mechanical: () => hqFeedMechanical(store.getSettings()),
+      pendingNotes: (mr) => {
+        const reviews = runtime.pulseIntake().reviews
+        return runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND }).flatMap((item) => {
+          if (!isIncomingReview(item)) {
+            return []
+          }
+          const card = readHqIntake(item.refId)
+          const id = card && /^note:([1-9]\d*)$/.exec(card.ts)?.[1]
+          if (
+            !card ||
+            card.channel !== 'gitlab' ||
+            !id ||
+            card.permalink !== `${mr.url}#note_${id}` ||
+            card.sourceAccount !== account ||
+            reviews.prior(intakeKeys(card))
+          ) {
+            return []
+          }
+          const proof = reviews.origin(originKey(card.channel, card.ts))
+          return proof?.sourceProjectId === mr.projectId &&
+            proof.sourceAccount === account &&
+            proof.sourceUpdatedAt &&
+            Date.parse(proof.sourceUpdatedAt) < mr.updatedAt
+            ? [id]
+            : []
+        })
+      },
+      readPendingNote: async (mr, id) => {
+        const note = await glabJson(
+          HQ_MR_HOST,
+          `projects/${String(mr.projectId)}/merge_requests/${String(mr.iid)}/notes/${id}`
+        )
+        await verifyReader()
+        return note
+      },
+      review: (mr, note, signal) => {
+        reviewExternalSignal(
+          runtime,
+          { ...signal, text: note.body.trim() },
+          {
+            sourceAccount: account,
+            sourceProjectId: mr.projectId,
+            sourceAuthorId: note.authorId,
+            sourceUpdatedAt: note.updatedAt
+          },
+          Date.now()
+        )
+      },
       forward: async (chat, mr, note, signal) => {
         const passed = await forwardHqMrNote(
           {
             forwarded: (dedupeKey) => runtime.pulseListJournal({ dedupeKey, limit: 1 }).length > 0,
-            deliver: (sessionId, prompt) => deliverToNativeChat(sessionId, prompt, 'hq-mr-notes'),
+            deliver: (sessionId, prompt, validate) =>
+              deliverToNativeChat(sessionId, prompt, 'hq-mr-notes', undefined, validate),
             chatName: (sessionId) =>
               runtime.pulseGetSession(sessionId)?.address ?? sessionId.slice(0, 8),
             journal: (rows) => void runtime.pulseRecordJournal(rows),
@@ -132,14 +195,29 @@ export function registerHqGitLabMrNotes(
         )
         return lists.flat()
       },
-      listNotes: (projectId, iid, perPage, page) =>
-        glabJson(
+      listNotes: async (projectId, iid, perPage, page) => {
+        const notes = await glabJson(
           HQ_MR_HOST,
           `projects/${String(projectId)}/merge_requests/${String(iid)}/notes?sort=desc&order_by=created_at&per_page=${String(perPage)}&page=${String(page)}`
-        ),
+        )
+        if (
+          Array.isArray(notes) &&
+          notes.some(
+            (note) =>
+              note &&
+              typeof note === 'object' &&
+              holdIntake({ channel: 'gitlab', ts: `note:${String(Reflect.get(note, 'id'))}` })
+          )
+        ) {
+          await verifyReader()
+        }
+        return notes
+      },
       owner: async () => {
         if (!owner) {
-          const username = usernameOf(await glabJson(HQ_MR_HOST, 'user'))
+          const viewer = await glabJson(HQ_MR_HOST, 'user')
+          const username = usernameOf(viewer)
+          account = incomingGitLabAccount(viewer)
           if (!username) {
             throw new Error('GitLab did not say whose merge requests these are')
           }

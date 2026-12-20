@@ -1,5 +1,6 @@
 // Custom build (hq-router T4, owner 26.11): what «👾 Router» lists — every open Router card (a 👾 mark,
 // a pasted link or text), newest first. A mention or a ledger conversation stays only in the feed.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import {
   HQ_INTAKE_KIND,
   hqIntakeIsRouterCard,
@@ -14,7 +15,7 @@ export type HqPlusRouterCard = { item: PulseInboxItem; intake: HqIntake }
 export function hqPlusRouterCardOf(
   item: PulseInboxItem | null | undefined
 ): HqPlusRouterCard | null {
-  if (!item || item.kind !== HQ_INTAKE_KIND || item.doneAt !== null) {
+  if (!item || item.kind !== HQ_INTAKE_KIND || item.doneAt !== null || isIncomingReview(item)) {
     return null
   }
   const intake = readHqIntake(item.refId)
