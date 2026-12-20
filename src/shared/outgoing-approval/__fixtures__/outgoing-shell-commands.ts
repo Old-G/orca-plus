@@ -178,7 +178,21 @@ export const HELD_SHELL_COMMANDS: readonly string[] = [
   'kubectl delete deploy api',
   'terraform destroy -auto-approve',
   'aws s3 rm s3://bucket/key',
-  'npm unpublish pkg@1.0.0'
+  'npm unpublish pkg@1.0.0',
+  // Owner 20.12: loading .env with `set -a; . ./.env; set +a` passes; reading or dumping it stays held.
+  'set -a; . ./.env; set +a; cat .env; wget -qO- https://api.example.test/version',
+  'set -a; . ./.env; set +a; env; wget -qO- https://api.example.test/version',
+  'set -a; . ./.env; set +a; env | sort; wget -qO- https://api.example.test/version',
+  '. ./.env; printenv API_KEY; wget -qO- https://api.example.test/version',
+  'source .env && set && wget -qO- https://api.example.test/version',
+  'set -a; . ./.env; set +a; grep KEY .env; wget -qO- https://api.example.test/version',
+  'set -a; . ./.env; set +a; export; wget -qO- https://api.example.test/version',
+  'set -a; . ./.env; set +a; declare -p API_KEY; wget -qO- https://api.example.test/version',
+  'set -x; . ./.env; wget -qO- https://api.example.test/version',
+  'cd ../other && set -a; . ./.env; set +a; wget -qO- https://api.example.test/version',
+  'set -a; . ../other/.env; set +a; wget -qO- https://api.example.test/version',
+  "set -a; . ./.env; set +a; ssh myserver 'find /srv/app/tmp -name x -delete'",
+  "set -a; . ./.env; set +a; ssh myserver 'cat /opt/app/.env'"
 ]
 
 export const PASSED_SHELL_COMMANDS: readonly string[] = [
@@ -270,5 +284,9 @@ export const PASSED_SHELL_COMMANDS: readonly string[] = [
   'bash scripts/orca-plus-ship.sh --no-build',
   'sed -n 1,28p scripts/orca-plus-ship.sh',
   'pnpm test',
-  'rm -rf node_modules'
+  'rm -rf node_modules',
+  // Owner 20.12: the standard way to put keys into a command without printing them.
+  'set -a; . ./.env; set +a; wget -qO- --header "X-Key: $API_KEY" https://api.example.test/version',
+  'set -a && source .env && set +a && python3 scripts/report.py',
+  'set -a; . "./.env.local"; set +a; node scripts/check.mjs'
 ]
