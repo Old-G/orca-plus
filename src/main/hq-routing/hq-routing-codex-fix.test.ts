@@ -218,4 +218,30 @@ describe('the evening run', () => {
       ['acme-api', 'open', ['e-2', 'e-1']]
     ])
   })
+
+  it('with the Claude limit unread, the one chat goes to the project with a P1, not an earlier P2-only one', () => {
+    const entry = (id: string, project: string, title: string): HqJournalEntry =>
+      ({
+        id,
+        project,
+        workspace: 'acme',
+        address: null,
+        title,
+        status: 'open',
+        at: 0
+      }) as HqJournalEntry
+    const actions = planHqCodexFix({
+      routing: parseHqRouting('review.finding:\n  - when: {sev: [P1, P2]}\n    do: open_session\n'),
+      now: Date.parse('2026-12-20T19:05:00'),
+      findings: [entry('e-1', 'kite', '[P2] a'), entry('e-2', 'acme-api', '[P1] b')],
+      autonomy: parseHqAutonomy('default: 1\ncodex_fix: 3'),
+      today: new Map(),
+      freePercent: null,
+      manual: false
+    })
+    expect(actions.map((action) => [action.project, action.kind])).toEqual([
+      ['kite', 'wait'],
+      ['acme-api', 'open']
+    ])
+  })
 })

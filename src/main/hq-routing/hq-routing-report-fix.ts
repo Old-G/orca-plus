@@ -31,7 +31,10 @@ export function planHqReportFix(input: {
       continue
     }
     const level = hqFindingLevel(finding)
-    const serious = level !== null && level <= HQ_FIX_MAX_LEVEL
+    // Why (Codex 20.12): a P2 journaled before 20.12 is a done note; a chat it went to could not be retried.
+    const legacyNote =
+      level === HQ_FIX_MAX_LEVEL && finding.status === 'done' && finding.needs === 'nobody'
+    const serious = level !== null && level <= HQ_FIX_MAX_LEVEL && !legacyNote
     if (finding.address !== null || input.settled.has(finding.id)) {
       // Why (Codex 09.12): a minor one an older build took is not listed as handled.
       // Why (owner 11.12): a chat that never started is not handling it; the start retry reports it.

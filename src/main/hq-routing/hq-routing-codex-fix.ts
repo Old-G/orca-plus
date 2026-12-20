@@ -135,6 +135,15 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
     (input.freePercent !== null && input.freePercent >= input.routing.minFreePercent)
   // Why: an unread limit must not hold the evening forever; it lets one fixing chat through, no more.
   let unreadAllowance = input.freePercent === null && input.today.size === 0 ? 1 : 0
+  // Why (Codex 20.12): an unread limit lets one chat through — it goes to the project with the most serious finding.
+  const levelOf = new Map(input.findings.map((f) => [f.id, hqFindingLevel(f) ?? 9]))
+  const worst = (ids: readonly string[]): number =>
+    Math.min(...ids.map((id) => levelOf.get(id) ?? 9))
+  const fallback = [...byProject]
+    .filter(
+      ([project]) => !input.today.has(project) && hqCodexFixFor(input.autonomy, project).level > 0
+    )
+    .toSorted(([, a], [, b]) => worst(a.ids) - worst(b.ids))[0]?.[0]
   const fixActions = [...byProject].map(([project, { workspace, ids }]): HqRouteAction => {
     const { level, note, refused } = hqCodexFixFor(input.autonomy, project)
     const today = input.today.get(project)
@@ -145,7 +154,7 @@ export function planHqCodexFix(input: HqCodexFixPlanInput): HqRouteAction[] {
     if (today) {
       return { ...base, kind: 'continue', ...today, note: null }
     }
-    if (!limitOk && unreadAllowance > 0) {
+    if (!limitOk && unreadAllowance > 0 && project === fallback) {
       unreadAllowance -= 1
       return {
         ...base,
