@@ -49,7 +49,6 @@ import {
   writeFileSync
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { describe as describeRollback, pruneRollbackCopies } from './orca-plus-rollback-copies.mjs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import {
   BACKUP_REF_PREFIX,
@@ -597,7 +596,7 @@ function sweep(opts, now, log, logFile) {
   return { rows, strays, results, report }
 }
 
-function main() {
+async function main() {
   // Why: Orca+ runs this with its Electron as Node; git, tar and the orca CLI must not inherit that.
   delete process.env.ELECTRON_RUN_AS_NODE
   const opts = parseArgs(process.argv.slice(2))
@@ -614,13 +613,27 @@ function main() {
   const fullRun = !opts.root && !opts.repos.length && !opts.worktrees.length && !opts.closedChat
   // ORCA_PLUS_SWEEP_ROLLBACK_HOME: tests point it at a temp folder so a test run never touches the real copies.
   const rollbackHome = process.env.ORCA_PLUS_SWEEP_ROLLBACK_HOME || homedir()
-  const rollback = fullRun
-    ? pruneRollbackCopies({ home: rollbackHome, apply: opts.apply, now, log })
-    : null
+  // Why a lazy import and catch: a closed-chat run never needs it, and its failure must not stop the sweep.
+  let rollback = null
+  let describeRollback = null
+  if (fullRun) {
+    try {
+      const helper = await import('./orca-plus-rollback-copies.mjs')
+      describeRollback = helper.describe
+      rollback = helper.pruneRollbackCopies({ home: rollbackHome, apply: opts.apply, log })
+    } catch (error) {
+      rollback = { error: error.message, copies: [], remove: [], removed: [], failed: [] }
+      log({ event: 'rollback-copies-failed', err: error.message })
+    }
+  }
   const { rows, strays, results, report } = sweep(opts, now, log, logFile)
   if (opts.json) {
     console.log(
-      JSON.stringify({ apply: opts.apply, root: opts.root, rows, strays, results, report, rollback }, null, 1)
+      JSON.stringify(
+        { apply: opts.apply, root: opts.root, rows, strays, results, report, rollback },
+        null,
+        1
+      )
     )
     return
   }
@@ -651,15 +664,17 @@ function main() {
     console.log(`Report: ${report}`)
   }
   if (rollback) {
-    console.log(describeRollback(rollback, opts.apply).join('\n'))
+    console.log(
+      describeRollback
+        ? describeRollback(rollback, opts.apply).join('\n')
+        : `Rollback copies: FAILED — ${rollback.error}`
+    )
   }
 }
 
 if (process.argv[1] && real(process.argv[1]) === real(import.meta.filename)) {
-  try {
-    main()
-  } catch (error) {
+  main().catch((error) => {
     console.error(`worktree-sweep: ${error.message}`)
     process.exit(2)
-  }
+  })
 }

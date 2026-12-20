@@ -3,16 +3,17 @@
 // five ~13 GB copies left 13 GB free: ship chats made their own in mktemp folders and nobody removed them.
 //
 //   node scripts/orca-plus-rollback-copies.mjs            dry run: which copies would go and why the rest stay
-//   node scripts/orca-plus-rollback-copies.mjs --apply    remove every copy older than the newest one
-//   options: --keep <dir> (keep this copy instead of the newest: the backup a verified ship just made)
-//            --in-ship (orca-plus-ship.sh calls it while holding the ship lock) · --json · --home <dir>
-//            --settle-minutes <n> (default 30)
+//   node scripts/orca-plus-rollback-copies.mjs --apply    remove the profile copies older than the newest complete one
+//   options: --keep <dir> (keep this complete copy: the backup a verified ship just made)
+//            --in-ship (the caller holds ~/.orca-plus-ship.lock) · --json · --home <dir>
 //
 // A copy is a folder in home named orca-plus-backup-<YYYYMMDD>-<HHMMSS> (orca-plus-ship.sh) or .orca-*rollback*
-// (made by hand). The newest one is the newest copy that holds a profile (`Local State` and `agent-sessions`
-// within three levels) and was made at least --settle-minutes ago, so a copy still being written does not count.
-// Every copy made before it goes; copies made after it stay. No profile copy at all → nothing goes. While a ship
-// holds ~/.orca-plus-ship.lock nothing goes unless --in-ship. Symlinks are never followed or removed.
+// (made by hand). Only a copy holding COMPLETE_MARK can be the one kept: orca-plus-ship.sh writes it after the
+// profile copy succeeded, so a half-written or interrupted copy never replaces a usable one. Older copies go
+// only if they hold a profile (`Local State` with `agent-sessions` or `agent-session-domain.db`, within three
+// levels); a folder without one may be someone's notes and is listed for a person to check, never removed.
+// Copies made after the kept one stay. --apply without --in-ship runs under the ship lock (macOS lockf), so a
+// ship cannot start mid-prune and a running ship stops the prune. Symlinks are never followed or removed.
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
@@ -20,9 +21,10 @@ import { join, resolve } from 'node:path'
 
 const SHIP_COPY = /^orca-plus-backup-\d{8}-\d{6}$/
 const HAND_COPY = /^\.orca-.*rollback/
-const PROFILE_MARKERS = ['Local State', 'agent-sessions']
+export const COMPLETE_MARK = '.orca-plus-rollback-complete'
 const PROFILE_DEPTH = 3
-export const SETTLE_MS = 30 * 60 * 1000
+const LOCKF = '/usr/bin/lockf'
+const LOCK_BUSY = 75
 
 function entries(dir) {
   try {
@@ -35,7 +37,10 @@ function entries(dir) {
 export function holdsProfile(dir, depth = PROFILE_DEPTH) {
   const list = entries(dir)
   const names = new Set(list.map((e) => e.name))
-  if (PROFILE_MARKERS.every((m) => names.has(m))) {
+  if (
+    names.has('Local State') &&
+    (names.has('agent-sessions') || names.has('agent-session-domain.db'))
+  ) {
     return true
   }
   if (depth === 0) {
@@ -54,34 +59,92 @@ function bornMs(path) {
 }
 
 export function listCopies(home) {
-  return entries(home)
-    .filter((e) => e.isDirectory() && (SHIP_COPY.test(e.name) || HAND_COPY.test(e.name)))
-    .map((e) => {
-      const path = join(home, e.name)
-      return { path, born: bornMs(path), profile: holdsProfile(path) }
-    })
-    .sort((a, b) => a.born - b.born)
+  const root = resolve(home)
+  const copies = []
+  for (const e of entries(root)) {
+    if (!e.isDirectory() || !(SHIP_COPY.test(e.name) || HAND_COPY.test(e.name))) {
+      continue
+    }
+    const path = join(root, e.name)
+    try {
+      copies.push({
+        path,
+        born: bornMs(path),
+        profile: holdsProfile(path),
+        complete: existsSync(join(path, COMPLETE_MARK))
+      })
+    } catch {
+      // Why: a copy removed between the listing and the stat is simply gone.
+    }
+  }
+  return copies.sort((a, b) => a.born - b.born)
 }
 
-export function planPrune({ home, now = Date.now(), keep = null, settleMs = SETTLE_MS }) {
+export function planPrune({ home, keep = null }) {
   const copies = listCopies(home)
-  const anchor = keep
-    ? copies.find((c) => c.path === resolve(keep))
-    : copies.filter((c) => c.profile && now - c.born >= settleMs).at(-1)
+  let anchor
+  if (keep) {
+    anchor = copies.find((c) => c.path === resolve(keep))
+    if (!anchor) {
+      throw new Error(`--keep ${keep} is not a rollback copy in ${resolve(home)}`)
+    }
+    if (!anchor.complete) {
+      throw new Error(`--keep ${keep} has no ${COMPLETE_MARK}: not a finished backup`)
+    }
+  } else {
+    anchor = copies.findLast((c) => c.complete)
+  }
   if (!anchor) {
     return { copies, anchor: null, remove: [] }
   }
-  return { copies, anchor, remove: copies.filter((c) => c !== anchor && c.born < anchor.born) }
+  return {
+    copies,
+    anchor,
+    remove: copies.filter((c) => c !== anchor && c.born < anchor.born && c.profile)
+  }
 }
 
-// Why -k and -n: plain lockf unlinks the lock file afterwards, and the ship relies on its inode staying put.
-export function shipRunning(home) {
-  const lock = join(home, '.orca-plus-ship.lock')
-  if (!existsSync(lock)) {
-    return false
+function emptyResult(extra) {
+  return {
+    skipped: null,
+    error: null,
+    copies: [],
+    anchor: null,
+    remove: [],
+    removed: [],
+    failed: [],
+    ...extra
   }
-  const r = spawnSync('/usr/bin/lockf', ['-k', '-n', '-s', '-t', '0', lock, '/usr/bin/true'])
-  return r.status === 75
+}
+
+// Why a child under lockf: Node cannot hold a flock itself; -k keeps the lock file, whose inode the ship needs.
+function pruneUnderShipLock({ home, keep }) {
+  if (process.platform !== 'darwin' || !existsSync(LOCKF)) {
+    return emptyResult({ skipped: 'the ship lock needs macOS lockf' })
+  }
+  const args = [import.meta.filename, '--in-ship', '--apply', '--json', '--home', resolve(home)]
+  if (keep) {
+    args.push('--keep', resolve(keep))
+  }
+  const env = process.versions.electron
+    ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    : process.env
+  const lock = join(resolve(home), '.orca-plus-ship.lock')
+  const r = spawnSync(LOCKF, ['-k', '-t', '0', lock, process.execPath, ...args], {
+    encoding: 'utf8',
+    env
+  })
+  if (r.status === LOCK_BUSY) {
+    return emptyResult({ skipped: 'a ship is running' })
+  }
+  if (r.status !== 0 && r.status !== 1) {
+    return emptyResult({ error: (r.stderr || r.error?.message || `lockf exit ${r.status}`).trim() })
+  }
+  try {
+    return JSON.parse(r.stdout)
+  } catch {
+    return emptyResult({ error: 'unreadable answer from the locked prune' })
+  }
 }
 
 export function pruneRollbackCopies({
@@ -89,14 +152,19 @@ export function pruneRollbackCopies({
   apply = false,
   keep = null,
   inShip = false,
-  now = Date.now(),
-  settleMs = SETTLE_MS,
   log = () => {}
 } = {}) {
-  if (!inShip && shipRunning(home)) {
-    return { skipped: 'a ship is running', copies: [], anchor: null, remove: [], removed: [], failed: [] }
+  if (apply && !inShip) {
+    const result = pruneUnderShipLock({ home, keep })
+    for (const path of result.removed) {
+      log({ event: 'rollback-copy-removed', path, keptNewest: result.anchor?.path })
+    }
+    for (const f of result.failed) {
+      log({ event: 'rollback-copy-failed', path: f.path, err: f.err })
+    }
+    return result
   }
-  const plan = planPrune({ home, now, keep, settleMs })
+  const plan = planPrune({ home, keep })
   const removed = []
   const failed = []
   if (apply) {
@@ -115,50 +183,71 @@ export function pruneRollbackCopies({
       }
     }
   }
-  return { skipped: null, ...plan, removed, failed }
+  return emptyResult({ ...plan, removed, failed })
 }
 
 export function describe(result, apply) {
+  if (result.error) {
+    return [`Rollback copies: FAILED — ${result.error}`]
+  }
   if (result.skipped) {
     return [`Rollback copies: left alone — ${result.skipped}`]
   }
   const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000)
   const at = (c) => local(c.born).toISOString().slice(0, 16).replace('T', ' ')
+  const anchorPath = result.anchor?.path
+  const willGo = new Set(result.remove.map((c) => c.path))
   const lines = [
     `Rollback copies: ${result.copies.length}, ${apply ? 'removed' : 'would remove'} ${apply ? result.removed.length : result.remove.length}`
   ]
   for (const c of result.copies) {
-    const verdict =
-      c === result.anchor
-        ? 'keep (the newest)'
-        : result.remove.includes(c)
-          ? apply
-            ? result.removed.includes(c.path)
-              ? 'removed'
-              : `FAILED: ${result.failed.find((f) => f.path === c.path)?.err}`
-            : 'would remove'
-          : result.anchor
-            ? 'keep (made after the newest)'
-            : 'keep (no settled profile copy yet)'
-    lines.push(`  ${verdict.padEnd(34)} ${at(c)}  ${c.profile ? 'profile' : 'no profile'}  ${c.path}`)
+    let verdict
+    if (c.path === anchorPath) {
+      verdict = 'keep (the newest complete)'
+    } else if (willGo.has(c.path)) {
+      verdict = !apply
+        ? 'would remove'
+        : result.removed.includes(c.path)
+          ? 'removed'
+          : `FAILED: ${result.failed.find((f) => f.path === c.path)?.err}`
+    } else if (!c.profile) {
+      verdict = 'keep (no profile: check by hand)'
+    } else if (anchorPath) {
+      verdict = 'keep (made after the newest)'
+    } else {
+      verdict = 'keep (no complete copy yet)'
+    }
+    const kind = c.complete ? 'complete' : c.profile ? 'profile' : 'no profile'
+    lines.push(`  ${verdict.padEnd(34)} ${at(c)}  ${kind.padEnd(10)}  ${c.path}`)
   }
   return lines
 }
 
+function value(argv, i, name) {
+  const v = argv[i]
+  if (!v || v.startsWith('--')) {
+    throw new Error(`${name} needs a value`)
+  }
+  return v
+}
+
 function parseArgs(argv) {
-  const opts = { apply: false, keep: null, inShip: false, json: false, home: homedir(), settleMs: SETTLE_MS }
+  const opts = { apply: false, keep: null, inShip: false, json: false, home: homedir() }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
-    if (a === '--apply') opts.apply = true
-    else if (a === '--in-ship') opts.inShip = true
-    else if (a === '--json') opts.json = true
-    else if (a === '--keep') opts.keep = argv[++i]
-    else if (a === '--home') opts.home = argv[++i]
-    else if (a === '--settle-minutes') opts.settleMs = Number(argv[++i]) * 60 * 1000
-    else throw new Error(`unknown option ${a}`)
-  }
-  if (!Number.isFinite(opts.settleMs) || opts.settleMs < 0) {
-    throw new Error('--settle-minutes must be a number ≥ 0')
+    if (a === '--apply') {
+      opts.apply = true
+    } else if (a === '--in-ship') {
+      opts.inShip = true
+    } else if (a === '--json') {
+      opts.json = true
+    } else if (a === '--keep') {
+      opts.keep = value(argv, ++i, a)
+    } else if (a === '--home') {
+      opts.home = value(argv, ++i, a)
+    } else {
+      throw new Error(`unknown option ${a}`)
+    }
   }
   return opts
 }
@@ -172,7 +261,7 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
     } else {
       console.log(describe(result, opts.apply).join('\n'))
     }
-    process.exit(result.failed.length ? 1 : 0)
+    process.exit(result.error ? 2 : result.failed.length ? 1 : 0)
   } catch (error) {
     console.error(`rollback-copies: ${error.message}`)
     process.exit(2)

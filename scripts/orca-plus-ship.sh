@@ -483,6 +483,8 @@ if [ "$dry" = 0 ]; then
       { rm -f "$backup/waits.ids"; step "WARNING: waits not read — the check after the restart skips them"; }
   fi
   "$repo/scripts/orca-plus-shared-config-snapshot.sh" save "$backup/shared"
+  # Custom build (rollback-copies): only a copy with this mark may replace older ones in the prune.
+  date -u +%Y-%m-%dT%H:%M:%SZ >"$backup/.orca-plus-rollback-complete"
 fi
 
 if [ "$build" = 1 ]; then
