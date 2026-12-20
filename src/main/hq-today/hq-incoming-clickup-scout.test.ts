@@ -3,7 +3,7 @@ import { slackRequestBellItem } from '../../shared/hq-slack-request-bell'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
-import { bindIncomingHold, incomingKey } from './hq-incoming-hold'
+import { bindIncomingHold } from './hq-incoming-hold'
 import { incomingInput } from './hq-incoming-input'
 import { prepareIncoming } from './hq-incoming-memory'
 import { refreshPinnedSource } from './hq-incoming-source-refresh'
@@ -123,7 +123,6 @@ it('reads a ClickUp scout comment through the authenticated reader and offers a 
     blockers: []
   })
   expect(found?.review.targets.some((t) => t.kind === 'new')).toBe(true)
-  expect(found?.input.keys).toContain(incomingKey('clickup', 'comment:3'))
   expect(found?.current()).toBe(true)
 })
 

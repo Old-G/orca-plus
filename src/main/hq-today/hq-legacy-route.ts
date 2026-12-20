@@ -22,7 +22,7 @@ import {
   submitNativeTurn,
   waitingReplyDelivery
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { legacyTurn } from './hq-legacy-turn'
+import { legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
@@ -30,7 +30,11 @@ import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { nativeStamp } from './hq-incoming-scope'
 import { routerRepo } from './hq-router-scope'
 
-type LegacyCheck = (() => boolean) & { waiting?: PulseWaiting; scoutTake?: boolean }
+type LegacyCheck = (() => boolean) & {
+  waiting?: PulseWaiting
+  scoutTake?: boolean
+  key?: string
+}
 
 const gone = { ok: false, reason: 'gone' } as const
 const closed = { ok: false, reason: 'chat-closed' } as const
@@ -122,6 +126,7 @@ export function legacyChoice(
     return !request || !holdRequest(request.id)
   }
   return Object.assign(available, {
+    key: `${chosen.id}\0${chosen.refId}`,
     ...(!request && pinned ? { waiting: pinned } : {}),
     ...(request && chosen.scoutTake === true ? { scoutTake: true } : {})
   })
@@ -264,11 +269,16 @@ export async function startLegacyRoute(
     model && /^[a-z0-9][a-z0-9.:/_-]{0,150}(?:\[1m\])?$/i.test(model)
       ? { model, effort: 'high' as const }
       : undefined
-  const start = await launchHqBackgroundChat(
-    runtime,
-    { kind: 'existing', worktreeId },
-    { role: 'worker', ...(take ? { take } : {}) }
-  )
+  // Why (Codex 20.12 P1): a first turn still pending is reconciled in its own chat, never sent to a second one.
+  const resumed = pendingLegacyStart.get(current.key)
+  const start =
+    resumed?.worktreeId === worktreeId
+      ? ({ ok: true, ...resumed } as const)
+      : await launchHqBackgroundChat(
+          runtime,
+          { kind: 'existing', worktreeId },
+          { role: 'worker', ...(take ? { take } : {}) }
+        )
   if (!start.ok) {
     return rejected
   }
@@ -290,11 +300,17 @@ export async function startLegacyRoute(
   const stamp = nativeStamp(sessionId, worktreeId, true)
   const result = await deliverLegacyRoute(
     sessionId,
-    prompt,
+    resumed?.prompt ?? prompt,
     Object.assign(
       () => !!stamp && valid() && nativeStamp(sessionId, worktreeId, true) === stamp,
       current
     )
+  )
+  pendingLegacyStart.set(
+    current.key,
+    !result.ok && 'intakeStatus' in result && result.intakeStatus === 'pending'
+      ? { worktreeId, sessionId, tabId, prompt: resumed?.prompt ?? prompt }
+      : null
   )
   if (!result.ok) {
     if ('intakeStatus' in result) {
