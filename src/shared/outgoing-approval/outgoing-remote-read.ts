@@ -24,6 +24,27 @@ const COMPOSE_ENV_OUTPUT = new RegExp(
   String.raw`(?:^|[\s/;&|(])docker[ \t]+compose${COMPOSE_OPTION}[ \t]+(?:--env-file(?:=|[ \t]+)[\w./-]+${COMPOSE_OPTION}[ \t]+config(?=$|[ \t\n;&|])|config(?=[ \t])[^\n;&|]*?[ \t]--environment(?=$|[ \t\n;&|]))`
 )
 
+// Owner 20.12: `set -a; . ./.env; set +a` loads keys without printing them, so it passes on its own.
+const LOCAL_ENV = String.raw`(?:\./)?\.env(?:\.[\w-]+)*`
+const DOTENV_LOAD = new RegExp(
+  String.raw`(^|[;&|\n(])([ \t]*)(?:\.|source)[ \t]+(?:${LOCAL_ENV}|"${LOCAL_ENV}"|'${LOCAL_ENV}')(?=[ \t]*(?:$|[;&|\n)]))`,
+  'g'
+)
+const STEP = String.raw`(?:^|[;&|\n('"])[ \t]*`
+const STEP_END = String.raw`[ \t]*(?=$|[;&|\n)'"<>])`
+// Why: a dump or a trace prints the loaded values, and after a cd the file may name another chat.
+const LOAD_DISCLOSURE = new RegExp(
+  String.raw`${STEP}(?:(?:env|set|export)${STEP_END}|export[ \t]+-p\b|(?:declare|typeset)[ \t]+-[a-zA-Z]*[px]|compgen[ \t]+-[ev]|printenv\b|set[ \t]+-[a-zA-Z]*[xv]|set[ \t]+-o[ \t]+(?:xtrace|verbose)|(?:[\w./-]*/)?(?:ba|z|k|da)?sh[ \t]+-[a-zA-Z]*[xv]|cd\b|pushd\b)`
+)
+
+function withoutDotenvLoads(command: string, remoteCall: RegExp): string {
+  if (command.search(remoteCall) >= 0) {
+    return command
+  }
+  const rest = command.replace(DOTENV_LOAD, '$1$2')
+  return rest !== command && LOAD_DISCLOSURE.test(rest) ? command : rest
+}
+
 function hasEnvReference(text: string): boolean {
   return (
     ENV_FILE.test(text) ||
@@ -41,7 +62,7 @@ function hasOnlyEnvProbes(command: string): boolean {
 }
 
 function holdsEnvAccess(raw: string, remoteCall: RegExp): boolean {
-  const command = raw.replace(/\\\r?\n/g, '')
+  const command = withoutDotenvLoads(raw.replace(/\\\r?\n/g, ''), remoteCall)
   const plain = command.replace(/["'\\]/g, '')
   if (COMPOSE_ENV_OUTPUT.test(plain)) {
     return true
