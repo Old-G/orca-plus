@@ -1,3 +1,6 @@
+import { src } from './hq-incoming-flow.fixture'
+import { incomingSlackAccount } from './hq-incoming-source-account'
+import { fitBodies } from '../../shared/hq-waiting-replies'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqIntakeBellItem, type HqIntake } from '../../shared/hq-slack-intake'
@@ -39,11 +42,16 @@ afterEach(() => {
   db.close()
   proof.session = 'recipient'
   proof.available = true
+  src.active = true
+  src.text = 'Ready'
+  src.edit = ''
+  src.account = 'U000002'
+  src.calls.length = 0
 })
 const channel = 'C12345678',
-  ts = '1792200010.000000',
-  threadTs = '1792200000.000000'
-const link = `https://example.slack.com/archives/${channel}/p1792200010000000?thread_ts=${threadTs}`
+  ts = '1800000001.000000',
+  threadTs = '1799999999.000000'
+const link = `https://example.slack.com/archives/${channel}/p1800000001000000?thread_ts=${threadTs}`
 const card: HqIntake = {
   channel,
   ts,
@@ -53,19 +61,21 @@ const card: HqIntake = {
   at: 1792200010000,
   text: 'Ready',
   author: 'Reader',
-  authorSlackId: 'U123456',
+  authorSlackId: 'U000002',
   links: [],
   files: [],
   summary: 'Request',
   project: null,
   repoId: null,
-  sourceAccount: 'account'
+  sourceAccount: incomingSlackAccount(),
+  sourceScope: 'scope'
 }
 function start() {
   db = new PulseDb(':memory:')
   const reviews = db.intake.reviews
   bindIncomingHold({ active: () => true, held: reviews.held })
   const host = {
+    store: { getSettings: () => ({ hqPath: '/example' }) },
     runtime: {
       pulseIntake: () => db.intake,
       pulseRouter: () => db.router,
@@ -82,7 +92,7 @@ it('gives later ledger events their own ID while an earlier reviewed message is 
     conversationId: 'conversation',
     lastTs: '1792200012.000000',
     text: 'Later',
-    permalink: link.replace('0010000000', '0012000000')
+    permalink: link.replace('0001000000', '0002000000')
   })
   db.syncInboxKind(a.kind, [a])
   const first = db.listInbox()[0]
@@ -109,11 +119,27 @@ it('gives later ledger events their own ID while an earlier reviewed message is 
   reviews.settle('first', first.id, 'accepted', 'chat')
   expect(db.listInbox().map((item) => item.id)).toEqual([newer.id])
 })
-it.each(['accepted', 'skipped', 'edited', 'partial', 'account', 'lost', 'wrongChat'] as const)(
+it.each([
+  'accepted',
+  'skipped',
+  'edited',
+  'partial',
+  'account',
+  'lost',
+  'wrongChat',
+  'long',
+  'longEdit',
+  'longActor',
+  'longAccount',
+  'longScope'
+] as const)(
   'reconciles only the exact late duplicate from another reader: %s',
   async (scenario) => {
     const { reviews, host, delivery } = start()
-    const first = db.addInboxItem(hqIntakeBellItem(card)).record
+    const long = scenario.startsWith('long')
+    const body = long ? `${'Confirmed '.repeat(500)}final words` : 'Ready'
+    src.text = body
+    const first = db.addInboxItem(hqIntakeBellItem({ ...card, text: body })).record
     const input = incomingInput(host.runtime, first.id)!
     const identity = reviewIdentity(input)
     expect(identity).toBeTruthy()
@@ -147,14 +173,21 @@ it.each(['accepted', 'skipped', 'edited', 'partial', 'account', 'lost', 'wrongCh
       asked.id,
       withIncomingOrigin(
         {
-          text: scenario === 'edited' ? 'Reader: Stop' : 'Reader: Ready',
+          text: scenario === 'edited' ? 'Reader: Stop' : fitBodies([`Reader: ${body}`]),
           author: 'Reader',
-          authorId: 'U123456',
+          authorId: 'U000002',
           ts,
           link,
           ...(scenario === 'partial' ? { parts: ['1792200009.000000', ts] } : {})
         },
-        { sourceAccount: scenario === 'account' ? 'another' : 'account' }
+        {
+          sourceAccount:
+            scenario === 'account' || scenario === 'longAccount'
+              ? 'another'
+              : incomingSlackAccount(),
+          sourceQuestionTs: threadTs,
+          sourceThread: threadTs
+        }
       )
     )!
     const second = db.addInboxItem(hqWaitingReplyBellItems([waiting], () => null)[0]).record
@@ -165,10 +198,26 @@ it.each(['accepted', 'skipped', 'edited', 'partial', 'account', 'lost', 'wrongCh
     if (scenario === 'wrongChat') {
       proof.session = 'asking'
     }
+    if (scenario === 'longEdit') {
+      src.text = `${body} amended`
+      src.edit = '1800000004.000000'
+    }
+    if (scenario === 'longActor') {
+      src.account = 'U555555'
+    }
+    if (scenario === 'longScope') {
+      src.active = false
+    }
     const result = await delivery.status(second.id)
-    expect(result.kind).toBe(scenario === 'accepted' || skip ? scenario : 'unknown')
+    if (scenario === 'long') {
+      expect(src.calls).toContain('conversations.replies')
+      expect(db.getWaiting(asked.id)?.reply).toBe(fitBodies([`Reader: ${body}`]))
+    }
+    expect(result.kind).toBe(
+      scenario === 'accepted' || scenario === 'long' ? 'accepted' : skip ? 'skipped' : 'unknown'
+    )
     const observed = db.getWaiting(asked.id)
-    if (scenario === 'accepted' || skip) {
+    if (scenario === 'accepted' || scenario === 'long' || skip) {
       expect(db.listInbox()).toHaveLength(0)
       expect(observed?.replyDeliveredTo).toBe(skip ? null : 'recipient')
       expect(observed?.replySkipped).toBe(skip)

@@ -1,13 +1,18 @@
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
 import type { IncomingReviewResult } from '../../shared/hq-incoming-review'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { incomingScope, type IncomingHost } from './hq-incoming-scope'
+import { refreshPinnedSource } from './hq-incoming-source-refresh'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { parseSlackMessageRef, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import { incomingHash, incomingKey } from './hq-incoming-hold'
 import { incomingInput, type IncomingInput } from './hq-incoming-input'
 
 // Distinct readers can wrap the same message differently. Only remove the waiting reader's own label.
-export function reviewIdentity(input: IncomingInput, original = input.original) {
+export function reviewIdentity(
+  input: IncomingInput,
+  original = input.original,
+  scopeKey = input.place?.sourceScope ?? input.place?.route?.scope
+) {
   const { source, origin, author, waiting, keys, raw } = input
   if (!origin?.sourceAccount || !origin.sourceAuthorId || !raw || !original || input.stale) {
     return null
@@ -34,6 +39,7 @@ export function reviewIdentity(input: IncomingInput, original = input.original) 
     origin.sourceAccount,
     origin.sourceAuthorId,
     where,
+    ...(slack && scopeKey ? [scopeKey] : []),
     physical.toSorted(),
     text
   )
@@ -45,10 +51,11 @@ const unknown: IncomingReviewResult = {
     'Для части сообщения уже есть решение. Не удалось подтвердить совпадение всей записи. Проверьте первоисточник без повторной отправки.'
 }
 export async function duplicateStatus(
-  runtime: OrcaRuntimeService,
+  host: IncomingHost,
   itemId: string,
   read: (id: string) => Promise<IncomingReviewResult>
 ): Promise<IncomingReviewResult> {
+  const { runtime, store } = host
   const db = runtime.pulseIntake().reviews
   const item = db.item(itemId)
   if (!item || item.doneAt !== null) {
@@ -66,7 +73,40 @@ export async function duplicateStatus(
   if (!prior || prior.item === incomingHash(itemId)) {
     return read(itemId)
   }
-  const identity = reviewIdentity(input)
+  let identity = reviewIdentity(input)
+  let current = () => true
+  if (input.source === 'slack') {
+    const { hqPath, hqActiveSpace } = store.getSettings()
+    const scope = await incomingScope(host, input).catch(() => null)
+    if (!scope || !scope.currentSource?.() || (hqActiveSpace && scope.room !== hqActiveSpace)) {
+      return unknown
+    }
+    const fresh = input.waiting ? await refreshPinnedSource(input).catch(() => null) : null
+    const verified = fresh?.verified
+    if (
+      input.waiting &&
+      (fresh?.problem ||
+        !verified?.current() ||
+        !verified.quote?.original ||
+        verified.account !== input.origin.sourceAccount ||
+        !verified.quote.question?.text)
+    ) {
+      return unknown
+    }
+    current = () => {
+      const settings = store.getSettings()
+      return (
+        settings.hqPath === hqPath &&
+        settings.hqActiveSpace === hqActiveSpace &&
+        scope.currentSource?.() === true &&
+        (!verified || verified.current())
+      )
+    }
+    if (!current() || incomingInput(runtime, itemId)?.basis !== input.basis) {
+      return unknown
+    }
+    identity = reviewIdentity(input, verified?.quote?.original, scope.key)
+  }
   const source = identity && db.original(prior.operation, identity)
   if (!identity || !source || source === itemId) {
     return unknown
@@ -116,6 +156,7 @@ export async function duplicateStatus(
     }
   }
   if (
+    !current() ||
     incomingInput(runtime, itemId)?.basis !== input.basis ||
     !db.resolveDuplicate(item, prior.operation, identity, session)
   ) {
