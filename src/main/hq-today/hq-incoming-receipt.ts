@@ -45,6 +45,21 @@ export function incomingDispatch(
   return row.keptAsQueuedMessageId || row.queuedMessageId ? 'queued' : 'rejected'
 }
 
+export function exactWithdrawal(
+  value: AgentSessionSendResult,
+  message: string,
+  queued: string | undefined
+) {
+  return (
+    !!message &&
+    queued === message &&
+    value.clientMessageId === message &&
+    'queued' in value &&
+    value.queued.messageId === message &&
+    value.queued.state === 'withdrawn'
+  )
+}
+
 export function directDispatch(
   result: StructuredSessionTurnOutcome | null,
   operation: string,
@@ -54,7 +69,18 @@ export function directDispatch(
     return 'unknown'
   }
   if (result.kind === 'refused') {
-    switch (result.refusal.code) {
+    const { code, details } = result.refusal
+    switch (code) {
+      case 'agent_session_ownership_unknown':
+        return details?.reason === 'sessionNotAttached' ||
+          details?.reason === 'noLiveOwner' ||
+          details?.reason === 'recordMissing'
+          ? 'rejected'
+          : 'unknown'
+      case 'agent_session_conflict':
+        return details?.reason === 'chatStarting' ? 'rejected' : 'unknown'
+      case 'execution_owner_reconciling':
+        return details?.reason === 'hostReconciling' ? 'rejected' : 'unknown'
       case 'structured_agent_session_unsupported':
       case 'agent_session_checkpoint_stale':
       case 'agent_session_identity_required':
