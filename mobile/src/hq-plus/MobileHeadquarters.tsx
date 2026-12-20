@@ -1,16 +1,23 @@
 // Custom build (headquarters)
 import { useEffect, useMemo, useState } from 'react'
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
-  HQ_SECTIONS,
+  FlatList,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle
+} from 'react-native'
+import {
   readHeadquarters,
   worksFor,
   withOpenChats,
   nextStep,
   questionReading,
   workStatus,
-  sourceLabel,
-  type HeadquartersSection
+  sourceLabel
 } from '../../../src/shared/hq-headquarters'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
@@ -21,6 +28,14 @@ import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
 import { BoardChats, boardLane, lanes, type Lane } from './MobileBoardChats'
 import { hqp, hqpStyles, HQP_TOUCH } from './hq-plus-phone-theme'
+import { MobileHeadquartersDetail } from './MobileHeadquartersDetail'
+import { MobileHeadquartersOverview } from './MobileHeadquartersOverview'
+
+// Under an open work the overview keeps its layout and scroll, out of reach of touch and focus.
+const covered = {
+  pointerEvents: 'none',
+  ...(Platform.OS === 'web' ? { visibility: 'hidden' } : null)
+} as ViewStyle
 
 export function MobileHeadquarters({
   board = false,
@@ -33,11 +48,13 @@ export function MobileHeadquarters({
   room,
   chats,
   search,
+  now,
   initialWorkId,
   onLeaveLink,
   onOpen,
   onRefresh,
-  onFeed
+  onFeed,
+  onSearch
 }: {
   board?: boolean
   inboxContext?: HqpFeedContext
@@ -49,17 +66,19 @@ export function MobileHeadquarters({
   room: string | null
   chats: HqChatWireItem[]
   search: string | null
+  now: number
   initialWorkId: string | null
   onLeaveLink?: () => void
   onOpen: (item: HqChatWireItem) => void
   onRefresh: () => void
   onFeed: () => void
+  onSearch: (query: string | null) => void
 }) {
   const [lane, setLane] = useState<Lane>('All')
   const [inbox, setInbox] = useState(false)
   const incoming = useBoardInbox(feed, search)
-  const [section, setSection] = useState<HeadquartersSection>('Feed')
   const [workId, setWorkId] = useState(initialWorkId)
+  const [recent, setRecent] = useState(initialWorkId)
   useEffect(() => {
     if (board && focusCard) {
       setWorkId(null)
@@ -93,7 +112,7 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
-  const matched = useMemo(() => worksFor(cards, section, search ?? ''), [cards, section, search])
+  const matched = useMemo(() => worksFor(cards, 'Feed', search ?? ''), [cards, search])
   const shown = useMemo(
     () =>
       board
@@ -121,20 +140,115 @@ export function MobileHeadquarters({
       </View>
     )
   }
+  const leave = () => {
+    setWorkId(null)
+    if (initialWorkId) {
+      onLeaveLink?.()
+    }
+  }
+  // The work's live parts, shared by the Board and the overview details.
+  const rest = selected ? (
+    <>
+      <BoardChats
+        key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
+        card={selected}
+        chats={chats}
+        hostId={hostId}
+        client={client}
+        onNavigate={onNavigate}
+        onOpen={onOpen}
+        board={board}
+      />
+      {selected.goal ? <Text style={styles.body}>{selected.goal}</Text> : null}
+      {selected.total > 0 ? (
+        <Text style={hqpStyles.hint}>
+          {selected.finished}/{selected.total} steps closed
+          {selected.previous &&
+            ` · Previously ${selected.previous.finished}/${selected.previous.total}`}
+        </Text>
+      ) : null}
+      {selected.next ? <Text style={styles.body}>{selected.next}</Text> : null}
+      {selected.decision ? <Text style={styles.body}>{selected.decision}</Text> : null}
+      {selected.result && (
+        <Text style={styles.body}>
+          Local review · {selected.result.stale ? 'Changed' : selected.result.phase} ·{' '}
+          {selected.result.evidence || selected.result.scope || selected.result.reason}
+        </Text>
+      )}
+      {selected.sources?.map((s) => (
+        <Text key={JSON.stringify([s.place, s.thread])} style={hqpStyles.hint}>
+          {s.provider} · {s.count} updates ·{' '}
+          {s.last ? new Date(s.last).toLocaleString() : 'No events yet'}
+        </Text>
+      ))}
+      {inboxContext && <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />}
+      {selected.decisions
+        .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
+        .map((d) => (
+          <Text key={d.id} style={styles.body}>
+            {d.source} · {d.title}
+          </Text>
+        ))}
+      {selected.questions.map((q) => (
+        <View key={q.id} style={styles.thread}>
+          <Text style={hqpStyles.hint}>
+            {q.source} · {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
+          </Text>
+          {q.reading && <Text style={hqpStyles.hint}>{questionReading(q.reading)}</Text>}
+          <Text style={styles.title}>{q.title}</Text>
+          {q.answers.map((a) => (
+            <Text style={styles.body} key={a.id}>
+              {a.correction ? 'Correction · ' : ''}
+              {a.text}
+            </Text>
+          ))}
+        </View>
+      ))}
+      {selected.result && (
+        <MobileWorkReview
+          key={selected.result.token}
+          client={client}
+          card={selected}
+          onChanged={onRefresh}
+        />
+      )}
+    </>
+  ) : null
+  if (!board) {
+    return (
+      <View style={styles.feed}>
+        <View
+          style={[styles.feed, workId ? covered : null]}
+          aria-hidden={!!workId}
+          accessibilityElementsHidden={!!workId}
+          importantForAccessibility={workId ? 'no-hide-descendants' : 'auto'}
+        >
+          <MobileHeadquartersOverview
+            cards={cards}
+            search={search}
+            now={now}
+            recentWorkId={recent}
+            onSearch={onSearch}
+            onOpen={(id) => {
+              setRecent(id)
+              setWorkId(id)
+            }}
+            onRefresh={onRefresh}
+          />
+        </View>
+        {workId ? (
+          <MobileHeadquartersDetail card={selected} onBack={leave}>
+            {rest}
+          </MobileHeadquartersDetail>
+        ) : null}
+      </View>
+    )
+  }
   if (workId) {
     return (
       <ScrollView contentContainerStyle={styles.detail}>
-        <Pressable
-          accessibilityRole="button"
-          style={styles.action}
-          onPress={() => {
-            setWorkId(null)
-            if (initialWorkId) {
-              onLeaveLink?.()
-            }
-          }}
-        >
-          <Text style={hqpStyles.link}>‹ Back to {board ? 'Board' : section}</Text>
+        <Pressable accessibilityRole="button" style={styles.action} onPress={leave}>
+          <Text style={hqpStyles.link}>‹ Back to Board</Text>
         </Pressable>
         {selected ? (
           <View style={styles.card}>
@@ -146,71 +260,7 @@ export function MobileHeadquarters({
             <Text style={hqpStyles.hint}>
               {selected.plan || selected.origin} · {new Date(selected.at).toLocaleString()}
             </Text>
-            <BoardChats
-              key={JSON.stringify([selected.workId, selected.lead, selected.worktreeId])}
-              card={selected}
-              chats={chats}
-              hostId={hostId}
-              client={client}
-              onNavigate={onNavigate}
-              onOpen={onOpen}
-              board={board}
-            />
-            {selected.goal ? <Text style={styles.body}>{selected.goal}</Text> : null}
-            {selected.total > 0 ? (
-              <Text style={hqpStyles.hint}>
-                {selected.finished}/{selected.total} steps closed
-                {selected.previous &&
-                  ` · Previously ${selected.previous.finished}/${selected.previous.total}`}
-              </Text>
-            ) : null}
-            {selected.next ? <Text style={styles.body}>{selected.next}</Text> : null}
-            {selected.decision ? <Text style={styles.body}>{selected.decision}</Text> : null}
-            {selected.result && (
-              <Text style={styles.body}>
-                Local review · {selected.result.stale ? 'Changed' : selected.result.phase} ·{' '}
-                {selected.result.evidence || selected.result.scope || selected.result.reason}
-              </Text>
-            )}
-            {selected.sources?.map((s) => (
-              <Text key={JSON.stringify([s.place, s.thread])} style={hqpStyles.hint}>
-                {s.provider} · {s.count} updates ·{' '}
-                {s.last ? new Date(s.last).toLocaleString() : 'No events yet'}
-              </Text>
-            ))}
-            {inboxContext && (
-              <MobileBoardInbox rows={incoming} ctx={inboxContext} work={selected} />
-            )}
-            {selected.decisions
-              .filter((d) => !inboxContext || !incoming.some((i) => i.id === d.id))
-              .map((d) => (
-                <Text key={d.id} style={styles.body}>
-                  {d.source} · {d.title}
-                </Text>
-              ))}
-            {selected.questions.map((q) => (
-              <View key={q.id} style={styles.thread}>
-                <Text style={hqpStyles.hint}>
-                  {q.source} · {q.pending ? 'Unread answer' : q.open ? 'Waiting' : 'Closed'}
-                </Text>
-                {q.reading && <Text style={hqpStyles.hint}>{questionReading(q.reading)}</Text>}
-                <Text style={styles.title}>{q.title}</Text>
-                {q.answers.map((a) => (
-                  <Text style={styles.body} key={a.id}>
-                    {a.correction ? 'Correction · ' : ''}
-                    {a.text}
-                  </Text>
-                ))}
-              </View>
-            ))}
-            {selected.result && (
-              <MobileWorkReview
-                key={selected.result.token}
-                client={client}
-                card={selected}
-                onChanged={onRefresh}
-              />
-            )}
+            {rest}
           </View>
         ) : (
           <Text style={styles.body}>Work unavailable in this room.</Text>
@@ -222,7 +272,7 @@ export function MobileHeadquarters({
     <View style={styles.feed}>
       <View>
         <ScrollView horizontal contentContainerStyle={styles.bar}>
-          {board && inboxContext && (
+          {inboxContext && (
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ selected: inbox }}
@@ -232,37 +282,25 @@ export function MobileHeadquarters({
               <Text style={hqpStyles.buttonLabel}>Inbox · {incoming.length}</Text>
             </Pressable>
           )}
-          {board
-            ? lanes.map((name) => (
-                <Pressable
-                  key={name}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: !inbox && name === lane }}
-                  style={[styles.action, !inbox && name === lane && styles.active]}
-                  onPress={() => {
-                    setLane(name)
-                    setInbox(false)
-                  }}
-                >
-                  <Text style={hqpStyles.buttonLabel}>
-                    {name} ·{' '}
-                    {name === 'All'
-                      ? matched.length
-                      : matched.filter((c) => boardLane(c) === name).length}
-                  </Text>
-                </Pressable>
-              ))
-            : HQ_SECTIONS.map((name) => (
-                <Pressable
-                  key={name}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: section === name }}
-                  style={[styles.action, section === name && styles.active]}
-                  onPress={() => setSection(name)}
-                >
-                  <Text style={hqpStyles.buttonLabel}>{name}</Text>
-                </Pressable>
-              ))}
+          {lanes.map((name) => (
+            <Pressable
+              key={name}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !inbox && name === lane }}
+              style={[styles.action, !inbox && name === lane && styles.active]}
+              onPress={() => {
+                setLane(name)
+                setInbox(false)
+              }}
+            >
+              <Text style={hqpStyles.buttonLabel}>
+                {name} ·{' '}
+                {name === 'All'
+                  ? matched.length
+                  : matched.filter((c) => boardLane(c) === name).length}
+              </Text>
+            </Pressable>
+          ))}
         </ScrollView>
       </View>
       {inbox && inboxContext ? (
@@ -275,16 +313,14 @@ export function MobileHeadquarters({
           onRefresh={onRefresh}
           contentContainerStyle={styles.detail}
           ListHeaderComponent={
-            board && (lane === 'All' || lane === 'Needs you') ? (
+            lane === 'All' || lane === 'Needs you' ? (
               <BoardOutbox room={room} client={client} onChanged={onRefresh} />
             ) : undefined
           }
           ListEmptyComponent={<Text style={hqpStyles.hint}>No matching work.</Text>}
           renderItem={({ item, index }) => (
             <>
-              {board &&
-              lane === 'All' &&
-              (!index || boardLane(shown[index - 1]) !== boardLane(item)) ? (
+              {lane === 'All' && (!index || boardLane(shown[index - 1]) !== boardLane(item)) ? (
                 <Text style={hqpStyles.label}>{boardLane(item)}</Text>
               ) : null}
               <Pressable
@@ -296,10 +332,10 @@ export function MobileHeadquarters({
                   {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
                 </Text>
                 <Text numberOfLines={2} style={styles.title}>
-                  {section === 'Goals' ? item.goal : item.title}
+                  {item.title}
                 </Text>
                 <Text numberOfLines={3} style={styles.body}>
-                  {section === 'Agents' ? item.address || item.lead : nextStep(item)}
+                  {nextStep(item)}
                 </Text>
                 {item.total > 0 ? (
                   <Text style={hqpStyles.hint}>

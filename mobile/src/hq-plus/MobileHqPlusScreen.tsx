@@ -269,6 +269,8 @@ export function MobileHqPlusScreen() {
             room={scope}
             chats={strictRoomChats(roomChats, spaces, scope)}
             search={search}
+            now={now}
+            onSearch={setSearch}
             initialWorkId={linkWork}
             onLeaveLink={() => setLinkWork(null)}
             onOpen={openChat}
