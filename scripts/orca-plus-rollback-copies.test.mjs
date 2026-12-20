@@ -29,8 +29,9 @@ function shipCopy(home, stamp, { oldApp = true, done = true } = {}) {
   writeFileSync(join(dir, 'profile', 'Local State'), '{}')
   writeFileSync(join(dir, 'state.sha'), '')
   if (oldApp) {
-    mkdirSync(join(dir, 'Orca Plus.app.old', 'Contents'), { recursive: true })
+    mkdirSync(join(dir, 'Orca Plus.app.old', 'Contents', 'MacOS'), { recursive: true })
     writeFileSync(join(dir, 'Orca Plus.app.old', 'Contents', 'Info.plist'), '')
+    writeFileSync(join(dir, 'Orca Plus.app.old', 'Contents', 'MacOS', 'Orca Plus'), '', { mode: 0o755 })
   }
   if (done) {
     writeFileSync(join(dir, COMPLETE_MARK), 'x')

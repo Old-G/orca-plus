@@ -16,7 +16,7 @@
 // app (`Orca Plus.app.old`). Copies made after the kept one stay. --apply and --mark without --in-ship run under
 // the ship lock (macOS lockf), so a ship cannot start mid-prune and a running ship stops the prune. Symlinks are
 // never followed or removed.
-import { existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -59,12 +59,23 @@ function lstatOrNull(path) {
 }
 const isFile = (path) => Boolean(lstatOrNull(path)?.isFile())
 const isDir = (path) => Boolean(lstatOrNull(path)?.isDirectory())
+function canAccess(path, mode) {
+  try {
+    accessSync(path, mode)
+    return true
+  } catch {
+    return false
+  }
+}
+// Why access: a restore copies the profile back, so the ship user must be able to read it.
+const readableFile = (path) => isFile(path) && canAccess(path, constants.R_OK)
+const listableDir = (path) => isDir(path) && canAccess(path, constants.R_OK | constants.X_OK)
 
 // Why lstat: a dangling or redirected symlink is not a profile.
 export function isProfileDir(dir) {
   return (
-    isFile(join(dir, 'Local State')) &&
-    (isDir(join(dir, 'agent-sessions')) || isFile(join(dir, 'agent-session-domain.db')))
+    readableFile(join(dir, 'Local State')) &&
+    (listableDir(join(dir, 'agent-sessions')) || readableFile(join(dir, 'agent-session-domain.db')))
   )
 }
 
@@ -84,7 +95,13 @@ export function holdsProfile(dir, depth = PROFILE_DEPTH) {
 
 // Nothing but what orca-plus-ship.sh writes, around a real profile.
 export function isShipBackup(dir) {
-  const list = entries(dir)
+  let list
+  try {
+    list = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    // Why: a backup whose contents cannot be listed cannot be checked or restored.
+    return false
+  }
   return (
     list.every((e) => SHIP_LAYOUT.has(e.name)) &&
     isDir(join(dir, 'profile')) &&
@@ -94,7 +111,9 @@ export function isShipBackup(dir) {
 
 const hasOldApp = (dir) =>
   isDir(join(dir, 'Orca Plus.app.old')) &&
-  isFile(join(dir, 'Orca Plus.app.old', 'Contents', 'Info.plist'))
+  isFile(join(dir, 'Orca Plus.app.old', 'Contents', 'Info.plist')) &&
+  isFile(join(dir, 'Orca Plus.app.old', 'Contents', 'MacOS', 'Orca Plus')) &&
+  canAccess(join(dir, 'Orca Plus.app.old', 'Contents', 'MacOS', 'Orca Plus'), constants.X_OK)
 
 // Why the min: a folder's mtime moves forward with every write, its birth time does not; Linux may have none.
 function bornMs(path) {
