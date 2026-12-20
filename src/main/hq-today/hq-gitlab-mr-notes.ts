@@ -244,6 +244,7 @@ export type HqGitLabMrNotesState = {
   /** An MR whose comments could not be read, with the time its unread comments start from. */
   retry?: Map<string, number>
   pages?: Map<string, number>
+  noteRetries?: Map<string, Set<string>>
 }
 
 /** Owner 10.12: how fresh an MR comment without a chat must be for a «Where to?» card. */
@@ -303,6 +304,7 @@ export async function runHqGitLabMrNotes(
   const failed: string[] = []
   const retry = new Map<string, number>()
   const pages = new Map<string, number>()
+  const noteRetries = new Map(state.noteRetries)
   const open = new Set<string>()
   const mrs = parseHqGitLabOpenMrs(rows)
   const complete =
@@ -326,7 +328,8 @@ export async function runHqGitLabMrNotes(
     const pending = new Set<string>()
     let page = 1
     try {
-      if (owed !== undefined || mr.updatedAt >= from) {
+      const scan = owed !== undefined || mr.updatedAt >= from
+      if (scan) {
         for (let i = 0; i < 3; i++) {
           const raw = await deps.listNotes(mr.projectId, mr.iid, NOTES_PER_MR, page)
           const batch = parseHqGitLabMrNotes(raw)
@@ -346,14 +349,26 @@ export async function runHqGitLabMrNotes(
             retry.set(mrKey, from)
           }
         }
-        // Creation-ordered paging can stop before an edited note. Fetch only already-held IDs.
+      }
+      // A failed lookup of a held edit must survive the unrelated creation cursor.
+      const retryIds = state.noteRetries?.get(identity)
+      if (scan || retryIds?.size) {
+        const failedIds = new Set<string>()
         for (const id of new Set(deps.pendingNotes?.(mr))) {
-          if (!/^[1-9]\d*$/.test(id) || !holdIntake({ channel: 'gitlab', ts: `note:${id}` })) {
+          if (
+            (!scan && !retryIds?.has(id)) ||
+            !/^[1-9]\d*$/.test(id) ||
+            !holdIntake({ channel: 'gitlab', ts: `note:${id}` })
+          ) {
             continue
           }
           pending.add(id)
           if (!notes.has(id) && deps.readPendingNote) {
             const raw = await deps.readPendingNote(mr, id).catch(() => null)
+            if (!raw) {
+              failedIds.add(id)
+              continue
+            }
             if (
               field(raw, 'project_id') !== mr.projectId ||
               field(raw, 'noteable_iid') !== mr.iid ||
@@ -366,6 +381,11 @@ export async function runHqGitLabMrNotes(
               notes.set(id, note)
             }
           }
+        }
+        if (failedIds.size) {
+          noteRetries.set(identity, failedIds)
+        } else {
+          noteRetries.delete(identity)
         }
       }
     } catch (error) {
@@ -398,8 +418,9 @@ export async function runHqGitLabMrNotes(
         project,
         keepMentions: mechanical || holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })
       })
-      if (signal && holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })) {
-        if (!deps.wasForwarded?.(note.id)) {
+      const held = holdIntake({ channel: 'gitlab', ts: `note:${note.id}` })
+      if (signal && (pending.has(note.id) || held)) {
+        if (held && !deps.wasForwarded?.(note.id)) {
           deps.review?.(mr, note, signal)
         }
       } else if (signal && mechanical) {
@@ -481,7 +502,14 @@ export async function runHqGitLabMrNotes(
       chats.delete(cacheKey)
     }
   }
-  return { cursor: complete ? now : state.cursor, chats, retry, pages }
+  if (complete) {
+    for (const identity of noteRetries.keys()) {
+      if (!seen.has(identity)) {
+        noteRetries.delete(identity)
+      }
+    }
+  }
+  return { cursor: complete ? now : state.cursor, chats, retry, pages, noteRetries }
 }
 
 export function startHqGitLabMrNotes(
