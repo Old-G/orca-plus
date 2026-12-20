@@ -16,6 +16,8 @@ export type IncomingSourceInput = {
   sourceProjectId?: number
   sourceUpdatedAt?: string
   sourceThread?: string | null
+  sourceQuestionTs?: string
+  question?: string | null
   sourceIntent?: HqMrIntent
 }
 

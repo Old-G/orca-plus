@@ -73,6 +73,78 @@ function slackParts(input: IncomingSourceInput, url: URL) {
   return { channel: ref.channel, ids, root, author }
 }
 
+async function readQuestion(
+  input: IncomingSourceInput,
+  token: string,
+  owner: string,
+  parts: NonNullable<ReturnType<typeof slackParts>>,
+  origin: string
+) {
+  const waiting = input.waiting
+  if (!waiting) {
+    return []
+  }
+  const { channel, root, ids } = parts
+  const ref = waiting.questionLink || waiting.sourceRef || waiting.source
+  const named = parseSlackMessageRef(ref)
+  const sent =
+    waiting.sentMessageId && TS.test(waiting.sentMessageId) ? waiting.sentMessageId : null
+  const ts = input.sourceQuestionTs ?? sent ?? named?.ts
+  if (
+    !ts ||
+    !TS.test(ts) ||
+    ts >= ids[0] ||
+    (root && ts < root) ||
+    (sent && sent !== ts) ||
+    (named && named.channel !== channel) ||
+    (waiting.questionLink && (!named || named.ts !== ts)) ||
+    (ref.startsWith('https://') && new URL(ref).origin !== origin)
+  ) {
+    return null
+  }
+  const range = { channel, oldest: ts, latest: ts, inclusive: true, limit: 2 }
+  const parent = root && root !== ts ? root : null
+  const batch = parent
+    ? await slackRequest(token, 'conversations.replies', { ...range, ts: parent })
+    : await slackRequest(token, 'conversations.history', range)
+  if (
+    !Array.isArray(batch.messages) ||
+    batch.has_more ||
+    asSlackRecord(batch.response_metadata).next_cursor
+  ) {
+    return null
+  }
+  const rows = batch.messages.map(asSlackRecord).filter((row) => row.ts === ts)
+  const question = rows[0]
+  if (
+    rows.length !== 1 ||
+    question.type !== 'message' ||
+    question.user !== owner ||
+    question.hidden ||
+    question.bot_id ||
+    question.app_id ||
+    (question.channel !== undefined && question.channel !== channel) ||
+    (question.subtype &&
+      question.subtype !== 'thread_broadcast' &&
+      question.subtype !== 'me_message') ||
+    (question.thread_ts === ts ? null : (question.thread_ts ?? null)) !== parent ||
+    (question.files !== undefined && (!Array.isArray(question.files) || question.files.length)) ||
+    typeof question.text !== 'string' ||
+    !question.text.trim() ||
+    (input.question && plainSlackText(question.text) !== input.question)
+  ) {
+    return null
+  }
+  const edit = asSlackRecord(question.edited)
+  if (
+    question.edited &&
+    (typeof edit.ts !== 'string' || !TS.test(edit.ts) || edit.user !== owner)
+  ) {
+    return null
+  }
+  return [ts, owner, parent, question.text, question.subtype, edit.ts, edit.user]
+}
+
 export async function verifySlackSource(
   input: IncomingSourceInput,
   url: URL
@@ -112,6 +184,12 @@ export async function verifySlackSource(
       !current()
     ) {
       return hold('The Slack author could not be verified as a person.')
+    }
+    const question = await readQuestion(input, token, owner, parts, url.origin)
+    if (!question || !current()) {
+      return hold(
+        'The original Slack question changed or could not be verified. Review the source.'
+      )
     }
     const latest = ids.at(-1) ?? ''
     const range = { channel, oldest: ids[0], latest, inclusive: true, limit: 200 }
@@ -194,6 +272,7 @@ export async function verifySlackSource(
         user.name,
         asSlackRecord(user.profile).display_name,
         meta.updatedAt,
+        question,
         versions
       ],
       current

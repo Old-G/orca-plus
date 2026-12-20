@@ -84,6 +84,13 @@ vi.mock('../slack/slack-request', () => ({
     if (method === 'users.info') {
       return { user: { id: src.account, is_bot: false } }
     }
+    if (method === 'conversations.history') {
+      return {
+        messages: [
+          { type: 'message', user: src.meta.user.id, ts: '1799999999.000000', text: 'Is it ready?' }
+        ]
+      }
+    }
     if (method === 'conversations.replies') {
       return {
         messages: [
@@ -290,9 +297,11 @@ it.each(['approved', 'edit', 'fence', 'remote'])(
     expect(src.calls).toEqual([
       'auth.test',
       'users.info',
+      'conversations.history',
       'conversations.replies',
       'auth.test',
       'users.info',
+      'conversations.history',
       'conversations.replies'
     ])
   }

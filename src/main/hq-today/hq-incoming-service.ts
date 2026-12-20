@@ -75,6 +75,7 @@ function install(store: Store, runtime: OrcaRuntimeService) {
         link: input.raw ?? '',
         original: input.original,
         author: input.author,
+        question: input.answer?.asked ?? null,
         ...input.origin
       })
       if (result.ok && input.source === 'gitlab') {
