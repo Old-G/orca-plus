@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-project-cards'
 import type { HqPlusProjectCardContext } from './HqPlusProjectParts'
@@ -23,6 +23,7 @@ vi.mock('./HqPlusProjectCard', () => ({
 }))
 
 import { HqPlusBoardColumn, hqPlusDockCount } from './HqPlusBoardDock'
+import { revealBoardApproval } from './hq-plus-layout'
 import { HqPlusProjectFeed } from './HqPlusProjectFeed'
 
 type Card = Feed['cards'][number]
@@ -123,6 +124,17 @@ describe('Board column of folding blocks (hq-board-fold)', () => {
     expect(head('Approve').getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(head('Approve'))
     expect(fold('Approve').querySelector('.hqb-fold-b')?.hasAttribute('hidden')).toBe(false)
+  })
+
+  it('reveals Approve when requested before mounting or while folded on the Board', () => {
+    localStorage.setItem('orca-plus.hq-plus-fold.approve', 'closed')
+    revealBoardApproval()
+    column(withApprove)
+    expect(head('Approve').getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(head('Approve'))
+    expect(head('Approve').getAttribute('aria-expanded')).toBe('false')
+    act(() => revealBoardApproval())
+    expect(head('Approve').getAttribute('aria-expanded')).toBe('true')
   })
 
   it('folds the feed and Notes, and remembers it', () => {
