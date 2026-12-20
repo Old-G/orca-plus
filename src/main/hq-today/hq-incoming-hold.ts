@@ -87,6 +87,11 @@ export function waitingKeys(
   }
   return [...new Set(keys)]
 }
+/** The task and comment a ClickUp scout card (`clickup:<task>:<comment>`) stands for. */
+export function clickUpScoutComment(id: string) {
+  const match = /^clickup:([A-Za-z0-9-]+):([A-Za-z0-9]+)$/.exec(id)
+  return match ? { task: match[1], comment: match[2] } : null
+}
 export function incomingKeys(item: Item) {
   if (item.kind === HQ_INTAKE_KIND) {
     const card = readHqIntake(item.refId ?? null)

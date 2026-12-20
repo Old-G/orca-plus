@@ -163,15 +163,22 @@ export async function sendIntoHqPlusChat(
     '"""'
   ].join('\n')
   const taken = await bell.sendToChat(target.sessionId, prompt)
-  return taken.ok
-    ? OK
-    : {
-        ok: false,
-        message: translate(
-          'auto.hqPlus.chatClosed',
-          'The chat is closed; open it from History and answer there.'
-        )
-      }
+  if (taken.ok) {
+    return OK
+  }
+  return {
+    ok: false,
+    message:
+      taken.intakeStatus === 'pending'
+        ? translate(
+            'auto.hqPlus.chatQueued',
+            'The chat has not taken it yet; it waits in the chat. Send the same text again to check.'
+          )
+        : translate(
+            'auto.hqPlus.chatClosed',
+            'The chat is closed; open it from History and answer there.'
+          )
+  }
 }
 
 /** A card's answer goes to its chat, then the bell item keeps the words for the folded card. */

@@ -5,7 +5,12 @@ import {
 import { hqMrMentions, hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
 import { getRepoMainWorktreeId } from '../../shared/worktree/id'
 import { getRemoteUrl } from '../git/remotes/repo-remote-queries'
-import { parseGitLabProjectRef } from '../gitlab/projects/project-ref-parser'
+import {
+  parseGitLabProjectRef,
+  parseGitLabProjectRefCandidate
+} from '../gitlab/projects/project-ref-parser'
+import { resolveSshConfigHostname } from '../github/repositories/github-ssh-host-alias-resolution'
+import { normalizeGitLabRemoteHost } from '../../shared/git/remotes/git-remote-host-alias'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
@@ -56,6 +61,22 @@ export function nativeStamp(id: string, worktree: string, background = false) {
     record.launchedAccount,
     record.options
   )
+}
+// Why (Codex 20.12 P1): an account-specific ssh alias origin names the forge only through ssh config.
+async function originProjectRef(repoPath: string) {
+  const url = (await getRemoteUrl(repoPath)) ?? ''
+  const direct = parseGitLabProjectRef(url)
+  if (direct) {
+    return direct
+  }
+  const alias = /^(?:ssh|git\+ssh):\/\/|^(?![a-z][a-z0-9+.-]*:\/\/)/i.test(url.trim())
+    ? parseGitLabProjectRefCandidate(url)
+    : null
+  if (!alias) {
+    return null
+  }
+  const { hostname } = await resolveSshConfigHostname(alias.host, { repoPath })
+  return hostname ? { host: normalizeGitLabRemoteHost(hostname), path: alias.path } : null
 }
 export function localRepo(store: Store, id: string) {
   const repo = store.getRepo(id)
@@ -114,7 +135,7 @@ export async function incomingScope(
   if (!repo) {
     return null
   }
-  const origin = parseGitLabProjectRef((await getRemoteUrl(repo.path)) ?? '')
+  const origin = await originProjectRef(repo.path)
   if (origin?.host !== ref.host || origin.path !== ref.projectPath) {
     return null
   }
