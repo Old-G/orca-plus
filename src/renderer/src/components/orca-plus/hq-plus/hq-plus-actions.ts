@@ -172,7 +172,7 @@ export async function sendIntoHqPlusChat(
       taken.intakeStatus === 'pending'
         ? translate(
             'auto.hqPlus.chatQueued',
-            'The chat has not taken it yet; it waits in the chat. Press send again to check.'
+            'The chat has not taken it yet; it waits in the chat. Send the same text again to check.'
           )
         : translate(
             'auto.hqPlus.chatClosed',

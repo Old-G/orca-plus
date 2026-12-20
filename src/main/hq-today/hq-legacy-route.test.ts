@@ -509,3 +509,17 @@ it('retries a pending first turn in its own new chat instead of launching a seco
   expect(capture.operations).toHaveLength(2)
   expect(capture.operations[1]).toBe(capture.operations[0])
 })
+
+it('settles a pending first turn before an edited draft goes out in the same chat', async () => {
+  const { runtime, store, current } = setup(true)
+  capture.settlement = 'waiting'
+  await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+  capture.settlement = 'accepted'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first edited', current)).toEqual(
+    { sessionId: 'new', tabId: 'tab' }
+  )
+  expect(capture.launched).toHaveLength(1)
+  expect(capture.committed).toEqual(['first', 'first', 'first edited'])
+  expect(capture.operations[1]).toBe(capture.operations[0])
+  expect(capture.operations[2]).not.toBe(capture.operations[0])
+})

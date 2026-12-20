@@ -271,14 +271,14 @@ export async function startLegacyRoute(
       : undefined
   // Why (Codex 20.12 P1): a first turn still pending is reconciled in its own chat, never sent to a second one.
   const resumed = pendingLegacyStart.get(current.key)
-  const start =
-    resumed?.worktreeId === worktreeId
-      ? ({ ok: true, ...resumed } as const)
-      : await launchHqBackgroundChat(
-          runtime,
-          { kind: 'existing', worktreeId },
-          { role: 'worker', ...(take ? { take } : {}) }
-        )
+  const chatWorktree = resumed?.worktreeId ?? worktreeId
+  const start = resumed
+    ? ({ ok: true, ...resumed } as const)
+    : await launchHqBackgroundChat(
+        runtime,
+        { kind: 'existing', worktreeId },
+        { role: 'worker', ...(take ? { take } : {}) }
+      )
   if (!start.ok) {
     return rejected
   }
@@ -290,26 +290,29 @@ export async function startLegacyRoute(
     return null
   }
   if (
-    start.worktreeId !== worktreeId ||
+    start.worktreeId !== chatWorktree ||
     !valid() ||
     !(await limitHqChatToAuto(sessionId, 'hq-slack-intake')) ||
     !valid()
   ) {
     return discardEmpty()
   }
-  const stamp = nativeStamp(sessionId, worktreeId, true)
-  const result = await deliverLegacyRoute(
-    sessionId,
-    resumed?.prompt ?? prompt,
-    Object.assign(
-      () => !!stamp && valid() && nativeStamp(sessionId, worktreeId, true) === stamp,
-      current
-    )
+  const stamp = nativeStamp(sessionId, chatWorktree, true)
+  const check = Object.assign(
+    () => !!stamp && valid() && nativeStamp(sessionId, chatWorktree, true) === stamp,
+    current
   )
+  // Why (Codex 20.12 P1): the earlier draft is settled first; an edited one goes out only after it was taken.
+  let sent = resumed?.prompt ?? prompt
+  let result = await deliverLegacyRoute(sessionId, sent, check)
+  if (result.ok && sent !== prompt) {
+    sent = prompt
+    result = await deliverLegacyRoute(sessionId, sent, check)
+  }
   pendingLegacyStart.set(
     current.key,
     !result.ok && 'intakeStatus' in result && result.intakeStatus === 'pending'
-      ? { worktreeId, sessionId, tabId, prompt: resumed?.prompt ?? prompt }
+      ? { worktreeId: chatWorktree, sessionId, tabId, prompt: sent }
       : null
   )
   if (!result.ok) {
