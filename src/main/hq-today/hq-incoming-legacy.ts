@@ -26,7 +26,7 @@ export async function earlierDelivery(
   settle: boolean
 ): Promise<IncomingReviewResult | null> {
   const { waiting, item, keys, source } = input
-  if (!waiting || input.stale || !waiting.replyTs || !waiting.agentSessionId) {
+  if (!waiting || input.stale || !waiting.replyTs) {
     return null
   }
   const db = runtime.pulseIntake().reviews
