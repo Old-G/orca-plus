@@ -37,6 +37,7 @@ type Claim = {
   provider: IncomingProvider
   changes: number
   session?: string
+  previous?: boolean
 }
 
 function operation(core: PulseCore, id: string) {
@@ -194,7 +195,11 @@ export function incomingReviews(open: () => PulseCore) {
         if (!incomingKeys(item).every((k) => keys.includes(k))) {
           return false
         }
-        if (skip && !close(core, item, true)) {
+        const previous = claim.previous === true
+        if (previous && (skip || !session || !waitingOf(core, item))) {
+          return false
+        }
+        if ((skip || previous) && !close(core, item, skip, session)) {
           return false
         }
         pinIncoming(core, keys)
@@ -207,7 +212,7 @@ export function incomingReviews(open: () => PulseCore) {
             incomingHash(item.id),
             incomingSnapshot(item),
             session ? incomingHash(session) : null,
-            skip ? 'skipped' : 'reserved',
+            previous ? 'accepted' : skip ? 'skipped' : 'reserved',
             provider,
             changes
           )
@@ -216,6 +221,9 @@ export function incomingReviews(open: () => PulseCore) {
             'UPDATE hq_incoming_events SET operation=? WHERE event IN (SELECT value FROM json_each(?))'
           )
           .run(id, JSON.stringify(keys))
+        if (previous) {
+          return true
+        }
         if (!skip) {
           core.db.prepare('INSERT INTO hq_incoming_staging VALUES(?)').run(id)
         } else {
@@ -254,7 +262,7 @@ export function incomingReviews(open: () => PulseCore) {
         if (session && incomingHash(session) !== prior.session) {
           return 'unknown'
         }
-        if (state === 'accepted' && !session) {
+        if ((state === 'accepted' || state === 'rejected') && !session) {
           return 'unknown'
         }
         core.db
@@ -262,6 +270,9 @@ export function incomingReviews(open: () => PulseCore) {
             'UPDATE hq_incoming_operations SET state=?, message=COALESCE(?,message) WHERE operation=?'
           )
           .run(state, message ?? null, id)
+        if (state === 'rejected') {
+          core.db.prepare('UPDATE hq_incoming_events SET operation=NULL WHERE operation=?').run(id)
+        }
         if (state === 'accepted') {
           const item = getInboxItem(core, itemId)
           if (item && isIncomingReview(item) && incomingSnapshot(item) === prior.snapshot) {
