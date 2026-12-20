@@ -231,7 +231,7 @@ const hqSkillsResource = {
 const orcaPlusWorktreeSweepResource = {
   from: 'scripts',
   to: 'orca-plus',
-  filter: ['orca-plus-worktree-sweep*.mjs', '!*.test.mjs']
+  filter: ['orca-plus-worktree-sweep*.mjs', 'orca-plus-rollback-copies.mjs', '!*.test.mjs']
 }
 // SSH hosts share the browser relay. Only Windows launches the other WSL helpers.
 const browserRelayResource = {

@@ -33,6 +33,8 @@
 // anything goes; a worktree whose such files pass --max-copy-mb stays. Caches (node_modules, __pycache__,
 // .venv, dist…) below an ignored folder are not copied. Remote branches are never touched.
 // Folders under ~/orca/workspaces that git does not know as worktrees are listed, never deleted.
+// A full run (no --root, --repo or --worktree) also keeps one Orca+ rollback copy in home and removes older ones
+// (scripts/orca-plus-rollback-copies.mjs), before Orca is asked anything.
 // Repos are Orca's local git projects, each checked to be its own repo's main checkout. ORCA_PLUS_SWEEP_ORCA
 // names the orca CLI to ask (Orca+ passes its bundled one).
 import {
@@ -528,7 +530,7 @@ function sweep(opts, now, log, logFile) {
   const orca = readOrcaPatiently(opts)
   if (!orca) {
     reportNoOrca(opts, log)
-    process.exit(opts.apply ? 0 : 1)
+    return null
   }
   const repos = sweptRepos(opts, orca)
   const ctx = {
@@ -594,7 +596,7 @@ function sweep(opts, now, log, logFile) {
   return { rows, strays, results, report }
 }
 
-function main() {
+async function main() {
   // Why: Orca+ runs this with its Electron as Node; git, tar and the orca CLI must not inherit that.
   delete process.env.ELECTRON_RUN_AS_NODE
   const opts = parseArgs(process.argv.slice(2))
@@ -607,10 +609,47 @@ function main() {
     mkdirSync(dirname(logFile), { recursive: true })
     appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`)
   }
-  const { rows, strays, results, report } = sweep(opts, now, log, logFile)
+  // Custom build (rollback-copies): one profile copy per machine, even when Orca cannot be read (owner 21.12).
+  const fullRun = !opts.root && !opts.repos.length && !opts.worktrees.length && !opts.closedChat
+  // ORCA_PLUS_SWEEP_ROLLBACK_HOME: tests point it at a temp folder so a test run never touches the real copies.
+  const rollbackHome = process.env.ORCA_PLUS_SWEEP_ROLLBACK_HOME || homedir()
+  // Why a lazy import and catch: a closed-chat run never needs it, and its failure must not stop the sweep.
+  let rollback = null
+  let describeRollback = null
+  if (fullRun) {
+    try {
+      const helper = await import('./orca-plus-rollback-copies.mjs')
+      describeRollback = helper.describe
+      rollback = helper.pruneRollbackCopies({ home: rollbackHome, apply: opts.apply, log })
+    } catch (error) {
+      rollback = { error: error.message, copies: [], remove: [], removed: [], failed: [] }
+      log({ event: 'rollback-copies-failed', err: error.message })
+    }
+  }
+  const swept = sweep(opts, now, log, logFile)
+  if (!swept) {
+    // Why: the rollback result is reported even on a night Orca cannot be read.
+    if (rollback) {
+      console.log(
+        opts.json
+          ? JSON.stringify({ apply: opts.apply, skipped: 'no Orca', rollback }, null, 1)
+          : describeRollback
+            ? describeRollback(rollback, opts.apply).join('\n')
+            : `Rollback copies: FAILED — ${rollback.error}`
+      )
+    }
+    // Why exitCode: process.exit can cut a piped report short.
+    process.exitCode = opts.apply ? 0 : 1
+    return
+  }
+  const { rows, strays, results, report } = swept
   if (opts.json) {
     console.log(
-      JSON.stringify({ apply: opts.apply, root: opts.root, rows, strays, results, report }, null, 1)
+      JSON.stringify(
+        { apply: opts.apply, root: opts.root, rows, strays, results, report, rollback },
+        null,
+        1
+      )
     )
     return
   }
@@ -640,13 +679,18 @@ function main() {
   if (report) {
     console.log(`Report: ${report}`)
   }
+  if (rollback) {
+    console.log(
+      describeRollback
+        ? describeRollback(rollback, opts.apply).join('\n')
+        : `Rollback copies: FAILED — ${rollback.error}`
+    )
+  }
 }
 
 if (process.argv[1] && real(process.argv[1]) === real(import.meta.filename)) {
-  try {
-    main()
-  } catch (error) {
+  main().catch((error) => {
     console.error(`worktree-sweep: ${error.message}`)
     process.exit(2)
-  }
+  })
 }
