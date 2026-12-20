@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqWaitingReplyBellItems } from '../../shared/hq-waiting-reply-bell'
 import { composeWorktreeId } from '../../shared/worktree/id'
+import { hqWaitingReplyPrompt } from '../../shared/hq-waiting-replies'
+import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
+import { waitingReplyOperationId } from '../orca-plus/waiting-replies/waiting-reply-admission'
 import { bindIncomingHold } from './hq-incoming-hold'
 import { incomingSlackAccount } from './hq-incoming-source-account'
 import { withIncomingOrigin } from './hq-incoming-origin'
@@ -26,6 +29,11 @@ const src = vi.hoisted(() => ({
   calls: [] as string[],
   packets: [] as string[],
   active: true,
+  dispatch: 'accepted' as 'accepted' | 'queued' | 'unknown' | 'refused' | 'rejected' | 'returned',
+  observed: '' as string,
+  settled: '' as string,
+  original: false,
+  lost: false,
   account: 'U000002'
 }))
 vi.mock('electron', () => ({
@@ -103,6 +111,30 @@ vi.mock('../slack/slack-request', () => ({
 vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
   const host = {
     isSessionTabVisible: () => true,
+    waitForSendSettlement: async (sessionId: string, operation: string) => {
+      if (!src.settled || sessionId !== 'chat' || src.observed !== operation) {
+        return undefined
+      }
+      if (src.dispatch === 'returned') {
+        return {
+          value: {
+            clientMessageId: operation,
+            queued: { messageId: operation, state: 'returned', position: 1 }
+          }
+        }
+      }
+      return {
+        value: {
+          clientMessageId: operation,
+          submission: {
+            clientMessageId: 'dispatch',
+            queuedMessageId: operation,
+            payloadFingerprint: bodyProof(src.settled),
+            dispatchState: 'accepted'
+          }
+        }
+      }
+    },
     deps: {
       store: {
         getRecord: () => ({
@@ -111,7 +143,22 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
           provider: 'fixture',
           lease: { runtimeFence: src.fence }
         }),
-        readCommandReceipt: async () => ({ verdict: 'absent' })
+        readCommandReceipt: async (_scope: unknown, id: string) =>
+          src.observed === id && !src.lost
+            ? {
+                verdict: 'readable',
+                receipt: {
+                  method: 'agentSession.send',
+                  operationId: id,
+                  status: 'accepted',
+                  sessionId: 'chat',
+                  callerKey: src.original
+                    ? 'trusted-local:hq-waiting-replies:chat'
+                    : 'trusted-local:hq-incoming-review:chat',
+                  result: { kind: 'queued-draft', messageId: id }
+                }
+              }
+            : { verdict: 'absent' }
       }
     }
   }
@@ -130,18 +177,45 @@ vi.mock('../runtime/orchestration/turn-delivery/send-agent-turn', () => ({
   }) => {
     turn.beforeRun()
     turn.admitting()
+    if (src.dispatch === 'refused') {
+      return { kind: 'refused', refusal: { code: 'agent_session_operation_invalid' } }
+    }
     src.packets.push(turn.body.blocks[0].text)
+    src.observed = turn.operationId
+    if (src.dispatch === 'queued' || src.dispatch === 'returned') {
+      return {
+        kind: 'queued',
+        clientMessageId: turn.operationId,
+        queued: { messageId: turn.operationId, state: 'waiting', position: 1 }
+      }
+    }
     return {
       kind: 'sent',
       clientMessageId: turn.operationId,
-      submission: { dispatchState: 'accepted' }
+      submission: {
+        clientMessageId: turn.operationId,
+        payloadFingerprint: bodyProof(turn.body.blocks[0].text),
+        dispatchState: src.dispatch
+      }
     }
   }
 }))
+function bodyProof(text: string) {
+  return agentSessionSendBodyFingerprint('chat', {
+    kind: 'message',
+    role: 'user',
+    blocks: [{ type: 'text', text }]
+  })
+}
 let db: PulseDb
 afterEach(() => {
   bindIncomingHold(undefined)
   src.receiver = null
+  src.dispatch = 'accepted'
+  src.original = false
+  src.observed = ''
+  src.settled = ''
+  src.lost = false
   src.packets.length = 0
   src.calls.length = 0
   src.fence = 'lease-1'
@@ -362,4 +436,106 @@ it('releases preparation after a failed launch and requires a fresh review even 
     'skipped'
   )
   expect(src.packets).toHaveLength(0)
+})
+
+async function sendOnce() {
+  const { call, item } = fixture()
+  const seen = await call({ type: 'inspect', itemId: item.id })
+  if (seen.kind !== 'review') {
+    throw new Error('Missing card')
+  }
+  const { review } = seen
+  const target = review.targets.find((t) => t.id === review.suggested)!
+  const preview = await call({
+    type: 'preview',
+    itemId: item.id,
+    revision: review.revision,
+    workId: target.workId,
+    target: target.id,
+    body: review.body,
+    note: review.next
+  })
+  if (preview.kind !== 'preview') {
+    throw new Error(preview.kind)
+  }
+  const request = { type: 'confirm' as const, token: preview.token }
+  const result = await call(request)
+  expect((await call(request)).kind).toBe('changed')
+  return { call, item, result, preview, review }
+}
+
+it.each(['refused', 'rejected'] as const)(
+  'enables a fresh decision only after a definitive %s',
+  async (state) => {
+    src.dispatch = state
+    const { call, item, result, review } = await sendOnce()
+    expect(result.kind).toBe('rejected')
+    expect((await call({ type: 'skip', itemId: item.id, revision: review.revision })).kind).toBe(
+      'changed'
+    )
+    const next = await call({ type: 'inspect', itemId: item.id })
+    if (next.kind !== 'review') {
+      throw new Error('Missing updated card')
+    }
+    expect(next.review.canSkip).toBe(true)
+    expect(next.review.targets.length).toBeGreaterThan(0)
+    expect(
+      (await call({ type: 'skip', itemId: item.id, revision: next.review.revision })).kind
+    ).toBe('skipped')
+    expect(db.intake.reviews.stats()).toMatchObject({ skipped: 1, accepted: 0, pending: 0 })
+  }
+)
+it.each(['queued', 'unknown', 'returned'] as const)(
+  'keeps %s blocked until the exact original dispatch is proven',
+  async (state) => {
+    src.dispatch = state
+    const { call, item, result, preview } = await sendOnce()
+    expect(result.kind).toBe(state === 'unknown' ? 'unknown' : 'queued')
+    const request = { type: 'status' as const, itemId: item.id }
+    src.settled = `${preview.packet} edited`
+    expect((await call(request)).kind).toBe(state === 'returned' ? 'queued' : 'unknown')
+    expect(db.listInbox()).toHaveLength(1)
+    const next = await call({ type: 'inspect', itemId: item.id })
+    if (next.kind !== 'review') {
+      throw new Error('Missing pending review')
+    }
+    expect(next.review.canSkip).toBe(false)
+    expect(next.review.targets).toHaveLength(0)
+    src.lost = true
+    expect((await call(request)).kind).not.toBe('accepted')
+    src.lost = false
+    src.dispatch = 'queued'
+    src.settled = preview.packet
+    expect((await call(request)).kind).toBe('accepted')
+    expect((await call(request)).kind).toBe('accepted')
+    expect(src.packets).toEqual([preview.packet])
+    expect(db.listInbox()).toHaveLength(0)
+    expect(db.intake.reviews.stats().accepted).toBe(1)
+  }
+)
+it('reconciles the old queue after activation without resending, skipping or approving an edited body', async () => {
+  const { call, item } = fixture(true)
+  const waiting = db.listWaitings()[0]
+  src.observed = waitingReplyOperationId(waiting)
+  src.original = true
+  const check = { type: 'status' as const, itemId: item.id }
+  const seen = await call({ type: 'inspect', itemId: item.id })
+  if (seen.kind !== 'review') {
+    throw new Error('Missing review')
+  }
+  expect(seen.review.canSkip).toBe(false)
+  expect(seen.review.state).toBe('unknown')
+  src.lost = true
+  expect((await call(check)).kind).toBe('unknown')
+  src.lost = false
+  src.settled = 'edited in the queue'
+  expect((await call(check)).kind).toBe('unknown')
+  expect(db.listInbox()).toHaveLength(1)
+  src.settled = hqWaitingReplyPrompt(waiting, { forwarded: true })
+  expect((await call(check)).kind).toBe('accepted')
+  expect(db.listInbox()).toHaveLength(0)
+  expect(db.listWaitings()[0].replyDeliveredTo).toBe('chat')
+  expect(src.packets).toHaveLength(0)
+  expect(src.calls).toEqual([])
+  expect(db.intake.reviews.stats().accepted).toBe(0)
 })
