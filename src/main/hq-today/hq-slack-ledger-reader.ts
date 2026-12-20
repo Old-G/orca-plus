@@ -48,6 +48,7 @@ export type HqSlackLedgerMessage = {
 
 export type HqSlackLedgerReadApi = {
   owner: string
+  captureIncoming?: (signal: HqLedgerSignal, conversation: string) => void
   /** Messages in the owner's DMs and threads since `since` (ms), newest first. */
   withOwner: (since: number) => Promise<HqSlackLedgerMessage[]>
   name: (userId: string) => Promise<string>
@@ -206,6 +207,7 @@ export async function runHqSlackLedgerReader(
         continue
       }
       const result = deps.ingest(signal)
+      api.captureIncoming?.(signal, result.conversationId)
       cursor = Math.max(cursor, signal.at)
       if (result.added) {
         fresh.push({

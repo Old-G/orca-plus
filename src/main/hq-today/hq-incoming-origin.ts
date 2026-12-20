@@ -6,6 +6,8 @@ export type IncomingOrigin = {
   sourceProjectId?: number
   sourceUpdatedAt?: string
   sourceThread?: string | null
+  sourceQuestionTs?: string
+  sourceRecord?: string
   sourceIntent?: 'merge' | 'approve'
 }
 

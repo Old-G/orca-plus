@@ -140,8 +140,22 @@ describe('Slack source verification', () => {
   }
   const head = { type: 'message', user, ts: first, text: 'First', thread_ts: root }
   const tail = { ...head, ts: last, text: 'Next &amp; last' }
-  function slack(messages: unknown[], actor = user, team = 'T000001', bot = false) {
-    source.slack.mockImplementation((method) => {
+  const question = { type: 'message', user: 'U000001', ts: root, text: 'Is it ready?' }
+  function slack(
+    messages: unknown[],
+    actor = user,
+    team = 'T000001',
+    bot = false,
+    asked: unknown[] = [question]
+  ) {
+    source.slack.mockImplementation((method, args) => {
+      if (
+        method.startsWith('conversations.') &&
+        args?.oldest === args?.latest &&
+        (args?.oldest === root || args?.oldest === '1799999999.500000')
+      ) {
+        return { messages: asked }
+      }
       if (method === 'auth.test') {
         return { user_id: 'U000001', team_id: team, url: 'https://example.slack.com/' }
       }
@@ -162,6 +176,32 @@ describe('Slack source verification', () => {
     expect(edited.version).not.toBe(reply.version)
     source.reader = { ...source.reader }
     expect(edited.current()).toBe(false)
+  })
+
+  it('pins the owner question, even a later one in an existing thread, through confirmation', async () => {
+    const sourceQuestionTs = '1799999999.500000'
+    const value = { ...input(), sourceQuestionTs, question: 'Is it ready?' }
+    const target = { ...question, ts: sourceQuestionTs, thread_ts: root }
+    const set = (rows: unknown[]) => slack([head, tail], user, 'T000001', false, rows)
+    set([target])
+    const firstRead = await accepted(value)
+    set([{ ...target, edited: { user: 'U000001', ts: '1800000003.000000' } }])
+    expect((await accepted(value)).version).not.toBe(firstRead.version)
+    for (const patch of [
+      { text: 'Another question?' },
+      { user },
+      { thread_ts: first },
+      { ts: root },
+      { hidden: true },
+      { bot_id: 'B000001' }
+    ]) {
+      set([{ ...target, ...patch }])
+      await held(value)
+    }
+    set([])
+    await held(value)
+    set([target, target])
+    await held(value)
   })
 
   it('verifies top-level DM parts in source order and rejects mismatched card boundaries', async () => {

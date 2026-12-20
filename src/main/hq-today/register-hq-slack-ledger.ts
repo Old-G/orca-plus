@@ -1,5 +1,8 @@
 // Custom build (hq-request-ledger): the Slack API reader of the request ledger, wired to Orca+ — the
 // owner's token, the people Orca+ knows, HQ's project list and the small model.
+import { captureSlackProjection } from './hq-incoming-projection'
+import { incomingSlackAccount } from './hq-incoming-source-account'
+import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import { hqLedgerReads } from '../../shared/hq-feed-mode'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -162,6 +165,8 @@ export function registerHqSlackLedger(
         let readSlack = false
         try {
           const result = await withSlackReader((token, owner) => {
+            const connected = getSlackReaderMetadata()
+            const account = connected?.user.id === owner ? incomingSlackAccount() : undefined
             const base = createSlackReadApi(token, owner, cache)
             const name = async (userId: string) =>
               people().find((person) => person.slackUserId === userId)?.name ??
@@ -169,6 +174,11 @@ export function registerHqSlackLedger(
             const api = createSlackLedgerApi(token, owner, name, (userId) => base.isBot(userId))
             return run({
               ...api,
+              captureIncoming: (signal, conversation) => {
+                if (account && getSlackReaderMetadata() === connected) {
+                  captureSlackProjection(runtime, signal, conversation, account)
+                }
+              },
               withOwner: async (since) => {
                 const found = await api.withOwner(since)
                 readSlack = true
