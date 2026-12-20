@@ -1,3 +1,6 @@
+import { holdWaiting, incomingManual, waitingKeys } from '../../hq-today/hq-incoming-hold'
+import { incomingOrigin, originKey } from '../../hq-today/hq-incoming-origin'
+import { pinIncoming, recordOrigin } from './pulse-incoming-index'
 // Custom build (pulse): waitings — "Ann waits for my answer" (on-me) and "I wait for Ann" (on-them).
 /* eslint-disable max-lines -- Why: one module for every waiting operation, one function each; split when it next grows */
 import type { SqliteBindings, SqliteRow } from '../../sqlite/sqlite-statement'
@@ -328,6 +331,9 @@ export function closeWaiting(
     if (existing.status !== 'open') {
       throw new Error(`pulse: waiting ${id} is already ${existing.status}`)
     }
+    if (existing.replyDeliveredAt === null && holdWaiting(existing)) {
+      throw new Error('Review the incoming answer before closing its question.')
+    }
     const closed: PulseWaiting = {
       ...existing,
       status,
@@ -502,7 +508,20 @@ export function recordWaitingReply(
     const { keepUnread, ...answer } = reply
     const unread =
       existing.replyTs !== null && existing.repliedAt !== null && existing.replyDeliveredAt === null
-    if (keepUnread && unread) {
+    if (incomingManual() || (unread && holdWaiting(existing))) {
+      recordOrigin(core, originKey(`waiting:${id}`, answer.ts), incomingOrigin(reply))
+      pinIncoming(
+        core,
+        waitingKeys({
+          id,
+          sourceRef: existing.sourceRef,
+          replyTs: answer.ts,
+          replyLink: answer.link,
+          replyParts: answer.parts ? [...answer.parts] : null
+        })
+      )
+    }
+    if ((keepUnread || holdWaiting(existing)) && unread) {
       const next = existing.replyNext ? withHeld(existing.replyNext, answer) : answer
       core.db
         .prepare('UPDATE waitings SET reply_next = ? WHERE id = ?')
@@ -526,38 +545,52 @@ export function markWaitingReplyDelivered(
   to?: string
 ): PulseWaiting | null {
   return core.transaction(() => {
-    const existing = getWaiting(core, id)
-    // Why (router v3 T2b, Codex 03.12): a Pass that delivers after a Skip of the same answer still says
-    // a chat has it.
-    const upgrade = !skipped && existing?.replySkipped === true
-    if (
-      !existing?.repliedAt ||
-      (existing.replyDeliveredAt !== null && !upgrade) ||
-      (replyTs !== undefined && existing.replyTs !== replyTs)
-    ) {
+    const current = getWaiting(core, id)
+    if (current && holdWaiting(current)) {
       return null
     }
-    const delivered: PulseWaiting = {
-      ...existing,
-      replyDeliveredAt: core.clock.now(),
-      replySkipped: skipped,
-      replyDeliveredTo: to ?? null
-    }
-    core.db
-      .prepare(
-        'UPDATE waitings SET reply_delivered_at = ?, reply_skipped = ?, reply_delivered_to = ? WHERE id = ?'
-      )
-      .run(delivered.replyDeliveredAt, skipped ? 1 : null, to ?? null, id)
-    core.emit('waiting.replyDelivered', 'waiting', id, delivered)
-    // Custom build (clickup-waiting-queue, T5): the answer held behind this one is next. Codex 16.12 r1:
-    // only while the waiting is open — a closed one is neither passed nor shown; r2: the held answer stays
-    // on the row (not deleted), so it is not lost. The handled answer is what is returned.
-    if (delivered.replyNext && delivered.status === 'open') {
-      observeAnswer(core, delivered, delivered.replyNext)
-      writeReply(core, delivered, delivered.replyNext)
-    }
-    return delivered
+    return finishReviewedWaiting(core, id, replyTs, skipped, to)
   })
+}
+
+export function finishReviewedWaiting(
+  core: PulseCore,
+  id: string,
+  replyTs: string | undefined,
+  skipped: boolean,
+  to?: string
+): PulseWaiting | null {
+  const existing = getWaiting(core, id)
+  // Why (router v3 T2b, Codex 03.12): a Pass that delivers after a Skip of the same answer still says
+  // a chat has it.
+  const upgrade = !skipped && existing?.replySkipped === true
+  if (
+    !existing?.repliedAt ||
+    (existing.replyDeliveredAt !== null && !upgrade) ||
+    (replyTs !== undefined && existing.replyTs !== replyTs)
+  ) {
+    return null
+  }
+  const delivered: PulseWaiting = {
+    ...existing,
+    replyDeliveredAt: core.clock.now(),
+    replySkipped: skipped,
+    replyDeliveredTo: to ?? null
+  }
+  core.db
+    .prepare(
+      'UPDATE waitings SET reply_delivered_at = ?, reply_skipped = ?, reply_delivered_to = ? WHERE id = ?'
+    )
+    .run(delivered.replyDeliveredAt, skipped ? 1 : null, to ?? null, id)
+  core.emit('waiting.replyDelivered', 'waiting', id, delivered)
+  // Custom build (clickup-waiting-queue, T5): the answer held behind this one is next. Codex 16.12 r1:
+  // only while the waiting is open — a closed one is neither passed nor shown; r2: the held answer stays
+  // on the row (not deleted), so it is not lost. The handled answer is what is returned.
+  if (delivered.replyNext && delivered.status === 'open') {
+    observeAnswer(core, delivered, delivered.replyNext)
+    writeReply(core, delivered, delivered.replyNext)
+  }
+  return delivered
 }
 
 /** Newest first. */

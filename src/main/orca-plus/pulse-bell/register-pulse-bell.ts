@@ -1,3 +1,5 @@
+import { registerIncomingReview } from '../../hq-today/hq-incoming-service'
+import { holdWaiting } from '../../hq-today/hq-incoming-hold'
 // Custom build (pulse-bell): the bell's IPC, its live refresh, and the producers main owns
 // (handoff offers, agents waiting on the user). The bell is the pulse database's first reader
 // that everyone sees, so from here on it creates the file.
@@ -102,6 +104,7 @@ export function registerPulseBell(
   rateLimits: RateLimitService,
   corporate: BrainWorkReader | null = null
 ): void {
+  registerIncomingReview(store, runtime)
   powerMonitor.on('resume', resumeHqReaders)
   // Custom build (hq-plus-one-request): a decided newest request takes its talk's earlier ones along.
   // Any write — a click here, the phone, a sent reply, a sync — so after every pulse change, once.
@@ -361,7 +364,11 @@ export function registerPulseBell(
     // Custom build (hq-plus-person-replies): answers the routing rule is judging, or left with a reason.
     // Why (owner 09.11): an answer is held while it is sorted, at most HQ_REPLY_HOLD_MS — a thanks
     // («спасибо, всё супер») popped as «Pass to chat» before the model read it as nobody's work.
-    replyNote: (waiting) => getHqReplyRouting()?.note(waiting) ?? { hold: false, why: null }
+    replyNote: (waiting) =>
+      (!holdWaiting(waiting) ? getHqReplyRouting()?.note(waiting) : null) ?? {
+        hold: false,
+        why: null
+      }
   })
   // Custom build (hq-clickup-waiting): answers to questions asked in ClickUp comments, the same way.
   const recordClickUpReply = hqForwardingRecordReply(store, runtime)

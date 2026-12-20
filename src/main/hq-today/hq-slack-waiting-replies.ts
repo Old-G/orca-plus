@@ -1,3 +1,4 @@
+import { withIncomingOrigin, incomingOrigin } from './hq-incoming-origin'
 // Custom build (slack-reply-reader): answers to what the chats wait for, read straight from Slack with
 // the owner's own token (no model, no connector). A question asked in a thread waits for replies in
 // that thread; one asked in a DM, or recorded with no place at all (the owner asked himself), also
@@ -863,16 +864,28 @@ async function record(
   const [onlyAuthor] = authors
   const user = newest.user ?? ''
   return (
-    deps.recordReply(watch.waiting.id, {
-      text,
-      author:
-        authors.size === 1 && user ? (deps.knownName(user) ?? (await api.userName(user))) : null,
-      ts: newest.ts,
-      link,
-      authorId: authors.size === 1 && onlyAuthor ? onlyAuthor : null,
-      asked: asked ?? null,
-      parts: messages.map((message) => message.ts)
-    }) !== null
+    deps.recordReply(
+      watch.waiting.id,
+      withIncomingOrigin(
+        {
+          text,
+          author:
+            authors.size === 1 && user
+              ? (deps.knownName(user) ?? (await api.userName(user)))
+              : null,
+          ts: newest.ts,
+          link,
+          authorId: authors.size === 1 && onlyAuthor ? onlyAuthor : null,
+          asked: asked ?? null,
+          parts: messages.map((message) => message.ts)
+        },
+        {
+          ...incomingOrigin(api),
+          sourceAuthorId: onlyAuthor || undefined,
+          sourceThread: newest.threadTs
+        }
+      )
+    ) !== null
   )
 }
 

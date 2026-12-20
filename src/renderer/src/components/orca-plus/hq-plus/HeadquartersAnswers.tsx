@@ -1,4 +1,6 @@
 // Custom build (headquarters): only actions offered by the current Pulse item, on its exact answer.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
+import { translate } from '@/i18n/i18n'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { SecuritySurface } from '@/components/ui/security-surface'
@@ -38,6 +40,16 @@ function AnswerActions({
         false,
         async () => {
           const inbox = await window.api.pulseBell.list()
+          if (
+            inbox.some(
+              (item) =>
+                isIncomingReview(item) &&
+                readHqWaitingReplyRef(item.refId)?.waitingId === question.id
+            )
+          ) {
+            setNotice(translate('auto.hqIncoming.open', 'Review in Board → Approve'))
+            return true
+          }
           const exact = inbox.filter((item) => {
             if (item.kind !== HQ_WAITING_REPLY_KIND || !item.actions.some((a) => a.id === action)) {
               return false

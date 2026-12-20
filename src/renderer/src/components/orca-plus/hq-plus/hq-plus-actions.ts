@@ -2,6 +2,7 @@
 // Custom build (hq-plus-ui): what a card's buttons do, through the paths the rest of Orca+ already
 // uses — `chat.send` into a thread, the bell's own done marks, waits closed as `orca pulse wait` does,
 // a report handed to an HQ chat, and the Codex rule run now.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { markHqPlusDone } from './hq-plus-mark-done'
 export { markHqPlusDone }
 import { HQ_PLUS_REPLY_ACTION, type HqPlusCard } from '../../../../../shared/hq-plus-log'
@@ -291,7 +292,12 @@ export async function sendHqPlusReport(
 /** Custom build (hq-plus-ui-v4): «Done» closes what the card stands for — a waiting on the owner, else its
  *  bell item; an Approve card is answered on the card itself. */
 export function canFinishHqPlusCard(card: HqPlusCard): boolean {
-  return card.type !== 'approve' && (card.type === 'wait' || card.inbox !== null)
+  return (
+    card.type !== 'approve' &&
+    !isIncomingReview(card.inbox) &&
+    !card.conversation?.parts.some((part) => isIncomingReview(part.inbox)) &&
+    (card.type === 'wait' || card.inbox !== null)
+  )
 }
 
 export async function finishHqPlusCard(card: HqPlusCard): Promise<HqPlusResult> {

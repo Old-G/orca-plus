@@ -2,23 +2,16 @@
 // on the owner as one line per conversation (the line opens to the card itself), whom we wait for, what
 // was done today (sent, deleted, pushed, merged, shipped) and the project's open chats. The desktop's
 // feed, the Map's panel and the phone build their cards here, so all three show the same card.
+import { placeHqPlusRows } from './hq-plus-incoming'
 import type { HqJournalEntry } from './hq-journal'
-import { hqPlusIsFyi, hqPlusNeedsOwner } from './hq-plus-kinds'
 import type { HqPlusLogItem } from './hq-plus-log'
-import {
-  hqPlusProjectLine,
-  type HqPlusProjectChat,
-  type HqPlusProjectChatInput,
-  type HqPlusProjectChatLine,
-  type HqPlusProjectLine
+import type {
+  HqPlusProjectChat,
+  HqPlusProjectChatInput,
+  HqPlusProjectLine
 } from './hq-plus-project-lines'
 import { hqPlusProjectToday, type HqPlusProjectToday } from './hq-plus-project-today'
-import {
-  HQ_PLUS_MAP_UNSORTED,
-  hqPlusMapProjectOf,
-  type HqPlusMapChatState,
-  type HqPlusMapWait
-} from './hq-plus-map'
+import { HQ_PLUS_MAP_UNSORTED, type HqPlusMapChatState, type HqPlusMapWait } from './hq-plus-map'
 
 // Custom build (hq-card-v2): Approve and Chats chips beside the people's ones (owner, 01.11).
 export const HQ_PLUS_PROJECT_FILTERS = ['all', 'approve', 'chats', 'move', 'wait', 'fyi'] as const
@@ -39,7 +32,7 @@ export type HqPlusProjectCard = {
   slug: string
   /** Conversations from outside nobody placed; each line has a project picker. */
   unsorted: boolean
-  /** Custom build (hq-card-v2): outgoing actions waiting for the owner's Approve, oldest first. */
+  /** Outgoing actions and held incoming messages, oldest first. */
   approve: HqPlusProjectLine[]
   /** People's conversations on the owner, longest waiting first; a chat's question is on its chat. */
   you: HqPlusProjectLine[]
@@ -133,24 +126,7 @@ export function hqPlusProjectCards(input: HqPlusProjectInput): HqPlusProjectCard
     }
     return card
   }
-  const chatLines = new Map<string, HqPlusProjectChatLine>()
-  for (const item of input.items) {
-    if (item.kind === 'line' && item.tone === 'agent' && item.sessionId) {
-      const known = chatLines.get(item.sessionId)
-      if (!known || known.at <= item.at) {
-        chatLines.set(item.sessionId, item)
-      }
-    }
-    if (item.kind !== 'card') {
-      continue
-    }
-    if (hqPlusNeedsOwner(item)) {
-      const card = cardOf(hqPlusMapProjectOf(item))
-      ;(item.type === 'approve' ? card.approve : card.you).push(hqPlusProjectLine(item))
-    } else if (hqPlusIsFyi(item)) {
-      cardOf(hqPlusMapProjectOf(item)).fyi.push(hqPlusProjectLine(item))
-    }
-  }
+  const chatLines = placeHqPlusRows(input.items, cardOf)
   const people = new Map<HqPlusProjectCard, Map<string, HqPlusMapWait[]>>()
   for (const wait of input.waits) {
     // Why: an answered waiting is its answer's green line under «Your move», not a wait any more.

@@ -1,5 +1,6 @@
 // Custom build (hq-slack-requests): a new Slack request pops bottom-right with its four answers and
 // stays until it is decided or put off; the bell keeps it either way.
+import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { useState } from 'react'
 import { MessageSquare } from 'lucide-react'
 import { toast } from 'sonner'
@@ -82,7 +83,9 @@ export function syncHqSlackRequestToasts(
   items: readonly PulseInboxItem[],
   memory: HqSlackRequestToastMemory
 ): void {
-  const requests = items.filter((item) => item.kind === HQ_SLACK_REQUEST_BELL_KIND)
+  const requests = items.filter(
+    (item) => item.kind === HQ_SLACK_REQUEST_BELL_KIND && !isIncomingReview(item)
+  )
   const open = new Set(requests.map((item) => item.id))
   for (const id of memory.shown) {
     if (!open.has(id)) {

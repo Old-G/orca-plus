@@ -1,3 +1,4 @@
+import { incomingOrigin } from './hq-incoming-origin'
 import {
   hqReplyCandidates,
   hqReplyGroups,
@@ -127,6 +128,9 @@ export async function matchSlackAnswers(
             ts: message.ts,
             threadTs,
             authorSlackId: author,
+            ...(incomingOrigin(api)?.sourceAccount
+              ? { sourceAccount: incomingOrigin(api)?.sourceAccount }
+              : {}),
             author: name,
             at,
             text,

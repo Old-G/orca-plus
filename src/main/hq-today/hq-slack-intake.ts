@@ -1,3 +1,4 @@
+import { holdIntake } from './hq-incoming-hold'
 // Custom build (hq-slack-intake): Slack messages the owner marked with 👾, read with his own token every
 // half minute and raised as «To work» in the bell. Removing the reaction closes one still open; one he
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
@@ -243,7 +244,7 @@ async function followSeries(
   head: HqIntake,
   draft: HqIntakeDraft
 ): Promise<boolean> {
-  if (deps.aiHas?.(draft)) {
+  if (holdIntake(draft) || deps.aiHas?.(draft)) {
     return false
   }
   if (head.sent && deps.sendFirst) {
@@ -403,7 +404,9 @@ export async function pollHqSlackIntake(
   }
   const unpassed = await hqPassMarkedAnswers(
     deps,
-    read.marked.drafts.filter((message) => !reviewing.has(hqIntakeKey(message))),
+    read.marked.drafts.filter(
+      (message) => !holdIntake(message) && !reviewing.has(hqIntakeKey(message))
+    ),
     answers,
     HQ_INTAKE_WINDOW_MS,
     { full: !opts.quick, at: readAt }

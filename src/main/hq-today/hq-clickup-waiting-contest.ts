@@ -1,3 +1,4 @@
+import { withIncomingOrigin } from './hq-incoming-origin'
 // Custom build (clickup-waiting-queue, T5 16.12): where several open ClickUp waitings share a task, each
 // comment any of them could take is given to one before any answer is recorded.
 import { hqClickUpCardIds } from '../../shared/hq-intake-external'
@@ -123,7 +124,8 @@ export function recordContested(
   reads: readonly AnswerRead[],
   takenBy: Map<string, string>,
   recordReply: (id: string, reply: PulseWaitingReply) => PulseWaiting | null,
-  observe?: (id: string, answers: readonly ClickUpComment[], taskId: string) => void
+  observe?: (id: string, answers: readonly ClickUpComment[], taskId: string) => void,
+  sourceAccount?: string
 ): Set<string> {
   const answered = new Set<string>()
   let left: readonly AnswerRead[] = reads
@@ -143,27 +145,39 @@ export function recordContested(
       }
       const authors = new Set(answers.map((comment) => comment.author?.id ?? ''))
       // Why after (Codex 02.12): a waiting that closed meanwhile took nothing; another may take it.
-      const took = recordReply(read.waiting.id, {
-        text: fitBodies(
-          answers.map((comment) =>
-            authors.size === 1
-              ? comment.body.trim()
-              : `${comment.author?.username ?? 'Someone'} (${
-                  comment.author?.id ?? '?'
-                }): ${comment.body.trim()}`
-          )
-        ),
-        author: authors.size === 1 ? (answer.author?.username ?? null) : null,
-        ts: slackTsAt(answer.createdAt ?? Date.now()),
-        link: clickUpAnswerLink(read, answers),
-        // Why one author only: the asking chat may get the answer by itself only when one person said it.
-        authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
-        asked: read.asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null,
-        // T5: an answer still unread is kept; this one waits behind it, not in its place.
-        keepUnread: true,
-        // Codex 16.12 r1: which comments it is made of, so a later held batch shows what it carries.
-        parts: answers.map((comment) => slackTsAt(comment.createdAt ?? Date.now()))
-      })
+      const took = recordReply(
+        read.waiting.id,
+        withIncomingOrigin(
+          {
+            text: fitBodies(
+              answers.map((comment) =>
+                authors.size === 1
+                  ? comment.body.trim()
+                  : `${comment.author?.username ?? 'Someone'} (${
+                      comment.author?.id ?? '?'
+                    }): ${comment.body.trim()}`
+              )
+            ),
+            author: authors.size === 1 ? (answer.author?.username ?? null) : null,
+            ts: slackTsAt(answer.createdAt ?? Date.now()),
+            link: clickUpAnswerLink(read, answers),
+            // Why one author only: the asking chat may get the answer by itself only when one person said it.
+            authorId: authors.size === 1 ? (answer.author?.id ?? null) : null,
+            asked: read.asked?.slice(0, HQ_WAITING_REPLY_MAX) ?? null,
+            // T5: an answer still unread is kept; this one waits behind it, not in its place.
+            keepUnread: true,
+            // Codex 16.12 r1: which comments it is made of, so a later held batch shows what it carries.
+            parts: answers.map((comment) => slackTsAt(comment.createdAt ?? Date.now()))
+          },
+          {
+            sourceAccount,
+            sourceAuthorId: answer.author?.id,
+            sourceThread: read.own.has(answer.id)
+              ? (read.chat?.threadId ?? read.parentId ?? null)
+              : null
+          }
+        )
+      )
       if (took) {
         for (const comment of answers) {
           takenBy.set(clickUpClaimKey(read, comment.id), read.waiting.id)
