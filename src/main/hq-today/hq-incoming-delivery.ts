@@ -137,16 +137,16 @@ export function incomingDelivery(host: IncomingHost) {
     }
     return outcome(db.settle(prior.operation, itemId, state, receipt.sessionId, message))
   }
-  const status = (id: string) => duplicateStatus(runtime, id, oneStatus)
+  const status = (id: string) => duplicateStatus(host, id, oneStatus)
   return {
     status,
     previous: ({ input }: PreparedIncoming) => earlierDelivery(runtime, input, false),
-    skip({ input, review }: PreparedIncoming) {
+    skip({ input, review, scope }: PreparedIncoming) {
       return db.claim(
         {
           item: input.item,
           keys: input.keys,
-          identity: reviewIdentity(input, review?.original),
+          identity: reviewIdentity(input, review?.original, scope?.key),
           operation: mintAgentSessionOperationId(Date.now()),
           provider: input.source,
           changes: 0
@@ -155,7 +155,7 @@ export function incomingDelivery(host: IncomingHost) {
       )
     },
     async send(
-      { input, review }: PreparedIncoming,
+      { input, review, scope }: PreparedIncoming,
       route: IncomingRoute,
       packet: string,
       changes: number,
@@ -180,7 +180,7 @@ export function incomingDelivery(host: IncomingHost) {
           keys,
           operation,
           provider: source,
-          identity: reviewIdentity(input, review?.original),
+          identity: reviewIdentity(input, review?.original, scope?.key),
           changes,
           session: route.session ?? undefined
         })
