@@ -63,7 +63,11 @@ function readLaunchedChat(
 export async function launchHqBackgroundChat(
   runtime: OrcaRuntimeService,
   target: HqBackgroundChatTarget,
-  options?: { role: HqChatRole; agent?: 'claude' | 'codex' }
+  options?: {
+    role: HqChatRole
+    agent?: 'claude' | 'codex'
+    take?: { model: string; effort: 'high' }
+  }
 ): Promise<HqBackgroundChatLaunch> {
   const dispatcher = new RpcDispatcher({
     runtime,
@@ -76,7 +80,10 @@ export async function launchHqBackgroundChat(
     params: {
       agent: options?.agent ?? 'claude',
       ...(options
-        ? { surface: 'chat', sessionOptions: { [HQ_CHAT_ROLE_SESSION_OPTION]: options.role } }
+        ? {
+            surface: 'chat',
+            sessionOptions: { ...options.take, [HQ_CHAT_ROLE_SESSION_OPTION]: options.role }
+          }
         : {}),
       target:
         target.kind === 'existing'

@@ -1,3 +1,4 @@
+import { coversScout } from '../../../../../shared/hq-covered-slack'
 import {
   HQ_SLACK_REQUEST_BELL_KIND,
   readHqSlackRequestRef
@@ -13,10 +14,13 @@ async function selectedRequest(id: string) {
       item.doneAt === null &&
       readHqSlackRequestRef(item.refId)?.id === id
   )
-  return matches.length === 1 && !isIncomingReview(matches[0]) ? matches[0] : null
+  const choices = matches.length
+    ? matches
+    : rows.filter((item) => item.doneAt === null && coversScout(item, id))
+  return choices.length === 1 && !isIncomingReview(choices[0]) ? choices[0] : null
 }
 
-export async function scoutHandoff(id: string) {
+export async function scoutHandoff(id: string, take = false) {
   const bell = window.api.pulseBell
   if (!bell?.incomingReview) {
     return undefined
@@ -38,7 +42,12 @@ export async function scoutHandoff(id: string) {
     suggestBoardReview()
     return false
   }
-  const selection = { id: original.id, refId: original.refId }
+  const selection = {
+    id: original.id,
+    refId: original.refId,
+    scoutId: id,
+    ...(take ? { scoutTake: true as const } : {})
+  }
   return {
     created: (taskId?: string) => {
       createdTaskId = taskId

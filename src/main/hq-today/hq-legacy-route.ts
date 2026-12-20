@@ -1,4 +1,4 @@
-import { pickedWaitingOutcome } from './hq-incoming-legacy'
+import type { PulseWaiting } from '../../shared/pulse-types'
 import { coversScout } from '../../shared/hq-covered-slack'
 import { withHqTakeEffort } from '../../shared/hq-triage'
 import { parseWorkspaceKey } from '../../shared/workspace/identity/workspace-scope'
@@ -13,28 +13,25 @@ import {
   readHqSlackRequestRef
 } from '../../shared/hq-slack-request-bell'
 import { HQ_WAITING_REPLY_KIND, readHqWaitingReplyRef } from '../../shared/hq-waiting-reply-bell'
-import { hqPassableWaitings } from './hq-held-answers'
 import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
-import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { holdingRows, legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
 import {
-  deliverLegacyRoute,
-  settleEarlierTurn,
-  settleSharedTurns,
-  type LegacyCheck
-} from './hq-legacy-send'
+  deliverToNativeChat,
+  deliverWaitingReply,
+  waitingReplyDelivery
+} from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
-
-export { deliverLegacyRoute, holdingRows, settleSharedTurns, type LegacyCheck }
 import { incomingSnapshot } from '../orca-plus/pulse/pulse-incoming-reviews'
-import { hqIntakeLaunchMark } from './hq-intake-light-launch'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { nativeStamp } from './hq-incoming-scope'
 import { routerRepo } from './hq-router-scope'
 
+type LegacyCheck = (() => boolean) & { waiting?: PulseWaiting; scoutTake?: boolean }
+
+const gone = { ok: false, reason: 'gone' } as const
+const closed = { ok: false, reason: 'chat-closed' } as const
 const rejected = { status: 'rejected' } as const
 
 export function primaryLegacySender(event: IpcMainInvokeEvent, selected: LegacyCheck): LegacyCheck {
@@ -90,7 +87,8 @@ export function legacyChoice(
   }
   const original = incomingSnapshot(item)
   const generation = legacyGeneration()
-  const liveWaiting = () => hqPassableWaitings(runtime).find((row) => row.id === waiting?.waitingId)
+  const liveWaiting = () =>
+    runtime.pulseListWaitings({ status: 'open' }).find((row) => row.id === waiting?.waitingId)
   const pinned = waiting ? liveWaiting() : undefined
   const available = () => {
     const current = read()
@@ -122,29 +120,56 @@ export function legacyChoice(
     return !request || !holdRequest(request.id)
   }
   return Object.assign(available, {
-    key: `${chosen.id}\0${chosen.refId}`,
-    ...(intake?.channel === 'gitlab' ? { rows: [{ id: chosen.id, refId: chosen.refId }] } : {}),
     ...(!request && pinned ? { waiting: pinned } : {}),
     ...(request && chosen.scoutTake === true ? { scoutTake: true } : {})
   })
 }
 
-/** The same for a card OGE's view folded: every row it showed must still be one the owner may send. */
-export function legacyFold(
-  runtime: OrcaRuntimeService,
-  chosen: HqIntakeSelection,
-  members: readonly { id: string; refId: string | null }[],
-  starting = false
-): LegacyCheck | null {
-  if (members.length < 2 || readHqIntake(chosen.refId)?.channel !== 'gitlab') {
-    return null
+export async function deliverLegacyRoute(sessionId: string, prompt: string, current: LegacyCheck) {
+  let blocked = false
+  const generation = legacyGeneration()
+  const validate = () => {
+    if (generation !== legacyGeneration() || !current()) {
+      blocked = true
+      throw new Error('Reopen this message in Board Approve.')
+    }
   }
-  const checks = members.map(({ id, refId }) => legacyChoice(runtime, { id, refId }, starting))
-  return Object.assign(() => checks.every((check) => check?.() === true), {
-    key: `${chosen.id}\0${chosen.refId}`,
-    rows: members,
-    took: { rows: members }
-  })
+  if (!current()) {
+    return gone
+  }
+  if (current.waiting) {
+    // Share the legacy receipt with Pass and Board even if the picker switches modes before Skip.
+    const receipt = await deliverWaitingReply(
+      { ...current.waiting, agentSessionId: sessionId },
+      prompt,
+      () => generation === legacyGeneration() && current()
+    )
+    if (receipt === true) {
+      return { ok: true } as const
+    }
+    if (receipt) {
+      return { ok: true, deliveredTo: receipt.sessionId } as const
+    }
+    return receipt === false && current() ? closed : gone
+  }
+  try {
+    const delivered = await deliverToNativeChat(
+      sessionId,
+      prompt,
+      'hq-slack-intake',
+      undefined,
+      validate
+    )
+    if (blocked) {
+      return gone
+    }
+    return delivered ? ({ ok: true } as const) : current() ? closed : gone
+  } catch (error) {
+    if (blocked) {
+      return gone
+    }
+    throw error
+  }
 }
 
 /** A legacy source must not be embedded in an unattended launch that submits after readiness. */
@@ -191,15 +216,7 @@ export async function startLegacyRoute(
       return null
     }
     if (previous) {
-      const state = await pickedWaitingOutcome(current.waiting, previous.sessionId).catch(
-        () => 'unknown'
-      )
-      if (state === 'accepted' && valid()) {
-        return { sessionId: previous.sessionId, recovered: true }
-      }
-      return state === 'withdrawn'
-        ? rejected
-        : ({ status: 'pending', waitingFor: previous.sessionId } as const)
+      return { sessionId: previous.sessionId, recovered: true }
     }
   }
   const picked = current.scoutTake
@@ -210,38 +227,11 @@ export async function startLegacyRoute(
     model && /^[a-z0-9][a-z0-9.:/_-]{0,150}(?:\[1m\])?$/i.test(model)
       ? { model, effort: 'high' as const }
       : undefined
-  // Why (Codex 20.12 P1): a first turn still pending is reconciled in its own chat, never sent to a second one.
-  const earlier = pendingLegacyStart.get(current.key)
-  let resumed = earlier?.worktreeId === worktreeId ? earlier : undefined
-  // Why (owner 21.12): a closed chat of the same project cannot take its pending turn; settle it like any other.
-  if (resumed && !legacyChatOpen(resumed.sessionId)) {
-    resumed = undefined
-  }
-  if (earlier && !resumed) {
-    // Why (Codex 21.12 P1): another project or an existing chat holds the pending turn; it settles there.
-    const state = await settleEarlierTurn(current)
-    if (state === 'gone' || !valid()) {
-      return null
-    }
-    if (state === 'pending') {
-      return { status: 'pending', waitingFor: earlier.sessionId } as const
-    }
-    if (state === 'accepted') {
-      return { sessionId: earlier.sessionId, recovered: true }
-    }
-  }
-  const chatWorktree = worktreeId
-  const start = resumed
-    ? ({ ok: true, ...resumed, worktreeId } as const)
-    : await launchHqBackgroundChat(
-        runtime,
-        { kind: 'existing', worktreeId },
-        {
-          role: 'worker',
-          ...(take ? { take } : {}),
-          intakeMark: hqIntakeLaunchMark(store, worktreeId)
-        }
-      )
+  const start = await launchHqBackgroundChat(
+    runtime,
+    { kind: 'existing', worktreeId },
+    { role: 'worker', ...(take ? { take } : {}) }
+  )
   if (!start.ok) {
     return rejected
   }
@@ -253,29 +243,23 @@ export async function startLegacyRoute(
     return null
   }
   if (
-    start.worktreeId !== chatWorktree ||
+    start.worktreeId !== worktreeId ||
     !valid() ||
     !(await limitHqChatToAuto(sessionId, 'hq-slack-intake')) ||
     !valid()
   ) {
     return discardEmpty()
   }
-  const stamp = nativeStamp(sessionId, chatWorktree, true)
-  const check = Object.assign(
-    () => !!stamp && valid() && nativeStamp(sessionId, chatWorktree, true) === stamp,
-    current
+  const stamp = nativeStamp(sessionId, worktreeId, true)
+  const result = await deliverLegacyRoute(
+    sessionId,
+    prompt,
+    Object.assign(
+      () => !!stamp && valid() && nativeStamp(sessionId, worktreeId, true) === stamp,
+      current
+    )
   )
-  // Why (Codex 20.12 P1): the earlier draft is settled first; an edited one goes out only after it was taken.
-  const result = await deliverLegacyRoute(sessionId, prompt, check, {
-    worktreeId: chatWorktree,
-    tabId
-  })
   if (!result.ok) {
-    if ('intakeStatus' in result) {
-      return 'waitingFor' in result
-        ? { status: result.intakeStatus, waitingFor: result.waitingFor }
-        : { status: result.intakeStatus }
-    }
     return discardEmpty()
   }
   if ('deliveredTo' in result && result.deliveredTo && result.deliveredTo !== sessionId) {

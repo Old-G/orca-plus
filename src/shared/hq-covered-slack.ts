@@ -1,7 +1,8 @@
 // Custom build (hq-one-card): Slack messages another card already shows — the thread a chat's question
 // was asked in, the answer it got, a message the mention / 👾 intake raised — so the scout's card for
 // the same message is not a second one.
-import { readHqIntake } from './hq-slack-intake'
+import { HQ_WAITING_REPLY_KIND, readHqWaitingReplyRef } from './hq-waiting-reply-bell'
+import { HQ_INTAKE_KIND, readHqIntake } from './hq-slack-intake'
 import { parseSlackThreadRef } from './hq-waiting-replies'
 import type { PulseInboxItem, PulseWaiting } from './pulse-types'
 
@@ -44,4 +45,34 @@ export function hqCoveredSlackMessages(
     }
   }
   return keys
+}
+
+/** Bind an action in Notes to the same visible card that suppressed its duplicate bell row. */
+export function coversScout(item: Pick<PulseInboxItem, 'kind' | 'refId'>, id: string): boolean {
+  if (!/^[CDG][A-Z0-9]+:\d+\.\d+$/.test(id)) {
+    return false
+  }
+  if (item.kind === HQ_INTAKE_KIND) {
+    const card = readHqIntake(item.refId)
+    return (
+      !!card &&
+      !card.sent &&
+      !card.taken &&
+      !card.pasted &&
+      !card.aiVia &&
+      !card.deliveryPending &&
+      !card.forwardedBy &&
+      [card.ts, card.threadTs].some((ts) => ts && id === `${card.channel}:${ts}`)
+    )
+  }
+  if (item.kind === HQ_WAITING_REPLY_KIND) {
+    const reply = readHqWaitingReplyRef(item.refId)
+    return (
+      !!reply &&
+      [reply.replyLink, reply.questionLink, reply.link].some(
+        (url) => !!parseSlackThreadRef(url) && permalinkKeys(url).includes(id)
+      )
+    )
+  }
+  return false
 }

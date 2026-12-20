@@ -504,8 +504,8 @@ export function registerHqSlackIntake(
       }
       const picked = legacyChoice(runtime, chosen, true)
       if (picked) {
-        const trusted = primaryLegacySender(event)
-        return startLegacyRoute(runtime, store, worktreeId, prompt, () => trusted() && picked())
+        const trusted = primaryLegacySender(event, picked)
+        return startLegacyRoute(runtime, store, worktreeId, prompt, trusted)
       }
       const card = currentCard(chosen)
       if (!card) {
@@ -578,8 +578,8 @@ export function registerHqSlackIntake(
       // not a second copy in that chat; the card's close that follows records it.
       const picked = chosen ? legacyChoice(runtime, chosen) : null
       if (picked) {
-        const trusted = primaryLegacySender(event)
-        return deliverLegacyRoute(sessionId, text(prompt), () => trusted() && picked())
+        const trusted = primaryLegacySender(event, picked)
+        return deliverLegacyRoute(sessionId, text(prompt), trusted)
       }
       const selected = chosen ? currentCard(chosen) : null
       if (chosen && !selected) {

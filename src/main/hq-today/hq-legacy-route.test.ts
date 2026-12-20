@@ -1,3 +1,6 @@
+import { waitingReplyOperationId } from '../orca-plus/waiting-replies/waiting-reply-admission'
+import { earlierDelivery } from './hq-incoming-legacy'
+import { incomingInput } from './hq-incoming-input'
 import { noteLegacyCreation } from './hq-legacy-created-task'
 import { it, expect, afterEach, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
@@ -11,6 +14,15 @@ import type { Store } from '../persistence/loading-store/store'
 
 const capture = vi.hoisted(() => ({
   worktree: '',
+  receipt: null as null | {
+    sessionId: string
+    method: string
+    status: string
+    callerKey: string
+    operationId: string
+    result: { kind: string; messageId: string }
+  },
+  folder: 'local',
   launched: [] as unknown[],
   limited: [] as string[],
   committed: [] as string[],
@@ -49,10 +61,14 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
     isSessionTabVisible: () => true,
     deps: {
       store: {
+        readCommandReceipt: async (_scope: unknown, id: string) =>
+          capture.receipt?.operationId === id
+            ? { verdict: 'readable', receipt: capture.receipt }
+            : { verdict: 'absent' },
         getRecord: () => ({
           lease: { runtimeFence: 1 },
           location: {
-            workspaceKind: 'git-worktree',
+            workspaceKind: capture.worktree.startsWith('folder:') ? 'folder' : 'git-worktree',
             workspaceId: capture.worktree,
             executionHostId: 'local',
             wslDistro: null
@@ -62,8 +78,9 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
       }
     },
     send: async (
-      _caller: unknown,
+      caller: { callerKey: string },
       request: {
+        envelope: { clientOperationId: string; sessionId: string }
         beforeRun?: () => void
         admitting?: () => void
         body: { blocks: { text: string }[] }
@@ -74,6 +91,15 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
       capture.checkpoint('admitting')
       request.admitting?.()
       capture.committed.push(request.body.blocks[0].text)
+      capture.receipt = {
+        sessionId: request.envelope.sessionId,
+        method: 'agentSession.send',
+        status: 'accepted',
+        callerKey: caller.callerKey,
+        operationId: request.envelope.clientOperationId,
+        result: { kind: 'queued-draft', messageId: request.envelope.clientOperationId }
+      }
+      capture.checkpoint('committed')
       return {
         ok: true,
         value: { clientMessageId: 'op', queued: { messageId: 'op', state: 'waiting' } }
@@ -92,10 +118,12 @@ afterEach(() => {
   capture.committed.length = 0
   capture.discarded.length = 0
   capture.checkpoint = () => {}
+  capture.receipt = null
+  capture.folder = 'local'
   manual = false
 })
 
-function setup(scout = false) {
+function setup(scout = false, noAsker = false) {
   db = new PulseDb(':memory:')
   bindIncomingHold({
     active: () => manual,
@@ -108,7 +136,7 @@ function setup(scout = false) {
     title: 'Ready?',
     source: 'slack',
     sourceRef: 'slack:C000001:1799999999.000000',
-    agentSessionId: 'asker'
+    ...(!noAsker ? { agentSessionId: 'asker' } : {})
   })
   const wait = db.recordWaitingReply(asked.id, {
     text: 'Reviewer: Ready',
@@ -135,10 +163,17 @@ function setup(scout = false) {
   const item = db.addInboxItem(input).record
   const runtime = {
     pulseIntake: () => db.intake,
+    pulseRouter: () => db.router,
+    resolveManagedFolderWorkspace: () => ({
+      hostId: capture.folder,
+      connectionId: null,
+      workspace: { id: 'root', folderPath: '/workspace', projectGroupId: 'group' }
+    }),
     pulseListWaitings: () => db.listWaitings({ status: 'open' })
   } as unknown as OrcaRuntimeService
   const store = {
-    getRepo: () => ({ id: 'repo', kind: 'git', path: '/fixture' })
+    getRepo: () => ({ id: 'repo', kind: 'git', path: '/fixture' }),
+    getSettings: () => ({ nativeChatSessionOptions: { claude: { model: 'sonnet' } } })
   } as unknown as Store
   const current = legacyChoice(runtime, { id: item.id, refId: item.refId })
   if (!current || !current()) {
@@ -221,4 +256,86 @@ it('admits only the one worktree handoff for the exact newly created task', () =
   expect(legacyChoice(runtime, selection, true)?.()).toBe(false)
   enable()
   expect(granted?.()).toBe(false)
+})
+
+it.each(['chat', 'new'])(
+  'binds native admission to the waiting when manual starts before the %s picker acknowledgement',
+  async (destination) => {
+    const { runtime, store, current, enable, item } = setup()
+    capture.checkpoint = (phase) => {
+      if (phase === 'committed') {
+        enable()
+      }
+    }
+    await (destination === 'chat'
+      ? deliverLegacyRoute('chat', 'text', current)
+      : startLegacyRoute(runtime, store, capture.worktree, 'text', current))
+    const operation = waitingReplyOperationId(db.listWaitings()[0])
+    expect(capture.receipt?.operationId).toBe(operation)
+    expect(capture.receipt?.sessionId).toBe(destination)
+    expect(capture.receipt?.callerKey).toBe(`trusted-local:hq-waiting-replies:${destination}`)
+    const input = incomingInput(runtime, item.id)!
+    expect(await earlierDelivery(runtime, input, false)).toMatchObject({ kind: 'unknown' })
+    expect(capture.committed).toEqual(['text'])
+  }
+)
+
+it('allows an unambiguous local folder and refuses a remote or rebound folder', async () => {
+  const { runtime, store, current } = setup()
+  capture.worktree = 'folder:root'
+  capture.folder = 'ssh:other'
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'blocked', current)).toEqual({
+    status: 'remote'
+  })
+  expect(capture.launched).toHaveLength(0)
+  capture.folder = 'local'
+  capture.checkpoint = (phase) => {
+    if (phase === 'ready') {
+      capture.folder = 'ssh:other'
+    }
+  }
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'changed', current)).toBeNull()
+  expect(capture.committed).toEqual([])
+  capture.folder = 'local'
+  capture.checkpoint = () => {}
+  expect(
+    await startLegacyRoute(runtime, store, capture.worktree, 'accepted', current)
+  ).toMatchObject({ sessionId: 'new' })
+  expect(capture.committed).toEqual(['accepted'])
+})
+
+it('resolves a covered scout request only for its exact message or original thread', async () => {
+  const { runtime, store, item, enable } = setup()
+  const selection = {
+    id: item.id,
+    refId: item.refId,
+    scoutId: 'C000001:1799999999.000000',
+    scoutTake: true as const
+  }
+  const selected = legacyChoice(runtime, selection, true)!
+  expect(selected()).toBe(true)
+  const wrong = legacyChoice(runtime, { ...selection, scoutId: 'C000002:1799999999.000000' }, true)
+  expect(wrong?.() ?? false).toBe(false)
+  await startLegacyRoute(runtime, store, capture.worktree, 'take', selected)
+  expect(capture.launched[0]).toMatchObject({
+    options: { role: 'worker', take: { model: 'sonnet', effort: 'high' } }
+  })
+  expect(capture.receipt?.callerKey).toBe('trusted-local:hq-slack-intake:new')
+  enable()
+  expect(selected()).toBe(false)
+})
+
+it('recovers a picked destination without opening a second chat, including a manually recorded question', async () => {
+  const { runtime, store, item, current, enable } = setup(false, true)
+  expect(await deliverLegacyRoute('chosen', 'first', current)).toEqual({ ok: true })
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'second', current)).toEqual({
+    sessionId: 'chosen',
+    recovered: true
+  })
+  expect(capture.launched).toHaveLength(0)
+  expect(capture.committed).toEqual(['first'])
+  enable()
+  expect(await earlierDelivery(runtime, incomingInput(runtime, item.id)!, false)).toMatchObject({
+    kind: 'unknown'
+  })
 })
