@@ -91,7 +91,13 @@ vi.mock('../clickup/clickup-request', () => ({
     if (path === '/task/aa12/comment') {
       return {
         comments: [
-          { id: '1', date: 1799999999000, user: src.clickup.viewer, comment_text: src.question }
+          { id: '1', date: 1799999999000, user: src.clickup.viewer, comment_text: src.question },
+          {
+            id: '3',
+            date: 1800000001000,
+            user: { id: '200', username: 'Reviewer' },
+            comment_text: src.text
+          }
         ]
       }
     }
