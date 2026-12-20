@@ -1,43 +1,86 @@
+import '../dispatch/testing/unused-default-rpc-methods.test-fixture'
+import '../../orchestration/db/contract-constants'
+import '../../orchestration/db/messages/mailbox-routing-page'
+import '../../orchestration/db/dispatch-row-writer'
+import '../../orchestration/db/attempt-outcome-projection'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { CHAT_SEND_EXACT_CAPABILITY } from '../../../../shared/rpc-contract/hq-journal-params'
-import { provideHqThreads, type HqThreads } from '../../../hq-journal/hq-journal-threads'
+import { createHqThreads, provideHqThreads } from '../../../hq-journal/hq-journal-threads'
+import { PulseDb } from '../../../orca-plus/pulse/pulse-db'
 import { OrcaRuntimeService } from '../../orca-runtime'
-import type { RpcContext } from '../core'
+import { readRuntimeMetadata } from '../server/runtime-metadata'
+import { OrcaRuntimeRpcServer } from '../server/runtime-rpc'
+import { sendRequest } from '../server/runtime-rpc-test-harness'
+import { STATUS_METHODS } from './host-management/status'
 import { HQ_JOURNAL_METHODS } from './hq-journal'
+
+const db = new PulseDb(':memory:')
+const open = new Set(['claude_old', 'claude_new'])
+const delivered: string[] = []
+let clock = 1_000_000
 
 afterEach(() => provideHqThreads(null))
 
 // Why: an external client sends exact only where status.get names it; a dropped exact reaches a successor chat.
-it('names chat.send.exact only on a host whose chat.send hands exact and revive to the send', async () => {
-  const runtime = new OrcaRuntimeService(null)
-  expect(runtime.getStatus().capabilities).not.toContain(CHAT_SEND_EXACT_CAPABILITY)
+it('a host naming chat.send.exact delivers an exact, revive send to the named chat after its handoff', async () => {
+  const userDataPath = mkdtempSync(join(tmpdir(), 'orca-chat-send-exact-'))
+  const runtime = new OrcaRuntimeService()
+  const methods = [...STATUS_METHODS, ...HQ_JOURNAL_METHODS]
+  const server = new OrcaRuntimeRpcServer({ runtime, methods, userDataPath })
+  await server.start()
+  const { authToken, transports } = readRuntimeMetadata(userDataPath)!
+  const call = (method: string, params?: Record<string, unknown>) =>
+    sendRequest(transports[0]!.endpoint, { id: method, authToken, method, params })
+  const named = { result: { capabilities: expect.arrayContaining(['chat.send.exact']) } }
 
-  const sent: unknown[] = []
-  const threads: Partial<HqThreads> = {
-    send: async (_caller, message) => {
-      sent.push(message)
-      return { sessionId: 'session-1', reopened: false } as Awaited<ReturnType<HqThreads['send']>>
-    }
-  }
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: chat.send calls only send().
-  provideHqThreads(threads as HqThreads)
-  expect(runtime.getStatus().capabilities).toContain(CHAT_SEND_EXACT_CAPABILITY)
+  expect(await call('status.get')).not.toMatchObject(named)
+  const threads = createHqThreads({
+    enabled: () => true,
+    scope: async (caller) => ({
+      kind: 'room',
+      room: 'acme',
+      project: 'acme-api',
+      sessionId: caller.sessionId ?? null,
+      worktreeId: 'r-api::/w/api'
+    }),
+    pulse: {
+      record: (inputs) => db.recordJournal(inputs),
+      list: (query) => db.listJournal(query),
+      getSession: (id) => db.getSession(id),
+      noteSessions: (inputs) => db.noteSessions(inputs),
+      listSessionsByAddress: (address) => db.listSessionsByAddress(address),
+      getEntry: (id) => db.getJournalEntry(id),
+      listPeople: () => db.listPeople(),
+      upsertPerson: (input) => db.upsertPerson(input),
+      linkChat: (input) => db.chats.link(input),
+      roleOf: (id) => db.chats.roleOf(id),
+      setRole: (input) => db.chats.setRole(input),
+      deliverySession: (id) => db.chats.deliverySession(id),
+      liveSessionOf: (id) => db.chats.liveSessionOf(id)
+    },
+    sessionName: () => null,
+    sessionWorkspace: () => 'r-api::/w/api',
+    deliver: async (sessionId) => open.has(sessionId) && delivered.push(sessionId) > 0,
+    reopen: (sessionId) => open.add(sessionId).has(sessionId),
+    wait: async () => {},
+    now: () => (clock += 1_000)
+  })
+  provideHqThreads(threads)
+  expect(await call('status.get')).toMatchObject(named)
 
-  const chatSend = HQ_JOURNAL_METHODS.find((method) => method.name === 'chat.send')!
-  const params = chatSend.params.parse({
-    address: 'session-1',
+  await threads.report({ sessionId: 'claude_old' }, { done: 'Asked for permission' })
+  threads.handoff('claude_old', 'claude_new')
+  open.delete('claude_old')
+  const sent = await call('chat.send', {
+    address: 'claude_old',
     text: 'Approved',
     exact: true,
     onClosed: 'revive'
   })
-  const context: RpcContext = {
-    runtime,
-    caller: { kind: 'desktop' },
-    callerScope: { kind: 'owner' }
-  }
-  await chatSend.handler(params as never, context)
-  expect(sent).toEqual([expect.objectContaining({ exact: true, onClosed: 'revive' })])
-
-  provideHqThreads(null)
-  expect(runtime.getStatus().capabilities).not.toContain(CHAT_SEND_EXACT_CAPABILITY)
+  await server.stop()
+  db.close()
+  expect(sent).toMatchObject({ ok: true, result: { sessionId: 'claude_old', reopened: true } })
+  expect(delivered).toEqual(['claude_old'])
 })
