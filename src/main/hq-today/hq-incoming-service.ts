@@ -12,10 +12,11 @@ import { incomingDelivery } from './hq-incoming-delivery'
 import { prepareIncoming } from './hq-incoming-memory'
 import { checkedAddress } from './hq-incoming-scope'
 import { refreshIncomingSlack } from './hq-incoming-slack-refresh'
+import { refreshPinnedSource } from './hq-incoming-source-refresh'
 import { verifyIncomingSource } from './hq-incoming-source'
 import { analyzeIncoming } from './hq-incoming-analysis'
 
-function isPrimaryReviewFrame(event: IpcMainInvokeEvent): boolean {
+export function isPrimaryReviewFrame(event: IpcMainInvokeEvent): boolean {
   return mainWindowWebContents() === event.sender && isFullTrustUIRendererMainFrame(event)
 }
 
@@ -66,26 +67,38 @@ function install(store: Store, runtime: OrcaRuntimeService) {
   let epoch = 0
   const commands = incomingCommands({
     inspect: (id) =>
-      prepareIncoming(host, id, analyzeIncoming, (input) => refreshIncomingSlack(runtime, input)),
+      prepareIncoming(host, id, analyzeIncoming, (input) =>
+        input.source === 'slack' ? refreshIncomingSlack(runtime, input) : refreshPinnedSource(input)
+      ),
     check: ({ scope, input }, route) =>
       scope ? checkedAddress(host, input, scope, route) : Promise.resolve(null),
-    verify: async ({ input, review }) => {
-      const result = await verifyIncomingSource({
-        provider: input.source,
-        waiting: input.waiting,
-        intake: input.intake,
-        link: input.raw ?? '',
-        original: input.original,
-        author: input.author,
-        question:
-          input.answer?.asked ||
-          input.origin.sourceQuestionTs ||
-          input.waiting?.sentMessageId ||
-          input.waiting?.questionLink
-            ? review.question
-            : null,
-        ...input.origin
-      })
+    verify: async ({ input, review, verified }) => {
+      if (
+        verified &&
+        (!verified.current() ||
+          verified.quote?.original !== review.original ||
+          (input.waiting && (verified.quote?.question?.text ?? null) !== review.question))
+      ) {
+        return { ok: false, reason: 'Изменились сообщение или вопрос. Обновите карточку.' }
+      }
+      const result =
+        verified ??
+        (await verifyIncomingSource({
+          provider: input.source,
+          waiting: input.waiting,
+          intake: input.intake,
+          link: input.raw ?? '',
+          original: input.original,
+          author: input.author,
+          question:
+            input.answer?.asked ||
+            input.origin.sourceQuestionTs ||
+            input.waiting?.sentMessageId ||
+            input.waiting?.questionLink
+              ? review.question
+              : null,
+          ...input.origin
+        }))
       if (result.ok && input.source === 'gitlab') {
         const ref = hqMrMentions(input.link ?? '').refs[0]
         const git = result.gitlab

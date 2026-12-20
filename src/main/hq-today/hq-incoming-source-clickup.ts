@@ -1,14 +1,10 @@
-import type { ClickUpComment, ClickUpTask } from '../../shared/clickup-types'
-import {
-  clickUpQuestionRef,
-  parseClickUpWaitingRef,
-  type ClickUpChatRef,
-  type ClickUpTaskRef
-} from '../../shared/hq-clickup-waiting-source'
-import { hqClickUpCardIds, hqClickUpMessageIds } from '../../shared/hq-intake-external'
+import type { ClickUpComment } from '../../shared/clickup-types'
+import type { ClickUpChatRef, ClickUpTaskRef } from '../../shared/hq-clickup-waiting-source'
+import { HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
+import { receipt, questionOf } from './hq-incoming-source-clickup-address'
 import { clickUpCommentForOwner } from '../../shared/hq-reply-addressee'
 import { hqAskedAt } from '../../shared/hq-waiting-intent'
-import { slackTsAt } from '../../shared/hq-waiting-replies'
+import { fitBodies, slackTsAt } from '../../shared/hq-waiting-replies'
 import { clickUpConnectionRevision } from '../clickup/clickup-client'
 import { clickUpTaskReader } from '../clickup/clickup-tasks'
 import {
@@ -27,58 +23,11 @@ import {
 type Reader = ReturnType<typeof clickUpTaskReader>
 type Viewer = Awaited<ReturnType<Reader['viewer']>>
 type Message = ClickUpComment & { editedAt?: number | null; parentId?: string | null }
-type History = { messages: Message[]; scope: unknown[]; revision: unknown[] }
-
-function receipt(input: IncomingSourceInput, url: URL) {
-  const { link, intake } = input
-  const ref = parseClickUpWaitingRef(link)
-  if (!ref || url.hash || url.hostname !== 'app.clickup.com') {
-    return null
-  }
-  const chat = 'channelId' in ref
-  const allowed = chat ? ['also'] : ['comment', 'threadedComment', 'also']
-  const query = url.searchParams
-  const [newest, ...older] = hqClickUpMessageIds(link)
-  if (
-    !newest ||
-    older.length >= 100 ||
-    url.search.includes('%') ||
-    [...query.keys()].some((key) => !allowed.includes(key) || query.getAll(key).length !== 1) ||
-    (query.has('also') && (!older.length || query.get('also') !== older.join(','))) ||
-    (intake && intake.ts !== hqClickUpCardIds(link)[0])
-  ) {
-    return null
-  }
-  return { ref, ids: [...older, newest] }
-}
-
-function questionOf({ waiting }: IncomingSourceInput, viewer: Viewer, task?: ClickUpTask | null) {
-  if (!waiting) {
-    return null
-  }
-  const source = parseClickUpWaitingRef(clickUpQuestionRef(waiting))
-  const saved = waiting.questionLink ? parseClickUpWaitingRef(waiting.questionLink) : source
-  if (
-    !saved ||
-    !source ||
-    [source, saved].some((ref) => ref.workspaceId && ref.workspaceId !== viewer.workspaceId)
-  ) {
-    return null
-  }
-  if ('channelId' in source) {
-    return 'channelId' in saved &&
-      source.channelId === saved.channelId &&
-      source.messageId === saved.messageId
-      ? saved
-      : null
-  }
-  return 'taskRef' in saved &&
-    task &&
-    [source, saved].every((ref) => task.id === ref.taskRef || task.customId === ref.taskRef) &&
-    saved.commentId === source.commentId &&
-    (!source.parentId || source.parentId === saved.parentId)
-    ? saved
-    : null
+type History = {
+  messages: Message[]
+  scope: unknown[]
+  revision: unknown[]
+  question?: { text: string; link: string }
 }
 
 async function taskHistory(
@@ -136,12 +85,26 @@ async function taskHistory(
       questionId === root ? roots : parent ? messages : await reader.bind(listWaitingReplies)(root)
     const questions = thread.filter((row) => row.id === questionId)
     asked = questions[0]
-    if (questions.length !== 1 || asked?.author?.id !== viewer.id || !asked.createdAt) {
+    if (
+      questions.length !== 1 ||
+      asked?.author?.id !== viewer.id ||
+      !asked.createdAt ||
+      !asked.body.trim()
+    ) {
       return null
     }
   }
   const after = asked?.createdAt ?? (input.waiting ? hqAskedAt(input.waiting) : 0)
+  const rootId = parent ?? questionRoot
   return {
+    ...(asked && rootId
+      ? {
+          question: {
+            text: asked.body,
+            link: `https://app.clickup.com/t/${task.id}?comment=${rootId}${rootId === asked.id ? '' : `&threadedComment=${asked.id}`}`
+          }
+        }
+      : {}),
     messages: messages.filter((message) => (message.createdAt ?? 0) > after),
     scope: ['task', task.id, parent],
     revision: [task.updatedAt, task.listId, task.spaceId, questionId, asked?.body, asked?.createdAt]
@@ -175,12 +138,23 @@ async function chatHistory(
   )
   const root = chat.question?.parentId ?? chat.question?.id ?? null
   if (
-    (messageId && (chat.question?.id !== messageId || chat.question.author?.id !== viewer.id)) ||
+    (messageId &&
+      (chat.question?.id !== messageId ||
+        chat.question.author?.id !== viewer.id ||
+        !chat.question.body.trim())) ||
     (!chat.direct && !root)
   ) {
     return null
   }
   return {
+    ...(chat.question
+      ? {
+          question: {
+            text: chat.question.body,
+            link: `https://app.clickup.com/${viewer.workspaceId}/chat/r/${ref.channelId}/t/${chat.question.id}`
+          }
+        }
+      : {}),
     messages: chat.messages.filter(
       (message) =>
         message.createdAt > (chat.question?.createdAt ?? after) &&
@@ -197,7 +171,8 @@ function matchMessages(
   history: History,
   viewer: Viewer,
   author: string,
-  chat: boolean
+  chat: boolean,
+  refresh: boolean
 ) {
   const lines: string[] = []
   const versions: unknown[] = []
@@ -248,20 +223,27 @@ function matchMessages(
     ])
   }
   const saved = input.waiting?.replyParts ?? (input.waiting ? [input.waiting.replyTs] : null)
+  const original = lines.join(input.waiting ? '\n\n' : '\n')
+  // Match the exact capture format. An arbitrary prefix cannot authorize expansion.
+  const excerpt = input.waiting
+    ? fitBodies(lines)
+    : original.slice(0, input.intake?.waitingReview ? HQ_INTAKE_TEXT_MAX : 2_000)
   if (
     (saved && (saved.length !== times.length || saved.some((ts, i) => ts !== times[i]))) ||
     (input.waiting && times.at(-1) !== input.waiting.replyTs) ||
     (input.intake && input.intake.at !== latest) ||
-    input.original !== lines.join(input.waiting ? '\n\n' : '\n')
+    (input.original !== original && !(refresh && input.original === excerpt)) ||
+    (input.question && history.question?.text !== input.question)
   ) {
     return null
   }
-  return { versions, thread }
+  return { versions, thread, original }
 }
 
 export async function verifyClickUpSource(
   input: IncomingSourceInput,
-  url: URL
+  url: URL,
+  refresh: boolean
 ): Promise<SourceResult> {
   const author = input.waiting?.replyAuthorId ?? input.sourceAuthorId
   const batch = receipt(input, url)
@@ -287,7 +269,7 @@ export async function verifyClickUpSource(
   if (!history) {
     return hold('The original ClickUp task, chat or parent message is unavailable.')
   }
-  const match = matchMessages(input, ids, history, viewer, author, chat)
+  const match = matchMessages(input, ids, history, viewer, author, chat, refresh)
   if (!match) {
     return hold('The complete ClickUp text, order or author could not be confirmed.')
   }
@@ -296,6 +278,8 @@ export async function verifyClickUpSource(
     account,
     [viewer.workspaceId, ...history.scope, match.thread, ids],
     ['person', author, clickUpConnectionRevision(), ...history.revision, match.versions],
-    reader.current
+    reader.current,
+    undefined,
+    { original: match.original, question: history.question ?? null }
   )
 }

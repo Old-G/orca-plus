@@ -6,7 +6,7 @@ import type {
 } from '../../shared/hq-incoming-review'
 import { incomingHash } from './hq-incoming-hold'
 import { incomingInput, type IncomingInput } from './hq-incoming-input'
-import type { SlackRefresh } from './hq-incoming-slack-refresh'
+import type { IncomingRefresh } from './hq-incoming-source-refresh'
 import { incomingScope, type IncomingHost } from './hq-incoming-scope'
 import { reviewMemory } from './hq-incoming-targets'
 export type AnalysisReader = (input: IncomingAnalysisInput) => IncomingAnalysis
@@ -15,7 +15,7 @@ export async function prepareIncoming(
   host: IncomingHost,
   itemId: string,
   analyze: AnalysisReader,
-  refresh?: (input: IncomingInput) => Promise<SlackRefresh | null>
+  refresh?: (input: IncomingInput) => Promise<IncomingRefresh | null>
 ) {
   const captured = incomingInput(host.runtime, itemId)
   if (!captured) {
@@ -52,7 +52,9 @@ export async function prepareIncoming(
     return null
   }
   const memory = scope ? reviewMemory(host, input, scope) : null
-  const { item, answer, source, original, author, link, at } = input
+  const { item, answer, source, author, link, at } = input
+  const verified = scope ? live?.verified : undefined
+  const original = verified?.quote?.original ?? input.original
   const questionLink = live?.question?.link ?? input.questionLink
   const proof = memory?.work
   const sourceGroup = incomingHash('source', input.origin.sourceAccount, input.keys)
@@ -69,7 +71,13 @@ export async function prepareIncoming(
     }
   ]
   let question: string | null = null
-  if (answer && scope && input.address?.room === scope.room && !live?.problem) {
+  if (
+    answer &&
+    scope &&
+    input.address?.room === scope.room &&
+    !live?.problem &&
+    !(source === 'clickup' && verified && !live?.question)
+  ) {
     question = live?.question?.text || answer.asked || answer.question
     evidence.push({
       id: incomingHash(answer.waitingId),
@@ -112,7 +120,10 @@ export async function prepareIncoming(
   }
   const doubts = [...(memory?.conflicts ?? [])]
   if (live?.question?.changed) {
-    doubts.push('Вопрос в Slack изменился. Сверьте новую редакцию перед передачей.')
+    doubts.push('Исходный вопрос изменился. Сверьте новую редакцию перед передачей.')
+  }
+  if (original !== input.original) {
+    doubts.push('В источнике текст обновлён или длиннее выдержки. Проверьте полную цитату.')
   }
   if (input.intake?.waitingReview) {
     doubts.push('Возможны разные вопросы. Уточните дело и выберите чат.')
@@ -238,5 +249,5 @@ export async function prepareIncoming(
       (!targetId || fresh.routes.some((r) => r.target.id === targetId))
     )
   }
-  return { review, input, scope, routes: memory?.routes ?? [], current }
+  return { review, input, scope, verified, routes: memory?.routes ?? [], current }
 }
