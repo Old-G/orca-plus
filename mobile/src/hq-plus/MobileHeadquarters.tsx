@@ -46,6 +46,7 @@ export function MobileHeadquarters({
   search,
   now,
   initialWorkId,
+  initialRecentWorkId,
   onLeaveLink,
   onOpen,
   onRefresh,
@@ -65,6 +66,7 @@ export function MobileHeadquarters({
   search: string | null
   now: number
   initialWorkId: string | null
+  initialRecentWorkId?: string | null
   onLeaveLink?: () => void
   onOpen: (item: HqChatWireItem) => void
   onRefresh: () => void
@@ -77,7 +79,7 @@ export function MobileHeadquarters({
   const [inbox, setInbox] = useState(false)
   const incoming = useBoardInbox(feed, search)
   const [workId, setWorkId] = useState(initialWorkId)
-  const [recent, setRecent] = useState(initialWorkId)
+  const [recent, setRecent] = useState(initialWorkId ?? initialRecentWorkId ?? null)
   useEffect(() => {
     if (board && focusCard) {
       setWorkId(null)

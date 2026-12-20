@@ -28,6 +28,7 @@ import { hqpScreenStyles as styles, hqpWeb } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useHeadquartersLink } from './MobileHqPlusLayoutSwitch'
 import { MobileHeadquarters } from './MobileHeadquarters'
 import { MobileHqPlusComposer } from './MobileHqPlusComposer'
 import { MobileHqPlusDrawer } from './MobileHqPlusDrawer'
@@ -62,7 +63,7 @@ export function MobileHqPlusScreen() {
   const palette = useOverviewPalette()
   const initialWorkId = firstParam(params.workId) ?? null
   const [room, setRoom] = useState(remembered.room)
-  const [linkWork, setLinkWork] = useState(initialWorkId)
+  const { linkWork, recentLink, leaveLink, clearLink } = useHeadquartersLink(initialWorkId)
   const [filter, setFilter] = useState(remembered.filter)
   const [layout, setLayout] = useState<HqpLayout>(initialWorkId ? 'board' : remembered.layout)
   const [search, setSearch] = useState<string | null>(null)
@@ -158,7 +159,7 @@ export function MobileHqPlusScreen() {
   })
   const toFeed = (next: HqPlusProjectFilter): void => {
     setFilter(next)
-    setLinkWork(null)
+    clearLink()
     setLayout('feed')
   }
   const pickLink = useHqPlusPhoneLinks({ client, hostId, hqPath, onNotice: setNotice })
@@ -193,7 +194,7 @@ export function MobileHqPlusScreen() {
   const pickCard = (id: string): void => {
     if (workView) {
       setLayout('board')
-      setLinkWork(null)
+      clearLink()
     }
     setDrawer(false)
     setFilter('all')
@@ -246,7 +247,11 @@ export function MobileHqPlusScreen() {
           layout={layout}
           mapChats={map.chats.length}
           onLayout={(next) => {
-            setLinkWork(null)
+            if (next === 'headquarters') {
+              leaveLink(data.feed?.headquarters, room)
+            } else {
+              clearLink()
+            }
             setLayout(next)
           }}
           onMapChats={() => map.setSheet(true)}
@@ -259,7 +264,7 @@ export function MobileHqPlusScreen() {
           search={search}
           onMenu={() => setDrawer(true)}
           onRoom={(slug) => {
-            setLinkWork(null)
+            clearLink()
             setRoom(slug)
           }}
           onNewRoom={() => setNotice('Make a room on the Mac: HQ+ → «+» beside the rooms.')}
@@ -286,7 +291,8 @@ export function MobileHqPlusScreen() {
             now={now}
             onSearch={setSearch}
             initialWorkId={linkWork}
-            onLeaveLink={() => setLinkWork(null)}
+            initialRecentWorkId={layout === 'headquarters' ? recentLink : null}
+            onLeaveLink={() => leaveLink(data.feed?.headquarters, room)}
             onOpen={openChat}
             onRefresh={data.reload}
             onFeed={() => toFeed(filter)}

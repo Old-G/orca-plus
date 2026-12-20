@@ -1,6 +1,10 @@
 // Custom build (headquarters): what the phone overview lists — one flat run of project rows with
 // their works under the open ones, on the status model the desktop uses.
-import { worksFor, type HeadquartersCard } from '../../../src/shared/hq-headquarters'
+import {
+  readHeadquarters,
+  worksFor,
+  type HeadquartersCard
+} from '../../../src/shared/hq-headquarters'
 import type { HeadquartersSection } from '../../../src/shared/hq-headquarters'
 import {
   OVERVIEW_STATUSES,
@@ -25,6 +29,25 @@ export function overviewExcerpt(value: string | null | undefined) {
     .trim()
 }
 
+export type PhoneAsk = OverviewAsk & { area: string }
+
+export function linkedOverviewWork(snapshot: unknown, room: string | null, workId: string) {
+  const previous = readHeadquarters(snapshot)
+  if (!previous || previous.room !== null) {
+    return null
+  }
+  const linked = previous.cards.find(
+    (card) => card.workId === workId && (!room || card.room === room)
+  )
+  return linked?.workId ?? null
+}
+
+export function initialOverviewProjects(cards: HeadquartersCard[], workId: string | null) {
+  const project =
+    workId && overviewProjects(cards).find((item) => item.rows.some((row) => row.workId === workId))
+  return new Set(project ? [project.key] : [])
+}
+
 export type OverviewPhoneRow =
   | { kind: 'project'; key: string; project: OverviewProject; open: boolean }
   | { kind: 'work'; key: string; card: HeadquartersCard; last: boolean }
@@ -36,7 +59,7 @@ export type OverviewPhoneView = {
   matched: number
   counts: OverviewCounts
   filters: OverviewFilter[]
-  asks: OverviewAsk[]
+  asks: PhoneAsk[]
   asksTotal: number
   rows: OverviewPhoneRow[]
 }
@@ -65,7 +88,10 @@ export function overviewPhoneView(
           (status !== 'unled' && status !== 'quiet') || counts[status] > 0 || status === filter
       )
     ],
-    asks,
+    asks: asks.map((ask) => ({
+      ...ask,
+      area: projects.find((item) => item.rows.includes(ask.card))?.area ?? ''
+    })),
     asksTotal: total,
     rows: projects.flatMap((project): OverviewPhoneRow[] => {
       // One project needs no fold: its works are the whole list.
