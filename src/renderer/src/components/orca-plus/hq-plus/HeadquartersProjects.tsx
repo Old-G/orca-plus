@@ -1,28 +1,25 @@
 // Custom build (headquarters)
 import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, CircleCheck } from 'lucide-react'
-import { getIntlLocale, translate } from '@/i18n/i18n'
+import { translate } from '@/i18n/i18n'
+import { useNow } from '@/lib/window-activity/use-now'
+import { ageLabel, quietLabel, summaryLine } from './headquarters-overview-copy'
 import { cn } from '@/lib/class-names'
-import {
-  type HeadquartersCard,
-  type HeadquartersSection,
-  workStatus
-} from '../../../../../shared/hq-headquarters'
+import type { HeadquartersCard, HeadquartersSection } from '../../../../../shared/hq-headquarters'
 import {
   OVERVIEW_STATUSES,
-  overviewAge,
+  overviewAsks,
   overviewHue,
   overviewInitials,
-  overviewLine,
   overviewProgress,
   overviewProjects,
   overviewStatus,
   overviewWaitingOn,
+  type OverviewAsk,
   type OverviewProject
 } from '../../../../../shared/hq-overview'
 import {
   Asks,
-  fills,
   focus,
   icons,
   marks,
@@ -36,10 +33,10 @@ type Props = {
   current: string | null
   section: HeadquartersSection
   drafts: ReadonlyMap<string, string>
-  onPick: (card: HeadquartersCard) => void
+  onPick: (card: HeadquartersCard, trigger: HTMLButtonElement) => void
   updateTime: (at: number) => string
 }
-type Timed = Props & { now: number }
+type Timed = Props & { now: number; visibleAsks: OverviewAsk[] }
 
 function WorkRow({
   card,
@@ -49,6 +46,7 @@ function WorkRow({
   onPick,
   updateTime,
   open,
+  visibleAsks,
   now
 }: Timed & {
   card: HeadquartersCard
@@ -60,9 +58,9 @@ function WorkRow({
   const who = overviewWaitingOn(card)
   const label =
     status === 'quiet'
-      ? workStatus(card)
+      ? quietLabel(card)
       : status === 'waiting' && who
-        ? `${translate('auto.hqPlus.overview.waitingOn', 'Waiting on')} ${who}`
+        ? `${translate('auto.headquartersOverview.waitingOn', 'Waiting on')} ${who}`
         : overviewLabel(status)
   const title =
     section === 'Goals'
@@ -70,48 +68,56 @@ function WorkRow({
       : card.origin === 'Chat'
         ? hqPlusWorkTopic(card.title)
         : card.title
-  const line = section === 'Agents' ? card.address || '' : overviewLine(card, title)
+  const summary = summaryLine(card, title)
+  const line = visibleAsks.some((ask) => ask.card === card && ask.text === summary) ? '' : summary
   const progress = overviewProgress(card)
   return (
     <button
       type="button"
       aria-pressed={selected}
       data-current={selected}
-      onClick={() => onPick(card)}
+      onClick={(event) => onPick(card, event.currentTarget)}
       className={cn(
-        'flex w-full min-w-0 items-start gap-2 rounded-md py-1.5 pr-2 pl-11 text-left transition-colors hover:bg-accent/60',
+        'flex w-full min-w-0 items-start gap-2 rounded-md p-2 text-left transition-colors hover:bg-accent @sm:pl-12',
         focus,
-        selected && 'bg-accent text-accent-foreground'
+        selected && 'bg-teal-500/10 ring-1 ring-teal-700/35 ring-inset dark:ring-teal-300/40'
       )}
     >
-      <Icon aria-hidden="true" className={cn('mt-0.5 size-3.5 shrink-0', tones[status])} />
+      <Icon aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', tones[status])} />
       <span className="min-w-0 flex-1">
         <span
           className={cn(
             'text-sm font-medium wrap-anywhere',
-            open ? 'line-clamp-2' : 'line-clamp-1'
+            open ? 'block' : 'line-clamp-2 @md:line-clamp-1'
           )}
         >
           {title}
         </span>
-        <span className="flex min-w-0 gap-1.5 text-xs text-muted-foreground">
-          <span className={cn('shrink-0 font-medium', tones[status])}>{label}</span>
+        <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+          <span className={cn('max-w-full truncate font-medium', tones[status])}>{label}</span>
           {card.lead && drafts.has(card.lead) && (
-            <span className="shrink-0">· {translate('auto.hqPlus.overview.draft', 'Draft')}</span>
+            <span className="shrink-0">
+              · {translate('auto.headquartersOverview.draft', 'Draft')}
+            </span>
           )}
-          {line && <span className="truncate">· {line}</span>}
+          {line && <span className="min-w-0 flex-1 truncate">· {line}</span>}
         </span>
       </span>
-      <span className="flex shrink-0 flex-col items-end gap-1 text-2xs text-muted-foreground tabular-nums">
-        <span title={updateTime(card.at)}>{overviewAge(card.at, now, getIntlLocale())}</span>
+      <span className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground tabular-nums">
+        <span title={updateTime(card.at)}>{ageLabel(card.at, now)}</span>
         {progress && (
           <span
             className="flex items-center gap-1"
-            aria-label={`${progress.finished} ${translate('auto.hqPlus.overview.of', 'of')} ${progress.total} ${translate('auto.hqPlus.overview.steps', 'steps closed')}`}
+            role="img"
+            aria-label={translate(
+              'auto.headquartersOverview.progress',
+              '{{finished}} of {{total}} steps closed',
+              progress
+            )}
           >
             <span
               aria-hidden="true"
-              className="h-1 w-8 overflow-hidden rounded-full bg-foreground/10"
+              className="hidden h-1 w-8 overflow-hidden rounded-full bg-foreground/10 @sm:block"
             >
               <span
                 className="block h-full bg-teal-600"
@@ -144,70 +150,70 @@ function Project({
   const name = projectName(project.name)
   const present = OVERVIEW_STATUSES.filter((id) => counts[id] > 0)
   const legend = present.map((id) => `${overviewLabel(id)} ${counts[id]}`).join(', ')
+  const highlights = present.filter((id) => id === 'needs' || id === 'waiting')
   return (
-    <section className="min-w-0 border-b py-1.5 last:border-b-0">
+    <section className="@container min-w-0 border-b py-2 last:border-b-0">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
+        title={legend}
         className={cn(
-          'flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60',
+          'group flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent',
+          open && '@max-xs:grid @max-xs:grid-cols-[auto_minmax(0,1fr)]',
           focus
         )}
       >
         <span
           aria-hidden="true"
           className={cn(
-            'flex size-7 shrink-0 items-center justify-center rounded-md text-2xs font-semibold',
+            'flex size-8 shrink-0 items-center justify-center rounded-md text-xs font-semibold',
             marks[overviewHue(project.key, marks.length)]
           )}
         >
           {overviewInitials(name)}
         </span>
-        <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="truncate text-sm font-semibold">{name}</span>
+        <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+          <span className={cn('text-sm font-semibold', open ? 'wrap-anywhere' : 'truncate')}>
+            {name}
+          </span>
           {project.area && (
-            <span className="shrink-0 text-xs text-muted-foreground">{project.area}</span>
+            <span
+              className={cn('text-xs text-muted-foreground', open ? 'wrap-anywhere' : 'truncate')}
+            >
+              {project.area}
+            </span>
           )}
         </span>
-        <span
-          role="img"
-          aria-label={legend}
-          title={legend}
-          className="flex shrink-0 items-center gap-2"
-        >
-          {present.map((id) => {
+        <span role="img" aria-label={legend} className="flex shrink-0 items-center gap-2">
+          {highlights.map((id) => {
             const Icon = icons[id]
             return (
               <span
                 key={id}
-                className={cn('flex items-center gap-0.5 text-xs tabular-nums', tones[id])}
+                className={cn(
+                  'hidden items-center gap-1 text-sm font-medium tabular-nums @sm:flex',
+                  tones[id]
+                )}
               >
-                <Icon className="size-3.5" />
+                <Icon aria-hidden="true" className="size-4" />
                 {counts[id]}
               </span>
             )
           })}
-          <span aria-hidden="true" className="flex h-1 w-12 overflow-hidden rounded-full">
-            {present.map((id) => (
-              <span key={id} className={fills[id]} style={{ flexGrow: counts[id] }} />
-            ))}
-          </span>
         </span>
-        {open ? (
-          <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-        )}
+        <span className="col-start-2 flex w-fit shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs font-medium tabular-nums group-hover:bg-background">
+          {translate('auto.headquartersOverview.total', '{{n}} total', { n: rows.length })}
+          {open ? (
+            <ChevronDown aria-hidden="true" className="size-4" />
+          ) : (
+            <ChevronRight aria-hidden="true" className="size-4" />
+          )}
+        </span>
       </button>
       {shown.map((card) => (
         <WorkRow key={card.workId} card={card} open={open} {...props} />
       ))}
-      {!open && rows.length > shown.length && (
-        <p className="pl-11 text-2xs text-muted-foreground" aria-hidden="true">
-          +{rows.length - shown.length} {translate('auto.hqPlus.overview.more', 'more')}
-        </p>
-      )}
     </section>
   )
 }
@@ -229,8 +235,8 @@ export function HeadquartersProjects({
   )
   // Open projects are kept by key, so a filter, a search or fresh data never folds them.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  // Ages are read once per mount: the list is rebuilt whenever its section opens.
-  const [now] = useState(() => Date.now())
+  const now = useNow(60_000, cards.length > 0)
+  const decisions = useMemo(() => overviewAsks(asks ?? []), [asks])
   const half = Math.ceil(projects.length / 2)
   const column = (items: OverviewProject[]) => (
     <div className="min-w-0">
@@ -247,6 +253,7 @@ export function HeadquartersProjects({
             setOpen(next)
           }}
           {...props}
+          visibleAsks={decisions.asks}
           now={now}
         />
       ))}
@@ -256,7 +263,9 @@ export function HeadquartersProjects({
     <div className="@container">
       {asks && (
         <Asks
-          cards={asks}
+          asks={decisions.asks}
+          total={decisions.total}
+          projects={projects}
           current={props.current}
           onPick={props.onPick}
           onAll={onAllAsks}
@@ -264,15 +273,15 @@ export function HeadquartersProjects({
         />
       )}
       {!!projects.length && (
-        <h3 className="mb-1 px-1 text-xs font-semibold tracking-wide uppercase">
-          {translate('auto.hqPlus.overview.projects', 'Projects')}
+        <h3 className="mb-1 px-1 text-sm font-semibold">
+          {translate('auto.headquartersOverview.projects', 'Projects')}
           <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
             {projects.length}
           </span>
         </h3>
       )}
       {/* Two fixed halves: opening a project only moves its own column. */}
-      <div className="grid gap-x-8 @3xl:grid-cols-2">
+      <div className="grid gap-x-8 @4xl:grid-cols-2">
         {column(projects.slice(0, half))}
         {projects.length > 1 && column(projects.slice(half))}
       </div>

@@ -1,6 +1,7 @@
 import { defineFixture } from '../../../component-fixtures/component-fixture'
 import type { HeadquartersCard } from '../../../../../shared/hq-headquarters'
-import { HeadquartersFeed, WorkCheckpoint } from './HeadquartersFeed'
+import { HeadquartersFeed } from './HeadquartersFeed'
+import { WorkCheckpoint } from './HeadquartersCheckpoint'
 import './hq-plus.css'
 
 const card: HeadquartersCard = {
@@ -69,3 +70,93 @@ export const morning = defineFixture({
     </div>
   )
 })
+
+const eventCard: HeadquartersCard = {
+  ...card,
+  plan: 'exhibition',
+  address: null,
+  closed: false,
+  room: 'галерея',
+  project: 'Каталог',
+  title: 'Подготовка печатной версии',
+  goal: 'Открыть коллекцию к выставке',
+  next: 'Согласовать тираж',
+  decision: '',
+  questions: []
+}
+
+const exhibition: HeadquartersCard[] = [
+  {
+    ...eventCard,
+    questions: [
+      {
+        id: 'edition',
+        title: 'Печатать 120 экземпляров?',
+        source: 'Slack',
+        waitingOn: 'Ян',
+        open: true,
+        pending: true,
+        answers: [{ id: 'reply', text: 'В зале ждут 150 гостей.', at: card.at, correction: false }]
+      }
+    ]
+  },
+  {
+    ...eventCard,
+    project: 'Каталог',
+    room: 'архив',
+    workId: 'labels',
+    lead: 'archive',
+    members: ['archive'],
+    title: 'Оцифровка карточек',
+    goal: 'Открыть коллекцию к выставке',
+    next: 'Проверить даты',
+    questions: [],
+    decisions: [
+      {
+        source: 'Plan',
+        title:
+          'До проверки образцов № 14 и № 18 не менять подписи в новом каталоге. Оставить дату открытия прежней?',
+        id: 'question'
+      }
+    ]
+  },
+  ...[
+    ['Каталог', 'Подписи к иллюстрациям'],
+    ['Освещение', 'Монтаж подсветки'],
+    ['Сувениры', 'Доставка упаковки'],
+    ['Аудиогид', 'Сведение дорожек'],
+    ['Касса', 'Проверка билетов'],
+    ['Печать', 'Печать приглашений'],
+    ['Афиша', 'Вычитка программы']
+  ].map(([project, title], index): HeadquartersCard => ({
+    ...eventCard,
+    project,
+    workId: project,
+    title,
+    lead: index === 1 ? null : project,
+    review: index === 1,
+    members: index === 1 ? [] : [project],
+    state: index === 2 ? 'waiting' : index === 3 ? 'done' : 'going',
+    finished: index === 3 ? 3 : 1,
+    next: index === 3 ? '' : 'Сверить пробные образцы'
+  }))
+]
+
+function preview(cards: HeadquartersCard[], collapsed: boolean) {
+  return (
+    <div className="flex h-[760px] bg-background text-foreground">
+      <HeadquartersFeed
+        cards={cards}
+        current={cards.at(-1)?.workId ?? null}
+        notice={null}
+        collapsed={collapsed}
+        drafts={new Map([['archive', 'Проверю образцы']])}
+        onPick={() => {}}
+      />
+    </div>
+  )
+}
+
+export const projects = defineFixture({ width: 1440, render: () => preview(exhibition, false) })
+export const narrow = defineFixture({ width: 460, render: () => preview(exhibition, true) })
+export const empty = defineFixture({ width: 640, render: () => preview([], false) })
