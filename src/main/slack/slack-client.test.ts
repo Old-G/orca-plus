@@ -14,7 +14,7 @@ vi.mock('./slack-request', async (importOriginal) => ({
   slackRequest: requestMock
 }))
 
-vi.mock('../orca-profiles/profile-storage-paths', () => ({
+vi.mock('./slack-profile-dir', () => ({
   getProfileUserDataPath: () => profileDir.path
 }))
 

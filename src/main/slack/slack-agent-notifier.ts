@@ -2,7 +2,6 @@
 // Slack thread. It only reads what the notification pipeline already decided; it never derives
 // agent status itself (docs/reference/agent-status-store.md).
 import type { NotificationDispatchRequest } from '../../shared/notifications/notification-settings-types'
-import { formatNotificationAgentLabel } from '../ipc/notifications/notification-options'
 import {
   buildSlackAgentUpdate,
   buildSlackThreadParent,
@@ -80,6 +79,9 @@ export function createSlackAgentNotifier(deps: SlackAgentNotifierDeps): SlackAge
     }
     const title = workspaceTitle(request)
     const git = await deps.readGitSummary(worktreeId).catch(() => null)
+    // Why: notification-options reaches the agent chunk, which the integrations chunk must not require.
+    const { formatNotificationAgentLabel } =
+      await import('../ipc/notifications/notification-options')
     const update = buildSlackAgentUpdate({
       kind,
       agentLabel: formatNotificationAgentLabel(request.agentType),
