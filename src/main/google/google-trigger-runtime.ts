@@ -7,7 +7,6 @@ import { googleTriggerStatePath } from './google-trigger-state-path'
 import type { RetirableGoogleTriggerChecker } from './google-trigger-retire'
 // Custom build (google-disconnect-forget)
 import { GOOGLE_RUN_EVENT_KEEP_MS, isGoogleTrigger } from '../../shared/automation-google-triggers'
-import { onGoogleAccountRemoved } from './google-account-forget'
 
 const TICK_MS = 60_000
 // Custom build (google-disconnect-forget): how often run history drops Google words past 30 days.
@@ -98,7 +97,9 @@ export function bindGoogleTriggersToAutomations(
   // checks and run history go at once; every account's Gmail and Calendar words leave run history
   // after 30 days.
   const removedAt = new Map<string, number>()
-  const stopForgetting = onGoogleAccountRemoved((email) => {
+  // Loaded on demand: a static import would pull the forget module into the bots chunk and the integrations chunk would require it.
+  let stopForgetting = () => {}
+  const onAccountRemoved = (email: string) => {
     // A checker not loaded yet holds nothing in memory; the caller forgets the saved state.
     if (checker && !stopped) {
       checker.retire()
@@ -108,7 +109,12 @@ export function bindGoogleTriggersToAutomations(
     const at = Date.now()
     removedAt.set(email.toLowerCase(), at)
     store.forgetAutomationRunGoogleEvents({ account: email, occurredBefore: at })
-  })
+  }
+  void import('./google-account-forget')
+    .then(({ onGoogleAccountRemoved }) => {
+      stopForgetting = stopped ? () => {} : onGoogleAccountRemoved(onAccountRemoved)
+    })
+    .catch((error: unknown) => console.warn('[google] could not watch for removed accounts', error))
   const scrubRemovedAccounts = () => {
     for (const [account, at] of removedAt) {
       if (Date.now() - at > REMOVED_ACCOUNT_SCRUB_MS) {
