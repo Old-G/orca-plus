@@ -1,3 +1,4 @@
+import { src } from './hq-incoming-flow.fixture'
 import { AGENT_SESSION_NOT_ATTACHED } from '../native-chat/agent-session-wire/operations/structured-agent-session-mutation-refusals'
 import { structuredAgentSessionMessageSendMutation } from '../../shared/agent-session/requests/structured-agent-session-send-mutation'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -9,130 +10,13 @@ import { agentSessionSendBodyFingerprint } from '../../shared/agent-session/requ
 import { waitingReplyOperationId } from '../orca-plus/waiting-replies/waiting-reply-admission'
 import { bindIncomingHold } from './hq-incoming-hold'
 import { incomingSlackAccount } from './hq-incoming-source-account'
+import { clickUpCardAccount } from './hq-router-scope'
 import { withIncomingOrigin } from './hq-incoming-origin'
 import { registerIncomingReview } from './hq-incoming-service'
-import type { IncomingReviewRequest, IncomingReviewResult } from '../../shared/hq-incoming-review'
+import type { IncomingReviewRequest } from '../../shared/hq-incoming-review'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
-type Receiver = (event: unknown, raw: unknown) => Promise<IncomingReviewResult>
-const src = vi.hoisted(() => ({
-  receiver: null as Receiver | null,
-  primary: { id: 1, mainFrame: {} },
-  meta: { teamId: 'T000001', user: { id: 'U000001' } },
-  location: {
-    workspaceId: '',
-    workspaceKind: 'git-worktree',
-    executionHostId: 'local',
-    wslDistro: null
-  },
-  fence: 'lease-1',
-  text: 'Ready',
-  question: 'Is it ready?',
-  questionEdit: '',
-  calls: [] as string[],
-  packets: [] as string[],
-  active: true,
-  dispatch: 'accepted' as 'accepted' | 'queued' | 'unknown' | 'refused' | 'rejected' | 'returned',
-  observed: '' as string,
-  settled: '' as string,
-  original: false,
-  initialBody: '',
-  receiptChanged: false,
-  detachment: 'none' as 'none' | 'before' | 'during' | 'receipt',
-  withdrawal: 'none' as 'none' | 'exact' | 'other' | 'journal',
-  bodyMissing: false,
-  lost: false,
-  refusedAfterDisconnect: false,
-  account: 'U000002'
-}))
-vi.mock('electron', () => ({
-  ipcMain: {
-    handle: (_method: string, receiver: Receiver) => {
-      src.receiver = receiver
-    }
-  }
-}))
-vi.mock('../window/app-window-registry', () => ({ mainWindowWebContents: () => src.primary }))
-vi.mock('../ipc/ui', () => ({
-  isFullTrustUIRendererMainFrame: (event: { sender: typeof src.primary; senderFrame: unknown }) =>
-    event.senderFrame != null && event.senderFrame === event.sender.mainFrame
-}))
-vi.mock('./hq-incoming-policy', () => ({
-  incomingPolicy: () => ({ mode: () => 'manual', warning: () => undefined })
-}))
-vi.mock('./hq-router-source', () => ({
-  readHqRouterScope: async () => ({
-    key: 'scope',
-    room: 'room',
-    projects: ['example'],
-    repos: ['repo'],
-    projectOfRepo: new Map([['repo', 'example']]),
-    placeProject: 'example',
-    watchedLead: null,
-    dmHistory: false,
-    currentSource: () => src.active
-  })
-}))
-vi.mock('./hq-background-chat', () => ({
-  launchHqBackgroundChat: () => {
-    throw new Error('Unexpected launch')
-  }
-}))
-vi.mock('./hq-router-unused-chat', () => ({}))
-vi.mock('../slack/slack-reader-token-store', () => ({
-  getSlackReaderMetadata: () => src.meta,
-  hasSlackReaderToken: () => true
-}))
-vi.mock('../slack/slack-reader', () => ({
-  withSlackReader: (run: (token: string, owner: string) => unknown) =>
-    run('fixture', src.meta.user.id)
-}))
-vi.mock('../slack/slack-request', () => ({
-  asSlackRecord: (v: unknown) => v ?? {},
-  slackRequest: async (_access: string, method: string) => {
-    src.calls.push(method)
-    if (method === 'auth.test') {
-      return {
-        team_id: src.meta.teamId,
-        user_id: src.meta.user.id,
-        url: 'https://example.slack.com/'
-      }
-    }
-    if (method === 'users.info') {
-      return { user: { id: src.account, is_bot: false } }
-    }
-    if (method === 'conversations.history') {
-      return {
-        messages: [
-          {
-            type: 'message',
-            user: src.meta.user.id,
-            ts: '1799999999.000000',
-            text: src.question,
-            ...(src.questionEdit
-              ? { edited: { ts: src.questionEdit, user: src.meta.user.id } }
-              : {})
-          }
-        ]
-      }
-    }
-    if (method === 'conversations.replies') {
-      return {
-        messages: [
-          {
-            type: 'message',
-            text: src.text,
-            user: src.account,
-            ts: '1800000001.000000',
-            thread_ts: '1799999999.000000'
-          }
-        ]
-      }
-    }
-    throw new Error('Unexpected Slack call')
-  }
-}))
 vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
   const host = {
     isSessionTabVisible: () => true,
@@ -302,12 +186,13 @@ afterEach(() => {
   src.calls.length = 0
   src.fence = 'lease-1'
   src.text = 'Ready'
+  src.edit = ''
   src.question = 'Is it ready?'
   src.questionEdit = ''
   src.location.executionHostId = 'local'
   db?.close()
 })
-function fixture(legacy = false, fail = false, quoted?: string) {
+function fixture(legacy = false, fail = false, quoted?: string, clickup = false) {
   db = new PulseDb(':memory:')
   const worktreeId = composeWorktreeId('repo', '/example')
   src.location.workspaceId = worktreeId
@@ -348,8 +233,8 @@ function fixture(legacy = false, fail = false, quoted?: string) {
     agentSessionId: 'chat',
     project: 'example',
     worktreeId,
-    source: 'slack',
-    sourceRef: 'slack:C000001:1799999999.000000',
+    source: clickup ? 'clickup' : 'slack',
+    sourceRef: clickup ? 'clickup:aa12:1' : 'slack:C000001:1799999999.000000',
     title: 'Is it ready?'
   })
   const waiting = db.recordWaitingReply(
@@ -358,17 +243,25 @@ function fixture(legacy = false, fail = false, quoted?: string) {
       {
         author: 'Reviewer',
         ...(quoted ? { asked: quoted } : {}),
-        authorId: src.account,
-        text: 'Reviewer: Ready',
+        authorId: clickup ? '200' : src.account,
+        text: clickup ? 'Ready' : 'Reviewer: Ready',
         ts: '1800000001.000000',
-        link: 'https://example.slack.com/archives/C000001/p1800000001000000?thread_ts=1799999999.000000&cid=C000001'
+        link: clickup
+          ? 'https://app.clickup.com/t/aa12?comment=1&threadedComment=2'
+          : 'https://example.slack.com/archives/C000001/p1800000001000000?thread_ts=1799999999.000000&cid=C000001'
       },
-      {
-        sourceAccount: legacy ? undefined : incomingSlackAccount(),
-        sourceAuthorId: src.account,
-        ...(quoted ? { sourceQuestionTs: '1799999999.000000' } : {}),
-        sourceThread: '1799999999.000000'
-      }
+      clickup
+        ? {
+            sourceAccount: clickUpCardAccount({ workspaceId: '20', id: '100' }),
+            sourceAuthorId: '200',
+            sourceThread: '1'
+          }
+        : {
+            sourceAccount: legacy ? undefined : incomingSlackAccount(),
+            sourceAuthorId: src.account,
+            ...(quoted ? { sourceQuestionTs: '1799999999.000000' } : {}),
+            sourceThread: '1799999999.000000'
+          }
     )
   )!
   const item = db.addInboxItem(hqWaitingReplyBellItems([waiting], () => null)[0]).record
@@ -407,7 +300,7 @@ it.each(['approved', 'edit', 'fence', 'remote'])(
       return
     }
     const { review } = seen
-    expect(src.calls).toEqual([])
+    expect(review.original).toBe('Reviewer: Ready')
     expect(review.blockers).toEqual([])
     expect(review.suggested).toBeTruthy()
     const target = review.targets.find((r) => r.id === review.suggested)!
@@ -447,16 +340,7 @@ it.each(['approved', 'edit', 'fence', 'remote'])(
     expect(src.packets).toEqual([preview.packet])
     expect(db.listInbox()).toHaveLength(0)
     expect(db.listWaitings()[0].replyDeliveredTo).toBe('chat')
-    expect(src.calls).toEqual([
-      'auth.test',
-      'users.info',
-      'conversations.history',
-      'conversations.replies',
-      'auth.test',
-      'users.info',
-      'conversations.history',
-      'conversations.replies'
-    ])
+    expect(review.question).toBe('Is it ready?')
   }
 )
 
@@ -804,3 +688,63 @@ it('requires an exact queue withdrawal even when the old Board never stored a bo
   })
   expect(src.packets).toHaveLength(1)
 })
+
+it.each(['clickup', 'slack'])(
+  'binds the full current %s quote to the preview, independently of the saved excerpt',
+  async (provider) => {
+    const clickup = provider === 'clickup'
+    const saved = 'Stale question excerpt'
+    const { call, item } = fixture(false, false, saved, clickup)
+    const inspect = async () => {
+      const result = await call({ type: 'inspect', itemId: item.id })
+      if (result.kind !== 'review') {
+        throw new Error(result.kind)
+      }
+      return result.review
+    }
+    const before = await inspect()
+    const target = before.targets.find((candidate) => candidate.id === before.suggested)!
+    const preview = (revision: string) =>
+      call({
+        type: 'preview',
+        itemId: item.id,
+        revision,
+        target: target.id,
+        workId: target.workId,
+        body: 'Inspect only',
+        note: ''
+      })
+    const pending = await preview(before.revision)
+    if (pending.kind !== 'preview') {
+      throw new Error(pending.kind)
+    }
+    const replacement = `${'Full text '.repeat(550)}last line.`
+    if (clickup) {
+      src.question = replacement
+    } else {
+      src.text = replacement
+      src.edit = '1800000004.000000'
+    }
+    expect((await call({ type: 'confirm', token: pending.token })).kind).toBe('changed')
+    expect((await preview(before.revision)).kind).toBe('changed')
+    const reviewed = await inspect()
+    expect(reviewed.revision).not.toBe(before.revision)
+    expect(clickup ? reviewed.question : reviewed.original).toBe(
+      clickup ? replacement : `Reviewer: ${replacement}`
+    )
+    const next = await preview(reviewed.revision)
+    if (next.kind !== 'preview') {
+      throw new Error(next.kind)
+    }
+    expect(next.packet).toContain(replacement)
+    expect(next.packet).not.toContain(saved)
+    expect(db.listWaitings()[0].reply).toBe(clickup ? 'Ready' : 'Reviewer: Ready')
+    if (clickup) {
+      src.question += ' Edited again.'
+    } else {
+      src.edit = '1800000005.000000'
+    }
+    expect((await call({ type: 'confirm', token: next.token })).kind).toBe('changed')
+    expect(src.packets).toEqual([])
+  }
+)

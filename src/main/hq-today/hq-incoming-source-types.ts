@@ -27,6 +27,10 @@ export type IncomingSource = {
   account: string
   identity: string
   current: () => boolean
+  quote?: {
+    original: string
+    question?: { text: string; link?: string; edited?: boolean } | null
+  }
   gitlab?: {
     host: string
     projectId: number
@@ -49,7 +53,8 @@ export function verified(
   coordinates: readonly unknown[],
   content: readonly unknown[],
   connected: () => boolean,
-  gitlab?: IncomingSource['gitlab']
+  gitlab?: IncomingSource['gitlab'],
+  quote?: IncomingSource['quote']
 ): SourceResult {
   const observed = performance.now()
   const current = () => {
@@ -67,8 +72,9 @@ export function verified(
     ok: true,
     account,
     identity,
-    version: incomingDigest([identity, account, input.author, input.original, ...content]),
+    version: incomingDigest([identity, account, input.author, input.original, quote, ...content]),
     current,
+    ...(quote ? { quote } : {}),
     ...(gitlab ? { gitlab } : {})
   }
 }

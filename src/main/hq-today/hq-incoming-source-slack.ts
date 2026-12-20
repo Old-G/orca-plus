@@ -1,6 +1,7 @@
 import { slackMessageForOwner } from '../../shared/hq-reply-addressee'
 import {
   conflictingSlackReply,
+  fitBodies,
   isHqReactionReply,
   parseSlackMessageRef,
   parseSlackThreadRef
@@ -19,7 +20,7 @@ import {
 
 const TS = /^\d{10}\.\d{6}$/
 
-export function slackParts(input: IncomingSourceInput, url: URL) {
+function slackParts(input: IncomingSourceInput, url: URL) {
   const { waiting, intake, link, sourceThread } = input
   const ref = parseSlackMessageRef(link)
   const query = url.searchParams
@@ -73,7 +74,7 @@ export function slackParts(input: IncomingSourceInput, url: URL) {
   return { channel: ref.channel, ids, root, author }
 }
 
-export async function readSlackQuestion(
+async function readSlackQuestion(
   input: IncomingSourceInput,
   token: string,
   owner: string,
@@ -154,7 +155,8 @@ export async function readSlackQuestion(
 
 export async function verifySlackSource(
   input: IncomingSourceInput,
-  url: URL
+  url: URL,
+  refresh: boolean
 ): Promise<SourceResult> {
   const parts = slackParts(input, url)
   if (!parts) {
@@ -235,6 +237,7 @@ export async function verifySlackSource(
     }
     const lines: string[] = []
     const versions: unknown[] = []
+    let edited = false
     for (const [index, ts] of ids.entries()) {
       const message = selected[index]
       if (
@@ -259,10 +262,11 @@ export async function verifySlackSource(
       const edit = asSlackRecord(message.edited)
       if (
         message.edited &&
-        (typeof edit.ts !== 'string' || !TS.test(edit.ts) || edit.user !== author)
+        (typeof edit.ts !== 'string' || !TS.test(edit.ts) || edit.ts <= ts || edit.user !== author)
       ) {
         return hold('The Slack edit could not be verified.')
       }
+      edited ||= !!message.edited
       const text = input.intake?.waitingReview ? message.text : plainSlackText(message.text)
       const dm = input.intake?.dmParts?.[index]
       if (dm && dm.length !== text.length) {
@@ -271,23 +275,27 @@ export async function verifySlackSource(
       lines.push(input.waiting ? `${input.author}: ${text}` : text)
       versions.push([ts, author, message.text, message.subtype, edit.ts, edit.user])
     }
-    if (input.original !== lines.join('\n')) {
+    const original = lines.join('\n')
+    if (
+      input.original !== original &&
+      !(refresh && input.waiting && (edited || input.original === fitBodies(lines, '\n')))
+    ) {
       return hold('The Slack text changed or the card contains a shortened copy.')
     }
+    const person = [author, user.name, asSlackRecord(user.profile).display_name]
     return verified(
       input,
       account,
       [meta.teamId, channel, root, ids],
-      [
-        'person',
-        author,
-        user.name,
-        asSlackRecord(user.profile).display_name,
-        meta.updatedAt,
-        question,
-        versions
-      ],
-      current
+      ['person', person, meta.updatedAt, question, versions],
+      current,
+      undefined,
+      question
+        ? {
+            original,
+            question: { text: question.text, link: question.link, edited: question.edited }
+          }
+        : undefined
     )
   })
   return result ?? hold('The original Slack reader is unavailable.')
