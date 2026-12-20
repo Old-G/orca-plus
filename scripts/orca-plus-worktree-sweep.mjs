@@ -33,6 +33,8 @@
 // anything goes; a worktree whose such files pass --max-copy-mb stays. Caches (node_modules, __pycache__,
 // .venv, dist…) below an ignored folder are not copied. Remote branches are never touched.
 // Folders under ~/orca/workspaces that git does not know as worktrees are listed, never deleted.
+// A full run (no --root, --repo or --worktree) also keeps one Orca+ rollback copy in home and removes older ones
+// (scripts/orca-plus-rollback-copies.mjs), before Orca is asked anything.
 // Repos are Orca's local git projects, each checked to be its own repo's main checkout. ORCA_PLUS_SWEEP_ORCA
 // names the orca CLI to ask (Orca+ passes its bundled one).
 import {
@@ -47,6 +49,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { homedir } from 'node:os'
+import { describe as describeRollback, pruneRollbackCopies } from './orca-plus-rollback-copies.mjs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import {
   BACKUP_REF_PREFIX,
@@ -607,10 +610,17 @@ function main() {
     mkdirSync(dirname(logFile), { recursive: true })
     appendFileSync(logFile, `${JSON.stringify({ at: new Date().toISOString(), ...row })}\n`)
   }
+  // Custom build (rollback-copies): one profile copy per machine, even when Orca cannot be read (owner 21.12).
+  const fullRun = !opts.root && !opts.repos.length && !opts.worktrees.length && !opts.closedChat
+  // ORCA_PLUS_SWEEP_ROLLBACK_HOME: tests point it at a temp folder so a test run never touches the real copies.
+  const rollbackHome = process.env.ORCA_PLUS_SWEEP_ROLLBACK_HOME || homedir()
+  const rollback = fullRun
+    ? pruneRollbackCopies({ home: rollbackHome, apply: opts.apply, now, log })
+    : null
   const { rows, strays, results, report } = sweep(opts, now, log, logFile)
   if (opts.json) {
     console.log(
-      JSON.stringify({ apply: opts.apply, root: opts.root, rows, strays, results, report }, null, 1)
+      JSON.stringify({ apply: opts.apply, root: opts.root, rows, strays, results, report, rollback }, null, 1)
     )
     return
   }
@@ -639,6 +649,9 @@ function main() {
   }
   if (report) {
     console.log(`Report: ${report}`)
+  }
+  if (rollback) {
+    console.log(describeRollback(rollback, opts.apply).join('\n'))
   }
 }
 

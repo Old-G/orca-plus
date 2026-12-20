@@ -13,7 +13,8 @@
 #
 # Runs itself under nohup once it quits Orca+, so it survives being started from an Orca+
 # terminal. Log: $TMPDIR/orca-plus-ship.log (previous run: .log.1). Backup: ~/orca-plus-backup-<date>-<time>
-# (a ship keeps one older backup while it runs; a verified ship keeps only its own).
+# (a ship keeps one older backup while it runs; a verified ship keeps only its own). The only rollback copy:
+# never copy the profile elsewhere; scripts/orca-plus-rollback-copies.mjs removes older ones, hourly too.
 set -euo pipefail
 
 dry=0
@@ -261,13 +262,16 @@ print(json.dumps({'agentSessionId': os.environ['SESSION'] or None, 'sha': os.env
   'writtenAt': datetime.datetime.now(datetime.timezone.utc).isoformat()}))" >"$restart_marker.tmp" || return 1
   mv "$restart_marker.tmp" "$restart_marker"
 }
-# Why: each backup is a full profile plus the old app (~2.6 GB); unpruned, 40 of them ate 57 GB.
+# Why: each backup is a full profile plus the old app (~13 GB); unpruned, 40 of them ate 57 GB.
 # Pruning only after a verified ship let failed ships pile up, so the start prunes too.
+# Custom build (rollback-copies): one copy per machine, hand-made ~/.orca-*rollback* ones included (owner 21.12);
+# with a path it keeps that copy, without one the newest. Not fatal: a ship with a full disk fails at the backup.
 prune_backups() {
-  local keep=$1 all=("$HOME"/orca-plus-backup-[0-9]*-[0-9]*/) i
-  for ((i = 0; i < ${#all[@]} - keep; i++)); do
-    [ -d "${all[i]}" ] && run rm -rf "${all[i]:?}"
-  done
+  local args=(--in-ship)
+  [ "$dry" = 0 ] && args+=(--apply)
+  [ -n "${1:-}" ] && args+=(--keep "$1")
+  PATH="$build_path" node "$repo/scripts/orca-plus-rollback-copies.mjs" "${args[@]}" 2>&1 | sed 's/^/  /' ||
+    step "WARNING: could not prune the rollback copies — see above"
 }
 # Why: a ship that stops before the swap changed nothing, so its backup only takes space.
 drop_unused_backup() { [ -e "$backup/Orca Plus.app.old" ] || rm -rf "${backup:?}"; }
@@ -397,8 +401,8 @@ if [ "$dry" = 0 ] && [ "$installed_whole" = 1 ] && ! app_running; then
   wait_runtime_ready || { step "runtime not ready after 45 minutes — abort, nothing changed"; exit 1; }
 fi
 
-step "prune backups, keeping the newest one"
-prune_backups 1
+step "prune rollback copies, keeping the newest one"
+prune_backups
 
 step "backup profile → $backup"
 run mkdir -p "$backup"
@@ -638,8 +642,8 @@ if [ "$dry" = 0 ]; then
     # C5: the next ship and `orca hq merge-slot` count commits from here. Revert: git config --unset orca.shipped.
     git -C "$repo" config orca.shipped "$verified_commit" || step "could not record the shipped commit"
     orca_plus_cli hq job --job ship --did "Orca+ $version installed ($commit), profile intact${review_said:+; $review_said}" >/dev/null || true
-    step "prune backups, keeping only this one"
-    prune_backups 1
+    step "prune rollback copies, keeping only this one"
+    prune_backups "$backup"
   else
     step "MISMATCH — check above. Old app and profile are in $backup"
     orca_plus_cli hq job --job ship --found "Orca+ $version ($commit) installed, profile check failed; old app and profile in $backup" \

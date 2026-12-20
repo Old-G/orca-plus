@@ -117,6 +117,7 @@ function sweep(dir, orca, args) {
       env: {
         ...process.env,
         ORCA_PLUS_SWEEP_ORCA: orca.path,
+        ORCA_PLUS_SWEEP_ROLLBACK_HOME: join(dir, 'home'),
         SWEEP_STUB_FIXTURE: orca.fixtureFile
       },
       encoding: 'utf8',
