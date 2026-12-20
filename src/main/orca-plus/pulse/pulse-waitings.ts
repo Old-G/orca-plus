@@ -18,7 +18,12 @@ import {
   findDuplicateWaiting,
   waitingQuestionAddress
 } from '../../../shared/pulse-waiting-similarity'
-import { conflictingSlackReply, fitBodies } from '../../../shared/hq-waiting-replies'
+import {
+  conflictingSlackReply,
+  fitBodies,
+  parseSlackMessageRef,
+  parseSlackThreadRef
+} from '../../../shared/hq-waiting-replies'
 import type { PulseCore } from './pulse-core'
 import { bindQuestion, observeAnswer, heldReply } from './pulse-headquarters-address'
 import { getSession } from './pulse-sessions'
@@ -498,6 +503,17 @@ export function recordWaitingReply(
       return null
     }
     if (conflictingSlackReply(existing.sourceRef, reply.link)) {
+      return null
+    }
+    // The reader may have held an older snapshot while the owner promoted a queued answer.
+    if (
+      existing.replyTs &&
+      holdWaiting(existing) &&
+      Number(reply.ts) > Number(existing.replyTs) &&
+      (parseSlackMessageRef(reply.link) ||
+        (!reply.link && parseSlackThreadRef(existing.sourceRef))) &&
+      reply.parts?.some((ts) => Number(ts) <= Number(existing.replyTs))
+    ) {
       return null
     }
     observeAnswer(core, existing, reply)
