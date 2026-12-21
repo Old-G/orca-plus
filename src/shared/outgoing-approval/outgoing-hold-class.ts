@@ -22,10 +22,10 @@ export function remoteWriteHold(command: string): OutgoingHoldClass {
 
 const API_CALL = /\b(?:gh|glab)\s+api\b/
 // Why anchored to the repo (Codex r3): `repos/releases/site` is a whole repo whose owner is named `releases`.
-// A ref, release, issue, label, hook or CI object inside a repo; the repo or an org itself has no tail.
-// Why `repository/` (Codex r4): GitLab nests branches and tags under it.
+// A release, issue, label, hook or CI object inside a repo; the repo or an org itself has no tail.
+// Why no refs, branches or tags (lead 21.12, Codex r5): an API path cannot tell a shared branch, so it keeps its card.
 const API_SMALL_OBJECT =
-  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|projects\/[^/\s]+(?:\/repository)?)\/(?:git\/refs|branches|tags|releases|issues|labels|comments|hooks|keys|variables|secrets|pipelines|merge_requests|actions\/(?:runs|caches|secrets|variables))\/[\w%.{}-]/
+  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|projects\/[^/\s]+)\/(?:releases|issues|labels|comments|hooks|keys|variables|secrets|pipelines|merge_requests|actions\/(?:runs|caches|secrets|variables))\/[\w%.{}-]/
 const API_PATH =
   /^\/?(?:repos|projects|orgs|users?|groups|enterprises|teams|gists|applications|installation)\//
 
