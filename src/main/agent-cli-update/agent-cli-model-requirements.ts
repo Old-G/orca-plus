@@ -48,16 +48,31 @@ async function fetchList(): Promise<AgentCliModelRequirementList> {
 
 const readPublishedList = createAgentCliCachedLookup('model list', fetchList)
 
+/**
+ * Custom build (models-5-6, owner 22.12): the published list plus the models only this build ships —
+ * upstream lags a release (Opus 5.6 / Sonnet 5.6), and a model it lacks must still ask for its CLI.
+ */
+export function withBundledModels(
+  published: AgentCliModelRequirementList | null | undefined
+): AgentCliModelRequirementList {
+  if (!published) {
+    return BUNDLED_LIST
+  }
+  const known = new Set(published.models.map((model) => `${model.agent}:${model.id}`))
+  const extra = BUNDLED_LIST.models.filter((model) => !known.has(`${model.agent}:${model.id}`))
+  return extra.length ? { models: [...extra, ...published.models] } : published
+}
+
 /** The published list, else the one this build shipped with. */
 async function currentList(): Promise<AgentCliModelRequirementList> {
-  return (await readPublishedList()) ?? BUNDLED_LIST
+  return withBundledModels(await readPublishedList())
 }
 
 export async function refreshModelRequirementsOnDemand(): Promise<{
   list: AgentCliModelRequirementList
   changed: boolean
 }> {
-  const list = (await readPublishedList({ onDemandTtlMs: ON_DEMAND_TTL_MS })) ?? BUNDLED_LIST
+  const list = withBundledModels(await readPublishedList({ onDemandTtlMs: ON_DEMAND_TTL_MS }))
   const signature = JSON.stringify(list)
   const changed = signature !== lastInvalidatedSignature
   lastInvalidatedSignature = signature

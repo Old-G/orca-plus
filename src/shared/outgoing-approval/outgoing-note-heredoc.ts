@@ -15,6 +15,8 @@ const NOTE_OPENERS = [
   )
 ]
 
+const ANY_HEREDOC = /<<(-?)\s*(?:'(\w+)'|"(\w+)"|\\(\w+)|(\w+))/
+
 type Opener = { file: string; strip: boolean; delimiter: string }
 
 function opener(line: string): Opener | null {
@@ -80,6 +82,18 @@ export function withoutNoteHeredocs(command: string): string {
     out.push(line)
     const open = opener(line)
     if (!open) {
+      // Why (Codex 22.12): inside any other heredoc a note opener is only text — copy that body untouched.
+      const other = ANY_HEREDOC.exec(line)
+      if (other) {
+        const delimiter = other[2] ?? other[3] ?? other[4] ?? other[5]
+        const strip = other[1] === '-'
+        for (i++; i < lines.length; i++) {
+          out.push(lines[i])
+          if ((strip ? lines[i].replace(/^\t+/, '') : lines[i]) === delimiter) {
+            break
+          }
+        }
+      }
       continue
     }
     let end = -1
