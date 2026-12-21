@@ -240,7 +240,8 @@ export async function applyNoChat(
       keys.every((id) => !tried.has(id) && deps.sends(id).every((send) => send.refusedAt !== null))
     const free = wanted ? deps.freePercent() : null
     const min = wanted ? deps.minFree() : 0
-    if (wanted && placed.noChat && !hqRouterNoChatMayStart(free, min) && !review) {
+    const refused = wanted && !!placed.noChat && !hqRouterNoChatMayStart(free, min)
+    if (refused && !review) {
       next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
     } else if (wanted && hqRouterNoChatMayStart(free, min)) {
       // Reserve all fragments before the asynchronous launch. A failed launch leaves a manual card.
@@ -262,8 +263,9 @@ export async function applyNoChat(
           : 'no chat → start failed, the card asks'
       )
     } else {
-      if (placed.noChat?.limit && !review) {
-        next = withLimit(placed, null)
+      // Why (Codex 22.12): the refusal stays on the card until a send clears it, and a review card shows it too.
+      if (refused) {
+        next = limitRefusal(placed, free, min, () => undefined)
       }
       // Why (T16): every refusal here was silent, so a new message that started nothing left no trace.
       const done =
