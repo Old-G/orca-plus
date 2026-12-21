@@ -31,6 +31,36 @@ describe('listInbox narrow reads', () => {
     ])
   })
 
+  it('listInbox skips closed agent-finished unless the read names a kind', () => {
+    const db = openDb()
+    const closedFinished = db.addInboxItem({ kind: 'agent-finished', title: 'done chat' }).record
+    db.markInboxDone(closedFinished.id)
+    const openFinished = db.addInboxItem({ kind: 'agent-finished', title: 'open chat' }).record
+    const closedIntake = db.addInboxItem({ kind: 'hq-intake', title: 'answered' }).record
+    db.markInboxDone(closedIntake.id, 'Send')
+    expect(new Set(db.listInbox({ includeDone: true }).map((i) => i.id))).toEqual(
+      new Set([openFinished.id, closedIntake.id])
+    )
+    expect(
+      new Set(db.listInbox({ includeDone: true, kind: 'agent-finished' }).map((i) => i.id))
+    ).toEqual(new Set([openFinished.id, closedFinished.id]))
+    expect(db.getInboxItem(closedFinished.id)?.id).toBe(closedFinished.id)
+  })
+
+  it('drafts touching: given ids, plus pending and recently changed with updatedSince', () => {
+    const db = openDb()
+    const old = db.addDraft({ kind: 'message', body: 'old', source: 'test' }).record
+    db.decideDraft(old.id, 'rejected')
+    const named = db.addDraft({ kind: 'message', body: 'named', source: 'test' }).record
+    db.decideDraft(named.id, 'rejected')
+    const cutoff = 1_000_000
+    const pending = db.addDraft({ kind: 'message', body: 'pending', source: 'test' }).record
+    expect(db.listDraftsTouching([named.id]).map((d) => d.id)).toEqual([named.id])
+    expect(new Set(db.listDraftsTouching([named.id], cutoff).map((d) => d.id))).toEqual(
+      new Set([named.id, pending.id])
+    )
+  })
+
   it('kinds keeps other kinds out', () => {
     const db = openDb()
     db.addInboxItem({ kind: 'agent-finished', title: 'x' })

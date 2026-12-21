@@ -36,7 +36,8 @@ const DECISIONS_DEPTH = 2000
 
 export type HqJournalPulse = {
   listWaitings: () => PulseWaiting[]
-  listDrafts: () => PulseDraft[]
+  /** Drafts with these ids, the pending ones and those changed since `updatedSince`. */
+  listDrafts: (ids: readonly string[], updatedSince: number) => PulseDraft[]
   listDecisions: (limit: number) => PulseDecision[]
   /** The bell's agent-finished items since `since`, done ones too. */
   listFinishedChats: (since: number) => PulseInboxItem[]
@@ -110,8 +111,11 @@ export async function collectHqJournal(
       entries.push(...waitingJournal(waiting, place, personName, address))
     }
   }
-  const drafts = pulse.listDrafts()
   const decisions = pulse.listDecisions(DECISIONS_DEPTH)
+  const drafts = pulse.listDrafts(
+    decisions.flatMap((decision) => (decision.draftId ? [decision.draftId] : [])),
+    since
+  )
   const answers = new Map(
     decisions.flatMap((decision) => (decision.draftId ? [[decision.draftId, decision]] : []))
   )
