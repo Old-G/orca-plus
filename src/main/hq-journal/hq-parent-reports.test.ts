@@ -83,6 +83,9 @@ function setup() {
     deps,
     show: (open: boolean) => {
       visible = open
+    },
+    later: (ms: number) => {
+      at += ms
     }
   }
 }
@@ -212,6 +215,17 @@ describe('reports to supervising chats', () => {
     const child = { sessionId: 'child' }
     await threads.send(child, { address: 'parent', text: own })
     await threads.report(child, report)
+    await relay.flush()
+    expect(sent.map((x) => x.to)).toEqual(['parent'])
+  })
+
+  it('tells the Lead how work ended that went on after its own report', async () => {
+    const { threads, relay, start, sent, later } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    await threads.send(child, { address: 'parent', text: 'BLOCKED · T5: no access to host-a' })
+    later(5 * 60_000)
+    await threads.report(child, { done: 'The access came, T5 is merged.' })
     await relay.flush()
     expect(sent.map((x) => x.to)).toEqual(['parent'])
   })
