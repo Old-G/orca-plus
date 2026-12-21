@@ -648,6 +648,7 @@ describe('agentSession.subscribeTurnCompletions teammate isolation', () => {
         worktreeLabel: BOT_ALPHA.name,
         executionHost: 'runtime:shared-bot-share-alpha-a',
         agentState: 'done',
+        agentLastAssistantMessage: 'Ship it?',
         agentTurnOutcome: 'success',
         agentBotSession: true
       })

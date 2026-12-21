@@ -29,19 +29,21 @@ export type OwnerAlertDeps = {
 
 /** Call on every inbox write; announces each new item once, approvals one banner per wave. */
 export function createOwnerAlerts(deps: OwnerAlertDeps): () => void {
-  const seen = new Set<string>()
+  // Why: a card rewritten in place keeps its id but gets a newer createdAt, which is news again.
+  const seen = new Map<string, number>()
   let lastApprovalAt = -Infinity
   let timer: ReturnType<typeof setTimeout> | null = null
 
   const pass = (): void => {
     timer = null
     const open = deps.listOpen(deps.startedAt)
-    const fresh = open.filter((item) => !seen.has(item.id))
-    for (const item of fresh) {
-      seen.add(item.id)
-    }
+    const fresh = open.filter((item) => (seen.get(item.id) ?? -Infinity) < item.createdAt)
     if (fresh.length === 0 || deps.isQuiet()) {
+      // Why: items held back by quiet hours stay unseen, so they banner once hours end.
       return
+    }
+    for (const item of fresh) {
+      seen.set(item.id, item.createdAt)
     }
     const approvals = open.filter((item) => item.kind === OUTGOING_APPROVAL_BELL_KIND)
     const freshApprovals = fresh.filter((item) => item.kind === OUTGOING_APPROVAL_BELL_KIND)
@@ -64,7 +66,7 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): () => void {
   // Why: items already open at start are not news, so the first pass only records them.
   const first = deps.listOpen(deps.startedAt)
   for (const item of first) {
-    seen.add(item.id)
+    seen.set(item.id, item.createdAt)
   }
   return () => {
     timer ??= setTimeout(() => {
