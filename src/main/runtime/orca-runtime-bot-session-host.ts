@@ -146,7 +146,16 @@ export abstract class OrcaRuntimeWithBotSessionHost extends OrcaRuntimeWithBots 
       isBotHome: (workspaceId: string) =>
         this.wiredBotLookup.byHome(physicalWorkspaceOf(workspaceId)) !== null,
       isOwnerSession: (sessionId: string) => isOwnerWorkSession(this, sessionId),
-      repliesInSlack: (id: string) => !!this.store && sessionRepliesInSlack(this.store, id)
+      repliesInSlack: (id: string) => !!this.store && sessionRepliesInSlack(this.store, id),
+      // Custom build (quiet-notifications): an agent-started chat's «Чат можно закрывать» stays quiet.
+      isAgentOpenedChat: (id: string) => {
+        try {
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this abstract base is only ever instantiated as OrcaRuntimeService.
+          return (this as unknown as OrcaRuntimeService).pulseChats().isAgentOpened(id) === true
+        } catch {
+          return false
+        }
+      }
     }
   }
 }

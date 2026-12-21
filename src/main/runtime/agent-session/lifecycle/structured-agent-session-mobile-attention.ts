@@ -40,6 +40,7 @@ import { isBotAttentionSilenced } from '../../../../shared/bot-notifications'
 import { isQuietBotResult } from '../../../../shared/bot-quiet-result'
 import { chatPaneKey } from '../../../../shared/agent-session/view/structured-agent-session-projection'
 import { agentSessionPendingQuestionFields } from '../../../../shared/notifications/agent-turn-notification-fields'
+import { isQuietNotification } from '../../../../shared/notifications/owner-attention-rule'
 
 export type StructuredAttentionWorkspaceLabels = { repoLabel?: string; worktreeLabel?: string }
 
@@ -69,6 +70,8 @@ export type StructuredAttentionMobileDeliveryDeps = {
   isOwnerSession?: (sessionId: string) => boolean
   /** Whether the session answers a Slack thread; its replies are written in Slack's markup. */
   repliesInSlack?: (sessionId: string) => boolean
+  /** Custom build (quiet-notifications): another agent started the chat. */
+  isAgentOpenedChat?: (sessionId: string) => boolean
   dispatch: (event: MobileNotificationDispatchEvent) => void
   /** Withdraws a notification this host delivered; a no-op for one it never sent. */
   reconcile: (state: StructuredAttentionState) => void
@@ -221,6 +224,17 @@ export function createStructuredAttentionMobileDelivery(
           ? { agentLastAssistantMessage: summary.lastAssistantMessage }
           : {}),
         ...(isBotSession ? { agentBotSession: true as const } : {})
+      }
+      // Custom build (quiet-notifications, Codex 22.12): the phone gets only turns that need the owner;
+      // without a summary the turn's words are unknown, so it stays loud.
+      if (
+        summary &&
+        isQuietNotification(request, {
+          ownerNames: settings.ownerNames ?? [],
+          ownerOpened: deps.isAgentOpenedChat?.(sessionId) !== true
+        })
+      ) {
+        return
       }
       const { title, body } = buildNotificationOptions(
         notificationNeedsSlackReplyCheck(request) && deps.repliesInSlack?.(sessionId)
