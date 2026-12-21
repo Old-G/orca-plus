@@ -1,4 +1,5 @@
 // Custom build (outgoing-approval): when a shell call counts as a delete or a write on a server.
+import { DOCKER_VOLUME_LOSS } from './outgoing-hold-class'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
@@ -40,8 +41,10 @@ export function holdsRemoteDestruction(segment: string, command: string): boolea
     return false
   }
   // Custom build (gate-narrow, remote-own-work): /tmp cleanups and the owner's listed deploys pass.
+  // Why volumes first (Codex r4): `docker --context x compose down -v` over ssh is no own cleanup.
   return (
-    REMOTE_DESTRUCTION.test(command) && !isExplicitSqlRead(command) && !isOwnRemoteWork(command)
+    DOCKER_VOLUME_LOSS.test(command) ||
+    (REMOTE_DESTRUCTION.test(command) && !isExplicitSqlRead(command) && !isOwnRemoteWork(command))
   )
 }
 
@@ -61,18 +64,4 @@ export function holdsRemoteWrite(segment: string, command: string, raw: string):
     // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
     writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), raw)
   )
-}
-
-/** Custom build (auto-approve): some call reaches a server — ssh, a pod, or a database client off loopback. */
-export function reachesServer(command: string): boolean {
-  if (SSH_ANYWHERE.test(command)) {
-    return true
-  }
-  return command
-    .split(/[\n;&|]+/)
-    .filter((segment) => REMOTE_CALL.test(`${segment} `))
-    .some((segment) => {
-      const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
-      return !(DB_CLIENT.test(call) && onlyLoopbackDb(call))
-    })
 }
