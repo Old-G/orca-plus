@@ -286,6 +286,8 @@ function authorHqChat(
       sent &&
       other.noChat?.pick === 'hq' &&
       authorOf(other) === author &&
+      // Why: another room's HQ chat must not see this room's messages.
+      other.route?.scope === card.route?.scope &&
       sent.at >= since &&
       !deps.gone(sent.chat)
     ) {
@@ -318,7 +320,6 @@ async function appendToHqChat(
 }
 
 let provided: HqRouterNoChatDeps | undefined
-
 
 /** Set once Orca+ has its stores and rate limits (the bell's registration); until then the step is off. */
 export function provideHqRouterNoChat(deps: HqRouterNoChatDeps | undefined): void {
