@@ -314,7 +314,10 @@ export function pulseChats(core: () => PulseCore) {
   return {
     supervisorSuccessor: (id: string) => supervisorSuccessor(core(), id),
     reportParent: (id: string) => reportParentOf(core(), id),
-    coordinators: (sessions: readonly string[]) => chatCoordinators(core(), sessions),
+    coordinators: (
+      sessions: readonly string[],
+      continues?: (child: string, parent: string) => boolean
+    ) => chatCoordinators(core(), sessions, continues),
     deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),

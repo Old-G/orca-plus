@@ -38,6 +38,7 @@ import {
   hqChatTabs,
   hqChatInventory
 } from './hq-session-live'
+import { hqSameThread } from './hq-same-thread'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
@@ -202,9 +203,13 @@ export function registerHqSessions(
         tabs,
         shown: hqShownChats.shown()
       })
+      const openChats = new Map(live.filter((s) => s.tabOpen).map((s) => [s.sessionId, s]))
       const coordinators = runtime
         .pulseChats()
-        .coordinators(live.filter((s) => s.tabOpen).map((s) => s.sessionId))
+        .coordinators([...openChats.keys()], (child, parent) => {
+          const [next, first] = [openChats.get(child), openChats.get(parent)]
+          return !!next && !!first && hqSameThread(first, next)
+        })
       return withCoordinators(live, coordinators)
     },
     pinChat: (sessionId, pinned) =>
