@@ -1,10 +1,11 @@
 // Custom build (hq-sessions-short-cache, T4b): the window, `orca hq board` and the CLI ask for the chats
 // list at once, and each answer walked every chat and plan anew. One read answers everyone waiting for
-// it and stays good for a moment. Only the list is read here: whatever acts on a chat reads it itself.
+// it and stays good for a moment. The dispatcher, closes and handoffs read the chats themselves.
 
 /**
- * Why 3 s: the HQ+ screen rereads no sooner than 4 s after its last read began, so a quick read never
- * answers it from before the change it asks about; a slow one, on a busy host, is used again.
+ * How long an answer is good once read. Why 3 s: the HQ+ screen rereads 4 s after its last read began, so
+ * it reuses its own answer only when that was slow. A change made outside the dispatcher can stay unseen
+ * for the read plus this long, and on the screen until its next event or 20 s timer.
  */
 const KEPT_MS = 3_000
 /** Why a limit: a read that never ends must not keep everyone after it waiting. */
