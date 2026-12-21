@@ -23,6 +23,7 @@ import {
   type HqSessionsDeps
 } from './hq-session-journal'
 import { sweepHqSessions } from './hq-session-sweep'
+import { createHqShortCache } from './hq-sessions-short-cache'
 
 export type { HqHandoffOfferRef, HqSessionsDeps } from './hq-session-journal'
 
@@ -32,7 +33,7 @@ export type HqDispatchRequest = { address: string; prompt: string; dryRun?: bool
 
 export type HqSessionsService = {
   dispatch: (caller: HqCaller, request: HqDispatchRequest) => Promise<HqDispatchResult>
-  /** The chats and what the dispatcher would do now; `run` carries it out (mode on). */
+  /** The chats and what the dispatcher would do now, up to a few seconds old; `run` carries it out (mode on). */
   sweep: (options?: { run?: boolean }) => Promise<HqSessionsResult>
   mayClose: (sessionId: string, reason: 'cleanup' | 'handoff') => Promise<HqMayCloseResult>
   /**
@@ -65,8 +66,10 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   const journal = createHqSessionJournal(deps)
   let sweeping: Promise<HqSessionsResult> | null = null
   let sweepingMode = ''
+  // Custom build (hq-sessions-short-cache, T4b)
+  const listed = createHqShortCache<HqSessionsResult>(deps.now)
 
-  return {
+  const service: HqSessionsService = {
     live: () => deps.live(),
 
     async pin(target, pinned, exact = false) {
@@ -156,14 +159,16 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
 
     sweep(options = {}) {
       const run = options.run === true
+      const cleanup = deps.cleanupMode?.() ?? 'off'
       if (!run) {
-        return sweepHqSessions(deps, journal, false)
+        // Why the settings: `orca hq sessions --cleanup on` switches one and lists right after.
+        const settings = `${deps.mode()}:${deps.enabled()}:${deps.autoHandoff()}:${cleanup}`
+        return listed.read(settings, () => sweepHqSessions(deps, journal, false, cleanup))
       }
       // Why: the timer and a manual run must not start one handoff twice.
       // Why the mode (Codex 07.12, r2): a sweep that began under another cleanup mode (`orca hq sessions
       // --cleanup on --run` right after a timer sweep in report) is waited out, then one runs under this one.
       // Why passed in (r2): the sweep decides under the very mode it was deduplicated by.
-      const cleanup = deps.cleanupMode?.() ?? 'off'
       const mode = `${deps.enabled()}:${cleanup}`
       if (sweeping && sweepingMode === mode) {
         return sweeping
@@ -177,6 +182,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         if (sweeping === next) {
           sweeping = null
         }
+        listed.drop()
       })
       sweeping = next
       sweepingMode = mode
@@ -253,6 +259,19 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         return null
       }
     }
+  }
+  // Why after, failed or not: a list read while the chats were changing is not kept either.
+  const thenRelist =
+    <Args extends unknown[], Done>(change: (...args: Args) => Promise<Done>) =>
+    (...args: Args): Promise<Done> =>
+      change(...args).finally(listed.drop)
+  return {
+    ...service,
+    pin: thenRelist(service.pin),
+    dispatch: thenRelist(service.dispatch),
+    mayClose: thenRelist(service.mayClose),
+    wakeFrom: thenRelist(service.wakeFrom),
+    coldHandoff: thenRelist(service.coldHandoff)
   }
 }
 
