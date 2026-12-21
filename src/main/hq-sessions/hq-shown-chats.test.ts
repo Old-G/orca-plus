@@ -15,6 +15,24 @@ describe('chats a window shows (chat-kept-while-shown)', () => {
     expect(chats.shown().size).toBe(0)
   })
 
+  it('tells which chat went out of every sight, and whether a window has spoken at all', () => {
+    const chats = createHqShownChats()
+    const left: string[] = []
+    chats.onLeft((sessionId) => left.push(sessionId))
+    expect(chats.reported()).toBe(false)
+    chats.report('window:1', ['structured-agent-session-claude_a'])
+    chats.report('window:2', ['structured-agent-session-claude_a'])
+    chats.report('window:1', [])
+    expect(left).toEqual([])
+    // HQ covers the panes: the window shows no chat, and says so.
+    chats.report('window:2', [])
+    expect(left).toEqual(['claude_a'])
+    expect(chats.reported()).toBe(true)
+    chats.forget('window:1')
+    chats.forget('window:2')
+    expect(chats.reported()).toBe(false)
+  })
+
   it('ignores a report that is not a list', () => {
     const chats = createHqShownChats()
     chats.report('window:1', 'structured-agent-session-claude_a')
