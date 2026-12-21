@@ -95,6 +95,13 @@ describe('outgoing gate prefilter', () => {
     expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook(command))).toBe(true)
   })
 
+  it.each(['python send_slack.py', 'rm -rf data', 'docker volume rm db', 'MAIL_TO=x ./run'])(
+    'lets the server see %s',
+    (command) => {
+      expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER, 'i').test(bashHook(command))).toBe(true)
+    }
+  )
+
   it('stays quiet for an everyday command', () => {
     expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook('ls -la src'))).toBe(false)
     expect(new RegExp(OUTGOING_GATE_BASH_PREFILTER).test(bashHook('pnpm test'))).toBe(false)
@@ -137,14 +144,14 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     expect(hookOutput((await rejected).stdout).permissionDecision).toBe('deny')
   })
 
-  it('passes when the Orca+ it reaches has no gate route', async () => {
+  it('denies when the Orca+ it reaches has no gate route', async () => {
     const server = new AgentHookServer()
-    // Why: an Orca+ build without the gate has no such route, which reads as 404.
+    // A missing gate cannot confirm an outgoing call.
     server.setOutgoingGateHandler(async () => null)
     await server.start({ env: 'production' })
     cleanups.push(() => server.stop())
     const result = await runHook(writeScript(), bashHook('git push --force'), server.buildPtyEnv())
-    expect(result.stdout.trim()).toBe('{}')
+    expect(hookOutput(result.stdout).permissionDecision).toBe('deny')
   })
 
   it('denies a held call if the wait route ever answers pass', async () => {
