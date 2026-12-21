@@ -199,7 +199,7 @@ export class RuntimeEdgeCommandController {
   private readonly emulatorHost: EmulatorHost
   private readonly emulatorViewers: EmulatorViewers
   private readonly clickup = new RuntimeClickUpCommands()
-  private readonly pulse = new RuntimePulseCommands()
+  private readonly pulse = RuntimePulseCommands.forApp()
   private readonly browser: RuntimeBrowserCommands
   private screencasts: RuntimeBrowserScreencastController | null = null
   private screencastsPromise: Promise<RuntimeBrowserScreencastController> | null = null
