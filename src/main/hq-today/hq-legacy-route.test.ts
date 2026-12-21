@@ -112,9 +112,23 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
         readers: {
           point: async (request: {
             sessionId: string
-            operation: { kind: string; clientMessageId: string }
+            operation: { kind: string; clientMessageId: string; operation?: { messageId: string } }
           }) => {
-            const settled = await settledSend(request.sessionId, request.operation.clientMessageId)
+            const draft =
+              capture.receipt?.result.kind === 'queued-draft'
+                ? capture.receipt.result.messageId
+                : null
+            // Like the queue drain: a dispatched draft is sent under a new id, saved as consumedAs.
+            if (request.operation.kind === 'queue') {
+              const messageId = request.operation.operation!.messageId
+              const card = messageId === draft ? { messageId, consumedAs: `${draft}:sent` } : null
+              return { kind: 'queue', result: { kind: 'get', card } }
+            }
+            const id = request.operation.clientMessageId
+            if (id === draft) {
+              return { kind: 'submission', submission: undefined }
+            }
+            const settled = await settledSend(request.sessionId, id)
             const value = settled?.value
             return {
               kind: 'submission',
@@ -130,7 +144,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
           capture.receipt?.operationId === id
             ? { verdict: 'readable', receipt: capture.receipt }
             : { verdict: 'absent' },
-        getRecord: (session: string) => ({
+        getRecord: (_session: string) => ({
           lease: { runtimeFence: 1 },
           location: {
             workspaceKind: capture.worktree.startsWith('folder:') ? 'folder' : 'git-worktree',
