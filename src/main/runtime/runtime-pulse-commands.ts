@@ -179,6 +179,11 @@ export class RuntimePulseCommands {
     this.db().setFeedPosts(posts)
   }
 
+  /** Custom build (T10 pulse-retention): main's retention timer only; no RPC method reaches it. */
+  pulseRetention(): PulseDb['retention'] {
+    return this.db().retention
+  }
+
   /** Custom build (hq-feed): what the feed collector found; old rows go after FEED_KEEP_MS. */
   pulseUpsertFeed(items: readonly HqFeedItem[]): number {
     const db = this.db()
