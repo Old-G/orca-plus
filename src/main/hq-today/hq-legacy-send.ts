@@ -4,7 +4,7 @@ import {
   deliverWaitingReply,
   submitNativeTurn
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
+import { closedLegacyTurn, legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
 import { legacyGeneration } from './hq-incoming-hold'
 
 export type LegacyCheck = (() => boolean) & {
@@ -16,6 +16,8 @@ export type LegacyCheck = (() => boolean) & {
 const gone = { ok: false, reason: 'gone' } as const
 const closed = { ok: false, reason: 'chat-closed' } as const
 const pendingTurn = { ok: false, reason: 'no-chat', intakeStatus: 'pending' } as const
+/** `waitingFor` names the chat whose confirmation the card waits on. */
+const pendingIn = (waitingFor: string) => ({ ...pendingTurn, waitingFor })
 
 /** Where a card's earlier turn, left pending in its chat, stands after one more replay there. */
 export async function settleEarlierTurn(current: LegacyCheck) {
@@ -26,6 +28,14 @@ export async function settleEarlierTurn(current: LegacyCheck) {
   const result = await sendLegacyTurn(earlier.sessionId, earlier.prompt, current)
   if (!result.ok && result.reason === 'gone') {
     return 'gone' as const
+  }
+  if (!result.ok && result.reason === 'chat-closed') {
+    // Why (owner 21.12): a closed chat never confirms; with no admission receipt the card goes elsewhere once.
+    const closed = await closedLegacyTurn(earlier.sessionId, earlier.prompt)
+    if (closed === 'accepted' || closed === 'dropped') {
+      pendingLegacyStart.set(current.key, null)
+      return closed
+    }
   }
   // Why (Codex 21.12 P1): only a confirmed refusal frees the card; an unreadable outcome may have been taken.
   if (!result.ok && !('intakeStatus' in result && result.intakeStatus === 'rejected')) {
@@ -52,7 +62,7 @@ export async function deliverLegacyRoute(
       return gone
     }
     if (state === 'pending') {
-      return pendingTurn
+      return pendingIn(earlier.sessionId)
     }
     if (state === 'accepted' && earlier.sessionId !== sessionId) {
       return { ok: true, deliveredTo: earlier.sessionId } as const
@@ -91,7 +101,7 @@ async function sendLegacyTurn(sessionId: string, prompt: string, current: Legacy
   }
   if (current.waiting) {
     // Share the legacy receipt with Pass and Board even if the picker switches modes before Skip.
-    const pending = pendingTurn
+    let pending = pendingIn(sessionId)
     try {
       const receipt = await deliverWaitingReply(
         { ...current.waiting, agentSessionId: sessionId },
@@ -105,6 +115,7 @@ async function sendLegacyTurn(sessionId: string, prompt: string, current: Legacy
         return current() ? pending : gone
       }
       const destination = receipt === true ? sessionId : receipt.sessionId
+      pending = pendingIn(destination)
       const state = await pickedWaitingOutcome(current.waiting, destination)
       if (state === 'withdrawn') {
         return { ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const
@@ -140,11 +151,9 @@ async function sendLegacyTurn(sessionId: string, prompt: string, current: Legacy
     if (state === 'accepted') {
       return { ok: true } as const
     }
-    return {
-      ok: false,
-      reason: 'no-chat',
-      intakeStatus: state === 'rejected' ? 'rejected' : 'pending'
-    } as const
+    return state === 'rejected'
+      ? ({ ok: false, reason: 'no-chat', intakeStatus: 'rejected' } as const)
+      : pendingIn(sessionId)
   } catch (error) {
     if (blocked) {
       return gone

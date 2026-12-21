@@ -562,7 +562,9 @@ export function registerHqSlackIntake(
         return null
       }
       if (result.state !== 'accepted') {
-        return { status: result.state === 'pending' ? 'pending' : 'rejected' }
+        return result.state === 'pending'
+          ? { status: 'pending', ...(result.sessionId ? { waitingFor: result.sessionId } : {}) }
+          : { status: 'rejected' }
       }
       finishDirect(chosen.id, result.admitted, result.sessionId, admission)
       return { sessionId: result.sessionId, tabId: result.tabId, recovered: result.recovered }
@@ -664,7 +666,14 @@ export function registerHqSlackIntake(
         return { ok: false, reason: denied ? 'no-chat' : 'chat-closed' }
       }
       if (result.state !== 'accepted') {
-        return { ok: false, reason: 'no-chat', intakeStatus: result.state }
+        return {
+          ok: false,
+          reason: 'no-chat',
+          intakeStatus: result.state,
+          ...(result.state === 'pending' && result.sessionId
+            ? { waitingFor: result.sessionId }
+            : {})
+        }
       }
       if (chosen && selected) {
         finishDirect(chosen.id, result.admitted, result.sessionId, accepted)
