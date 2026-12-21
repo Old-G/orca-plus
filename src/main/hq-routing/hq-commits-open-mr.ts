@@ -3,6 +3,7 @@
 import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { ghExecFileAsync } from '../git/command-runner/hosted-cli/gh-exec-file'
 import { glabExecFileAsync } from '../git/command-runner/hosted-cli/glab-exec-file'
+import { fetchGitHubForkParent } from '../github/client/fetch/repo-slug-upstream'
 import { resolveGitHubApiRepositoryCandidates } from '../github/repositories/github-api-repository'
 
 const GIT_TIMEOUT_MS = 40_000
@@ -31,6 +32,19 @@ async function defaultBranch(repoPath: string): Promise<string | null> {
     }
   }
   return null
+}
+
+function headOwner(review: unknown): string | null {
+  if (typeof review !== 'object' || review === null || !('headRepositoryOwner' in review)) {
+    return null
+  }
+  const owner = review.headRepositoryOwner
+  return typeof owner === 'object' &&
+    owner !== null &&
+    'login' in owner &&
+    typeof owner.login === 'string'
+    ? owner.login.toLowerCase()
+    : null
 }
 
 async function jsonList(run: Promise<{ stdout: string }>): Promise<unknown[] | null> {
@@ -74,7 +88,15 @@ export async function hqOpenReviewOnBranch(
     if (!headRepo) {
       return null
     }
-    for (const target of candidates) {
+    // Why: a plain clone of a fork has no upstream remote, yet its PRs usually target the parent.
+    const parent = await fetchGitHubForkParent(repoPath)
+    const key = (repo: { owner: string; repo: string }) =>
+      `${repo.owner}/${repo.repo}`.toLowerCase()
+    const targets =
+      parent && !candidates.some((target) => key(target) === key(parent))
+        ? [...candidates, { ...parent, host: headRepo.host }]
+        : candidates
+    for (const target of targets) {
       const reviews = await jsonList(
         ghExecFileAsync(
           [
@@ -95,14 +117,7 @@ export async function hqOpenReviewOnBranch(
       if (!reviews) {
         return null
       }
-      if (
-        reviews.some(
-          (review) =>
-            (
-              review as { headRepositoryOwner?: { login?: string } }
-            ).headRepositoryOwner?.login?.toLowerCase() === headRepo.owner.toLowerCase()
-        )
-      ) {
+      if (reviews.some((review) => headOwner(review) === headRepo.owner.toLowerCase())) {
         return true
       }
     }
