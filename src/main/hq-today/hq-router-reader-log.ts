@@ -122,6 +122,20 @@ export function hqRouterReaderHint(source: HqRouterReaderSource, message: string
 
 const ERROR_REPEAT_MS = 60 * 60_000
 
+/** One line of a reader's error: glab boxes its error over several padded lines and a long URL whose
+ *  query (the owner's username) pushed the reason past the cut (T18). */
+export function hqReaderErrorMessage(error: unknown, max = 200): string {
+  return (error instanceof Error ? error.message : String(error))
+    .replace(
+      /"(https?:\/\/[^"]*)"/g,
+      (_, url: string) => `"${url.replace(/\s+/g, '').replace(/\?.*$/, '')}"`
+    )
+    .replace(/(https?:\/\/[^\s"?]*)\?\S*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+}
+
 /** The reader's error reporter, plus a router-log line per failure — the same one at most once an hour. */
 export function withHqRouterReaderError(
   source: HqRouterReaderSource,
@@ -132,7 +146,7 @@ export function withHqRouterReaderError(
 ): (error: unknown) => void {
   let last: { message: string; at: number } | null = null
   return (error) => {
-    const message = (error instanceof Error ? error.message : String(error)).slice(0, 200)
+    const message = hqReaderErrorMessage(error)
     if (!(last?.message === message && now() - last.at < ERROR_REPEAT_MS)) {
       last = { message, at: now() }
       const hint = hqRouterReaderHint(source, message)

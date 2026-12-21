@@ -4,6 +4,7 @@
 import type { HqJournalInput } from '../../shared/hq-journal'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqJobRow } from '../hq-journal/hq-journal-jobs'
+import { hqReaderErrorMessage } from './hq-router-reader-log'
 
 const ERROR_REPEAT_MS = 60 * 60_000
 
@@ -17,7 +18,7 @@ export function hqLedgerErrorReporter(
   let last: { found: string; at: number } | null = null
   return (error) => {
     console.warn(`[${tag}] pass failed:`, error)
-    const found = `${what}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200)
+    const found = `${what}: ${hqReaderErrorMessage(error, Math.max(0, 198 - what.length))}`
     if (last?.found === found && now() - last.at < ERROR_REPEAT_MS) {
       return
     }
