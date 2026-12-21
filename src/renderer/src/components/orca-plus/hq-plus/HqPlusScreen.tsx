@@ -7,7 +7,15 @@ import { isIncomingReview } from '../../../../../shared/hq-incoming-review'
 import { toast } from 'sonner'
 import { getRepoIdFromWorktreeId } from '../../../../../shared/worktree/id'
 import type { PulseInboxItem } from '../../../../../shared/pulse-types'
-import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useLayoutEffect
+} from 'react'
 import { getKnownExecutionHostIdForWorktree } from '@/lib/workspace/ownership/worktree-runtime-owner'
 import { isRepoOnCatalogHost } from '../../../../../shared/execution-host/execution-host'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
@@ -240,10 +248,10 @@ export function HqPlusScreen({
   const [scope, setScope] = useState<string | null>(view.scope)
   // Custom build (hq-project-cards): which sections the project cards show, remembered per viewer.
   const [feedFilter, setFeedFilter] = useState<HqPlusProjectFilter>(readHqPlusProjectFilter)
-  const changeFeedFilter = (filter: HqPlusProjectFilter): void => {
+  const changeFeedFilter = useCallback((filter: HqPlusProjectFilter): void => {
     setFeedFilter(filter)
     saveHqPlusProjectFilter(filter)
-  }
+  }, [])
   // Custom build (hq-plus-ui-v4): unfolded cards and the card the keys act on live here, so keys and
   // clicks fold the same cards; ⌘F's words and where it stands.
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set(view.expanded))
@@ -1424,6 +1432,12 @@ export function HqPlusScreen({
       return false
     }
   })
+  // Why (T20): the feed and the dock draw hundreds of cards; behind deferred props and memo they redraw in an
+  // interruptible pass, so a tick, a bell or a click no longer freezes the window.
+  const deferredFeed = useDeferredValue(projectFeed)
+  const deferredDock = useDeferredValue(dockFeed)
+  const deferredFilter = useDeferredValue(feedFilter)
+  const deferredCtx = useDeferredValue(projectCtx)
   const pickKey = pick ? hqPlusThreadKey(pick) : null
   const chatItem = chatKey ? (chatItems.find((item) => item.key === chatKey) ?? null) : null
   const shownChat = tab === 'session' ? chatItem : null
@@ -2180,8 +2194,8 @@ export function HqPlusScreen({
       {data.error && !data.feed ? <p className="hqp-error">{data.error}</p> : null}
       {boardLayout && dockFeed ? (
         <HqPlusBoardColumn
-          dockFeed={dockFeed}
-          ctx={projectCtx}
+          dockFeed={deferredDock ?? dockFeed}
+          ctx={deferredCtx}
           activity={
             <HqPlusActivityLog
               items={all}
@@ -2194,20 +2208,20 @@ export function HqPlusScreen({
           }
           window={
             <HqPlusProjectFeed
-              feed={projectFeed}
-              filter={feedFilter}
+              feed={deferredFeed}
+              filter={deferredFilter}
               onFilter={changeFeedFilter}
-              ctx={projectCtx}
+              ctx={deferredCtx}
               board
             />
           }
         />
       ) : (
         <HqPlusProjectFeed
-          feed={projectFeed}
-          filter={feedFilter}
+          feed={deferredFeed}
+          filter={deferredFilter}
           onFilter={changeFeedFilter}
-          ctx={projectCtx}
+          ctx={deferredCtx}
         />
       )}
       {/* Why (owner 02.12): on Board «Ask HQ» is the HQ button by «+ Chat»; the box stays in the Feed layout
