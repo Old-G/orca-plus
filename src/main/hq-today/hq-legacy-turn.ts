@@ -60,7 +60,8 @@ async function withdrawDraft(
   host: Host,
   sessionId: string,
   messageId: string,
-  prompt: string
+  prompt: string,
+  retried = false
 ): Promise<ClosedTurnState> {
   const fields = { messageId }
   const request = envelope(host, { sessionId }, 'agentSession.queuedMessageDelete', fields)
@@ -79,7 +80,7 @@ async function withdrawDraft(
     return 'dropped'
   }
   return result.value.disposition === 'dispatched'
-    ? providerAccepted(host, sessionId, messageId, prompt)
+    ? providerAccepted(host, sessionId, messageId, prompt, retried)
     : 'unknown'
 }
 
@@ -90,7 +91,8 @@ async function providerAccepted(
   host: Host,
   sessionId: string,
   clientMessageId: string,
-  prompt: string
+  prompt: string,
+  retried = false
 ): Promise<ClosedTurnState> {
   const read = await Promise.resolve()
     .then(async () => {
@@ -124,10 +126,13 @@ async function providerAccepted(
       : 'dropped'
   }
   // Why (Codex 21.12 r3 P2): a rejection either kept the text as a draft, which can still run, or ended it.
+  // Codex 21.12 r4 P2: a rejected drained draft goes back to the queue under its own id; retake it once.
   if (submission?.dispatchState === 'rejected') {
-    return submission.keptAsQueuedMessageId
-      ? withdrawDraft(host, sessionId, submission.keptAsQueuedMessageId, prompt)
-      : 'dropped'
+    const draft = submission.keptAsQueuedMessageId ?? submission.queuedMessageId
+    if (!draft) {
+      return 'dropped'
+    }
+    return retried ? 'unknown' : withdrawDraft(host, sessionId, draft, prompt, true)
   }
   return 'unknown'
 }
