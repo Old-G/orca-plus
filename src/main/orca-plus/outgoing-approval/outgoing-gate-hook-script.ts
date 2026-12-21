@@ -1,7 +1,7 @@
 // Custom build (outgoing-approval): the PreToolUse hook that holds outgoing calls. POSIX sh only; a quick
 // local prefilter lets ordinary commands through in a few ms, the hook server decides the rest.
 
-import { ORCA_PLUS_PROFILE_DIR_NAME } from '../orca-plus-packaged-identity'
+import { ORCA_PLUS_PROFILE_DIR_NAME } from '../orca-plus-profile-dir-name'
 
 export const OUTGOING_GATE_SCRIPT_FILE = 'outgoing-gate.sh'
 
