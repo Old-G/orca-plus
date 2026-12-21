@@ -582,6 +582,7 @@ it('sends to a chosen chat from another room', async () => {
       expect((await pick(draft, 'outside'))?.current()).toBe(true)
       expect((await pick(draft, 'plain'))?.current()).toBe(true)
       expect(await pick(draft, 'old')).toBeNull()
+      expect(await pick(draft, 'service')).toBeNull()
       expect(await pick(draft, 'missing')).toBeNull()
       expect(await pick(draft, 'outside', false)).toBeNull()
     }

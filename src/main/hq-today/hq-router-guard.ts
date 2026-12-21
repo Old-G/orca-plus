@@ -121,6 +121,7 @@ export function ownerPickedChatOpen(
   return (
     !!session &&
     !hqSessionClosed(session) &&
+    !runtime.pulseRouter().serviceChat(target) &&
     !hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), session)
   )
 }
