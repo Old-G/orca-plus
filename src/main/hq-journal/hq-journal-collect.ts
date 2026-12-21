@@ -118,6 +118,10 @@ export async function collectHqJournal(
   for (const draft of drafts) {
     // Why: a permission answer's delivery can settle long after the draft did; its card follows it.
     const delivery = answers.get(draft.id)?.sentContext?.permissionDelivery
+    // Custom build (auto-approve): an auto-approved call is one audit row (its result), not a closed request.
+    if (answers.get(draft.id)?.source === 'auto') {
+      continue
+    }
     if (draft.updatedAt >= since || draft.status === 'pending' || delivery) {
       entries.push(draftJournal(draft, place, answers.get(draft.id) ?? null))
     }

@@ -179,7 +179,7 @@ const SETTLING_KINDS: ReadonlySet<string> = new Set([
 const ASK_TAIL = 400
 
 /** «Approved with edits → DM with Ann: Slack · send message» → the outcome and where it went. */
-const APPROVE_OUTCOME = /^(Approved with edits|Approved|Rejected)(?: \u2192 (.+?))?: /
+const APPROVE_OUTCOME = /^(Approved with edits|Auto-approved|Approved|Rejected)(?: \u2192 (.+?))?: /
 
 /** A line that asks: it ends on «?», or on «?» and its options in brackets. */
 export const HQ_PLUS_QUESTION_LINE = /\?\s*(?:\([^()]{1,80}\))?$/
@@ -390,6 +390,20 @@ export function hqPlusLog(
       ((entry.refId !== null && settledToday.has(entry.refId)) ||
         (answers.get(entry.id)?.at ?? -Infinity) >= since)
     if (entry.at < since && !ownerOpen && !keptDecided) {
+      continue
+    }
+    // Custom build (auto-approve): the one audit row of a call that passed without a card.
+    if (entry.kind === HQ_JOURNAL_KIND.approveResult && entry.title.startsWith('Auto-approved')) {
+      items.push({
+        kind: 'line',
+        id: entry.id,
+        at: entry.at,
+        ...where(entry),
+        tone: 'system',
+        title: entry.title,
+        body: entry.body,
+        journalKind: entry.kind
+      })
       continue
     }
     if (SILENT_KINDS.has(entry.kind)) {

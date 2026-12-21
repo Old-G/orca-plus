@@ -6,6 +6,7 @@ import {
   autoApprovesCall,
   outgoingHoldClass,
   DEFAULT_ORCA_PLUS_AUTO_APPROVE,
+  mergeOrcaPlusAutoApprove,
   orcaPlusAutoApprove,
   type OrcaPlusAutoApprove
 } from './outgoing-auto-approve'
@@ -103,6 +104,14 @@ describe('auto-approve classes', () => {
     expect(orcaPlusAutoApprove({ orcaPlusAutoApprove: null })).toEqual(
       DEFAULT_ORCA_PLUS_AUTO_APPROVE
     )
+  })
+})
+
+describe('switch patch', () => {
+  it('a one-key patch keeps the other stored switches', () => {
+    expect(
+      mergeOrcaPlusAutoApprove({ agentActions: false, holdMessages: false }, { holdProd: true })
+    ).toEqual({ agentActions: false, holdMessages: false, holdProd: true })
   })
 })
 

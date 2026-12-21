@@ -19,9 +19,9 @@ export function OrcaPlusAutoApproveSetting({
 }): React.JSX.Element {
   const current = orcaPlusAutoApprove(settings)
   const toggle = (key: keyof OrcaPlusAutoApprove): void => {
-    // Why: merged on the live settings, so two quick clicks do not overwrite each other.
+    // Why: only the changed key is sent; main merges it, so two quick clicks do not overwrite each other.
     const live = orcaPlusAutoApprove(useAppStore.getState().settings ?? settings)
-    void updateSettings({ orcaPlusAutoApprove: { ...live, [key]: !live[key] } })
+    void updateSettings({ orcaPlusAutoApprove: { [key]: !live[key] } })
   }
   return (
     <div className="pb-2">
