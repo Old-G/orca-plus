@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isQuietNotification, turnNeedsOwner } from './owner-attention-rule'
+import { isQuietBellItem, isQuietNotification, turnNeedsOwner } from './owner-attention-rule'
 
 const base = { ownerNames: [] as string[], ownerOpened: false }
 
@@ -60,5 +60,21 @@ describe('owner attention rule', () => {
         base
       )
     ).toBe(true)
+  })
+})
+
+describe('quiet bell items', () => {
+  const finished = (full: string, paneKey = 'structured-agent-session-s1') => ({
+    kind: 'agent-finished',
+    refId: JSON.stringify({ paneKey, full })
+  })
+  const ctx = { ownerNames: [], isAgentOpenedChat: (id: string) => id === 's1' }
+
+  it('keeps reports and quiet finished turns off the phone, loud ones and other cards on it', () => {
+    expect(isQuietBellItem({ kind: 'hq-report', refId: 'daily/x.md' }, ctx)).toBe(true)
+    expect(isQuietBellItem(finished('Pushed.\nЧат можно закрывать'), ctx)).toBe(true)
+    expect(isQuietBellItem(finished('Pushed.\nЧат можно закрывать', 'pane:t1'), ctx)).toBe(false)
+    expect(isQuietBellItem(finished('Влить?'), ctx)).toBe(false)
+    expect(isQuietBellItem({ kind: 'outgoing-approval', refId: null }, ctx)).toBe(false)
   })
 })
