@@ -1,6 +1,7 @@
 // Custom build (quiet-notifications): which finished agent turns deserve a banner, a sound and a push.
+import { AGENT_STATUS_MAX_FIELD_LENGTH } from '../agent-status/contracts/agent-status-field-normalization'
 import { HQ_REPORT_BELL_KIND } from '../hq-reports'
-import { PULSE_BELL_KIND } from '../pulse-bell'
+import { AGENT_FINISHED_FULL_REPLY_MAX, PULSE_BELL_KIND } from '../pulse-bell'
 import type { NotificationDispatchRequest } from './notification-settings-types'
 
 const STRUCTURED_PANE_PREFIX = 'structured-agent-session-'
@@ -19,6 +20,11 @@ const CLOSE_OK =
   /^\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c/iu
 // «не закрывай: …»
 const KEEP_OPEN = /^\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439\s*:?\s*(.*)$/iu
+// The same words anywhere in a preview, whose line breaks are gone.
+const ANY_KEEP_OPEN = /\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439/iu
+const ANY_CLOSE_OK =
+  /\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c/iu
+const ANY_QUESTION = /[?\uff1f]/u
 
 export type OwnerAttentionContext = {
   /** Extra names the owner is called by in «Не закрывай: жду …» lines. */
@@ -91,13 +97,39 @@ export function structuredSessionIdOf(
   return (end === -1 ? rest : rest.slice(0, end)) || null
 }
 
-/** Quiet turns keep their bell card but raise no banner, sound, phone push or Slack post. */
+/**
+ * Custom build (quiet-notifications, Codex 22.12): a preview loses the reply's line breaks and its
+ * end past `maxLength`, so it proves a quiet turn only when it is the whole reply and nothing in it
+ * could ask for the owner; an unknown reply stays loud.
+ */
+export function previewMayNeedOwner(
+  preview: string | undefined,
+  maxLength: number,
+  context: OwnerAttentionContext
+): boolean {
+  const text = preview?.trim() ?? ''
+  if (!text || text.length >= maxLength) {
+    return true
+  }
+  return (
+    NEEDS_OWNER_MARK.test(text) ||
+    ANY_QUESTION.test(text) ||
+    ANY_KEEP_OPEN.test(text) ||
+    (context.ownerOpened && ANY_CLOSE_OK.test(text))
+  )
+}
+
+/**
+ * Quiet turns keep their bell card but raise no banner, sound, phone push or Slack post.
+ * `previewMaxLength`: the reply is a one-line preview cut at that length.
+ */
 export function isQuietNotification(
   request: Pick<
     NotificationDispatchRequest,
     'source' | 'agentState' | 'agentTurnOutcome' | 'agentLastAssistantMessage'
   >,
-  context: OwnerAttentionContext
+  context: OwnerAttentionContext,
+  previewMaxLength?: number
 ): boolean {
   if (request.source === 'terminal-bell') {
     return true
@@ -111,7 +143,9 @@ export function isQuietNotification(
   if (request.agentTurnOutcome && request.agentTurnOutcome !== 'success') {
     return false
   }
-  return !turnNeedsOwner(request.agentLastAssistantMessage, context)
+  return previewMaxLength === undefined
+    ? !turnNeedsOwner(request.agentLastAssistantMessage, context)
+    : !previewMayNeedOwner(request.agentLastAssistantMessage, previewMaxLength, context)
 }
 
 export type QuietBellContext = {
@@ -130,19 +164,22 @@ export function isQuietBellItem(
   if (item.kind !== PULSE_BELL_KIND.agentFinished) {
     return false
   }
-  let ref: { paneKey?: unknown; full?: unknown; said?: unknown } = {}
+  let ref: { paneKey?: unknown; full?: unknown } = {}
   try {
     ref = JSON.parse(item.refId ?? '{}') ?? {}
   } catch {
     return false
   }
-  const message =
-    typeof ref.full === 'string' ? ref.full : typeof ref.said === 'string' ? ref.said : ''
   const sessionId = structuredSessionIdOf({
     paneKey: typeof ref.paneKey === 'string' ? ref.paneKey : undefined
   })
-  return !turnNeedsOwner(message, {
-    ownerNames: context.ownerNames,
-    ownerOpened: !sessionId || context.isAgentOpenedChat?.(sessionId) !== true
-  })
+  // Why: a native chat's reply arrives as its status preview; a terminal's is cut at the bell's cap.
+  return !previewMayNeedOwner(
+    typeof ref.full === 'string' ? ref.full : undefined,
+    sessionId ? AGENT_STATUS_MAX_FIELD_LENGTH : AGENT_FINISHED_FULL_REPLY_MAX,
+    {
+      ownerNames: context.ownerNames,
+      ownerOpened: !sessionId || context.isAgentOpenedChat?.(sessionId) !== true
+    }
+  )
 }
