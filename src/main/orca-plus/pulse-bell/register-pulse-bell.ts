@@ -42,6 +42,8 @@ import { setHqAliasesSource } from '../../hq-today/hq-people-aliases'
 import { startHqPeopleSync } from '../../hq-today/hq-people'
 import { startHqSlackDigest } from '../../hq-today/hq-slack-digest'
 import { bindAgentFinishedInbox, clearAgentFinished } from './pulse-bell-agent-finished'
+import { OWNER_ALERT_KINDS, createOwnerAlerts } from './pulse-bell-owner-alerts'
+import { isOrcaPlusQuietHour, orcaPlusQuietHours } from '../../../shared/orca-plus-quiet-hours'
 import { createWaitingAgentsTracker } from './pulse-bell-waiting-agents'
 import { readPulseBellInputs } from './pulse-bell-input-validation'
 import { startHqSlackRequestBell } from '../../hq-today/hq-slack-request-bell'
@@ -87,6 +89,8 @@ import { hqJobRow } from '../../hq-journal/hq-journal-jobs'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqClickUpListProjects } from '../../hq-today/hq-clickup-list-projects'
 import { registerKeychainLockout } from '../keychain-lockout/register-keychain-lockout'
+import { startPulseRetention } from '../pulse/start-pulse-retention'
+import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 
 const BROADCAST_DEBOUNCE_MS = 50
 const FEED_DAYS_MS = 3 * 24 * 60 * 60_000
@@ -107,6 +111,12 @@ export function registerPulseBell(
 ): void {
   registerIncomingReview(store, runtime)
   powerMonitor.on('resume', resumeHqReaders)
+  // Custom build (T10 pulse-retention): 30 days kept in pulse.db.
+  startPulseRetention({
+    retention: () => runtime.pulseRetention(),
+    userData: getAppEnvironment().getPath('userData'),
+    idleSeconds: () => powerMonitor.getSystemIdleTime()
+  })
   // Custom build (hq-plus-one-request): a decided newest request takes its talk's earlier ones along.
   // Any write — a click here, the phone, a sent reply, a sync — so after every pulse change, once.
   // Why «rejected»: Skip's decision — the request asks nothing more; «Done for you» can bring it back.
@@ -130,6 +140,19 @@ export function registerPulseBell(
   })
   // Why: requests decided before this build, or while it was down, settle at start too.
   settle()
+  // Custom build (quiet-notifications): Approve cards, a person's answer and Claude stops raise one loud banner.
+  const ownerAlerts = createOwnerAlerts({
+    startedAt: Date.now(),
+    listOpen: (since) => runtime.pulseListInbox(false, { kinds: OWNER_ALERT_KINDS, since }),
+    notify: (notice) => runtime.dispatchOwnerNotice(notice, store.getSettings().notifications),
+    isQuiet: () => isOrcaPlusQuietHour(orcaPlusQuietHours(store.getSettings()), new Date()),
+    now: Date.now
+  })
+  onPulseChanged((change) => {
+    if (pulseChangeTouches(change, 'inbox')) {
+      ownerAlerts()
+    }
+  })
   const sync = (kind: string, desired: readonly PulseBellInput[]): void => {
     try {
       runtime.pulseSyncInboxKind(kind, desired)
@@ -296,7 +319,13 @@ export function registerPulseBell(
   startHqFeed({
     hqPath: () => store.getSettings().hqPath ?? null,
     decisions: () => runtime.pulseListDecisions(100),
-    drafts: () => runtime.pulseListDrafts('sent'),
+    // Why (t9c-inbox-select): only the drafts of those 100 decisions, not every sent draft.
+    drafts: () =>
+      runtime.pulseListDraftsTouching(
+        runtime
+          .pulseListDecisions(100)
+          .flatMap((decision) => (decision.draftId ? [decision.draftId] : []))
+      ),
     // Why: SSH and folder projects are skipped — a remote git per project every five minutes is too much.
     commits: () =>
       readFeedCommits(
@@ -339,12 +368,8 @@ export function registerPulseBell(
   startHqReportBell({
     hqPath: () => store.getSettings().hqPath ?? null,
     sync: (kind, items) => runtime.pulseSyncInboxKind(kind, items).raised,
-    notify: (report) =>
-      void runtime.dispatchPluginNotification({
-        pluginId: 'HQ',
-        title: 'New report',
-        body: report.title
-      }),
+    // Custom build (quiet-notifications): a report stays in the bell, with no banner or push.
+    notify: () => undefined,
     now: Date.now
   })
   // Custom build (hq-promises): the owner's promises into Notes — the ledger's or, until it is on, the scout's.
@@ -482,7 +507,7 @@ export function registerPulseBell(
     }
   )
   ipcMain.handle('pulseBell:reviewWork', (_event, input: unknown) => runtime.pulseReviewWork(input))
-  ipcMain.handle('pulseBell:list', (): PulseInboxItem[] => runtime.pulseListInbox(false))
+  ipcMain.handle('pulseBell:list', (): Promise<PulseInboxItem[]> => runtime.pulseReadInbox(false))
   ipcMain.handle('pulseBell:markRead', (_event, ids: unknown) => {
     for (const id of Array.isArray(ids) ? ids : []) {
       if (typeof id === 'string') {

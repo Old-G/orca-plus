@@ -45,7 +45,7 @@ export const PULSE_METHODS = [
     params: null,
     handler: async (_params, { runtime }) => {
       await ensureHqPersonAliases()
-      return runtime.pulseSnapshot()
+      return runtime.pulseSnapshotOffMain()
     }
   }),
   defineMethod({
@@ -207,7 +207,7 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListDraftsParams,
-    handler: async (params, { runtime }) => runtime.pulseListDrafts(params?.status)
+    handler: async (params, { runtime }) => runtime.pulseReadDrafts(params?.status)
   }),
   defineMethod({
     name: 'pulse.logDecision',
@@ -249,8 +249,16 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListInboxParams,
-    handler: async (params, { runtime }) =>
-      runtime.pulseListInbox(params?.includeDone, { kind: params?.kind, since: params?.since })
+    handler: async (params, { runtime }) => {
+      if (params?.id !== undefined) {
+        const item = runtime.pulseGetInboxItem(params.id)
+        return item ? [item] : []
+      }
+      return runtime.pulseReadInbox(params?.includeDone, {
+        kind: params?.kind,
+        since: params?.since
+      })
+    }
   }),
   defineMethod({
     name: 'pulse.markInboxRead',
@@ -268,7 +276,7 @@ export const PULSE_METHODS = [
     params: PulseInboxItemRef,
     handler: async (params, { runtime }) => {
       // Why: closing an approval card over RPC would hide a held call without deciding it.
-      const item = runtime.pulseListInbox(true).find((entry) => entry.id === params.id)
+      const item = runtime.pulseGetInboxItem(params.id) ?? undefined
       if (protectIncoming(item) || item?.kind === OUTGOING_APPROVAL_BELL_KIND) {
         throw new Error('Approval cards close only when the owner decides them in Orca+.')
       }

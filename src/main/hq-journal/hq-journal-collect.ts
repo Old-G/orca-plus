@@ -37,7 +37,8 @@ const WINDOW_DECISIONS = 50_000
 
 export type HqJournalPulse = {
   listWaitings: () => PulseWaiting[]
-  listDrafts: () => PulseDraft[]
+  /** Drafts with these ids, the pending ones and those changed since `updatedSince`. */
+  listDrafts: (ids: readonly string[], updatedSince: number) => PulseDraft[]
   /** Newest first; with `since`, only those decided at or after it. */
   listDecisions: (limit: number, since?: number) => PulseDecision[]
   /** The bell's agent-finished items since `since`, done ones too. */
@@ -118,7 +119,6 @@ export async function collectHqJournal(
   const incremental =
     bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
   const changedSince = incremental ? bellFrom.at - HQ_BELL_MARK_SLACK_MS : since
-  const drafts = pulse.listDrafts()
   // Why (Codex r3): every decision of the window, so an auto-approved draft never turns back into a request.
   // Why the mark (Codex r4): auto-approvals make tens of thousands of decisions; a pass reads the new ones.
   const decisions = [
@@ -129,6 +129,10 @@ export async function collectHqJournal(
       ].map((decision) => [decision.id, decision])
     ).values()
   ]
+  const drafts = pulse.listDrafts(
+    decisions.flatMap((decision) => (decision.draftId ? [decision.draftId] : [])),
+    changedSince
+  )
   const answers = new Map(
     decisions.flatMap((decision) => (decision.draftId ? [[decision.draftId, decision]] : []))
   )

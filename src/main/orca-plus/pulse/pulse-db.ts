@@ -59,6 +59,7 @@ import {
 } from './pulse-ledger-feed'
 import type { HqLedgerSignal } from '../../../shared/hq-ledger'
 import { PulseCore, type PulseClock } from './pulse-core'
+import { pulseRetention } from './pulse-retention'
 import {
   decideDraft,
   listDecisions,
@@ -75,6 +76,7 @@ import {
   draftOwnerPost,
   getDraft,
   listDrafts,
+  listDraftsTouching,
   markDraftDelivery,
   noteDraftOwnerPost,
   type DraftOwnerPost
@@ -163,6 +165,8 @@ export class PulseDb {
   readonly outgoingRules = pulseOutgoingRules(() => this.core)
   /** Router v4 T2: the append-only log of what happened to each chat. */
   readonly chatEvents = pulseChatEvents(() => this.core)
+  /** Custom build (T10 pulse-retention): 30 days kept; the first prune backs up, then VACUUM. */
+  readonly retention = pulseRetention(() => this.core)
   // Custom build (pulse-read-cache): main polls inbox/journal every minute; reread only after a write.
   private readonly cachedReads = pulseCachedReads(() => this.core)
   // Router v4 T1: `orca hq route explain` — one 👾's chain, read only.
@@ -342,6 +346,9 @@ export class PulseDb {
   }
   listDrafts(status?: PulseDraftStatus) {
     return listDrafts(this.core, status)
+  }
+  listDraftsTouching(ids: readonly string[], updatedSince?: number) {
+    return listDraftsTouching(this.core, ids, updatedSince)
   }
   decideDraft(
     id: string,

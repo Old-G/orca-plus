@@ -155,6 +155,27 @@ describe('applyNoChat', () => {
     expect(cards.get('k')?.sent).toBeUndefined()
   })
 
+  it('a limit refusal is written on the card and in the log once, then the chat starts when the limit frees', async () => {
+    const low = deps({ freePercent: () => 6.9, minFree: () => 10 })
+    const cards = new Map([['k', card()]])
+    const log: string[] = []
+    const poll = async (d: HqRouterNoChatDeps): Promise<void> =>
+      applyNoChat(cards, new Map(), new Set(), d, (_key, outcome) => log.push(outcome))
+    await poll(low)
+    await poll(low)
+    expect(low.started).toHaveLength(0)
+    expect(cards.get('k')?.noChat?.limit).toEqual({ free: 6, min: 10 })
+    expect(log).toEqual(['no chat → HQ chat not started: 6% free < 10%'])
+    const stored = readHqIntake(hqIntakeBellItem(cards.get('k') as HqIntake).refId ?? null)
+    expect(stored?.noChat?.limit).toEqual({ free: 6, min: 10 })
+
+    const freed = deps({ freePercent: () => 30, minFree: () => 10 })
+    await poll(freed)
+    expect(freed.started).toHaveLength(1)
+    expect(cards.get('k')?.sent).toMatchObject({ chat: 'chat-new' })
+    expect(cards.get('k')?.noChat?.limit).toBeUndefined()
+  })
+
   it('an unknown or stale limit reading starts nothing', async () => {
     const d = deps({ freePercent: () => null })
     const cards = new Map([['k', card()]])

@@ -118,7 +118,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
     sessionWorkspace,
     pulse: {
       listWaitings: () => runtime.pulseListWaitings({}),
-      listDrafts: () => runtime.pulseListDrafts(),
+      listDrafts: (ids, updatedSince) => runtime.pulseListDraftsTouching(ids, updatedSince),
       listDecisions: (limit, since) => runtime.pulseListDecisions(limit, since),
       listFinishedChats: (since) =>
         runtime.pulseListInbox(true, { kind: PULSE_BELL_KIND.agentFinished, since }),

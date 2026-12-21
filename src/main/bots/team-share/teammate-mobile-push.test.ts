@@ -126,6 +126,7 @@ describe('teammate shared-agent mobile push forwarding and deduplication', () =>
         paneKey: promptPaneKey,
         executionHost: EXECUTION_HOST,
         agentState: 'done',
+        agentLastAssistantMessage: 'Ship it?',
         agentTurnOutcome: 'success',
         agentBotSession: true
       })
@@ -214,6 +215,7 @@ describe('teammate shared-agent mobile push forwarding and deduplication', () =>
           journalCursor: { epoch: 'epoch-shared-2', sequence: 2 }
         },
         agentState: 'done',
+        agentLastAssistantMessage: 'Ship it?',
         agentTurnOutcome: 'success',
         agentBotSession: true
       })

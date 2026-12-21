@@ -55,6 +55,7 @@ import type {
 } from '../../shared/hq-journal'
 import { PulseDb, pulseDbPath } from '../orca-plus/pulse/pulse-db'
 import type { ListInboxOptions } from '../orca-plus/pulse/pulse-inbox'
+import { PulseReadWorkerClient } from '../orca-plus/pulse/read-worker/pulse-read-worker-client'
 import { withLegacySentContext } from '../orca-plus/outgoing-approval/outgoing-sent-history'
 import { OUTGOING_APPROVAL_BELL_KIND } from '../../shared/outgoing-approval/outgoing-approval-bell'
 
@@ -78,28 +79,83 @@ export class RuntimePulseCommands {
 
   constructor(
     private readonly open: () => PulseDb = () =>
-      new PulseDb(pulseDbPath(getAppEnvironment().getPath('userData')))
+      new PulseDb(pulseDbPath(getAppEnvironment().getPath('userData'))),
+    /** pulse.db for the read worker; null reads on main (tests). */
+    private readonly offMainPath: (() => string) | null = null
   ) {}
+
+  /** The app's commands: reads off main through the worker. */
+  static forApp(): RuntimePulseCommands {
+    return new RuntimePulseCommands(undefined, () =>
+      pulseDbPath(getAppEnvironment().getPath('userData'))
+    )
+  }
 
   private db(): PulseDb {
     this.opened ??= this.open()
     return this.opened
   }
 
+  // Custom build (T9d): heavy reads the window and the CLI poll go to a worker on its own read-only
+  // connection, so a click is never queued behind a SELECT of the 1 GB file.
+  private reads: PulseReadWorkerClient | null | undefined
+
+  private readWorker(): PulseReadWorkerClient | null {
+    if (this.reads === undefined) {
+      this.reads = this.offMainPath
+        ? new PulseReadWorkerClient(this.offMainPath, () => ({
+            listInbox: (options) => this.db().listInbox(options),
+            listDrafts: (status) => this.db().listDrafts(status)
+          }))
+        : null
+    }
+    return this.reads
+  }
+
+  /** listInbox off main; same rows as `pulseListInbox`. */
+  async pulseReadInbox(
+    includeDone?: boolean,
+    filter: Omit<ListInboxOptions, 'includeDone'> = {}
+  ): Promise<PulseInboxItem[]> {
+    const options = { includeDone, ...filter }
+    const worker = this.readWorker()
+    // Why: the worker reads a file main has opened (schema, WAL); open it first.
+    this.db()
+    return worker ? worker.listInbox(options) : this.db().listInbox(options)
+  }
+
+  /** listDrafts off main; same rows as `pulseListDrafts`. */
+  async pulseReadDrafts(status?: PulseDraftStatus): Promise<PulseDraft[]> {
+    const worker = this.readWorker()
+    this.db()
+    return worker ? worker.listDrafts(status) : this.db().listDrafts(status)
+  }
+
+  /** `pulseSnapshot` with its two big reads off main. */
+  async pulseSnapshotOffMain(): Promise<PulseSnapshot> {
+    // Why: a write landing during the worker reads must stay after latestSeq, or pulse.events skips it.
+    const latestSeq = this.db().latestEventSeq()
+    const [drafts, inbox] = await Promise.all([
+      this.pulseReadDrafts('pending'),
+      this.pulseReadInbox()
+    ])
+    return { ...this.pulseSnapshot({ drafts, inbox }), latestSeq }
+  }
+
   /** Everything a view needs to start, in one read; open items only. */
-  pulseSnapshot(): PulseSnapshot {
+  pulseSnapshot(read?: Pick<PulseSnapshot, 'drafts' | 'inbox'>): PulseSnapshot {
     const db = this.db()
     return {
       people: withHqAliases(db.listPeople()),
       waitings: db.listWaitings({ status: 'open' }),
-      drafts: db.listDrafts('pending'),
+      drafts: read?.drafts ?? db.listDrafts('pending'),
       // Custom build (hq-sent-history): older approvals get where they went from their card.
       decisions: withLegacySentContext(db.listDecisions({ limit: SNAPSHOT_DECISIONS }), {
         getDraft: (id) => db.getDraft(id),
         approvalCards: (since) =>
           db.listInbox({ includeDone: true, kind: OUTGOING_APPROVAL_BELL_KIND, since })
       }),
-      inbox: db.listInbox(),
+      inbox: read?.inbox ?? db.listInbox(),
       latestSeq: db.latestEventSeq()
     }
   }
@@ -121,6 +177,11 @@ export class RuntimePulseCommands {
 
   pulseSetFeedPosts(posts: ReadonlyMap<string, string>): void {
     this.db().setFeedPosts(posts)
+  }
+
+  /** Custom build (T10 pulse-retention): main's retention timer only; no RPC method reaches it. */
+  pulseRetention(): PulseDb['retention'] {
+    return this.db().retention
   }
 
   /** Custom build (hq-feed): what the feed collector found; old rows go after FEED_KEEP_MS. */
@@ -222,6 +283,10 @@ export class RuntimePulseCommands {
     return this.db().listDrafts(status)
   }
 
+  pulseListDraftsTouching(ids: readonly string[], updatedSince?: number): PulseDraft[] {
+    return this.db().listDraftsTouching(ids, updatedSince)
+  }
+
   pulseLogDecision(input: PulseDecisionInput): PulseDecision {
     return this.db().logDecision(input)
   }
@@ -239,6 +304,11 @@ export class RuntimePulseCommands {
     filter: Omit<ListInboxOptions, 'includeDone'> = {}
   ): PulseInboxItem[] {
     return this.db().listInbox({ includeDone, ...filter })
+  }
+
+  /** Custom build (t9c-inbox-select): one item by id, not a read of the whole inbox. */
+  pulseGetInboxItem(id: string): PulseInboxItem | null {
+    return this.db().getInboxItem(id)
   }
 
   pulseMarkInboxRead(id: string): PulseInboxItem {

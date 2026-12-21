@@ -17,7 +17,7 @@ function setup() {
   const host = {
     getRuntimeId: () => 'runtime-test',
     getSubscriptionRegistrationVersion: () => 0,
-    pulseSnapshot: () => commands.pulseSnapshot(),
+    pulseSnapshotOffMain: () => commands.pulseSnapshotOffMain(),
     pulseEvents: (afterSeq?: number, limit?: number) => commands.pulseEvents(afterSeq, limit),
     pulseUpsertPerson: commands.pulseUpsertPerson.bind(commands),
     pulseListPeople: commands.pulseListPeople.bind(commands),
@@ -25,11 +25,13 @@ function setup() {
     pulseCloseWaiting: commands.pulseCloseWaiting.bind(commands),
     pulseListWaitings: commands.pulseListWaitings.bind(commands),
     pulseAddDraft: commands.pulseAddDraft.bind(commands),
-    pulseListDrafts: commands.pulseListDrafts.bind(commands),
+    pulseReadDrafts: commands.pulseReadDrafts.bind(commands),
     pulseLogDecision: commands.pulseLogDecision.bind(commands),
     pulseListDecisions: commands.pulseListDecisions.bind(commands),
     pulseAddInboxItem: commands.pulseAddInboxItem.bind(commands),
     pulseListInbox: commands.pulseListInbox.bind(commands),
+    pulseGetInboxItem: commands.pulseGetInboxItem.bind(commands),
+    pulseReadInbox: commands.pulseReadInbox.bind(commands),
     pulseMarkInboxRead: commands.pulseMarkInboxRead.bind(commands),
     pulseMarkInboxDone: commands.pulseMarkInboxDone.bind(commands)
   }

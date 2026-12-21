@@ -52,12 +52,17 @@ export function legacyChatOpen(sessionId: string) {
   )
 }
 
+type Host = NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>
+type ClosedTurnState = 'accepted' | 'dropped' | 'unknown'
+
 /** Takes a draft back out of a closed chat's queue, so a reopen cannot run it after the card moved on. */
 async function withdrawDraft(
-  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  host: Host,
   sessionId: string,
-  messageId: string
-) {
+  messageId: string,
+  prompt: string,
+  retried = false
+): Promise<ClosedTurnState> {
   const fields = { messageId }
   const request = envelope(host, { sessionId }, 'agentSession.queuedMessageDelete', fields)
   const result =
@@ -69,25 +74,27 @@ async function withdrawDraft(
       )
       .catch(() => null))
   if (!result?.ok) {
-    return 'unknown' as const
+    return 'unknown'
   }
   if (result.value.deleted || result.value.disposition === 'withdrawn') {
-    return 'dropped' as const
+    return 'dropped'
   }
   return result.value.disposition === 'dispatched'
-    ? providerAccepted(host, sessionId, messageId)
-    : ('unknown' as const)
+    ? providerAccepted(host, sessionId, messageId, prompt, retried)
+    : 'unknown'
 }
 
 /** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts;
  *  the queue drain sends a draft under a new id, saved as its row's consumedAs.
  *  A reader-pool read: the closed chat's journal is unloaded, and host.journalReads would load it again. */
 async function providerAccepted(
-  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  host: Host,
   sessionId: string,
-  clientMessageId: string
-) {
-  const submission = await Promise.resolve()
+  clientMessageId: string,
+  prompt: string,
+  retried = false
+): Promise<ClosedTurnState> {
+  const read = await Promise.resolve()
     .then(async () => {
       const reads = journalSqlReads(host.deps.journalDatabase.readers, sessionId)
       const queued = await reads.queue({
@@ -96,10 +103,52 @@ async function providerAccepted(
         facts: { reopenFloor: null }
       })
       const sentAs = queued.kind === 'get' ? queued.card?.consumedAs : null
-      return reads.submission(sentAs ?? clientMessageId)
+      const submission = await reads.submission(sentAs ?? clientMessageId)
+      // Why (Codex 21.12 r3 P2): an edited draft keeps its id, so what it sent may not be the router's text.
+      const body =
+        sentAs && submission?.dispatchState === 'accepted'
+          ? await reads.submissionBody(sentAs)
+          : undefined
+      // Codex 21.12 r5 P2: the draft a rejection returned may hold the person's text, not the request.
+      const draftId =
+        submission?.dispatchState === 'rejected'
+          ? (submission.keptAsQueuedMessageId ?? submission.queuedMessageId)
+          : undefined
+      const draft = draftId
+        ? await reads.queue({ kind: 'get', messageId: draftId, facts: { reopenFloor: null } })
+        : undefined
+      return { submission, body, sentAs, draft: draft?.kind === 'get' ? draft.card : undefined }
     })
     .catch(() => undefined)
-  return submission?.dispatchState === 'accepted' ? ('accepted' as const) : ('unknown' as const)
+  const submission = read?.submission
+  const isPrompt = (blocks: readonly { type: string; text?: string }[] = []) =>
+    blocks.length === 1 && blocks[0].type === 'text' && blocks[0].text === prompt
+  if (read && submission?.dispatchState === 'accepted') {
+    if (!read.sentAs) {
+      return 'accepted'
+    }
+    if (!read.body) {
+      return 'unknown'
+    }
+    return isPrompt(read.body.blocks) ? 'accepted' : 'dropped'
+  }
+  // Why (Codex 21.12 r3 P2): a rejection either kept the text as a draft, which can still run, or ended it.
+  // Codex 21.12 r4 P2: a rejected drained draft goes back to the queue under its own id; retake it once.
+  if (submission?.dispatchState === 'rejected') {
+    const draft = submission.keptAsQueuedMessageId ?? submission.queuedMessageId
+    if (!draft) {
+      return 'dropped'
+    }
+    // A draft the person edited is theirs: leave it and move the card on.
+    if (!read?.draft) {
+      return 'unknown'
+    }
+    if (!isPrompt(read.draft.body.blocks)) {
+      return 'dropped'
+    }
+    return retried ? 'unknown' : withdrawDraft(host, sessionId, draft, prompt, true)
+  }
+  return 'unknown'
 }
 
 /** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
@@ -130,8 +179,8 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
     // Why: a draft queued in a closed chat runs only if it reopens; withdrawn, it never reaches the agent.
     const state =
       result.kind === 'queued-draft'
-        ? await withdrawDraft(host, sessionId, result.messageId)
-        : await providerAccepted(host, sessionId, operationId)
+        ? await withdrawDraft(host, sessionId, result.messageId, prompt)
+        : await providerAccepted(host, sessionId, operationId, prompt)
     if (state === 'unknown' || pendingOperations.get(key) !== operationId) {
       return 'unknown' as const
     }

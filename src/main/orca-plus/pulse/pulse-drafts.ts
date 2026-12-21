@@ -188,6 +188,23 @@ export function draftOwnerPost(core: PulseCore, id: string): DraftOwnerPost | nu
   return state === 'declined' ? { state: 'declined' } : { state: 'started' }
 }
 
+/** Custom build (t9c-inbox-select): drafts with these ids, plus, given `updatedSince`, the pending
+ *  ones and those changed since — the rows a reader needs, not every draft ever written. Newest first. */
+export function listDraftsTouching(
+  core: PulseCore,
+  ids: readonly string[],
+  updatedSince?: number
+): PulseDraft[] {
+  const recent = updatedSince === undefined ? '' : " OR status = 'pending' OR updated_at >= ?"
+  return core.db
+    .prepare(
+      `SELECT * FROM drafts WHERE (id IN (SELECT value FROM json_each(?))${recent}) ` +
+        'ORDER BY created_at DESC, rowid DESC'
+    )
+    .all(JSON.stringify(ids), ...(updatedSince === undefined ? [] : [updatedSince]))
+    .map(toDraft)
+}
+
 /** Newest first; all statuses unless one is given. */
 export function listDrafts(core: PulseCore, status?: PulseDraftStatus): PulseDraft[] {
   const rows = status

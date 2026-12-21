@@ -88,7 +88,7 @@ export const HQ_FEED_METHOD = defineMethod({
         entries.flatMap((e) => (e.refId ? [JSON.stringify([e.refKind, e.refId])] : []))
       )
       const inbox = board
-        ? runtime.pulseListInbox(false).filter((item) => {
+        ? (await runtime.pulseReadInbox(false)).filter((item) => {
             if (!HQ_PLUS_CARD_KINDS.has(item.kind) || (mechanical && hqFeedModelCard(item))) {
               return false
             }
@@ -146,18 +146,18 @@ export const HQ_FEED_METHOD = defineMethod({
     const mechanical = hqFeedMechanical(runtime.requireStore().getSettings())
     const shown = (item: { kind: string; refId: string | null }): boolean =>
       HQ_PLUS_CARD_KINDS.has(item.kind) && !(mechanical && hqFeedModelCard(item))
-    const open = runtime.pulseListInbox(false).filter(shown)
+    const open = (await runtime.pulseReadInbox(false)).filter(shown)
     const openIds = new Set(open.map((item) => item.id))
     // Custom build (t8b-feed-sql): the file returns only the settled rows the feed keeps.
-    const settled = runtime
-      .pulseListInbox(true, {
+    const settled = (
+      await runtime.pulseReadInbox(true, {
         ...(params.since === undefined ? {} : { since: params.since }),
         kinds: [...HQ_PLUS_CARD_KINDS],
         ...(params.settledSince === undefined
           ? {}
           : { keep: hqPlusFeedKeep(entries, params.settledSince) })
       })
-      .filter((item) => shown(item) && !openIds.has(item.id))
+    ).filter((item) => shown(item) && !openIds.has(item.id))
     const result = {
       entries,
       sessions: addresses.flatMap((address) => runtime.pulseListSessionsByAddress(address)),
