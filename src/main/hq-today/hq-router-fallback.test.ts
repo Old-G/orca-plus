@@ -247,7 +247,9 @@ describe('applyNoChat', () => {
     expect(cards.get('k')).toMatchObject({ noChat: { pick: 'hq' }, sent: { chat: 'chat-new' } })
     expect(cards.get('k')?.route).toMatchObject({ target: 'new', askFirst: undefined })
     // A route sure by the table (the thread a chat works in) is left to that chat.
-    const sure = new Map([['s', unsure({ route: route({ how: 'thread', target: 'chat-a', scope: 'room-1' }) })]])
+    const sure = new Map([
+      ['s', unsure({ route: route({ how: 'thread', target: 'chat-a', scope: 'room-1' }) })]
+    ])
     await run(sure, d)
     expect(d.started).toHaveLength(1)
     // Below the limit floor nothing starts: the card asks as before.
@@ -283,7 +285,14 @@ describe('applyNoChat', () => {
     expect(d.started).toHaveLength(2)
     const later = deps({ triageSince: () => 0, now: () => 9_000_000, append: d.append })
     const old = new Map([
-      ['a', { ...first, noChat: cards.get('a')?.noChat, sent: { chat: 'chat-new', title: null, at: 4_000_000 } }],
+      [
+        'a',
+        {
+          ...first,
+          noChat: cards.get('a')?.noChat,
+          sent: { chat: 'chat-new', title: null, at: 4_000_000 }
+        }
+      ],
       ['d', unsure({ ts: '4.000001', at: 8_900_000 })]
     ])
     await run(old, later)
