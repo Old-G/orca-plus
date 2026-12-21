@@ -94,6 +94,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'hq reassign',
       'hq lead',
       'hq board',
+      'hq own-hosts',
       'chat send',
       'chat pin',
       'chat unpin'

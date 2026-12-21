@@ -19,6 +19,7 @@ import { PR_AUTO_REFRESH_CADENCES } from '../../source-control/hosted-review/rev
 import { HOST_OWNED_SETTING_UPDATE_SHAPE } from '../../settings/host-owned-settings'
 import { HostChatNamingUpdateSchema } from '../../settings/host-chat-naming-settings'
 import { normalizeOwnerNames, OWNER_NAMES_MAX_COUNT } from '../../notifications/owner-names'
+import { normalizeOwnHosts, OWN_HOSTS_MAX_COUNT } from '../../outgoing-approval/outgoing-own-hosts'
 
 export const TaskProviderParam = lazyZodSchema(() =>
   z.custom<TaskProvider>(isTaskProvider, {
@@ -181,7 +182,13 @@ export const SettingsUpdate = lazyZodSchema(() =>
       newTabMenuLayout: z.unknown().transform(normalizeNewTabMenuLayout).optional(),
       floatingTerminalNewTabMenuLayout: z.unknown().transform(normalizeNewTabMenuLayout).optional(),
       // Custom build (hq-smart-close, 07.12): the sweep's chat cleanup, switchable from the CLI.
-      hqDispatcherCleanup: z.enum(['off', 'report', 'on']).optional()
+      hqDispatcherCleanup: z.enum(['off', 'report', 'on']).optional(),
+      // Custom build (own-hosts, 22.12): the owner's servers for the Approve gate, set from the CLI.
+      orcaPlusOwnHosts: z
+        .array(z.string())
+        .max(OWN_HOSTS_MAX_COUNT)
+        .transform(normalizeOwnHosts)
+        .optional()
     })
     .strict()
     .default({})

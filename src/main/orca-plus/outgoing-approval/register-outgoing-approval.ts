@@ -48,7 +48,6 @@ import { MovedApprovals } from './outgoing-moved-approvals'
 import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
 import { hqRouterChats } from '../../hq-today/hq-router-chats'
-import type { OrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outgoing-auto-approve'
 import { autoApproveBySettings } from './outgoing-auto-approve-journal'
 import { untaggedClickUpNudge } from './outgoing-untagged-nudge'
 
@@ -84,7 +83,7 @@ export function onOutgoingApprovalDecided(listener: DecidedListener): () => void
 
 export function registerOutgoingApproval(
   runtime: OrcaRuntimeService,
-  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null } = () => ({})
+  readSettings: Parameters<typeof autoApproveBySettings>[0] = () => ({})
 ): void {
   let db: PulseDb | null = null
   const pulseDb = (): PulseDb =>

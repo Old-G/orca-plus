@@ -2,6 +2,7 @@
 // except messages to people and irreversible prod, which stay on a card unless their switch is off.
 import type { OutgoingAction, OutgoingHoldClass } from './outgoing-action'
 import { defaultHoldClass } from './outgoing-hold-class'
+import { approvesOnOwnHosts } from './outgoing-own-hosts'
 import { classifyShellCommandAll } from './outgoing-shell-rules'
 
 export type { OutgoingHoldClass }
@@ -62,16 +63,34 @@ export function autoApprovesOutgoing(
   return settings.agentActions && passes(settings, outgoingHoldClass(action))
 }
 
-/** A Bash call is judged on every rule that holds it, so a pass for one part never covers a prod part. */
+/** A Bash call is judged on every rule that holds it, so a pass for one part never covers a prod part.
+ *  `ownHosts`: the owner's servers, where a write or a .env edit over ssh passes (none = card). */
 export function autoApprovesCall(
   settings: OrcaPlusAutoApprove,
   action: OutgoingAction,
-  call: { toolName: string; toolInput: Record<string, unknown>; cwd: string | null }
+  call: { toolName: string; toolInput: Record<string, unknown>; cwd: string | null },
+  ownHosts: readonly string[] = []
 ): boolean {
+  if (!settings.agentActions) {
+    return false
+  }
   const command = typeof call.toolInput.command === 'string' ? call.toolInput.command : null
   const all = call.toolName === 'Bash' ? classifyShellCommandAll(command, call.cwd) : []
   // Owner 22.12: a server name alone no longer holds — 272 cards in 36 h were reads and notes, all
   // approved. Writes and deletes on a server are held by their own rules as prod.
   const classes = (all.length > 0 ? all : [action]).map(outgoingHoldClass)
-  return settings.agentActions && classes.every((held) => passes(settings, held))
+  if (classes.every((held) => passes(settings, held))) {
+    return true
+  }
+  return (
+    command !== null &&
+    all.length > 0 &&
+    approvesOnOwnHosts(
+      command,
+      all,
+      ownHosts,
+      (held) => passes(settings, outgoingHoldClass(held)),
+      (local) => classifyShellCommandAll(local, call.cwd).length > 0
+    )
+  )
 }

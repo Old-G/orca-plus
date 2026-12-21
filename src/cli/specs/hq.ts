@@ -362,6 +362,18 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
     examples: ['orca hq board', 'orca hq board --plan 2026-11-29-orca-helicopter --json']
   },
   {
+    path: ['hq', 'own-hosts'],
+    summary:
+      "Set the owner's servers where an ssh write or .env edit passes without an Approve card",
+    usage: 'orca hq own-hosts --set <host,host,…> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'set'],
+    notes: [
+      '--set takes ssh aliases or host names as typed after ssh, comma-separated; it replaces the list, an empty value clears it.',
+      'A delete on a listed host, any host off the list, or a command whose code the text does not show keeps its card.'
+    ],
+    examples: ['orca hq own-hosts --set host-a,host-b', "orca hq own-hosts --set ''"]
+  },
+  {
     path: ['hq', 'whoami'],
     summary: 'Where this chat works: its room, project, thread address and task',
     usage: 'orca hq whoami [--json]',

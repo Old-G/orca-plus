@@ -219,6 +219,69 @@ describe('compound and continued commands', () => {
   })
 })
 
+describe('own hosts (owner 22.12: a write or .env edit on our servers passes, a delete keeps its card)', () => {
+  const OWN = ['host-a', 'host-b']
+  const passes = (command: string, ownHosts: string[] = OWN): boolean => {
+    const action = classifyOutgoingToolCall('Bash', { command }, '/repo')
+    expect(action, command).not.toBeNull()
+    return autoApprovesCall(
+      DEFAULT_ORCA_PLUS_AUTO_APPROVE,
+      action!,
+      { toolName: 'Bash', toolInput: { command }, cwd: '/repo' },
+      ownHosts
+    )
+  }
+  const WRITES = [
+    `ssh host-a "echo A=1 >> /srv/app/.env"`,
+    `ssh host-b 'cd /srv/app && sed -i "s/^A=.*/A=2/" .env'`,
+    `ssh host-a psql -c "UPDATE users SET name='x' WHERE id=1"`,
+    `ssh -p 2222 deploy@host-a 'cd app && alembic upgrade head'`,
+    `ssh host-a 'echo A=1 >> /srv/.env' && ssh host-b 'cat /srv/.env'`
+  ]
+
+  it('a write or .env edit on a listed host passes', () => {
+    expect(WRITES.map((command) => passes(command))).toEqual(WRITES.map(() => true))
+  })
+
+  it('no list holds as before', () => {
+    expect(WRITES.map((command) => passes(command, []))).toEqual(WRITES.map(() => false))
+    expect(approvesAll(PROD, {})).toEqual(PROD.map(() => false))
+  })
+
+  it('a delete, an unlisted host or code the text does not show keeps the card', () => {
+    const held = [
+      `ssh host-a 'rm -rf /srv/app/data'`,
+      `ssh host-a docker volume rm data`,
+      `ssh host-a psql -c "DELETE FROM users"`,
+      `ssh host-a 'docker exec db psql -c "ALTER TABLE t DROP COLUMN c"'`,
+      `ssh host-a 'cd /srv/app && docker compose --env-file .env down -v'`,
+      `ssh host-a 'echo X > /srv/app/config.yml && echo A=1 >> .env'`,
+      `ssh host-a 'mv /tmp/x /srv/app/app.db && echo A=1 >> .env'`,
+      `ssh host-a "echo A=1 >> /srv/.env" && rm -rf build`,
+      `ssh host-c "echo A=1 >> /srv/app/.env"`,
+      `ssh host-a.example.com 'echo A=1 >> /srv/.env'`,
+      `ssh host-a 'echo A=1 >> /srv/.env' & ssh host-c 'echo A=1 >> /srv/.env'`,
+      `for h in host-a host-c; do ssh $h 'echo A=1 >> /srv/.env'; done`,
+      `ssh -o HostName=10.0.0.9 host-a 'echo A=1 >> /srv/.env'`,
+      `ssh -J host-c host-a 'echo A=1 >> /srv/.env'`,
+      `ssh host-a bash <<'E'\nssh host-c 'echo A=1 >> /srv/.env'\nE`,
+      `ssh host-a bash <<'E'\ncurl -X POST https://x.example/\necho A=1 >> /srv/.env\nE`,
+      `ssh host-a "$(cat x.sh) >> .env"`,
+      `ssh host-a 'bash -s' < deploy.sh && ssh host-a 'echo A=1 >> /srv/.env'`,
+      `cat deploy.sh | ssh host-a bash; ssh host-a 'echo A=1 >> /srv/.env'`
+    ]
+    expect(held.map((command) => passes(command))).toEqual(held.map(() => false))
+  })
+
+  it('agentActions off holds a listed host too', () => {
+    const command = WRITES[0]
+    const action = classifyOutgoingToolCall('Bash', { command }, '/repo')!
+    const off = orcaPlusAutoApprove({ orcaPlusAutoApprove: { agentActions: false } })
+    const call = { toolName: 'Bash', toolInput: { command }, cwd: '/repo' }
+    expect(autoApprovesCall(off, action, call, OWN)).toBe(false)
+  })
+})
+
 describe('gate with auto-approve', () => {
   const open: PulseDb[] = []
   afterEach(() => {

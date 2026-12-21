@@ -240,6 +240,8 @@ export type RuntimeClientSettingsUpdate = Pick<
   | 'floatingTerminalNewTabMenuLayout'
   // Custom build (hq-smart-close, 07.12): the sweep's chat cleanup mode, set from the CLI.
   | 'hqDispatcherCleanup'
+  // Custom build (own-hosts, 22.12): the owner's servers for the Approve gate, set from the CLI.
+  | 'orcaPlusOwnHosts'
 > & {
   workspaceCleanupPolicy?: WorkspaceCleanupRulesInput
   hostNotifications?: Partial<HostNotificationSettings>

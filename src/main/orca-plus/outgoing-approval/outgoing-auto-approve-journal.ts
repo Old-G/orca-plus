@@ -9,11 +9,17 @@ import {
   orcaPlusAutoApprove,
   type OrcaPlusAutoApprove
 } from '../../../shared/outgoing-approval/outgoing-auto-approve'
+import { normalizeOwnHosts } from '../../../shared/outgoing-approval/outgoing-own-hosts'
 import { outgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type { PulseDraft } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
 
 export type AutoApproveCheck = (action: OutgoingAction, call: OutgoingDraftCall) => boolean
+
+export type OutgoingApprovalSettings = {
+  orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null
+  orcaPlusOwnHosts?: unknown
+}
 
 function autoApproveCheck(
   check: AutoApproveCheck | undefined,
@@ -66,7 +72,15 @@ function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
 
 /** The gate's `autoApprove` dep: the owner's switches read fresh on every call. */
 export function autoApproveBySettings(
-  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null }
+  readSettings: () => OutgoingApprovalSettings
 ): AutoApproveCheck {
-  return (action, call) => autoApprovesCall(orcaPlusAutoApprove(readSettings()), action, call)
+  return (action, call) => {
+    const settings = readSettings()
+    return autoApprovesCall(
+      orcaPlusAutoApprove(settings),
+      action,
+      call,
+      normalizeOwnHosts(settings.orcaPlusOwnHosts)
+    )
+  }
 }

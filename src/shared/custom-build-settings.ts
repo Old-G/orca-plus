@@ -140,6 +140,9 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     orcaPlusQuietHours?: OrcaPlusQuietHours | null
     /** Custom build (auto-approve, owner 21.12): agent actions pass without an Approve card; unset = on. */
     orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null
+    /** Custom build (own-hosts, owner 22.12): ssh aliases or host names of the owner's own servers, where a
+     *  server write or a .env edit over ssh passes without a card; a delete keeps it. Unset or empty = none. */
+    orcaPlusOwnHosts?: string[]
     /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`
      *  («Графит» dark, «Бумага» light). Unset = classic. */
     hqPlusPalette?: 'classic' | 'graphite'

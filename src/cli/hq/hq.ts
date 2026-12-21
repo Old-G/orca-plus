@@ -22,6 +22,7 @@ import { formatHqReassign } from '../hq-reassign-format'
 import type { HqLeadResult } from '../../shared/hq-lead-of'
 import { formatHqLead } from '../hq-lead-format'
 import { formatHqBoard, type HqBoard } from '../../shared/hq-board'
+import { normalizeOwnHosts } from '../../shared/outgoing-approval/outgoing-own-hosts'
 import type {
   HqContextResult,
   HqRoomAddResult,
@@ -445,6 +446,25 @@ export const HQ_HANDLERS: Record<string, CommandHandler> = {
       plan: getOptionalStringFlag(flags, 'plan')
     })
     printResult(result, json, formatHqBoard)
+  },
+
+  // Custom build (own-hosts, 22.12): the owner's servers for the Approve gate, through settings.update.
+  'hq own-hosts': async ({ flags, client, json }) => {
+    const raw = flags.get('set')
+    if (typeof raw !== 'string') {
+      throw new Error('--set <host,host,…> is required; an empty value clears the list')
+    }
+    const hosts = raw
+      .split(',')
+      .map((host) => host.trim())
+      .filter(Boolean)
+    const response = await client.call('settings.update', { orcaPlusOwnHosts: hosts })
+    const ownHosts = normalizeOwnHosts(hosts)
+    printResult({ ...response, result: { ownHosts } }, json, () =>
+      ownHosts.length > 0
+        ? `Own hosts: ${ownHosts.join(', ')}`
+        : 'Own hosts: none (every ssh write keeps its card)'
+    )
   },
 
   'hq whoami': async ({ client, json }) => {
