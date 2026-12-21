@@ -46,7 +46,7 @@ export function ServerNotificationsPane({
     )
   })
   const values = setting.state === 'ready' ? setting.value : null
-  const toggle = (key: keyof HostNotificationSettings): void => {
+  const toggle = (key: Exclude<keyof HostNotificationSettings, 'ownerNames'>): void => {
     if (values) {
       void update({ hostNotifications: { [key]: !values[key] } })
     }
