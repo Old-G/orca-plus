@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -8,11 +8,7 @@ import { AgentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
-import {
-  buildOutgoingGateScript,
-  OUTGOING_GATE_BASH_PREFILTER,
-  OUTGOING_GATE_OWNER_MARKER
-} from './outgoing-gate-hook-script'
+import { buildOutgoingGateScript, OUTGOING_GATE_BASH_PREFILTER } from './outgoing-gate-hook-script'
 
 const posix = process.platform !== 'win32'
 const cleanups: (() => void)[] = []
@@ -158,24 +154,25 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     expect(hookOutput(result.stdout).permissionDecision).toBe('deny')
   })
 
-  // Why (Codex 21.12 P2): the shared hook also runs under a stock Orca, which has no gate route.
+  // Why (Codex 21.12 P2 + P1): the shared hook also runs under a stock Orca, which has no gate route;
+  // only the endpoint file that named the answering port says whether it is Orca+.
   it.each([
     ['a stock Orca', false, '{}'],
     ['an Orca+ that lost its gate route', true, 'deny']
   ])(
     'with an endpoint file, a 404 from %s gives the stock answer: %s',
-    async (_name, owned, expected) => {
-      const userData = tempDir()
-      if (owned) {
-        mkdirSync(join(userData, 'agent-hooks'), { recursive: true })
-        writeFileSync(join(userData, 'agent-hooks', OUTGOING_GATE_OWNER_MARKER), '')
-      }
+    async (_name, plus, expected) => {
       const server = new AgentHookServer()
       server.setOutgoingGateHandler(async () => null)
-      await server.start({ env: 'production', userDataPath: userData })
+      await server.start({ env: 'production', userDataPath: tempDir() })
       cleanups.push(() => server.stop())
       const env = server.buildPtyEnv()
-      expect(env.ORCA_AGENT_HOOK_ENDPOINT).toBeTruthy()
+      const endpoint = env.ORCA_AGENT_HOOK_ENDPOINT
+      expect(readFileSync(endpoint, 'utf8')).toContain('ORCA_OUTGOING_GATE=1')
+      if (!plus) {
+        const stock = readFileSync(endpoint, 'utf8').replace(/^ORCA_OUTGOING_GATE=1\n/m, '')
+        writeFileSync(endpoint, stock)
+      }
       const result = await runHook(writeScript(), bashHook('git push --force'), env)
       const out = result.stdout.trim()
       expect(expected === '{}' ? out : hookOutput(out).permissionDecision).toBe(expected)

@@ -6,9 +6,6 @@ export const OUTGOING_GATE_SCRIPT_FILE = 'outgoing-gate.sh'
 /** Endpoint file for sessions whose env has no terminal hook coordinates (native chat). */
 export const ORCA_OUTGOING_GATE_ENDPOINT_ENV = 'ORCA_OUTGOING_GATE_ENDPOINT'
 
-/** Orca+ leaves this in its `agent-hooks` folder; a stock Orca sharing the hook never has it. */
-export const OUTGOING_GATE_OWNER_MARKER = 'outgoing-gate.owner'
-
 // Why: a superset of the shell rules (a test holds it to that), loose enough that a miss here cannot
 // wave a send through; anything it matches costs one loopback round trip.
 export const OUTGOING_GATE_BASH_PREFILTER =
@@ -48,6 +45,7 @@ export function buildOutgoingGateScript(): string {
     '  pass',
     'fi',
     'load() {',
+    '  ORCA_OUTGOING_GATE=',
     '  if [ -n "$endpoint" ] && [ -r "$endpoint" ]; then',
     '    . "$endpoint" 2>/dev/null || :',
     '  fi',
@@ -69,11 +67,11 @@ export function buildOutgoingGateScript(): string {
     '  esac',
     `  deny "${UNREADABLE_REASON}"`,
     '}',
-    '# Why: the hook is shared with a stock Orca, whose hook server answers 404; only Orca+ leaves the marker.',
+    '# Why: the hook is shared with a stock Orca, whose hook server answers 404; only an Orca+ endpoint',
+    '# file carries the gate flag, written with the port it answered from. No readable file: fail closed.',
     'owned() {',
-    '  [ -n "$endpoint" ] || return 0',
-    '  d=${endpoint%/*}',
-    `  [ -e "$d/${OUTGOING_GATE_OWNER_MARKER}" ] || [ -e "\${d%/*}/${OUTGOING_GATE_OWNER_MARKER}" ]`,
+    '  [ -n "$endpoint" ] && [ -r "$endpoint" ] || return 0',
+    '  [ "${ORCA_OUTGOING_GATE-}" = 1 ]',
     '}',
     '# First contact: an Orca+ without the gate answers 404 (denied); one that is down gets 30 s.',
     'tries=0',
