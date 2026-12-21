@@ -53,10 +53,10 @@ describe('the sweep logs why a chat stays open (T17a)', () => {
       held: (id, _label, why) => why && reasons.set(id, why)
     })
     expect(closed).toEqual(decideHqChatCleanup(input))
-    expect(closed.map((action) => action.sessionId)).toEqual(['free'])
-    expect([...reasons.keys()].sort()).toEqual(['lead', 'read', 'seen'])
+    // He read it 10 min ago and wrote nothing after the closing line: it closes too (owner 22.12).
+    expect(closed.map((action) => action.sessionId)).toEqual(['free', 'read'])
+    expect([...reasons.keys()].sort()).toEqual(['lead', 'seen'])
     expect(reasons.get('seen')).toMatch(/^inSight/)
-    expect(reasons.get('read')).toMatch(/^ownerIn/)
     expect(reasons.get('lead')).toBe('lead')
 
     const lines: string[] = []
