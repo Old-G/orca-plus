@@ -54,6 +54,7 @@ export function hqRouterHqAppend(
       prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`,
       validate: () => requireCurrentRoute(admission, active)
     })
-    return result.state === 'accepted'
+    // A busy HQ chat queues the message: it is delivered, so no card.
+    return result.state === 'accepted' || result.state === 'pending'
   }
 }
