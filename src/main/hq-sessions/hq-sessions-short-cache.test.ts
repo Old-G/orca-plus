@@ -169,6 +169,7 @@ describe('the chats list and its short cache', () => {
   })
 
   it('what changed no chat keeps the list', async () => {
+    coldSwitch = true
     await service.sweep()
     live = [ann({ midTurn: true }), chat('bob')]
     await service.coldHandoff({ sessionId: 'ann', work: 'Fix the cap', from: null })
