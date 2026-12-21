@@ -66,7 +66,23 @@ async function withdrawDraft(
   if (result.value.deleted || result.value.disposition === 'withdrawn') {
     return 'dropped' as const
   }
-  return result.value.disposition === 'dispatched' ? ('accepted' as const) : ('unknown' as const)
+  return result.value.disposition === 'dispatched'
+    ? providerAccepted(host, sessionId, messageId)
+    : ('unknown' as const)
+}
+
+/** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts. */
+async function providerAccepted(
+  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  sessionId: string,
+  clientMessageId: string
+) {
+  const settled = await host
+    .waitForSendSettlement(sessionId, clientMessageId, { budgetMs: 0 })
+    .catch(() => undefined)
+  return nativeTurnDispatch(null, settled?.value) === 'accepted'
+    ? ('accepted' as const)
+    : ('unknown' as const)
 }
 
 /** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
@@ -98,7 +114,7 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
     const state =
       result.kind === 'queued-draft'
         ? await withdrawDraft(host, sessionId, result.messageId)
-        : ('accepted' as const)
+        : await providerAccepted(host, sessionId, operationId)
     if (state === 'unknown' || pendingOperations.get(key) !== operationId) {
       return 'unknown' as const
     }

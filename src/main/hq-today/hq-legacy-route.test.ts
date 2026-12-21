@@ -22,6 +22,7 @@ const capture = vi.hoisted(() => ({
     | 'returned'
     | 'missing'
     | 'changed'
+    | 'pending'
     | 'exception',
   receipt: null as null | {
     fingerprint: string
@@ -113,6 +114,10 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
       }
       if (capture.settlement === 'missing') {
         return null
+      }
+      if (capture.settlement === 'pending') {
+        const submission = { clientMessageId: messageId, dispatchState: 'pending' }
+        return { value: { clientMessageId: messageId, submission } }
       }
       if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
         const { incomingBody } = await import('./hq-incoming-receipt')
@@ -697,12 +702,34 @@ describe('a card whose earlier turn waits on another chat', () => {
     await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
     capture.closed = ['new']
     capture.withdraw = 'dispatched'
+    capture.settlement = 'accepted'
     expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
       ok: true,
       deliveredTo: 'new'
     })
     expect(capture.sessions).toEqual(['new'])
   })
+
+  // Why (Codex 21.12 P1): the native writer records the dispatch before the provider accepts it.
+  it.each(['queued-draft', 'journal-row'] as const)(
+    'keeps waiting when the closed chat dispatched a %s the provider has not accepted',
+    async (kind) => {
+      const { runtime, store, current } = setup(true)
+      capture.settlement = 'waiting'
+      await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+      if (kind === 'journal-row') {
+        capture.receipt!.result = { kind, messageId: capture.operations[0] }
+      }
+      capture.closed = ['new']
+      capture.withdraw = 'dispatched'
+      capture.settlement = 'pending'
+      expect(await deliverLegacyRoute('lead', 'first', current)).toMatchObject({
+        intakeStatus: 'pending',
+        waitingFor: 'new'
+      })
+      expect(capture.sessions).toEqual(['new'])
+    }
+  )
 
   it('a double click on a closed original chat sends to the new chat once', async () => {
     const { runtime, store, current } = setup(true)
@@ -724,6 +751,7 @@ describe('a card whose earlier turn waits on another chat', () => {
     await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
     capture.receipt!.result = { kind: 'journal-row', messageId: capture.operations[0] }
     capture.closed = ['new']
+    capture.settlement = 'accepted'
     expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
       ok: true,
       deliveredTo: 'new'
