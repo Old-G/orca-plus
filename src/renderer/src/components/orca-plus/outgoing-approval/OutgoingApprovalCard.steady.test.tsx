@@ -114,9 +114,21 @@ it('takes a click on the button the pointer rests on after it shifted but stayed
   const { approve } = setup()
   fireEvent.pointerMove(approve)
   tops.set(approve, 290)
+  vi.spyOn(document, 'elementFromPoint').mockReturnValue(approve)
   now += 300
   mouseClick(approve)
   expect(decide).toHaveBeenCalledTimes(1)
+})
+
+// Codex 21.12: touch and pen capture hand the click to the button they went down on, moved or not.
+it('holds a tap on a button that moved out from under the finger before it lifted', () => {
+  const { approve, move } = setup()
+  fireEvent.pointerDown(approve, { pointerType: 'touch' })
+  tops.set(approve, 400)
+  vi.spyOn(document, 'elementFromPoint').mockReturnValue(move)
+  now += 300
+  mouseClick(approve)
+  expect(decide).not.toHaveBeenCalled()
 })
 
 it('holds a click on the button the pointer rests on once it says something else', () => {
