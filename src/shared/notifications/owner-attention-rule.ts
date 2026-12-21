@@ -1,4 +1,6 @@
 // Custom build (quiet-notifications): which finished agent turns deserve a banner, a sound and a push.
+import { HQ_REPORT_BELL_KIND } from '../hq-reports'
+import { PULSE_BELL_KIND } from '../pulse-bell'
 import type { NotificationDispatchRequest } from './notification-settings-types'
 
 const STRUCTURED_PANE_PREFIX = 'structured-agent-session-'
@@ -103,4 +105,37 @@ export function isQuietNotification(
     return false
   }
   return !turnNeedsOwner(request.agentLastAssistantMessage, context)
+}
+
+export type QuietBellContext = {
+  ownerNames: readonly string[]
+  isAgentOpenedChat?: (sessionId: string) => boolean
+}
+
+/** Bell items the quiet rule keeps off the phone: reports, and finished turns that need nobody. */
+export function isQuietBellItem(
+  item: { kind: string; refId: string | null },
+  context: QuietBellContext
+): boolean {
+  if (item.kind === HQ_REPORT_BELL_KIND) {
+    return true
+  }
+  if (item.kind !== PULSE_BELL_KIND.agentFinished) {
+    return false
+  }
+  let ref: { paneKey?: unknown; full?: unknown; said?: unknown } = {}
+  try {
+    ref = JSON.parse(item.refId ?? '{}') ?? {}
+  } catch {
+    return false
+  }
+  const message =
+    typeof ref.full === 'string' ? ref.full : typeof ref.said === 'string' ? ref.said : ''
+  const sessionId = structuredSessionIdOf({
+    paneKey: typeof ref.paneKey === 'string' ? ref.paneKey : undefined
+  })
+  return !turnNeedsOwner(message, {
+    ownerNames: context.ownerNames,
+    ownerOpened: !sessionId || context.isAgentOpenedChat?.(sessionId) !== true
+  })
 }
