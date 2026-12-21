@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: the chat links and their lookups live together; split when it next grows */
 // Custom build (hq-plus-chat-tree, owner 04.11): which chat started or handed work to which. One parent
 // per chat, the first fact wins; a link that would close a loop — the parent already under the child,
 // or the two being one chat across a handoff — is not written.
@@ -316,7 +317,12 @@ export function pulseChats(core: () => PulseCore) {
       listChatLinks(core(), leadTitleRoom, board),
     /** Custom build (quiet-notifications): another agent launched or fed this chat. */
     isAgentOpened: (sessionId: string): boolean =>
-      !!core().db.prepare('SELECT 1 AS one FROM chat_links WHERE session_id = ?').get(sessionId),
+      !!core()
+        .db.prepare(
+          'SELECT 1 AS one FROM chat_links WHERE session_id = ? UNION ALL ' +
+            'SELECT 1 FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL'
+        )
+        .get(sessionId, sessionId),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),

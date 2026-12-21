@@ -3,18 +3,11 @@ import type { NotificationDispatchRequest } from './notification-settings-types'
 
 const STRUCTURED_PANE_PREFIX = 'structured-agent-session-'
 const TAIL_LINES = 3
-const OWNER_WORDS = [
-  'тебя',
-  'тебе',
-  'твоего',
-  'твоей',
-  'твой',
-  'твоё',
-  'ответа владельца',
-  'you',
-  'your'
-]
-const FOOTER = /^(?:не закрывай|чат можно закрывать)/iu
+const OWNER_WORDS =
+  /(?<!\p{L})(?:теб\p{L}*|тобой|тво\p{L}*|ваш\p{L}*|вас|вам|ответа владельца|you|your|yours)(?!\p{L})/iu
+const NEEDS_OWNER_MARK = /\bNEEDS DECISION\b|\bBLOCKED\b/
+const SKIPPED_FOR_QUESTION = /^(?:не закрывай|чат можно закрывать|дальше по плану)/iu
+const QUESTION_END = /[?？][\s»)"'”’*_`\p{Extended_Pictographic}\uFE0F]*$/u
 const CLOSE_OK = /^чат можно закрывать/iu
 const KEEP_OPEN = /^не закрывай\s*:?\s*(.*)$/iu
 
@@ -29,22 +22,19 @@ function cleanLine(line: string): string {
   return line.replace(/^[\s>*_`#-]+/u, '').replace(/[\s*_`]+$/u, '')
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 function mentionsOwner(text: string, ownerNames: readonly string[]): boolean {
-  const lower = text.toLowerCase()
-  return [...OWNER_WORDS, ...ownerNames.map((name) => name.trim().toLowerCase())]
+  if (OWNER_WORDS.test(text)) {
+    return true
+  }
+  // Why: a name is declined in Russian («Ann» → «Anna»), so it matches as the start of a word.
+  return ownerNames
+    .map((name) => name.trim())
     .filter(Boolean)
-    .some((word) => {
-      let from = lower.indexOf(word)
-      while (from !== -1) {
-        const before = lower.slice(0, from).at(-1)
-        const after = lower.slice(from + word.length)[0]
-        if (!(before && /\p{L}/u.test(before)) && !(after && /\p{L}/u.test(after))) {
-          return true
-        }
-        from = lower.indexOf(word, from + 1)
-      }
-      return false
-    })
+    .some((name) => new RegExp(`(?<!\\p{L})${escapeRegExp(name)}`, 'iu').test(text))
 }
 
 /** True when the last assistant message asks the owner something or hands work back to them. */
@@ -59,11 +49,10 @@ export function turnNeedsOwner(
   if (lines.length === 0) {
     return false
   }
-  const tail = lines.slice(-TAIL_LINES)
-  if (tail.some((line) => /\bNEEDS DECISION\b|\bBLOCKED\b/.test(line))) {
+  if (lines.some((line) => NEEDS_OWNER_MARK.test(line))) {
     return true
   }
-  for (const line of tail) {
+  for (const line of lines.slice(-TAIL_LINES)) {
     const keepOpen = KEEP_OPEN.exec(line)
     if (keepOpen && mentionsOwner(keepOpen[1] ?? '', context.ownerNames)) {
       return true
@@ -73,8 +62,8 @@ export function turnNeedsOwner(
   if (context.ownerOpened && CLOSE_OK.test(lastLine)) {
     return true
   }
-  const body = lines.findLast((line) => !FOOTER.test(line))
-  return body !== undefined && /[?？]$/u.test(body)
+  const body = lines.findLast((line) => !SKIPPED_FOR_QUESTION.test(line))
+  return body !== undefined && QUESTION_END.test(body)
 }
 
 /** The structured chat a notification belongs to; null for a terminal pane. */

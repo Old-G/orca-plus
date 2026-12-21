@@ -9,6 +9,23 @@ describe('owner attention rule', () => {
     expect(turnNeedsOwner('BLOCKED: no access\nНе закрывай: жду ключ', base)).toBe(true)
   })
 
+  it('is loud for NEEDS DECISION anywhere in the message', () => {
+    expect(turnNeedsOwner('NEEDS DECISION: A or B\nl1\nl2\nl3\nl4', base)).toBe(true)
+  })
+
+  it('matches owner names as word stems and generic words in their forms', () => {
+    const named = { ...base, ownerNames: ['Ann'] }
+    expect(turnNeedsOwner('x\nНе закрывай: жду ответа Анны Ann', named)).toBe(true)
+    expect(turnNeedsOwner('x\nНе закрывай: жду Annу', named)).toBe(true)
+    expect(turnNeedsOwner('x\nНе закрывай: жду от вас решения', base)).toBe(true)
+    expect(turnNeedsOwner('x\nНе закрывай: жду Joanna', named)).toBe(false)
+  })
+
+  it('reads a question through closing marks and a plan line', () => {
+    expect(turnNeedsOwner('Ship it? »\nДальше по плану: merge', base)).toBe(true)
+    expect(turnNeedsOwner('Ship it?)', base)).toBe(true)
+  })
+
   it('is loud when the closing question ends with ?', () => {
     expect(turnNeedsOwner('Ready.\nShip it now?\n\nНе закрывай: жду CI', base)).toBe(true)
   })
