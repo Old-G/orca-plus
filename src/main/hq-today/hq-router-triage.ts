@@ -5,6 +5,7 @@ import { hqLoopAsk } from '../../shared/hq-open-loop-text'
 import type { HqRoute } from '../../shared/hq-router'
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
+import { HQ_ROUTER_SEND_FIRST_HOWS } from './hq-router-auto-gate'
 
 export function hqUnassigned(why: string): HqRoute {
   return {
@@ -33,7 +34,30 @@ export function hqTriageGuess(route: HqRoute): boolean {
   )
 }
 
-export function hqTriageRequest(draft: HqIntakeDraft): boolean {
+/** Router A T4c (owner 21.12): a route sure enough for a chat by itself — table rows 1–4 of T4. */
+export function hqRouterSure(route: HqRoute): boolean {
+  return (
+    route.target !== 'new' &&
+    !route.askFirst &&
+    !route.manual &&
+    (HQ_ROUTER_SEND_FIRST_HOWS.has(route.how) || route.how === 'anchor')
+  )
+}
+
+/** Router A T4c: not sure, or the sure chat said «не моё» — an HQ chat takes it, no card for the owner. */
+export function hqRouterUncertain(card: HqIntake): boolean {
+  const route = card.route
+  return (
+    !!route &&
+    !card.pasted &&
+    !card.sent &&
+    route.how !== 'new-mark' &&
+    !route.auto &&
+    (!!card.notMine?.length || (!route.sendFirst && !hqRouterSure(route)))
+  )
+}
+
+export function hqTriageRequest(draft: HqIntakeDraft, uncertain = false): boolean {
   if (
     draft.newMark ||
     draft.pasted ||
@@ -43,7 +67,7 @@ export function hqTriageRequest(draft: HqIntakeDraft): boolean {
     draft.waitingReview ||
     draft.deliveryPending ||
     draft.conversationId ||
-    draft.notMine?.length
+    (!uncertain && draft.notMine?.length)
   ) {
     return false
   }
@@ -68,6 +92,9 @@ export function hqTriageRequest(draft: HqIntakeDraft): boolean {
     return true // An explicit work mark.
   }
   const text = draft.text.trim()
+  if (uncertain) {
+    return !hqIsDmNoise(text)
+  }
   const ask = hqLoopAsk(text)
   return (
     !!draft.directRequest &&
@@ -78,5 +105,9 @@ export function hqTriageRequest(draft: HqIntakeDraft): boolean {
 }
 
 export function hqTriageCandidate(card: HqIntake): boolean {
-  return !!card.route?.scope && hqTriageGuess(card.route) && hqTriageRequest(card)
+  return (
+    !!card.route?.scope &&
+    ((hqTriageGuess(card.route) && hqTriageRequest(card)) ||
+      (hqRouterUncertain(card) && hqTriageRequest(card, true)))
+  )
 }
