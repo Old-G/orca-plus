@@ -1,8 +1,6 @@
 // Custom build (outgoing-approval): the PreToolUse hook that holds outgoing calls. POSIX sh only; a quick
 // local prefilter lets ordinary commands through in a few ms, the hook server decides the rest.
 
-import { ORCA_PLUS_PROFILE_DIR_NAME } from '../orca-plus-profile-dir-name'
-
 export const OUTGOING_GATE_SCRIPT_FILE = 'outgoing-gate.sh'
 
 /** Endpoint file for sessions whose env has no terminal hook coordinates (native chat). */
@@ -47,7 +45,6 @@ export function buildOutgoingGateScript(): string {
     '  pass',
     'fi',
     'load() {',
-    '  ORCA_OUTGOING_GATE=',
     '  if [ -n "$endpoint" ] && [ -r "$endpoint" ]; then',
     '    . "$endpoint" 2>/dev/null || :',
     '  fi',
@@ -69,15 +66,6 @@ export function buildOutgoingGateScript(): string {
     '  esac',
     `  deny "${UNREADABLE_REASON}"`,
     '}',
-    '# Why: the hook is shared with a stock Orca, whose hook server answers 404; only an Orca+ endpoint',
-    '# file carries the gate flag, written with the port it answered from. No readable file: fail closed.',
-    '# An Orca+ built before the flag is known by its profile dir, which a stock Orca never uses.',
-    'owned() {',
-    '  [ -n "$endpoint" ] && [ -r "$endpoint" ] || return 0',
-    '  [ "${ORCA_OUTGOING_GATE-}" = 1 ] && return 0',
-    `  case "$endpoint" in */${ORCA_PLUS_PROFILE_DIR_NAME}/agent-hooks/*) return 0 ;; esac`,
-    '  return 1',
-    '}',
     '# First contact: an Orca+ without the gate answers 404 (denied); one that is down gets 30 s.',
     'tries=0',
     'while :; do',
@@ -85,7 +73,7 @@ export function buildOutgoingGateScript(): string {
     '  code=$(post submit "$dir/in")',
     '  case "$code" in',
     '    200) reply; break ;;',
-    `    404) owned || pass; deny "${UNREACHABLE_REASON}" ;;`,
+    `    404) deny "${UNREACHABLE_REASON}" ;;`,
     '  esac',
     '  tries=$((tries + 1))',
     `  [ "$tries" -ge 15 ] && deny "${UNREACHABLE_REASON}"`,
