@@ -523,6 +523,7 @@ module.exports = {
     'out/main/agent-identity-worker-entry.js',
     'out/main/imessage-worker-entry.js',
     'out/main/bots-db-worker-entry.js',
+    'out/main/pulse-read-worker-entry.js',
     'out/main/orchestration-reader-entry.js',
     'out/main/session-search-worker-entry.js',
     'out/main/journal-sql-worker-entry.js',
@@ -1153,7 +1154,9 @@ module.exports = {
   // silently downgrading to ad-hoc artifacts that look shippable in CI logs.
   forceCodeSigning: isMacRelease,
   dmg: {
-    artifactName: orcaPlusPackaging ? 'orca-plus-macos-${arch}.${ext}' : 'orca-macos-${arch}.${ext}',
+    artifactName: orcaPlusPackaging
+      ? 'orca-plus-macos-${arch}.${ext}'
+      : 'orca-macos-${arch}.${ext}',
     // LZFSE (macOS 10.11+, app requires 13.4+) is smaller and faster to mount than UDZO.
     format: 'ULFO',
     // The 1x size sets the Finder window frame; its last 28pt allow for the title bar.

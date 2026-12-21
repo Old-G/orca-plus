@@ -133,7 +133,10 @@ export class RuntimePulseCommands {
 
   /** `pulseSnapshot` with its two big reads off main. */
   async pulseSnapshotOffMain(): Promise<PulseSnapshot> {
-    const [drafts, inbox] = await Promise.all([this.pulseReadDrafts('pending'), this.pulseReadInbox()])
+    const [drafts, inbox] = await Promise.all([
+      this.pulseReadDrafts('pending'),
+      this.pulseReadInbox()
+    ])
     return { ...this.pulseSnapshot({ drafts, inbox }) }
   }
 
