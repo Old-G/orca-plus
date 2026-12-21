@@ -28,6 +28,7 @@ import {
 import { codexReviewJournal, readHqCodexReviews } from './hq-journal-codex-review'
 import { approvalOwnerDecision, bellOwnerDecision } from './hq-owner-decisions'
 import { hqPlaceOf, type HqRoomRef, type HqRoomSources } from './hq-journal-rooms'
+import { yieldToEventLoop } from '../../shared/concurrency/event-loop-yield'
 
 const DAY_MS = 24 * 60 * 60_000
 // Why: a first run fills two weeks back; later runs re-read the same window and add only what is new.
@@ -45,7 +46,7 @@ export type HqJournalPulse = {
   listFinishedChats: (since: number) => PulseInboxItem[] | Promise<PulseInboxItem[]>
   /** Custom build (hq-plus-ladder): bell items created since `since` and closed with a button;
    *  with `doneSince`, only those closed at or after it (pulse-pressed). */
-  listBell: (since: number, doneSince?: number) => PulseInboxItem[]
+  listBell: (since: number, doneSince?: number) => PulseInboxItem[] | Promise<PulseInboxItem[]>
   listPeople: () => PulsePerson[]
   record: (inputs: readonly HqJournalInput[]) => HqJournalRecordResult
   noteSessions: (inputs: readonly HqSessionInput[]) => number
@@ -73,6 +74,9 @@ export const HQ_BELL_FULL_MS = 60 * 60_000
 export const HQ_BELL_MARK_SLACK_MS = 5 * 60_000
 // Why an hour: a chat can be given its address minutes after a finish; a re-read fills it in.
 export const HQ_FINISHED_MARK_SLACK_MS = 60 * 60_000
+
+// Why (w-t4): the hourly pass handles 40k rows; a click waits for one part of them, 20–40 ms.
+export const HQ_JOURNAL_PART = 2000
 
 // Why: the finish notice can land a moment before the report the turn wrote last.
 const REPORT_GRACE_MS = 60_000
@@ -143,6 +147,7 @@ export async function collectHqJournal(
       entries.push(...waitingJournal(waiting, place, personName, address))
     }
   }
+  await yieldToEventLoop()
   // Why (pulse-pressed): a pass within the hour after a recorded one reads only what changed since it;
   // the hourly whole-window pass re-reads the rest.
   const bellPlace = placedBy(roomSources)
@@ -192,7 +197,7 @@ export async function collectHqJournal(
   }
   // Why (pulse-pressed): two weeks of button-closed cards are 18k rows; re-recording them every
   // pass froze the main thread for 0.5–5 s. They are recorded once; later passes add new closures.
-  const bell = incremental ? pulse.listBell(since, changedSince) : pulse.listBell(since)
+  const bell = await (incremental ? pulse.listBell(since, changedSince) : pulse.listBell(since))
   for (const item of bell) {
     const owner = bellOwnerDecision(item, place)
     if (owner) {
@@ -205,10 +210,13 @@ export async function collectHqJournal(
   const finishedChats = (
     await pulse.listFinishedChats(incremental ? bellFrom.at - HQ_FINISHED_MARK_SLACK_MS : since)
   ).sort((a, b) => a.createdAt - b.createdAt)
-  const lastFinish = new Map(incremental ? bellFrom.finishes : [])
+  const lastFinish = new Map<string, number>(incremental ? bellFrom.finishes : [])
   const nextReadFrom = now - HQ_FINISHED_MARK_SLACK_MS
   const finishes = new Map(lastFinish)
-  for (const item of finishedChats) {
+  for (const [index, item] of finishedChats.entries()) {
+    if (index > 0 && index % HQ_JOURNAL_PART === 0) {
+      await yieldToEventLoop()
+    }
     const finished = finishedChatJournal(item, place)
     const sessionId = finished.entry?.sessionId ?? finished.session?.sessionId ?? null
     const after = sessionId ? (lastFinish.get(sessionId) ?? 0) : 0
