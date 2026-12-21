@@ -42,7 +42,7 @@ export type HqJournalPulse = {
   /** Newest first; with `since`, only those decided at or after it. */
   listDecisions: (limit: number, since?: number) => PulseDecision[]
   /** The bell's agent-finished items since `since`, done ones too. */
-  listFinishedChats: (since: number) => PulseInboxItem[]
+  listFinishedChats: (since: number) => PulseInboxItem[] | Promise<PulseInboxItem[]>
   /** Custom build (hq-plus-ladder): bell items created since `since` and closed with a button;
    *  with `doneSince`, only those closed at or after it (pulse-pressed). */
   listBell: (since: number, doneSince?: number) => PulseInboxItem[]
@@ -58,16 +58,37 @@ export type HqJournalPulse = {
 }
 
 /** Custom build (pulse-pressed): where the last recorded pass left the bell, so the next one reads
- *  only the cards closed since. `place` is where it put them; a change re-reads the whole window. */
-export type HqBellMark = { at: number; place: string; fullAt: number }
+ *  only what changed since. `place` is what rows were placed by; a change re-reads the whole window. */
+export type HqBellMark = {
+  at: number
+  place: string
+  fullAt: number
+  /** Each chat's last finish the next pass no longer reads: its own reports up to it are spent. */
+  finishes: ReadonlyMap<string, number>
+}
 // Why: an auto-closed card's action can turn into the owner's answer later with its done_at kept
 // (pulse-inbox replacesAutoClose); an hourly whole-window read records such a change.
 export const HQ_BELL_FULL_MS = 60 * 60_000
 // Why: a card closed by another process or committed a moment late still has done_at < the mark.
 export const HQ_BELL_MARK_SLACK_MS = 5 * 60_000
+// Why an hour: a chat can be given its address minutes after a finish; a re-read fills it in.
+export const HQ_FINISHED_MARK_SLACK_MS = 60 * 60_000
 
 // Why: the finish notice can land a moment before the report the turn wrote last.
 const REPORT_GRACE_MS = 60_000
+
+/** What places a row. A folder moved to another group is not in it; the hourly pass sees that. */
+function placedBy(sources: HqRoomSources): string {
+  const { spaces, groupRooms, projectOfRepo, defaultRoom, repos, hqPath } = sources
+  return JSON.stringify([
+    spaces,
+    [...groupRooms],
+    [...projectOfRepo],
+    defaultRoom,
+    repos.map(({ id, path, displayName }) => [id, path, displayName]),
+    hqPath
+  ])
+}
 
 /** When each session reported a turn itself (`orca hq report`), by session. */
 function explicitReports(pulse: HqJournalPulse, since: number): Map<string, number[]> {
@@ -105,7 +126,16 @@ export async function collectHqJournal(
   const place = (ref: HqRoomRef) => hqPlaceOf(roomSources, ref)
   const names = new Map(pulse.listPeople().map((person) => [person.id, person.name]))
   const personName = (id: string): string | null => names.get(id) ?? null
-  const address = (sessionId: string): string | null => pulse.getSession(sessionId)?.address ?? null
+  const addresses = new Map<string, string | null>()
+  const address = (sessionId: string): string | null => {
+    const known = addresses.get(sessionId)
+    if (known !== undefined) {
+      return known
+    }
+    const found = pulse.getSession(sessionId)?.address ?? null
+    addresses.set(sessionId, found)
+    return found
+  }
 
   const entries: HqJournalInput[] = []
   for (const waiting of pulse.listWaitings()) {
@@ -115,7 +145,7 @@ export async function collectHqJournal(
   }
   // Why (pulse-pressed): a pass within the hour after a recorded one reads only what changed since it;
   // the hourly whole-window pass re-reads the rest.
-  const bellPlace = JSON.stringify(place({}))
+  const bellPlace = placedBy(roomSources)
   const incremental =
     bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
   const changedSince = incremental ? bellFrom.at - HQ_BELL_MARK_SLACK_MS : since
@@ -171,14 +201,22 @@ export async function collectHqJournal(
   }
   const sessions: HqSessionInput[] = []
   const reported = explicitReports(pulse, since)
-  const lastFinish = new Map<string, number>()
-  const finishedChats = pulse.listFinishedChats(since).sort((a, b) => a.createdAt - b.createdAt)
+  // Why (w-t4): two weeks of finishes are 19k rows, 25 MB; a pass reads those since the mark.
+  const finishedChats = (
+    await pulse.listFinishedChats(incremental ? bellFrom.at - HQ_FINISHED_MARK_SLACK_MS : since)
+  ).sort((a, b) => a.createdAt - b.createdAt)
+  const lastFinish = new Map(incremental ? bellFrom.finishes : [])
+  const nextReadFrom = now - HQ_FINISHED_MARK_SLACK_MS
+  const finishes = new Map(lastFinish)
   for (const item of finishedChats) {
     const finished = finishedChatJournal(item, place)
     const sessionId = finished.entry?.sessionId ?? finished.session?.sessionId ?? null
     const after = sessionId ? (lastFinish.get(sessionId) ?? 0) : 0
     if (sessionId) {
       lastFinish.set(sessionId, item.createdAt)
+      if (item.createdAt < nextReadFrom) {
+        finishes.set(sessionId, item.createdAt)
+      }
     }
     // Why: a turn the agent reported itself needs no second row read off its last message.
     const saidItself = sessionId
@@ -203,7 +241,7 @@ export async function collectHqJournal(
   return {
     entries: entries.sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
     sessions: sessions.sort((a, b) => a.at - b.at),
-    bellMark: { at: now, place: bellPlace, fullAt: incremental ? bellFrom.fullAt : now }
+    bellMark: { at: now, place: bellPlace, fullAt: incremental ? bellFrom.fullAt : now, finishes }
   }
 }
 
