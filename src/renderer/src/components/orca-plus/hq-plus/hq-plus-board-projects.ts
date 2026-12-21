@@ -8,6 +8,8 @@ export type BoardProject = {
   slug: string
   name: string
   runs: HqPlusWorkRun[]
+  /** Names and slugs of the part repos shown in this block, for search. */
+  folded?: string[]
 }
 
 type LeadPlan = { project?: string; label?: string; title: string }
@@ -16,6 +18,7 @@ type LeadPlan = { project?: string; label?: string; title: string }
 export function hqPlusBoardProjects({
   hqRepoId,
   aliases,
+  parts,
   repos,
   slugs,
   labels,
@@ -27,6 +30,8 @@ export function hqPlusBoardProjects({
 }: {
   hqRepoId?: string
   aliases?: Record<string, string[]>
+  /** A part's slug → its parent project's slug; the part's runs show in the parent's block. */
+  parts?: Record<string, string>
   repos: readonly { id: string; displayName: string }[]
   slugs: ReadonlyMap<string, string>
   labels?: Record<string, string>
@@ -54,6 +59,21 @@ export function hqPlusBoardProjects({
     }
   }
   duplicates.forEach((key) => bySlug.delete(key))
+  // A part repo folds into its parent only when that parent is on screen with a unique slug.
+  const folded = new Map<string, BoardProject>()
+  for (const repo of repos) {
+    const slug = slugs.get(repo.id)?.toLowerCase()
+    const own = projects.get(repo.id)
+    const parent =
+      slug && own && parts && Object.hasOwn(parts, slug) && bySlug.get(slug) === own
+        ? bySlug.get(parts[slug])
+        : undefined
+    if (parent && parent !== own) {
+      folded.set(repo.id, parent)
+      parent.folded = [...(parent.folded ?? []), repo.displayName, slugs.get(repo.id) ?? '']
+    }
+  }
+  const home = (project: BoardProject) => folded.get(project.repoId) ?? project
   for (const run of runs) {
     const head = run.hub ?? run.rows[0]?.item
     if (!head) {
@@ -79,10 +99,12 @@ export function hqPlusBoardProjects({
               head.kind === 'chat' ? head.tab.label : null
             ],
             bySlug,
-            aliases
+            aliases,
+            home
           )
         : undefined
-    const project = inferred ?? assigned ?? projects.get(head.repoId)
+    const picked = inferred ?? assigned ?? projects.get(head.repoId)
+    const project = picked && home(picked)
     if (project) {
       project.runs.push(run)
     } else {
@@ -96,6 +118,7 @@ export function hqPlusBoardProjects({
     }
   }
   return [...projects.values()]
+    .filter(({ repoId }) => !folded.has(repoId))
     .filter(({ repoId, runs }) => runs.length || !room || (roomOfRepo.get(repoId) ?? room) === room)
     .sort((a, b) => Number(!!b.runs.length) - Number(!!a.runs.length))
 }
@@ -112,7 +135,8 @@ function words(text: string) {
 function projectFromHeading(
   titles: (string | null | undefined)[],
   projects: Map<string, BoardProject>,
-  aliases: Record<string, string[]> = {}
+  aliases: Record<string, string[]> = {},
+  fold: (project: BoardProject) => BoardProject = (project) => project
 ) {
   const headings = titles.flatMap((title) =>
     title && !/^orca\+\s*·/iu.test(title)
@@ -127,7 +151,7 @@ function projectFromHeading(
     for (const name of names) {
       const prefix = words(name)
       if (prefix.length >= 3 && headings.some((title) => title.startsWith(`${prefix} `))) {
-        matches.add(project)
+        matches.add(fold(project))
       }
     }
   }
@@ -141,11 +165,12 @@ export function boardSections(
   urgent: (item: HqChatItem) => boolean
 ) {
   const shown = projects.filter(
-    ({ name, slug, runs }) =>
+    ({ name, slug, runs, folded }) =>
       !needle ||
       [
         name,
         slug,
+        ...(folded ?? []),
         ...runs.flatMap(({ hub }) =>
           hub
             ? [
