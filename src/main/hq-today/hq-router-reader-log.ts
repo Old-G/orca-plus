@@ -130,6 +130,7 @@ export function hqReaderErrorMessage(error: unknown, max = 200): string {
       /"(https?:\/\/[^"]*)"/g,
       (_, url: string) => `"${url.replace(/\s+/g, '').replace(/\?.*$/, '')}"`
     )
+    .replace(/(https?:\/\/[^\s"?]*)\?\S*/g, '$1')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max)
