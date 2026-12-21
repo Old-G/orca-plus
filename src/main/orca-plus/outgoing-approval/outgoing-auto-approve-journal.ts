@@ -28,7 +28,7 @@ function autoApproveCheck(
   }
 }
 
-/** True when the call may run without a card; its draft is then approved, now or earlier. */
+/** True when the call may run without a card; its draft is then approved by this call. */
 export function passesAutoApproved(
   db: PulseDb,
   check: AutoApproveCheck | undefined,
@@ -40,9 +40,7 @@ export function passesAutoApproved(
 }
 
 function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
-  if (record.status === 'approved') {
-    return true
-  }
+  // Why: a call already decided (an owner's edit included) gets the answer it was given, not a bare pass.
   if (record.status !== 'pending') {
     return false
   }
