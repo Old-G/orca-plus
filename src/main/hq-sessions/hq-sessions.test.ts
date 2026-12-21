@@ -544,7 +544,7 @@ describe('HQ+ session dispatcher', () => {
     live = []
     expect(await service.mayClose('claude_old', 'cleanup')).toEqual({
       ok: false,
-      why: 'its last turn has no report in the journal yet'
+      why: 'noReport: its last turn has no report in the journal yet'
     })
     db.recordJournal([report('claude_old', clock - 13 * HOUR, 'Refund cap merged')])
     expect(await service.mayClose('claude_old', 'cleanup')).toEqual({ ok: true })

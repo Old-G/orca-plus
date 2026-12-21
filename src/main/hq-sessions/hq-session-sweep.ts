@@ -17,10 +17,8 @@ import {
 } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from '../hq-journal/hq-journal-adapters'
 import { carryOutHqDispatch } from './hq-session-act'
-import { decideHqChatCleanup } from './hq-session-cleanup'
+import { hqCleanupActions } from './hq-cleanup-actions'
 import { carryOutHqCleanup } from './hq-session-cleanup-close'
-import { readOwnerReplies } from './hq-owner-replies'
-import { hqCleanupReportStatus } from './hq-session-no-report'
 import { decideHqDispatch, decideHqHandoff } from './hq-session-decide'
 import { carryOutHqLeadHandover, findHqLeadHandovers } from './hq-session-lead-handover'
 import {
@@ -31,20 +29,6 @@ import {
 
 // Why: work handed to a thread a moment ago may still be on its way to a chat.
 const LOST_AFTER_MS = 15 * 60_000
-
-/** Why once per word (Codex 07.12, r2): every cleanup candidate asks every plan's Lead line, and each lookup
- *  is a SQLite read; an address (with «/») is never a session id. */
-function onceEach(liveOf: (sessionId: string) => string): (word: string) => string {
-  const seen = new Map<string, string>()
-  return (word) => {
-    if (word.includes('/')) {
-      return word
-    }
-    const found = seen.get(word) ?? liveOf(word)
-    seen.set(word, found)
-    return found
-  }
-}
 
 export async function sweepHqSessions(
   deps: HqSessionsDeps,
@@ -137,30 +121,8 @@ export async function sweepHqSessions(
   }
   // Custom build (hq-dispatcher-cleanup, A5): chats nobody needs open, by their own switch.
   const cleanup = deps.enabled() ? (cleanupMode ?? deps.cleanupMode?.() ?? 'off') : 'off'
-  if (cleanup !== 'off' && deps.planRowChats && deps.launchOf) {
-    const launchOf = deps.launchOf
-    const said = await readOwnerReplies(deps, live, now)
-    // Why (hq-smart-close): unread plans could name a chat as their Lead; the cleanup then closes nothing.
-    const planLeads = await deps.planLeads().catch((error: unknown) => {
-      deps.log(`sweep: cleanup skipped, the plans could not be read: ${String(error)}`)
-      return null
-    })
-    actions.push(
-      ...decideHqChatCleanup({
-        sessions: live,
-        onRow: deps.planRowChats(),
-        doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
-        launch: (sessionId) => launchOf(sessionId),
-        hasReport: (sessionId, since = 0) => (journal.lastReport(sessionId)?.at ?? -1) >= since,
-        reportStatus: hqCleanupReportStatus(deps, journal, live),
-        // Why (hq-smart-close): without a reader nothing is held back by last words, as before.
-        lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
-        planLeads,
-        liveSessionOf: deps.liveSessionOf ? onceEach(deps.liveSessionOf) : undefined,
-        held: deps.held,
-        now
-      })
-    )
+  if (cleanup !== 'off') {
+    actions.push(...(await hqCleanupActions(deps, journal, live, now)))
   }
   const result: HqSessionsResult = {
     mode,

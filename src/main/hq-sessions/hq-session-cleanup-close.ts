@@ -162,7 +162,7 @@ export async function carryOutHqCleanup(
   // Why (Codex 02.12): a NEEDS DECISION / BLOCKED that reached the journal since the sweep's read (the close
   // check synced) keeps the chat open for the owner, whatever freed it.
   if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
-    stay('it waits for the owner')
+    stay('waiting: it reported NEEDS DECISION or BLOCKED, or its report is not with its Lead yet')
     return
   }
   // Why (Codex 07.12): the owner may have switched the cleanup to report / off while this sweep ran.

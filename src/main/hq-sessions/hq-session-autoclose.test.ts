@@ -1,12 +1,14 @@
 // Custom build (hq-autoclose-seconds, T2 22.12): a chat that finished closes by itself, within seconds — its
 // own successor does not hold it, and nothing typed or sent to it is lost.
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { createHqFinishedChats, hqTurnOf, type HqFinishedChats } from './hq-finished-chats'
 import { hqSameThread } from './hq-same-thread'
 import { readOwnerReplies } from './hq-owner-replies'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import type { HqSessionsDeps } from './hq-session-journal'
+import { createHqSessions, type HqSessionsService } from './hq-sessions'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -160,5 +162,120 @@ describe('the sweep log names what really keeps a chat open (T2)', () => {
     expect(why.get('asks')).toMatch(/^asks/)
     expect(why.get('blocked')).toMatch(/^waits/)
     expect(why.get('shown')).toMatch(/^inSight/)
+  })
+})
+
+describe('the close follows the turn, not the two-minute sweep (T2)', () => {
+  let db: PulseDb
+  let live: HqLiveSession[]
+  let replies: Record<string, { text: string; at: number }>
+  let closed: string[]
+  let finished: HqFinishedChats
+  let service: HqSessionsService
+  let closing: (() => Promise<void>) | null
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: T0 })
+    db = pulse()
+    live = []
+    replies = {}
+    closed = []
+    closing = null
+    service = createHqSessions({
+      mode: () => 'off',
+      enabled: () => true,
+      autoHandoff: () => false,
+      roomOf: async () => 'acme',
+      dispatcherCaller: () => ({ cwd: '/hq' }),
+      pulse: {
+        list: (query) => db.listJournal(query),
+        record: (inputs) => db.recordJournal(inputs),
+        noteSessions: (inputs) => db.noteSessions(inputs),
+        getSession: (sessionId) => db.getSession(sessionId),
+        releaseAddress: () => true
+      },
+      subagentsHold: () => null,
+      live: async () => live,
+      offers: () => [],
+      planLeads: async () => [],
+      planRowChats: () => new Set(),
+      launchOf: () => null,
+      liveSessionOf: (sessionId) => sessionId,
+      closeChat: async (sessionId) => {
+        await closing?.()
+        closed.push(sessionId)
+        live = live.filter((session) => session.sessionId !== sessionId)
+        return true
+      },
+      cleanupMode: () => 'on',
+      sync: async () => {},
+      now: Date.now,
+      lastReply: async (sessionId) => replies[sessionId] ?? null,
+      log: () => {}
+    } as Partial<HqSessionsDeps> as HqSessionsDeps)
+    finished = createHqFinishedChats((ids, retry) => service.closeFinished(ids, retry))
+  })
+  afterEach(() => {
+    finished.dispose()
+    vi.useRealTimers()
+  })
+
+  /** The chat's turn ends now with these words, as its status event says. */
+  const turnEnds = (sessionId: string, text: string): void => {
+    const at = Date.now()
+    live = [
+      ...live.filter((session) => session.sessionId !== sessionId),
+      chat(sessionId, { role: null, lastActivityAt: at })
+    ]
+    replies[sessionId] = { text, at }
+    finished.ended(sessionId, at)
+  }
+
+  it('closes a finished chat within seconds of its last turn', async () => {
+    turnEnds('mine', CAN_CLOSE)
+    turnEnds('asks', 'Готово.\nНе закрывай: жду Ann')
+    // Why not at once: the turn's other Stop hooks still write its summary.
+    await vi.advanceTimersByTimeAsync(9 * SEC)
+    expect(closed).toEqual([])
+    await vi.advanceTimersByTimeAsync(3 * SEC)
+    expect(closed).toEqual(['mine'])
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    expect(closed).toEqual(['mine'])
+  })
+
+  it('a turn that starts meanwhile keeps the chat, and one that ends during a close is not lost', async () => {
+    turnEnds('again', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(5 * SEC)
+    finished.started('again')
+    live = [chat('again', { role: null, state: 'working', midTurn: true })]
+    await vi.advanceTimersByTimeAsync(MIN)
+    expect(closed).toEqual([])
+
+    let release = (): void => {}
+    closing = () => new Promise((resolve) => (release = resolve))
+    turnEnds('slow', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(11 * SEC)
+    turnEnds('late', CAN_CLOSE)
+    // The timer's sweep starts while the first close still runs: neither closes a chat twice.
+    const sweep = service.sweep({ run: true })
+    await vi.advanceTimersByTimeAsync(11 * SEC)
+    closing = null
+    release()
+    await vi.advanceTimersByTimeAsync(SEC)
+    await sweep
+    expect(closed.toSorted()).toEqual(['late', 'slow'])
+  })
+
+  it('reads a turn end from the chat’s own status event, never from a replayed one', () => {
+    const event = {
+      paneKey: 'structured-agent-session-claude_one:0',
+      tabId: 'structured-agent-session-claude_one',
+      stateStartedAt: T0,
+      payload: { state: 'working', mainAgent: { state: 'done' } }
+    } as unknown as Parameters<typeof hqTurnOf>[0]
+    // A background command keeps the row working after the turn itself ended.
+    expect(hqTurnOf(event)).toEqual({ sessionId: 'claude_one', ended: true, at: T0 })
+    expect(hqTurnOf({ ...event, isReplay: true })).toBeNull()
+    expect(hqTurnOf({ ...event, tabId: 'terminal-1', paneKey: 'terminal-1:0' })).toBeNull()
   })
 })
