@@ -1,5 +1,4 @@
 // Custom build (quiet-notifications): which finished agent turns deserve a banner, a sound and a push.
-import { AGENT_STATUS_MAX_FIELD_LENGTH } from '../agent-status/contracts/agent-status-field-normalization'
 import { HQ_REPORT_BELL_KIND } from '../hq-reports'
 import { AGENT_FINISHED_FULL_REPLY_MAX, PULSE_BELL_KIND } from '../pulse-bell'
 import type { NotificationDispatchRequest } from './notification-settings-types'
@@ -20,11 +19,6 @@ const CLOSE_OK =
   /^\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c/iu
 // «не закрывай: …»
 const KEEP_OPEN = /^\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439\s*:?\s*(.*)$/iu
-// The same words anywhere in a preview, whose line breaks are gone.
-const ANY_KEEP_OPEN = /\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439/iu
-const ANY_CLOSE_OK =
-  /\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c/iu
-const ANY_QUESTION = /[?\uff1f]/u
 
 export type OwnerAttentionContext = {
   /** Extra names the owner is called by in «Не закрывай: жду …» lines. */
@@ -97,39 +91,13 @@ export function structuredSessionIdOf(
   return (end === -1 ? rest : rest.slice(0, end)) || null
 }
 
-/**
- * Custom build (quiet-notifications, Codex 22.12): a preview loses the reply's line breaks and its
- * end past `maxLength`, so it proves a quiet turn only when it is the whole reply and nothing in it
- * could ask for the owner; an unknown reply stays loud.
- */
-export function previewMayNeedOwner(
-  preview: string | undefined,
-  maxLength: number,
-  context: OwnerAttentionContext
-): boolean {
-  // Why: a cut preview can end on a folded line break that a reader trims, or one short where a split emoji was dropped.
-  if (!preview?.trim() || preview.length >= maxLength - 1) {
-    return true
-  }
-  return (
-    NEEDS_OWNER_MARK.test(preview) ||
-    ANY_QUESTION.test(preview) ||
-    ANY_KEEP_OPEN.test(preview) ||
-    (context.ownerOpened && ANY_CLOSE_OK.test(preview))
-  )
-}
-
-/**
- * Quiet turns keep their bell card but raise no banner, sound, phone push or Slack post.
- * `previewMaxLength`: the reply is a one-line preview cut at that length.
- */
+/** Quiet turns keep their bell card but raise no banner, sound, phone push or Slack post. */
 export function isQuietNotification(
   request: Pick<
     NotificationDispatchRequest,
     'source' | 'agentState' | 'agentTurnOutcome' | 'agentLastAssistantMessage'
   >,
-  context: OwnerAttentionContext,
-  previewMaxLength?: number
+  context: OwnerAttentionContext
 ): boolean {
   if (request.source === 'terminal-bell') {
     return true
@@ -143,14 +111,11 @@ export function isQuietNotification(
   if (request.agentTurnOutcome && request.agentTurnOutcome !== 'success') {
     return false
   }
-  return previewMaxLength === undefined
-    ? !turnNeedsOwner(request.agentLastAssistantMessage, context)
-    : !previewMayNeedOwner(request.agentLastAssistantMessage, previewMaxLength, context)
+  return !turnNeedsOwner(request.agentLastAssistantMessage, context)
 }
 
 export type QuietBellContext = {
   ownerNames: readonly string[]
-  isAgentOpenedChat?: (sessionId: string) => boolean
 }
 
 /** Bell items the quiet rule keeps off the phone: reports, and finished turns that need nobody. */
@@ -170,17 +135,14 @@ export function isQuietBellItem(
   } catch {
     return false
   }
-  const sessionId = structuredSessionIdOf({
-    paneKey: typeof ref.paneKey === 'string' ? ref.paneKey : undefined
-  })
-  const full = typeof ref.full === 'string' ? ref.full : undefined
-  if (sessionId) {
-    // Why: a native chat's reply arrives as its one-line status preview.
-    return !previewMayNeedOwner(full, AGENT_STATUS_MAX_FIELD_LENGTH, {
-      ownerNames: context.ownerNames,
-      ownerOpened: context.isAgentOpenedChat?.(sessionId) !== true
-    })
+  // Why (Codex 22.12): a native chat's reply arrives as a one-line preview cut at 200 characters,
+  // which cannot prove a closing question or «Не закрывай» line absent, so it always reaches the phone.
+  if (
+    structuredSessionIdOf({ paneKey: typeof ref.paneKey === 'string' ? ref.paneKey : undefined })
+  ) {
+    return false
   }
+  const full = typeof ref.full === 'string' ? ref.full : undefined
   // A terminal's reply keeps its lines; past the bell's cap its end is unknown.
   return (
     !!full?.trim() &&
