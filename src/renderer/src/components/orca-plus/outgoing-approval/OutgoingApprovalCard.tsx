@@ -88,8 +88,11 @@ export function OutgoingApprovalDecision({
         ...(workId ? { workId } : {}),
         ...extra
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
-      .finally(() => setBusy(false))
+      // Why busy stays on success: the card is decided, and it leaves only with the next bell refresh.
+      .catch((cause: unknown) => {
+        setError(cause instanceof Error ? cause.message : String(cause))
+        setBusy(false)
+      })
   }
 
   return (

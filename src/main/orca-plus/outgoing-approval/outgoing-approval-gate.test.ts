@@ -196,10 +196,24 @@ describe('OutgoingApprovalGate', () => {
       expect(textsAt(db, thread)).toEqual(['Привет, Анна'])
     })
 
-    it('is not written beside the send’s own receipt that came first', async () => {
+    it('is not written beside the send’s own receipt, also on a row the Slack reader put first', async () => {
       const { gate, db } = setup({ holdMs: 60_000 })
       const id = pendingId(gate.submit(slackHook()))
       gate.decide(id, 'approved', undefined, sentTo)
+      db.ingestLedgerSignal({
+        key: thread,
+        ts: '1792000001.000100',
+        at: 1_000_001,
+        author: null,
+        authorId: null,
+        fromOwner: true,
+        text: 'Привет, Анна',
+        link: null,
+        reader: 'slack-api',
+        forOwner: false,
+        project: null,
+        title: 'Привет, Анна'
+      })
       db.recordAgentSend({
         key: thread,
         ts: '1792000001.000100',

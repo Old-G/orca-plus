@@ -39,4 +39,5 @@ CREATE INDEX IF NOT EXISTS journal_by_needs_at ON journal(needs, at);
 CREATE INDEX IF NOT EXISTS decisions_by_kind ON decisions(kind, decided_at);
 CREATE INDEX IF NOT EXISTS events_by_entity_id ON events(entity, entity_id);
 CREATE INDEX IF NOT EXISTS inbox_pressed ON inbox(done_at) WHERE done_action IS NOT NULL;
+CREATE INDEX IF NOT EXISTS conversation_messages_by_decision ON conversation_messages(decision_id) WHERE decision_id IS NOT NULL;
 `

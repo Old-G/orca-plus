@@ -45,7 +45,7 @@ import {
 import { listLedgerCards, settleLedgerMessage } from './pulse-ledger-cards'
 import { forgetLedgerMail, type HqMailForgetResult } from './pulse-ledger-forget'
 import { approvalSendConfirmed, recordAgentSend, type HqAgentSend } from './pulse-sent'
-import { recordSentInLedger } from './pulse-outbox'
+import { hqSentPlaceKey, recordSentInLedger } from './pulse-outbox'
 import { setConversationChat, setConversationChatIfNone } from './pulse-ledger-chat'
 import { pulseAttribution } from './pulse-attribution-api'
 import { slackPeerName, slackSourceMessage } from './pulse-ledger-rows'
@@ -354,8 +354,11 @@ export class PulseDb {
   }
   /** The ledger half of an approval whose decideDraft left it to the caller. */
   recordDecisionSent(decision: PulseDecision) {
+    if (decision.outcome === 'rejected' || !hqSentPlaceKey(decision.sentContext ?? null)) {
+      return
+    }
     // Why the receipt check: the send's own result may have come first; this row would be a second copy.
-    if (decision.outcome !== 'rejected' && !approvalSendConfirmed(this.core, decision.id)) {
+    if (!approvalSendConfirmed(this.core, decision.id)) {
       recordSentInLedger(this.core, decision, decision.sentContext ?? null)
     }
   }
