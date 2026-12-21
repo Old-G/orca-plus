@@ -157,6 +157,7 @@ export async function sweepHqSessions(
         lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
         planLeads,
         liveSessionOf: deps.liveSessionOf ? onceEach(deps.liveSessionOf) : undefined,
+        held: deps.held,
         now
       })
     )

@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: custom build (T17a) wires the sweep log; the sweep deps read best in one place */
 // Custom build (hq-plus-sessions): starts HQ+'s session dispatcher — `orca hq dispatch` and
 // `orca hq sessions`, a sweep every two minutes (queue, handoffs), and the close check chat cleanup
 // asks before it closes a chat.
@@ -38,6 +39,7 @@ import {
   hqChatInventory
 } from './hq-session-live'
 import { hqShownChats } from './hq-shown-chats'
+import { hqSweepHeldLog } from './hq-sweep-held-log'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
@@ -273,7 +275,8 @@ export function registerHqSessions(
       await journal.sync()
     },
     now: Date.now,
-    log: (message) => console.log('[hq-sessions]', message)
+    log: (message) => console.log('[hq-sessions]', message),
+    held: hqSweepHeldLog()
   })
   provideHqSessions(service)
   ipcMain.handle(

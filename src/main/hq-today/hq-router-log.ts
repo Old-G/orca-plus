@@ -7,10 +7,15 @@ import { getLogsDirectory } from '../observability/logs-directory'
 import type { SlackOwnerResult } from '../slack/slack-owner-actions'
 
 export function writeHqRouterLog(line: string): void {
+  writeHqLogFile('hq-router.log', line)
+}
+
+/** Appends a line to logs/<name>; main's console reaches no file. */
+export function writeHqLogFile(name: string, line: string): void {
   try {
     const dir = getLogsDirectory()
     void mkdir(dir, { recursive: true })
-      .then(() => appendFile(join(dir, 'hq-router.log'), line))
+      .then(() => appendFile(join(dir, name), line))
       .catch((error: unknown) => console.warn('[hq-router] log not written', error))
   } catch (error) {
     console.warn('[hq-router] log not written', error)
