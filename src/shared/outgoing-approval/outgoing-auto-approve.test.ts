@@ -77,9 +77,9 @@ const OTHER: Call[] = [
   bash(`cat .env && psql -h 127.0.0.1 -c "UPDATE t SET a=1"`),
   bash(`cat .env && sqlite3 app.db "DELETE FROM t"`),
   bash(
-    `ssh myserver 'cd ~/app && grep MODEL .env; docker exec app-1 sh -c "tool --help" 2>&1 | grep -iE "json|usage" | head'`
+    `ssh host 'cd ~/app && grep MODEL .env; docker exec app-1 sh -c "tool --help" 2>&1 | grep -iE "json|usage" | head'`
   ),
-  bash(`ssh myserver 'grep -E "^WEEKLY_" /opt/app/.env' 2>&1 | sed 's/=U.*/=<ids>/'`),
+  bash(`ssh host 'grep -E "^WEEKLY_" /opt/app/.env' 2>&1 | sed 's/=U.*/=<ids>/'`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'comment', operator: 'delete', parameters: { comment_id: '1' } }
