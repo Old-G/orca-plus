@@ -403,7 +403,7 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     expect(
       hqRouterSeriesRoute(
         card({
-          route: route({ sendFirst: true, how: 'question' }),
+          route: route({ sendFirst: true, how: 'crumb' }),
           sent: { chat: 'b', title: 'B', at: NOW, done: { at: NOW, report: 'ok' } }
         })
       )
@@ -511,21 +511,6 @@ describe('router v3 T2b (5): a head the router closed by itself keeps its series
     }
 
     for (const chat of ['a', 'b']) {
-      it(`a head sent first and closed done: its tail is a card, never sent to ${chat}`, async () => {
-        const c = core()
-        const p = poll(c)
-        const head = questionHead({
-          chat: 'a',
-          title: 'A',
-          at: NOW - 3 * MIN,
-          done: { at: NOW - 2 * MIN, report: 'ok' }
-        })
-        const [raised, handled] = closedHead(head)
-        await pollHqSlackIntake(p.deps([third, first], raised, handled, tailRoute(chat)))
-        expectOwnCard(p, third)
-        expect(routerSendsOf(c, hqRouterLogKey(third))).toEqual([])
-      })
-
       it(`a head still up and sent to A: its tail is a card, never followed to ${chat}`, async () => {
         const c = core()
         const p = poll(c)

@@ -112,7 +112,7 @@ describe('T3: a not-sure DM burst opens an internal HQ chat', () => {
     await applyNoChat(new Map([['dm-k3', burst()]]), new Map(), new Set(), low.deps)
     expect(low.started).toHaveLength(0)
     const live = noChatDeps()
-    const picked = burst({ route: route({ target: 'chat-live', level: 'worker', how: 'ref' }) })
+    const picked = burst({ route: route({ target: 'chat-live', level: 'worker', how: 'crumb' }) })
     await applyNoChat(new Map([['dm-k4', picked]]), new Map(), new Set(), live.deps)
     expect(live.started).toHaveLength(0)
   })

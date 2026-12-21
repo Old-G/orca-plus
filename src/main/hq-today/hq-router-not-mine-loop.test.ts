@@ -60,7 +60,7 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   repoId: null,
   project: null,
   level: 'lead',
-  how: 'ref', // T11: only a strong signal sends first
+  how: 'crumb', // T11: only a strong signal sends first
   why: 'Breadcrumb',
   auto: false,
   alternatives: [
@@ -199,12 +199,11 @@ describe('router not-mine loop (01.12)', () => {
     expect([...changed.keys()]).toEqual(['newer'])
     expect(sent).toEqual([
       { chat: 'a', ts: older.ts },
-      { chat: 'a', ts: newer.ts },
-      { chat: 'b', ts: newer.ts }
+      { chat: 'a', ts: newer.ts }
     ])
   })
 
-  it('a card whose new state is never saved: each chat gets the message once, then it goes back to the owner', async () => {
+  it('a card whose new state is never saved: only the first chat gets the message, then it goes back to the owner', async () => {
     const c = core()
     const first = card()
     logged(c, first)
@@ -220,12 +219,12 @@ describe('router not-mine loop (01.12)', () => {
       turns.push({ chat: 'b', at: at(), text: 'не моё: этот чат уже передал лида' })
       last = (await followNotMine(new Map([['k', frozen]]), deps)).get('k') ?? last
     }
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
     expect(last?.sent).toBeUndefined()
-    expect(last?.notMine?.map((no) => no.chat)).toEqual(['a', 'b'])
+    expect(last?.notMine?.map((no) => no.chat)).toEqual(['a'])
     const back = hqIntakeBellItem(last as HqIntake)
     expect(back.title).toContain('nobody took it')
-    expect(back.body).toContain('Nobody took it: «A», «B» said it is not theirs')
+    expect(back.body).toContain('Nobody took it: «A»')
   })
 
   it('a closed chat or a Lead that passed its plan on is not a runner-up; with none left the card comes back', async () => {
@@ -269,7 +268,7 @@ describe('router not-mine loop (01.12)', () => {
       deps
     )
     expect([...first.keys()]).toEqual(['older'])
-    expect(first.get('older')?.sent?.chat).toBe('b')
+    expect(first.get('older')?.sent).toBeUndefined()
     tick(4 * MIN)
     turns.push({
       chat: 'a',
@@ -289,9 +288,7 @@ describe('router not-mine loop (01.12)', () => {
     ])
     expect(sent).toEqual([
       { chat: 'a', ts: older.ts },
-      { chat: 'a', ts: newer.ts },
-      { chat: 'b', ts: older.ts },
-      { chat: 'b', ts: newer.ts }
+      { chat: 'a', ts: newer.ts }
     ])
   })
 
@@ -312,7 +309,7 @@ describe('router not-mine loop (01.12)', () => {
     expect(routerSendsOf(c, hqRouterLogKey(first)).map((send) => send.chat)).toEqual(['b'])
   })
 
-  it('a refusal recorded by a poll that stopped before passing it on: the next poll passes it on', async () => {
+  it('a refusal recorded by a poll that stopped before passing it on: the next poll gives the card back', async () => {
     const c = core()
     const first = card()
     logged(c, first)
@@ -321,8 +318,8 @@ describe('router not-mine loop (01.12)', () => {
     tick(MIN)
     recordRouterRefusal(c, hqRouterLogKey(first), 'a', at(), 'не мой проект')
     const next = (await followNotMine(new Map([['k', sentCard]]), deps)).get('k')
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
-    expect(next?.sent?.chat).toBe('b')
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    expect(next?.sent).toBeUndefined()
     expect(next?.notMine?.map((no) => no.chat)).toEqual(['a'])
   })
 
@@ -374,7 +371,7 @@ describe('router not-mine loop (01.12)', () => {
       deps
     )
     expect([...changed.keys()]).toEqual(['newer'])
-    expect(sent).toEqual([{ chat: 'b', ts: newer.ts }])
+    expect(sent).toEqual([])
   })
 
   it('after the upgrade: the log names a runner-up newer than the card; when it refuses, the first chat does not get it back', async () => {
@@ -425,8 +422,7 @@ describe('router not-mine loop (01.12)', () => {
     expect([...changed.keys()]).toEqual(['older'])
     expect(sent.map((s) => [s.chat, s.ts])).toEqual([
       ['a', older.ts],
-      ['a', newer.ts],
-      ['b', older.ts]
+      ['a', newer.ts]
     ])
   })
 
