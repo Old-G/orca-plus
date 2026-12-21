@@ -8,6 +8,7 @@ import {
 } from '../../../../shared/outgoing-approval/outgoing-auto-approve'
 import { NotificationSettingToggle } from './notifications/NotificationSettingToggle'
 import { translate } from '@/i18n/i18n'
+import { useAppStore } from '@/store/index'
 
 export function OrcaPlusAutoApproveSetting({
   settings,
@@ -18,7 +19,9 @@ export function OrcaPlusAutoApproveSetting({
 }): React.JSX.Element {
   const current = orcaPlusAutoApprove(settings)
   const toggle = (key: keyof OrcaPlusAutoApprove): void => {
-    void updateSettings({ orcaPlusAutoApprove: { ...current, [key]: !current[key] } })
+    // Why: merged on the live settings, so two quick clicks do not overwrite each other.
+    const live = orcaPlusAutoApprove(useAppStore.getState().settings ?? settings)
+    void updateSettings({ orcaPlusAutoApprove: { ...live, [key]: !live[key] } })
   }
   return (
     <div className="pb-2">
@@ -27,7 +30,7 @@ export function OrcaPlusAutoApproveSetting({
         label={translate('auto.orcaPlus.autoApprove.title', 'Auto-approve agent actions')}
         description={translate(
           'auto.orcaPlus.autoApprove.description',
-          'Shell, git, deletes and .env access by agents run without an Approve card; each one is still kept in HQ. Turn off to get a card for every action again.'
+          'Actions the Approve gate would hold run without a card and are kept in HQ. Turn off to get a card for each one again.'
         )}
         checked={current.agentActions}
         onToggle={() => toggle('agentActions')}
@@ -41,7 +44,7 @@ export function OrcaPlusAutoApproveSetting({
             )}
             description={translate(
               'auto.orcaPlus.autoApprove.holdMessages.description',
-              'Slack, ClickUp and email sent by agents still wait for your Approve.'
+              'Held Slack, ClickUp and email sends still wait for your Approve.'
             )}
             checked={current.holdMessages}
             onToggle={() => toggle('holdMessages')}
@@ -53,7 +56,7 @@ export function OrcaPlusAutoApproveSetting({
             )}
             description={translate(
               'auto.orcaPlus.autoApprove.holdProd.description',
-              'Server database writes and migrations, server, volume and database deletes, deploy destroy.'
+              'Held server database writes and migrations, server, volume and database deletes, deploy destroy.'
             )}
             checked={current.holdProd}
             onToggle={() => toggle('holdProd')}
