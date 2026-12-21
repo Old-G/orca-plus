@@ -48,7 +48,8 @@ export abstract class AgentHookServerRuntimeEnv extends AgentHookServerIngestRem
       env: this.env,
       version: ORCA_HOOK_PROTOCOL_VERSION,
       openCodeTui: true,
-      transport: ORCA_HOOK_RAW_JSON_TRANSPORT
+      transport: ORCA_HOOK_RAW_JSON_TRANSPORT,
+      outgoingGate: true
     })
     this.endpointFileWritten = ok
   }
