@@ -23,11 +23,11 @@ export { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting }
 const EMPTY_ACTIVITY_SLACK_MS = 5 * 60_000
 
 /**
- * Custom build (hq-owner-autoclose, T1 02.12): an owner's chat closes this long after its turn ended — Orca's
- * own Stop hook marks the turn done while the other Stop hooks (the handoff that writes the chat's summary
- * and tells its Lead) still run; closing the tab before they end would cut them off.
+ * Custom build (hq-owner-autoclose, T1 02.12): a finished chat closes this long after its turn ended. Why 10 s
+ * and not 2 min (T2 22.12): in 220 of 221 chats the turn completed only after its Stop hooks (the handoff that
+ * writes the summary and tells the Lead), the slowest took 5 s; at 2 min the owner had closed most by hand.
  */
-export const HQ_OWNER_CLOSE_AFTER_MS = 2 * 60_000
+export const HQ_OWNER_CLOSE_AFTER_MS = 10_000
 /** Why: a turn's report reaches the journal within a sync of its end; an older one is a past turn's. */
 export const HQ_REPORT_GRACE_MS = 2 * 60_000
 
@@ -128,6 +128,8 @@ export type HqChatLaunchRef = { by: string; at: number }
 
 export type HqCleanupInput = {
   sessions: readonly HqLiveSession[]
+  /** Custom build (T2 22.12): decide for these chats alone; the others only tell who coordinates whom. */
+  only?: ReadonlySet<string>
   /** The live chats on a plan row now; null when not known — then nothing closes. */
   onRow: ReadonlySet<string> | null
   /** Custom build (hq-organism, B1): chats whose every plan row is DONE — off the row, closed as soon as its turn ends. */
@@ -196,6 +198,12 @@ export function notClosableWhy(session: HqLiveSession, now: number): string | nu
 
 export const TOO_FRESH_WHY = `tooFresh: its turn ended under ${HQ_OWNER_CLOSE_AFTER_MS / 1000} s ago`
 
+/** Custom build (T2 22.12): the hold ends by itself in a moment — a report on its way to the journal or to a
+ *  busy Lead — so the chat is worth another look before the next sweep. */
+export function hqHoldPasses(why: string): boolean {
+  return /^(?:tooFresh|unread|waiting|staleReport|noReport|queued)\b/.test(why)
+}
+
 /** Custom build (T17a): why a chat whose last turn says it can close got no owner close. */
 function ownerCloseHeldWhy(session: HqLiveSession, input: HqCleanupInput): string {
   const assigned = input.onRow?.has(session.sessionId) || !!input.launch(session.sessionId)
@@ -206,7 +214,7 @@ function ownerCloseHeldWhy(session: HqLiveSession, input: HqCleanupInput): strin
     return TOO_FRESH_WHY
   }
   if (input.reportStatus?.(session.sessionId) === 'waiting') {
-    return 'waiting: it reported NEEDS DECISION or BLOCKED'
+    return 'waiting: it reported NEEDS DECISION or BLOCKED, or its report is not with its Lead yet'
   }
   if (assigned && !input.hasReport(session.sessionId)) {
     return 'noReport: no turn report in the journal'
@@ -423,6 +431,9 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
+    if (input.only && !input.only.has(session.sessionId)) {
+      continue
+    }
     const usual = closable(session, input.now)
       ? onRow.has(session.sessionId)
         ? explicitClose(session, input)
