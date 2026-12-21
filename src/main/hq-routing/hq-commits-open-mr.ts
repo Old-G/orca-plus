@@ -3,6 +3,7 @@
 import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { ghExecFileAsync } from '../git/command-runner/hosted-cli/gh-exec-file'
 import { glabExecFileAsync } from '../git/command-runner/hosted-cli/glab-exec-file'
+import { resolveGitHubApiRepositoryCandidates } from '../github/repositories/github-api-repository'
 
 const GIT_TIMEOUT_MS = 40_000
 
@@ -32,6 +33,11 @@ async function defaultBranch(repoPath: string): Promise<string | null> {
   return null
 }
 
+async function jsonList(run: Promise<{ stdout: string }>): Promise<unknown[] | null> {
+  const parsed: unknown = JSON.parse((await run).stdout.trim() || '[]')
+  return Array.isArray(parsed) ? parsed : null
+}
+
 /** Whether origin's provider has an open PR/MR from this branch; null for an unknown provider or a failed read. */
 export async function hqOpenReviewOnBranch(
   repoPath: string,
@@ -42,36 +48,65 @@ export async function hqOpenReviewOnBranch(
     /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/i
   )
   const host = parts?.[1]?.toLowerCase() ?? ''
-  // Why: the CLI's cwd default may be another repo (gh repo set-default upstream); ask origin's own repo.
-  const repo = parts ? `${host}/${parts[2]}` : ''
+  const options = { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
   try {
-    const out = !repo
-      ? null
-      : host.includes('github')
-        ? await ghExecFileAsync(
-            ['pr', 'list', '-R', repo, '--head', branch, '--state', 'open', '--json', 'number'],
-            { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
-          )
-        : host.includes('gitlab')
-          ? await glabExecFileAsync(
-              [
-                'mr',
-                'list',
-                '-R',
-                `https://${repo}`,
-                '--source-branch',
-                branch,
-                '--output',
-                'json'
-              ],
-              { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
-            )
-          : null
-    if (!out) {
+    if (parts && host.includes('gitlab')) {
+      // Why: the CLI's cwd default may be another repo; ask origin's own project.
+      const reviews = await jsonList(
+        glabExecFileAsync(
+          [
+            'mr',
+            'list',
+            '-R',
+            `https://${host}/${parts[2]}`,
+            '--source-branch',
+            branch,
+            '--output',
+            'json'
+          ],
+          options
+        )
+      )
+      return reviews ? reviews.length > 0 : null
+    }
+    // Why: a fork's PR may target upstream; count only PRs whose head is origin's branch.
+    const { candidates, headRepo } = await resolveGitHubApiRepositoryCandidates(repoPath)
+    if (!headRepo) {
       return null
     }
-    const reviews: unknown = JSON.parse(out.stdout.trim() || '[]')
-    return Array.isArray(reviews) ? reviews.length > 0 : null
+    for (const target of candidates) {
+      const reviews = await jsonList(
+        ghExecFileAsync(
+          [
+            'pr',
+            'list',
+            '-R',
+            `${target.host ? `${target.host}/` : ''}${target.owner}/${target.repo}`,
+            '--head',
+            branch,
+            '--state',
+            'open',
+            '--json',
+            'headRepositoryOwner'
+          ],
+          options
+        )
+      )
+      if (!reviews) {
+        return null
+      }
+      if (
+        reviews.some(
+          (review) =>
+            (
+              review as { headRepositoryOwner?: { login?: string } }
+            ).headRepositoryOwner?.login?.toLowerCase() === headRepo.owner.toLowerCase()
+        )
+      ) {
+        return true
+      }
+    }
+    return false
   } catch {
     return null
   }
