@@ -72,7 +72,8 @@ describe('reply previews', () => {
   it('prove a quiet turn only when whole and free of anything that could need the owner', () => {
     expect(previewMayNeedOwner('Pushed. Не закрывай: жду CI', 200, base)).toBe(true)
     expect(previewMayNeedOwner('Ship it? Чат можно закрывать', 200, base)).toBe(true)
-    expect(previewMayNeedOwner(`${'x'.repeat(199)}y`, 200, base)).toBe(true)
+    expect(previewMayNeedOwner(`${'x'.repeat(199)} `, 200, base)).toBe(true)
+    expect(previewMayNeedOwner('x'.repeat(199), 200, base)).toBe(true)
     expect(previewMayNeedOwner(undefined, 200, base)).toBe(true)
     expect(previewMayNeedOwner('Pushed. Чат можно закрывать', 200, base)).toBe(false)
     expect(
@@ -91,8 +92,9 @@ describe('quiet bell items', () => {
   it('keeps reports and quiet finished turns off the phone, loud ones and other cards on it', () => {
     expect(isQuietBellItem({ kind: 'hq-report', refId: 'daily/x.md' }, ctx)).toBe(true)
     expect(isQuietBellItem(finished('Pushed. Чат можно закрывать'), ctx)).toBe(true)
-    expect(isQuietBellItem(finished('Pushed. Чат можно закрывать', 'pane:t1'), ctx)).toBe(false)
+    expect(isQuietBellItem(finished('Pushed.\nЧат можно закрывать', 'pane:t1'), ctx)).toBe(false)
     expect(isQuietBellItem(finished(`Pushed. ${'x'.repeat(200)}`), ctx)).toBe(false)
+    expect(isQuietBellItem(finished('Pushed.\nНе закрывай: жду CI', 'pane:t1'), ctx)).toBe(true)
     expect(isQuietBellItem(finished('Влить?'), ctx)).toBe(false)
     expect(isQuietBellItem({ kind: 'outgoing-approval', refId: null }, ctx)).toBe(false)
   })
