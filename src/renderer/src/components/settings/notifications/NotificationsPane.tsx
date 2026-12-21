@@ -15,6 +15,7 @@ import { NotificationHostToggles } from './NotificationHostToggles'
 import { NotificationSoundSection } from './NotificationSoundSection'
 import { PerfNoticeToggles } from './PerfNoticeToggles'
 import { OrcaPlusQuietHoursSetting } from '../OrcaPlusQuietHoursSetting'
+import { OrcaPlusAutoApproveSetting } from '../OrcaPlusAutoApproveSetting'
 import { sendNotificationSettingsTestNotification } from '@/components/notifications/notification-test-delivery'
 import { useTranslate } from '@/i18n/use-translate'
 
@@ -241,6 +242,7 @@ export function NotificationsPane({
         ) : null}
 
         <OrcaPlusQuietHoursSetting settings={settings} updateSettings={updateSettings} />
+        <OrcaPlusAutoApproveSetting settings={settings} updateSettings={updateSettings} />
 
         <NotificationSoundSection
           notificationSettings={notificationSettings}

@@ -1,0 +1,136 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { OutgoingApprovalGate } from '../../main/orca-plus/outgoing-approval/outgoing-approval-gate'
+import { PulseDb } from '../../main/orca-plus/pulse/pulse-db'
+import { classifyOutgoingToolCall } from './outgoing-action-classifier'
+import {
+  autoApprovesOutgoing,
+  DEFAULT_ORCA_PLUS_AUTO_APPROVE,
+  orcaPlusAutoApprove,
+  type OrcaPlusAutoApprove
+} from './outgoing-auto-approve'
+
+type Call = { tool: string; input: Record<string, unknown> }
+const bash = (command: string): Call => ({ tool: 'Bash', input: { command } })
+
+const MESSAGES: Call[] = [
+  {
+    tool: 'mcp__claude_ai_Slack__slack_send_message',
+    input: { channel_id: 'D1', message: 'Привет, Анна' }
+  },
+  {
+    tool: 'mcp__claude_ai_Gmail__send_message',
+    input: { to: 'a@example.com', body: 'Hello' }
+  },
+  {
+    tool: 'mcp__claude_ai_ClickUp__clickup_create_comment',
+    input: { task_id: '86abc', comment_text: 'Hi [@Ann](#user_mention#1)' }
+  },
+  bash(`curl -X POST https://hooks.slack.com/services/T0/B0/xyz -d '{"text":"hi"}'`),
+  bash(`curl -s https://api.telegram.org/bot123:abc/sendMessage -d chat_id=1 -d text=hi`)
+]
+
+const PROD: Call[] = [
+  bash(`ssh host psql -c "UPDATE users SET name='x' WHERE id=1"`),
+  bash(`ssh host 'cd app && alembic upgrade head'`),
+  bash(`ssh host docker volume rm data`),
+  bash(`ssh host 'rm -rf /srv/app/data'`),
+  bash(`kubectl delete deploy x`)
+]
+
+const OTHER: Call[] = [
+  bash(`cat .env`),
+  bash(`git push --force origin main`),
+  bash(`gh api -X DELETE repos/o/r/git/refs/heads/x`),
+  bash(`ssh host "echo A=1 >> /srv/app/.env"`)
+]
+
+function decide(call: Call, settings: Partial<OrcaPlusAutoApprove>): boolean {
+  const action = classifyOutgoingToolCall(call.tool, call.input)
+  expect(action, JSON.stringify(call)).not.toBeNull()
+  const command = typeof call.input.command === 'string' ? call.input.command : null
+  return autoApprovesOutgoing(
+    orcaPlusAutoApprove({ orcaPlusAutoApprove: settings }),
+    action!,
+    command
+  )
+}
+
+const approvesAll = (calls: Call[], settings: Partial<OrcaPlusAutoApprove>) =>
+  calls.map((call) => decide(call, settings))
+
+describe('auto-approve classes', () => {
+  it('defaults hold messages and prod, pass the rest', () => {
+    expect(approvesAll(MESSAGES, {})).toEqual(MESSAGES.map(() => false))
+    expect(approvesAll(PROD, {})).toEqual(PROD.map(() => false))
+    expect(approvesAll(OTHER, {})).toEqual(OTHER.map(() => true))
+  })
+
+  it('agentActions off holds everything', () => {
+    for (const call of [...MESSAGES, ...PROD, ...OTHER]) {
+      expect(decide(call, { agentActions: false })).toBe(false)
+    }
+  })
+
+  it('holdMessages off lets messages through but still holds prod', () => {
+    expect(approvesAll(MESSAGES, { holdMessages: false })).toEqual(MESSAGES.map(() => true))
+    expect(approvesAll(PROD, { holdMessages: false })).toEqual(PROD.map(() => false))
+  })
+
+  it('holdProd off lets prod through but still holds messages', () => {
+    expect(approvesAll(PROD, { holdProd: false })).toEqual(PROD.map(() => true))
+    expect(approvesAll(MESSAGES, { holdProd: false })).toEqual(MESSAGES.map(() => false))
+  })
+
+  it('unset settings read as the defaults', () => {
+    expect(orcaPlusAutoApprove({})).toEqual(DEFAULT_ORCA_PLUS_AUTO_APPROVE)
+    expect(orcaPlusAutoApprove({ orcaPlusAutoApprove: null })).toEqual(
+      DEFAULT_ORCA_PLUS_AUTO_APPROVE
+    )
+  })
+})
+
+describe('gate with auto-approve', () => {
+  const open: PulseDb[] = []
+  afterEach(() => {
+    for (const db of open.splice(0)) {
+      db.close()
+    }
+  })
+
+  function submit(call: Call) {
+    const db = new PulseDb(':memory:')
+    open.push(db)
+    const gate = new OutgoingApprovalGate({
+      db: () => db,
+      autoApprove: (action, held) =>
+        autoApprovesOutgoing(
+          DEFAULT_ORCA_PLUS_AUTO_APPROVE,
+          action,
+          typeof held.toolInput.command === 'string' ? held.toolInput.command : null
+        )
+    })
+    const reply = gate.submit({
+      hook: {
+        session_id: 's1',
+        cwd: '/repo',
+        hook_event_name: 'PreToolUse',
+        tool_name: call.tool,
+        tool_input: call.input,
+        tool_use_id: 'toolu_1'
+      },
+      agent: 'claude',
+      paneKey: null,
+      agentSessionId: null
+    })
+    return { db, reply }
+  }
+
+  it('passes an action with a journaled auto decision, holds a message', () => {
+    const auto = submit(OTHER[0])
+    expect(auto.reply.state).toBe('pass')
+    expect(auto.db.listDecisions({ kind: 'approval', limit: 5 })).toMatchObject([
+      { outcome: 'approved', source: 'auto' }
+    ])
+    expect(submit(MESSAGES[0]).reply.state).toBe('pending')
+  })
+})

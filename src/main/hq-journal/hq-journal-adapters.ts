@@ -245,7 +245,8 @@ export function decisionJournal(
     address: null,
     sessionId: context?.agentSessionId ?? call?.agentSessionId ?? author,
     personId: decision.personId,
-    title: `${OUTCOME[decision.outcome]}${to ? ` → ${to}` : ''}: ${decision.title}`,
+    // Custom build (auto-approve, owner 21.12): a call the gate let pass reads as auto.
+    title: `${context?.autoApproved ? 'Auto-approved' : OUTCOME[decision.outcome]}${to ? ` → ${to}` : ''}: ${decision.title}`,
     body: decision.body,
     needs: 'nobody',
     status: 'done',

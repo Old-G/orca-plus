@@ -140,7 +140,7 @@ export function decideDraft(
       project: draft.project ?? sentContext?.hqProject ?? null,
       personId: draft.personId,
       draftId: draft.id,
-      source: 'owner',
+      source: sentContext?.autoApproved ? 'auto' : 'owner',
       decidedAt: core.clock.now(),
       mirroredPath: null,
       sentContext

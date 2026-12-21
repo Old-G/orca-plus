@@ -6,6 +6,7 @@ import type { HqProjectClickUpLists } from './hq-project-clickup'
 import type { TaskProviderRolloutFlags } from './work-items/task-providers'
 import type { HqTriageDecisions } from './hq-triage'
 import type { OrcaPlusQuietHours } from './orca-plus-quiet-hours'
+import type { OrcaPlusAutoApprove } from './outgoing-approval/outgoing-auto-approve'
 import type { HqOpenLoopsMode } from './hq-open-loops-mode'
 
 /** Custom build (claude-subscriptions): Claude sign-ins a session can run on. */
@@ -137,6 +138,8 @@ export type CustomBuildSettings = ClaudeSubscriptionSettings &
     hqChatEventsKeepDays?: number
     /** Custom build (quiet-hours): no phone or Slack alerts but urgent ones; unset or null = off. */
     orcaPlusQuietHours?: OrcaPlusQuietHours | null
+    /** Custom build (auto-approve, owner 21.12): agent actions pass without an Approve card; unset = on. */
+    orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null
     /** Custom build (hq-palette): HQ+'s colours — `classic` (the old ice-blue / Paper) or `graphite`
      *  («Графит» dark, «Бумага» light). Unset = classic. */
     hqPlusPalette?: 'classic' | 'graphite'
