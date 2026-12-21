@@ -42,6 +42,8 @@ import { setHqAliasesSource } from '../../hq-today/hq-people-aliases'
 import { startHqPeopleSync } from '../../hq-today/hq-people'
 import { startHqSlackDigest } from '../../hq-today/hq-slack-digest'
 import { bindAgentFinishedInbox, clearAgentFinished } from './pulse-bell-agent-finished'
+import { OWNER_ALERT_KINDS, createOwnerAlerts } from './pulse-bell-owner-alerts'
+import { isOrcaPlusQuietHour, orcaPlusQuietHours } from '../../../shared/orca-plus-quiet-hours'
 import { createWaitingAgentsTracker } from './pulse-bell-waiting-agents'
 import { readPulseBellInputs } from './pulse-bell-input-validation'
 import { startHqSlackRequestBell } from '../../hq-today/hq-slack-request-bell'
@@ -130,6 +132,19 @@ export function registerPulseBell(
   })
   // Why: requests decided before this build, or while it was down, settle at start too.
   settle()
+  // Custom build (quiet-notifications): Approve cards, a person's answer and Claude stops raise one loud banner.
+  const ownerAlerts = createOwnerAlerts({
+    startedAt: Date.now(),
+    listOpen: (since) => runtime.pulseListInbox(false, { kinds: OWNER_ALERT_KINDS, since }),
+    notify: (notice) => runtime.dispatchOwnerNotice(notice, store.getSettings().notifications),
+    isQuiet: () => isOrcaPlusQuietHour(orcaPlusQuietHours(store.getSettings()), new Date()),
+    now: Date.now
+  })
+  onPulseChanged((change) => {
+    if (pulseChangeTouches(change, 'inbox')) {
+      ownerAlerts()
+    }
+  })
   const sync = (kind: string, desired: readonly PulseBellInput[]): void => {
     try {
       runtime.pulseSyncInboxKind(kind, desired)
@@ -339,12 +354,8 @@ export function registerPulseBell(
   startHqReportBell({
     hqPath: () => store.getSettings().hqPath ?? null,
     sync: (kind, items) => runtime.pulseSyncInboxKind(kind, items).raised,
-    notify: (report) =>
-      void runtime.dispatchPluginNotification({
-        pluginId: 'HQ',
-        title: 'New report',
-        body: report.title
-      }),
+    // Custom build (quiet-notifications): a report stays in the bell, with no banner or push.
+    notify: () => undefined,
     now: Date.now
   })
   // Custom build (hq-promises): the owner's promises into Notes — the ledger's or, until it is on, the scout's.
