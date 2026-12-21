@@ -32,8 +32,8 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
 /**
  * True when the chat itself told its Lead DONE, NEEDS DECISION or BLOCKED right before the words `report`
  * closes the turn with: they would only wake the Lead again. `rows` — what the Lead got then, newest first.
- * A question to the owner still goes, and so does what a DONE cannot tell the Lead: a decision or a block
- * that came up after it.
+ * A question to the owner still goes, and so does what that message cannot tell the Lead: a decision or a
+ * block after a DONE, a DONE after a block.
  */
 export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJournalEntry): boolean {
   if (report.needs.startsWith('owner:')) {
@@ -46,7 +46,9 @@ export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJour
     // Why: a reply's row opens with the title it quotes, not with the chat's own words.
     const status = hqReportStatus(row.replyTo ? row.body?.replace(/^> .*\n\n/, '') : row.body)
     if (status) {
-      return status === 'waiting' || statusOf(report) === 'TURN REPORT'
+      return status === 'done'
+        ? statusOf(report) === 'TURN REPORT'
+        : hqReportStatus(report.body ?? report.title) !== 'done'
     }
   }
   return false

@@ -79,17 +79,20 @@ function assignment(core: PulseCore, child: string): Assignment | null {
   }
 }
 
-/** The assignment of the whole chain: a chat launched by the previous one of its task has the same supervisor. */
+/** The assignment of the whole chain: a chat launched by the previous one of its task has that one's
+ *  supervisor, or none. The previous chat is never it: it is finished, and a message would reopen it. */
 function chainAssignment(core: PulseCore, child: string): ReportParent | null {
-  const first = assignment(core, child)
-  let top = first
+  let top = assignment(core, child)
   const seen = new Set([child])
-  while (top?.continuesChain && !seen.has(top.sessionId) && seen.size < 32) {
+  while (top?.continuesChain) {
+    if (seen.has(top.sessionId) || seen.size >= 32) {
+      return null
+    }
     seen.add(top.sessionId)
     const above = assignment(core, top.sessionId)
     top = above && { ...above, at: Math.max(above.at, top.at) }
   }
-  return top && !top.continuesChain ? top : first
+  return top
 }
 
 export function supervisorSuccessor(core: PulseCore, start: string): string | null {

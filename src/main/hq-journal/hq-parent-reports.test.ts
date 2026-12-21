@@ -208,6 +208,7 @@ describe('reports to supervising chats', () => {
       { done: 'NEEDS DECISION · T6: which host?' }
     ],
     ['a block it hit after', 'DONE · T5 is merged', { done: 'BLOCKED · T6: no access to host-a' }],
+    ['a block it got past', 'BLOCKED · T5: no access to host-a', { done: 'DONE · T5 is merged' }],
     ['no status in its own message', 'Merged T5, going on', { done: 'Checked the logs' }]
   ])('still tells the Lead: %s', async (_name, own, report) => {
     const { threads, relay, start, sent } = setup()
@@ -228,6 +229,31 @@ describe('reports to supervising chats', () => {
     await threads.report(child, { done: 'The access came, T5 is merged.' })
     await relay.flush()
     expect(sent.map((x) => x.to)).toEqual(['parent'])
+  })
+
+  it('tells the Lead the answer to what it asked right after a DONE', async () => {
+    const { db, threads, relay, start, sent, later } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    await threads.send(child, { address: 'parent', text: 'DONE · T5 is merged' })
+    const { entry } = await threads.report(child, { done: 'The branch is merged.' })
+    await relay.flush()
+    await threads.send({ sessionId: 'parent' }, { address: 'child', text: 'Which host runs it?' })
+    later(1_000)
+    const { id: _id, ...row } = entry
+    db.recordJournal([
+      {
+        ...row,
+        at: entry.at + 1_000,
+        title: 'It runs on host-a',
+        body: 'Done: It runs on host-a.',
+        source: 'chat-finished',
+        dedupeKey: 'finish:child'
+      }
+    ])
+    relay.observe(db.listJournal({ source: 'chat-finished' })[0])
+    await relay.flush()
+    expect(sent.map((x) => x.prompt.includes('It runs on host-a'))).toEqual([true])
   })
 
   it('does not take a DONE sent to another chat for a report to the Lead', async () => {

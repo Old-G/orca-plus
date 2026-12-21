@@ -177,6 +177,15 @@ describe('chat links', () => {
       expect(d.chats.reportParent('two')).toMatchObject({ sessionId: 'lead' })
     })
 
+    it('a chain nobody supervises has no supervisor, least of all an earlier chat of its task', () => {
+      const d = team(
+        ['one', 'acme/w-t3', 'worker'],
+        ['two', 'acme/w-t3-2', 'worker', 'one'],
+        ['three', 'acme/w-t3-3', 'worker', 'two']
+      )
+      expect(['two', 'three'].map((id) => d.chats.reportParent(id))).toEqual([null, null])
+    })
+
     it('a sub-Lead continued by a sub-Lead reports above it', () => {
       const d = team(
         lead,
@@ -201,15 +210,6 @@ describe('chat links', () => {
         "a sub-Lead's worker, whatever its thread",
         [lead, ['sub', 'acme/t3', 'sublead', 'lead'], ['kid', 'acme/t3-2', 'worker', 'sub']],
         'sub'
-      ],
-      [
-        'a chain nobody supervises',
-        [
-          ['one', 'acme/w-t3', 'worker'],
-          ['two', 'acme/w-t3-2', 'worker', 'one'],
-          ['kid', 'acme/w-t3-3', 'worker', 'two']
-        ],
-        'two'
       ]
     ])('still reports to the chat that launched it: %s', (_name, chats, parent) => {
       expect(team(...chats).chats.reportParent('kid')?.sessionId).toBe(parent)
