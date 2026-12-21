@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -8,7 +8,11 @@ import { AgentHookServer } from '../../agent-hooks/server/agent-hook-server'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
-import { buildOutgoingGateScript, OUTGOING_GATE_BASH_PREFILTER } from './outgoing-gate-hook-script'
+import {
+  buildOutgoingGateScript,
+  OUTGOING_GATE_BASH_PREFILTER,
+  OUTGOING_GATE_OWNER_MARKER
+} from './outgoing-gate-hook-script'
 
 const posix = process.platform !== 'win32'
 const cleanups: (() => void)[] = []
@@ -153,6 +157,30 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     const result = await runHook(writeScript(), bashHook('git push --force'), server.buildPtyEnv())
     expect(hookOutput(result.stdout).permissionDecision).toBe('deny')
   })
+
+  // Why (Codex 21.12 P2): the shared hook also runs under a stock Orca, which has no gate route.
+  it.each([
+    ['a stock Orca', false, '{}'],
+    ['an Orca+ that lost its gate route', true, 'deny']
+  ])(
+    'with an endpoint file, a 404 from %s gives the stock answer: %s',
+    async (_name, owned, expected) => {
+      const userData = tempDir()
+      if (owned) {
+        mkdirSync(join(userData, 'agent-hooks'), { recursive: true })
+        writeFileSync(join(userData, 'agent-hooks', OUTGOING_GATE_OWNER_MARKER), '')
+      }
+      const server = new AgentHookServer()
+      server.setOutgoingGateHandler(async () => null)
+      await server.start({ env: 'production', userDataPath: userData })
+      cleanups.push(() => server.stop())
+      const env = server.buildPtyEnv()
+      expect(env.ORCA_AGENT_HOOK_ENDPOINT).toBeTruthy()
+      const result = await runHook(writeScript(), bashHook('git push --force'), env)
+      const out = result.stdout.trim()
+      expect(expected === '{}' ? out : hookOutput(out).permissionDecision).toBe(expected)
+    }
+  )
 
   it('denies a held call if the wait route ever answers pass', async () => {
     const server = new AgentHookServer()
