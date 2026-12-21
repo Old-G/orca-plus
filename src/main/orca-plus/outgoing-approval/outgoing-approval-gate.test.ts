@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
@@ -153,6 +153,20 @@ describe('OutgoingApprovalGate', () => {
     expect(db.listDecisions().map((d) => [d.kind, d.outcome, d.draftId])).toEqual([
       ['approval', 'approved', id]
     ])
+  })
+
+  // Approve speed 21.12: the hook's answer must not wait for the ledger (seconds on a busy pulse.db).
+  it('answers the hook with the decision stored, before the ledger row is written', async () => {
+    const { gate, db } = setup({ holdMs: 60_000 })
+    const id = pendingId(gate.submit(slackHook()))
+    const ledger = vi.spyOn(db, 'recordDecisionSent')
+    const waiting = gate.wait(id)
+    gate.decide(id, 'approved')
+    expect(output(await waiting).permissionDecision).toBe('allow')
+    expect(db.listDecisions().map((d) => d.draftId)).toEqual([id])
+    expect(ledger).not.toHaveBeenCalled()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(ledger).toHaveBeenCalledTimes(1)
   })
 
   it('names the thread an approved reply waits in, and adds nothing to other services', async () => {
@@ -403,7 +417,10 @@ describe('HX T2c: «Always for this» standing rules', () => {
 
   function to(channel: string, toolUseId: string) {
     const base = slackHook(toolUseId)
-    return { ...base, hook: { ...base.hook, tool_input: { channel_id: channel, message: 'Привет' } } }
+    return {
+      ...base,
+      hook: { ...base.hook, tool_input: { channel_id: channel, message: 'Привет' } }
+    }
   }
 
   it('holds the same message to the same addressee without a card, marked with the rule', () => {

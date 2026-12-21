@@ -19,6 +19,8 @@ type Seen = {
   /** The button the pointer is on (null: none of these). */
   button: HTMLElement | null
   spot: Spot | null
+  /** What the button said then: a re-rendered row can hand the same element another action. */
+  label: string | null
   /** Where the card was. */
   anchor: Spot | null
   /** The pointer was over the card, its text or its buttons. */
@@ -35,6 +37,10 @@ function spotOf(element: Element | null | undefined): Spot | null {
   }
   const rect = element.getBoundingClientRect()
   return { top: rect.top, left: rect.left }
+}
+
+function labelOf(button: HTMLElement | null): string | null {
+  return button ? `${button.getAttribute('aria-label') ?? ''}|${button.textContent ?? ''}` : null
 }
 
 function moved(before: Spot | null, now: Spot | null): boolean {
@@ -76,7 +82,15 @@ export function useSteadyClick(): {
     where: Spot | null = anchor(),
     trustedFrom = Number.NEGATIVE_INFINITY
   ): void => {
-    seen.current = { button, spot: spotOf(button), anchor: where, over, at, trustedFrom }
+    seen.current = {
+      button,
+      spot: spotOf(button),
+      label: labelOf(button),
+      anchor: where,
+      over,
+      at,
+      trustedFrom
+    }
   }
 
   useEffect(() => {
@@ -188,10 +202,12 @@ export function useSteadyClick(): {
     // Why: a jitter back onto the button that slid in, right after the note came up, is not a read.
     const slidHere = slid.current?.button === button && now - slid.current.at < STEADY_SETTLE_MS
     const wentFor = last !== null && last.button === button && now >= last.trustedFrom && !slidHere
+    // Why: a card that grew under a resting pointer (options loading late) shifts the button it rests
+    // on; still under the pointer with the same words, it is the one aimed at (owner 21.12: false holds).
     const aimed =
       wentFor &&
       last !== null &&
-      !moved(last.spot, spotOf(button)) &&
+      last.label === labelOf(button) &&
       now - shiftAt.current >= STEADY_SETTLE_MS
     if (aimed) {
       slid.current = null

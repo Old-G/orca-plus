@@ -104,7 +104,8 @@ export function decideDraft(
   outcome: PulseApprovalOutcome,
   editedBody?: string,
   sentContext: OutgoingSentContext | null = null,
-  phone?: PhoneDecision
+  phone?: PhoneDecision,
+  ledger: 'now' | 'caller' = 'now'
 ): { draft: PulseDraft; decision: PulseDecision } {
   if (outcome === 'edited' && !editedBody?.trim()) {
     throw new Error('pulse: an edited approval needs the edited text')
@@ -150,7 +151,7 @@ export function decideDraft(
     return { draft, decision }
   })
   // Custom build (hq-request-ledger): the sent message joins its conversation as the owner's.
-  if (outcome !== 'rejected') {
+  if (outcome !== 'rejected' && ledger === 'now') {
     recordSentInLedger(core, decided.decision, sentContext)
   }
   return decided
