@@ -8,7 +8,7 @@ import {
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import { currentReport, turnSince } from './hq-current-report'
+import { currentReport, ownReportSince } from './hq-current-report'
 import { coversReport, notification, repeatsOwnReport, statusOf } from './hq-report-notice'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
@@ -174,7 +174,7 @@ export function createHqParentReports(deps: RelayDeps) {
         (id) => id && sentTo(id, turn.since).some((row) => coversReport(row, report))
       ) ||
       // Why only the Lead of now: it has not heard what the chat told the one before it.
-      (!!parent && repeatsOwnReport(sentTo(parent, turnSince(pulse, child, report)), report))
+      (!!parent && repeatsOwnReport(sentTo(parent, ownReportSince(pulse, child, report)), report))
     if (known()) {
       pulse.record([journalEntryAsInput(job, { status: 'done' })])
       return
