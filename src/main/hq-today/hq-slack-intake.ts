@@ -49,6 +49,7 @@ import {
 import { hqKeepLiveAiCards } from './hq-ai-marks-card'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqRouterCloseDone, hqRouterTakenCard } from './hq-router-card-state'
+import { hqRouterNoteOnce } from './hq-router-quiet-note'
 
 // Why: a mark older than this is an old reaction found on the first run, not a new request.
 export const HQ_INTAKE_WINDOW_MS = 7 * 24 * 60 * 60_000
@@ -748,6 +749,17 @@ export async function pollHqSlackIntake(
     deps.noteMark,
     new Set([...handled, ...held])
   )
+  for (const key of held) {
+    const card = cards.get(key)
+    if (card?.route?.target === 'new' && !card.sent && !handled.has(key)) {
+      hqRouterNoteOnce(
+        deps,
+        key,
+        'no chat → held: a direct request not ready in this poll',
+        deps.noteMark
+      )
+    }
+  }
   // Router v3 T2 (owner 03.12): a card the router sent whose chat is done with it closes by itself.
   if (deps.settle) {
     const done = hqRouterCloseDone(cards, handled, upgraded, deps.sendFirst, deps.noteMark)

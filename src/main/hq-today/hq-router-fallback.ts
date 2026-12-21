@@ -10,6 +10,10 @@ import { hqIntakeMessages } from './hq-router-taken'
 import { hqTriageCandidate } from './hq-router-triage'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { limitRefusal, withLimit } from './hq-router-no-chat-limit'
+import { hqRouterNoteOnce, hqRouterQuietWhy } from './hq-router-quiet-note'
+import { appendToHqChat, authorHqChat } from './hq-router-author-chat'
+
+export { HQ_ROUTER_AUTHOR_CHAT_MS } from './hq-router-author-chat'
 
 export type HqRouterNoChatDeps = {
   /** Earliest message eligible for internal review. Null disables review. */
@@ -48,9 +52,6 @@ export type HqRouterNoChatDeps = {
   append?: (chat: string, card: HqIntake) => Promise<boolean>
   now: () => number
 }
-
-/** Router A T4c (owner 21.12): one HQ chat per author an hour; later messages join it. */
-export const HQ_ROUTER_AUTHOR_CHAT_MS = 60 * 60_000
 
 /** The card with its no-chat pick when it has no live chat; the same card otherwise or once placed. */
 export function withNoChat(
@@ -260,8 +261,24 @@ export async function applyNoChat(
           ? `no chat → sent to ${next.noChat?.pick} ${next.sent.chat}`
           : 'no chat → start failed, the card asks'
       )
-    } else if (placed.noChat?.limit && !review) {
-      next = withLimit(placed, null)
+    } else {
+      if (placed.noChat?.limit && !review) {
+        next = withLimit(placed, null)
+      }
+      // Why (T16): every refusal here was silent, so a new message that started nothing left no trace.
+      const done =
+        !wanted &&
+        keys.some((id) => tried.has(id) || deps.sends(id).some((s) => s.refusedAt === null))
+      if (placed.noChat && !done) {
+        hqRouterNoteOnce(
+          deps,
+          key,
+          wanted
+            ? `no chat → HQ review not started: ${free === null ? 'Claude limit unknown' : `${Math.floor(free)}% free < ${min}%`}`
+            : `no chat → left on the card: ${hqRouterQuietWhy(placed, review, since, raised.has(key), deps)}`,
+          noteMark
+        )
+      }
     }
     if (next !== card) {
       cards.set(key, next)
@@ -270,61 +287,6 @@ export async function applyNoChat(
       }
     }
   }
-}
-
-function authorOf(card: HqIntake): string | null {
-  return card.authorSlackId ?? (card.author || null)
-}
-
-/** The author's HQ chat the router started or joined within the hour and still alive, if any. */
-function authorHqChat(
-  cards: ReadonlyMap<string, HqIntake>,
-  card: HqIntake,
-  deps: HqRouterNoChatDeps
-): { chat: string; title: string | null } | null {
-  const author = authorOf(card)
-  if (!author || !deps.append) {
-    return null
-  }
-  const since = deps.now() - HQ_ROUTER_AUTHOR_CHAT_MS
-  for (const other of cards.values()) {
-    const sent = other.sent
-    if (
-      other !== card &&
-      sent &&
-      other.noChat?.pick === 'hq' &&
-      authorOf(other) === author &&
-      // Why: another room's HQ chat must not see this room's messages.
-      other.route?.scope === card.route?.scope &&
-      sent.at >= since &&
-      !deps.gone(sent.chat)
-    ) {
-      return { chat: sent.chat, title: sent.title }
-    }
-  }
-  return null
-}
-
-async function appendToHqChat(
-  card: HqIntake,
-  open: { chat: string; title: string | null },
-  deps: HqRouterNoChatDeps
-): Promise<HqIntake | null> {
-  const took = await (deps.append?.(open.chat, card) ?? Promise.resolve(false)).catch(() => false)
-  if (!took) {
-    return null
-  }
-  const at = deps.now()
-  if (card.channel !== 'clickup') {
-    const key = hqRouterLogKey(card)
-    const messages = hqIntakeMessages(card)
-    for (const message of messages.length ? messages : [card]) {
-      deps.recordSend(hqRouterLogKey(message), open.chat, at)
-    }
-    deps.markAuto(key)
-    deps.rewriteOutcome(key, { chosen: open.chat, at, reason: 'no-chat-hq-author', by: 'router' })
-  }
-  return { ...card, sent: { chat: open.chat, title: open.title, at } }
 }
 
 let provided: HqRouterNoChatDeps | undefined
