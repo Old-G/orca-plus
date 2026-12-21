@@ -38,18 +38,17 @@ const items = [
   chat('ann', 'hq', 'LEAD · Ann tone', 2),
   chat('worker', 'hq', 'W · Atlas fix', 4)
 ]
+const liveSessions = [
+  session('atlas', 'lead', 'LEAD · Atlas answers'),
+  session('ann', 'sublead', 'SUB-LEAD · Ann tone'),
+  session('worker', 'worker', 'W · Atlas fix')
+]
 const inputs = {
   items,
   repos,
   slugs,
   hqRepoId: 'hq',
-  sessions: {
-    sessions: [
-      session('atlas', 'lead', 'LEAD · Atlas answers'),
-      session('ann', 'sublead', 'SUB-LEAD · Ann tone'),
-      session('worker', 'worker', 'W · Atlas fix')
-    ]
-  } as never,
+  sessions: { sessions: liveSessions } as never,
   chatLinks: {
     links: [],
     continues: [],
@@ -66,6 +65,23 @@ describe('hqRouteLeads', () => {
     const support = hqRouteLeads({ ...inputs, repoId: 'support' })
     expect(support.map((entry) => entry.sessionId)).toEqual(['ann'])
     expect(support[0].title).toContain('sub-lead')
+  })
+
+  // Why (Codex 21.12 P2): the Board folds a part repo into its parent; Router must offer the same lead.
+  it('offers a lead from a part repo under its parent project, as the Board shows it', () => {
+    const web = chat('web', 'brainweb', 'LEAD · Web shell', 5)
+    const leads = hqRouteLeads({
+      ...inputs,
+      repoId: 'brain',
+      items: [...items, web],
+      repos: [...repos, { id: 'brainweb', displayName: 'Brain Web' }],
+      slugs: new Map([...slugs, ['brainweb', 'acme_brain_web']]),
+      sessions: {
+        sessions: [...liveSessions, session('web', 'lead', 'LEAD · Web shell')]
+      } as never,
+      chatLinks: { ...inputs.chatLinks, projectParts: { acme_brain_web: 'acme_brain' } }
+    })
+    expect(leads.map((entry) => entry.sessionId)).toContain('web')
   })
 
   it('never offers a worker, even when its title names the project', () => {

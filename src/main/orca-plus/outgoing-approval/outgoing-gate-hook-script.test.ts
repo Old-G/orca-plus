@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -153,6 +153,33 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
     const result = await runHook(writeScript(), bashHook('git push --force'), server.buildPtyEnv())
     expect(hookOutput(result.stdout).permissionDecision).toBe('deny')
   })
+
+  // Why (Codex 21.12 P2 + P1): the shared hook also runs under a stock Orca, which has no gate route;
+  // only the endpoint file that named the answering port says whether it is Orca+.
+  // Codex 21.12 r2 P1: an Orca+ built before the flag writes none, but runs from its own profile dir.
+  it.each([
+    ['a stock Orca', '{}', false, ''],
+    ['an Orca+ that lost its gate route', 'deny', true, ''],
+    ['an Orca+ built before the gate flag', 'deny', false, 'orca-plus']
+  ])(
+    'with an endpoint file, a 404 from %s answers %s',
+    async (_name, expected, plus, profileDir) => {
+      const server = new AgentHookServer()
+      server.setOutgoingGateHandler(async () => null)
+      await server.start({ env: 'production', userDataPath: join(tempDir(), profileDir) })
+      cleanups.push(() => server.stop())
+      const env = server.buildPtyEnv()
+      const endpoint = env.ORCA_AGENT_HOOK_ENDPOINT
+      expect(readFileSync(endpoint, 'utf8')).toContain('ORCA_OUTGOING_GATE=1')
+      if (!plus) {
+        const stock = readFileSync(endpoint, 'utf8').replace(/^ORCA_OUTGOING_GATE=1\n/m, '')
+        writeFileSync(endpoint, stock)
+      }
+      const result = await runHook(writeScript(), bashHook('git push --force'), env)
+      const out = result.stdout.trim()
+      expect(expected === '{}' ? out : hookOutput(out).permissionDecision).toBe(expected)
+    }
+  )
 
   it('denies a held call if the wait route ever answers pass', async () => {
     const server = new AgentHookServer()

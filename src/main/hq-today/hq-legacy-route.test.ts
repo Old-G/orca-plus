@@ -22,6 +22,7 @@ const capture = vi.hoisted(() => ({
     | 'returned'
     | 'missing'
     | 'changed'
+    | 'pending'
     | 'exception',
   receipt: null as null | {
     fingerprint: string
@@ -73,9 +74,69 @@ vi.mock('../orca-plus/waiting-replies/native-chat-tab-reveal', () => ({
   showNativeChatTab: async () => {}
 }))
 vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
+  const settledSend = async (session: string, messageId: string) => {
+    if (capture.settlement === 'exception') {
+      throw new Error('lost connection')
+    }
+    if (capture.settlement === 'missing') {
+      return null
+    }
+    if (capture.settlement === 'pending') {
+      const submission = { clientMessageId: messageId, dispatchState: 'pending' }
+      return { value: { clientMessageId: messageId, submission } }
+    }
+    if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
+      const { incomingBody } = await import('./hq-incoming-receipt')
+      return {
+        value: {
+          clientMessageId: messageId,
+          submission: {
+            clientMessageId: messageId,
+            dispatchState: 'accepted',
+            payloadFingerprint: incomingBody(
+              session,
+              capture.settlement === 'changed' ? 'edited' : capture.committed.at(-1)!
+            )
+          }
+        }
+      }
+    }
+    return {
+      value: { clientMessageId: messageId, queued: { messageId, state: capture.settlement } }
+    }
+  }
   const host = {
     isSessionTabVisible: () => true,
     deps: {
+      journalDatabase: {
+        readers: {
+          point: async (request: {
+            sessionId: string
+            operation: { kind: string; clientMessageId: string; operation?: { messageId: string } }
+          }) => {
+            const draft =
+              capture.receipt?.result.kind === 'queued-draft'
+                ? capture.receipt.result.messageId
+                : null
+            // Like the queue drain: a dispatched draft is sent under a new id, saved as consumedAs.
+            if (request.operation.kind === 'queue') {
+              const messageId = request.operation.operation!.messageId
+              const card = messageId === draft ? { messageId, consumedAs: `${draft}:sent` } : null
+              return { kind: 'queue', result: { kind: 'get', card } }
+            }
+            const id = request.operation.clientMessageId
+            if (id === draft) {
+              return { kind: 'submission', submission: undefined }
+            }
+            const settled = await settledSend(request.sessionId, id)
+            const value = settled?.value
+            return {
+              kind: 'submission',
+              submission: value && 'submission' in value ? value.submission : undefined
+            }
+          }
+        }
+      },
       store: {
         isSessionExplicitlyClosed: (session: string) => capture.closed.includes(session),
         getConversation: () => ({ currentFence: 1 }),
@@ -83,7 +144,7 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
           capture.receipt?.operationId === id
             ? { verdict: 'readable', receipt: capture.receipt }
             : { verdict: 'absent' },
-        getRecord: (session: string) => ({
+        getRecord: (_session: string) => ({
           lease: { runtimeFence: 1 },
           location: {
             workspaceKind: capture.worktree.startsWith('folder:') ? 'folder' : 'git-worktree',
@@ -107,32 +168,12 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
             value: { deleted: false, messageId: request.messageId, disposition: 'dispatched' }
           }
     },
-    waitForSendSettlement: async (session: string, messageId: string) => {
-      if (capture.settlement === 'exception') {
-        throw new Error('lost connection')
+    // Like the real wait: a closed chat's journal is unloaded, so the call throws before any promise.
+    waitForSendSettlement: (session: string, messageId: string) => {
+      if (capture.closed.includes(session)) {
+        throw new Error('agent session not attached')
       }
-      if (capture.settlement === 'missing') {
-        return null
-      }
-      if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
-        const { incomingBody } = await import('./hq-incoming-receipt')
-        return {
-          value: {
-            clientMessageId: messageId,
-            submission: {
-              clientMessageId: messageId,
-              dispatchState: 'accepted',
-              payloadFingerprint: incomingBody(
-                session,
-                capture.settlement === 'changed' ? 'edited' : capture.committed.at(-1)!
-              )
-            }
-          }
-        }
-      }
-      return {
-        value: { clientMessageId: messageId, queued: { messageId, state: capture.settlement } }
-      }
+      return settledSend(session, messageId)
     },
     journalReads: () => ({
       submissionBody: () => ({
@@ -697,12 +738,34 @@ describe('a card whose earlier turn waits on another chat', () => {
     await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
     capture.closed = ['new']
     capture.withdraw = 'dispatched'
+    capture.settlement = 'accepted'
     expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
       ok: true,
       deliveredTo: 'new'
     })
     expect(capture.sessions).toEqual(['new'])
   })
+
+  // Why (Codex 21.12 P1): the native writer records the dispatch before the provider accepts it.
+  it.each(['queued-draft', 'journal-row'] as const)(
+    'keeps waiting when the closed chat dispatched a %s the provider has not accepted',
+    async (kind) => {
+      const { runtime, store, current } = setup(true)
+      capture.settlement = 'waiting'
+      await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+      if (kind === 'journal-row') {
+        capture.receipt!.result = { kind, messageId: capture.operations[0] }
+      }
+      capture.closed = ['new']
+      capture.withdraw = 'dispatched'
+      capture.settlement = 'pending'
+      expect(await deliverLegacyRoute('lead', 'first', current)).toMatchObject({
+        intakeStatus: 'pending',
+        waitingFor: 'new'
+      })
+      expect(capture.sessions).toEqual(['new'])
+    }
+  )
 
   it('a double click on a closed original chat sends to the new chat once', async () => {
     const { runtime, store, current } = setup(true)
@@ -724,6 +787,7 @@ describe('a card whose earlier turn waits on another chat', () => {
     await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
     capture.receipt!.result = { kind: 'journal-row', messageId: capture.operations[0] }
     capture.closed = ['new']
+    capture.settlement = 'accepted'
     expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
       ok: true,
       deliveredTo: 'new'

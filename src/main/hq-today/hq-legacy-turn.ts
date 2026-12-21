@@ -3,6 +3,7 @@ import { nativeTurnDispatch } from '../orca-plus/waiting-replies/deliver-waiting
 import type { StructuredSessionTurnOutcome } from '../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { envelope } from '../external-conversations/external-conversation-chat'
+import { journalSqlReads } from '../native-chat/agent-session-journal/journal-sql-reads'
 
 // Why (Codex 20.12 P1): a retry of a turn the chat has not accepted yet must replay the same operation id.
 const pendingOperations = new Map<string, string>()
@@ -17,8 +18,15 @@ export function legacyTurn(sessionId: string, prompt: string) {
     async settle(outcome: StructuredSessionTurnOutcome) {
       let state = nativeTurnDispatch(outcome)
       if (state === 'queued' && outcome.kind === 'queued') {
-        const settled = await getStructuredAgentSessionHost()
-          ?.waitForSendSettlement(sessionId, outcome.queued.messageId, { budgetMs: 1_500 })
+        // Why: the wait throws synchronously for a chat whose journal is unloaded.
+        const settled = await Promise.resolve()
+          .then(() =>
+            getStructuredAgentSessionHost()?.waitForSendSettlement(
+              sessionId,
+              outcome.queued.messageId,
+              { budgetMs: 1_500 }
+            )
+          )
           .catch(() => undefined)
         state = nativeTurnDispatch(outcome, settled?.value)
       }
@@ -66,7 +74,32 @@ async function withdrawDraft(
   if (result.value.deleted || result.value.disposition === 'withdrawn') {
     return 'dropped' as const
   }
-  return result.value.disposition === 'dispatched' ? ('accepted' as const) : ('unknown' as const)
+  return result.value.disposition === 'dispatched'
+    ? providerAccepted(host, sessionId, messageId)
+    : ('unknown' as const)
+}
+
+/** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts;
+ *  the queue drain sends a draft under a new id, saved as its row's consumedAs.
+ *  A reader-pool read: the closed chat's journal is unloaded, and host.journalReads would load it again. */
+async function providerAccepted(
+  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  sessionId: string,
+  clientMessageId: string
+) {
+  const submission = await Promise.resolve()
+    .then(async () => {
+      const reads = journalSqlReads(host.deps.journalDatabase.readers, sessionId)
+      const queued = await reads.queue({
+        kind: 'get',
+        messageId: clientMessageId,
+        facts: { reopenFloor: null }
+      })
+      const sentAs = queued.kind === 'get' ? queued.card?.consumedAs : null
+      return reads.submission(sentAs ?? clientMessageId)
+    })
+    .catch(() => undefined)
+  return submission?.dispatchState === 'accepted' ? ('accepted' as const) : ('unknown' as const)
 }
 
 /** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
@@ -98,7 +131,7 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
     const state =
       result.kind === 'queued-draft'
         ? await withdrawDraft(host, sessionId, result.messageId)
-        : ('accepted' as const)
+        : await providerAccepted(host, sessionId, operationId)
     if (state === 'unknown' || pendingOperations.get(key) !== operationId) {
       return 'unknown' as const
     }
