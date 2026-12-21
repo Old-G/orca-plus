@@ -28,7 +28,11 @@ function opener(line: string): Opener | null {
     return { file: catTo[1], strip: catTo[2] === '-', delimiter: catTo[3] ?? catTo[4] ?? catTo[5] }
   }
   if (catFrom) {
-    return { file: catFrom[5], strip: catFrom[1] === '-', delimiter: catFrom[2] ?? catFrom[3] ?? catFrom[4] }
+    return {
+      file: catFrom[5],
+      strip: catFrom[1] === '-',
+      delimiter: catFrom[2] ?? catFrom[3] ?? catFrom[4]
+    }
   }
   if (tee) {
     return { file: tee[1], strip: tee[2] === '-', delimiter: tee[3] ?? tee[4] ?? tee[5] }
@@ -42,7 +46,8 @@ function escapeRe(text: string): string {
 
 // Why (owner 22.12): elsewhere in the call the note may only be listed, counted, committed or read on
 // screen — never fed to a shell, a database, a server or a pipe.
-const NOTE_READER = /^(?:git\s+(?:add|commit|diff|status|log|show)|wc|ls|head|tail|grep|rg|echo|printf|test|\[|stat|du|open|orca)\b/
+const NOTE_READER =
+  /^(?:git\s+(?:add|commit|diff|status|log|show)|wc|ls|head|tail|grep|rg|echo|printf|test|\[|stat|du|open|orca)\b/
 
 const PIPE_RUNNER =
   /^(?:[\w./-]*\/)?(?:(?:ba|da|z|k)?sh|ssh|psql|mysql|mongosh|sqlite3|python[\d.]*|node|perl|ruby|xargs|eval|source|docker|kubectl|curl|tee)\b/
@@ -76,6 +81,10 @@ function onlyReadAsNote(lines: string[], from: number, to: number, file: string)
 /** The command with the body of every quoted note heredoc emptied; anything unsure stays as it is. */
 export function withoutNoteHeredocs(command: string): string {
   const lines = command.split('\n')
+  // Why (Codex r2): bash queues every heredoc opened on one line; with two the bodies are not sure.
+  if (lines.some((line) => (line.match(/<</g) ?? []).length > 1)) {
+    return command
+  }
   const out: string[] = []
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]

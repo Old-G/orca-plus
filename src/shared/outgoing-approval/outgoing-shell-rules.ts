@@ -193,7 +193,8 @@ const SHELL_RULES: ShellRule[] = [
     operation: 'delete on a server or database',
     hold: 'prod',
     pattern: new RegExp(String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`),
-    holds: (segment) => /\s(?:[\w.-]+@)?[\w.-]+:(?!\/\/)|\srsync:\/\//.test(segment) || /\s-e\s/.test(segment)
+    // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
+    holds: (segment) => /:/.test(segment) || /\s-e\b/.test(segment)
   },
   {
     service: 'deploy',

@@ -65,15 +65,24 @@ describe('readModelsNeedingCliUpdate', () => {
     await readModelsNeedingCliUpdate('codex', '0.170.0', '0.171.0')
     vi.setSystemTime(Date.now() + 4 * 60_000)
     // Ordinary read fetched `first` without invalidating release caches; first on-demand refresh sees changed: true.
-    expect(await refreshModelRequirementsOnDemand()).toEqual({ list: withBundledModels(first), changed: true })
+    expect(await refreshModelRequirementsOnDemand()).toEqual({
+      list: withBundledModels(first),
+      changed: true
+    })
     expect(fetch).toHaveBeenCalledTimes(1)
     vi.setSystemTime(Date.now() + 60_000)
-    expect(await refreshModelRequirementsOnDemand()).toEqual({ list: withBundledModels(first), changed: false })
+    expect(await refreshModelRequirementsOnDemand()).toEqual({
+      list: withBundledModels(first),
+      changed: false
+    })
     expect(fetch).toHaveBeenCalledTimes(2)
     // An ordinary hourly refresh that picks up `second` still leaves changed: true for the next on-demand refresh.
     vi.setSystemTime(Date.now() + 60 * 60_000)
     await readModelsNeedingCliUpdate('codex', '0.170.0', '0.173.0')
-    expect(await refreshModelRequirementsOnDemand()).toEqual({ list: withBundledModels(second), changed: true })
+    expect(await refreshModelRequirementsOnDemand()).toEqual({
+      list: withBundledModels(second),
+      changed: true
+    })
     expect(fetch).toHaveBeenCalledTimes(3)
     // Failure preserves last good list and respects exponential backoff (1m, then 2m).
     for (const [stepMs, calls] of [
@@ -84,7 +93,10 @@ describe('readModelsNeedingCliUpdate', () => {
       [1_000, 6]
     ] as const) {
       vi.setSystemTime(Date.now() + stepMs)
-      expect(await refreshModelRequirementsOnDemand()).toEqual({ list: withBundledModels(second), changed: false })
+      expect(await refreshModelRequirementsOnDemand()).toEqual({
+        list: withBundledModels(second),
+        changed: false
+      })
       expect(fetch).toHaveBeenCalledTimes(calls)
     }
   })
