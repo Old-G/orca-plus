@@ -29,7 +29,7 @@ import { OutgoingApprovalGate } from './outgoing-approval-gate'
 import { settleAgentDraft } from './outgoing-permission-delivery'
 import { registerPermissionAnswer } from './register-permission-answer'
 import { bindOwnCalls, isOwnGateDraft, runOwnCall } from './outgoing-own-calls'
-import { bindOutgoingGateEndpoint, markOutgoingGateOwner } from './outgoing-gate-endpoint'
+import { bindOutgoingGateEndpoint } from './outgoing-gate-endpoint'
 import { createOutgoingGateRequestHandler } from './outgoing-gate-http'
 import { gitRepoOfCwd, recordOutgoingSent } from './outgoing-sent-recorder'
 import { createHqChatProjects } from '../../hq-journal/hq-chat-project'
@@ -271,7 +271,6 @@ export function registerOutgoingApproval(
   )
   agentHookServer.setOutgoingGateHandler(createOutgoingGateRequestHandler(() => gate, recordSent))
   bindOutgoingGateEndpoint(() => agentHookServer.endpointFilePath)
-  markOutgoingGateOwner(getAppEnvironment().getPath('userData'))
   const sweep = setInterval(() => {
     try {
       gate.sweepAbandoned()
