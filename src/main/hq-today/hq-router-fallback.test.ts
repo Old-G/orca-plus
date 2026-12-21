@@ -281,6 +281,26 @@ describe('applyNoChat', () => {
     expect(held.get('k')?.sent).toBeUndefined()
   })
 
+  it('T16: a new message that starts nothing says why in the log, once', async () => {
+    const log: string[] = []
+    const poll = (cards: Map<string, HqIntake>, d: HqRouterNoChatDeps): Promise<void> =>
+      applyNoChat(cards, new Map(), new Set(), d, (_key, outcome) => log.push(outcome))
+    const blind = deps({ autoOn: () => false, triageSince: () => 0, freePercent: () => null })
+    const review = new Map([['k', unsure()]])
+    await poll(review, blind)
+    await poll(review, blind)
+    expect(blind.started).toHaveLength(0)
+    expect(log).toEqual(['no chat → HQ review not started: Claude limit unknown'])
+
+    log.length = 0
+    const restarted = deps({ triageSince: () => 2_000 })
+    await poll(new Map([['m', card({ via: 'mention' })]]), restarted)
+    expect(restarted.started).toHaveLength(0)
+    expect(log).toEqual([
+      'no chat → left on the card: arrived before the HQ review window, a mention'
+    ])
+  })
+
   it('keeps one HQ chat per author per hour', async () => {
     const appended: [string, string][] = []
     const d = deps({
