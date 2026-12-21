@@ -1,13 +1,30 @@
 import { chainBack } from './pulse-router-graph'
 import { HQ_JOURNAL_ALL_ROOMS, HQ_JOURNAL_UNASSIGNED } from '../../../shared/hq-journal'
+import { hqSameChainAddress } from '../../../shared/hq-chat-chain'
 import type { HqChatRole } from '../../../shared/hq-chat-role'
 import type { PulseCore } from './pulse-core'
 import { liveChainOf, uniqueContinuation } from './pulse-chat-chain'
 import { newestHandover, roleOf } from './pulse-router-succession'
 
 export type ReportParent = { sessionId: string; at: number }
+const LEAD_ROLES = new Set(['lead', 'sublead'])
+type Assignment = ReportParent & { continuesChain?: boolean }
 
-function assignment(core: PulseCore, child: string): ReportParent | null {
+function continuesChain(core: PulseCore, link: Record<string, unknown>): boolean {
+  const threadExists = (address: string) =>
+    !!core.db.prepare('SELECT 1 FROM sessions WHERE address = ? LIMIT 1').get(address)
+  if (
+    !link.child_address ||
+    !link.parent_address ||
+    !hqSameChainAddress(String(link.child_address), String(link.parent_address), threadExists)
+  ) {
+    return false
+  }
+  const role = roleOf(core, String(link.parent_session_id))
+  return !LEAD_ROLES.has(role ?? '') || roleOf(core, String(link.session_id)) === role
+}
+
+function assignment(core: PulseCore, child: string): Assignment | null {
   const before = core.db.prepare(
     `SELECT parent_session_id AS prev FROM sessions WHERE session_id = ? AND parent_session_id IS NOT NULL
      UNION SELECT ref_id AS prev FROM journal WHERE kind = 'session.handoff' AND session_id = ? AND ref_id IS NOT NULL`
@@ -41,9 +58,13 @@ function assignment(core: PulseCore, child: string): ReportParent | null {
   }
   const links = core.db
     .prepare(
-      `SELECT DISTINCT parent_session_id, at FROM chat_links WHERE session_id IN (${slots}) AND via='launch'`
+      `SELECT l.session_id, l.parent_session_id, l.at, c.address AS child_address, p.address AS parent_address
+         FROM chat_links l LEFT JOIN sessions c ON c.session_id = l.session_id
+         LEFT JOIN sessions p ON p.session_id = l.parent_session_id
+         WHERE l.session_id IN (${slots}) AND l.via = 'launch' AND l.parent_session_id NOT IN (${slots})
+         GROUP BY l.parent_session_id, l.at`
     )
-    .all(...seen)
+    .all(...seen, ...seen)
   if (links.length !== 1) {
     return null
   }
@@ -51,7 +72,24 @@ function assignment(core: PulseCore, child: string): ReportParent | null {
   if (roleOf(core, child) === 'lead' || roleOf(core, current) === 'lead') {
     return null
   }
-  return { sessionId: String(links[0].parent_session_id), at: Number(links[0].at) }
+  return {
+    sessionId: String(links[0].parent_session_id),
+    at: Number(links[0].at),
+    continuesChain: continuesChain(core, links[0])
+  }
+}
+
+/** The assignment of the whole chain: a chat launched by the previous one of its task has the same supervisor. */
+function chainAssignment(core: PulseCore, child: string): ReportParent | null {
+  const first = assignment(core, child)
+  let top = first
+  const seen = new Set([child])
+  while (top?.continuesChain && !seen.has(top.sessionId) && seen.size < 32) {
+    seen.add(top.sessionId)
+    const above = assignment(core, top.sessionId)
+    top = above && { ...above, at: Math.max(above.at, top.at) }
+  }
+  return top && !top.continuesChain ? top : first
 }
 
 export function supervisorSuccessor(core: PulseCore, start: string): string | null {
@@ -81,7 +119,7 @@ export function supervisorSuccessor(core: PulseCore, start: string): string | nu
 }
 
 function directParent(core: PulseCore, child: string): ReportParent | null {
-  const assigned = assignment(core, child)
+  const assigned = chainAssignment(core, child)
   if (!assigned) {
     return null
   }
@@ -136,7 +174,6 @@ export function chatCoordinators(
   return roles
 }
 
-const LEAD_ROLES = new Set(['lead', 'sublead'])
 export function leadOfChat(core: PulseCore, sessionId: string): string | null {
   const parent = reportParentOf(core, sessionId)
   if (parent) {
