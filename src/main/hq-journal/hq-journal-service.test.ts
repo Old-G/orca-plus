@@ -20,6 +20,7 @@ let clock: number
 let journalOn: boolean
 let bellReads: (number | undefined)[]
 let finishedReads: number[]
+let duringFinishedRead: (() => void) | null
 let dbNow: () => number
 let failRecord: boolean
 
@@ -128,6 +129,45 @@ function seedPulse(): void {
   )
 }
 
+/** `orca hq report` for the chat's turn. */
+function reportTurn(sessionId: string, at: number): void {
+  db.recordJournal([
+    {
+      workspace: 'acme',
+      kind: 'chat.report',
+      at,
+      project: 'acme-api',
+      address: null,
+      sessionId,
+      personId: null,
+      title: 'Export split in two',
+      needs: 'nobody',
+      status: 'done',
+      replyTo: null,
+      refKind: 'session',
+      refId: sessionId,
+      source: 'chat-report',
+      dedupeKey: `chat-report:${sessionId}:${at}`
+    }
+  ])
+}
+
+/** The bell card of a finished turn; closed, as the next turn leaves it. */
+function finishTurn(sessionId: string, lastMessage: string): string {
+  const { id } = db.addInboxItem(
+    agentFinishedBellItem({
+      paneKey: chatPaneKey(sessionId),
+      worktreeId: API_WORKTREE,
+      agentLabel: 'Claude',
+      place: 'api / main',
+      sessionTitle: sessionId,
+      lastMessage
+    })
+  ).record
+  db.markInboxDone(id, 'replaced')
+  return id
+}
+
 beforeEach(async () => {
   hq = await mkdtemp(join(tmpdir(), 'orca-hq-journal-'))
   await writeHq()
@@ -138,6 +178,7 @@ beforeEach(async () => {
   journalOn = true
   bellReads = []
   finishedReads = []
+  duringFinishedRead = null
   failRecord = false
   service = createHqJournalService({
     enabled: () => journalOn,
@@ -157,6 +198,7 @@ beforeEach(async () => {
       listDecisions: (limit) => db.listDecisions({ limit }),
       listFinishedChats: (since) => {
         finishedReads.push(since)
+        duringFinishedRead?.()
         return db.listInbox({ includeDone: true, kind: 'agent-finished', since })
       },
       listBell: (since, doneSince) => {
@@ -288,44 +330,12 @@ describe('HQ+ journal', () => {
     dbNow = () => clock
     const start = clock
     const minute = 60_000
-    const finish = (sessionId: string, at: number, lastMessage: string): string => {
-      clock = at
-      const { id } = db.addInboxItem(
-        agentFinishedBellItem({
-          paneKey: chatPaneKey(sessionId),
-          worktreeId: API_WORKTREE,
-          agentLabel: 'Claude',
-          place: 'api / main',
-          sessionTitle: sessionId,
-          lastMessage
-        })
-      ).record
-      db.markInboxDone(id, 'replaced')
-      return id
-    }
     // Each chat reported its earlier turn itself: one well before the slack, one inside it.
     const chats = { claude_early: start - 180 * minute, claude_recent: start - 30 * minute }
     for (const [sessionId, at] of Object.entries(chats)) {
-      db.recordJournal([
-        {
-          workspace: 'acme',
-          kind: 'chat.report',
-          at: at - minute,
-          project: 'acme-api',
-          address: null,
-          sessionId,
-          personId: null,
-          title: 'Export split in two',
-          needs: 'nobody',
-          status: 'done',
-          replyTo: null,
-          refKind: 'session',
-          refId: sessionId,
-          source: 'chat-report',
-          dedupeKey: `chat-report:${sessionId}:1`
-        }
-      ])
-      finish(sessionId, at, 'Split the export into two files and moved the shared header out.')
+      reportTurn(sessionId, at - minute)
+      clock = at
+      finishTurn(sessionId, 'Split the export into two files and moved the shared header out.')
     }
     clock = start
     await service.sync()
@@ -333,8 +343,9 @@ describe('HQ+ journal', () => {
     await service.sync()
 
     // The next turn has no report of its own, so its finish is the only record of it.
+    clock = start + 55 * minute
     const next = Object.keys(chats).map((sessionId) =>
-      finish(sessionId, start + 55 * minute, 'Added the missing totals row and checked the sums.')
+      finishTurn(sessionId, 'Added the missing totals row and checked the sums.')
     )
     await service.sync()
 
@@ -347,6 +358,20 @@ describe('HQ+ journal', () => {
       .listJournal({ kind: 'chat.report' })
       .filter((entry) => entry.source === 'chat-finished' && (entry.sessionId ?? '') in chats)
     expect(rows.map((entry) => entry.refId).sort()).toEqual(next.sort())
+  })
+
+  it('adds no second row for a turn reported while its finish is being read', async () => {
+    duringFinishedRead = () => {
+      reportTurn('claude_late', Date.now())
+      finishTurn('claude_late', 'Split the export into two files and moved the shared header out.')
+    }
+    await service.sync()
+    expect(
+      db
+        .listJournal({ kind: 'chat.report' })
+        .filter((entry) => entry.sessionId === 'claude_late')
+        .map((entry) => entry.source)
+    ).toEqual(['chat-report'])
   })
 
   it('reads two weeks of finished chats again when a project changes its room', async () => {
