@@ -62,11 +62,20 @@ export function hqRouteLeads({
     rows: [{ item, depth: 0, children: 0, earlier: false, startedBy: null }],
     counts: { chats: 1, projects: 1, working: 0, needsYou: 0 }
   }))
+  // Why (Codex 21.12 r3 P2): the picker offers a part repo too; picked itself, it keeps its own leads.
+  const pickedSlug = (
+    slugs.get(repoId) ?? repos.find((repo) => repo.id === repoId)?.displayName
+  )?.toLowerCase()
+  const parts = Object.fromEntries(
+    Object.entries(chatLinks?.projectParts ?? {}).filter(
+      ([part]) => part.toLowerCase() !== pickedSlug
+    )
+  )
   const project = hqPlusBoardProjects({
     repos,
     hqRepoId,
     aliases: chatLinks?.projectAliases,
-    parts: chatLinks?.projectParts,
+    parts,
     slugs,
     labels: chatLinks?.projectLabels,
     plans,
