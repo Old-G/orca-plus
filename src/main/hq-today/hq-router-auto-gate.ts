@@ -83,15 +83,10 @@ export function gateAndLogRoute(
 }
 
 /**
- * Router v3 T11 (owner 04.12): the signals strong enough to send a 👾 before the owner looks — the thread
- * a chat already works in, the question a chat asked, a task/MR/ticket both name. A model's pick, a topic
- * match or a crumb is a guess: its card waits for «Send».
+ * Router A T4c (owner 21.12, rows 1–4): only the thread a chat already works in and an exact reply to a
+ * chat's message send by themselves; `question` and `ref` sent ~40% astray, so they go to an HQ chat.
  */
-export const HQ_ROUTER_SEND_FIRST_HOWS: ReadonlySet<HqRoute['how']> = new Set([
-  'thread',
-  'question',
-  'ref'
-])
+export const HQ_ROUTER_SEND_FIRST_HOWS: ReadonlySet<HqRoute['how']> = new Set(['thread', 'crumb'])
 
 /**
  * Router v4 T6 (lead 16.12, after P2: 10 of 17 `question` sends were refused by the chat): a `question`

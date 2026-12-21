@@ -60,7 +60,9 @@ export function hqRouterNoChatDeps(
     const keys = new Set([hqIntakeKey(card)])
     for (const message of hqIntakeMessages(card)) {
       const key = hqRouterLogKey(message)
-      if (router.ownerChoice(key) || router.ownerClosedAuto(key) || router.sends(key).length) {
+      if (router.ownerChoice(key) ||
+        router.ownerClosedAuto(key) ||
+        router.sends(key).some((send) => send.refusedAt === null)) {
         return false
       }
       keys.add(hqIntakeKey(message))

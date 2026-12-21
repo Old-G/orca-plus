@@ -43,8 +43,13 @@ export type HqRouterNoChatDeps = {
     key: string,
     input: { chosen: string; at: number; reason: string; by: 'router' }
   ) => void
+  /** Router A T4c: hands one more message to an open HQ chat; false when it did not take it. */
+  append?: (chat: string, card: HqIntake) => Promise<boolean>
   now: () => number
 }
+
+/** Router A T4c (owner 21.12): one HQ chat per author an hour; later messages join it. */
+export const HQ_ROUTER_AUTHOR_CHAT_MS = 60 * 60_000
 
 /** The card with its no-chat pick when it has no live chat; the same card otherwise or once placed. */
 export function withNoChat(
@@ -102,6 +107,8 @@ function triageCard(card: HqIntake): HqIntake {
       worktreeId: null,
       repoId: null,
       project: null,
+      askFirst: undefined,
+      manual: undefined,
       why: 'HQ review before choosing a project or preparing a reply'
     }
   }
@@ -195,12 +202,18 @@ export async function applyNoChat(
     return
   }
   for (const [key, card] of cards) {
-    if (holdIntake(card) || handled.has(key) || !card.route || card.sent || card.notMine?.length) {
-      continue
-    }
     const since = deps.triageSince?.()
     const review =
       since != null && card.at >= since && card.at <= deps.now() && hqTriageCandidate(card)
+    if (
+      holdIntake(card) ||
+      handled.has(key) ||
+      !card.route ||
+      card.sent ||
+      (card.notMine?.length && !review)
+    ) {
+      continue
+    }
     const placed = review ? triageCard(card) : withNoChat(card, deps)
     // Why: a poll that started the chat but crashed before saving the card — the record has the send.
     const earlier = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
@@ -219,13 +232,19 @@ export async function applyNoChat(
       placed.noChat &&
       (deps.routerOn?.() ?? true) &&
       (review || (!raised.has(key) && mayStartItself(placed) && deps.autoOn())) &&
-      keys.every((id) => !tried.has(id) && !deps.sends(id).length) &&
+      keys.every(
+        (id) => !tried.has(id) && deps.sends(id).every((send) => send.refusedAt !== null)
+      ) &&
       hqRouterNoChatMayStart(deps.freePercent(), deps.minFree())
     ) {
       // Reserve all fragments before the asynchronous launch. A failed launch leaves a manual card.
       attempts.set(deps, tried)
       keys.forEach((id) => tried.add(id))
-      next = (await startNoChat(placed, deps, currentSource)) ?? next
+      const open = review ? authorHqChat(cards, card, deps) : null
+      next =
+        (open
+          ? await appendToHqChat(placed, open, deps)
+          : await startNoChat(placed, deps, currentSource)) ?? next
       if (next.sent) {
         taken?.(next, true)
       }
@@ -245,7 +264,61 @@ export async function applyNoChat(
   }
 }
 
+function authorOf(card: HqIntake): string | null {
+  return card.authorSlackId ?? (card.author || null)
+}
+
+/** The author's HQ chat the router started or joined within the hour and still alive, if any. */
+function authorHqChat(
+  cards: ReadonlyMap<string, HqIntake>,
+  card: HqIntake,
+  deps: HqRouterNoChatDeps
+): { chat: string; title: string | null } | null {
+  const author = authorOf(card)
+  if (!author || !deps.append) {
+    return null
+  }
+  const since = deps.now() - HQ_ROUTER_AUTHOR_CHAT_MS
+  for (const other of cards.values()) {
+    const sent = other.sent
+    if (
+      other !== card &&
+      sent &&
+      other.noChat?.pick === 'hq' &&
+      authorOf(other) === author &&
+      sent.at >= since &&
+      !deps.gone(sent.chat)
+    ) {
+      return { chat: sent.chat, title: sent.title }
+    }
+  }
+  return null
+}
+
+async function appendToHqChat(
+  card: HqIntake,
+  open: { chat: string; title: string | null },
+  deps: HqRouterNoChatDeps
+): Promise<HqIntake | null> {
+  const took = await (deps.append?.(open.chat, card) ?? Promise.resolve(false)).catch(() => false)
+  if (!took) {
+    return null
+  }
+  const at = deps.now()
+  if (card.channel !== 'clickup') {
+    const key = hqRouterLogKey(card)
+    const messages = hqIntakeMessages(card)
+    for (const message of messages.length ? messages : [card]) {
+      deps.recordSend(hqRouterLogKey(message), open.chat, at)
+    }
+    deps.markAuto(key)
+    deps.rewriteOutcome(key, { chosen: open.chat, at, reason: 'no-chat-hq-author', by: 'router' })
+  }
+  return { ...card, sent: { chat: open.chat, title: open.title, at } }
+}
+
 let provided: HqRouterNoChatDeps | undefined
+
 
 /** Set once Orca+ has its stores and rate limits (the bell's registration); until then the step is off. */
 export function provideHqRouterNoChat(deps: HqRouterNoChatDeps | undefined): void {
