@@ -186,6 +186,28 @@ describe('chat links', () => {
       expect(['two', 'three'].map((id) => d.chats.reportParent(id))).toEqual([null, null])
     })
 
+    it('a new Lead tells the old one nothing, though it got no role', () => {
+      const d = team(
+        lead,
+        ['next', 'acme/lead-app-2', null, 'lead'],
+        ['later', 'acme/lead-app-3', null, 'next']
+      )
+      expect(['next', 'later'].map((id) => d.chats.reportParent(id))).toEqual([null, null])
+    })
+
+    it('a next chat on the very same thread reports to the supervisor of the chain', () => {
+      const d = team(lead, one, ['again', 'acme/w-t3', 'worker', 'one'])
+      expect(d.chats.reportParent('again')?.sessionId).toBe('lead')
+    })
+
+    it('a next chat keeps its supervisor when chat 1 was continued by a handoff too', () => {
+      const d = team(lead, one, two)
+      d.noteSessions([
+        { ...d.getSession('one')!, sessionId: 'fork', parentSessionId: 'one', at: 40 }
+      ])
+      expect(d.chats.reportParent('two')?.sessionId).toBe('lead')
+    })
+
     it('a sub-Lead continued by a sub-Lead reports above it', () => {
       const d = team(
         lead,
