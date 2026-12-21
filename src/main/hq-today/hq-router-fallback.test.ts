@@ -176,6 +176,22 @@ describe('applyNoChat', () => {
     expect(cards.get('k')?.noChat?.limit).toBeUndefined()
   })
 
+  it('Codex 22.12: the limit refusal stays on a review card and on a card raised the poll before', async () => {
+    const low = deps({ freePercent: () => 6.9, minFree: () => 10 })
+    const cards = new Map([['k', card()]])
+    await applyNoChat(cards, new Map(), new Set(), low)
+    await applyNoChat(cards, new Map([['k', true]]), new Set(), low)
+    expect(cards.get('k')?.noChat?.limit).toEqual({ free: 6, min: 10 })
+    const review = new Map([['r', unsure()]])
+    await applyNoChat(
+      review,
+      new Map(),
+      new Set(),
+      deps({ triageSince: () => 0, freePercent: () => null })
+    )
+    expect(review.get('r')?.noChat?.limit).toEqual({ free: null, min: 40 })
+  })
+
   it('an unknown or stale limit reading starts nothing', async () => {
     const d = deps({ freePercent: () => null })
     const cards = new Map([['k', card()]])
