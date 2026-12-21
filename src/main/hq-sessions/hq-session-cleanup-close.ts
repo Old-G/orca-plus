@@ -26,6 +26,10 @@ export async function carryOutHqCleanup(
   act: boolean
 ): Promise<void> {
   const label = action.address ?? action.sessionId
+  const stay = (why: string): void => {
+    deps.log(`sweep: ${label} stays open: ${why}`)
+    deps.held?.(action.sessionId, label, why)
+  }
   if (!act) {
     await journal.plan(
       `close ${label} to History: ${action.why}`,
@@ -55,7 +59,7 @@ export async function carryOutHqCleanup(
     action.reported ? 'cleanup' : reason
   )
   if (!checked.ok) {
-    deps.log(`sweep: ${label} stays open: ${checked.why}`)
+    stay(checked.why)
     return
   }
   // Why: a newer reply since the snapshot («Не закрывай: жду …») or a new prompt keeps the chat open. Read
@@ -76,9 +80,7 @@ export async function carryOutHqCleanup(
   if (now && !hqHandedToLive(now, fresh)) {
     // Why (owner 19.12): a finished plan keeps its Lead line for good; a stale Lead closes, --revive returns it.
     if (!plans || (!stale && hqLeadsAPlan(plans, now, deps.liveSessionOf))) {
-      deps.log(
-        `sweep: ${label} stays open: a plan names it as its Lead, or the plans could not be read`
-      )
+      stay('a plan names it as its Lead, or the plans could not be read')
       return
     }
     // Why (Codex 07.12, r2): a chat it launched may have opened since the sweep's snapshot.
@@ -86,7 +88,7 @@ export async function carryOutHqCleanup(
       deps.launchOf &&
       hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf).has(action.sessionId)
     ) {
-      deps.log(`sweep: ${label} stays open: it coordinates chats it launched`)
+      stay('it coordinates chats it launched')
       return
     }
   }
@@ -98,18 +100,18 @@ export async function carryOutHqCleanup(
       !hqSaysCanClose(latest.text) ||
       (now && latest.at < now.lastActivityAt - HQ_REPORT_GRACE_MS)
     ) {
-      deps.log(`sweep: ${label} stays open: its last reply no longer says it can close`)
+      stay('its last reply no longer says it can close')
       return
     }
   } else if (deps.lastReply && !(now && hqHandedToLive(now, fresh))) {
     // Custom build (hq-smart-close, 07.12): any chat's newest words that wait for the owner keep it; words
     // not read keep even a launch that looks unused (Codex 07.12, r2).
     if (words === undefined) {
-      deps.log(`sweep: ${label} stays open: its last reply could not be read`)
+      stay('its last reply could not be read')
       return
     }
     if (hqKeepsOpen(words?.text) || hqSaysWaiting(words?.text)) {
-      deps.log(`sweep: ${label} stays open: its last reply waits for the owner`)
+      stay('its last reply waits for the owner')
       return
     }
   }
@@ -132,18 +134,18 @@ export async function carryOutHqCleanup(
     hqOwnerIn(now, deps.now()) ||
     tooFresh
   ) {
-    deps.log(`sweep: ${label} stays open: it is in use again`)
+    stay('it is in use again')
     return
   }
   // Why (Codex 02.12): a NEEDS DECISION / BLOCKED that reached the journal since the sweep's read (the close
   // check synced) keeps the chat open for the owner, whatever freed it.
   if (hqCleanupReportStatus(deps, journal, [now])(action.sessionId) === 'waiting') {
-    deps.log(`sweep: ${label} stays open: it waits for the owner`)
+    stay('it waits for the owner')
     return
   }
   // Why (Codex 07.12): the owner may have switched the cleanup to report / off while this sweep ran.
   if (deps.cleanupMode && deps.cleanupMode() !== 'on') {
-    deps.log(`sweep: ${label} stays open: the cleanup is no longer on`)
+    stay('the cleanup is no longer on')
     return
   }
   // Why (hq-smart-close, 07.12): the close writes its own row with the real reason below; the tab close must
