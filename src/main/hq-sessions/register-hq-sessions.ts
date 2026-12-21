@@ -20,6 +20,7 @@ import { getClaudeHandoffLauncher, onClaudeHandoffOffersChanged } from '../ipc/c
 import { readHqLastReply } from './hq-last-reply'
 import { hqLeadHandoverDeps } from './register-hq-lead-handover'
 import { claudeLimitStoppedNow } from '../ipc/claude-limit-guard'
+import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
 import { HQ_JOURNAL_KIND, HQ_JOURNAL_MAX_LIMIT } from '../../shared/hq-journal'
 import {
   HQ_DISPATCHER_CLEANUP_DEFAULT_MODE,
@@ -38,6 +39,7 @@ import {
   hqChatTabs,
   hqChatInventory
 } from './hq-session-live'
+import { createHqFinishedChats, hqTurnOf } from './hq-finished-chats'
 import { hqSameThread } from './hq-same-thread'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
@@ -284,6 +286,16 @@ export function registerHqSessions(
     held: hqSweepHeldLog()
   })
   provideHqSessions(service)
+  // Custom build (hq-autoclose-seconds, T2 22.12): a finished chat closes seconds after its turn.
+  const finished = createHqFinishedChats((ids, retry) => service.closeFinished(ids, retry))
+  agentHookServer.subscribeEnrichedStatus((event) => {
+    const turn = hqTurnOf(event)
+    if (turn?.ended) {
+      finished.ended(turn.sessionId, turn.at)
+    } else if (turn) {
+      finished.started(turn.sessionId)
+    }
+  })
   ipcMain.handle(
     'hqProjects:mayCloseChat',
     async (_event, ref: unknown): Promise<HqMayCloseResult> => {
