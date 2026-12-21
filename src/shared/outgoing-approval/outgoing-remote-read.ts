@@ -90,9 +90,9 @@ export function envAccessRule(remoteCall: RegExp) {
 
 // Why (owner 22.12): `2>&1`, `>&2` and `> /dev/null` write no file; a `.env` read next to one is no edit.
 const QUIET_REDIRECT = /\d*>>?&\s*[\d-]|\d*&?>>?\s*\/dev\/null\b/g
-// Why (Codex 22.12): `a=1>>.env` writes as surely as `> f`; only `->` and a `<…>` placeholder in text
-// (`sed "s/x/<ids>/"`) are no redirect.
-const REDIRECT_OUT = /(?<![-<])(?<!<[^\s<>'"]{1,40})>>?\s*[\w~./$"'-]/
+// Why (Codex 22.12, r2): any `>` writes a file (`a=1>>.env`, `x->f`) except a `<…>` placeholder in text
+// (`sed "s/x/<ids>/"`); descriptor copies and /dev/null are dropped first.
+const REDIRECT_OUT = /(?<!<[^\s<>'"]{1,40})>/
 const WRITING_TOOL =
   /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|\b(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln|rm)\s/
 
