@@ -118,14 +118,22 @@ export function overviewAsks(cards: readonly HeadquartersCard[], limit = 3) {
     .map(ask)
     .sort((a, b) => b.at - a.at || a.card.workId.localeCompare(b.card.workId))
     .filter((item) => {
-      const key = JSON.stringify([projectKey(item.card), item.text.trim().toLowerCase()])
+      const key = JSON.stringify([askKey(item.card), item.text.trim().toLowerCase()])
       return seen.has(key) ? false : !!seen.add(key)
     })
   return { asks: asks.slice(0, limit), total: needs.length }
 }
 
-function projectKey(card: HeadquartersCard) {
+/** Identical asks are folded per room and repo, as before projects were merged on screen. */
+function askKey(card: HeadquartersCard) {
   return JSON.stringify([card.room, card.project?.toLowerCase(), card.projectLabel])
+}
+
+/** The host's one-per-project key when it sent one; the older room + project + label otherwise. */
+function groupKey(card: HeadquartersCard) {
+  return (
+    card.projectKey ?? JSON.stringify([card.room, card.project?.toLowerCase(), card.projectLabel])
+  )
 }
 
 /** Internal buckets such as `_all` or `_unassigned` never reach the screen. */
@@ -176,7 +184,7 @@ export function overviewProjects(
 ): OverviewProject[] {
   const groups = new Map<string, HeadquartersCard[]>()
   for (const card of cards) {
-    const key = projectKey(card)
+    const key = groupKey(card)
     groups.set(key, [...(groups.get(key) ?? []), card])
   }
   const rooms = new Set(cards.map((card) => card.room)).size
@@ -189,7 +197,9 @@ export function overviewProjects(
     const first = rows[0]
     const name = overviewProjectName(first)
     const twin = (names.get(name.toLowerCase()) ?? 0) > 1
-    const place = area(first.room)
+    const keyed = first.projectKey !== undefined
+    const places = new Set(rows.map((card) => readable(card.room)).filter(Boolean))
+    const place = keyed ? (places.size === 1 ? area([...places][0]) : '') : area(first.room)
     const slug = readable(first.project)
     return {
       key,

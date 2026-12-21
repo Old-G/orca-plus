@@ -134,7 +134,8 @@ export function listChatLinks(
     ...(leadTitleRoom !== undefined
       ? {
           leadTitles: boardLeadTitles(core, leadTitleRoom, board),
-          ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {})
+          ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {}),
+          ...(board && Object.keys(board.parents).length ? { projectParts: board.parents } : {})
         }
       : {})
   }
@@ -272,7 +273,9 @@ export function chatRoleOf(core: PulseCore, sessionId: string): HqChatRole | nul
 /** Custom build (hq-chat-pin, owner 19.12): a pinned chat is never closed by cleanup nor batched. */
 export function pinChat(core: PulseCore, sessionId: string, at: number): void {
   core.db
-    .prepare('INSERT INTO chat_pins (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING')
+    .prepare(
+      'INSERT INTO chat_pins (session_id, at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING'
+    )
     .run(sessionId, at)
 }
 
@@ -281,7 +284,9 @@ export function unpinChat(core: PulseCore, sessionId: string): void {
 }
 
 export function chatPinned(core: PulseCore, sessionId: string): boolean {
-  return Boolean(core.db.prepare('SELECT 1 AS one FROM chat_pins WHERE session_id = ?').get(sessionId))
+  return Boolean(
+    core.db.prepare('SELECT 1 AS one FROM chat_pins WHERE session_id = ?').get(sessionId)
+  )
 }
 
 /** Custom build (claude-handoff-model, owner 14.11): the chats `parentSessionId` started with

@@ -21,6 +21,8 @@ export type HqChatLinksResult = {
   continues: HqChatContinuation[]
   projectLabels?: Record<string, string>
   projectAliases?: Record<string, string[]>
+  /** A part's slug → its parent project's slug (`parts` in board-projects.json). */
+  projectParts?: Record<string, string>
   leadTitles?: {
     sessionId: string
     workspace: string
@@ -39,6 +41,7 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
   const continues = Reflect.get(value, 'continues')
   const aliases = Reflect.get(value, 'projectAliases')
   const labels = Reflect.get(value, 'projectLabels')
+  const parts = Reflect.get(value, 'projectParts')
   const titles = Reflect.get(value, 'leadTitles')
   return (
     (aliases === undefined ||
@@ -48,6 +51,11 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
         Object.values(aliases).every(
           (names) => Array.isArray(names) && names.every((name) => typeof name === 'string')
         ))) &&
+    (parts === undefined ||
+      (!!parts &&
+        typeof parts === 'object' &&
+        !Array.isArray(parts) &&
+        Object.values(parts).every((name) => typeof name === 'string'))) &&
     (labels === undefined ||
       (!!labels &&
         typeof labels === 'object' &&
