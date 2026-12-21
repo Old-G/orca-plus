@@ -23,8 +23,9 @@ export function remoteWriteHold(command: string): OutgoingHoldClass {
 const API_CALL = /\b(?:gh|glab)\s+api\b/
 // Why anchored to the repo (Codex r3): `repos/releases/site` is a whole repo whose owner is named `releases`.
 // A ref, release, issue, label, hook or CI object inside a repo; the repo or an org itself has no tail.
+// Why `repository/` (Codex r4): GitLab nests branches and tags under it.
 const API_SMALL_OBJECT =
-  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|projects\/[^/\s]+)\/(?:git\/refs|branches|tags|releases|issues|labels|comments|hooks|keys|variables|secrets|pipelines|merge_requests|actions\/(?:runs|caches|secrets|variables))\/[\w%.{}-]/
+  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|projects\/[^/\s]+(?:\/repository)?)\/(?:git\/refs|branches|tags|releases|issues|labels|comments|hooks|keys|variables|secrets|pipelines|merge_requests|actions\/(?:runs|caches|secrets|variables))\/[\w%.{}-]/
 const API_PATH =
   /^\/?(?:repos|projects|orgs|users?|groups|enterprises|teams|gists|applications|installation)\//
 
@@ -44,22 +45,8 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 }
 
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
-const DOCKER_VOLUME_LOSS =
+export const DOCKER_VOLUME_LOSS =
   /\bdocker(?:\b[^\n;|&]*?\s|-)compose\b[^\n;|&]*\sdown\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b|\bdocker\b[^\n;|&]*?\s(?:volume\s+(?:rm|prune)|system\s+prune\b[^\n;|&]*--volumes)\b/i
-
-/** Whole-command prod text for a call that reaches a server: destruction, SQL writes, migrations, lost volumes. */
-export function lossesOnServer(
-  command: string,
-  isOwnWork: (text: string) => boolean,
-  destruction: RegExp
-): boolean {
-  return (
-    DOCKER_VOLUME_LOSS.test(command) ||
-    SCHEMA_MIGRATION.test(command) ||
-    writesSql(command) ||
-    (destruction.test(command) && !isOwnWork(command))
-  )
-}
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
 const SINGLE_OBJECT = new Set([

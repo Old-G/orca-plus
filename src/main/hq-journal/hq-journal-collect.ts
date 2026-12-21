@@ -112,13 +112,20 @@ export async function collectHqJournal(
       entries.push(...waitingJournal(waiting, place, personName, address))
     }
   }
+  // Why (pulse-pressed): a pass within the hour after a recorded one reads only what changed since it;
+  // the hourly whole-window pass re-reads the rest.
+  const bellPlace = JSON.stringify(place({}))
+  const incremental =
+    bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
+  const changedSince = incremental ? bellFrom.at - HQ_BELL_MARK_SLACK_MS : since
   const drafts = pulse.listDrafts()
   // Why (Codex r3): every decision of the window, so an auto-approved draft never turns back into a request.
+  // Why the mark (Codex r4): auto-approvals make tens of thousands of decisions; a pass reads the new ones.
   const decisions = [
     ...new Map(
       [
         ...pulse.listDecisions(DECISIONS_DEPTH),
-        ...pulse.listDecisions(WINDOW_DECISIONS, since)
+        ...pulse.listDecisions(WINDOW_DECISIONS, changedSince)
       ].map((decision) => [decision.id, decision])
     ).values()
   ]
@@ -132,7 +139,8 @@ export async function collectHqJournal(
     if (answers.get(draft.id)?.source === 'auto') {
       continue
     }
-    if (draft.updatedAt >= since || draft.status === 'pending' || delivery) {
+    // Why changedSince: a draft decided before the mark may have its decision outside this read.
+    if (draft.updatedAt >= changedSince || draft.status === 'pending' || delivery) {
       entries.push(draftJournal(draft, place, answers.get(draft.id) ?? null))
     }
   }
@@ -150,12 +158,7 @@ export async function collectHqJournal(
   }
   // Why (pulse-pressed): two weeks of button-closed cards are 18k rows; re-recording them every
   // pass froze the main thread for 0.5–5 s. They are recorded once; later passes add new closures.
-  const bellPlace = JSON.stringify(place({}))
-  const incremental =
-    bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
-  const bell = incremental
-    ? pulse.listBell(since, bellFrom.at - HQ_BELL_MARK_SLACK_MS)
-    : pulse.listBell(since)
+  const bell = incremental ? pulse.listBell(since, changedSince) : pulse.listBell(since)
   for (const item of bell) {
     const owner = bellOwnerDecision(item, place)
     if (owner) {

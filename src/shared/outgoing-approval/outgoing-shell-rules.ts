@@ -196,7 +196,7 @@ const SHELL_RULES: ShellRule[] = [
 ]
 
 /** Why: a backslash-newline continues one command, so a flag on the next line still belongs to it. */
-export function joinShellContinuations(command: string): string {
+function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
 }
 

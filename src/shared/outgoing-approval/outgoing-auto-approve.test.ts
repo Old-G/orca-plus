@@ -50,6 +50,13 @@ const PROD: Call[] = [
   bash(`git push --force origin main`),
   bash(`git push -f origin +HEAD:custom`),
   bash(`git push --force`),
+  // Lead 21.12: a held call that names a server, container or database keeps its card, unparsed.
+  bash(`ssh host "echo A=1 >> /srv/app/.env"`),
+  bash(`cat .env && psql -h 127.0.0.1 -c "UPDATE t SET a=1"`),
+  bash(`cat .env && sqlite3 app.db "DELETE FROM t"`),
+  bash(`ssh host 'docker --context x compose down -v'`),
+  bash(`git push --force-with-lease origin 'refs/heads/*:refs/heads/*'`),
+  bash(`git push --force origin '+refs/heads/*:refs/heads/*'`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'task', operator: 'delete_many', parameters: { task_ids: ['a', 'b'] } }
@@ -60,10 +67,10 @@ const OTHER: Call[] = [
   bash(`cat .env`),
   bash(`git push --force origin feat/x`),
   bash(`gh api -X DELETE repos/o/r/git/refs/heads/x`),
-  bash(`ssh host "echo A=1 >> /srv/app/.env"`),
   bash(`gh release delete v1 --yes`),
   bash(`gh api -X DELETE "/repos/o/r/releases/123"`),
-  bash(`cat .env && psql -h 127.0.0.1 -c "UPDATE t SET a=1"`),
+  bash(`glab api -X DELETE projects/1/repository/branches/feat-x`),
+  bash(`cat .env && sqlite3 -readonly app.db .tables`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'comment', operator: 'delete', parameters: { comment_id: '1' } }

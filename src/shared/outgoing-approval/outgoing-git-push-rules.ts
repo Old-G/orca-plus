@@ -1,6 +1,8 @@
 // Custom build (outgoing-approval): which `git push` rewrites or deletes remote history.
 // Why: a target the shell would expand or unquote cannot be judged from its text.
 const SHELL_EXPANSION = /[$`\\'"{}~]/
+// Why (lead 21.12): git expands `*`, `?` and `[` in a refspec itself, so a pattern can name a shared branch.
+const REFSPEC_PATTERN = /[*?[]/
 
 const DESTRUCTIVE_PUSH_FLAG =
   /^(?:--force(?:-with-lease|-if-includes)?(?:=\S*)?|--delete|--mirror|--prune|-[a-zA-Z]*[fd][a-zA-Z]*)$/
@@ -40,6 +42,7 @@ export function isDestructiveGitPush(segment: string): boolean {
     refs.every(
       (ref) =>
         !SHELL_EXPANSION.test(ref) &&
+        !REFSPEC_PATTERN.test(ref) &&
         !SHARED_BRANCH.test((ref.split(':').at(-1) ?? ref).replace(/^refs\/heads\//, ''))
     )
   )
@@ -64,6 +67,7 @@ export function gitPushHold(command: string): 'prod' | 'other' {
             .replace(/^refs\/heads\//, '')
           return (
             SHELL_EXPANSION.test(ref) ||
+            REFSPEC_PATTERN.test(ref) ||
             branch === '' ||
             branch === 'custom' ||
             SHARED_BRANCH.test(branch)

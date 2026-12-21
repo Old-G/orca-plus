@@ -1,11 +1,8 @@
 // Custom build (auto-approve, owner 21.12): agent actions pass the gate without a card (still journaled)
 // except messages to people and irreversible prod, which stay on a card unless their switch is off.
 import type { OutgoingAction, OutgoingHoldClass } from './outgoing-action'
-import { defaultHoldClass, lossesOnServer } from './outgoing-hold-class'
-import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
-import { isExplicitSqlRead } from './outgoing-remote-read'
-import { reachesServer } from './outgoing-shell-remote'
-import { classifyShellCommandAll, joinShellContinuations } from './outgoing-shell-rules'
+import { defaultHoldClass } from './outgoing-hold-class'
+import { classifyShellCommandAll } from './outgoing-shell-rules'
 
 export type { OutgoingHoldClass }
 
@@ -65,13 +62,17 @@ export function autoApprovesOutgoing(
   return settings.agentActions && passes(settings, outgoingHoldClass(action))
 }
 
-/** Why the whole command: a rule that held a `.env` read cannot see the server teardown next to it. */
-function remoteProd(command: string): boolean {
-  const joined = joinShellContinuations(command)
+// Lead 21.12 (four review rounds on shell parsing): auto-approve does not judge a server, container or
+// database call. A held call that names one keeps its card; no reading of hosts, quotes or SQL.
+const SERVER_OR_DATA_TOOL =
+  /(?<![\w.-])(?:ssh|scp|rsync|docker(?:-compose)?|podman|kubectl|psql|mysql|mongosh)(?![\w-]|:\/\/)/
+const SQLITE = /(?<![\w.-])sqlite3(?![\w-])/g
+const SQLITE_READONLY = /(?<![\w.-])sqlite3\s+(?:-[\w-]+\s+)*-readonly(?![\w-])/g
+
+function namesServerOrData(command: string): boolean {
   return (
-    reachesServer(joined) &&
-    !isExplicitSqlRead(joined) &&
-    lossesOnServer(joined, isOwnRemoteWork, REMOTE_DESTRUCTION)
+    SERVER_OR_DATA_TOOL.test(command) ||
+    (command.match(SQLITE)?.length ?? 0) !== (command.match(SQLITE_READONLY)?.length ?? 0)
   )
 }
 
@@ -84,7 +85,7 @@ export function autoApprovesCall(
   const command = typeof call.toolInput.command === 'string' ? call.toolInput.command : null
   const all = call.toolName === 'Bash' ? classifyShellCommandAll(command, call.cwd) : []
   const classes = (all.length > 0 ? all : [action]).map(outgoingHoldClass)
-  if (call.toolName === 'Bash' && command && remoteProd(command)) {
+  if (call.toolName === 'Bash' && command && namesServerOrData(command)) {
     classes.push('prod')
   }
   return settings.agentActions && classes.every((held) => passes(settings, held))
