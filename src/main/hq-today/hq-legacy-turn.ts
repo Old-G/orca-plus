@@ -106,15 +106,23 @@ async function providerAccepted(
       const submission = await reads.submission(sentAs ?? clientMessageId)
       // Why (Codex 21.12 r3 P2): an edited draft keeps its id, so what it sent may not be the router's text.
       const body =
-        sentAs && submission && submission.dispatchState !== 'pending'
+        sentAs && submission?.dispatchState === 'accepted'
           ? await reads.submissionBody(sentAs)
           : undefined
-      return { submission, body, sentAs }
+      // Codex 21.12 r5 P2: the draft a rejection returned may hold the person's text, not the request.
+      const draftId =
+        submission?.dispatchState === 'rejected'
+          ? (submission.keptAsQueuedMessageId ?? submission.queuedMessageId)
+          : undefined
+      const draft = draftId
+        ? await reads.queue({ kind: 'get', messageId: draftId, facts: { reopenFloor: null } })
+        : undefined
+      return { submission, body, sentAs, draft: draft?.kind === 'get' ? draft.card : undefined }
     })
     .catch(() => undefined)
   const submission = read?.submission
-  const [block, ...rest] = read?.body?.blocks ?? []
-  const sentPrompt = rest.length === 0 && block?.type === 'text' && block.text === prompt
+  const isPrompt = (blocks: readonly { type: string; text?: string }[] = []) =>
+    blocks.length === 1 && blocks[0].type === 'text' && blocks[0].text === prompt
   if (read && submission?.dispatchState === 'accepted') {
     if (!read.sentAs) {
       return 'accepted'
@@ -122,7 +130,7 @@ async function providerAccepted(
     if (!read.body) {
       return 'unknown'
     }
-    return sentPrompt ? 'accepted' : 'dropped'
+    return isPrompt(read.body.blocks) ? 'accepted' : 'dropped'
   }
   // Why (Codex 21.12 r3 P2): a rejection either kept the text as a draft, which can still run, or ended it.
   // Codex 21.12 r4 P2: a rejected drained draft goes back to the queue under its own id; retake it once.
@@ -131,11 +139,11 @@ async function providerAccepted(
     if (!draft) {
       return 'dropped'
     }
-    // Codex 21.12 r5 P2: a returned draft the person edited is theirs; leave it and move the card on.
-    if (read?.sentAs && !read.body) {
+    // A draft the person edited is theirs: leave it and move the card on.
+    if (!read?.draft) {
       return 'unknown'
     }
-    if (read?.sentAs && !sentPrompt) {
+    if (!isPrompt(read.draft.body.blocks)) {
       return 'dropped'
     }
     return retried ? 'unknown' : withdrawDraft(host, sessionId, draft, prompt, true)
