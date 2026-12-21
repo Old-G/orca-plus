@@ -2,7 +2,7 @@
 // project something last came to stands at the bottom, the feed opens there and follows new arrivals
 // while the owner is at the bottom; one dashed FYI row on top opens the FYI chip. A row's id stays `hqp-<card id>`, so the keys, ⌘F and
 // the ticker find it as they found the old feed's rows.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   HQ_PLUS_PROJECT_FILTERS,
   type HqPlusProjectFeed as Feed,
@@ -46,7 +46,7 @@ const EMPTY: Record<HqPlusProjectFilter, string> = {
   fyi: 'Nothing went by.'
 }
 
-export function HqPlusProjectFeed({
+function HqPlusProjectFeedView({
   feed,
   filter,
   onFilter,
@@ -366,3 +366,6 @@ export function HqPlusProjectChips({
     </div>
   )
 }
+
+// Why (T20): HqPlusScreen passes deferred props, so its urgent renders skip the cards here.
+export const HqPlusProjectFeed = memo(HqPlusProjectFeedView)
