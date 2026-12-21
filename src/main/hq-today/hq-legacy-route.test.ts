@@ -1,3 +1,4 @@
+/* eslint-disable max-lines -- Why: every legacy-route case shares one host mock; a split would copy it */
 import { waitingReplyOperationId } from '../orca-plus/waiting-replies/waiting-reply-admission'
 import { earlierDelivery } from './hq-incoming-legacy'
 import { incomingInput } from './hq-incoming-input'
@@ -23,7 +24,9 @@ const capture = vi.hoisted(() => ({
     | 'missing'
     | 'changed'
     | 'pending'
+    | 'rejected'
     | 'exception',
+  drainedText: null as null | string,
   receipt: null as null | {
     fingerprint: string
     sessionId: string
@@ -81,8 +84,8 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
     if (capture.settlement === 'missing') {
       return null
     }
-    if (capture.settlement === 'pending') {
-      const submission = { clientMessageId: messageId, dispatchState: 'pending' }
+    if (capture.settlement === 'pending' || capture.settlement === 'rejected') {
+      const submission = { clientMessageId: messageId, dispatchState: capture.settlement }
       return { value: { clientMessageId: messageId, submission } }
     }
     if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
@@ -125,6 +128,11 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
               return { kind: 'queue', result: { kind: 'get', card } }
             }
             const id = request.operation.clientMessageId
+            if (request.operation.kind === 'submission-body') {
+              const text = capture.drainedText ?? capture.committed.at(-1)
+              const body = { kind: 'message', role: 'user', blocks: [{ type: 'text', text }] }
+              return { kind: 'submission-body', body: id === `${draft}:sent` ? body : null }
+            }
             if (id === draft) {
               return { kind: 'submission', submission: undefined }
             }
@@ -706,6 +714,7 @@ describe('a card whose earlier turn waits on another chat', () => {
     capture.closed = []
     capture.withdraw = 'deleted'
     capture.withdrawn = []
+    capture.drainedText = null
   })
 
   it('resends once when the original chat is closed', async () => {
@@ -766,6 +775,32 @@ describe('a card whose earlier turn waits on another chat', () => {
       expect(capture.sessions).toEqual(['new'])
     }
   )
+
+  // Why (Codex 21.12 r3 P2): an edited draft keeps its id but sent the person's text, not the request.
+  it('resends when the closed chat ran its queued draft only after the text was edited', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.withdraw = 'dispatched'
+    capture.settlement = 'accepted'
+    capture.drainedText = 'something else'
+    expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({ ok: true })
+    expect(capture.sessions).toEqual(['new', 'lead'])
+  })
+
+  // Why (Codex 21.12 r3 P2): a rejection that kept no draft cannot run on reopen, so the card moves on.
+  it('resends when the closed chat rejected the turn and kept no draft', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.receipt!.result = { kind: 'journal-row', messageId: capture.operations[0] }
+    capture.closed = ['new']
+    capture.settlement = 'rejected'
+    // The mock rejects every send now, the lead's too; what matters is the card left the closed chat.
+    expect(await deliverLegacyRoute('lead', 'first', current)).not.toHaveProperty('waitingFor')
+    expect(capture.sessions).toEqual(['new', 'lead'])
+  })
 
   it('a double click on a closed original chat sends to the new chat once', async () => {
     const { runtime, store, current } = setup(true)
