@@ -751,13 +751,10 @@ export async function pollHqSlackIntake(
   )
   for (const key of held) {
     const card = cards.get(key)
-    if (card?.route?.target === 'new' && !card.sent && !handled.has(key)) {
-      hqRouterNoteOnce(
-        deps,
-        key,
-        'no chat → held: a direct request not ready in this poll',
-        deps.noteMark
-      )
+    if (deps.noteMark && card?.route?.target === 'new' && !card.sent && !handled.has(key)) {
+      // Why: a direct request waits for its DM pause, or for a poll that reads it fresh.
+      const why = fresh.has(key) ? 'waits for the DM pause' : "not in this poll's fresh read"
+      hqRouterNoteOnce(deps.noteMark, key, `no chat → held: ${why}`, deps.noteMark)
     }
   }
   // Router v3 T2 (owner 03.12): a card the router sent whose chat is done with it closes by itself.
