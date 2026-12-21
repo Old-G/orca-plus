@@ -23,7 +23,7 @@ export type EndpointFileFields = {
   version: string
   transport?: string
   openCodeTui?: boolean
-  /** Custom build (outgoing-approval): this listener serves the gate, so the shared hook denies its 404. */
+  /** Custom build (outgoing-approval): kept so a hook installed from #285 still denies this listener's 404. */
   outgoingGate?: boolean
 }
 
