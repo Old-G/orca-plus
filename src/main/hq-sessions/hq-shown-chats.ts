@@ -15,6 +15,11 @@ export type HqShownChats = {
   /** Every chat any viewer shows now. */
   shown: (now?: number) => Set<string>
   has: (sessionId: string, now?: number) => boolean
+  /** Custom build (T2 22.12): a desktop window has said what it shows, an empty list included — its word beats
+   *  the saved tabs, which keep an active chat even while HQ covers the panes. */
+  reported: () => boolean
+  /** Custom build (T2 22.12): told each chat that has just gone out of every viewer's sight. */
+  onLeft: (listener: (sessionId: string) => void) => void
 }
 
 /** A web client repeats its report every minute; three missed minutes and it no longer holds a chat. */
@@ -27,6 +32,19 @@ const MAX_PER_WINDOW = 32
 
 export function createHqShownChats(): HqShownChats {
   const byViewer = new Map<string, { ids: Set<string>; expiresAt: number | null }>()
+  const windows = new Set<string>()
+  const listeners: ((sessionId: string) => void)[] = []
+  const noting = (change: () => void): void => {
+    const before = new Set([...byViewer.values()].flatMap((entry) => [...entry.ids]))
+    change()
+    for (const id of before) {
+      if (![...byViewer.values()].some((entry) => entry.ids.has(id))) {
+        for (const listener of listeners) {
+          listener(id)
+        }
+      }
+    }
+  }
   const live = (now: number): Set<string>[] => {
     const sets: Set<string>[] = []
     for (const [viewer, entry] of byViewer) {
@@ -49,8 +67,11 @@ export function createHqShownChats(): HqShownChats {
           }
         }
       }
+      if (viewer.startsWith('window:')) {
+        windows.add(viewer)
+      }
       if (ids.size === 0) {
-        byViewer.delete(viewer)
+        noting(() => byViewer.delete(viewer))
         return
       }
       // Why (Codex 05.12): only web leases count toward the cap, after the expired ones are gone, so a
@@ -58,11 +79,16 @@ export function createHqShownChats(): HqShownChats {
       live(Date.now())
       const leases = [...byViewer.values()].filter((entry) => entry.expiresAt !== null).length
       if (expiresAt === undefined || byViewer.has(viewer) || leases < MAX_VIEWERS) {
-        byViewer.set(viewer, { ids, expiresAt: expiresAt ?? null })
+        noting(() => byViewer.set(viewer, { ids, expiresAt: expiresAt ?? null }))
       }
     },
     forget: (viewer) => {
-      byViewer.delete(viewer)
+      windows.delete(viewer)
+      noting(() => byViewer.delete(viewer))
+    },
+    reported: () => windows.size > 0,
+    onLeft: (listener) => {
+      listeners.push(listener)
     },
     shown: (now = Date.now()) => new Set(live(now).flatMap((ids) => [...ids])),
     has: (sessionId, now = Date.now()) => live(now).some((ids) => ids.has(sessionId))

@@ -266,6 +266,26 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     expect(closed.toSorted()).toEqual(['late', 'slow'])
   })
 
+  it('keeps a finished chat the owner looks at and closes it once he leaves, not 30 minutes later', async () => {
+    const look = (over: Partial<HqLiveSession>): void => {
+      live = live.map((session) => ({ ...session, ...over }))
+    }
+    turnEnds('mine', CAN_CLOSE)
+    turnEnds('wrote', CAN_CLOSE)
+    turnEnds('plain', 'DONE · готово.')
+    look({ shown: true, ownerAt: Date.now() })
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(closed).toEqual([])
+    // He leaves the tabs; in one of them he wrote something after the closing line.
+    look({ shown: false, ownerAt: Date.now() })
+    delete replies.wrote
+    for (const session of live) {
+      finished.ended(session.sessionId)
+    }
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual(['mine'])
+  })
+
   it('reads a turn end from the chat’s own status event, never from a replayed one', () => {
     const event = {
       paneKey: 'structured-agent-session-claude_one:0',
