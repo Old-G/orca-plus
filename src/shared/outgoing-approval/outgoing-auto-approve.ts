@@ -34,6 +34,22 @@ export function orcaPlusAutoApprove(settings: {
   }
 }
 
+/** A one-key patch lands on what is stored, so quick toggles from the renderer never undo each other. */
+export function mergeOrcaPlusAutoApprove(
+  stored: Partial<OrcaPlusAutoApprove> | null | undefined,
+  patch: Partial<OrcaPlusAutoApprove> | null | undefined
+): Partial<OrcaPlusAutoApprove> {
+  const keys = ['agentActions', 'holdMessages', 'holdProd'] as const
+  const merged: Partial<OrcaPlusAutoApprove> = {}
+  for (const key of keys) {
+    const value = typeof patch?.[key] === 'boolean' ? patch[key] : stored?.[key]
+    if (typeof value === 'boolean') {
+      merged[key] = value
+    }
+  }
+  return merged
+}
+
 export function outgoingHoldClass(action: OutgoingAction): OutgoingHoldClass {
   return action.hold ?? defaultHoldClass(action.draftKind)
 }
