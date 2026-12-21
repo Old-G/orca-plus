@@ -5,7 +5,7 @@ import { join } from 'node:path'
 // the same userData dir, and the bundled CLI and getOrcaUserDataPath() fall back
 // to ".../orca" unless ORCA_USER_DATA_PATH says otherwise.
 
-export const ORCA_PLUS_PROFILE_DIR_NAME = 'orca-plus'
+import { ORCA_PLUS_PROFILE_DIR_NAME } from './orca-plus-profile-dir'
 
 type UserDataPaths = {
   getPath: (name: 'appData') => string
