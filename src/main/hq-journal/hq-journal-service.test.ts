@@ -9,6 +9,7 @@ import {
   HQ_BELL_FULL_MS,
   HQ_BELL_MARK_SLACK_MS,
   HQ_FINISHED_MARK_SLACK_MS,
+  HQ_JOURNAL_PART,
   HQ_JOURNAL_SYNC_WINDOW_MS
 } from './hq-journal-collect'
 import { createHqJournalService, type HqJournalService } from './hq-journal-service'
@@ -372,6 +373,17 @@ describe('HQ+ journal', () => {
         .filter((entry) => entry.sessionId === 'claude_late')
         .map((entry) => entry.source)
     ).toEqual(['chat-report'])
+  })
+
+  it('records every row of a pass longer than one part', async () => {
+    for (let turn = 0; turn <= HQ_JOURNAL_PART; turn += 1) {
+      finishTurn(`claude_${turn}`, 'Split the export into two files and moved the header out.')
+    }
+    await service.sync()
+    // One more than the loop: the seeded chat finished a turn too.
+    expect(db.countJournalBySource('chat.report', 0)).toEqual([
+      { source: 'chat-finished', count: HQ_JOURNAL_PART + 2 }
+    ])
   })
 
   it('reads two weeks of finished chats again when a project changes its room', async () => {
