@@ -18,11 +18,11 @@ export function limitRefusal(
   min: number,
   note: (line: string) => void
 ): HqIntake {
-  const limit = { free: free === null ? null : Math.round(free), min }
+  const limit = { free: free !== null && Number.isFinite(free) ? Math.floor(free) : null, min }
   const next = withLimit(card, limit)
   if (next !== card) {
     note(
-      `no chat → HQ chat not started: ${limit.free === null ? 'limit unreadable' : `${limit.free}% free`} < ${min}%`
+      `no chat → HQ chat not started: ${limit.free === null ? 'limit unreadable' : `${limit.free}% free < ${min}%`}`
     )
   }
   return next
