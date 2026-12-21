@@ -1,12 +1,14 @@
 // Custom build (headquarters)
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { useAppStore } from '@/store'
+import { useTranslate } from '@/i18n/use-translate'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import {
   readHeadquarters,
   withOpenChats,
   type HeadquartersCard
 } from '../../../../../shared/hq-headquarters'
+import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqChatSources } from '../hq/use-hq-chat-sources'
@@ -39,9 +41,10 @@ import { HqPlusChatSession } from './HqPlusChatSession'
 import {
   Divider,
   HeadquartersFeed,
-  useHeadquartersResize,
-  WorkCheckpoint
+  useHeadquartersFocus,
+  useHeadquartersResize
 } from './HeadquartersFeed'
+import { WorkCheckpoint } from './HeadquartersCheckpoint'
 
 import './hq-plus.css'
 import './hq-plus-map.css'
@@ -61,14 +64,19 @@ export function HeadquartersScreen({
   spaces: HqSpacesView
   room: string | null
 }) {
+  const t = useTranslate()
   const root = useHqPlusRootClass()
   const data = useHqPlusData(room)
-  const snapshot = useMemo(() => readHeadquarters(data.feed?.headquarters), [data.feed])
+  // A failed refresh can leave an old feed in memory. Hide it until a successful read.
+  const snapshot = useMemo(
+    () => (data.error != null ? null : readHeadquarters(data.feed?.headquarters)),
+    [data.feed, data.error]
+  )
   const { items } = useHqChatList()
   const drafts = useHqPlusSessionDrafts()
   const colorOf = useHqProjectColor()
-  const hqPath = useAppStore((s) => s.settings?.hqPath ?? null)
-  const hqWorktreeId = useAppStore((s) =>
+  const hqPath = useAppStoreKey('settings', (settings) => settings?.hqPath ?? null)
+  const hqWorktreeId = useAppStoreFields(['settings', 'repos', 'worktreesByRepo'], (s) =>
     findHqWorktreeId(s.settings?.hqPath, s.repos, s.worktreesByRepo)
   )
   const chats = useMemo(
@@ -83,6 +91,12 @@ export function HeadquartersScreen({
     [items, room, spaces.spaces]
   )
   const sources = useHqChatSources(chats)
+  const pages = useHqProjectPages()
+  const slugOf = useMemo(
+    () =>
+      new Map(pages.status === 'ready' ? pages.pages.map((page) => [page.repoId, page.slug]) : []),
+    [pages]
+  )
   const cards = useMemo(
     () =>
       snapshot && snapshot.room === room
@@ -92,6 +106,7 @@ export function HeadquartersScreen({
               chat.kind === 'chat'
                 ? [
                     {
+                      slug: slugOf.get(chat.repoId),
                       session: chat.tab.entityId,
                       room: hqSpaceOf(spaces.spaces, {
                         repoId: chat.repoId,
@@ -110,7 +125,7 @@ export function HeadquartersScreen({
             )
           )
         : [],
-    [snapshot, room, chats, sources, spaces.spaces]
+    [snapshot, room, chats, sources, spaces.spaces, slugOf]
   )
   const [selection, setSelection] = useState<{ workId: string; lead: string | null } | null>(null)
   const [direct, setDirect] = useState(() =>
@@ -135,6 +150,7 @@ export function HeadquartersScreen({
       ? null
       : hqPlusChatOfSession(chats, selected?.lead ?? null)
   const open = !!(selected || chat || direct)
+  const { opener, closeButton } = useHeadquartersFocus(open)
   const focused = focus && open
   const collapsed = menuCollapsed ?? open
   const right = useHeadquartersResize('session', open && !focused)
@@ -178,17 +194,20 @@ export function HeadquartersScreen({
   const notice =
     data.error ||
     (oldHost
-      ? 'Update the host for Headquarters. Feed and Board are still available.'
-      : !snapshot
-        ? 'Loading work…'
+      ? t(
+          'auto.headquartersOverview.oldHost',
+          'Update the host for Headquarters. Feed and Board are still available.'
+        )
+      : !snapshot || snapshot.room !== room
+        ? t('auto.headquartersOverview.loading', 'Loading work…')
         : null)
   return (
-    <div className={root}>
+    <div className={root} style={{ gridTemplateRows: 'auto minmax(0, 1fr)' }}>
       <header className="hqp-top">
         <HqPlusRooms
           spaces={spaces.spaces}
           active={room}
-          allLabel="All"
+          allLabel={t('auto.headquartersOverview.all', 'All')}
           countOf={() => 0}
           onPick={spaces.setActive}
         />
@@ -208,7 +227,10 @@ export function HeadquartersScreen({
             cards={cards}
             current={selected?.workId ?? null}
             drafts={drafts}
-            onPick={choose}
+            onPick={(card, trigger) => {
+              opener.current = trigger
+              choose(card)
+            }}
             onMenu={() => setMenuCollapsed(!collapsed)}
             retry={data.error ? data.reload : undefined}
             collapsed={collapsed}
@@ -219,7 +241,10 @@ export function HeadquartersScreen({
           <>
             {!focused && (
               <div className="hidden @3xl:flex">
-                <Divider label="Resize chat" resize={right} />
+                <Divider
+                  label={t('auto.headquartersOverview.resizeChat', 'Resize chat')}
+                  resize={right}
+                />
               </div>
             )}
             <div
@@ -250,7 +275,7 @@ export function HeadquartersScreen({
                     aria-expanded={details}
                     onClick={() => setDetails(!details)}
                   >
-                    Details
+                    {t('auto.headquartersOverview.details', 'Details')}
                   </Button>
                 )}
                 <Button
@@ -259,10 +284,12 @@ export function HeadquartersScreen({
                   size="sm"
                   onClick={() => setFocus(!focus)}
                 >
-                  {focus ? 'Show work' : 'Focus'}
+                  {focus
+                    ? t('auto.headquartersOverview.showWork', 'Show work')
+                    : t('auto.headquartersOverview.focus', 'Focus')}
                 </Button>
-                <Button variant="ghost" size="sm" onClick={dismiss}>
-                  Close
+                <Button ref={closeButton} variant="ghost" size="sm" onClick={dismiss}>
+                  {t('auto.headquartersOverview.close', 'Close')}
                 </Button>
               </div>
               {selected && (details || !chat) && (
@@ -282,7 +309,7 @@ export function HeadquartersScreen({
                     />
                     {changedLead && selected.lead && (
                       <Button variant="outline" onClick={() => choose(selected)}>
-                        Open new lead
+                        {t('auto.headquartersOverview.openLead', 'Open new lead')}
                       </Button>
                     )}
                     {!changedLead && !chat && selected.lead && selected.worktreeId && (
@@ -300,14 +327,16 @@ export function HeadquartersScreen({
                           ).finally(() => setPending(false))
                         }}
                       >
-                        {pending ? 'Restoring…' : 'Restore original chat'}
+                        {pending
+                          ? t('auto.headquartersOverview.restoring', 'Restoring…')
+                          : t('auto.headquartersOverview.restore', 'Restore original chat')}
                       </Button>
                     )}
                     {(selected.decisions.length > 0 ||
                       selected.review ||
                       selected.questions.some((q) => q.pending)) && (
                       <Button className="ml-1" variant="outline" onClick={showFeed}>
-                        Review in Feed
+                        {t('auto.headquartersOverview.openFeed', 'Review in Feed')}
                       </Button>
                     )}
                     <HeadquartersSources
@@ -345,11 +374,14 @@ export function HeadquartersScreen({
               {!selected && !chat && (
                 <div className="m-auto max-w-sm p-6 text-sm text-muted-foreground">
                   {direct
-                    ? 'Chat unavailable in this room.'
-                    : 'Select work to see its history and open the lead chat.'}
+                    ? t('auto.headquartersOverview.unavailable', 'Chat unavailable in this room.')
+                    : t(
+                        'auto.headquartersOverview.selectWork',
+                        'Select work to see its history and open the lead chat.'
+                      )}
                   {data.error && (
                     <Button variant="outline" onClick={() => data.reload()}>
-                      Retry
+                      {t('auto.headquartersOverview.retry', 'Retry')}
                     </Button>
                   )}
                 </div>

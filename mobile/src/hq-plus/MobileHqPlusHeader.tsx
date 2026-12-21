@@ -12,7 +12,12 @@ import {
   type HqPlusProjectFilter
 } from '../../../src/shared/hq-plus-project-cards'
 import type { HqSpace } from '../../../src/shared/hq-spaces'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useOverviewPalette } from './hq-overview-phone-theme'
 import { HQP_TOUCH, hqp, hqpWeb } from './hq-plus-phone-theme'
+
+import { LayoutSwitch, type HqpLayout } from './MobileHqPlusLayoutSwitch'
+export type { HqpLayout } from './MobileHqPlusLayoutSwitch'
 
 const FILTER_LABEL: Record<HqPlusProjectFilter, string> = {
   all: 'All',
@@ -26,12 +31,14 @@ const FILTER_LABEL: Record<HqPlusProjectFilter, string> = {
 function Icon({
   label,
   glyph: Glyph,
+  color = hqp.fg,
   count,
   onPress
 }: {
   label: string
   glyph: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
   count?: number
+  color?: string
   onPress: () => void
 }) {
   return (
@@ -41,46 +48,9 @@ function Icon({
       onPress={onPress}
       style={({ pressed }) => [styles.icon, pressed && styles.pressed]}
     >
-      <Glyph size={22} color={hqp.fg} strokeWidth={1.8} />
+      <Glyph size={22} color={color} strokeWidth={1.8} />
       {count ? <Text style={styles.count}>{count}</Text> : null}
     </Pressable>
-  )
-}
-
-export type HqpLayout = 'feed' | 'map' | 'headquarters' | 'board'
-
-const layoutLabel: Record<HqpLayout, string> = {
-  headquarters: 'HQ',
-  feed: 'Feed',
-  board: 'Board',
-  map: 'Map'
-}
-
-function LayoutSwitch({
-  layout,
-  onLayout
-}: {
-  layout: HqpLayout
-  onLayout: (layout: HqpLayout) => void
-}) {
-  return (
-    <View style={styles.seg} accessibilityRole="toolbar" accessibilityLabel="Layout">
-      {(['board', 'headquarters', 'feed', 'map'] as const).map((entry) => {
-        const on = entry === layout
-        return (
-          <Pressable
-            key={entry}
-            accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            accessibilityLabel={layoutLabel[entry]}
-            onPress={() => onLayout(entry)}
-            style={[styles.segButton, on && styles.segButtonOn]}
-          >
-            <Text style={[styles.segLabel, on && styles.segLabelOn]}>{layoutLabel[entry]}</Text>
-          </Pressable>
-        )
-      })}
-    </View>
   )
 }
 
@@ -123,9 +93,17 @@ export function MobileHqPlusHeader({
   onViews: () => void
   onFilter: (filter: HqPlusProjectFilter) => void
 }) {
+  const t = useMobileTranslation()
+  const palette = useOverviewPalette()
+  const overview = layout === 'headquarters'
   const all = [...openByRoom.values()].reduce((sum, n) => sum + n, 0)
   const tabs = [
-    { slug: null, name: 'All', color: '#cfe9f2', count: all },
+    {
+      slug: null,
+      name: overview ? t('headquarters.all', 'All') : 'All',
+      color: overview ? palette.mute : '#cfe9f2',
+      count: all
+    },
     ...spaces.map((space) => ({
       slug: space.slug,
       name: space.name,
@@ -134,10 +112,16 @@ export function MobileHqPlusHeader({
     }))
   ]
   return (
-    <View style={styles.wrap}>
+    <View
+      style={[
+        styles.wrap,
+        overview && { backgroundColor: palette.bg, borderBottomColor: palette.line }
+      ]}
+    >
       <View style={styles.top}>
         <Icon
-          label="Menu: waiting on you, chats, views"
+          label={t('headquarters.menu', 'Menu: waiting on you, chats, views')}
+          color={overview ? palette.fg : undefined}
           glyph={Menu}
           count={moveCount}
           onPress={onMenu}
@@ -147,7 +131,7 @@ export function MobileHqPlusHeader({
           style={[styles.rooms, hqpWeb.noScrollbar]}
           contentContainerStyle={styles.roomsRow}
           accessibilityRole="toolbar"
-          accessibilityLabel="Rooms"
+          accessibilityLabel={t('headquarters.rooms', 'Rooms')}
         >
           {tabs.map((tab) => {
             const on = tab.slug === room
@@ -156,33 +140,64 @@ export function MobileHqPlusHeader({
                 key={tab.slug ?? '_all'}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
+                aria-pressed={on}
                 accessibilityLabel={tab.name}
-                onPress={() => onRoom(tab.slug)}
-                style={[styles.roomTab, on && styles.roomTabOn]}
+                onPress={() => {
+                  if (overview && tab.slug !== room) {
+                    onSearch(null)
+                  }
+                  onRoom(tab.slug)
+                }}
+                style={[
+                  styles.roomTab,
+                  on && styles.roomTabOn,
+                  overview && styles.overviewRoom,
+                  on && overview && { backgroundColor: palette.status.going.soft }
+                ]}
               >
                 <View style={[styles.dot, { backgroundColor: tab.color }]} />
-                <Text style={[styles.roomName, on && styles.roomNameOn]}>{tab.name}</Text>
-                {tab.count > 0 ? <Text style={styles.roomCount}>{tab.count}</Text> : null}
+                <Text
+                  style={[
+                    styles.roomName,
+                    on && styles.roomNameOn,
+                    overview && { color: on ? palette.accent : palette.mute }
+                  ]}
+                >
+                  {tab.name}
+                </Text>
+                {tab.count > 0 ? (
+                  <Text style={[styles.roomCount, overview && { color: palette.status.needs.fg }]}>
+                    {tab.count}
+                  </Text>
+                ) : null}
               </Pressable>
             )
           })}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="New room"
+            accessibilityLabel={t('headquarters.newRoom', 'New room')}
             onPress={onNewRoom}
-            style={styles.roomTab}
+            style={[styles.roomTab, overview && styles.overviewRoom]}
           >
-            <Text style={styles.roomName}>+</Text>
+            <Text style={[styles.roomName, overview && { color: palette.mute }]}>+</Text>
           </Pressable>
         </ScrollView>
+        {/* The overview carries its own search field. */}
+        {layout === 'headquarters' ? null : (
+          <Icon
+            label="Search the feed"
+            glyph={Search}
+            onPress={() => onSearch(search === null ? '' : null)}
+          />
+        )}
         <Icon
-          label="Search the feed"
-          glyph={Search}
-          onPress={() => onSearch(search === null ? '' : null)}
+          label={t('headquarters.views', 'Agents and views')}
+          color={overview ? palette.fg : undefined}
+          glyph={Waypoints}
+          onPress={onViews}
         />
-        <Icon label="Agents and views" glyph={Waypoints} onPress={onViews} />
       </View>
-      {search !== null ? (
+      {search !== null && layout !== 'headquarters' ? (
         <View style={styles.searchRow}>
           <TextInput
             autoFocus
@@ -195,11 +210,9 @@ export function MobileHqPlusHeader({
           />
         </View>
       ) : null}
-      <View style={styles.bar}>
+      <View style={[styles.bar, overview && styles.overviewBar]}>
         <LayoutSwitch layout={layout} onLayout={onLayout} />
-        {layout === 'board' ? null : layout === 'headquarters' ? (
-          <Text style={styles.chipLabel}>Headquarters</Text>
-        ) : layout === 'map' ? (
+        {layout === 'board' || overview ? null : layout === 'map' ? (
           <ScrollView
             horizontal
             style={[styles.chips, hqpWeb.noScrollbar]}
@@ -245,6 +258,7 @@ export function MobileHqPlusHeader({
                   key={entry}
                   accessibilityRole="button"
                   accessibilityState={{ selected: on }}
+                  aria-pressed={on}
                   accessibilityLabel={`Show ${FILTER_LABEL[entry]}`}
                   onPress={() => onFilter(entry)}
                   style={[
@@ -275,6 +289,8 @@ export function MobileHqPlusHeader({
 
 const styles = StyleSheet.create({
   wrap: { borderBottomWidth: 1, borderBottomColor: hqp.line },
+  overviewBar: { paddingTop: 4, paddingBottom: 8, paddingRight: 12 },
+  overviewRoom: { height: HQP_TOUCH, minWidth: HQP_TOUCH },
   top: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10 },
   icon: {
     width: HQP_TOUCH,
@@ -337,18 +353,6 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     paddingBottom: 10
   },
-  seg: {
-    flexDirection: 'row',
-    padding: 3,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: hqp.line,
-    backgroundColor: hqp.soft
-  },
-  segButton: { height: 28, paddingHorizontal: 12, borderRadius: 999, justifyContent: 'center' },
-  segButtonOn: { backgroundColor: hqp.ice },
-  segLabel: { color: hqp.mute, fontSize: 12.5, fontWeight: '500' },
-  segLabelOn: { color: hqp.ink, fontWeight: '600' },
   chips: { flex: 1, flexGrow: 1, minWidth: 0 },
   chipsRow: { gap: 6, paddingRight: 12 },
   chip: {
