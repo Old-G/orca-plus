@@ -13,8 +13,10 @@ import { outgoingSentContext } from '../../../shared/outgoing-approval/outgoing-
 import type { PulseDraft } from '../../../shared/pulse-types'
 import type { PulseDb } from '../pulse/pulse-db'
 
-export function autoApproveCheck(
-  check: ((action: OutgoingAction, call: OutgoingDraftCall) => boolean) | undefined,
+export type AutoApproveCheck = (action: OutgoingAction, call: OutgoingDraftCall) => boolean
+
+function autoApproveCheck(
+  check: AutoApproveCheck | undefined,
   action: OutgoingAction,
   call: OutgoingDraftCall
 ): boolean {
@@ -26,8 +28,18 @@ export function autoApproveCheck(
   }
 }
 
-/** True when the draft is approved (now or earlier) and the call may run without a card. */
-export function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
+/** True when the call may run without a card; its draft is then approved, now or earlier. */
+export function passesAutoApproved(
+  db: PulseDb,
+  check: AutoApproveCheck | undefined,
+  action: OutgoingAction,
+  call: OutgoingDraftCall,
+  record: PulseDraft
+): boolean {
+  return autoApproveCheck(check, action, call) && journalAutoApproved(db, record)
+}
+
+function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
   if (record.status === 'approved') {
     return true
   }
@@ -49,7 +61,7 @@ export function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
 /** The gate's `autoApprove` dep: the owner's switches read fresh on every call. */
 export function autoApproveBySettings(
   readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null }
-): (action: OutgoingAction, call: OutgoingDraftCall) => boolean {
+): AutoApproveCheck {
   return (action, call) =>
     autoApprovesOutgoing(
       orcaPlusAutoApprove(readSettings()),
