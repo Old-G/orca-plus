@@ -16,6 +16,7 @@ import {
 } from './renamable-unified-tab'
 import { captureStructuredChatRename } from '@/runtime/native-chat/naming/structured-chat-rename-action'
 import { runtimeEnvironmentIdForWorkspaceOwner } from '@/lib/workspace/ownership/resolve-owner'
+import { sameAiVaultSessionTitle } from '../../../../../../shared/ai-vault/contracts/ai-vault-session-title'
 
 type RoutedActions = Pick<
   TerminalSlice,
@@ -144,8 +145,11 @@ export function routeTerminalTabChangesThroughLayoutOwner(
         findColorableUnifiedTab
       ),
     setAiVaultTabTitle: (tabId, title) => {
-      const current = terminalTab(get(), tabId)?.aiVaultTitle ?? null
-      if (JSON.stringify(current) === JSON.stringify(title ?? null)) {
+      const state = get()
+      // Why the tab-bar entry: a chat has no terminal row, so its unchanged name read as new on every sync.
+      const named =
+        terminalTab(state, tabId) ?? findRenamableUnifiedTab(state.unifiedTabsByWorktree, tabId)
+      if (sameAiVaultSessionTitle(named?.aiVaultTitle, title)) {
         actions.setAiVaultTabTitle(tabId, title)
         return
       }
