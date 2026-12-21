@@ -48,7 +48,7 @@ export type NotificationSettings = {
 /** The switches a host applies to its own phone pushes; sounds and per-source mutes stay with each client. */
 export type HostNotificationSettings = Pick<
   NotificationSettings,
-  'enabled' | 'agentTaskComplete' | 'agentNeedsInput' | 'terminalBell'
+  'enabled' | 'agentTaskComplete' | 'agentNeedsInput' | 'terminalBell' | 'ownerNames'
 >
 
 export function usesCustomNotificationSound(soundId: string | null | undefined): boolean {
