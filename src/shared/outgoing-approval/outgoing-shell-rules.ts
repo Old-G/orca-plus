@@ -187,6 +187,15 @@ const SHELL_RULES: ShellRule[] = [
     holds: (_segment, command) => uploadsEnvFile(command)
   },
   {
+    // Codex 22.12: an rsync that deletes on a remote side drops server files; with the server-name
+    // fallback gone it needs its own rule.
+    service: 'remote',
+    operation: 'delete on a server or database',
+    hold: 'prod',
+    pattern: new RegExp(String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`),
+    holds: (segment) => /\s(?:[\w.-]+@)?[\w.-]+:(?!\/\/)|\srsync:\/\//.test(segment) || /\s-e\s/.test(segment)
+  },
+  {
     service: 'deploy',
     operation: 'destroy',
     hold: 'prod',

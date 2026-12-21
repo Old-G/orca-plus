@@ -54,6 +54,8 @@ const PROD: Call[] = [
   bash(`ssh host "echo A=1 >> /srv/app/.env"`),
   bash(`ssh host 'cd /srv/app && sed -i "s/^A=0$/A=1/" .env'`),
   bash(`scp .env host:/srv/app/.env`),
+  bash(`ssh host 'echo A=1>>/srv/app/.env'`),
+  bash(`cat .env && rsync -a --delete dist/ host:/srv/app/`),
   // A note whose file is then run is no note.
   bash(`cat > /tmp/x.md <<'EOF'\nrm -rf /srv/app\nEOF\nssh host sh < /tmp/x.md`),
   bash(`ssh host 'docker --context x compose down -v'`),
@@ -149,7 +151,8 @@ describe('notes', () => {
       `cat >> runs/T1.md <<EOF\nssh host 'rm -rf /srv/x'\nEOF`,
       `cat > /tmp/x.sh <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF`,
       `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nbash /tmp/x.md`,
-      `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nhead /tmp/x.md | sh`
+      `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nhead /tmp/x.md | sh`,
+      `bash <<EOF\ncat > n.md <<'X'\n$(ssh host 'rm -rf /srv/x')\nX\nEOF`
     ]) {
       expect(classifyOutgoingToolCall('Bash', { command }, '/repo'), command).not.toBeNull()
     }
