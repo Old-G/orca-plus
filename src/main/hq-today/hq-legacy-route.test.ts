@@ -74,9 +74,55 @@ vi.mock('../orca-plus/waiting-replies/native-chat-tab-reveal', () => ({
   showNativeChatTab: async () => {}
 }))
 vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registry', () => {
+  const settledSend = async (session: string, messageId: string) => {
+    if (capture.settlement === 'exception') {
+      throw new Error('lost connection')
+    }
+    if (capture.settlement === 'missing') {
+      return null
+    }
+    if (capture.settlement === 'pending') {
+      const submission = { clientMessageId: messageId, dispatchState: 'pending' }
+      return { value: { clientMessageId: messageId, submission } }
+    }
+    if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
+      const { incomingBody } = await import('./hq-incoming-receipt')
+      return {
+        value: {
+          clientMessageId: messageId,
+          submission: {
+            clientMessageId: messageId,
+            dispatchState: 'accepted',
+            payloadFingerprint: incomingBody(
+              session,
+              capture.settlement === 'changed' ? 'edited' : capture.committed.at(-1)!
+            )
+          }
+        }
+      }
+    }
+    return {
+      value: { clientMessageId: messageId, queued: { messageId, state: capture.settlement } }
+    }
+  }
   const host = {
     isSessionTabVisible: () => true,
     deps: {
+      journalDatabase: {
+        readers: {
+          point: async (request: {
+            sessionId: string
+            operation: { kind: string; clientMessageId: string }
+          }) => {
+            const settled = await settledSend(request.sessionId, request.operation.clientMessageId)
+            const value = settled?.value
+            return {
+              kind: 'submission',
+              submission: value && 'submission' in value ? value.submission : undefined
+            }
+          }
+        }
+      },
       store: {
         isSessionExplicitlyClosed: (session: string) => capture.closed.includes(session),
         getConversation: () => ({ currentFence: 1 }),
@@ -108,36 +154,12 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
             value: { deleted: false, messageId: request.messageId, disposition: 'dispatched' }
           }
     },
-    waitForSendSettlement: async (session: string, messageId: string) => {
-      if (capture.settlement === 'exception') {
-        throw new Error('lost connection')
+    // Like the real wait: a closed chat's journal is unloaded, so the call throws before any promise.
+    waitForSendSettlement: (session: string, messageId: string) => {
+      if (capture.closed.includes(session)) {
+        throw new Error('agent session not attached')
       }
-      if (capture.settlement === 'missing') {
-        return null
-      }
-      if (capture.settlement === 'pending') {
-        const submission = { clientMessageId: messageId, dispatchState: 'pending' }
-        return { value: { clientMessageId: messageId, submission } }
-      }
-      if (capture.settlement === 'accepted' || capture.settlement === 'changed') {
-        const { incomingBody } = await import('./hq-incoming-receipt')
-        return {
-          value: {
-            clientMessageId: messageId,
-            submission: {
-              clientMessageId: messageId,
-              dispatchState: 'accepted',
-              payloadFingerprint: incomingBody(
-                session,
-                capture.settlement === 'changed' ? 'edited' : capture.committed.at(-1)!
-              )
-            }
-          }
-        }
-      }
-      return {
-        value: { clientMessageId: messageId, queued: { messageId, state: capture.settlement } }
-      }
+      return settledSend(session, messageId)
     },
     journalReads: () => ({
       submissionBody: () => ({
