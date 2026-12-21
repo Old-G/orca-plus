@@ -1,6 +1,6 @@
 // Custom build (headquarters): one work over the phone overview. The list stays mounted under it,
 // so going back lands on the same place.
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react'
 import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronLeft } from 'lucide-react-native'
@@ -25,7 +25,7 @@ export function MobileHeadquartersDetail({
   const palette = useOverviewPalette()
   const t = useMobileTranslation()
   const locale = useMobileUiLocale()
-  const back = useRef<View>(null)
+  const back = useRef<ComponentRef<typeof View>>(null)
   const insets = useSafeAreaInsets()
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') {
