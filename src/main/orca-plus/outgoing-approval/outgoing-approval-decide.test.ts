@@ -63,7 +63,7 @@ function hookOutput(reply: GateReply) {
 }
 
 describe('decideOutgoingCall', () => {
-  it('keeps the HQ project of the sending chat on the decision and on its ledger message', () => {
+  it('keeps the HQ project of the sending chat on the decision and on its ledger message', async () => {
     const { db, deps, submit } = setup()
     const asked: unknown[] = []
     const id = submit(
@@ -91,6 +91,7 @@ describe('decideOutgoingCall', () => {
       project: 'acme-agents',
       hqProject: 'acme-agents-hq'
     })
+    await new Promise((resolve) => setImmediate(resolve))
     expect(db.listLedgerConversations()[0]).toMatchObject({ project: 'acme-agents-hq' })
   })
 

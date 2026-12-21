@@ -32,17 +32,26 @@ type OutcomeRow = {
 
 /** The card's line as the owner saw it in To work («Ann: …»), found the way reconcile finds the card. */
 export function routerCardTitle(core: PulseCore, key: string): string | null {
+  const row = routerCard<{ title: string | null }>(core, key, 'title')
+  return row?.title?.trim() || null
+}
+
+/**
+ * The newest inbox card for a routed key. Why the range: a bare `LIKE` makes SQLite scan the whole inbox
+ * (seconds on the main thread); bounded to the `hq-intake:conv:` prefix it stays on inbox_by_dedupe.
+ */
+export function routerCard<T>(core: PulseCore, key: string, columns: string): T | undefined {
   const rest = key.replace(/^slack:/, '')
-  const row = core.db
+  return core.db
     .prepare(
-      'SELECT title FROM inbox WHERE dedupe_key IN (?, ?) OR dedupe_key LIKE ? ORDER BY created_at DESC LIMIT 1'
+      `SELECT ${columns} FROM inbox WHERE dedupe_key IN (?, ?) OR (dedupe_key >= 'hq-intake:conv:' ` +
+        "AND dedupe_key < 'hq-intake:conv;' AND dedupe_key LIKE ?) ORDER BY created_at DESC LIMIT 1"
     )
     .get(
       `hq-intake:${rest}`,
       `router:${rest}`,
       `hq-intake:conv:%:${rest.slice(rest.lastIndexOf(':') + 1)}`
-    ) as { title: string | null } | undefined
-  return row?.title?.trim() || null
+    ) as T | undefined
 }
 
 /** A chat's name for the line: its address, or a short id when it has none yet. */
