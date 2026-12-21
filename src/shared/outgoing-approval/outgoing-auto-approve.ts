@@ -62,20 +62,6 @@ export function autoApprovesOutgoing(
   return settings.agentActions && passes(settings, outgoingHoldClass(action))
 }
 
-// Lead 21.12 (four review rounds on shell parsing): auto-approve does not judge a server, container or
-// database call. A held call that names one keeps its card; no reading of hosts, quotes or SQL.
-const SERVER_OR_DATA_TOOL =
-  /(?<![\w.-])(?:ssh|scp|rsync|docker(?:-compose)?|podman|kubectl|psql|mysql|mongosh)(?![\w-]|:\/\/)/
-const SQLITE = /(?<![\w.-])sqlite3(?![\w-])/g
-const SQLITE_READONLY = /(?<![\w.-])sqlite3\s+(?:-[\w-]+\s+)*-readonly(?![\w-])/g
-
-function namesServerOrData(command: string): boolean {
-  return (
-    SERVER_OR_DATA_TOOL.test(command) ||
-    (command.match(SQLITE)?.length ?? 0) !== (command.match(SQLITE_READONLY)?.length ?? 0)
-  )
-}
-
 /** A Bash call is judged on every rule that holds it, so a pass for one part never covers a prod part. */
 export function autoApprovesCall(
   settings: OrcaPlusAutoApprove,
@@ -84,9 +70,8 @@ export function autoApprovesCall(
 ): boolean {
   const command = typeof call.toolInput.command === 'string' ? call.toolInput.command : null
   const all = call.toolName === 'Bash' ? classifyShellCommandAll(command, call.cwd) : []
+  // Owner 22.12: a server name alone no longer holds — 272 cards in 36 h were reads and notes, all
+  // approved. Writes and deletes on a server are held by their own rules as prod.
   const classes = (all.length > 0 ? all : [action]).map(outgoingHoldClass)
-  if (call.toolName === 'Bash' && command && namesServerOrData(command)) {
-    classes.push('prod')
-  }
   return settings.agentActions && classes.every((held) => passes(settings, held))
 }

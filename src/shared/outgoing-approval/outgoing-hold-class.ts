@@ -2,7 +2,6 @@
 // auto-approve switches never re-guess it from display text.
 import type { PulseDraftKind } from '../pulse-types'
 import type { OutgoingHoldClass } from './outgoing-action'
-import { SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
 
 export type HoldSpec = OutgoingHoldClass | ((command: string) => OutgoingHoldClass)
 
@@ -16,8 +15,10 @@ export function worstHold(classes: OutgoingHoldClass[]): OutgoingHoldClass {
 }
 
 /** A server write is prod when it runs SQL or a schema migration; a `.env`-only edit is agent work. */
-export function remoteWriteHold(command: string): OutgoingHoldClass {
-  return SCHEMA_MIGRATION.test(command) || writesSql(command) ? 'prod' : 'other'
+// Owner 22.12: every write this rule holds — a migration, SQL, an edit of the server's .env — lands on a
+// live server, so it keeps its card; reads no longer reach the rule.
+export function remoteWriteHold(_command: string): OutgoingHoldClass {
+  return 'prod'
 }
 
 const API_CALL = /\b(?:gh|glab)\s+api\b/
