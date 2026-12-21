@@ -120,7 +120,9 @@ export const PulseListInboxParams = z
     includeDone: z.boolean().optional(),
     // Custom build (hq-history): one kind since a time (epoch ms), for a log that only grows.
     kind: z.string().min(1).max(64).optional(),
-    since: z.number().int().nonnegative().optional()
+    since: z.number().int().nonnegative().optional(),
+    // Custom build (t9c-inbox-select): one item by id, open or closed.
+    id: z.string().min(1).optional()
   })
   .optional()
 

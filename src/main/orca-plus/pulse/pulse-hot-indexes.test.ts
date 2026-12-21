@@ -186,7 +186,11 @@ describe('pulse hot-path indexes', () => {
       entry({ dedupeKey: 'report-2', refKind: 'outgoing', refId: 'send-1' })
     ])
     const entries = listJournal(core, { since: 0 })
-    const every = listInbox(core, { includeDone: true, since: 0 })
+    const every = listInbox(core, {
+      includeDone: true,
+      since: 0,
+      kinds: ['agent-finished', 'hq-report', 'outgoing-approval']
+    })
     const kept = listInbox(core, {
       includeDone: true,
       since: 0,

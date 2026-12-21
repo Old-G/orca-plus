@@ -311,7 +311,13 @@ export function registerPulseBell(
   startHqFeed({
     hqPath: () => store.getSettings().hqPath ?? null,
     decisions: () => runtime.pulseListDecisions(100),
-    drafts: () => runtime.pulseListDrafts('sent'),
+    // Why (t9c-inbox-select): only the drafts of those 100 decisions, not every sent draft.
+    drafts: () =>
+      runtime.pulseListDraftsTouching(
+        runtime
+          .pulseListDecisions(100)
+          .flatMap((decision) => (decision.draftId ? [decision.draftId] : []))
+      ),
     // Why: SSH and folder projects are skipped — a remote git per project every five minutes is too much.
     commits: () =>
       readFeedCommits(

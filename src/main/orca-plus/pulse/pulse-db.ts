@@ -75,6 +75,7 @@ import {
   draftOwnerPost,
   getDraft,
   listDrafts,
+  listDraftsTouching,
   markDraftDelivery,
   noteDraftOwnerPost,
   type DraftOwnerPost
@@ -342,6 +343,9 @@ export class PulseDb {
   }
   listDrafts(status?: PulseDraftStatus) {
     return listDrafts(this.core, status)
+  }
+  listDraftsTouching(ids: readonly string[], updatedSince?: number) {
+    return listDraftsTouching(this.core, ids, updatedSince)
   }
   decideDraft(
     id: string,
