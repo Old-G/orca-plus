@@ -38,7 +38,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }))
 
 // Codex-fix-skip (owner 20.12): Fixer fixes open MRs only; what reached the default branch is the fixing chat's.
 describe('hqCommitsOnOpenMr', () => {
-  it('true only for a commit pushed on a branch that is not on the default branch yet', async () => {
+  it('true only for a commit on a pushed branch with an open review at the provider', async () => {
     const landed = commit('a')
     git(repo, 'push', '-q', 'origin', 'main')
     git(repo, 'remote', 'set-head', 'origin', 'main')
@@ -47,15 +47,23 @@ describe('hqCommitsOnOpenMr', () => {
     git(repo, 'push', '-q', 'origin', 'feature')
     const local = commit('c')
 
-    expect(await hqCommitsOnOpenMr(repo, [landed.slice(0, 10)])).toBe(false)
-    expect(await hqCommitsOnOpenMr(repo, [landed, inMr])).toBe(true)
-    expect(await hqCommitsOnOpenMr(repo, [local])).toBe(false)
-    expect(await hqCommitsOnOpenMr(repo, ['deadbeef00'])).toBeNull()
-    expect(await hqCommitsOnOpenMr(repo, [])).toBeNull()
+    const open = (heads: string[] | null) => ({
+      fetch: true,
+      openReview: async (_repo: string, branch: string) => (heads ? heads.includes(branch) : null)
+    })
+
+    expect(await hqCommitsOnOpenMr(repo, [landed.slice(0, 10)], open(['feature']))).toBe(false)
+    expect(await hqCommitsOnOpenMr(repo, [landed, inMr], open(['feature']))).toBe(true)
+    expect(await hqCommitsOnOpenMr(repo, [local], open(['feature']))).toBe(false)
+    expect(await hqCommitsOnOpenMr(repo, ['deadbeef00'], open(['feature']))).toBeNull()
+    expect(await hqCommitsOnOpenMr(repo, [], open(['feature']))).toBeNull()
+    // Pushed before an MR was opened, or the MR closed with the branch left: no open review.
+    expect(await hqCommitsOnOpenMr(repo, [inMr], open([]))).toBe(false)
+    expect(await hqCommitsOnOpenMr(repo, [inMr], open(null))).toBeNull()
 
     git(repo, 'checkout', '-q', 'main')
     git(repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'feature')
     git(repo, 'push', '-q', 'origin', 'main')
-    expect(await hqCommitsOnOpenMr(repo, [inMr])).toBe(false)
+    expect(await hqCommitsOnOpenMr(repo, [inMr], open(['feature']))).toBe(false)
   })
 })
