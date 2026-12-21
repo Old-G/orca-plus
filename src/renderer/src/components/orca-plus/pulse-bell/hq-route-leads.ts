@@ -1,6 +1,10 @@
 // Custom build (hq-route-leads): the open leads of the chosen project's work, whichever checkout their
 // tab lives in — the Board's own placement, so Router offers the lead the Board shows under it.
-import { hqChatRoleLeads, hqStripRoleLabel, type HqChatRole } from '../../../../../shared/hq-chat-role'
+import {
+  hqChatRoleLeads,
+  hqStripRoleLabel,
+  type HqChatRole
+} from '../../../../../shared/hq-chat-role'
 import type { HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import type { HqSessionsResult } from '../../../../../shared/hq-sessions'
 import { translate } from '@/i18n/i18n'
@@ -35,7 +39,9 @@ export function hqRouteLeads({
   const live = new Map((sessions?.sessions ?? []).map((session) => [session.sessionId, session]))
   const plans = new Map(
     (chatLinks?.leadTitles ?? []).flatMap((plan) =>
-      live.get(plan.sessionId)?.workspace === plan.workspace ? [[plan.sessionId, plan] as const] : []
+      live.get(plan.sessionId)?.workspace === plan.workspace
+        ? [[plan.sessionId, plan] as const]
+        : []
     )
   )
   const roleOf = (item: HqChatItem & { kind: 'chat' }): HqChatRole | null =>
@@ -60,6 +66,7 @@ export function hqRouteLeads({
     repos,
     hqRepoId,
     aliases: chatLinks?.projectAliases,
+    parts: chatLinks?.projectParts,
     slugs,
     labels: chatLinks?.projectLabels,
     plans,
@@ -76,7 +83,10 @@ export function hqRouteLeads({
       const sessionId = item.kind === 'chat' ? item.tab.entityId : ''
       const plan = plans.get(sessionId)
       const name = hqStripRoleLabel(
-        plan?.title ?? live.get(sessionId)?.name ?? (item.kind === 'chat' ? item.tab.label : '') ?? ''
+        plan?.title ??
+          live.get(sessionId)?.name ??
+          (item.kind === 'chat' ? item.tab.label : '') ??
+          ''
       ).trim()
       const work = plan?.label || name || item.projectName
       const parts = [
