@@ -1,5 +1,6 @@
 // Custom build (web-push): who gets a push and what it says. Bell items reach every paired web
 // device that turned notifications on, while the owner is away from this Mac.
+import { PULSE_BELL_KIND } from '../../../shared/pulse-bell'
 import type { PulseInboxItem } from '../../../shared/pulse-types'
 import { WEB_PUSH_BELL_QUERY } from '../../../shared/web-push-tap'
 import { sendWebPush, type WebPushSendResult } from './web-push-sender'
@@ -108,14 +109,17 @@ export class WebPushService {
   /** A new bell item: once per dedupe key, and only while the owner is away. */
   async notifyBellItem(item: PulseInboxItem): Promise<void> {
     const key = item.dedupeKey ?? item.id
+    // Custom build (quiet-notifications, Codex 22.12): each finished turn is a new item under its pane's
+    // key, so a later question still pushes; the tag keeps one notification per pane on the phone.
+    const pushedKey = item.kind === PULSE_BELL_KIND.agentFinished ? item.id : key
     if (
-      this.pushedKeys.includes(key) ||
+      this.pushedKeys.includes(pushedKey) ||
       this.deps.isOwnerAtMac() ||
       (item.urgency !== 'urgent' && this.deps.isQuietHour?.())
     ) {
       return
     }
-    this.pushedKeys.push(key)
+    this.pushedKeys.push(pushedKey)
     this.pushedKeys.splice(0, Math.max(0, this.pushedKeys.length - MAX_REMEMBERED_KEYS))
     const message: WebPushMessage = {
       title: item.title,
