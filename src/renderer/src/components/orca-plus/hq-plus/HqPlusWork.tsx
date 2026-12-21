@@ -23,6 +23,11 @@ import type { HqPlusOtherWait } from './HqPlusSideQueues'
 import type { HqPlusTile } from './HqPlusChatRow'
 import type { HqPlusChatCloser } from './HqPlusCloseChat'
 import { HqPlusRunHeader } from './HqPlusRunHeader'
+import {
+  readHqPlusBoardFolds,
+  saveHqPlusBoardFold,
+  type HqPlusBoardFold
+} from './hq-plus-board-folds'
 import { boardUrgency, WorkRow, ProjectChip, StatusChip, lastReportOf } from './HqPlusWorkRow'
 export { lastReportOf }
 
@@ -106,7 +111,11 @@ function Run({
   actions: HqPlusWorkActions
   board: boolean
 }): React.JSX.Element {
-  const [expanded, setExpanded] = useState(false)
+  // Owner 21.12: open by default; only his own fold closes it, kept per lead across refreshes.
+  const [fold, setFold] = useState<HqPlusBoardFold | null>(
+    () => readHqPlusBoardFolds()[run.key] ?? null
+  )
+  const expanded = fold === null
   const { counts } = run
   const foldable = (row: HqPlusTreeRow) =>
     board &&
@@ -121,6 +130,18 @@ function Run({
     !actions.draftOf?.(row.item)?.trim()
   const canFold = run.rows.some(foldable)
   const rows = expanded || !canFold ? run.rows : run.rows.filter((row) => !foldable(row))
+  const known = new Set(fold?.keys)
+  // New = opened after the fold; a chat that already existed and only joined the lead later is not.
+  const fresh = fold
+    ? run.rows.filter(
+        (row) => foldable(row) && !known.has(row.item.key) && row.item.placedAt > fold.at
+      ).length
+    : 0
+  const toggle = (): void => {
+    const next = expanded ? { at: Date.now(), keys: run.rows.map((row) => row.item.key) } : null
+    saveHqPlusBoardFold(run.key, next)
+    setFold(next)
+  }
   const children = run.rows.filter((row) => row.depth > 0 && !row.earlier).length
   const summary = actions.launch
     ? children
@@ -143,7 +164,8 @@ function Run({
         board={board}
         expanded={expanded}
         summary={summary}
-        onToggle={canFold ? () => setExpanded(!expanded) : undefined}
+        fresh={fresh}
+        onToggle={canFold ? toggle : undefined}
       />
       <div className="hqw-table">
         {!board || !actions.launch ? (
