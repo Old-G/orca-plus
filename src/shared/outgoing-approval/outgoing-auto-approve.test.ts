@@ -45,6 +45,8 @@ const PROD: Call[] = [
   bash(`gh repo delete o/r --yes`),
   bash(`npx "sequelize-cli" db:migrate --url postgres://db.prod.example/app`),
   bash(`ssh host 'cd /srv/app && docker compose --env-file .env down -v'`),
+  bash(`ssh host 'cd /srv/app && docker --context prod compose --env-file .env down -v'`),
+  bash(`gh api -X DELETE repos/releases/site`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'task', operator: 'delete_many', parameters: { task_ids: ['a', 'b'] } }
@@ -57,6 +59,8 @@ const OTHER: Call[] = [
   bash(`gh api -X DELETE repos/o/r/git/refs/heads/x`),
   bash(`ssh host "echo A=1 >> /srv/app/.env"`),
   bash(`gh release delete v1 --yes`),
+  bash(`gh api -X DELETE "/repos/o/r/releases/123"`),
+  bash(`cat .env && psql -h 127.0.0.1 -c "UPDATE t SET a=1"`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'comment', operator: 'delete', parameters: { comment_id: '1' } }
