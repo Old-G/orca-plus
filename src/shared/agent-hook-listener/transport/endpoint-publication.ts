@@ -23,6 +23,8 @@ export type EndpointFileFields = {
   version: string
   transport?: string
   openCodeTui?: boolean
+  /** Custom build (outgoing-approval): kept so a hook installed from #285 still denies this listener's 404. */
+  outgoingGate?: boolean
 }
 
 /** Atomically publish; false lets callers fall back to PTY env. Keep aligned with AgentHookServer.writeEndpointFile. */
@@ -43,6 +45,9 @@ export function writeEndpointFile(
   }
   if (fields.openCodeTui) {
     valuesToWrite.push(['ORCA_AGENT_HOOK_OPENCODE_TUI', '1'])
+  }
+  if (fields.outgoingGate) {
+    valuesToWrite.push(['ORCA_OUTGOING_GATE', '1'])
   }
   for (const [key, value] of valuesToWrite) {
     if (!isShellSafeEndpointValue(value)) {
