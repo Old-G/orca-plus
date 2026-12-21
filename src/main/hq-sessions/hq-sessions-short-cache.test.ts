@@ -8,6 +8,7 @@ import type {
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
 
+const HOUR = 60 * 60_000
 const T0 = new Date(2026, 11, 22, 10, 0).getTime()
 const ON_THREAD = 'acme-api/refunds'
 
@@ -15,6 +16,7 @@ let db: PulseDb
 let clock: number
 let mode: HqSessionDispatchMode
 let cleanup: HqDispatcherCleanupMode
+let coldSwitch: boolean
 let live: HqLiveSession[]
 let reads: number
 let readFails: boolean
@@ -32,7 +34,7 @@ function chat(sessionId: string, over: Partial<HqLiveSession> = {}): HqLiveSessi
     name: sessionId,
     state: 'done',
     midTurn: false,
-    lastActivityAt: clock,
+    lastActivityAt: clock - 2 * HOUR,
     contextPct: 20,
     ownerAt: null,
     onScreen: false,
@@ -58,6 +60,7 @@ beforeEach(() => {
   clock = T0
   mode = 'report'
   cleanup = 'off'
+  coldSwitch = false
   live = [ann()]
   reads = 0
   readFails = false
@@ -89,7 +92,7 @@ beforeEach(() => {
     pinChat: () => {},
     subagentsHold: () => null,
     send: async () => {
-      throw new Error('report mode sends nothing')
+      throw new Error('the message did not go through')
     },
     workspaceFor: async () => ({ worktreeId: 'r-api::/w/api', name: 'Acme API' }),
     launch: async (worktreeId) => ({ ok: true, sessionId: 'new', worktreeId }),
@@ -103,7 +106,8 @@ beforeEach(() => {
     reassignLead: async () => ({ ok: true, moved: 0 }),
     closeChat: async () => true,
     cleanupMode: () => cleanup,
-    coldChatHandoff: () => true,
+    coldChatHandoff: () => coldSwitch,
+    contextTokens: async () => 150_000,
     sync: async () => {},
     now: () => clock,
     log: () => {}
@@ -139,7 +143,10 @@ describe('the chats list and its short cache', () => {
     ['a close', () => service.mayClose('ann', 'handoff')],
     [
       'a cold handoff',
-      () => service.coldHandoff({ sessionId: 'ann', work: 'Fix the cap', from: null })
+      () => {
+        coldSwitch = true
+        return service.coldHandoff({ sessionId: 'ann', work: 'Fix the cap', from: null })
+      }
     ],
     [
       'a wake',
@@ -152,13 +159,22 @@ describe('the chats list and its short cache', () => {
     expect(names(await service.sweep())).toEqual(['ann', 'bob'])
   })
 
-  it('a change that failed half way drops the list too', async () => {
+  it('a dispatch that failed half way drops the list too', async () => {
+    mode = 'on'
     await service.sweep()
-    readFails = true
-    await expect(service.pin('ann', true)).rejects.toThrow('the chats could not be read')
-    readFails = false
+    const failed = service.dispatch({}, { address: ON_THREAD, prompt: 'Fix the cap' })
+    await expect(failed).rejects.toThrow('the message did not go through')
     live = []
     expect(names(await service.sweep())).toEqual([])
+  })
+
+  it('what changed no chat keeps the list', async () => {
+    await service.sweep()
+    live = [ann({ midTurn: true }), chat('bob')]
+    await service.coldHandoff({ sessionId: 'ann', work: 'Fix the cap', from: null })
+    await service.dispatch({}, { address: ON_THREAD, prompt: 'Fix the cap', dryRun: true })
+    expect(await service.mayClose('ann', 'cleanup')).toMatchObject({ ok: false })
+    expect(names(await service.sweep())).toEqual(['ann'])
   })
 
   it('a read that began before a change answers only those already waiting', async () => {

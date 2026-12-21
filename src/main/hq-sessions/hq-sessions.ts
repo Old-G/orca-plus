@@ -33,7 +33,7 @@ export type HqDispatchRequest = { address: string; prompt: string; dryRun?: bool
 
 export type HqSessionsService = {
   dispatch: (caller: HqCaller, request: HqDispatchRequest) => Promise<HqDispatchResult>
-  /** The chats and what the dispatcher would do now, up to a few seconds old; `run` carries it out (mode on). */
+  /** The chats and what the dispatcher would do, from a short cache; `run` reads them anew and carries it out (mode on). */
   sweep: (options?: { run?: boolean }) => Promise<HqSessionsResult>
   mayClose: (sessionId: string, reason: 'cleanup' | 'handoff') => Promise<HqMayCloseResult>
   /**
@@ -66,10 +66,14 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   const journal = createHqSessionJournal(deps)
   let sweeping: Promise<HqSessionsResult> | null = null
   let sweepingMode = ''
-  // Custom build (hq-sessions-short-cache, T4b)
+  // Custom build (hq-sessions-short-cache, T4b): dropped only where a chat changes. Every message asks
+  // `coldHandoff`, which mostly does nothing, and must not make a slow read start over.
   const listed = createHqShortCache<HqSessionsResult>(deps.now)
+  // Why after, failed or not: a list read while the chats were changing is not kept either.
+  const carryOut: typeof carryOutHqDispatch = (...args) =>
+    carryOutHqDispatch(...args).finally(listed.drop)
 
-  const service: HqSessionsService = {
+  return {
     live: () => deps.live(),
 
     async pin(target, pinned, exact = false) {
@@ -78,6 +82,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         throw new Error('Pinning is not available on this host.')
       }
       deps.pinChat(chat.sessionId, pinned)
+      listed.drop()
       return { sessionId: chat.sessionId, address: chat.address, pinned }
     },
 
@@ -126,6 +131,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
           address,
           `${HQ_JOURNAL_KIND.sessionPlan}:dispatch:${address}:${hqWorkKey(request.prompt)}`
         )
+        listed.drop()
         return result(
           false,
           { ...nothing, entryId },
@@ -133,11 +139,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         )
       }
       try {
-        return result(
-          true,
-          await carryOutHqDispatch(deps, journal, caller, decision, request.prompt),
-          null
-        )
+        return result(true, await carryOut(deps, journal, caller, decision, request.prompt), null)
       } catch (error) {
         // Custom build (hq-handoff-once): a second piece of work while the thread's new chat opens
         // waits in the queue; the sweep hands it to that chat instead of dropping it.
@@ -149,11 +151,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
           address: decision.address,
           why: error.why
         }
-        return result(
-          true,
-          await carryOutHqDispatch(deps, journal, caller, queued, request.prompt),
-          null
-        )
+        return result(true, await carryOut(deps, journal, caller, queued, request.prompt), null)
       }
     },
 
@@ -189,7 +187,13 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
       return next
     },
 
-    mayClose: (sessionId, reason) => hqMayClose(deps, journal, sessionId, reason),
+    async mayClose(sessionId, reason) {
+      const checked = await hqMayClose(deps, journal, sessionId, reason)
+      if (checked.ok) {
+        listed.drop()
+      }
+      return checked
+    },
 
     async wakeFrom(request) {
       if (!deps.enabled()) {
@@ -202,7 +206,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         if (!session?.address) {
           return null
         }
-        const done = await carryOutHqDispatch(
+        const done = await carryOut(
           { ...deps, deliver: request.deliver },
           journal,
           deps.dispatcherCaller(),
@@ -237,7 +241,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         if (!verdict.cold || !session?.address) {
           return null
         }
-        const done = await carryOutHqDispatch(
+        const done = await carryOut(
           deps,
           journal,
           deps.dispatcherCaller(),
@@ -259,19 +263,6 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         return null
       }
     }
-  }
-  // Why after, failed or not: a list read while the chats were changing is not kept either.
-  const thenRelist =
-    <Args extends unknown[], Done>(change: (...args: Args) => Promise<Done>) =>
-    (...args: Args): Promise<Done> =>
-      change(...args).finally(listed.drop)
-  return {
-    ...service,
-    pin: thenRelist(service.pin),
-    dispatch: thenRelist(service.dispatch),
-    mayClose: thenRelist(service.mayClose),
-    wakeFrom: thenRelist(service.wakeFrom),
-    coldHandoff: thenRelist(service.coldHandoff)
   }
 }
 
