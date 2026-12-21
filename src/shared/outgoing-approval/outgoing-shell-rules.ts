@@ -5,35 +5,29 @@
 import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action'
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
-import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
-import { isDestructiveGitPush } from './outgoing-git-push-rules'
-import { uploadsEnvFile } from './outgoing-remote-upload'
-import { envAccessRule, isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import {
-  CLI_OPTIONS,
-  REMOTE_DB_URL_RULE,
-  SCHEMA_MIGRATION,
-  writesSql
-} from './outgoing-remote-write'
+  holdsRemoteDestruction,
+  holdsRemoteWrite,
+  REMOTE_CALL,
+  START
+} from './outgoing-shell-remote'
+import { isDestructiveGitPush } from './outgoing-git-push-rules'
+import { apiDeleteHold, remoteWriteHold, type HoldSpec } from './outgoing-hold-class'
+import { uploadsEnvFile } from './outgoing-remote-upload'
+import { envAccessRule } from './outgoing-remote-read'
+import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
 
 type ShellRule = {
   service: string
   operation: string
   pattern: RegExp
+  /** What the call is for auto-approve; unnamed fails closed. */
+  hold: HoldSpec
   /** Loopback-only calls are exempt: `segment` checks each matched command, `command` the whole text. */
   hostScope?: 'segment' | 'command'
   /** Narrows a match: only matched commands this accepts are held. */
   holds?: (segment: string, command: string, cwd: string | null, at: number, raw: string) => boolean
 }
-
-// Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
-// (`bash -c "git push"`) or a path (`/usr/bin/ssh`).
-const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
-// Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too — and so does one
-// handed to a new pod (`kubectl run … -- cmd`, `kubectl create job … -- cmd`, round 6).
-const REMOTE_CALL = new RegExp(
-  String.raw`${START}(?:ssh|psql|mysql|mongosh|kubectl\s+${CLI_OPTIONS}(?:exec|run|debug|create\s+${CLI_OPTIONS}(?:job|cronjob|deployment|deploy)))\s`
-)
 
 const DELETE_METHOD = String.raw`['"]?DELETE\b`
 
@@ -58,6 +52,7 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'git',
     operation: 'force or delete push',
+    hold: 'other',
     pattern: new RegExp(
       String.raw`${START}git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push\b`
     ),
@@ -66,18 +61,27 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'git',
     operation: 'send email',
+    hold: 'message',
     pattern: new RegExp(String.raw`${START}git\s+(?:-\S+\s+)*send-email\b`)
   },
   {
     service: 'GitHub',
     operation: 'gh delete',
+    hold: 'other',
     pattern: new RegExp(
-      String.raw`${START}gh\s+(?:repo|release|issue|run|secret|variable|label|cache|gist|ssh-key|gpg-key|codespace)\s+delete\b`
+      String.raw`${START}gh\s+(?:release|issue|run|secret|variable|label|cache|gist|ssh-key|gpg-key|codespace)\s+delete\b`
     )
   },
   {
     service: 'GitHub',
+    operation: 'gh delete',
+    hold: 'prod',
+    pattern: new RegExp(String.raw`${START}gh\s+repo\s+delete\b`)
+  },
+  {
+    service: 'GitHub',
     operation: 'gh api delete',
+    hold: apiDeleteHold,
     pattern: new RegExp(
       String.raw`${START}gh\s+api\b[^\n;|]*\s(?:-X\s*${DELETE_METHOD}|--method[=\s]+${DELETE_METHOD})`
     )
@@ -85,13 +89,21 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'GitLab',
     operation: 'glab delete',
+    hold: 'other',
     pattern: new RegExp(
-      String.raw`${START}glab\s+(?:repo|release|issue|mr|variable|label|ci|snippet)\s+delete\b`
+      String.raw`${START}glab\s+(?:release|issue|mr|variable|label|ci|snippet)\s+delete\b`
     )
   },
   {
     service: 'GitLab',
+    operation: 'glab delete',
+    hold: 'prod',
+    pattern: new RegExp(String.raw`${START}glab\s+repo\s+delete\b`)
+  },
+  {
+    service: 'GitLab',
     operation: 'glab api delete',
+    hold: apiDeleteHold,
     pattern: new RegExp(
       String.raw`${START}glab\s+api\b[^\n;|]*\s(?:-X\s*${DELETE_METHOD}|--method[=\s]+${DELETE_METHOD})`
     )
@@ -99,6 +111,7 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'HTTP',
     operation: 'curl delete',
+    hold: 'prod',
     pattern: new RegExp(
       String.raw`${START}curl\b[^\n;|]*?\s(?:-X\s*${DELETE_METHOD}|--request[=\s]+${DELETE_METHOD})`
     ),
@@ -107,6 +120,7 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'HTTP',
     operation: 'message',
+    hold: 'message',
     pattern: CURL_SEND,
     holds: (segment, command, cwd) =>
       urlsIn(segment).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
@@ -114,24 +128,28 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'ClickUp',
     operation: 'rewrite task name or description',
+    hold: 'message',
     pattern: CURL_SEND,
     holds: curlRewritesClickUpTaskText
   },
   {
     service: 'HTTP',
     operation: 'wget delete',
+    hold: 'prod',
     pattern: new RegExp(String.raw`${START}wget\b[^\n;|]*--method[=\s]+${DELETE_METHOD}`),
     hostScope: 'segment'
   },
   {
     service: 'HTTP',
     operation: 'httpie delete',
+    hold: 'prod',
     pattern: new RegExp(String.raw`${START}(?:https?|xh)\s+(?:-\S+\s+)*DELETE\s`),
     hostScope: 'segment'
   },
   {
     service: 'HTTP',
     operation: 'script delete',
+    hold: 'prod',
     pattern:
       /\b(?:requests|httpx|session|client|axios)\.delete\s*\(|\bmethod\s*[=:]\s*['"]DELETE['"]/i,
     hostScope: 'command'
@@ -139,6 +157,7 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'HTTP',
     operation: 'script message',
+    hold: 'message',
     pattern: SCRIPT_SEND,
     holds: (_segment, command, cwd) =>
       urlsIn(command).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
@@ -146,12 +165,14 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'remote',
     operation: 'delete on a server or database',
+    hold: 'prod',
     pattern: REMOTE_CALL,
     holds: holdsRemoteDestruction
   },
   {
     service: 'remote',
     operation: 'write to a server database or config',
+    hold: remoteWriteHold,
     pattern: REMOTE_CALL,
     holds: (segment, command, _cwd, _at, raw) => holdsRemoteWrite(segment, command, raw)
   },
@@ -159,12 +180,14 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'remote',
     operation: 'upload a .env to a server',
+    hold: 'other',
     pattern: new RegExp(String.raw`${START}(?:scp|rsync)\s`),
     holds: (_segment, command) => uploadsEnvFile(command)
   },
   {
     service: 'deploy',
     operation: 'destroy',
+    hold: 'prod',
     pattern: new RegExp(
       String.raw`${START}(?:kubectl\s+delete\b|terraform\s+destroy\b|fly\s+(?:apps\s+)?destroy\b|(?:npm|pnpm|yarn)\s+unpublish\b|aws\s+\S+\s+(?:rm|rb|delete-[\w-]+)\b)`
     )
@@ -172,68 +195,20 @@ const SHELL_RULES: ShellRule[] = [
   envAccessRule(REMOTE_CALL)
 ]
 
-// Custom build (gate-narrow, owner 17.10): an ssh control call runs nothing on the server.
-// Why: only when nothing follows the host — `ssh -O check host <command>` must not pass a command.
-const SSH_CONTROL =
-  /^(?:\S*\/)?ssh\s+(?:(?:-[oFiSpl]\s+\S+|-\S+)\s+)*-O\s*(?:check|exit|stop|cancel)\s+[\w.@-]+$/
-const DB_CLIENT = /^(?:\S*\/)?(?:psql|mysql|mongosh)\s/
-const DB_HOST = /(?:\s-h\s*|--host[=\s]+)['"]?([^\s'"]+)/gi
-// Why: a URI, a conninfo string or a variable can name another server that -h does not override.
-const DB_OTHER_TARGET = /:\/\/|(?<![-\w])(?:host|hostaddr|service)\s*=|[$`]/i
-const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
-
-/** The command names exactly one host, a loopback one, and nothing else that could pick a server. */
-function onlyLoopbackDb(segment: string): boolean {
-  const hosts = [...segment.matchAll(DB_HOST)].map((match) => match[1] ?? '')
-  return (
-    hosts.length === 1 && LOOPBACK.has(hosts[0].toLowerCase()) && !DB_OTHER_TARGET.test(segment)
-  )
-}
-
-function holdsRemoteDestruction(segment: string, command: string): boolean {
-  const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
-  if (SSH_CONTROL.test(call)) {
-    return false
-  }
-  // Why: a database on this machine (a test container on loopback) is not a server.
-  if (DB_CLIENT.test(call) && onlyLoopbackDb(call) && !/(?:^|[\s/;&|("'])ssh\s/.test(command)) {
-    return false
-  }
-  // Custom build (gate-narrow, remote-own-work): /tmp cleanups and the owner's listed deploys pass.
-  return (
-    REMOTE_DESTRUCTION.test(command) && !isExplicitSqlRead(command) && !isOwnRemoteWork(command)
-  )
-}
-
-const SSH_ANYWHERE = /(?:^|[\s/;&|(\x60{"'])ssh\s/
-/** A write lands on a server: an ssh call, or a database client that names a non-loopback host. */
-function holdsRemoteWrite(segment: string, command: string, raw: string): boolean {
-  const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
-  if (SSH_CONTROL.test(call) || isExplicitSqlRead(command)) {
-    return false
-  }
-  if (DB_CLIENT.test(call) && !SSH_ANYWHERE.test(command)) {
-    return !onlyLoopbackDb(call) && writesSql(command)
-  }
-  return (
-    SCHEMA_MIGRATION.test(command) ||
-    writesSql(command) ||
-    // Why from the first server call on: a local `.env` read into a temp file before it is no server edit.
-    writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), raw)
-  )
-}
-
 /** Why: a backslash-newline continues one command, so a flag on the next line still belongs to it. */
 export function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
 }
 
 function actionFor(rule: ShellRule, command: string, normalized: string): OutgoingAction {
+  const draftKind =
+    rule.operation.includes('message') || rule.operation.includes('email') ? 'message' : 'other'
+  const hold = typeof rule.hold === 'function' ? rule.hold(normalized) : rule.hold
   return {
     service: rule.service,
     operation: rule.operation,
-    draftKind:
-      rule.operation.includes('message') || rule.operation.includes('email') ? 'message' : 'other',
+    draftKind,
+    hold,
     target: firstRemoteHost(normalized),
     body: command.slice(0, MAX_OUTGOING_BODY_LENGTH),
     editField: 'command'

@@ -128,6 +128,7 @@ function isLoopbackDbUrl(word: string): boolean {
 export const REMOTE_DB_URL_RULE = {
   service: 'remote',
   operation: 'write to a server database or config',
+  hold: 'prod' as const,
   pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}[\s<>]`),
   holds: migratesRemoteDbUrl
 }

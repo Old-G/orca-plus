@@ -1,8 +1,13 @@
 // Custom build (auto-approve, owner 21.12): agent actions pass the gate without a card (still journaled)
 // except messages to people and irreversible prod, which stay on a card unless their switch is off.
-import type { OutgoingAction } from './outgoing-action'
-import { SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
+import type { OutgoingAction, OutgoingHoldClass } from './outgoing-action'
+import { defaultHoldClass, lossesOnServer } from './outgoing-hold-class'
+import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
+import { isExplicitSqlRead } from './outgoing-remote-read'
+import { REMOTE_CALL } from './outgoing-shell-remote'
 import { classifyShellCommandAll, joinShellContinuations } from './outgoing-shell-rules'
+
+export type { OutgoingHoldClass }
 
 export type OrcaPlusAutoApprove = {
   agentActions: boolean
@@ -29,59 +34,29 @@ export function orcaPlusAutoApprove(settings: {
   }
 }
 
-export type OutgoingHoldClass = 'message' | 'prod' | 'other'
+export function outgoingHoldClass(action: OutgoingAction): OutgoingHoldClass {
+  return action.hold ?? defaultHoldClass(action.draftKind)
+}
 
-const DELETE_OPERATION = /delete|destroy|purge|wipe|erase|deletion/i
-const PEOPLE_SERVICE =
-  /slack|clickup|gmail|e-?mail|mail|telegram|zoho|discord|twilio|whatsapp|sms|teams|intercom|justcall|klaviyo|calendar/i
-const SEND_OPERATION =
-  /message|email|comment|reply|send|post|invite|notify|forward|schedule|rewrite task/i
-const PROD_OPERATIONS = new Set([
-  'remote|delete on a server or database',
-  'remote|remote deletion',
-  'deploy|destroy'
-])
-const DB_WRITE_OPERATION = 'remote|write to a server database or config'
-
-/** `command` is the shell text of a Bash call (null for other tools); it tells a database write from a config one. */
-export function outgoingHoldClass(
-  action: OutgoingAction,
-  command: string | null
-): OutgoingHoldClass {
-  const key = `${action.service.toLowerCase()}|${action.operation.toLowerCase()}`
-  if (PROD_OPERATIONS.has(key)) {
-    return 'prod'
-  }
-  if (key === DB_WRITE_OPERATION) {
-    const text = joinShellContinuations(command ?? action.body)
-    return SCHEMA_MIGRATION.test(text) || writesSql(text) ? 'prod' : 'other'
-  }
-  if (/database/i.test(action.operation)) {
-    return 'prod'
-  }
-  if (DELETE_OPERATION.test(action.operation)) {
-    return 'other'
-  }
-  if (
-    action.draftKind !== 'other' ||
-    PEOPLE_SERVICE.test(action.service) ||
-    SEND_OPERATION.test(action.operation)
-  ) {
-    return 'message'
-  }
-  return 'other'
+function passes(settings: OrcaPlusAutoApprove, held: OutgoingHoldClass): boolean {
+  return held === 'other' || (held === 'message' ? !settings.holdMessages : !settings.holdProd)
 }
 
 export function autoApprovesOutgoing(
   settings: OrcaPlusAutoApprove,
-  action: OutgoingAction,
-  command: string | null
+  action: OutgoingAction
 ): boolean {
-  if (!settings.agentActions) {
-    return false
-  }
-  const held = outgoingHoldClass(action, command)
-  return held === 'other' || (held === 'message' ? !settings.holdMessages : !settings.holdProd)
+  return settings.agentActions && passes(settings, outgoingHoldClass(action))
+}
+
+/** Why the whole command: a rule that held a `.env` read cannot see the server teardown next to it. */
+function remoteProd(command: string): boolean {
+  const joined = joinShellContinuations(command)
+  return (
+    REMOTE_CALL.test(joined) &&
+    !isExplicitSqlRead(joined) &&
+    lossesOnServer(joined, isOwnRemoteWork, REMOTE_DESTRUCTION)
+  )
 }
 
 /** A Bash call is judged on every rule that holds it, so a pass for one part never covers a prod part. */
@@ -92,7 +67,9 @@ export function autoApprovesCall(
 ): boolean {
   const command = typeof call.toolInput.command === 'string' ? call.toolInput.command : null
   const all = call.toolName === 'Bash' ? classifyShellCommandAll(command, call.cwd) : []
-  return (all.length > 0 ? all : [action]).every((held) =>
-    autoApprovesOutgoing(settings, held, command)
-  )
+  const classes = (all.length > 0 ? all : [action]).map(outgoingHoldClass)
+  if (call.toolName === 'Bash' && command && remoteProd(command)) {
+    classes.push('prod')
+  }
+  return settings.agentActions && classes.every((held) => passes(settings, held))
 }
