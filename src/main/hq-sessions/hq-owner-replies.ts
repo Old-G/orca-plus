@@ -1,17 +1,17 @@
 // Custom build (hq-owner-autoclose, T1 02.12): which owner's chats the sweep reads a last reply for.
 // Custom build (hq-smart-close, 07.12): every chat the sweep could close — its last words decide for all.
-import { hqChatInSight, type HqLiveSession } from '../../shared/hq-sessions'
+import type { HqLiveSession } from '../../shared/hq-sessions'
 import { HQ_OWNER_CLOSE_AFTER_MS } from './hq-session-cleanup'
 import type { HqSessionsDeps } from './hq-session-journal'
 
-/** A finished chat off screen whose turn ended long enough ago for its Stop hooks to be through. */
+/** A finished chat whose turn ended long enough ago for its Stop hooks to be through. One on screen is read too
+ *  (T2 22.12): the log says it stays because the owner looks at it, and it closes as soon as he leaves. */
 function mayBeClosed(session: HqLiveSession, now: number): boolean {
   return (
     session.tabOpen &&
     // Why (owner 19.12): a tab whose process ended (closed) may go stale too; its last words decide.
     (session.state === 'done' || session.state === 'closed') &&
     !session.midTurn &&
-    !hqChatInSight(session) &&
     session.worktreeId !== null &&
     now - session.lastActivityAt >= HQ_OWNER_CLOSE_AFTER_MS
   )

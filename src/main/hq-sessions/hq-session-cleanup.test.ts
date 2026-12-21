@@ -741,7 +741,7 @@ describe('the sweep and the send (A5, L3)', () => {
     ]
     await service.sweep({ run: true })
     expect(closed).toEqual(['done1'])
-    expect(logged.some((line) => line.includes('its last reply waits for the owner'))).toBe(true)
+    expect(logged.some((line) => line.includes('asks: its last reply asks'))).toBe(true)
   })
 
   it('rechecks the explicit finish of a worker with a retained row before closing', async () => {
@@ -801,7 +801,7 @@ describe('the sweep and the send (A5, L3)', () => {
     }
     await service.sweep({ run: true })
     expect(closed).toEqual([])
-    expect(logged.some((line) => line.includes('coordinates chats it launched'))).toBe(true)
+    expect(logged.some((line) => line.includes('coordinates: it launched acme-api/kid'))).toBe(true)
   })
 
   // Codex 07.12 r2: a launch that looks unused closes only on a reply read empty, never on a failed read.
