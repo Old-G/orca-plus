@@ -3,13 +3,11 @@ import { lstat, realpath } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { execSecurityCommand, isKeychainNotFoundError } from '../../macos-keychain/generic-password'
-import { writeLargeKeychainPassword } from '../../macos-keychain/write-large-password'
 import {
   detachKeychainApprovalRead,
   forgetKeychainApproval,
   needsKeychainApproval,
-  readClaudeKeychainPassword,
-  startKeychainApprovalRead
+  readClaudeKeychainPassword
 } from './keychain-approval-reads'
 
 const ACTIVE_CLAUDE_SERVICE = 'Claude Code-credentials'
@@ -290,39 +288,30 @@ export async function writeActiveClaudeKeychainCredentials(
     throw new Error('The Claude macOS Keychain target is invalid.')
   }
   const payload = compactKeychainCredentials(credentials)
-  const prefix = `add-generic-password -U -a "${account}" -s "${service}" -X `
-  const commandBytes = Buffer.byteLength(prefix) + 2 * Buffer.byteLength(payload) + 1
+  const hex = Buffer.from(payload, 'utf8').toString('hex')
+  const command = `add-generic-password -U -a "${account}" -s "${service}" -X ${hex}\n`
   beforeWrite?.()
-  let verified: string | null
-  if (commandBytes > SECURITY_INTERACTIVE_MAX_BYTES) {
-    const write = writeLargeKeychainPassword(service, account, payload, KEYCHAIN_WRITE_TIMEOUT_MS)
-    verified = await startKeychainApprovalRead(
-      service,
-      account,
-      write.catch(() => {
-        throw new Error(WRITE_FAILED)
-      })
+  try {
+    // Like Claude's own CLI. Only security(1) may write: an item another program wrote makes macOS
+    // prompt on every later read. A large value is briefly visible to local process listings.
+    const large = Buffer.byteLength(command) > SECURITY_INTERACTIVE_MAX_BYTES
+    await execSecurityCommand(
+      large ? ['add-generic-password', '-U', '-a', account, '-s', service, '-X', hex] : ['-i'],
+      ({ stdin }) => {
+        if (!stdin) {
+          throw new Error('Could not open macOS Keychain command streams.')
+        }
+        stdin.on('error', () => {})
+        stdin.end(large ? undefined : command)
+      },
+      KEYCHAIN_WRITE_TIMEOUT_MS
     )
-  } else {
-    const command = `${prefix}${Buffer.from(payload, 'utf8').toString('hex')}\n`
-    try {
-      await execSecurityCommand(
-        ['-i'],
-        ({ stdin }) => {
-          if (!stdin) {
-            throw new Error('Could not open macOS Keychain command streams.')
-          }
-          stdin.on('error', () => {})
-          stdin.end(command)
-        },
-        KEYCHAIN_WRITE_TIMEOUT_MS
-      )
-    } catch {
-      throw new Error(WRITE_FAILED)
-    }
-    detachKeychainApprovalRead(service)
-    verified = await readClaudeKeychainPassword(service, account)
+  } catch {
+    // Never attach the cause: its message repeats the command line, credentials included.
+    throw new Error(WRITE_FAILED)
   }
+  detachKeychainApprovalRead(service)
+  const verified = await readClaudeKeychainPassword(service, account)
   if (!verified || decodeKeychainPasswordText(verified) !== payload) {
     throw new Error('Could not verify the updated macOS Keychain item for the Claude login.')
   }
