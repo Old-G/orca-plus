@@ -219,7 +219,10 @@ export async function applyNoChat(
     // Why: a poll that started the chat but crashed before saving the card — the record has the send.
     const earlier = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
     if (earlier && placed.noChat) {
-      cards.set(key, { ...placed, sent: { chat: earlier.chat, title: null, at: earlier.at } })
+      cards.set(key, {
+        ...withLimit(placed, null),
+        sent: { chat: earlier.chat, title: null, at: earlier.at }
+      })
       if (raised.has(key)) {
         upgraded.add(key)
       }

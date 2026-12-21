@@ -156,7 +156,7 @@ describe('applyNoChat', () => {
   })
 
   it('a limit refusal is written on the card and in the log once, then the chat starts when the limit frees', async () => {
-    const low = deps({ freePercent: () => 6.4, minFree: () => 10 })
+    const low = deps({ freePercent: () => 6.9, minFree: () => 10 })
     const cards = new Map([['k', card()]])
     const log: string[] = []
     const poll = async (d: HqRouterNoChatDeps): Promise<void> =>
