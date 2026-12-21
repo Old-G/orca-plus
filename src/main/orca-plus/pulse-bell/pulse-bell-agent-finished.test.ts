@@ -114,7 +114,7 @@ describe('agent-finished inbox items', () => {
     expect(inbox.listInbox()).toEqual([])
     expect(
       inbox
-        .listInbox({ includeDone: true })
+        .listInbox({ includeDone: true, kind: 'agent-finished' })
         .map((item) => item.doneAction)
         .sort()
     ).toEqual(['gone', 'seen'])

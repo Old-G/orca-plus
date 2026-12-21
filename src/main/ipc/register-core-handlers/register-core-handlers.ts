@@ -32,6 +32,7 @@ import { registerHqRosterSync } from '../../hq-roster-sync/register-hq-roster-sy
 import { registerHqGroupChatHandlers } from '../../hq-group-chat/register-hq-group-chat'
 import { registerHqProjectPagesHandlers } from '../../hq-project-pages/register-hq-project-pages'
 import { startHqMorningBriefing } from '../../hq-today/hq-morning-briefing'
+import { HQ_BRIEFING_KIND } from '../../../shared/hq-morning-briefing'
 import { registerPulseBell } from '../../orca-plus/pulse-bell/register-pulse-bell'
 import { registerThemeAuto } from '../../orca-plus/theme-auto/theme-auto'
 import { registerHqJournal } from '../../hq-journal/register-hq-journal'
@@ -181,7 +182,7 @@ export async function registerCoreHandlers(
     registerHqRouting(store, runtime, rateLimits)
     startHqMorningBriefing({
       now: Date.now,
-      listInbox: () => runtime.pulseListInbox(true),
+      listInbox: () => runtime.pulseListInbox(true, { kind: HQ_BRIEFING_KIND }),
       addInboxItem: (input) => void runtime.pulseAddInboxItem(input),
       markInboxDone: (id, action) => void runtime.pulseMarkInboxDone(id, action)
     })
