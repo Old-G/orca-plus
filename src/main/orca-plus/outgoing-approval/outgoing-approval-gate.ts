@@ -135,7 +135,7 @@ export class OutgoingApprovalGate {
         output: preToolUse('deny', 'The action changed. Submit a new request for review.')
       }
     }
-    if (passesAutoApproved(this.deps.db(), this.deps.autoApprove, action, call, record)) {
+    if (passesAutoApproved(this.deps.db(), this.deps.autoApprove, action, call, record, created)) {
       return { state: 'pass' }
     }
     this.lastSeen.set(record.id, this.now())

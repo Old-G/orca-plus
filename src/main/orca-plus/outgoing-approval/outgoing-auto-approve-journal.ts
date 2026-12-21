@@ -5,7 +5,7 @@ import type {
   OutgoingDraftCall
 } from '../../../shared/outgoing-approval/outgoing-action'
 import {
-  autoApprovesOutgoing,
+  autoApprovesCall,
   orcaPlusAutoApprove,
   type OrcaPlusAutoApprove
 } from '../../../shared/outgoing-approval/outgoing-auto-approve'
@@ -28,19 +28,27 @@ function autoApproveCheck(
   }
 }
 
-/** True when the call may run without a card; its draft is then approved by this call. */
+/** True when the call runs without a card: this submit auto-approves its new draft, or an earlier one did. */
 export function passesAutoApproved(
   db: PulseDb,
   check: AutoApproveCheck | undefined,
   action: OutgoingAction,
   call: OutgoingDraftCall,
-  record: PulseDraft
+  record: PulseDraft,
+  created: boolean
 ): boolean {
+  if (!created) {
+    // Why: a retry of a call already auto-approved must not become an owner's `allow` with a cut preview.
+    return record.status === 'approved' && wasAutoApproved(db, record.id)
+  }
   return autoApproveCheck(check, action, call) && journalAutoApproved(db, record)
 }
 
+function wasAutoApproved(db: PulseDb, draftId: string): boolean {
+  return db.listDecisions({ kind: 'approval', draftId }).some((d) => d.source === 'auto')
+}
+
 function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
-  // Why: a call already decided (an owner's edit included) gets the answer it was given, not a bare pass.
   if (record.status !== 'pending') {
     return false
   }
@@ -60,10 +68,5 @@ function journalAutoApproved(db: PulseDb, record: PulseDraft): boolean {
 export function autoApproveBySettings(
   readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null }
 ): AutoApproveCheck {
-  return (action, call) =>
-    autoApprovesOutgoing(
-      orcaPlusAutoApprove(readSettings()),
-      action,
-      typeof call.toolInput.command === 'string' ? call.toolInput.command : null
-    )
+  return (action, call) => autoApprovesCall(orcaPlusAutoApprove(readSettings()), action, call)
 }
