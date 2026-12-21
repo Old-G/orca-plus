@@ -9,7 +9,7 @@ export const ORCA_OUTGOING_GATE_ENDPOINT_ENV = 'ORCA_OUTGOING_GATE_ENDPOINT'
 // Why: a superset of the shell rules (a test holds it to that), loose enough that a miss here cannot
 // wave a send through; anything it matches costs one loopback round trip.
 export const OUTGOING_GATE_BASH_PREFILTER =
-  'git|gh |glab|ssh|curl|wget|POST|PUT|PATCH|DELETE|\\.(post|put|patch|delete)|method|urlopen|psql|mysql|mongosh|scp|rsync|publish|kubectl|terraform|fly |aws |xh |http|sequelize'
+  'git|gh |glab|ssh|curl|wget|POST|PUT|PATCH|DELETE|\\.(post|put|patch|delete)|method|urlopen|psql|mysql|mongosh|scp|rsync|publish|kubectl|terraform|fly |aws |xh |http|sequelize|stripe|paypal|mail|slack|telegram|docker|helm|vercel|flyctl|gcloud|rm |rmdir|unlink|send_message|chat_postMessage'
 
 const UNREACHABLE_REASON =
   'Orca+ is not reachable, so this outgoing action cannot be approved and was not sent. Try again once Orca+ is running, or ask the user.'
@@ -40,7 +40,7 @@ export function buildOutgoingGateScript(): string {
     "trap 'exit 1' HUP INT TERM",
     'cat > "$dir/in"',
     `if grep -Eq '"tool_name" *: *"Bash"' "$dir/in"; then`,
-    `  grep -Eq '${OUTGOING_GATE_BASH_PREFILTER}' "$dir/in" || pass`,
+    `  grep -Eiq '${OUTGOING_GATE_BASH_PREFILTER}' "$dir/in" || pass`,
     `elif ! grep -Eq '"tool_name" *: *"mcp__' "$dir/in"; then`,
     '  pass',
     'fi',
@@ -73,7 +73,7 @@ export function buildOutgoingGateScript(): string {
     '  code=$(post submit "$dir/in")',
     '  case "$code" in',
     '    200) reply; break ;;',
-    '    404) pass ;;',
+    `    404) deny "${UNREACHABLE_REASON}" ;;`,
     '  esac',
     '  tries=$((tries + 1))',
     `  [ "$tries" -ge 15 ] && deny "${UNREACHABLE_REASON}"`,
