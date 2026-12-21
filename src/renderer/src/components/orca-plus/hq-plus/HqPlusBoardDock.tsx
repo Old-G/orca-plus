@@ -3,7 +3,7 @@
 // 03.12), then Activity, what else waits for the owner (Your move, Notes) and the feed. No grip: a block folds to its title line and the open ones share the height. Approve is ONE block
 // for every kind of card (outgoing messages, command permissions, merges…): open by default, folded only by
 // the owner's click (kept between restarts), never by a new card (approve-section, owner 02.12).
-import { memo, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { HqPlusProjectFeed as Feed } from '../../../../../shared/hq-plus-project-cards'
 import { onBoardApproval } from './hq-plus-layout'
 import { IncomingModeControl } from './IncomingModeControl'
@@ -122,7 +122,7 @@ export function hqPlusDockCount(feed: Feed): number {
 }
 
 /** One waiting block's list; its rows lose their NEW mark when seen here, as in the feed. */
-const DockList = memo(function DockList({
+function DockList({
   feed,
   part,
   ctx
@@ -138,7 +138,7 @@ const DockList = memo(function DockList({
     return element && newKeys ? observeHqPlusNewRows(element, markSeen) : undefined
   }, [newKeys, markSeen, feed])
   return <HqPlusInbox ref={scroller} feed={feed} filter="all" part={part} emptyText="" ctx={ctx} />
-})
+}
 
 /** `dockFeed` must be built with the «All» filter: the waiting blocks do not follow the chip above. */
 export function HqPlusBoardColumn({
