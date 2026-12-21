@@ -8,8 +8,8 @@ import {
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { journalEntryAsInput } from './hq-journal-adapters'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import { currentReport } from './hq-current-report'
-import { coversReport, notification, statusOf } from './hq-report-notice'
+import { currentReport, turnSince } from './hq-current-report'
+import { coversReport, notification, repeatsOwnReport, statusOf } from './hq-report-notice'
 import { SUCCESSOR_GRACE, closedSince, reportRoute, sameHostPath } from './hq-report-route'
 
 const PENDING = 'chat.report-delivery'
@@ -161,21 +161,21 @@ export function createHqParentReports(deps: RelayDeps) {
     const direct = assignment?.sessionId
     const routed = reportRoute(deps, child)
     const parent = routed.target ?? undefined
-    const forwarded = (id: string) =>
-      pulse
-        .list({
-          sessionId: id,
-          kind: HQ_JOURNAL_KIND.chatMessage,
-          source: 'chat-send',
-          since: Math.max(turn.since, assignment && assignment.at <= report.at ? assignment.at : 0),
-          limit: 500
-        })
-        .some((row) => coversReport(row, report))
-    if (
-      forwarded(original) ||
-      (parent && parent !== original && forwarded(parent)) ||
-      (direct && direct !== original && direct !== parent && forwarded(direct))
-    ) {
+    const sentTo = (id: string, since: number) =>
+      pulse.list({
+        sessionId: id,
+        kind: HQ_JOURNAL_KIND.chatMessage,
+        source: 'chat-send',
+        since: Math.max(since, assignment && assignment.at <= report.at ? assignment.at : 0),
+        limit: 500
+      })
+    const known = () =>
+      [...new Set([original, parent, direct])].some(
+        (id) => id && sentTo(id, turn.since).some((row) => coversReport(row, report))
+      ) ||
+      // Why only the Lead of now: it has not heard what the chat told the one before it.
+      (!!parent && repeatsOwnReport(sentTo(parent, turnSince(pulse, child, report)), report))
+    if (known()) {
       pulse.record([journalEntryAsInput(job, { status: 'done' })])
       return
     }
@@ -250,9 +250,7 @@ export function createHqParentReports(deps: RelayDeps) {
         deps.now() - job.at < DAY &&
         current() &&
         confirmed() &&
-        !forwarded(parent) &&
-        (original === parent || !forwarded(original)) &&
-        (!direct || direct === parent || direct === original || !forwarded(direct))
+        !known()
       )
     }
     if (!valid()) {
