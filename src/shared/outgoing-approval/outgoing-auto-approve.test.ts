@@ -57,6 +57,8 @@ const PROD: Call[] = [
   bash(`ssh host 'docker --context x compose down -v'`),
   bash(`git push --force-with-lease origin 'refs/heads/*:refs/heads/*'`),
   bash(`git push --force origin '+refs/heads/*:refs/heads/*'`),
+  bash(`gh api -X DELETE repos/o/r/git/refs/heads/main`),
+  bash(`glab api -X DELETE projects/1/repository/branches/main`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'task', operator: 'delete_many', parameters: { task_ids: ['a', 'b'] } }
@@ -66,10 +68,8 @@ const PROD: Call[] = [
 const OTHER: Call[] = [
   bash(`cat .env`),
   bash(`git push --force origin feat/x`),
-  bash(`gh api -X DELETE repos/o/r/git/refs/heads/x`),
   bash(`gh release delete v1 --yes`),
   bash(`gh api -X DELETE "/repos/o/r/releases/123"`),
-  bash(`glab api -X DELETE projects/1/repository/branches/feat-x`),
   bash(`cat .env && sqlite3 -readonly app.db .tables`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
