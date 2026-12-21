@@ -109,10 +109,32 @@ it('holds a click on a button that slid under a resting pointer', () => {
   expect(screen.getByRole('status')).toHaveTextContent('nothing was sent')
 })
 
-it('holds a click on a button that moved after the pointer last moved', () => {
+// Owner 21.12: options loading late grew the card under a resting pointer; Approve was still under it.
+it('takes a click on the button the pointer rests on after it shifted but stayed under the pointer', () => {
   const { approve } = setup()
   fireEvent.pointerMove(approve)
-  tops.set(approve, 260)
+  tops.set(approve, 290)
+  vi.spyOn(document, 'elementFromPoint').mockReturnValue(approve)
+  now += 300
+  mouseClick(approve)
+  expect(decide).toHaveBeenCalledTimes(1)
+})
+
+// Codex 21.12: touch and pen capture hand the click to the button they went down on, moved or not.
+it('holds a tap on a button that moved out from under the finger before it lifted', () => {
+  const { approve, move } = setup()
+  fireEvent.pointerDown(approve, { pointerType: 'touch' })
+  tops.set(approve, 400)
+  vi.spyOn(document, 'elementFromPoint').mockReturnValue(move)
+  now += 300
+  mouseClick(approve)
+  expect(decide).not.toHaveBeenCalled()
+})
+
+it('holds a click on the button the pointer rests on once it says something else', () => {
+  const { approve } = setup()
+  fireEvent.pointerMove(approve)
+  approve.setAttribute('aria-label', 'Send to task')
   now += 300
   mouseClick(approve)
   expect(decide).not.toHaveBeenCalled()
@@ -178,7 +200,7 @@ it('holds a click after the card jumped while the pointer rested on its text', (
 it('takes «Click again» on the button the pointer went for, without a move, once the note was up', () => {
   const { approve } = setup()
   fireEvent.pointerMove(approve)
-  tops.set(approve, 290)
+  approve.setAttribute('aria-label', 'Approve now')
   now += 300
   mouseClick(approve)
   expect(screen.getByRole('status')).toHaveTextContent('click again')
@@ -192,13 +214,13 @@ it('takes «Click again» on the button the pointer went for, without a move, on
   expect(decide.mock.calls[0]?.[1]).toBe('approved')
 })
 
-it('holds «Click again» if the button moved once more after the held click', () => {
+it('holds «Click again» if the button changed once more after the held click', () => {
   const { approve } = setup()
   fireEvent.pointerMove(approve)
-  tops.set(approve, 290)
+  approve.setAttribute('aria-label', 'Approve now')
   now += 300
   mouseClick(approve)
-  tops.set(approve, 200)
+  approve.setAttribute('aria-label', 'Send to task')
   now += STEADY_SETTLE_MS
   mouseClick(approve)
   expect(decide).not.toHaveBeenCalled()

@@ -193,7 +193,7 @@ export class OutgoingApprovalGate {
     if (outcome === 'edited' && !draft.call.editField) {
       throw new Error(`outgoing-approval: ${id} has no editable text`)
     }
-    const { draft: decided } = db.decideDraft(
+    const { draft: decided } = db.decideHeldDraft(
       id,
       outcome,
       outcome === 'edited' ? editedText : undefined,

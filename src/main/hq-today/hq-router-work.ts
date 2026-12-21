@@ -92,10 +92,11 @@ export function hqTargetRoute(
         'A rule sends this place to HQ and this thread is bound to this HQ chat',
         []
       )
-    : hqRouterReview(
+    : // Router A T4c (owner 21.12): an HQ rule starts the HQ chat itself, never asks the owner first.
+      hqUnassigned(
         scope.placeProject
-          ? 'Two rules name this place, HQ and a project. Choose where it goes'
-          : 'A rule sends this place to HQ. Confirm a new HQ chat'
+          ? 'Two rules name this place, HQ and a project — the HQ chat sorts it out'
+          : 'A rule sends this place to HQ — a new HQ chat takes it'
       )
   return { ...route, hqTarget: true, scope: scope.key }
 }

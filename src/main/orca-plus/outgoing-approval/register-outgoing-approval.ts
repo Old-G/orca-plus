@@ -242,21 +242,22 @@ export function registerOutgoingApproval(
   ): void {
     const result = decideOutgoingCall(decideDeps, id, outcome, text, choice, by, phone)
     const { decided, outcome: recorded } = result
-    if (isOwnGateDraft(decided)) {
-      const release = gate.takeOwnRelease(id)
-      if (recorded !== 'rejected') {
+    const release = isOwnGateDraft(decided) ? gate.takeOwnRelease(id) : null
+    // Why: the released hook answers on the next microtasks; followers run after it has gone out.
+    setImmediate(() => {
+      if (release && recorded !== 'rejected') {
         void runOwnCall(pulseDb(), decided, release).catch((error: unknown) =>
           console.warn('[outgoing-approval] own call failed:', error)
         )
       }
-    }
-    for (const listener of decidedListeners) {
-      try {
-        listener(decided, recorded)
-      } catch (error) {
-        console.warn('[outgoing-approval] decided listener failed:', error)
+      for (const listener of decidedListeners) {
+        try {
+          listener(decided, recorded)
+        } catch (error) {
+          console.warn('[outgoing-approval] decided listener failed:', error)
+        }
       }
-    }
+    })
   }
   bindBoardHost({
     db: pulseDb,

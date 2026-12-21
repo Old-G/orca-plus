@@ -1,7 +1,7 @@
 // Custom build (hq-router send first, router v2 T5, owner 28.11): a 👾 in the middle zone goes to the
 // router's pick at once; the chat checks it first and answers «не моё» when it is not its work. Orca+
-// reads that answer from the chat's finished turn and passes the message to the runner-up; after two
-// such answers (or with no chat left) the card asks the owner as before. Every step rewrites the auto
+// reads that answer from the chat's finished turn; since Router A T4c (21.12) the message then goes to an
+// HQ chat (applyNoChat), not to a runner-up. Every step rewrites the auto
 // row's outcome in router_log. Messages go only to agent chats — anything to people still goes through
 // Approve in the chat that takes it.
 // Router not-mine loop (owner 02.12): the router trusts its own record of sends (router_sends), not the
@@ -180,22 +180,7 @@ export function notMineAnswer(
   return notMineTurn(sent, turns, () => true)?.reason ?? null
 }
 
-/** The runner-up to pass it on to: the route's alternatives in order, none tried before, still a candidate. */
-async function nextChat(
-  route: Route,
-  skip: ReadonlySet<string>,
-  deps: HqRouterSendFirstDeps
-): Promise<Route['alternatives'][number] | null> {
-  for (const other of route.alternatives) {
-    if (!skip.has(other.sessionId) && (await isCandidate(deps, other.sessionId))) {
-      return other
-    }
-  }
-  return null
-}
-
-/** After a «не моё»: the runner-up gets the message, or the card goes back to the owner; null when the
- *  owner already closed it (his outcome stays). */
+/** After a «не моё»: the card goes to the HQ chat; null when the owner already closed it (his outcome stays). */
 async function passOn(
   card: HqIntake,
   route: Route,
@@ -211,27 +196,10 @@ async function passOn(
     // Why: a runner-up the record already names got it in a poll whose card was never saved.
     return back
   }
-  const refused = back.notMine ?? []
-  const skip = new Set([
-    route.target,
-    ...sends.map((send) => send.chat),
-    ...refused.map((no) => no.chat)
-  ])
-  const room = refused.length < HQ_ROUTER_NOT_MINE_MAX && sends.length < HQ_ROUTER_NOT_MINE_MAX
-  const next = room ? await nextChat(route, skip, deps) : null
-  // Why (02.12 review): the owner may close the card while the chats' plans are read; his outcome stays.
-  if (deps.ownerClosed(key)) {
-    return null
-  }
-  const at = deps.now()
-  if (next && (await deps.deliver(next.sessionId, back).catch(() => false))) {
-    deps.recordSend(key, next.sessionId, at)
-    deps.rewriteOutcome(key, { chosen: next.sessionId, at, reason: 'not-mine', by: 'router' })
-    return { ...back, sent: { chat: next.sessionId, title: next.title, at } }
-  }
+  // Router A T4c (owner 21.12): after a «не моё» no runner-up — the HQ chat sorts it (applyNoChat).
   deps.reopenOutcome(
     key,
-    refused.length >= HQ_ROUTER_NOT_MINE_MAX ? 'not-mine-twice' : 'not-mine-no-next'
+    (back.notMine?.length ?? 0) >= HQ_ROUTER_NOT_MINE_MAX ? 'not-mine-twice' : 'not-mine-to-hq'
   )
   deps.taken?.(card, false)
   return back

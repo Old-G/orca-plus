@@ -303,7 +303,7 @@ describe('router v3 T1: a series of messages is one', () => {
 })
 
 describe('router v3 T1: 🤖 on a taken message', () => {
-  it('send first puts it on; the card back with the owner takes it off', async () => {
+  it('send first puts it on; «не моё» takes it off and no runner-up gets it', async () => {
     const c = core()
     const { taken, calls } = marks()
     const turns: HqRouterFinishedTurn[] = []
@@ -312,11 +312,6 @@ describe('router v3 T1: 🤖 on a taken message', () => {
     expect(calls).toEqual(['+1796000000.000100', '+1796000100.000100'])
     tick(MIN)
     turns.push({ chat: 'a', at: NOW + 10_000, text: 'не моё: billing' })
-    current = (await followNotMine(new Map([['k', current]]), deps)).get('k') as HqIntake
-    expect(current.sent?.chat).toBe('b')
-    expect(calls).toHaveLength(2)
-    tick(MIN)
-    turns.push({ chat: 'b', at: NOW + 70_000, text: 'не моё: not mine either' })
     current = (await followNotMine(new Map([['k', current]]), deps)).get('k') as HqIntake
     expect(current.sent).toBeUndefined()
     expect(calls.slice(2)).toEqual(['-1796000000.000100', '-1796000100.000100'])

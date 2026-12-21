@@ -33,6 +33,7 @@ import {
 } from '../claude-limit-guard/claude-background-gate'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
+import { hqRouterHqAppend } from './hq-router-hq-append'
 
 export function hqRouterNoChatDeps(
   store: Store,
@@ -60,7 +61,11 @@ export function hqRouterNoChatDeps(
     const keys = new Set([hqIntakeKey(card)])
     for (const message of hqIntakeMessages(card)) {
       const key = hqRouterLogKey(message)
-      if (router.ownerChoice(key) || router.ownerClosedAuto(key) || router.sends(key).length) {
+      if (
+        router.ownerChoice(key) ||
+        router.ownerClosedAuto(key) ||
+        router.sends(key).some((send) => send.refusedAt === null)
+      ) {
         return false
       }
       keys.add(hqIntakeKey(message))
@@ -274,6 +279,7 @@ export function hqRouterNoChatDeps(
       bind(result.sessionId)
       return { sessionId: result.sessionId, title: 'HQ dispatcher' }
     },
+    append: hqRouterHqAppend(store, runtime, available),
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),
     markAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key, true),
