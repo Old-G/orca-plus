@@ -2,6 +2,7 @@ import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire
 import { nativeTurnDispatch } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import type { StructuredSessionTurnOutcome } from '../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
+import { envelope } from '../external-conversations/external-conversation-chat'
 
 // Why (Codex 20.12 P1): a retry of a turn the chat has not accepted yet must replay the same operation id.
 const pendingOperations = new Map<string, string>()
@@ -33,10 +34,39 @@ export function legacyTurn(sessionId: string, prompt: string) {
   }
 }
 
-/** True while the chat has a live session that can take a turn. */
+/** False once the chat is gone or the owner closed it; a closed chat's lease keeps its fence. */
 export function legacyChatOpen(sessionId: string) {
   const host = getStructuredAgentSessionHost()
-  return !host || !!host.deps.store.getRecord(sessionId)?.lease.runtimeFence
+  return (
+    !host ||
+    (!!host.deps.store.getRecord(sessionId)?.lease.runtimeFence &&
+      !host.deps.store.isSessionExplicitlyClosed(sessionId))
+  )
+}
+
+/** Takes a draft back out of a closed chat's queue, so a reopen cannot run it after the card moved on. */
+async function withdrawDraft(
+  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  sessionId: string,
+  messageId: string
+) {
+  const fields = { messageId }
+  const request = envelope(host, { sessionId }, 'agentSession.queuedMessageDelete', fields)
+  const result =
+    request &&
+    (await host
+      .queuedMessageDelete(
+        { callerKey: `trusted-local:hq-slack-intake:${sessionId}` },
+        { envelope: request, ...fields }
+      )
+      .catch(() => null))
+  if (!result?.ok) {
+    return 'unknown' as const
+  }
+  if (result.value.deleted || result.value.disposition === 'withdrawn') {
+    return 'dropped' as const
+  }
+  return result.value.disposition === 'dispatched' ? ('accepted' as const) : ('unknown' as const)
 }
 
 /** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
@@ -63,10 +93,17 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
     if (proof.receipt.sessionId !== sessionId) {
       return 'unknown' as const
     }
-    // Why: a draft still queued in a closed chat never reaches its agent; only a journal row was taken.
-    if (proof.receipt.result.kind !== 'queued-draft') {
-      return 'accepted' as const
+    const result = proof.receipt.result
+    // Why: a draft queued in a closed chat runs only if it reopens; withdrawn, it never reaches the agent.
+    const state =
+      result.kind === 'queued-draft'
+        ? await withdrawDraft(host, sessionId, result.messageId)
+        : ('accepted' as const)
+    if (state === 'unknown' || pendingOperations.get(key) !== operationId) {
+      return 'unknown' as const
     }
+    pendingOperations.delete(key)
+    return state
   }
   pendingOperations.delete(key)
   return 'dropped' as const
