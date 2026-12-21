@@ -1,6 +1,7 @@
 // Custom build (T10 pulse-retention): pulse.db keeps 30 days. Older events, settled bell cards and
 // settled journal rows go in small steps; open cards, open waitings, pending drafts and open journal
 // rows are never touched, nor the newest «already handled» marker a source still checks against.
+import { rmSync } from 'node:fs'
 import type { PulseCore } from './pulse-core'
 
 export const PULSE_KEEP_MS = 30 * 86_400_000
@@ -35,15 +36,26 @@ const STEPS = [
         AND (n.done_action IS NULL OR n.done_action != 'gone')
         AND (n.created_at > inbox.created_at OR (n.created_at = inbox.created_at AND n.id > inbox.id))))`
   },
-  { table: 'journal', key: 'rowid', gone: `status != 'open' AND at < ?` }
+  // Why keep session.*: handoff rows are a chat's lineage, read with no time window.
+  {
+    table: 'journal',
+    key: 'rowid',
+    gone: `status != 'open' AND at < ? AND kind NOT LIKE 'session.%'`
+  }
 ] as const
 
 export type PulsePruneResult = { events: number; inbox: number; journal: number; first: boolean }
 
 export function pulseRetention(core: () => PulseCore) {
+  let made: unknown = null
+  // Why once per connection: exec drops the statement cache.
   const runs = () => {
-    core().db.exec(RUNS_TABLE)
-    return core().db
+    const db = core().db
+    if (made !== db) {
+      db.exec(RUNS_TABLE)
+      made = db
+    }
+    return db
   }
   return {
     /** Deletes rows older than 30 days, STEP_ROWS keys per transaction with `pause` between steps.
@@ -57,7 +69,12 @@ export function pulseRetention(core: () => PulseCore) {
       const first = !runs().prepare('SELECT 1 FROM pulse_prune_runs LIMIT 1').get()
       const backup = first ? opts.backupPath() : null
       if (backup) {
-        await core().db.backup(backup)
+        try {
+          await core().db.backup(backup)
+        } catch (error) {
+          rmSync(backup, { force: true })
+          throw error
+        }
       }
       const gone = { events: 0, inbox: 0, journal: 0 }
       for (const step of STEPS) {

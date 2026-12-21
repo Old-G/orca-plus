@@ -49,7 +49,11 @@ it('prunes pulse rows older than 30 days, never open cards, open waitings or the
   const handledNew = card('handled')
   db.markInboxDone(handledNew.id, 'seen')
   const waiting = db.addWaiting({ direction: 'on-them', title: 'Ann: contract', source: 'agent' })
-  db.recordJournal([journal('old-done', 'done', now), journal('old-open', 'open', now)])
+  db.recordJournal([
+    journal('old-done', 'done', now),
+    journal('old-open', 'open', now),
+    { ...journal('old-handoff', 'done', now), kind: 'session.handoff' }
+  ])
 
   now += 40 * DAY
   const freshCard = card('fresh')
@@ -68,7 +72,12 @@ it('prunes pulse rows older than 30 days, never open cards, open waitings or the
   expect(existsSync(backups[0]!)).toBe(true)
   const left = db.listInbox({ includeDone: true, kind: 'agent-finished' }).map((item) => item.id)
   expect(left.sort()).toEqual([openCard.id, handledNew.id, freshCard.id].sort())
-  expect(db.listJournal({}).map((entry) => entry.dedupeKey)).toEqual(['old-open'])
+  expect(
+    db
+      .listJournal({})
+      .map((entry) => entry.dedupeKey)
+      .sort()
+  ).toEqual(['old-handoff', 'old-open'])
   const kept = new Set(db.listEventsSince(0).map((event) => event.entityId))
   expect(kept.has(openCard.id) && kept.has(waiting.id) && kept.has(freshCard.id)).toBe(true)
   expect(kept.has(goneCard.id) || kept.has(handledOld.id)).toBe(false)
