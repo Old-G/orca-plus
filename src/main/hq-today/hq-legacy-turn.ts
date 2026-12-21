@@ -3,6 +3,7 @@ import { nativeTurnDispatch } from '../orca-plus/waiting-replies/deliver-waiting
 import type { StructuredSessionTurnOutcome } from '../runtime/orchestration/turn-delivery/send-agent-turn'
 import { mintAgentSessionOperationId } from '../runtime/orchestration/mailbox/structured-pointer/structured-pointer-operation-id'
 import { envelope } from '../external-conversations/external-conversation-chat'
+import { journalSqlReads } from '../native-chat/agent-session-journal/journal-sql-reads'
 
 // Why (Codex 20.12 P1): a retry of a turn the chat has not accepted yet must replay the same operation id.
 const pendingOperations = new Map<string, string>()
@@ -17,8 +18,15 @@ export function legacyTurn(sessionId: string, prompt: string) {
     async settle(outcome: StructuredSessionTurnOutcome) {
       let state = nativeTurnDispatch(outcome)
       if (state === 'queued' && outcome.kind === 'queued') {
-        const settled = await getStructuredAgentSessionHost()
-          ?.waitForSendSettlement(sessionId, outcome.queued.messageId, { budgetMs: 1_500 })
+        // Why: the wait throws synchronously for a chat whose journal is unloaded.
+        const settled = await Promise.resolve()
+          .then(() =>
+            getStructuredAgentSessionHost()?.waitForSendSettlement(
+              sessionId,
+              outcome.queued.messageId,
+              { budgetMs: 1_500 }
+            )
+          )
           .catch(() => undefined)
         state = nativeTurnDispatch(outcome, settled?.value)
       }
@@ -71,18 +79,19 @@ async function withdrawDraft(
     : ('unknown' as const)
 }
 
-/** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts. */
+/** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts.
+ *  A reader-pool read: the closed chat's journal is unloaded, and host.journalReads would load it again. */
 async function providerAccepted(
   host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
   sessionId: string,
   clientMessageId: string
 ) {
-  const settled = await host
-    .waitForSendSettlement(sessionId, clientMessageId, { budgetMs: 0 })
+  const submission = await Promise.resolve()
+    .then(() =>
+      journalSqlReads(host.deps.journalDatabase.readers, sessionId).submission(clientMessageId)
+    )
     .catch(() => undefined)
-  return nativeTurnDispatch(null, settled?.value) === 'accepted'
-    ? ('accepted' as const)
-    : ('unknown' as const)
+  return submission?.dispatchState === 'accepted' ? ('accepted' as const) : ('unknown' as const)
 }
 
 /** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
