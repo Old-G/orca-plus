@@ -62,3 +62,17 @@ export function holdsRemoteWrite(segment: string, command: string, raw: string):
     writesRemoteEnv(command.slice(Math.max(0, command.search(REMOTE_CALL))), raw)
   )
 }
+
+/** Custom build (auto-approve): some call reaches a server — ssh, a pod, or a database client off loopback. */
+export function reachesServer(command: string): boolean {
+  if (SSH_ANYWHERE.test(command)) {
+    return true
+  }
+  return command
+    .split(/[\n;&|]+/)
+    .filter((segment) => REMOTE_CALL.test(`${segment} `))
+    .some((segment) => {
+      const call = segment.trim().replace(/^[\s;&|(\x60{"']+/, '')
+      return !(DB_CLIENT.test(call) && onlyLoopbackDb(call))
+    })
+}

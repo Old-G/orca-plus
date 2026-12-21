@@ -24,6 +24,8 @@ export type PulseDecisionListOptions = {
   unmirrored?: boolean
   kind?: PulseDecisionKind
   draftId?: string
+  /** Only decisions made at or after this time (the decided_at index). */
+  since?: number
 }
 const OUTCOMES = ['approved', 'edited', 'rejected'] as const
 
@@ -201,13 +203,15 @@ export function listDecisions(
   const where = [
     options.unmirrored ? 'mirrored_path IS NULL' : null,
     options.kind ? 'kind = ?' : null,
-    options.draftId ? 'draft_id = ?' : null
+    options.draftId ? 'draft_id = ?' : null,
+    options.since !== undefined ? 'decided_at >= ?' : null
   ].filter((clause): clause is string => clause !== null)
   const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
   const sql = `SELECT * FROM decisions${whereSql} ORDER BY decided_at DESC, rowid DESC LIMIT ?`
   const bindings = [
     ...(options.kind ? [options.kind] : []),
     ...(options.draftId ? [options.draftId] : []),
+    ...(options.since !== undefined ? [options.since] : []),
     options.limit ?? 100
   ]
   return core.db

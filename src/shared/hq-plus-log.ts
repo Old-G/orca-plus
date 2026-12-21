@@ -307,7 +307,12 @@ export function hqPlusLog(
   // same text — so a decided card says where it went and what was chosen, not «decided».
   const approveResults = new Map<string, HqJournalEntry>()
   for (const entry of entries) {
-    if (entry.kind === HQ_JOURNAL_KIND.approveResult && entry.body) {
+    // Why (Codex r3): an auto-approved call with the same text must not answer the owner's card.
+    if (
+      entry.kind === HQ_JOURNAL_KIND.approveResult &&
+      entry.body &&
+      !entry.title.startsWith('Auto-approved')
+    ) {
       approveResults.set(entry.body, entry)
     }
   }
