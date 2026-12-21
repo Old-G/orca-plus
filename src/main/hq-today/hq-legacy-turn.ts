@@ -79,7 +79,8 @@ async function withdrawDraft(
     : ('unknown' as const)
 }
 
-/** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts.
+/** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts;
+ *  the queue drain sends a draft under a new id, saved as its row's consumedAs.
  *  A reader-pool read: the closed chat's journal is unloaded, and host.journalReads would load it again. */
 async function providerAccepted(
   host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
@@ -87,9 +88,16 @@ async function providerAccepted(
   clientMessageId: string
 ) {
   const submission = await Promise.resolve()
-    .then(() =>
-      journalSqlReads(host.deps.journalDatabase.readers, sessionId).submission(clientMessageId)
-    )
+    .then(async () => {
+      const reads = journalSqlReads(host.deps.journalDatabase.readers, sessionId)
+      const queued = await reads.queue({
+        kind: 'get',
+        messageId: clientMessageId,
+        facts: { reopenFloor: null }
+      })
+      const sentAs = queued.kind === 'get' ? queued.card?.consumedAs : null
+      return reads.submission(sentAs ?? clientMessageId)
+    })
     .catch(() => undefined)
   return submission?.dispatchState === 'accepted' ? ('accepted' as const) : ('unknown' as const)
 }
