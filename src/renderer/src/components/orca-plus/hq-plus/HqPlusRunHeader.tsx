@@ -77,7 +77,11 @@ export function HqPlusRunHeader({
             ▸
           </span>
           {summary}
-          {fresh > 0 ? <span className="hqw-fresh">+{fresh} new</span> : null}
+          {fresh > 0 ? (
+            <span className="hqw-fresh">
+              {translate('auto.hqPlus.board.freshWorkers', '+{{count}} new', { count: fresh })}
+            </span>
+          ) : null}
         </button>
       ) : (
         <span className="hqw-rs">{summary}</span>
