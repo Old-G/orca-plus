@@ -82,7 +82,8 @@ function onlyReadAsNote(lines: string[], from: number, to: number, file: string)
 export function withoutNoteHeredocs(command: string): string {
   const lines = command.split('\n')
   // Why (Codex r2): bash queues every heredoc opened on one line; with two the bodies are not sure.
-  if (lines.some((line) => (line.match(/<</g) ?? []).length > 1)) {
+  // Why (Codex r3): a backslash-newline joins lines, so openers may queue across them too.
+  if (/\\\r?\n/.test(command) || lines.some((line) => (line.match(/<</g) ?? []).length > 1)) {
     return command
   }
   const out: string[] = []
