@@ -33,12 +33,14 @@ const DAY_MS = 24 * 60 * 60_000
 // Why: a first run fills two weeks back; later runs re-read the same window and add only what is new.
 export const HQ_JOURNAL_SYNC_WINDOW_MS = 14 * DAY_MS
 const DECISIONS_DEPTH = 2000
+const WINDOW_DECISIONS = 50_000
 
 export type HqJournalPulse = {
   listWaitings: () => PulseWaiting[]
   /** Drafts with these ids, the pending ones and those changed since `updatedSince`. */
   listDrafts: (ids: readonly string[], updatedSince: number) => PulseDraft[]
-  listDecisions: (limit: number) => PulseDecision[]
+  /** Newest first; with `since`, only those decided at or after it. */
+  listDecisions: (limit: number, since?: number) => PulseDecision[]
   /** The bell's agent-finished items since `since`, done ones too. */
   listFinishedChats: (since: number) => PulseInboxItem[]
   /** Custom build (hq-plus-ladder): bell items created since `since` and closed with a button;
@@ -111,10 +113,25 @@ export async function collectHqJournal(
       entries.push(...waitingJournal(waiting, place, personName, address))
     }
   }
-  const decisions = pulse.listDecisions(DECISIONS_DEPTH)
+  // Why (pulse-pressed): a pass within the hour after a recorded one reads only what changed since it;
+  // the hourly whole-window pass re-reads the rest.
+  const bellPlace = JSON.stringify(place({}))
+  const incremental =
+    bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
+  const changedSince = incremental ? bellFrom.at - HQ_BELL_MARK_SLACK_MS : since
+  // Why (Codex r3): every decision of the window, so an auto-approved draft never turns back into a request.
+  // Why the mark (Codex r4): auto-approvals make tens of thousands of decisions; a pass reads the new ones.
+  const decisions = [
+    ...new Map(
+      [
+        ...pulse.listDecisions(DECISIONS_DEPTH),
+        ...pulse.listDecisions(WINDOW_DECISIONS, changedSince)
+      ].map((decision) => [decision.id, decision])
+    ).values()
+  ]
   const drafts = pulse.listDrafts(
     decisions.flatMap((decision) => (decision.draftId ? [decision.draftId] : [])),
-    since
+    changedSince
   )
   const answers = new Map(
     decisions.flatMap((decision) => (decision.draftId ? [[decision.draftId, decision]] : []))
@@ -122,7 +139,12 @@ export async function collectHqJournal(
   for (const draft of drafts) {
     // Why: a permission answer's delivery can settle long after the draft did; its card follows it.
     const delivery = answers.get(draft.id)?.sentContext?.permissionDelivery
-    if (draft.updatedAt >= since || draft.status === 'pending' || delivery) {
+    // Custom build (auto-approve): an auto-approved call is one audit row (its result), not a closed request.
+    if (answers.get(draft.id)?.source === 'auto') {
+      continue
+    }
+    // Why changedSince: a draft decided before the mark may have its decision outside this read.
+    if (draft.updatedAt >= changedSince || draft.status === 'pending' || delivery) {
       entries.push(draftJournal(draft, place, answers.get(draft.id) ?? null))
     }
   }
@@ -132,7 +154,7 @@ export async function collectHqJournal(
     const entry = decision.decidedAt >= since ? decisionJournal(decision, place, draft) : null
     if (entry) {
       entries.push(entry)
-      const owner = approvalOwnerDecision(decision, entry)
+      const owner = decision.source === 'auto' ? null : approvalOwnerDecision(decision, entry)
       if (owner) {
         entries.push(owner)
       }
@@ -140,12 +162,7 @@ export async function collectHqJournal(
   }
   // Why (pulse-pressed): two weeks of button-closed cards are 18k rows; re-recording them every
   // pass froze the main thread for 0.5–5 s. They are recorded once; later passes add new closures.
-  const bellPlace = JSON.stringify(place({}))
-  const incremental =
-    bellFrom !== null && bellFrom.place === bellPlace && now - bellFrom.fullAt < HQ_BELL_FULL_MS
-  const bell = incremental
-    ? pulse.listBell(since, bellFrom.at - HQ_BELL_MARK_SLACK_MS)
-    : pulse.listBell(since)
+  const bell = incremental ? pulse.listBell(since, changedSince) : pulse.listBell(since)
   for (const item of bell) {
     const owner = bellOwnerDecision(item, place)
     if (owner) {

@@ -291,8 +291,8 @@ export class RuntimePulseCommands {
     return this.db().logDecision(input)
   }
 
-  pulseListDecisions(limit?: number): PulseDecision[] {
-    return this.db().listDecisions({ limit })
+  pulseListDecisions(limit?: number, since?: number): PulseDecision[] {
+    return this.db().listDecisions({ limit, since })
   }
 
   pulseAddInboxItem(input: PulseInboxInput): PulseAddResult<PulseInboxItem> {

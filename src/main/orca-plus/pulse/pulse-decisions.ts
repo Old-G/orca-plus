@@ -24,6 +24,8 @@ export type PulseDecisionListOptions = {
   unmirrored?: boolean
   kind?: PulseDecisionKind
   draftId?: string
+  /** Only decisions made at or after this time (the decided_at index). */
+  since?: number
 }
 const OUTCOMES = ['approved', 'edited', 'rejected'] as const
 
@@ -141,7 +143,7 @@ export function decideDraft(
       project: draft.project ?? sentContext?.hqProject ?? null,
       personId: draft.personId,
       draftId: draft.id,
-      source: 'owner',
+      source: sentContext?.autoApproved ? 'auto' : 'owner',
       decidedAt: core.clock.now(),
       mirroredPath: null,
       sentContext
@@ -151,7 +153,8 @@ export function decideDraft(
     return { draft, decision }
   })
   // Custom build (hq-request-ledger): the sent message joins its conversation as the owner's.
-  if (outcome !== 'rejected' && ledger === 'now') {
+  // Why: an auto-approved action is no sent message; only the audit row stays.
+  if (outcome !== 'rejected' && ledger === 'now' && !sentContext?.autoApproved) {
     recordSentInLedger(core, decided.decision, sentContext)
   }
   return decided
@@ -200,13 +203,15 @@ export function listDecisions(
   const where = [
     options.unmirrored ? 'mirrored_path IS NULL' : null,
     options.kind ? 'kind = ?' : null,
-    options.draftId ? 'draft_id = ?' : null
+    options.draftId ? 'draft_id = ?' : null,
+    options.since !== undefined ? 'decided_at >= ?' : null
   ].filter((clause): clause is string => clause !== null)
   const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
   const sql = `SELECT * FROM decisions${whereSql} ORDER BY decided_at DESC, rowid DESC LIMIT ?`
   const bindings = [
     ...(options.kind ? [options.kind] : []),
     ...(options.draftId ? [options.draftId] : []),
+    ...(options.since !== undefined ? [options.since] : []),
     options.limit ?? 100
   ]
   return core.db
