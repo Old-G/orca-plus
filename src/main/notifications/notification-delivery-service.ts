@@ -15,6 +15,10 @@ import { reserveNotificationCooldown } from '../../shared/notifications/notifica
 import { toHostSessionPaneKey } from '../../shared/workspace-layout/terminal-surface-id'
 import { isQuietBotResult } from '../../shared/bot-quiet-result'
 import {
+  isQuietNotification,
+  structuredSessionIdOf
+} from '../../shared/notifications/owner-attention-rule'
+import {
   alertsOnViewedPrompts,
   isNotificationSourceEnabled
 } from '../../shared/notifications/notification-source-gate'
@@ -58,6 +62,8 @@ export type NotificationDeliveryDependencies = {
   isBotSession?: (request: NotificationDispatchRequest) => boolean
   /** Custom build (slack-notifications): posts agent updates to Slack; absent when not wired. */
   dispatchSlackNotification?: (request: NotificationDispatchRequest) => void
+  /** Custom build (quiet-notifications): another agent started or fed the chat behind this session id. */
+  isAgentOpenedChat?: (sessionId: string) => boolean
   /** True when the screen is locked or the user has been idle; undefined when unknown. */
   isDesktopAway?: () => boolean | undefined
 }
@@ -138,6 +144,17 @@ export function createNotificationDeliveryService(
         if (!deps.isWindowVisible(deps.findActiveWindow(request))) {
           deps.setTrayAttention(true)
         }
+      }
+
+      // Custom build (quiet-notifications): only turns that need the owner reach banner, sound, phone and Slack.
+      const originSessionId = structuredSessionIdOf(request)
+      if (
+        isQuietNotification(request, {
+          ownerNames: settings.ownerNames ?? [],
+          ownerOpened: !originSessionId || deps.isAgentOpenedChat?.(originSessionId) !== true
+        })
+      ) {
+        return { delivered: false, reason: 'quiet-turn' }
       }
 
       const hostMuted =

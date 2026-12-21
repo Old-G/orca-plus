@@ -314,6 +314,9 @@ export function pulseChats(core: () => PulseCore) {
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
     list: (leadTitleRoom?: string | null, board?: BoardLabels): HqChatLinksResult =>
       listChatLinks(core(), leadTitleRoom, board),
+    /** Custom build (quiet-notifications): another agent launched or fed this chat. */
+    isAgentOpened: (sessionId: string): boolean =>
+      !!core().db.prepare('SELECT 1 AS one FROM chat_links WHERE session_id = ?').get(sessionId),
     launchLinks: (): HqChatLink[] => listChatLaunchLinks(core()),
     setRole: (input: Parameters<typeof setChatRole>[1]): void => setChatRole(core(), input),
     roleOf: (sessionId: string): HqChatRole | null => chatRoleOf(core(), sessionId),

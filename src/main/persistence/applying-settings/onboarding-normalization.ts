@@ -70,7 +70,10 @@ export function normalizeNotificationSettings(value: unknown): NotificationSetti
       candidate.notifyHiddenWorkspaces,
       defaults.notifyHiddenWorkspaces
     ),
-    dockUnreadBadge: booleanOr(candidate.dockUnreadBadge, defaults.dockUnreadBadge)
+    dockUnreadBadge: booleanOr(candidate.dockUnreadBadge, defaults.dockUnreadBadge),
+    ownerNames: Array.isArray(candidate.ownerNames)
+      ? candidate.ownerNames.filter((name): name is string => typeof name === 'string')
+      : defaults.ownerNames
   }
 }
 
@@ -109,7 +112,7 @@ export function persistedNotificationSettingsRepaired(
   return Object.entries(normalized).some(
     ([key, normalizedValue]) =>
       // Why: a missing Dock flag reads as off; writing it alone is not worth an upgrade-time profile save.
-      !(key === 'dockUnreadBadge' && raw[key] === undefined) &&
+      !((key === 'dockUnreadBadge' || key === 'ownerNames') && raw[key] === undefined) &&
       !sameNotificationSettingValue(raw[key], normalizedValue)
   )
 }
