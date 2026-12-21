@@ -148,8 +148,8 @@ export async function sendHqRoutePromptTo(
     }
     toast.error(
       translate(
-        'auto.hqRoute.checkSource',
-        'The card changed or this chat is outside its room. Reopen the card and choose a chat in the same room.'
+        'auto.hqRoute.cardGone',
+        'This card is already handled or has changed. Open it again in Board to send.'
       )
     )
     return { sent: false, sessionId: null }
