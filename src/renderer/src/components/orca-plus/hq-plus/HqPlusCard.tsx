@@ -167,6 +167,10 @@ const INBOX_ACTION_LABEL: Readonly<Record<string, string>> = {
 }
 
 function inboxSourceUrl(refId: string | null): string | null {
+  // Why (T20): skips the throw a plain-id ref costs on every render.
+  if (!refId?.trimStart().startsWith('{')) {
+    return null
+  }
   let parsed: unknown = null
   try {
     parsed = refId ? JSON.parse(refId) : null
