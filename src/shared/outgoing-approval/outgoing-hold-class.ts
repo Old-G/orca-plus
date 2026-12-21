@@ -46,8 +46,10 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 }
 
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
+// Why any rm/down/prune with -v (Codex pre-ship 22.12): `compose rm -v`, `container rm --volumes`, `rm -fv`
+// drop anonymous volumes as surely as `compose down -v`.
 export const DOCKER_VOLUME_LOSS =
-  /\bdocker(?:\b[^\n;|&]*?\s|-)compose\b[^\n;|&]*\sdown\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b|\bdocker\b[^\n;|&]*?\s(?:volume\s+(?:rm|prune)|system\s+prune\b[^\n;|&]*--volumes)\b/i
+  /\bdocker(?:\b|-compose\b)[^\n;|&]*?\s(?:rm|down|prune)\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b|\bdocker\b[^\n;|&]*?\s(?:volume\s+(?:rm|prune)|system\s+prune\b[^\n;|&]*--volumes)\b/i
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
 const SINGLE_OBJECT = new Set([

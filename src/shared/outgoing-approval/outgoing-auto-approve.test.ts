@@ -57,6 +57,9 @@ const PROD: Call[] = [
   bash(`ssh host 'echo A=1>>/srv/app/.env'`),
   bash(`cat .env && rsync -a --delete dist/ host:/srv/app/`),
   bash(`docker --context prod compose --env-file .env down -v`),
+  bash(`docker --context prod compose --env-file .env rm -fsv`),
+  bash(`cat .env && docker --context prod container rm --volumes app-1`),
+  bash(`cat .env && docker -H ssh://host rm -fv app-1`),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
   // A note whose file is then run is no note.
