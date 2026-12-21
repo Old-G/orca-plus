@@ -30,8 +30,8 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
 }
 
 /**
- * True when the chat itself told its Lead DONE, NEEDS DECISION or BLOCKED in the turn `report` closes: its
- * closing words would only wake the Lead again. `rows` — what the Lead got in that turn, newest first.
+ * True when the chat itself told its Lead DONE, NEEDS DECISION or BLOCKED right before the words `report`
+ * closes the turn with: they would only wake the Lead again. `rows` — what the Lead got then, newest first.
  * A question to the owner still goes, and so does what a DONE cannot tell the Lead: a decision or a block
  * that came up after it.
  */
