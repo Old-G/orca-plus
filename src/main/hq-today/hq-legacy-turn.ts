@@ -52,12 +52,16 @@ export function legacyChatOpen(sessionId: string) {
   )
 }
 
+type Host = NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>
+type ClosedTurnState = 'accepted' | 'dropped' | 'unknown'
+
 /** Takes a draft back out of a closed chat's queue, so a reopen cannot run it after the card moved on. */
 async function withdrawDraft(
-  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  host: Host,
   sessionId: string,
-  messageId: string
-) {
+  messageId: string,
+  prompt: string
+): Promise<ClosedTurnState> {
   const fields = { messageId }
   const request = envelope(host, { sessionId }, 'agentSession.queuedMessageDelete', fields)
   const result =
@@ -69,25 +73,26 @@ async function withdrawDraft(
       )
       .catch(() => null))
   if (!result?.ok) {
-    return 'unknown' as const
+    return 'unknown'
   }
   if (result.value.deleted || result.value.disposition === 'withdrawn') {
-    return 'dropped' as const
+    return 'dropped'
   }
   return result.value.disposition === 'dispatched'
-    ? providerAccepted(host, sessionId, messageId)
-    : ('unknown' as const)
+    ? providerAccepted(host, sessionId, messageId, prompt)
+    : 'unknown'
 }
 
 /** Why (Codex 21.12 P1): a receipt or a dispatched queue row is written before the provider accepts;
  *  the queue drain sends a draft under a new id, saved as its row's consumedAs.
  *  A reader-pool read: the closed chat's journal is unloaded, and host.journalReads would load it again. */
 async function providerAccepted(
-  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  host: Host,
   sessionId: string,
-  clientMessageId: string
-) {
-  const submission = await Promise.resolve()
+  clientMessageId: string,
+  prompt: string
+): Promise<ClosedTurnState> {
+  const read = await Promise.resolve()
     .then(async () => {
       const reads = journalSqlReads(host.deps.journalDatabase.readers, sessionId)
       const queued = await reads.queue({
@@ -96,10 +101,35 @@ async function providerAccepted(
         facts: { reopenFloor: null }
       })
       const sentAs = queued.kind === 'get' ? queued.card?.consumedAs : null
-      return reads.submission(sentAs ?? clientMessageId)
+      const submission = await reads.submission(sentAs ?? clientMessageId)
+      // Why (Codex 21.12 r3 P2): an edited draft keeps its id, so what it sent may not be the router's text.
+      const body =
+        sentAs && submission?.dispatchState === 'accepted'
+          ? await reads.submissionBody(sentAs)
+          : undefined
+      return { submission, body, sentAs }
     })
     .catch(() => undefined)
-  return submission?.dispatchState === 'accepted' ? ('accepted' as const) : ('unknown' as const)
+  const submission = read?.submission
+  if (read && submission?.dispatchState === 'accepted') {
+    if (!read.sentAs) {
+      return 'accepted'
+    }
+    if (!read.body) {
+      return 'unknown'
+    }
+    const [block, ...rest] = read.body.blocks
+    return rest.length === 0 && block?.type === 'text' && block.text === prompt
+      ? 'accepted'
+      : 'dropped'
+  }
+  // Why (Codex 21.12 r3 P2): a rejection either kept the text as a draft, which can still run, or ended it.
+  if (submission?.dispatchState === 'rejected') {
+    return submission.keptAsQueuedMessageId
+      ? withdrawDraft(host, sessionId, submission.keptAsQueuedMessageId, prompt)
+      : 'dropped'
+  }
+  return 'unknown'
 }
 
 /** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
@@ -130,8 +160,8 @@ export async function closedLegacyTurn(sessionId: string, prompt: string) {
     // Why: a draft queued in a closed chat runs only if it reopens; withdrawn, it never reaches the agent.
     const state =
       result.kind === 'queued-draft'
-        ? await withdrawDraft(host, sessionId, result.messageId)
-        : await providerAccepted(host, sessionId, operationId)
+        ? await withdrawDraft(host, sessionId, result.messageId, prompt)
+        : await providerAccepted(host, sessionId, operationId, prompt)
     if (state === 'unknown' || pendingOperations.get(key) !== operationId) {
       return 'unknown' as const
     }
