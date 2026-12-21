@@ -2,6 +2,7 @@
 // except messages to people and irreversible prod, which stay on a card unless their switch is off.
 import type { OutgoingAction } from './outgoing-action'
 import { SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
+import { classifyShellCommandAll, joinShellContinuations } from './outgoing-shell-rules'
 
 export type OrcaPlusAutoApprove = {
   agentActions: boolean
@@ -52,7 +53,7 @@ export function outgoingHoldClass(
     return 'prod'
   }
   if (key === DB_WRITE_OPERATION) {
-    const text = command ?? action.body
+    const text = joinShellContinuations(command ?? action.body)
     return SCHEMA_MIGRATION.test(text) || writesSql(text) ? 'prod' : 'other'
   }
   if (/database/i.test(action.operation)) {
@@ -81,4 +82,17 @@ export function autoApprovesOutgoing(
   }
   const held = outgoingHoldClass(action, command)
   return held === 'other' || (held === 'message' ? !settings.holdMessages : !settings.holdProd)
+}
+
+/** A Bash call is judged on every rule that holds it, so a pass for one part never covers a prod part. */
+export function autoApprovesCall(
+  settings: OrcaPlusAutoApprove,
+  action: OutgoingAction,
+  call: { toolName: string; toolInput: Record<string, unknown>; cwd: string | null }
+): boolean {
+  const command = typeof call.toolInput.command === 'string' ? call.toolInput.command : null
+  const all = call.toolName === 'Bash' ? classifyShellCommandAll(command, call.cwd) : []
+  return (all.length > 0 ? all : [action]).every((held) =>
+    autoApprovesOutgoing(settings, held, command)
+  )
 }

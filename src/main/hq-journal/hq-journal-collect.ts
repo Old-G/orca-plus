@@ -128,7 +128,7 @@ export async function collectHqJournal(
     const entry = decision.decidedAt >= since ? decisionJournal(decision, place, draft) : null
     if (entry) {
       entries.push(entry)
-      const owner = approvalOwnerDecision(decision, entry)
+      const owner = decision.source === 'auto' ? null : approvalOwnerDecision(decision, entry)
       if (owner) {
         entries.push(owner)
       }
