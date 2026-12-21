@@ -230,6 +230,67 @@ describe('applyNoChat', () => {
     expect(d.started).toHaveLength(0)
   })
 
+  // Router A T4c (owner 21.12): only rows 1–4 of the rule table send by themselves.
+  const unsure = (extra: Partial<HqIntake> = {}): HqIntake =>
+    card({
+      repoId: null,
+      project: null,
+      route: route({ how: 'question', target: 'chat-a', level: 'project', scope: 'room-1' }),
+      ...extra
+    })
+
+  it('uncertain incoming starts an HQ chat without a card', async () => {
+    const d = deps({ autoOn: () => false, triageSince: () => 0 })
+    const cards = new Map([['k', unsure()]])
+    await run(cards, d)
+    expect(d.started).toEqual([{ repoId: null, prompt: expect.stringContaining('not sure') }])
+    expect(cards.get('k')).toMatchObject({ noChat: { pick: 'hq' }, sent: { chat: 'chat-new' } })
+    expect(cards.get('k')?.route).toMatchObject({ target: 'new', askFirst: undefined })
+    // A route sure by the table (the thread a chat works in) is left to that chat.
+    const sure = new Map([['s', unsure({ route: route({ how: 'thread', target: 'chat-a', scope: 'room-1' }) })]])
+    await run(sure, d)
+    expect(d.started).toHaveLength(1)
+    // Below the limit floor nothing starts: the card asks as before.
+    const low = deps({ triageSince: () => 0, freePercent: () => 30 })
+    const held = new Map([['k', unsure()]])
+    await run(held, low)
+    expect(low.started).toHaveLength(0)
+    expect(held.get('k')?.sent).toBeUndefined()
+  })
+
+  it('keeps one HQ chat per author per hour', async () => {
+    const appended: [string, string][] = []
+    const d = deps({
+      triageSince: () => 0,
+      now: () => 4_000_000,
+      append: async (chat, c) => {
+        appended.push([chat, c.ts])
+        return true
+      }
+    })
+    const first = unsure({ ts: '1.000001', at: 3_000_000 })
+    const cards = new Map([['a', first]])
+    await run(cards, d)
+    expect(d.started).toHaveLength(1)
+    cards.set('b', unsure({ ts: '2.000001', at: 3_500_000, text: 'And the Acme refund too?' }))
+    await run(cards, d)
+    expect(d.started).toHaveLength(1)
+    expect(appended).toEqual([['chat-new', '2.000001']])
+    expect(cards.get('b')?.sent).toMatchObject({ chat: 'chat-new' })
+    // Another author, or the same one after the hour, gets a chat of its own.
+    cards.set('c', unsure({ ts: '3.000001', at: 3_600_000, authorSlackId: 'U2', author: 'Bea' }))
+    await run(cards, d)
+    expect(d.started).toHaveLength(2)
+    const later = deps({ triageSince: () => 0, now: () => 9_000_000, append: d.append })
+    const old = new Map([
+      ['a', { ...first, noChat: cards.get('a')?.noChat, sent: { chat: 'chat-new', title: null, at: 4_000_000 } }],
+      ['d', unsure({ ts: '4.000001', at: 8_900_000 })]
+    ])
+    await run(old, later)
+    expect(later.started).toHaveLength(1)
+    expect(appended).toHaveLength(1)
+  })
+
   it('a failed start leaves the card asking', async () => {
     const d = deps({ start: async () => null })
     const cards = new Map([['k', card()]])
