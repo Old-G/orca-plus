@@ -38,19 +38,35 @@ export async function hqOpenReviewOnBranch(
   branch: string
 ): Promise<boolean | null> {
   const [url] = (await lines(repoPath, ['remote', 'get-url', 'origin'])) ?? []
-  const host = url?.match(/^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^:/]+)/i)?.[1]?.toLowerCase() ?? ''
+  const parts = url?.match(
+    /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^:/]+)(?::\d+)?[:/](.+?)(?:\.git)?\/?$/i
+  )
+  const host = parts?.[1]?.toLowerCase() ?? ''
+  // Why: the CLI's cwd default may be another repo (gh repo set-default upstream); ask origin's own repo.
+  const repo = parts ? `${host}/${parts[2]}` : ''
   try {
-    const out = host.includes('github')
-      ? await ghExecFileAsync(
-          ['pr', 'list', '--head', branch, '--state', 'open', '--json', 'number', '--limit', '1'],
-          { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
-        )
-      : host.includes('gitlab')
-        ? await glabExecFileAsync(['mr', 'list', '--source-branch', branch, '--output', 'json'], {
-            cwd: repoPath,
-            timeout: GIT_TIMEOUT_MS
-          })
-        : null
+    const out = !repo
+      ? null
+      : host.includes('github')
+        ? await ghExecFileAsync(
+            ['pr', 'list', '-R', repo, '--head', branch, '--state', 'open', '--json', 'number'],
+            { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
+          )
+        : host.includes('gitlab')
+          ? await glabExecFileAsync(
+              [
+                'mr',
+                'list',
+                '-R',
+                `https://${repo}`,
+                '--source-branch',
+                branch,
+                '--output',
+                'json'
+              ],
+              { cwd: repoPath, timeout: GIT_TIMEOUT_MS }
+            )
+          : null
     if (!out) {
       return null
     }
