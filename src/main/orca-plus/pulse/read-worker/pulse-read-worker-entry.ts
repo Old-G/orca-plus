@@ -33,7 +33,11 @@ export function handlePulseReadRequest(request: PulseReadWorkerRequest): PulseRe
         : listDrafts(core, request.args[0] as PulseDraftStatus | undefined)
     return { id: request.id, ok: true, value }
   } catch (error) {
-    return { id: request.id, ok: false, error: error instanceof Error ? error.message : String(error) }
+    return {
+      id: request.id,
+      ok: false,
+      error: error instanceof Error ? error.message : String(error)
+    }
   }
 }
 

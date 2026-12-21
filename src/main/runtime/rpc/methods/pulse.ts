@@ -46,7 +46,7 @@ export const PULSE_METHODS = [
     params: null,
     handler: async (_params, { runtime }) => {
       await ensureHqPersonAliases()
-      return runtime.pulseSnapshot()
+      return runtime.pulseSnapshotOffMain()
     }
   }),
   defineMethod({
@@ -221,7 +221,7 @@ export const PULSE_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: PulseListDraftsParams,
-    handler: async (params, { runtime }) => runtime.pulseListDrafts(params?.status)
+    handler: async (params, { runtime }) => runtime.pulseReadDrafts(params?.status)
   }),
   defineMethod({
     name: 'pulse.logDecision',
@@ -268,7 +268,7 @@ export const PULSE_METHODS = [
     share: 'not-shared',
     params: PulseListInboxParams,
     handler: async (params, { runtime }) =>
-      runtime.pulseListInbox(params?.includeDone, { kind: params?.kind, since: params?.since })
+      runtime.pulseReadInbox(params?.includeDone, { kind: params?.kind, since: params?.since })
   }),
   defineMethod({
     name: 'pulse.markInboxRead',
