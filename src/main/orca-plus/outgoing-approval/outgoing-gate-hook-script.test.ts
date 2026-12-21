@@ -156,15 +156,17 @@ describe.skipIf(!posix)('outgoing gate hook script', () => {
 
   // Why (Codex 21.12 P2 + P1): the shared hook also runs under a stock Orca, which has no gate route;
   // only the endpoint file that named the answering port says whether it is Orca+.
+  // Codex 21.12 r2 P1: an Orca+ built before the flag writes none, but runs from its own profile dir.
   it.each([
-    ['a stock Orca', false, '{}'],
-    ['an Orca+ that lost its gate route', true, 'deny']
+    ['a stock Orca', '{}', false, ''],
+    ['an Orca+ that lost its gate route', 'deny', true, ''],
+    ['an Orca+ built before the gate flag', 'deny', false, 'orca-plus']
   ])(
-    'with an endpoint file, a 404 from %s gives the stock answer: %s',
-    async (_name, plus, expected) => {
+    'with an endpoint file, a 404 from %s answers %s',
+    async (_name, expected, plus, profileDir) => {
       const server = new AgentHookServer()
       server.setOutgoingGateHandler(async () => null)
-      await server.start({ env: 'production', userDataPath: tempDir() })
+      await server.start({ env: 'production', userDataPath: join(tempDir(), profileDir) })
       cleanups.push(() => server.stop())
       const env = server.buildPtyEnv()
       const endpoint = env.ORCA_AGENT_HOOK_ENDPOINT
