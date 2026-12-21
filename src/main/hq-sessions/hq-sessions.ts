@@ -66,8 +66,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   const journal = createHqSessionJournal(deps)
   let sweeping: Promise<HqSessionsResult> | null = null
   let sweepingMode = ''
-  // Custom build (hq-sessions-short-cache, T4b): dropped only where a chat changes. Every message asks
-  // `coldHandoff`, which mostly does nothing, and must not make a slow read start over.
+  // Custom build (hq-sessions-short-cache, T4b): dropped after what may change a chat, not on every message.
   const listed = createHqShortCache<HqSessionsResult>(deps.now)
   // Why after, failed or not: a list read while the chats were changing is not kept either.
   const carryOut: typeof carryOutHqDispatch = (...args) =>
