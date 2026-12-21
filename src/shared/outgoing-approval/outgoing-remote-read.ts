@@ -81,6 +81,7 @@ export function envAccessRule(remoteCall: RegExp) {
   return {
     service: 'shell',
     operation: 'access a .env file',
+    hold: 'other' as const,
     pattern: /^/,
     holds: (_segment: string, _command: string, _cwd: string | null, _at: number, raw: string) =>
       holdsEnvAccess(raw, remoteCall)

@@ -1,8 +1,13 @@
 // Custom build (outgoing-approval): which MCP tool calls message a person or delete something for good.
 // Every other write passes (owner's call, 02.10.2026).
 import type { PulseDraftKind } from '../pulse-types'
-import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action'
-import { clickUpChatInput, heldClickUpOperatorCall } from './outgoing-clickup-operator-rules'
+import {
+  MAX_OUTGOING_BODY_LENGTH,
+  type OutgoingAction,
+  type OutgoingHoldClass
+} from './outgoing-action'
+import { deleteHold, worstHold } from './outgoing-hold-class'
+import { clickUpChatInput, clickUpOperatorHold } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 
 // Why: local or private-only servers — the IDE bridge, browser automation (not covered in v1)
@@ -102,13 +107,22 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
   if (READ_LEADS.has(verbs[0])) {
     return null
   }
-  const held =
-    verbs.some((token) => DELETE_TOKENS.has(token)) ||
+  const holds: OutgoingHoldClass[] = []
+  if (verbs.some((token) => DELETE_TOKENS.has(token))) {
+    holds.push(deleteHold(verbs))
+  }
+  if (
     messagesAPerson(name.server, verbs, input) ||
     rewritesClickUpTaskText(name.server, name.tool, input) ||
-    clickUpCommentToAPerson(name.server, name.tool, input) ||
-    heldClickUpOperatorCall(name.server, name.tool, input)
-  if (!held) {
+    clickUpCommentToAPerson(name.server, name.tool, input)
+  ) {
+    holds.push('message')
+  }
+  const operatorHold = clickUpOperatorHold(name.server, name.tool, input)
+  if (operatorHold) {
+    holds.push(operatorHold)
+  }
+  if (holds.length === 0) {
     return null
   }
   const operation = verbs.join(' ')
@@ -119,6 +133,7 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
     service,
     operation,
     draftKind: draftKindFor(service, tokens),
+    hold: worstHold(holds),
     target: chat
       ? readTarget(chat, ['parent_message_id', 'message_id', ...TARGET_KEYS])
       : readTarget(input),

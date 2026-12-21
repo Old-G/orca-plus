@@ -4,7 +4,7 @@ import { PulseDb } from '../../main/orca-plus/pulse/pulse-db'
 import { classifyOutgoingToolCall } from './outgoing-action-classifier'
 import {
   autoApprovesCall,
-  autoApprovesOutgoing,
+  outgoingHoldClass,
   DEFAULT_ORCA_PLUS_AUTO_APPROVE,
   orcaPlusAutoApprove,
   type OrcaPlusAutoApprove
@@ -23,6 +23,10 @@ const MESSAGES: Call[] = [
     input: { to: 'a@example.com', body: 'Hello' }
   },
   {
+    tool: 'mcp__gcal__create_event',
+    input: { summary: 'Sync', attendees: ['a@example.com'] }
+  },
+  {
     tool: 'mcp__claude_ai_ClickUp__clickup_create_comment',
     input: { task_id: '86abc', comment_text: 'Hi [@Ann](#user_mention#1)' }
   },
@@ -35,25 +39,37 @@ const PROD: Call[] = [
   bash(`ssh host 'cd app && alembic upgrade head'`),
   bash(`ssh host docker volume rm data`),
   bash(`ssh host 'rm -rf /srv/app/data'`),
-  bash(`kubectl delete deploy x`)
+  bash(`kubectl delete deploy x`),
+  bash(`curl -X DELETE https://api.provider.example/v1/volumes/vol-1`),
+  bash(`gh repo delete o/r --yes`),
+  bash(`npx "sequelize-cli" db:migrate --url postgres://db.prod.example/app`),
+  bash(`ssh host 'cd /srv/app && docker compose --env-file .env down -v'`),
+  {
+    tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
+    input: { model: 'task', operator: 'delete_many', parameters: { task_ids: ['a', 'b'] } }
+  }
 ]
 
 const OTHER: Call[] = [
   bash(`cat .env`),
   bash(`git push --force origin main`),
   bash(`gh api -X DELETE repos/o/r/git/refs/heads/x`),
-  bash(`ssh host "echo A=1 >> /srv/app/.env"`)
+  bash(`ssh host "echo A=1 >> /srv/app/.env"`),
+  bash(`gh release delete v1 --yes`),
+  {
+    tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
+    input: { model: 'comment', operator: 'delete', parameters: { comment_id: '1' } }
+  }
 ]
 
 function decide(call: Call, settings: Partial<OrcaPlusAutoApprove>): boolean {
-  const action = classifyOutgoingToolCall(call.tool, call.input)
+  const action = classifyOutgoingToolCall(call.tool, call.input, '/repo')
   expect(action, JSON.stringify(call)).not.toBeNull()
-  const command = typeof call.input.command === 'string' ? call.input.command : null
-  return autoApprovesOutgoing(
-    orcaPlusAutoApprove({ orcaPlusAutoApprove: settings }),
-    action!,
-    command
-  )
+  return autoApprovesCall(orcaPlusAutoApprove({ orcaPlusAutoApprove: settings }), action!, {
+    toolName: call.tool,
+    toolInput: call.input,
+    cwd: '/repo'
+  })
 }
 
 const approvesAll = (calls: Call[], settings: Partial<OrcaPlusAutoApprove>) =>
@@ -87,6 +103,29 @@ describe('auto-approve classes', () => {
     expect(orcaPlusAutoApprove({ orcaPlusAutoApprove: null })).toEqual(
       DEFAULT_ORCA_PLUS_AUTO_APPROVE
     )
+  })
+})
+
+describe('hold class', () => {
+  it('comes from the rule and defaults to a held class', () => {
+    const base = { service: 'x', operation: 'y', target: null, body: '', editField: null }
+    expect(outgoingHoldClass({ ...base, draftKind: 'other' })).toBe('prod')
+    expect(outgoingHoldClass({ ...base, draftKind: 'message' })).toBe('message')
+    expect(outgoingHoldClass({ ...base, draftKind: 'other', hold: 'other' })).toBe('other')
+  })
+
+  it('a bulk ClickUp delete is prod, not a message', () => {
+    const action = classifyOutgoingToolCall('mcp__claude_ai_ClickUp__clickup_execute_operator', {
+      model: 'task',
+      operator: 'delete_many'
+    })
+    expect(action?.hold).toBe('prod')
+  })
+
+  it('an event with attendees stays a message', () => {
+    expect(
+      classifyOutgoingToolCall('mcp__gcal__create_event', { attendees: ['a@b.c'] })?.hold
+    ).toBe('message')
   })
 })
 
