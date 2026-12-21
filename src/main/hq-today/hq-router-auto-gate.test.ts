@@ -45,14 +45,13 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   repoId: null,
   project: null,
   level: 'worker',
-  how: 'question',
+  how: 'crumb',
   why: 'x',
   auto: false,
   autoClass: 'question',
   alternatives: [],
   confidence: null,
   model: null,
-  // Router v4 T6: a `question` route sends by itself only with the anchor on the same chat.
   anchor: { target: 'a', why: 'our message' },
   ...extra
 })
@@ -85,25 +84,16 @@ describe('router v4 T6: a question needs the anchor', () => {
     expect(gated.sendFirst).not.toBe(true)
   })
 
-  it('sends by itself only when the anchor names the same chat; otherwise a card with the hint', () => {
+  it('a question never sends by itself or first, whatever its class record and anchor', () => {
     const c = core()
     decided(c, 'question', 30)
-    expect(withAutoGate(route(), {}, router(c), NOW).auto).toBe(true)
-    for (const anchor of [
-      undefined,
-      { target: null, why: 'no-anchor' },
-      { target: 'b', why: 'x' }
-    ]) {
-      const gated = withAutoGate(route({ anchor }), {}, router(c), NOW)
-      expect(gated).toMatchObject({ auto: false, askFirst: true, target: 'a' })
-      expect(gated.why).toContain('check:')
-      expect(withSendFirst(gated, true, {}).sendFirst).toBeUndefined()
-    }
-    // The middle zone too: a question with no anchor is never sent before «Send».
-    expect(withSendFirst(route({ anchor: undefined }), true, {}).sendFirst).toBeUndefined()
-    expect(withSendFirst(route(), true, {}).sendFirst).toBe(true)
-    // Other strong classes are not asked for an anchor.
-    expect(withSendFirst(route({ how: 'ref', anchor: undefined }), true, {}).sendFirst).toBe(true)
+    const question = route({ how: 'question' })
+    expect(withAutoGate(question, {}, router(c), NOW).auto).toBe(false)
+    expect(withSendFirst(question, true, {}).sendFirst).toBeUndefined()
+    // A question the anchor does not back is a card with the hint.
+    const gated = withAutoGate(route({ how: 'question', anchor: undefined }), {}, router(c), NOW)
+    expect(gated).toMatchObject({ auto: false, askFirst: true })
+    expect(gated.why).toContain('check:')
   })
 })
 
@@ -118,22 +108,22 @@ describe('router v2 T4: the auto gate', () => {
     expect(withAutoGate(route({ autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(false)
   })
 
-  it('T11: a weak route (topic, crumb) never sends by itself, whatever its class record', () => {
+  it('T11: a weak route (topic, question) never sends by itself, whatever its class record', () => {
     const c = core()
     decided(c, 'topic', 30)
-    decided(c, 'work-crumb', 30)
+    decided(c, 'work-question', 30)
     expect(withAutoGate(route({ how: 'topic', autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(
       false
     )
     expect(
-      withAutoGate(route({ how: 'crumb', autoClass: 'work-crumb' }), {}, router(c), NOW).auto
+      withAutoGate(route({ how: 'question', autoClass: 'work-question' }), {}, router(c), NOW).auto
     ).toBe(false)
   })
 
   it('T11: a legacy head auto-sent by a weak route leaves its series nothing to inherit (Codex r2)', () => {
     expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'topic' }) })).toBeNull()
-    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'crumb' }) })).toBeNull()
-    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'ref' }) })).not.toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'ref' }) })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ auto: true, how: 'crumb' }) })).not.toBeNull()
   })
 
   it('T11: a weak head that was sent and done hands its series nothing either (Codex r3)', () => {
@@ -143,8 +133,8 @@ describe('router v2 T4: the auto gate', () => {
     ).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'thread', manual: true }), sent })).toBeNull()
     expect(hqRouterSeriesRoute({ route: route({ how: 'topic' }), sent })).toBeNull()
-    expect(hqRouterSeriesRoute({ route: route({ how: 'crumb' }), sent })).toBeNull()
-    expect(hqRouterSeriesRoute({ route: route({ how: 'ref' }), sent })).toMatchObject({
+    expect(hqRouterSeriesRoute({ route: route({ how: 'ref' }), sent })).toBeNull()
+    expect(hqRouterSeriesRoute({ route: route({ how: 'crumb' }), sent })).toMatchObject({
       target: 'chat-a',
       sendFirst: true
     })
@@ -220,7 +210,7 @@ describe('router v2 T4: the auto gate', () => {
     expect(withAutoGate(hqRouteNewMark(), {}, router(c), NOW).auto).toBe(true)
   })
 
-  it('👾 on an answer to our open question goes to the waiting chat — by itself once the class is proved', async () => {
+  it('👾 on an answer to our open question goes to the waiting chat — never by itself, even with the class proved', async () => {
     const c = core()
     const chat = (id: string): HqRouterChat => ({
       sessionId: id,
@@ -261,12 +251,11 @@ describe('router v2 T4: the auto gate', () => {
     expect(routed).toMatchObject({ target: 'waiting', how: 'question', autoClass: 'question' })
     expect(withAutoGate(routed, {}, router(c), NOW).auto).toBe(false)
     decided(c, 'question', 30)
-    // T6: the class's record alone is not enough — the anchor must name the same chat.
-    expect(withAutoGate(routed, {}, router(c), NOW).auto).toBe(false)
+    // Router A T4c: a question never goes by itself, not even with a proved class and the anchor.
     const anchored = { ...routed, anchor: { target: 'waiting', why: 'our message' } }
     expect(withAutoGate(anchored, {}, router(c), NOW)).toMatchObject({
       target: 'waiting',
-      auto: true
+      auto: false
     })
   })
 
@@ -301,15 +290,15 @@ describe('router v2 T4: the auto gate', () => {
     ).toBe(false)
     const row = () =>
       c.db.prepare("SELECT how, auto, auto_class FROM router_log WHERE key = 'k'").get()
-    expect(row()).toEqual({ how: 'question', auto: 0, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'crumb', auto: 0, auto_class: 'question' })
     // The 👾 on the same message: its route and send are what the log keeps.
     const marked = gateAndLogRoute(
-      route({ how: 'ref', autoClass: 'question' }),
+      route({ how: 'thread', autoClass: 'question' }),
       { ...base, mark: true, key: 'k' },
       NOW
     )
     expect(marked.auto).toBe(true)
-    expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'thread', auto: 1, auto_class: 'question' })
     // A decided card keeps its line.
     logChoice(c, 'k', 'a', NOW + 1)
     gateAndLogRoute(
@@ -317,7 +306,7 @@ describe('router v2 T4: the auto gate', () => {
       { ...base, mark: true, key: 'k' },
       NOW
     )
-    expect(row()).toEqual({ how: 'ref', auto: 1, auto_class: 'question' })
+    expect(row()).toEqual({ how: 'thread', auto: 1, auto_class: 'question' })
   })
 
   it('a manual mark (the tail of a question) replaces an auto row with auto = 0 and keeps no send first (router v4 T6h)', () => {
@@ -329,11 +318,11 @@ describe('router v2 T4: the auto gate', () => {
     }
     const base = { settings: {}, router: log, key: 'k' }
     // A poll that stopped before saving the card left an automatic row.
-    gateAndLogRoute(route({ how: 'ref', autoClass: 'question' }), { ...base, mark: true }, NOW)
+    gateAndLogRoute(route({ how: 'thread', autoClass: 'question' }), { ...base, mark: true }, NOW)
     const row = () => c.db.prepare("SELECT auto FROM router_log WHERE key = 'k'").get()
     expect(row()).toEqual({ auto: 1 })
     const done = gateAndLogRoute(
-      route({ how: 'ref', autoClass: 'question', sendFirst: true }),
+      route({ how: 'thread', autoClass: 'question', sendFirst: true }),
       { ...base, mark: true, manual: true },
       NOW + 1
     )
