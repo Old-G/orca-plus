@@ -13,6 +13,7 @@ import {
   hqHandedToLive,
   hqLastWordsHold,
   hqLeadsAPlan,
+  hqSaidItCanClose,
   hqSaysCanClose,
   notClosableWhy,
   TOO_FRESH_WHY
@@ -25,7 +26,8 @@ import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
 function inUseWhy(
   now: HqLiveSession | undefined,
   action: Extract<HqSweepAction, { kind: 'cleanup' }>,
-  at: number
+  at: number,
+  saidSo: boolean
 ): string | null {
   if (!now?.tabOpen) {
     return 'its tab is gone'
@@ -42,7 +44,7 @@ function inUseWhy(
   if (action.reason === 'owner' && !action.reported && now.role !== null) {
     return `role ${now.role} with no plan row or launch`
   }
-  return notClosableWhy(now, at)
+  return notClosableWhy(now, at, saidSo)
 }
 
 /** Custom build (hq-dispatcher-cleanup, A5): report mode writes «Would close …»; on closes the tab — the
@@ -154,7 +156,9 @@ export async function carryOutHqCleanup(
     action.reason !== 'parked' &&
     deps.now() - Math.max(latest?.at ?? words?.at ?? 0, now?.lastActivityAt ?? 0) <
       (stale ? HQ_CLEANUP_STALE_MS : HQ_OWNER_CLOSE_AFTER_MS)
-  const inUse = inUseWhy(now, action, deps.now()) ?? (tooFresh ? TOO_FRESH_WHY : null)
+  const inUse =
+    inUseWhy(now, action, deps.now(), !!now && hqSaidItCanClose(now, words)) ??
+    (tooFresh ? TOO_FRESH_WHY : null)
   if (!now || inUse) {
     stay(inUse ?? 'its tab is gone')
     return

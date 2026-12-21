@@ -165,29 +165,44 @@ function minutes(ms: number): string {
   return value >= 120 ? `${Math.round(value / 60)} h` : `${value} min`
 }
 
+/** Custom build (T2 22.12): its last turn says it can close and nothing came after it. Then the half hour after
+ *  the owner looked at a chat does not hold it: he need not come back to close it by hand. */
+export function hqSaidItCanClose(
+  session: HqLiveSession,
+  said: { text: string; at: number } | null | undefined
+): boolean {
+  return (
+    !!said && said.at >= session.lastActivityAt - HQ_REPORT_GRACE_MS && hqSaysCanClose(said.text)
+  )
+}
+
 /** Finished, closable at all: open, its turn over, not the owner's to read now, no Lead. */
-function closable(session: HqLiveSession, now: number): boolean {
+function closable(session: HqLiveSession, now: number, saidSo: boolean): boolean {
   return (
     session.tabOpen &&
     session.state === 'done' &&
     !session.midTurn &&
     !session.pinned &&
     !hqChatInSight(session) &&
-    !hqOwnerIn(session, now) &&
+    (saidSo || !hqOwnerIn(session, now)) &&
     session.role !== 'lead' &&
     session.worktreeId !== null
   )
 }
 
 /** Custom build (T17a): the first thing that keeps a finished, open chat from closing at all. */
-export function notClosableWhy(session: HqLiveSession, now: number): string | null {
+export function notClosableWhy(
+  session: HqLiveSession,
+  now: number,
+  saidSo: boolean
+): string | null {
   if (session.pinned) {
     return 'pinned'
   }
   if (hqChatInSight(session)) {
     return 'inSight: the owner has it on screen'
   }
-  if (hqOwnerIn(session, now)) {
+  if (!saidSo && hqOwnerIn(session, now)) {
     return 'ownerIn: the owner was in it within 30 min'
   }
   if (session.role === 'lead') {
@@ -310,12 +325,7 @@ function explicitClose(
   if (input.reportStatus?.(session.sessionId) === 'waiting') {
     return null
   }
-  const said = input.lastSaid?.(session.sessionId) ?? null
-  if (
-    !said ||
-    said.at < session.lastActivityAt - HQ_REPORT_GRACE_MS ||
-    !hqSaysCanClose(said.text)
-  ) {
+  if (!hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))) {
     return null
   }
   if (assigned && !input.hasReport(session.sessionId)) {
@@ -434,7 +444,8 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
     if (input.only && !input.only.has(session.sessionId)) {
       continue
     }
-    const usual = closable(session, input.now)
+    const saidSo = hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))
+    const usual = closable(session, input.now, saidSo)
       ? onRow.has(session.sessionId)
         ? explicitClose(session, input)
         : reasonOf(session, input, handedRowTo)
@@ -498,13 +509,8 @@ function cleanupHeldWhy(
   if (!session.tabOpen || session.state !== 'done' || session.midTurn) {
     return null
   }
-  const said = input.lastSaid?.(session.sessionId)
-  if (
-    !said ||
-    said.at < session.lastActivityAt - HQ_REPORT_GRACE_MS ||
-    !hqSaysCanClose(said.text)
-  ) {
+  if (!hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))) {
     return null
   }
-  return notClosableWhy(session, input.now) ?? ownerCloseHeldWhy(session, input)
+  return notClosableWhy(session, input.now, true) ?? ownerCloseHeldWhy(session, input)
 }

@@ -168,6 +168,7 @@ export function registerHqSessions(
         ...hqChatInventory(ps, record),
         tabs,
         shownChats: hqShownChats.shown(),
+        windowReported: hqShownChats.reported(),
         asking,
         contextPct,
         name: (sessionId) => record(sessionId)?.conversationName?.trim() || null,
@@ -288,6 +289,8 @@ export function registerHqSessions(
   provideHqSessions(service)
   // Custom build (hq-autoclose-seconds, T2 22.12): a finished chat closes seconds after its turn.
   const finished = createHqFinishedChats((ids, retry) => service.closeFinished(ids, retry))
+  // Why (owner 22.12): a chat that said it can close goes once he leaves its tab, not half an hour later.
+  hqShownChats.onLeft((sessionId) => finished.ended(sessionId))
   agentHookServer.subscribeEnrichedStatus((event) => {
     const turn = hqTurnOf(event)
     if (turn?.ended) {
