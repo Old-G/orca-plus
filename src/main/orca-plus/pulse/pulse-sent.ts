@@ -48,6 +48,16 @@ export function approvalOfCall(
     : null
 }
 
+/** The call's own result already put this approval in the ledger at its real place — under any
+ *  reader: the Slack reader may have stored the message before the receipt linked it. */
+export function approvalSendConfirmed(core: PulseCore, decisionId: string): boolean {
+  return !!core.db
+    .prepare(
+      "SELECT 1 FROM conversation_messages WHERE decision_id = ? AND ts NOT LIKE 'sent:%' LIMIT 1"
+    )
+    .get(decisionId)
+}
+
 /** Takes the approval's own row out, and the conversation that row alone made at another place. */
 function dropApprovalRow(core: PulseCore, decisionId: string, key: string): void {
   core.transaction(() => {

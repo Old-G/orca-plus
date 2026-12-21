@@ -155,6 +155,81 @@ describe('OutgoingApprovalGate', () => {
     ])
   })
 
+  // Approve speed 21.12: the hook's answer must not wait for the ledger (seconds on a busy pulse.db).
+  describe('the ledger row of an approval', () => {
+    const thread = 'slack:C0ACME0001:1792000000.000100'
+    const sentTo = () => ({
+      service: 'Slack',
+      operation: 'send message',
+      targetName: '#general',
+      targetId: 'C0ACME0001',
+      threadTs: '1792000000.000100',
+      replyingTo: null,
+      chatName: null,
+      agentSessionId: 'chat-1',
+      worktreeId: null,
+      project: null,
+      head: null,
+      taskId: null,
+      taskUrl: null,
+      taskName: null,
+      ref: null,
+      footer: null,
+      movedTo: null
+    })
+    const nextTick = () => new Promise((resolve) => setImmediate(resolve))
+    const textsAt = (db: PulseDb, key: string) =>
+      db
+        .listLedgerFeed(0)
+        .conversations.filter((c) => c.key === key)
+        .flatMap((c) => c.messages.map((m) => m.text))
+
+    it('is written after the hook is answered with the decision stored', async () => {
+      const { gate, db } = setup({ holdMs: 60_000 })
+      const id = pendingId(gate.submit(slackHook()))
+      const waiting = gate.wait(id)
+      gate.decide(id, 'approved', undefined, sentTo)
+      expect(output(await waiting).permissionDecision).toBe('allow')
+      expect(db.listDecisions().map((d) => d.draftId)).toEqual([id])
+      expect(db.listLedgerConversations()).toEqual([])
+      await nextTick()
+      expect(textsAt(db, thread)).toEqual(['Привет, Анна'])
+    })
+
+    it('is not written beside the send’s own receipt, also on a row the Slack reader put first', async () => {
+      const { gate, db } = setup({ holdMs: 60_000 })
+      const id = pendingId(gate.submit(slackHook()))
+      gate.decide(id, 'approved', undefined, sentTo)
+      db.ingestLedgerSignal({
+        key: thread,
+        ts: '1792000001.000100',
+        at: 1_000_001,
+        author: null,
+        authorId: null,
+        fromOwner: true,
+        text: 'Привет, Анна',
+        link: null,
+        reader: 'slack-api',
+        forOwner: false,
+        project: null,
+        title: 'Привет, Анна'
+      })
+      db.recordAgentSend({
+        key: thread,
+        ts: '1792000001.000100',
+        at: 1_000_001,
+        text: 'Привет, Анна',
+        link: null,
+        title: 'Привет, Анна',
+        project: null,
+        sessionId: 'chat-1',
+        call: { sessionId: 'sess-1', toolUseId: 'toolu_1' }
+      })
+      await nextTick()
+      expect(textsAt(db, thread)).toEqual(['Привет, Анна'])
+    })
+  })
+
   it('names the thread an approved reply waits in, and adds nothing to other services', async () => {
     const { gate } = setup()
     const threaded = slackHook('toolu_t')
@@ -403,7 +478,10 @@ describe('HX T2c: «Always for this» standing rules', () => {
 
   function to(channel: string, toolUseId: string) {
     const base = slackHook(toolUseId)
-    return { ...base, hook: { ...base.hook, tool_input: { channel_id: channel, message: 'Привет' } } }
+    return {
+      ...base,
+      hook: { ...base.hook, tool_input: { channel_id: channel, message: 'Привет' } }
+    }
   }
 
   it('holds the same message to the same addressee without a card, marked with the rule', () => {

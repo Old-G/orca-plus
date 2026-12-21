@@ -15,6 +15,7 @@ import type { HqRouteExplainResult } from '../../../shared/hq-route-explain'
 import { basename, join, resolve } from 'node:path'
 import type {
   PulseApprovalOutcome,
+  PulseDecision,
   PulseDecisionInput,
   PulseDraftInput,
   PulseDraftStatus,
@@ -43,7 +44,8 @@ import {
 } from './pulse-ledger'
 import { listLedgerCards, settleLedgerMessage } from './pulse-ledger-cards'
 import { forgetLedgerMail, type HqMailForgetResult } from './pulse-ledger-forget'
-import { recordAgentSend, type HqAgentSend } from './pulse-sent'
+import { approvalSendConfirmed, recordAgentSend, type HqAgentSend } from './pulse-sent'
+import { hqSentPlaceKey, recordSentInLedger } from './pulse-outbox'
 import { setConversationChat, setConversationChatIfNone } from './pulse-ledger-chat'
 import { pulseAttribution } from './pulse-attribution-api'
 import { slackPeerName, slackSourceMessage } from './pulse-ledger-rows'
@@ -349,6 +351,38 @@ export class PulseDb {
     phone?: PhoneDecision
   ) {
     return decideDraft(this.core, id, outcome, editedBody, sentContext ?? null, phone)
+  }
+  /** The ledger half of an approval whose decideDraft left it to the caller. */
+  recordDecisionSent(decision: PulseDecision) {
+    if (decision.outcome === 'rejected' || !hqSentPlaceKey(decision.sentContext ?? null)) {
+      return
+    }
+    // Why the receipt check: the send's own result may have come first; this row would be a second copy.
+    if (!approvalSendConfirmed(this.core, decision.id)) {
+      recordSentInLedger(this.core, decision, decision.sentContext ?? null)
+    }
+  }
+  /** decideDraft for a held hook call. Why the ledger later: the hook's answer goes out on this tick's
+   *  microtasks, and the ledger row can take seconds on a busy pulse.db. */
+  decideHeldDraft(...args: Parameters<PulseDb['decideDraft']>) {
+    const [id, outcome, editedBody, sentContext, phone] = args
+    const decided = decideDraft(
+      this.core,
+      id,
+      outcome,
+      editedBody,
+      sentContext ?? null,
+      phone,
+      'caller'
+    )
+    setImmediate(() => {
+      try {
+        this.recordDecisionSent(decided.decision)
+      } catch (error) {
+        console.warn('[pulse] ledger record failed:', error)
+      }
+    })
+    return decided
   }
   decidedOnPhone(id: string): boolean {
     return !!this.core.db.prepare('SELECT 1 FROM hq_phone_decisions WHERE draft_id=?').get(id)
