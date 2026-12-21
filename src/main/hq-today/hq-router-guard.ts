@@ -1,4 +1,5 @@
 import { holdIntake } from './hq-incoming-hold'
+import { hqSessionClosed } from '../../shared/hq-sessions'
 import {
   hqIntakeHasNoSlackMessage,
   hqIntakePrompt,
@@ -16,7 +17,12 @@ import {
   hqReadPlanTexts
 } from '../hq-journal/hq-lead-plan-line'
 import { routerWorkSession } from './hq-router-chats'
-import { scopedSession, scopedProject, type HqRouterScope } from './hq-router-scope'
+import {
+  scopedSession,
+  scopedProject,
+  type ConfirmedDestination,
+  type HqRouterScope
+} from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
 import { hqProjectLeads, hqTargetAllowed, taskProjects } from './hq-router-work'
 
@@ -102,6 +108,20 @@ export function routerTargetAllowed(
   return (
     !binding ||
     (binding.chat === target && runtime.pulseGetSession(binding.task)?.workspace === scope.room)
+  )
+}
+
+/** Router A T7 (owner 21.12): the owner's own pick on a card is any open chat, whatever its room or role. */
+export function ownerPickedChatOpen(
+  runtime: OrcaRuntimeService,
+  target: string,
+  plans: ReadonlyMap<string, string>
+): boolean {
+  const session = runtime.pulseGetSession(target)
+  return (
+    !!session &&
+    !hqSessionClosed(session) &&
+    !hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), session)
   )
 }
 
@@ -210,20 +230,19 @@ export async function hqRouterAdmission(
       target && ownerPicked && !saved && check === 'manual'
         ? runtime.pulseGetSession(target)?.workspace
         : null
-    const confirmed = room
+    let confirmed: ConfirmedDestination | undefined = room
       ? { room }
       : ownerPicked && !saved && check === 'manual-start' && repo
         ? { repo }
         : undefined
     const ownerPick = ownerPicked && manual
-    const scope = await readHqRouterScope(
-      runtime,
-      hqPath,
-      card,
-      confirmed,
-      check === 'triage' || check === 'start' || check === 'manual-start',
-      ownerPick
-    )
+    const fresh = check === 'triage' || check === 'start' || check === 'manual-start'
+    let scope = await readHqRouterScope(runtime, hqPath, card, confirmed, fresh, ownerPick)
+    // Router A T7: a chat from a room the card has no place in still takes the owner's pick.
+    if (!scope && room) {
+      confirmed = undefined
+      scope = await readHqRouterScope(runtime, hqPath, card, confirmed, fresh, ownerPick)
+    }
     if (
       !scope ||
       (route?.scope && scope.key !== route.scope) ||
@@ -282,6 +301,9 @@ export async function hqRouterAdmission(
           route.alternatives.every((other) => allowed(other.sessionId)) &&
           (!route.anchor?.target || allowed(route.anchor.target))
         )
+      }
+      if (target && ownerPick && check === 'manual') {
+        return ownerPickedChatOpen(runtime, target, plans)
       }
       if (!target || !routerTargetAllowed(runtime, live, card, target, plans, manual)) {
         return false

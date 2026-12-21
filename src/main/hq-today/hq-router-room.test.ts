@@ -561,6 +561,36 @@ it('lets the owner send a DM whose rule names a project outside every Slack room
   }
 })
 
+it('sends to a chosen chat from another room', async () => {
+  const { runtime } = setup()
+  const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
+  const mocks = [
+    vi.spyOn(slackReader, 'hasSlackReaderToken').mockReturnValue(true),
+    vi
+      .spyOn(slackReader, 'getSlackReaderMetadata')
+      .mockReturnValue({ teamId: 'T1', user: { id: 'owner' } } as never),
+    vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null),
+    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+  ]
+  const pick = (draft: HqIntake, target: string, owner = true) =>
+    hqRouterAdmission(runtime, () => folder, draft, 'manual', target, undefined, owner)
+  try {
+    const key = (await source.readHqRouterScope(runtime, folder, card))!.key
+    const placed = { ...card, sourceScope: key }
+    for (const draft of [card, placed]) {
+      // 'outside' lives in another room, 'plain' has no role or task: both are the owner's to pick.
+      expect((await pick(draft, 'outside'))?.current()).toBe(true)
+      expect((await pick(draft, 'plain'))?.current()).toBe(true)
+      expect(await pick(draft, 'old')).toBeNull()
+      expect(await pick(draft, 'missing')).toBeNull()
+      expect(await pick(draft, 'outside', false)).toBeNull()
+    }
+  } finally {
+    mocks.forEach((mock) => mock.mockRestore())
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
 it('treats a rule naming HQ as a destination above the rooms: automatic only into the bound HQ chat, manual anywhere', async () => {
   const { runtime } = setup()
   const folder = mkdtempSync(join(process.cwd(), '.router-test-'))
