@@ -50,7 +50,7 @@ describe('the sweep logs why a chat stays open (T17a)', () => {
     const reasons = new Map<string, string>()
     const closed = decideHqChatCleanup({
       ...input,
-      held: (id, _label, why) => reasons.set(id, why)
+      held: (id, _label, why) => why && reasons.set(id, why)
     })
     expect(closed).toEqual(decideHqChatCleanup(input))
     expect(closed.map((action) => action.sessionId)).toEqual(['free'])
@@ -67,9 +67,13 @@ describe('the sweep logs why a chat stays open (T17a)', () => {
     log('seen', 'acme-api/seen', 'inSight')
     log('seen', 'acme-api/seen', 'inSight')
     log('seen', 'acme-api/seen', 'ownerIn')
+    log('seen', 'acme-api/seen', null)
+    log('seen', 'acme-api/seen', 'ownerIn')
+    const at = new Date(T0).toISOString()
     expect(lines).toEqual([
-      `${new Date(T0).toISOString()} seen acme-api/seen stays open: inSight\n`,
-      `${new Date(T0).toISOString()} seen acme-api/seen stays open: ownerIn\n`
+      `${at} seen acme-api/seen stays open: inSight\n`,
+      `${at} seen acme-api/seen stays open: ownerIn\n`,
+      `${at} seen acme-api/seen stays open: ownerIn\n`
     ])
   })
 })

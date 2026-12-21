@@ -151,7 +151,8 @@ export type HqCleanupInput = {
   now: number
 }
 
-export type HqHeldLog = (sessionId: string, label: string, why: string) => void
+/** why null: nothing holds it now, so the same reason later is logged again. */
+export type HqHeldLog = (sessionId: string, label: string, why: string | null) => void
 
 type HqCleanupAction = Extract<HqSweepAction, { kind: 'cleanup' }>
 
@@ -425,9 +426,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
         : (staleOf(session, input, coordinators) ?? ordinary)
     if (!verdict && input.held) {
       const why = cleanupHeldWhy(session, input, { usual, fresh, held })
-      if (why) {
-        input.held(session.sessionId, session.address ?? session.sessionId, why)
-      }
+      input.held(session.sessionId, session.address ?? session.sessionId, why)
     }
     if (verdict && session.worktreeId) {
       found.push({
