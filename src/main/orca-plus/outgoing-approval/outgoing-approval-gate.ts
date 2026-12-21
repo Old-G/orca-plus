@@ -1,12 +1,8 @@
 // Custom build (outgoing-approval): holds an agent's outgoing tool call as a pulse draft until the owner
 // decides in the desktop bell or on an authorized phone. The agent hook cannot decide.
 import type { PhoneDecision } from '../pulse/pulse-decisions'
-import { isDeepStrictEqual } from 'node:util'
 import { classifyOutgoingToolCall } from '../../../shared/outgoing-approval/outgoing-action-classifier'
-import type {
-  OutgoingAction,
-  OutgoingDraftCall
-} from '../../../shared/outgoing-approval/outgoing-action'
+import type { OutgoingDraftCall } from '../../../shared/outgoing-approval/outgoing-action'
 import type { OutgoingSentContext } from '../../../shared/outgoing-approval/outgoing-sent-context'
 import type {
   OutgoingStandingRule,
@@ -16,7 +12,8 @@ import type { PulseApprovalOutcome, PulseDraft } from '../../../shared/pulse-typ
 import type { PulseDb } from '../pulse/pulse-db'
 import type { DraftOwnerPost } from '../pulse/pulse-drafts'
 
-import { autoApproveCheck, journalAutoApproved } from './outgoing-auto-approve-journal'
+import { differsFromHeld } from './outgoing-gate-call'
+import { passesAutoApproved, type AutoApproveCheck } from './outgoing-auto-approve-journal'
 import {
   field,
   stringField,
@@ -53,7 +50,7 @@ type GateDeps = {
   /** Custom build (HX T2c): the owner's «Always for this» rule this call falls under, or null. */
   standingRule?: (action: StandingRuleAction) => OutgoingStandingRule | null
   /** Custom build (auto-approve, owner 21.12): true lets the call pass with no card, kept in the journal. */
-  autoApprove?: (action: OutgoingAction, call: OutgoingDraftCall) => boolean
+  autoApprove?: AutoApproveCheck
 }
 
 const DEFAULT_HOLD_MS = 25_000
@@ -121,7 +118,6 @@ export class OutgoingApprovalGate {
       operation: action.operation,
       editField: action.editField
     }
-    const auto = autoApproveCheck(this.deps.autoApprove, action, call)
     const { record, created } = this.deps.db().addDraft({
       kind: action.draftKind,
       target: action.target,
@@ -133,20 +129,13 @@ export class OutgoingApprovalGate {
       fingerprint: toolUseId ? `gate:${sessionId ?? ''}:${toolUseId}` : null,
       call
     })
-    if (
-      !created &&
-      (!record.call ||
-        record.call.toolName !== call.toolName ||
-        record.call.cwd !== call.cwd ||
-        record.call.agentSessionId !== call.agentSessionId ||
-        !isDeepStrictEqual(record.call.toolInput, call.toolInput))
-    ) {
+    if (!created && differsFromHeld(record, call)) {
       return {
         state: 'final',
         output: preToolUse('deny', 'The action changed. Submit a new request for review.')
       }
     }
-    if (auto && journalAutoApproved(this.deps.db(), record)) {
+    if (passesAutoApproved(this.deps.db(), this.deps.autoApprove, action, call, record)) {
       return { state: 'pass' }
     }
     this.lastSeen.set(record.id, this.now())
