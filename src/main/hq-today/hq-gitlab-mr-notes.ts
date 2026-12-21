@@ -14,6 +14,7 @@ import { hqMrProjectOfRepo } from '../../shared/hq-mr-watch'
 import { hqGitLabIsBot } from './hq-gitlab-todo-reader'
 import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-flight'
 import { claudeBackgroundAllows } from '../claude-limit-guard/claude-background-gate'
+import { hqGlabMissCounter } from './hq-glab-transient'
 
 /** The `reader` of the ledger messages this reader writes. */
 export const HQ_GITLAB_MR_NOTES_READER = 'gitlab-mr-notes'
@@ -517,10 +518,19 @@ export function startHqGitLabMrNotes(
   onError: (error: unknown) => void
 ): { stop: () => void } {
   let state: HqGitLabMrNotesState = { cursor: 0 }
+  const misses = hqGlabMissCounter()
   const flight = createDebouncedSingleFlight(
     async () => {
       if (deps.enabled() && claudeBackgroundAllows('GitLab MR notes')) {
-        state = await runHqGitLabMrNotes(deps, state)
+        try {
+          state = await runHqGitLabMrNotes(deps, state)
+          misses.passed()
+        } catch (error) {
+          // T18: a network blip is not an error until the passes after it fail too; the cursor waits.
+          if (misses.failed(error)) {
+            throw error
+          }
+        }
       }
     },
     onError,
