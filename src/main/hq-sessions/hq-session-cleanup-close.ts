@@ -21,6 +21,11 @@ import {
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
+import { passOnUndelivered } from './hq-undelivered'
+
+/** Why: nobody can take what waits in its queue for hours; looked at every sweep, five such chats would use up
+ *  the sweep's closes. A turn of its own, or the owner leaving its tab, still has it looked at at once. */
+const QUEUE_HELD_MS = 10 * 60_000
 
 /** What changed since the sweep picked the chat; null when it can still close. */
 function inUseWhy(
@@ -174,11 +179,27 @@ export async function carryOutHqCleanup(
     stay('the cleanup is no longer on')
     return
   }
+  const passed = await passOnUndelivered(deps, journal, now, fresh)
+  if (passed.held) {
+    journal.queueHeldUntil.set(action.sessionId, deps.now() + QUEUE_HELD_MS)
+    stay(passed.held)
+    return
+  }
+  journal.queueHeldUntil.delete(action.sessionId)
+  if (passed.moved) {
+    // Why: handing on took time; a turn may have started, or the owner opened the chat, since the checks above.
+    return carryOutHqCleanup(deps, journal, action, act)
+  }
   // Why (hq-smart-close, 07.12): the close writes its own row with the real reason below; the tab close must
   // not write «a new chat took … over» first, which made every sweep close read as a handoff.
   if (!(await deps.closeChat(action.sessionId, action.worktreeId, { recorded: true }))) {
     deps.log(`sweep: ${label} could not be closed`)
     return
+  }
+  // Why again: a message that came while the tab closed waits in a chat nobody will open.
+  const late = await passOnUndelivered(deps, journal, now, fresh)
+  if (late.held) {
+    deps.log(`sweep: ${label} closed with ${late.held}`)
   }
   hqRecordClose(deps, journal, action.sessionId, reason, checked.session, action.why)
   if (action.reason === 'owner') {

@@ -24,6 +24,7 @@ import {
 import type { HqBackgroundChatLaunch } from '../hq-today/hq-background-chat'
 import type { HqCaller } from '../hq-journal/hq-journal-rooms'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
+import type { HqChatQueue } from './hq-undelivered'
 
 export type HqHandoffOfferRef = {
   id: string
@@ -98,6 +99,10 @@ export type HqSessionsDeps = {
     worktreeId: string | null,
     options?: { recorded?: boolean }
   ) => Promise<boolean>
+  /** Custom build (hq-close-keeps-messages, T2c): what waits in a chat's queue; absent, a close does not look. */
+  chatQueue?: HqChatQueue
+  /** The Lead of the chat's plan, when it is another chat with its tab open. */
+  openLeadOf?: (sessionId: string) => Promise<string | null>
   /** Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes; absent, it closes nothing. */
   cleanupMode?: () => HqDispatcherCleanupMode
   /** The live chats on a plan row (row holders followed through their handoffs); null when unknown. */
@@ -162,6 +167,10 @@ export function createHqSessionJournal(deps: Pick<HqSessionsDeps, 'pulse' | 'roo
     /** Custom build (hq-lead-handover, T2): when a Lead's chats moved, kept in memory too — the journal list
      *  is capped, and a row aged out of it must not restart the grace. */
     movedAt: new Map<string, number>(),
+    /** Custom build (hq-close-keeps-messages, T2c): the queued messages a Lead already has in a letter. */
+    passedOn: new Set<string>(),
+    /** The chats that stay open for their queue, and until when the sweep leaves them out. */
+    queueHeldUntil: new Map<string, number>(),
     /** Questions to the owner still open (`chat.report` needing `owner:*`). */
     unreviewed: (): number =>
       deps.pulse.list({

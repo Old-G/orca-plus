@@ -1,14 +1,21 @@
 // Custom build (hq-autoclose-seconds, T2 22.12): a chat that finished closes by itself, within seconds — its
 // own successor does not hold it, and nothing typed or sent to it is lost.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { HqChatSendResult } from '../../shared/hq-journal'
 import type { HqLiveSession } from '../../shared/hq-sessions'
+import { hqReassignNotices } from '../hq-journal/hq-lead-reassign-notices'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import {
+  restartAlarmsPrompt,
+  shipRestartPrompt
+} from '../orca-plus/ship-restart/ship-restart-notice'
 import { createHqFinishedChats, hqTurnOf, type HqFinishedChats } from './hq-finished-chats'
 import { hqSameThread } from './hq-same-thread'
 import { readOwnerReplies } from './hq-owner-replies'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import type { HqSessionsDeps } from './hq-session-journal'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
+import type { HqUndelivered } from './hq-undelivered'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -173,6 +180,10 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   let finished: HqFinishedChats
   let service: HqSessionsService
   let closing: (() => Promise<void>) | null
+  let queues: Map<string, HqUndelivered[] | 'unreadable'>
+  let leads: Record<string, string>
+  let letters: { from: string | null | undefined; address: string; text: string }[]
+  let why: Map<string, string | null>
 
   beforeEach(() => {
     vi.useFakeTimers({ now: T0 })
@@ -181,7 +192,40 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     replies = {}
     closed = []
     closing = null
+    queues = new Map()
+    leads = {}
+    letters = []
+    why = new Map()
+    const queueOf = (sessionId: string): HqUndelivered[] => {
+      const queue = queues.get(sessionId) ?? []
+      if (queue === 'unreadable') {
+        throw new Error('the journal is busy')
+      }
+      return queue
+    }
     service = createHqSessions({
+      chatQueue: {
+        undelivered: async (sessionId) => [...queueOf(sessionId)],
+        move: async (from, to, ids) => {
+          queues.set(to, [...queueOf(to), ...queueOf(from).filter(({ id }) => ids.has(id))])
+          queues.set(
+            from,
+            queueOf(from).filter(({ id }) => !ids.has(id))
+          )
+        },
+        withdraw: async (sessionId, ids) => {
+          queues.set(
+            sessionId,
+            queueOf(sessionId).filter(({ id }) => !ids.includes(id))
+          )
+        }
+      },
+      openLeadOf: async (sessionId) => leads[sessionId] ?? null,
+      send: async (caller, message) => {
+        letters.push({ from: caller.sessionId, ...message })
+        return {} as HqChatSendResult
+      },
+      held: (sessionId, _label, reason) => why.set(sessionId, reason),
       mode: () => 'off',
       enabled: () => true,
       autoHandoff: () => false,
@@ -221,11 +265,11 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   })
 
   /** The chat's turn ends now with these words, as its status event says. */
-  const turnEnds = (sessionId: string, text: string): void => {
+  const turnEnds = (sessionId: string, text: string, over: Partial<HqLiveSession> = {}): void => {
     const at = Date.now()
     live = [
       ...live.filter((session) => session.sessionId !== sessionId),
-      chat(sessionId, { role: null, lastActivityAt: at })
+      chat(sessionId, { role: null, lastActivityAt: at, ...over })
     ]
     replies[sessionId] = { text, at }
     finished.ended(sessionId, at)
@@ -284,6 +328,84 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     }
     await vi.advanceTimersByTimeAsync(12 * SEC)
     expect(closed).toEqual(['mine'])
+  })
+
+  it('hands undelivered messages on before closing', async () => {
+    const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
+    const typed: HqUndelivered = { id: 'm2', text: 'and look at this file', relayable: false }
+    // Orca+'s own words about the chat are no news once it is finished: they go nowhere and hold nothing.
+    const [from, to] = ['acme/lead', 'acme/lead-2'].map((address) => ({
+      address,
+      sessionId: address,
+      name: null
+    }))
+    const stale = [
+      hqReassignNotices({ from, to, moved: [], by: 'Ann', plans: [], whole: true, held: null })
+        .chat,
+      hqReassignNotices({
+        from: null,
+        to,
+        moved: [],
+        by: 'Ann',
+        plans: [],
+        whole: true,
+        held: null
+      }).chat,
+      restartAlarmsPrompt('1a2b3c4')
+    ].map((text, index): HqUndelivered => ({ id: `s${index}`, text, relayable: true }))
+
+    // The chat that continues this one takes everything, the owner's own words and files too.
+    turnEnds('next', 'Работаю.', { state: 'working', midTurn: true })
+    queues.set('done', [asked, ...stale, typed])
+    turnEnds('done', CAN_CLOSE, { handedOffTo: 'next' })
+    // No chat continues this one: its Lead gets what other chats wrote, in one letter from the chat itself.
+    const check: HqUndelivered = { id: 'm3', text: shipRestartPrompt('1a2b3c4'), relayable: true }
+    queues.set('worker', [asked, ...stale, check])
+    leads.worker = 'lead'
+    turnEnds('worker', CAN_CLOSE)
+    queues.set('told', [...stale])
+    turnEnds('told', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed.toSorted()).toEqual(['done', 'told', 'worker'])
+    expect(queues.get('next')).toEqual([asked, typed])
+    expect(letters).toHaveLength(1)
+    expect(letters[0]).toMatchObject({ from: 'worker', address: 'lead' })
+    expect(letters[0].text).toContain(asked.text)
+    expect(letters[0].text).toContain(check.text)
+    expect(letters[0].text).not.toMatch(/your Lead changed|you have a Lead now|\(выкатка\)/)
+    expect(queues.get('worker')).toEqual(stale)
+  })
+  it('stays open for messages nobody can take, and lets the other finished chats close', async () => {
+    const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
+    queues.set('alone', [asked])
+    queues.set('typed', [{ ...asked, relayable: false }])
+    leads.typed = 'lead'
+    queues.set('broken', 'unreadable')
+    leads.broken = 'lead'
+    const stuck = ['alone', 'typed', 'broken', 'four', 'five']
+    for (const sessionId of stuck) {
+      queues.set(sessionId, queues.get(sessionId) ?? [asked])
+      turnEnds(sessionId, CAN_CLOSE)
+    }
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual([])
+    expect(letters).toEqual([])
+    for (const sessionId of stuck) {
+      expect(why.get(sessionId)).toMatch(/^undelivered: /)
+    }
+
+    // The sweep closes five chats at most, the quietest first: the stuck ones must not take every place.
+    replies.free = { text: CAN_CLOSE, at: Date.now() }
+    live = [...live, chat('free', { role: null, lastActivityAt: Date.now() })]
+    await vi.advanceTimersByTimeAsync(MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['free'])
+    // A Lead opens later: the chat closes by itself then.
+    leads.alone = 'lead'
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['free', 'alone'])
+    expect(letters.map(({ from }) => from)).toEqual(['alone'])
   })
 
   it('reads a turn end from the chat’s own status event, never from a replayed one', () => {
