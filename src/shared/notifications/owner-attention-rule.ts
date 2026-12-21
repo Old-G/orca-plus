@@ -1,15 +1,24 @@
 // Custom build (quiet-notifications): which finished agent turns deserve a banner, a sound and a push.
+import { HQ_REPORT_BELL_KIND } from '../hq-reports'
+import { AGENT_FINISHED_FULL_REPLY_MAX, PULSE_BELL_KIND } from '../pulse-bell'
 import type { NotificationDispatchRequest } from './notification-settings-types'
 
 const STRUCTURED_PANE_PREFIX = 'structured-agent-session-'
 const TAIL_LINES = 3
+// Why: \uXXXX keeps the orcad server bundle ASCII; the words are теб*, тобой, тво*, ваш*, вас, вам, «ответа владельца».
 const OWNER_WORDS =
-  /(?<!\p{L})(?:теб\p{L}*|тобой|тво\p{L}*|ваш\p{L}*|вас|вам|ответа владельца|you|your|yours)(?!\p{L})/iu
+  /(?<!\p{L})(?:\u0442\u0435\u0431\p{L}*|\u0442\u043e\u0431\u043e\u0439|\u0442\u0432\u043e\p{L}*|\u0432\u0430\u0448\p{L}*|\u0432\u0430\u0441|\u0432\u0430\u043c|\u043e\u0442\u0432\u0435\u0442\u0430 \u0432\u043b\u0430\u0434\u0435\u043b\u044c\u0446\u0430|you|your|yours)(?!\p{L})/iu
 const NEEDS_OWNER_MARK = /\bNEEDS DECISION\b|\bBLOCKED\b/
-const SKIPPED_FOR_QUESTION = /^(?:не закрывай|чат можно закрывать|дальше по плану)/iu
-const QUESTION_END = /[?？][\s»)"'”’*_`\p{Extended_Pictographic}\uFE0F]*$/u
-const CLOSE_OK = /^чат можно закрывать/iu
-const KEEP_OPEN = /^не закрывай\s*:?\s*(.*)$/iu
+// «не закрывай» | «чат можно закрывать» | «дальше по плану»
+const SKIPPED_FOR_QUESTION =
+  /^(?:\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439|\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c|\u0434\u0430\u043b\u044c\u0448\u0435 \u043f\u043e \u043f\u043b\u0430\u043d\u0443)/iu
+// Also fullwidth «？», closing «»», «”», «’».
+const QUESTION_END = /[?\uff1f][\s\u00bb)"'\u201d\u2019*_`\p{Extended_Pictographic}\uFE0F]*$/u
+// «чат можно закрывать»
+const CLOSE_OK =
+  /^\u0447\u0430\u0442 \u043c\u043e\u0436\u043d\u043e \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0442\u044c/iu
+// «не закрывай: …»
+const KEEP_OPEN = /^\u043d\u0435 \u0437\u0430\u043a\u0440\u044b\u0432\u0430\u0439\s*:?\s*(.*)$/iu
 
 export type OwnerAttentionContext = {
   /** Extra names the owner is called by in «Не закрывай: жду …» lines. */
@@ -103,4 +112,41 @@ export function isQuietNotification(
     return false
   }
   return !turnNeedsOwner(request.agentLastAssistantMessage, context)
+}
+
+export type QuietBellContext = {
+  ownerNames: readonly string[]
+}
+
+/** Bell items the quiet rule keeps off the phone: reports, and finished turns that need nobody. */
+export function isQuietBellItem(
+  item: { kind: string; refId: string | null },
+  context: QuietBellContext
+): boolean {
+  if (item.kind === HQ_REPORT_BELL_KIND) {
+    return true
+  }
+  if (item.kind !== PULSE_BELL_KIND.agentFinished) {
+    return false
+  }
+  let ref: { paneKey?: unknown; full?: unknown } = {}
+  try {
+    ref = JSON.parse(item.refId ?? '{}') ?? {}
+  } catch {
+    return false
+  }
+  // Why (Codex 22.12): a native chat's reply arrives as a one-line preview cut at 200 characters,
+  // which cannot prove a closing question or «Не закрывай» line absent, so it always reaches the phone.
+  if (
+    structuredSessionIdOf({ paneKey: typeof ref.paneKey === 'string' ? ref.paneKey : undefined })
+  ) {
+    return false
+  }
+  const full = typeof ref.full === 'string' ? ref.full : undefined
+  // A terminal's reply keeps its lines; past the bell's cap its end is unknown.
+  return (
+    !!full?.trim() &&
+    full.length < AGENT_FINISHED_FULL_REPLY_MAX &&
+    !turnNeedsOwner(full, { ownerNames: context.ownerNames, ownerOpened: true })
+  )
 }
