@@ -1,6 +1,8 @@
 // Custom build (hq-plus-ui): HQ+'s feed — the week's journal with the bell items it draws. Its own file
 // since T8b (the methods file had outgrown its line budget).
+import { basename } from 'node:path'
 import { readBoardLabels } from '../../../hq-today/hq-board-labels'
+import { resolveProjectIdentity } from '../../../../shared/hq-project-key'
 import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
 import { HqFeedParams } from '../../../../shared/rpc-contract/hq-journal-params'
@@ -25,19 +27,25 @@ export const HQ_FEED_METHOD = defineMethod({
     if (params.headquarters) {
       const { room, board } = params.headquarters
       const root = runtime.requireStore().getSettings().hqPath
-      const names = await readBoardLabels(root, room)
+      // Why: a card's project must not change with the room filter, so the whole catalog is read.
+      const names = await readBoardLabels(root, null)
+      const hqProject = root ? basename(root) : null
       const data = runtime.pulseHeadquarters(room)
       const snapshot =
         names && root === runtime.requireStore().getSettings().hqPath
           ? {
               ...data,
+              projectIndex: { projects: names.projects, parents: names.parents, hqProject },
               cards: data.cards.map((card) => {
-                const label =
-                  (card.plan ? names.forPlan(card.plan, card.room ?? '')?.label : undefined) ??
-                  (card.project && Object.hasOwn(names.projects, card.project.toLowerCase())
-                    ? names.projects[card.project.toLowerCase()]
-                    : undefined)
-                return label ? { ...card, projectLabel: label } : card
+                const identity = resolveProjectIdentity(names, {
+                  plan: card.plan,
+                  room: card.room,
+                  project: card.project,
+                  hqProject
+                })
+                return identity
+                  ? { ...card, projectLabel: identity.label, projectKey: identity.key }
+                  : card
               })
             }
           : data
