@@ -25,8 +25,6 @@ export type HqLeadReassignDeps = {
     links: () => HqChatLinksResult
     moveLead: (input: HqLeadMoveInput) => void
   }
-  /** Custom build (hq-task-lock, D1): the chats holding a plan row (A3's lock); see hqReassignQuiet. */
-  rowHolders?: () => readonly string[]
   /** The chats now; `tabOpen` tells an open chat from one in History. */
   live: () => Promise<HqLiveSession[]>
   /** True once the chat took the prompt, sent or queued. */
@@ -58,10 +56,7 @@ export type HqLeadReassignRequest = {
    *  team's move gives back, so the plans the new Lead led before stay its own. */
   plans?: readonly string[]
   dryRun?: boolean
-  /**
-   * Custom build (hq-handoff-once, owner 27.11): the sweep's Lead handover tells the old Lead itself to
-   * stop; the notice of each reassign woke it again and kept it working beside the new Lead.
-   */
+  /** Nothing reads it: no reassign sends the old Lead anything now. The sweep's handover still passes it. */
   quietOldLead?: boolean
   /** Custom build (hq-reassign-close, T4): `--keep-old` — the old Lead's tab stays open. The sweep's
    *  handover passes it too: it closes the old Lead itself, after its own grace. */

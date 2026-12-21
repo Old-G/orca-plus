@@ -116,9 +116,8 @@ export type HqLeadReassignResult = {
   from: HqLeadReassignChat | null
   /** Null: the chats have no Lead now (`--to none`). */
   to: HqLeadReassignChat | null
-  /** Moved under the new Lead (or, in a dry run, would be); `told` — the chat got the notice.
-   *  `quiet` (D1): why it is moved without a notice — `closed`, or `no plan row` (an empty launch). */
-  moved: (HqLeadReassignChat & { told: boolean; quiet?: string })[]
+  /** Moved under the new Lead (or, in a dry run, would be). */
+  moved: HqLeadReassignChat[]
   /** Under the old Lead and left there, with why. */
   kept: (HqLeadReassignChat & { why: string })[]
   /** Plan files whose `Lead chat:` line now names the new Lead. */
@@ -126,7 +125,6 @@ export type HqLeadReassignResult = {
   /** Messages held for the old Lead that went to the new one with its notice. */
   heldHandedOver: number
   toldNewLead: boolean
-  toldOldLead: boolean
   /** Absent: the old Lead's tab is left as it was (a part of the team moved, or it was not open). */
   oldLeadTab?: HqLeadReassignOldLeadTab
 }
