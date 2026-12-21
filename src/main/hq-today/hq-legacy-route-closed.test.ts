@@ -129,6 +129,20 @@ describe('a card whose earlier turn waits on another chat', () => {
     expect(capture.sessions).toEqual(['new', 'lead'])
   })
 
+  it('leaves a returned draft the person edited and resends the request', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.withdraw = 'dispatched-once'
+    capture.settlement = 'rejected'
+    capture.draftReturned = true
+    capture.drainedText = 'something else'
+    expect(await deliverLegacyRoute('lead', 'first', current)).not.toHaveProperty('waitingFor')
+    expect(capture.withdrawn).toEqual([capture.operations[0]])
+    expect(capture.sessions).toEqual(['new', 'lead'])
+  })
+
   it('keeps waiting when a returned draft still cannot be taken back', async () => {
     const { runtime, store, current } = setup(true)
     capture.settlement = 'waiting'
