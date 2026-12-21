@@ -9,6 +9,7 @@ let open: Set<string>
 let delivered: string[]
 let reopened: string[]
 let clock: number
+let plans: { file: string; text: string }[]
 
 const ADDRESSES: Record<string, string> = {
   lead: 'acme/lead-app',
@@ -16,12 +17,15 @@ const ADDRESSES: Record<string, string> = {
   two: 'acme/w-t3-2',
   three: 'acme/w-t3-3',
   next: 'acme/lead-next',
-  stray: 'acme/stray'
+  stray: 'acme/stray',
+  own: 'acme/w-own',
+  own2: 'acme/w-own-2'
 }
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
   clock = 1000
+  plans = []
   open = new Set(Object.keys(ADDRESSES))
   delivered = []
   reopened = []
@@ -51,7 +55,7 @@ beforeEach(() => {
     }),
     openTabs,
     leadOf: createHqLeadOf({
-      plans: async () => [],
+      plans: async () => plans,
       getSession: pulse.getSession,
       listSessionsByAddress: pulse.listSessionsByAddress,
       deliverySession: pulse.deliverySession,
@@ -93,7 +97,8 @@ beforeEach(() => {
   for (const [sessionId, parentSessionId, at] of [
     ['one', 'lead', 10],
     ['two', 'one', 20],
-    ['three', 'two', 30]
+    ['three', 'two', 30],
+    ['own2', 'own', 20]
   ] as const) {
     db.chats.setRole({ sessionId, role: 'worker', at })
     db.chats.link({ sessionId, parentSessionId, via: 'launch', at })
@@ -127,6 +132,19 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
       whole: true
     })
     await threads.send({ sessionId: 'two' }, { address: 'lead', text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+  })
+
+  it("reaches the plan's Lead when the owner opened chat 1 by hand", async () => {
+    plans = [
+      {
+        file: '2026-01-05-own.md',
+        text: 'Lead chat: `acme/lead-next` (next)\n\n| T1 | `acme/w-own-2` |\n'
+      }
+    ]
+    open.delete('own')
+    db.noteSessions([{ ...db.getSession('own')!, state: 'closed', at: 40 }])
+    await threads.send({ sessionId: 'own2' }, { address: 'lead', text: 'DONE · T1' })
     expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
   })
 

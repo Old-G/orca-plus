@@ -13,8 +13,8 @@ const TURN_SOURCES = new Set([HQ_JOURNAL_REPORT_SOURCE, 'chat-finished'])
 
 /**
  * Since when a chat's own message can already say what `report` closes its turn with: after the last report
- * of the turn before, and at this turn's very end. After an earlier message the work went on, and how it
- * ended is news.
+ * of the turn before and the last message the chat got, and at this turn's very end. After an earlier one the
+ * work went on, and how it ended is news.
  */
 export function ownReportSince(
   pulse: Pick<HqThreadsDeps['pulse'], 'list'>,
@@ -31,7 +31,14 @@ export function ownReportSince(
   const [older, before] = rows.slice(index + 1)
   const twin = older && older.source !== report.source && report.at - older.at <= SAME_TURN_MS
   const turnEnd = twin ? older.at : report.at
-  return Math.max(((twin ? before : older)?.at ?? -1) + 1, turnEnd - SAME_TURN_MS)
+  const asked = pulse
+    .list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatMessage, source: 'chat-send', limit: 8 })
+    .find((row) => row.at <= report.at)
+  return Math.max(
+    ((twin ? before : older)?.at ?? -1) + 1,
+    (asked?.at ?? -1) + 1,
+    turnEnd - SAME_TURN_MS
+  )
 }
 
 export function currentReport(pulse: Pick<HqThreadsDeps['pulse'], 'list'>, child: string) {
