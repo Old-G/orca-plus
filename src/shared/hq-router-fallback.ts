@@ -15,10 +15,12 @@ export type HqRouterNoChat = {
   project: { repoId: string; name: string } | null
   /** Code-written, for the card. */
   why: string
+  /** Set while the free-limit floor keeps the router from starting the chat; `free` null = the limit is unreadable. */
+  limit?: { free: number | null; min: number }
 }
 
 /** Default floor of free Claude limit (percent) for starting such a chat without the owner. */
-export const HQ_ROUTER_NO_CHAT_MIN_FREE = 40
+export const HQ_ROUTER_NO_CHAT_MIN_FREE = 10
 
 /**
  * The pick for a message with no live chat. `hints` are the projects the signals point at (the gone
@@ -109,6 +111,21 @@ const text = (raw: object, key: string): string | null => {
   return typeof value === 'string' && value ? value : null
 }
 
+function readLimit(raw: unknown): HqRouterNoChat['limit'] | null {
+  if (!raw || typeof raw !== 'object') {
+    return null
+  }
+  const free: unknown = Reflect.get(raw, 'free')
+  const min: unknown = Reflect.get(raw, 'min')
+  if (typeof min !== 'number' || !Number.isFinite(min)) {
+    return null
+  }
+  if (free === null) {
+    return { free: null, min }
+  }
+  return typeof free === 'number' && Number.isFinite(free) ? { free, min } : null
+}
+
 /** A stored no-chat pick back, spread into the card; nothing for anything else. */
 export function readHqRouterNoChat(raw: unknown): { noChat?: HqRouterNoChat } {
   if (!raw || typeof raw !== 'object') {
@@ -122,5 +139,13 @@ export function readHqRouterNoChat(raw: unknown): { noChat?: HqRouterNoChat } {
     return {}
   }
   const name = project && typeof project === 'object' ? text(project, 'name') : null
-  return { noChat: { pick, project: repoId ? { repoId, name: name ?? repoId } : null, why } }
+  const limit = readLimit(Reflect.get(raw, 'limit'))
+  return {
+    noChat: {
+      pick,
+      project: repoId ? { repoId, name: name ?? repoId } : null,
+      why,
+      ...(limit ? { limit } : {})
+    }
+  }
 }

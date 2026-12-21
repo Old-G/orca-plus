@@ -268,6 +268,19 @@ export function hqPlusRouterToLine(intake: HqIntake, target: string | null): str
       }
     )
   }
+  const limit = intake.noChat?.limit
+  if (limit) {
+    return limit.free === null
+      ? translate('auto.hqPlus.router.limitUnknown', 'HQ chat not opened: Claude limit unreadable')
+      : translate(
+          'auto.hqPlus.router.limitRefused',
+          'HQ chat not opened: {{free}}% free < {{min}}%',
+          {
+            free: limit.free,
+            min: limit.min
+          }
+        )
+  }
   if (!route) {
     return translate('auto.hqPlus.router.noRoute', 'no pick — choose a chat')
   }
