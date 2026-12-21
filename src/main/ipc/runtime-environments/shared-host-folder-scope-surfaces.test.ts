@@ -244,6 +244,7 @@ describe('shared-host folder scope surfaces (views, notifications, browser strea
     })
     service.dispatch({
       source: 'agent-task-complete',
+      agentLastAssistantMessage: 'Ship it?',
       surface: 'agent-session',
       worktreeId: `folder:${SCOPED_FOLDER_ID}`,
       workspaceExecutionHostId: `runtime:${SHARE_ENV}`,

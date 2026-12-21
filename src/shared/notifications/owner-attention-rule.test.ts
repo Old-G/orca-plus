@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest'
+import { isQuietNotification, turnNeedsOwner } from './owner-attention-rule'
+
+const base = { ownerNames: [] as string[], ownerOpened: false }
+
+describe('owner attention rule', () => {
+  it('is loud for NEEDS DECISION and BLOCKED in the tail', () => {
+    expect(turnNeedsOwner('Done part 1.\nNEEDS DECISION: pick A or B', base)).toBe(true)
+    expect(turnNeedsOwner('BLOCKED: no access\nНе закрывай: жду ключ', base)).toBe(true)
+  })
+
+  it('is loud for NEEDS DECISION anywhere in the message', () => {
+    expect(turnNeedsOwner('NEEDS DECISION: A or B\nl1\nl2\nl3\nl4', base)).toBe(true)
+  })
+
+  it('matches owner names as word stems and generic words in their forms', () => {
+    const named = { ...base, ownerNames: ['Ann'] }
+    expect(turnNeedsOwner('x\nНе закрывай: жду ответа Анны Ann', named)).toBe(true)
+    expect(turnNeedsOwner('x\nНе закрывай: жду Annу', named)).toBe(true)
+    expect(turnNeedsOwner('x\nНе закрывай: жду от вас решения', base)).toBe(true)
+    expect(turnNeedsOwner('x\nНе закрывай: жду Joanna', named)).toBe(false)
+  })
+
+  it('reads a question through closing marks and a plan line', () => {
+    expect(turnNeedsOwner('Ship it? »\nДальше по плану: merge', base)).toBe(true)
+    expect(turnNeedsOwner('Ship it?)', base)).toBe(true)
+  })
+
+  it('is loud when the closing question ends with ?', () => {
+    expect(turnNeedsOwner('Ready.\nShip it now?\n\nНе закрывай: жду CI', base)).toBe(true)
+  })
+
+  it('is quiet when it waits for a lead, a worker or CI', () => {
+    expect(turnNeedsOwner('TURN REPORT\nНе закрывай: жду лида', base)).toBe(false)
+    expect(turnNeedsOwner('Pushed.\nНе закрывай: жду воркера и CI', base)).toBe(false)
+  })
+
+  it('is loud when the keep-open line names the owner, by word or by setting', () => {
+    expect(turnNeedsOwner('Pushed.\nНе закрывай: жду твоего ответа', base)).toBe(true)
+    expect(turnNeedsOwner('Pushed.\nНе закрывай: жду Ann', base)).toBe(false)
+    expect(turnNeedsOwner('Pushed.\nНе закрывай: жду Ann', { ...base, ownerNames: ['Ann'] })).toBe(
+      true
+    )
+  })
+
+  it('is loud for «Чат можно закрывать» only in an owner-opened chat', () => {
+    const message = 'Merged and checked.\nЧат можно закрывать'
+    expect(turnNeedsOwner(message, base)).toBe(false)
+    expect(turnNeedsOwner(message, { ...base, ownerOpened: true })).toBe(true)
+  })
+
+  it('keeps needs-input alerts loud, and silences bells and plain finished turns', () => {
+    expect(isQuietNotification({ source: 'terminal-bell' }, base)).toBe(true)
+    expect(
+      isQuietNotification({ source: 'agent-task-complete', agentState: 'waiting' }, base)
+    ).toBe(false)
+    expect(
+      isQuietNotification(
+        { source: 'agent-task-complete', agentState: 'done', agentLastAssistantMessage: 'ok' },
+        base
+      )
+    ).toBe(true)
+  })
+})

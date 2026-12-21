@@ -41,6 +41,8 @@ export type NotificationSettings = {
   notifyHiddenWorkspaces: boolean
   /** macOS Dock unread-workspace count. Local only. */
   dockUnreadBadge: boolean
+  /** Custom build (quiet-notifications): names that mark a «Не закрывай: жду …» line as asking the owner. */
+  ownerNames?: string[]
 }
 
 /** The switches a host applies to its own phone pushes; sounds and per-source mutes stay with each client. */
@@ -155,6 +157,7 @@ export type NotificationDispatchResult = {
     | 'invalid-request'
     | 'already-read'
     | 'quiet-bot-reply'
+    | 'quiet-turn'
 }
 
 export type NotificationDismissResult = {

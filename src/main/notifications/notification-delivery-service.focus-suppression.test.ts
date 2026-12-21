@@ -9,6 +9,7 @@ import { createNotificationDeliveryService } from './notification-delivery-servi
 const request: NotificationDispatchRequest = {
   source: 'agent-task-complete',
   agentState: 'done',
+  agentLastAssistantMessage: 'Ship it?',
   notificationId: 'agent:ws:tab-1%3A1:1',
   paneKey: 'tab-1:1',
   worktreeId: 'ws',
