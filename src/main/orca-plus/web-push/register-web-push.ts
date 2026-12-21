@@ -54,16 +54,7 @@ export function registerWebPush(
 
   // Custom build (quiet-notifications, Codex 22.12): reports and finished turns that need nobody stay in the bell.
   const isQuiet = (item: PulseInboxItem): boolean =>
-    isQuietBellItem(item, {
-      ownerNames: readSettings().notifications?.ownerNames ?? [],
-      isAgentOpenedChat: (sessionId) => {
-        try {
-          return runtime.pulseChats().isAgentOpened(sessionId) === true
-        } catch {
-          return false
-        }
-      }
-    })
+    isQuietBellItem(item, { ownerNames: readSettings().notifications?.ownerNames ?? [] })
   const startedAt = Date.now()
   let seq: number | null = null
   const drain = (): void => {

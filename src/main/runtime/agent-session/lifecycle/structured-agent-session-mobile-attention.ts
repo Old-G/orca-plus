@@ -10,7 +10,6 @@ import {
 } from '../../../../shared/agent-session/view/agent-session-attention'
 import type { AgentSessionExecutionLocation } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { AgentStatusOrchestrationContext } from '../../../../shared/agent-status/contracts/agent-status-types'
-import { AGENT_STATUS_MAX_FIELD_LENGTH } from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
 import { isCoordinatorOnlyChatNews } from '../../../../shared/orchestration/workers/dispatched-worker-attention'
 import {
   botSpawnedChatNews,
@@ -41,7 +40,6 @@ import { isBotAttentionSilenced } from '../../../../shared/bot-notifications'
 import { isQuietBotResult } from '../../../../shared/bot-quiet-result'
 import { chatPaneKey } from '../../../../shared/agent-session/view/structured-agent-session-projection'
 import { agentSessionPendingQuestionFields } from '../../../../shared/notifications/agent-turn-notification-fields'
-import { isQuietNotification } from '../../../../shared/notifications/owner-attention-rule'
 
 export type StructuredAttentionWorkspaceLabels = { repoLabel?: string; worktreeLabel?: string }
 
@@ -71,8 +69,6 @@ export type StructuredAttentionMobileDeliveryDeps = {
   isOwnerSession?: (sessionId: string) => boolean
   /** Whether the session answers a Slack thread; its replies are written in Slack's markup. */
   repliesInSlack?: (sessionId: string) => boolean
-  /** Custom build (quiet-notifications): another agent started the chat. */
-  isAgentOpenedChat?: (sessionId: string) => boolean
   dispatch: (event: MobileNotificationDispatchEvent) => void
   /** Withdraws a notification this host delivered; a no-op for one it never sent. */
   reconcile: (state: StructuredAttentionState) => void
@@ -225,20 +221,6 @@ export function createStructuredAttentionMobileDelivery(
           ? { agentLastAssistantMessage: summary.lastAssistantMessage }
           : {}),
         ...(isBotSession ? { agentBotSession: true as const } : {})
-      }
-      // Custom build (quiet-notifications, Codex 22.12): the phone gets only turns that need the owner.
-      // The status holds a one-line preview of the reply, so only a whole, plainly quiet one stays off.
-      if (
-        isQuietNotification(
-          request,
-          {
-            ownerNames: settings.ownerNames ?? [],
-            ownerOpened: deps.isAgentOpenedChat?.(sessionId) !== true
-          },
-          AGENT_STATUS_MAX_FIELD_LENGTH
-        )
-      ) {
-        return
       }
       const { title, body } = buildNotificationOptions(
         notificationNeedsSlackReplyCheck(request) && deps.repliesInSlack?.(sessionId)
