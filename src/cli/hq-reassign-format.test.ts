@@ -10,15 +10,13 @@ function undoLine(plans: string[]): string {
       {
         sessionId: 'claude_w1',
         address: 'acme-api/w-report',
-        name: null,
-        told: true
+        name: null
       }
     ],
     kept: [],
     plans,
     heldHandedOver: 0,
-    toldNewLead: true,
-    toldOldLead: true
+    toldNewLead: true
   })
   return text.split('\n').find((line) => line.startsWith('Undo: ')) ?? ''
 }
