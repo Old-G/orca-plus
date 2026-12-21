@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/agent-session/view/agent-session-attention'
 import type { AgentSessionExecutionLocation } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { AgentStatusOrchestrationContext } from '../../../../shared/agent-status/contracts/agent-status-types'
+import { AGENT_STATUS_MAX_FIELD_LENGTH } from '../../../../shared/agent-status/contracts/agent-status-field-normalization'
 import { isCoordinatorOnlyChatNews } from '../../../../shared/orchestration/workers/dispatched-worker-attention'
 import {
   botSpawnedChatNews,
@@ -225,14 +226,17 @@ export function createStructuredAttentionMobileDelivery(
           : {}),
         ...(isBotSession ? { agentBotSession: true as const } : {})
       }
-      // Custom build (quiet-notifications, Codex 22.12): the phone gets only turns that need the owner;
-      // without a summary the turn's words are unknown, so it stays loud.
+      // Custom build (quiet-notifications, Codex 22.12): the phone gets only turns that need the owner.
+      // The status holds a one-line preview of the reply, so only a whole, plainly quiet one stays off.
       if (
-        summary &&
-        isQuietNotification(request, {
-          ownerNames: settings.ownerNames ?? [],
-          ownerOpened: deps.isAgentOpenedChat?.(sessionId) !== true
-        })
+        isQuietNotification(
+          request,
+          {
+            ownerNames: settings.ownerNames ?? [],
+            ownerOpened: deps.isAgentOpenedChat?.(sessionId) !== true
+          },
+          AGENT_STATUS_MAX_FIELD_LENGTH
+        )
       ) {
         return
       }
