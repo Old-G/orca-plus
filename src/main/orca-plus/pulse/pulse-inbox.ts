@@ -153,6 +153,8 @@ export function markInboxDone(core: PulseCore, id: string, action?: string): Pul
 }
 
 export type ListInboxOptions = {
+  /** Custom build (t9c-inbox-select): closed agent-finished cards come only
+   *  with kind, kinds, pressed or keep. */
   includeDone?: boolean
   // Custom build (hq-history): one kind since a time, so a long log is not read whole.
   kind?: string
@@ -175,6 +177,15 @@ export function listInbox(core: PulseCore, options: ListInboxOptions = {}) {
   const args: (string | number)[] = []
   if (!options.includeDone) {
     where.push('done_at IS NULL')
+  } else if (
+    options.kind === undefined &&
+    options.kinds === undefined &&
+    !options.pressed &&
+    !options.keep
+  ) {
+    // Why: closed agent-finished cards are a log of most inbox rows; a read of everything skips it.
+    where.push('NOT (kind = ? AND done_at IS NOT NULL)')
+    args.push('agent-finished')
   }
   if (options.kind !== undefined) {
     where.push('kind = ?')

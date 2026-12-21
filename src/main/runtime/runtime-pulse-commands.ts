@@ -222,6 +222,10 @@ export class RuntimePulseCommands {
     return this.db().listDrafts(status)
   }
 
+  pulseListDraftsTouching(ids: readonly string[], updatedSince?: number): PulseDraft[] {
+    return this.db().listDraftsTouching(ids, updatedSince)
+  }
+
   pulseLogDecision(input: PulseDecisionInput): PulseDecision {
     return this.db().logDecision(input)
   }
@@ -239,6 +243,11 @@ export class RuntimePulseCommands {
     filter: Omit<ListInboxOptions, 'includeDone'> = {}
   ): PulseInboxItem[] {
     return this.db().listInbox({ includeDone, ...filter })
+  }
+
+  /** Custom build (t9c-inbox-select): one item by id, not a read of the whole inbox. */
+  pulseGetInboxItem(id: string): PulseInboxItem | null {
+    return this.db().getInboxItem(id)
   }
 
   pulseMarkInboxRead(id: string): PulseInboxItem {
