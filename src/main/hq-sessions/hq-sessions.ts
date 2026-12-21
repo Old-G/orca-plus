@@ -23,6 +23,7 @@ import {
   type HqSessionsDeps
 } from './hq-session-journal'
 import { sweepHqSessions } from './hq-session-sweep'
+import { createHqShortCache } from './hq-sessions-short-cache'
 
 export type { HqHandoffOfferRef, HqSessionsDeps } from './hq-session-journal'
 
@@ -32,7 +33,7 @@ export type HqDispatchRequest = { address: string; prompt: string; dryRun?: bool
 
 export type HqSessionsService = {
   dispatch: (caller: HqCaller, request: HqDispatchRequest) => Promise<HqDispatchResult>
-  /** The chats and what the dispatcher would do now; `run` carries it out (mode on). */
+  /** The chats and what the dispatcher would do, from a short cache; `run` reads them anew and carries it out (mode on). */
   sweep: (options?: { run?: boolean }) => Promise<HqSessionsResult>
   mayClose: (sessionId: string, reason: 'cleanup' | 'handoff') => Promise<HqMayCloseResult>
   /**
@@ -65,6 +66,11 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   const journal = createHqSessionJournal(deps)
   let sweeping: Promise<HqSessionsResult> | null = null
   let sweepingMode = ''
+  // Custom build (hq-sessions-short-cache, T4b): dropped after what may change a chat, not on every message.
+  const listed = createHqShortCache<HqSessionsResult>(deps.now)
+  // Why after, failed or not: a list read while the chats were changing is not kept either.
+  const carryOut: typeof carryOutHqDispatch = (...args) =>
+    carryOutHqDispatch(...args).finally(listed.drop)
 
   return {
     live: () => deps.live(),
@@ -75,6 +81,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         throw new Error('Pinning is not available on this host.')
       }
       deps.pinChat(chat.sessionId, pinned)
+      listed.drop()
       return { sessionId: chat.sessionId, address: chat.address, pinned }
     },
 
@@ -123,6 +130,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
           address,
           `${HQ_JOURNAL_KIND.sessionPlan}:dispatch:${address}:${hqWorkKey(request.prompt)}`
         )
+        listed.drop()
         return result(
           false,
           { ...nothing, entryId },
@@ -130,11 +138,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         )
       }
       try {
-        return result(
-          true,
-          await carryOutHqDispatch(deps, journal, caller, decision, request.prompt),
-          null
-        )
+        return result(true, await carryOut(deps, journal, caller, decision, request.prompt), null)
       } catch (error) {
         // Custom build (hq-handoff-once): a second piece of work while the thread's new chat opens
         // waits in the queue; the sweep hands it to that chat instead of dropping it.
@@ -146,24 +150,22 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
           address: decision.address,
           why: error.why
         }
-        return result(
-          true,
-          await carryOutHqDispatch(deps, journal, caller, queued, request.prompt),
-          null
-        )
+        return result(true, await carryOut(deps, journal, caller, queued, request.prompt), null)
       }
     },
 
     sweep(options = {}) {
       const run = options.run === true
+      const cleanup = deps.cleanupMode?.() ?? 'off'
       if (!run) {
-        return sweepHqSessions(deps, journal, false)
+        // Why the settings: `orca hq sessions --cleanup on` switches one and lists right after.
+        const settings = `${deps.mode()}:${deps.enabled()}:${deps.autoHandoff()}:${cleanup}`
+        return listed.read(settings, () => sweepHqSessions(deps, journal, false, cleanup))
       }
       // Why: the timer and a manual run must not start one handoff twice.
       // Why the mode (Codex 07.12, r2): a sweep that began under another cleanup mode (`orca hq sessions
       // --cleanup on --run` right after a timer sweep in report) is waited out, then one runs under this one.
       // Why passed in (r2): the sweep decides under the very mode it was deduplicated by.
-      const cleanup = deps.cleanupMode?.() ?? 'off'
       const mode = `${deps.enabled()}:${cleanup}`
       if (sweeping && sweepingMode === mode) {
         return sweeping
@@ -177,13 +179,20 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         if (sweeping === next) {
           sweeping = null
         }
+        listed.drop()
       })
       sweeping = next
       sweepingMode = mode
       return next
     },
 
-    mayClose: (sessionId, reason) => hqMayClose(deps, journal, sessionId, reason),
+    async mayClose(sessionId, reason) {
+      const checked = await hqMayClose(deps, journal, sessionId, reason)
+      if (checked.ok) {
+        listed.drop()
+      }
+      return checked
+    },
 
     async wakeFrom(request) {
       if (!deps.enabled()) {
@@ -196,7 +205,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         if (!session?.address) {
           return null
         }
-        const done = await carryOutHqDispatch(
+        const done = await carryOut(
           { ...deps, deliver: request.deliver },
           journal,
           deps.dispatcherCaller(),
@@ -231,7 +240,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
         if (!verdict.cold || !session?.address) {
           return null
         }
-        const done = await carryOutHqDispatch(
+        const done = await carryOut(
           deps,
           journal,
           deps.dispatcherCaller(),

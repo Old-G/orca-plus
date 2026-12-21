@@ -530,6 +530,7 @@ describe('HQ+ session dispatcher', () => {
     const result = await service.sweep()
     expect(result.actions).toMatchObject([{ kind: 'lost', address: 'acme-api/refunds' }])
     live = [chat()]
+    clock += MIN
     expect((await service.sweep()).actions).toEqual([])
   })
 

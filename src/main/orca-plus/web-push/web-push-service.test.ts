@@ -95,6 +95,16 @@ describe('web push service', () => {
     expect(store.get('phone')?.appUrl).toBe('http://127.0.0.1:6768/web-index.html')
   })
 
+  it('pushes every finished turn of a pane, not only the first', async () => {
+    const push = service()
+    push.subscribe('phone', SUBSCRIPTION)
+    const finished = { kind: 'agent-finished', dedupeKey: 'agent-finished:pane-1' }
+    await push.notifyBellItem(item({ ...finished, id: 'turn-1' }))
+    await push.notifyBellItem(item({ ...finished, id: 'turn-2' }))
+    await push.notifyBellItem(item({ ...finished, id: 'turn-2' }))
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
   it('pushes only urgent items in quiet hours', async () => {
     quiet = true
     const push = service()
