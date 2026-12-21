@@ -16,6 +16,7 @@ import { apiDeleteHold, remoteWriteHold, type HoldSpec } from './outgoing-hold-c
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { envAccessRule } from './outgoing-remote-read'
 import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
+import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 
 type ShellRule = {
   service: string
@@ -180,9 +181,20 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'remote',
     operation: 'upload a .env to a server',
-    hold: 'other',
+    // Owner 22.12: a server's config keeps its card now that a server name alone no longer holds.
+    hold: 'prod',
     pattern: new RegExp(String.raw`${START}(?:scp|rsync)\s`),
     holds: (_segment, command) => uploadsEnvFile(command)
+  },
+  {
+    // Codex 22.12: an rsync that deletes on a remote side drops server files; with the server-name
+    // fallback gone it needs its own rule.
+    service: 'remote',
+    operation: 'delete on a server or database',
+    hold: 'prod',
+    pattern: new RegExp(String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`),
+    // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
+    holds: (segment) => /:/.test(segment) || /\s-e\b/.test(segment)
   },
   {
     service: 'deploy',
@@ -223,8 +235,10 @@ export function classifyShellCommandAll(
   if (!command?.trim()) {
     return []
   }
-  const normalized = joinShellContinuations(command)
-  return SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, command)).map((rule) =>
+  // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
+  const judged = withoutNoteHeredocs(command)
+  const normalized = joinShellContinuations(judged)
+  return SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged)).map((rule) =>
     actionFor(rule, command, normalized)
   )
 }
@@ -237,8 +251,9 @@ export function classifyShellCommand(
   if (!command?.trim()) {
     return null
   }
-  const normalized = joinShellContinuations(command)
-  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd, command))
+  const judged = withoutNoteHeredocs(command)
+  const normalized = joinShellContinuations(judged)
+  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd, judged))
   return rule ? actionFor(rule, command, normalized) : null
 }
 

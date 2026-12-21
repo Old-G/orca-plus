@@ -50,10 +50,16 @@ const PROD: Call[] = [
   bash(`git push --force origin main`),
   bash(`git push -f origin +HEAD:custom`),
   bash(`git push --force`),
-  // Lead 21.12: a held call that names a server, container or database keeps its card, unparsed.
+  // Owner 22.12: a write to a server's .env or an upload of one is prod.
   bash(`ssh host "echo A=1 >> /srv/app/.env"`),
-  bash(`cat .env && psql -h 127.0.0.1 -c "UPDATE t SET a=1"`),
-  bash(`cat .env && sqlite3 app.db "DELETE FROM t"`),
+  bash(`ssh host 'cd /srv/app && sed -i "s/^A=0$/A=1/" .env'`),
+  bash(`scp .env host:/srv/app/.env`),
+  bash(`ssh host 'echo A=1>>/srv/app/.env'`),
+  bash(`cat .env && rsync -a --delete dist/ host:/srv/app/`),
+  bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
+  bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
+  // A note whose file is then run is no note.
+  bash(`cat > /tmp/x.md <<'EOF'\nrm -rf /srv/app\nEOF\nssh host sh < /tmp/x.md`),
   bash(`ssh host 'docker --context x compose down -v'`),
   bash(`git push --force-with-lease origin 'refs/heads/*:refs/heads/*'`),
   bash(`git push --force origin '+refs/heads/*:refs/heads/*'`),
@@ -71,6 +77,13 @@ const OTHER: Call[] = [
   bash(`gh release delete v1 --yes`),
   bash(`gh api -X DELETE "/repos/o/r/releases/123"`),
   bash(`cat .env && sqlite3 -readonly app.db .tables`),
+  // Owner 22.12: a server name alone no longer holds — reads on a server and local databases pass.
+  bash(`cat .env && psql -h 127.0.0.1 -c "UPDATE t SET a=1"`),
+  bash(`cat .env && sqlite3 app.db "DELETE FROM t"`),
+  bash(
+    `ssh host 'cd ~/app && grep MODEL .env; docker exec app-1 sh -c "tool --help" 2>&1 | grep -iE "json|usage" | head'`
+  ),
+  bash(`ssh host 'grep -E "^WEEKLY_" /opt/app/.env' 2>&1 | sed 's/=U.*/=<ids>/'`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'comment', operator: 'delete', parameters: { comment_id: '1' } }
@@ -93,7 +106,13 @@ const approvesAll = (calls: Call[], settings: Partial<OrcaPlusAutoApprove>) =>
 describe('auto-approve classes', () => {
   it('defaults hold messages and prod, pass the rest', () => {
     expect(approvesAll(MESSAGES, {})).toEqual(MESSAGES.map(() => false))
+    expect(
+      PROD.filter((call) => decide(call, {})).map((call) => call.input.command ?? call.tool)
+    ).toEqual([])
     expect(approvesAll(PROD, {})).toEqual(PROD.map(() => false))
+    expect(
+      OTHER.filter((call) => !decide(call, {})).map((call) => call.input.command ?? call.tool)
+    ).toEqual([])
     expect(approvesAll(OTHER, {})).toEqual(OTHER.map(() => true))
   })
 
@@ -118,6 +137,32 @@ describe('auto-approve classes', () => {
     expect(orcaPlusAutoApprove({ orcaPlusAutoApprove: null })).toEqual(
       DEFAULT_ORCA_PLUS_AUTO_APPROVE
     )
+  })
+})
+
+describe('notes', () => {
+  // Owner 22.12: a note appended to a text file is data — its words run nowhere, so no card at all.
+  it('a quoted heredoc into a note file is not judged by its text', () => {
+    for (const command of [
+      `cat >> runs/T1.md <<'EOF'\n- checked: ssh host 'rm -rf /srv/x'; grep TOKEN .env\nEOF\ngit add runs/T1.md`,
+      `cd ~/HQ && cat > $S/cmd.txt <<'EOF'\nssh host 'psql -c "DELETE FROM t"'\nEOF`,
+      `D=$(mktemp -d) && cat > $D/brief.md <<'EOF'\nssh host 'rm -rf ~/old'\nEOF\norca agent launch --prompt "$(cat $D/brief.md)" --json 2>&1 | tail -5`
+    ]) {
+      expect(classifyOutgoingToolCall('Bash', { command }, '/repo'), command).toBeNull()
+    }
+  })
+
+  it('an unquoted heredoc, a script file or a note then run keeps its card', () => {
+    for (const command of [
+      `cat >> runs/T1.md <<EOF\nssh host 'rm -rf /srv/x'\nEOF`,
+      `cat > /tmp/x.sh <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF`,
+      `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nbash /tmp/x.md`,
+      `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nhead /tmp/x.md | sh`,
+      `bash <<EOF\ncat > n.md <<'X'\n$(ssh host 'rm -rf /srv/x')\nX\nEOF`,
+      `cat <<'A' >/dev/null; bash <<B\nx\nA\ncat > n.md <<'X'\n$(ssh host 'rm -rf /srv/x')\nX\nB`
+    ]) {
+      expect(classifyOutgoingToolCall('Bash', { command }, '/repo'), command).not.toBeNull()
+    }
   })
 })
 

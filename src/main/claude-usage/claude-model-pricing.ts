@@ -60,6 +60,9 @@ export const MODEL_PRICING: Record<string, ClaudeModelPricing> = {
   'claude-mythos-5-1': FABLE_5_1_PRICING,
   'claude-fable-5': FABLE_5_PRICING,
   'claude-mythos-5': FABLE_5_PRICING,
+  // Opus 5.6 and Sonnet 5.6 (21.12.2026) keep their predecessors' rates.
+  'claude-opus-5-6': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 },
+  'claude-sonnet-5-6': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
   'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 },
   'claude-opus-5': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25, cacheWrite1h: 10 },
   'claude-sonnet-5-5': { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
