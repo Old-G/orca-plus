@@ -69,14 +69,18 @@ describe('hqRouteLeads', () => {
 
   // Why (Codex 21.12 P2): the Board folds a part repo into its parent; Router must offer the same lead.
   // Codex 21.12 r3 P2: the picker still offers the part itself, which must keep its own leads.
-  it.each(['brain', 'brainweb'])('offers a part repo lead when %s is picked', (repoId) => {
+  it.each([
+    ['brain', 'acme_brain_web'],
+    ['brainweb', 'acme_brain_web'],
+    ['brainweb', 'Acme_Brain_Web']
+  ])('offers a part repo lead when %s (%s) is picked', (repoId, partSlug) => {
     const web = chat('web', 'brainweb', 'LEAD · Web shell', 5)
     const leads = hqRouteLeads({
       ...inputs,
       repoId,
       items: [...items, web],
       repos: [...repos, { id: 'brainweb', displayName: 'Brain Web' }],
-      slugs: new Map([...slugs, ['brainweb', 'acme_brain_web']]),
+      slugs: new Map([...slugs, ['brainweb', partSlug]]),
       sessions: {
         sessions: [...liveSessions, session('web', 'lead', 'LEAD · Web shell')]
       } as never,
