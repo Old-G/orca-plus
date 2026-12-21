@@ -12,7 +12,12 @@ import {
   START
 } from './outgoing-shell-remote'
 import { gitPushHold, isDestructiveGitPush } from './outgoing-git-push-rules'
-import { apiDeleteHold, remoteWriteHold, type HoldSpec } from './outgoing-hold-class'
+import {
+  apiDeleteHold,
+  DOCKER_VOLUME_LOSS,
+  remoteWriteHold,
+  type HoldSpec
+} from './outgoing-hold-class'
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { envAccessRule } from './outgoing-remote-read'
 import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
@@ -195,6 +200,14 @@ const SHELL_RULES: ShellRule[] = [
     pattern: new RegExp(String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`),
     // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
     holds: (segment) => /:/.test(segment) || /\s-e\b/.test(segment)
+  },
+  {
+    // Codex pre-ship 22.12: a remote Docker context (`docker --context prod compose down -v`) is no ssh
+    // call; losing volumes is prod wherever they live.
+    service: 'remote',
+    operation: 'delete on a server or database',
+    hold: 'prod',
+    pattern: DOCKER_VOLUME_LOSS
   },
   {
     service: 'deploy',
