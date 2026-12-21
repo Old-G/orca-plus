@@ -11,6 +11,10 @@ export function hqSweepHeldLog(
 ): HqHeldLog {
   const last = new Map<string, string>()
   return (sessionId, label, why) => {
+    if (why === null) {
+      last.delete(sessionId)
+      return
+    }
     if (last.get(sessionId) === why) {
       return
     }
