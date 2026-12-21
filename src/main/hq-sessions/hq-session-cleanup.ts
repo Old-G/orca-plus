@@ -15,6 +15,7 @@ import { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting } from './hq-cleanup-reply'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import type { HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
+import { hqSameThread } from './hq-same-thread'
 
 export { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting }
 
@@ -114,7 +115,7 @@ export function hqCoordinators(
         passedPlanTo(planLeads, parent, child, liveOf)
       ) &&
       parent?.handedOffTo !== child.sessionId &&
-      (!child.address || child.address !== parent?.address)
+      !(parent && hqSameThread(parent, child))
     ) {
       coordinators.add(by)
     }
@@ -388,13 +389,14 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   const onRow = new Set([...input.onRow].filter((id) => !freed(id)))
   const byId = new Map(input.sessions.map((session) => [session.sessionId, session]))
   // Why (C4 3): who launched each chat now on a row. Custom build (hq-smart-close, 07.12): only a holder that
-  // goes on with its launcher's thread — the same address, as a worker's or a Lead's successor does — took
-  // the row over; a Lead that launched a worker onto another row handed nothing.
+  // goes on with its launcher's thread, as a worker's or a Lead's successor does, took the row over; a Lead
+  // that launched a worker onto another row handed nothing.
   const handedRowTo = new Map<string, string>()
   for (const holder of input.onRow) {
     const by = input.launch(holder)?.by
-    const address = byId.get(holder)?.address
-    if (by && by !== holder && address && address === byId.get(by)?.address) {
+    const next = byId.get(holder)
+    const first = by ? byId.get(by) : undefined
+    if (by && by !== holder && next && first && hqSameThread(first, next)) {
       handedRowTo.set(by, holder)
     }
   }
