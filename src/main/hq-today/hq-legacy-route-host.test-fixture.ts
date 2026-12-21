@@ -117,7 +117,10 @@ export function registryMock() {
             // Like the queue drain: a dispatched draft is sent under a new id, saved as consumedAs.
             if (request.operation.kind === 'queue') {
               const messageId = request.operation.operation!.messageId
-              const card = messageId === draft ? { messageId, consumedAs: `${draft}:sent` } : null
+              const text = capture.drainedText ?? capture.committed.at(-1)
+              const body = { kind: 'message', role: 'user', blocks: [{ type: 'text', text }] }
+              const card =
+                messageId === draft ? { messageId, consumedAs: `${draft}:sent`, body } : null
               return { kind: 'queue', result: { kind: 'get', card } }
             }
             const id = request.operation.clientMessageId
