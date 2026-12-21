@@ -1,12 +1,16 @@
 // The suffixes hqUniqueAddress gives when a thread is taken: `-2` … `-999`.
 const SUFFIXED = /^(.+)-([2-9]|[1-9]\d{1,2})$/
 
-/** True when `child` is a later chat of `parent`'s task, told by the suffix a taken address gets. */
+/** True when `child` is a later chat of `parent`'s task: on the same thread, or with the suffix a taken
+ *  address gets. */
 export function hqSameChainAddress(
   child: string,
   parent: string,
   threadExists: (address: string) => boolean
 ): boolean {
+  if (child === parent) {
+    return true
+  }
   const next = SUFFIXED.exec(child)
   if (!next) {
     return false

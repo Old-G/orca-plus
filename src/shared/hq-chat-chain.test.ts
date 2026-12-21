@@ -16,7 +16,7 @@ it.each([
   ['acme/w-t3-10', 'acme/w-t3-9', true],
   ['acme/w-t3-2', 'acme/w-t3-3', false],
   ['acme/w-t3', 'acme/w-t3-2', false],
-  ['acme/w-t3', 'acme/w-t3', false],
+  ['acme/w-t3', 'acme/w-t3', true],
   ['acme/w-dev-101', 'acme/w-dev-100', false],
   ['acme/w-t3-1', 'acme/w-t3', false],
   ['acme/w-t3-check', 'acme/w-t3', false],

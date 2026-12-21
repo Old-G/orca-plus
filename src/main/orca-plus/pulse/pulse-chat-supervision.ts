@@ -20,8 +20,10 @@ function continuesChain(core: PulseCore, link: Record<string, unknown>): boolean
   ) {
     return false
   }
+  // Why: a Lead's successor often has no role yet; only a chat with another role is the Lead's helper.
+  const own = roleOf(core, String(link.session_id))
   const role = roleOf(core, String(link.parent_session_id))
-  return !LEAD_ROLES.has(role ?? '') || roleOf(core, String(link.session_id)) === role
+  return !own || own === role || !LEAD_ROLES.has(role ?? '')
 }
 
 function assignment(core: PulseCore, child: string): Assignment | null {
@@ -89,7 +91,7 @@ function chainAssignment(core: PulseCore, child: string): ReportParent | null {
       return null
     }
     seen.add(top.sessionId)
-    const above = assignment(core, top.sessionId)
+    const above = assignment(core, uniqueContinuation(core, top.sessionId) ?? top.sessionId)
     top = above && { ...above, at: Math.max(above.at, top.at) }
   }
   return top
