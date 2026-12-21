@@ -190,7 +190,7 @@ function pendingApprovals(
   const rows = core.db
     .prepare(
       `SELECT d.id, d.draft_id, d.body, d.decided_at, d.context FROM decisions d
-        WHERE d.kind = 'approval' AND d.outcome IN ('approved', 'edited') AND d.decided_at >= ?
+        WHERE d.kind = 'approval' AND d.source <> 'auto' AND d.outcome IN ('approved', 'edited') AND d.decided_at >= ?
           AND NOT EXISTS (SELECT 1 FROM waitings w WHERE w.decision_id = d.id)
           AND NOT EXISTS (SELECT 1 FROM conversation_messages m WHERE m.decision_id = d.id)
         ORDER BY d.decided_at DESC`

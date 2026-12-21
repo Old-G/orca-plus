@@ -6,6 +6,7 @@ import { MAX_OUTGOING_BODY_LENGTH, type OutgoingAction } from './outgoing-action
 import { curlRewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 import { isOwnerTelegramPreview } from './outgoing-owner-telegram-rules'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
+import { isDestructiveGitPush } from './outgoing-git-push-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { envAccessRule, isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import {
@@ -180,8 +181,6 @@ const DB_HOST = /(?:\s-h\s*|--host[=\s]+)['"]?([^\s'"]+)/gi
 // Why: a URI, a conninfo string or a variable can name another server that -h does not override.
 const DB_OTHER_TARGET = /:\/\/|(?<![-\w])(?:host|hostaddr|service)\s*=|[$`]/i
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1', '[::1]'])
-// Why: a target the shell would expand or unquote cannot be judged from its text.
-const SHELL_EXPANSION = /[$`\\'"{}~]/
 
 /** The command names exactly one host, a loopback one, and nothing else that could pick a server. */
 function onlyLoopbackDb(segment: string): boolean {
@@ -224,46 +223,34 @@ function holdsRemoteWrite(segment: string, command: string, raw: string): boolea
   )
 }
 
-const DESTRUCTIVE_PUSH_FLAG =
-  /^(?:--force(?:-with-lease|-if-includes)?(?:=\S*)?|--delete|--mirror|--prune|-[a-zA-Z]*[fd][a-zA-Z]*)$/
-
-function words(segment: string): string[] {
-  return segment
-    .split(/\s+/)
-    .map((word) => word.replace(/^[("'`]+|[)"'`]+$/g, ''))
-    .filter(Boolean)
+/** Why: a backslash-newline continues one command, so a flag on the next line still belongs to it. */
+export function joinShellContinuations(command: string): string {
+  return command.replace(/\\\r?\n/g, ' ')
 }
 
-const LEASE_FLAG = /^--force-(?:with-lease|if-includes)(?:=\S*)?$/
-// Why: branches others build on; a lease does not make rewriting them safe.
-const SHARED_BRANCH =
-  /^(?:HEAD|main|master|develop|dev|production|prod|staging|release(?:[/-].*)?)$/
+function actionFor(rule: ShellRule, command: string, normalized: string): OutgoingAction {
+  return {
+    service: rule.service,
+    operation: rule.operation,
+    draftKind:
+      rule.operation.includes('message') || rule.operation.includes('email') ? 'message' : 'other',
+    target: firstRemoteHost(normalized),
+    body: command.slice(0, MAX_OUTGOING_BODY_LENGTH),
+    editField: 'command'
+  }
+}
 
-/** A push that rewrites or deletes remote history: force, delete, mirror, prune, `+ref` or `:ref`. */
-export function isDestructiveGitPush(segment: string): boolean {
-  const tokens = words(segment)
-  const gitAt = tokens.findIndex((token) => /(?:^|\/)git$/.test(token))
-  const pushAt = tokens.indexOf('push', gitAt + 1)
-  if (gitAt === -1 || pushAt === -1) {
-    return false
+/** Every rule that holds the command, not only the first; `cwd` is where the agent runs. */
+export function classifyShellCommandAll(
+  command: string | null,
+  cwd: string | null = null
+): OutgoingAction[] {
+  if (!command?.trim()) {
+    return []
   }
-  const args = tokens.slice(pushAt + 1)
-  const destructive = args.filter(
-    (token) => DESTRUCTIVE_PUSH_FLAG.test(token) || token.startsWith('+') || token.startsWith(':')
-  )
-  if (destructive.length === 0) {
-    return false
-  }
-  // Custom build (gate-narrow, owner 17.10): a lease push to a named feature branch passes.
-  const refs = args.filter((token) => !token.startsWith('-')).slice(1)
-  return !(
-    destructive.every((token) => LEASE_FLAG.test(token)) &&
-    refs.length > 0 &&
-    refs.every(
-      (ref) =>
-        !SHELL_EXPANSION.test(ref) &&
-        !SHARED_BRANCH.test((ref.split(':').at(-1) ?? ref).replace(/^refs\/heads\//, ''))
-    )
+  const normalized = joinShellContinuations(command)
+  return SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, command)).map((rule) =>
+    actionFor(rule, command, normalized)
   )
 }
 
@@ -275,21 +262,9 @@ export function classifyShellCommand(
   if (!command?.trim()) {
     return null
   }
-  // Why: a backslash-newline continues one command, so a flag on the next line still belongs to it.
-  const normalized = command.replace(/\\\r?\n/g, ' ')
+  const normalized = joinShellContinuations(command)
   const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd, command))
-  if (!rule) {
-    return null
-  }
-  return {
-    service: rule.service,
-    operation: rule.operation,
-    draftKind:
-      rule.operation.includes('message') || rule.operation.includes('email') ? 'message' : 'other',
-    target: firstRemoteHost(normalized),
-    body: command.slice(0, MAX_OUTGOING_BODY_LENGTH),
-    editField: 'command'
-  }
+  return rule ? actionFor(rule, command, normalized) : null
 }
 
 const LOCAL_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?|[\w-]+\.localhost)$/i

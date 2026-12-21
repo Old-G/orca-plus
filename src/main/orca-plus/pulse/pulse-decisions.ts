@@ -150,7 +150,8 @@ export function decideDraft(
     return { draft, decision }
   })
   // Custom build (hq-request-ledger): the sent message joins its conversation as the owner's.
-  if (outcome !== 'rejected') {
+  // Why: an auto-approved action is no sent message; only the audit row stays.
+  if (outcome !== 'rejected' && !sentContext?.autoApproved) {
     recordSentInLedger(core, decided.decision, sentContext)
   }
   return decided

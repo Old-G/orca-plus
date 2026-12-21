@@ -3,6 +3,7 @@ import { OutgoingApprovalGate } from '../../main/orca-plus/outgoing-approval/out
 import { PulseDb } from '../../main/orca-plus/pulse/pulse-db'
 import { classifyOutgoingToolCall } from './outgoing-action-classifier'
 import {
+  autoApprovesCall,
   autoApprovesOutgoing,
   DEFAULT_ORCA_PLUS_AUTO_APPROVE,
   orcaPlusAutoApprove,
@@ -89,6 +90,28 @@ describe('auto-approve classes', () => {
   })
 })
 
+describe('compound and continued commands', () => {
+  const held = (command: string, cwd = '/repo'): boolean => {
+    const action = classifyOutgoingToolCall('Bash', { command }, cwd)!
+    return autoApprovesCall(DEFAULT_ORCA_PLUS_AUTO_APPROVE, action, {
+      toolName: 'Bash',
+      toolInput: { command },
+      cwd
+    })
+  }
+
+  it('a destructive push does not excuse a prod write in the same command', () => {
+    expect(held(`git push --force origin main`)).toBe(true)
+    expect(held(`git push --force origin main && ssh prod psql -c "ALTER TABLE t ADD c int"`)).toBe(
+      false
+    )
+  })
+
+  it('a migration split over continued lines stays prod', () => {
+    expect(held(`ssh prod \\\n  psql -c "ALTER TABLE t \\\n ADD c int"`)).toBe(false)
+  })
+})
+
 describe('gate with auto-approve', () => {
   const open: PulseDb[] = []
   afterEach(() => {
@@ -97,17 +120,15 @@ describe('gate with auto-approve', () => {
     }
   })
 
-  function submit(call: Call) {
-    const db = new PulseDb(':memory:')
-    open.push(db)
+  function submit(call: Call, shared?: PulseDb, auto = true) {
+    const db = shared ?? new PulseDb(':memory:')
+    if (!shared) {
+      open.push(db)
+    }
     const gate = new OutgoingApprovalGate({
       db: () => db,
       autoApprove: (action, held) =>
-        autoApprovesOutgoing(
-          DEFAULT_ORCA_PLUS_AUTO_APPROVE,
-          action,
-          typeof held.toolInput.command === 'string' ? held.toolInput.command : null
-        )
+        auto && autoApprovesCall(DEFAULT_ORCA_PLUS_AUTO_APPROVE, action, held)
     })
     const reply = gate.submit({
       hook: {
@@ -132,5 +153,16 @@ describe('gate with auto-approve', () => {
       { outcome: 'approved', source: 'auto' }
     ])
     expect(submit(MESSAGES[0]).reply.state).toBe('pending')
+  })
+
+  it('replays an auto-approved call as a bare pass', () => {
+    const first = submit(OTHER[0])
+    expect(submit(OTHER[0], first.db).reply).toEqual({ state: 'pass' })
+  })
+
+  it('leaves an existing pending card on its card', () => {
+    const first = submit(OTHER[0], undefined, false)
+    expect(first.reply.state).toBe('pending')
+    expect(submit(OTHER[0], first.db).reply.state).toBe('pending')
   })
 })
