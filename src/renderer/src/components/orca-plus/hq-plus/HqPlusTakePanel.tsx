@@ -19,6 +19,7 @@ import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { HqRouteForm } from '../pulse-bell/HqRouteForm'
 import { hqRouteTargetFor } from '../pulse-bell/hq-intake-toasts'
+import { useHqRouteLeads } from '../pulse-bell/use-hq-route-leads'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import { replyPrompt, sendHqWaitingReplyTo } from '../pulse-bell/hq-waiting-reply-reservation'
 import {
@@ -140,6 +141,7 @@ export function HqPlusTakePanel({
   const [text, setText] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const leads = useHqRouteLeads(repoId)
   // Custom build (hq-attribution-log): what the panel opened on, judged against what is sent.
   const proposed = useRef<{ repoId: string | null; chat: string; kind: string | null }>({
     repoId: null,
@@ -270,7 +272,12 @@ export function HqPlusTakePanel({
         return
       }
     }
-    const target = hqRouteTargetFor(repoId, chat, (draft?.title ?? request.title).slice(0, 60))
+    const target = hqRouteTargetFor(
+      repoId,
+      chat,
+      (draft?.title ?? request.title).slice(0, 60),
+      leads
+    )
     if (!target) {
       toast.error(translate('auto.hqIntake.noTarget', 'Pick a project and a chat first'))
       return
@@ -367,6 +374,7 @@ export function HqPlusTakePanel({
         onChatChange={setChat}
         note={note}
         onNoteChange={setNote}
+        pinned={{ label: translate('auto.hqRoute.leads', 'Leads of this work'), chats: leads }}
         disabled={busy}
         portal={null}
       />

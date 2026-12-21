@@ -24,7 +24,8 @@ import {
   HQ_ROUTE_NEW_CHAT,
   hqProjectChats,
   hqProjectNewChatWorktree,
-  hqRouteChatValue
+  hqRouteChatValue,
+  type HqRouteChat
 } from './hq-route-targets'
 import { showMeasuredCustomToast } from '../measured-custom-toast'
 
@@ -40,7 +41,8 @@ const memory: Memory = { seen: new Set(), shown: new Set() }
 export function hqRouteTargetFor(
   repoId: string | null,
   chat: string,
-  newChatName: string
+  newChatName: string,
+  leads: readonly HqRouteChat[] = []
 ): HqRouteTarget | null {
   const state = useAppStore.getState()
   if (chat === HQ_ROUTE_NEW_CHAT) {
@@ -48,7 +50,9 @@ export function hqRouteTargetFor(
     return worktreeId ? { kind: 'new', worktreeId, name: newChatName } : null
   }
   const sessionId = chat.replace(/^chat:/, '')
-  const entry = hqProjectChats(state, repoId).find((candidate) => candidate.sessionId === sessionId)
+  const entry = [...leads, ...hqProjectChats(state, repoId)].find(
+    (candidate) => candidate.sessionId === sessionId
+  )
   return entry ? { kind: 'chat', chat: entry } : null
 }
 
