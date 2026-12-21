@@ -106,13 +106,15 @@ async function providerAccepted(
       const submission = await reads.submission(sentAs ?? clientMessageId)
       // Why (Codex 21.12 r3 P2): an edited draft keeps its id, so what it sent may not be the router's text.
       const body =
-        sentAs && submission?.dispatchState === 'accepted'
+        sentAs && submission && submission.dispatchState !== 'pending'
           ? await reads.submissionBody(sentAs)
           : undefined
       return { submission, body, sentAs }
     })
     .catch(() => undefined)
   const submission = read?.submission
+  const [block, ...rest] = read?.body?.blocks ?? []
+  const sentPrompt = rest.length === 0 && block?.type === 'text' && block.text === prompt
   if (read && submission?.dispatchState === 'accepted') {
     if (!read.sentAs) {
       return 'accepted'
@@ -120,16 +122,20 @@ async function providerAccepted(
     if (!read.body) {
       return 'unknown'
     }
-    const [block, ...rest] = read.body.blocks
-    return rest.length === 0 && block?.type === 'text' && block.text === prompt
-      ? 'accepted'
-      : 'dropped'
+    return sentPrompt ? 'accepted' : 'dropped'
   }
   // Why (Codex 21.12 r3 P2): a rejection either kept the text as a draft, which can still run, or ended it.
   // Codex 21.12 r4 P2: a rejected drained draft goes back to the queue under its own id; retake it once.
   if (submission?.dispatchState === 'rejected') {
     const draft = submission.keptAsQueuedMessageId ?? submission.queuedMessageId
     if (!draft) {
+      return 'dropped'
+    }
+    // Codex 21.12 r5 P2: a returned draft the person edited is theirs; leave it and move the card on.
+    if (read?.sentAs && !read.body) {
+      return 'unknown'
+    }
+    if (read?.sentAs && !sentPrompt) {
       return 'dropped'
     }
     return retried ? 'unknown' : withdrawDraft(host, sessionId, draft, prompt, true)
