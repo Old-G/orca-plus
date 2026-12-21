@@ -43,6 +43,17 @@ function labelOf(button: HTMLElement | null): string | null {
   return button ? `${button.getAttribute('aria-label') ?? ''}|${button.textContent ?? ''}` : null
 }
 
+/** The button is what lies at the click's release point. Why: touch and pen capture send the click
+ *  to the button they went down on, wherever it has moved since. */
+function releasedOn(button: HTMLElement, event: React.MouseEvent<HTMLElement>): boolean {
+  const doc = button.ownerDocument
+  const hit =
+    typeof doc.elementFromPoint === 'function'
+      ? doc.elementFromPoint(event.clientX, event.clientY)
+      : null
+  return hit?.closest('button') === button
+}
+
 function moved(before: Spot | null, now: Spot | null): boolean {
   if (!before || !now) {
     return before !== now
@@ -208,6 +219,7 @@ export function useSteadyClick(): {
       wentFor &&
       last !== null &&
       last.label === labelOf(button) &&
+      (!moved(last.spot, spotOf(button)) || releasedOn(button, event)) &&
       now - shiftAt.current >= STEADY_SETTLE_MS
     if (aimed) {
       slid.current = null

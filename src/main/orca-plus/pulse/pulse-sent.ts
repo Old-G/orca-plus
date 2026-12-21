@@ -48,6 +48,13 @@ export function approvalOfCall(
     : null
 }
 
+/** The call's own result already put this approval in the ledger at its real place. */
+export function approvalSendConfirmed(core: PulseCore, decisionId: string): boolean {
+  return !!core.db
+    .prepare('SELECT 1 FROM conversation_messages WHERE decision_id = ? AND reader = ? LIMIT 1')
+    .get(decisionId, HQ_SENT_READER)
+}
+
 /** Takes the approval's own row out, and the conversation that row alone made at another place. */
 function dropApprovalRow(core: PulseCore, decisionId: string, key: string): void {
   core.transaction(() => {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { holdOwnCall } from './outgoing-own-calls'
 import { PulseDb } from '../pulse/pulse-db'
 import { OutgoingApprovalGate, type GateReply } from './outgoing-approval-gate'
@@ -156,17 +156,64 @@ describe('OutgoingApprovalGate', () => {
   })
 
   // Approve speed 21.12: the hook's answer must not wait for the ledger (seconds on a busy pulse.db).
-  it('answers the hook with the decision stored, before the ledger row is written', async () => {
-    const { gate, db } = setup({ holdMs: 60_000 })
-    const id = pendingId(gate.submit(slackHook()))
-    const ledger = vi.spyOn(db, 'recordDecisionSent')
-    const waiting = gate.wait(id)
-    gate.decide(id, 'approved')
-    expect(output(await waiting).permissionDecision).toBe('allow')
-    expect(db.listDecisions().map((d) => d.draftId)).toEqual([id])
-    expect(ledger).not.toHaveBeenCalled()
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(ledger).toHaveBeenCalledTimes(1)
+  describe('the ledger row of an approval', () => {
+    const thread = 'slack:C0ACME0001:1792000000.000100'
+    const sentTo = () => ({
+      service: 'Slack',
+      operation: 'send message',
+      targetName: '#general',
+      targetId: 'C0ACME0001',
+      threadTs: '1792000000.000100',
+      replyingTo: null,
+      chatName: null,
+      agentSessionId: 'chat-1',
+      worktreeId: null,
+      project: null,
+      head: null,
+      taskId: null,
+      taskUrl: null,
+      taskName: null,
+      ref: null,
+      footer: null,
+      movedTo: null
+    })
+    const nextTick = () => new Promise((resolve) => setImmediate(resolve))
+    const textsAt = (db: PulseDb, key: string) =>
+      db
+        .listLedgerFeed(0)
+        .conversations.filter((c) => c.key === key)
+        .flatMap((c) => c.messages.map((m) => m.text))
+
+    it('is written after the hook is answered with the decision stored', async () => {
+      const { gate, db } = setup({ holdMs: 60_000 })
+      const id = pendingId(gate.submit(slackHook()))
+      const waiting = gate.wait(id)
+      gate.decide(id, 'approved', undefined, sentTo)
+      expect(output(await waiting).permissionDecision).toBe('allow')
+      expect(db.listDecisions().map((d) => d.draftId)).toEqual([id])
+      expect(db.listLedgerConversations()).toEqual([])
+      await nextTick()
+      expect(textsAt(db, thread)).toEqual(['Привет, Анна'])
+    })
+
+    it('is not written beside the send’s own receipt that came first', async () => {
+      const { gate, db } = setup({ holdMs: 60_000 })
+      const id = pendingId(gate.submit(slackHook()))
+      gate.decide(id, 'approved', undefined, sentTo)
+      db.recordAgentSend({
+        key: thread,
+        ts: '1792000001.000100',
+        at: 1_000_001,
+        text: 'Привет, Анна',
+        link: null,
+        title: 'Привет, Анна',
+        project: null,
+        sessionId: 'chat-1',
+        call: { sessionId: 'sess-1', toolUseId: 'toolu_1' }
+      })
+      await nextTick()
+      expect(textsAt(db, thread)).toEqual(['Привет, Анна'])
+    })
   })
 
   it('names the thread an approved reply waits in, and adds nothing to other services', async () => {
