@@ -56,6 +56,8 @@ const PROD: Call[] = [
   bash(`scp .env host:/srv/app/.env`),
   bash(`ssh host 'echo A=1>>/srv/app/.env'`),
   bash(`cat .env && rsync -a --delete dist/ host:/srv/app/`),
+  bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
+  bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
   // A note whose file is then run is no note.
   bash(`cat > /tmp/x.md <<'EOF'\nrm -rf /srv/app\nEOF\nssh host sh < /tmp/x.md`),
   bash(`ssh host 'docker --context x compose down -v'`),
@@ -104,9 +106,13 @@ const approvesAll = (calls: Call[], settings: Partial<OrcaPlusAutoApprove>) =>
 describe('auto-approve classes', () => {
   it('defaults hold messages and prod, pass the rest', () => {
     expect(approvesAll(MESSAGES, {})).toEqual(MESSAGES.map(() => false))
-    expect(PROD.filter((call) => decide(call, {})).map((call) => call.input.command ?? call.tool)).toEqual([])
+    expect(
+      PROD.filter((call) => decide(call, {})).map((call) => call.input.command ?? call.tool)
+    ).toEqual([])
     expect(approvesAll(PROD, {})).toEqual(PROD.map(() => false))
-    expect(OTHER.filter((call) => !decide(call, {})).map((call) => call.input.command ?? call.tool)).toEqual([])
+    expect(
+      OTHER.filter((call) => !decide(call, {})).map((call) => call.input.command ?? call.tool)
+    ).toEqual([])
     expect(approvesAll(OTHER, {})).toEqual(OTHER.map(() => true))
   })
 
@@ -152,7 +158,8 @@ describe('notes', () => {
       `cat > /tmp/x.sh <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF`,
       `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nbash /tmp/x.md`,
       `cat > /tmp/x.md <<'EOF'\nssh host 'rm -rf /srv/x'\nEOF\nhead /tmp/x.md | sh`,
-      `bash <<EOF\ncat > n.md <<'X'\n$(ssh host 'rm -rf /srv/x')\nX\nEOF`
+      `bash <<EOF\ncat > n.md <<'X'\n$(ssh host 'rm -rf /srv/x')\nX\nEOF`,
+      `cat <<'A' >/dev/null; bash <<B\nx\nA\ncat > n.md <<'X'\n$(ssh host 'rm -rf /srv/x')\nX\nB`
     ]) {
       expect(classifyOutgoingToolCall('Bash', { command }, '/repo'), command).not.toBeNull()
     }
