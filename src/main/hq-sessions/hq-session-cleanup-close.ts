@@ -1,21 +1,49 @@
 // Custom build (hq-dispatcher-cleanup, A5): the sweep's own close of a chat it found finished — checked
 // again right before the tab closes, then written to the journal with its real reason (hq-smart-close, 07.12).
 import { HQ_JOURNAL_KIND } from '../../shared/hq-journal'
-import { HQ_CLEANUP_STALE_MS, hqChatInSight, type HqSweepAction } from '../../shared/hq-sessions'
+import {
+  HQ_CLEANUP_STALE_MS,
+  type HqLiveSession,
+  type HqSweepAction
+} from '../../shared/hq-sessions'
 import {
   HQ_OWNER_CLOSE_AFTER_MS,
   HQ_REPORT_GRACE_MS,
   hqCoordinators,
   hqHandedToLive,
+  hqLastWordsHold,
   hqLeadsAPlan,
-  hqKeepsOpen,
   hqSaysCanClose,
-  hqSaysWaiting
+  notClosableWhy,
+  TOO_FRESH_WHY
 } from './hq-session-cleanup'
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
-import { hqOwnerIn } from './hq-session-decide'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
+
+/** What changed since the sweep picked the chat; null when it can still close. */
+function inUseWhy(
+  now: HqLiveSession | undefined,
+  action: Extract<HqSweepAction, { kind: 'cleanup' }>,
+  at: number
+): string | null {
+  if (!now?.tabOpen) {
+    return 'its tab is gone'
+  }
+  if (
+    now.midTurn ||
+    (now.state !== 'done' && !(action.reason === 'stale' && now.state === 'closed'))
+  ) {
+    return 'working: a turn started'
+  }
+  if (now.worktreeId !== action.worktreeId) {
+    return 'it moved to another worktree'
+  }
+  if (action.reason === 'owner' && !action.reported && now.role !== null) {
+    return `role ${now.role} with no plan row or launch`
+  }
+  return notClosableWhy(now, at)
+}
 
 /** Custom build (hq-dispatcher-cleanup, A5): report mode writes «Would close …»; on closes the tab — the
  *  same check `mayClose` asks first, the journal row only once the tab is closed. */
@@ -79,16 +107,20 @@ export async function carryOutHqCleanup(
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
   if (now && !hqHandedToLive(now, fresh)) {
     // Why (owner 19.12): a finished plan keeps its Lead line for good; a stale Lead closes, --revive returns it.
-    if (!plans || (!stale && hqLeadsAPlan(plans, now, deps.liveSessionOf))) {
-      stay('a plan names it as its Lead, or the plans could not be read')
+    if (!plans) {
+      stay('the plans could not be read')
+      return
+    }
+    if (!stale && hqLeadsAPlan(plans, now, deps.liveSessionOf)) {
+      stay('leadsPlan: a plan names it as its Lead')
       return
     }
     // Why (Codex 07.12, r2): a chat it launched may have opened since the sweep's snapshot.
-    if (
-      deps.launchOf &&
-      hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf).has(action.sessionId)
-    ) {
-      stay('it coordinates chats it launched')
+    const runs = deps.launchOf
+      ? hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf).get(action.sessionId)
+      : undefined
+    if (runs) {
+      stay(`coordinates: it launched ${runs}, still open`)
       return
     }
   }
@@ -110,8 +142,9 @@ export async function carryOutHqCleanup(
       stay('its last reply could not be read')
       return
     }
-    if (hqKeepsOpen(words?.text) || hqSaysWaiting(words?.text)) {
-      stay('its last reply waits for the owner')
+    const hold = hqLastWordsHold(words?.text)
+    if (hold) {
+      stay(hold)
       return
     }
   }
@@ -121,20 +154,9 @@ export async function carryOutHqCleanup(
     action.reason !== 'parked' &&
     deps.now() - Math.max(latest?.at ?? words?.at ?? 0, now?.lastActivityAt ?? 0) <
       (stale ? HQ_CLEANUP_STALE_MS : HQ_OWNER_CLOSE_AFTER_MS)
-  if (
-    !now ||
-    (now.state !== 'done' && !(stale && now.state === 'closed')) ||
-    now.midTurn ||
-    now.pinned ||
-    hqChatInSight(now) ||
-    !now.tabOpen ||
-    now.role === 'lead' ||
-    now.worktreeId !== action.worktreeId ||
-    (action.reason === 'owner' && !action.reported && now.role !== null) ||
-    hqOwnerIn(now, deps.now()) ||
-    tooFresh
-  ) {
-    stay('it is in use again')
+  const inUse = inUseWhy(now, action, deps.now()) ?? (tooFresh ? TOO_FRESH_WHY : null)
+  if (!now || inUse) {
+    stay(inUse ?? 'its tab is gone')
     return
   }
   // Why (Codex 02.12): a NEEDS DECISION / BLOCKED that reached the journal since the sweep's read (the close

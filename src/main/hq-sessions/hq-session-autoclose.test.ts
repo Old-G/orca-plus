@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqSameThread } from './hq-same-thread'
+import { readOwnerReplies } from './hq-owner-replies'
 import { decideHqChatCleanup } from './hq-session-cleanup'
+import type { HqSessionsDeps } from './hq-session-journal'
 
 const SEC = 1_000
 const MIN = 60 * SEC
@@ -107,5 +109,56 @@ describe('a chain of chats on one thread (T2)', () => {
       ['two', 'sublead']
     ])
     expect([...db.chats.coordinators(ids, continues)]).toEqual([['two', 'sublead']])
+  })
+})
+
+describe('the sweep log names what really keeps a chat open (T2)', () => {
+  it('says too fresh, unread, whom it coordinates or what it waits for, and never loses «on screen»', async () => {
+    const said: Record<string, string> = {
+      asks: 'Готово. Выкатить сейчас?',
+      blocked: 'T2 BLOCKED: нет доступа',
+      shown: CAN_CLOSE
+    }
+    const live = [
+      chat('fresh', { lastActivityAt: T0 - 2 * SEC }),
+      chat('unread'),
+      chat('boss'),
+      chat('kid', { state: 'working', midTurn: true }),
+      chat('planned'),
+      chat('asks'),
+      chat('blocked'),
+      chat('shown', { shown: true })
+    ]
+    const read = await readOwnerReplies(
+      {
+        lastReply: async (id: string) => {
+          if (id === 'unread') {
+            throw new Error('the latest turn has no confirmed reply')
+          }
+          return { text: said[id] ?? 'DONE · готово.', at: T0 - 5 * MIN }
+        }
+      } as Partial<HqSessionsDeps> as HqSessionsDeps,
+      live,
+      T0
+    )
+    const why = new Map<string, string | null>()
+    decideHqChatCleanup({
+      sessions: live,
+      onRow: new Set(),
+      doneRow: new Set(live.map((session) => session.sessionId)),
+      launch: (id) => ({ by: id === 'kid' ? 'boss' : 'lead', at: T0 - 60 * MIN }),
+      hasReport: () => true,
+      lastSaid: (id) => read.get(id),
+      planLeads: [{ file: 'p.md', current: ['acme-api/planned'], was: [], text: '' }],
+      held: (id, _label, reason) => why.set(id, reason),
+      now: T0
+    })
+    expect(why.get('fresh')).toMatch(/^tooFresh/)
+    expect(why.get('unread')).toMatch(/^unread/)
+    expect(why.get('boss')).toBe('coordinates: it launched acme-api/kid, still open')
+    expect(why.get('planned')).toMatch(/^leadsPlan/)
+    expect(why.get('asks')).toMatch(/^asks/)
+    expect(why.get('blocked')).toMatch(/^waits/)
+    expect(why.get('shown')).toMatch(/^inSight/)
   })
 })
