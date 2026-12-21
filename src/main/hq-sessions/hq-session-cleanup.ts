@@ -146,8 +146,12 @@ export type HqCleanupInput = {
   planLeads?: readonly HqPlanLeadRef[] | null
   /** The chat a session's handoffs led to; a Lead line naming an earlier session names it. */
   liveSessionOf?: HqLiveSessionOf
+  /** Custom build (T17a): why a chat the rules would close, or whose last turn says it can close, stays open. */
+  held?: HqHeldLog
   now: number
 }
+
+export type HqHeldLog = (sessionId: string, label: string, why: string) => void
 
 type HqCleanupAction = Extract<HqSweepAction, { kind: 'cleanup' }>
 
@@ -168,6 +172,41 @@ function closable(session: HqLiveSession, now: number): boolean {
     session.role !== 'lead' &&
     session.worktreeId !== null
   )
+}
+
+/** Custom build (T17a): the first thing that keeps a finished, open chat from closing at all. */
+function notClosableWhy(session: HqLiveSession, now: number): string | null {
+  if (session.pinned) {
+    return 'pinned'
+  }
+  if (hqChatInSight(session)) {
+    return 'inSight: the owner has it on screen'
+  }
+  if (hqOwnerIn(session, now)) {
+    return 'ownerIn: the owner was in it within 30 min'
+  }
+  if (session.role === 'lead') {
+    return 'lead'
+  }
+  return session.worktreeId === null ? 'no worktree' : null
+}
+
+/** Custom build (T17a): why a chat whose last turn says it can close got no owner close. */
+function ownerCloseHeldWhy(session: HqLiveSession, input: HqCleanupInput): string {
+  const assigned = input.onRow?.has(session.sessionId) || !!input.launch(session.sessionId)
+  if (!assigned && session.role !== null) {
+    return `role ${session.role} with no plan row or launch`
+  }
+  if (input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS) {
+    return 'tooFresh: its turn ended under 2 min ago'
+  }
+  if (input.reportStatus?.(session.sessionId) === 'waiting') {
+    return 'waiting: it reported NEEDS DECISION or BLOCKED'
+  }
+  if (assigned && !input.hasReport(session.sessionId)) {
+    return 'noReport: no turn report in the journal'
+  }
+  return 'another rule keeps it'
 }
 
 function reasonOf(
@@ -377,12 +416,19 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       !input.hasReport(session.sessionId, session.lastActivityAt - HQ_REPORT_GRACE_MS)
         ? null
         : usual
-    const ordinary = fresh && !heldBack(session, input, coordinators) ? fresh : null
+    const held = fresh ? heldBack(session, input, coordinators) : false
+    const ordinary = fresh && !held ? fresh : null
     // Why (Codex 19.12): a quiet close waits for a report the stale chat may never write; stale goes first.
     const verdict =
       ordinary && ordinary.reason !== 'quiet'
         ? ordinary
         : (staleOf(session, input, coordinators) ?? ordinary)
+    if (!verdict && input.held) {
+      const why = cleanupHeldWhy(session, input, { usual, fresh, held })
+      if (why) {
+        input.held(session.sessionId, session.address ?? session.sessionId, why)
+      }
+    }
     if (verdict && session.worktreeId) {
       found.push({
         kind: 'cleanup',
@@ -397,8 +443,41 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       })
     }
   }
+  found.sort((a, b) => a.quietSince - b.quietSince)
+  for (const late of found.slice(HQ_CLEANUP_MAX_PER_SWEEP)) {
+    input.held?.(
+      late.sessionId,
+      late.address ?? late.sessionId,
+      `queued: over ${HQ_CLEANUP_MAX_PER_SWEEP} closes this sweep`
+    )
+  }
   return found
-    .sort((a, b) => a.quietSince - b.quietSince)
     .slice(0, HQ_CLEANUP_MAX_PER_SWEEP)
     .map(({ quietSince: _quietSince, ...action }) => action)
+}
+
+/** Custom build (T17a): a chat a rule picked, or whose last turn says it can close, and why it stays. */
+function cleanupHeldWhy(
+  session: HqLiveSession,
+  input: HqCleanupInput,
+  step: { usual: { reason: HqCleanupReason } | null; fresh: unknown; held: boolean }
+): string | null {
+  if (step.usual && !step.fresh) {
+    return `staleReport: its ${step.usual.reason} close waits for this turn's report`
+  }
+  if (step.held) {
+    return 'heldBack: it coordinates chats, leads a plan, or its last words wait'
+  }
+  if (!session.tabOpen || session.state !== 'done' || session.midTurn) {
+    return null
+  }
+  const said = input.lastSaid?.(session.sessionId)
+  if (
+    !said ||
+    said.at < session.lastActivityAt - HQ_REPORT_GRACE_MS ||
+    !hqSaysCanClose(said.text)
+  ) {
+    return null
+  }
+  return notClosableWhy(session, input.now) ?? ownerCloseHeldWhy(session, input)
 }
