@@ -131,7 +131,7 @@ export type FinishedAgent = {
 }
 
 // Why: the journal keeps up to 4 KB of a body; the rest of a long reply stays in the chat.
-const FULL_REPLY_MAX = 4000
+export const AGENT_FINISHED_FULL_REPLY_MAX = 4000
 
 /** One open item per pane: a newer finish replaces the older one. */
 export function agentFinishedBellItem(agent: FinishedAgent): PulseBellInput {
@@ -152,7 +152,9 @@ export function agentFinishedBellItem(agent: FinishedAgent): PulseBellInput {
       title: agent.sessionTitle,
       said: said ? said.slice(0, 300) : null,
       // Custom build (hq-plus-ui-v5): HQ+'s chat card shows the whole reply, lines kept.
-      full: agent.lastMessage?.trim() ? agent.lastMessage.trim().slice(0, FULL_REPLY_MAX) : null
+      full: agent.lastMessage?.trim()
+        ? agent.lastMessage.trim().slice(0, AGENT_FINISHED_FULL_REPLY_MAX)
+        : null
     }),
     actions: [
       { id: PULSE_BELL_ACTION.open, label: 'Open' },
