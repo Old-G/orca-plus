@@ -66,7 +66,7 @@ export function buildOutgoingGateScript(): string {
     '  esac',
     `  deny "${UNREADABLE_REASON}"`,
     '}',
-    '# First contact: an older Orca+ without the gate answers 404; one that is down gets 30 s.',
+    '# First contact: an Orca+ without the gate answers 404 (denied); one that is down gets 30 s.',
     'tries=0',
     'while :; do',
     '  load',
