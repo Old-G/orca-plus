@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agentFinishedBellItem } from '../../shared/pulse-bell'
 import { chatPaneKey } from '../../shared/agent-session/view/chat-pane-address'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import { HQ_BELL_FULL_MS, HQ_BELL_MARK_SLACK_MS } from './hq-journal-collect'
+import {
+  HQ_BELL_FULL_MS,
+  HQ_BELL_MARK_SLACK_MS,
+  HQ_FINISHED_MARK_SLACK_MS,
+  HQ_JOURNAL_SYNC_WINDOW_MS
+} from './hq-journal-collect'
 import { createHqJournalService, type HqJournalService } from './hq-journal-service'
 
 let hq: string
@@ -14,6 +19,8 @@ let service: HqJournalService
 let clock: number
 let journalOn: boolean
 let bellReads: (number | undefined)[]
+let finishedReads: number[]
+let dbNow: () => number
 let failRecord: boolean
 
 const API_WORKTREE = 'r-api::/Users/me/wt/api'
@@ -124,11 +131,13 @@ function seedPulse(): void {
 beforeEach(async () => {
   hq = await mkdtemp(join(tmpdir(), 'orca-hq-journal-'))
   await writeHq()
-  db = new PulseDb(':memory:')
+  dbNow = Date.now
+  db = new PulseDb(':memory:', { now: () => dbNow() })
   seedPulse()
   clock = Date.now()
   journalOn = true
   bellReads = []
+  finishedReads = []
   failRecord = false
   service = createHqJournalService({
     enabled: () => journalOn,
@@ -146,8 +155,10 @@ beforeEach(async () => {
       listWaitings: () => db.listWaitings(),
       listDrafts: (ids, updatedSince) => db.listDraftsTouching(ids, updatedSince),
       listDecisions: (limit) => db.listDecisions({ limit }),
-      listFinishedChats: (since) =>
-        db.listInbox({ includeDone: true, kind: 'agent-finished', since }),
+      listFinishedChats: (since) => {
+        finishedReads.push(since)
+        return db.listInbox({ includeDone: true, kind: 'agent-finished', since })
+      },
       listBell: (since, doneSince) => {
         bellReads.push(doneSince)
         return db.listInbox({ includeDone: true, since, pressed: true, doneSince })
@@ -271,6 +282,88 @@ describe('HQ+ journal', () => {
     clock += HQ_BELL_FULL_MS
     await service.sync()
     expect(bellReads).toEqual([undefined, undefined])
+  })
+
+  it('the journal reads only newly closed chats', async () => {
+    dbNow = () => clock
+    const start = clock
+    const minute = 60_000
+    const finish = (sessionId: string, at: number, lastMessage: string): string => {
+      clock = at
+      const { id } = db.addInboxItem(
+        agentFinishedBellItem({
+          paneKey: chatPaneKey(sessionId),
+          worktreeId: API_WORKTREE,
+          agentLabel: 'Claude',
+          place: 'api / main',
+          sessionTitle: sessionId,
+          lastMessage
+        })
+      ).record
+      db.markInboxDone(id, 'replaced')
+      return id
+    }
+    // Each chat reported its earlier turn itself: one well before the slack, one inside it.
+    const chats = { claude_early: start - 180 * minute, claude_recent: start - 30 * minute }
+    for (const [sessionId, at] of Object.entries(chats)) {
+      db.recordJournal([
+        {
+          workspace: 'acme',
+          kind: 'chat.report',
+          at: at - minute,
+          project: 'acme-api',
+          address: null,
+          sessionId,
+          personId: null,
+          title: 'Export split in two',
+          needs: 'nobody',
+          status: 'done',
+          replyTo: null,
+          refKind: 'session',
+          refId: sessionId,
+          source: 'chat-report',
+          dedupeKey: `chat-report:${sessionId}:1`
+        }
+      ])
+      finish(sessionId, at, 'Split the export into two files and moved the shared header out.')
+    }
+    clock = start
+    await service.sync()
+    clock = start + 50 * minute
+    await service.sync()
+
+    // The next turn has no report of its own, so its finish is the only record of it.
+    const next = Object.keys(chats).map((sessionId) =>
+      finish(sessionId, start + 55 * minute, 'Added the missing totals row and checked the sums.')
+    )
+    await service.sync()
+
+    expect(finishedReads).toEqual([
+      start - HQ_JOURNAL_SYNC_WINDOW_MS,
+      start - HQ_FINISHED_MARK_SLACK_MS,
+      start + 50 * minute - HQ_FINISHED_MARK_SLACK_MS
+    ])
+    const rows = db
+      .listJournal({ kind: 'chat.report' })
+      .filter((entry) => entry.source === 'chat-finished' && (entry.sessionId ?? '') in chats)
+    expect(rows.map((entry) => entry.refId).sort()).toEqual(next.sort())
+  })
+
+  it('reads two weeks of finished chats again when a project changes its room', async () => {
+    await service.sync()
+    const roomOf = () =>
+      db.listJournal({ kind: 'chat.report' }).find((entry) => entry.sessionId === 'claude_kite')
+        ?.workspace
+    expect(roomOf()).toBe('hobby')
+    await writeFile(join(hq, 'workspaces/hobby/workspace.yaml'), 'name: Hobby\norder: 2\n')
+    await writeFile(
+      join(hq, 'workspaces/acme/workspace.yaml'),
+      'name: Acme\norder: 1\nprojects: [acme-api, kite]\n'
+    )
+    clock += 2 * 60_000
+    await service.sync()
+    expect(finishedReads.at(-1)).toBe(clock - HQ_JOURNAL_SYNC_WINDOW_MS)
+    expect(roomOf()).toBe('acme')
   })
 
   it("never shows a chat another room's entries", async () => {
