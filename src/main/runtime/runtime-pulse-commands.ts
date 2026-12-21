@@ -133,11 +133,13 @@ export class RuntimePulseCommands {
 
   /** `pulseSnapshot` with its two big reads off main. */
   async pulseSnapshotOffMain(): Promise<PulseSnapshot> {
+    // Why: a write landing during the worker reads must stay after latestSeq, or pulse.events skips it.
+    const latestSeq = this.db().latestEventSeq()
     const [drafts, inbox] = await Promise.all([
       this.pulseReadDrafts('pending'),
       this.pulseReadInbox()
     ])
-    return { ...this.pulseSnapshot({ drafts, inbox }) }
+    return { ...this.pulseSnapshot({ drafts, inbox }), latestSeq }
   }
 
   /** Everything a view needs to start, in one read; open items only. */
