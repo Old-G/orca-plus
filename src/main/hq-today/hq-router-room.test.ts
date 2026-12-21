@@ -513,9 +513,7 @@ it('admits an unassigned question only for internal HQ review with a stable, uni
     for (const blocked of [
       { ...request, waitingReview: ['pending'] },
       { ...request, text: 'Thanks!' },
-      { ...request, text: 'Can you check? password=example' },
-      { ...request, route: { ...request.route, manual: true } },
-      { ...request, route: { ...request.route, askFirst: true } }
+      { ...request, text: 'Can you check? password=example' }
     ]) {
       expect(await admit(blocked)).toBeNull()
     }
@@ -594,11 +592,10 @@ it('treats a rule naming HQ as a destination above the rooms: automatic only int
     expect(hq.room).toBe('work')
     const draft = routed(hq.key)
 
-    expect(hqTargetRoute(runtime, card, hq)).toMatchObject({
-      target: 'new',
-      repoId: null,
-      askFirst: true
-    })
+    // Router A T4c: an HQ rule starts the HQ chat itself, it never asks first.
+    const unbound = hqTargetRoute(runtime, card, hq)
+    expect(unbound).toMatchObject({ target: 'new', repoId: null, how: 'none' })
+    expect(unbound.askFirst).toBeUndefined()
     expect(await admit(draft, 'send', lead)).toBeNull()
     c.db
       .prepare(
@@ -629,7 +626,9 @@ it('treats a rule naming HQ as a destination above the rooms: automatic only int
     const two = (await source.readHqRouterScope(runtime, folder, card))!
     expect(two.hqTarget).toBe(true)
     expect(two.placeProject).toBe('support')
-    expect(hqTargetRoute(runtime, card, two)).toMatchObject({ target: 'new', askFirst: true })
+    const both = hqTargetRoute(runtime, card, two)
+    expect(both).toMatchObject({ target: 'new', how: 'none' })
+    expect(both.askFirst).toBeUndefined()
     expect(await admit(routed(two.key), 'send', lead)).toBeNull()
     expect(await admit(routed(two.key), 'start', undefined, 'repo')).toBeNull()
     expect((await manual('worker'))?.room).toBe('work')
@@ -722,7 +721,8 @@ it('routes a marked HQ-rule message through the production entry point: send fir
     expect(plain).toMatchObject({ target: 'folder', hqTarget: true })
     expect(plain.sendFirst).toBe(true)
     const fresh = (await route({ ...card, newMark: true }, { mark: true }))!
-    expect(fresh).toMatchObject({ target: 'new', repoId: null, hqTarget: true, askFirst: true })
+    expect(fresh).toMatchObject({ target: 'new', repoId: null, hqTarget: true })
+    expect(fresh.askFirst).toBeUndefined()
     expect(fresh.sendFirst).toBeUndefined()
     anchorTarget = 'worker'
     const conflict = (await route(card, { mark: true }))!

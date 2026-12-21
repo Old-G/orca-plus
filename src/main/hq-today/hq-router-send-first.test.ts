@@ -54,7 +54,7 @@ const route = (extra: Partial<HqRoute> = {}): HqRoute => ({
   project: null,
   level: 'worker',
   // Why (T11): only a strong signal sends first; a model's pick waits for «Send».
-  how: 'ref',
+  how: 'crumb',
   why: 'DEV-1 in the message and the chat',
   auto: false,
   alternatives: [
@@ -145,7 +145,7 @@ const logged = (c: PulseCore, done: HqRoute): HqRoute =>
 describe('router v2 T5: the middle zone', () => {
   it('a 👾 the gate did not let go is send-first, its row auto=1; 🆕, «new», a paste and the setting off are not', () => {
     const c = core()
-    const done = logged(c, route({ how: 'question', autoClass: 'question' }))
+    const done = logged(c, route({ how: 'crumb', autoClass: 'work-crumb' }))
     expect(done).toMatchObject({ auto: false, sendFirst: true })
     expect(row(c, KEY).auto).toBe(1)
     expect(withSendFirst(route(), true, {}).sendFirst).toBe(true)
@@ -154,11 +154,19 @@ describe('router v2 T5: the middle zone', () => {
     expect(withSendFirst(route(), false, {}).sendFirst).toBeUndefined()
     expect(withSendFirst(route(), true, { hqRouterSendFirst: false }).sendFirst).toBeUndefined()
     expect(withSendFirst(route({ auto: true }), true, {}).sendFirst).toBeUndefined()
-    // T11 (owner 04.12): only thread, question and ref send first; a guess waits for «Send».
-    for (const how of ['thread', 'question', 'ref'] as const) {
+    // Router A T4c (owner 21.12): only thread and crumb send first; the rest goes to an HQ chat.
+    for (const how of ['thread', 'crumb'] as const) {
       expect(withSendFirst(route({ how }), true, {}).sendFirst).toBe(true)
     }
-    for (const how of ['model', 'fallback', 'topic', 'topics', 'crumb', 'none'] as const) {
+    for (const how of [
+      'model',
+      'fallback',
+      'topic',
+      'topics',
+      'question',
+      'ref',
+      'none'
+    ] as const) {
       expect(withSendFirst(route({ how }), true, {}).sendFirst).toBeUndefined()
     }
   })
@@ -188,7 +196,7 @@ describe('router v2 T5: the middle zone', () => {
     expect(row(c2, KEY)).toMatchObject({ auto: 0, outcome: null })
   })
 
-  it('«не моё» from №1 passes it to №2 and rewrites the outcome; a second «не моё» gives the card back', async () => {
+  it('the first «не моё» from №1 gives the card back with reason not-mine-to-hq; no second chat gets it', async () => {
     const c = core()
     logged(c, route())
     const turns: HqRouterFinishedTurn[] = []
@@ -202,25 +210,18 @@ describe('router v2 T5: the middle zone', () => {
     tick(60_000)
     turns.push({ chat: 'a', at: NOW + 30_000, text: 'не моё: это про биллинг, я в экспорте' })
     current = (await followNotMine(new Map([['k', current]]), deps)).get('k') as HqIntake
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
-    expect(current.sent).toEqual({ chat: 'b', title: 'B', at: NOW + 60_000 })
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    expect(current.sent).toBeUndefined()
     expect(current.notMine).toEqual([
       { chat: 'a', title: 'A', reason: 'это про биллинг, я в экспорте' }
     ])
-    expect(row(c, KEY)).toMatchObject({ outcome: 'other', chosen: 'b', reason: 'not-mine' })
-
-    turns.push({ chat: 'b', at: NOW + 90_000, text: 'Не моё — другой репо' })
-    current = (await followNotMine(new Map([['k', current]]), deps)).get('k') as HqIntake
-    expect(sent).toHaveLength(2)
-    expect(current.sent).toBeUndefined()
-    expect(current.notMine?.map((no) => no.chat)).toEqual(['a', 'b'])
-    expect(row(c, KEY)).toMatchObject({ outcome: null, chosen: null, reason: 'not-mine-twice' })
+    expect(row(c, KEY)).toMatchObject({ outcome: null, chosen: null, reason: 'not-mine-to-hq' })
     // The owner's «Send» on the card that came back writes the outcome as any card's.
     logChoice(c, KEY, 'c', NOW + 120_000)
-    expect(row(c, KEY)).toMatchObject({ outcome: 'other', chosen: 'c', reason: 'not-mine-twice' })
+    expect(row(c, KEY)).toMatchObject({ outcome: 'other', chosen: 'c', reason: 'not-mine-to-hq' })
   })
 
-  it('a «не моё» naming this message by #ref passes it on however late it came (Codex 03.12)', async () => {
+  it('a «не моё» naming this message by #ref gives the card back however late it came (Codex 03.12)', async () => {
     const c = core()
     logged(c, route())
     const turns: HqRouterFinishedTurn[] = []
@@ -237,11 +238,12 @@ describe('router v2 T5: the middle zone', () => {
       text: `не моё: #${hqRouterMessageRef(KEY)} — не мой репо`
     })
     const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
-    expect(moved?.sent?.chat).toBe('b')
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    expect(moved?.sent).toBeUndefined()
+    expect(row(c, KEY).reason).toBe('not-mine-to-hq')
   })
 
-  it('a «не моё» naming a follow-up the chat got on its own moves the whole card on (Codex 03.12)', async () => {
+  it('a «не моё» naming a follow-up the chat got on its own gives the whole card back (Codex 03.12)', async () => {
     const c = core()
     logged(c, route())
     const turns: HqRouterFinishedTurn[] = []
@@ -255,13 +257,13 @@ describe('router v2 T5: the middle zone', () => {
     tick(60_000)
     turns.push({ chat: 'a', at: NOW + 30_000, text: `не моё: #${hqRouterMessageRef(followKey)}` })
     const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
-    expect(moved?.sent?.chat).toBe('b')
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    expect(moved?.sent).toBeUndefined()
     // The declined follow-up's own send is refused too, so it is not «Already in work» there.
     expect(routerSendsOf(c, followKey).map((send) => send.refusedAt !== null)).toEqual([true])
   })
 
-  it('every folded follow-up a chat refused is refused, the head moves on once (Codex 03.12 r2)', async () => {
+  it('every folded follow-up a chat refused is refused, the card goes back once (Codex 03.12 r2)', async () => {
     const c = core()
     logged(c, route())
     const turns: HqRouterFinishedTurn[] = []
@@ -286,60 +288,13 @@ describe('router v2 T5: the middle zone', () => {
       text: `не моё: #${hqRouterMessageRef(followKeys[1])}`
     })
     const moved = (await followNotMine(new Map([['k', current]]), deps)).get('k')
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
-    expect(moved?.sent?.chat).toBe('b')
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
+    expect(moved?.sent).toBeUndefined()
     // Each follow-up keeps the turn that refused it (Codex 03.12 r3).
     expect(followKeys.map((followKey) => routerSendsOf(c, followKey)[0]?.refusedAt)).toEqual([
       NOW + 30_000,
       NOW + 40_000
     ])
-  })
-
-  it('a follow-up the first chat refuses after the head moved on is refused there too (Codex 04.12)', async () => {
-    const c = core()
-    logged(c, route())
-    const turns: HqRouterFinishedTurn[] = []
-    const { deps, tick } = wired(c, turns)
-    const head = await sendFirstCard(card(), deps)
-    const follows = ['1795000060.000100', '1795000070.000100']
-    const followKeys = follows.map((ts) => hqRouterLogKey({ channel: head.channel, ts }))
-    for (const followKey of followKeys) {
-      deps.recordSend(followKey, 'a', NOW + 1_000)
-    }
-    tick(60_000)
-    turns.push({
-      chat: 'a',
-      at: NOW + 30_000,
-      text: `не моё: #${hqRouterMessageRef(followKeys[0])}`
-    })
-    const moved = (await followNotMine(new Map([['k', { ...head, more: follows }]]), deps)).get('k')
-    expect(moved?.sent?.chat).toBe('b')
-    // The next poll: the first chat refuses the second follow-up; the head stays with the runner-up.
-    tick(60_000)
-    turns.push({
-      chat: 'a',
-      at: NOW + 90_000,
-      text: `не моё: #${hqRouterMessageRef(followKeys[1])}`
-    })
-    await followNotMine(new Map([['k', moved!]]), deps)
-    expect(routerSendsOf(c, followKeys[1])[0]?.refusedAt).toBe(NOW + 90_000)
-    expect(routerSendsOf(c, hqRouterLogKey(head)).map((send) => send.chat)).toEqual(['a', 'b'])
-    expect(routerSendsOf(c, hqRouterLogKey(head))[1]?.refusedAt).toBeNull()
-  })
-
-  it('with no runner-up left the first «не моё» gives the card back', async () => {
-    const c = core()
-    logged(c, route({ alternatives: [] }))
-    const turns: HqRouterFinishedTurn[] = [{ chat: 'a', at: NOW + 5, text: 'не моё' }]
-    const { deps, sent } = wired(c, turns)
-    const first = await sendFirstCard(
-      card({ route: route({ sendFirst: true, alternatives: [] }) }),
-      deps
-    )
-    const back = (await followNotMine(new Map([['k', first]]), deps)).get('k')
-    expect(sent).toHaveLength(1)
-    expect(back?.sent).toBeUndefined()
-    expect(row(c, KEY)).toMatchObject({ outcome: null, reason: 'not-mine-no-next' })
   })
 
   it('«Wrong chat»: the owner’s chat gets it, the chat that had it is told to ignore it, the outcome is his chat', async () => {
@@ -369,7 +324,7 @@ describe('router v2 T5: the middle zone', () => {
 
   it('«Cancel»: the chat that has it is told not to do it, the outcome is `cancelled`, the router learns nothing', async () => {
     const c = core()
-    logged(c, route({ how: 'question', autoClass: 'question' }))
+    logged(c, route({ how: 'crumb', autoClass: 'question' }))
     const { deps } = wired(c)
     const sentCard = await sendFirstCard(card(), deps)
     const told: { chat: string; prompt: string }[] = []
@@ -395,19 +350,19 @@ describe('router v2 T5: the middle zone', () => {
       chosen: null
     })
     expect(routerAutoRecords(c, 0).get('question')).toBeUndefined()
-    const stats = routerStats(c, 0).find((entry) => entry.how === 'question')
+    const stats = routerStats(c, 0).find((entry) => entry.how === 'crumb')
     expect(stats).toMatchObject({ n: 0, chatRight: 0, skipped: 1 })
     // A card the router never sent has nothing to cancel.
     expect(await cancel(true, card())).toBeNull()
     expect(told).toHaveLength(1)
   })
 
-  it('the T4 gate counts only the owner’s word: a send-first or a runner-up is not proof, «OK» and «Wrong chat» are', async () => {
+  it('the T4 gate counts only the owner’s word: a send-first is not proof, «OK» and «Wrong chat» are', async () => {
     const c = core()
     const records = () => routerAutoRecords(c, 0).get('question')
     const send = async (key: string) => {
       gateAndLogRoute(
-        route({ how: 'question', autoClass: 'question' }),
+        route({ how: 'crumb', autoClass: 'question' }),
         {
           mark: true,
           settings: {},
@@ -439,7 +394,7 @@ describe('router v2 T5: the middle zone', () => {
     expect(records()).toEqual({ n: 3, right: 1 })
   })
 
-  it('poll: a 👾 in the middle zone goes to №1 and its card stays up; «не моё» moves it in place; nothing goes to Slack', async () => {
+  it('poll: a 👾 in the middle zone goes to №1 and its card stays up; «не моё» gives it back in place; nothing goes to Slack', async () => {
     const c = core()
     const turns: HqRouterFinishedTurn[] = []
     const { deps: sendFirst, sent, tick } = wired(c, turns)
@@ -471,15 +426,15 @@ describe('router v2 T5: the middle zone', () => {
     expect(item.body).toContain('→ sent to «A» · Wrong chat?')
     expect(JSON.parse(item.refId ?? '{}').sent).toMatchObject({ chat: 'a' })
 
-    // Next poll: the card is up; chat A answered «не моё» — B gets it, the card rewrites itself.
+    // Next poll: the card is up; chat A answered «не моё» — the card rewrites itself, no second chat.
     tick(60_000)
     turns.push({ chat: 'a', at: NOW + 10_000, text: 'не моё: не мой проект' })
     await pollHqSlackIntake(poll(new Map([[item.dedupeKey, item.refId ?? null]])))
-    expect(sent.map((s) => s.chat)).toEqual(['a', 'b'])
+    expect(sent.map((s) => s.chat)).toEqual(['a'])
     const moved = synced[1][0]
     expect(moved.replaces).toBe(item.dedupeKey)
-    expect(JSON.parse(moved.refId ?? '{}').sent).toMatchObject({ chat: 'b' })
-    expect(hqIntakeBellItem(JSON.parse(moved.refId ?? '{}')).body).toContain('sent to «B»')
+    expect(JSON.parse(moved.refId ?? '{}').sent).toBeUndefined()
+    expect(hqIntakeBellItem(JSON.parse(moved.refId ?? '{}')).body).not.toContain('sent to')
     // Only agent chats were written to; the card never closed by itself.
     expect(settled).toEqual([])
   })
