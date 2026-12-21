@@ -18,7 +18,7 @@ export function hqLedgerErrorReporter(
   let last: { found: string; at: number } | null = null
   return (error) => {
     console.warn(`[${tag}] pass failed:`, error)
-    const found = `${what}: ${hqReaderErrorMessage(error)}`.slice(0, 200)
+    const found = `${what}: ${hqReaderErrorMessage(error, Math.max(0, 198 - what.length))}`
     if (last?.found === found && now() - last.at < ERROR_REPEAT_MS) {
       return
     }
