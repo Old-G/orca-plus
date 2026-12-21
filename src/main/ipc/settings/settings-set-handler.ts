@@ -29,6 +29,8 @@ import { normalizeDefaultWorktreeHostId } from '../../../shared/execution-host/d
 import { applySettingsUpdateSideEffects } from './settings-update-side-effects'
 import { normalizeClaudeSubscriptionSettingsUpdate } from '../../claude-subscriptions/claude-subscription-settings'
 
+import { mergeOrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outgoing-auto-approve'
+
 export async function handleSettingsSet(
   store: Store,
   _agentAwakeService: AgentAwakeService | undefined,
@@ -151,6 +153,13 @@ export async function handleSettingsSet(
   }
   // No-op UI saves must not inflate settings_changed adoption telemetry.
   const before = store.getSettings()
+  if ('orcaPlusAutoApprove' in sanitizedArgs) {
+    // Custom build (auto-approve): the renderer sends one key; it merges onto the stored switches here.
+    sanitizedArgs.orcaPlusAutoApprove = mergeOrcaPlusAutoApprove(
+      before.orcaPlusAutoApprove,
+      sanitizedArgs.orcaPlusAutoApprove
+    )
+  }
   const updateOptions = {
     notifyListeners: true,
     originWebContentsId: event.sender.id
