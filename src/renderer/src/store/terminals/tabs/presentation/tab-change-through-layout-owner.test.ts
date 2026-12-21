@@ -224,6 +224,65 @@ it('pin waits for main’s frame with no hold, draws on ok, and stays unchanged 
   expect(store.getState().groupsByWorktree[WT]?.[0]?.tabOrder).toEqual([editorTabId, termTabId])
 })
 
+it('an unchanged tab name writes no layout', async () => {
+  store.setState(store.getInitialState(), true)
+  const chatTabId = 'chat-tab-1'
+  const groupId = 'group-1'
+  store.setState({
+    activeWorktreeId: WT,
+    repos: [{ ...repoBase, executionHostId: 'local' }],
+    worktreesByRepo: {
+      [REPO]: [makeWorktree({ id: WT, repoId: REPO, path: '/work/feature', hostId: 'local' })]
+    },
+    // A chat has no terminal row, so its name lives only on the tab-bar entry.
+    tabsByWorktree: {},
+    unifiedTabsByWorktree: {
+      [WT]: [
+        {
+          id: chatTabId,
+          entityId: 'session-1',
+          groupId,
+          worktreeId: WT,
+          contentType: 'agent-session',
+          agentSessionAgent: 'claude',
+          label: 'Claude Chat',
+          customLabel: null,
+          color: null,
+          sortOrder: 0,
+          createdAt: 1
+        }
+      ]
+    },
+    groupsByWorktree: {
+      [WT]: [{ id: groupId, worktreeId: WT, activeTabId: chatTabId, tabOrder: [chatTabId] }]
+    },
+    layoutByWorktree: { [WT]: { type: 'leaf', groupId } },
+    activeGroupIdByWorktree: { [WT]: groupId }
+  })
+  main = await drawTabsFromMain(store)
+  const drawnTitle = () =>
+    store.getState().unifiedTabsByWorktree[WT]?.find((tab) => tab.id === chatTabId)?.aiVaultTitle
+  const sync = async (title: string, kind: 'named' | 'fallback') => {
+    // The title sync builds a fresh object with its own key order on every pass.
+    store
+      .getState()
+      .setAiVaultTabTitle(chatTabId, { kind, title, sessionId: 'provider-1', agent: 'claude' })
+    await main!.settle()
+  }
+
+  await sync('Release notes', 'named')
+  expect(drawnTitle()).toMatchObject({ title: 'Release notes', kind: 'named' })
+  expect(layoutApplyTestTransport.sentOfType('renameTab')).toHaveLength(1)
+
+  await sync('Release notes', 'named')
+  await sync('Release notes', 'named')
+  expect(layoutApplyTestTransport.sentOfType('renameTab')).toHaveLength(1)
+
+  await sync('Release plan', 'named')
+  expect(drawnTitle()).toMatchObject({ title: 'Release plan' })
+  expect(layoutApplyTestTransport.sentOfType('renameTab')).toHaveLength(2)
+})
+
 it('server-routed preview pin waits for the server frame without local draw or hold', async () => {
   store.setState(store.getInitialState(), true)
   const tabId = 'remote-preview-tab'
