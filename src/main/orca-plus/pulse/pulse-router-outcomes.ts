@@ -4,7 +4,7 @@
 import type { RouterClassStats } from '../../../shared/hq-router-stats'
 import type { PulseCore } from './pulse-core'
 import { taskOfTarget } from './pulse-router-graph'
-import { journalRouterOutcome } from './pulse-router-feed'
+import { journalRouterOutcome, routerCard } from './pulse-router-feed'
 import {
   outcomeChatEvent,
   ownerChoiceChatEvent,
@@ -102,16 +102,11 @@ export function reconcileRouterOutcomes(core: PulseCore, now: number): number {
     .all(now - 30 * 24 * 60 * 60_000) as { key: string; at: number; target: string }[]
   let settled = 0
   for (const row of open) {
-    const rest = row.key.replace(/^slack:/, '')
-    const item = core.db
-      .prepare(
-        'SELECT created_at, done_at, done_action FROM inbox WHERE dedupe_key IN (?, ?) OR dedupe_key LIKE ? ORDER BY created_at DESC LIMIT 1'
-      )
-      .get(
-        `hq-intake:${rest}`,
-        `router:${rest}`,
-        `hq-intake:conv:%:${rest.slice(rest.lastIndexOf(':') + 1)}`
-      ) as { created_at: number; done_at: number | null; done_action: string | null } | undefined
+    const item = routerCard<{
+      created_at: number
+      done_at: number | null
+      done_action: string | null
+    }>(core, row.key, 'created_at, done_at, done_action')
     if (!item) {
       if (now - row.at > WEEK_MS + 24 * 60 * 60_000) {
         logOutcome(core, row.key, { outcome: 'gone', at: now, reason: 'card-missing' })
