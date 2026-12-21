@@ -41,7 +41,7 @@ export async function hqCloseCheck(
   if (session && reason === 'cleanup') {
     const report = journal.lastReport(sessionId)
     if (!report || report.at < session.lastActivityAt - HQ_REPORT_GRACE_MS) {
-      return { ok: false, why: 'its last turn has no report in the journal yet' }
+      return { ok: false, why: 'noReport: its last turn has no report in the journal yet' }
     }
   }
   if (reason === 'empty' && journal.lastReport(sessionId)) {
