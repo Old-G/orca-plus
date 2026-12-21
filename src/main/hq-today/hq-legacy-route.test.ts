@@ -2,7 +2,7 @@ import { waitingReplyOperationId } from '../orca-plus/waiting-replies/waiting-re
 import { earlierDelivery } from './hq-incoming-legacy'
 import { incomingInput } from './hq-incoming-input'
 import { noteLegacyCreation } from './hq-legacy-created-task'
-import { it, expect, afterEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { hqWaitingReplyBellItems } from '../../shared/hq-waiting-reply-bell'
 import { slackRequestBellItem } from '../../shared/hq-slack-request-bell'
@@ -39,6 +39,9 @@ const capture = vi.hoisted(() => ({
   operations: [] as string[],
   sessions: [] as string[],
   refuse: false,
+  closed: [] as string[],
+  withdraw: 'deleted' as 'deleted' | 'dispatched' | 'fails',
+  withdrawn: [] as string[],
   discarded: [] as string[],
   checkpoint: (_phase: string) => {}
 }))
@@ -74,11 +77,13 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
     isSessionTabVisible: () => true,
     deps: {
       store: {
+        isSessionExplicitlyClosed: (session: string) => capture.closed.includes(session),
+        getConversation: () => ({ currentFence: 1 }),
         readCommandReceipt: async (_scope: unknown, id: string) =>
           capture.receipt?.operationId === id
             ? { verdict: 'readable', receipt: capture.receipt }
             : { verdict: 'absent' },
-        getRecord: () => ({
+        getRecord: (session: string) => ({
           lease: { runtimeFence: 1 },
           location: {
             workspaceKind: capture.worktree.startsWith('folder:') ? 'folder' : 'git-worktree',
@@ -89,6 +94,18 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
           permissionMode: 'auto'
         })
       }
+    },
+    queuedMessageDelete: async (_caller: unknown, request: { messageId: string }) => {
+      if (capture.withdraw === 'fails') {
+        throw new Error('lost connection')
+      }
+      capture.withdrawn.push(request.messageId)
+      return capture.withdraw === 'deleted'
+        ? { ok: true, value: { deleted: true, messageId: request.messageId } }
+        : {
+            ok: true,
+            value: { deleted: false, messageId: request.messageId, disposition: 'dispatched' }
+          }
     },
     waitForSendSettlement: async (session: string, messageId: string) => {
       if (capture.settlement === 'exception') {
@@ -408,7 +425,7 @@ it.each(['withdrawn', 'waiting', 'returned', 'missing', 'changed', 'exception'] 
     const { runtime, store, current } = setup()
     capture.settlement = state
     const first = await startLegacyRoute(runtime, store, capture.worktree, 'held', current)
-    expect(first).toEqual({ status: state === 'withdrawn' ? 'rejected' : 'pending' })
+    expect(first).toMatchObject({ status: state === 'withdrawn' ? 'rejected' : 'pending' })
     expect((await deliverLegacyRoute('other', 'second', current)).ok).toBe(false)
     expect(await startLegacyRoute(runtime, store, capture.worktree, 'third', current)).toEqual(
       first
@@ -424,9 +441,11 @@ it.each(['withdrawn', 'waiting', 'returned', 'missing', 'changed', 'exception'] 
 it('a withdrawal after initial admission stays unacknowledged on both picker paths', async () => {
   const { runtime, store, current } = setup()
   capture.settlement = 'waiting'
-  expect(await startLegacyRoute(runtime, store, capture.worktree, 'queued', current)).toEqual({
-    status: 'pending'
-  })
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'queued', current)).toMatchObject(
+    {
+      status: 'pending'
+    }
+  )
   capture.settlement = 'withdrawn'
   expect(await deliverLegacyRoute('other', 'new choice', current)).toMatchObject({
     ok: false,
@@ -448,7 +467,9 @@ it('does not discard a potentially used chat when native admission loses its res
       throw new Error('native result lost')
     }
   }
-  expect(await startLegacyRoute(runtime, store, capture.worktree, 'uncertain', current)).toEqual({
+  expect(
+    await startLegacyRoute(runtime, store, capture.worktree, 'uncertain', current)
+  ).toMatchObject({
     status: 'pending'
   })
   capture.checkpoint = () => {}
@@ -478,7 +499,7 @@ it('keeps a request card open when a new chat rejects its first turn', async () 
 it('keeps a queued legacy request open and retries it under the same operation id', async () => {
   const { current } = setup(true)
   capture.settlement = 'waiting'
-  expect(await deliverLegacyRoute('chat', 'queued text', current)).toEqual({
+  expect(await deliverLegacyRoute('chat', 'queued text', current)).toMatchObject({
     ok: false,
     reason: 'no-chat',
     intakeStatus: 'pending'
@@ -505,7 +526,7 @@ it('reports a withdrawn queued legacy request as rejected and resends it under a
 it('retries a pending first turn in its own new chat instead of launching a second one', async () => {
   const { runtime, store, current } = setup(true)
   capture.settlement = 'waiting'
-  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first', current)).toEqual({
+  expect(await startLegacyRoute(runtime, store, capture.worktree, 'first', current)).toMatchObject({
     status: 'pending'
   })
   capture.settlement = 'accepted'
@@ -536,7 +557,7 @@ it('settles a pending first turn in its own chat before the picker switches to a
   const { runtime, store, current } = setup(true)
   capture.settlement = 'waiting'
   await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
-  expect(await deliverLegacyRoute('other', 'first', current)).toEqual({
+  expect(await deliverLegacyRoute('other', 'first', current)).toMatchObject({
     ok: false,
     reason: 'no-chat',
     intakeStatus: 'pending'
@@ -569,7 +590,7 @@ it('never sends an edited draft to the old project chat after the project change
   capture.settlement = 'waiting'
   await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
   const moved = composeWorktreeId('repo', '/fixture-moved')
-  expect(await startLegacyRoute(runtime, store, moved, 'first edited', current)).toEqual({
+  expect(await startLegacyRoute(runtime, store, moved, 'first edited', current)).toMatchObject({
     status: 'pending'
   })
   capture.settlement = 'accepted'
@@ -606,14 +627,14 @@ it('an unverifiable replay keeps the pending turn and never reroutes the card', 
   capture.settlement = 'waiting'
   await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
   capture.refuse = true
-  expect(await deliverLegacyRoute('other', 'first', current)).toEqual({
+  expect(await deliverLegacyRoute('other', 'first', current)).toMatchObject({
     ok: false,
     reason: 'no-chat',
     intakeStatus: 'pending'
   })
   expect(
     await startLegacyRoute(runtime, store, composeWorktreeId('repo', '/moved'), 'x', current)
-  ).toEqual({
+  ).toMatchObject({
     status: 'pending'
   })
   capture.refuse = false
@@ -637,4 +658,105 @@ it("keeps the new chat's project when the same pending chat is picked again", as
   )
   expect(capture.committed.at(-1)).toBe('first edited')
   expect(capture.launched).toHaveLength(1)
+})
+
+describe('a card whose earlier turn waits on another chat', () => {
+  afterEach(() => {
+    capture.closed = []
+    capture.withdraw = 'deleted'
+    capture.withdrawn = []
+  })
+
+  it('resends once when the original chat is closed', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.settlement = 'accepted'
+    expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({ ok: true })
+    expect(capture.sessions).toEqual(['new', 'lead'])
+    expect(capture.withdrawn).toEqual([capture.operations[0]])
+  })
+
+  it('keeps waiting when the closed chat draft cannot be taken back', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.withdraw = 'fails'
+    expect(await deliverLegacyRoute('lead', 'first', current)).toMatchObject({
+      intakeStatus: 'pending',
+      waitingFor: 'new'
+    })
+    expect(capture.sessions).toEqual(['new'])
+  })
+
+  it('closes as delivered when the closed chat already ran its queued draft', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.withdraw = 'dispatched'
+    expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
+      ok: true,
+      deliveredTo: 'new'
+    })
+    expect(capture.sessions).toEqual(['new'])
+  })
+
+  it('a double click on a closed original chat sends to the new chat once', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.settlement = 'accepted'
+    const both = await Promise.all([
+      deliverLegacyRoute('lead', 'first', current),
+      deliverLegacyRoute('lead', 'first', current)
+    ])
+    expect(both).toContainEqual({ ok: true })
+    expect(capture.sessions.filter((session) => session === 'lead')).toHaveLength(1)
+  })
+
+  it('closes as delivered when the closed original chat took the turn', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.receipt!.result = { kind: 'journal-row', messageId: capture.operations[0] }
+    capture.closed = ['new']
+    expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
+      ok: true,
+      deliveredTo: 'new'
+    })
+    expect(capture.sessions).toEqual(['new'])
+  })
+
+  it('names the live busy chat it still waits on and sends nothing elsewhere', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
+      ok: false,
+      reason: 'no-chat',
+      intakeStatus: 'pending',
+      waitingFor: 'new'
+    })
+    expect(
+      await startLegacyRoute(runtime, store, composeWorktreeId('repo', '/moved'), 'x', current)
+    ).toEqual({ status: 'pending', waitingFor: 'new' })
+    expect(capture.sessions).toEqual(['new', 'new', 'new'])
+  })
+
+  it('a new chat in the same project replaces a closed pending one', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.settlement = 'accepted'
+    const launched = capture.launched.length
+    capture.closed = ['new']
+    const result = await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    expect(capture.launched).toHaveLength(launched + 1)
+    expect(result).not.toEqual({ status: 'pending' })
+  })
 })

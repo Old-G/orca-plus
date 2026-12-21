@@ -17,7 +17,7 @@ import { isRepoOnCatalogHost } from '../../shared/execution-host/execution-host'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { Store } from '../persistence/loading-store/store'
 import { waitingReplyDelivery } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { pendingLegacyStart } from './hq-legacy-turn'
+import { legacyChatOpen, pendingLegacyStart } from './hq-legacy-turn'
 import { deliverLegacyRoute, settleEarlierTurn, type LegacyCheck } from './hq-legacy-send'
 import { holdRequest, holdWaiting, protectIncoming, legacyGeneration } from './hq-incoming-hold'
 
@@ -172,7 +172,9 @@ export async function startLegacyRoute(
       if (state === 'accepted' && valid()) {
         return { sessionId: previous.sessionId, recovered: true }
       }
-      return state === 'withdrawn' ? rejected : ({ status: 'pending' } as const)
+      return state === 'withdrawn'
+        ? rejected
+        : ({ status: 'pending', waitingFor: previous.sessionId } as const)
     }
   }
   const picked = current.scoutTake
@@ -185,7 +187,11 @@ export async function startLegacyRoute(
       : undefined
   // Why (Codex 20.12 P1): a first turn still pending is reconciled in its own chat, never sent to a second one.
   const earlier = pendingLegacyStart.get(current.key)
-  const resumed = earlier?.worktreeId === worktreeId ? earlier : undefined
+  let resumed = earlier?.worktreeId === worktreeId ? earlier : undefined
+  // Why (owner 21.12): a closed chat of the same project cannot take its pending turn; settle it like any other.
+  if (resumed && !legacyChatOpen(resumed.sessionId)) {
+    resumed = undefined
+  }
   if (earlier && !resumed) {
     // Why (Codex 21.12 P1): another project or an existing chat holds the pending turn; it settles there.
     const state = await settleEarlierTurn(current)
@@ -193,7 +199,7 @@ export async function startLegacyRoute(
       return null
     }
     if (state === 'pending') {
-      return { status: 'pending' } as const
+      return { status: 'pending', waitingFor: earlier.sessionId } as const
     }
     if (state === 'accepted') {
       return { sessionId: earlier.sessionId, recovered: true }
@@ -237,7 +243,9 @@ export async function startLegacyRoute(
   })
   if (!result.ok) {
     if ('intakeStatus' in result) {
-      return { status: result.intakeStatus }
+      return 'waitingFor' in result
+        ? { status: result.intakeStatus, waitingFor: result.waitingFor }
+        : { status: result.intakeStatus }
     }
     return discardEmpty()
   }

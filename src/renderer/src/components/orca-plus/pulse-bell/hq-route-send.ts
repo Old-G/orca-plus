@@ -11,6 +11,7 @@ import { hqChatKey } from '../hq/hq-chat-list'
 import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
 import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
+import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
 const REOPEN_TRIES = 15
@@ -22,7 +23,12 @@ export type HqRouteTarget =
 
 export type HqSendResult =
   | { ok: true; deliveredTo?: string }
-  | { ok: false; reason: 'gone' | 'no-chat' | 'chat-closed'; intakeStatus?: 'pending' | 'rejected' }
+  | {
+      ok: false
+      reason: 'gone' | 'no-chat' | 'chat-closed'
+      intakeStatus?: 'pending' | 'rejected'
+      waitingFor?: string
+    }
 
 export function suggestBoardReview() {
   toast.error(translate('auto.hqIncoming.open', 'Review in Board → Approve'), {
@@ -36,13 +42,34 @@ export function suggestBoardReview() {
   })
 }
 
-function intakeFailure(status: 'pending' | 'rejected' | 'remote') {
+/** The open chat's tab title, for naming the chat a card waits on. */
+function hqChatTitle(sessionId: string | undefined): string | null {
+  if (!sessionId) {
+    return null
+  }
+  const { unifiedTabsByWorktree, settings } = useAppStore.getState()
+  const tab = Object.values(unifiedTabsByWorktree ?? {})
+    .flat()
+    .find((entry) => entry.contentType === 'agent-session' && entry.entityId === sessionId)
+  return tab
+    ? resolveAgentSessionTabTitle(tab, null, settings?.tabAutoGenerateTitle === true)
+    : null
+}
+
+function intakeFailure(status: 'pending' | 'rejected' | 'remote', waitingFor?: string) {
+  const name = status === 'pending' ? hqChatTitle(waitingFor) : null
   const message =
     status === 'pending'
-      ? translate(
-          'auto.hqRoute.awaitingConfirmation',
-          'Waiting for the original chat to confirm delivery. Use Send again to check its status.'
-        )
+      ? name
+        ? translate(
+            'auto.hqRoute.awaitingNamedChat',
+            'Waiting for «{{name}}» to confirm delivery. Use Send again to check its status.',
+            { name }
+          )
+        : translate(
+            'auto.hqRoute.awaitingConfirmation',
+            'Waiting for the original chat to confirm delivery. Use Send again to check its status.'
+          )
       : status === 'remote'
         ? translate(
             'auto.hqRoute.remoteUnavailable',
@@ -141,7 +168,10 @@ export async function sendHqRoutePromptTo(
         return refused()
       }
       if ('status' in checked) {
-        return intakeFailure(checked.status)
+        return intakeFailure(
+          checked.status,
+          'waitingFor' in checked ? checked.waitingFor : undefined
+        )
       }
       if ('sessionId' in checked) {
         if (checked.recovered) {
@@ -255,7 +285,7 @@ export async function sendHqRoutePromptTo(
     return { sent: true, sessionId: target.chat.sessionId }
   }
   if (result.intakeStatus) {
-    return intakeFailure(result.intakeStatus)
+    return intakeFailure(result.intakeStatus, result.waitingFor)
   }
   if (available && result.reason === 'gone') {
     return refused()
