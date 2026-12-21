@@ -47,6 +47,9 @@ const PROD: Call[] = [
   bash(`ssh host 'cd /srv/app && docker compose --env-file .env down -v'`),
   bash(`ssh host 'cd /srv/app && docker --context prod compose --env-file .env down -v'`),
   bash(`gh api -X DELETE repos/releases/site`),
+  bash(`git push --force origin main`),
+  bash(`git push -f origin +HEAD:custom`),
+  bash(`git push --force`),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'task', operator: 'delete_many', parameters: { task_ids: ['a', 'b'] } }
@@ -55,7 +58,7 @@ const PROD: Call[] = [
 
 const OTHER: Call[] = [
   bash(`cat .env`),
-  bash(`git push --force origin main`),
+  bash(`git push --force origin feat/x`),
   bash(`gh api -X DELETE repos/o/r/git/refs/heads/x`),
   bash(`ssh host "echo A=1 >> /srv/app/.env"`),
   bash(`gh release delete v1 --yes`),
@@ -153,10 +156,10 @@ describe('compound and continued commands', () => {
   }
 
   it('a destructive push does not excuse a prod write in the same command', () => {
-    expect(held(`git push --force origin main`)).toBe(true)
-    expect(held(`git push --force origin main && ssh prod psql -c "ALTER TABLE t ADD c int"`)).toBe(
-      false
-    )
+    expect(held(`git push --force origin feat/x`)).toBe(true)
+    expect(
+      held(`git push --force origin feat/x && ssh prod psql -c "ALTER TABLE t ADD c int"`)
+    ).toBe(false)
   })
 
   it('a migration split over continued lines stays prod', () => {
