@@ -56,14 +56,15 @@ const PROD: Call[] = [
   bash(`scp .env host:/srv/app/.env`),
   bash(`ssh host 'echo A=1>>/srv/app/.env'`),
   bash(`cat .env && rsync -a --delete dist/ host:/srv/app/`),
+  bash(`docker --context prod compose --env-file .env down -v`),
+  bash(`docker --context prod compose --env-file .env rm -fsv`),
+  bash(`cat .env && docker --context prod container rm --volumes app-1`),
+  bash(`cat .env && docker -H ssh://host rm -fv app-1`),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
   // A note whose file is then run is no note.
   bash(`cat > /tmp/x.md <<'EOF'\nrm -rf /srv/app\nEOF\nssh host sh < /tmp/x.md`),
   bash(`ssh host 'docker --context x compose down -v'`),
-  // Codex 22.12: volume loss through a remote Docker context holds without ssh.
-  bash(`docker --context prod compose --env-file .env down -v`),
-  bash(`DOCKER_HOST=ssh://host docker volume rm data`),
   bash(`git push --force-with-lease origin 'refs/heads/*:refs/heads/*'`),
   bash(`git push --force origin '+refs/heads/*:refs/heads/*'`),
   bash(`gh api -X DELETE repos/o/r/git/refs/heads/main`),

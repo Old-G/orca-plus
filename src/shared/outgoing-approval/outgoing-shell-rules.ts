@@ -202,9 +202,10 @@ const SHELL_RULES: ShellRule[] = [
     holds: (segment) => /:/.test(segment) || /\s-e\b/.test(segment)
   },
   {
-    // Codex 22.12: a remote Docker context or DOCKER_HOST loses server volumes without any ssh.
-    service: 'docker',
-    operation: 'delete volumes',
+    // Codex pre-ship 22.12: a remote Docker context (`docker --context prod compose down -v`) is no ssh
+    // call; losing volumes is prod wherever they live.
+    service: 'remote',
+    operation: 'delete on a server or database',
     hold: 'prod',
     pattern: DOCKER_VOLUME_LOSS
   },
