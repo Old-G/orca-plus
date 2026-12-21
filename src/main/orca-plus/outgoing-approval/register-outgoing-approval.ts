@@ -48,6 +48,8 @@ import { MovedApprovals } from './outgoing-moved-approvals'
 import { postApprovedAsOwner } from './outgoing-owner-post'
 import { createOutgoingWorkPlans } from './outgoing-work'
 import { hqRouterChats } from '../../hq-today/hq-router-chats'
+import type { OrcaPlusAutoApprove } from '../../../shared/outgoing-approval/outgoing-auto-approve'
+import { autoApproveBySettings } from './outgoing-auto-approve-journal'
 import { untaggedClickUpNudge } from './outgoing-untagged-nudge'
 
 const SWEEP_INTERVAL_MS = 30_000
@@ -80,7 +82,10 @@ export function onOutgoingApprovalDecided(listener: DecidedListener): () => void
   return () => decidedListeners.delete(listener)
 }
 
-export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
+export function registerOutgoingApproval(
+  runtime: OrcaRuntimeService,
+  readSettings: () => { orcaPlusAutoApprove?: Partial<OrcaPlusAutoApprove> | null } = () => ({})
+): void {
   let db: PulseDb | null = null
   const pulseDb = (): PulseDb =>
     (db ??= new PulseDb(pulseDbPath(getAppEnvironment().getPath('userData'))))
@@ -202,7 +207,8 @@ export function registerOutgoingApproval(runtime: OrcaRuntimeService): void {
     onChanged: describeThenSync,
     nudge: untaggedClickUpNudge(() => pulseDb().listPeople()),
     // Custom build (HX T2c): the owner's «Always for this» rules.
-    standingRule: standingRuleLookup(pulseDb)
+    standingRule: standingRuleLookup(pulseDb),
+    autoApprove: autoApproveBySettings(readSettings)
   })
   bindOwnCalls({ db: pulseDb, onChanged: describeThenSync })
   // Custom build (hq-request-ledger): every message a call sent, held or not, into the ledger.

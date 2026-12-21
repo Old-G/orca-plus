@@ -44,6 +44,8 @@ export type OutgoingSentContext = {
   workId?: string | null
   /** Custom build (HX T2c): the owner's «Always for this» rule that approved it without a card. */
   standingRuleId?: string | null
+  /** Custom build (auto-approve, owner 21.12): the gate let it pass without a card. */
+  autoApproved?: boolean
   /** Custom build (agent-permission): whether the asking chat has the owner's answer yet. */
   permissionDelivery?: 'pending' | 'delivered'
   /** Custom build (agent-permission): the send's operation id, reused on a retry so the chat gets it once. */
@@ -142,6 +144,7 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     hqProject: field('hqProject'),
     ...(field('workId') ? { workId: field('workId') } : {}),
     ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
+    ...(Reflect.get(value, 'autoApproved') === true ? { autoApproved: true } : {}),
     ...(deliveryState === 'pending' || deliveryState === 'delivered'
       ? { permissionDelivery: deliveryState }
       : {}),
