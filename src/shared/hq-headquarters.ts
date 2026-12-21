@@ -6,6 +6,7 @@ import {
 } from './connectors/external-conversation-link'
 import { workSource } from './hq-intake-event'
 import { workReview } from './hq-work-review'
+import { resolveProjectIdentity } from './hq-project-key'
 import * as z from 'zod'
 
 const answer = z.object({
@@ -47,6 +48,8 @@ export const headquartersCard = z.object({
   room: z.string().nullable(),
   project: z.string().nullable(),
   projectLabel: z.string().optional(),
+  /** One key per project (board-projects.json); absent on cards from older hosts. */
+  projectKey: z.string().optional(),
   title: z.string(),
   goal: z.string(),
   origin: z.string(),
@@ -80,7 +83,15 @@ export const headquartersCard = z.object({
 export type HeadquartersCard = z.infer<typeof headquartersCard>
 export const headquartersSnapshot = z.object({
   room: z.string().nullable(),
-  cards: z.array(headquartersCard)
+  cards: z.array(headquartersCard),
+  /** board-projects.json as the host read it, so the screen keys the chats it adds the same way. */
+  projectIndex: z
+    .object({
+      projects: z.record(z.string(), z.string()),
+      parents: z.record(z.string(), z.string()),
+      hqProject: z.string().nullable()
+    })
+    .optional()
 })
 export type HeadquartersSnapshot = z.infer<typeof headquartersSnapshot>
 
@@ -222,10 +233,22 @@ export type OpenWorkChat = {
   connectors?: ConnectorSource[]
   title: string
   project: string
+  /** The repo's HQ slug, when the screen knows it; the key is looked up by it first. */
+  slug?: string
   at: number
   needsOwner: boolean
   group: string
   lead: boolean
+}
+
+function projectOfChat(index: HeadquartersSnapshot['projectIndex'], chat: OpenWorkChat) {
+  for (const project of [chat.slug, chat.project]) {
+    const found = index && resolveProjectIdentity(index, { project, hqProject: index.hqProject })
+    if (found) {
+      return { projectKey: found.key, projectLabel: found.label }
+    }
+  }
+  return {}
 }
 
 export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkChat[]) {
@@ -262,6 +285,7 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
       connectors: chat.connectors,
       room: snapshot.room ?? chat.room ?? null,
       project: chat.project,
+      ...projectOfChat(snapshot.projectIndex, chat),
       title: chat.title,
       goal: '',
       origin: 'Chat',

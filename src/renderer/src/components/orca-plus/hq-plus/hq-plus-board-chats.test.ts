@@ -278,3 +278,31 @@ it('uses a unique lead heading only within the visible room and never changes th
   expect(placement(null, 'Atlas', 'store')).toEqual(['repo-store'])
   expect(run.hub.repoId).toBe('repo-home')
 })
+
+it('folds a part repo into its parent block only when the parent is on the board', () => {
+  const part = chat('p1', 'working', 2, 'worker')
+  const run = {
+    key: 'chat:p1',
+    lead: part,
+    leadSession: null,
+    hub: part,
+    rows: [{ item: part, depth: 0, children: 0, earlier: false, startedBy: null }],
+    counts: { chats: 1, projects: 1, working: 1, needsYou: 0 }
+  }
+  const blocks = (ids: string[]) =>
+    hqPlusBoardProjects({
+      repos: ids.map((slug) => ({ id: `repo-${slug}`, displayName: slug })),
+      slugs: new Map(ids.map((slug) => [`repo-${slug}`, slug])),
+      parts: { worker: 'core', batch: 'core' },
+      plans: new Map(),
+      sessions: new Map(),
+      room: null,
+      roomOfRepo: new Map(),
+      runs: [run]
+    }).map((p) => [p.slug, p.runs.length])
+  expect(blocks(['core', 'worker', 'batch'])).toEqual([['core', 1]])
+  expect(blocks(['worker', 'batch'])).toEqual([
+    ['worker', 1],
+    ['batch', 0]
+  ])
+})

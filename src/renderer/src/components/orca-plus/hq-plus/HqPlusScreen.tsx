@@ -1847,6 +1847,7 @@ export function HqPlusScreen({
             repos: sidebarRepos,
             hqRepoId: hqWorktreeId ? getRepoIdFromWorktreeId(hqWorktreeId) : undefined,
             aliases: data.chatLinks?.projectAliases,
+            parts: data.chatLinks?.projectParts,
             slugs: slugOfRepo,
             labels: data.chatLinks?.projectLabels,
             plans: leadTitles,

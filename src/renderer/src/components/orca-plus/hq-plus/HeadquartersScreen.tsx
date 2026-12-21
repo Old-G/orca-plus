@@ -8,6 +8,7 @@ import {
   withOpenChats,
   type HeadquartersCard
 } from '../../../../../shared/hq-headquarters'
+import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import type { HqSpacesView } from '../hq/use-hq-spaces'
 import { useHqChatSources } from '../hq/use-hq-chat-sources'
@@ -90,6 +91,12 @@ export function HeadquartersScreen({
     [items, room, spaces.spaces]
   )
   const sources = useHqChatSources(chats)
+  const pages = useHqProjectPages()
+  const slugOf = useMemo(
+    () =>
+      new Map(pages.status === 'ready' ? pages.pages.map((page) => [page.repoId, page.slug]) : []),
+    [pages]
+  )
   const cards = useMemo(
     () =>
       snapshot && snapshot.room === room
@@ -99,6 +106,7 @@ export function HeadquartersScreen({
               chat.kind === 'chat'
                 ? [
                     {
+                      slug: slugOf.get(chat.repoId),
                       session: chat.tab.entityId,
                       room: hqSpaceOf(spaces.spaces, {
                         repoId: chat.repoId,
@@ -117,7 +125,7 @@ export function HeadquartersScreen({
             )
           )
         : [],
-    [snapshot, room, chats, sources, spaces.spaces]
+    [snapshot, room, chats, sources, spaces.spaces, slugOf]
   )
   const [selection, setSelection] = useState<{ workId: string; lead: string | null } | null>(null)
   const [direct, setDirect] = useState(() =>
