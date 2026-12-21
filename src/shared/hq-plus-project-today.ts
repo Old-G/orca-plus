@@ -19,7 +19,7 @@ export type HqPlusProjectToday = {
 }
 
 /** «Approved → #it-hub: Slack · send message»: who it went to, then what the gate saw. */
-const APPROVED = /^(?:Approved with edits|Approved)(?: → (.+))?: ([^:]*)$/s
+const APPROVED = /^(?:Approved with edits|Approved|Auto-approved)(?: → (.+))?: ([^:]*)$/s
 /** выкачен(о/а/ы), выкатил(и/а), задеплоен(о/а), deployed, shipped. */
 const SHIPPED =
   /(^|[^\p{L}])(выкачен[оаы]?|выкатил[иа]?|задеплоен[оа]?|deployed|shipped)(?![\p{L}])/giu

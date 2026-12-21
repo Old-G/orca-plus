@@ -185,7 +185,7 @@ export async function registerCoreHandlers(
       addInboxItem: (input) => void runtime.pulseAddInboxItem(input),
       markInboxDone: (id, action) => void runtime.pulseMarkInboxDone(id, action)
     })
-    registerOutgoingApproval(runtime)
+    registerOutgoingApproval(runtime, () => store.getSettings())
     registerWebPush(runtime, () => store.getSettings())
     if (crashReports) {
       registerLazyCrashReportingHandlers(crashReports)
