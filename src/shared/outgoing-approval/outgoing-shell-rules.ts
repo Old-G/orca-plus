@@ -11,7 +11,7 @@ import {
   REMOTE_CALL,
   START
 } from './outgoing-shell-remote'
-import { isDestructiveGitPush } from './outgoing-git-push-rules'
+import { gitPushHold, isDestructiveGitPush } from './outgoing-git-push-rules'
 import { apiDeleteHold, remoteWriteHold, type HoldSpec } from './outgoing-hold-class'
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { envAccessRule } from './outgoing-remote-read'
@@ -52,7 +52,7 @@ const SHELL_RULES: ShellRule[] = [
   {
     service: 'git',
     operation: 'force or delete push',
-    hold: 'other',
+    hold: gitPushHold,
     pattern: new RegExp(
       String.raw`${START}git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push\b`
     ),

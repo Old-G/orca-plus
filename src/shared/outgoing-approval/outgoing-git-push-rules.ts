@@ -44,3 +44,32 @@ export function isDestructiveGitPush(segment: string): boolean {
     )
   )
 }
+
+/** Custom build (auto-approve, lead 21.12): a rewrite of a shared branch, or of one the text cannot name, is prod. */
+export function gitPushHold(command: string): 'prod' | 'other' {
+  const shared = command
+    .split(/[\n;|&]+/)
+    .filter((segment) => isDestructiveGitPush(segment))
+    .some((segment) => {
+      const tokens = words(segment)
+      const refs = tokens
+        .slice(tokens.indexOf('push') + 1)
+        .filter((t) => !t.startsWith('-'))
+        .slice(1)
+      return (
+        refs.length === 0 ||
+        refs.some((ref) => {
+          const branch = (ref.split(':').at(-1) ?? ref)
+            .replace(/^\+/, '')
+            .replace(/^refs\/heads\//, '')
+          return (
+            SHELL_EXPANSION.test(ref) ||
+            branch === '' ||
+            branch === 'custom' ||
+            SHARED_BRANCH.test(branch)
+          )
+        })
+      )
+    })
+  return shared ? 'prod' : 'other'
+}
