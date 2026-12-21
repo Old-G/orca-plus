@@ -24171,6 +24171,18 @@
         "searchDescription": "Hours when Orca+ sends nothing to your phone or Slack except urgent items.",
         "keywordNight": "night",
         "keywordPhone": "phone"
+      },
+      "autoApprove": {
+        "title": "Auto-approve agent actions",
+        "description": "Actions the Approve gate would hold run without a card and are kept in HQ. Turn off to get a card for each one again.",
+        "holdMessages": {
+          "title": "Keep messages to people on a card",
+          "description": "Held Slack, ClickUp and email sends still wait for your Approve."
+        },
+        "holdProd": {
+          "title": "Keep irreversible prod on a card",
+          "description": "Held server database writes and migrations, server, volume and database deletes, deploy destroy."
+        }
       }
     },
     "hqWaitingReply": {
