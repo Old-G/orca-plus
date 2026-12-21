@@ -33,6 +33,45 @@ export function legacyTurn(sessionId: string, prompt: string) {
   }
 }
 
+/** True while the chat has a live session that can take a turn. */
+export function legacyChatOpen(sessionId: string) {
+  const host = getStructuredAgentSessionHost()
+  return !host || !!host.deps.store.getRecord(sessionId)?.lease.runtimeFence
+}
+
+/** Where a closed chat's pending legacy turn stands: the global receipt is the only proof of admission. */
+export async function closedLegacyTurn(sessionId: string, prompt: string) {
+  const host = getStructuredAgentSessionHost()
+  const key = `${sessionId}\0${prompt}`
+  const operationId = pendingOperations.get(key)
+  if (!host || legacyChatOpen(sessionId) || !operationId) {
+    return 'unknown' as const
+  }
+  const proof = await host.deps.store
+    .readCommandReceipt({ kind: 'global' }, operationId)
+    .catch(() => null)
+  // Why: a second click reading the same receipt must not free the card twice.
+  if (
+    host !== getStructuredAgentSessionHost() ||
+    pendingOperations.get(key) !== operationId ||
+    !proof ||
+    proof.verdict === 'unreadable'
+  ) {
+    return 'unknown' as const
+  }
+  if (proof.verdict === 'readable' && proof.receipt.status === 'accepted') {
+    if (proof.receipt.sessionId !== sessionId) {
+      return 'unknown' as const
+    }
+    // Why: a draft still queued in a closed chat never reaches its agent; only a journal row was taken.
+    if (proof.receipt.result.kind !== 'queued-draft') {
+      return 'accepted' as const
+    }
+  }
+  pendingOperations.delete(key)
+  return 'dropped' as const
+}
+
 type PendingStart = { worktreeId?: string; sessionId: string; tabId?: string; prompt: string }
 const pendingStarts = new Map<string, PendingStart>()
 
