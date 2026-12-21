@@ -7,6 +7,7 @@ import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import type { HqCallerScope } from './hq-journal-rooms'
 import { createHqThreads, type HqThreads } from './hq-journal-threads'
 import { createHqLeadBatch, type HqLeadBatch, type HqLeadHeld } from './hq-lead-batch'
+import { createHqLeadOf, hqReadPlanTexts } from './hq-lead-of'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import {
   createHqLeadReassign,
@@ -27,12 +28,12 @@ let saved: HqLeadHeld[]
 let hq: string
 /** Chats with no thread address, only a session id (ones the owner started by hand). */
 let bare: HqLiveSession[]
-/** The chats on a plan row (A3's lock); null: every chat is (as before D1). */
-let holders: string[] | null
 /** Tabs closed by the reassign (T4), and chats mid-turn now. */
 let tabsClosed: string[]
 let busy: Set<string>
 let waits: number
+/** Closed chats Orca+ was asked to bring back. */
+let reopened: string[]
 let reassignDeps: HqLeadReassignDeps
 let closeOldLead: NonNullable<HqLeadReassignDeps['closeOldLead']>
 
@@ -114,10 +115,10 @@ beforeEach(async () => {
   closed = new Set(['claude_w3'])
   saved = []
   bare = []
-  holders = null
   tabsClosed = []
   busy = new Set()
   waits = 0
+  reopened = []
   hq = mkdtempSync(join(tmpdir(), 'hq-reassign-'))
   mkdirSync(join(hq, 'runs'))
   writeFileSync(join(hq, 'runs', '2026-11-16-payouts.md'), PLAN('hq/lead-payouts'))
@@ -178,7 +179,16 @@ beforeEach(async () => {
     sessionName: (id) => CHATS[id]?.name ?? null,
     sessionWorkspace: () => 'w',
     deliver,
-    reopen: () => false,
+    reopen: (sessionId) => {
+      reopened.push(sessionId)
+      return false
+    },
+    leadOf: createHqLeadOf({
+      plans: () => hqReadPlanTexts(hq),
+      getSession: pulse.getSession,
+      listSessionsByAddress: pulse.listSessionsByAddress,
+      reportParent: (id) => db.chats.reportParent(id)
+    }),
     wait: async () => {},
     now: () => (clock += 1_000),
     leadBatch: batch
@@ -191,7 +201,6 @@ beforeEach(async () => {
       links: () => db.chats.list(),
       moveLead: (input) => db.chats.moveLead(input)
     },
-    rowHolders: () => holders ?? live().map((chat) => chat.sessionId),
     live: async () => live(),
     deliver,
     leadBatch: batch,
@@ -223,12 +232,12 @@ afterEach(() => {
 })
 
 describe('orca hq reassign', () => {
-  it("hands the old Lead's open chats to the chat that runs it, and tells everyone", async () => {
+  it("hands the old Lead's open chats to the chat that runs it, and tells only that chat", async () => {
     const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
 
-    expect(result.moved.map((chat) => [chat.address, chat.told])).toEqual([
-      ['acme-api/w-payouts-report', true],
-      ['acme-web/w-payouts-page', true]
+    expect(result.moved.map((chat) => chat.address)).toEqual([
+      'acme-api/w-payouts-report',
+      'acme-web/w-payouts-page'
     ])
     expect(result.kept).toEqual([
       expect.objectContaining({ sessionId: 'claude_w3', why: 'closed' })
@@ -240,17 +249,11 @@ describe('orca hq reassign', () => {
       'acme-api/w-payouts-old (claude_w3) — W · Old export — skipped (closed)'
     )
     expect(db.chats.roleOf('claude_l2')).toBe('lead')
-    expect(to('claude_w1')[0]?.prompt).toContain(
-      'hq/lead-billing leads this chat now, not hq/lead-payouts'
-    )
-    expect(to('claude_w3')).toEqual([])
+    expect(delivered.map((entry) => entry.sessionId)).toEqual(['claude_l2'])
     expect(to('claude_l2')[0]?.prompt).toContain(
       'you lead 2 more chats now, taken over from hq/lead-payouts'
     )
-    expect(to('claude_l1')[0]?.prompt).toContain(
-      '2 of your chats report to the Lead hq/lead-billing'
-    )
-    expect(result.toldNewLead && result.toldOldLead).toBe(true)
+    expect(result.toldNewLead).toBe(true)
     expect(result.plans).toEqual([join(hq, 'runs', '2026-11-16-payouts.md')])
     expect(readFileSync(result.plans[0], 'utf8')).toContain(
       'Lead chat: `hq/lead-billing` (claude_l2) (was: `hq/lead-payouts`, '
@@ -259,6 +262,34 @@ describe('orca hq reassign', () => {
     expect(rows.map((row) => row.title)).toEqual([
       'Lead change: hq/lead-billing leads this chat now, not hq/lead-payouts'
     ])
+  })
+
+  it('a lead change sends nothing to a finished chat', async () => {
+    await reassign.reassign({}, { from: 'hq/lead-payouts', to: 'hq/lead-billing' })
+
+    expect(delivered.map((entry) => entry.sessionId)).toEqual(['claude_l2'])
+    for (const address of ['acme-api/w-payouts-report', 'hq/lead-payouts']) {
+      expect(db.listJournal({ address, limit: 10 }).map((row) => row.source)).toEqual([
+        'lead-reassign'
+      ])
+    }
+
+    delivered = []
+    closed.add('claude_l1')
+    const caller = { sessionId: 'claude_w1' }
+    await threads.send(caller, { address: 'hq/lead-payouts', text: 'DONE · T1 · by address' })
+    await threads.send(caller, { address: 'lead', text: 'DONE · T1 · by word' })
+
+    expect(batch.take('hq/lead-billing')).toMatchObject({
+      sessionId: 'claude_l2',
+      prompts: [
+        expect.stringContaining('DONE · T1 · by address'),
+        expect.stringContaining('DONE · T1 · by word')
+      ]
+    })
+    expect(batch.take('hq/lead-payouts')).toBeNull()
+    expect(delivered).toEqual([])
+    expect(reopened).toEqual([])
   })
 
   describe('closes old lead tab (T4)', () => {
@@ -275,11 +306,10 @@ describe('orca hq reassign', () => {
       expect(result.oldLeadTab).toBe('closed')
       expect(tabsClosed).toEqual(['claude_l1'])
       expect(to('claude_l1')).toEqual([])
-      expect(result.toldOldLead).toBe(false)
       expect(db.getSession('claude_l1')).not.toBeNull()
       const text = formatHqReassign(result)
       expect(text).toContain('Closed tab of hq/lead-payouts (claude_l1)')
-      expect(text).toContain('old Lead not told (its tab closes)')
+      expect(text).toContain('the moved chats and the old Lead were not told on purpose')
     })
 
     it('closes old lead tab only after its turn ends when it is mid-turn', async () => {
@@ -331,88 +361,23 @@ describe('orca hq reassign', () => {
         { from: 'hq/lead-payouts', keepOld: true }
       )
       expect(rest.oldLeadTab).toBe('kept')
-      expect(rest.toldOldLead).toBe(true)
+      expect(to('claude_l1')).toEqual([])
       expect(tabsClosed).toEqual([])
       expect(formatHqReassign(rest)).toContain('Kept tab of hq/lead-payouts (claude_l1)')
     })
   })
 
-  // D1 (28.11): reassign woke the empty launch 398e3060 — its notice became the chat's first prompt.
-  it('tells only the chats on a plan row; an open chat on no row moves in HQ+ without a notice', async () => {
-    holders = ['claude_w1']
-    const dry = await reassign.reassign(
-      { sessionId: 'claude_l2' },
-      { from: 'hq/lead-payouts', dryRun: true }
-    )
-    expect(formatHqReassign(dry)).toContain(
-      'acme-web/w-payouts-page (claude_w2) — W · Payouts page — skipped (no plan row): record only, not told'
-    )
-    const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
-    expect(result.moved.map((chat) => [chat.sessionId, chat.told, chat.quiet])).toEqual([
-      ['claude_w1', true, undefined],
-      ['claude_w2', false, 'no plan row']
-    ])
-    expect(parentOf('claude_w2')).toBe('claude_l2')
-    expect(to('claude_w2')).toEqual([])
-    expect(to('claude_w1')).toHaveLength(1)
-    expect(to('claude_w3')).toEqual([])
-  })
-
-  it('follows a row holder through its handoff: the chat continuing it is told', async () => {
-    holders = ['claude_w1_old']
-    db.noteSessions([
-      {
-        sessionId: 'claude_w1',
-        address: 'acme-api/w-payouts-report',
-        agent: 'claude',
-        worktreeId: 'w',
-        workspace: 'acme',
-        project: 'acme-api',
-        state: 'working',
-        contextPct: null,
-        parentSessionId: 'claude_w1_old',
-        taskRef: null,
-        at: 3
-      }
-    ])
-    const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
-    expect(result.moved.find((chat) => chat.sessionId === 'claude_w1')?.told).toBe(true)
-  })
-
   it('never reopens a closed chat, even one asked for: it moves as a record only', async () => {
-    holders = ['claude_w3']
     const result = await reassign.reassign(
       { sessionId: 'claude_l2' },
       { from: 'hq/lead-payouts', chats: ['claude_w3'] }
     )
-    expect(result.moved.map((chat) => [chat.sessionId, chat.told, chat.quiet])).toEqual([
-      ['claude_w3', false, 'closed']
-    ])
+    expect(result.moved.map((chat) => chat.sessionId)).toEqual(['claude_w3'])
     expect(parentOf('claude_w3')).toBe('claude_l2')
     expect(to('claude_w3')).toEqual([])
-    expect(formatHqReassign(result)).toContain(
-      'acme-api/w-payouts-old (claude_w3) — W · Old export — skipped (closed): record only, not told'
+    expect(formatHqReassign(result).split('\n')).toContain(
+      '  acme-api/w-payouts-old (claude_w3) — W · Old export'
     )
-  })
-
-  it('with no row held at all, a whole team moves and nobody on it is woken', async () => {
-    holders = []
-    const result = await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
-    expect(result.moved.map((chat) => [chat.sessionId, chat.quiet])).toEqual([
-      ['claude_w1', 'no plan row'],
-      ['claude_w2', 'no plan row']
-    ])
-    expect(to('claude_w1').concat(to('claude_w2'), to('claude_w3'))).toEqual([])
-    expect(result.toldNewLead).toBe(true)
-  })
-
-  it('still tells an open chat on no row that is asked for by name', async () => {
-    holders = []
-    const result = await reassign.reassign(
-      { sessionId: 'claude_l2' },
-      { from: 'hq/lead-payouts', chats: ['claude_w2'] }
-    )
-    expect(result.moved.map((chat) => [chat.sessionId, chat.told])).toEqual([['claude_w2', true]])
   })
 
   it('tells the chat that continued the new Lead, though it got another address', async () => {
@@ -639,12 +604,8 @@ describe('orca hq reassign', () => {
       expect(parentOf('claude_hq')).toBe('claude_l2')
       expect(parentOf('b1d0c0de-s3')).toBe('claude_l2')
       expect(db.chats.roleOf('claude_l2')).toBe('lead')
-      expect(delivered.map((entry) => entry.sessionId).sort()).toEqual([
-        'b1d0c0de-s3',
-        'claude_hq',
-        'claude_l2'
-      ])
-      expect([result.toldNewLead, result.toldOldLead, result.plans]).toEqual([true, false, []])
+      expect(delivered.map((entry) => entry.sessionId)).toEqual(['claude_l2'])
+      expect([result.toldNewLead, result.plans]).toEqual([true, []])
     })
 
     it('the printed undo leaves the chats with no Lead, after a Lead change and a message from the Lead', async () => {

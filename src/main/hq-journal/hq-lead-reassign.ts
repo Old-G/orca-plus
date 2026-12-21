@@ -1,7 +1,8 @@
 // Custom build (hq-lead-reassign, owner 16.11): `orca hq reassign --from <Lead> [--to <chat>]` hands a
 // Lead's chats to another chat. The chats hang under the new Lead in HQ+, what they send the old Lead
 // goes to the new one, the plan's `Lead chat:` line names the new Lead, the new Lead gets the Lead role
-// and the messages held for the old one, and the new Lead, the moved chats and the old Lead are told.
+// and the messages held for the old one. Only the new Lead is told: a notice starts a turn, so the moved
+// chats and the old Lead get the change as a row on their threads.
 // A handoff needs none of this: the new chat keeps the Lead's thread address.
 // T13 (25.11): `--from none --chats …` takes chats that have no Lead (ones the owner started) under the
 // new Lead; `--to none` gives such a chat back to no Lead — the undo it prints.
@@ -22,7 +23,7 @@ import {
   hqReassignCheckAsked,
   hqReassignNoLeadSides
 } from './hq-lead-reassign-checks'
-import { hqReassignIsOpen as isOpen, hqReassignQuietOf } from './hq-lead-reassign-quiet'
+import { hqReassignIsOpen as isOpen } from './hq-lead-reassign-quiet'
 import { closeHqOldLeadTab } from './hq-lead-reassign-close'
 
 import type { HqLeadReassign, HqLeadReassignDeps } from './hq-lead-reassign-types'
@@ -113,8 +114,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       children,
       leadOf: (key) => parentOf.get(key)
     })
-    const quietOf = hqReassignQuietOf(deps.rowHolders, deps.pulse.liveSessionOf)
-    const moved: (Spot & { quiet: string | null })[] = []
+    const moved: Spot[] = []
     const kept: HqLeadReassignResult['kept'] = []
     for (const key of children) {
       const sessionId = newestOn(key)
@@ -138,7 +138,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       if (why) {
         kept.push({ ...strip(spot), why })
       } else {
-        moved.push({ ...spot, quiet: quietOf({ open: isOpen(chat), asked: !!asked, sessionId }) })
+        moved.push(spot)
       }
     }
     return { moved, kept }
@@ -201,22 +201,15 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
             : only
               ? deps.rewritePlans(fromLead, to, at, dryRun, only)
               : Promise.resolve([])
-      const result = (
-        done: Partial<HqLeadReassignResult> & { told?: ReadonlyMap<string, boolean> }
-      ): HqLeadReassignResult => ({
+      const result = (done: Partial<HqLeadReassignResult>): HqLeadReassignResult => ({
         dryRun: request.dryRun === true,
         from: from ? strip(from) : null,
         to: to ? strip(to) : null,
-        moved: moved.map((chat) => ({
-          ...strip(chat),
-          told: done.told?.get(chat.sessionId) ?? false,
-          ...(chat.quiet ? { quiet: chat.quiet } : {})
-        })),
+        moved: moved.map(strip),
         kept,
         plans: done.plans ?? [],
         heldHandedOver: done.heldHandedOver ?? 0,
         toldNewLead: done.toldNewLead ?? false,
-        toldOldLead: done.toldOldLead ?? false,
         ...(oldLeadTab ? { oldLeadTab } : {})
       })
       if (moved.length === 0) {
@@ -263,14 +256,6 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       const by = scope.sessionId ? keyOf(scope.sessionId) : 'the owner'
       const notices = hqReassignNotices({ from, to, moved, by, plans, whole, held })
 
-      const told = new Map<string, boolean>()
-      for (const chat of moved) {
-        // Why: a chat in History learns it from the plan and the forward (D1: so does one on no row).
-        const ok = !chat.quiet
-          ? await deps.deliver(chat.sessionId, notices.chat).catch(() => false)
-          : false
-        told.set(chat.sessionId, ok)
-      }
       const toldNewLead =
         to && notices.lead !== null
           ? await deps.deliver(to.sessionId, notices.lead).catch(() => false)
@@ -282,16 +267,6 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           deps.leadBatch?.restore(held)
         }
       }
-      // Why: a notice starts a new turn in a chat about to close — its tab would close mid-reply.
-      const closing = closesOld && !request.keepOld
-      const toldOldLead =
-        from &&
-        notices.oldLead !== null &&
-        request.quietOldLead !== true &&
-        !closing &&
-        isOpen(live.get(from.sessionId))
-          ? await deps.deliver(from.sessionId, notices.oldLead).catch(() => false)
-          : false
 
       const rows = hqReassignRows({
         from,
@@ -304,7 +279,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       if (rows.length > 0) {
         deps.pulse.record(rows)
       }
-      if (closing && oldLead && deps.closeOldLead) {
+      if (closesOld && !request.keepOld && oldLead && deps.closeOldLead) {
         const closed = await closeHqOldLeadTab(
           { ...deps.closeOldLead, live: deps.live, now: deps.now },
           oldLead
@@ -314,10 +289,8 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       }
       return result({
         plans,
-        told,
         heldHandedOver: held && toldNewLead ? held.prompts.length : 0,
-        toldNewLead,
-        toldOldLead
+        toldNewLead
       })
     }
   }

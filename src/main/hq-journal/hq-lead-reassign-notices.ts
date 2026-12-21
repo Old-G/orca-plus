@@ -1,5 +1,5 @@
-// Custom build (hq-lead-reassign, owner 16.11): what `orca hq reassign` tells the new Lead, the moved
-// chats and the old Lead, and the journal rows that keep it on their threads.
+// Custom build (hq-lead-reassign, owner 16.11): what `orca hq reassign` tells the new Lead, and the journal
+// rows that keep the change on its thread, the moved chats' and the old Lead's.
 import {
   HQ_JOURNAL_ALL_ROOMS,
   HQ_JOURNAL_KIND,
@@ -31,7 +31,8 @@ export type HqReassignNoticeInput = {
   held: HqLeadHeld | null
 }
 
-/** What each side is told; null for a side that is no chat (`none`). */
+/** Each side's text, null for a side that is no chat (`none`): only `lead` is delivered, all three are
+ *  bodies of the journal rows. */
 export function hqReassignNotices(input: HqReassignNoticeInput): {
   chat: string
   lead: string | null
@@ -66,7 +67,7 @@ export function hqReassignNotices(input: HqReassignNoticeInput): {
     lead: [
       `Orca+ · you lead ${count === 1 ? 'one more chat' : `${count} more chats`} now, taken over from ${from} (by ${input.by}):`,
       list,
-      `Their reports come to this chat; what they send to ${from} reaches you too.`,
+      `The chats and ${from} were not told and need no message about it: what the chats send to \`lead\` or to ${from} reaches you.`,
       planLine,
       ...held
     ].join('\n'),
@@ -105,7 +106,7 @@ function noLeadNotices(input: HqReassignNoticeInput): {
       lead: [
         `Orca+ · you lead ${count === 1 ? 'one more chat' : `${count} more chats`} now, ${count === 1 ? 'one that had' : 'ones that had'} no Lead (by ${input.by}):`,
         list,
-        'Their reports come to this chat. No plan names you for them; add them to yours if you keep one.'
+        'The chats were not told and need no message about it: what they send to `lead` reaches you. No plan names you for them; add them to yours if you keep one.'
       ].join('\n'),
       oldLead: null
     }

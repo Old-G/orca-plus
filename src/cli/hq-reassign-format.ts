@@ -57,14 +57,7 @@ export function formatHqReassign(result: HqLeadReassignResult): string {
         : `Moved ${result.moved.length} chat(s) ${span}:`
     )
     for (const chat of result.moved) {
-      // D1: a chat moved without a notice says why, in a dry run too — the Lead sees what stays asleep.
-      if (chat.quiet) {
-        out.push(`  ${line(chat)} — skipped (${chat.quiet}): record only, not told`)
-        continue
-      }
-      out.push(
-        `  ${line(chat)}${result.dryRun ? '' : chat.told ? ' — told' : result.from && result.to ? ' — not told (closed or busy); the forward still reaches the new Lead' : ' — not told (closed or busy)'}`
-      )
+      out.push(`  ${line(chat)}`)
     }
   }
   if (result.kept.length > 0) {
@@ -87,16 +80,8 @@ export function formatHqReassign(result: HqLeadReassignResult): string {
     const held = result.heldHandedOver > 0 ? `, with ${result.heldHandedOver} held message(s)` : ''
     const newLead = result.toldNewLead ? 'told' : 'NOT told (send it the list yourself)'
     const closes = result.oldLeadTab === 'closed' || result.oldLeadTab === 'after turn'
-    const oldLead = result.toldOldLead
-      ? 'told'
-      : closes
-        ? 'not told (its tab closes)'
-        : 'not told (closed)'
-    const told = [
-      result.to ? `New Lead ${newLead}${held}` : null,
-      result.from ? `${result.to ? 'old' : 'Old'} Lead ${oldLead}` : null
-    ]
-    out.push(`${told.filter(Boolean).join('; ')}.`)
+    const silent = `the moved chats${result.from ? ' and the old Lead' : ''} were not told on purpose`
+    out.push(result.to ? `New Lead ${newLead}${held}; ${silent}.` : 'The chats were not told.')
     // Why quoted: a plan named «2026-11-19 Billing.md» would split into two arguments when pasted.
     // Why --plans: --chats alone leaves the plan lines a whole team's move rewrote with the new Lead.
     const plans =
