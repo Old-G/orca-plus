@@ -33,13 +33,22 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): () => void {
   const seen = new Map<string, number>()
   let lastApprovalAt = -Infinity
   let timer: ReturnType<typeof setTimeout> | null = null
+  let wake: ReturnType<typeof setTimeout> | null = null
 
   const pass = (): void => {
     timer = null
     const open = deps.listOpen(deps.startedAt)
     const fresh = open.filter((item) => (seen.get(item.id) ?? -Infinity) < item.createdAt)
-    if (fresh.length === 0 || deps.isQuiet()) {
-      // Why: items held back by quiet hours stay unseen, so they banner once hours end.
+    if (fresh.length === 0) {
+      return
+    }
+    if (deps.isQuiet()) {
+      // Why (Codex 22.12): held items stay unseen and are rechecked each hour, so they banner once
+      // quiet hours end even with no new inbox write.
+      wake ??= setTimeout(() => {
+        wake = null
+        schedule()
+      }, msToNextHour(deps.now()))
       return
     }
     for (const item of fresh) {
@@ -68,7 +77,7 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): () => void {
   for (const item of first) {
     seen.set(item.id, item.createdAt)
   }
-  return () => {
+  const schedule = (): void => {
     timer ??= setTimeout(() => {
       try {
         pass()
@@ -77,4 +86,12 @@ export function createOwnerAlerts(deps: OwnerAlertDeps): () => void {
       }
     }, SETTLE_MS)
   }
+  return schedule
+}
+
+/** Quiet hours change on the hour. */
+function msToNextHour(now: number): number {
+  const next = new Date(now)
+  next.setHours(next.getHours() + 1, 0, 0, 0)
+  return Math.max(1000, next.getTime() - now)
 }

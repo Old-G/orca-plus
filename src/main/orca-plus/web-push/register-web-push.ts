@@ -7,6 +7,7 @@ import {
   type OrcaPlusQuietHours
 } from '../../../shared/orca-plus-quiet-hours'
 import type { PulseInboxItem } from '../../../shared/pulse-types'
+import { isQuietBellItem } from '../../../shared/notifications/owner-attention-rule'
 import { readDesktopAwayState } from '../../notifications/desktop-away-state'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import { mainProcessState } from '../../startup/main-process-state'
@@ -32,7 +33,10 @@ function isInboxItem(payload: unknown): payload is PulseInboxItem {
 export function registerWebPush(
   runtime: OrcaRuntimeService,
   /** Custom build (quiet-hours): the owner's settings, read on every push. */
-  readSettings: () => { orcaPlusQuietHours?: OrcaPlusQuietHours | null } = () => ({})
+  readSettings: () => {
+    orcaPlusQuietHours?: OrcaPlusQuietHours | null
+    notifications?: { ownerNames?: string[] }
+  } = () => ({})
 ): void {
   const service = new WebPushService({
     store: new WebPushStore(webPushFilePath(getAppEnvironment().getPath('userData'))),
@@ -48,6 +52,9 @@ export function registerWebPush(
   })
   setWebPushService(service)
 
+  // Custom build (quiet-notifications, Codex 22.12): reports and finished turns that need nobody stay in the bell.
+  const isQuiet = (item: PulseInboxItem): boolean =>
+    isQuietBellItem(item, { ownerNames: readSettings().notifications?.ownerNames ?? [] })
   const startedAt = Date.now()
   let seq: number | null = null
   const drain = (): void => {
@@ -61,7 +68,12 @@ export function registerWebPush(
         const page = runtime.pulseEvents(seq)
         for (const event of page.events) {
           seq = event.seq
-          if (!quiet && event.kind === 'inbox.added' && isInboxItem(event.payload)) {
+          if (
+            !quiet &&
+            event.kind === 'inbox.added' &&
+            isInboxItem(event.payload) &&
+            !isQuiet(event.payload)
+          ) {
             void service.notifyBellItem(event.payload)
           }
         }
