@@ -4,7 +4,7 @@ import type { OutgoingAction, OutgoingHoldClass } from './outgoing-action'
 import { defaultHoldClass, lossesOnServer } from './outgoing-hold-class'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead } from './outgoing-remote-read'
-import { REMOTE_CALL } from './outgoing-shell-remote'
+import { reachesServer } from './outgoing-shell-remote'
 import { classifyShellCommandAll, joinShellContinuations } from './outgoing-shell-rules'
 
 export type { OutgoingHoldClass }
@@ -69,7 +69,7 @@ export function autoApprovesOutgoing(
 function remoteProd(command: string): boolean {
   const joined = joinShellContinuations(command)
   return (
-    REMOTE_CALL.test(joined) &&
+    reachesServer(joined) &&
     !isExplicitSqlRead(joined) &&
     lossesOnServer(joined, isOwnRemoteWork, REMOTE_DESTRUCTION)
   )

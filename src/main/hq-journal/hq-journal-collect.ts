@@ -33,11 +33,13 @@ const DAY_MS = 24 * 60 * 60_000
 // Why: a first run fills two weeks back; later runs re-read the same window and add only what is new.
 export const HQ_JOURNAL_SYNC_WINDOW_MS = 14 * DAY_MS
 const DECISIONS_DEPTH = 2000
+const WINDOW_DECISIONS = 50_000
 
 export type HqJournalPulse = {
   listWaitings: () => PulseWaiting[]
   listDrafts: () => PulseDraft[]
-  listDecisions: (limit: number) => PulseDecision[]
+  /** Newest first; with `since`, only those decided at or after it. */
+  listDecisions: (limit: number, since?: number) => PulseDecision[]
   /** The bell's agent-finished items since `since`, done ones too. */
   listFinishedChats: (since: number) => PulseInboxItem[]
   /** Custom build (hq-plus-ladder): bell items created since `since` and closed with a button;
@@ -111,7 +113,15 @@ export async function collectHqJournal(
     }
   }
   const drafts = pulse.listDrafts()
-  const decisions = pulse.listDecisions(DECISIONS_DEPTH)
+  // Why (Codex r3): every decision of the window, so an auto-approved draft never turns back into a request.
+  const decisions = [
+    ...new Map(
+      [
+        ...pulse.listDecisions(DECISIONS_DEPTH),
+        ...pulse.listDecisions(WINDOW_DECISIONS, since)
+      ].map((decision) => [decision.id, decision])
+    ).values()
+  ]
   const answers = new Map(
     decisions.flatMap((decision) => (decision.draftId ? [[decision.draftId, decision]] : []))
   )
