@@ -27,6 +27,7 @@ import { HQ_ASK_OUTCOME, hqExternalCards, hqTaskChatRoute } from './hq-external-
 import { forwardHqMrNote, hqMrNoteDedupeKey } from './hq-reply-forward'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+import { hqGlabRetry } from './hq-glab-transient'
 
 function mrNoteSource(
   mr: HqGitLabOpenMr,
@@ -177,9 +178,11 @@ export function registerHqGitLabMrNotes(
           groups.map(async (group) => {
             const rows: unknown[] = []
             for (let page = 1; page <= 5; page++) {
-              const list = await glabJson(
-                HQ_MR_HOST,
-                `groups/${encodeURIComponent(group)}/merge_requests?state=opened&scope=all&author_username=${encodeURIComponent(username)}&per_page=100&page=${page}`
+              const list = await hqGlabRetry(() =>
+                glabJson(
+                  HQ_MR_HOST,
+                  `groups/${encodeURIComponent(group)}/merge_requests?state=opened&scope=all&author_username=${encodeURIComponent(username)}&per_page=100&page=${page}`
+                )
               )
               if (!Array.isArray(list)) {
                 throw new Error('Incomplete GitLab merge request list.')
@@ -215,7 +218,7 @@ export function registerHqGitLabMrNotes(
       },
       owner: async () => {
         if (!owner) {
-          const viewer = await glabJson(HQ_MR_HOST, 'user')
+          const viewer = await hqGlabRetry(() => glabJson(HQ_MR_HOST, 'user'))
           const username = usernameOf(viewer)
           account = incomingGitLabAccount(viewer)
           if (!username) {
