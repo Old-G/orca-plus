@@ -205,11 +205,12 @@ export async function collectHqJournal(
     }
   }
   const sessions: HqSessionInput[] = []
-  const reported = explicitReports(pulse, since)
   // Why (w-t4): two weeks of finishes are 19k rows, 25 MB; a pass reads those since the mark.
   const finishedChats = (
     await pulse.listFinishedChats(incremental ? bellFrom.at - HQ_FINISHED_MARK_SLACK_MS : since)
   ).sort((a, b) => a.createdAt - b.createdAt)
+  // Why after the finishes: a turn can report itself and finish while the worker reads them.
+  const reported = explicitReports(pulse, since)
   const lastFinish = new Map<string, number>(incremental ? bellFrom.finishes : [])
   const nextReadFrom = now - HQ_FINISHED_MARK_SLACK_MS
   const finishes = new Map(lastFinish)
