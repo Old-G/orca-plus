@@ -40,6 +40,8 @@ const capture = vi.hoisted(() => ({
   sessions: [] as string[],
   refuse: false,
   closed: [] as string[],
+  withdraw: 'deleted' as 'deleted' | 'dispatched' | 'fails',
+  withdrawn: [] as string[],
   discarded: [] as string[],
   checkpoint: (_phase: string) => {}
 }))
@@ -75,12 +77,14 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
     isSessionTabVisible: () => true,
     deps: {
       store: {
+        isSessionExplicitlyClosed: (session: string) => capture.closed.includes(session),
+        getConversation: () => ({ currentFence: 1 }),
         readCommandReceipt: async (_scope: unknown, id: string) =>
           capture.receipt?.operationId === id
             ? { verdict: 'readable', receipt: capture.receipt }
             : { verdict: 'absent' },
         getRecord: (session: string) => ({
-          lease: { runtimeFence: capture.closed.includes(session) ? null : 1 },
+          lease: { runtimeFence: 1 },
           location: {
             workspaceKind: capture.worktree.startsWith('folder:') ? 'folder' : 'git-worktree',
             workspaceId: capture.worktree,
@@ -90,6 +94,18 @@ vi.mock('../native-chat/agent-session-wire/host/structured-agent-session-registr
           permissionMode: 'auto'
         })
       }
+    },
+    queuedMessageDelete: async (_caller: unknown, request: { messageId: string }) => {
+      if (capture.withdraw === 'fails') {
+        throw new Error('lost connection')
+      }
+      capture.withdrawn.push(request.messageId)
+      return capture.withdraw === 'deleted'
+        ? { ok: true, value: { deleted: true, messageId: request.messageId } }
+        : {
+            ok: true,
+            value: { deleted: false, messageId: request.messageId, disposition: 'dispatched' }
+          }
     },
     waitForSendSettlement: async (session: string, messageId: string) => {
       if (capture.settlement === 'exception') {
@@ -647,6 +663,8 @@ it("keeps the new chat's project when the same pending chat is picked again", as
 describe('a card whose earlier turn waits on another chat', () => {
   afterEach(() => {
     capture.closed = []
+    capture.withdraw = 'deleted'
+    capture.withdrawn = []
   })
 
   it('resends once when the original chat is closed', async () => {
@@ -657,6 +675,33 @@ describe('a card whose earlier turn waits on another chat', () => {
     capture.settlement = 'accepted'
     expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({ ok: true })
     expect(capture.sessions).toEqual(['new', 'lead'])
+    expect(capture.withdrawn).toEqual([capture.operations[0]])
+  })
+
+  it('keeps waiting when the closed chat draft cannot be taken back', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.withdraw = 'fails'
+    expect(await deliverLegacyRoute('lead', 'first', current)).toMatchObject({
+      intakeStatus: 'pending',
+      waitingFor: 'new'
+    })
+    expect(capture.sessions).toEqual(['new'])
+  })
+
+  it('closes as delivered when the closed chat already ran its queued draft', async () => {
+    const { runtime, store, current } = setup(true)
+    capture.settlement = 'waiting'
+    await startLegacyRoute(runtime, store, capture.worktree, 'first', current)
+    capture.closed = ['new']
+    capture.withdraw = 'dispatched'
+    expect(await deliverLegacyRoute('lead', 'first', current)).toEqual({
+      ok: true,
+      deliveredTo: 'new'
+    })
+    expect(capture.sessions).toEqual(['new'])
   })
 
   it('a double click on a closed original chat sends to the new chat once', async () => {
