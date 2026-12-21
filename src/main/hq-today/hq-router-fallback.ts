@@ -274,8 +274,8 @@ export async function applyNoChat(
           deps,
           key,
           wanted
-            ? `no chat → HQ review not started: ${free === null ? 'Claude limit unknown' : `${Math.floor(free)}% free < ${min}%`}`
-            : `no chat → left on the card: ${hqRouterQuietWhy(placed, review, since, raised.has(key), deps)}`,
+            ? `no chat → HQ review not started: ${free === null || !Number.isFinite(free) ? 'Claude limit unknown' : `${Math.floor(free)}% free < ${min}%`}`
+            : `no chat → left on the card: ${hqRouterQuietWhy(placed, since, raised.has(key), deps)}`,
           noteMark
         )
       }

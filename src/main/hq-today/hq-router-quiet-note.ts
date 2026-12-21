@@ -1,31 +1,34 @@
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
 
-const notes = new WeakMap<object, Map<string, string>>()
+const notes = new WeakMap<object, Set<string>>()
 
-/** Writes a router outcome for a card once, and again only when it changes — each poll repeats it. */
+/** Writes each router outcome for a card once — each poll repeats it, and some flip between two. */
 export function hqRouterNoteOnce(
   owner: object,
   key: string,
   outcome: string,
   note: ((key: string, outcome: string) => void) | undefined
 ): void {
-  const seen = notes.get(owner) ?? new Map<string, string>()
-  notes.set(owner, seen)
-  if (seen.get(key) === outcome) {
+  if (!note) {
     return
   }
-  if (seen.size > 2000) {
+  const seen = notes.get(owner) ?? new Set<string>()
+  notes.set(owner, seen)
+  const id = `${key}\n${outcome}`
+  if (seen.has(id)) {
+    return
+  }
+  if (seen.size > 5000) {
     seen.clear()
   }
-  seen.set(key, outcome)
-  note?.(key, outcome)
+  seen.add(id)
+  note(key, outcome)
 }
 
 /** Why a no-chat card the poll saw started nothing — the log line, not the card. */
 export function hqRouterQuietWhy(
   card: HqIntake,
-  review: boolean,
   since: number | null | undefined,
   raised: boolean,
   deps: HqRouterNoChatDeps
@@ -39,10 +42,10 @@ export function hqRouterQuietWhy(
       : card.at < since
         ? 'arrived before the HQ review window'
         : 'not an HQ review case'
-  return review ? 'HQ review' : `${reviewWhy}, ${autoWhy(card, raised, deps)}`
+  return `${reviewWhy}, ${autoWhy(card, raised)}`
 }
 
-function autoWhy(card: HqIntake, raised: boolean, deps: HqRouterNoChatDeps): string {
+function autoWhy(card: HqIntake, raised: boolean): string {
   if (raised) {
     return 'raised before'
   }
@@ -62,5 +65,5 @@ function autoWhy(card: HqIntake, raised: boolean, deps: HqRouterNoChatDeps): str
   if (card.route?.manual) {
     return 'a manual route'
   }
-  return deps.autoOn() ? 'auto start on' : 'auto start off'
+  return 'auto start off'
 }
