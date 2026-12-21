@@ -378,7 +378,7 @@ export const HQ_PROJECTS_METHODS = [
     share: 'not-shared',
     params: HqBellActionOnDesktopParams,
     handler: async (params, { runtime }) => {
-      const item = runtime.pulseListInbox(true).find((entry) => entry.id === params.itemId)
+      const item = runtime.pulseGetInboxItem(params.itemId)
       if (!item) {
         return { ok: false, error: 'This bell item is gone.' }
       }

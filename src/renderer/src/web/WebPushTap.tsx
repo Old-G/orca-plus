@@ -9,7 +9,7 @@ import { useAppStore } from '@/store'
 import { callRuntimeResult } from './runtime/client/web-runtime-calls'
 
 async function openBellItem(id: string): Promise<void> {
-  const items = await callRuntimeResult<PulseInboxItem[]>('pulse.listInbox', { includeDone: true })
+  const items = await callRuntimeResult<PulseInboxItem[]>('pulse.listInbox', { id })
   const item = items.find((entry) => entry.id === id)
   // Why: the phone has no bell yet, so items with no place of their own land on HQ.
   if (!item || !openPulseBellItemTarget(item)) {

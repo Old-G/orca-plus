@@ -144,7 +144,7 @@ beforeEach(async () => {
       null,
     pulse: {
       listWaitings: () => db.listWaitings(),
-      listDrafts: () => db.listDrafts(),
+      listDrafts: (ids, updatedSince) => db.listDraftsTouching(ids, updatedSince),
       listDecisions: (limit) => db.listDecisions({ limit }),
       listFinishedChats: (since) =>
         db.listInbox({ includeDone: true, kind: 'agent-finished', since }),
