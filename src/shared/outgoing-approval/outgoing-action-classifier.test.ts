@@ -49,7 +49,8 @@ describe('MCP call details', () => {
       draftKind: 'message',
       target: 'D123',
       body: 'Привет, Анна!',
-      editField: 'message'
+      editField: 'message',
+      hold: 'message'
     })
   })
 

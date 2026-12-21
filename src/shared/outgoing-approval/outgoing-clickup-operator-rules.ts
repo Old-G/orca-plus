@@ -1,6 +1,8 @@
 // Custom build (outgoing-approval): ClickUp's generic operator tool runs any `<model>.<operator>` pair,
 // so the same holds apply to what it is asked to run: deletes, merges, chat messages, task text rewrites.
 
+import type { OutgoingHoldClass } from './outgoing-action'
+
 // Why: a merge folds the source tasks into the target and removes them.
 const DESTRUCTIVE_OPERATORS = new Set(['delete', 'delete_many', 'merge'])
 
@@ -22,21 +24,32 @@ function namesTaskText(body: unknown): boolean {
   )
 }
 
-export function heldClickUpOperatorCall(server: string, tool: string, input: unknown): boolean {
+// Why: models whose delete takes one object; any other model (a list, folder, space, doc…) holds a container.
+const SINGLE_OBJECT_MODELS =
+  /^(?:task|comment|task_comment|reply|reminder|time_entry|channel_follower|tag)$/
+
+/** The class of a held ClickUp operator call; null when nothing holds it. */
+export function clickUpOperatorHold(
+  server: string,
+  tool: string,
+  input: unknown
+): OutgoingHoldClass | null {
   if (!/clickup/i.test(server) || tool !== 'clickup_execute_operator') {
-    return false
+    return null
   }
   const operator = String(field(input, 'operator') ?? '')
   const model = String(field(input, 'model') ?? '')
   if (DESTRUCTIVE_OPERATORS.has(operator)) {
-    return true
+    return operator === 'delete' && SINGLE_OBJECT_MODELS.test(model) ? 'other' : 'prod'
   }
   const writesMessage =
     operator.startsWith('create') || (/message/i.test(model) && operator.startsWith('update'))
   if (/chat|message/i.test(model) && writesMessage) {
-    return true
+    return 'message'
   }
   return /task/i.test(model) && operator.startsWith('update') && namesTaskText(field(input, 'body'))
+    ? 'message'
+    : null
 }
 
 /** Operator edits put their destination in parameters, separate from the editable body. */

@@ -2,6 +2,9 @@
 // machine, held until the owner approves it in the bell.
 import type { PulseDraftKind } from '../pulse-types'
 
+/** What auto-approve may do with a held call: a message to people, irreversible prod, or other agent work. */
+export type OutgoingHoldClass = 'message' | 'prod' | 'other'
+
 export type OutgoingAction = {
   /** Who receives it: `Slack`, `ClickUp`, `git`, `ssh`, `HTTP`… */
   service: string
@@ -14,6 +17,8 @@ export type OutgoingAction = {
   body: string
   /** `tool_input` key that Edit replaces with the approved text; null means not editable. */
   editField: string | null
+  /** Set by the rule that held the call; absent reads as a held class. */
+  hold?: OutgoingHoldClass
 }
 
 /** The held tool call, stored with its draft so a decision can answer the waiting hook. */
