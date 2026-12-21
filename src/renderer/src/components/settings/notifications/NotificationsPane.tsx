@@ -15,6 +15,7 @@ import { NotificationHostToggles } from './NotificationHostToggles'
 import { NotificationSoundSection } from './NotificationSoundSection'
 import { PerfNoticeToggles } from './PerfNoticeToggles'
 import { OrcaPlusQuietHoursSetting } from '../OrcaPlusQuietHoursSetting'
+import { OwnerNamesSetting } from './OwnerNamesSetting'
 import { sendNotificationSettingsTestNotification } from '@/components/notifications/notification-test-delivery'
 import { useTranslate } from '@/i18n/use-translate'
 
@@ -241,6 +242,11 @@ export function NotificationsPane({
         ) : null}
 
         <OrcaPlusQuietHoursSetting settings={settings} updateSettings={updateSettings} />
+
+        <OwnerNamesSetting
+          ownerNames={notificationSettings.ownerNames ?? []}
+          onCommit={(ownerNames) => void updateNotificationSettings({ ownerNames })}
+        />
 
         <NotificationSoundSection
           notificationSettings={notificationSettings}

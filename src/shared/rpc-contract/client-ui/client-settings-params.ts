@@ -18,6 +18,7 @@ import { AGENT_CHAT_PERMISSION_MODES } from '../../agent-launch/permissions/agen
 import { PR_AUTO_REFRESH_CADENCES } from '../../source-control/hosted-review/review-refresh-policy'
 import { HOST_OWNED_SETTING_UPDATE_SHAPE } from '../../settings/host-owned-settings'
 import { HostChatNamingUpdateSchema } from '../../settings/host-chat-naming-settings'
+import { normalizeOwnerNames, OWNER_NAMES_MAX_COUNT } from '../../notifications/owner-names'
 
 export const TaskProviderParam = lazyZodSchema(() =>
   z.custom<TaskProvider>(isTaskProvider, {
@@ -111,7 +112,12 @@ const HostNotificationSettingsUpdate = lazyZodSchema(() =>
       enabled: z.boolean().optional(),
       agentTaskComplete: z.boolean().optional(),
       agentNeedsInput: z.boolean().optional(),
-      terminalBell: z.boolean().optional()
+      terminalBell: z.boolean().optional(),
+      ownerNames: z
+        .array(z.string())
+        .max(OWNER_NAMES_MAX_COUNT)
+        .transform(normalizeOwnerNames)
+        .optional()
     })
     .strict()
 )
