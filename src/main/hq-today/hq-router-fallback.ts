@@ -9,6 +9,7 @@ import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { hqIntakeMessages } from './hq-router-taken'
 import { hqTriageCandidate } from './hq-router-triage'
 import { hqRouterLogKey } from './hq-intake-close-route'
+import { limitRefusal, withLimit } from './hq-router-no-chat-limit'
 
 export type HqRouterNoChatDeps = {
   /** Earliest message eligible for internal review. Null disables review. */
@@ -228,23 +229,25 @@ export async function applyNoChat(
     const tried = attempts.get(deps) ?? new Set<string>()
     const messages = hqIntakeMessages(card)
     const keys = messages.length ? messages.map(hqRouterLogKey) : [hqRouterLogKey(card)]
-    if (
+    const wanted =
       placed.noChat &&
       (deps.routerOn?.() ?? true) &&
       (review || (!raised.has(key) && mayStartItself(placed) && deps.autoOn())) &&
-      keys.every(
-        (id) => !tried.has(id) && deps.sends(id).every((send) => send.refusedAt !== null)
-      ) &&
-      hqRouterNoChatMayStart(deps.freePercent(), deps.minFree())
-    ) {
+      keys.every((id) => !tried.has(id) && deps.sends(id).every((send) => send.refusedAt !== null))
+    const free = wanted ? deps.freePercent() : null
+    const min = wanted ? deps.minFree() : 0
+    if (wanted && placed.noChat && !hqRouterNoChatMayStart(free, min) && !review) {
+      next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
+    } else if (wanted && hqRouterNoChatMayStart(free, min)) {
       // Reserve all fragments before the asynchronous launch. A failed launch leaves a manual card.
       attempts.set(deps, tried)
       keys.forEach((id) => tried.add(id))
       const open = review ? authorHqChat(cards, card, deps) : null
+      const clean = withLimit(placed, null)
       next =
         (open
-          ? await appendToHqChat(placed, open, deps)
-          : await startNoChat(placed, deps, currentSource)) ?? next
+          ? await appendToHqChat(clean, open, deps)
+          : await startNoChat(clean, deps, currentSource)) ?? withLimit(next, null)
       if (next.sent) {
         taken?.(next, true)
       }
@@ -254,6 +257,8 @@ export async function applyNoChat(
           ? `no chat → sent to ${next.noChat?.pick} ${next.sent.chat}`
           : 'no chat → start failed, the card asks'
       )
+    } else if (placed.noChat?.limit && !review) {
+      next = withLimit(placed, null)
     }
     if (next !== card) {
       cards.set(key, next)

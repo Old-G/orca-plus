@@ -120,4 +120,16 @@ describe('router v3 T8/T9: a card the router sent by itself', () => {
     const done = { ...card.intake, sent: { ...sent, at, done: { at, report: 'ok' } } } as HqIntake
     expect(hqPlusRouterToLine(done, null)).toBe('Delivered to «Ann retro» · 09:24 · done')
   })
+
+  it('explains a limit refusal on the card', () => {
+    const noChat = { pick: 'hq', project: null, why: 'x' } as const
+    const refused = {
+      ...card.intake,
+      sent: undefined,
+      noChat: { ...noChat, limit: { free: 6, min: 10 } }
+    } as HqIntake
+    expect(hqPlusRouterToLine(refused, null)).toBe('HQ chat not opened: 6% free < 10%')
+    const unread = { ...refused, noChat: { ...noChat, limit: { free: null, min: 10 } } } as HqIntake
+    expect(hqPlusRouterToLine(unread, null)).toBe('HQ chat not opened: Claude limit unreadable')
+  })
 })
