@@ -107,15 +107,15 @@ export function previewMayNeedOwner(
   maxLength: number,
   context: OwnerAttentionContext
 ): boolean {
-  const text = preview?.trim() ?? ''
-  if (!text || text.length >= maxLength) {
+  // Why: a cut preview can end on a folded line break that a reader trims, or one short where a split emoji was dropped.
+  if (!preview?.trim() || preview.length >= maxLength - 1) {
     return true
   }
   return (
-    NEEDS_OWNER_MARK.test(text) ||
-    ANY_QUESTION.test(text) ||
-    ANY_KEEP_OPEN.test(text) ||
-    (context.ownerOpened && ANY_CLOSE_OK.test(text))
+    NEEDS_OWNER_MARK.test(preview) ||
+    ANY_QUESTION.test(preview) ||
+    ANY_KEEP_OPEN.test(preview) ||
+    (context.ownerOpened && ANY_CLOSE_OK.test(preview))
   )
 }
 
@@ -173,13 +173,18 @@ export function isQuietBellItem(
   const sessionId = structuredSessionIdOf({
     paneKey: typeof ref.paneKey === 'string' ? ref.paneKey : undefined
   })
-  // Why: a native chat's reply arrives as its status preview; a terminal's is cut at the bell's cap.
-  return !previewMayNeedOwner(
-    typeof ref.full === 'string' ? ref.full : undefined,
-    sessionId ? AGENT_STATUS_MAX_FIELD_LENGTH : AGENT_FINISHED_FULL_REPLY_MAX,
-    {
+  const full = typeof ref.full === 'string' ? ref.full : undefined
+  if (sessionId) {
+    // Why: a native chat's reply arrives as its one-line status preview.
+    return !previewMayNeedOwner(full, AGENT_STATUS_MAX_FIELD_LENGTH, {
       ownerNames: context.ownerNames,
-      ownerOpened: !sessionId || context.isAgentOpenedChat?.(sessionId) !== true
-    }
+      ownerOpened: context.isAgentOpenedChat?.(sessionId) !== true
+    })
+  }
+  // A terminal's reply keeps its lines; past the bell's cap its end is unknown.
+  return (
+    !!full?.trim() &&
+    full.length < AGENT_FINISHED_FULL_REPLY_MAX &&
+    !turnNeedsOwner(full, { ownerNames: context.ownerNames, ownerOpened: true })
   )
 }
