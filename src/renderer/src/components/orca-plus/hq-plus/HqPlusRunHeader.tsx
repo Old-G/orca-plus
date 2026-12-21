@@ -55,7 +55,8 @@ export function HqPlusRunHeader({
   board,
   expanded,
   onToggle,
-  summary
+  summary,
+  fresh = 0
 }: {
   run: HqPlusWorkRun
   actions: HqPlusWorkActions
@@ -63,6 +64,8 @@ export function HqPlusRunHeader({
   expanded: boolean
   onToggle?: () => void
   summary: string
+  /** Chats started under a folded lead since the owner folded it. */
+  fresh?: number
 }): React.JSX.Element {
   const newChatAnchor = run.hub ?? run.rows[0]?.item ?? null
   return (
@@ -74,6 +77,7 @@ export function HqPlusRunHeader({
             ▸
           </span>
           {summary}
+          {fresh > 0 ? <span className="hqw-fresh">+{fresh} new</span> : null}
         </button>
       ) : (
         <span className="hqw-rs">{summary}</span>
