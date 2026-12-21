@@ -3,7 +3,7 @@ import { hqGlabMissCounter, hqGlabRetry, hqGlabTransient } from './hq-glab-trans
 import { withHqRouterReaderError } from './hq-router-reader-log'
 
 // glab's own boxed error, as the router log caught it (T18).
-const BOXED = `ERROR  \n          \n  Get "https://gitlab.com/api/v4/groups/acme-                                                                           \n  group/merge_requests?state=opened&scope=all&author_username=alice&per_page=100&page=1": dial tcp: lookup gitlab.com: i/o timeout.`
+const BOXED = `ERROR  \n          \n  Get "https://gitlab.com/api/v4/groups/acme-                                                                           \n  group/merge_requests?state=opened&scope=all&author_username=al                                         \n  ice&per_page=100&page=1": dial tcp: lookup gitlab.com: i/o timeout.`
 
 const execError = (stderr: string): Error => Object.assign(new Error(stderr), { stderr })
 
@@ -83,6 +83,6 @@ describe('glab transient failures (T18)', () => {
     expect(lines).toHaveLength(1)
     expect(lines[0].trimEnd()).not.toContain('\n')
     expect(lines[0]).toContain('i/o timeout')
-    expect(lines[0]).not.toContain('alice')
+    expect(lines[0]).not.toMatch(/author_username|ice&|per_page/)
   })
 })

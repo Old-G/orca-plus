@@ -126,8 +126,11 @@ const ERROR_REPEAT_MS = 60 * 60_000
  *  query (the owner's username) pushed the reason past the cut (T18). */
 export function hqReaderErrorMessage(error: unknown, max = 200): string {
   return (error instanceof Error ? error.message : String(error))
+    .replace(
+      /"(https?:\/\/[^"]*)"/g,
+      (_, url: string) => `"${url.replace(/\s+/g, '').replace(/\?.*$/, '')}"`
+    )
     .replace(/\s+/g, ' ')
-    .replace(/\?[^\s"]*=[^\s"]*/g, '')
     .trim()
     .slice(0, max)
 }

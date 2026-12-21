@@ -5,7 +5,7 @@
 import { extractExecError } from '../git/command-runner/process-capture/exec-error'
 
 const TRANSIENT =
-  /i\/o timeout|no such host|broken pipe|connection reset|connection refused|network is unreachable|tls handshake timeout|context deadline exceeded|unexpected eof|temporary failure in name resolution|rate limited|http 429|http 50[0234]|\b50[0234] (?:internal|bad gateway|service unavailable|gateway timeout)/i
+  /i\/o timeout|no such host|broken pipe|connection reset|connection refused|network is unreachable|tls handshake timeout|context deadline exceeded|\beof\b|client\.timeout exceeded|server misbehaving|no route to host|operation timed out|temporary failure in name resolution|rate limited|http 429|http 50[0234]|\b50[0234] (?:internal|bad gateway|service unavailable|gateway timeout)/i
 
 function errorText(error: unknown): string {
   const { stderr } = extractExecError(error)
@@ -50,8 +50,12 @@ export function hqGlabMissCounter(): { failed: (error: unknown) => boolean; pass
   let misses = 0
   return {
     failed: (error) => {
+      if (!hqGlabTransient(error)) {
+        misses = 0
+        return true
+      }
       misses++
-      return !hqGlabTransient(error) || misses >= HQ_GLAB_MISSES_TO_REPORT
+      return misses >= HQ_GLAB_MISSES_TO_REPORT
     },
     passed: () => {
       misses = 0
