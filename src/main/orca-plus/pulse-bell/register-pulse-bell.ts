@@ -89,6 +89,8 @@ import { hqJobRow } from '../../hq-journal/hq-journal-jobs'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqClickUpListProjects } from '../../hq-today/hq-clickup-list-projects'
 import { registerKeychainLockout } from '../keychain-lockout/register-keychain-lockout'
+import { startPulseRetention } from '../pulse/start-pulse-retention'
+import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
 
 const BROADCAST_DEBOUNCE_MS = 50
 const FEED_DAYS_MS = 3 * 24 * 60 * 60_000
@@ -109,6 +111,12 @@ export function registerPulseBell(
 ): void {
   registerIncomingReview(store, runtime)
   powerMonitor.on('resume', resumeHqReaders)
+  // Custom build (T10 pulse-retention): 30 days kept in pulse.db.
+  startPulseRetention({
+    retention: () => runtime.pulseRetention(),
+    userData: getAppEnvironment().getPath('userData'),
+    idleSeconds: () => powerMonitor.getSystemIdleTime()
+  })
   // Custom build (hq-plus-one-request): a decided newest request takes its talk's earlier ones along.
   // Any write — a click here, the phone, a sent reply, a sync — so after every pulse change, once.
   // Why «rejected»: Skip's decision — the request asks nothing more; «Done for you» can bring it back.
