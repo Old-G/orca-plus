@@ -47,7 +47,7 @@ const names = (result: HqSessionsResult) => result.sessions.map((session) => ses
 
 function holdNextRead(): () => void {
   let release = (): void => {}
-  held = new Promise((resolve) => {
+  held = new Promise<void>((resolve) => {
     release = resolve
   })
   return () => release()
