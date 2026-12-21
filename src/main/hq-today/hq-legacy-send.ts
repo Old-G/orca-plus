@@ -4,7 +4,7 @@ import {
   deliverWaitingReply,
   submitNativeTurn
 } from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import { closedLegacyTurn, legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
+import { closedLegacyTurn, legacyChatOpen, legacyTurn, pendingLegacyStart } from './hq-legacy-turn'
 import { legacyGeneration } from './hq-incoming-hold'
 
 export type LegacyCheck = (() => boolean) & {
@@ -25,16 +25,21 @@ export async function settleEarlierTurn(current: LegacyCheck) {
   if (!earlier) {
     return 'none' as const
   }
-  const result = await sendLegacyTurn(earlier.sessionId, earlier.prompt, current)
+  // Why: a replay would reopen a chat the owner closed; its receipt alone says where the turn stands.
+  const result = legacyChatOpen(earlier.sessionId)
+    ? await sendLegacyTurn(earlier.sessionId, earlier.prompt, current)
+    : current()
+      ? closed
+      : gone
   if (!result.ok && result.reason === 'gone') {
     return 'gone' as const
   }
   if (!result.ok && result.reason === 'chat-closed') {
     // Why (owner 21.12): a closed chat never confirms; with no admission receipt the card goes elsewhere once.
-    const closed = await closedLegacyTurn(earlier.sessionId, earlier.prompt)
-    if (closed === 'accepted' || closed === 'dropped') {
+    const settled = await closedLegacyTurn(earlier.sessionId, earlier.prompt)
+    if (settled === 'accepted' || settled === 'dropped') {
       pendingLegacyStart.set(current.key, null)
-      return closed
+      return settled
     }
   }
   // Why (Codex 21.12 P1): only a confirmed refusal frees the card; an unreadable outcome may have been taken.
