@@ -34,7 +34,7 @@ function when(at: number, now: number): string {
     : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
-/** A #rrggbb colour with this alpha; any other colour as it is. */
+/** A #rrggbb colour with this alpha; a plain line for a CSS variable, which takes no alpha suffix. */
 function edgeOf(color: string, alpha: string): string {
   return /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alpha}` : hqp.line2
 }
@@ -117,11 +117,7 @@ export function MobileHqPlusProjectCard({
   const first = card.today[0]
   return (
     <View
-      style={[
-        styles.card,
-        edge,
-        card.approve.length > 0 && styles.cardAp
-      ]}
+      style={[styles.card, edge, card.approve.length > 0 && styles.cardAp]}
       testID={`hq-plus-project-${card.slug}`}
     >
       <View style={styles.head}>
