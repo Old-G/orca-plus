@@ -10,7 +10,11 @@ const link = (
 ): HqChatLink => ({ sessionId, parentSessionId, via, at: 1 })
 
 function host() {
-  const state = { stored: [link('worker', 'lead')], journal: [link('old', 'lead', 'send')] }
+  const state = {
+    stored: [link('worker', 'lead')],
+    journal: [link('old', 'lead', 'send')],
+    moved: new Array<string>()
+  }
   const failing = new Set<string>()
   const asked: string[] = []
   const reads = new BoardHostReads(async (method, params) => {
@@ -31,7 +35,11 @@ function host() {
         : params?.links === 'stored'
           ? state.stored
           : [...state.stored, ...state.journal]
-    return { links, continues: [] }
+    return {
+      links,
+      continues: [],
+      ...(params?.links === 'stored' ? { moved: state.moved } : {})
+    }
   })
   const linksOf = (room: string | null) =>
     reads.facts?.links.get(room)?.links.map((entry) => [entry.sessionId, entry.parentSessionId])
@@ -74,6 +82,12 @@ it('shows a new worker and a changed lead on the next read, without another jour
   ]
   expect(linksOf(null)).toEqual(moved)
   expect(linksOf('acme')).toEqual(moved)
+  // Moved to no lead: the link only the journal knows must not come back.
+  state.stored = [link('worker', 'lead-2')]
+  state.moved = ['old']
+  reads.ask(['chatLinks'])
+  await reads.read([], 120_000)
+  expect(linksOf(null)).toEqual([['worker', 'lead-2']])
   reads.ask(['chatLinks'])
   await reads.read([], HQ_BOARD_BEAT_MS)
   expect(asked).toContain('null:all')

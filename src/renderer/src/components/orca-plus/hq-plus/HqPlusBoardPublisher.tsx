@@ -65,7 +65,8 @@ function Publisher(): null {
   const build = useCallback((): HqBoardRoom[] => {
     const read = host.current?.facts
     const chats = texts.current
-    if (!read || !chats || pages.status === 'loading') {
+    // Why not on an error: without the pages, leads and chats land in the wrong project or room.
+    if (!read || !chats || pages.status === 'loading' || pages.status === 'error') {
       return []
     }
     const list = pages.status === 'ready' ? pages.pages : []
