@@ -47,17 +47,15 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
 // Why every alias (Codex pre-ship 22.12): `container remove --volumes`, `compose rm -v`, `rm -fv` drop
-// anonymous volumes as surely as `compose down -v`; options only before the subcommand, so `exec c rm -v` passes.
-// Why shell words (Codex r1): `-f "My App/compose.yml"`, `-f./x.yml` and a quoted `"--volumes"` are one word each.
-const WORD = String.raw`(?:\\.|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\s"'\\;|&])+`
+// anonymous volumes as surely as `compose down -v`.
+// Why fail closed (Codex r3 on #313): parsing every option form misses some; only a plainly parsed
+// `exec`/`run` payload (`docker exec c rm -v f`) passes, anything unclear keeps its card.
+const VALUE_OPT = String.raw`(?:-[cHlfp]|--(?:config|context|host|log-level|file|project-name|env-file|profile))`
+const PLAIN_OPTS = String.raw`(?:\s+(?:${VALUE_OPT}\s+[^\s"'-]\S*|-[^\s"']+))*`
+const PAYLOAD = String.raw`(?!(?:${PLAIN_OPTS}\s+(?:compose${PLAIN_OPTS}\s+)?|-compose${PLAIN_OPTS}\s+)(?:exec|run)\s(?![^\n;|&]*\bdocker\b))`
 const Q = String.raw`["']?`
-// Why a list (Codex r2): only these take a separate value, so `--debug exec` stops at `exec`.
-const VALUE_OPT = String.raw`(?:-[cHlfp]|--(?:config|context|host|log-level|tlscacert|tlscert|tlskey|file|project-name|project-directory|profile|env-file|ansi|parallel|progress))`
-const DOCKER_OPTS = String.raw`(?:\s+${Q}(?:${VALUE_OPT}${Q}\s+${WORD}|-${WORD}))*`
-const SUB = (words: string): string => String.raw`\s+${Q}(?:${words})\b`
-const VOLUME_FLAG = String.raw`[^\n;|&]*\s${Q}(?:-[a-z]*v[a-z]*|--volumes)\b`
-const DOCKER_REMOVE = String.raw`(?:\bdocker${DOCKER_OPTS}(?:${SUB('compose')}${DOCKER_OPTS}${SUB('rm|down')}|${SUB('container')}${SUB('rm|remove')}|${SUB('rm')})|\bdocker-compose${DOCKER_OPTS}${SUB('rm|down')})${VOLUME_FLAG}`
-const DOCKER_VOLUME_DROP = String.raw`\bdocker${DOCKER_OPTS}(?:${SUB('volume')}${SUB('rm|remove|prune')}|${SUB('system')}${SUB('prune')}[^\n;|&]*\s${Q}--volumes\b)`
+const DOCKER_REMOVE = String.raw`\bdocker(?:\b|-compose\b)${PAYLOAD}[^\n;|&]*?\s${Q}(?:rm|remove|down|prune)\b[^\n;|&]*\s${Q}(?:-[a-z]*v[a-z]*|--volumes)\b`
+const DOCKER_VOLUME_DROP = String.raw`\bdocker\b${PAYLOAD}[^\n;|&]*?\s${Q}(?:volume${Q}\s+${Q}(?:rm|remove|prune)\b|system${Q}\s+${Q}prune\b[^\n;|&]*\s${Q}--volumes\b)`
 export const DOCKER_VOLUME_LOSS = new RegExp(`${DOCKER_REMOVE}|${DOCKER_VOLUME_DROP}`, 'i')
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
