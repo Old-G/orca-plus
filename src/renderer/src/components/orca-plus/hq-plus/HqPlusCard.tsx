@@ -145,7 +145,7 @@ export function hqPlusDoneLabel(done: HqPlusDone): string {
 }
 
 /** Custom build (agent-permission): a decided request says the chat has yet to get the answer. */
-function doneLabelOf(card: Card): string | null {
+export function hqPlusCardDoneLabel(card: Card): string | null {
   if (card.done && card.entry?.source === HQ_PERMISSION_SENDING_SOURCE) {
     return card.entry.status === 'dropped'
       ? translate(
@@ -628,7 +628,7 @@ export function HqPlusCardView({
           <>
             <HqPlusCardFold
               line={card.type === 'move' || card.type === 'reply' ? questionOf(card) : card.title}
-              done={doneLabelOf(card)}
+              done={hqPlusCardDoneLabel(card)}
               onOpen={() => setExpanded(true)}
             />
             {reportPath ? (
@@ -997,7 +997,7 @@ export function HqPlusCardView({
       {...kind}
       data-open={open ? 'true' : undefined}
       head={bare ? null : head}
-      done={doneLabelOf(card)}
+      done={hqPlusCardDoneLabel(card)}
       buttons={buttons}
       composer={clickUpReply.composer ?? composer}
       trailing={trailing}
