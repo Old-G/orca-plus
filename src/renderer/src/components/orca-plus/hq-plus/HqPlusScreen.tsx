@@ -165,13 +165,12 @@ import { HqPlusMetro } from './HqPlusMetro'
 import {
   hqPlusActivePlans,
   hqPlusBoardReaders,
-  hqPlusRoomOfProject,
-  hqPlusRoomOfRepo,
   hqPlusLeadPlans,
   hqPlusRoleOf,
   hqPlusWaitsOnThem,
   hqPlusWorkModelOf
 } from './hq-plus-board-model'
+import { hqPlusRoomOfProject, hqPlusRoomOfRepo } from './hq-plus-board-rooms'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'

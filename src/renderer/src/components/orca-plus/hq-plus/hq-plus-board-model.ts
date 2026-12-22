@@ -6,8 +6,6 @@ import { HQ_PLUS_ANY_ROOM } from '../../../../../shared/hq-plus-log'
 import { hqPlusTileOf } from '../../../../../shared/hq-plus-tile'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import { readHqWaitingTags } from '../../../../../shared/hq-waiting-tags'
-import type { HqProjectPage } from '../../../../../shared/hq-project-pages'
-import type { HqSpace } from '../../../../../shared/hq-spaces'
 import type { PulseWaiting } from '../../../../../shared/pulse-types'
 import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
 import type { HqPlusOtherWait } from './HqPlusSideQueues'
@@ -35,47 +33,6 @@ export function plural(count: number, one: string, many: string): string {
 export function hqPlusRunCount(run: HqPlusWorkRun): string {
   const workers = run.rows.filter((row) => row.depth > 0 && !row.earlier).length
   return workers ? plural(workers, 'worker', 'workers') : plural(run.counts.chats, 'chat', 'chats')
-}
-
-/** Each project's room: the rooms' own lists win over the rooms of its journal rows. */
-export function hqPlusRoomOfProject(
-  spaces: readonly HqSpace[],
-  activity: readonly { workspace: string; project: string }[]
-): Map<string, string> {
-  const slugs = new Set(spaces.map((space) => space.slug))
-  const rooms = new Map<string, string>()
-  // Why: a room's projects.yaml may name fewer projects than its journal rows place there.
-  for (const row of activity) {
-    if (slugs.has(row.workspace)) {
-      rooms.set(row.project, row.workspace)
-    }
-  }
-  for (const space of spaces) {
-    for (const project of space.projects) {
-      rooms.set(project, space.slug)
-    }
-  }
-  return rooms
-}
-
-export function hqPlusRoomOfRepo(
-  pages: readonly HqProjectPage[],
-  spaces: readonly HqSpace[],
-  roomOfProject: ReadonlyMap<string, string>
-): Map<string, string> {
-  const rooms = new Map<string, string>()
-  for (const page of pages) {
-    const room = roomOfProject.get(page.slug)
-    if (room) {
-      rooms.set(page.repoId, room)
-    }
-  }
-  for (const space of spaces) {
-    for (const id of space.repoIds) {
-      rooms.set(id, space.slug)
-    }
-  }
-  return rooms
 }
 
 /** The plans' leads, each only while its session is in the plan's room. */
