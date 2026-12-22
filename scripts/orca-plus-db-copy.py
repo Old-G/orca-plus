@@ -13,22 +13,43 @@ import time
 from pathlib import Path
 
 LOCK_WAIT_SECONDS = 10
+PORTIONS_SECONDS = 60
+PORTION_PAGES = 1000
 BUSY_CODES = (5, 6)  # SQLITE_BUSY, SQLITE_LOCKED
 
 
-def copy(source, target):
+class PortionsTookTooLong(Exception):
+    pass
+
+
+def back_up(src, dst, pages):
     started = time.monotonic()
 
-    def give_up_on_lock(status, _remaining, _total):
+    def watch(status, _remaining, _total):
+        elapsed = time.monotonic() - started
         # Why: Connection.backup retries a locked database for ever.
-        if status in BUSY_CODES and time.monotonic() - started > LOCK_WAIT_SECONDS:
+        if status in BUSY_CODES and elapsed > LOCK_WAIT_SECONDS:
             raise TimeoutError(f"locked for over {LOCK_WAIT_SECONDS} s")
+        if pages > 0 and elapsed > PORTIONS_SECONDS:
+            raise PortionsTookTooLong
 
-    src = sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=ro", uri=True, timeout=1)
+    src.backup(dst, pages=pages, progress=watch, sleep=0.01)
+
+
+def copy(source, target):
+    # Why rw and not ro: a journal left by a crashed writer is rolled back only by a connection that may
+    # write; rw never creates a missing source.
+    src = sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=rw", uri=True, timeout=1)
     try:
         dst = sqlite3.connect(target)
         try:
-            src.backup(dst, pages=-1, progress=give_up_on_lock)
+            # Why portions without a WAL: there one long read blocks every writer until it ends.
+            if src.execute("pragma journal_mode").fetchone()[0] != "wal":
+                try:
+                    return back_up(src, dst, PORTION_PAGES)
+                except PortionsTookTooLong:
+                    pass
+            back_up(src, dst, -1)
         finally:
             dst.close()
     finally:
@@ -37,6 +58,9 @@ def copy(source, target):
 
 def main():
     source, target = sys.argv[1:3]
+    if os.path.exists(target):
+        print(f"orca-plus-db-copy: {target} already exists, left as it is", file=sys.stderr)
+        return 1
     try:
         copy(source, target)
     except (sqlite3.Error, OSError) as error:
