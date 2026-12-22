@@ -78,10 +78,20 @@ it('a first message taken at once holds the second only until its chat shows up'
   expect(w.submitted).toEqual(['chat-0', 'chat-0'])
 })
 
-it.each(['gives it back', 'closes', 'never shows up'])(
-  'the second message is not lost when the first chat %s',
-  async (what) => {
-    const { w, d, first, second, round, at } = twoInARow()
+it.each([
+  ['gives it back', false],
+  ['closes', false],
+  ['closes', true],
+  ['never shows up', false],
+  ['never shows up', true]
+])(
+  'the second message is not lost when the first chat %s (direct request: %s)',
+  async (what, directRequest) => {
+    const { w, d, round, at, ...two } = twoInARow()
+    const [first, second] = [two.first, two.second].map((one) => ({
+      ...one,
+      ...(directRequest ? { directRequest, via: 'mention' as const } : {})
+    }))
     w.state.answer = 'pending'
     await round(first)
     await round(second)
@@ -92,7 +102,7 @@ it.each(['gives it back', 'closes', 'never shows up'])(
     } else if (what === 'closes') {
       w.openHq('chat-0', 'closed')
     } else {
-      vi.setSystemTime(Date.now() + 11 * 60_000)
+      vi.setSystemTime(Date.now() + 16 * 60_000)
     }
     await round()
     await round()

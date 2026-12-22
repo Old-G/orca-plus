@@ -75,7 +75,9 @@ export function authorHqChat(
     }
     unsettled ||=
       !!deps.opening?.(other, other.sent ?? took ?? null) ||
-      (!!other.deliveryPending &&
+      // Why no chat: a known one that closed or never came up is `opening`'s to judge.
+      (!chat &&
+        !!other.deliveryPending &&
         !!other.directRequest &&
         !!card.directRequest &&
         other.channel === card.channel)

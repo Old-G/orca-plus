@@ -8,6 +8,22 @@ import { launchHqBackgroundChat, openHqChatWithFullAccess } from './hq-backgroun
 import { hqIntakeCloseRoute } from './hq-intake-close-route'
 import type { HqNewMarkChatDeps } from './hq-new-mark-chat'
 
+export function bindNewMarkChat(
+  runtime: OrcaRuntimeService,
+  card: HqIntake,
+  sessionId: string,
+  now: number
+): void {
+  const router = runtime.pulseRouter()
+  hqIntakeCloseRoute(card, sessionId, {
+    setConversationChat: (key, chat) => runtime.pulseSetConversationChat(key, chat),
+    bindChoice: (input) => router.bindChoice(input),
+    // Router v4 T2: the router started this chat for the 🆕, so it is not the owner's choice.
+    logChoice: (key, chat, at) => router.logChoice(key, chat, at, 'router'),
+    now
+  })
+}
+
 /** The project's workspace (HQ's own when none), a background chat, and the thread binding. */
 export function newMarkChatDeps(
   store: Store,
@@ -44,15 +60,6 @@ export function newMarkChatDeps(
       })
       return result.state === 'accepted'
     },
-    bind: (card, sessionId) => {
-      const router = runtime.pulseRouter()
-      hqIntakeCloseRoute(card, sessionId, {
-        setConversationChat: (key, chat) => runtime.pulseSetConversationChat(key, chat),
-        bindChoice: (input) => router.bindChoice(input),
-        // Router v4 T2: the router started this chat for the 🆕, so it is not the owner's choice.
-        logChoice: (key, chat, at) => router.logChoice(key, chat, at, 'router'),
-        now: Date.now()
-      })
-    }
+    bind: (card, sessionId) => bindNewMarkChat(runtime, card, sessionId, Date.now())
   }
 }

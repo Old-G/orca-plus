@@ -183,7 +183,7 @@ export async function prepareDirectRequests(
       // it, or it would open a second one.
       const noChat = hqRouterNoChatNow()
       const chat = head.noChat?.pick === 'hq' ? noChat?.waitingIn?.(head) : null
-      if (!chat || noChat?.gone(chat)) {
+      if (!chat || (noChat?.gone(chat) && noChat.opening?.(head, null))) {
         held.add(key)
       }
       continue
