@@ -3,11 +3,17 @@
 // command does not show is no local place.
 
 const SET_BY_SHELL = /^(?:HOME|PWD|TMPDIR)$/
-// Why a file in /tmp: agents keep the folder they work in there between calls, never a deploy address.
-const LOCAL_ANSWER =
-  /^["']?(?:\$\(|\x60)\s*(?:(?:mktemp|pwd|dirname|realpath|cd|git\s+rev-parse)\b|cat\s+["']?(?:\/private)?\/tmp\/)/
+// Why only these, and the whole value (two reviews of #335): each prints a path of this machine whatever it is
+// given. `dirname`, `realpath`, `cat` and `echo` hand an address on, so what they answer is no local place.
+const LOCAL_ANSWER = String.raw`"?\$\(\s*(?:mktemp(?:\s+[^\n;|&()$:\x60]*)?|(?:cd\s[^\n;|&]*&&\s*)?pwd(?:\s+-[LP])?|git\s+rev-parse\s+--show-toplevel)\s*\)[\w./-]*"?(?=[\s;&|)]|$)`
+
+// Agents keep the folder they work in in /tmp between calls. Why only with no address in sight: the file may
+// have been filled from one (`echo "$T" > /tmp/d; D=$(cat /tmp/d)`).
+const KEPT_FOLDER = String.raw`"?\$\(\s*cat\s+["']?(?:/private)?/tmp/[\w./-]+["']?\s*\)[\w./-]*"?(?=[\s;&|)]|$)`
+const ADDRESS = /=["']?[\w.@-]+:(?!\/\/)|[\w.@-]+:[~/](?!\/)/
 
 export function namesLocalPlaces(text: string, shell: string): boolean {
+  const answers = ADDRESS.test(shell) ? LOCAL_ANSWER : `${LOCAL_ANSWER}|${KEPT_FOLDER}`
   const names = new Set<string>()
   const collect = (part: string): void => {
     for (const [, name] of part.matchAll(/\$\{?(\w+)/g)) {
@@ -23,12 +29,12 @@ export function namesLocalPlaces(text: string, shell: string): boolean {
     const values = [
       ...shell.matchAll(
         new RegExp(
-          String.raw`(?<![\w$./-])(?:${name}=("[^"\n]*"|'[^'\n]*'|\$\([^\n)]*|[^\s;&|]*)|for\s+${name}\s+in\s([^\n;]*))`,
+          String.raw`(?<![\w$./-])(?:${name}=(?:(${answers})|("[^"\n]*"|'[^'\n]*'|\$\([^\n)]*|[^\s;&|]*))|for\s+${name}\s+in\s([^\n;]*))`,
           'g'
         )
       )
-    ].map(([, value, list]) => value ?? list)
-    const plain = values.filter((value) => !LOCAL_ANSWER.test(value))
+    ]
+    const plain = values.flatMap(([, local, value, list]) => (local ? [] : [value ?? list]))
     if (values.length === 0 || plain.some((value) => /:|\$\(|\x60/.test(value))) {
       return false
     }
