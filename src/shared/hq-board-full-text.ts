@@ -3,10 +3,8 @@
 import type { AgentSessionHistoryPage } from './agent-session/agent-session-wire'
 import { agentSessionCurrentContextRows } from './agent-session/conversation-context/agent-session-context-clear'
 import { isRootAgentJournalItem } from './agent-session/journal/agent-session-journal-producer'
-import type {
-  AgentJournalCursor,
-  AgentJournalRenderItem
-} from './agent-session/journal/agent-session-journal-types'
+import type { AgentJournalCursor } from './agent-session/journal/agent-session-journal-identity'
+import type { AgentJournalRenderItem } from './agent-session/journal/agent-session-journal-types'
 import { hasLeadStatusBlock } from './agent-session/requests/lead-summary-pin'
 import { isTextBlock } from './native-chat/native-chat-types'
 
