@@ -1,18 +1,21 @@
-// Custom build (hq-stopped-line, owner 22.12): the chats that ended and nobody looked at since. Who wrote in
+// Custom build (hq-stopped-line, owner 22.12): the chats that ended or went silent, not looked at since. Who wrote in
 // them is not in this database, so hq-stopped-lines.ts keeps only the ones the owner wrote in.
 import type { HqSession } from '../../../shared/hq-journal'
-import { readHqFinishedChat } from '../../../shared/hq-chat-history'
+import { readHqFinishedChat, type HqHistoryEntry } from '../../../shared/hq-chat-history'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { leadSummaryText } from '../../../shared/agent-session/requests/lead-summary-pin'
 import { PULSE_BELL_KIND } from '../../../shared/pulse-bell'
 import { reportParentOf } from './pulse-chat-supervision'
+import { successorsOf } from './pulse-chat-chain'
+import { appendChatEvent } from './pulse-chat-events'
 import type { PulseCore } from './pulse-core'
+import { INBOX_GONE_ACTION } from './pulse-inbox'
 import { chainBack } from './pulse-router-graph'
 import { liveChatOf, roleOf } from './pulse-router-succession'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { getSession } from './pulse-sessions'
 
-/** A chat Orca+ closed is told at once; one that stopped, after the owner had this long to come back. */
+/** A chat Orca+ closed is told at once; one that stopped or went silent, after this long. */
 const STOPPED_AFTER_MS = 30 * 60_000
 const KEPT_MS = 24 * 60 * 60_000
 /** Closing a tab reads its notice off within this long; that is not the owner looking. */
@@ -29,6 +32,8 @@ export type StoppedChat = {
   at: number
   finishedAt: number
   closed: boolean
+  /** Its turn is not over, yet nothing moved for half an hour. */
+  silent: boolean
   /** The chat and those it continues, newest first. */
   chain: string[]
 }
@@ -44,24 +49,57 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     )
     .all(now - KEPT_MS)
   const notice = core.db.prepare('SELECT kind,body,ref_id FROM inbox WHERE id=?')
-  const seen = new Set<string>()
+  const said = new Map<string, HqHistoryEntry>()
   const stopped: StoppedChat[] = []
   let coordinators: Set<string> | null = null
+  const add = (
+    session: HqSession,
+    line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed' | 'silent'>,
+    since: number
+  ): void => {
+    const { sessionId } = session
+    const role = roleOf(core, sessionId)
+    if (
+      role === 'worker' ||
+      role === 'review' ||
+      lineSeenAt(core, sessionId) >= since ||
+      // Why both: most chats were handed on, and the whole succession costs a hundred times more.
+      successorsOf(core, sessionId).length > 0 ||
+      liveChatOf(core, sessionId) !== sessionId
+    ) {
+      return
+    }
+    coordinators ??= openCoordinators(core, now)
+    if (coordinators.has(sessionId)) {
+      return
+    }
+    const chat = said.get(sessionId)
+    stopped.push({
+      session,
+      title: chat?.title ?? session.address ?? sessionId,
+      // A silent turn's words are not out yet: the last notice is about the one before it.
+      text: line.silent
+        ? ''
+        : leadSummaryText(chat?.fullMessage ?? chat?.lastMessage ?? '').slice(0, TEXT_MAX),
+      ...line,
+      chain: workBefore(core, sessionId)
+    })
+  }
   for (const row of rows) {
     const finishedAt = integer(row, 'created_at')
-    const said = notice.get(text(row, 'id'))
-    const chat = said
+    const item = notice.get(text(row, 'id'))
+    const chat = item
       ? readHqFinishedChat({
-          kind: text(said, 'kind'),
-          body: optionalText(said, 'body'),
-          refId: optionalText(said, 'ref_id'),
+          kind: text(item, 'kind'),
+          body: optionalText(item, 'body'),
+          refId: optionalText(item, 'ref_id'),
           createdAt: finishedAt
         })
       : null
-    if (!chat?.sessionId || seen.has(chat.sessionId)) {
+    if (!chat?.sessionId || said.has(chat.sessionId)) {
       continue
     }
-    seen.add(chat.sessionId)
+    said.set(chat.sessionId, chat)
     const session = getSession(core, chat.sessionId)
     if (!session || (room && session.workspace !== room)) {
       continue
@@ -69,32 +107,50 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     const over = hqSessionClosed(session)
     const closedAt = over ? closedByOrca(core, session, finishedAt) : null
     const at = closedAt ?? finishedAt + STOPPED_AFTER_MS
-    const role = roleOf(core, session.sessionId)
+    const action = optionalText(row, 'done_action')
+    const doneAt = optionalInteger(row, 'done_at')
     if (
-      at > now ||
-      (over ? closedAt === null : session.state !== 'done' && session.state !== 'waiting') ||
-      handled(optionalText(row, 'done_action'), optionalInteger(row, 'done_at'), closedAt) ||
-      role === 'worker' ||
-      role === 'review' ||
-      liveChatOf(core, session.sessionId) !== session.sessionId
+      at <= now &&
+      (over ? closedAt !== null : session.state === 'done' || session.state === 'waiting') &&
+      !handled(action, doneAt, closedAt)
     ) {
-      continue
+      const workedOn = action === INBOX_GONE_ACTION && doneAt !== null
+      add(session, { at, finishedAt, closed: over, silent: false }, workedOn ? doneAt : finishedAt)
     }
-    coordinators ??= openCoordinators(core)
-    if (coordinators.has(session.sessionId)) {
-      continue
+  }
+  const silent = core.db
+    .prepare(
+      `SELECT session_id,last_activity_at AS at FROM sessions
+         WHERE state='working' AND closed_at IS NULL AND last_activity_at BETWEEN ? AND ?`
+    )
+    .all(now - KEPT_MS, now - STOPPED_AFTER_MS)
+  for (const row of silent) {
+    const session = getSession(core, text(row, 'session_id'))
+    if (session && (!room || session.workspace === room)) {
+      const movedAt = integer(row, 'at')
+      const at = movedAt + STOPPED_AFTER_MS
+      add(session, { at, finishedAt: movedAt, closed: false, silent: true }, movedAt)
     }
-    stopped.push({
-      session,
-      title: chat.title ?? session.address ?? session.sessionId,
-      text: leadSummaryText(chat.fullMessage ?? chat.lastMessage ?? '').slice(0, TEXT_MAX),
-      at,
-      finishedAt,
-      closed: closedAt !== null,
-      chain: workBefore(core, session.sessionId)
-    })
   }
   return stopped
+}
+
+/** The owner opened the line: it goes, on every screen and after a restart. */
+export function markStoppedLineSeen(core: PulseCore, sessionId: string): void {
+  const at = core.clock.now()
+  appendChatEvent(core, {
+    kind: 'line_seen',
+    at,
+    sessionId,
+    dedupe: `line_seen:${sessionId}:${at}`
+  })
+}
+
+function lineSeenAt(core: PulseCore, sessionId: string): number {
+  const row = core.db
+    .prepare("SELECT MAX(at) AS at FROM chat_events WHERE session_id=? AND kind='line_seen'")
+    .get(sessionId)
+  return (row && optionalInteger(row, 'at')) ?? 0
 }
 
 /** When Orca+ closed the chat by itself; null for a tab closed by hand, which writes no journal row. */
@@ -112,19 +168,24 @@ function handled(action: string | null, doneAt: number | null, closedAt: number 
   if (doneAt === null) {
     return false
   }
+  // It worked on without another notice; closed after that, it would go in silence.
+  if (closedAt !== null && action === INBOX_GONE_ACTION) {
+    return false
+  }
   return closedAt === null || action !== 'seen' || doneAt < closedAt - CLOSE_READS_OFF_MS
 }
 
-/** The chats an open chat reports to: their work goes on. */
-function openCoordinators(core: PulseCore): Set<string> {
+/** The chats an open chat reports to: their work goes on. Why only the last day's: thousands of old chats
+ *  were never written closed, and asking each for its Lead takes seconds. */
+function openCoordinators(core: PulseCore, now: number): Set<string> {
   const open = core.db
     .prepare(
-      `SELECT s.session_id FROM sessions s WHERE s.state<>'closed' AND s.closed_at IS NULL
+      `SELECT s.session_id FROM sessions s WHERE s.state<>'closed' AND s.closed_at IS NULL AND s.last_activity_at>=?
          AND (s.session_id IN (SELECT session_id FROM chat_links)
            OR s.session_id IN (SELECT session_id FROM chat_lead_moves)
            OR s.parent_session_id IS NOT NULL)`
     )
-    .all()
+    .all(now - KEPT_MS)
   return new Set(
     open.flatMap((row) => reportParentOf(core, text(row, 'session_id'))?.sessionId ?? [])
   )
@@ -160,3 +221,9 @@ function workBefore(core: PulseCore, sessionId: string): string[] {
   }
   return [...work]
 }
+
+/** Why apart from the works' snapshot: a line is due by the clock, not by a write. */
+export const stoppedWorks = (core: () => PulseCore) => ({
+  stopped: (room: string | null, now: number) => stoppedChats(core(), room, now),
+  stoppedSeen: (sessionId: string) => markStoppedLineSeen(core(), sessionId)
+})

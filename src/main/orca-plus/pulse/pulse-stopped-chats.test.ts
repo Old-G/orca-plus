@@ -6,7 +6,7 @@ import { OwnerWroteIn, stoppedLines, withStoppedLines } from '../../hq-today/hq-
 import { PulseCore } from './pulse-core'
 import { addInboxItem, markInboxDone } from './pulse-inbox'
 import { recordJournal } from './pulse-journal'
-import { stoppedChats } from './pulse-stopped-chats'
+import { markStoppedLineSeen, stoppedChats } from './pulse-stopped-chats'
 
 const MIN = 60_000
 const T0 = 1_800_000_000_000
@@ -115,7 +115,9 @@ it('a chat that stopped waits half an hour, and looking at it or closing it by h
   expect(await lines(['a'])).toEqual([])
   now += MIN
   expect(await lines(['a'])).toEqual([['a', false, 'Report is ready']])
-  core.db.prepare("UPDATE sessions SET state='working' WHERE session_id='a'").run()
+  core.db
+    .prepare("UPDATE sessions SET state='working',last_activity_at=? WHERE session_id='a'")
+    .run(now)
   expect(await lines(['a'])).toEqual([])
   core.db.prepare("UPDATE sessions SET state='closed',closed_at=1 WHERE session_id='a'").run()
   expect(await lines(['a'])).toEqual([])
@@ -125,6 +127,63 @@ it('a chat that stopped waits half an hour, and looking at it or closing it by h
   now += MIN
   close('a')
   expect(await lines(['a'])).toEqual([])
+})
+
+it('a chat closed after more work than its last notice tells still leaves its line', async () => {
+  chat('a')
+  const item = finish('a')
+  now += MIN
+  markInboxDone(core, item, 'gone')
+  now += 40 * MIN
+  expect(await lines(['a'])).toEqual([])
+  close('a')
+  expect(await lines(['a'])).toEqual([['a', true, 'Report is ready']])
+})
+
+it('opening the line clears it, and closing the chat after that adds no second one', async () => {
+  chat('a')
+  finish('a')
+  now += 31 * MIN
+  expect(await lines(['a'])).toHaveLength(1)
+  markStoppedLineSeen(core, 'a')
+  expect(await lines(['a'])).toEqual([])
+  now += MIN
+  close('a')
+  expect(await lines(['a'])).toEqual([])
+  chat('b')
+  finish('b')
+  close('b')
+  now += MIN
+  expect(await lines(['b'])).toHaveLength(1)
+  markStoppedLineSeen(core, 'b')
+  expect(await lines(['b'])).toEqual([])
+})
+
+it('a turn that went silent for half an hour leaves a line until it moves again', async () => {
+  chat('a')
+  core.db.prepare("UPDATE sessions SET state='working' WHERE session_id='a'").run()
+  now += 29 * MIN
+  expect(await lines(['a'])).toEqual([])
+  now += MIN
+  expect(await lines(['a'])).toEqual([['a', false, '']])
+  expect(await lines([])).toEqual([])
+  core.db.prepare("UPDATE sessions SET last_activity_at=? WHERE session_id='a'").run(now)
+  expect(await lines(['a'])).toEqual([])
+})
+
+it('an old chat never written closed does not hold its lead back', async () => {
+  chat('w1')
+  core.db
+    .prepare(
+      "INSERT INTO chat_links (session_id,parent_session_id,via,at) VALUES ('w1','lead','launch',1)"
+    )
+    .run()
+  now += 25 * 60 * MIN
+  chat('lead')
+  role('lead', 'lead')
+  finish('lead')
+  now += 30 * MIN
+  expect(await lines(['lead'])).toEqual([['lead', false, 'Report is ready']])
 })
 
 it('one work leaves one line: its last chat, found by what the owner wrote in an earlier one', async () => {
