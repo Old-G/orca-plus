@@ -81,6 +81,7 @@ export function world() {
   }
   const launched: string[] = []
   const submitted: string[] = []
+  const prompts: string[] = []
   const store = {
     getSettings: () => settings,
     getRepos: () => repos,
@@ -148,13 +149,14 @@ export function world() {
   )
   vi.spyOn(background, 'limitHqChatToAuto').mockImplementation(async () => state.permission)
   vi.spyOn(native, 'submitNativeTurn').mockImplementation(
-    async (id, _text, _sender, operation, validate) => {
+    async (id, text, _sender, operation, validate) => {
       state.beforeSubmit()
       validate?.()
       if (state.answer === 'refused') {
         return null
       }
       submitted.push(id)
+      prompts.push(text)
       return {
         kind: 'sent',
         clientMessageId: operation,
@@ -187,6 +189,23 @@ export function world() {
       }
     ])
   }
+  /** The session record a launched HQ chat writes once it is up. */
+  const openHq = (sessionId: string, state: 'working' | 'closed' = 'working') =>
+    noteSessions(c, [
+      {
+        sessionId,
+        worktreeId: `hq::${hqPath}`,
+        agent: 'claude',
+        workspace: 'work',
+        project: null,
+        address: null,
+        state,
+        contextPct: null,
+        taskRef: null,
+        parentSessionId: null,
+        at: Date.now()
+      }
+    ])
   const up = (card: HqIntake, doneAt: number | null = null) =>
     inbox.push({
       id: 'row',
@@ -201,11 +220,13 @@ export function world() {
     state,
     launched,
     submitted,
+    prompts,
     store,
     runtime,
     deps,
     inbox,
     openLead,
+    openHq,
     up
   }
 }

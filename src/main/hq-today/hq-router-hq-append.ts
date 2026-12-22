@@ -6,6 +6,7 @@ import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
 import { intakeTurn } from './hq-intake-turn'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
+import { heldLeadLine, heldLeadOf } from './hq-project-lead-held'
 import {
   HqRouterStopError,
   hqRouterUnsettled,
@@ -53,6 +54,7 @@ export function hqRouterHqAppend(
       undefined,
       null
     )
+    const held = admission && (await heldLeadOf(store, runtime, admission, card))
     const late = stopped() ?? (admission ? null : 'unverified')
     if (!admission || late) {
       return { refused: late ?? 'unverified' }
@@ -61,7 +63,7 @@ export function hqRouterHqAppend(
       card,
       target: chat,
       scope: admission.scope,
-      prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`,
+      prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.${held ? `\n${heldLeadLine(held)}` : ''}`,
       settleReceipt: true,
       validate: () => {
         const stop = stopped() ?? (admission.current() ? null : 'changed')
