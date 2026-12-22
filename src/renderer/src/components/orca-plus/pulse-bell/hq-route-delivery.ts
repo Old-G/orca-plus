@@ -43,7 +43,7 @@ export function intakeFailure(
     toast.info(
       translate(
         'auto.hqRoute.stillDelivering',
-        '«{{name}}» has not taken the message yet. The card stays open; Send checks it and never sends a second copy.',
+        '«{{name}}» has not taken the message yet. The card stays open; no second copy is sent.',
         { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
       )
     )

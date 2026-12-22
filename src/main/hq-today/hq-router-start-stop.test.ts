@@ -28,6 +28,7 @@ import { syncedIntakes, withTurnBadge } from './hq-intake-turn'
 import { projectReceiptPass } from './hq-project-receipts'
 import { applyNoChat, type HqRouterNoChatDeps } from './hq-router-fallback'
 import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
+import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqUnassigned } from './hq-router-triage'
 
 const scope = {
@@ -351,14 +352,17 @@ const poll = async (
   deps: HqRouterNoChatDeps,
   cards: Map<string, HqIntake>,
   raised: string[] = [],
-  log: string[] = []
+  log: string[] = [],
+  marks: boolean[] = []
 ) => {
   await applyNoChat(
     cards,
     new Map(raised.map((key) => [key, null])),
     new Set(),
     deps,
-    (_key, line) => log.push(line)
+    (_key, line) => log.push(line),
+    undefined,
+    (_card, on) => marks.push(on)
   )
   return log
 }
@@ -514,7 +518,7 @@ it('a retry stops when the owner placed the card meanwhile, up to the moment of 
   const input = card(auto())
   w.up(input)
   w.state.beforeSubmit = () => (w.inbox[0].doneAt = Date.now())
-  expect(await w.deps().start('r1', 'Check', input)).toEqual({ refused: 'refused' })
+  expect(await w.deps().start('r1', 'Check', input)).toEqual({ refused: 'handled' })
   expect(await w.deps().start('r1', 'Check', input)).toEqual({ refused: 'handled' })
   expect(w.submitted).toEqual([])
 })
@@ -580,4 +584,80 @@ it('a stale badge with no settled card behind it is cleared', () => {
     expect(readHqIntake(next.refId ?? null)?.deliveryPending).toBeUndefined()
     expect(next.replaces).toBe('k')
   }
+})
+
+it.each(['hq', 'lead'])(
+  'a queued message gets its mark at once, and loses it when given back: %s',
+  async (to) => {
+    const w = world()
+    if (to === 'lead') {
+      w.openLead('lead')
+    }
+    w.state.answer = 'pending'
+    const input = card(to === 'lead' ? project() : {})
+    const key = hqIntakeKey(input)
+    const cards = new Map([[key, input]])
+    const marks: boolean[] = []
+    await poll(w.deps(), cards, [], [], marks)
+    expect(marks).toEqual([true])
+    w.up(cards.get(key)!)
+    await poll(w.deps(), cards, [key], [], marks)
+    expect(marks).toEqual([true])
+    w.state.settled = 'rejected'
+    await projectReceiptPass(w.runtime, () => hqPath, { taken: (_card, on) => marks.push(on) })()
+    expect(marks).toEqual([true, false])
+  }
+)
+
+it('a message no chat took gets no mark', async () => {
+  const w = world()
+  w.state.answer = 'refused'
+  const input = card()
+  const marks: boolean[] = []
+  await poll(w.deps(), new Map([[hqIntakeKey(input), input]]), [], [], marks)
+  expect(marks).toEqual([])
+})
+
+it('a chat that finished before its receipt was read still counts as done with the message', async () => {
+  const w = world()
+  w.openLead('lead')
+  w.state.answer = 'pending'
+  const input = card(project())
+  const key = hqRouterLogKey(input)
+  const cards = new Map([[hqIntakeKey(input), input]])
+  w.runtime
+    .pulseRouter()
+    .logRoute({ key, at: Date.now(), how: 'model', target: 'new', top: [], auto: false })
+  await poll(w.deps(), cards)
+  w.up(cards.get(hqIntakeKey(input))!)
+  const since = Date.now()
+  vi.setSystemTime(since + 30_000)
+  c.db
+    .prepare("UPDATE sessions SET state='closed', closed_at=? WHERE session_id='lead'")
+    .run(Date.now())
+  vi.setSystemTime(since + 120_000)
+  w.state.settled = 'accepted'
+  await projectReceiptPass(w.runtime, () => hqPath)()
+  expect(w.runtime.pulseRouter().closedCards(since)).toMatchObject([{ key, chat: 'lead' }])
+})
+
+it('a new message folded into a card does not hold back its retry', async () => {
+  const w = world()
+  // With the HQ review off, only the retry schedule lets an open card start again.
+  w.settings.hqFeedMode = 'classic'
+  const input = card(auto())
+  const key = hqIntakeKey(input)
+  const cards = new Map([[key, input]])
+  const deps = w.deps()
+  w.state.launch = 'failed'
+  await poll(deps, cards)
+  expect(cards.get(key)?.noChat?.stop).toBe('launch')
+  cards.set(key, { ...cards.get(key)!, more: ['1.002'] })
+  w.state.launch = 'ok'
+  await poll(deps, cards, [key])
+  expect(w.submitted).toEqual([])
+  vi.setSystemTime(Date.now() + 2 * 60_000)
+  await poll(deps, cards, [key])
+  await poll(deps, cards, [key])
+  expect(w.submitted).toEqual(['chat-0'])
 })

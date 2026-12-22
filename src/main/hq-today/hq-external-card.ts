@@ -304,9 +304,15 @@ export async function hqExternalAskCard(
     const route = { ...hqUnassigned('No active chat for this comment'), scope: room.key }
     const sent = await deps.triage({ ...intake, route }, current).catch(() => null)
     const open = findCard(deps, intake, false)
-    const stop = sent?.noChat?.stop
+    // Why the open card: a receipt may have settled it while the queued send was coming back; and a card
+    // no chat took only gains the reason, it stays the owner's to place.
+    const next = sent?.sent
+      ? { ...sent, aiVia: 'forward' as const }
+      : sent?.deliveryPending
+        ? open?.card.deliveryPending && sent
+        : sent?.noChat?.stop && open && { ...open.card, noChat: sent.noChat }
     if (
-      (sent?.sent || stop) &&
+      next &&
       current() &&
       open &&
       open.card.text === intake.text &&
@@ -316,13 +322,7 @@ export async function hqExternalAskCard(
       !open.card.taken &&
       !open.card.waitingReview
     ) {
-      // A card no chat took only gains the reason; it stays the owner's to place.
-      deps.rewrite(
-        open.id,
-        hqIntakeBellItem(
-          sent.sent ? { ...sent, aiVia: 'forward' } : { ...open.card, noChat: sent.noChat }
-        )
-      )
+      deps.rewrite(open.id, hqIntakeBellItem(next))
     }
   }
   return 'added'
