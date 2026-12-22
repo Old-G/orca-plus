@@ -1,6 +1,6 @@
 import type { HqDmBurstDraft, HqDmTalkLine } from './hq-dm-burst-parts'
 import { hqDmQuestion, hqDmRequest } from './hq-dm-burst-topic'
-import { ACTION_CUE, hqDmCloses, hqDmMayClose, hqDmRefusal } from './hq-dm-noise'
+import { ACTION_CUE, hqDmMayClose } from './hq-dm-noise'
 import { hqLoopAsk } from './hq-open-loop-text'
 
 /** The owner wrote by hand this recently (ms): he is talking, and gets as long again to answer. */
@@ -20,28 +20,24 @@ function asks(burst: readonly HqDmBurstDraft[]): boolean {
   )
 }
 
-/** A question back, a bare promise, a picture or a link alone leaves the message open; a bare «ok» or
- *  «no» answers only a question. */
-function answers(reply: string, question: boolean): boolean {
+/** A question back, a bare promise, a picture or a link alone leaves his answer open. */
+function answers(reply: string): boolean {
   const said = reply.replace('[file]', ' ').replace(/https?:\/\/\S+|:[a-z0-9_+-]+:/gi, ' ')
-  return (
-    /\p{L}/u.test(said) &&
-    !hqDmQuestion(reply) &&
-    !hqDmMayClose(reply) &&
-    (question || !(hqDmCloses(reply) || hqDmRefusal(reply)))
-  )
+  return /\p{L}/u.test(said) && !hqDmQuestion(reply) && !hqDmMayClose(reply)
 }
 
 const inPlace = (line: HqDmTalkLine, root: string | null): boolean =>
   line.root === root || line.ts === root
 
 /** While the owner writes in a DM himself, a message waits for his answer. `until`: ask again then, when
- *  all he said is in. `answered`: he did, and nothing in it is left to do. Null: the usual way. */
+ *  all he said is in. `answered`: a plain question he answered. `spoke`: he wrote back under anything else
+ *  — words cannot tell whether that settled it, so he gets a card and the router leaves it alone. Null:
+ *  the usual way. */
 export function hqDmOwnerTalk(
   burst: readonly HqDmBurstDraft[],
   talk: readonly HqDmTalkLine[] | undefined,
   now: number
-): { until: number } | 'answered' | null {
+): { until: number } | 'answered' | 'spoke' | null {
   if (!talk || !burst.length) {
     return null
   }
@@ -62,13 +58,9 @@ export function hqDmOwnerTalk(
   if (now < until) {
     return { until }
   }
-  if (asks(burst)) {
-    return null
-  }
   const own = new Set(burst.map((line) => line.ts))
-  const question = hqDmQuestion(burst.map((line) => line.text).join('\n'))
-  const answered = lines.some((line) => {
-    if (!line.hand || line.at <= last || !answers(line.text, question)) {
+  const replies = lines.filter((line) => {
+    if (!line.hand || line.at <= last) {
       return false
     }
     // Why the line right above: his words may answer a later message, not this one.
@@ -77,5 +69,9 @@ export function hqDmOwnerTalk(
     )
     return !!above && own.has(above.ts)
   })
-  return answered ? 'answered' : null
+  if (!replies.length) {
+    return null
+  }
+  const question = hqDmQuestion(burst.map((line) => line.text).join('\n')) && !asks(burst)
+  return question && replies.some((line) => answers(line.text)) ? 'answered' : 'spoke'
 }

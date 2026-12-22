@@ -441,6 +441,65 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     }
   })
 
+  it.each([
+    ['мне нужен доступ', 'разберусь'],
+    ['не забудь про отчёт', 'вижу'],
+    ['сайт лежит', 'странно'],
+    ['у меня нет доступа', 'разберусь'],
+    ['встреча через час', 'вижу'],
+    ['посмотри договор', 'ща чекну'],
+    ['любопытно стало )', 'понятно)'],
+    ['вот новый счёт', null]
+  ])('«%s», the owner wrote back «%s»: his card, and the router stays out', async (said, reply) => {
+    const { read, deps } = polls()
+    const auto: string[] = []
+    const route = async () => {
+      auto.push('route')
+      return { ...hqRouteNewMark(), how: 'model' as const, auto: false, scope: 'work' }
+    }
+    Object.assign(deps, { route, taken: () => void auto.push('mark') })
+    provideHqRouterNoChat({
+      triageSince: () => 0,
+      autoOn: () => false,
+      hqRepoId: () => null,
+      gone: () => false,
+      start: async () => {
+        auto.push('chat')
+        return { sessionId: 'internal', title: 'Acme' }
+      },
+      freePercent: () => 100,
+      minFree: () => 0,
+      sends: () => [],
+      recordSend: () => {},
+      markAuto: () => {},
+      rewriteOutcome: () => {},
+      now: deps.now
+    })
+    const line = (at: number, text: string, mine: boolean) => ({
+      ts: `${T0 + at}.000100`,
+      at: (T0 + at) * 1000,
+      root: null,
+      mine,
+      ...(mine ? { hand: true } : {}),
+      text
+    })
+    const talk = [
+      line(-20, 'привет', true),
+      line(0, said, false),
+      ...(reply ? [line(30, reply, true)] : [])
+    ]
+    const hers = [dm(0, said, { talk })]
+    try {
+      expect(await read(599, hers)).toEqual([])
+      for (const at of [600, 640, 700, 900]) {
+        expect(await read(at, hers)).toMatchObject([{ text: said }])
+      }
+      expect(auto.length > 0).toBe(reply === null)
+    } finally {
+      provideHqRouterNoChat(undefined)
+    }
+  })
+
   it('refreshes a proposal after an edit, keeping the anchor as it leaves search', async () => {
     const { read } = polls()
     const head = dm(0, 'Посмотри отчёт')

@@ -234,10 +234,11 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       const owned = shown ? null : hqDmOwnerTalk(burst, talk, now)
       if (owned === 'answered') {
         dropped.push({ burst, reason: 'owner_talk' })
-      } else if (owned) {
+      } else if (owned && owned !== 'spoke') {
         waiting.push({ burst, until: owned.until })
       } else {
-        out.push(hqJoinDm(burst))
+        const card = hqJoinDm(burst)
+        out.push(owned === 'spoke' ? { ...card, ownerSpoke: true } : card)
       }
     }
   }
