@@ -128,10 +128,9 @@ export function createHqSend(
     const callerKey = scope.sessionId
       ? (deps.pulse.getSession(scope.sessionId)?.address ?? scope.sessionId)
       : null
+    const between = { from: scope.sessionId, to: spot.target.sessionId }
     const movedTo =
-      callerKey && !exact
-        ? (deps.pulse.leadMoveOf?.(callerKey, spot.key, scope.sessionId) ?? null)
-        : null
+      callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.key, between) ?? null) : null
     if (movedTo) {
       spot = await locate(movedTo)
     }

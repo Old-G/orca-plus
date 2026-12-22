@@ -4,6 +4,7 @@
 // no version bump, so the build before this one still opens the file.
 import { HQ_REASSIGN_NO_LEAD, type HqChatLink } from '../../../shared/hq-chat-links'
 import { leadMoveChatEvents } from './pulse-chat-events-writers'
+import { liveChainOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
 export const CHAT_LEAD_MOVES_TABLE = `
@@ -181,12 +182,14 @@ function threadSessions(core: PulseCore, chat: string, sessionId: string): Set<s
  *  when `lead` is one it had before; null otherwise, and for a chat that has no Lead now (T13). Its rows
  *  by session id count too: a chat taken before it had a thread address keeps them. A chat never moved
  *  itself goes by `inherited` — the earlier chats of its task whose move gave it its Lead; it gets that
- *  Lead's session, since another chat can hold the address by now (Codex 22.12). */
+ *  Lead's session, since another chat can hold the address by now (Codex 22.12). `leadSession`: the chat the
+ *  message is for, which can go on with a Lead the move names by its session id. */
 export function leadMoveOf(
   core: PulseCore,
   chat: string,
   lead: string,
-  inherited: () => readonly string[] = () => []
+  inherited: () => readonly string[] = () => [],
+  leadSession: string | null = null
 ): string | null {
   const own = core.db
     .prepare(
@@ -204,18 +207,14 @@ export function leadMoveOf(
         )
         .all(...from)
     : own
-  // Why every name (Codex 22.12): a Lead moved from before it had a thread address is there by its session id.
-  const names = new Set([lead])
-  for (const row of core.db
-    .prepare('SELECT session_id FROM sessions WHERE address = ?')
-    .all(lead)) {
-    names.add(String(row.session_id))
-  }
+  const names = (name: string): boolean =>
+    name === lead ||
+    (!!leadSession && !name.includes('/') && liveChainOf(core, name).includes(leadSession))
   const now = rows[0] ? String(rows[0].to_lead) : null
-  if (!now || now === HQ_REASSIGN_NO_LEAD || names.has(now)) {
+  if (!now || now === HQ_REASSIGN_NO_LEAD || names(now)) {
     return null
   }
-  if (!rows.some((row) => names.has(String(row.from_lead)))) {
+  if (!rows.some((row) => names(String(row.from_lead)))) {
     return null
   }
   return from.length ? String(rows[0].to_session_id || now) : now
