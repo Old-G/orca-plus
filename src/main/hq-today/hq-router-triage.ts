@@ -1,5 +1,5 @@
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
-import { hqIsDmNoise } from '../../shared/hq-dm-burst'
+import { hqIsDmNoise } from '../../shared/hq-dm-noise'
 import { hqDmQuestion, hqDmRequest } from '../../shared/hq-dm-burst-topic'
 import { hqLoopAsk } from '../../shared/hq-open-loop-text'
 import type { HqRoute } from '../../shared/hq-router'

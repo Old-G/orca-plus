@@ -291,6 +291,41 @@ describe('createSlackIntakeApi', () => {
     }
   })
 
+  it('remembers the owner question an answer came to after search stops returning it', async () => {
+    const dm = (ts: string, user: string, text: string, extra = {}) => ({
+      channel: { id: 'D1' },
+      ts,
+      user,
+      text,
+      ...extra
+    })
+    const question = dm('1792600000.000100', 'UOWNER', 'Run the export?', { bot_id: 'B1' })
+    const answer = dm('1792600900.000100', 'UANN', 'ok')
+    const state = { windows: new Map(), partial: () => {} }
+    const read = (matches: unknown[]) => {
+      requestMock.mockResolvedValue({ ok: true, messages: { matches } })
+      return createSlackIntakeApi(
+        'test',
+        'UOWNER',
+        async (id) => id,
+        async () => false,
+        null,
+        (user) => user === 'UANN',
+        state
+      ).mentioned(1792600500_000)
+    }
+    try {
+      await read([question])
+      const [draft] = await read([answer])
+      expect(draft.talk?.map((line) => [line.mine, line.text])).toEqual([
+        [true, 'Run the export?'],
+        [false, 'ok']
+      ])
+    } finally {
+      requestMock.mockReset()
+    }
+  })
+
   it('catches up beyond page one after sleep even when the first retry is partial', async () => {
     const now = Date.now()
     const entry = {
