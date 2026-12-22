@@ -29,8 +29,12 @@ vi.mock('../hq-sessions/hq-sessions', () => ({
 }))
 
 vi.mock('../hq-sessions/hq-chat-queue', () => ({
-  hqQueueHold: async () => (mocks.waits ? { why: mocks.waits, waiting: 1 } : null),
-  hqTurnRuns: () => mocks.turn
+  hqChatHold: async () =>
+    mocks.waits
+      ? { why: mocks.waits, waiting: 1 }
+      : mocks.turn
+        ? { why: 'its turn has not ended', waiting: 0 }
+        : null
 }))
 
 import { closeHqNativeChat } from './claude-handoff'

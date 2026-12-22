@@ -35,8 +35,9 @@ let waits: number
 /** The look by which the old Lead's turn is over, and who was asked to close. */
 let turnEnds: number
 let asks: string[]
-/** How often its close is refused for something passing, such as its subagents. */
-let refusals: number
+/** Its subagents still run, until the same look; its tab does not close, whatever holds it. */
+let subagents: boolean
+let stuckTab: boolean
 /** Chats a message waits in, and what happens while a queue is read. */
 let queued: Set<string>
 let reading: (() => void) | null
@@ -128,7 +129,8 @@ beforeEach(async () => {
   waits = 0
   turnEnds = 2
   asks = []
-  refusals = 0
+  subagents = false
+  stuckTab = false
   reopened = []
   hq = mkdtempSync(join(tmpdir(), 'hq-reassign-'))
   mkdirSync(join(hq, 'runs'))
@@ -223,13 +225,16 @@ beforeEach(async () => {
   queued = new Set()
   reading = null
   closeOldLead = {
-    queueHold: async (sessionId) => {
-      return queued.has(sessionId) ? { waiting: 2 } : null
-    },
+    hold: async (sessionId) =>
+      queued.has(sessionId)
+        ? { waiting: 2 }
+        : busy.has(sessionId) || subagents
+          ? { waiting: 0 }
+          : null,
     closeChat: async (sessionId) => {
       asks.push(sessionId)
       reading?.()
-      if (queued.has(sessionId) || busy.has(sessionId) || refusals-- > 0) {
+      if (stuckTab || subagents || queued.has(sessionId) || busy.has(sessionId)) {
         return false
       }
       tabsClosed.push(sessionId)
@@ -240,6 +245,7 @@ beforeEach(async () => {
       waits += 1
       if (waits === turnEnds) {
         busy.clear()
+        subagents = false
       }
       // What waited in it is gone after two more.
       if (waits === 4) {
@@ -398,7 +404,7 @@ describe('orca hq reassign', () => {
     })
 
     it('keeps at an old lead that only its subagents hold, past a list that was not read', async () => {
-      refusals = 1
+      subagents = true
       const flaky = async (): Promise<HqLiveSession[]> => {
         if (waits === 1) {
           throw new Error('the chats were not read')
@@ -420,6 +426,16 @@ describe('orca hq reassign', () => {
       )
       expect(result).toMatchObject({ oldLeadTab: 'not closed', oldLeadWaiting: 2 })
       expect(tabsClosed).toEqual([])
+    })
+
+    it('says so at once when nothing holds an old lead and its tab still does not close', async () => {
+      stuckTab = true
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('not closed')
+      expect(waits).toBe(0)
     })
 
     it('a dry run says it would close old lead tab and closes nothing', async () => {
