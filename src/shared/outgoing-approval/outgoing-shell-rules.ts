@@ -208,7 +208,7 @@ const SHELL_RULES: ShellRule[] = [
     operation: 'delete on a server or database',
     hold: 'prod',
     // Why anchored: one look at the whole command, however many times it names docker.
-    pattern: /^[\s\S]*?\bdocker\b/i,
+    pattern: /^[\s\S]*?\b(?:docker|podman|nerdctl)\b/i,
     holds: (_segment, command) => dropsDockerVolumes(command)
   },
   {

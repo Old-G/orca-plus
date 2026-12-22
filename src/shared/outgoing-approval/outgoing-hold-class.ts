@@ -45,10 +45,16 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
   return calls.every(small) ? 'other' : 'prod'
 }
 
-const DOCKER = /\bdocker\b/i
-const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune)\b/i
+// Lead 22.12, a rule by meaning: any engine, any delete verb, any volume sign.
+const ENGINE = /\b(?:docker|podman|nerdctl)\b/gi
+const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune|delete)\b/i
 const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
-const DOCKER_VOLUME_DROP = /\bvolume["']?\s+["']?(?:rm|remove|prune)\b/i
+const DOCKER_VOLUME_DROP = /(?<![-\w=./])volumes?["']?\s+["']?(?:rm|remove|prune|delete)\b/i
+// Any `volume` subcommand but a read changes volumes.
+const DOCKER_VOLUME_CHANGE =
+  /\b(?:docker|podman|nerdctl)\b[^\n;|&]*?\svolumes?["']?\s+["']?(?!(?:ls|list|inspect)\b)[a-z]/i
+const ONE_PAYLOAD =
+  /^(?:docker|podman|nerdctl)(?:\s+(?:compose|container))?\s+(?:exec|run)\s|^(?:docker|podman)-compose\s+(?:exec|run)\s/i
 
 function textAfter(text: string, word: RegExp): string | null {
   const found = word.exec(text)
@@ -56,18 +62,27 @@ function textAfter(text: string, word: RegExp): string | null {
 }
 
 /**
- * Docker that drops volumes, by any daemon or alias: `docker`, then a delete word, then a volume flag, in
- * this order anywhere in the command; or `volume rm`.
+ * A container engine call that drops or changes volumes: `docker`/`podman`/`nerdctl`, then a delete word,
+ * then a volume flag, in this order anywhere in the command; or `volume rm`, or any `volume` but a read.
  * Why no parsing (Codex, 22.12, eight rounds): each option, quote and separator a pattern spelled out left
- * another spelling that lost volumes without a card. The odd extra card (`docker exec c rm -v f`) is cheaper.
+ * another spelling that lost volumes without a card.
+ * Why `exec`/`run` passes only as the one engine word (#313, Codex r11): then nothing can hide behind it.
  */
 export function dropsDockerVolumes(command: string): boolean {
-  const call = textAfter(command, DOCKER)
-  if (call === null) {
+  const engines = [...command.matchAll(ENGINE)]
+  if (engines.length === 0) {
+    return false
+  }
+  const call = command.slice(engines[0].index)
+  if (engines.length === 1 && ONE_PAYLOAD.test(call)) {
     return false
   }
   const dropped = textAfter(call, DOCKER_DROP)
-  return DOCKER_VOLUME_DROP.test(call) || (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
+  return (
+    DOCKER_VOLUME_DROP.test(call) ||
+    DOCKER_VOLUME_CHANGE.test(call) ||
+    (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
+  )
 }
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.

@@ -86,8 +86,16 @@ const PROD: Call[] = [
     `docker exec app-1 docker volume rm data`,
     `docker --context prod system prune -af --volumes`,
     `docker system prune -f "--volumes"`,
-    // An extra card by design: the text is not parsed far enough to tell this from a lost volume.
-    `docker exec app-1 rm -v /tmp/f`
+    // Lead 22.12, rule by meaning: any container engine, any delete verb, any volume sign.
+    `podman rm -fv app-1`,
+    `podman volume rm data`,
+    `nerdctl compose down --volumes`,
+    `nerdctl container rm -vf app-1`,
+    `podman-compose down -v`,
+    `docker volume delete data`,
+    `docker volume create data`,
+    `docker volumes prune`,
+    `docker ps; docker exec app-1 rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
@@ -125,7 +133,16 @@ const OTHER: Call[] = [
     `docker system prune -af`,
     `docker run --rm -v src:/dst img`,
     `docker compose -f docker-compose.dev.yml up -d app-v2`,
-    `rm -rf dist; docker run -v src:/dst img`
+    `rm -rf dist; docker run -v src:/dst img`,
+    `docker ps`,
+    `docker compose up -d`,
+    `docker logs app-1`,
+    `docker run --mount type=volume,src=data,dst=/d --rm img`,
+    // A container's own `rm -v` when it is the command's only engine call: nothing else can hide behind it.
+    `docker exec app-1 rm -v /tmp/f`,
+    `podman exec app-1 rm -v /tmp/f`,
+    `docker compose exec app rm -v /tmp/f`,
+    `ssh host docker exec app-1 rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
