@@ -19,6 +19,7 @@ import type {
 import type { HqReadAloudSpeechResult } from '../../shared/hq-read-aloud'
 import type { ChatAutoEffortStatus } from '../../shared/chat-auto-effort-status'
 import type { HqReportsResult } from '../../shared/hq-reports'
+import type { HqBoardWire } from '../../shared/hq-board-wire'
 import type { HqChatWireItem } from '../../shared/hq-chat-wire'
 import type {
   HqSlackScoutCreateResult,
@@ -40,6 +41,8 @@ export type HqProjectsApi = {
   wikiPage: (path: string) => Promise<HqWikiPageResult>
   /** Custom build (hq-mobile-messenger): the window's HQ chat list, kept by main for the phone. */
   publishChatList?: (items: HqChatWireItem[]) => Promise<void>
+  /** Custom build (board-on-phone): the window's Board, kept by main for the phone. */
+  publishBoard?: (board: HqBoardWire) => Promise<void>
   /** Custom build (hq-reports): the reports in HQ's report folders, newest first. */
   reports: () => Promise<HqReportsResult>
   map: () => Promise<HqProjectMapResult>

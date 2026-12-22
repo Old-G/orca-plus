@@ -7,6 +7,7 @@ export const hqProjectsApi = {
   wikiPage: (path) => ipcRenderer.invoke('hqProjects:wikiPage', path),
   reports: () => ipcRenderer.invoke('hqProjects:reports'),
   publishChatList: (items) => ipcRenderer.invoke('hqProjects:publishChatList', items),
+  publishBoard: (board) => ipcRenderer.invoke('hqProjects:publishBoard', board),
   map: () => ipcRenderer.invoke('hqProjects:map'),
   projectDiagram: (repoId) => ipcRenderer.invoke('hqProjects:projectDiagram', repoId),
   reviews: (refresh) => ipcRenderer.invoke('hqProjects:reviews', refresh === true),
