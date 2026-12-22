@@ -3,7 +3,7 @@
 // Judged on the classifier's own titles plus the ssh host; no new reading of what runs on the server.
 import type { OutgoingAction } from './outgoing-action'
 import { DOCKER_VOLUME_LOSS } from './outgoing-hold-class'
-import { sshCallAllowed } from './outgoing-own-host-steps'
+import { isOneListedSshStep } from './outgoing-own-host-steps'
 import { REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { hasPipeIntoScript, remoteSpans, SSH_CALL, sshHost } from './outgoing-remote-scope'
 import { ENV_FILE } from './outgoing-remote-upload'
@@ -108,8 +108,8 @@ const LOCAL_SERVER_TOOL =
 const HIDDEN_CODE = /\$\(|`|[<>]\(|<(?!&)|\|[^;&\n]*(?<![\w.-])ssh(?![\w-])/
 
 /**
- * The command's server part: each top-level ssh call names a listed host and runs only listed steps,
- * nothing hides what runs, and what is left once those calls are blanked out (`local`) runs here.
+ * The command is one ssh call to a listed host running one listed step (lead 22.12) and nothing hides
+ * what runs; `local` is what is left once the call is blanked out.
  */
 export function ownHostScope(
   command: string,
@@ -131,10 +131,7 @@ export function ownHostScope(
       return null
     }
   }
-  if (
-    HIDDEN_CODE.test(command) ||
-    spans.some(([start, end]) => !sshCallAllowed(command.slice(start, end)))
-  ) {
+  if (HIDDEN_CODE.test(command) || !isOneListedSshStep(command)) {
     return null
   }
   let local = command

@@ -233,15 +233,22 @@ describe('own hosts (owner 22.12: a write or .env edit on our servers passes, a 
   }
   const WRITES = [
     `ssh host-a "echo A=1 >> /srv/app/.env"`,
-    `ssh host-b 'cd /srv/app && sed -i "s/^A=.*/A=2/" .env'`,
-    `ssh host-a 'cd /srv/app && echo A=1 >> .env && docker compose restart api'`,
-    `ssh -p 2222 deploy@host-a 'cd app && cp -p .env .env.bak && echo A=1 >> .env && docker compose up -d api'`,
-    `ssh host-a 'echo A=1 >> /srv/.env' && ssh host-b 'cat /srv/.env'`,
-    `ssh host-a 'cd /srv/app && sed -i "s/^A=.*/A=2/" .env; git log -1 --oneline' 2>&1 | tail -5`
+    `ssh host-b 'sed -i "s/^A=.*/A=2/" /srv/app/.env'`,
+    `ssh -p 2222 deploy@host-a 'printf "A=1" >> /srv/app/.env'`
+  ]
+  const RESTARTS = [
+    `ssh host-a 'docker compose --project-directory /srv/app restart api'`,
+    `ssh host-b sudo systemctl restart app`
   ]
 
   it('a write or .env edit on a listed host passes', () => {
     expect(WRITES.map((command) => passes(command))).toEqual(WRITES.map(() => true))
+    const restarts = RESTARTS.map((command) => {
+      const action = classifyOutgoingToolCall('Bash', { command }, '/repo')
+      const call = { toolName: 'Bash', toolInput: { command }, cwd: '/repo' }
+      return action === null || autoApprovesCall(DEFAULT_ORCA_PLUS_AUTO_APPROVE, action, call, OWN)
+    })
+    expect(restarts).toEqual(RESTARTS.map(() => true))
   })
 
   it('no list holds as before', () => {
@@ -266,6 +273,16 @@ describe('own hosts (owner 22.12: a write or .env edit on our servers passes, a 
 
   it('a delete, an unlisted host or code the text does not show keeps the card', () => {
     const held = [
+      // Lead 22.12: one plain ssh call with one listed step; anything more keeps the card.
+      `ssh host-b 'cd /srv/app && sed -i "s/^A=.*/A=2/" .env'`,
+      `ssh host-a 'echo A=1 >> /srv/.env' && ssh host-b 'cat /srv/.env'`,
+      `ssh host-a 'sed -i "s/^A=.*/A=2/" /srv/.env; git log -1' 2>&1 | tail -5`,
+      `ssh host-a 'cp -p /srv/.env /srv/.env.bak'`,
+      `ssh host-a 'echo A=1 > /srv/app/.env'`,
+      `ssh host-a 'echo A=1 >> /srv/.env && docker compose up -d api'`,
+      `ssh host-a 'sed -i -e "s/a/b/w /srv/x" /srv/.env'`,
+      `ssh host-a 'sed -i -n "1w /srv/app/docker-compose.yml" /srv/.env'`,
+      `ssh host-a 'sed -i "s/a/b/e" /srv/.env'`,
       `ssh host-a 'rm -rf /srv/app/data'`,
       `ssh host-a docker volume rm data`,
       `ssh host-a psql -c "DELETE FROM users"`,
