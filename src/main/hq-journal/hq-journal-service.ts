@@ -18,7 +18,13 @@ import { createDebouncedSingleFlight } from '../orca-plus/debounced-single-fligh
 import { readHqSpacePlacing, type HqSpacePlacing } from '../hq-today/hq-spaces'
 import type { HqSpace } from '../../shared/hq-spaces'
 import { hqRoomMcpHidden } from '../../shared/hq-room-mcp'
-import { collectHqJournal, type HqBellMark, type HqJournalPulse } from './hq-journal-collect'
+import { yieldToEventLoop } from '../../shared/concurrency/event-loop-yield'
+import {
+  collectHqJournal,
+  HQ_JOURNAL_PART,
+  type HqBellMark,
+  type HqJournalPulse
+} from './hq-journal-collect'
 import {
   hqCallerScope,
   hqPlaceOf,
@@ -98,6 +104,16 @@ function checkedNeeds(needs: string | undefined): string | undefined {
   throw new Error(`--needs takes ${HQ_JOURNAL_NEEDS_PARTIES.join(', ')} or one full value`)
 }
 
+/** Writes `rows` in order, a part at a time, letting clicks in between the parts. */
+async function inParts<T>(rows: readonly T[], write: (part: readonly T[]) => void): Promise<void> {
+  for (let at = 0; at < rows.length; at += HQ_JOURNAL_PART) {
+    if (at > 0) {
+      await yieldToEventLoop()
+    }
+    write(rows.slice(at, at + HQ_JOURNAL_PART))
+  }
+}
+
 export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalService {
   let placing: { at: number; hqPath: string; value: HqSpacePlacing } | null = null
   let lastSync = 0
@@ -143,8 +159,14 @@ export function createHqJournalService(deps: HqJournalServiceDeps): HqJournalSer
       return { added: 0, settled: 0, moved: 0 }
     }
     const collected = await collectHqJournal(deps.pulse, roomSources, now, bellMark)
-    deps.pulse.noteSessions(collected.sessions)
-    const result = deps.pulse.record(collected.entries)
+    await inParts(collected.sessions, (part) => deps.pulse.noteSessions(part))
+    const result: HqJournalRecordResult = { added: 0, settled: 0, moved: 0 }
+    await inParts(collected.entries, (part) => {
+      const recorded = deps.pulse.record(part)
+      result.added += recorded.added
+      result.settled += recorded.settled
+      result.moved += recorded.moved
+    })
     bellMark = collected.bellMark
     lastSync = now
     deps.onSynced?.()
