@@ -9,9 +9,10 @@ import { hqPlusPhoneBreakName, hqPlusPhoneDays, type HqpMapRoom } from './hq-plu
 import { hqp, hqpStyles, hqpWeb } from './hq-plus-phone-theme'
 import { HQP_CHAT_STATE_COLOR } from './MobileHqPlusMapChats'
 
+// The Mac's map draws these four dots in the same colours in every theme.
 export const HQP_SOURCE_COLOR: Record<HqPlusSource, string> = {
-  slack: hqp.green,
-  clickup: hqp.violet,
+  slack: '#5fe0a0',
+  clickup: '#b9a2ff',
   gmail: '#ff8a80',
   gitlab: '#fb923c'
 }
@@ -49,11 +50,10 @@ function Tile({
       onPress={onPress}
       style={({ pressed }) => [
         styles.tile,
-        // Why: a flat background paints over the amber edge's border-box gradient.
         project.unsorted
           ? styles.tileUnsorted
           : project.you > 0
-            ? [hqpWeb.edgeMove, styles.tileMove]
+            ? styles.tileMove
             : styles.tilePlain,
         pressed && styles.pressed
       ]}
@@ -232,8 +232,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     justifyContent: 'space-between'
   },
-  // Why: react-native-web drops the gradient border's clip, so the amber edge is drawn as a line too.
-  tileMove: { borderColor: 'rgba(255,195,90,.55)' },
+  tileMove: { backgroundColor: hqp.card, borderColor: hqp.amberLine },
   tilePlain: { backgroundColor: hqp.card, borderColor: hqp.line },
   tileUnsorted: { borderStyle: 'dashed', borderColor: hqp.line2, backgroundColor: 'transparent' },
   pressed: { transform: [{ scale: 0.985 }] },

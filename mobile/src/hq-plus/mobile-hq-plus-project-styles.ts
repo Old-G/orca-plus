@@ -10,7 +10,6 @@ export const hqpProjectStyles = StyleSheet.create({
     backgroundColor: hqp.card,
     paddingBottom: 6
   },
-  cardMove: { backgroundColor: '#10202d' },
   compact: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -49,8 +48,8 @@ export const hqpProjectStyles = StyleSheet.create({
     overflow: 'hidden'
   },
   pillYou: {
-    borderColor: 'rgba(255,195,90,.5)',
-    backgroundColor: 'rgba(255,195,90,.08)',
+    borderColor: hqp.amberLine,
+    backgroundColor: hqp.amberSoft,
     color: hqp.amber
   },
   pickWrap: {
@@ -76,10 +75,10 @@ export const hqpProjectStyles = StyleSheet.create({
   chatHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stateText: { fontFamily: hqp.mono, fontSize: 10.5, letterSpacing: 0.8, flex: 1 },
   chatSaid: { color: hqp.mute, fontSize: 12.5, lineHeight: 18 },
-  cardAp: { borderColor: 'rgba(255,107,98,.75)', backgroundColor: '#15151c' },
+  cardAp: { borderColor: hqp.redLine, backgroundColor: hqp.card },
   pillAp: {
-    borderColor: 'rgba(255,107,98,.6)',
-    backgroundColor: 'rgba(255,107,98,.1)',
+    borderColor: hqp.redLine,
+    backgroundColor: hqp.redSoft,
     color: hqp.red
   },
   apWrap: { paddingHorizontal: 10, paddingBottom: 8 },
@@ -96,8 +95,8 @@ export const hqpProjectStyles = StyleSheet.create({
     paddingRight: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(255,107,98,.75)',
-    backgroundColor: '#22121a'
+    borderColor: hqp.redLine,
+    backgroundColor: hqp.card
   },
   apBarLabel: { color: hqp.red, fontFamily: hqp.mono, fontSize: 11, letterSpacing: 1.2 },
   apBarText: { flex: 1, color: hqp.fg, fontSize: 13 },
@@ -108,7 +107,7 @@ export const hqpProjectStyles = StyleSheet.create({
     backgroundColor: hqp.red,
     justifyContent: 'center'
   },
-  apBarBtnText: { color: '#2a0705', fontSize: 13, fontWeight: '600' },
+  apBarBtnText: { color: hqp.redInk, fontSize: 13, fontWeight: '600' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 12, paddingBottom: 8 },
   action: {
     minHeight: 36,
@@ -147,7 +146,7 @@ export const hqpProjectStyles = StyleSheet.create({
     borderRadius: 10
   },
   rowOpen: { backgroundColor: hqp.soft2 },
-  flash: { boxShadow: '0 0 0 3px rgba(255,195,90,.35)' },
+  flash: { boxShadow: `0 0 0 3px ${hqp.amberLine}` },
   grow: { flex: 1, minWidth: 0 },
   rowTitle: { color: hqp.mute, fontSize: 13.5, lineHeight: 19 },
   who: { color: hqp.fg, fontWeight: '600' },

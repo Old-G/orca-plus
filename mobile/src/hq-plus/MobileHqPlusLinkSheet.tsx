@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 8,
-    backgroundColor: 'rgba(0,0,0,0.5)'
+    backgroundColor: hqp.scrim
   },
   sheet: {
     position: 'absolute',
@@ -85,7 +85,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 9,
-    backgroundColor: hqp.sheet,
+    backgroundColor: hqp.card,
     borderTopWidth: 1,
     borderTopColor: hqp.line2,
     borderTopLeftRadius: 20,

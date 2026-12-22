@@ -36,7 +36,7 @@ function when(at: number, now: number): string {
 
 /** A #rrggbb colour with this alpha; any other colour as it is. */
 function edgeOf(color: string, alpha: string): string {
-  return /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alpha}` : color
+  return /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alpha}` : hqp.line2
 }
 
 export function MobileHqPlusProjectCard({
@@ -72,7 +72,7 @@ export function MobileHqPlusProjectCard({
   const [chatKey, setChatKey] = useState<string | null>(null)
   const [compactOpen, setCompactOpen] = useState(false)
   const now = ctx.now
-  const color = card.unsorted ? hqp.faint : (ctx.feed.colorOf(card.slug) ?? '#cfe9f2')
+  const color = card.unsorted ? hqp.faint : (ctx.feed.colorOf(card.slug) ?? hqp.faint)
   const title = card.unsorted ? 'Unsorted' : hqPlusPhoneBreakName(card.slug)
   const asks = card.chats.filter((chat) => chat.question || chat.state === 'asks').length
   const working = card.chats.filter((chat) => chat.state === 'working').length
@@ -120,7 +120,6 @@ export function MobileHqPlusProjectCard({
       style={[
         styles.card,
         edge,
-        asks > 0 && styles.cardMove,
         card.approve.length > 0 && styles.cardAp
       ]}
       testID={`hq-plus-project-${card.slug}`}
