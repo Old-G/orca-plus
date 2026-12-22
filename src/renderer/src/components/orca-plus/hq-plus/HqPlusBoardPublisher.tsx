@@ -42,6 +42,7 @@ import { hqPlusLastAssistantText } from './use-hq-plus-last-reply'
 
 const PUBLISH_GAP_MS = 5_000
 const READ_GAP_MS = 30_000
+const HOST_GAP_MS = 60_000
 const STATS_MS = 60 * 60_000
 const TAIL_ITEMS = 40
 const REPLY_READS_AT_ONCE = 4
@@ -280,6 +281,8 @@ function Publisher(): null {
     let running = false
     let startedAt = 0
     let statsAt = 0
+    let linksAt = 0
+    let linkedChats = new Set<string>()
     const pending = new Set<HqPlusRead>(BOARD_READS)
     const drain = async (): Promise<void> => {
       running = true
@@ -325,12 +328,30 @@ function Publisher(): null {
           }
         }),
         read('chatLinks', async () => {
-          // Why one by one: project names on the Board depend on the room asked for.
-          for (const room of [null, ...(roomKey ? roomKey.split('\n') : [])]) {
-            const value = await call('hq.chatLinks', { leadTitleRoom: room })
-            if (isHqChatLinksResult(value)) {
-              next.links.set(room, value)
+          const known = next.links.get(null)
+          const chats = new Set(latest.current.items.map((item) => item.key))
+          // Why: the links take the host up to 1.7 s, and only a new chat or a handoff changes them.
+          const linksDue =
+            !known ||
+            startedAt - linksAt >= HQ_BOARD_BEAT_MS ||
+            [...chats].some((key) => !linkedChats.has(key))
+          const readRoom = async (room: string | null, titlesOnly: boolean) => {
+            const value = await call('hq.chatLinks', { leadTitleRoom: room, titlesOnly })
+            if (!isHqChatLinksResult(value)) {
+              throw new Error('unreadable chat links')
             }
+            return value
+          }
+          const all = await readRoom(null, !linksDue)
+          const { links, continues } = linksDue ? all : known
+          next.links.set(null, { ...all, links, continues })
+          if (linksDue) {
+            linksAt = startedAt
+            linkedChats = chats
+          }
+          // Why one by one: project names on the Board depend on the room asked for.
+          for (const room of roomKey ? roomKey.split('\n') : []) {
+            next.links.set(room, { ...(await readRoom(room, true)), links, continues })
           }
         }),
         startedAt - statsAt >= STATS_MS
@@ -365,7 +386,7 @@ function Publisher(): null {
             timer = null
             void drain()
           },
-          Math.max(0, startedAt + READ_GAP_MS - Date.now())
+          Math.max(0, startedAt + HOST_GAP_MS - Date.now())
         )
       }
     }

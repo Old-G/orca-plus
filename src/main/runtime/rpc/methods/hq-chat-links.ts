@@ -10,7 +10,6 @@ import {
   HqReassignParams,
   HqTaskLockParams
 } from '../../../../shared/rpc-contract/hq-journal-params'
-import { readHqProgressNext } from '../../../hq-journal/hq-progress-facts'
 import { getHqLeadReassign } from '../../../hq-journal/hq-lead-reassign'
 import { getClaudeHandoffClaims } from '../../../claude-handoff/claude-handoff-claims'
 import { getHqThreads } from '../../../hq-journal/hq-journal-threads'
@@ -73,9 +72,9 @@ export const HQ_CHAT_LINK_METHODS = [
       const labels =
         root === runtime.parts.host.requireStore().getSettings().hqPath ? read : undefined
       const chats = runtime.pulseChats()
-      return params.links === 'none'
+      return params.titlesOnly
         ? { links: [], continues: [], ...chats.titles(room, labels) }
-        : chats.list(room, labels, params.links === 'stored')
+        : chats.list(room, labels)
     }
   }),
   // Custom build (A8): «To work» opens the chat already carrying the card's work, not a new one.
@@ -86,12 +85,8 @@ export const HQ_CHAT_LINK_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: HqLiveChatParams,
-    handler: async ({ key, sessionId, next }, { runtime }) => ({
-      sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId }),
-      open: sessionId ? runtime.pulseRouter().chatsToOpen(sessionId) : [],
-      // The chat's own place, kept for good: `hq.sessions` lists only the latest few hundred chats.
-      worktreeId: sessionId ? (runtime.pulseGetSession(sessionId)?.worktreeId ?? null) : null,
-      ...(next && sessionId ? { next: await readHqProgressNext(runtime, sessionId) } : {})
+    handler: async ({ key, sessionId }, { runtime }) => ({
+      sessionId: runtime.pulseRouter().liveChatForCard({ key, sessionId })
     })
   }),
   // Custom build (hq-handoff-auto, owner 24.11): one handoff, one new chat.
@@ -119,9 +114,6 @@ export const HQ_CHAT_LINK_METHODS = [
       const lock = getHqTaskLock()
       if (!lock) {
         throw new Error('Task locks are not available on this host.')
-      }
-      if (action !== 'release') {
-        await lock.meetPlan(plan)
       }
       if (action === 'claim') {
         return lock.claim({ plan, row, callerSessionId: callerSessionId ?? null })
