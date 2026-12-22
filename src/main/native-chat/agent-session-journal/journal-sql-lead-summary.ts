@@ -90,7 +90,8 @@ export function readJournalSqlLeadSummary(input: {
       return pin(answer)
     }
     if (turn?.turnId !== answer.turnId) {
-      turn = answer
+      // What a cut turn had said is not its answer: the resumed turn's is.
+      turn = turn && resumed ? { ...turn, turnId: answer.turnId } : answer
       resumed = false
     }
   }

@@ -64,7 +64,7 @@ export function ChatCard({
   const fullReply = useHqPlusLastReply(
     item.sessionId,
     open,
-    `${item.at}|${summary?.newer?.at ?? ''}|${status.label}`
+    summary ? `${item.at}|${summary.newer?.at ?? ''}|${status.label}` : item.at
   )
   // Why: a chat that waits on someone has still finished or not; both show.
   const waitsOn = ctx.chatWaitsOn(item.sessionId)

@@ -147,6 +147,10 @@ it("an automatic turn does not replace the lead's summary", () => {
   expect(statusOf([asked, silent, retry, { ask: REPORT, answer: ECHO }]).leadSummary?.itemId).toBe(
     'a2'
   )
+  const cut: Turn = { ...silent, silent: undefined, answer: 'Смотрю.' }
+  expect(statusOf([asked, cut, retry, { ask: REPORT, answer: ECHO }]).leadSummary?.itemId).toBe(
+    'a2'
+  )
   // Only a lead's chat has one, and only while something is newer.
   expect(statusOf([asked, { ask: REPORT, answer: ECHO }], false).leadSummary).toBeUndefined()
   expect(statusOf([asked]).leadSummary).toBeUndefined()
