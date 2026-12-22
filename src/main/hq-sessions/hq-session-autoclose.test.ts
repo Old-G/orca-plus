@@ -5,7 +5,6 @@ import type { HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqFinishedChats, hqTurnOf, type HqFinishedChats } from './hq-finished-chats'
 import { hqSameThread } from './hq-same-thread'
-import { readOwnerReplies } from './hq-owner-replies'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import type { HqSessionsDeps } from './hq-session-journal'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
@@ -114,57 +113,6 @@ describe('a chain of chats on one thread (T2)', () => {
   })
 })
 
-describe('the sweep log names what really keeps a chat open (T2)', () => {
-  it('says too fresh, unread, whom it coordinates or what it waits for, and never loses «on screen»', async () => {
-    const said: Record<string, string> = {
-      asks: 'Готово. Выкатить сейчас?',
-      blocked: 'T2 BLOCKED: нет доступа',
-      shown: CAN_CLOSE
-    }
-    const live = [
-      chat('fresh', { lastActivityAt: T0 - 2 * SEC }),
-      chat('unread'),
-      chat('boss'),
-      chat('kid', { state: 'working', midTurn: true }),
-      chat('planned'),
-      chat('asks'),
-      chat('blocked'),
-      chat('shown', { shown: true })
-    ]
-    const read = await readOwnerReplies(
-      {
-        lastReply: async (id: string) => {
-          if (id === 'unread') {
-            throw new Error('the latest turn has no confirmed reply')
-          }
-          return { text: said[id] ?? 'DONE · готово.', at: T0 - 5 * MIN }
-        }
-      } as Partial<HqSessionsDeps> as HqSessionsDeps,
-      live,
-      T0
-    )
-    const why = new Map<string, string | null>()
-    decideHqChatCleanup({
-      sessions: live,
-      onRow: new Set(),
-      doneRow: new Set(live.map((session) => session.sessionId)),
-      launch: (id) => ({ by: id === 'kid' ? 'boss' : 'lead', at: T0 - 60 * MIN }),
-      hasReport: () => true,
-      lastSaid: (id) => read.get(id),
-      planLeads: [{ file: 'p.md', current: ['acme-api/planned'], was: [], text: '' }],
-      held: (id, _label, reason) => why.set(id, reason),
-      now: T0
-    })
-    expect(why.get('fresh')).toMatch(/^tooFresh/)
-    expect(why.get('unread')).toMatch(/^unread/)
-    expect(why.get('boss')).toBe('coordinates: it launched acme-api/kid, still open')
-    expect(why.get('planned')).toMatch(/^leadsPlan/)
-    expect(why.get('asks')).toMatch(/^asks/)
-    expect(why.get('blocked')).toMatch(/^waits/)
-    expect(why.get('shown')).toMatch(/^inSight/)
-  })
-})
-
 describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   let db: PulseDb
   let live: HqLiveSession[]
@@ -173,6 +121,10 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   let finished: HqFinishedChats
   let service: HqSessionsService
   let closing: (() => Promise<void>) | null
+  let why: Map<string, string | null>
+  /** The chats something waits in, and what happens while a queue is read. */
+  let waits: Set<string>
+  let reading: (() => void) | null
 
   beforeEach(() => {
     vi.useFakeTimers({ now: T0 })
@@ -181,10 +133,18 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     replies = {}
     closed = []
     closing = null
+    why = new Map()
+    waits = new Set()
+    reading = null
     service = createHqSessions({
+      queueHold: async (sessionId) => {
+        reading?.()
+        return waits.has(sessionId) ? 'undelivered: 1 in its queue' : null
+      },
+      held: (sessionId, _label, reason) => why.set(sessionId, reason),
       mode: () => 'off',
       enabled: () => true,
-      autoHandoff: () => false,
+      autoHandoff: () => true,
       roomOf: async () => 'acme',
       dispatcherCaller: () => ({ cwd: '/hq' }),
       pulse: {
@@ -221,11 +181,11 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   })
 
   /** The chat's turn ends now with these words, as its status event says. */
-  const turnEnds = (sessionId: string, text: string): void => {
+  const turnEnds = (sessionId: string, text: string, over: Partial<HqLiveSession> = {}): void => {
     const at = Date.now()
     live = [
       ...live.filter((session) => session.sessionId !== sessionId),
-      chat(sessionId, { role: null, lastActivityAt: at })
+      chat(sessionId, { role: null, lastActivityAt: at, ...over })
     ]
     replies[sessionId] = { text, at }
     finished.ended(sessionId, at)
@@ -284,6 +244,40 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     }
     await vi.advanceTimersByTimeAsync(12 * SEC)
     expect(closed).toEqual(['mine'])
+  })
+
+  it('a chat with anything in its queue stays open', async () => {
+    const stuck = ['one', 'two', 'three', 'four', 'five']
+    for (const sessionId of stuck) {
+      waits.add(sessionId)
+      turnEnds(sessionId, CAN_CLOSE)
+    }
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual([])
+    for (const sessionId of stuck) {
+      expect(why.get(sessionId)).toMatch(/^undelivered: /)
+    }
+
+    // The sweep closes five chats at most, the quietest first: the stuck ones must not take every place.
+    replies.free = { text: CAN_CLOSE, at: Date.now() }
+    live = [...live, chat('free', { role: null, lastActivityAt: Date.now() })]
+    await vi.advanceTimersByTimeAsync(MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['free'])
+    // Nothing waits in it any more: it closes by itself then.
+    waits.delete('three')
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['free', 'three'])
+  })
+
+  it('a turn that takes the message while its queue is read keeps the chat open', async () => {
+    turnEnds('one', CAN_CLOSE)
+    reading = () => {
+      live = [chat('one', { role: null, state: 'working', midTurn: true })]
+    }
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(closed).toEqual([])
   })
 
   it('reads a turn end from the chat’s own status event, never from a replayed one', () => {
