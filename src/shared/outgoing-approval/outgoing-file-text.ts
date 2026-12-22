@@ -2,8 +2,6 @@
 // test, a note, a commit message, a local script — runs nowhere, whatever commands it quotes. The short
 // list of irreversible calls is judged without it; messages and the journal still read all of it.
 
-import { unrunText } from './outgoing-unrun-text'
-
 const OPENER = /(?<!<)<<(?!<)(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/g
 
 // Why any of these words, wherever it stands (review 22.12): a shell, a server or a database may be what
@@ -17,14 +15,14 @@ const RUNS_ON_ITS_OWN =
 
 // What this shell runs inside an unquoted heredoc; the time on a note is no command to judge.
 const RUNS_INSIDE = /(?<!\\)(?:\$\(|\x60)/
-const TIME_STAMP = /\$\(date\b[^()\n\x60;|&]*\)/g
+const TIME_STAMP = /\$\(date\b[^()\n\x60]*\)/g
 
 // Why only these (review r2, 22.12): ruby, perl, bun or osascript given a heredoc run it as well.
 const WRITES_OR_READS_IT =
   /(?:^|[\s;&|(/])(?:cat|tee|read|git|gh|glab|orca(?:-plus)?|python[\d.]*|node)\s[^\n;|&]*$/
 
 /** First line of a heredoc's body, and one past its last. */
-type Heredoc = { from: number; to: number; quoted: boolean; readable: boolean; odd: boolean }
+type Heredoc = { from: number; to: number; quoted: boolean; readable: boolean }
 
 /** The command's lines outside heredoc bodies, and where those stand; null when one never ends. */
 function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | null {
@@ -47,8 +45,6 @@ function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | nu
         from,
         to,
         quoted: opener[5] === undefined || opener[4] !== '',
-        // Why: `<<'E'"F"` ends at EF, not at E.
-        odd: /^[^\s;|&()<>]/.test(line.slice(opener.index + opener[0].length)),
         readable: WRITES_OR_READS_IT.test(line.slice(0, opener.index))
       })
       i = to
@@ -60,7 +56,7 @@ function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | nu
 // A message to another chat, a commit or a merge request: its quoted words are read by people and agents.
 // What grep looks for runs nowhere either: `grep "docker\|ssh "` is no pipe into ssh.
 // Why no `$(` or backquote inside: this shell runs them. Why not `orca terminal`: a shell reads that text.
-const TEXT_CALL = String.raw`(?:^|[\n;&|(])[^\S\n]*(?:[\w./~-]{0,200}/)?(?:orca(?:-plus)?\s+(?:chat|agent|hq|pulse|worktree)|git\s+(?:-C\s+\S+\s+)?(?:commit|grep)|[efu]?grep|rg|gh\s+(?:pr|issue|release)|glab\s+(?:mr|issue|release))\s(?:[^\n;|&'"\x60$\\#]|(?<!\s)#|\\[\s\S]|\$(?!\()|'[^']*'|"(?:[^"\\$\x60]|\\[\s\S]|\$(?!\())*")*`
+const TEXT_CALL = String.raw`(?:^|[\n;&|(])\s*(?:[\w./~-]{0,200}/)?(?:orca(?:-plus)?\s+(?:chat|agent|hq|pulse|worktree)|git\s+(?:-C\s+\S+\s+)?(?:commit|grep)|[efu]?grep|rg|gh\s+(?:pr|issue|release)|glab\s+(?:mr|issue|release))\s(?:[^\n;|&'"\x60$\\#]|(?<!\s)#|\\[\s\S]|\$(?!\()|'[^']*'|"(?:[^"\\$\x60]|\\[\s\S]|\$(?!\())*")*`
 const QUOTED = String.raw`'[^']*'|"(?:[^"\\]|\\[\s\S])*"`
 // Why quoted words come first: they are stepped over whole, so a commit inside `ssh h "…"` is no call here.
 const TEXT_CALLS = new RegExp(String.raw`${QUOTED}|\\[\s\S]|(${TEXT_CALL})`, 'g')
@@ -71,57 +67,22 @@ export function withoutMessageText(command: string): string {
   )
 }
 
-/** The command as each kind of rule reads it, without the text it only writes or hands over. */
-export type JudgedTexts = {
-  /** For what cannot be taken back; anything unsure stays. */
-  irreversible: string
-  /** For messages, money and the approvals' database: null when every word counts. */
-  messages: string | null
-}
-
-const CODE_FILE = /\.(?:[cm]?[jt]sx?|py)$/
-const isCode = (files: string[]): boolean =>
-  files.length > 0 && files.every((file) => CODE_FILE.test(file))
-
-export function judgedTexts(command: string): JudgedTexts {
+/** The command without the text it only writes or hands over; anything unsure stays. */
+export function withoutFileText(command: string): string {
   const lines = command.split('\n')
-  const split = splitHeredocs(lines)
-  if (!split) {
-    return { irreversible: withoutMessageText(command), messages: null }
+  const split = command.includes('<<') ? splitHeredocs(lines) : null
+  if (!split || MAY_RUN_TEXT.test(withoutMessageText(split.shell))) {
+    return withoutMessageText(command)
   }
-  const bodies = split.docs.map(({ from, to, quoted }) => ({
-    body: lines.slice(from, to).join('\n'),
-    quoted
-  }))
-  const mayRun = MAY_RUN_TEXT.test(withoutMessageText(split.shell))
-  const unrun =
-    bodies.length > 0 && !split.docs.some(({ odd }) => odd)
-      ? unrunText(split.shell, bodies, command)
-      : null
-  const isText = split.docs.map(
-    ({ readable, quoted }, at) =>
-      readable && (quoted || !RUNS_INSIDE.test(bodies[at].body.replace(TIME_STAMP, '')))
+  const dropped = split.docs.filter(({ from, to, quoted, readable }) => {
+    const body = lines.slice(from, to).join('\n')
+    return (
+      readable &&
+      (quoted || !RUNS_INSIDE.test(body.replace(TIME_STAMP, ''))) &&
+      !RUNS_ON_ITS_OWN.test(body)
+    )
+  })
+  return withoutMessageText(
+    lines.filter((_line, at) => !dropped.some(({ from, to }) => at >= from && at < to)).join('\n')
   )
-  const isData = isText.map((text, at) => text && !!unrun?.data[at])
-  const harmless = isText.map(
-    (text, at) =>
-      isData[at] ||
-      (text &&
-        !RUNS_ON_ITS_OWN.test(bodies[at].body) &&
-        (!mayRun || isCode(unrun?.files[at] ?? [])))
-  )
-  const without = (dropped: boolean[]): string => {
-    const shell = (unrun?.shell ?? split.shell).split('\n')
-    const kept: string[][] = []
-    let line = 0
-    split.docs.forEach(({ from, to }, at) => {
-      kept.push(shell.splice(0, from - line), lines.slice(dropped[at] ? to : from, to + 1))
-      line = to + 1
-    })
-    return [...kept, shell].flat().join('\n')
-  }
-  return {
-    irreversible: withoutMessageText(without(harmless)),
-    messages: unrun ? without(isData) : null
-  }
 }

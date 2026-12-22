@@ -26,7 +26,7 @@ import { uploadsEnvFile } from './outgoing-remote-upload'
 import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { envAccessRule } from './outgoing-remote-read'
 import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
-import { judgedTexts, withoutMessageText } from './outgoing-file-text'
+import { withoutFileText, withoutMessageText } from './outgoing-file-text'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 
@@ -246,20 +246,12 @@ export function classifyShellCommandAll(
   // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
   const judged = withoutNoteHeredocs(command)
   const normalized = joinArgvLists(joinShellContinuations(judged))
-  const texts = judgedTexts(judged)
-  const shell = joinArgvLists(joinShellContinuations(texts.irreversible))
-  const sent = texts.messages
-  const sending = sent === null ? null : joinArgvLists(joinShellContinuations(sent))
+  const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
   const fed = withFedScripts(shell, cwd)
   return [
     ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
     ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
-    ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged)).map((rule) =>
-      // Why still listed: a text that only names the call keeps its line in the journal.
-      rule.hold === 'other' || sending === null || isHeld(rule, sending, cwd, sent ?? judged)
-        ? rule
-        : { ...rule, hold: 'other' as const }
-    )
+    ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
   ].map((rule) => actionFor(rule, command, normalized))
 }
 
