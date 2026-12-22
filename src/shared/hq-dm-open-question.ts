@@ -22,7 +22,9 @@ const YES_NO =
   /^(?:да|нет|ага|угу|ок|окей|хорошо|yes|yep|no|ok|okay|sure)(?:[\s,.!]+(?:запускай|выкатывай|делай|давай|go ahead))?[\s.!)…]*$/iu
 
 // «Thanks, write if you need anything» answers nothing; «thanks, обращайся» may be a yes.
+// A smile made of brackets says nothing either; «+» and «?» do.
 const courtesy = (text: string): boolean =>
+  /^[\s().!…]+$/u.test(text) ||
   hqDmOnlyThanks(text) ||
   (/(?:^|[^\p{L}])(?:если|if)(?=\s)/iu.test(text) && hqDmOnlyThanks(hqDmWithoutOffer(text)))
 

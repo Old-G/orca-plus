@@ -328,6 +328,41 @@ describe('createSlackIntakeApi', () => {
     }
   })
 
+  it('tells what the owner typed from what his agents posted in his name', async () => {
+    const at = Math.floor(Date.now() / 1000)
+    const line = (offset: number, text: string, extra = {}) => ({
+      channel: { id: 'D1' },
+      ts: `${at - offset}.000100`,
+      user: 'UOWNER',
+      text,
+      ...extra
+    })
+    const footer = { type: 'context', elements: [{ type: 'mrkdwn', text: '\u21b3 via Claude' }] }
+    const matches = [
+      line(60, 'typed'),
+      line(50, 'app', { bot_id: 'B1' }),
+      line(40, 'block', { blocks: [footer] }),
+      line(30, 'text \u21b3 app \u00b7 ref abc123'),
+      line(20, 'done, via Claude'),
+      { ...line(10, 'hi'), user: 'UANN' }
+    ]
+    requestMock.mockResolvedValue({ ok: true, messages: { matches } })
+    try {
+      const [draft] = await createSlackIntakeApi(
+        'test',
+        'UOWNER',
+        async (id) => id,
+        async () => false,
+        null,
+        (user) => user === 'UANN',
+        { windows: new Map(), partial: () => {} }
+      ).mentioned(Date.now() - 2 * 3600_000)
+      expect(draft.talk?.filter((said) => said.hand).map((said) => said.text)).toEqual(['typed'])
+    } finally {
+      requestMock.mockReset()
+    }
+  })
+
   it('catches up beyond page one after sleep even when the first retry is partial', async () => {
     const now = Date.now()
     const entry = {
