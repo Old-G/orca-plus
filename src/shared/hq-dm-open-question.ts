@@ -21,9 +21,11 @@ function withoutStatements(text: string): string {
   return parts.filter((part) => !states(part)).join('')
 }
 
+const PROPOSAL = /(?:^|[.!,\n]\s*)(?:давай(?:те)?|предлагаю|let[’']?s|i suggest)\s/iu
+
 function asks(line: HqDmTalkLine): boolean {
   const text = withoutStatements(hqDmWithoutOffer(line.text))
-  return hqDmQuestion(text) || hqDmRequest(text) || hqLoopAsk(text) === 'own'
+  return hqDmQuestion(text) || hqDmRequest(text) || PROPOSAL.test(text) || hqLoopAsk(text) === 'own'
 }
 
 // An answer may quote the question it answers; a counter-question alone leaves ours open.
