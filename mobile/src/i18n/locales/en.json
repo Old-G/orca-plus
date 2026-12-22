@@ -10418,7 +10418,7 @@
     "waitingFor": "Waiting for {{who}}",
     "waiting": "Waiting",
     "stale": "The Mac’s window is closed or asleep. This is its Board as of {{at}}.",
-    "gone": "«{{name}}» is no longer open on the Mac.",
+    "gone": "«{{name}}» opens only on the Mac.",
     "noMatch": "No such project or lead.",
     "empty": "No open chats here.",
     "loading": "Loading the Board…",

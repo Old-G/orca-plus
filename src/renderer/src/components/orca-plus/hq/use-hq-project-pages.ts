@@ -11,7 +11,8 @@ export type HqProjectPagesState =
 
 type Loaded = { hqPath: string; state: HqProjectPagesState }
 
-export function useHqProjectPages(): HqProjectPagesState {
+/** `rereadMs`: for a reader that never unmounts; a failed reread keeps the last good pages. */
+export function useHqProjectPages(rereadMs?: number): HqProjectPagesState {
   const hqPath = useAppStore((s) => s.settings?.hqPath ?? null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   useEffect(() => {
@@ -21,23 +22,34 @@ export function useHqProjectPages(): HqProjectPagesState {
     let alive = true
     const settle = (state: HqProjectPagesState): void => {
       if (alive) {
-        setLoaded({ hqPath, state })
+        setLoaded((last) =>
+          state.status === 'error' && last?.hqPath === hqPath && last.state.status === 'ready'
+            ? last
+            : { hqPath, state }
+        )
       }
     }
-    window.api.hqProjects
-      .list()
-      .then((result) =>
-        settle(
-          result.ok
-            ? { status: 'ready', pages: result.pages }
-            : { status: 'error', message: result.error }
+    const read = (): void => {
+      void window.api.hqProjects
+        .list()
+        .then((result) =>
+          settle(
+            result.ok
+              ? { status: 'ready', pages: result.pages }
+              : { status: 'error', message: result.error }
+          )
         )
-      )
-      .catch((error: unknown) => settle({ status: 'error', message: String(error) }))
+        .catch((error: unknown) => settle({ status: 'error', message: String(error) }))
+    }
+    read()
+    const timer = rereadMs ? setInterval(read, rereadMs) : null
     return () => {
       alive = false
+      if (timer) {
+        clearInterval(timer)
+      }
     }
-  }, [hqPath])
+  }, [hqPath, rereadMs])
   if (!hqPath) {
     return { status: 'off' }
   }
