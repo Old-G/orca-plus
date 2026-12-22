@@ -596,10 +596,11 @@ button.hqw-identity:hover strong {
   white-space: nowrap;
 }
 /* the buttons stay on the row's first line, off the summary */
-.hqw-board .hqw-row[data-summary='true'] > .hqw-acts {
-  top: 6px;
-  bottom: auto;
-  transform: none;
+@container board-chats (min-width: 501px) {
+  .hqw-board .hqw-row[data-summary='true'] > .hqw-acts {
+    top: 6px;
+    transform: none;
+  }
 }
 .hqw-board .hqw-wait-line {
   overflow: hidden;

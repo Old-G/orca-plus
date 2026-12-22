@@ -11,28 +11,42 @@ export type HqBoardRowText = {
   wait: { who: string | null; text: string } | null
 }
 
+const startOf = (text: string): string =>
+  leadSummaryText(text)
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .slice(0, 40)
+
+/** `latest` is a cut preview but always current; `reply` is whole but is read again only now and then. */
+function wholeAnswer(latest: string | null | undefined, reply: string | null): string {
+  return reply && (!latest || startOf(reply).startsWith(startOf(latest))) ? reply : (latest ?? '')
+}
+
 export function hqBoardRowText({
   lead,
   leadSummary,
-  answer,
+  latest,
+  reply,
   waitsOn,
   waitingFor
 }: {
   lead: boolean
   leadSummary: LeadSummary | undefined
-  /** The chat's newest answer; it is the summary itself while `leadSummary` is absent. */
-  answer: string | null | undefined
+  /** The newest answer's preview; that answer is the summary itself while `leadSummary` is absent. */
+  latest: string | null | undefined
+  /** The answer last read whole from the chat, maybe an older one. */
+  reply: string | null
   /** The recorded waiting. */
   waitsOn: { who: string | null; title: string } | null
   /** What the chat's last words say it waits for. */
   waitingFor: string | null
 }): HqBoardRowText {
   const newer = lead ? leadSummary?.newer : undefined
+  const newest = newer ? wholeAnswer(newer.text, reply) : ''
   // The chat's last words can ask to stay open without saying for what; their reader then says «waiting».
   const said = waitingFor === 'waiting' ? '' : (waitingFor ?? '')
   return {
-    summary: (lead && leadSummaryText(leadSummary?.text ?? answer ?? '')) || null,
-    newer: newer ? { at: newer.at, text: leadSummaryText(newer.text) } : null,
+    summary: (lead && leadSummaryText(leadSummary?.text ?? wholeAnswer(latest, reply))) || null,
+    newer: newer ? { at: newer.at, text: leadSummaryText(newest) || newest.trim() } : null,
     wait: waitsOn || waitingFor ? { who: waitsOn?.who || null, text: waitsOn?.title || said } : null
   }
 }
