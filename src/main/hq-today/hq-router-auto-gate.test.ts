@@ -111,12 +111,12 @@ describe('router v2 T4: the auto gate', () => {
   it('T11: a weak route (topic, question) never sends by itself, whatever its class record', () => {
     const c = core()
     decided(c, 'topic', 30)
-    decided(c, 'work-question', 30)
+    decided(c, 'question', 30)
     expect(withAutoGate(route({ how: 'topic', autoClass: 'topic' }), {}, router(c), NOW).auto).toBe(
       false
     )
     expect(
-      withAutoGate(route({ how: 'question', autoClass: 'work-question' }), {}, router(c), NOW).auto
+      withAutoGate(route({ how: 'question', autoClass: 'question' }), {}, router(c), NOW).auto
     ).toBe(false)
   })
 
