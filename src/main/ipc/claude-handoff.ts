@@ -49,6 +49,7 @@ import { startClaudeHandoffOnce } from '../claude-handoff/claude-handoff-start-o
 import { provideClaudeHandoffSuccessorLookup } from '../claude-handoff/claude-handoff-claims'
 import {
   closeHandedOffChat,
+  closeTakenOverChat,
   nativeChatSessionId,
   type ClaudeHandoffSource
 } from '../claude-handoff/claude-handoff-close-chat'
@@ -213,7 +214,9 @@ export function registerClaudeHandoffHandlers(
         }
       }
       if (!keepOld) {
-        await closeHandedOffChat(runtime, from, tabId)
+        await closeTakenOverChat(fromSessionId, sessionId, () =>
+          closeHandedOffChat(runtime, from, tabId)
+        )
       }
     }
     return { ok: true, tabId, sessionId }

@@ -5,6 +5,7 @@ import { HQ_JOURNAL_ALL_ROOMS, HQ_JOURNAL_KIND, hqJournalTitle } from '../../sha
 import type { HqLiveSession, HqSweepAction } from '../../shared/hq-sessions'
 import { decideHqLeadClose, decideHqLeadHandovers } from './hq-session-decide'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
+import { closeTakenOver } from './hq-undelivered'
 
 type LeadHandoverAction = Extract<HqSweepAction, { kind: 'lead-handover' }>
 
@@ -117,7 +118,10 @@ export async function carryOutHqLeadHandover(
   if (!verdict.close) {
     return
   }
-  if (!(await deps.closeChat(old.sessionId, old.worktreeId))) {
+  const closed = await closeTakenOver(deps, journal, old.sessionId, next.sessionId, () =>
+    deps.closeChat(old.sessionId, old.worktreeId)
+  )
+  if (!closed) {
     deps.log(`sweep: the old Lead ${old.sessionId} did not close; it is tried again next sweep`)
   }
 }

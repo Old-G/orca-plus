@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HqChatSendResult } from '../../shared/hq-journal'
 import type { HqLiveSession } from '../../shared/hq-sessions'
+import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import { hqReassignNotices } from '../hq-journal/hq-lead-reassign-notices'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import {
@@ -15,6 +16,7 @@ import { readOwnerReplies } from './hq-owner-replies'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import type { HqSessionsDeps } from './hq-session-journal'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
+import { hqOldLeadStopPrompt } from './hq-session-lead-handover'
 import type { HqUndelivered } from './hq-undelivered'
 
 const SEC = 1_000
@@ -184,6 +186,7 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   let leads: Record<string, string>
   let letters: { from: string | null | undefined; address: string; text: string }[]
   let why: Map<string, string | null>
+  let plans: HqPlanLeadRef[]
 
   beforeEach(() => {
     vi.useFakeTimers({ now: T0 })
@@ -196,6 +199,7 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     leads = {}
     letters = []
     why = new Map()
+    plans = []
     const queueOf = (sessionId: string): HqUndelivered[] => {
       const queue = queues.get(sessionId) ?? []
       if (queue === 'unreadable') {
@@ -228,7 +232,7 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
       held: (sessionId, _label, reason) => why.set(sessionId, reason),
       mode: () => 'off',
       enabled: () => true,
-      autoHandoff: () => false,
+      autoHandoff: () => true,
       roomOf: async () => 'acme',
       dispatcherCaller: () => ({ cwd: '/hq' }),
       pulse: {
@@ -241,7 +245,9 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
       subagentsHold: () => null,
       live: async () => live,
       offers: () => [],
-      planLeads: async () => [],
+      planLeads: async () => plans,
+      launchedBy: () => null,
+      reassignLead: async () => ({ ok: true, moved: 1 }),
       planRowChats: () => new Set(),
       launchOf: () => null,
       liveSessionOf: (sessionId) => sessionId,
@@ -406,6 +412,47 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual(['free', 'alone'])
     expect(letters.map(({ from }) => from)).toEqual(['alone'])
+  })
+
+  it('an old Lead’s undelivered messages go to the new Lead before its tab closes', async () => {
+    const report: HqUndelivered = { id: 'r1', text: 'BLOCKED · T4 · export', relayable: true }
+    const stop: HqUndelivered = {
+      id: 'r2',
+      text: hqOldLeadStopPrompt('acme/lead-2'),
+      relayable: true
+    }
+    plans = [{ file: 'plan.md', current: ['acme/lead-2'], was: ['acme/lead-1'], text: '' }]
+    live = [
+      chat('one', { address: 'acme/lead-1', role: 'lead' }),
+      chat('two', { address: 'acme/lead-2', role: 'lead', state: 'working', midTurn: true })
+    ]
+    queues.set('one', [report, stop])
+    queues.set('two', 'unreadable')
+    await service.sweep({ run: true })
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(queues.get('one')).toEqual([report, stop])
+    queues.set('two', [])
+    // One that comes while the tab closes is not left behind either.
+    const late: HqUndelivered = { id: 'r3', text: 'DONE · T5 · import', relayable: true }
+    closing = async () => void queues.set('one', [late, stop])
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['one'])
+    expect(queues.get('two')).toEqual([report, late])
+  })
+
+  it('a chat whose successor cannot take its messages stays open', async () => {
+    const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
+    const close = async (): Promise<boolean> => closed.push('old') > 0
+    queues.set('old', [asked])
+    queues.set('new', 'unreadable')
+    expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
+    expect(closed).toEqual([])
+    queues.set('new', [])
+    expect(await service.closeTakenOver('old', 'new', close)).toBe(true)
+    expect(closed).toEqual(['old'])
+    expect(queues.get('new')).toEqual([asked])
   })
 
   it('reads a turn end from the chat’s own status event, never from a replayed one', () => {

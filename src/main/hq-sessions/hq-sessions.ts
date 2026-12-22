@@ -25,6 +25,7 @@ import {
 } from './hq-session-journal'
 import { sweepHqSessions } from './hq-session-sweep'
 import { createHqShortCache } from './hq-sessions-short-cache'
+import { closeTakenOver } from './hq-undelivered'
 
 export type { HqHandoffOfferRef, HqSessionsDeps } from './hq-session-journal'
 
@@ -39,6 +40,9 @@ export type HqSessionsService = {
   /** Custom build (hq-autoclose-seconds, T2 22.12): closes those of these chats that finished, without waiting
    *  for the sweep; returns the ones only something passing keeps open, to be looked at again. */
   closeFinished: (sessionIds: ReadonlySet<string>, retry?: boolean) => Promise<ReadonlySet<string>>
+  /** Custom build (hq-close-keeps-messages, T2c 22.12): `close`s a chat `to` took over once what waits in its
+   *  queue is in `to`'s; false, and it stays open, when something could not go. */
+  closeTakenOver: (from: string, to: string, close: () => Promise<boolean>) => Promise<boolean>
   mayClose: (sessionId: string, reason: 'cleanup' | 'handoff') => Promise<HqMayCloseResult>
   /**
    * Custom build (hq-cold-handoff, L3): with the switch on, a message for a cold chat (quiet over an hour,
@@ -197,6 +201,10 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
 
     closeFinished: (sessionIds, retry = false) =>
       alone(() => closeFinishedHqChats(deps, journal, sessionIds, retry)).finally(listed.drop),
+
+    // Why not one at a time: a sweep waits for the handoff it starts, and that handoff closes the old chat.
+    closeTakenOver: (from, to, close) =>
+      closeTakenOver(deps, journal, from, to, close).finally(listed.drop),
 
     async mayClose(sessionId, reason) {
       const checked = await hqMayClose(deps, journal, sessionId, reason)

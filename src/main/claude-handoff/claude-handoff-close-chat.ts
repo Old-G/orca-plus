@@ -89,3 +89,13 @@ export async function closeHqNativeChat(
     options.unrecorded
   )
 }
+
+/** Custom build (hq-close-keeps-messages, T2c 22.12): `close`s a chat `to` took over once what waits in its
+ *  queue is there; without the dispatcher it just closes. */
+export function closeTakenOverChat(
+  from: string,
+  to: string,
+  close: () => Promise<boolean>
+): Promise<boolean> {
+  return getHqSessions()?.closeTakenOver(from, to, close) ?? close()
+}

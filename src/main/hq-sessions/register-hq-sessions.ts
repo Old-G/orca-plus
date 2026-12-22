@@ -43,6 +43,7 @@ import { createHqFinishedChats, hqTurnOf } from './hq-finished-chats'
 import { hqSameThread } from './hq-same-thread'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
+import { hqChatQueue } from './hq-chat-queue'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
@@ -274,6 +275,16 @@ export function registerHqSessions(
     },
     handoffNotStarted: (offerId, why) => getClaudeHandoffLauncher()?.notStarted(offerId, why),
     ...hqLeadHandoverDeps(runtime, hqPath),
+    // Custom build (hq-close-keeps-messages, T2c): what a finished chat never got, and who may take it.
+    chatQueue: hqChatQueue(getStructuredAgentSessionHost, (run, from, to) =>
+      runtime.moveAutomationRunChat(run, from, to)
+    ),
+    openLeadOf: async (sessionId) => {
+      const lead = await getHqThreads()
+        ?.lead({ sessionId })
+        .catch(() => null)
+      return lead?.open === true && lead.sessionId !== sessionId ? lead.sessionId : null
+    },
     lastReply: readHqLastReply,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.

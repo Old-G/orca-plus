@@ -20,6 +20,7 @@ import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
+import { closeTakenOverChat } from '../claude-handoff/claude-handoff-close-chat'
 import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
@@ -293,8 +294,13 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
           if (!worktreeId) {
             return false
           }
-          await closeHqNativeChat(runtime, sessionId, worktreeId)
-          return true
+          const close = (): Promise<boolean> => closeHqNativeChat(runtime, sessionId, worktreeId)
+          // Custom build (hq-close-keeps-messages, T2c): what waits in its queue goes to the new Lead first.
+          const address = runtime.pulseGetSession(sessionId)?.address
+          const [next] = runtime
+            .pulseChats()
+            .leadsReassignedTo([sessionId, ...(address ? [address] : [])])
+          return next?.sessionId ? closeTakenOverChat(sessionId, next.sessionId, close) : close()
         },
         wait: (ms) =>
           new Promise((resolve) => {

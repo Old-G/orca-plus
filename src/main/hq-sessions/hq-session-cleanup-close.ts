@@ -21,7 +21,7 @@ import {
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
-import { passOnUndelivered } from './hq-undelivered'
+import { hqContinuedBy, passOnUndelivered } from './hq-undelivered'
 
 /** Why: nobody can take what waits in its queue for hours; looked at every sweep, five such chats would use up
  *  the sweep's closes. A turn of its own, or the owner leaving its tab, still has it looked at at once. */
@@ -179,7 +179,8 @@ export async function carryOutHqCleanup(
     stay('the cleanup is no longer on')
     return
   }
-  const passed = await passOnUndelivered(deps, journal, now, fresh)
+  const successor = hqContinuedBy(deps, now, fresh)
+  const passed = await passOnUndelivered(deps, journal, now.sessionId, successor)
   if (passed.held) {
     journal.queueHeldUntil.set(action.sessionId, deps.now() + QUEUE_HELD_MS)
     stay(passed.held)
@@ -197,7 +198,7 @@ export async function carryOutHqCleanup(
     return
   }
   // Why again: a message that came while the tab closed waits in a chat nobody will open.
-  const late = await passOnUndelivered(deps, journal, now, fresh)
+  const late = await passOnUndelivered(deps, journal, now.sessionId, successor)
   if (late.held) {
     deps.log(`sweep: ${label} closed with ${late.held}`)
   }

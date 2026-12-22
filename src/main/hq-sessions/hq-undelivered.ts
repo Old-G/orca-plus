@@ -25,7 +25,8 @@ export type HqChatQueue = {
 const STALE_NOTICE =
   /^Orca\+ (?:· (?:your Lead changed|you have a Lead now|you are no longer the Lead)|перезапущена на `[^`]*` \(выкатка\))/
 
-function continuedBy(
+/** The open chat that goes on with this one's work: its handoff's, or one it launched on its own thread. */
+export function hqContinuedBy(
   deps: HqSessionsDeps,
   chat: HqLiveSession,
   live: readonly HqLiveSession[]
@@ -54,15 +55,13 @@ function letterOf(messages: readonly HqUndelivered[]): string {
 export async function passOnUndelivered(
   deps: HqSessionsDeps,
   journal: HqSessionJournal,
-  chat: HqLiveSession,
-  live: readonly HqLiveSession[],
-  successor: string | null = continuedBy(deps, chat, live)
+  from: string,
+  successor: string | null
 ): Promise<{ held: string | null; moved: boolean }> {
   const queue = deps.chatQueue
   if (!queue) {
     return { held: null, moved: false }
   }
-  const from = chat.sessionId
   const waiting = async (): Promise<HqUndelivered[]> =>
     (await queue.undelivered(from)).filter((message) => !STALE_NOTICE.test(message.text))
   try {
@@ -103,4 +102,28 @@ export async function passOnUndelivered(
       moved: false
     }
   }
+}
+
+/** Closes a chat `to` took over: what `from` never got goes there first. False: it stays open. */
+export async function closeTakenOver(
+  deps: HqSessionsDeps,
+  journal: HqSessionJournal,
+  from: string,
+  to: string,
+  close: () => Promise<boolean>
+): Promise<boolean> {
+  const passed = await passOnUndelivered(deps, journal, from, to)
+  if (passed.held) {
+    deps.log(`${from} stays open though ${to} took it over: ${passed.held}`)
+    return false
+  }
+  if (!(await close())) {
+    return false
+  }
+  // Why again: a message that came while the tab closed waits in a chat nobody will open.
+  const late = await passOnUndelivered(deps, journal, from, to)
+  if (late.held) {
+    deps.log(`${from} closed with ${late.held}`)
+  }
+  return true
 }
