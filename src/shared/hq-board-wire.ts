@@ -1,0 +1,93 @@
+// Custom build (board-on-phone, owner 22.12): the Mac's Board as it last worked it out, for the phone to
+// draw as is. One board per room and one for all rooms; ages come from `at`, so an old board stays true.
+import * as z from 'zod'
+
+const text = (max: number) => z.string().max(max)
+
+export const HqBoardRowSchema = z.object({
+  /** The chat's key, as in the chat list. */
+  key: text(400),
+  lead: z.boolean(),
+  depth: z.number().int().min(0),
+  name: text(300),
+  project: text(200),
+  letters: text(8),
+  color: text(40).nullable(),
+  /** Null: idle. */
+  status: z.object({ label: text(60), tone: text(20) }).nullable(),
+  last: text(400),
+  summary: text(1200).nullable(),
+  newer: z.object({ at: z.number(), text: text(400) }).nullable(),
+  wait: z.object({ who: text(200).nullable(), text: text(400) }).nullable(),
+  /** What the chat asks of the owner. */
+  ask: text(400).nullable(),
+  mr: text(60).nullable(),
+  /** When the chat last spoke; 0 when unknown. */
+  at: z.number()
+})
+export type HqBoardRow = z.infer<typeof HqBoardRowSchema>
+
+export const HqBoardRunSchema = z.object({
+  key: text(400),
+  title: text(300),
+  count: text(60),
+  rows: z.array(HqBoardRowSchema)
+})
+export type HqBoardRun = z.infer<typeof HqBoardRunSchema>
+
+export const HqBoardProjectSchema = z.object({
+  key: text(200),
+  slug: text(200),
+  name: text(200),
+  runs: z.array(HqBoardRunSchema)
+})
+export type HqBoardProject = z.infer<typeof HqBoardProjectSchema>
+
+export const HqBoardRoomSchema = z.object({
+  /** Null: all rooms. */
+  room: text(200).nullable(),
+  active: z.array(HqBoardProjectSchema),
+  other: z.array(HqBoardProjectSchema),
+  loose: z.array(HqBoardRowSchema)
+})
+export type HqBoardRoom = z.infer<typeof HqBoardRoomSchema>
+
+export const HqBoardWireSchema = z.object({
+  computedAt: z.number(),
+  rooms: z.array(HqBoardRoomSchema).max(50)
+})
+export type HqBoardWire = z.infer<typeof HqBoardWireSchema>
+
+/** The Mac sends a board at least every five minutes while its window lives. */
+export const HQ_BOARD_BEAT_MS = 5 * 60_000
+
+export function hqBoardIsStale(board: Pick<HqBoardWire, 'computedAt'>, now: number): boolean {
+  return now - board.computedAt > 2 * HQ_BOARD_BEAT_MS + 60_000
+}
+
+export function hqBoardOfRoom(
+  board: HqBoardWire | null | undefined,
+  room: string | null
+): HqBoardRoom | null {
+  return board?.rooms.find((entry) => entry.room === room) ?? null
+}
+
+/** The phone's search, as the Mac's: a project's name or slug, or the name of one of its leads. */
+export function hqBoardSearch(board: HqBoardRoom, search: string): HqBoardRoom {
+  const needle = search.trim().toLowerCase()
+  if (!needle) {
+    return board
+  }
+  const found = (value: string): boolean => value.toLowerCase().includes(needle)
+  return {
+    ...board,
+    active: [...board.active, ...board.other].filter(
+      ({ name, slug, runs }) =>
+        found(name) ||
+        found(slug) ||
+        runs.some((run) => found(run.title) || run.rows.some((row) => row.lead && found(row.name)))
+    ),
+    other: [],
+    loose: board.loose.filter((row) => found(row.name) || found(row.project))
+  }
+}
