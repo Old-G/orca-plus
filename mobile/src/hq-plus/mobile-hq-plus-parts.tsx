@@ -1,5 +1,5 @@
 // Custom build (hq-plus-phone): the pieces HQ+'s phone cards share — the desktop's badge per event
-// kind, the project tile, a 44-pt button, a card frame with the desktop's gradient edge.
+// kind, the project tile, a 44-pt button, a card frame with the desktop's edge.
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { HqPlusBadge, HqPlusLookKind } from '../../../src/shared/hq-plus-kinds'
