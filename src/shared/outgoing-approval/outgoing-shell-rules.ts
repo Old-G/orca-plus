@@ -11,35 +11,20 @@ import {
   REMOTE_CALL,
   START
 } from './outgoing-shell-remote'
-import { gitPushHold, isDestructiveGitPush } from './outgoing-git-push-rules'
+import { isDestructiveGitPush } from './outgoing-git-push-rules'
 import {
-  apiDeleteHold,
-  dropsDockerVolumes,
-  remoteWriteHold,
-  type HoldSpec
-} from './outgoing-hold-class'
+  CURL_SEND,
+  DELETE_METHOD,
+  GIT_PUSH,
+  IRREVERSIBLE_RULES,
+  RSYNC_DELETE,
+  type ShellRule
+} from './outgoing-irreversible-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
+import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { envAccessRule } from './outgoing-remote-read'
-import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
+import { withoutFileText, withoutMessageText } from './outgoing-file-text'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
-
-type ShellRule = {
-  service: string
-  operation: string
-  pattern: RegExp
-  /** What the call is for auto-approve; unnamed fails closed. */
-  hold: HoldSpec
-  /** Loopback-only calls are exempt: `segment` checks each matched command, `command` the whole text. */
-  hostScope?: 'segment' | 'command'
-  /** Narrows a match: only matched commands this accepts are held. */
-  holds?: (segment: string, command: string, cwd: string | null, at: number, raw: string) => boolean
-}
-
-const DELETE_METHOD = String.raw`['"]?DELETE\b`
-
-const CURL_SEND = new RegExp(
-  String.raw`${START}curl\b[^\n;|]*?\s(?:-[A-Za-z]*[dFT][A-Za-z]*(?=[\s'"@{=]|$)|--data[\w-]*|--form[\w-]*|--json|--upload-file|-X\s*['"]?(?:POST|PUT|PATCH)\b|--request[=\s]+['"]?(?:POST|PUT|PATCH)\b)`
-)
 
 const SCRIPT_SEND =
   /\b(?:requests|httpx|session|client|axios)\.(?:post|put|patch)\s*\(|\bmethod\s*[=:]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\s*\([^)]*\bdata\s*=/i
@@ -53,15 +38,36 @@ const MESSAGE_PATH = [
   { host: /^desk\.zoho\.[a-z.]+$/i, path: /\/sendReply\b/i },
   { host: /^api\.clickup\.com$/i, path: /\/chat\// }
 ]
+// Why by address, whatever calls it (review r2, 22.12): curl, wget, httpie and a plain GET to Telegram all send.
+const SEND_ADDRESS =
+  /\bslack\.com\/api\/(?:chat\.(?:post|schedule|update|me)|files\.(?:upload|complete))|\bhooks\.slack\.com\/|\bapi\.telegram\.org\/bot[^\s'"]*\/(?:send|edit|forward|copy)/i
+// Why by name: the address of a chat's webhook is a secret, so it comes from a variable.
+const WEBHOOK = /(?:slack|discord|teams|telegram)\w{0,40}(?:hook|url)/i
+// Why by name (review 22.12): a library sends without an address in the text.
+const LIBRARY_SEND = /\bchat[._]?post\w+\s*\(|\bsend_?message\s*\(|\bsmtplib\b|\bsendmail\b/i
 
+// Why inside a name too: an HTTP tool gateway spells it `/tools/refund_order`.
+// Why no URL parsing (review r2, 22.12): the address starts with a variable as often as with `https://`.
+const MONEY_PATH =
+  /(?:https?:\/\/(?!localhost|127\.)|\$\w|\{\w)[^\s'"]*[/_-](?:refunds?|payouts?|transfers?|charges?|rebill|captures?|withdrawals?)(?![a-z])/i
+const MONEY_LIBRARY = /\b(?:refunds?|payouts?|transfers?|charges?)\.create\s*\(/i
+// Why anywhere in the command (review 22.12): a script or a variable keeps the address off the call.
+const sendsMoney = (_segment: string, command: string): boolean => MONEY_PATH.test(command)
+
+// Lead 22.12: agent settings, hooks and HQ autonomy.yaml — journaled until the owner decides on a card.
+const SETTINGS = String.raw`(?:\.claude/|claude-profiles/[^\s'"]*/)(?:settings(?:\.local)?\.json|hooks/)|\bautonomy\.yaml`
+const EDITS_SETTINGS = new RegExp(
+  String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?|\bsed\s[^\n;|&]*-i[^\n;|&]*|\b(?:cp|mv|rm|ln)\s[^\n;|&]*)['"]?[^\s'";|&]*(?:${SETTINGS})|\.write_text\(|\bopen\([^)\n]*,\s*['"][wa]|json\.dump\(|writeFileSync\(`
+)
+
+// Owner 22.12: what passes here is journaled; IRREVERSIBLE_RULES keep the cards. Held here are only messages
+// and calls judged with the script that makes them: money, a delete by API, the approvals' own database.
 const SHELL_RULES: ShellRule[] = [
   {
     service: 'git',
     operation: 'force or delete push',
-    hold: gitPushHold,
-    pattern: new RegExp(
-      String.raw`${START}git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push\b`
-    ),
+    hold: 'other',
+    pattern: GIT_PUSH,
     holds: isDestructiveGitPush
   },
   {
@@ -79,20 +85,6 @@ const SHELL_RULES: ShellRule[] = [
     )
   },
   {
-    service: 'GitHub',
-    operation: 'gh delete',
-    hold: 'prod',
-    pattern: new RegExp(String.raw`${START}gh\s+repo\s+delete\b`)
-  },
-  {
-    service: 'GitHub',
-    operation: 'gh api delete',
-    hold: apiDeleteHold,
-    pattern: new RegExp(
-      String.raw`${START}gh\s+api\b[^\n;|]*\s(?:-X\s*${DELETE_METHOD}|--method[=\s]+${DELETE_METHOD})`
-    )
-  },
-  {
     service: 'GitLab',
     operation: 'glab delete',
     hold: 'other',
@@ -101,35 +93,50 @@ const SHELL_RULES: ShellRule[] = [
     )
   },
   {
-    service: 'GitLab',
-    operation: 'glab delete',
-    hold: 'prod',
-    pattern: new RegExp(String.raw`${START}glab\s+repo\s+delete\b`)
-  },
-  {
-    service: 'GitLab',
-    operation: 'glab api delete',
-    hold: apiDeleteHold,
+    service: 'GitHub/GitLab',
+    operation: 'api delete',
+    hold: 'other',
     pattern: new RegExp(
-      String.raw`${START}glab\s+api\b[^\n;|]*\s(?:-X\s*${DELETE_METHOD}|--method[=\s]+${DELETE_METHOD})`
+      String.raw`${START}(?:gh|glab)\s+api\b[^\n;|]*\s(?:-X\s*${DELETE_METHOD}|--method[=\s]+${DELETE_METHOD})`
     )
-  },
-  {
-    service: 'HTTP',
-    operation: 'curl delete',
-    hold: 'prod',
-    pattern: new RegExp(
-      String.raw`${START}curl\b[^\n;|]*?\s(?:-X\s*${DELETE_METHOD}|--request[=\s]+${DELETE_METHOD})`
-    ),
-    hostScope: 'segment'
   },
   {
     service: 'HTTP',
     operation: 'message',
     hold: 'message',
     pattern: CURL_SEND,
-    holds: (segment, command, cwd) =>
-      urlsIn(segment).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+    // Why the whole command (review 22.12): the address may be kept in a variable.
+    holds: (_segment, command, cwd) =>
+      sendsToPeople(command) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+  },
+  {
+    service: 'HTTP',
+    operation: 'script message',
+    hold: 'message',
+    pattern: /^/,
+    // Why: `grep "sendMessage("` and a commit message name the call and send nothing.
+    holds: (_segment, command, cwd) => {
+      const calls = withoutMessageText(command)
+      return (
+        LIBRARY_SEND.test(calls) ||
+        (SEND_ADDRESS.test(calls) && !isOwnerTelegramPreview(command, urlHosts(command), cwd))
+      )
+    }
+  },
+  { service: 'HTTP', operation: 'move money', hold: 'prod', pattern: MONEY_LIBRARY },
+  {
+    service: 'HTTP',
+    operation: 'move money',
+    hold: 'prod',
+    pattern: CURL_SEND,
+    holds: sendsMoney
+  },
+  {
+    service: 'HTTP',
+    operation: 'move money',
+    hold: 'prod',
+    pattern: SCRIPT_SEND,
+    holds: sendsMoney
   },
   {
     service: 'ClickUp',
@@ -137,20 +144,6 @@ const SHELL_RULES: ShellRule[] = [
     hold: 'message',
     pattern: CURL_SEND,
     holds: curlRewritesClickUpTaskText
-  },
-  {
-    service: 'HTTP',
-    operation: 'wget delete',
-    hold: 'prod',
-    pattern: new RegExp(String.raw`${START}wget\b[^\n;|]*--method[=\s]+${DELETE_METHOD}`),
-    hostScope: 'segment'
-  },
-  {
-    service: 'HTTP',
-    operation: 'httpie delete',
-    hold: 'prod',
-    pattern: new RegExp(String.raw`${START}(?:https?|xh)\s+(?:-\S+\s+)*DELETE\s`),
-    hostScope: 'segment'
   },
   {
     service: 'HTTP',
@@ -166,58 +159,49 @@ const SHELL_RULES: ShellRule[] = [
     hold: 'message',
     pattern: SCRIPT_SEND,
     holds: (_segment, command, cwd) =>
-      urlsIn(command).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+      sendsToPeople(command) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
   },
   {
     service: 'remote',
     operation: 'delete on a server or database',
-    hold: 'prod',
+    hold: 'other',
     pattern: REMOTE_CALL,
     holds: holdsRemoteDestruction
   },
   {
     service: 'remote',
     operation: 'write to a server database or config',
-    hold: remoteWriteHold,
+    hold: 'other',
     pattern: REMOTE_CALL,
     holds: (segment, command, _cwd, _at, raw) => holdsRemoteWrite(segment, command, raw)
   },
-  REMOTE_DB_URL_RULE,
   {
     service: 'remote',
     operation: 'upload a .env to a server',
-    // Owner 22.12: a server's config keeps its card now that a server name alone no longer holds.
-    hold: 'prod',
+    hold: 'other',
     pattern: new RegExp(String.raw`${START}(?:scp|rsync)\s`),
     holds: (_segment, command) => uploadsEnvFile(command)
   },
   {
-    // Codex 22.12: an rsync that deletes on a remote side drops server files; with the server-name
-    // fallback gone it needs its own rule.
     service: 'remote',
     operation: 'delete on a server or database',
-    hold: 'prod',
-    pattern: new RegExp(String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`),
-    // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
-    holds: (segment) => /:/.test(segment) || /\s-e\b/.test(segment)
+    hold: 'other',
+    pattern: RSYNC_DELETE
   },
   {
-    // Codex pre-ship 22.12: a remote Docker context (`docker --context prod compose down -v`) is no ssh
-    // call; losing volumes is prod wherever they live.
-    service: 'remote',
-    operation: 'delete on a server or database',
+    // Lead 22.12: the owner's answers live there; a write could approve anything.
+    service: 'Orca+',
+    operation: 'write to the approvals database',
     hold: 'prod',
-    // Why anchored: one look at the whole command, however many times it names docker.
-    pattern: /^[\s\S]*?\bdocker\b/i,
-    holds: (_segment, command) => dropsDockerVolumes(command)
+    pattern: APPROVALS_DB,
+    holds: (_segment, command) => writesApprovalsDb(command)
   },
   {
-    service: 'deploy',
-    operation: 'destroy',
-    hold: 'prod',
-    pattern: new RegExp(
-      String.raw`${START}(?:kubectl\s+delete\b|terraform\s+destroy\b|fly\s+(?:apps\s+)?destroy\b|(?:npm|pnpm|yarn)\s+unpublish\b|aws\s+\S+\s+(?:rm|rb|delete-[\w-]+)\b)`
-    )
+    service: 'shell',
+    operation: 'edit agent settings or hooks',
+    hold: 'other',
+    pattern: new RegExp(SETTINGS),
+    holds: (_segment, command) => EDITS_SETTINGS.test(command)
   },
   envAccessRule(REMOTE_CALL)
 ]
@@ -227,22 +211,32 @@ function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
 }
 
+const ARGV_CALL = /(?:["']|\/)(?:ssh|scp|rsync|docker|kubectl|git|psql|mysql|curl)["']\s*,/
+
+/** Why: a script hands a call over as a list, `["ssh", "host-a", "rm -rf x"]`; joined, it reads as the shell's. */
+function joinArgvLists(command: string): string {
+  return ARGV_CALL.test(command)
+    ? command
+        .replace(/(["']ssh)["']\s*,\s*\[?\s*(?=[\w*])/g, '$1 $$')
+        .replace(/["']\s*,\s*\[?\s*["']/g, ' ')
+    : command
+}
+
 function actionFor(rule: ShellRule, command: string, normalized: string): OutgoingAction {
   const draftKind =
     rule.operation.includes('message') || rule.operation.includes('email') ? 'message' : 'other'
-  const hold = typeof rule.hold === 'function' ? rule.hold(normalized) : rule.hold
   return {
     service: rule.service,
     operation: rule.operation,
     draftKind,
-    hold,
+    hold: rule.hold,
     target: firstRemoteHost(normalized),
     body: command.slice(0, MAX_OUTGOING_BODY_LENGTH),
     editField: 'command'
   }
 }
 
-/** Every rule that holds the command, not only the first; `cwd` is where the agent runs. */
+/** Every rule that holds the command, the irreversible ones first; `cwd` is where the agent runs. */
 export function classifyShellCommandAll(
   command: string | null,
   cwd: string | null = null
@@ -252,24 +246,26 @@ export function classifyShellCommandAll(
   }
   // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
   const judged = withoutNoteHeredocs(command)
-  const normalized = joinShellContinuations(judged)
-  return SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged)).map((rule) =>
-    actionFor(rule, command, normalized)
-  )
+  const normalized = joinArgvLists(joinShellContinuations(judged))
+  const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
+  return [
+    ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, shell, cwd, shell)),
+    ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
+  ].map((rule) => actionFor(rule, command, normalized))
 }
 
-/** `cwd` is where the agent runs; it scopes the project-only passes. */
+/** The rule that names the card: a message first, then what cannot be taken back. */
 export function classifyShellCommand(
   command: string | null,
   cwd: string | null = null
 ): OutgoingAction | null {
-  if (!command?.trim()) {
-    return null
-  }
-  const judged = withoutNoteHeredocs(command)
-  const normalized = joinShellContinuations(judged)
-  const rule = SHELL_RULES.find((candidate) => isHeld(candidate, normalized, cwd, judged))
-  return rule ? actionFor(rule, command, normalized) : null
+  const all = classifyShellCommandAll(command, cwd)
+  return (
+    all.find((action) => action.hold === 'message') ??
+    all.find((action) => action.hold === 'prod') ??
+    all[0] ??
+    null
+  )
 }
 
 const LOCAL_HOST = /^(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[?::1\]?|[\w-]+\.localhost)$/i
@@ -292,6 +288,16 @@ function isMessageUrl(url: URL): boolean {
   return (
     MESSAGE_HOST.test(url.hostname) ||
     MESSAGE_PATH.some((entry) => entry.host.test(url.hostname) && entry.path.test(url.pathname))
+  )
+}
+
+// Why only these: a ClickUp comment to nobody passes, by an MCP tool and by curl alike.
+const COMMENT_TO_A_PERSON =
+  /^(?=[\s\S]*api\.clickup\.com)(?=[\s\S]*\/(?:comment|reply)\b)[\s\S]*(?:notify_all\W{1,6}true|assignee\W{1,6}\d|\btag\b)/i
+
+function sendsToPeople(command: string): boolean {
+  return (
+    WEBHOOK.test(command) || COMMENT_TO_A_PERSON.test(command) || urlsIn(command).some(isMessageUrl)
   )
 }
 

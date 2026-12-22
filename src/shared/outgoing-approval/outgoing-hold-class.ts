@@ -2,8 +2,7 @@
 // auto-approve switches never re-guess it from display text.
 import type { PulseDraftKind } from '../pulse-types'
 import type { OutgoingHoldClass } from './outgoing-action'
-
-export type HoldSpec = OutgoingHoldClass | ((command: string) => OutgoingHoldClass)
+import { isSharedBranch } from './outgoing-git-push-rules'
 
 /** A rule that names no class fails closed: people-facing kinds are messages, the rest prod. */
 export function defaultHoldClass(draftKind: PulseDraftKind): OutgoingHoldClass {
@@ -14,40 +13,48 @@ export function worstHold(classes: OutgoingHoldClass[]): OutgoingHoldClass {
   return classes.includes('prod') ? 'prod' : classes.includes('message') ? 'message' : 'other'
 }
 
-/** A server write is prod when it runs SQL or a schema migration; a `.env`-only edit is agent work. */
-// Owner 22.12: every write this rule holds — a migration, SQL, an edit of the server's .env — lands on a
-// live server, so it keeps its card; reads no longer reach the rule.
-export function remoteWriteHold(_command: string): OutgoingHoldClass {
-  return 'prod'
+// A whole repo, project, group or org (`repos/$REPO` holds both parts of the name); what is inside a
+// repo is small and journaled.
+const API_PATH = /^(?:\/?(?:repos|projects|orgs|users?|groups|enterprises|teams)\/|\$\{?\w+\}?\/)/
+const API_WHOLE =
+  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|(?:repos|projects|orgs|users?|groups|enterprises|teams)\/[^/\s]+)\/?$/
+const API_BRANCH = /\/(?:git\/refs\/heads|branches)\/([^\s?]+)/
+
+/** A `gh api` / `glab api` delete of a whole repo or a shared branch, or of a path the text hides. */
+export function deletesWholeRepo(segment: string): boolean {
+  const paths = segment
+    .split(/\s+/)
+    .map((word) => word.replace(/^['"]+|['")]+$/g, ''))
+    .filter((word) => API_PATH.test(word))
+  return (
+    paths.length === 0 ||
+    paths.some(
+      (path) =>
+        API_WHOLE.test(path) ||
+        path.includes('..') ||
+        isSharedBranch(decodeURIComponentSafe(API_BRANCH.exec(path)?.[1] ?? ''))
+    )
+  )
 }
 
-const API_CALL = /\b(?:gh|glab)\s+api\b/
-// Why anchored to the repo (Codex r3): `repos/releases/site` is a whole repo whose owner is named `releases`.
-// A release, issue, label, hook or CI object inside a repo; the repo or an org itself has no tail.
-// Why no refs, branches or tags (lead 21.12, Codex r5): an API path cannot tell a shared branch, so it keeps its card.
-const API_SMALL_OBJECT =
-  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|projects\/[^/\s]+)\/(?:releases|issues|labels|comments|hooks|keys|variables|secrets|pipelines|merge_requests|actions\/(?:runs|caches|secrets|variables))\/[\w%.{}-]/
-const API_PATH =
-  /^\/?(?:repos|projects|orgs|users?|groups|enterprises|teams|gists|applications|installation)\//
-
-/** Every path a `gh api` / `glab api` call names must be a small object inside a repo to count as agent work. */
-export function apiDeleteHold(command: string): OutgoingHoldClass {
-  const calls = command.split(/[\n;|&]+/).filter((call) => API_CALL.test(call))
-  const small = (call: string): boolean => {
-    const paths = call
-      .split(/\s+/)
-      .map((word) => word.replace(/^['"]+|['"]+$/g, ''))
-      .filter((word) => API_PATH.test(word))
-    return (
-      paths.length > 0 && paths.every((path) => API_SMALL_OBJECT.test(path)) && !call.includes('..')
-    )
+function decodeURIComponentSafe(text: string): string {
+  try {
+    return decodeURIComponent(text)
+  } catch {
+    return text
   }
-  return calls.every(small) ? 'other' : 'prod'
 }
 
 const DOCKER = /\bdocker\b/i
 const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune)\b/i
 const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
+// Why: `docker rm -f probe; docker logs app | grep -v INFO` — that `-v` is grep's (5 of 26 cards a day).
+const GREP_FLAGS = /\b[ef]?grep(?:\s+-[\w-]+)+/gi
+// Why (review r2, 22.12): `docker rm -f probe; docker run -v …` — that `-v` is the next call's.
+const NEXT_DOCKER = /[\n;&|]\s*(?:sudo\s+)?docker\b/i
+// A named volume emptied from inside a container that mounts it.
+const VOLUME_EMPTIED =
+  /\bdocker\s[^\n;|&]{0,200}?\brun\s[^\n;|&]{0,200}?\s(?:-v|--volume)[=\s]\s*["']?[\w][\w.-]*:[^\n;|&]{0,200}?\brm\s+-\w*r/i
 const DOCKER_VOLUME_DROP = /\bvolume["']?\s+["']?(?:rm|remove|prune)\b/i
 
 function textAfter(text: string, word: RegExp): string | null {
@@ -66,8 +73,14 @@ export function dropsDockerVolumes(command: string): boolean {
   if (call === null) {
     return false
   }
-  const dropped = textAfter(call, DOCKER_DROP)
-  return DOCKER_VOLUME_DROP.test(call) || (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
+  return (
+    DOCKER_VOLUME_DROP.test(call) ||
+    VOLUME_EMPTIED.test(command) ||
+    call.split(NEXT_DOCKER).some((one) => {
+      const dropped = textAfter(one, DOCKER_DROP)?.replace(GREP_FLAGS, ' ')
+      return !!dropped && DOCKER_VOLUME_FLAG.test(dropped)
+    })
+  )
 }
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
@@ -116,4 +129,17 @@ export function deleteHold(verbs: string[]): OutgoingHoldClass {
     verbs.some((token) => SINGLE_OBJECT.has(token))
     ? 'other'
     : 'prod'
+}
+
+const MOVES_MONEY = /^(?:refunds?|charge|payouts?|disburse|rebill)$/
+const PAYMENT = /^(?:pay|payments?|invoices?|subscriptions?|transactions?|funds|money)$/
+const PAYMENT_ACT =
+  /^(?:create|make|send|submit|process|execute|void|cancel|retry|transfer|capture|withdraw)$/
+
+/** A tool whose name says it moves money. */
+export function movesMoney(verbs: string[]): boolean {
+  return (
+    verbs.some((token) => MOVES_MONEY.test(token)) ||
+    (verbs.some((token) => PAYMENT.test(token)) && verbs.some((token) => PAYMENT_ACT.test(token)))
+  )
 }

@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { HELD_SHELL_COMMANDS, PASSED_SHELL_COMMANDS } from './__fixtures__/outgoing-shell-commands'
 import { classifyOutgoingToolCall } from './outgoing-action-classifier'
+import { setRemoteNoApprove } from './outgoing-remote-own-rules'
 
 function fixtureLines(name: string): string[] {
   return readFileSync(join(__dirname, '__fixtures__', name), 'utf8')
@@ -201,6 +202,9 @@ describe('MCP call details', () => {
 })
 
 describe('shell commands', () => {
+  beforeAll(() => setRemoteNoApprove({ hosts: ['myserver'], rmPaths: [] }))
+  afterAll(() => setRemoteNoApprove(null))
+
   it.each(HELD_SHELL_COMMANDS)('holds %s', (command) => {
     const action = bash(command)
     expect(action).not.toBeNull()
@@ -209,7 +213,8 @@ describe('shell commands', () => {
   })
 
   it.each(PASSED_SHELL_COMMANDS)('passes %s', (command) => {
-    expect(bash(command)).toBeNull()
+    // Journaled agent work passes too (owner 22.12).
+    expect(bash(command)?.hold ?? 'other').toBe('other')
   })
 
   it.each([
