@@ -70,8 +70,8 @@ export function autoApprovesCall(
 ): boolean {
   const command = typeof call.toolInput.command === 'string' ? call.toolInput.command : null
   const all = call.toolName === 'Bash' ? classifyShellCommandAll(command, call.cwd) : []
-  // Owner 22.12: a server name alone no longer holds — 272 cards in 36 h were reads and notes, all
-  // approved. Writes and deletes on a server are held by their own rules as prod.
+  // Owner 22.12: only messages and the short list (outgoing-irreversible-rules.ts) keep a card — of ~870
+  // shell cards in a week none was rejected. The rest is journaled.
   const classes = (all.length > 0 ? all : [action]).map(outgoingHoldClass)
   return settings.agentActions && classes.every((held) => passes(settings, held))
 }
