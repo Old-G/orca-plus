@@ -1,0 +1,170 @@
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { agentFinishedBellItem } from '../../../shared/pulse-bell'
+import { overviewStatus } from '../../../shared/hq-overview'
+import { withOpenChats } from '../../../shared/hq-headquarters-chats'
+import { OwnerWroteIn, stoppedLines, withStoppedLines } from '../../hq-today/hq-stopped-lines'
+import { PulseCore } from './pulse-core'
+import { addInboxItem, markInboxDone } from './pulse-inbox'
+import { recordJournal } from './pulse-journal'
+import { stoppedChats } from './pulse-stopped-chats'
+
+const MIN = 60_000
+const T0 = 1_800_000_000_000
+let now = T0
+let core: PulseCore
+beforeEach(() => {
+  now = T0
+  core = new PulseCore(':memory:', { now: () => now })
+})
+afterEach(() => core.close())
+
+function chat(id: string, parent: string | null = null) {
+  core.db
+    .prepare(`INSERT INTO sessions (session_id,address,project,workspace,worktree_id,state,opened_at,last_activity_at,parent_session_id)
+      VALUES (?,?,'store','work','wt','done',?,?,?)`)
+    .run(id, `store/${id}`, now, now, parent)
+}
+function finish(id: string, said = 'Report is ready') {
+  return addInboxItem(
+    core,
+    agentFinishedBellItem({
+      paneKey: `structured-agent-session-${id}:405b935c-ecfb-4cd2-aec3-fbcf2551af73`,
+      worktreeId: 'wt',
+      agentLabel: 'Claude',
+      place: 'store',
+      sessionTitle: `Title ${id}`,
+      lastMessage: said
+    })
+  ).record.id
+}
+function close(id: string) {
+  recordJournal(core, [
+    {
+      at: now,
+      workspace: 'work',
+      kind: 'session.close',
+      source: 'hq-sessions',
+      sessionId: id,
+      project: 'store',
+      personId: null,
+      replyTo: null,
+      address: `store/${id}`,
+      title: 'Closed to History',
+      needs: 'nobody',
+      status: 'done',
+      refKind: 'session',
+      refId: id,
+      dedupeKey: `session.close:${id}:${now}`
+    }
+  ])
+  core.db.prepare("UPDATE sessions SET state='closed',closed_at=? WHERE session_id=?").run(now, id)
+}
+const role = (id: string, name: string) =>
+  core.db.prepare('INSERT INTO chat_roles (session_id,role,at) VALUES (?,?,1)').run(id, name)
+const lines = async (typed: string[], reopenedAt: (id: string) => number | undefined = () => 0) =>
+  (
+    await stoppedLines(
+      stoppedChats(core, null, now),
+      new OwnerWroteIn(async (ids) => new Set(ids.filter((id) => typed.includes(id)))),
+      reopenedAt,
+      now
+    )
+  ).map((line) => [line.sessionId, line.closed, line.text])
+
+it('a closed chat the owner wrote in leaves one line in HQ', async () => {
+  chat('a')
+  const item = finish('a')
+  now += 5_000
+  close('a')
+  // The tab's own close reads the notice off; that is not the owner looking.
+  now += 500
+  markInboxDone(core, item, 'seen')
+  expect(await lines(['a'])).toEqual([['a', true, 'Report is ready']])
+  expect(await lines(['a'], () => now)).toEqual([])
+
+  const snapshot = withStoppedLines(
+    { room: null, cards: [] },
+    await stoppedLines(
+      stoppedChats(core, null, now),
+      new OwnerWroteIn(async (ids) => new Set(ids)),
+      () => undefined
+    )
+  )
+  expect(snapshot.cards.map((card) => [card.workId, overviewStatus(card)])).toEqual([
+    ['chat:a', 'stopped']
+  ])
+  const open = { session: 'a', title: 'a', project: 'store', at: 1, needsOwner: false, lead: false }
+  expect(
+    withOpenChats(snapshot, [{ ...open, group: 'done' }]).map((card) => overviewStatus(card))
+  ).toEqual(['quiet'])
+})
+
+it('a worker the owner never wrote to leaves no line', async () => {
+  chat('worker')
+  finish('worker')
+  close('worker')
+  expect(await lines([])).toEqual([])
+  role('worker', 'worker')
+  expect(await lines(['worker'])).toEqual([])
+})
+
+it('a chat that stopped waits half an hour, and looking at it or closing it by hand clears it', async () => {
+  chat('a')
+  const item = finish('a')
+  now += 29 * MIN
+  expect(await lines(['a'])).toEqual([])
+  now += MIN
+  expect(await lines(['a'])).toEqual([['a', false, 'Report is ready']])
+  core.db.prepare("UPDATE sessions SET state='working' WHERE session_id='a'").run()
+  expect(await lines(['a'])).toEqual([])
+  core.db.prepare("UPDATE sessions SET state='closed',closed_at=1 WHERE session_id='a'").run()
+  expect(await lines(['a'])).toEqual([])
+  core.db.prepare("UPDATE sessions SET state='done',closed_at=NULL WHERE session_id='a'").run()
+  markInboxDone(core, item, 'seen')
+  expect(await lines(['a'])).toEqual([])
+  now += MIN
+  close('a')
+  expect(await lines(['a'])).toEqual([])
+})
+
+it('one work leaves one line: its last chat, found by what the owner wrote in an earlier one', async () => {
+  chat('a')
+  finish('a')
+  close('a')
+  chat('b', 'a')
+  expect(await lines(['a'])).toEqual([])
+  now += MIN
+  finish('b', 'Second part done')
+  close('b')
+  expect(await lines(['a'])).toEqual([['b', true, 'Second part done']])
+})
+
+it('a lead with a live worker is still at work', async () => {
+  chat('lead')
+  role('lead', 'lead')
+  finish('lead')
+  now += 40 * MIN
+  chat('w1')
+  role('w1', 'worker')
+  core.db
+    .prepare(
+      "INSERT INTO chat_links (session_id,parent_session_id,via,at) VALUES ('w1','lead','launch',1)"
+    )
+    .run()
+  expect(await lines(['lead'])).toEqual([])
+  close('w1')
+  expect(await lines(['lead'])).toEqual([['lead', false, 'Report is ready']])
+})
+
+it('reads who wrote in a chat once, and again only after a new reply', async () => {
+  const asked: string[][] = []
+  const wrote = new OwnerWroteIn(async (ids) => {
+    asked.push([...ids])
+    return new Set(ids.filter((id) => id === 'mine'))
+  })
+  await wrote.read(['mine', 'other'], 10, 20)
+  await wrote.read(['mine', 'other'], 25, 30)
+  await wrote.read(['other'], 10, 30)
+  await wrote.read(['other'], 25, 40)
+  expect(asked).toEqual([['mine', 'other'], ['other']])
+})

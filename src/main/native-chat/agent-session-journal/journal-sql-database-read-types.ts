@@ -71,6 +71,7 @@ export type JournalSqlDatabaseRead =
       openedAt: number | null
       limit?: number
     }
+  | { kind: 'owner-typed-chats'; sessionIds: readonly string[] }
   | {
       kind: 'bot-memory-sources-batch'
       sessions: readonly { sessionId: string; after: number | null }[]
@@ -105,4 +106,5 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'usage-limit-chats'; sessionIds: string[] | null }
   | { kind: 'running-root-chats'; sessionIds: string[] | null }
   | { kind: 'turns-ran-since'; sessionIds: string[]; unconverted: string[] }
+  | { kind: 'owner-typed-chats'; sessionIds: string[] }
   | { kind: 'bot-memory-sources-batch'; sources: BotMemorySources; unconverted: string[] }

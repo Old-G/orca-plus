@@ -10,12 +10,19 @@ import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed
 import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_CARD_KINDS, isHqPlusOwnerMessage } from '../../../../shared/hq-plus-log'
+import {
+  OwnerWroteIn,
+  readOwnerTyped,
+  stoppedLines,
+  withStoppedLines
+} from '../../../hq-today/hq-stopped-lines'
 import { HqFeedDeltaEncoder } from './hq-feed-delta-encoder'
 import { hqFeedMechanical } from '../../../../shared/hq-feed-mode'
 import { HQ_FEED_NO_LEDGER, hqFeedModelCard } from '../../../../shared/hq-feed-mechanical'
 
 // Custom build (p1c-feed-delta): one per process; a screen that names a version gets only the change.
 const deltas = new HqFeedDeltaEncoder()
+const ownerWroteIn = new OwnerWroteIn(readOwnerTyped)
 
 export const HQ_FEED_METHOD = defineMethod({
   name: 'hq.feed',
@@ -30,7 +37,21 @@ export const HQ_FEED_METHOD = defineMethod({
       // Why: a card's project must not change with the room filter, so the whole catalog is read.
       const names = await readBoardLabels(root, null)
       const hqProject = root ? basename(root) : null
-      const data = runtime.pulseHeadquarters(room)
+      const works = runtime.pulseHeadquarters(room)
+      const now = Date.now()
+      const records = runtime.openedAgentSessionRecordStore()
+      const data = await stoppedLines(
+        runtime.pulseStoppedChats(room, now),
+        ownerWroteIn,
+        (id) => records?.getRecord(id)?.reopenedAt,
+        now
+      ).then(
+        (lines) => withStoppedLines(works, lines),
+        (error: unknown) => {
+          console.warn('[hq-stopped-line] who wrote in the chats could not be read:', error)
+          return works
+        }
+      )
       const snapshot =
         names && root === runtime.requireStore().getSettings().hqPath
           ? {

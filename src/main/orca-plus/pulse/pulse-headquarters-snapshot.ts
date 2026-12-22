@@ -7,6 +7,8 @@ import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { successorsOf } from './pulse-chat-chain'
 import { headquarters } from './pulse-headquarters'
 
+export { stoppedChats } from './pulse-stopped-chats'
+
 // Only committed reads can use this copy. A command always checks its basis inside BEGIN IMMEDIATE.
 const recent = new WeakMap<
   PulseCore,

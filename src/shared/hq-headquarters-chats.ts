@@ -57,6 +57,7 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
       at: Math.max(lead.at, card.at),
       closed: false,
       chatOpen: true,
+      stopped: lead.group === 'working' || card.stopped?.closed ? undefined : card.stopped,
       decisions
     }
   })
