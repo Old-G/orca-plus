@@ -63,6 +63,8 @@ export type HqIntakeSelection = {
   refId: string | null
   note?: string
   text?: string
+  /** Ask only where the card's earlier send stands: nothing is submitted. */
+  check?: true
 }
 
 export type HqIntake = {
@@ -263,9 +265,7 @@ export function hqIntakeBellItem(intake: HqIntake): PulseBellInput {
             ? `To work: ${intake.author} mentioned you`
             : `To work: ${intake.author}${nobody ? ' · nobody took it' : ''}`,
     body: [
-      ...(intake.deliveryPending
-        ? ['Waiting for chat confirmation. Send again to check the original delivery.']
-        : []),
+      ...(intake.deliveryPending ? ['Delivering — the chat has not taken it yet.'] : []),
       intake.summary,
       ...(intake.waitingReview?.filter((link) => link.startsWith('https://')) ?? []),
       ...(nobody ? [nobody] : []),

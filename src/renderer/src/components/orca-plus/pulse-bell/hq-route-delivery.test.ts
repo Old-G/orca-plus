@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+const toast = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+  info: vi.fn(),
+  loading: vi.fn(() => 'wait'),
+  dismiss: vi.fn()
+}))
+vi.mock('sonner', () => ({ toast }))
+vi.mock('@/store', () => ({
+  useAppStore: { getState: () => ({ unifiedTabsByWorktree: {} }) }
+}))
+import { sendHqRoutePromptTo } from './hq-route-send'
+
+const target = { kind: 'chat', chat: { sessionId: 'lead', worktreeId: '', title: 'Lead' } } as const
+const card = { id: 'card', refId: 'ref' }
+const pending = {
+  ok: false,
+  reason: 'no-chat',
+  intakeStatus: 'pending',
+  waitingFor: 'lead',
+  canCheck: true
+}
+const sendToChat = vi.fn()
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.clearAllMocks()
+  sendToChat.mockReset()
+  vi.stubGlobal('window', { api: { pulseBell: { sendToChat } } })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+it('waits for a sleeping chat without an error, sends once and says where it went', async () => {
+  sendToChat
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValue({ ok: true, deliveredTo: 'lead' })
+  const first = sendHqRoutePromptTo(target, 'text', card)
+  await vi.advanceTimersByTimeAsync(0)
+  // A second press while the first is under way asks nothing.
+  expect(await sendHqRoutePromptTo(target, 'text', card)).toEqual({ sent: false, sessionId: null })
+  await vi.advanceTimersByTimeAsync(10_000)
+
+  expect(await first).toEqual({ sent: true, sessionId: 'lead' })
+  expect(sendToChat.mock.calls.map(([, , chosen]) => chosen.check)).toEqual([undefined, true, true])
+  expect(toast.error).not.toHaveBeenCalled()
+  expect(toast.dismiss).toHaveBeenCalledWith('wait')
+  expect(toast.success).toHaveBeenCalledTimes(1)
+})
+
+it('stops at a refusal and never sends again by itself', async () => {
+  sendToChat
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValue({ ok: false, reason: 'no-chat', intakeStatus: 'rejected' })
+  const sent = sendHqRoutePromptTo(target, 'text', card)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect((await sent).sent).toBe(false)
+  expect(sendToChat).toHaveBeenCalledTimes(2)
+  expect(toast.error).toHaveBeenCalledTimes(1)
+})
+
+it('never repeats by itself a send whose repeat could submit again', async () => {
+  sendToChat.mockResolvedValue({ ...pending, canCheck: undefined })
+  const sent = sendHqRoutePromptTo(target, 'text', card)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect((await sent).sent).toBe(false)
+  expect(sendToChat).toHaveBeenCalledTimes(1)
+  expect(toast.error).not.toHaveBeenCalled()
+})
