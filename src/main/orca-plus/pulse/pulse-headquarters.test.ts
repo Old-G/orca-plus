@@ -18,7 +18,7 @@ import {
 } from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
 import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
-import { ownerNeed, readHeadquarters } from '../../../shared/hq-headquarters'
+import { ownerNeed, readHeadquarters, workStatus } from '../../../shared/hq-headquarters'
 
 const lead = 'aaaaaaaa-1111-2222-3333-444444444444'
 function seed(core: PulseCore, session: string, room: string, parent: string | null = null) {
@@ -483,6 +483,41 @@ it('an answer a chat asked for needs the owner while its bell card is open, chat
     expect(need()).toBe('now')
     markInboxDone(core, reply.record.id)
     expect(need()).toBe('later')
+  } finally {
+    core.close()
+  }
+})
+
+it("a background job's open question needs the owner; a wait with no chat stays a reminder", () => {
+  const core = new PulseCore(':memory:')
+  try {
+    recordJournal(
+      core,
+      ['job', 'waiting', 'session'].map((refKind) => ({
+        workspace: 'work',
+        kind: 'job.report',
+        project: 'store',
+        address: null,
+        sessionId: null,
+        personId: null,
+        title: `asked by ${refKind}`,
+        needs: 'owner:decide',
+        status: 'open',
+        replyTo: null,
+        refKind,
+        refId: `${refKind}-1`,
+        source: 'test',
+        dedupeKey: `test:${refKind}`
+      }))
+    )
+    const status = Object.fromEntries(
+      headquarters(core, 'work').cards.map((card) => [card.decisions[0]?.title, workStatus(card)])
+    )
+    expect(status).toEqual({
+      'asked by job': 'Needs you',
+      'asked by waiting': 'Reminder',
+      'asked by session': 'Reminder'
+    })
   } finally {
     core.close()
   }
