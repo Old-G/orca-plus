@@ -54,8 +54,15 @@ export type HqRouterNoChatDeps = {
     key: string,
     input: { chosen: string; at: number; reason: string; by: 'router' }
   ) => void
+  /** The chat the router's own send of this card still waits in; the owner's send gives none. */
+  waitingIn?: (card: HqIntake) => string | null
   /** Router A T4c: hands one more message to an open HQ chat. */
-  append?: (chat: string, card: HqIntake) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
+  append?: (
+    chat: string,
+    card: HqIntake,
+    /** The chat has taken nothing yet: the message carries the whole instruction. */
+    fresh?: boolean
+  ) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
   now: () => number
 }
 
@@ -242,9 +249,12 @@ export async function applyNoChat(
     if (refused && !review) {
       next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
     } else if (wanted && hqRouterNoChatMayStart(free, min)) {
+      const open = review ? authorHqChat(cards, card, deps) : null
+      if (open === 'wait') {
+        continue
+      }
       attempts.set(deps, tried)
       const count = tried.reserve(keys)
-      const open = review ? authorHqChat(cards, card, deps) : null
       const clean = withStop(withLimit(placed, null), null)
       const result = open
         ? await appendToHqChat(clean, open, deps)
