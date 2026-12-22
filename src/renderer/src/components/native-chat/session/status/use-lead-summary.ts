@@ -3,6 +3,8 @@ import { useCallback, useSyncExternalStore } from 'react'
 import { useAppStore } from '@/store'
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import { structuredAgentSessionTargetForTab } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
+import { chatPaneKeySessionId } from '../../../../../../shared/agent-session/view/chat-pane-address'
+import type { DashboardAgentRow } from '@/components/dashboard/rows/dashboard-agent-row'
 import type { LeadSummary } from '../../../../../../shared/agent-session/requests/lead-summary-pin'
 import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 
@@ -37,4 +39,12 @@ export function useLeadSummary(sessionId: string | null): LeadSummary | undefine
   return useSyncExternalStore(subscribe, () =>
     feed && sessionId ? feed.getSnapshot().get(sessionId)?.leadSummary : undefined
   )
+}
+
+/** The same for a sidebar row; a subagent's row stands under its parent's chat and has none. */
+export function useAgentRowLeadSummary(
+  agent: Pick<DashboardAgentRow, 'paneKey' | 'childRow' | 'rowSource'>
+): LeadSummary | undefined {
+  const own = !agent.childRow && agent.rowSource !== 'subagent'
+  return useLeadSummary(own ? chatPaneKeySessionId(agent.paneKey) : null)
 }
