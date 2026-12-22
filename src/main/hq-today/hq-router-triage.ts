@@ -52,6 +52,7 @@ export function hqRouterUncertain(card: HqIntake): boolean {
     !card.pasted &&
     !card.sent &&
     route.how !== 'new-mark' &&
+    !route.guessedChat &&
     !route.auto &&
     (!!card.notMine?.length || (!route.sendFirst && !hqRouterSure(route)))
   )

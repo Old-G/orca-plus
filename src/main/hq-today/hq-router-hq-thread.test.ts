@@ -12,6 +12,7 @@ import * as slackReaderAccess from '../slack/slack-reader'
 import * as slackReader from '../slack/slack-reader-token-store'
 import { hqRouterAdmission } from './hq-router-guard'
 import * as pages from '../hq-project-pages/hq-project-pages'
+import { hqRouterUncertain } from './hq-router-triage'
 import * as spaces from './hq-spaces'
 import { hqRouterIntakeDeps } from './register-hq-router'
 
@@ -179,6 +180,7 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
         hqRouterAdmission(wired, () => folder, card, check, 'next')
       expect(await send('send')).toBeNull()
       expect(await send('manual')).not.toBeNull()
+      expect(hqRouterUncertain(card)).toBe(false)
     }
     anchor = null
     bind(root, 'lead-1')
