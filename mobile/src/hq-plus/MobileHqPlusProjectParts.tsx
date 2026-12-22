@@ -130,7 +130,7 @@ export function Line({
             </Text>
           ) : null}
         </View>
-        <Text style={[styles.age, line.replied && { color: hqp.green }]}>
+        <Text style={[styles.age, open && styles.ageOpen, line.replied && { color: hqp.green }]}>
           {line.replied ? `replied · ${age}` : age}
         </Text>
       </Pressable>
@@ -210,7 +210,9 @@ export function Person({ person, ctx }: { person: HqPlusProjectPerson; ctx: HqpP
             {count === 1 ? ` · ${person.waits[0]?.title ?? ''}` : ` · ${count} questions`}
           </Text>
         </View>
-        <Text style={styles.age}>{hqPlusProjectAge(person.oldestAt, ctx.now)}</Text>
+        <Text style={[styles.age, open && styles.ageOpen]}>
+          {hqPlusProjectAge(person.oldestAt, ctx.now)}
+        </Text>
       </Pressable>
       {open ? (
         <View style={styles.waits}>
@@ -266,7 +268,9 @@ export function ChatRow({
             <Text style={[styles.stateText, { color }]}>
               {state === 'quiet' ? 'DONE' : HQP_CHAT_STATE_LABEL[state].toUpperCase()}
             </Text>
-            <Text style={styles.age}>{hqPlusProjectAge(chat.line?.at ?? chat.at, ctx.now)}</Text>
+            <Text style={[styles.age, open && styles.ageOpen]}>
+              {hqPlusProjectAge(chat.line?.at ?? chat.at, ctx.now)}
+            </Text>
           </View>
           <Text
             style={[styles.rowTitle, state === 'quiet' && { color: hqp.mute, fontWeight: '500' }]}

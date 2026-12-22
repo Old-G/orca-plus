@@ -152,6 +152,7 @@ export const hqpProjectStyles = StyleSheet.create({
   who: { color: hqp.fg, fontWeight: '600' },
   holder: { color: hqp.ice, fontFamily: hqp.mono, fontSize: 10.5 },
   age: { color: hqp.faint, fontFamily: hqp.mono, fontSize: 11 },
+  ageOpen: { color: hqp.mute },
   open: { paddingHorizontal: 6, paddingTop: 4, paddingBottom: 8 },
   waits: { gap: 6, paddingLeft: 40, paddingRight: 10, paddingBottom: 8 },
   wait: {

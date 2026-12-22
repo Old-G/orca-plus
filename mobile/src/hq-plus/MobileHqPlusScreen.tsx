@@ -22,8 +22,7 @@ import { firstParam } from '../navigation/route-param-reader'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
-import { hqSettingsRead } from '../hq/hq-operations'
-import { takeHqpMacPalette } from './hq-plus-mac-palette-choice'
+import { useHqpMacPaletteRead } from './hq-plus-mac-palette-choice'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqpScreenStyles as styles, useHqpThemeVariables } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
@@ -61,6 +60,7 @@ export function MobileHqPlusScreen() {
   const { client } = useHostClient(hostId)
   const [now, setNow] = useState(() => Date.now())
   const t = useMobileTranslation()
+  useHqpMacPaletteRead(client)
   useHqpThemeVariables()
   const initialWorkId = firstParam(params.workId) ?? null
   const [room, setRoom] = useState(remembered.room)
@@ -95,9 +95,6 @@ export function MobileHqPlusScreen() {
     }
     void runRpcOperation(client, hqPlusSettingsRead)
       .then((reply) => setHqPath(reply.settings.hqPath ?? null))
-      .catch(() => {})
-    void runRpcOperation(client, hqSettingsRead)
-      .then(takeHqpMacPalette)
       .catch(() => {})
   }, [client])
   useEffect(() => {
