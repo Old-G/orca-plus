@@ -1,0 +1,54 @@
+// Where the owner's own send of an intake card stands, so a repeat never becomes a second copy.
+import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { intakeTurn, type runIntakeTurn } from './hq-intake-turn'
+
+type Taken = { content: string; chat: string; at: number }
+
+const KEPT_MS = 15 * 60_000
+
+// Why: the pending badge comes and goes while the same message waits.
+const contentOf = (card: HqIntake) => JSON.stringify({ ...card, deliveryPending: undefined })
+
+export function ownerDeliveries() {
+  // Why: the turn's record goes once a chat takes it, while the card stays open until the window closes it.
+  const taken = new Map<string, Taken>()
+  return {
+    note: (id: string, card: HqIntake, chat: string) =>
+      void taken.set(id, { content: contentOf(card), chat, at: Date.now() }),
+    takenBy(id: string, card: HqIntake): string | null {
+      const entry = taken.get(id)
+      return entry && entry.content === contentOf(card) && Date.now() - entry.at < KEPT_MS
+        ? entry.chat
+        : null
+    },
+    forget: (id: string) => void taken.delete(id)
+  }
+}
+
+/** The recorded turn's state; null when no turn is recorded. Nothing is submitted. */
+export async function checkOwnerDelivery(
+  runtime: OrcaRuntimeService,
+  card: HqIntake,
+  run: (
+    runtime: OrcaRuntimeService,
+    request: Parameters<typeof runIntakeTurn>[1]
+  ) => ReturnType<typeof runIntakeTurn> = intakeTurn
+) {
+  const prior = runtime.pulseIntake().turns.lookup(card)
+  if (!prior) {
+    return null
+  }
+  const result = await run(runtime, {
+    card,
+    scope: prior.scope,
+    owner: true,
+    target: prior.chat,
+    prompt: '',
+    // Why: the record can go between the two reads, and an unrecorded turn would be submitted anew.
+    validate: () => {
+      throw new Error('A delivery check submits nothing.')
+    }
+  }).catch(() => null)
+  return result && { ...result, scope: prior.scope }
+}
