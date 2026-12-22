@@ -145,19 +145,23 @@ export function hqPlusDoneLabel(done: HqPlusDone): string {
 }
 
 /** Custom build (agent-permission): a decided request says the chat has yet to get the answer. */
-export function hqPlusCardDoneLabel(card: Card): string | null {
-  if (card.done && card.entry?.source === HQ_PERMISSION_SENDING_SOURCE) {
-    return card.entry.status === 'dropped'
-      ? translate(
-          'auto.hqPlus.permission.rejectedSending',
-          'Rejected, the chat gets it when it is free'
-        )
-      : translate(
-          'auto.hqPlus.permission.approvedSending',
-          'Approved, the chat gets it when it is free'
-        )
+export function hqPlusSendingLabel(card: Card): string | null {
+  if (!card.done || card.entry?.source !== HQ_PERMISSION_SENDING_SOURCE) {
+    return null
   }
-  return card.done ? hqPlusDoneLabel(card.done) : null
+  return card.entry.status === 'dropped'
+    ? translate(
+        'auto.hqPlus.permission.rejectedSending',
+        'Rejected, the chat gets it when it is free'
+      )
+    : translate(
+        'auto.hqPlus.permission.approvedSending',
+        'Approved, the chat gets it when it is free'
+      )
+}
+
+export function hqPlusCardDoneLabel(card: Card): string | null {
+  return hqPlusSendingLabel(card) ?? (card.done ? hqPlusDoneLabel(card.done) : null)
 }
 
 /** The question a turn ends on, else its title. */

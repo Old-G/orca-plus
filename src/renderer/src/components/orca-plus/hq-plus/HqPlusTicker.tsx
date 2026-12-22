@@ -4,12 +4,16 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
+import { hqPlusSendingLabel } from './HqPlusCard'
 import { hqPlusTickerMark } from './hq-plus-ticker-mark'
 
 const SHOWN = 40
 
 function textOf(item: HqPlusLogItem): string {
-  const raw = item.kind === 'me' ? `→ ${item.text}` : item.title
+  // Why here: a decided request leaves the feed at once, and this line is what the owner still sees of it.
+  const sending = item.kind === 'card' ? hqPlusSendingLabel(item) : null
+  const title = item.kind === 'me' ? `→ ${item.text}` : item.title
+  const raw = sending ? `${sending} · ${title}` : title
   return raw.replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
 }
 
