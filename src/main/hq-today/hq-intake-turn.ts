@@ -38,6 +38,11 @@ type Request = {
   discardUnused?: (destination: Destination) => Promise<void>
 }
 
+/** When the turn was submitted: an operation id opens with the time it was minted. */
+export function turnSentAt(operation: string): number | null {
+  return Number(operation.split('-')[0]) || null
+}
+
 export function dispatchResult(
   reply?: AgentSessionSendResult
 ): 'accepted' | 'pending' | 'rejected' {
