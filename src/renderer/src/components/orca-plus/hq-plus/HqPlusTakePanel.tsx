@@ -345,7 +345,7 @@ export function HqPlusTakePanel({
       toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
     }
     recordTake()
-    onDone(result.recovered || target.kind === 'chat' ? result.sessionId : null)
+    onDone(target.kind === 'chat' ? result.sessionId : null)
   }
 
   return (

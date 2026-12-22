@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import {
@@ -42,13 +42,15 @@ const base: HqIntake = {
   }
 }
 
-function cardOf(pending: boolean): HqPlusRouterCard {
+let cards = 0
+
+function cardOf(id: string, pending: boolean): HqPlusRouterCard {
   const intake: HqIntake = { ...base, ...(pending ? { deliveryPending: true } : {}) }
   const bell = hqIntakeBellItem(intake)
   return {
     intake,
     item: {
-      id: 'card',
+      id,
       kind: HQ_INTAKE_KIND,
       title: bell.title,
       body: bell.body ?? null,
@@ -71,19 +73,27 @@ type Sends = { fresh: number; checks: number }
 
 /** The real card and the real send over a stand-in main process: one pending answer, then the outcome. */
 function Stage({ outcome, sends }: { outcome: Outcome; sends: Sends }): React.JSX.Element {
-  const [card, setCard] = useState<HqPlusRouterCard | null>(() => cardOf(false))
-  useState(() => {
+  const [card, setCard] = useState<HqPlusRouterCard | null>(null)
+  const [closed, setClosed] = useState(false)
+  useEffect(() => {
+    const bridge = window.api.pulseBell
+    // Why: the page is reused, and a send under way holds its card.
+    const id = `card-${(cards += 1)}`
+    let ended = false
     const sendToChat: Bell['sendToChat'] = async (_chat, _prompt, chosen) => {
+      if (ended) {
+        return new Promise(() => {})
+      }
       if (!chosen?.check) {
         sends.fresh += 1
-        setCard(cardOf(true))
+        setCard(cardOf(id, true))
       } else {
         sends.checks += 1
         if (outcome === 'taken') {
           return { ok: true, deliveredTo: 'lead' }
         }
         if (outcome === 'refused') {
-          setCard(cardOf(false))
+          setCard(cardOf(id, false))
           return { ok: false, reason: 'no-chat', intakeStatus: 'rejected' }
         }
       }
@@ -95,16 +105,24 @@ function Stage({ outcome, sends }: { outcome: Outcome; sends: Sends }): React.JS
         waitingFor: 'lead'
       }
     }
-    const closeIntake: Bell['closeIntake'] = async () => setCard(null)
-    Reflect.set(window.api, 'pulseBell', { ...window.api.pulseBell, sendToChat, closeIntake })
-  })
+    const closeIntake: Bell['closeIntake'] = async () => {
+      setCard(null)
+      setClosed(true)
+    }
+    Reflect.set(window.api, 'pulseBell', { ...bridge, sendToChat, closeIntake })
+    setCard(cardOf(id, false))
+    return () => {
+      ended = true
+      Reflect.set(window.api, 'pulseBell', bridge)
+    }
+  }, [outcome, sends])
   return (
     <div className="hqp-root relative h-[360px] bg-background p-4 text-foreground [transform:translateZ(0)]">
       {card ? (
         <HqPlusRouterCardView card={card} now={AT + 60_000} onTake={() => {}} />
-      ) : (
+      ) : closed ? (
         <p data-closed>nothing to check</p>
-      )}
+      ) : null}
       <Toaster
         closeButton
         toastOptions={{ className: 'font-sans text-sm', duration: Number.POSITIVE_INFINITY }}
@@ -137,7 +155,9 @@ function delivery(outcome: Outcome) {
     },
     render: () => <Stage outcome={outcome} sends={sends} />,
     interact: async (frame) => {
-      frame.querySelector<HTMLButtonElement>('.hqr-acts [data-main="true"]')?.click()
+      const send = '.hqr-acts [data-main="true"]'
+      await waitFor(() => frame.querySelector(send) !== null, 'the card')
+      frame.querySelector<HTMLButtonElement>(send)?.click()
       await waitFor(() => toastOf('loading') !== null, 'the delivering notice')
       await waitFor(() => sends.checks > 0, 'a delivery check')
       if (outcome === 'taken') {
