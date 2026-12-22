@@ -17,14 +17,14 @@ const RUNS_ON_ITS_OWN =
 
 // What this shell runs inside an unquoted heredoc; the time on a note is no command to judge.
 const RUNS_INSIDE = /(?<!\\)(?:\$\(|\x60)/
-const TIME_STAMP = /\$\(date\b[^()\n\x60]*\)/g
+const TIME_STAMP = /\$\(date\b[^()\n\x60;|&]*\)/g
 
 // Why only these (review r2, 22.12): ruby, perl, bun or osascript given a heredoc run it as well.
 const WRITES_OR_READS_IT =
   /(?:^|[\s;&|(/])(?:cat|tee|read|git|gh|glab|orca(?:-plus)?|python[\d.]*|node)\s[^\n;|&]*$/
 
 /** First line of a heredoc's body, and one past its last. */
-type Heredoc = { from: number; to: number; quoted: boolean; readable: boolean }
+type Heredoc = { from: number; to: number; quoted: boolean; readable: boolean; odd: boolean }
 
 /** The command's lines outside heredoc bodies, and where those stand; null when one never ends. */
 function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | null {
@@ -47,6 +47,8 @@ function splitHeredocs(lines: string[]): { shell: string; docs: Heredoc[] } | nu
         from,
         to,
         quoted: opener[5] === undefined || opener[4] !== '',
+        // Why: `<<'E'"F"` ends at EF, not at E.
+        odd: /^[^\s;|&()<>]/.test(line.slice(opener.index + opener[0].length)),
         readable: WRITES_OR_READS_IT.test(line.slice(0, opener.index))
       })
       i = to
@@ -92,18 +94,15 @@ export function judgedTexts(command: string): JudgedTexts {
     quoted
   }))
   const mayRun = MAY_RUN_TEXT.test(withoutMessageText(split.shell))
-  const unrun = bodies.length > 0 ? unrunText(split.shell, bodies, command) : null
+  const unrun =
+    bodies.length > 0 && !split.docs.some(({ odd }) => odd)
+      ? unrunText(split.shell, bodies, command)
+      : null
   const isText = split.docs.map(
     ({ readable, quoted }, at) =>
       readable && (quoted || !RUNS_INSIDE.test(bodies[at].body.replace(TIME_STAMP, '')))
   )
-  const isData = isText.map(
-    (text, at) =>
-      text &&
-      !!unrun?.data[at] &&
-      // Why: the project's tests run what an edit puts into them.
-      (unrun.level === 'reads' || !RUNS_ON_ITS_OWN.test(bodies[at].body))
-  )
+  const isData = isText.map((text, at) => text && !!unrun?.data[at])
   const harmless = isText.map(
     (text, at) =>
       isData[at] ||
@@ -123,6 +122,6 @@ export function judgedTexts(command: string): JudgedTexts {
   }
   return {
     irreversible: withoutMessageText(without(harmless)),
-    messages: unrun?.level === 'reads' ? without(isData) : null
+    messages: unrun ? without(isData) : null
   }
 }
