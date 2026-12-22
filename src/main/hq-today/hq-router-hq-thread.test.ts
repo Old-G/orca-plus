@@ -240,6 +240,7 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
           auto: false
         })
         expect(marked.sendFirst).toBeUndefined()
+        expect(marked.why).toContain('came from another chat')
         expect(hqRouterUncertain({ ...card, route: marked })).toBe(false)
       }
     }

@@ -461,7 +461,13 @@ export function hqRouterIntakeDeps(
       chosen && done.target !== 'new' && !(scoped?.ok && scoped.target === done.target)
     const shown = {
       ...withAnchorHint(done, chosen ? scoped : hint, draft.venue),
-      ...(disputed ? { askFirst: true, guessedChat: true } : {})
+      ...(disputed
+        ? {
+            askFirst: true,
+            guessedChat: true,
+            why: `${done.why} — check: the message it links came from another chat`
+          }
+        : {})
     }
     const at = Date.now()
     const decision = gateAndLogRoute(
