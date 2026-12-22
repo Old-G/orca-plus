@@ -11,6 +11,7 @@ import * as slackBot from '../slack/slack-identity'
 import * as slackReaderAccess from '../slack/slack-reader'
 import * as slackReader from '../slack/slack-reader-token-store'
 import { hqRouterAdmission } from './hq-router-guard'
+import * as pages from '../hq-project-pages/hq-project-pages'
 import * as spaces from './hq-spaces'
 import { hqRouterIntakeDeps } from './register-hq-router'
 
@@ -67,7 +68,10 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
       .mockReturnValue({ teamId: 'T1', user: { id: 'owner' } } as never),
     vi.spyOn(slackBot, 'slackIdentity').mockReturnValue(null),
     vi.spyOn(slackReaderAccess, 'withSlackReader').mockResolvedValue(null),
-    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing)
+    vi.spyOn(spaces, 'readHqSpacePlacing').mockResolvedValue(placing),
+    vi
+      .spyOn(pages, 'listHqProjectPages')
+      .mockResolvedValue([{ slug: 'integration', repoId: 'api', title: null } as never])
   ]
   // The place's rule names a project, as a default; the thread is more exact than it.
   c.db
@@ -109,6 +113,12 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
     (await deps.route!(draft, { mark }))!
   try {
     expect(await route()).toMatchObject({ target: 'lead-1', how: 'thread' })
+
+    // A project named in the text does not outweigh the thread, though the place's rule names another.
+    expect(await route({ ...reply, text: 'It is in integration' })).toMatchObject({
+      target: 'lead-1',
+      how: 'thread'
+    })
 
     c.db.exec(
       "INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES ('lead-1','acme/lead-2','lead-2',2)"

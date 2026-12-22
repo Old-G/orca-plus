@@ -351,9 +351,12 @@ export function hqRouterIntakeDeps(
     const pages = draft.newMark
       ? []
       : (await listHqProjectPages(hqPath)).filter((page) => scopedPage(scope, page))
+    const hqBound = draft.newMark
+      ? null
+      : hqChatOfBinding(runtime, scope, cardBinding(runtime, draft))
     if (!draft.newMark && !scope.focus.tasks.length) {
       const named = hqIntakeNamedProject(draft, pages)?.slug.toLowerCase()
-      if (scope.placeProject && named && scope.placeProject !== named) {
+      if (!hqBound && scope.placeProject && named && scope.placeProject !== named) {
         return { ...review(), scope: scope.key }
       }
       const project = scope.placeProject ?? named
@@ -386,7 +389,6 @@ export function hqRouterIntakeDeps(
     const chats = draft.newMark ? [] : await freshChats()
     const ids = new Set(chats.map((c) => c.sessionId))
     const initial = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
-    const hqBound = initial && hqChatOfBinding(runtime, scope, cardBinding(runtime, draft))
     const hint = scopedAnchor(
       initial,
       (id) =>
