@@ -129,7 +129,9 @@ export function createHqSend(
       ? (deps.pulse.getSession(scope.sessionId)?.address ?? scope.sessionId)
       : null
     const movedTo =
-      callerKey && !exact ? (deps.pulse.leadMoveOf?.(callerKey, spot.key) ?? null) : null
+      callerKey && !exact
+        ? (deps.pulse.leadMoveOf?.(callerKey, spot.key, scope.sessionId) ?? null)
+        : null
     if (movedTo) {
       spot = await locate(movedTo)
     }

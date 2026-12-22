@@ -40,7 +40,8 @@ beforeEach(() => {
     upsertPerson: (input) => db.upsertPerson(input),
     deliverySession: (id) => db.chats.deliverySession(id),
     linkChat: (input) => db.chats.link(input),
-    roleOf: (id) => db.chats.roleOf(id)
+    roleOf: (id) => db.chats.roleOf(id),
+    leadMoveOf: (chat, lead, sessionId) => db.chats.leadMoveOf(chat, lead, sessionId)
   }
   const openTabs = () => open
   threads = createHqThreads({
@@ -134,6 +135,19 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     await threads.send({ sessionId: 'two' }, { address: 'lead', text: 'DONE · T3' })
     expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
   })
+
+  it.each(['two', 'three'])(
+    'passes on what a later chat sends to the old Lead its brief names: %s',
+    async (from) => {
+      const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+      db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+      await threads.send({ sessionId: from }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+      expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+      // Another chat of the old Lead, in no moved task, still reaches it.
+      await threads.send({ sessionId: 'stray' }, { address: ADDRESSES.lead, text: 'Any news?' })
+      expect(delivered).toEqual(['next', 'lead'])
+    }
+  )
 
   it("reaches the plan's Lead when the owner opened chat 1 by hand", async () => {
     plans = [
