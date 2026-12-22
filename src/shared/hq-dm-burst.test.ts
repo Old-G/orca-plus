@@ -366,6 +366,7 @@ describe('hqFoldDmBursts', () => {
     ['Нет, не нужно 👎', 0],
     ['No, thanks :x:', 0],
     ['🚫 Not now!', 0],
+    ['No :-1::skin-tone-4:', 0],
     ["Sorry, no, don't ⛔️", 0],
     ['No, but send me the log ❌', 1],
     ['No, but the log is empty ❌', 1],
@@ -394,6 +395,13 @@ describe('hqFoldDmBursts', () => {
     expect(hqFoldDmBursts([{ ...root, ownerReplies: early }, child]).drafts).toEqual([child])
     const late = [{ at: child.at + 30_000, root: root.ts, text }]
     expect(hqFoldDmBursts([{ ...root, ownerReplies: late }, child]).drafts).toHaveLength(2)
+  })
+
+  it('a thanks in the thread does not hold back a plain refusal', () => {
+    const root = msg(0, 'Ship on Monday?')
+    const thanks = { ...msg(300, 'Thanks!'), threadTs: root.ts }
+    const ownerReplies = [{ at: thanks.at + 30_000, root: root.ts, text: 'No' }]
+    expect(hqFoldDmBursts([{ ...root, ownerReplies }, thanks]).drafts).toEqual([])
   })
 
   it('does not close both the root and a follow-up in its thread on one ambiguous reply', () => {
