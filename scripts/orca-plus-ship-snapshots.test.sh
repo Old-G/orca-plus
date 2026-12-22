@@ -7,6 +7,8 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 source_script="${1:-$here/orca-plus-ship.sh}"
+# Why: from a git hook these point the fixture's git at the real repo.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
 
@@ -31,7 +33,7 @@ app="$case_dir/apps/Orca Plus.app"
 profile="$case_dir/profile"
 backup="$case_dir/backup"
 new="$case_dir/dist/Orca Plus.app"
-state_files=("$profile/key.json")
+state_files=("$profile/key.json" "$profile/gone.json" "$profile/never.json")
 restart_marker="$profile/restart.json"
 dry=0 build=1 installed_whole=1 bundle_id=test.invalid build_path=$PATH review_said=""
 signing_team=no-team version=1 ship_head=$(git -C "$repo" rev-parse HEAD)
@@ -79,6 +81,7 @@ run_check() {
   echo '[{"id":"wait-1"},{"id":"wait-2"}]' >"$case_dir/live/waits"
   touch "$case_dir/live/running"
   echo one >"$case_dir/profile/key.json"
+  echo one >"$case_dir/profile/gone.json"
   echo '{}' >"$case_dir/home/.claude/settings.json"
   echo one >"$case_dir/home/.orca/file"
   cp "$here/orca-plus-shared-config-snapshot.sh" "$case_dir/repo/scripts/"
@@ -105,6 +108,8 @@ check "a wait removed during the build is not a loss" OK "profile intact" "$less
 check "a repo added during the build is not a change" OK "profile intact" "echo '[1,2,3]' >live/repos" ""
 check "a key saved again during the build is not a change" OK "profile intact" "echo two >profile/key.json" ""
 check "a shared config edited during the build is not a change" OK "profile intact" "echo two >home/.orca/file" ""
+
+check "a key removed during the build is not a loss but is named" OK "WARNING: gone.json was there" "rm profile/gone.json" ""
 
 check "an automation gone at the swap is a loss" MISMATCH "automations lost: auto-1" "" "$less_auto"
 check "a wait gone at the swap is a loss" MISMATCH "waits lost: wait-1" "" "$less_wait"

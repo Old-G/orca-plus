@@ -478,20 +478,30 @@ copy_databases() {
 backup_profile() { { copy_profile || copy_profile || copy_profile; } && copy_databases; }
 run backup_profile
 
-# A list that cannot be read keeps the one saved earlier in this ship; returns 1 when there is none.
+# A list that cannot be read or written keeps the one saved earlier in this ship; returns 1 when there is none.
 save_list() {
-  local name="$1" file="$backup/$1" ids
+  local name="$1" file="$backup/$1" next="$backup/shared/$1.next" ids
   shift
-  if ids=$("$@"); then
-    printf '%s\n' "$ids" >"$file"
-    return
+  if ids=$("$@") && printf '%s\n' "$ids" >"$next" && mv "$next" "$file"; then
+    return 0
   fi
   if [ -f "$file" ]; then
     step "WARNING: $name not read again — the check after the restart uses the one from before the build"
     return 0
   fi
-  step "WARNING: $name not read — the check after the restart skips it"
+  step "WARNING: $name not read, and there is no earlier one to compare with"
   return 1
+}
+# A key that never existed is fine; one that was there before the build and is not now is said aloud.
+key_hashes() {
+  local key hash
+  for key in "${state_files[@]}"; do
+    if hash=$(shasum "$key" 2>/dev/null); then
+      printf '%s\n' "$hash"
+    elif grep -qF "  $key" "$backup/state.sha" 2>/dev/null; then
+      step "WARNING: ${key##*/} was there before the build and cannot be read now — not compared after the restart" >&2
+    fi
+  done
 }
 # What the check after the restart compares with. Taken twice: before the build, so a ship that cannot read
 # the app stops early, and again right before the quit, because chats and the owner go on changing all of it
@@ -506,7 +516,7 @@ snapshot_state() {
     [ -f "$shared/shared.sha" ] || return 1
     step "WARNING: shared configs not saved again — the check after the restart uses the copy from before the build"
   fi
-  shasum "${state_files[@]}" 2>/dev/null >"$backup/state.sha" || true
+  save_list state.sha key_hashes || return 1
   [ "$installed_whole" = 1 ] || return 0
   save_list repos.count repo_count || return 1
   save_list waits.ids wait_ids || true
