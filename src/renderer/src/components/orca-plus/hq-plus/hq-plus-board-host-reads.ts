@@ -121,7 +121,7 @@ export class BoardHostReads {
         : null
     // Why after the scan: launches and lead moves are cheap to read, so they are never older than this read.
     const stored = await readRoom(null, 'stored')
-    const linked = new Set(stored.links.map((link) => link.sessionId))
+    const linked = new Set([...stored.links.map((link) => link.sessionId), ...(stored.moved ?? [])])
     const beyond = (links: readonly HqChatLink[]): HqChatLink[] =>
       links.filter((link) => !linked.has(link.sessionId))
     if (scan) {
