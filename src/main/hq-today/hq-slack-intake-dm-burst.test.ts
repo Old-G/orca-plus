@@ -90,9 +90,7 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     const asked = `${T0 - 60}.000100`
     const ok = dm(0, 'ок', {
       threadTs: root,
-      talk: [
-        { ts: asked, at: (T0 - 60) * 1000, root, mine: true, text: 'Выгрузка ждёт согласования.' }
-      ]
+      talk: [{ ts: asked, at: (T0 - 60) * 1000, root, mine: true, text: 'Выгрузка готова.' }]
     })
     const waiting = {
       author: 'UK',
@@ -110,6 +108,18 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     expect(notes).toEqual([])
     expect(await cardsOf([ok], new Map(), { noteMark })).toEqual([])
     expect(notes).toEqual(['no card: closing words, no open question before them'])
+  })
+
+  it('a card already shown is not taken back when its question is no longer in sight', async () => {
+    const ok = dm(0, 'да', {
+      talk: [
+        { ts: `${T0 - 60}.000100`, at: (T0 - 60) * 1000, root: null, mine: true, text: 'Готово.' }
+      ]
+    })
+    expect(await cardsOf([ok])).toEqual([])
+    const { talk: _talk, ...card } = ok
+    const raised = new Map([[hqIntakeKey(ok), JSON.stringify(card)]])
+    expect(await cardsOf([ok], raised)).toHaveLength(1)
   })
 
   it('an unrelated top-level message from the owner does not retire a request', async () => {
