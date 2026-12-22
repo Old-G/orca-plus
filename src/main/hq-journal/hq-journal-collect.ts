@@ -1,6 +1,7 @@
 // Custom build (hq-plus-journal): one pass over everything the journal follows — waitings and
 // answers, Approve's drafts and decisions, finished agent turns, Codex review reports — as the rows
 // and session sightings they mean now, each placed in its room.
+import { permissionJournal } from './hq-journal-permission'
 import {
   HQ_JOURNAL_KIND,
   HQ_JOURNAL_MAX_LIMIT,
@@ -19,12 +20,7 @@ import type {
   PulsePerson,
   PulseWaiting
 } from '../../shared/pulse-types'
-import {
-  decisionJournal,
-  draftJournal,
-  finishedChatJournal,
-  waitingJournal
-} from './hq-journal-adapters'
+import { decisionJournal, finishedChatJournal, waitingJournal } from './hq-journal-adapters'
 import { codexReviewJournal, readHqCodexReviews } from './hq-journal-codex-review'
 import { approvalOwnerDecision, bellOwnerDecision } from './hq-owner-decisions'
 import { hqPlaceOf, type HqRoomRef, type HqRoomSources } from './hq-journal-rooms'
@@ -184,7 +180,7 @@ export async function collectHqJournal(
     }
     // Why changedSince: a draft decided before the mark may have its decision outside this read.
     if (draft.updatedAt >= changedSince || draft.status === 'pending' || delivery) {
-      entries.push(draftJournal(draft, place, answers.get(draft.id) ?? null))
+      entries.push(...permissionJournal(draft, place, answers.get(draft.id) ?? null))
     }
   }
   const draftsById = new Map(drafts.map((draft) => [draft.id, draft]))
