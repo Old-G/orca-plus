@@ -2,6 +2,7 @@
 // launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
+import { hqChatLeadRoleFromAddress, hqSameLeadWork } from '../../../shared/hq-chat-role'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
@@ -106,15 +107,50 @@ function returned(core: PulseCore, handover: Handover, into: readonly string[]):
 
 /** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
 function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
-  const role = roleOf(core, sessionId)
-  if (!role || !LEADS.has(role)) {
+  const recorded = roleOf(core, sessionId)
+  if (recorded && LEADS.has(recorded)) {
+    const next = core.db
+      .prepare(
+        "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
+      )
+      .get(sessionId, recorded)
+    if (next) {
+      return String(next.session_id)
+    }
+  }
+  return launchedLeadByAddress(core, sessionId, recorded)
+}
+
+/**
+ * Why (22.12): one Lead in five is launched without `--role`, and a chain of Leads broke on it, so an
+ * answer to the first Lead's question reached nobody. Its address still says it is a Lead; as that is
+ * weaker than a recorded role, the two must also name the same work.
+ */
+function launchedLeadByAddress(
+  core: PulseCore,
+  sessionId: string,
+  recorded: string | null
+): string | null {
+  const own = core.db
+    .prepare('SELECT address FROM sessions WHERE session_id = ?')
+    .get(sessionId)?.address
+  const role = recorded ?? hqChatLeadRoleFromAddress(typeof own === 'string' ? own : null)
+  if (typeof own !== 'string' || !role || !LEADS.has(role)) {
     return null
   }
-  const next = core.db
+  const launched = core.db
     .prepare(
-      "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
+      `SELECT l.session_id, s.address, r.role FROM chat_links l
+         JOIN sessions s ON s.session_id = l.session_id
+         LEFT JOIN chat_roles r ON r.session_id = l.session_id
+         WHERE l.parent_session_id = ? AND l.via = 'launch' ORDER BY l.at DESC`
     )
-    .get(sessionId, role)
+    .all(sessionId)
+  const next = launched.find((row) => {
+    const address = typeof row.address === 'string' ? row.address : ''
+    const itsRole = row.role ? String(row.role) : hqChatLeadRoleFromAddress(address)
+    return itsRole === role && hqSameLeadWork(own, address)
+  })
   return next ? String(next.session_id) : null
 }
 
