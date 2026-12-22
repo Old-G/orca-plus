@@ -47,7 +47,9 @@ import { observeRouter } from './hq-router-observe'
 import { hqRouterContext, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
-import { hqChatSession, hqRouterReview, hqTargetRoute, taskProjects } from './hq-router-work'
+import { hqRouterReview, taskProjects } from './hq-router-work'
+import { cardBinding, hqChatOfBinding, hqChatSession, hqTargetRoute } from './hq-router-hq-chat'
+import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import {
   chatsStillScoped,
   hqRouterAllowed,
@@ -384,7 +386,13 @@ export function hqRouterIntakeDeps(
     const chats = draft.newMark ? [] : await freshChats()
     const ids = new Set(chats.map((c) => c.sessionId))
     const initial = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
-    const hint = scopedAnchor(initial, (id) => ids.has(id))
+    const hqBound = initial && hqChatOfBinding(runtime, scope, cardBinding(runtime, draft))
+    const hint = scopedAnchor(
+      initial,
+      (id) =>
+        ids.has(id) ||
+        (!!hqBound && runtime.pulseGetSession(id)?.workspace === HQ_JOURNAL_ALL_ROOMS)
+    )
     if (initial && !hint) {
       return { ...review(), scope: scope.key }
     }

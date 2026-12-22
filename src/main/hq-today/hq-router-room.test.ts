@@ -33,7 +33,7 @@ import {
   routerTargetAllowed
 } from './hq-router-guard'
 import { routeHqIntake } from './hq-router'
-import { hqTargetRoute } from './hq-router-work'
+import { hqTargetRoute } from './hq-router-hq-chat'
 import { withNoChat } from './hq-router-fallback'
 import { hqRouterIntakeDeps } from './register-hq-router'
 import { routedCardInPrompt } from './hq-router-taken'
