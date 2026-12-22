@@ -1,0 +1,47 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": [],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off"
+  },
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "globals": {
+    "__DEV__": "readonly",
+    "ErrorUtils": "readonly",
+    "Terminal": "readonly",
+    "process": "readonly",
+    "require": "readonly"
+  },
+  "rules": {
+    "no-undef": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/src/shared/**"],
+      "env": {
+        "node": true
+      }
+    },
+    {
+      "files": [
+        "**/*.test.*",
+        "**/*.test-fixture.ts",
+        "**/test-support/**",
+        "**/scripts/**",
+        "**/*.config.*"
+      ],
+      "rules": {
+        "no-undef": "off"
+      }
+    }
+  ]
+}

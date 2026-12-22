@@ -25,9 +25,7 @@ export const HOST_STACK_SCREENS = [
   // Custom build (hq-mobile, hq-plus-phone): HQ+, the requests to the owner and what was done for him.
   {
     name: '[hostId]/hq',
-    get title() {
-      return translate('navigation.hostStackScreens.hqPlus', 'HQ+')
-    }
+    title: (t: Translate) => t('navigation.hostStackScreens.hqPlus', 'HQ+')
   },
   {
     name: '[hostId]/automations',
