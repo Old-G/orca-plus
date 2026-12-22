@@ -161,10 +161,7 @@ async function deliver(
             check ? { ...chosen, check } : chosen
           ),
         (answer) =>
-          !!answer &&
-          'status' in answer &&
-          answer.status === 'pending' &&
-          answer.canCheck === true
+          !!answer && 'status' in answer && answer.status === 'pending' && answer.canCheck === true
       )
       waited = asked.waited
       const checked = asked.result
@@ -185,7 +182,7 @@ async function deliver(
               ? translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: taker })
               : translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
           )
-          return { sent: true, sessionId: checked.sessionId }
+          return { sent: true, sessionId: checked.sessionId, recovered: true }
         }
         if (checked.tabId) {
           useAppStore
@@ -281,7 +278,8 @@ async function deliver(
     target.chat.title,
     (check) =>
       check ? send(true) : sendWithReopen(where, () => send(false), { available: beforeReopen }),
-    (answer) => !!chosen && !answer.ok && answer.intakeStatus === 'pending' && answer.canCheck === true
+    (answer) =>
+      !!chosen && !answer.ok && answer.intakeStatus === 'pending' && answer.canCheck === true
   )
   waited = asked.waited
   const { result } = asked
@@ -290,7 +288,7 @@ async function deliver(
       toast.success(
         translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
       )
-      return { sent: true, sessionId: result.deliveredTo }
+      return { sent: true, sessionId: result.deliveredTo, recovered: true }
     }
     // Why: a closed chat with a live session takes the turn unseen; it comes back to the sidebar.
     if (where && !isHqRouteChatListed(where)) {

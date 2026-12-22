@@ -22,8 +22,18 @@ export function hqChatTitle(sessionId: string | undefined): string | null {
     : null
 }
 
-export type Sent = { sent: boolean; sessionId: string | null }
+/** `recovered`: an earlier send of the same card was the one taken, maybe by another chat than the picked one. */
+export type Sent = { sent: boolean; sessionId: string | null; recovered?: true }
 export const NOT_SENT: Sent = { sent: false, sessionId: null }
+
+/** What the closed card says about where the message went. */
+export function hqSentNote(result: Sent, picked: string): string {
+  if (!result.recovered) {
+    return `Sent to ${picked}`
+  }
+  const title = hqChatTitle(result.sessionId ?? undefined)
+  return title ? `Sent to «${title}»` : 'Delivery confirmed'
+}
 
 export function intakeFailure(
   status: 'pending' | 'rejected' | 'remote',

@@ -20,6 +20,7 @@ import type { HqPlusBadge } from '../../../../../shared/hq-plus-kinds'
 import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
+import { hqSentNote } from '../pulse-bell/hq-route-delivery'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import {
   hqPlusRouterCards,
@@ -187,7 +188,7 @@ export function HqPlusRouterCardView({
     )
     if (result.sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.
-      const note = result.sessionId === sessionId ? `Sent to «${title}»` : 'Delivery confirmed'
+      const note = hqSentNote(result, `«${title}»`)
       await window.api.pulseBell.closeIntake(item.id, 'sent', note, result.sessionId, item.refId)
     }
   }
