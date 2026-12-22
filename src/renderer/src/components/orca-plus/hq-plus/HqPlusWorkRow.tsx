@@ -1,4 +1,3 @@
-import { hqPlusStamp } from '../../../../../shared/hq-plus-stamp'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
@@ -9,6 +8,7 @@ import { hqPlusFirstLine } from './hq-plus-work-view'
 import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusDraftTitle } from './hq-plus-draft-chip'
+import { useHqPlusLeadText } from './HqPlusLeadText'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
 
@@ -56,11 +56,11 @@ export function WorkRow({
   const { item } = row
   const title = useHqChatTitle(item)
   const { chip: real, live, reply, waitingFor } = useHqPlusChatChip(item, actions.now, true)
-  const leadSummary = useHqPlusLeadSummary(
+  const leadSession =
     lead && item.kind === 'chat' && item.tab.contentType === 'agent-session'
       ? item.tab.entityId
       : null
-  )
+  const leadSummary = useHqPlusLeadSummary(leadSession)
   const { draft, urgency, chip, under, ask, last, mr } = hqPlusRowText({
     item,
     lead,
@@ -69,6 +69,14 @@ export function WorkRow({
     state: { chip: real, waitingFor },
     leadSummary,
     actions
+  })
+  const leadText = useHqPlusLeadText({
+    rowKey: item.key,
+    name: board ? hqPlusRowName(item, title, actions) : title,
+    sessionId: board ? leadSession : null,
+    summaryItemId: leadSummary?.itemId ?? null,
+    hasAsk: !!ask,
+    under
   })
   // T5c: the board's row wears the Feed card's look — the same .hqp-tile in the project's colour and the
   // chat's name — so the colour comes from --hqp-room, the one variable the Feed's tile reads.
@@ -130,18 +138,9 @@ export function WorkRow({
             : formatRelativeTime(item.sortAt, actions.now)
           : ''}
       </span>
-      {under.summary ? (
-        <span className="hqw-detail hqw-summary" title={under.summary}>
-          {under.summary}
-        </span>
-      ) : null}
-      {under.newer ? (
-        <span className="hqw-detail hqw-newer" title={under.newer.text}>
-          <span className="tabular-nums">{hqPlusStamp(under.newer.at)}</span> · {under.newer.text}
-        </span>
-      ) : null}
+      {leadText.lines}
       {ask ? (
-        <span className="hqw-detail hqw-ask">
+        <span className="hqw-detail hqw-ask" title={ask}>
           {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
         </span>
       ) : null}
@@ -159,6 +158,8 @@ export function WorkRow({
         style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
       >
         {button}
+        {leadText.toggle}
+        {leadText.full}
         <HqPlusRowActions
           item={item}
           title={title}

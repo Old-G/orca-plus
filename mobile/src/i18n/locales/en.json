@@ -10425,6 +10425,12 @@
     "loading": "Loading the Board…",
     "missing": "The Mac has not sent this Board yet. Open Orca+ there, or update it if it is older than this phone.",
     "noLead": "No lead",
-    "other": "Other projects"
+    "other": "Other projects",
+    "showAll": "Show all",
+    "showLess": "Show less",
+    "summary": "Summary",
+    "newAnswer": "New",
+    "lastAnswer": "Last answer",
+    "fullUnread": "The chat could not be read just now, so this may not be all of it."
   }
 }
