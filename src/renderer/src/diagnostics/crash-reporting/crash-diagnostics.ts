@@ -8,6 +8,10 @@ import {
   startRendererLongTaskSampling,
   type RendererSurface
 } from '../memory/renderer-memory-sampling'
+import {
+  installRendererHangPageProbe,
+  removeRendererHangPageProbe
+} from '../memory/renderer-hang-page-probe'
 
 const RENDERER_MEMORY_SAMPLE_INTERVAL_MS = 60_000
 
@@ -22,6 +26,9 @@ export function installRendererCrashDiagnostics(surface: RendererSurface = 'main
   rendererCrashDiagnosticsInstalled = true
   setRendererMemorySamplingSurface(surface)
   window.addEventListener('error', recordRendererError)
+  if (surface === 'main') {
+    installRendererHangPageProbe()
+  }
   window.addEventListener('unhandledrejection', recordRendererUnhandledRejection)
 
   if (readHeapMetrics()) {
@@ -40,6 +47,7 @@ function disposeRendererCrashDiagnostics(): void {
   }
   rendererCrashDiagnosticsInstalled = false
   window.removeEventListener('error', recordRendererError)
+  removeRendererHangPageProbe()
   window.removeEventListener('unhandledrejection', recordRendererUnhandledRejection)
   if (rendererMemoryInterval !== null) {
     window.clearInterval(rendererMemoryInterval)
