@@ -1,6 +1,6 @@
 // Custom build (headquarters)
 import { getIntlLocale, translate } from '@/i18n/i18n'
-import { workStatus, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
+import { ownerNeed, workStatus, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { overviewAge, overviewLine, overviewStatus } from '../../../../../shared/hq-overview'
 
 export function updateTime(at: number) {
@@ -96,7 +96,7 @@ export function summaryLine(card: HeadquartersCard, title: string) {
   if (card.result?.phase === 'reported') {
     return translate('auto.headquartersOverview.checkEvidence', 'Check the reported evidence')
   }
-  if (card.review) {
+  if (card.review && ownerNeed(card) !== 'now') {
     return translate('auto.headquartersOverview.confirmLead', 'Confirm the work and its lead in HQ')
   }
   if (card.decisions.length) {
