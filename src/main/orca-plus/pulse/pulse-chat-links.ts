@@ -139,13 +139,20 @@ export function listChatLinks(
   return {
     links: withLeadMoves(core, [...links, ...sentBefore(core, links)]),
     continues,
-    ...(leadTitleRoom !== undefined
-      ? {
-          leadTitles: boardLeadTitles(core, leadTitleRoom, board),
-          ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {}),
-          ...(board && Object.keys(board.parents).length ? { projectParts: board.parents } : {})
-        }
-      : {})
+    ...(leadTitleRoom !== undefined ? listChatTitles(core, leadTitleRoom, board) : {})
+  }
+}
+
+/** A room's names alone, without the journal scan behind the links. */
+export function listChatTitles(
+  core: PulseCore,
+  leadTitleRoom: string | null,
+  board?: BoardLabels
+): Omit<HqChatLinksResult, 'links' | 'continues'> {
+  return {
+    leadTitles: boardLeadTitles(core, leadTitleRoom, board),
+    ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {}),
+    ...(board && Object.keys(board.parents).length ? { projectParts: board.parents } : {})
   }
 }
 
@@ -322,6 +329,8 @@ export function pulseChats(core: () => PulseCore) {
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
     list: (leadTitleRoom?: string | null, board?: BoardLabels): HqChatLinksResult =>
       listChatLinks(core(), leadTitleRoom, board),
+    titles: (leadTitleRoom: string | null, board?: BoardLabels) =>
+      listChatTitles(core(), leadTitleRoom, board),
     /** Custom build (quiet-notifications): another agent launched or fed this chat. */
     isAgentOpened: (sessionId: string): boolean =>
       !!core()

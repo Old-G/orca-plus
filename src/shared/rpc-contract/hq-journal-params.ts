@@ -298,7 +298,9 @@ export const HqLinkChatParams = z.object({
   handoff: z.boolean().optional()
 })
 export const HqChatLinksParams = z.object({
-  leadTitleRoom: z.string().max(200).nullable().optional()
+  leadTitleRoom: z.string().max(200).nullable().optional(),
+  /** Another room's names, without the links: those are the same for every room and slow to read. */
+  titlesOnly: z.boolean().optional()
 })
 // Custom build (hq-handoff-auto): the chat that runs `orca agent launch` for its handoff asks first
 // whether Orca+ already started that handoff's new chat.
