@@ -7,11 +7,15 @@ import { hqChatInitials } from '../hq/MobileHqChatList'
 import { contrastRatio, hexToRgb, mix, rgbaToHex } from '../../../src/shared/color/rgba-contrast'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { useHqpMacPalette } from './hq-plus-mac-palette-choice'
-import { hqpBadgeColors } from './hq-plus-phone-palette'
+import { hqpBadgeColors, hqpBadgeTone } from './hq-plus-phone-palette'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
 
-export function HqpBadge({ badge }: { badge: HqPlusBadge }) {
-  const { fg, edge, fill } = hqpBadgeColors(useHqpMacPalette(), useMobileColorScheme(), badge.tone)
+export function HqpBadge({ badge }: { badge: Omit<HqPlusBadge, 'tone'> & { tone: string } }) {
+  const { fg, edge, fill } = hqpBadgeColors(
+    useHqpMacPalette(),
+    useMobileColorScheme(),
+    hqpBadgeTone(badge.tone)
+  )
   return (
     <Text style={[styles.badge, { color: fg, borderColor: edge, backgroundColor: fill }]}>
       {badge.label}

@@ -10,6 +10,7 @@ import {
   HQP_MAC_PALETTES,
   HQP_PAPER_BADGES,
   hqpBadgeColors,
+  hqpBadgeTone,
   hqpPalette
 } from './hq-plus-phone-palette'
 
@@ -102,6 +103,13 @@ describe('HQ+ palette on the phone', () => {
     }
   })
 
+  it('a status tone from a newer Mac is drawn quiet, not a crash', () => {
+    expect(hqpBadgeTone('draft')).toBe('draft')
+    expect(hqpBadgeTone('some-later-tone')).toBe('bg')
+    expect(hqpBadgeTone('')).toBe('bg')
+    expect(hqpBadgeTone('toString')).toBe('bg')
+  })
+
   it('the phone follows the palette chosen on the Mac', () => {
     expect(hqpMacPalette()).toBe('classic')
     takeHqpMacPalette({ hqPlusPalette: 'graphite' })
@@ -164,7 +172,7 @@ describe('HQ+ palette on the phone', () => {
         const badge = hqpBadgeColors(palette, scheme, tone)
         check(`badge ${tone}`, badge.fg, badge.fill)
       }
-      for (const tone of ['gitlab', 'router', 'bg', 'working', 'waits', 'done'] as const) {
+      for (const tone of ['gitlab', 'router', 'bg', 'working', 'waits', 'done', 'draft'] as const) {
         const badge = hqpBadgeColors(palette, scheme, tone)
         check(`badge ${tone}`, badge.fg, badge.fill)
       }
