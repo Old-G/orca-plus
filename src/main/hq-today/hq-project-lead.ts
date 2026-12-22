@@ -37,16 +37,25 @@ export function confirmedProject(scope: HqRouterScope, card: HqIntake, waitings:
   return { repoId, name }
 }
 
-export function eligibleProjectLead(
-  session: HqSession,
-  target: { repoId: string; room: string; project: string | null },
-  now: number
-): boolean {
+type ProjectPlace = { repoId: string; room: string; project: string | null }
+
+/** An open chat of this project in its room: a chat started under it can report back to it. */
+export function openInProject(session: HqSession, target: ProjectPlace): boolean {
   return (
     session.workspace === target.room &&
     (!target.project || session.project?.toLowerCase() === target.project.toLowerCase()) &&
     routerRepo(session.worktreeId) === target.repoId &&
-    !hqSessionClosed(session) &&
+    !hqSessionClosed(session)
+  )
+}
+
+export function eligibleProjectLead(
+  session: HqSession,
+  target: ProjectPlace,
+  now: number
+): boolean {
+  return (
+    openInProject(session, target) &&
     session.lastActivityAt <= now &&
     session.lastActivityAt >= now - HQ_ROUTER_FRESH_LEAD_MS
   )
