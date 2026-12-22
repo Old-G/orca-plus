@@ -1,9 +1,8 @@
 // Custom build (outgoing-approval): when a shell call deletes or writes on a server. The wide reading
 // (`holds…`) decides what the journal keeps; the short one below it, what nobody can take back.
-import { goesOnlyToOwnHosts, hasHostList, sendsToServer } from './outgoing-remote-own-rules'
+import { goesOnlyToOwnHosts, sendsToServer } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead, writesFiles, writesRemoteEnv } from './outgoing-remote-read'
 import { serverText, SSH_WORD } from './outgoing-remote-scope'
-import { uploadsEnvFile } from './outgoing-remote-upload'
 import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
 
 // Why: a command word starts the text or follows a separator, a subshell, whitespace, a quote
@@ -135,17 +134,14 @@ export function writesServerDatabase(shell: string): boolean {
 const PIPED_TO_SERVER = /\|\s*(?:\S*\/)?ssh\s/
 
 /**
- * Something is written, moved or deleted on a host off the owner's list, or sent to it. Where no list is
- * kept, only the server's .env counts.
+ * Something is written, moved or deleted on a host off the owner's list, or sent to it.
+ * Why no way out without a list (lead 22.12): autonomy.yaml that is missing or unreadable must not open the gate.
  */
 export function changesForeignHost(shell: string): boolean {
   if (goesOnlyToOwnHosts(shell) || isExplicitSqlRead(shell)) {
     return false
   }
   const there = serverText(shell)
-  if (!hasHostList()) {
-    return uploadsEnvFile(shell) || writesRemoteEnv(there, shell)
-  }
   return (
     sendsToServer(shell) ||
     PIPED_TO_SERVER.test(shell) ||

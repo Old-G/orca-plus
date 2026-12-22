@@ -84,14 +84,6 @@ describe('deletes on a server (HQ autonomy.yaml remote_no_approve)', () => {
     expect(keepsCard(command)).toBe(true)
   })
 
-  it('without the list only temp paths pass, and only a .env edit is held for its host', () => {
-    setRemoteNoApprove(null)
-    expect(keepsCard(`ssh myserver 'rm -rf /tmp/probe-1'`)).toBe(false)
-    expect(keepsCard(`ssh myserver 'rm -rf ~/tmp/deploy-2510'`)).toBe(true)
-    expect(keepsCard(`scp dist.tgz myserver:/srv/app/`)).toBe(false)
-    expect(keepsCard(`ssh myserver 'echo A=1 >> /srv/app/.env'`)).toBe(true)
-  })
-
   it("ignores list entries too broad to mean the agent's own things", () => {
     setRemoteNoApprove(
       parseHqRemoteNoApprove('remote_no_approve:\n  hosts: "*", my\n  rm_paths: ~/*, /*, /srv/*/x')
