@@ -60,7 +60,7 @@ async function answerHangProbe(): Promise<RendererHangPageAnswer> {
     windowEndedAt: Date.now(),
     pageVisible: document.visibilityState === 'visible',
     pageFocused: document.hasFocus(),
-    webviewFocused: document.activeElement?.tagName === 'WEBVIEW',
+    embeddedPageFocused: /^(?:WEBVIEW|IFRAME)$/.test(document.activeElement?.tagName ?? ''),
     inputsInWindow: inputs - inputsBefore,
     ...(activeView ? { activeView } : {}),
     ...lastInput
