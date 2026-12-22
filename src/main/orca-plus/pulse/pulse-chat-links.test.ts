@@ -401,6 +401,10 @@ describe('chat links', () => {
       ['moved', 'lead2']
     ])
     expect(d.chats.launchLinks()).toEqual(fromList)
+    // The phone board's cheap read: every link and Lead move but the one only the journal scan finds.
+    const stored = d.chats.list(undefined, undefined, true).links
+    expect(stored.map((row) => row.sessionId).sort()).toEqual(['a', 'b', 'moved', 'sendmoved'])
+    expect(stored).toEqual(d.chats.list().links.filter((row) => row.sessionId !== 'kid'))
   })
 
   it('launchLinks: a chat that continues a launched chat is launched by the same chat, a link of its own wins (C5)', () => {
