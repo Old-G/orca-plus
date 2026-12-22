@@ -28,6 +28,8 @@ import {
 } from '../status/journal-sql-usage-limit-lookup'
 import { readJournalSqlRunOnlyChats } from './journal-sql-run-only-chats'
 import { readJournalSqlAsyncQuestionChats } from '../status/journal-sql-async-question-chats'
+import * as chatLookups from '../journal-chat-lookups'
+import { readOwnerAsks } from '../journal-owner-asks'
 import { readJournalSqlBotPeer } from './journal-sql-bot-peer-reads'
 import { journalRowSizeExpression } from '../maintenance/journal-domain-import-discard'
 import { JOURNAL_EPOCH_TABLES } from '../maintenance/journal-domain-maintenance'
@@ -239,7 +241,10 @@ function read(
     case 'deleted-chats':
       return { kind: 'deleted-chats', chats: readDeletedChats(db) }
     case 'message-chats':
-      return { kind: 'message-chats', sessionIds: readMessageChats(db, operation.messageId) }
+      return {
+        kind: 'message-chats',
+        sessionIds: readMessageChats(db, operation.messageId)
+      }
     case 'automation-queue-cards':
       return { kind: 'automation-queue-cards', cards: readAutomationQueueCards(db, operation) }
     case 'chat-bytes':
@@ -260,6 +265,22 @@ function read(
       return { kind: 'run-only-chats', chats: readJournalSqlRunOnlyChats(db, operation.sessionIds) }
     case 'async-question-chats':
       return readJournalSqlAsyncQuestionChats(db, operation.sessionIds)
+    case 'owner-typed-chats':
+    case 'owner-opened-chats': {
+      const typed = operation.kind === 'owner-typed-chats'
+      const read = typed ? chatLookups.readOwnerTypedChats : chatLookups.readOwnerOpenedChats
+      return { kind: operation.kind, sessionIds: read(db, operation.sessionIds) }
+    }
+    case 'last-answers':
+      return {
+        kind: 'last-answers',
+        answers: chatLookups.readLastAnswers(db, operation.sessionIds)
+      }
+    case 'owner-asks':
+      return {
+        kind: 'owner-asks',
+        ...readOwnerAsks(db, operation.since, operation.known, operation.opened)
+      }
     case 'turn-overlaps':
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':

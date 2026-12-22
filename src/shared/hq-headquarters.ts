@@ -84,6 +84,8 @@ export const headquartersCard = z.object({
       live: z.boolean().optional()
     })
   ),
+  /** Its chat was closed or stopped, and the owner has not looked; absent from older hosts. */
+  stopped: z.object({ text: z.string(), at: z.number(), closed: z.boolean() }).optional(),
   /** One of the work's chats is open; only the screen knows (withOpenChats). */
   chatOpen: z.boolean().optional()
 })
@@ -154,6 +156,9 @@ export function workStatus(card: HeadquartersCard): string {
   if (need === 'now') {
     return 'Needs you'
   }
+  if (card.stopped) {
+    return card.stopped.closed ? 'Chat closed' : 'Chat stopped'
+  }
   if (card.review) {
     return 'Check routing'
   }
@@ -189,6 +194,9 @@ export function workStatus(card: HeadquartersCard): string {
 
 export function nextStep(card: HeadquartersCard): string {
   const question = card.questions.find((q) => q.pending)
+  if (card.stopped?.text && ownerNeed(card) !== 'now') {
+    return card.stopped.text
+  }
   if (card.result?.stale) {
     return 'Review changes since the last decision'
   }
