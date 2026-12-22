@@ -99,7 +99,22 @@ const IRREVERSIBLE = [
   // A server's config off the list, and money.
   `ssh host-b 'echo A=1 >> /srv/app/.env'`,
   `scp .env host-b:/srv/app/.env`,
-  `curl -X POST https://api.example.com/v1/refunds -d id=1`
+  `curl -X POST https://api.example.com/v1/refunds -d id=1`,
+  // Each behind an allowed step on the owner's own host (found against an earlier host list).
+  ...[
+    `redis-cli -h cache2 flushall`,
+    `redis-cli GETDEL session`,
+    `PGHOST=db2 psql -c "UPDATE t SET a=1"`,
+    `mongosh db2:27017/app --eval "db.t.deleteMany({})"`,
+    `mysql --defaults-extra-file=/x.cnf -e "UPDATE t SET a=1"`,
+    `npm run migrate`,
+    `make migrate`,
+    `docker -H=tcp://x:2375 compose down -v`,
+    `aws s3 rm s3://bucket --recursive`,
+    `gh repo delete acme/app --yes`,
+    `cd /srv/app && git push --force origin main`,
+    `ansible all -m shell -a "rm -rf /srv"`
+  ].map((step) => `ssh host-a 'echo A=1 >> /srv/app/.env; ${step}'`)
 ]
 
 const MESSAGES: [string, Record<string, unknown>][] = [

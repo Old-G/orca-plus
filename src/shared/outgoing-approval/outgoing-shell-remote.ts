@@ -23,7 +23,7 @@ const REMOTE_DESTRUCTION =
   /\brm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*[rf]|--recursive|--force)|\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM)\b|\bdocker\s+(?:volume\s+rm|system\s+prune|(?:container\s+)?rm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*f|--force))\b|\bdropDatabase\s*\(/i
 // What a database client drops or overwrites without a word of SQL.
 const DROPS_DATA =
-  /\bdropDatabase\s*\(|\b(?:pg_restore|mongorestore|dropdb|dropuser)\b|\bmongo(?:sh)?\s[^\n]*\.(?:drop|remove|save|insert)\s*\(|\bredis-cli\b[^\n;|&]*\s(?:flushall|flushdb|del|unlink|set(?:ex|nx)?|h(?:set|del)|rename(?:nx)?|[lr]push|[sz]add|[lsz]rem)\b/i
+  /\bdropDatabase\s*\(|\b(?:pg_restore|mongorestore|dropdb|dropuser)\b|\bmongo(?:sh)?\s[^\n]*\.(?:drop|remove|save|insert)\s*\(|\bredis-cli\b[^\n;|&]*\s(?:flush(?:all|db)|(?:get)?del|unlink|(?:get|m)?set(?:ex|nx|range)?|getex|append|(?:in|de)cr\w*|p?expire\w*|rename(?:nx)?|restore|[lr](?:push|pop)x?|l(?:rem|set|trim|insert|move)|[sz](?:add|rem\w*|pop\w*|move)|h(?:m?set(?:nx)?|del|incrby\w*)|x(?:add|del|trim)|eval\w*|shutdown|swapdb)\b/i
 
 // Custom build (gate-narrow, owner 17.10): an ssh control call runs nothing on the server.
 // Why: only when nothing follows the host — `ssh -O check host <command>` must not pass a command.
