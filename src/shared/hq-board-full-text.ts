@@ -1,6 +1,8 @@
 // Custom build (board-lead-full-text, owner 22.12): a lead's whole summary and newest answer, read from its
 // chat when the row is opened, so the board's own poll stays small. The Mac and the phone share it.
 import type { AgentSessionHistoryPage } from './agent-session/agent-session-wire'
+import { agentSessionCurrentContextRows } from './agent-session/conversation-context/agent-session-context-clear'
+import { isRootAgentJournalItem } from './agent-session/journal/agent-session-journal-producer'
 import type {
   AgentJournalCursor,
   AgentJournalRenderItem
@@ -44,11 +46,15 @@ async function newestAnswerId(read: HqBoardChatReader): Promise<string> {
   let cursor: AgentJournalCursor | null = null
   for (let turn = 0; turn < MAX_PAGES; turn += 1) {
     const page = await read.page(cursor, PAGE_ITEMS)
-    const found = page.items.findLast((item) => assistantText(item))
+    const current = agentSessionCurrentContextRows(page.items)
+    // The Mac's history also holds what the lead's subagents say.
+    const found = current.items.findLast(
+      (item) => isRootAgentJournalItem(item) && assistantText(item)
+    )
     if (found) {
       return found.itemId
     }
-    if (!page.hasOlder) {
+    if (!page.hasOlder || current.sequence > 0) {
       break
     }
     cursor = page.window.nextCursor

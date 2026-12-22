@@ -31,6 +31,9 @@ function readFullText(client: RpcClient | null, sessionId: string | null, row: H
   if (!client || !sessionId) {
     return Promise.reject(new Error('the chat is out of reach'))
   }
+  if (row.newer && !row.summaryItemId) {
+    return Promise.reject(new Error('an older Mac does not name the summary'))
+  }
   return readHqBoardFullText(
     {
       item: (itemId) => readMobileNativeChatItem({ client, sessionId }, itemId),
@@ -57,7 +60,8 @@ function FoldedText({
 }: {
   text: string
   lines: number
-  toggleRoom: boolean
+  /** The width kept free at the text's end. */
+  toggleRoom: number
   onCut: (cut: boolean) => void
   /** Where the text's last line runs, for the button at its end. */
   onMiddle?: (y: number) => void
@@ -73,7 +77,7 @@ function FoldedText({
       }
     >
       <Text
-        style={[styles.says, toggleRoom && styles.toggleRoom]}
+        style={[styles.says, { marginRight: toggleRoom }]}
         numberOfLines={lines}
         onLayout={({ nativeEvent }) => setFolded(nativeEvent.layout.height)}
       >
@@ -119,12 +123,13 @@ export function useMobileBoardLeadText({
     () => rows.get(row.key)
   )
   // The folded lines stay until the text is read, so the row changes height once.
-  const shown = !!open && (open.parts !== null || open.failed)
+  const isOpen = !!open && row.lead
+  const shown = isOpen && (open.parts !== null || open.failed)
   const [summaryCut, setSummaryCut] = useState(false)
   const [newerCut, setNewerCut] = useState(false)
   const [middle, setMiddle] = useState<number | null>(null)
-  const isOpen = !!open
-  const version = JSON.stringify([row.summaryItemId, summary, newer])
+  const [toggleWidth, setToggleWidth] = useState(84)
+  const version = JSON.stringify([!!client, sessionId, row.summaryItemId, summary, newer])
   const want = { version, read: () => readFullText(client, sessionId, row) }
   useEffect(() => {
     if (isOpen) {
@@ -134,16 +139,18 @@ export function useMobileBoardLeadText({
   }, [isOpen, rows, row.key, version])
 
   const hasToggle =
-    row.lead && !!summary && (isOpen || summaryCut || (newerLine ? newerCut : !!newer))
+    row.lead && (isOpen || (!!summary && (summaryCut || (newerLine ? newerCut : !!newer))))
   const label = shown ? t('board.showLess', 'Show less') : t('board.showAll', 'Show all')
   return {
     lines:
       shown || !summary ? null : (
         <>
           <FoldedText
+            // Its line can become the last one without moving, and only a new mount reports the place again.
+            key={newerLine ? 'above' : 'last'}
             text={[project, summary].filter(Boolean).join(' · ')}
             lines={newer || row.ask ? 1 : 2}
-            toggleRoom={hasToggle && !newerLine}
+            toggleRoom={hasToggle && !newerLine ? toggleWidth : 0}
             onCut={setSummaryCut}
             onMiddle={newerLine ? undefined : setMiddle}
           />
@@ -151,7 +158,7 @@ export function useMobileBoardLeadText({
             <FoldedText
               text={newerLine.text}
               lines={1}
-              toggleRoom={hasToggle}
+              toggleRoom={hasToggle ? toggleWidth : 0}
               onCut={setNewerCut}
               onMiddle={setMiddle}
             />
@@ -163,6 +170,7 @@ export function useMobileBoardLeadText({
         accessibilityRole="button"
         accessibilityLabel={`${label} · ${row.name}`}
         accessibilityState={{ expanded: shown, busy: isOpen && !shown }}
+        onLayout={({ nativeEvent }) => setToggleWidth(nativeEvent.layout.width)}
         style={({ pressed }) => [
           styles.toggle,
           shown ? styles.toggleOpen : { top: (middle ?? 0) - HQP_TOUCH / 2 },
@@ -177,7 +185,12 @@ export function useMobileBoardLeadText({
       <View style={styles.full}>
         {(open.parts ?? hqBoardPartsAtHand(row)).map((part, index) => (
           <View key={part.kind}>
-            <Text style={[styles.label, index === 0 && styles.firstLabel]}>
+            <Text
+              style={[
+                styles.label,
+                index === 0 && [styles.firstLabel, { marginRight: toggleWidth }]
+              ]}
+            >
               {[labelOf(part.kind, t), part.at === null ? null : hqPlusStamp(part.at, now)]
                 .filter(Boolean)
                 .join(' · ')}
@@ -201,7 +214,6 @@ export function useMobileBoardLeadText({
 const SAYS_LINE = 18
 const styles = StyleSheet.create({
   says: { color: hqp.mute, fontSize: 13, lineHeight: SAYS_LINE },
-  toggleRoom: { marginRight: 84 },
   unseen: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0, pointerEvents: 'none' },
   toggle: {
     position: 'absolute',
@@ -223,5 +235,5 @@ const styles = StyleSheet.create({
   toggleLabel: { color: hqp.mute, fontSize: 13, fontWeight: '500' },
   full: { gap: 12, paddingHorizontal: 12, paddingBottom: 12 },
   label: { color: hqp.mute, fontSize: 12.5, lineHeight: 18, marginBottom: 6 },
-  firstLabel: { marginTop: (HQP_TOUCH - 18) / 2, marginRight: 100 }
+  firstLabel: { marginTop: (HQP_TOUCH - 18) / 2 }
 })
