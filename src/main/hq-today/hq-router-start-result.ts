@@ -6,7 +6,13 @@ type Project = { repoId: string; name: string }
 
 export type HqRouterStarted = { sessionId: string; title: string; project?: Project }
 /** Submitted, or under way elsewhere, and not confirmed: its receipt settles it, never a second send. */
-export type HqRouterPending = { pending: true; sessionId?: string; project?: Project }
+export type HqRouterPending = {
+  pending: true
+  /** This start sent it; without it the wait is for someone else's send, and nothing here describes it. */
+  submitted?: true
+  sessionId?: string
+  project?: Project
+}
 export type HqRouterRefused = { refused: HqRouterStop }
 /** The card as its chat has it, or as it waits for the receipt. */
 export type HqRouterPlaced =
@@ -37,7 +43,7 @@ export function hqRouterUnsettled(
     return {
       pending: true,
       ...(result.sessionId ? { sessionId: result.sessionId } : {}),
-      ...(project ? { project } : {})
+      ...(result.submitted ? { submitted: true, ...(project ? { project } : {}) } : {})
     }
   }
   if (result.state === 'refused' && result.stopped !== undefined) {

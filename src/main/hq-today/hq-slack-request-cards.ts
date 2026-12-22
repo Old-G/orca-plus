@@ -120,7 +120,8 @@ export function hqReadRequests(
     }
     prior.push(card)
     const ids = [card.ts, ...(card.more ?? [])].map((ts) => keyOf(card.channel, ts))
-    if (card.waitingReview || card.sent || card.taken || handled.has(key)) {
+    // Why pending: its receipt settles exactly the messages that were sent; a new one is its own card.
+    if (card.waitingReview || card.sent || card.taken || card.deliveryPending || handled.has(key)) {
       for (const id of ids) {
         closed.members.add(id)
       }

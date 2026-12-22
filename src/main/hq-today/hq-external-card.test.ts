@@ -164,7 +164,13 @@ describe('«Where to?» for an item no chat has', () => {
           const [item] = b.items
           item.refId = JSON.stringify({ ...b.card(), deliveryPending: true })
         }
-        return { ...request, project: 'acme', repoId: 'r1', deliveryPending: true }
+        return {
+          ...request,
+          project: 'acme',
+          repoId: 'r1',
+          noChat: { pick: 'hq', project: null, why: '' },
+          deliveryPending: true
+        }
       }
       await hqExternalAskCard(b.deps, observed(), () => null, new Set())
       expect(b.card().project).toBe(waits ? 'acme' : null)
