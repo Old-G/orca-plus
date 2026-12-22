@@ -5,6 +5,7 @@
 // Also the trail every forward carries: where it came from, the work, the chats it went through, and why.
 // No runtime imports: the renderer and main both read it.
 import type { HqIntake } from './hq-slack-intake'
+import { readHqRouterStop, type HqRouterStop } from './hq-router-stop'
 
 export type HqRouterNoChatPick = 'project' | 'hq'
 
@@ -17,6 +18,8 @@ export type HqRouterNoChat = {
   why: string
   /** Set while the free-limit floor keeps the router from starting the chat; `free` null = the limit is unreadable. */
   limit?: { free: number | null; min: number }
+  /** Why the last start by itself placed it nowhere; gone once a chat has it. */
+  stop?: HqRouterStop
 }
 
 /** Default floor of free Claude limit (percent) for starting such a chat without the owner. */
@@ -140,12 +143,14 @@ export function readHqRouterNoChat(raw: unknown): { noChat?: HqRouterNoChat } {
   }
   const name = project && typeof project === 'object' ? text(project, 'name') : null
   const limit = readLimit(Reflect.get(raw, 'limit'))
+  const stop = readHqRouterStop(Reflect.get(raw, 'stop'))
   return {
     noChat: {
       pick,
       project: repoId ? { repoId, name: name ?? repoId } : null,
       why,
-      ...(limit ? { limit } : {})
+      ...(limit ? { limit } : {}),
+      ...(stop ? { stop } : {})
     }
   }
 }

@@ -1,11 +1,18 @@
 // Router A T4c (owner 21.12): one HQ chat per author an hour — the author's next unsure message joins it.
-import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
+import { hqRouterAdmission } from './hq-router-guard'
 import { hqRouterDispatcherFollowUp } from '../../shared/hq-router-fallback'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
 import { intakeTurn } from './hq-intake-turn'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
+import {
+  HqRouterStopError,
+  hqRouterUnsettled,
+  type HqRouterPending,
+  type HqRouterRefused
+} from './hq-router-start-result'
+import type { HqRouterStop } from '../../shared/hq-router-stop'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 
@@ -13,8 +20,8 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 export function hqRouterHqAppend(
   store: Store,
   runtime: OrcaRuntimeService,
-  available: (card: HqIntake) => boolean
-): (chat: string, card: HqIntake) => Promise<boolean> {
+  unavailable: (card: HqIntake) => HqRouterStop | null
+): (chat: string, card: HqIntake) => Promise<'accepted' | HqRouterPending | HqRouterRefused> {
   return async (chat, card) => {
     const path = store.getSettings().hqPath
     const hqChat = () => {
@@ -22,19 +29,21 @@ export function hqRouterHqAppend(
       const hq = newMarkChatDeps(store, runtime, card).workspaceFor(null)
       return !!session && !hqSessionClosed(session) && !!hq && session.worktreeId === hq.worktreeId
     }
-    const active = () =>
-      store.getSettings().hqPath === path &&
-      store.getSettings().hqRouter !== 'off' &&
-      available(card) &&
-      hqChat()
-    if (!active()) {
-      return false
+    const stopped = (): HqRouterStop | null =>
+      store.getSettings().hqPath !== path
+        ? 'hq-moved'
+        : store.getSettings().hqRouter === 'off'
+          ? 'router-off'
+          : (unavailable(card) ?? (hqChat() ? null : 'chat-closed'))
+    const early = stopped()
+    if (early) {
+      return { refused: early }
     }
     const prompt = hqRouterDispatcherFollowUp(
       hqIntakePrompt(card, { projectName: null, note: '', triage: true })
     )
     if (redactSecretLike(prompt) !== prompt) {
-      return false
+      return { refused: 'secret' }
     }
     const admission = await hqRouterAdmission(
       runtime,
@@ -44,17 +53,24 @@ export function hqRouterHqAppend(
       undefined,
       null
     )
-    if (!admission || !active()) {
-      return false
+    const late = stopped() ?? (admission ? null : 'unverified')
+    if (!admission || late) {
+      return { refused: late ?? 'unverified' }
     }
     const result = await intakeTurn(runtime, {
       card,
       target: chat,
       scope: admission.scope,
       prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`,
-      validate: () => requireCurrentRoute(admission, active)
+      settleReceipt: true,
+      validate: () => {
+        const stop = stopped() ?? (admission.current() ? null : 'changed')
+        if (stop) {
+          throw new HqRouterStopError(stop)
+        }
+      }
     })
-    // A busy HQ chat queues the message: it is delivered, so no card.
-    return result.state === 'accepted' || result.state === 'pending'
+    // A busy HQ chat queues the message; its receipt closes the card.
+    return result.state === 'accepted' ? 'accepted' : hqRouterUnsettled(result, false)
   }
 }

@@ -4,6 +4,8 @@
 // asks before it closes a chat.
 // Custom build (hq-handoff-auto): a new handoff also sweeps once its grace is over.
 import { projectReceiptPass } from '../hq-today/hq-project-receipts'
+import { hqRouterNote } from '../hq-today/hq-router-note'
+import { hqRouterTakenDeps } from '../hq-today/hq-router-taken-deps'
 import { startProjectLead } from '../hq-today/hq-project-launch'
 import { registerHqChatRolesIpc, withCoordinators } from './hq-chat-roles-ipc'
 import { BrowserWindow, ipcMain } from 'electron'
@@ -315,7 +317,10 @@ export function registerHqSessions(
       .sweep({ run: true })
       .catch((error: unknown) => console.warn('[hq-sessions] sweep failed:', error))
   }
-  const reconcileProjectReceipts = projectReceiptPass(runtime, () => store.getSettings().hqPath)
+  const reconcileProjectReceipts = projectReceiptPass(runtime, () => store.getSettings().hqPath, {
+    taken: hqRouterTakenDeps(() => store.getSettings()),
+    note: hqRouterNote
+  })
   const timer = setInterval(() => {
     // The host can settle a queued ClickUp turn even with no Slack reader connected.
     void reconcileProjectReceipts().catch(() =>

@@ -99,7 +99,7 @@ describe('T3: a not-sure DM burst opens an internal HQ chat', () => {
   })
 
   it('a failed start is not repeated every poll', async () => {
-    const { deps } = noChatDeps({ start: vi.fn(async () => null) })
+    const { deps } = noChatDeps({ start: vi.fn(async () => ({ refused: 'launch' as const })) })
     const cards = new Map([['dm-k2', burst()]])
     await applyNoChat(cards, new Map([['dm-k2', null]]), new Set(), deps)
     await applyNoChat(cards, new Map([['dm-k2', null]]), new Set(), deps)

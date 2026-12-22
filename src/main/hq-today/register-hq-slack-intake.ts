@@ -37,7 +37,7 @@ import {
   manualRouterPrompt
 } from './hq-router-guard'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
-import { intakeTurn } from './hq-intake-turn'
+import { intakeTurn, withTurnBadge } from './hq-intake-turn'
 import { checkOwnerDelivery, ownerDeliveries } from './hq-intake-delivery'
 import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -312,14 +312,12 @@ export function registerHqSlackIntake(
     sync: (kind, items) => {
       const turns = runtime.pulseIntake().turns
       const current =
-        turns.any() && kind === HQ_INTAKE_KIND
+        kind === HQ_INTAKE_KIND
           ? items.map((item) => {
-              const card = readHqIntake(item.refId ?? null)
-              if (!card || !turns.lookup(card)) {
-                return item
-              }
-              const shown = hqIntakeBellItem({ ...card, deliveryPending: true })
-              return { ...item, body: shown.body, refId: shown.refId, replaces: item.dedupeKey }
+              const shown = withTurnBadge(turns, item)
+              return shown === item && !readHqIntake(item.refId ?? null)?.deliveryPending
+                ? item
+                : { ...shown, replaces: item.dedupeKey }
             })
           : items
       void runtime.pulseSyncInboxKind(kind, current)

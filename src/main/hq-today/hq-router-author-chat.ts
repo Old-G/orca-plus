@@ -2,6 +2,11 @@ import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
 import { hqIntakeMessages } from './hq-router-taken'
 import { hqRouterLogKey } from './hq-intake-close-route'
+import {
+  hqRouterRefusal,
+  type HqRouterPlaced,
+  type HqRouterRefused
+} from './hq-router-start-result'
 
 /** Router A T4c (owner 21.12): one HQ chat per author an hour; later messages join it. */
 export const HQ_ROUTER_AUTHOR_CHAT_MS = 60 * 60_000
@@ -43,10 +48,12 @@ export async function appendToHqChat(
   card: HqIntake,
   open: { chat: string; title: string | null },
   deps: HqRouterNoChatDeps
-): Promise<HqIntake | null> {
-  const took = await (deps.append?.(open.chat, card) ?? Promise.resolve(false)).catch(() => false)
-  if (!took) {
-    return null
+): Promise<HqRouterPlaced | HqRouterRefused> {
+  const took = await (
+    deps.append?.(open.chat, card) ?? Promise.resolve({ refused: 'chat-closed' as const })
+  ).catch(hqRouterRefusal)
+  if (took !== 'accepted') {
+    return 'refused' in took ? took : { ...took, card }
   }
   const at = deps.now()
   if (card.channel !== 'clickup') {
@@ -58,5 +65,5 @@ export async function appendToHqChat(
     deps.markAuto(key)
     deps.rewriteOutcome(key, { chosen: open.chat, at, reason: 'no-chat-hq-author', by: 'router' })
   }
-  return { ...card, sent: { chat: open.chat, title: open.title, at } }
+  return { card: { ...card, sent: { chat: open.chat, title: open.title, at } } }
 }

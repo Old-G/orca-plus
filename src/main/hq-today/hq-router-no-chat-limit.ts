@@ -1,5 +1,6 @@
 import type { HqRouterNoChat } from '../../shared/hq-router-fallback'
 import type { HqIntake } from '../../shared/hq-slack-intake'
+import type { HqRouterStop } from '../../shared/hq-router-stop'
 
 /** The card with the limit note set or cleared; the same card when nothing changes, so a poll does not rewrite it. */
 export function withLimit(card: HqIntake, limit: HqRouterNoChat['limit'] | null): HqIntake {
@@ -9,6 +10,19 @@ export function withLimit(card: HqIntake, limit: HqRouterNoChat['limit'] | null)
   }
   const { limit: _old, ...rest } = card.noChat
   return { ...card, noChat: limit ? { ...rest, limit } : rest }
+}
+
+/** The card with the reason its start placed it nowhere, or without one; its route stays as it was. */
+export function withStop(
+  card: HqIntake,
+  stop: HqRouterStop | null,
+  pick: HqRouterNoChat | undefined = card.noChat
+): HqIntake {
+  if ((card.noChat?.stop ?? null) === stop || !pick) {
+    return card
+  }
+  const { stop: _old, ...rest } = card.noChat ?? pick
+  return { ...card, noChat: stop ? { ...rest, stop } : rest }
 }
 
 /** The card told why no HQ chat opened; `note` gets the log line only when that reading is new, not every poll. */
