@@ -9,6 +9,8 @@ export type HqProjectPagesState =
   | { status: 'ready'; pages: HqProjectPage[] }
   | { status: 'error'; message: string }
 
+const RETRY_MS = 30_000
+
 type Loaded = { hqPath: string; state: HqProjectPagesState }
 
 /** `rereadMs`: for a reader that never unmounts; a failed reread keeps the last good pages. */
@@ -20,33 +22,39 @@ export function useHqProjectPages(rereadMs?: number): HqProjectPagesState {
       return
     }
     let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
     const settle = (state: HqProjectPagesState): void => {
-      if (alive) {
-        setLoaded((last) =>
-          state.status === 'error' && last?.hqPath === hqPath && last.state.status === 'ready'
-            ? last
-            : { hqPath, state }
-        )
+      if (!alive) {
+        return
+      }
+      setLoaded((last) =>
+        state.status === 'error' && last?.hqPath === hqPath && last.state.status === 'ready'
+          ? last
+          : { hqPath, state }
+      )
+      if (rereadMs) {
+        timer = setTimeout(read, state.status === 'error' ? RETRY_MS : rereadMs)
       }
     }
     const read = (): void => {
       void window.api.hqProjects
         .list()
-        .then((result) =>
-          settle(
-            result.ok
-              ? { status: 'ready', pages: result.pages }
-              : { status: 'error', message: result.error }
-          )
+        .then((result): HqProjectPagesState =>
+          result.ok
+            ? { status: 'ready', pages: result.pages }
+            : { status: 'error', message: result.error }
         )
-        .catch((error: unknown) => settle({ status: 'error', message: String(error) }))
+        .catch((error: unknown): HqProjectPagesState => ({
+          status: 'error',
+          message: String(error)
+        }))
+        .then(settle)
     }
     read()
-    const timer = rereadMs ? setInterval(read, rereadMs) : null
     return () => {
       alive = false
       if (timer) {
-        clearInterval(timer)
+        clearTimeout(timer)
       }
     }
   }, [hqPath, rereadMs])

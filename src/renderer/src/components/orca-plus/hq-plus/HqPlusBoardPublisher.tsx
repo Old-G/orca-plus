@@ -7,17 +7,8 @@ import { readStructuredChatName } from '@/runtime/native-chat/naming/structured-
 import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import { useAppStore } from '@/store'
 import { HQ_BOARD_BEAT_MS, type HqBoardRoom } from '../../../../../shared/hq-board-wire'
-import { isHqChatLinksResult, type HqChatLinksResult } from '../../../../../shared/hq-chat-links'
 import { hqPlusDayStart } from '../../../../../shared/hq-plus-log'
-import {
-  isHqScreenStats,
-  isHqSessionsResult,
-  isPulsePeople,
-  isPulseWaitings
-} from '../../../../../shared/hq-plus-rpc-readers'
 import { hqPlusTileFamilies } from '../../../../../shared/hq-plus-tile'
-import type { HqLiveSession } from '../../../../../shared/hq-sessions'
-import type { PulsePerson, PulseWaiting } from '../../../../../shared/pulse-types'
 import { readPulseBellChange } from '../../../../../shared/pulse-bell-change'
 import { getRepoIdFromWorktreeId } from '../../../../../shared/worktree/id'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -27,24 +18,15 @@ import { useHqChatList, useHqProjectColor } from '../hq/use-hq-chat-list'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { useHqSpaces } from '../hq/use-hq-spaces'
 import { ChatTexts, chatSession } from './hq-plus-board-chat-texts'
+import { BoardHostReads } from './hq-plus-board-host-reads'
 import { hqPlusBoardOf } from './hq-plus-board-model'
 import { hqPlusRoomOfProject, hqPlusRoomOfRepo } from './hq-plus-board-rooms'
 import { hqPlusBoardWireRoom } from './hq-plus-board-wire-build'
-import { hqPlusReadsFor, type HqPlusRead } from './hq-plus-data-reads'
+import { hqPlusReadsFor } from './hq-plus-data-reads'
 import { useHqPlusDraftChats } from './use-hq-plus-drafts'
 
 const PUBLISH_GAP_MS = 5_000
 const HOST_GAP_MS = 60_000
-const LINK_SETTLE_MS = 2 * 60_000
-const BOARD_READS: readonly HqPlusRead[] = ['chatLinks', 'sessions', 'waits', 'people']
-
-type HostFacts = {
-  links: Map<string | null, HqChatLinksResult>
-  sessions: HqLiveSession[]
-  waits: PulseWaiting[]
-  people: PulsePerson[]
-  activity: readonly { workspace: string; project: string }[]
-}
 
 async function call(method: string, params?: Record<string, unknown>): Promise<unknown> {
   const response = await window.api.runtime.call(params ? { method, params } : { method })
@@ -76,12 +58,12 @@ function Publisher(): null {
   const hqWorktreeId = useAppStore((state) =>
     findHqWorktreeId(state.settings?.hqPath, state.repos, state.worktreesByRepo)
   )
-  const host = useRef<HostFacts | null>(null)
+  const host = useRef<BoardHostReads | null>(null)
   const texts = useRef<ChatTexts | null>(null)
   const sent = useRef({ body: '', at: 0 })
 
   const build = useCallback((): HqBoardRoom[] => {
-    const read = host.current
+    const read = host.current?.facts
     const chats = texts.current
     if (!read || !chats || pages.status === 'loading') {
       return []
@@ -191,116 +173,19 @@ function Publisher(): null {
     let timer: ReturnType<typeof setTimeout> | null = null
     let running = false
     let startedAt = 0
-    let statsAt = 0
-    let linksAt = 0
-    let linkedChats = new Set<string>()
-    const pending = new Set<HqPlusRead>(BOARD_READS)
-    const unread = new Set<HqPlusRead>(host.current ? [] : BOARD_READS)
-    const next: HostFacts = host.current ?? {
-      links: new Map(),
-      sessions: [],
-      waits: [],
-      people: [],
-      activity: []
-    }
+    const reads = (host.current ??= new BoardHostReads(call))
     const drain = async (): Promise<void> => {
       running = true
       startedAt = Date.now()
-      const reads = new Set(pending)
-      pending.clear()
-      const read = async (name: HqPlusRead, run: () => Promise<void>): Promise<void> => {
-        if (!reads.has(name)) {
-          return
-        }
-        try {
-          await run()
-          unread.delete(name)
-        } catch {
-          pending.add(name)
-        }
-      }
-      await Promise.all([
-        read('sessions', async () => {
-          const value = await call('hq.sessions')
-          if (!isHqSessionsResult(value)) {
-            throw new Error('unreadable sessions')
-          }
-          next.sessions = value.sessions
-        }),
-        read('waits', async () => {
-          const value = await call('pulse.listWaitings', { status: 'open' })
-          if (!isPulseWaitings(value)) {
-            throw new Error('unreadable waits')
-          }
-          next.waits = value
-        }),
-        read('people', async () => {
-          const value = await call('pulse.listPeople')
-          if (!isPulsePeople(value)) {
-            throw new Error('unreadable people')
-          }
-          next.people = value
-        }),
-        read('chatLinks', async () => {
-          const known = next.links.get(null)
-          // Why: the links take the host up to 1.7 s, and only a new chat or a handoff changes them.
-          const linksDue =
-            !known ||
-            startedAt - linksAt >= HQ_BOARD_BEAT_MS ||
-            latest.current.items.some((item) => !linkedChats.has(item.key))
-          const readRoom = async (room: string | null, titlesOnly: boolean) => {
-            const value = await call('hq.chatLinks', { leadTitleRoom: room, titlesOnly })
-            if (!isHqChatLinksResult(value)) {
-              throw new Error('unreadable chat links')
-            }
-            return value
-          }
-          const all = await readRoom(null, !linksDue)
-          const { links, continues } = linksDue ? all : known
-          next.links.set(null, { ...all, links, continues })
-          if (linksDue) {
-            linksAt = startedAt
-            // Why: a launch opens its chat first and links it after, so a young chat is read again.
-            linkedChats = new Set(
-              latest.current.items
-                .filter(
-                  (item) => item.kind !== 'chat' || startedAt - item.tab.createdAt > LINK_SETTLE_MS
-                )
-                .map((item) => item.key)
-            )
-          }
-          // Why one by one: project names on the Board depend on the room asked for.
-          for (const room of roomKey ? roomKey.split('\n') : []) {
-            next.links.set(room, { ...(await readRoom(room, true)), links, continues })
-          }
-        }),
-        startedAt - statsAt >= HQ_BOARD_BEAT_MS
-          ? call('hq.screenStats', {}).then(
-              (value) => {
-                if (isHqScreenStats(value)) {
-                  next.activity = value.activity
-                  statsAt = startedAt
-                }
-              },
-              () => undefined
-            )
-          : undefined
-      ])
+      await reads.read(roomKey ? roomKey.split('\n') : [], startedAt)
       running = false
-      if (!live) {
-        return
-      }
-      // Why: a first board built on a failed read would show working chats with no lead or no wait.
-      if (!unread.size) {
-        host.current = next
+      if (live) {
         schedule.current()
-      }
-      if (pending.size) {
         arm()
       }
     }
     const arm = (): void => {
-      if (live && !running && !timer) {
+      if (live && !running && !timer && reads.waiting) {
         timer = setTimeout(
           () => {
             timer = null
@@ -310,24 +195,25 @@ function Publisher(): null {
         )
       }
     }
-    const ask = (reads: readonly HqPlusRead[]): void => {
-      for (const read of reads) {
-        if (BOARD_READS.includes(read)) {
-          pending.add(read)
-        }
-      }
-      if (pending.size) {
-        arm()
-      }
-    }
+    reads.ask()
     arm()
-    const unsubscribe = window.api.pulseBell.onChanged((raw: unknown) =>
-      ask(hqPlusReadsFor(readPulseBellChange(raw)))
-    )
-    const beat = setInterval(() => ask(BOARD_READS), HQ_BOARD_BEAT_MS)
+    const unsubscribe = window.api.pulseBell.onChanged((raw: unknown) => {
+      reads.ask(hqPlusReadsFor(readPulseBellChange(raw)))
+      arm()
+    })
+    // Why each minute: a lead's change need not ring a bell the links listen to.
+    const links = setInterval(() => {
+      reads.ask(['chatLinks'])
+      arm()
+    }, HOST_GAP_MS)
+    const beat = setInterval(() => {
+      reads.ask()
+      arm()
+    }, HQ_BOARD_BEAT_MS)
     return () => {
       live = false
       unsubscribe()
+      clearInterval(links)
       clearInterval(beat)
       if (timer) {
         clearTimeout(timer)
