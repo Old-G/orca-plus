@@ -256,8 +256,8 @@ export type AgentSessionStatusSummary = {
   toolInput?: string
   /** Preview of the newest assistant prose, so a settled row says what the agent said. */
   lastAssistantMessage?: string
-  /** Custom build (lead-summary-pin): a lead's last full summary, while its newest answer only
-   *  acknowledged a chat's report. Cards show it instead of `lastAssistantMessage`. */
+  /** Custom build (lead-summary-pin): a lead's last full summary, while something newer is in
+   *  the chat. Cards show it with the newest answer in a line below. */
   leadSummary?: LeadSummary
   /** Latest request verdict only while idle; never carry it on running/blocked states. Absent or unknown arms mean unknown, never success. Published as mainAgent.outcome in agent status. */
   turnOutcome?: AgentTurnOutcome

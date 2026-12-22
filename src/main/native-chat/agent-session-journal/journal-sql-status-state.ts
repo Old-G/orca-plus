@@ -1,4 +1,3 @@
-import type { LeadSession } from '../../../shared/agent-session/requests/lead-summary-pin'
 import type { AgentJournalRenderItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { StructuredAgentSessionWorkScope } from '../../../shared/agent-session/view/structured-agent-session-main-agent-working'
 import { isStructuredAgentSessionMainAgentWorking } from '../../../shared/agent-session/view/structured-agent-session-main-agent-working'
@@ -34,7 +33,7 @@ export function readJournalSqlStatusState(
   currentFence?: number | null,
   scope?: StructuredAgentSessionWorkScope,
   botSession = false,
-  leadSession?: LeadSession
+  leadSession = false
 ): JournalStatusState {
   const requests = readJournalSqlRequestStatus(state, currentFence, botSession, leadSession)
   if (!requests.hasRequest) {
@@ -130,13 +129,7 @@ export function readJournalSqlStatusState(
       ...(requests.lastAssistantMessage
         ? { lastAssistantMessage: requests.lastAssistantMessage }
         : {}),
-      // A failure or something waiting on the owner is newer than any summary.
-      ...(requests.leadSummary &&
-      status !== 'attention' &&
-      turnOutcome !== 'failure' &&
-      !openAsyncQuestion
-        ? { leadSummary: requests.leadSummary }
-        : {}),
+      ...(requests.leadSummary ? { leadSummary: requests.leadSummary } : {}),
       ...(turnOutcome ? { turnOutcome } : {}),
       ...(statusStartedAt !== undefined ? { statusStartedAt } : {}),
       ...(openAsyncQuestion ? { openAsyncQuestion } : {}),

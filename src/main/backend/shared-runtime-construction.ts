@@ -132,7 +132,7 @@ export function createSharedOrcaRuntime(
   }
   // Custom build (hq-chat-roles): a native chat starts with ORCA_CHAT_ROLE from Orca+'s record of it,
   // on the desktop and on a headless host alike.
-  bindChatRoleLookupToRuntime(runtime, options.store)
+  bindChatRoleLookupToRuntime(runtime)
   return { runtime, observedPaneIdentities }
 }
 

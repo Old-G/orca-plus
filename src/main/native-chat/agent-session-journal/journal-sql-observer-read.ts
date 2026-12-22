@@ -22,7 +22,7 @@ export function readJournalSqlObserver(
       authority.record?.currentFence,
       work.scope,
       input.botSession === true,
-      input.leadSession
+      input.leadSession === true
     ),
     work.diedTurn()
   )

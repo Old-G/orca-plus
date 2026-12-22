@@ -1,4 +1,3 @@
-import type { LeadSession } from '../../../shared/agent-session/requests/lead-summary-pin'
 import type { JournalReopenFloor } from './queued-messages/queued-message-pause-marks'
 import type { PromptStandingRead } from '../agent-session-wire/observations/structured-agent-session-prompt-standing'
 import type { AgentJournalCursor } from '../../../shared/agent-session/journal/agent-session-journal-identity'
@@ -43,7 +42,7 @@ export type JournalObserverRead = {
   /** A bot's session, whose quiet-marker answers the preview skips. */
   botSession?: true
   /** Custom build (lead-summary-pin): a lead's session, whose cards keep its last summary. */
-  leadSession?: LeadSession
+  leadSession?: true
   /** Include only the SQL latestRequestBoundary turn item ID for gone-run repair validation. */
   includeLatestRequestTurnId?: true
 }
