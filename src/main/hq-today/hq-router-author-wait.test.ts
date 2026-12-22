@@ -1,7 +1,9 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
-import { applyNoChat } from './hq-router-fallback'
-import { desk } from './hq-router-test-desk'
+import { applyNoChat, provideHqRouterNoChat } from './hq-router-fallback'
+import { hqRouterLogKey } from './hq-intake-close-route'
+import type { HqSlackIntakeDeps } from './hq-slack-intake'
+import { desk, said } from './hq-router-test-desk'
 import { card, registerRouterWorld, poll, world } from './hq-router-test-world'
 
 registerRouterWorld()
@@ -123,4 +125,46 @@ it('a comment read only once does not wait: nothing would call again', async () 
     () => true
   )
   expect(w.submitted).toEqual(['chat-0', 'chat-1'])
+})
+
+it('a line after a direct message its HQ chat already took joins it with no press', async () => {
+  const w = world()
+  const d = desk(w)
+  const noChat = w.deps()
+  provideHqRouterNoChat(noChat)
+  onTestFinished(() => provideHqRouterNoChat(undefined))
+  const first = said('1.001', { route: card().route })
+  const cards = new Map([[hqIntakeKey(first), first]])
+  await poll(noChat, cards)
+  d.add(cards.get(hqIntakeKey(first))!)
+  w.openHq('chat-0')
+  const router = w.runtime.pulseRouter()
+  const second = said('1.002', { text: 'And check the totals too' })
+  const read = {
+    said: [first, second],
+    deps: {
+      localRequests: () => true,
+      route: async () => card().route!,
+      routeAllowed: async () => true,
+      ownerChoice: () => null,
+      cardRoute: () => undefined,
+      saveCardRoute: () => {},
+      pendingTurn: () => false,
+      sendFirst: {
+        candidate: async () => false,
+        finishedTurns: () => [],
+        sends: (key: string) => router.sends(key),
+        now: Date.now
+      } as unknown as HqSlackIntakeDeps['sendFirst']
+    }
+  }
+  for (let round = 0; round < 3; round++) {
+    vi.setSystemTime(Date.now() + 5 * 60_000)
+    await d.poll(read)
+  }
+  const line = d.cards().find((one) => one.ts === '1.002')
+  expect(w.launched).toEqual(['chat-0'])
+  expect(line?.sent?.chat).toBe('chat-0')
+  expect(w.submitted).toEqual(['chat-0', 'chat-0'])
+  expect(router.sends(hqRouterLogKey(second))).toHaveLength(1)
 })
