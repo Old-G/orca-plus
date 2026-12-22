@@ -373,6 +373,8 @@ describe('hqFoldDmBursts', () => {
     ['No. Which build? ❌', 1],
     ['No, please resend the file ❌', 1],
     ['No ❓', 1],
+    ['No ❌ ⁉️', 1],
+    ['No :x: :interrobang:', 1],
     ['No ⚠️ ❌', 1],
     ['No access to the build ❌', 1],
     ['Нет доступа ❌', 1],
@@ -383,6 +385,15 @@ describe('hqFoldDmBursts', () => {
     const ask = msg(0, 'Should we ship the build?')
     const ownerReplies = [{ at: ask.at + 30_000, root: ask.ts, text }]
     expect(hqFoldDmBursts([{ ...ask, ownerReplies }]).drafts).toHaveLength(left)
+  })
+
+  it.each(['No ❌', 'No'])('keeps the root and its follow-up on a bare «%s» to either', (text) => {
+    const root = msg(0, 'Ship on Monday?')
+    const child = { ...msg(300, 'Or is Tuesday better?'), threadTs: root.ts }
+    const early = [{ at: child.at - 30_000, root: root.ts, text }]
+    expect(hqFoldDmBursts([{ ...root, ownerReplies: early }, child]).drafts).toEqual([child])
+    const late = [{ at: child.at + 30_000, root: root.ts, text }]
+    expect(hqFoldDmBursts([{ ...root, ownerReplies: late }, child]).drafts).toHaveLength(2)
   })
 
   it('does not close both the root and a follow-up in its thread on one ambiguous reply', () => {

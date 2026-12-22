@@ -152,7 +152,8 @@ const REFUSAL = new RegExp(
 /** A plain «no» the owner underlined with an emoji. Anything said besides the refusal is not one:
  *  the rest may be a new ask. */
 export function hqDmRefusal(text: string): boolean {
-  return REFUSAL.test(plainWords(text.replace(REFUSAL_EMOJI, ' ')))
+  const rest = text.replace(REFUSAL_EMOJI, ' ')
+  return !/:[a-z0-9_+-]+:|\p{Extended_Pictographic}/iu.test(rest) && REFUSAL.test(plainWords(rest))
 }
 
 function plainWords(text: string): string {
