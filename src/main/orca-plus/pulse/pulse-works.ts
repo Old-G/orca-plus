@@ -12,7 +12,7 @@ import {
 import { hqPlanRowDone } from '../../../shared/hq-plan-rows'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalText, text } from './pulse-row-fields'
-import { readWorkSnapshot, reviewWork, stoppedChats } from './pulse-headquarters-snapshot'
+import { readWorkSnapshot, reviewWork, stoppedWorks } from './pulse-headquarters-snapshot'
 import { checkpointPlan } from './pulse-headquarters-address'
 import { workChats } from './pulse-work-chats'
 import { readHqWorkPlans, retireGoneWorks } from './pulse-works-files'
@@ -304,8 +304,7 @@ export function pulseWorks(core: () => PulseCore) {
   return {
     review: (input: unknown) => reviewWork(core(), input),
     headquarters: (room: string | null) => readWorkSnapshot(core(), room),
-    // Why apart from the snapshot: a stopped chat's line is due by the clock, not by a write.
-    stopped: (room: string | null, now: number) => stoppedChats(core(), room, now),
+    ...stoppedWorks(core),
     sync: (files: readonly HqWorkPlanFile[], options?: PulseWorksOptions) =>
       syncWorks(core(), files, options),
     syncFromRuns: async (

@@ -49,7 +49,8 @@ export async function readOwnerTyped(sessionIds: readonly string[]): Promise<Rea
 export async function stoppedLines(
   chats: readonly StoppedChat[],
   owner: OwnerWroteIn,
-  reopenedAt: (sessionId: string) => number | undefined,
+  /** When the owner last came to the chat itself: reopened it, or opened its tab. */
+  cameAt: (sessionId: string) => number | undefined,
   now = Date.now()
 ): Promise<StoppedLine[]> {
   const lines: StoppedLine[] = []
@@ -57,7 +58,7 @@ export async function stoppedLines(
   for (const { chain, finishedAt, ...chat } of chats.toSorted((a, b) => b.at - a.at)) {
     const { sessionId } = chat.session
     if (
-      (reopenedAt(sessionId) ?? 0) > chat.at ||
+      (cameAt(sessionId) ?? 0) > chat.at ||
       chain.some((id) => told.has(id)) ||
       !(await owner.read(chain, finishedAt, now))
     ) {
@@ -71,7 +72,12 @@ export async function stoppedLines(
   return lines
 }
 
-const stoppedOf = ({ text, at, closed }: StoppedLine) => ({ text, at, closed })
+const stoppedOf = ({ text, at, closed, silent }: StoppedLine) => ({
+  text,
+  at,
+  closed,
+  ...(silent ? { silent } : {})
+})
 
 /** The line goes on the card its chat leads; a chat with no card of its own gets one. */
 export function withStoppedLines(
