@@ -75,8 +75,7 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   // Why after, failed or not: a list read while the chats were changing is not kept either.
   const carryOut: typeof carryOutHqDispatch = (...args) =>
     carryOutHqDispatch(...args).finally(listed.drop)
-  // Why one at a time (T2 22.12): the sweep and a finished chat's own close must not close it, or pass its
-  // undelivered messages on, twice.
+  // Why one at a time (T2 22.12): the sweep and a finished chat's own close must not close it twice.
   let acting: Promise<unknown> = Promise.resolve()
   const alone = <T>(work: () => Promise<T>): Promise<T> => {
     const next = acting.then(work)

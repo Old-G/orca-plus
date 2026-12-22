@@ -43,6 +43,7 @@ import { createHqFinishedChats, hqTurnOf } from './hq-finished-chats'
 import { hqSameThread } from './hq-same-thread'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
+import { hqQueueHold } from './hq-chat-queue'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
@@ -274,6 +275,7 @@ export function registerHqSessions(
     },
     handoffNotStarted: (offerId, why) => getClaudeHandoffLauncher()?.notStarted(offerId, why),
     ...hqLeadHandoverDeps(runtime, hqPath),
+    queueHold: (sessionId) => hqQueueHold(sessionId),
     lastReply: readHqLastReply,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.
