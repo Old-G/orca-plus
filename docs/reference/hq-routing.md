@@ -28,7 +28,7 @@ Ann replies “The export is ready” under your question. In mechanical mode th
 
 ## Board and project routing
 
-Board shows projects with an open team that has work in progress, an active plan, a selection, a draft or a pending decision or wait. **Other projects** expands idle and unopened projects. Search also finds them without expanding the list. Search by project or lead, expand the chat count to see workers, or use **No lead** for an independent HQ conversation. **Your move** identifies an owner decision. **WAITING FOR LEAD** holds a worker for its supervisor. Completed workers close to History after the report and the usual activity, draft, visibility and child-work checks.
+Board shows every project with an open team: first those with work in progress, an active plan, a draft or a pending decision or wait, then the quiet ones. **Other projects** is folded and holds only projects with none. Search also finds those without expanding the list. Search by project or lead, expand the chat count to see workers, or use **No lead** for an independent HQ conversation. **Your move** identifies an owner decision. **WAITING FOR LEAD** holds a worker for its supervisor. Completed workers close to History after the report and the usual activity, draft, visibility and child-work checks.
 
 Automatic review in HQ works without a project policy. To let new requests reach project leads directly, save the following in `~/.config/orca-plus/project-intake.json` on the desktop host. Use the exact configured HQ path and the rooms you choose. Removing the file returns ordinary requests to HQ review. The app rechecks the policy at admission and requires an Auto session for automatic project intake.
 
