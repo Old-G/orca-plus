@@ -3,7 +3,7 @@
 // Custom build (hq-plus-card-shell): drawn in the cards' one shell.
 import { useLayoutEffect, useRef, useState } from 'react'
 import { NativeChatMarkdown } from '../../native-chat/markdown/NativeChatMarkdown'
-import { useHqPlusLastReply } from './use-hq-plus-last-reply'
+import { useHqPlusCardText, useHqPlusLastReply } from './use-hq-plus-last-reply'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
@@ -59,6 +59,7 @@ export function ChatCard({
   const open = inRow || ctx.isExpanded(item.id)
   // Custom build (hq-plus-ui-v5): opened, the card reads the whole latest reply from the chat itself.
   const fullReply = useHqPlusLastReply(item.sessionId, open, item.at)
+  const text = useHqPlusCardText(item.sessionId, item.body?.trim() || item.title)
   const status = ctx.chatStatus(item.sessionId) ?? DONE
   // Why: a chat that waits on someone has still finished or not; both show.
   const waitsOn = ctx.chatWaitsOn(item.sessionId)
@@ -158,7 +159,7 @@ export function ChatCard({
     >
       <HqPlusGrow>
         {/* Custom build (hq-plus-ui-v4): one text, four lines with a fade when folded, all of it open. */}
-        <ChatText text={item.body?.trim() || item.title} full={fullReply} open={open} />
+        <ChatText text={text} full={fullReply} open={open} />
       </HqPlusGrow>
       {item.earlier && item.earlier.length > 0 ? <ChatEarlier earlier={item.earlier} /> : null}
     </HqPlusCardShell>

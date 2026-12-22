@@ -28,10 +28,10 @@ export type ConnectedPtyEvidence = {
 }
 
 /** Join only the host-owned summary of this exact chat, never a remote pane with a similar id. */
-function publishedStructuredChildren(
+function publishedStructuredSummary(
   entry: AgentStatusIpcPayload,
   read: ((sessionId: string) => AgentSessionStatusSummary | undefined) | undefined
-) {
+): AgentSessionStatusSummary | undefined {
   const tabId = entry.tabId
   const sessionId = tabId ? structuredAgentSessionIdFromTabId(tabId) : null
   if (!read || !entry.structuredHost || entry.connectionId !== null || !tabId || !sessionId) {
@@ -41,7 +41,7 @@ function publishedStructuredChildren(
     return undefined
   }
   const summary = read(sessionId)
-  return summary?.workspaceId === entry.worktreeId ? (summary?.children ?? []) : undefined
+  return summary?.workspaceId === entry.worktreeId ? summary : undefined
 }
 
 /** Admit hook-server rows using their execution-host evidence. */
@@ -86,7 +86,8 @@ export function collectRuntimeWorktreePtyAgentSources(args: {
       continue
     }
     const hookPayload = pickParsedAgentStatusPayload(entry)
-    const children = publishedStructuredChildren(entry, args.readStructuredSummary)
+    const summary = publishedStructuredSummary(entry, args.readStructuredSummary)
+    const children = summary && (summary.children ?? [])
     const chatSessionId =
       entry.structuredHost && entry.connectionId === null && entry.tabId
         ? structuredAgentSessionIdFromTabId(entry.tabId)
@@ -110,7 +111,8 @@ export function collectRuntimeWorktreePtyAgentSources(args: {
       ...(entry.providerSession?.id ? { providerSessionId: entry.providerSession.id } : {}),
       ...(orcaSessionId ? { orcaSessionId } : {}),
       prompt: entry.prompt,
-      lastAssistantMessage: entry.lastAssistantMessage ?? null,
+      // Custom build (lead-summary-pin): the phone's list shows what the chat's card does.
+      lastAssistantMessage: summary?.leadSummary?.text ?? entry.lastAssistantMessage ?? null,
       toolName: entry.toolName ?? null,
       toolInput: entry.toolInput ?? null,
       interrupted: false,

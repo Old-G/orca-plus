@@ -52,6 +52,7 @@ export function savedStructuredAgentSessionStatus(
     latestPrompt: turn?.prompt ?? '',
     runtimePermission: null,
     ...(reply ? { lastAssistantMessage: reply } : {}),
+    ...(turn?.leadSummary ? { leadSummary: turn.leadSummary } : {}),
     ...(outcome ? { turnOutcome: outcome } : {}),
     ...(at !== undefined ? { statusStartedAt: at } : {}),
     ...(model ? { model } : {}),
@@ -109,7 +110,8 @@ export class StructuredAgentSessionSavedStatus {
                     AGENT_SESSION_TURN_PREVIEW_CHARS
                   )
                 }
-              : {})
+              : {}),
+            ...(summary.leadSummary ? { leadSummary: summary.leadSummary } : {})
           }
     const edge = savedTurnEdge(lastTurn)
     const latest = this.queued.get(sessionId)

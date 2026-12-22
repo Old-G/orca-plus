@@ -1,5 +1,6 @@
 import type { LeadSession } from '../../../../shared/agent-session/requests/lead-summary-pin'
 import type {
+  JournalObserverRead,
   JournalObserverResult,
   JournalWorkAuthority
 } from '../../agent-session-journal/journal-observer-read'
@@ -37,6 +38,16 @@ export type StructuredAgentSessionTurnEndPolicy = {
   /** Custom build (lead-summary-pin): a lead's chat, whose cards keep its last summary. */
   leadSession?: LeadSession
   quietEnd: (outcome: 'success' | 'failure', usageLimited?: boolean) => boolean
+}
+
+/** The part of the policy a journal read depends on; a cached answer holds only for the same one. */
+export function turnEndReadInput(
+  policy: StructuredAgentSessionTurnEndPolicy | undefined
+): Pick<JournalObserverRead, 'botSession' | 'leadSession'> {
+  return {
+    ...(policy?.botSession ? { botSession: true } : {}),
+    ...(policy?.leadSession ? { leadSession: policy.leadSession } : {})
+  }
 }
 
 /** Whether its alert stays quiet: a turn that succeeded on a bot's quiet marker, or one that ended

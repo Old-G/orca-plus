@@ -1,3 +1,4 @@
+import { cardAnswerOf } from '../../../../../../shared/agent-session/requests/lead-summary-pin'
 import { agentProviderSessionsEqual } from '../../../../../../shared/agent-session/lifecycle/resume/agent-provider-session-equality'
 import type { AgentSessionStatusSummary } from '../../../../../../shared/agent-session/agent-session-wire'
 import {
@@ -142,6 +143,7 @@ export function projectStructuredSessionSummaryFields(
     summary.updatedAt
   )
   const effectiveAgent = summary.agent || fallbackAgent
+  const cardAnswer = cardAnswerOf(summary)
   return {
     state: agentStatus.state,
     ...(agentStatus.workingMode ? { workingMode: agentStatus.workingMode } : {}),
@@ -154,7 +156,7 @@ export function projectStructuredSessionSummaryFields(
     ...(summary.model ? { model: summary.model } : {}),
     ...(summary.toolName ? { toolName: summary.toolName } : {}),
     ...(summary.toolInput ? { toolInput: summary.toolInput } : {}),
-    ...(summary.lastAssistantMessage ? { lastAssistantMessage: summary.lastAssistantMessage } : {}),
+    ...(cardAnswer ? { lastAssistantMessage: cardAnswer } : {}),
     ...(subagents ? { subagents } : {}),
     ...(children ? { children } : {}),
     ...(subagents || children ? { subagentObservation: observation } : {}),
@@ -201,7 +203,7 @@ export function projectStatus(
     (summary.model === undefined || current.model === summary.model) &&
     current.toolName === summary.toolName &&
     current.toolInput === summary.toolInput &&
-    current.lastAssistantMessage === summary.lastAssistantMessage &&
+    current.lastAssistantMessage === cardAnswerOf(summary) &&
     agentSubagentsEqual(current.subagents, subagents) &&
     agentChildWorkViewsEqual(current.children, children) &&
     current.subagentObservation === desired.subagentObservation &&
