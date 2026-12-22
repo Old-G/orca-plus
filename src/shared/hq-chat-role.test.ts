@@ -5,7 +5,8 @@ import {
   hqChatRoleTask,
   hqStripRoleLabel,
   hqUniqueAddress,
-  isHqChatRole
+  isHqChatRole,
+  hqSameLeadWork
 } from './hq-chat-role'
 import { hqChatAddress } from './hq-journal'
 
@@ -50,5 +51,16 @@ describe('chat roles (hq-chat-roles)', () => {
     expect(hqChatLeadRoleFromName('W · task')).toBeNull()
     expect(hqChatLeadRoleFromName('Leading question')).toBeNull()
     expect(hqChatLeadRoleFromName(null)).toBeNull()
+  })
+})
+
+describe('hqSameLeadWork', () => {
+  it('reads a number at the end as a copy or as part of the task', () => {
+    expect(hqSameLeadWork('chat/lead-site-move', 'hq/lead-site-move-2')).toBe(true)
+    expect(hqSameLeadWork('chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-go-on-7')).toBe(true)
+    expect(
+      hqSameLeadWork('chat/lead-sub-lead-site-move-plan', 'chat/sub-lead-site-move-plan-3')
+    ).toBe(true)
+    expect(hqSameLeadWork('chat/lead-site-move', 'chat/lead-help-desk')).toBe(false)
   })
 })

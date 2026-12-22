@@ -101,14 +101,30 @@ function returned(core: PulseCore, handover: Handover, into: readonly string[]):
     }
   }
   const from = [...sources]
-  return ['chat_lead_moves', 'lead_handovers'].some((table) =>
-    core.db
+  const names = from.map(() => '?').join(', ')
+  const targets = into.map(() => '?').join(', ')
+  const args = [handover.at, ...from, ...into]
+  const chats = core.db
+    .prepare(
+      `SELECT 1 FROM chat_lead_moves WHERE at > ? AND from_lead IN (${names})
+         AND to_session_id IN (${targets}) LIMIT 1`
+    )
+    .get(...args)
+  if (chats) {
+    return true
+  }
+  // Why the event log: a team the successor takes later drops its own `lead_handovers` row.
+  try {
+    return !!core.db
       .prepare(
-        `SELECT 1 FROM ${table} WHERE at > ? AND from_lead IN (${from.map(() => '?').join(', ')})
-         AND to_session_id IN (${into.map(() => '?').join(', ')}) LIMIT 1`
+        `SELECT 1 FROM chat_events WHERE kind = 'lead_handover' AND at > ?
+           AND json_extract(detail, '$.fromLead') IN (${names}) AND session_id IN (${targets}) LIMIT 1`
       )
-      .get(handover.at, ...from, ...into)
-  )
+      .get(...args)
+  } catch {
+    // Its table may be missing (as in planLeadHandoverEvent): routing goes on without it.
+    return false
+  }
 }
 
 type LaunchedLead = { chat: string; sameWork: boolean; recorded: boolean }
@@ -157,6 +173,20 @@ function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
   return (
     launchedLeadsOf(core, sessionId).find((lead) => lead.sameWork && lead.recorded)?.chat ?? null
   )
+}
+
+/** The Lead whose work `sessionId` took over by being launched for it; the way back of `launchedLeadOf`. */
+export function leadBefore(core: PulseCore, sessionId: string): string | null {
+  const row = core.db
+    .prepare("SELECT parent_session_id FROM chat_links WHERE session_id = ? AND via = 'launch'")
+    .get(sessionId)
+  const parent = row ? String(row.parent_session_id) : null
+  const follows =
+    parent &&
+    launchedLeadsOf(core, parent).some(
+      (lead) => lead.chat === sessionId && lead.sameWork && lead.recorded
+    )
+  return follows ? parent : null
 }
 
 /**
