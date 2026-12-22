@@ -8,6 +8,7 @@ import { hqDmContinuation, hqDmTopicBreak } from '../../shared/hq-dm-burst-topic
 import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import { hqRouterNoChatNow } from './hq-router-fallback'
 import { hqRouterLogKey } from './hq-intake-close-route'
+import { HQ_PREVIOUS_MESSAGE_WHY } from './hq-router-triage'
 import { hqIntakeMessages } from './hq-router-taken'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqDirectCard, hqMayAnswerDm } from './hq-slack-request-cards'
@@ -78,9 +79,7 @@ async function follow(
           : null,
       level: 'worker',
       how: 'thread',
-      why: choice
-        ? 'You chose this chat for the previous message.'
-        : 'Suggested from the previous message in this DM.',
+      why: choice ? 'You chose this chat for the previous message.' : HQ_PREVIOUS_MESSAGE_WHY,
       repoId: sameChat ? (head.route?.repoId ?? null) : null,
       project: sameChat ? (head.route?.project ?? null) : null,
       worktreeId: sameChat ? head.route?.worktreeId : undefined,
