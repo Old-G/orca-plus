@@ -1,7 +1,7 @@
 // Custom build (chat-continue-new, T6 of plan 2026-11-14-lead-models-limits): «Continue in new chat»
 // for a long Claude chat left idle. The prompt comes from the chat's saved record, as the upstream
 // «Hand Off to Another Agent» builds it, so the old chat is never woken (that wake is the re-read this
-// saves); main starts the new chat on the old one's model, effort, role and thread.
+// saves); main starts the new chat on the old one's model, role and thread.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
@@ -145,7 +145,7 @@ export function useNativeChatContinueNew({
           return false
         }
         // Why from the chat's own runtime: on a paired runtime its record lives there, so main alone
-        // would start the new chat on the default model and effort.
+        // would start the new chat on the default model.
         const current = await withTimeout(
           callStructuredAgentSession<AgentSessionOptionsResult>(
             pane.target,
@@ -170,7 +170,7 @@ export function useNativeChatContinueNew({
           message?.trim()
             ? `${prompt}\n\nMy new message, sent after the context above:\n\n${message}`
             : prompt,
-          current ? { model: current.model, effort: current.effort } : undefined
+          current ? { model: current.model } : undefined
         )
         if (!result.ok) {
           toast.error(

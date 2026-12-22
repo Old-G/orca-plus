@@ -17,19 +17,19 @@ export function claudeHandoffSuccessorWorktreeId(offer: ClaudeHandoffOffer): str
 }
 
 /**
- * Custom build (claude-handoff-model, owner 14.11): what the successor starts with — the model and
- * effort the chat that wrote the handoff runs on, and its role. Without the model the successor took
- * the launch default, and a chat on Opus handed over to Fable. Only what the old chat's record holds.
+ * Custom build (claude-handoff-model, owner 14.11): what the successor starts with — the model the
+ * chat that wrote the handoff runs on, and its role. Without the model the successor took the launch
+ * default, and a chat on Opus handed over to Fable. Only what the old chat's record holds.
+ * Why not its effort (owner 22.12): that is the old chat's last pick, or a Max set by hand once, and
+ * every chat of a chain kept it. A new chat starts at the effort set in Settings.
  */
 export function claudeHandoffSuccessorSessionOptions(
   oldOptions: Readonly<Record<string, string>> | undefined,
   role: HqChatRole | null
 ): Record<string, string> | undefined {
   const model = oldOptions?.model?.trim()
-  const effort = oldOptions?.effort?.trim()
   const options = {
     ...(model ? { model } : {}),
-    ...(effort ? { effort } : {}),
     ...(role ? { [HQ_CHAT_ROLE_SESSION_OPTION]: role } : {})
   }
   return Object.keys(options).length > 0 ? options : undefined
