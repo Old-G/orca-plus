@@ -157,17 +157,13 @@ function leadChat(core: PulseCore, sessionId: string): LeadChat | null {
  * A launched Lead is its launcher's successor: one role, recorded for both, and the same task by its full
  * name. Why the full name (22.12): a Lead also launches Leads for other parts of its work and keeps its own.
  */
-const succeeds = (core: PulseCore, from: LeadChat, to: LeadChat): boolean =>
+const succeeds = (from: LeadChat, to: LeadChat): boolean =>
   from.recorded &&
   to.recorded &&
   from.role === to.role &&
   !!from.address &&
   !!to.address &&
-  hqSameLeadTask(
-    from.address,
-    to.address,
-    (address) => !!core.db.prepare('SELECT 1 FROM sessions WHERE address = ? LIMIT 1').get(address)
-  )
+  hqSameLeadTask(from.address, to.address)
 
 /** The same-role Leads `from` (`sessionId`) launched, newest first. */
 function launchedLeadsOf(
@@ -193,8 +189,8 @@ function launchedLeadsOf(
 function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
   const from = leadChat(core, sessionId)
   return from
-    ? (launchedLeadsOf(core, sessionId, from).find(({ lead }) => succeeds(core, from, lead))
-        ?.chat ?? null)
+    ? (launchedLeadsOf(core, sessionId, from).find(({ lead }) => succeeds(from, lead))?.chat ??
+        null)
     : null
 }
 
@@ -209,7 +205,7 @@ export function leadBefore(core: PulseCore, sessionId: string): string | null {
     .get(sessionId)
   const parent = row ? String(row.parent_session_id) : null
   const from = parent ? leadChat(core, parent) : null
-  return from && succeeds(core, from, own) ? parent : null
+  return from && succeeds(from, own) ? parent : null
 }
 
 /**
