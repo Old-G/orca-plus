@@ -18,7 +18,7 @@ import {
 } from './pulse-waitings'
 import { headquarters } from './pulse-headquarters'
 import { readWorkSnapshot, reviewWork } from './pulse-headquarters-snapshot'
-import { readHeadquarters } from '../../../shared/hq-headquarters'
+import { ownerNeed, readHeadquarters } from '../../../shared/hq-headquarters'
 
 const lead = 'aaaaaaaa-1111-2222-3333-444444444444'
 function seed(core: PulseCore, session: string, room: string, parent: string | null = null) {
@@ -458,6 +458,31 @@ it('marks an owner question live only while its own bell card is open', () => {
     expect(live()).toEqual(['wait-1'])
     markInboxDone(core, reply.record.id)
     expect(live()).toEqual([])
+  } finally {
+    core.close()
+  }
+})
+
+it('an answer a chat asked for needs the owner while its bell card is open, chat closed', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    const q = addWaiting(core, {
+      direction: 'on-them',
+      title: 'Check?',
+      source: 'agent',
+      agentSessionId: lead
+    })
+    recordWaitingReply(core, q.id, { ts: '101', text: 'yes', author: 'Ann', keepUnread: true })
+    const reply = addInboxItem(core, {
+      kind: 'hq-waiting-reply',
+      title: 'Ann answered',
+      dedupeKey: `hq-waiting-reply:${q.id}:101`
+    })
+    const need = () => ownerNeed(readHeadquarters(headquarters(core, 'work'))!.cards[0])
+    expect(need()).toBe('now')
+    markInboxDone(core, reply.record.id)
+    expect(need()).toBe('later')
   } finally {
     core.close()
   }
