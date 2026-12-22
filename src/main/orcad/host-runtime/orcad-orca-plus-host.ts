@@ -15,7 +15,7 @@ export function installOrcadOrcaPlusHost(
   rateLimits: RateLimitService | null,
   registerCleanup: (cleanup: () => void) => void
 ): void {
-  bindChatRoleLookupToRuntime(runtime)
+  bindChatRoleLookupToRuntime(runtime, store)
   // HX T2f: work cards and HQ/works follow pulse writes and HQ/runs here too, no window needed.
   registerHqPulseMirror(store)
   if (!rateLimits) {
