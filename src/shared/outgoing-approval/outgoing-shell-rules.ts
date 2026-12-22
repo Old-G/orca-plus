@@ -9,6 +9,7 @@ import {
   holdsRemoteDestruction,
   holdsRemoteWrite,
   REMOTE_CALL,
+  runsUnseenSql,
   START
 } from './outgoing-shell-remote'
 import { isDestructiveGitPush } from './outgoing-git-push-rules'
@@ -38,6 +39,25 @@ const MESSAGE_PATH = [
   { host: /^desk\.zoho\.[a-z.]+$/i, path: /\/sendReply\b/i },
   { host: /^api\.clickup\.com$/i, path: /\/chat\// }
 ]
+// Why by name (review 22.12): a library sends without an address in the text.
+const LIBRARY_SEND = /\bchat[._]?post\w+\s*\(|\bsend_?message\s*\(|\bsmtplib\b|\bsendmail\b/i
+
+const MONEY_PATH = /\/(?:refunds?|payouts?|transfers?|charges?|captures?|withdrawals?)(?:\/|$)/i
+// Why anywhere in the command (review 22.12): a script or a variable keeps the address off the call.
+const sendsMoney = (_segment: string, command: string): boolean =>
+  urlsIn(command).some((url) => MONEY_PATH.test(url.pathname) && !LOCAL_HOST.test(url.hostname))
+
+const APPROVALS_DB = /orca-plus-pulse\.db/
+const OPENS_DATABASE = /\bsqlite3[ \t][^\n;|&]*|\bconnect\([^\n]*/g
+const READ_ONLY = /mode=ro\b|immutable=1|-readonly\b/
+const REPLACES_APPROVALS_DB =
+  /(?:\b(?:cp|mv|ln|rm|dd|rsync|truncate)\s|>)[^\n;|&]*orca-plus-pulse\.db['"]?\s*(?:$|[\n;|&)])/
+
+/** Why each call (review 22.12): one read-only label excused the next call, which wrote. */
+function onlyReadsDatabases(command: string): boolean {
+  const calls = command.match(OPENS_DATABASE) ?? []
+  return calls.length > 0 && calls.every((call) => READ_ONLY.test(call))
+}
 
 // Lead 22.12: agent settings, hooks and HQ autonomy.yaml — journaled until the owner decides on a card.
 const SETTINGS = String.raw`(?:\.claude/|claude-profiles/[^\s'"]*/)(?:settings(?:\.local)?\.json|hooks/)|\bautonomy\.yaml`
@@ -45,8 +65,8 @@ const EDITS_SETTINGS = new RegExp(
   String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?|\bsed\s[^\n;|&]*-i[^\n;|&]*|\b(?:cp|mv|rm|ln)\s[^\n;|&]*)['"]?[^\s'";|&]*(?:${SETTINGS})|\.write_text\(|\bopen\([^)\n]*,\s*['"][wa]|json\.dump\(|writeFileSync\(`
 )
 
-// Owner 22.12: what passes here is journaled; IRREVERSIBLE_RULES keep the cards. Held here are only
-// messages and two calls judged with the script that makes them: a delete by API, the approvals' own base.
+// Owner 22.12: what passes here is journaled; IRREVERSIBLE_RULES keep the cards. Held here are only messages
+// and calls judged with the script that makes them: money, a delete by API, the approvals' own database.
 const SHELL_RULES: ShellRule[] = [
   {
     service: 'git',
@@ -90,8 +110,24 @@ const SHELL_RULES: ShellRule[] = [
     operation: 'message',
     hold: 'message',
     pattern: CURL_SEND,
-    holds: (segment, command, cwd) =>
-      urlsIn(segment).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+    // Why the whole command (review 22.12): the address may be kept in a variable.
+    holds: (_segment, command, cwd) =>
+      urlsIn(command).some(isMessageUrl) && !isOwnerTelegramPreview(command, urlHosts(command), cwd)
+  },
+  { service: 'HTTP', operation: 'script message', hold: 'message', pattern: LIBRARY_SEND },
+  {
+    service: 'HTTP',
+    operation: 'move money',
+    hold: 'prod',
+    pattern: CURL_SEND,
+    holds: sendsMoney
+  },
+  {
+    service: 'HTTP',
+    operation: 'move money',
+    hold: 'prod',
+    pattern: SCRIPT_SEND,
+    holds: sendsMoney
   },
   {
     service: 'ClickUp',
@@ -148,9 +184,10 @@ const SHELL_RULES: ShellRule[] = [
     service: 'Orca+',
     operation: 'write to the approvals database',
     hold: 'prod',
-    pattern: /orca-plus-pulse\.db/,
+    pattern: APPROVALS_DB,
     holds: (_segment, command) =>
-      writesSql(command) && !/mode=ro\b|immutable=1|-readonly\b/.test(command)
+      REPLACES_APPROVALS_DB.test(command) ||
+      ((writesSql(command) || runsUnseenSql(command)) && !onlyReadsDatabases(command))
   },
   {
     service: 'shell',
