@@ -48,16 +48,19 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
 // Why every alias (Codex pre-ship 22.12): `container remove --volumes`, `compose rm -v`, `rm -fv` drop
 // anonymous volumes as surely as `compose down -v`.
-// Why fail closed (Codex r3-r8 on #313): every quote or option parser missed some form (`-f "R & D/x"`,
-// `ssh host 'docker compose down' --volumes`, a `Don't` comment, `$(…)`), so a line is read raw and whole;
-// only a bare `docker exec|run` payload (`docker exec c rm -v f`) passes. Case-insensitive for `Docker.exe`.
+// Why fail closed (Codex r3-r9 on #313): every quote, option or line parser missed some form (`-f "R & D/x"`,
+// `ssh host 'docker compose down' --volumes`, a `Don't` comment, a multi-line `$(…)`), so the whole command
+// is read raw; only a bare `docker exec|run` that starts a command passes. Case-insensitive for `Docker.exe`.
 const DOCKER = /\bdocker(?:-compose)?(?:\.exe)?(?![\w.-])/gi
 const PAYLOAD =
   /^docker(?:\.exe)?\s+(?:(?:compose|container)\s+)?(?:exec|run)\s|^docker-compose(?:\.exe)?\s+(?:exec|run)\s/i
-const REMOVE = /\s["']?(?:rm|remove|down|prune)\b/i
-const VOLUME_FLAG = /\s["']?(?:-[a-z]*v[a-z]*|--volumes)\b/i
-const VOLUME_DROP = /\s["']?volume["']?\s+["']?(?:rm|remove|prune)\b/i
-const SYSTEM_PRUNE = /\s["']?system["']?\s+["']?prune\b/i
+// Why a backslash too (Codex r9): `ssh host "docker compose down \"--volumes\""` hands on a plain flag.
+const WORD = String.raw`\s[\\"']*`
+const REMOVE = new RegExp(String.raw`${WORD}(?:rm|remove|down|prune)\b`, 'i')
+const VOLUME_FLAG = new RegExp(String.raw`${WORD}(?:-[a-z]*v[a-z]*|--volumes)\b`, 'i')
+const VOLUME_DROP = new RegExp(String.raw`${WORD}volume[\\"']*\s+[\\"']*(?:rm|remove|prune)\b`, 'i')
+const SYSTEM_PRUNE = new RegExp(String.raw`${WORD}system[\\"']*\s+[\\"']*prune\b`, 'i')
+const COMMAND_START = /[;&|(\n`'"]/
 
 /** Text from one Docker call up to the next `exec`/`run` payload; earliest positions settle it in one pass. */
 function runLosesVolumes(run: string): boolean {
@@ -70,29 +73,41 @@ function runLosesVolumes(run: string): boolean {
   )
 }
 
-function lineLosesVolumes(line: string): boolean {
-  const starts = [...line.matchAll(DOCKER)].map((match) => match.index)
-  let run = ''
-  for (const [i, start] of starts.entries()) {
-    const chunk = line.slice(start, starts[i + 1] ?? line.length)
-    if (!PAYLOAD.test(chunk)) {
-      run += chunk
-    } else if (runLosesVolumes(run)) {
-      return true
-    } else {
-      run = ''
-    }
+/** Why (Codex r9): `-f "/srv/Docker Run/compose.yml"` names a folder, not a `docker run` call. */
+function startsCommand(command: string, at: number): boolean {
+  let i = at - 1
+  while (i >= 0 && /\s/.test(command[i]) && command[i] !== '\n') {
+    i--
   }
-  return runLosesVolumes(run)
+  return (
+    i < 0 ||
+    COMMAND_START.test(command[i]) ||
+    /\bsudo$/.test(command.slice(Math.max(0, i - 4), i + 1))
+  )
 }
 
 let lastCheck = { command: '', loses: false }
 
 /** Any Docker call that drops volumes, run here or in a script it hands on (`ssh host '…'`). */
 export function losesDockerVolumes(command: string): boolean {
-  if (command !== lastCheck.command) {
-    lastCheck = { command, loses: command.split('\n').some(lineLosesVolumes) }
+  if (command === lastCheck.command) {
+    return lastCheck.loses
   }
+  const starts = [...command.matchAll(DOCKER)].map((match) => match.index)
+  let run = ''
+  let loses = false
+  for (const [i, start] of starts.entries()) {
+    const chunk = command.slice(start, starts[i + 1] ?? command.length)
+    if (!PAYLOAD.test(chunk) || !startsCommand(command, start)) {
+      run += chunk
+    } else if (runLosesVolumes(run)) {
+      loses = true
+      break
+    } else {
+      run = ''
+    }
+  }
+  lastCheck = { command, loses: loses || runLosesVolumes(run) }
   return lastCheck.loses
 }
 

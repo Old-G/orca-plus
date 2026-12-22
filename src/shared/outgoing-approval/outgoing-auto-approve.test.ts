@@ -92,7 +92,10 @@ const PROD: Call[] = [
     `# Don't remove unrelated volumes\ndocker compose -f 'compose.prod.yaml' down -v`,
     `result="$(docker compose -f "/srv/R & D/compose.yml" down --volumes)"`,
     `ssh host 'docker compose -f "R & D/compose.yml" down' --volumes`,
-    `# Don't remove unrelated volumes\ndocker compose -f 'R & D/compose.yml' down -v`
+    `# Don't remove unrelated volumes\ndocker compose -f 'R & D/compose.yml' down -v`,
+    `ssh host "docker compose down \\"--volumes\\""`,
+    `docker compose -f "$(\nrealpath compose.yml\n)" down --volumes`,
+    `docker compose -f "/srv/Docker Run Configs/compose.yml" down --volumes`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
