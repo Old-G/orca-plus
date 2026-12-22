@@ -46,6 +46,13 @@ const LEADING_LABEL = /^\s*(?:lead|sub-?lead|w|worker|review)\s*[·:|]\s*/i
 // named «LEAD · …», and HQ keeps it on view by that name (owner 10.12).
 const LEAD_LABEL = /^\s*(sub-?)?lead\s*[·:|]/i
 
+/** The lead role the first line of a chat's brief announces — «LEAD · …» or «SUB-LEAD · …», exact, so no
+ *  ordinary sentence gets one — else null. Not «W» or «REVIEW»: a role takes tools from those chats. */
+export function hqChatLeadRoleFromBrief(brief: string): HqChatRole | null {
+  const label = /^(LEAD|SUB-LEAD)[ \t]*·/.exec(brief.trimStart())?.[1]
+  return label ? (label === 'LEAD' ? 'lead' : 'sublead') : null
+}
+
 /** A lead or a sub-lead: a chat HQ keeps on view while it is open. */
 export function hqChatRoleLeads(role: HqChatRole | null | undefined): boolean {
   return role === 'lead' || role === 'sublead'

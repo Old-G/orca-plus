@@ -36,6 +36,37 @@ describe('createKeepingChatRole (hq-chat-roles, Codex 15.11)', () => {
     expect(pulse.roles.get('s-new')).toBe('lead')
   })
 
+  it('takes the lead role the brief announces when none is asked for', async () => {
+    const roleFor = async (brief: string, options?: Record<string, unknown>) => {
+      const pulse = store()
+      await createKeepingChatRole(
+        () => pulse,
+        's-new',
+        options,
+        async () => ({ ok: true as const }),
+        brief
+      )
+      return pulse.roleOf('s-new')
+    }
+    expect(await roleFor('LEAD · acme · Site move\nPlan: …')).toBe('lead')
+    expect(await roleFor('SUB-LEAD · acme · Site move')).toBe('sublead')
+    expect(await roleFor('\nLEAD · acme')).toBe('lead')
+    expect(
+      await roleFor('LEAD · acme · Check the plan', { [HQ_CHAT_ROLE_SESSION_OPTION]: 'review' })
+    ).toBe('review')
+    for (const ordinary of [
+      'W · acme · Fix the form',
+      'REVIEW · acme · MR 7',
+      'Write the tests',
+      'Lead: call them back',
+      'LEAD time is too long',
+      'Continue the work\nLEAD · acme',
+      ''
+    ]) {
+      expect(await roleFor(ordinary)).toBeNull()
+    }
+  })
+
   it('leaves an existing chat’s role as it was when its id was refused', async () => {
     const pulse = store({ 's-taken': 'worker' })
     const result = await createKeepingChatRole(

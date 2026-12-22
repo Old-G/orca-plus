@@ -1,6 +1,8 @@
 // Custom build (hq-chat-roles, owner 14.11): `--role` of a chat launch, kept by Orca+ with the chat.
+// Why the brief too (22.12): one lead in five was launched without `--role`, and nothing knew it led.
 import {
   HQ_CHAT_ROLE_SESSION_OPTION,
+  hqChatLeadRoleFromBrief,
   isHqChatRole,
   type HqChatRole
 } from '../../../../../shared/hq-chat-role'
@@ -26,10 +28,12 @@ export async function createKeepingChatRole<T extends { ok: boolean }>(
   pulse: () => ChatRoleStore,
   sessionId: string,
   options: Readonly<Record<string, unknown>> | undefined,
-  create: () => Promise<T>
+  create: () => Promise<T>,
+  brief = ''
 ): Promise<T> {
-  const role = options?.[HQ_CHAT_ROLE_SESSION_OPTION]
-  if (!isHqChatRole(role)) {
+  const asked = options?.[HQ_CHAT_ROLE_SESSION_OPTION]
+  const role = isHqChatRole(asked) ? asked : hqChatLeadRoleFromBrief(brief)
+  if (!role) {
     return create()
   }
   let before: HqChatRole | null = null
