@@ -27,7 +27,7 @@ import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { envAccessRule } from './outgoing-remote-read'
 import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { judgedTexts, withoutMessageText } from './outgoing-file-text'
-import { localScripts, withFedScripts } from './outgoing-fed-script'
+import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 
 const SCRIPT_SEND =
@@ -246,7 +246,7 @@ export function classifyShellCommandAll(
   // Owner 22.12: a note's text is judged as data, never as commands; the card still shows the whole call.
   const judged = withoutNoteHeredocs(command)
   const normalized = joinArgvLists(joinShellContinuations(judged))
-  const texts = judgedTexts(judged, localScripts(judged, cwd))
+  const texts = judgedTexts(judged)
   const shell = joinArgvLists(joinShellContinuations(texts.irreversible))
   const sent = texts.messages
   const sending = sent === null ? null : joinArgvLists(joinShellContinuations(sent))
