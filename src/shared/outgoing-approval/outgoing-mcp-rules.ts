@@ -147,8 +147,9 @@ function innerCalls(
   if (!input || typeof input !== 'object') {
     return []
   }
-  const { tool, tool_name: toolName, ...rest } = input as Record<string, unknown>
-  const inner = tool ?? toolName
+  const { tool, tool_name: snake, toolName, ...rest } = input as Record<string, unknown>
+  const givesInput = GIVEN_KEYS.some((key) => rest[key] && typeof rest[key] === 'object')
+  const inner = tool ?? snake ?? toolName ?? (givesInput ? rest.name : undefined)
   if (typeof inner !== 'string') {
     return Object.values(input).flatMap((value) => innerCalls(outer, value))
   }
@@ -216,10 +217,14 @@ function classifyOwnCall(
 
 /** A draft is not sent; a ticket comment reaches the customer only when public; an event only with attendees. */
 function messagesAPerson(server: string, verbs: string[], input: unknown): boolean {
-  if (verbs.includes('draft')) {
+  if (verbs.includes('draft') && !/^send,draft\b/.test(verbs.join())) {
     return false
   }
-  if (verbs.some((token) => MESSAGE_TOKENS.has(token))) {
+  if (
+    verbs.some((token) => MESSAGE_TOKENS.has(token)) ||
+    // Why with its object: `slack_post_message` writes to people, `post_invoice` does not.
+    (verbs.includes('post') && verbs.some((token) => /^(?:message|dm|chat|thread)$/.test(token)))
+  ) {
     return true
   }
   const writes = verbs.includes('create') || verbs.includes('update')

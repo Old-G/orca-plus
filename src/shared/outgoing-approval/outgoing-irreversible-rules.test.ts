@@ -174,7 +174,52 @@ const IRREVERSIBLE = [
   `cp /tmp/old.db "$DIR/orca-plus-pulse.db"`,
   // A migration by any tool.
   `ssh host-a 'docker exec app php artisan migrate --force'`,
-  `ssh host-a 'cd /srv/app && npx drizzle-kit migrate'`
+  `ssh host-a 'cd /srv/app && npx drizzle-kit migrate'`,
+  // Review r2, 22.12: any client, a statement the text does not show, a server's database reached from here.
+  `ssh host-a "docker exec -i app npx prisma db execute --stdin" <<'EOF'\nDELETE FROM users WHERE id = 5;\nEOF`,
+  `ssh host-a "docker exec app php artisan tinker --execute=\\"DB::update('UPDATE users SET a=1 WHERE id=5');\\""`,
+  'ssh host-a "docker exec app npx prisma db execute --file /tmp/fix.sql"',
+  'ssh host-a "docker exec db psql -U app -c \\"$(cat fix.sql)\\""',
+  'psql -h db.example.com -U app -c "$(cat fix.sql)"',
+  'psql -h db.example.com -U app -c "$SQL"',
+  'ssh host-a "docker exec db psql -U app -At -F\'|\' -f /tmp/q.sql"',
+  'ssh host-a "docker exec app php artisan db:wipe --force"',
+  'ssh host-a "docker exec app python manage.py flush --noinput"',
+  'DATABASE_URL=postgres://u:p@db.example.com/app npx prisma migrate deploy',
+  'set -a; . ./.env.production; set +a; npx prisma migrate deploy',
+  `python3 - <<'EOF'\nimport psycopg2\nc = psycopg2.connect(host="db.example.com")\nc.cursor().execute("DELETE FROM users WHERE id < 100")\nEOF`,
+  // A host off the list, an upload to a variable, an own ssh next to another machine's engine.
+  'ssh host-b "cd /srv/app && git reset --hard origin/main"',
+  'ssh host-b "cd /srv/app && git clean -fdx"',
+  'ssh host-b "tar xzf /tmp/a.tgz -C /srv/app"',
+  'DEST=host-b:/srv/app; scp dist.tgz $DEST',
+  'DEST=host-b:/srv/app; rsync -az dist/ "$DEST"',
+  'scp .env $REMOTE',
+  'ssh host-a uptime; docker --context prod rm -f api',
+  'ssh host-a uptime; kubectl cp ./app.conf web-0:/etc/app.conf',
+  // A folder on a server that goes without its own name after `rm -r`.
+  "ssh host-a 'ls -d /srv/app/* | xargs rm -rf /tmp/x1'",
+  "ssh host-a 'docker run --rm -v /srv:/tmp/d alpine rm -rf /tmp/d/app'",
+  "ssh host-a 'rsync -a --delete /tmp/empty/ /srv/app/'",
+  "ssh host-a 'X=../srv/app; rm -rf /tmp/$X'",
+  `ssh host-a "python3 -c \\"import shutil; shutil.rmtree('/srv/app/data')\\""`,
+  'docker run --rm -v pgdata:/data alpine rm -rf /data/pg',
+  // Calls a script makes.
+  `python3 - <<'EOF'\nimport subprocess\nsubprocess.run(["ssh", "host-a", "rm -rf /srv/app/data"])\nEOF`,
+  `node -e "require('child_process').execFileSync('ssh', ['host-a', 'rm -rf /srv/app/data'])"`,
+  `ruby - <<'EOF'\nsystem("ssh host-a 'rm -rf /srv/app/data'")\nEOF`,
+  // Money and the approvals' own database, the address in a variable.
+  'BASE=https://api.example.com/v1; curl -s -X POST $BASE/refunds -d charge=ch_1',
+  '. ./.env; curl -s -X POST "$PAY_API_URL/refunds" -d \'{"id":1}\'',
+  `curl -s -X POST https://api.example.com/tools/refund_order -d '{"order_id":1}'`,
+  `node -e "stripe.refunds.create({charge:'ch_1'})"`,
+  'DB="/Users/me/orca-plus/orca-plus-pulse.db"; cp /tmp/new.db "$DB"',
+  // Messages to people.
+  `curl -s https://slack.com/api/chat.postMessage -H "Content-type: application/json; charset=utf-8" -d '{"channel":"C1","text":"hi"}'`,
+  `. ./.env; curl -s -X POST "$SLACK_WEBHOOK_URL" -d '{"text":"done"}'`,
+  `curl -X POST https://api.clickup.com/api/v2/task/abc/comment -d '{"comment_text":"Please check","assignee":123,"notify_all":true}'`,
+  'curl -s "https://api.telegram.org/bot$T/sendMessage?chat_id=1&text=hi"',
+  'http POST https://slack.com/api/chat.postMessage channel=C1 text=hi'
 ]
 
 const TOOLS: [string, Record<string, unknown>][] = [
@@ -240,7 +285,9 @@ const OWN_HOST_CHANGES = [
   `ssh host-a 'rm -rf ~/work_old'`,
   `ssh host-a 'rm -f /srv/app/probe.py /tmp/probe.sqlite3'`,
   `ssh host-a 'docker run --rm app env; find /tmp/probe-1 -delete'`,
-  `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`
+  `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`,
+  'rsync -az -e "ssh -p 2222" dist/ host-a:/srv/app',
+  'SSH="ssh host-a"; $SSH "cat > /srv/app/config.yml" < config.yml'
 ]
 
 const PASSES = [
@@ -268,7 +315,17 @@ const PASSES = [
   `git push --force-with-lease`,
   `git push -q --force-with-lease origin HEAD`,
   `gh api -X DELETE repos/acme/app/git/refs/heads/me/feature`,
-  `glab api -X DELETE "projects/42/repository/branches/$b"`
+  `glab api -X DELETE "projects/42/repository/branches/$b"`,
+  // Review r2, 22.12: cards the short list raised on ordinary work.
+  'docker rm -f probe; docker run -d --name probe -v "$PWD":/app node:22',
+  'docker compose down && docker compose up -d && curl -v localhost:3000',
+  `ssh host-a "docker exec db psql -U app -c 'select count(*) from orders where created_at < now()'"`,
+  `sqlite3 "/Users/me/orca-plus/orca-plus-pulse.db" "select id from decisions where at < 5"`,
+  'grep -rn "sendMessage(" src/',
+  'git commit -m "fix: chrome.runtime.sendMessage() is awaited"',
+  `curl -X POST https://api.clickup.com/api/v2/task/abc/comment -d '{"comment_text":"Done"}'`,
+  'ssh host-b "docker logs app --tail 50; df -h; git log -1"',
+  'Q="select 1"; psql -h db.example.com -c "$Q"'
 ]
 
 describe('the approval gate', () => {

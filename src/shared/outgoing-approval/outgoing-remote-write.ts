@@ -29,7 +29,7 @@ const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
 // project's own task any part of a name counts (`npm run dbmigrate:prod`); a status only reads.
 const MIGRATE = String.raw`(?:\bmigrate\b|\b(?:npm|pnpm|yarn|bun|make)\s[^\n;|&]{0,200}?migrat)(?!\w*[:\s-]+status\b)`
 export const SCHEMA_MIGRATION = new RegExp(
-  String.raw`${MIGRATE}|\bmigrations?[:\s]+(?:run|up|down|apply|revert)\b|\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bdb\s+(?:upgrade|downgrade|stamp|push|reset)\b|\bdb:(?:rollback|reset|drop|schema:load|seed|create)\b`,
+  String.raw`${MIGRATE}|\bmigrations?[:\s]+(?:run|up|down|apply|revert)\b|\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\bdb\s+(?:upgrade|downgrade|stamp|push|reset|execute)\b|\bdb:(?!(?:\w+:)?(?:status|version|check|validate|generate|studio|pull)\b)[a-z]|\bmanage\.py\s+(?:flush|loaddata)\b|\bdrizzle-kit\s+push\b`,
   'i'
 )
 // Why (Codex 15.12): `sequelize-cli db:migrate --url postgres://db.prod/app` runs here but writes to that
@@ -133,6 +133,7 @@ export const REMOTE_DB_URL_RULE = {
   pattern: new RegExp(String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()${SEQUELIZE_CLI}[\s<>]`),
   holds: migratesRemoteDbUrl
 }
+// Why at most 500 characters between UPDATE, SET and `=`: open gaps made a 60 KB line of JSON take a minute.
 // Why MySQL modifiers (Codex 14.12): `INSERT IGNORE INTO`, `INSERT t PARTITION (p0) VALUES` and the
 // multi-table `DELETE t1 FROM t1 JOIN t2` write as surely as the plain forms.
 // Why `UPDATE <name> SET … =` and not a bare UPDATE: `apt update` and `SELECT … FOR UPDATE` are no
@@ -144,7 +145,7 @@ const SQL_OBJECT = String.raw`(?:TABLE|DATABASE|SCHEMA|ROLE|USER|SEQUENCE|INDEX|
 const SQL_CREATE_MODIFIER = String.raw`(?:OR\s+REPLACE|DEFINER\s*=\s*\S+|SQL\s+SECURITY\s+\w+|ALGORITHM\s*=\s*\w+|TEMP(?:ORARY)?|UNLOGGED|GLOBAL|LOCAL|UNIQUE|RECURSIVE|TRUSTED|PROCEDURAL|ONLINE|OFFLINE|UNDO|EXTERNAL)`
 // Why `INSERT <name> TABLE|WITH` (Codex 14.12, round 6): MySQL drops INTO before a table copy or a CTE too.
 const SQL_WRITE = new RegExp(
-  String.raw`\bUPDATE\s[^;&|]*?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|])*?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:\x60[^\x60]*\x60|[\w.])+(?:\s+PARTITION\s*\([^)]*\))?(?:\s*\(|\s+(?:VALUES?|SET|SELECT|TABLE|WITH)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:\x60[^\x60]*\x60|[\w.*])+(?:\s*,\s*(?:\x60[^\x60]*\x60|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:${SQL_OBJECT}|SYSTEM|INSTANCE)|DROP\s+(?:TEMPORARY\s+)?(?:${SQL_OBJECT}|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:${SQL_CREATE_MODIFIER}\s+)*${SQL_OBJECT}|RENAME\s+(?:TABLE|USER)|LOAD\s+(?:DATA|XML)|SET\s+(?:@@)?(?:GLOBAL|PERSIST|PERSIST_ONLY)\b|SET\s+PASSWORD|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(`,
+  String.raw`\bUPDATE\s[^;&|]{0,500}?\bSET\b(?!\s*[-+][a-zA-Z])(?:--[^\n]*\n|[^;&|]){0,500}?=|\b(?:(?:INSERT|REPLACE)\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*(?:INTO\s+)?(?:\x60[^\x60]*\x60|[\w.])+(?:\s+PARTITION\s*\([^)]*\))?(?:\s*\(|\s+(?:VALUES?|SET|SELECT|TABLE|WITH)\b)|INSERT\s+(?:(?:LOW_PRIORITY|DELAYED|HIGH_PRIORITY|IGNORE)\s+)*INTO|(?:REPLACE|UPSERT)\s+(?:(?:LOW_PRIORITY|DELAYED)\s+)*INTO|DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(?:(?:\x60[^\x60]*\x60|[\w.*])+(?:\s*,\s*(?:\x60[^\x60]*\x60|[\w.*])+)*\s+)?FROM|MERGE\s+INTO|TRUNCATE|ALTER\s+(?:${SQL_OBJECT}|SYSTEM|INSTANCE)|DROP\s+(?:TEMPORARY\s+)?(?:${SQL_OBJECT}|COLUMN|CONSTRAINT|OWNED)|CREATE\s+(?:${SQL_CREATE_MODIFIER}\s+)*${SQL_OBJECT}|RENAME\s+(?:TABLE|USER)|LOAD\s+(?:DATA|XML)|SET\s+(?:@@)?(?:GLOBAL|PERSIST|PERSIST_ONLY)\b|SET\s+PASSWORD|GRANT\s|REVOKE\s|COPY\s+[\w."]+\s*(?:\([^)]*\)\s*)?FROM|REINDEX|VACUUM\s+FULL|CLUSTER\s)\b|\.(?:insert_?(?:one|many)|update_?(?:one|many)|replace_?one|delete_?(?:one|many)|bulk_?write)\s*\(`,
   'i'
 )
 // Why (Codex 14.12, round 6): a block comment can sit between any two words — `INSERT /* fix */ INTO`.

@@ -14,6 +14,14 @@ const SERVER_CALL = new RegExp(
 )
 const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
 
+/** A cluster or a Docker engine elsewhere is called: which machine that is, the text does not say. */
+export function callsOtherEngine(command: string): boolean {
+  return (
+    ENGINE_ELSEWHERE.test(command) ||
+    [...command.matchAll(SERVER_CALL)].some(([call]) => /kubectl|docker/.test(call))
+  )
+}
+
 function endOfCall(command: string, keys: string[], from: number): number {
   let end = from
   while (
@@ -70,7 +78,7 @@ export function sshHost(command: string, from: number): string | null {
     // Why: `-o "HostName=…"` is the same option to ssh once the shell drops the quotes.
     const token = tokens[t].replace(/['"]/g, '')
     if (!token.startsWith('-')) {
-      const host = /^(?:[\w.-]+@)?([\w.-]+)$/.exec(tokens[t].replace(/[;&|)]+$/, ''))?.[1] ?? null
+      const host = /^(?:[\w.-]+@)?([\w.-]+)$/.exec(tokens[t].replace(/["';&|)]+$/, ''))?.[1] ?? null
       // Why: ssh also reads options given after the host, and one may name another machine.
       return /^['"]?-/.test(tokens[t + 1] ?? '') ? null : host
     }
