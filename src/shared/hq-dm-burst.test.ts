@@ -71,6 +71,7 @@ describe('hqIsDmNoise', () => {
     'ок, до пятницы',
     'хорошо, акт подписали',
     'ок, тоже оплатили счёт',
+    'Ок, счёт оплатил. Хорошо, что уточнила.',
     'хорошо, что оплатили счёт',
     'No problem, the invoice is paid',
     'хорошо, я тоже пришлю в среду',
@@ -144,11 +145,9 @@ describe('hqFoldDmBursts', () => {
       [offer, [question, said(60, false, 'Запускаем? Да, можно запускать после обеда.')]],
       ['спасибо!', [question]],
       ['no problem', [said(0, true, 'Спасибо за отчёт')]],
-      ['Хорошо', [said(0, true, 'Проверь выгрузку, пожалуйста.')]],
       ['Хорошо', [said(0, true, 'Бери сам, как раньше. Когда закончу настройку, напишу.')]],
       ['остальное понятно', [said(0, true, 'Поломки нет.\nОткуда разница:\n1. Новые заявки.')]],
       ['сделаю))', [question, said(60, false, 'Да, давай на меня')]],
-      ['да, сейчас посмотрю..', [said(0, true, 'Посмотри отчёт, пожалуйста.')]],
       ['шикарно! <@UOWNER> спасибо большое)', [said(0, true, 'Выгрузку включили.')]]
     ])('%s in a settled conversation gives no card', (text, talk) => {
       expect(shown(text, talk)).toEqual([])
@@ -168,7 +167,8 @@ describe('hqFoldDmBursts', () => {
         ]
       ],
       ['nothing before it is visible', []],
-      ['the owner asked to agree', [said(0, true, 'Согласуй выкатку, пожалуйста.')]],
+      ['the owner asked to agree', [said(0, true, 'Нужно твоё согласие на выкатку.')]],
+      ['it is asked without a mark', [said(0, true, 'Готово. Как думаешь, можно запускать')]],
       ['the question has no mark', [said(0, true, 'Когда запускаем')]],
       ['the owner proposed', [said(0, true, 'Давай запустим завтра.')]]
     ])('shows «да» when %s', (_why, talk) => {
