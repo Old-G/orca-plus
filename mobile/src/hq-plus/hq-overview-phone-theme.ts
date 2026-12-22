@@ -37,6 +37,7 @@ const dark: OverviewPalette = {
     waiting: { fg: '#86b9ff', soft: 'rgba(134, 185, 255, 0.15)' },
     going: { fg: '#46d3b9', soft: 'rgba(70, 211, 185, 0.14)' },
     unled: { fg: '#c0aef5', soft: 'rgba(192, 174, 245, 0.15)' },
+    reminder: { fg: '#c0aef5', soft: 'rgba(192, 174, 245, 0.15)' },
     quiet: { fg: '#8299a3', soft: 'rgba(130, 153, 163, 0.14)' }
   },
   marks: [
@@ -67,6 +68,7 @@ const light: OverviewPalette = {
     waiting: { fg: '#1f5aa6', soft: 'rgba(31, 90, 166, 0.12)' },
     going: { fg: '#0f6b5c', soft: 'rgba(15, 107, 92, 0.12)' },
     unled: { fg: '#62449f', soft: 'rgba(98, 68, 159, 0.12)' },
+    reminder: { fg: '#62449f', soft: 'rgba(98, 68, 159, 0.12)' },
     quiet: { fg: '#5c6965', soft: 'rgba(40, 52, 56, 0.08)' }
   },
   marks: [

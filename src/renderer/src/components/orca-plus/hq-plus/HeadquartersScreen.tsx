@@ -3,11 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
-import {
-  readHeadquarters,
-  withOpenChats,
-  type HeadquartersCard
-} from '../../../../../shared/hq-headquarters'
+import { readHeadquarters, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
+import { withOpenChats } from '../../../../../shared/hq-headquarters-chats'
 import { useHqProjectPages } from '../hq/use-hq-project-pages'
 import { hqSpaceOf } from '../../../../../shared/hq-spaces'
 import type { HqSpacesView } from '../hq/use-hq-spaces'

@@ -2,6 +2,7 @@ import type { HeadquartersCard, HeadquartersSection } from '../../../src/shared/
 import {
   overviewAge,
   overviewLine,
+  overviewStatus,
   type OverviewAskReason,
   type OverviewFilter
 } from '../../../src/shared/hq-overview'
@@ -19,9 +20,19 @@ export function statusName(t: Translate, status: OverviewFilter) {
       return t('headquarters.going', 'In progress')
     case 'unled':
       return t('headquarters.unled', 'No lead')
+    case 'reminder':
+      return t('headquarters.reminder', 'Reminder')
     case 'quiet':
       return t('headquarters.quiet', 'Quiet')
   }
+}
+
+/** A finished report says so instead of «Quiet». */
+export function workStatusName(t: Translate, card: HeadquartersCard) {
+  const status = overviewStatus(card)
+  return status === 'quiet' && card.result?.phase === 'reported'
+    ? t('headquarters.reported', 'Reported')
+    : statusName(t, status)
 }
 
 export function sectionName(t: Translate, section: HeadquartersSection) {
@@ -47,8 +58,6 @@ export function reasonName(t: Translate, reason: OverviewAskReason) {
       return t('headquarters.answer', 'Unread answer')
     case 'changed':
       return t('headquarters.changed', 'Changed since your decision')
-    case 'reported':
-      return t('headquarters.reported', 'Result to check')
     case 'chat':
       return t('headquarters.chat', 'Chat waiting for your reply')
   }
