@@ -4,7 +4,8 @@ import { stripAnsiControlSequences } from '../../../shared/source-control/ai/gen
 const URL_PARAMETERS = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi
 // The CLI's output is cut from the front, so link parameters and codes can arrive without their URL.
 const OPAQUE_RUN = /[\w%&=+#~-]{32,}/g
-const EMAIL = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}/gi
+// An account is named as `email (organization)`.
+const ACCOUNT = /[^\s@<>()]+@[^\s@<>()]+\.[a-z]{2,}(?: \([^\n]*?\)(?=[.,]))?/gi
 
 /** A failed login's message carries Claude's own output, sign-in link included. */
 export function describeClaudeSignInFailure(error: unknown): string {
@@ -13,7 +14,7 @@ export function describeClaudeSignInFailure(error: unknown): string {
     stripAnsiControlSequences(message)
       .replace(URL_PARAMETERS, '$1?[redacted]')
       .replace(OPAQUE_RUN, '[redacted]')
-      .replace(EMAIL, '[email]')
+      .replace(ACCOUNT, '[account]')
   )
 }
 

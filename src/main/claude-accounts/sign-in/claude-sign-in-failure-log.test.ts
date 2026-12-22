@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { describeClaudeSignInFailure } from './claude-sign-in-failure-log'
 
-it('keeps the reason and drops link parameters, codes, tokens and emails', () => {
+it('keeps the reason and drops link parameters, codes, tokens and account names', () => {
   const secret = 'Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4Zm9vYmFyYmE'
   expect(
     describeClaudeSignInFailure(
@@ -14,11 +14,20 @@ it('keeps the reason and drops link parameters, codes, tokens and emails', () =>
   ).toBe(
     'Claude command failed: [redacted]\n' +
       'Visit https://claude.example/oauth/authorize?[redacted]\n' +
-      'Code [redacted] for [email] was rejected: [redacted]'
+      'Code [redacted] for [account] was rejected: [redacted]'
   )
   expect(
     describeClaudeSignInFailure(
       new Error('Could not update the macOS Keychain item for the Claude login.')
     )
   ).toBe('Could not update the macOS Keychain item for the Claude login.')
+  expect(
+    describeClaudeSignInFailure(
+      new Error(
+        'You signed in as bob@acme.example (Acme (EU)), not ann@acme.example (Ann Co). Sign in again as ann@acme.example (Ann Co), or add it as a new account.'
+      )
+    )
+  ).toBe(
+    'You signed in as [account], not [account]. Sign in again as [account], or add it as a new account.'
+  )
 })
