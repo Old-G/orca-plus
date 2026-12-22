@@ -1,0 +1,158 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { PulseDb } from '../orca-plus/pulse/pulse-db'
+import { createHqThreads, type HqThreads, type HqThreadsDeps } from './hq-journal-threads'
+import { createHqLeadOf } from './hq-lead-of'
+
+let db: PulseDb
+let threads: HqThreads
+let open: Set<string>
+let delivered: string[]
+let reopened: string[]
+let clock: number
+let plans: { file: string; text: string }[]
+
+const ADDRESSES: Record<string, string> = {
+  lead: 'acme/lead-app',
+  one: 'acme/w-t3',
+  two: 'acme/w-t3-2',
+  three: 'acme/w-t3-3',
+  next: 'acme/lead-next',
+  stray: 'acme/stray',
+  own: 'acme/w-own',
+  own2: 'acme/w-own-2'
+}
+
+beforeEach(() => {
+  db = new PulseDb(':memory:')
+  clock = 1000
+  plans = []
+  open = new Set(Object.keys(ADDRESSES))
+  delivered = []
+  reopened = []
+  const pulse: HqThreadsDeps['pulse'] = {
+    record: (rows) => db.recordJournal(rows),
+    list: (query) => db.listJournal(query),
+    getEntry: (id) => db.getJournalEntry(id),
+    noteSessions: (rows) => db.noteSessions(rows),
+    getSession: (id) => db.getSession(id),
+    listSessionsByAddress: (address) => db.listSessionsByAddress(address),
+    listPeople: () => [],
+    upsertPerson: (input) => db.upsertPerson(input),
+    deliverySession: (id) => db.chats.deliverySession(id),
+    linkChat: (input) => db.chats.link(input),
+    roleOf: (id) => db.chats.roleOf(id)
+  }
+  const openTabs = () => open
+  threads = createHqThreads({
+    enabled: () => true,
+    pulse,
+    scope: async ({ sessionId }) => ({
+      kind: 'room',
+      room: 'home',
+      project: 'acme',
+      sessionId: sessionId ?? null,
+      worktreeId: 'tree'
+    }),
+    openTabs,
+    leadOf: createHqLeadOf({
+      plans: async () => plans,
+      getSession: pulse.getSession,
+      listSessionsByAddress: pulse.listSessionsByAddress,
+      deliverySession: pulse.deliverySession,
+      reportParent: (id) => db.chats.reportParent(id),
+      openTabs
+    }),
+    sessionName: (id) => id,
+    sessionWorkspace: () => 'tree',
+    deliver: async (id) => {
+      if (open.has(id)) {
+        delivered.push(id)
+      }
+      return open.has(id)
+    },
+    reopen: (id) => {
+      reopened.push(id)
+      open.add(id)
+      return true
+    },
+    wait: async () => {},
+    now: () => ++clock
+  })
+  db.noteSessions(
+    Object.entries(ADDRESSES).map(([sessionId, address]) => ({
+      sessionId,
+      address,
+      agent: 'claude',
+      worktreeId: 'tree',
+      workspace: 'home',
+      project: 'acme',
+      state: 'working' as const,
+      contextPct: null,
+      parentSessionId: null,
+      taskRef: null,
+      at: 1
+    }))
+  )
+  db.chats.setRole({ sessionId: 'lead', role: 'lead', at: 1 })
+  for (const [sessionId, parentSessionId, at] of [
+    ['one', 'lead', 10],
+    ['two', 'one', 20],
+    ['three', 'two', 30],
+    ['own2', 'own', 20]
+  ] as const) {
+    db.chats.setRole({ sessionId, role: 'worker', at })
+    db.chats.link({ sessionId, parentSessionId, via: 'launch', at })
+  }
+})
+
+afterEach(() => db.close())
+
+describe('`orca chat send lead` from a chain of chats on one task', () => {
+  it.each([
+    ['chat 2, chat 1 open', 'two', []],
+    ['chat 2, chat 1 closed', 'two', ['one']],
+    ['chat 3, the earlier chats closed', 'three', ['one', 'two']]
+  ])('reaches the Lead once and wakes no earlier chat: %s', async (_name, from, closed) => {
+    for (const id of closed) {
+      open.delete(id)
+      db.noteSessions([{ ...db.getSession(id)!, state: 'closed', at: 40 }])
+    }
+    await threads.send({ sessionId: from }, { address: 'lead', text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['lead'], reopened: [] })
+  })
+
+  it('reaches the new Lead after a change that moved only the chats right under the old one', async () => {
+    db.chats.moveLead({
+      chat: ADDRESSES.stray,
+      sessionId: 'stray',
+      fromLead: ADDRESSES.lead,
+      toLead: ADDRESSES.next,
+      toSessionId: 'next',
+      at: 50,
+      whole: true
+    })
+    await threads.send({ sessionId: 'two' }, { address: 'lead', text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+  })
+
+  it("reaches the plan's Lead when the owner opened chat 1 by hand", async () => {
+    plans = [
+      {
+        file: '2026-01-05-own.md',
+        text: 'Lead chat: `acme/lead-next` (next)\n\n| T1 | `acme/w-own-2` |\n'
+      }
+    ]
+    open.delete('own')
+    db.noteSessions([{ ...db.getSession('own')!, state: 'closed', at: 40 }])
+    await threads.send({ sessionId: 'own2' }, { address: 'lead', text: 'DONE · T1' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+  })
+
+  it('refuses a chat no plan names and nobody launched, leaving no trace', async () => {
+    await expect(
+      threads.send({ sessionId: 'stray' }, { address: 'lead', text: 'DONE · T9' })
+    ).rejects.toThrow(/^No plan in HQ\/runs names this chat/)
+    expect({ delivered, reopened }).toEqual({ delivered: [], reopened: [] })
+    expect(db.listJournal({ kind: 'chat.message' })).toEqual([])
+  })
+})
