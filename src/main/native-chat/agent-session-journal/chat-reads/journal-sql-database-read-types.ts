@@ -21,6 +21,7 @@ import type {
   BotMemorySources,
   BotMemoryAfter
 } from '../../../../shared/bots/turns/bot-memory-source'
+import type { JournalOwnerAsksRead } from '../journal-owner-asks'
 
 export type JournalSqlStoredRecords = Omit<LoadedAgentSessionStoreState, 'sessionTabs'> & {
   sessionTabs: [tabId: string, sessionId: string][] | null
@@ -80,6 +81,15 @@ export type JournalSqlDatabaseRead =
       openedAt: number | null
       limit?: number
     }
+  | { kind: 'owner-typed-chats'; sessionIds: readonly string[] }
+  | { kind: 'owner-opened-chats'; sessionIds: readonly string[] }
+  | { kind: 'last-answers'; sessionIds: readonly string[] }
+  | {
+      kind: 'owner-asks'
+      since: number
+      known: readonly (readonly [sessionId: string, version: string])[]
+      opened: readonly string[]
+    }
   | {
       kind: 'bot-memory-sources-batch'
       sessions: readonly { sessionId: string; after: BotMemoryAfter }[]
@@ -118,4 +128,8 @@ export type JournalSqlDatabaseReadResult =
   | { kind: 'run-only-chats'; chats: [sessionId: string, chat: JournalRunOnlyChat][] }
   | { kind: 'async-question-chats'; sessionIds: string[] | null }
   | { kind: 'turns-ran-since'; sessionIds: string[]; unconverted: string[] }
+  | { kind: 'owner-typed-chats'; sessionIds: string[] }
+  | { kind: 'owner-opened-chats'; sessionIds: string[] }
+  | { kind: 'last-answers'; answers: [sessionId: string, answer: string][] }
+  | ({ kind: 'owner-asks' } & JournalOwnerAsksRead)
   | { kind: 'bot-memory-sources-batch'; sources: BotMemorySources; unconverted: string[] }
