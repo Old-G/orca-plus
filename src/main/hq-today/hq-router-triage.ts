@@ -53,7 +53,9 @@ function inKnownThread(card: HqIntake, gone?: (chat: string) => boolean): boolea
   return (
     !!threadTs &&
     threadTs !== card.ts &&
-    route?.how === 'thread' &&
+    !!route &&
+    // Why only this breadcrumb: our Approve recorded the thread's work; any other is text anyone can paste.
+    (route.how === 'thread' || (route.how === 'crumb' && route.autoClass === 'work-crumb')) &&
     route.target !== 'new' &&
     !route.guessedChat &&
     !route.askFirst &&
