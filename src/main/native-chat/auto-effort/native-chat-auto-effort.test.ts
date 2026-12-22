@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type {
-  AgentJournalItemBody,
-  AgentJournalRenderItem
-} from '../../../shared/agent-session/journal/agent-session-journal-types'
+import type { AgentJournalItemBody } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import { effortByRules } from './effort-by-rules'
 import {
   autoEffortMessageOptions,
@@ -18,16 +15,8 @@ const user = (text: string): AgentJournalItemBody => ({
   blocks: [{ type: 'text', text }]
 })
 
-const agentSaid = (text: string): AgentJournalRenderItem => ({
-  itemId: 'a1',
-  revision: 1,
-  sequence: 1,
-  observedAt: 1,
-  body: { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text }] }
-})
-
 function serve(over: Partial<NativeChatAutoEffortService> = {}) {
-  const pick = vi.fn(async () => 'xhigh' as const)
+  const pick = vi.fn(() => 'xhigh' as const)
   provideNativeChatAutoEffort({ enabled: () => true, pick, ...over })
   return pick
 }
@@ -35,25 +24,21 @@ function serve(over: Partial<NativeChatAutoEffortService> = {}) {
 afterEach(() => provideNativeChatAutoEffort(null))
 
 describe('chat auto effort', () => {
-  it('sets the picked effort and shows the classifier the agent message being answered', async () => {
+  it('sets the effort picked for the message', async () => {
     const pick = serve()
     const options = await autoEffortMessageOptions({
       provider: 'claude',
       options: { model: 'opus', effort: 'high' },
-      body: user('да'),
-      items: () => [agentSaid('План: переписать хранилище. Начинать?')]
+      body: user('да')
     })
     expect(options).toEqual({ model: 'opus', effort: 'xhigh' })
-    expect(pick).toHaveBeenCalledWith({
-      message: 'да',
-      previousAgentMessage: 'План: переписать хранилище. Начинать?'
-    })
+    expect(pick).toHaveBeenCalledWith('да')
   })
 
   it('picks low for a trivial message, and keeps picking after a chat went low', async () => {
-    const pick = vi.fn(async () => 'low' as const)
+    const pick = vi.fn(() => 'low' as const)
     serve({ pick })
-    const base = { provider: 'claude', body: user('ок'), items: () => [] }
+    const base = { provider: 'claude', body: user('ок') }
     expect(await autoEffortMessageOptions({ ...base, options: { effort: 'high' } })).toEqual({
       effort: 'low'
     })
@@ -66,7 +51,7 @@ describe('chat auto effort', () => {
   })
 
   it('never hands an effort to a model with no effort control, or one it does not offer', async () => {
-    const base = { provider: 'claude', body: user('go'), items: () => [] }
+    const base = { provider: 'claude', body: user('go') }
     const pick = serve()
     const none = await autoEffortMessageOptions({
       ...base,
@@ -78,9 +63,10 @@ describe('chat auto effort', () => {
     expect(recentAutoEffortOutcomes()[0]?.result).toBe('no-effort-control')
     const partial = await autoEffortMessageOptions({
       ...base,
-      options: { effort: 'high' },
+      options: { effort: 'low' },
       effortLevels: () => new Set(['low', 'medium', 'high'])
     })
+    // Its highest level below the pick, not the effort of an older message.
     expect(partial).toEqual({ effort: 'high' })
   })
 
@@ -94,8 +80,8 @@ describe('chat auto effort', () => {
     expect(modelEffortLevels(models, 'sonnet')).toBeNull()
   })
 
-  it('leaves the options alone when off, not Claude, hand-picked Max, or unanswered', async () => {
-    const base = { provider: 'claude', body: user('go'), items: () => [] }
+  it('leaves the options alone when off, not Claude, or hand-picked Max', async () => {
+    const base = { provider: 'claude', body: user('go') }
     serve({ enabled: () => false })
     expect(await autoEffortMessageOptions({ ...base, options: { effort: 'high' } })).toEqual({
       effort: 'high'
@@ -108,48 +94,44 @@ describe('chat auto effort', () => {
       effort: 'max'
     })
     expect(pick).not.toHaveBeenCalled()
-    serve({ pick: async () => null })
-    expect(await autoEffortMessageOptions({ ...base, options: { effort: 'high' } })).toEqual({
-      effort: 'high'
-    })
   })
 })
 
 describe('chat auto effort outcomes', () => {
-  it('records the pick and a miss, newest first, for Settings', async () => {
-    const base = { provider: 'claude', body: user('проверь'), items: () => [], options: {} }
-    serve({ pick: async () => null })
-    await autoEffortMessageOptions(base)
+  it('records the pick and a model without effort, newest first, for Settings', async () => {
+    const base = { provider: 'claude', body: user('проверь'), options: {} }
     serve()
+    await autoEffortMessageOptions({ ...base, effortLevels: () => new Set<string>() })
     await autoEffortMessageOptions(base)
     expect(recentAutoEffortOutcomes().slice(0, 2)).toMatchObject([
       { result: 'picked', effort: 'xhigh', message: 'проверь' },
-      { result: 'no-answer', effort: null }
+      { result: 'no-effort-control', effort: null }
     ])
   })
 })
 
 describe('effort by rules', () => {
-  const asked = 'План: переписать хранилище. Начинать?'
-
   it.each([
-    ['спасибо!', null, 'low'],
-    ['понял, спасибо', asked, 'low'],
-    ['ок', 'Готово, всё на месте.', 'low'],
-    ['да, отправь Ann', asked, 'low'],
-    // A «yes» carries the plan it answers.
-    ['да', asked, 'high'],
-    ['давай вариант Б', asked, 'high'],
-    ['go', 'Waiting for your word on the release.', 'high'],
-    ['выкатывай', null, 'high'],
-    ['да, влей и проверь', null, 'high'],
-    // A step of work, and a word that only starts like a go-ahead.
-    ['проверь, всё ли на месте', asked, 'medium'],
-    ['давайте потом', asked, 'medium'],
-    ['x'.repeat(264), asked, 'medium'],
-    ['x'.repeat(265), null, 'high'],
-    [`да. ${'x'.repeat(400)}`, asked, 'xhigh']
-  ])('%s', (message, previousAgentMessage, effort) => {
-    expect(effortByRules({ message, previousAgentMessage })).toBe(effort)
+    ['спасибо!', 'low'],
+    ['понял, спасибо', 'low'],
+    ['ок', 'low'],
+    ['да, отправь Ann', 'low'],
+    // A go-ahead carries the plan it answers.
+    ['да', 'high'],
+    ['да, погнали', 'high'],
+    ['давай тогда сделаем вариант Б', 'high'],
+    ['go', 'high'],
+    ['выкатывай', 'high'],
+    ['да, влей и проверь', 'high'],
+    // A step of work, a request to write, and words that only start like a go-ahead.
+    ['проверь, всё ли на месте', 'medium'],
+    ['напиши миграцию для таблицы', 'medium'],
+    ['давайте потом', 'medium'],
+    ['так, стоп', 'medium'],
+    ['x'.repeat(264), 'medium'],
+    ['x'.repeat(265), 'high'],
+    [`да. ${'x'.repeat(400)}`, 'xhigh']
+  ])('%s', (message, effort) => {
+    expect(effortByRules(message)).toBe(effort)
   })
 })

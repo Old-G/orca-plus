@@ -1,0 +1,29 @@
+// Custom build (auto-effort)
+import { describe, expect, it } from 'vitest'
+import type { RpcContext } from '../../core'
+import { agentLaunchSurfaceFactory } from './agent-launch-surfaces'
+import { DESKTOP_RPC_CALLER, LOCAL_CLI_RPC_CALLER } from '../../callers/rpc-caller-identity'
+import { isLaunchBrief } from '../../../../native-chat/auto-effort/launch-briefs'
+
+describe('agentLaunchSurfaceFactory launch briefs', () => {
+  it('marks an opening message as a brief unless a person’s window opened the chat', async () => {
+    const runtime = { requireStore: () => ({ getSettings: () => ({}) }) }
+    const opens = async (caller: RpcContext['caller'], clientMessageId: string) => {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the brief is marked before the launch reads anything else.
+      const surfaces = agentLaunchSurfaceFactory({ runtime, caller } as unknown as RpcContext)
+      const body = { kind: 'message' as const, role: 'user' as const, blocks: [] }
+      await surfaces
+        .createStructuredSession({
+          worktreeId: 'repo::wt',
+          agent: 'claude',
+          options: {},
+          firstMessage: { clientMessageId, body }
+        })
+        .catch(() => undefined)
+      return isLaunchBrief(clientMessageId)
+    }
+    expect(await opens(LOCAL_CLI_RPC_CALLER, 'from-the-cli')).toBe(true)
+    expect(await opens(undefined, 'from-the-app')).toBe(true)
+    expect(await opens(DESKTOP_RPC_CALLER, 'from-the-window')).toBe(false)
+  })
+})
