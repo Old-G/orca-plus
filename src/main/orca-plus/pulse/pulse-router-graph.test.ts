@@ -85,9 +85,25 @@ describe('router graph: Lead succession', () => {
     role(c, 'W', 'worker')
     link(c, 'L2', 'L1')
     link(c, 'W', 'L1')
+    c.db
+      .exec(`INSERT INTO sessions (session_id, address, workspace, state, opened_at, last_activity_at) VALUES
+      ('L1', 'chat/lead-acme-site-move', 'w', 'working', 1, 1),
+      ('L2', 'chat/lead-acme-site-move-2', 'w', 'working', 1, 1)`)
     expect(liveChatOf(c, 'L1')).toBe('L2')
     expect(taskOfChat(c, 'L2')).toBe('L1')
     expect(liveChatOf(c, 'W')).toBe('W')
+    bindChosenThread(c, { channel: 'D1', threadTs: '2.0', chat: 'L2', at: 1 })
+    // Launched for another part of it: its messages are its own, and so is a thread given to it before.
+    c.db.exec(
+      "UPDATE sessions SET address = 'chat/lead-acme-site-move-search' WHERE session_id = 'L2'"
+    )
+    bindSentMessage(c, { channel: 'D1', ts: '1.0', threadTs: null, sender: 'L2', at: 1 })
+    for (const threadTs of ['1.0', '2.0']) {
+      expect(routerBindingFor(c, { channel: 'D1', threadTs, linked: null, at: 3 })).toMatchObject({
+        task: 'L2',
+        chat: 'L2'
+      })
+    }
   })
 })
 

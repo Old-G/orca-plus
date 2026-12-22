@@ -3,6 +3,7 @@
 // Lead → the project's one live chat. Case 03.12 11:36: an answer went to the Lead that had handed its
 // plan on, and that Lead passed it on again (two hops).
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordLeadHandover } from '../orca-plus/pulse/pulse-chat-lead-moves'
 import { getWaiting } from '../orca-plus/pulse/pulse-waitings'
 import { answerTarget } from '../orca-plus/pulse/pulse-reply-target'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
@@ -53,12 +54,14 @@ function session(
 }
 const role = (c: PulseCore, id: string, r: string): void =>
   void c.db.prepare('INSERT INTO chat_roles (session_id, role, at) VALUES (?, ?, 1)').run(id, r)
-const link = (c: PulseCore, id: string, parent: string): void =>
+const link = (c: PulseCore, id: string, parent: string, at = 1): void =>
   void c.db
     .prepare(
-      "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'launch', 1)"
+      "INSERT INTO chat_links (session_id, parent_session_id, via, at) VALUES (?, ?, 'launch', ?)"
     )
-    .run(id, parent)
+    .run(id, parent, at)
+/** Addresses of one work: a launched Lead follows only within it. */
+const sameWork = (id: string): string => `${id}/lead-acme-site-move`
 /** The sweep's row when a plan names a new Lead (hq-session-lead-handover). */
 function planHandover(c: PulseCore, from: string, to: string, at: number): void {
   c.db
@@ -258,7 +261,7 @@ describe('successors: Lead handovers', () => {
   it('launch, plan handover and reassign chain together and never loop', () => {
     const c = core()
     for (const id of ['L1', 'L2', 'L3']) {
-      session(c, id)
+      session(c, id, { address: sameWork(id) })
       role(c, id, 'lead')
     }
     link(c, 'L2', 'L1')
@@ -271,16 +274,16 @@ describe('successors: Lead handovers', () => {
     // A Lead launched by A that handed its team back to A: A leads, from either side.
     const e = core()
     for (const id of ['A', 'B']) {
-      session(e, id, { address: `chat/${id}` })
+      session(e, id, { address: sameWork(id) })
       role(e, id, 'lead')
     }
     link(e, 'B', 'A')
-    teamHandover(e, 'chat/B', 'chat/A', 'A')
+    teamHandover(e, sameWork('B'), sameWork('A'), 'A')
     expect(liveChatOf(e, 'A')).toBe('A')
     expect(liveChatOf(e, 'B')).toBe('A')
     const d = core()
     for (const id of ['L1', 'L2', 'L3']) {
-      session(d, id)
+      session(d, id, { address: sameWork(id) })
       role(d, id, 'lead')
     }
     link(d, 'L2', 'L1')
@@ -291,7 +294,7 @@ describe('successors: Lead handovers', () => {
   it('a recorded handover wins over a Lead it launched; a Lead given chats back leads again', () => {
     const c = core()
     for (const id of ['A', 'B', 'C']) {
-      session(c, id)
+      session(c, id, { address: sameWork(id) })
       role(c, id, 'lead')
     }
     link(c, 'C', 'A')
@@ -316,6 +319,96 @@ describe('successors: Lead handovers', () => {
     expect(handedOverTo(d, 'A')).toBe('B')
   })
 
+  it('a Lead launched for other work follows nothing by itself; the closed Lead’s is a guess', () => {
+    const c = core()
+    session(c, 'A', { address: 'chat/lead-acme-site-move' })
+    session(c, 'same', { address: 'chat/lead-acme-site-move-2' })
+    session(c, 'desk', { address: 'chat/lead-acme-help-desk' })
+    session(c, 'shop', { address: 'chat/lead-acme-new-shop' })
+    c.db.exec("UPDATE sessions SET workspace = '_all'")
+    for (const id of ['A', 'same', 'desk', 'shop']) {
+      role(c, id, 'lead')
+    }
+    link(c, 'desk', 'A', 2)
+    link(c, 'shop', 'A', 3)
+    // Open: its answers stay with it. Closed: the last Lead it launched is offered.
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBeNull()
+    c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'A'")
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBe('shop')
+    // One of the same work, launched earlier, comes first, as a guess and once its role is recorded.
+    link(c, 'same', 'A', 1)
+    c.db.exec("DELETE FROM chat_roles WHERE session_id = 'same'")
+    expect(guessedLeadOf(c, 'A')).toBe('same')
+    role(c, 'same', 'lead')
+    expect(liveChatOf(c, 'A')).toBe('same')
+    // Some chats moved to a Lead of other work do not make it the successor.
+    c.db.exec(
+      "DELETE FROM chat_links WHERE session_id = 'same'; INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'A', 'desk', 'W', 'desk', 20)"
+    )
+    expect(liveChatOf(c, 'A')).toBe('A')
+  })
+
+  it('a Lead launched for another part of the work is a guess, unless its handover is recorded', () => {
+    const c = core()
+    session(c, 'A', { address: 'chat/lead-acme-site-move-billing' })
+    session(c, 'B', { address: 'chat/lead-acme-site-move-search' })
+    c.db.exec("UPDATE sessions SET workspace = '_all'")
+    role(c, 'A', 'lead')
+    role(c, 'B', 'lead')
+    link(c, 'B', 'A')
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBeNull()
+    c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'A'")
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBe('B')
+    c.db.exec(
+      "UPDATE sessions SET address = 'chat/lead-acme-site-move-billing-prodolzhi-po' WHERE session_id = 'B'"
+    )
+    expect(liveChatOf(c, 'A')).toBe('B')
+    c.db.exec(
+      "UPDATE sessions SET address = 'chat/lead-acme-site-move-search' WHERE session_id = 'B'"
+    )
+    planHandover(c, 'A', 'B', 5)
+    expect(liveChatOf(c, 'A')).toBe('B')
+  })
+
+  it('a number at the end is a copy only when every address before it exists', () => {
+    const c = core()
+    for (const [id, address] of [
+      ['T90', 'chat/lead-fix-dev-90'],
+      ['T91', 'chat/lead-fix-dev-91']
+    ]) {
+      session(c, id, { address })
+      role(c, id, 'lead')
+    }
+    link(c, 'T91', 'T90')
+    expect(liveChatOf(c, 'T90')).toBe('T90')
+    session(c, 'T', { address: 'chat/lead-fix-dev' })
+    expect(liveChatOf(c, 'T90')).toBe('T90')
+    c.db.exec(`UPDATE sessions SET address = 'chat/lead-fix-dev-2' WHERE session_id = 'T90';
+      UPDATE sessions SET address = 'chat/lead-fix-dev-3' WHERE session_id = 'T91'`)
+    expect(liveChatOf(c, 'T90')).toBe('T91')
+  })
+
+  it('a whole-team handover back undoes the plan’s handover when no chat was left to move', () => {
+    const c = core()
+    session(c, 'A')
+    session(c, 'B', { address: 'chat/B' })
+    planHandover(c, 'A', 'B', 5)
+    expect(handedOverTo(c, 'A')).toBe('B')
+    recordLeadHandover(c, { fromLead: 'chat/B', toLead: 'chat/A', toSessionId: 'A', at: 7 })
+    expect(handedOverTo(c, 'A')).toBeNull()
+    expect(liveChatOf(c, 'B')).toBe('A')
+    // Another team B takes over later does not bring the plan's handover back.
+    recordLeadHandover(c, { fromLead: 'chat/D', toLead: 'chat/B', toSessionId: 'B', at: 8 })
+    expect(handedOverTo(c, 'A')).toBeNull()
+    // It does not undo a newer plan.
+    c.db.exec("UPDATE journal SET at = 9 WHERE ref_id = 'B'")
+    expect(handedOverTo(c, 'A')).toBe('B')
+  })
+
   it('a Lead launched without a role is a guess by its address, never the recorded successor', () => {
     const c = core()
     session(c, 'A', { address: 'chat/lead-acme-site-move', state: 'closed' })
@@ -337,6 +430,8 @@ describe('successors: Lead handovers', () => {
     // An open recorded chat, or a chain of closed ones, leaves nothing to guess.
     expect(guessedLeadOf(c, 'C')).toBeNull()
     c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'C'")
+    expect(guessedLeadOf(c, 'A')).toBe('other')
+    c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'other'")
     expect(guessedLeadOf(c, 'A')).toBeNull()
   })
 

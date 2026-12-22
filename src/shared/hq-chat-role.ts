@@ -40,11 +40,18 @@ export function hqChatRoleAddressPrefix(role: HqChatRole): string {
 }
 
 // Why a separator is required: «W · task» is a label, «Write the tests» is not.
-const LEADING_LABEL = /^\s*(?:lead|sub-?lead|w|worker|review)\s*[·:|]\s*/i
+const LEADING_LABEL = /^\s*(?:lead|sub-?lead|w|worker|review)\s*[\u00b7:|]\s*/i
 
 // Why only lead labels: a lead launched without `--role` (a handoff, a hand-typed prompt) is still
 // named «LEAD · …», and HQ keeps it on view by that name (owner 10.12).
-const LEAD_LABEL = /^\s*(sub-?)?lead\s*[·:|]/i
+const LEAD_LABEL = /^\s*(sub-?)?lead\s*[\u00b7:|]/i
+
+/** The lead role the first line of a chat's brief announces — «LEAD · …» or «SUB-LEAD · …», exact, so no
+ *  ordinary sentence gets one — else null. Not «W» or «REVIEW»: a role takes tools from those chats. */
+export function hqChatLeadRoleFromBrief(brief: string): HqChatRole | null {
+  const label = /^(LEAD|SUB-LEAD)[ \t]*\u00b7/.exec(brief.trimStart())?.[1]
+  return label ? (label === 'LEAD' ? 'lead' : 'sublead') : null
+}
 
 /** A lead or a sub-lead: a chat HQ keeps on view while it is open. */
 export function hqChatRoleLeads(role: HqChatRole | null | undefined): boolean {
@@ -66,17 +73,43 @@ export function hqChatLeadRoleFromAddress(address: string | null | undefined): H
   return match ? (match[1] ? 'sublead' : 'lead') : null
 }
 
-/** Two lead addresses name one line of work: their tasks start with the same three words, a number at the end aside. */
-export function hqSameLeadWork(a: string, b: string): boolean {
-  const work = (address: string): string =>
-    address
-      .replace(/^.*\//, '')
-      .replace(/^(?:sub-?)?lead-/, '')
-      .replace(/-\d+$/, '')
-      .split('-')
-      .slice(0, 3)
-      .join('-')
-  return work(a) === work(b)
+const END_NUMBER = /-[1-9]\d{0,2}$/
+
+const leadTaskOf = (address: string): string =>
+  address.replace(/^.*\//, '').replace(/^(?:(?:sub-?)?lead-)+/, '')
+
+// «Продолжи по …», «Продолжение» as an address spells them: the next chat of the same task.
+const CONTINUED = /-prodolzh(?:i|enie)(?:-po)?$/
+
+/**
+ * Two lead addresses name one task in full, apart from the role label, a copy number and «continue».
+ * A number at the end is a copy («…-3») only when `known` holds every address before it, as
+ * `hqUniqueAddress` gives them («…», «…-2»); else it is part of the task («…-90»).
+ */
+export function hqSameLeadTask(a: string, b: string, known: (address: string) => boolean): boolean {
+  const names = (address: string): string[] => {
+    const base = address.replace(END_NUMBER, '')
+    const number = Number(address.slice(base.length + 1))
+    const copy =
+      number > 1 &&
+      known(base) &&
+      Array.from({ length: number - 2 }, (_, i) => `${base}-${i + 2}`).every(known)
+    return (copy ? [address, base] : [address]).map((name) =>
+      leadTaskOf(name).replace(CONTINUED, '')
+    )
+  }
+  const own = names(a)
+  return names(b).some((name) => own.includes(name))
+}
+
+/** Two lead addresses look like one line of work: the same first three words. A guess, not a match. */
+export function hqLikelySameLeadWork(a: string, b: string): boolean {
+  const starts = (address: string): string[] =>
+    [address, address.replace(END_NUMBER, '')].map((name) =>
+      leadTaskOf(name).split('-').slice(0, 3).join('-')
+    )
+  const own = starts(a)
+  return starts(b).some((name) => own.includes(name))
 }
 
 /** A chat name without a leading role label («W · », «LEAD · », «Sub-lead: »). */
@@ -87,7 +120,7 @@ export function hqStripRoleLabel(name: string): string {
 /** A role chat's task as its address names it: the name without its label, up to its first sentence end. */
 export function hqChatRoleTask(role: HqChatRole, name: string): string {
   const bare = hqStripRoleLabel(name).trim()
-  const end = bare.search(/[.!?…](?=\s)|\n/)
+  const end = bare.search(/[.!?\u2026](?=\s)|\n/)
   const task = (end === -1 ? bare : bare.slice(0, end)).trim()
   return `${ADDRESS_PREFIX[role]} ${task}`.trim()
 }
