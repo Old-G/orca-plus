@@ -288,4 +288,8 @@ if (!isMainThread && isHangWatchdogWorkerData(workerData)) {
   void import('./hang-incident-snapshot')
     .then(({ serveMacPressureProbe }) => serveMacPressureProbe())
     .catch(() => parentPort?.close())
+} else if (!isMainThread && workerData?.kind === 'orca-hang-probe') {
+  void import('./renderer-hang-probe-samples')
+    .then(({ serveHangProbe }) => serveHangProbe(workerData))
+    .catch(() => parentPort?.close())
 }
