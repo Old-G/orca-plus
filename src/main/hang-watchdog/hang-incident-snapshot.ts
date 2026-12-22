@@ -48,13 +48,13 @@ export function parseMacHangPressure(
   }
 }
 
-type Pressure = ReturnType<typeof parseMacHangPressure>
+export type MacPressure = ReturnType<typeof parseMacHangPressure>
 let collectingPressure = false
 
 export async function readMacPressure(
   entryPath: string,
   signal: AbortSignal
-): Promise<Pressure | null> {
+): Promise<MacPressure | null> {
   // Never stack new launches behind a worker stuck in posix_spawn or still reaping its children.
   if (collectingPressure) {
     return null
@@ -67,8 +67,8 @@ export async function readMacPressure(
   })
   collectingPressure = true
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(2_500)])
-  return new Promise<Pressure | null>((resolve) => {
-    const finish = (pressure: Pressure | null): void => {
+  return new Promise<MacPressure | null>((resolve) => {
+    const finish = (pressure: MacPressure | null): void => {
       deadline.removeEventListener('abort', cancel)
       resolve(pressure)
     }
@@ -98,7 +98,7 @@ export async function serveMacPressureProbe(): Promise<void> {
   }
 }
 
-async function probeMacPressure(signal: AbortSignal): Promise<Pressure> {
+export async function probeMacPressure(signal: AbortSignal): Promise<MacPressure> {
   const { runProcess } = await import('@orca/process-host')
   const commands = await Promise.allSettled([
     runProcess({
@@ -125,7 +125,7 @@ async function probeMacPressure(signal: AbortSignal): Promise<Pressure> {
 
 export async function collectHangMachineSnapshot(
   signal: AbortSignal,
-  readPressure: () => Promise<Pressure | null>
+  readPressure: () => Promise<MacPressure | null>
 ): Promise<HangMachineSnapshot> {
   const loads = loadavg()
   const snapshot: HangMachineSnapshot = {
