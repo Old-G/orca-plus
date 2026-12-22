@@ -202,7 +202,10 @@ export async function applyNoChat(
     const card = notWaiting(held)
     const since = deps.triageSince?.()
     const review =
-      since != null && card.at >= since && card.at <= deps.now() && hqTriageCandidate(card)
+      since != null &&
+      card.at >= since &&
+      card.at <= deps.now() &&
+      hqTriageCandidate(card, deps.gone)
     if (
       holdIntake(card) ||
       handled.has(key) ||
