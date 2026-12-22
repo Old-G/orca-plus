@@ -1,7 +1,7 @@
 // Router v3 T4: the no-chat step wired to Orca+ — a background chat in the project's workspace (HQ's own
 // for the dispatcher), Claude's free limit from the rate-limit reading, sends in router_sends.
-import { confirmedProject, projectLeadPrompt, withProjectLead } from './hq-project-lead'
-import { projectIntakeEnabled } from './hq-project-intake-policy'
+import { projectLeadPrompt, withProjectLead } from './hq-project-lead'
+import { heldLeadLine, projectOfCard, type HeldLead } from './hq-project-lead-held'
 import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
 import { hqRouterAdmission } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
@@ -155,16 +155,9 @@ export function hqRouterNoChatDeps(
           throw new HqRouterStopError('changed')
         }
       }
-      const resolve = () =>
-        projectIntakeEnabled(store.getSettings(), admission.room, card)
-          ? confirmedProject(
-              admission.source,
-              card,
-              runtime.pulseRouter().roomWaitings(admission.source, card.authorSlackId, Date.now())
-            )
-          : null
+      const resolve = () => projectOfCard(store, runtime, admission, card)
       const project = resolve()
-      const workspace = chats.workspaceFor(project?.repoId ?? null)
+      let workspace = chats.workspaceFor(project?.repoId ?? null)
       if (repoId && project?.repoId !== repoId) {
         return { refused: 'project-unsure' }
       }
@@ -183,11 +176,13 @@ export function hqRouterNoChatDeps(
           }
         }
       }
+      let held: HeldLead | undefined
       if (project) {
+        const { worktreeId } = workspace
         if (store.getRepo(project.repoId)?.path === path) {
           return { refused: 'hq-repo' }
         }
-        return withProjectLead(project.repoId, async () => {
+        const placed = await withProjectLead(project.repoId, async () => {
           const leads = await projectChats(runtime, store, {
             repoId: project.repoId,
             project: project.name,
@@ -203,14 +198,18 @@ export function hqRouterNoChatDeps(
           }
           let lead = leads.find()
           if (lead && !canReceiveProjectIntake(lead.sessionId)) {
-            return { refused: projectLeadStop(lead.sessionId) }
+            const stop = projectLeadStop(lead.sessionId)
+            if (review && stop === 'lead-permission') {
+              return { held: { project: project.name, chat: lead.sessionId } }
+            }
+            return { refused: stop }
           }
           const launched = !lead
           const validate = () =>
             requireCurrent(
               () =>
                 resolve()?.repoId === project.repoId &&
-                chats.workspaceFor(project.repoId)?.worktreeId === workspace.worktreeId &&
+                chats.workspaceFor(project.repoId)?.worktreeId === worktreeId &&
                 (!lead || canReceiveProjectIntake(lead.sessionId)) &&
                 leads.find()?.sessionId === lead?.sessionId
             )
@@ -234,6 +233,15 @@ export function hqRouterNoChatDeps(
           bind(result.sessionId)
           return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
         }).catch(hqRouterRefusal)
+        if (!('held' in placed)) {
+          return placed
+        }
+        held = placed.held
+        // Why: the owner's mode on that lead is a rule, so HQ sorts the message (owner 18.12, 22.12).
+        workspace = chats.workspaceFor(null)
+        if (!workspace) {
+          return { refused: 'no-workspace' }
+        }
       }
       const worktreeId = workspace.worktreeId
       const validate = () =>
@@ -247,7 +255,7 @@ export function hqRouterNoChatDeps(
         discardUnused,
         card,
         scope: admission.scope,
-        prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`,
+        prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.${held ? `\n${heldLeadLine(held)}` : ''}`,
         validate,
         target: async () => {
           const launch = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
@@ -268,10 +276,17 @@ export function hqRouterNoChatDeps(
         return result
       }
       if (result.state !== 'accepted') {
-        return hqRouterUnsettled(result, true)
+        const unsettled = hqRouterUnsettled(result, true)
+        return held && 'pending' in unsettled
+          ? { ...unsettled, insteadOf: 'lead-permission' }
+          : unsettled
       }
       bind(result.sessionId)
-      return { sessionId: result.sessionId, title: 'HQ dispatcher' }
+      return {
+        sessionId: result.sessionId,
+        title: 'HQ dispatcher',
+        ...(held ? { insteadOf: 'lead-permission' as const } : {})
+      }
     },
     append: hqRouterHqAppend(store, runtime, unavailable),
     sends: (key) => runtime.pulseRouter().sends(key),
