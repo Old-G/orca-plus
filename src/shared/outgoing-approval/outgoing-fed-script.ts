@@ -29,8 +29,9 @@ const FROM_PROCESS = /(?<![<>])<\s*<\(/g
 const SUBSTITUTED = /(?<!\\)(?:\$\(|\x60)\s*(?:cat\s|<)([^()\x60\n;|&]*)/g
 const CAT = /(?<![\w./-])cat\s/
 const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|podman|nerdctl|kubectl)\s/
+// Why a lookahead: a match must not swallow the next pipe.
 const PIPED_ELSEWHERE =
-  /\|[^\S\n]*(?:\w+=\S*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)[^\S\n]/g
+  /\|(?=[^\S\n]*(?:\w+=[^\s;&]*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)[^\S\n])/g
 const ASSIGNED = /(?:^|[\s;&|(])(\w+)=["']?$/
 const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*(?:cd|pushd)\s+([^\n;&|)]*)/g
 
@@ -106,7 +107,9 @@ function feedsIn(shell: string): Feed[] {
       feeds.push({ file: '$', at: index, onServer: true })
     }
   }
-  const elsewhere = [...shell.matchAll(PIPED_ELSEWHERE)].map((match) => match.index)
+  const elsewhere = RUNS_ELSEWHERE.test(shell)
+    ? [...shell.matchAll(PIPED_ELSEWHERE)].map((match) => match.index)
+    : []
   const ends = [...shell.matchAll(/[\n;&]|$/g)].map((match) => match.index)
   let pipe = 0
   let end = 0
