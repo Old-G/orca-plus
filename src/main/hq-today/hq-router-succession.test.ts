@@ -12,7 +12,7 @@ import {
   bindSentMessage
 } from '../orca-plus/pulse/pulse-router-graph'
 import { routerWorkTarget } from '../orca-plus/pulse/pulse-router'
-import { handedOverTo } from '../orca-plus/pulse/pulse-router-succession'
+import { guessedLeadOf, handedOverTo } from '../orca-plus/pulse/pulse-router-succession'
 import { hqProjectLiveChat } from '../../shared/hq-router-succession'
 import { hqRouteBySignals, type HqRouterChat, type HqRouterInput } from '../../shared/hq-router'
 import type { PulseWaiting } from '../../shared/pulse-types'
@@ -314,6 +314,30 @@ describe('successors: Lead handovers', () => {
       )
       .run()
     expect(handedOverTo(d, 'A')).toBe('B')
+  })
+
+  it('a Lead launched without a role is a guess by its address, never the recorded successor', () => {
+    const c = core()
+    session(c, 'A', { address: 'chat/lead-acme-site-move', state: 'closed' })
+    session(c, 'B', { address: 'chat/lead-acme-site-move-go-on-2', state: 'closed' })
+    session(c, 'C', { address: 'chat/lead-acme-site-move-3' })
+    session(c, 'worker', { address: 'chat/w-acme-site-move' })
+    session(c, 'other', { address: 'chat/lead-acme-help-desk' })
+    role(c, 'A', 'lead')
+    role(c, 'C', 'lead')
+    link(c, 'B', 'A')
+    link(c, 'C', 'B')
+    link(c, 'worker', 'C')
+    link(c, 'other', 'C')
+    // Outside HQ an address says nothing.
+    expect(guessedLeadOf(c, 'A')).toBeNull()
+    c.db.exec("UPDATE sessions SET workspace = '_all'")
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBe('C')
+    // An open recorded chat, or a chain of closed ones, leaves nothing to guess.
+    expect(guessedLeadOf(c, 'C')).toBeNull()
+    c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'C'")
+    expect(guessedLeadOf(c, 'A')).toBeNull()
   })
 
   it('a thread bound to the old Lead goes to the Lead carrying the plan now', () => {

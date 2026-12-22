@@ -44,10 +44,18 @@ import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { observeRouter } from './hq-router-observe'
-import { hqRouterContext, scopedAnchor } from './hq-router-context'
+import { hqRouterContext, choiceOutranksAnchor, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
-import { hqChatSession, hqRouterReview, hqTargetRoute, taskProjects } from './hq-router-work'
+import { hqRouterReview, taskProjects } from './hq-router-work'
+import {
+  cardBinding,
+  guessedHqChat,
+  hqChatOfBinding,
+  hqChatSession,
+  hqTargetRoute
+} from './hq-router-hq-chat'
+import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import {
   chatsStillScoped,
   hqRouterAllowed,
@@ -349,9 +357,12 @@ export function hqRouterIntakeDeps(
     const pages = draft.newMark
       ? []
       : (await listHqProjectPages(hqPath)).filter((page) => scopedPage(scope, page))
+    const binding = draft.newMark ? null : cardBinding(runtime, draft)
+    const hqGuess = guessedHqChat(runtime, scope, binding)
+    const hqBound = hqChatOfBinding(runtime, scope, binding) ?? hqGuess
     if (!draft.newMark && !scope.focus.tasks.length) {
       const named = hqIntakeNamedProject(draft, pages)?.slug.toLowerCase()
-      if (scope.placeProject && named && scope.placeProject !== named) {
+      if (!hqBound && scope.placeProject && named && scope.placeProject !== named) {
         return { ...review(), scope: scope.key }
       }
       const project = scope.placeProject ?? named
@@ -384,10 +395,19 @@ export function hqRouterIntakeDeps(
     const chats = draft.newMark ? [] : await freshChats()
     const ids = new Set(chats.map((c) => c.sessionId))
     const initial = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
-    const hint = scopedAnchor(initial, (id) => ids.has(id))
-    if (initial && !hint) {
+    const scoped = scopedAnchor(
+      initial,
+      (id) =>
+        ids.has(id) ||
+        (!!hqBound && runtime.pulseGetSession(id)?.workspace === HQ_JOURNAL_ALL_ROOMS)
+    )
+    const chosen = choiceOutranksAnchor(draft, binding, initial)
+    if (initial && !scoped && !chosen) {
       return { ...review(), scope: scope.key }
     }
+    // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
+    const closed = hqGuess ? binding?.chat : null
+    const hint = chosen || (scoped?.ok && scoped.target === closed) ? null : scoped
     let threadText: string[] = []
     const jev = key ? hqRouterJevCall(key) : null
     const observe = observeRouter()
@@ -436,9 +456,22 @@ export function hqRouterIntakeDeps(
     if (!(await current())) {
       return review()
     }
+    // Why: the owner's choice picks the chat; an anchor to another one keeps the card his until Send.
+    const disputed =
+      chosen && done.target !== 'new' && !(scoped?.ok && scoped.target === done.target)
+    const shown = {
+      ...withAnchorHint(done, chosen ? scoped : hint, draft.venue),
+      ...(disputed
+        ? {
+            askFirst: true,
+            guessedChat: true,
+            why: `${done.why} — check: the message it links came from another chat`
+          }
+        : {})
+    }
     const at = Date.now()
     const decision = gateAndLogRoute(
-      { ...withAnchorHint(done, hint, draft.venue), scope: scope.key },
+      { ...shown, scope: scope.key },
       {
         mark: opts?.mark === true,
         direct: draft.directRequest === true,

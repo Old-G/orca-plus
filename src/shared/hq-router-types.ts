@@ -76,6 +76,7 @@ export type HqRoute = {
   manual?: boolean // Router v4 T6h: the tail of a question — never sent or started by the router, the owner picks
   hqTarget?: boolean // a rule names HQ: the destination is an HQ chat, never a project's
   askFirst?: boolean // Router v3 T3: a guess by project — never sent before the owner's «Send»
+  guessedChat?: boolean // 22.12: a likely or disputed chat — stays the owner's card, no triage
   topicVeto?: boolean // Codex 18.12: a signal was set aside on topic — the anchor never sends it by itself
   /** Two other open chats, best first (a «new» pick always shows them). */
   alternatives: {

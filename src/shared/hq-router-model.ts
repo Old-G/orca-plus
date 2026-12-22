@@ -302,6 +302,7 @@ export function readHqRoute(raw: unknown): HqRoute | null {
     why,
     auto: !askFirst && Reflect.get(raw, 'auto') === true,
     ...(askFirst ? { askFirst: true } : {}),
+    ...(Reflect.get(raw, 'guessedChat') === true ? { guessedChat: true } : {}),
     ...(!askFirst && Reflect.get(raw, 'sendFirst') === true ? { sendFirst: true } : {}),
     ...(Reflect.get(raw, 'manual') === true ? { manual: true } : {}),
     ...(Reflect.get(raw, 'hqTarget') === true ? { hqTarget: true } : {}),

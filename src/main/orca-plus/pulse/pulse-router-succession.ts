@@ -2,6 +2,8 @@
 // launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
+import { hqChatLeadRoleFromAddress, hqSameLeadWork } from '../../../shared/hq-chat-role'
+import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
@@ -156,6 +158,53 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
     }
   }
   return current
+}
+
+/** The HQ Lead `sessionId` launched last whose address names the same work, its role recorded or not. */
+function launchedLeadByAddress(core: PulseCore, sessionId: string): string | null {
+  const own = core.db
+    .prepare('SELECT address FROM sessions WHERE session_id = ? AND workspace = ?')
+    .get(sessionId, HQ_JOURNAL_ALL_ROOMS)?.address
+  if (typeof own !== 'string') {
+    return null
+  }
+  const role = roleOf(core, sessionId) ?? hqChatLeadRoleFromAddress(own)
+  if (!role || !LEADS.has(role)) {
+    return null
+  }
+  const next = core.db
+    .prepare(
+      `SELECT l.session_id, s.address, r.role FROM chat_links l
+         JOIN sessions s ON s.session_id = l.session_id
+         LEFT JOIN chat_roles r ON r.session_id = l.session_id
+         WHERE l.parent_session_id = ? AND l.via = 'launch' AND s.workspace = ? ORDER BY l.at DESC`
+    )
+    .all(sessionId, HQ_JOURNAL_ALL_ROOMS)
+    .find((row) => {
+      const address = typeof row.address === 'string' ? row.address : ''
+      const itsRole = row.role ? String(row.role) : hqChatLeadRoleFromAddress(address)
+      return itsRole === role && hqSameLeadWork(own, address)
+    })
+  return next ? String(next.session_id) : null
+}
+
+/**
+ * The open HQ Lead that likely carries `sessionId`'s work on when the recorded chain ends at a closed chat;
+ * null when the recorded chat is open. Why apart from liveChatOf (22.12): an address and a launch are a
+ * guess, so the router offers this chat for the owner's «Send» and nothing goes to it by itself.
+ */
+export function guessedLeadOf(core: PulseCore, sessionId: string): string | null {
+  let current = liveChatOf(core, sessionId)
+  const seen = new Set<string>()
+  while (isClosed(core, current)) {
+    seen.add(current)
+    const next = launchedLeadByAddress(core, current)
+    current = next ? liveChatOf(core, next) : current
+    if (seen.has(current)) {
+      return null
+    }
+  }
+  return seen.size > 0 ? current : null
 }
 
 export function newestHandover(core: PulseCore, chain: readonly string[]): Handover | null {

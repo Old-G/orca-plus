@@ -1,12 +1,29 @@
 import type { HqRouterDeps } from './hq-router'
-import { hqProjectLeads, hqRouterReview, hqRouterWork, type RouterWaitings } from './hq-router-work'
+import {
+  hqProjectLeads,
+  hqRouterReview,
+  hqRouterWork,
+  taskProjects,
+  type RouterWaitings
+} from './hq-router-work'
+import {
+  cardBinding,
+  guessedHqChat,
+  hqChatOfBinding,
+  hqThreadRoute,
+  taskHeldInRoom
+} from './hq-router-hq-chat'
+import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
+import type { HqSession } from '../../shared/hq-journal'
 import { readHqRouterDmContext } from './hq-router-dm-context'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import type { HqRouterChat } from '../../shared/hq-router'
+import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { HqRouterScope } from './hq-router-scope'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
+import type { RouterBinding } from '../orca-plus/pulse/pulse-router-graph'
 
 export function scopedAnchor(hint: HqAnchorHint | null, allowed: (id: string) => boolean) {
   if (!hint) {
@@ -16,6 +33,28 @@ export function scopedAnchor(hint: HqAnchorHint | null, allowed: (id: string) =>
     return hint.candidates.every(allowed) ? hint : null
   }
   return allowed(hint.target) && hint.chain.every((step) => allowed(step.chat)) ? hint : null
+}
+
+function choiceOnRoot(
+  draft: Pick<HqIntakeDraft, 'ts' | 'threadTs'>,
+  binding: RouterBinding | null
+): boolean {
+  return (!draft.threadTs || draft.threadTs === draft.ts) && binding?.source === 'choice'
+}
+
+/** The owner chose a chat for this very message, and the anchor only comes from the message it links. */
+export function choiceOutranksAnchor(
+  draft: HqIntakeDraft,
+  binding: RouterBinding | null,
+  hint: HqAnchorHint | null
+): boolean {
+  const linked = hqRouterLinkedMessage(draft.links)
+  return (
+    choiceOnRoot(draft, binding) &&
+    !!hint?.ok &&
+    hint.anchor.channel === linked?.channel &&
+    hint.anchor.ts === linked.ts
+  )
 }
 
 /** Build only the author's signals that can be attributed to the current place and eligible chats. */
@@ -63,15 +102,35 @@ export function hqRouterContext(
   }
   let context: ReturnType<typeof dm> | undefined
   let conflict = false
+  let hqBound: HqSession | null = null
+  /** The closed chat the guessed `hqBound` would continue; null when `hqBound` is recorded. */
+  let guessedFrom: string | null = null
+  let rootChoice = false
   return {
     chats: () => chats,
     work: (bound, thread) => {
       const refs = [...new Set([...bound, ...(anchor?.ok ? [anchor.target] : [])])]
+      const twoChats = anchor && !anchor.ok && anchor.reason === 'two-chats'
       if (
-        conflict ||
-        refs.some((id) => !ids.has(id)) ||
-        (anchor && !anchor.ok && anchor.reason === 'two-chats')
+        hqBound &&
+        !conflict &&
+        !twoChats &&
+        refs.every((id) => id === hqBound?.sessionId || id === guessedFrom) &&
+        !hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), hqBound) &&
+        !taskHeldInRoom(runtime, scope, taskProjects(draft, waitings).tasks, plans)
       ) {
+        return guessedFrom
+          ? {
+              ...hqThreadRoute(
+                hqBound,
+                'The chat this thread is bound to is closed; this HQ chat seems to continue its work'
+              ),
+              askFirst: true,
+              guessedChat: true
+            }
+          : hqThreadRoute(hqBound, 'This thread is bound to the work this HQ chat leads now')
+      }
+      if (conflict || refs.some((id) => !ids.has(id)) || twoChats) {
         return hqRouterReview('Confirm the work and its current chat')
       }
       const request = { ...draft, text: [draft.text, ...thread].join('\n') }
@@ -97,13 +156,18 @@ export function hqRouterContext(
       }
       return null
     },
-    binding: (lookup) => {
-      const binding = router.binding({
-        ...lookup,
-        linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
-      })
+    binding: () => {
+      // Why the card's own lookup: the last check before a send reads it, a choice on a root message too.
+      const binding = cardBinding(runtime, draft)
+      rootChoice = choiceOnRoot(draft, binding)
+      hqBound = hqChatOfBinding(runtime, scope, binding)
+      if (binding && !hqBound) {
+        hqBound = guessedHqChat(runtime, scope, binding)
+        guessedFrom = hqBound ? binding.chat : null
+      }
       if (
         binding &&
+        !hqBound &&
         (!ids.has(binding.chat) || runtime.pulseGetSession(binding.task)?.workspace !== scope.room)
       ) {
         conflict = true
@@ -115,7 +179,8 @@ export function hqRouterContext(
     crumb: (lookup) => {
       const crumb = router.crumb({
         ...lookup,
-        linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
+        // Why: the owner's choice on this message already outranks the message it links.
+        linked: !rootChoice && lookup.linked?.channel === draft.channel ? lookup.linked : null
       })
       if (!crumb) {
         return null
