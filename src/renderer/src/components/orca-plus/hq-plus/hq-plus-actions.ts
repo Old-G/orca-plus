@@ -11,7 +11,10 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import { translate } from '@/i18n/i18n'
 import { startHqChatWithPrompt, startHqReportDecisions } from '../hq/hq-ask-chat'
 import { hqPlusCall } from './use-hq-plus-data'
-import { pulsePermissionAnswer } from '../../../../../shared/pulse-permission'
+import {
+  HQ_PERMISSION_RESEND_SOURCE,
+  pulsePermissionAnswer
+} from '../../../../../shared/pulse-permission'
 import { hqResultField } from '../../../../../shared/hq-plus-rpc-readers'
 import { readPulseBellPaneRef, type PulseBellPaneRef } from '../../../../../shared/pulse-bell'
 import { parsePaneKey } from '../../../../../shared/workspace-layout/stable-pane-id'
@@ -337,7 +340,7 @@ export async function settleHqPlusAgentDraft(
  *  back to the chat that asked (brought back if closed); a note goes to that chat only. */
 export async function answerHqPlusPermission(
   card: HqPlusCard,
-  outcome: 'approved' | 'rejected' | 'note',
+  outcome: 'approved' | 'rejected' | 'again' | 'note',
   note: string,
   hqPath: string | null
 ): Promise<HqPlusResult> {
@@ -348,13 +351,18 @@ export async function answerHqPlusPermission(
       message: translate('auto.hqPlus.noChat', 'This has no chat to answer; open it instead.')
     }
   }
-  const text = pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note)
+  const decided = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
+  // Why: «again» sends the answer as it was saved.
+  const text =
+    outcome === 'again'
+      ? ''
+      : pulsePermissionAnswer(outcome, card.entry?.title ?? card.title, note, decided)
   if (outcome !== 'note') {
     const id = card.entry?.refKind === 'draft' ? card.entry.refId : null
     if (!id) {
       return { ok: false, message: 'This card has no draft.' }
     }
-    // Why (Codex 19.12, P1): main saves the answer and delivers it once; a failure keeps the card open.
+    // Why (Codex 19.12, P1): main saves the answer, then delivers it once; an unsaved one keeps the card.
     try {
       const done = await window.api.outgoingApproval.answerPermission(id, outcome, text, hqPath)
       // Why (Codex 19.12, P1): a paired client has no such call and resolves nothing; never claim it sent.
@@ -370,7 +378,7 @@ export async function answerHqPlusPermission(
       return OK
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error)
-      return { ok: false, message: `The chat did not get the answer — press it again: ${why}` }
+      return { ok: false, message: `The answer was not saved — press it again: ${why}` }
     }
   }
   if (!author) {
