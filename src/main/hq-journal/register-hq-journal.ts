@@ -19,7 +19,7 @@ import { registerHqChatEventsRetention } from './hq-chat-events-retention'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
-import { closeHqNativeChat, closeTakenOverChat } from '../claude-handoff/claude-handoff-close-chat'
+import { closeReassignedLead } from '../claude-handoff/claude-handoff-close-chat'
 import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
@@ -289,16 +289,8 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       now: Date.now,
       // Custom build (hq-reassign-close, T4): the old Lead's tab closes; History keeps the chat.
       closeOldLead: {
-        closeChat: async (sessionId, worktreeId) => {
-          if (!worktreeId) {
-            return false
-          }
-          const close = (): Promise<boolean> => closeHqNativeChat(runtime, sessionId, worktreeId)
-          // Custom build (hq-close-keeps-messages, T2c): what waits in its queue goes to the new Lead first.
-          const names = [sessionId, runtime.pulseGetSession(sessionId)?.address ?? '']
-          const next = runtime.pulseChats().leadsReassignedTo(names)[0]?.sessionId
-          return next ? closeTakenOverChat(sessionId, next, close) : close()
-        },
+        closeChat: async (sessionId, worktreeId) =>
+          worktreeId !== null && closeReassignedLead(runtime, sessionId, worktreeId),
         wait: (ms) =>
           new Promise((resolve) => {
             setTimeout(resolve, ms).unref?.()

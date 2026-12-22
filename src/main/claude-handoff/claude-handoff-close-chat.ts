@@ -99,3 +99,21 @@ export function closeTakenOverChat(
 ): Promise<boolean> {
   return getHqSessions()?.closeTakenOver(from, to, close) ?? close()
 }
+
+/** Custom build (hq-close-keeps-messages, T2c 22.12): `orca hq reassign` closes the old Lead once what waits in
+ *  its queue is with the chat that leads now. Looked up at the close, up to ten minutes after the reassign: a
+ *  Lead whose team came back stays open. */
+export async function closeReassignedLead(
+  runtime: OrcaRuntimeService,
+  sessionId: string,
+  worktreeId: string
+): Promise<boolean> {
+  const names = [sessionId, runtime.pulseGetSession(sessionId)?.address ?? '']
+  const next = runtime.pulseChats().leadsReassignedTo(names)[0]?.sessionId
+  if (!next) {
+    return false
+  }
+  return closeTakenOverChat(sessionId, runtime.pulseLiveSessionOf(next), () =>
+    closeHqNativeChat(runtime, sessionId, worktreeId)
+  )
+}
