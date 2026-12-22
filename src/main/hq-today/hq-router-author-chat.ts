@@ -17,8 +17,27 @@ function authorOf(card: HqIntake): string | null {
   return card.authorSlackId ?? (card.author || null)
 }
 
+/** The card as it waits for the author's earlier message; the same card while it already does. */
+export function waiting(card: HqIntake, placed: HqIntake): HqIntake {
+  return card.noChat?.wait || !placed.noChat
+    ? card
+    : { ...card, noChat: { ...placed.noChat, wait: true } }
+}
+
+/** The card before it waited: decided anew each poll. */
+export function notWaiting(card: HqIntake): HqIntake {
+  if (!card.noChat?.wait) {
+    return card
+  }
+  const { noChat, ...rest } = card
+  const { wait: _wait, ...pick } = noChat
+  // Why: a card that kept its guessed chat had no pick of its own.
+  return card.route?.target === 'new' ? { ...rest, noChat: pick } : rest
+}
+
 /** The author's HQ chat the router started or joined within the hour and still alive, if any —
- *  also one that has yet to take its first message. `wait`: that DM's first line is between chats. */
+ *  also one that has yet to take its first message. `wait`: the chat of an earlier message is not known
+ *  or not up yet, so a second one would split them. */
 export function authorHqChat(
   cards: ReadonlyMap<string, HqIntake>,
   card: HqIntake,
@@ -55,10 +74,13 @@ export function authorHqChat(
       return { chat, title: other.sent?.title ?? null, ...(waiting ? { fresh: true } : {}) }
     }
     unsettled ||=
-      !!other.deliveryPending &&
-      !!other.directRequest &&
-      !!card.directRequest &&
-      other.channel === card.channel
+      !!deps.opening?.(other, other.sent ?? took ?? null) ||
+      // Why no chat: a known one that closed or never came up is `opening`'s to judge.
+      (!chat &&
+        !!other.deliveryPending &&
+        !!other.directRequest &&
+        !!card.directRequest &&
+        other.channel === card.channel)
   }
   return unsettled ? 'wait' : null
 }

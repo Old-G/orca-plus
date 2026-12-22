@@ -33,9 +33,14 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
-  /** The router's own send: a pending one is settled from its receipt (hq-project-receipts). */
+  /** Every send of the router's own sets it: its receipt settles it, never as the owner's choice. */
   settleReceipt?: boolean
   discardUnused?: (destination: Destination) => Promise<void>
+}
+
+/** When the turn was submitted: an operation id opens with the time it was minted. */
+export function turnSentAt(operation: string): number | null {
+  return Number(operation.split('-')[0]) || null
 }
 
 export function dispatchResult(

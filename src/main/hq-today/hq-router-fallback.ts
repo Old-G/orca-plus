@@ -21,7 +21,7 @@ import {
 import { hqRouterStopRetries } from '../../shared/hq-router-stop'
 import { hqRouterNoteOnce, hqRouterQuietWhy } from './hq-router-quiet-note'
 import { placedIn, triageCard } from './hq-router-no-chat-card'
-import { appendToHqChat, authorHqChat } from './hq-router-author-chat'
+import { appendToHqChat, authorHqChat, notWaiting, waiting } from './hq-router-author-chat'
 
 export { HQ_ROUTER_AUTHOR_CHAT_MS } from './hq-router-author-chat'
 
@@ -56,6 +56,8 @@ export type HqRouterNoChatDeps = {
   ) => void
   /** The chat the router's own send of this card still waits in; the owner's send gives none. */
   waitingIn?: (card: HqIntake) => string | null
+  /** The router's chat for this card is being opened: no session record yet. `sent`: where it went. */
+  opening?: (card: HqIntake, sent: { chat: string; at: number } | null) => boolean
   /** Router A T4c: hands one more message to an open HQ chat. */
   append?: (
     chat: string,
@@ -169,6 +171,7 @@ export async function startNoChat(
       ? `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 60)}`
       : started.title
   return {
+    insteadOf: started.insteadOf,
     card: {
       ...placedIn(card, started.project),
       noChat: destination,
@@ -195,7 +198,8 @@ export async function applyNoChat(
   if (!deps) {
     return
   }
-  for (const [key, card] of cards) {
+  for (const [key, held] of cards) {
+    const card = notWaiting(held)
     const since = deps.triageSince?.()
     const review =
       since != null && card.at >= since && card.at <= deps.now() && hqTriageCandidate(card)
@@ -246,13 +250,17 @@ export async function applyNoChat(
     const free = wanted ? deps.freePercent() : null
     const min = wanted ? deps.minFree() : 0
     const refused = wanted && !!placed.noChat && !hqRouterNoChatMayStart(free, min)
+    const mayStart = wanted && hqRouterNoChatMayStart(free, min)
+    const found = mayStart && review ? authorHqChat(cards, held, deps) : null
     if (refused && !review) {
       next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
-    } else if (wanted && hqRouterNoChatMayStart(free, min)) {
-      const open = review ? authorHqChat(cards, card, deps) : null
-      if (open === 'wait') {
-        continue
-      }
+    } else if (found === 'wait' && !currentSource) {
+      // Why not a ClickUp comment: it is current only for the read that brought it, so nothing calls again.
+      next = waiting(held, placed)
+      const line = 'no chat → waiting for an earlier message of the author'
+      hqRouterNoteOnce(deps, key, line, noteMark)
+    } else if (mayStart) {
+      const open = found === 'wait' ? null : found
       attempts.set(deps, tried)
       const count = tried.reserve(keys)
       const clean = withStop(withLimit(placed, null), null)
@@ -271,16 +279,19 @@ export async function applyNoChat(
           key,
           `no chat → start failed: ${result.refused}, ${again ? `try ${count} of ${HQ_ROUTER_START_TRIES}` : 'the card asks'}`
         )
-      } else if (result.pending) {
-        next = { ...(result.submitted ? result.card : card), deliveryPending: true }
-        if (result.submitted) {
-          taken?.(next, true)
-        }
-        noteMark?.(key, `no chat → waiting in ${result.sessionId ?? 'an earlier send'}`)
       } else {
-        next = result.card
-        taken?.(next, true)
-        noteMark?.(key, `no chat → sent to ${next.noChat?.pick} ${next.sent?.chat}`)
+        const past = result.insteadOf ? ` (${result.insteadOf})` : ''
+        if (result.pending) {
+          next = { ...(result.submitted ? result.card : card), deliveryPending: true }
+          if (result.submitted) {
+            taken?.(next, true)
+          }
+          noteMark?.(key, `no chat → waiting in ${result.sessionId ?? 'an earlier send'}${past}`)
+        } else {
+          next = result.card
+          taken?.(next, true)
+          noteMark?.(key, `no chat → sent to ${next.noChat?.pick} ${next.sent?.chat}${past}`)
+        }
       }
     } else {
       // Why (Codex 22.12): the refusal stays on the card until a send clears it, and a review card shows it too.
@@ -302,7 +313,7 @@ export async function applyNoChat(
         )
       }
     }
-    if (next !== card) {
+    if (next !== held) {
       cards.set(key, next)
       if (raised.has(key)) {
         upgraded.add(key)
