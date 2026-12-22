@@ -12,10 +12,13 @@ import {
 } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import { HqBoardOpenRows } from '../../../src/shared/hq-board-full-text'
+import { parseExecutionHostId } from '../../../src/shared/execution-host/execution-host'
 import { hqPlusShortAge } from '../../../src/shared/hq-plus-short-age'
 import { hqPlusStamp } from '../../../src/shared/hq-plus-stamp'
+import { useOptionalHostProtocolGates } from '../components/host-connection/host-protocol-gates-context'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
+import { rpcClientForExecutionHost } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
 import { hqp, HQP_TOUCH, hqpStyles } from './hq-plus-phone-theme'
 import { useMobileBoardLeadText } from './MobileBoardLeadText'
@@ -127,6 +130,7 @@ export function MobileBoard({
   onRefresh: () => void
 }) {
   const t = useMobileTranslation()
+  const gates = useOptionalHostProtocolGates()
   // Kept here: the list unmounts a row scrolled away.
   const [rows] = useState(() => new HqBoardOpenRows())
   const [showOther, setShowOther] = useState(false)
@@ -142,9 +146,18 @@ export function MobileBoard({
       onNotice?.(t('board.gone', '«{{name}}» opens only on the Mac.', { name: row.name }))
     }
   }
-  const sessionOf = (row: HqBoardRow): string | null => {
+  /** A lead's chat and the way to the host it runs on. */
+  const chatOf = (row: HqBoardRow): { sessionId: string | null; client: RpcClient | null } => {
     const chat = row.lead ? chats.find((entry) => entry.key === row.key) : undefined
-    return chat ? hqPlusPhoneChatSession(chat) : null
+    if (!chat || !client) {
+      return { sessionId: null, client: null }
+    }
+    const host = parseExecutionHostId(chat.executionHostId)
+    const server = host?.kind === 'runtime' ? host.id : undefined
+    return {
+      sessionId: hqPlusPhoneChatSession(chat),
+      client: rpcClientForExecutionHost(client, gates?.hostCapabilities ?? [], server)
+    }
   }
   const rowOf = (row: HqBoardRow, project: string | null) => (
     <BoardRow
@@ -154,8 +167,7 @@ export function MobileBoard({
       t={t}
       showProject={row.project !== project}
       rows={rows}
-      client={client}
-      sessionId={sessionOf(row)}
+      {...chatOf(row)}
       onPress={() => open(row)}
     />
   )

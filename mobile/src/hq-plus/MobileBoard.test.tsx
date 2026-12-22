@@ -149,8 +149,21 @@ it('a lead row opens its full summary and newest answer in place', async () => {
   // The next board poll leaves it open.
   act(() => renderer.update(board(row({ status: { label: 'WORKING', tone: 'working' } }))))
   expect(text()).toEqual([SUMMARY, ANSWER])
+  // A lead whose summary is gone can still be folded.
+  act(() => renderer.update(board(row({ summary: null, newer: null }))))
+  expect(toggles()).toHaveLength(1)
   act(() => toggles()[0].props.onPress())
   expect(text()).toEqual([])
+
+  // The read that update began ends on a closed row.
+  await act(async () => {})
+
+  // An older Mac does not name the summary: both texts of the board stay, not the newest answer alone.
+  act(() => renderer.update(board(row({ summaryItemId: undefined }))))
+  layOut(180)
+  await act(async () => toggles()[0].props.onPress())
+  expect(text()).toEqual([SUMMARY.slice(0, 1200), ANSWER.slice(0, 400)])
+  act(() => toggles()[0].props.onPress())
 
   // The summary is the newest answer: two lines of it.
   act(() => renderer.update(board(row({ newer: null, summaryItemId: undefined }))))

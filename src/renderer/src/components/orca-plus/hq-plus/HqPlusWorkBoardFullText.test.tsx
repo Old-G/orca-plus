@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { HqChatItem } from '../hq/hq-chat-list'
 
 const chat = vi.hoisted(() => ({
-  items: [] as { itemId: string; body: unknown; observedAt: number }[],
+  items: [] as { itemId: string; body: unknown; observedAt: number; agentId?: string }[],
   summary: undefined as unknown,
   reply: '',
   offline: false
@@ -124,7 +124,11 @@ afterEach(() => {
 })
 
 it('a lead row opens its full summary and newest answer in place', async () => {
-  chat.items = [say('summary', SUMMARY, AT - MINUTE), say('first', FIRST, AT)]
+  chat.items = [
+    say('summary', SUMMARY, AT - MINUTE),
+    say('first', FIRST, AT),
+    { ...say('child', 'A subagent of the lead is still reading.', AT), agentId: 'child' }
+  ]
   chat.summary = pinned(FIRST.slice(0, 200), AT)
   chat.reply = FIRST
   const view = render(board())
@@ -196,9 +200,9 @@ it('a lead row opens its full summary and newest answer in place', async () => {
     newer: { at: AT, text: 'Ready.' }
   }
   chat.reply = 'Ready.'
-  lead.card = { askSummary: 'Which rate goes first?' } as HqChatItem['card']
+  Object.assign(lead, { group: 'needs', card: { askSummary: 'Which rate goes first?' } })
   const asked = render(board()).container
-  lead.card = null
+  Object.assign(lead, { group: 'quiet', card: null })
   expect(
     [...asked.querySelectorAll('.hqw-detail')].map((line) => [
       line.textContent,
