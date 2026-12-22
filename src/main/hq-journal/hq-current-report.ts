@@ -16,7 +16,8 @@ const SAME_OPENING = 40
  *  leaves no row; but the two rows of one turn hold the same closing words, one of them without its marks. */
 function sameWords(a: HqJournalEntry, b: HqJournalEntry): boolean {
   const [x, y] = [a, b].map((row) =>
-    normalized(row.body ?? row.title)
+    // Why cut: `orca hq report` puts what comes next under the closing words.
+    normalized((row.body ?? row.title).split(/\n(?:Next|Question|Waiting on): /)[0])
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/[`*_#>~]/g, '')
       .replace(/\s+/g, ' ')
