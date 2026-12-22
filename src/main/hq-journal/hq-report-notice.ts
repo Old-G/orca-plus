@@ -1,6 +1,5 @@
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { reportUrgency } from '../../shared/hq-report-urgency'
-import { hqReportStatus } from '../hq-sessions/hq-report-status'
 
 function questionOf(report: HqJournalEntry): string | undefined {
   return report.needs.startsWith('owner:')
@@ -29,47 +28,9 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
   return !!content && (text === content || (content.length >= 8 && text.includes(content)))
 }
 
-/** Marks a chat puts around its words; one of the rows a turn leaves can lack them. */
-export function withoutMarks(value: string): string {
-  return normalized(value.replace(/[`*_#>~]/g, ''))
-}
-
-const MAY_BE_NEWS = /\?|NEEDS DECISION|BLOCKED|WAITING FOR LEAD/i
-
-/**
- * True when the chat itself told its Lead DONE right before the words `report` closes the turn with, or told
- * it these very words: they would only wake the Lead again. `rows` — what the Lead got then, newest first.
- * Any doubt goes to the Lead (Codex pre-ship 22.12, twice): a question to the owner, other words after a
- * NEEDS DECISION or a BLOCKED, and after a DONE a question or a status word, marked up or not.
- */
-export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJournalEntry): boolean {
-  if (report.needs.startsWith('owner:')) {
-    return false
-  }
-  const text = report.body ?? report.title
-  for (const row of rows) {
-    if (!row.dedupeKey?.startsWith(`chat-send:${report.sessionId}:`)) {
-      continue
-    }
-    // Why: a reply's row opens with the title it quotes, not with the chat's own words.
-    const own = (row.replyTo ? row.body?.replace(/^> .*\n\n/, '') : row.body) ?? ''
-    if (normalized(own) === normalized(text)) {
-      return true
-    }
-    const status = hqReportStatus(own)
-    if (status) {
-      return (
-        status === 'done' &&
-        statusOf(report) === 'TURN REPORT' &&
-        !MAY_BE_NEWS.test(withoutMarks(text))
-      )
-    }
-  }
-  return false
-}
-
 export function statusOf(report: HqJournalEntry): string {
-  const text = report.body ?? report.title
+  // Why without marks (Codex 22.12): `**WAITING FOR LEAD** · …` asks the Lead as much as the plain words do.
+  const text = (report.body ?? report.title).replace(/[`*_#>~]/g, '')
   const urgency = reportUrgency(text)
   if (urgency === 'WAITING FOR LEAD' && report.needs === 'nobody') {
     return urgency

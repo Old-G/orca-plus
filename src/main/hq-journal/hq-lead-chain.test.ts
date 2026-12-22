@@ -41,7 +41,7 @@ beforeEach(() => {
     deliverySession: (id) => db.chats.deliverySession(id),
     linkChat: (input) => db.chats.link(input),
     roleOf: (id) => db.chats.roleOf(id),
-    leadMoveOf: (chat, lead, sessionId) => db.chats.leadMoveOf(chat, lead, sessionId)
+    leadMoveOf: (chat, lead, between) => db.chats.leadMoveOf(chat, lead, between)
   }
   const openTabs = () => open
   threads = createHqThreads({
@@ -196,12 +196,21 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     expect({ delivered, reopened }).toEqual({ delivered: ['last'], reopened: [] })
   })
 
-  it('knows the old Lead by the session id it had when the task was moved', async () => {
+  it('knows the old Lead by its session id at the move, and the chat it went on in', async () => {
     const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
     db.chats.moveLead({ ...move, fromLead: 'lead', toSessionId: 'next' })
-    // Its bare id would read as the keyword `lead`, so the brief names it by its address.
     await threads.send({ sessionId: 'two' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
-    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+    const old = db.getSession('lead')!
+    db.noteSessions([
+      { ...old, sessionId: 'lead2', address: 'acme/lead-app-2', parentSessionId: 'lead', at: 60 },
+      { ...old, sessionId: 'twin', at: 61 }
+    ])
+    open = new Set([...open, 'lead2', 'twin'])
+    await threads.send({ sessionId: 'two' }, { address: 'acme/lead-app-2', text: 'And T4?' })
+    expect(delivered).toEqual(['next', 'next'])
+    // Another chat that took the old address later is not the Lead the task was moved from.
+    await threads.send({ sessionId: 'two' }, { address: 'twin', text: 'Can you look at T3?' })
+    expect(delivered.at(-1)).toBe('twin')
   })
 
   it('reaches a new Lead that works in another room', async () => {
