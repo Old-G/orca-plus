@@ -18,17 +18,28 @@ export function setRemoteNoApprove(config: HqRemoteNoApprove | null): void {
 
 const COPY_CALL = /(?:^|[\s;&|(\x60{"'/])(?:scp|rsync)\s[^\n;|&]*/g
 const COPY_HOST = /[\s'"](?:[\w.-]+@)?([\w.-]+):(?!\/\/)/g
-// Why the end or an option: a download names a place on this machine after the server's.
-const COPY_TARGET = /\s['"]?(?:[\w.-]+@)?[\w.${}-]+:(?!\/\/)\S*(?:$|\s+-)/
+const DRY_RUN = /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run|--list-only)$/
 
-/** An scp or rsync that ends in a place on a server. */
+/**
+ * An scp or rsync sends something to a server.
+ * Why by what a download looks like: that ends in one plain place on this machine; every spelling of an
+ * upload (quotes, a space in the path, `scp://`, a variable host) has a colon in or near its end.
+ */
 export function sendsToServer(command: string): boolean {
-  return [...command.matchAll(COPY_CALL)].some(([call]) =>
-    // Why: a dry run or a listing sends nothing.
-    /\srsync\s[^\n]*\s(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run|--list-only)\s/.test(` ${call} `)
-      ? false
-      : COPY_TARGET.test(call.replace(/\d?>>?\s*\S*/g, ' ').trimEnd())
-  )
+  return [...command.matchAll(COPY_CALL)].some(([call]) => {
+    const words = call
+      .replace(/\s#.*$|\d?[<>]+&?\s*\S*/g, ' ')
+      .trim()
+      .split(/\s+/)
+    const last = words.at(-1) ?? ''
+    return (
+      words.some((word) => word.includes(':')) &&
+      !(words[0].endsWith('rsync') && words.some((word) => DRY_RUN.test(word))) &&
+      // Why the quotes: an odd one closes a place whose path has a space in it.
+      ((last.match(/['"]/g) ?? []).length % 2 === 1 ||
+        words.some((word, at) => word.includes(':') && /^(?:-|$)/.test(words[at + 1] ?? '')))
+    )
+  })
 }
 
 /** Every ssh, scp and rsync call goes to a host on the owner's list; a host the text hides does not. */

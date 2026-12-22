@@ -99,13 +99,23 @@ const SQL_FILE = new RegExp(
 // What a pipe feeds a client is read only from an echo or a heredoc; a client that has its own statement
 // or a filter that names one (`| grep mysql`) reads no SQL there.
 const SQL_PIPE = new RegExp(
-  String.raw`([^\n;&|]*)\|(?!\|)\s*(?!(?:[efz]?grep|rg|head|tail|awk|sed|sort|wc|cut|tr|jq|less|cat|tee|xargs|while)\b)[^\n;|&]*${SQL_CLIENT}(?![^\n;|&]*\s(?:-\w*[ce]|--(?:command|execute|eval))[=\s])`,
+  String.raw`\|(?!\|)\s*(?!(?:[efz]?grep|rg|head|tail|awk|sed|sort|wc|cut|tr|jq|less|cat|tee|xargs|while)\b)[^\n;|&]*${SQL_CLIENT}(?![^\n;|&]*\s(?:-\w*[ce]|--(?:command|execute|eval))[=\s])`,
   'g'
 )
 
+/** The step a pipe reads from, its quoted words aside: the `;` of `echo "a; b"` ends no step. */
+function stepBefore(shell: string, pipe: number): string {
+  const steps = shell.slice(0, pipe).replace(/"[^"]*"|'[^']*'/g, '""')
+  return steps.split(/[\n;&|]/).at(-1) ?? ''
+}
+
 /** A database client runs a file or a pipe whose text this command does not show. */
 export function runsUnseenSql(shell: string): boolean {
-  if ([...shell.matchAll(SQL_PIPE)].some(([, from]) => !/\b(?:echo|printf)\b|<</.test(from))) {
+  if (
+    [...shell.matchAll(SQL_PIPE)].some(
+      ({ index }) => !/\b(?:echo|printf)\b|<</.test(stepBefore(shell, index))
+    )
+  ) {
     return true
   }
   return [...shell.matchAll(SQL_FILE)].some(([, file]) => {
