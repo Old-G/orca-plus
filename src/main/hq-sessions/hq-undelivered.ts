@@ -27,7 +27,9 @@ export type HqChatQueue = {
 const STALE_NOTICE =
   /^Orca\+ (?:· (?:your Lead changed|you have a Lead now|you are no longer the Lead)|перезапущена на `[^`]*` \(выкатка\))/
 
-const isNotice = (message: HqUndelivered): boolean => STALE_NOTICE.test(message.text)
+/** Why relayable: a notice the owner wrote his own words into is his message. */
+const isNotice = ({ relayable, text }: HqUndelivered): boolean =>
+  relayable && STALE_NOTICE.test(text)
 
 /** The open chat that goes on with this one's work: its handoff's, or one it launched on its own thread. */
 export function hqContinuedBy(
@@ -103,9 +105,9 @@ async function passOn(
     const count = `undelivered: ${messages.length} in its queue`
     if (successor) {
       // Why looked at again: the caller's list may be minutes old, and a closed chat would take them to History.
-      // Why its state, not its tab: a chat a handoff just started works before its tab is listed.
+      // Why its turn as well: a chat a handoff just started works before its tab is listed.
       const next = (await deps.live()).find((chat) => chat.sessionId === successor)
-      if (!next || next.state === 'closed') {
+      if (!next || !(next.midTurn || (next.tabOpen && next.state !== 'closed'))) {
         return {
           held: `${count}, and ${successor}, which goes on with it, is closed`,
           moved: false

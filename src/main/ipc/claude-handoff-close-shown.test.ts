@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
   mayClose: vi.fn(async () => ({ ok: true })),
+  windows: 1,
   tookOver: [] as string[]
 }))
 
@@ -12,7 +13,11 @@ vi.mock('electron', () => ({
   app: { getPath: () => '/tmp' },
   ipcMain: { handle: vi.fn() },
   BrowserWindow: {
-    getAllWindows: () => [{ isDestroyed: () => false, webContents: { send: mocks.send } }]
+    getAllWindows: () =>
+      Array.from({ length: mocks.windows }, () => ({
+        isDestroyed: () => false,
+        webContents: { send: mocks.send }
+      }))
   }
 }))
 vi.mock('../hq-sessions/hq-sessions', () => ({
@@ -40,6 +45,7 @@ const TAB = 'structured-agent-session-old'
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.windows = 1
   hqShownChats.forget('window:1')
 })
 
@@ -56,6 +62,11 @@ describe('closeHqNativeChat while the chat is shown', () => {
     expect(await closeHqNativeChat(runtime, 'old', 'r::/w', { unlessShown: true })).toBe(true)
     expect(mocks.mayClose).toHaveBeenCalledWith('old', 'handoff')
     expect(mocks.send).toHaveBeenCalledWith('claudeHandoff:closeChat', TAB)
+  })
+
+  it('says so when neither the runtime nor a window could close the chat', async () => {
+    mocks.windows = 0
+    expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(false)
   })
 
   it('the owner’s close closes a shown chat at once', async () => {

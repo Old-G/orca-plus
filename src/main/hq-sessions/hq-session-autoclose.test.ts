@@ -411,6 +411,8 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     }
     queues.set('alone', [asked, notice])
     queues.set('typed', [{ ...asked, relayable: false }])
+    // The owner wrote his own words into a notice.
+    queues.set('four', [{ ...notice, relayable: false }])
     leads.typed = 'lead'
     queues.set('broken', 'unreadable')
     leads.broken = 'lead'
@@ -473,9 +475,11 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
     const close = async (): Promise<boolean> => closed.push('old') > 0
     queues.set('old', [asked])
-    // It closed meanwhile: what moved there would lie in History.
-    live = [chat('new', { state: 'closed', tabOpen: false })]
-    expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
+    // It closed meanwhile: what moved there would lie in History. An open question still reads as waiting.
+    for (const state of ['closed', 'waiting'] as const) {
+      live = [chat('new', { state, tabOpen: false })]
+      expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
+    }
     // Just started by the handoff, it works before its tab is listed.
     live = [chat('new', { state: 'working', midTurn: true, tabOpen: false })]
     queues.set('new', 'unreadable')

@@ -49,7 +49,7 @@ export async function closeHandedOffChat(
       return false
     }
   }
-  await closeClaudeHandedOffChat(
+  const outcome = await closeClaudeHandedOffChat(
     {
       closeInRuntime: (worktreeSelector, tabId) =>
         runtime.closeMobileSessionTab(worktreeSelector, tabId, {
@@ -68,7 +68,7 @@ export async function closeHandedOffChat(
     offer,
     launchedTabId
   )
-  return true
+  return outcome !== 'failed'
 }
 
 /** Custom build (hq-lead-handover, T2): the sweep closes an old Lead's chat the way a handoff does.
