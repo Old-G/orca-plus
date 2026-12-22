@@ -10,7 +10,7 @@ import { hqRouterNoChatNow } from './hq-router-fallback'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeMessages } from './hq-router-taken'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
-import { hqDirectCard, hqMayAnswerDm } from './hq-slack-request-cards'
+import { hqDirectCard, hqMayAnswerDm, hqForwarderMayTake } from './hq-slack-request-cards'
 
 function previous(card: HqIntake, prior: HqIntake[]): HqIntake | undefined {
   return prior
@@ -138,9 +138,16 @@ export async function prepareDirectRequests(
   handled: ReadonlySet<string>,
   upgraded: Set<string>,
   fresh: ReadonlySet<string>
-): Promise<{ held: Set<string>; manual: Set<string>; reviewOnly: Set<string> }> {
+): Promise<{
+  held: Set<string>
+  manual: Set<string>
+  reviewOnly: Set<string>
+  /** Fits a question the forwarder does not watch here: manual, unless its own thread names the chat. */
+  loose: Set<string>
+}> {
   const held = new Set<string>()
   const manual = new Set<string>()
+  const loose = new Set<string>()
   const reviewOnly = new Set<string>()
   const waitings = fresh.size ? (deps.dmWaitings?.() ?? []) : []
   for (const [key, original] of cards) {
@@ -157,9 +164,12 @@ export async function prepareDirectRequests(
       cards.set(key, card)
       upgraded.add(key)
     }
+    const asked = waitings.filter((waiting) => hqMayAnswerDm(card, waiting))
+    const pending = asked.length > 0
+    const forwardable = asked.some((waiting) => hqForwarderMayTake(card, waiting))
     if (!hqIsDirectDm(card)) {
-      if (waitings.some((waiting) => hqMayAnswerDm(card, waiting))) {
-        manual.add(key)
+      if (pending) {
+        ;(forwardable ? manual : loose).add(key)
       }
       continue
     }
@@ -169,13 +179,18 @@ export async function prepareDirectRequests(
       deps.wakeDmAt?.(readyAt)
       continue
     }
-    const pending = waitings.some((waiting) => hqMayAnswerDm(card, waiting))
-    const heldForOwner = pending || arrivedInsideHandledBurst(card, prior, handled)
-    const review = heldForOwner || hqDmNeedsReview(card)
-    if (heldForOwner || hqDmNeedsReview(card, true)) {
+    const unclear = hqDmNeedsReview(card)
+    const inside = arrivedInsideHandledBurst(card, prior, handled)
+    const review = pending || inside || unclear
+    if (forwardable || inside || hqDmNeedsReview(card, true)) {
       manual.add(key)
-    } else if (review) {
-      reviewOnly.add(key)
+    } else {
+      if (pending) {
+        loose.add(key)
+      }
+      if (unclear) {
+        reviewOnly.add(key)
+      }
     }
     const head = previous(card, prior)
     if (head && !handled.has(hqIntakeKey(head)) && deps.pendingTurn?.(head)) {
@@ -204,5 +219,5 @@ export async function prepareDirectRequests(
       upgraded.add(key)
     }
   }
-  return { held, manual, reviewOnly }
+  return { held, manual, reviewOnly, loose }
 }

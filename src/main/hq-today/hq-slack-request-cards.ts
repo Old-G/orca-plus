@@ -67,7 +67,21 @@ export function hqDmBurstWithout(card: HqIntake, message: { ts: string; text: st
 
 export type HqDmWaiting = Pick<PulseWaiting, 'sourceRef' | 'createdAt' | 'title' | 'detail'> & {
   author: string | null
+  source?: string | null
   sentMessageId?: string | null
+}
+
+/** hq-reply-forward may pass the message to the chat that asked: the question stands in this very thread,
+ *  whoever answers, or anywhere in the same DM. */
+export function hqForwarderMayTake(
+  card: Pick<HqIntakeDraft, 'channel' | 'threadTs'>,
+  waiting: HqDmWaiting
+): boolean {
+  const asked = parseSlackThreadRef(waiting.sourceRef || waiting.source)
+  return (
+    asked?.channel === card.channel &&
+    (asked.threadTs === card.threadTs || card.channel.startsWith('D'))
+  )
 }
 
 export function hqMayAnswerDm(card: HqIntakeDraft, waiting: HqDmWaiting): boolean {

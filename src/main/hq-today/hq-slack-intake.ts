@@ -39,6 +39,7 @@ import {
 } from './hq-intake-answers'
 import { routeToWorkCards, type HqCardRouteDeps } from './hq-card-route'
 import { applySendFirst, type HqRouterSendFirstDeps } from './hq-router-send-first'
+import { hqThreadSends, sendThreadCards } from './hq-router-thread-send'
 import {
   HQ_ROUTER_SERIES_MINUTES,
   hqIntakeSameSeries,
@@ -149,6 +150,11 @@ export type HqSlackIntakeDeps = {
   cardRoute?: HqCardRouteDeps['cardRoute']
   saveCardRoute?: HqCardRouteDeps['saveCardRoute']
   sendFirst?: HqRouterSendFirstDeps // router v2 T5: a 👾 sent to its pick at once, «не моё» passed on
+  /** Owner 22.12: a message in a thread whose chat is known goes there without «Send»: the setting is on
+   *  and our own messages in the thread name no other chat. Absent = off. */
+  threadSends?: (card: HqIntake) => boolean
+  /** The card a chat just took, saved at once: a stop before the sync must not lose it from the feed. */
+  keepSent?: (card: HqIntake) => void
   /** Router v2 T7 (owner 28.11): a 👾 on a person's answer to a waiting passes it to the waiting's
    *  chat, as the answer card's Pass does. */
   passAnswer?: HqPassAnswer
@@ -713,7 +719,7 @@ export async function pollHqSlackIntake(
     }
   }
   const fresh = new Set(background ? read.mentioned.map((draft) => hqIntakeKey(draft)) : [])
-  const { held, manual, reviewOnly } = await prepareDirectRequests(
+  const { held, manual, reviewOnly, loose } = await prepareDirectRequests(
     deps,
     cards,
     read.prior,
@@ -736,6 +742,11 @@ export async function pollHqSlackIntake(
       manual.add(key)
     }
   }
+  for (const key of loose) {
+    if (!hqThreadSends(deps, cards.get(key), raised.get(key))) {
+      manual.add(key)
+    }
+  }
   for (const key of manual) {
     const card = cards.get(key)
     if (card?.route && (!card.route.manual || card.route.auto || card.route.sendFirst)) {
@@ -746,6 +757,7 @@ export async function pollHqSlackIntake(
       upgraded.add(key)
     }
   }
+  await sendThreadCards(deps, cards, raised, upgraded, new Set([...handled, ...held]))
   // Router v2 T5 (owner 28.11): the middle zone's new cards go to their pick at once, and a chat that
   // answered «не моё» passes its card on or gives it back to the owner. Not a card he already handled
   // (02.12): its 👾 still on the message brought it back on every poll, frozen, and sent it again.

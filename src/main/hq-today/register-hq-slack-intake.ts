@@ -26,6 +26,7 @@ import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import { hqJobRow } from '../hq-journal/hq-journal-jobs'
 import { isHqReactionReply, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { Store } from '../persistence/loading-store/store'
+import { hqThreadAnchorAgrees, keepSentCard } from './hq-router-thread-send'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { hqRouterGuessContext } from './hq-router-guess'
 import {
@@ -301,6 +302,7 @@ export function registerHqSlackIntake(
       const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
       return runtime.pulseListWaitings({ direction: 'on-them', status: 'open' }).map((waiting) => ({
         sourceRef: waiting.sourceRef,
+        source: waiting.source,
         sentMessageId: waiting.sentMessageId,
         createdAt: waiting.createdAt,
         title: waiting.title,
@@ -328,6 +330,9 @@ export function registerHqSlackIntake(
     now: Date.now,
     // Custom build (hq-router): where each new mark goes and why; the trial sends only a bound thread.
     ...routerDeps,
+    threadSends: (card) =>
+      store.getSettings().hqRouterSendFirst !== false && hqThreadAnchorAgrees(runtime, card),
+    keepSent: (card) => keepSentCard(runtime, card),
     // Router v2 T7: the owner's 👾 / 🆕 pushed over Socket Mode starts a quick pass at once.
     pushes: hqIntakeOwnerPushes(store, routerDeps.noteMark, sightings),
     passAnswer,

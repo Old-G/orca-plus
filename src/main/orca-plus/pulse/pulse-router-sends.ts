@@ -156,6 +156,15 @@ export function routerSentMessage(
   return logged?.chosen ?? null
 }
 
+/** Whether the log still waits for this card's outcome: only then a send by itself can be written there. */
+export function routeStillOpen(core: PulseCore, key: string): boolean {
+  return (
+    core.db
+      .prepare('SELECT 1 FROM router_log WHERE key = ? AND outcome IS NULL AND chosen IS NULL')
+      .get(key) !== undefined
+  )
+}
+
 /** A suggestion or a router-initiated send does not confirm a chat for the next message. */
 export function routerOwnerChoice(core: PulseCore, key: string): string | null {
   const row = core.db
@@ -211,6 +220,7 @@ export function routerSendsApi(core: () => PulseCore) {
   return {
     ...aiMarksApi(core),
     ownerChoice: (key: string): string | null => routerOwnerChoice(core(), key),
+    routeStillOpen: (key: string): boolean => routeStillOpen(core(), key),
     sends: (key: string): RouterSend[] => routerSendsOf(core(), key),
     recordSend: (key: string, chat: string, at: number): void =>
       recordRouterSend(core(), key, chat, at),

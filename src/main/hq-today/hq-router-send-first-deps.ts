@@ -75,6 +75,8 @@ function hqRouterSendFirstDeps(
         }),
     rewriteOutcome: (key, input) => runtime.pulseRouter().rewriteAutoOutcome(key, input),
     reopenOutcome: (key, reason) => runtime.pulseRouter().reopenAutoOutcome(key, reason),
+    markAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key, true),
+    logOpen: (key) => runtime.pulseRouter().routeStillOpen(key),
     unmarkAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key),
     sentBefore: (key) => runtime.pulseRouter().autoSentTo(key),
     ownerClosed: (key) => runtime.pulseRouter().ownerClosedAuto(key),

@@ -47,6 +47,10 @@ export type HqRouterSendFirstDeps = {
   ) => void
   /** The card is back with the owner; the row is open again. */
   reopenOutcome: (key: string, reason: string) => void
+  /** The row of a card sent without a 👾 becomes auto, so «Wrong chat» and Cancel see the send. */
+  markAuto?: (key: string) => void
+  /** The log has an open row for the card: without one that send would leave no trace. */
+  logOpen?: (key: string) => boolean
   /** The send did not go; the row is not auto. */
   unmarkAuto: (key: string) => void
   /** The chat router_log says the router last sent this message to — a send from before router_sends. */
@@ -130,7 +134,8 @@ function knownSends(
 export async function sendFirstCard(
   card: HqIntake,
   deps: HqRouterSendFirstDeps,
-  note?: (outcome: string) => void
+  note?: (outcome: string) => void,
+  current?: () => boolean
 ): Promise<HqIntake> {
   const route = card.route
   if (
@@ -155,12 +160,19 @@ export async function sendFirstCard(
   const ready = (await isCandidate(deps, route.target)) && !deps.ownerClosed(key)
   const at = deps.now()
   // A crash between deliver and recordSend can still send twice; accepted — the chat gets the same text.
-  const went = ready && (await deps.deliver(route.target, card).catch(() => false))
+  const went = ready && (await deps.deliver(route.target, card, current).catch(() => false))
   if (!went) {
     deps.unmarkAuto(key)
     return { ...card, route: { ...route, sendFirst: false } }
   }
   deps.recordSend(key, route.target, at)
+  if (card.via === 'mention') {
+    // Why: a direct request goes as one turn with its later lines, so none of them is a new message.
+    for (const ts of card.more ?? []) {
+      deps.recordSend(logKey({ channel: card.channel, ts }), route.target, at)
+    }
+    deps.markAuto?.(key)
+  }
   deps.rewriteOutcome(key, {
     chosen: route.target,
     at,
@@ -268,6 +280,12 @@ export async function followNotMine(
         continue
       }
       deps.recordRefusal(logged, sent.chat, answer.at, answer.reason)
+      if (card.via === 'mention' && !card.noChat) {
+        for (const ts of card.more ?? []) {
+          const tail = logKey({ channel: card.channel, ts })
+          deps.recordRefusal(tail, sent.chat, answer.at, answer.reason)
+        }
+      }
       // Why (Codex 03.12 r1): a declined follow-up keeps no live send to the chat that refused it.
       for (const [messageKey, refusal] of refusedKeys) {
         if (messageKey !== logged) {
