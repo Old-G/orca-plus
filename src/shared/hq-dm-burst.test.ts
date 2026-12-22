@@ -37,6 +37,8 @@ describe('hqIsDmNoise', () => {
     'great work',
     'и тебе спасибо! дай знать если что-то надо уточнить',
     'Если что, пиши',
+    'не за что',
+    'No problem!',
     'thanks! let me know if you need anything else'
   ])('%s is noise', (text) => expect(hqIsDmNoise(text)).toBe(true))
 
@@ -61,6 +63,9 @@ describe('hqIsDmNoise', () => {
     'ладно, глянь макет',
     'ок, до пятницы',
     'хорошо, акт подписали',
+    'ок, тоже оплатили счёт',
+    'хорошо, что оплатили счёт',
+    'No problem, the invoice is paid',
     'хорошо, я тоже пришлю в среду',
     'дай знать, когда перезапустишь',
     'дай знать, если нужен доступ к отчёту',
@@ -128,7 +133,9 @@ describe('hqFoldDmBursts', () => {
       ['ок', [said(0, true, 'Выгрузка прошла, расхождений нет.')]],
       [offer, [question, said(60, false, 'Да, запускай'), said(120, true, 'Спасибо!')]],
       [offer, [question, said(60, false, 'Запускаем? Да, можно запускать после обеда.')]],
-      ['спасибо!', [question]]
+      ['спасибо!', [question]],
+      ['ок', [question, said(60, true, 'Неактуально, уже сделал')]],
+      ['no problem', [said(0, true, 'Спасибо за отчёт')]]
     ])('%s in a settled conversation gives no card', (text, talk) => {
       expect(shown(text, talk)).toEqual([])
     })
@@ -137,6 +144,15 @@ describe('hqFoldDmBursts', () => {
       ['«one moment» is no answer yet', [question, said(60, false, 'секунду')]],
       ['a counter-question is no answer', [question, said(60, false, 'какую именно?')]],
       ['a thanks is no answer', [question, said(60, false, 'спасибо')]],
+      ['an offer to write is no answer', [question, said(60, false, 'Если что, пиши')]],
+      [
+        'the answer is about another thread',
+        [
+          said(-50, false, 'Привет'),
+          said(0, true, 'Запускаем?', '900.000100'),
+          said(60, false, 'Счёт отправила', '800.000100')
+        ]
+      ],
       ['nothing before it is visible', []]
     ])('shows «да» when %s', (_why, talk) => {
       expect(shown('да', talk)).toHaveLength(1)
@@ -150,6 +166,8 @@ describe('hqFoldDmBursts', () => {
       expect(shown('ок', [{ ...question, root }, said(-50, false, 'Привет')])).toHaveLength(1)
       const order = said(5, true, 'Жду твоё решение по выгрузке.')
       expect(shown('ок', [order], null, [`D1|${order.ts}`])).toHaveLength(1)
+      const threaded = said(60, false, 'Да, запускай', question.ts)
+      expect(shown('ок', [question, threaded])).toEqual([])
     })
 
     it('keeps a request, a deadline or a file next to closing words', () => {
