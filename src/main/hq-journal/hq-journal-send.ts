@@ -140,8 +140,18 @@ export function createHqSend(
     // Lead now, so a handover does not depend on `orca hq reassign` or on the old Lead forwarding.
     // The owner typing from HQ+ goes where the owner aimed it: the old tab stays usable by hand.
     const ownerAimed = (scope.kind === 'overview' && !scope.sessionId) || exact
-    const tookOver = ownerAimed ? null : await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)
     const originalTarget = spot.target.sessionId
+    const tookOver = ownerAimed
+      ? null
+      : ((await hqLeadSuccessorOf(deps, spot.target, scope.sessionId)) ??
+        // Why again (Codex 22.12): the plan can name the Lead a chat was moved to by its chat after a handoff.
+        (movedTo
+          ? await hqLeadSuccessorOf(
+              deps,
+              { sessionId: deliverySession(deps.pulse, originalTarget) },
+              scope.sessionId
+            )
+          : null))
     if (tookOver) {
       spot = await locate(tookOver.sessionId)
     }

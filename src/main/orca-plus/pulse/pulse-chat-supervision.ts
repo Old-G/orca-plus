@@ -5,7 +5,6 @@ import type { HqChatRole } from '../../../shared/hq-chat-role'
 import type { PulseCore } from './pulse-core'
 import { liveChainOf, uniqueContinuation } from './pulse-chat-chain'
 import { newestHandover, roleOf } from './pulse-router-succession'
-import type { InheritedMove } from './pulse-chat-lead-moves'
 
 export type ReportParent = { sessionId: string; at: number }
 const LEAD_ROLES = new Set(['lead', 'sublead'])
@@ -99,6 +98,11 @@ function chainAssignment(core: PulseCore, child: string): Assignment | null {
   return top
 }
 
+/** The chats whose move to another Lead `child` goes by: its own, or that of an earlier chat of its task. */
+export function movedChatsOf(core: PulseCore, child: string): readonly string[] {
+  return chainAssignment(core, child)?.moved ?? []
+}
+
 export function supervisorSuccessor(core: PulseCore, start: string): string | null {
   const room = core.db.prepare('SELECT workspace FROM sessions WHERE session_id = ?')
   const target = room.get(start)?.workspace
@@ -155,12 +159,6 @@ export function reportParentOf(core: PulseCore, child: string): ReportParent | n
     seen.add(parent.sessionId)
   }
   return first
-}
-
-/** The move to another Lead `child` goes by, its own or an earlier chat's of its task, and that Lead now. */
-export function inheritedMove(core: PulseCore, child: string): InheritedMove | null {
-  const chats = chainAssignment(core, child)?.moved
-  return chats ? { chats, lead: reportParentOf(core, child)?.sessionId ?? null } : null
 }
 
 /** Leadership within the open team never changes a launch role or creates a same-role handover. */

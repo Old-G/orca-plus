@@ -13,7 +13,7 @@ import type {
 import {
   reportParentOf,
   chatCoordinators,
-  inheritedMove,
+  movedChatsOf,
   supervisorSuccessor
 } from './pulse-chat-supervision'
 import { isHqChatRole, type HqChatRole } from '../../../shared/hq-chat-role'
@@ -349,7 +349,7 @@ export function pulseChats(core: () => PulseCore) {
     taskRowsOf: (sessionIds: readonly string[]): HqTaskKey[] => taskRowsOf(core(), sessionIds),
     /** `sessionId`: the chat that writes, for a later chat of a moved task. */
     leadMoveOf: (chat: string, lead: string, sessionId?: string | null): string | null =>
-      leadMoveOf(core(), chat, lead, () => (sessionId ? inheritedMove(core(), sessionId) : null)),
+      leadMoveOf(core(), chat, lead, () => (sessionId ? movedChatsOf(core(), sessionId) : [])),
     /** Custom build (T12): the Leads a reassign moved this Lead's chats to, newest first. */
     leadsReassignedTo: (leads: readonly string[]): { lead: string; sessionId: string }[] =>
       leadsReassignedTo(core(), leads)
