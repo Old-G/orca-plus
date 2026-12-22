@@ -234,9 +234,10 @@ describe('own hosts (owner 22.12: a write or .env edit on our servers passes, a 
   const WRITES = [
     `ssh host-a "echo A=1 >> /srv/app/.env"`,
     `ssh host-b 'cd /srv/app && sed -i "s/^A=.*/A=2/" .env'`,
-    `ssh host-a psql -c "UPDATE users SET name='x' WHERE id=1"`,
-    `ssh -p 2222 deploy@host-a 'cd app && alembic upgrade head'`,
-    `ssh host-a 'echo A=1 >> /srv/.env' && ssh host-b 'cat /srv/.env'`
+    `ssh host-a 'cd /srv/app && echo A=1 >> .env && docker compose restart api'`,
+    `ssh -p 2222 deploy@host-a 'cd app && cp -p .env .env.bak && echo A=1 >> .env && docker compose up -d api'`,
+    `ssh host-a 'echo A=1 >> /srv/.env' && ssh host-b 'cat /srv/.env'`,
+    `ssh host-a 'cd /srv/app && sed -i "s/^A=.*/A=2/" .env; git log -1 --oneline' 2>&1 | tail -5`
   ]
 
   it('a write or .env edit on a listed host passes', () => {
@@ -246,6 +247,21 @@ describe('own hosts (owner 22.12: a write or .env edit on our servers passes, a 
   it('no list holds as before', () => {
     expect(WRITES.map((command) => passes(command, []))).toEqual(WRITES.map(() => false))
     expect(approvesAll(PROD, {})).toEqual(PROD.map(() => false))
+  })
+
+  it('a database write or migration keeps the card on a listed host too (lead 22.12)', () => {
+    const held = [
+      `ssh host-a psql -c "UPDATE users SET name='x' WHERE id=1"`,
+      `ssh host-a 'psql -c "INSERT INTO t VALUES (1)"'`,
+      `ssh host-a 'docker exec db psql -U app -c "UPDATE users SET plan=2 WHERE id=1"'`,
+      `ssh host-a 'docker exec db psql -c "ALTER TABLE t ADD COLUMN c int"'`,
+      `ssh host-a 'cd app && alembic upgrade head'`,
+      `ssh host-a 'docker exec api alembic upgrade head'`,
+      `ssh host-a 'echo A=1 >> .env; docker exec db mysql -e "UPDATE t SET a=1"'`
+    ]
+    expect(held.map((command) => passes(command))).toEqual(held.map(() => false))
+    const select = `ssh host-a 'psql -c "SELECT count(*) FROM users"'`
+    expect(classifyOutgoingToolCall('Bash', { command: select }, '/repo')).toBeNull()
   })
 
   it('a delete, an unlisted host or code the text does not show keeps the card', () => {
@@ -268,7 +284,29 @@ describe('own hosts (owner 22.12: a write or .env edit on our servers passes, a 
       `ssh host-a bash <<'E'\ncurl -X POST https://x.example/\necho A=1 >> /srv/.env\nE`,
       `ssh host-a "$(cat x.sh) >> .env"`,
       `ssh host-a 'bash -s' < deploy.sh && ssh host-a 'echo A=1 >> /srv/.env'`,
-      `cat deploy.sh | ssh host-a bash; ssh host-a 'echo A=1 >> /srv/.env'`
+      `cat deploy.sh | ssh host-a bash; ssh host-a 'echo A=1 >> /srv/.env'`,
+      // Review 22.12: a deny list is spelled around; only listed steps pass.
+      `ssh host-a 'echo A=1 >> .env; $X$Y -rf /srv'`,
+      `ssh host-a "echo A=1 >> .env; $'\\x72m' -rf /srv"`,
+      `ssh host-a 'echo A=1 >> .env; /bin/r[m] -rf /srv'`,
+      `ssh host-a 'echo A=1 >> .env; redis-cli GETDEL k'`,
+      `ssh host-a 'echo A=1 >> .env; find /srv -fprint /srv/app.db'`,
+      `ssh host-a 'echo A=1 >> .env; tar xf b.tar -C /srv; unzip -o b.zip'`,
+      `ssh host-a 'echo A=1 >> .env; PGHOST=db2 psql -c "UPDATE t SET a=1"'`,
+      `ssh host-a 'echo A=1 >> .env; psql -h db2 -c "UPDATE t SET a=1"'`,
+      `ssh host-a 'echo A=1 >> .env; psql -c "\\! sh x"'`,
+      `ssh host-a 'echo A=1 >> .env; psql -c "EXECUTE p"'`,
+      `ssh host-a 'echo A=1 >> .env; psql -f migrate.sql'`,
+      `ssh host-a 'echo A=1 >> .env; mongosh db2:27017; docker -H=tcp://x ps'`,
+      `ssh host-a 'echo A=1 >> .env; mysql --defaults-extra-file=x -e "UPDATE t SET a=1"'`,
+      `ssh host-a 'echo A=1 >> .env; git push origin main; aws s3 ls; gh api x'`,
+      `ssh host-a 'echo A=1 >> .env; ./x.sh; bash deploy.sh; . ./env.sh; make; npm run x'`,
+      `ssh host-a 'echo A=1 >> .env; sort "x; echo" -o /srv/app.db'`,
+      `ssh host-a 'echo A=1 >> .env; sed -i "s/a/b/" config.yml'`,
+      `ssh host-a 'echo A=1 >> .env; echo x >> ~/.bashrc'`,
+      `ssh host-a 'echo A=1 >> .env; git -c core.pager=x log; docker compose -f x.yml up -d'`,
+      `ssh host-a 'echo A=1 >> .env; docker exec db sh -c "echo A=1 >> .env; r\\m -rf /d"'`,
+      `ssh host-a 'echo A=1 >> .env' && ssh host-a psql <<'E'\nUPDATE t SET a=1;\nE`
     ]
     expect(held.map((command) => passes(command))).toEqual(held.map(() => false))
   })

@@ -3,6 +3,7 @@
 // Judged on the classifier's own titles plus the ssh host; no new reading of what runs on the server.
 import type { OutgoingAction } from './outgoing-action'
 import { DOCKER_VOLUME_LOSS } from './outgoing-hold-class'
+import { sshCallAllowed } from './outgoing-own-host-steps'
 import { REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { hasPipeIntoScript, remoteSpans, SSH_CALL, sshHost } from './outgoing-remote-scope'
 import { ENV_FILE } from './outgoing-remote-upload'
@@ -100,30 +101,15 @@ export function mayDeleteSomething(command: string): boolean {
   )
 }
 
-// Why: from inside the server these reach yet another machine, container engine or database.
-const HOP_TOOL =
-  /(?<![\w.-])(?:scp|rsync|sftp|kubectl|helm|nc|ncat|socat|telnet|ftp|curl|wget)(?![\w-])|DOCKER_HOST|--context\b|\s-H\s/
-const DB_CLIENT =
-  /(?<![\w.-])(?:psql|pg_\w+|mysql\w*|mariadb\w*|mongo\w*|redis-cli|sqlcmd)(?![\w-])/g
-const DB_ELSEWHERE = /\s-h\s*\S|--host\b|:\/\/|(?<![-\w])(?:host|hostaddr|service)\s*=|[$`]/i
-
 // Why: outside the ssh calls these reach a container engine or a database this text does not name.
 const LOCAL_SERVER_TOOL =
   /(?<![\w.-])(?:ssh|docker(?:-compose)?|podman|psql|mysql\w*|mariadb\w*|mongo\w*|redis-cli|sqlite3)(?![\w-])/
-// Why: what runs comes from a file, a pipe or a substitution the text does not show.
-const HIDDEN_CODE = /\$\(|`|[<>]\(|(?<!<)<(?![<&])|\|[^;&\n]*(?<![\w.-])ssh(?![\w-])/
-
-function dbReachesElsewhere(text: string): boolean {
-  return [...text.matchAll(DB_CLIENT)].some((match) => {
-    const rest = text.slice(match.index)
-    const end = rest.search(/[\n;|&]/)
-    return DB_ELSEWHERE.test(end === -1 ? rest : rest.slice(0, end))
-  })
-}
+// Why: what runs comes from a file, heredoc, pipe or substitution the text does not show.
+const HIDDEN_CODE = /\$\(|`|[<>]\(|<(?!&)|\|[^;&\n]*(?<![\w.-])ssh(?![\w-])/
 
 /**
- * The command's server part: each top-level ssh call names a listed host, nothing in the command hops on
- * or hides what runs, and what is left once those calls are blanked out (`local`) runs on this machine.
+ * The command's server part: each top-level ssh call names a listed host and runs only listed steps,
+ * nothing hides what runs, and what is left once those calls are blanked out (`local`) runs here.
  */
 export function ownHostScope(
   command: string,
@@ -145,8 +131,10 @@ export function ownHostScope(
       return null
     }
   }
-  // Why the whole text: a heredoc body runs on the server but sits outside the ssh call's span.
-  if (HOP_TOOL.test(command) || dbReachesElsewhere(command) || HIDDEN_CODE.test(command)) {
+  if (
+    HIDDEN_CODE.test(command) ||
+    spans.some(([start, end]) => !sshCallAllowed(command.slice(start, end)))
+  ) {
     return null
   }
   let local = command

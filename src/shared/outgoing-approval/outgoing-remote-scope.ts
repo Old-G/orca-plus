@@ -163,7 +163,7 @@ export function hasUnknownExpansion(command: string, bindings: Map<string, Bindi
 }
 
 const SSH_FLAGS = '46AaCfGgKkMNnqsTtVvXxYy'
-const SSH_SAFE_VALUE_OPTIONS = 'ilOop'
+export const SSH_SAFE_VALUE_OPTIONS = 'ilOop'
 const SSH_SAFE_CONFIG =
   /^(?:ControlPath|ControlMaster|ControlPersist|BatchMode|ConnectTimeout|ConnectionAttempts|ServerAliveInterval|ServerAliveCountMax|StrictHostKeyChecking|LogLevel)[=\s]/i
 
