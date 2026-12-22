@@ -298,6 +298,7 @@ export function registerHqSlackIntake(
       const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
       return runtime.pulseListWaitings({ direction: 'on-them', status: 'open' }).map((waiting) => ({
         sourceRef: waiting.sourceRef,
+        sentMessageId: waiting.sentMessageId,
         createdAt: waiting.createdAt,
         title: waiting.title,
         detail: waiting.detail,
