@@ -28,6 +28,8 @@ export type HqLeadReassignDeps = {
   }
   /** The chats now; `tabOpen` tells an open chat from one in History. */
   live: () => Promise<HqLiveSession[]>
+  /** The name of a chat too old for `live`. */
+  savedName?: (sessionId: string) => string | null
   /** True once the chat took the prompt, sent or queued. */
   deliver: (sessionId: string, prompt: string) => Promise<boolean>
   leadBatch?: HqLeadBatch

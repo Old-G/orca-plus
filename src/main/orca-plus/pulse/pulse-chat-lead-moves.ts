@@ -105,11 +105,12 @@ function insertHandover(core: PulseCore, input: HqLeadHandoverInput): void {
  *  new Lead may have handed over further since, and that must hold. */
 export function recordLeadHandover(core: PulseCore, input: HqLeadHandoverInput): void {
   const { fromLead, toLead, toSessionId } = input
-  // Why every name: a row written before a Lead had a thread address keeps its session id.
+  // Why every name: a row written before a Lead had a thread address keeps its session id, and only the
+  // newest of them holds.
   const known = core.db
     .prepare(
-      `SELECT 1 FROM lead_handovers WHERE (from_lead IN ${leadNames('from_lead')}) ` +
-        `AND (to_lead IN ${leadNames('to_lead')})`
+      `SELECT 1 FROM (SELECT to_lead FROM lead_handovers WHERE from_lead IN ${leadNames('from_lead')} ` +
+        `ORDER BY at DESC LIMIT 1) WHERE to_lead IN ${leadNames('to_lead')}`
     )
     .get(fromLead, fromLead, fromLead, fromLead, toLead, toSessionId, toLead, toSessionId)
   if (known || input.fromLead === input.toLead) {
