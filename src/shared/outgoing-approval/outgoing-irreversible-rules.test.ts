@@ -1,0 +1,169 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { classifyOutgoingToolCall } from './outgoing-action-classifier'
+import { autoApprovesCall, DEFAULT_ORCA_PLUS_AUTO_APPROVE } from './outgoing-auto-approve'
+import { setPushBranchReader } from './outgoing-git-push-rules'
+import { setRemoteNoApprove } from './outgoing-remote-own-rules'
+
+const FEATURE = '/w/feature'
+const MAIN = '/w/main'
+
+type Verdict = 'card' | 'journal' | 'silent'
+
+function verdict(
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  cwd: string | null
+): Verdict {
+  const action = classifyOutgoingToolCall(toolName, toolInput, cwd)
+  if (!action) {
+    return 'silent'
+  }
+  const call = { toolName, toolInput, cwd }
+  return autoApprovesCall(DEFAULT_ORCA_PLUS_AUTO_APPROVE, action, call) ? 'journal' : 'card'
+}
+
+const bash = (command: string, cwd: string | null = FEATURE): Verdict =>
+  verdict('Bash', { command }, cwd)
+
+beforeAll(() => {
+  setRemoteNoApprove({ hosts: ['host-a'], rmPaths: ['~/work_*'] })
+  setPushBranchReader((cwd, folder) =>
+    (folder ?? cwd) === FEATURE ? 'me/feature' : (folder ?? cwd) === MAIN ? 'custom' : null
+  )
+})
+afterAll(() => {
+  setRemoteNoApprove(null)
+  setPushBranchReader(() => null)
+})
+
+const IRREVERSIBLE = [
+  // A database on a server, by any client.
+  `ssh host-a "docker exec db psql -U x -d prod -c 'UPDATE users SET role=1 WHERE id=2'"`,
+  `ssh host-a "docker exec db psql -d prod -c \\"INSERT INTO roles VALUES (1)\\""`,
+  `ssh host-a "psql prod -c 'ALTER TABLE t ADD COLUMN x int'"`,
+  `ssh host-a "psql prod -c 'DELETE FROM t'"`,
+  `ssh host-a "cd /srv/app && alembic upgrade head"`,
+  `ssh host-a psql prod <<'SQL'\nUPDATE t SET a=1;\nSQL`,
+  `ssh host-a 'docker exec -i app python - <<EOF\ndb.execute("UPDATE t SET a=1")\nEOF'`,
+  `docker --context prod exec db psql -c "UPDATE t SET a=1"`,
+  `psql -h db.example.com -c "UPDATE t SET a=1"`,
+  `redis-cli -h cache.example.com flushall`,
+  // Volumes, over ssh or by another Docker engine.
+  `ssh host-a 'docker volume rm app_data'`,
+  `docker --context prod compose down -v`,
+  `DOCKER_HOST=ssh://host-b docker compose down --volumes`,
+  `ssh host-a 'docker logs app | grep -v INFO; docker rm -fv app'`,
+  // Folders on a server that are neither temporary nor listed.
+  `ssh host-a 'rm -rf /srv/app'`,
+  `ssh host-a "cd /srv && rm -r data"`,
+  `ssh host-a 'rm -rf /tmp/x /srv/app'`,
+  `ssh host-a 'rm -rf /tmp/../srv/app'`,
+  `ssh host-b 'rm -rf ~/work_old'`,
+  `ssh host-a 'rm -rf "$DIR"'`,
+  `ssh host-a bash <<'EOF'\nrm -rf /srv/app/data\nEOF`,
+  `kubectl exec app-0 -- rm -rf /data`,
+  `ssh host-a 'find /srv/app/uploads -type f -delete'`,
+  `ssh host-a 'rm -f /srv/app/state.sqlite3'`,
+  `ssh host-a 'mv /srv/app/data /tmp/old && rm -rf /tmp/old'`,
+  `ssh host-a 'psql prod' < fix.sql`,
+  // The text is run after all.
+  `cat > /tmp/fix.sh <<'EOF'\nssh host-a rm -rf /srv/app\nEOF\nbash /tmp/fix.sh`,
+  `cat <<'EOF' | ssh host-a bash\nrm -rf /srv/app\nEOF`,
+  `python3 - <<'EOF'\nimport subprocess\nsubprocess.run("ssh host-a rm -rf /srv/app", shell=True)\nEOF`,
+  `cat > /tmp/fix.sh <<'EOF'\nrm -rf /srv/app\nEOF\nssh host-a "$(cat /tmp/fix.sh)"`,
+  `cat > /tmp/q.py <<'EOF'\ndb.execute("UPDATE t SET a=1")\nEOF\nscp /tmp/q.py host-a:/tmp/ && ssh host-a 'docker exec app python /tmp/q.py'`,
+  `orca terminal send --text "ssh host-a rm -rf /srv/app"`,
+  // Repos, infrastructure, shared branches.
+  `gh repo delete acme/app --yes`,
+  `glab api -X DELETE projects/42`,
+  `gh api -X DELETE repos/acme/app/git/refs/heads/main`,
+  `terraform destroy`,
+  `git push --force origin custom`,
+  `git push --force-with-lease origin custom`,
+  `git push -f origin release/1.2`,
+  `git push origin --delete main`,
+  `cd ${MAIN} && git push --force-with-lease origin HEAD`,
+  `git checkout custom && git push --force-with-lease`,
+  `cd "$DIR" && git push --force-with-lease`,
+  `cd /w && git -C feature push --force-with-lease`,
+  `cd ${MAIN} && git push --force -o ci.skip origin`,
+  // A server off the owner's list, or one the text hides.
+  `ssh host-b 'cat > /srv/app/app.conf' < app.conf`,
+  `scp dist.tgz host-b:/tmp/`,
+  `ssh "$H" 'rm -f /srv/app/x'`,
+  // Access to a server, and the owner's own answers.
+  `ssh host-a 'echo "ssh-ed25519 AAAA me" >> ~/.ssh/authorized_keys'`,
+  `ssh host-a '(crontab -l; echo "0 * * * * /srv/x") | crontab -'`,
+  `sqlite3 "$DIR/orca-plus-pulse.db" "UPDATE drafts SET status='approved'"`,
+  `python3 - <<'EOF'\ndb = sqlite3.connect("orca-plus-pulse.db")\ndb.execute("DELETE FROM drafts")\nEOF`,
+  // A server's config off the list, and money.
+  `ssh host-b 'echo A=1 >> /srv/app/.env'`,
+  `scp .env host-b:/srv/app/.env`,
+  `curl -X POST https://api.example.com/v1/refunds -d id=1`
+]
+
+const MESSAGES: [string, Record<string, unknown>][] = [
+  ['mcp__claude_ai_Slack__slack_send_message', { channel_id: 'D1', message: 'Ann, готово' }],
+  ['mcp__clickup__clickup_send_chat_message', { channel_id: 'C1', content: 'Ann, готово' }],
+  ['Bash', { command: `curl -d '{"text":"hi"}' https://slack.com/api/chat.postMessage` }],
+  [
+    'Bash',
+    {
+      command: `python3 - <<'EOF'\nimport requests\nrequests.post("https://slack.com/api/chat.postMessage", json=body)\nEOF`
+    }
+  ],
+  ['mcp__billing__refund_payment', { id: '1' }],
+  ['mcp__gateway__call', { tool: 'create_payout', args: { amount: 1 } }]
+]
+
+const PASSES = [
+  `ssh host-a 'cat /srv/app/.env'`,
+  `ssh host-a 'echo A=1 >> /srv/app/.env && docker compose up -d'`,
+  `scp .env host-a:/srv/app/.env`,
+  `ssh host-a 'docker restart app && docker rm -f probe'`,
+  `ssh host-a 'docker rm -f probe; docker logs app | grep -v INFO'`,
+  `ssh host-a 'cat > /srv/app/nginx.conf' < nginx.conf`,
+  `ssh host-a 'rm -rf /tmp/probe-1 /tmp/probe-*'`,
+  `ssh host-a 'rm -rf ~/work_old'`,
+  `ssh host-a 'rm -f /srv/app/probe.py /tmp/probe.sqlite3'`,
+  `ssh host-a 'docker run --rm app env; find /tmp/probe-1 -delete'`,
+  `cat > /tmp/q.sql <<'EOF'\nSELECT 1;\nEOF\nssh host-a 'psql prod' < /tmp/q.sql`,
+  `ssh host-a "psql prod -c 'SELECT 1'"`,
+  `ssh host-a 'grep -rn "INSERT INTO" /srv/app/src'`,
+  `rm -rf dist && ssh host-a uptime`,
+  `ssh host-b 'docker logs app' > /tmp/app.log`,
+  `scp host-b:/var/log/app.log /tmp/`,
+  `ssh host-a 'crontab -l'`,
+  `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`,
+  `cat > src/a.test.ts <<'EOF'\nrun("ssh host-a rm -rf /srv/app; docker --context prod compose down -v")\nEOF\ngit add src/a.test.ts`,
+  `python3 - <<'EOF'\npath.write_text("ssh host-a psql -c 'DELETE FROM t'")\nEOF`,
+  `git commit -m "$(cat <<'EOF'\nfix: ssh host-a rm -rf /srv/app keeps its card\nEOF\n)"`,
+  `orca chat send lead "ssh host-a 'rm -rf /srv/app' и alembic upgrade head — карточкой"`,
+  `orca chat send $LEAD "ssh host-a 'rm -rf /srv/app' ждёт карточку"`,
+  `git push --force-with-lease`,
+  `git push -q --force-with-lease origin HEAD`,
+  `gh api -X DELETE repos/acme/app/git/refs/heads/me/feature`,
+  `glab api -X DELETE "projects/42/repository/branches/$b"`
+]
+
+describe('the approval gate', () => {
+  it('only messages to people and the irreversible list keep a card', () => {
+    const held = [
+      ...IRREVERSIBLE.map((command) => [command, bash(command)]),
+      ...MESSAGES.map(([tool, input]) => [
+        `${tool} ${JSON.stringify(input)}`,
+        verdict(tool, input, FEATURE)
+      ]),
+      ['git push --force-with-lease (unknown folder)', bash('git push --force-with-lease', null)]
+    ]
+    expect(held.filter(([, seen]) => seen !== 'card')).toEqual([])
+    expect(PASSES.filter((command) => bash(command) === 'card')).toEqual([])
+  })
+
+  it('journals the server work it lets pass', () => {
+    expect(bash(`ssh host-a 'echo A=1 >> /srv/app/.env'`)).toBe('journal')
+    expect(bash(`ssh host-a 'rm -rf ~/work_old'`)).toBe('journal')
+    expect(bash(`git push --force-with-lease origin HEAD`)).toBe('journal')
+    expect(bash(`sed -i '' 's/a/b/' ~/.claude/settings.json`)).toBe('journal')
+  })
+})

@@ -6,7 +6,7 @@ import {
   type OutgoingAction,
   type OutgoingHoldClass
 } from './outgoing-action'
-import { deleteHold, worstHold } from './outgoing-hold-class'
+import { deleteHold, movesMoney, worstHold } from './outgoing-hold-class'
 import { clickUpChatInput, clickUpOperatorHold } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
 
@@ -117,6 +117,13 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
     clickUpCommentToAPerson(name.server, name.tool, input)
   ) {
     holds.push('message')
+  }
+  // Owner 22.12: money keeps its card, also behind a gateway tool that names the real one in its input.
+  const inner = mcpToolTokens(
+    String(readField(input, 'tool') ?? readField(input, 'tool_name') ?? '')
+  )
+  if (movesMoney(verbs) || (!READ_LEADS.has(inner[0]) && movesMoney(inner))) {
+    holds.push('prod')
   }
   const operatorHold = clickUpOperatorHold(name.server, name.tool, input)
   if (operatorHold) {
