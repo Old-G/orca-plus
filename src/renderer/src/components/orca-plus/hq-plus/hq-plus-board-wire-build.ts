@@ -86,12 +86,7 @@ export function hqPlusBoardWireRoom({
       const head = run.hub ?? run.rows[0]?.item
       return {
         key: run.key,
-        title: cut(
-          head
-            ? actions.leadLabelOf?.(head) || hqPlusRowName(head, reads.titleOf(head), actions)
-            : '',
-          300
-        ),
+        title: cut((head && actions.leadLabelOf?.(head)) || '', 300),
         count: hqPlusRunCount(run),
         rows: run.rows.map((row) => rowOf(row, run.hub === row.item))
       }

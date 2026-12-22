@@ -11,7 +11,6 @@ import {
   type HqBoardWire
 } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
-import type { HqPlusBadge } from '../../../src/shared/hq-plus-kinds'
 import { hqPlusShortAge } from '../../../src/shared/hq-plus-short-age'
 import { hqPlusStamp } from '../../../src/shared/hq-plus-stamp'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -51,9 +50,7 @@ function BoardRow({
           {row.name}
         </Text>
         {row.status ? (
-          <HqpBadge
-            badge={{ label: row.status.label, tone: row.status.tone as HqPlusBadge['tone'] }}
-          />
+          <HqpBadge badge={row.status} />
         ) : (
           <Text style={styles.meta}>{t('board.idle', 'Idle')}</Text>
         )}
@@ -155,7 +152,12 @@ export function MobileBoard({
         <View key={run.key}>
           <View style={styles.run}>
             <Text style={styles.runTitle} numberOfLines={1}>
-              {run.title}
+              <Text style={hqpStyles.label}>
+                {run.rows.some((row) => row.lead)
+                  ? t('board.lead', 'Lead')
+                  : t('board.chat', 'Chat')}
+              </Text>
+              {run.title ? `  ${run.title}` : ''}
             </Text>
             <Text style={styles.meta}>{run.count}</Text>
           </View>
