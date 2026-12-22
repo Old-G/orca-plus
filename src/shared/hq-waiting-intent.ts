@@ -1,7 +1,7 @@
 import type { PulseWaiting } from './pulse-types'
 import { hqDmQuestion, hqDmRequest, hqDmRefConflict, hqDmTopicBreak } from './hq-dm-burst-topic'
 import { hqLoopAsk, HQ_LOOP_QUOTED_LINE } from './hq-open-loop-text'
-import { hqDmWithoutOffer, hqIsDmNoise } from './hq-dm-noise'
+import { hqDmConsents, hqDmWithoutOffer, hqIsDmNoise } from './hq-dm-noise'
 import { hqRouterTopicWords } from './hq-router-topic-match'
 import { parseSlackMessageRef } from './hq-waiting-replies'
 import { parseClickUpWaitingRef } from './hq-clickup-waiting-source'
@@ -70,7 +70,9 @@ export function hqReplySpeech(text: string): 'question' | 'mixed' | 'answer' | n
       : 'question'
   }
   const thanks = /^(?:спасибо|благодарю|thanks|thank you)(?:[,.!]|$|\s+(?:за|for)\s)/iu.test(own)
-  return !own || ((thanks || hqIsDmNoise(own)) && !ANSWER.test(own)) ? null : 'answer'
+  return !own || ((thanks || (hqIsDmNoise(own) && !hqDmConsents(own))) && !ANSWER.test(own))
+    ? null
+    : 'answer'
 }
 
 function answerClause(text: string): string {
@@ -186,7 +188,7 @@ export function hqReplyIntent(
   if (!kind || kind === 'question') {
     return kind ? { kind } : null
   }
-  const statement = kind === 'mixed' ? answerClause(text) : text
+  const statement = kind === 'mixed' ? answerClause(hqDmWithoutOffer(text)) : text
   const assessment = candidates.map((item) => evidence(statement, item))
   const local = assessment.filter(({ candidate }) => candidate.place !== 'elsewhere')
   const compatible = local.filter(

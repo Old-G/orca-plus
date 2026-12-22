@@ -73,8 +73,9 @@ const FILLER_WORDS = new Set(
 // A message that starts like this is an acknowledgement; the rest may be a remark on it (SOFT_REMARK).
 const SOFT_START =
   /^(?:(?:да|ну|ага)\s+)?(?:(?:все|всё)\s+)?(?:хорошо|отлично|ладно|понятно|ясно|супер|ок|окей|ok|okay|good|great|fine)(?=\s|$)/
-// Why only these: after «ок» any other free words may be news («ок, акт подписали») or a date.
-const SOFT_REMARK = /(?:^|\s)(?:тоже|(?:хорошо|отлично|супер) что)(?=\s)/
+// Why only these: after «ок» any other free words may be news («ок, тоже оплатили счёт») or a date.
+const SOFT_REMARK =
+  /(?:^|\s)(?:тоже не (?:считал|думал)[аи]?(?=\s|$)|(?:хорошо|отлично|супер) что (?:ты |вы )?(?:уточнил|сказал|написал|спросил|предупредил|напомнил|заметил|подсказал)[аи]?(?: мне| это| об этом)?$)/
 const WHEN_CUE =
   /(?:^|\s)(?:понедельник|вторник|сред[ауые]|четверг|пятниц|суббот|воскресень|недел|месяц|январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|утр|вечер|обед|час|минут|послезавтра)/
 const REQUEST_CUE =
@@ -93,22 +94,38 @@ const OFFER_VERB =
   '(?:ты |вы )?(?:дай(?:те)? (?:мне )?знать|(?:на)?пиши(?:те)?|говори(?:те)?|скажи(?:те)?|обращайся|обращайтесь|спрашивай(?:те)?|зови(?:те)?|маякни(?:те)?)(?: мне)?'
 const EN_NEEDED =
   "(?:you need (?:anything|something)(?: else)?|(?:there is |there'?s )?anything(?: else)?(?: is needed)?|you have (?:any )?(?:more |other |further )?questions)"
-const OFFER = new RegExp(
-  `(?<=^|[\\s,.!…)—–-])(?:${[
-    `${OFFER_VERB}[ ,]+${IF_NEEDED}`,
-    `${IF_NEEDED}[ ,—–-]+${OFFER_VERB}`,
-    'обращайся|обращайтесь|не за что|всегда пожалуйста|на здоровье|взаимно|рада? (?:был[аи]? )?помочь',
-    `(?:please )?(?:just )?let me know if ${EN_NEEDED}`,
-    `if ${EN_NEEDED},? (?:please )?(?:just )?let me know`,
-    "you(?:'|’)?re welcome|you are welcome|no problem|my pleasure|happy to help"
-  ].join('|')})(?=\\s*(?:$|[.,!…)\\n:;]|\\p{Extended_Pictographic}))`,
-  'giu'
-)
+const clause = (phrases: string[]): RegExp =>
+  new RegExp(
+    `(?<=^|[\\s,.!…)—–-])(?:${phrases.join('|')})(?=\\s*(?:$|[.,!…)\\n:;]|\\p{Extended_Pictographic}))`,
+    'giu'
+  )
+const OFFER = clause([
+  `${OFFER_VERB}[ ,]+${IF_NEEDED}`,
+  `${IF_NEEDED}[ ,—–-]+${OFFER_VERB}`,
+  'обращайся|обращайтесь|не за что|всегда пожалуйста|на здоровье|взаимно',
+  `(?:please )?(?:just )?let me know if ${EN_NEEDED}`,
+  `if ${EN_NEEDED},? (?:please )?(?:just )?let me know`,
+  "you(?:'|’)?re welcome|you are welcome"
+])
+// A courtesy after thanks, but a «yes» after «can you cover Friday?»: only the conversation tells.
+const CONSENT = clause([
+  'без проблем|рада? (?:был[аи]? )?помочь|no problem|my pleasure|happy to help'
+])
+
+function without(text: string, phrases: RegExp): string {
+  const rest = text.replace(phrases, ' ')
+  return rest === text ? text : rest.replace(/^[\s,.!…—–-]+/u, '').trim()
+}
 
 /** The text with its «let me know if you need anything» taken out; the same text when it has none. */
 export function hqDmWithoutOffer(text: string): string {
-  const rest = text.replace(OFFER, ' ')
-  return rest === text ? text : rest.replace(/^[\s,.!…—–-]+/u, '').trim()
+  return without(text, OFFER)
+}
+
+/** «No problem», «happy to help» and nothing else: consent when a question was asked. */
+export function hqDmConsents(text: string): boolean {
+  const rest = without(text, CONSENT)
+  return rest !== text && !/[\p{L}\p{N}]/u.test(rest)
 }
 
 const THANKS =
@@ -124,7 +141,7 @@ export function hqDmOnlyThanks(text: string): boolean {
 /** True for a message that asks for nothing: a greeting, thanks, praise, «ok», a lone «?», only emoji,
  *  an offer to write if anything is needed. */
 export function hqIsDmNoise(said: string): boolean {
-  const text = hqDmWithoutOffer(said)
+  const text = without(hqDmWithoutOffer(said), CONSENT)
   if (!text) {
     return true
   }
