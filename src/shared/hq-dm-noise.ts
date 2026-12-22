@@ -142,7 +142,7 @@ const PROMISE =
 export const EMOJI_SAYS =
   /:(?:x|-1|thumbsdown|no_entry(?:_sign)?|question|grey_question|sos|warning):|[👎❌⛔🚫❓❔🆘⚠]/u
 
-const REFUSAL_EMOJI = /:(?:x|-1|thumbsdown|no_entry(?:_sign)?):|[👎❌⛔🚫]/gu
+const REFUSAL_EMOJI = /:(?:x|-1|thumbsdown|no_entry(?:_sign)?):(?::skin-tone-\d:)?|[👎❌⛔🚫]/gu
 const NO =
   '(?:no|nope|нет|неа|not (?:now|yet|today|needed|necessary)|don t|do not|не (?:надо|нужно|сейчас|сегодня|стоит)|нельзя)'
 const REFUSAL = new RegExp(
