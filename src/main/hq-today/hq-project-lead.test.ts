@@ -144,15 +144,19 @@ it('serializes two real intake reservations through one first launch and refuses
     const manual = (parentSessionId?: string) =>
       startProjectLead(runtime, store, journal, { repoId: 'r1', agent: 'codex', parentSessionId })
     expect(await manual()).toMatchObject({ ok: true, sessionId: 'lead-1' })
+    c.db.exec("UPDATE sessions SET state='closed' WHERE session_id='lead-0'")
     expect(await manual('lead-0')).toMatchObject({ ok: false })
     expect(tabs).toHaveLength(2)
     chats.clearRole('lead-1')
+    // The owner's «+ chat» on a card headed by a chat with no role, no plan and nothing started from it.
+    expect(await manual('lead-1')).toMatchObject({ ok: true, sessionId: 'worker-2' })
+    expect(chats.reportParent('worker-2')?.sessionId).toBe('lead-1')
     mkdirSync(join(hqPath, 'runs'))
     writeFileSync(join(hqPath, 'runs', 'plan.md'), 'Lead chat: project/lead (lead-1)\n')
     await send('1.006')
     expect(deliveries.at(-1)).toBe('lead-1')
-    expect(await manual('lead-1')).toMatchObject({ ok: true, sessionId: 'worker-2' })
-    expect(chats.reportParent('worker-2')?.sessionId).toBe('lead-1')
+    expect(await manual('lead-1')).toMatchObject({ ok: true, sessionId: 'worker-3' })
+    expect(chats.reportParent('worker-3')?.sessionId).toBe('lead-1')
   } finally {
     vi.restoreAllMocks()
     c.close()

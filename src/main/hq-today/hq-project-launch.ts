@@ -1,7 +1,6 @@
 import { hqPlanRowDone } from '../../shared/hq-plan-rows'
 import { parseHqWorkPlan } from '../../shared/hq-work-plan'
 import { getRepoMainWorktreeId } from '../../shared/worktree/id'
-import { hqChatRoleLeads } from '../../shared/hq-chat-role'
 import { hqJournalRoom } from '../hq-journal/hq-journal-adapters'
 import { hqPlaceOf } from '../hq-journal/hq-journal-rooms'
 import type { HqJournalService } from '../hq-journal/hq-journal-service'
@@ -23,6 +22,7 @@ import {
 } from './hq-background-chat'
 import {
   eligibleProjectLead,
+  openInProject,
   projectLeadPrompt,
   teamReport,
   withProjectLead
@@ -96,6 +96,11 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
     }
     return planStates.get(id)
   }
+  const leadsProject = (id: string) => {
+    const role = pulse.roleOf(id)
+    const plan = leadPlan(id)
+    return plan !== 'finished' && (role ? role === 'lead' : plan === 'active')
+  }
   const current = () => {
     const live = store.getRepo(target.repoId)
     if (
@@ -131,28 +136,24 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
         if (!id || (parent && id !== parent)) {
           continue
         }
-        const role = pulse.roleOf(id)
-        const plan = leadPlan(id)
-        const coordinator =
-          !role && (plan === 'active' || (parent && pulse.launchedSince(id, 0).length > 0))
-        if (
-          plan === 'finished' ||
-          (!coordinator && !(parent ? hqChatRoleLeads(role) : role === 'lead'))
-        ) {
+        if (!parent && !leadsProject(id)) {
           continue
         }
         const session = runtime.pulseGetSession(id)
         if (!session) {
           throw new Error('The project lead is still opening.')
         }
-        if (
-          session.worktreeId === tree &&
-          eligibleProjectLead(session, target, Date.now()) &&
-          !finished.has(id) &&
-          !hqPlanLeadPassedOn(refs, session) &&
-          !router.serviceChat(id) &&
-          router.liveChat(id) === id
-        ) {
+        // Why a named parent only has to be open here (owner 22.12): the Board heads a card with any chat
+        // that has chats under it, and «+ chat» on that card must open one. Who leads the project matters
+        // only when a lead is picked unasked.
+        const fits = parent
+          ? openInProject(session, target)
+          : eligibleProjectLead(session, target, Date.now()) &&
+            !finished.has(id) &&
+            !hqPlanLeadPassedOn(refs, session) &&
+            !router.serviceChat(id) &&
+            router.liveChat(id) === id
+        if (session.worktreeId === tree && fits) {
           leads.set(id, { ok: true, sessionId: id, worktreeId: tree, tabId: tab.id })
         }
       }
@@ -262,7 +263,7 @@ export async function startProjectLead(
       if (parentSessionId) {
         if (!lead) {
           throw new Error(
-            'This lead is closed, inactive or assigned elsewhere. Open the current project lead.'
+            'This lead is closed or works in another room. Reopen it or start a new lead.'
           )
         }
         const prompt = `You are a worker for ${JSON.stringify(chats.name)}. Wait for the task. Keep work in this project and report to your lead via orca hq report --done. Require human approval before sending anything externally or taking irreversible actions. ${teamReport}`

@@ -63,6 +63,36 @@ it('keeps one open roleless project lead across plan spellings and handoff', asy
   }
 })
 
+it('takes whichever open chat heads the owner card as a parent, yet never picks it unasked', async () => {
+  const { runtime, store, chats } = fixture()
+  mkdirSync(join(hqPath, 'runs'))
+  const plan = (lead: string) =>
+    writeFileSync(
+      join(hqPath, 'runs', 'plan.md'),
+      `Lead chat: ${lead}\n| # | Task | Status |\n| --- | --- | --- |\n| T1 | Export | DONE |\n`
+    )
+  const seen = async (room = 'room') => {
+    const team = await projectChats(runtime, store, { repoId: 'r1', project: 'export', room })
+    return { picked: team.find(), named: team.find(id)?.sessionId ?? null }
+  }
+  // It only handed work on: no role, no plan, nothing started from it.
+  chats.link({ sessionId: 'helper', parentSessionId: id, via: 'send', at: 1 })
+  expect(await seen()).toEqual({ picked: null, named: id })
+  // Its plan is done, or names a later lead.
+  plan('export/current')
+  expect(await seen()).toEqual({ picked: null, named: id })
+  plan('export/next (was: export/current)')
+  expect(await seen()).toEqual({ picked: null, named: id })
+  // A worker that outlived its lead, quiet for longer than a lead may be.
+  chats.setRole({ sessionId: id, role: 'worker', at: 1 })
+  pulse.db.prepare('UPDATE sessions SET last_activity_at = 1 WHERE session_id = ?').run(id)
+  expect(await seen()).toEqual({ picked: null, named: id })
+  // Its report could not come back: another room, or a closed chat.
+  expect(await seen('other')).toEqual({ picked: null, named: null })
+  pulse.db.prepare("UPDATE sessions SET state = 'closed' WHERE session_id = ?").run(id)
+  expect(await seen()).toEqual({ picked: null, named: null })
+})
+
 it('withholds a pending role until the original submission settles and rolls back rejected starts', async () => {
   const { runtime, store, chats } = fixture()
   let accepted = false
