@@ -155,7 +155,7 @@ export function createStructuredAgentSessionConversationDelivery(input: {
     readiness: input.readiness,
     startFlights,
     deliveryOrder,
-    // Custom build (chat-auto-effort): the effort a small model picked for this message.
+    // Custom build (chat-auto-effort): the effort picked for this message.
     autoEffortOptions: async (sessionId, submission) => {
       const options = await withAutoEffort(
         submission,

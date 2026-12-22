@@ -20,6 +20,7 @@ import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { createHqLeadReassign, provideHqLeadReassign } from './hq-lead-reassign'
 import { hqRewritePlanLeads } from './hq-lead-plan-line'
 import { closeHqNativeChat } from '../ipc/claude-handoff'
+import { hqChatHold } from '../hq-sessions/hq-chat-queue'
 import { createHqLeadOf, createHqLeadSuccessor, hqReadPlanTexts } from './hq-lead-of'
 import { createHqTaskLock, provideHqTaskLock } from './hq-task-lock'
 import { createHqTaskProgress, provideHqTaskProgress } from './hq-task-progress'
@@ -141,7 +142,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       return
     }
     // T0 (router v2): a Slack message or its link pasted into a chat settles that card in the router's log.
-    if (entry.sessionId && entry.full && entry.result !== 'relayed') {
+    if (entry.sessionId && entry.full && (entry.result !== 'relayed' || entry.brief)) {
       hqRouterNotePaste(runtime, entry.sessionId, entry.full, entry.at)
     }
     void service
@@ -289,13 +290,9 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       now: Date.now,
       // Custom build (hq-reassign-close, T4): the old Lead's tab closes; History keeps the chat.
       closeOldLead: {
-        closeChat: async (sessionId, worktreeId) => {
-          if (!worktreeId) {
-            return false
-          }
-          await closeHqNativeChat(runtime, sessionId, worktreeId)
-          return true
-        },
+        hold: (sessionId) => hqChatHold(sessionId),
+        closeChat: async (sessionId, worktreeId) =>
+          worktreeId ? closeHqNativeChat(runtime, sessionId, worktreeId) : false,
         wait: (ms) =>
           new Promise((resolve) => {
             setTimeout(resolve, ms).unref?.()

@@ -41,7 +41,7 @@ export async function hqCloseCheck(
   if (session && reason === 'cleanup') {
     const report = journal.lastReport(sessionId)
     if (!report || report.at < session.lastActivityAt - HQ_REPORT_GRACE_MS) {
-      return { ok: false, why: 'its last turn has no report in the journal yet' }
+      return { ok: false, why: 'noReport: its last turn has no report in the journal yet' }
     }
   }
   if (reason === 'empty' && journal.lastReport(sessionId)) {
@@ -116,7 +116,9 @@ export async function hqMayClose(
   deps: HqSessionsDeps,
   journal: HqSessionJournal,
   sessionId: string,
-  reason: 'cleanup' | 'handoff'
+  reason: 'cleanup' | 'handoff',
+  /** Custom build (hq-close-keeps-messages, T2c): asked once the journal synced, right before the row. */
+  stays?: () => Promise<boolean>
 ): Promise<HqMayCloseResult> {
   if (!deps.enabled()) {
     return { ok: true }
@@ -124,6 +126,9 @@ export async function hqMayClose(
   const checked = await hqCloseCheck(deps, journal, sessionId, reason)
   if (!checked.ok) {
     return checked
+  }
+  if (await stays?.()) {
+    return { ok: false, why: 'it is in use again' }
   }
   hqRecordClose(deps, journal, sessionId, reason, checked.session)
   return { ok: true }

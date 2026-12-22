@@ -32,6 +32,15 @@ let bare: HqLiveSession[]
 let tabsClosed: string[]
 let busy: Set<string>
 let waits: number
+/** The look by which the old Lead's turn is over, and who was asked to close. */
+let turnEnds: number
+let asks: string[]
+/** Its subagents still run, until the same look; its tab does not close, whatever holds it. */
+let subagents: boolean
+let stuckTab: boolean
+/** Chats a message waits in, and what happens while a queue is read. */
+let queued: Set<string>
+let reading: (() => void) | null
 /** Closed chats Orca+ was asked to bring back. */
 let reopened: string[]
 let reassignDeps: HqLeadReassignDeps
@@ -118,6 +127,10 @@ beforeEach(async () => {
   tabsClosed = []
   busy = new Set()
   waits = 0
+  turnEnds = 2
+  asks = []
+  subagents = false
+  stuckTab = false
   reopened = []
   hq = mkdtempSync(join(tmpdir(), 'hq-reassign-'))
   mkdirSync(join(hq, 'runs'))
@@ -209,17 +222,34 @@ beforeEach(async () => {
     now: () => (clock += 1_000)
   }
   reassign = createHqLeadReassign(reassignDeps)
+  queued = new Set()
+  reading = null
   closeOldLead = {
+    hold: async (sessionId) =>
+      queued.has(sessionId)
+        ? { waiting: 2 }
+        : busy.has(sessionId) || subagents
+          ? { waiting: 0 }
+          : null,
     closeChat: async (sessionId) => {
+      asks.push(sessionId)
+      reading?.()
+      if (stuckTab || subagents || queued.has(sessionId) || busy.has(sessionId)) {
+        return false
+      }
       tabsClosed.push(sessionId)
       closed.add(sessionId)
       return true
     },
     wait: async () => {
       waits += 1
-      // The old Lead's turn ends after the second look.
-      if (waits === 2) {
+      if (waits === turnEnds) {
         busy.clear()
+        subagents = false
+      }
+      // What waited in it is gone after two more.
+      if (waits === 4) {
+        queued.clear()
       }
     },
     log: () => {}
@@ -323,6 +353,89 @@ describe('orca hq reassign', () => {
       await hqLastOldLeadClose()
       expect(waits).toBe(2)
       expect(tabsClosed).toEqual(['claude_l1'])
+    })
+
+    it('an old lead with a message waiting stays open, and closes once nothing waits', async () => {
+      queued.add('claude_l1')
+      busy.add('claude_l1')
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('after turn')
+      await hqLastOldLeadClose()
+      expect(waits).toBe(4)
+      expect(tabsClosed).toEqual(['claude_l1'])
+    })
+
+    it('gives up on an old lead after ten minutes, with the message still waiting in it', async () => {
+      busy.add('claude_l1')
+      reading = () => queued.add('claude_l1')
+      await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      await hqLastOldLeadClose()
+      expect(tabsClosed).toEqual([])
+    })
+
+    it('never closes an old lead mid-turn: after ten minutes it stops looking', async () => {
+      busy.add('claude_l1')
+      turnEnds = Infinity
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('after turn')
+      await hqLastOldLeadClose()
+      expect(asks).toEqual([])
+      expect(tabsClosed).toEqual([])
+    })
+
+    it('waits for the turn that starts in an old lead while it closes', async () => {
+      reading = () => {
+        busy.add('claude_l1')
+        reading = null
+      }
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('after turn')
+      await hqLastOldLeadClose()
+      expect(tabsClosed).toEqual(['claude_l1'])
+    })
+
+    it('keeps at an old lead that only its subagents hold, past a list that was not read', async () => {
+      subagents = true
+      const flaky = async (): Promise<HqLiveSession[]> => {
+        if (waits === 1) {
+          throw new Error('the chats were not read')
+        }
+        return live()
+      }
+      reassign = createHqLeadReassign({ ...reassignDeps, live: flaky, closeOldLead })
+      await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      await hqLastOldLeadClose()
+      expect(waits).toBe(2)
+      expect(tabsClosed).toEqual(['claude_l1'])
+    })
+
+    it('says so at once when a message waits in an old lead whose turn is over', async () => {
+      queued.add('claude_l1')
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result).toMatchObject({ oldLeadTab: 'not closed', oldLeadWaiting: 2 })
+      expect(tabsClosed).toEqual([])
+    })
+
+    it('says so at once when nothing holds an old lead and its tab still does not close', async () => {
+      stuckTab = true
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('not closed')
+      expect(waits).toBe(0)
     })
 
     it('a dry run says it would close old lead tab and closes nothing', async () => {

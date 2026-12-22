@@ -1,6 +1,5 @@
 import type { HqJournalEntry } from '../../shared/hq-journal'
 import { reportUrgency } from '../../shared/hq-report-urgency'
-import { hqReportStatus } from '../hq-sessions/hq-report-status'
 
 function questionOf(report: HqJournalEntry): string | undefined {
   return report.needs.startsWith('owner:')
@@ -29,33 +28,9 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
   return !!content && (text === content || (content.length >= 8 && text.includes(content)))
 }
 
-/**
- * True when the chat itself told its Lead DONE, NEEDS DECISION or BLOCKED right before the words `report`
- * closes the turn with: they would only wake the Lead again. `rows` — what the Lead got then, newest first.
- * A question to the owner still goes, and so does what that message cannot tell the Lead: a decision or a
- * block after a DONE, a DONE after a block.
- */
-export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJournalEntry): boolean {
-  if (report.needs.startsWith('owner:')) {
-    return false
-  }
-  for (const row of rows) {
-    if (!row.dedupeKey?.startsWith(`chat-send:${report.sessionId}:`)) {
-      continue
-    }
-    // Why: a reply's row opens with the title it quotes, not with the chat's own words.
-    const status = hqReportStatus(row.replyTo ? row.body?.replace(/^> .*\n\n/, '') : row.body)
-    if (status) {
-      return status === 'done'
-        ? statusOf(report) === 'TURN REPORT'
-        : hqReportStatus(report.body ?? report.title) !== 'done'
-    }
-  }
-  return false
-}
-
 export function statusOf(report: HqJournalEntry): string {
-  const text = report.body ?? report.title
+  // Why without marks (Codex 22.12): `**WAITING FOR LEAD** · …` asks the Lead as much as the plain words do.
+  const text = (report.body ?? report.title).replace(/[`*_#>~]/g, '')
   const urgency = reportUrgency(text)
   if (urgency === 'WAITING FOR LEAD' && report.needs === 'nobody') {
     return urgency

@@ -24,7 +24,7 @@ function lastOutcomeLine(status: ChatAutoEffortStatus): string | null {
     : last.result === 'role'
       ? translate(
           'auto.chat.autoEffort.lastRole',
-          "Last message ({{when}}): {{effort}}, fixed by the chat's role; the classifier was not asked.",
+          "Last message ({{when}}): {{effort}}, fixed by the chat's role.",
           { when, effort: last.effort ?? '' }
         )
       : last.result === 'relayed'
@@ -33,17 +33,11 @@ function lastOutcomeLine(status: ChatAutoEffortStatus): string | null {
             'Last message ({{when}}): sent by another chat, the chat kept its effort.',
             { when }
           )
-        : last.result === 'no-effort-control'
-          ? translate(
-              'auto.chat.autoEffort.lastNoControl',
-              'Last message ({{when}}): its model has no effort control, nothing was changed.',
-              { when }
-            )
-          : translate(
-              'auto.chat.autoEffort.lastMissed',
-              'Last message ({{when}}): no answer from the classifier, the chat kept its effort.',
-              { when }
-            )
+        : translate(
+            'auto.chat.autoEffort.lastNoControl',
+            'Last message ({{when}}): its model has no effort control, nothing was changed.',
+            { when }
+          )
 }
 
 export function ChatAutoEffortSetting({
@@ -70,7 +64,7 @@ export function ChatAutoEffortSetting({
         label={translate('auto.chat.autoEffort.title', 'Effort per Message')}
         description={translate(
           'auto.chat.autoEffort.description',
-          'Each message to a Claude chat sets its effort: low for a trivial reply, medium for a quick step, high for ordinary work, extra high for hard or risky work. Picked by Claude Haiku on your Claude subscription in about two seconds; Max picked by hand stays.'
+          'Each message to a Claude chat sets its effort: low for a trivial reply, medium for a quick step, high for ordinary work, extra high for a large task. Picked at once from the length and the wording; Max picked by hand stays.'
         )}
         checked={enabled}
         onChange={() => updateSettings({ nativeChatAutoEffort: !enabled })}

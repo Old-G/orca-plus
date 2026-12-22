@@ -167,4 +167,11 @@ describe('old Lead close after a handover (chat-kept-while-shown, 05.12)', () =>
     ).toMatchObject({ close: false })
     expect(decideHqLeadClose({ session: chat(), movedAt, now: NOW })).toEqual({ close: true })
   })
+
+  it('waits for its turn to end, however long ago its chats moved', () => {
+    const session = chat({ midTurn: true })
+    expect(decideHqLeadClose({ session, movedAt: NOW - 24 * 60 * 60_000, now: NOW })).toMatchObject(
+      { close: false }
+    )
+  })
 })

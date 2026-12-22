@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqThreads, type HqThreads, type HqThreadsDeps } from './hq-journal-threads'
-import { createHqLeadOf, type HqPlanText } from './hq-lead-of'
+import { createHqLeadOf, createHqLeadSuccessor, type HqPlanText } from './hq-lead-of'
 
 let db: PulseDb
 let threads: HqThreads
@@ -40,7 +40,8 @@ beforeEach(() => {
     upsertPerson: (input) => db.upsertPerson(input),
     deliverySession: (id) => db.chats.deliverySession(id),
     linkChat: (input) => db.chats.link(input),
-    roleOf: (id) => db.chats.roleOf(id)
+    roleOf: (id) => db.chats.roleOf(id),
+    leadMoveOf: (chat, lead, between) => db.chats.leadMoveOf(chat, lead, between)
   }
   const openTabs = () => open
   threads = createHqThreads({
@@ -61,6 +62,14 @@ beforeEach(() => {
       deliverySession: pulse.deliverySession,
       reportParent: (id) => db.chats.reportParent(id),
       openTabs
+    }),
+    leadSuccessor: createHqLeadSuccessor({
+      plans: async () => plans,
+      getSession: pulse.getSession,
+      listSessionsByAddress: pulse.listSessionsByAddress,
+      roleOf: (id) => db.chats.roleOf(id),
+      launchedBy: () => null,
+      reassignedTo: (lead) => db.chats.leadsReassignedTo(lead)
     }),
     sessionName: (id) => id,
     sessionWorkspace: () => 'tree',
@@ -132,6 +141,83 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
       whole: true
     })
     await threads.send({ sessionId: 'two' }, { address: 'lead', text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+  })
+
+  it.each(['two', 'three'])(
+    'passes on what a later chat sends to the old Lead its brief names: %s',
+    async (from) => {
+      const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+      db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+      await threads.send({ sessionId: from }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+      expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+      // Another chat of the old Lead, in no moved task, still reaches it.
+      await threads.send({ sessionId: 'stray' }, { address: ADDRESSES.lead, text: 'Any news?' })
+      expect(delivered).toEqual(['next', 'lead'])
+    }
+  )
+
+  it('brings back the Lead the task was given, not another chat on its address', async () => {
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+    const next = db.getSession('next')!
+    db.noteSessions([
+      { ...next, state: 'closed', at: 55 },
+      { ...next, sessionId: 'other', at: 60 }
+    ])
+    open.delete('next')
+    open.add('other')
+    await threads.send({ sessionId: 'two' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: ['next'] })
+  })
+
+  it.each([
+    ['the chat before its handoff', 'next'],
+    ['the chat after its handoff', 'next2']
+  ])('goes on to the Lead the plan names now; it was %s', async (_name, was) => {
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+    const next = db.getSession('next')!
+    db.noteSessions([
+      { ...next, state: 'closed', at: 55 },
+      { ...next, sessionId: 'next2', parentSessionId: 'next', at: 60 },
+      { ...next, sessionId: 'last', address: 'acme/lead-last', at: 70 }
+    ])
+    open = new Set([...open, 'next2', 'last'])
+    open.delete('next')
+    plans = [
+      {
+        file: '2026-01-05-t3.md',
+        text: `Lead chat: \`acme/lead-last\` (last) (was: ${was})\n\n| T3 | \`acme/w-t3\` |\n`,
+        mtimeMs: 1
+      }
+    ]
+    await threads.send({ sessionId: 'three' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['last'], reopened: [] })
+  })
+
+  it('knows the old Lead by its session id at the move, and the chat it went on in', async () => {
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: 'lead', toSessionId: 'next' })
+    await threads.send({ sessionId: 'two' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+    const old = db.getSession('lead')!
+    db.noteSessions([
+      { ...old, sessionId: 'lead2', address: 'acme/lead-app-2', parentSessionId: 'lead', at: 60 },
+      { ...old, sessionId: 'twin', at: 61 }
+    ])
+    open = new Set([...open, 'lead2', 'twin'])
+    await threads.send({ sessionId: 'two' }, { address: 'acme/lead-app-2', text: 'And T4?' })
+    expect(delivered).toEqual(['next', 'next'])
+    // Another chat that took the old address later is not the Lead the task was moved from.
+    await threads.send({ sessionId: 'two' }, { address: 'twin', text: 'Can you look at T3?' })
+    expect(delivered.at(-1)).toBe('twin')
+  })
+
+  it('reaches a new Lead that works in another room', async () => {
+    db.noteSessions([{ ...db.getSession('next')!, workspace: 'office', at: 45 }])
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+    await threads.send({ sessionId: 'two' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
     expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
   })
 

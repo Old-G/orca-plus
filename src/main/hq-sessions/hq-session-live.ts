@@ -72,7 +72,7 @@ export function hqChatInventory(
       !ps.worktrees.some((w) => w.worktreeId === worktree || w.priorWorktreeIds?.includes(worktree))
     )
   }
-  return { agents, retired }
+  return { agents, retired, unread: ps === null }
 }
 
 export type HqChatTab = {
@@ -130,6 +130,8 @@ export function hqChatTabIds(store: Pick<Store, 'getWorkspaceSession'>): Set<str
 
 export type HqLiveInputs = {
   sessions: readonly HqSession[]
+  /** Custom build (T2f 22.12): no chat's state could be read; an open one then counts as mid-turn. */
+  unread?: boolean
   stored?: (sessionId: string) => HqSession | null
   retired?: (sessionId: string, worktreeId: string, closedAt: number) => boolean
   agents: readonly HqAgentSighting[]
@@ -148,6 +150,8 @@ export type HqLiveInputs = {
   placeOfWorktree: (worktreeId: string) => { project: string | null; workspace: string }
   /** Orca's window has focus; a shown tab in a window behind another app is not in front of him. */
   windowFocused: boolean
+  /** Custom build (T2 22.12): a window has reported what it shows; then only `shownChats` are on screen. */
+  windowReported?: boolean
   /** Custom build (chat-kept-while-shown): the chats a window shows now, as the windows report them. */
   shownChats?: ReadonlySet<string>
   now: number
@@ -215,11 +219,17 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       name: inputs.name(sessionId),
       state,
       midTurn:
-        agent?.state === 'working' || agent?.state === 'waiting' || agent?.state === 'blocked',
+        agent?.state === 'working' ||
+        agent?.state === 'waiting' ||
+        agent?.state === 'blocked' ||
+        (inputs.unread === true && tab !== null),
       lastActivityAt: Math.max(session?.lastActivityAt ?? 0, agent?.updatedAt ?? 0),
       contextPct: inputs.contextPct.get(sessionId) ?? session?.contextPct ?? null,
       ownerAt: tab && !retired ? (tab.focused ? inputs.now : tab.lastFocusedAt) : null,
-      onScreen: tab?.focused === true && inputs.windowFocused,
+      onScreen:
+        tab?.focused === true &&
+        inputs.windowFocused &&
+        (inputs.windowReported !== true || inputs.shownChats?.has(sessionId) === true),
       ...(tab && inputs.shownChats?.has(sessionId) === true ? { shown: true } : {}),
       tabOpen: tab !== null && !retired,
       ...(pinned.has(sessionId) ? { pinned: true } : {}),

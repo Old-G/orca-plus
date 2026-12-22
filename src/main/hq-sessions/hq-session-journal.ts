@@ -98,6 +98,8 @@ export type HqSessionsDeps = {
     worktreeId: string | null,
     options?: { recorded?: boolean }
   ) => Promise<boolean>
+  /** Custom build (hq-close-keeps-messages, T2c): why the chat stays open for its queue; null when nothing waits. */
+  queueHold?: (sessionId: string) => Promise<string | null>
   /** Custom build (hq-dispatcher-cleanup, A5): the sweep's own closes; absent, it closes nothing. */
   cleanupMode?: () => HqDispatcherCleanupMode
   /** The live chats on a plan row (row holders followed through their handoffs); null when unknown. */
@@ -110,6 +112,8 @@ export type HqSessionsDeps = {
   launchOf?: (sessionId: string) => { by: string; at: number } | null
   /** Custom build (hq-smart-close, Codex 07.12 r2): the chat a session's handoffs led to, itself when none. */
   liveSessionOf?: (sessionId: string) => string
+  /** Custom build (T2f 22.12): a chat was ever on this thread, listed now or not. */
+  threadExists?: (address: string) => boolean
   /** Custom build (hq-owner-autoclose, T1): the chat's whole last reply from its own journal and when it
    *  ended; null when unreadable or when a newer prompt follows it. The report row keeps only a short cut. */
   lastReply?: (sessionId: string) => Promise<{ text: string; at: number } | null>
@@ -162,6 +166,8 @@ export function createHqSessionJournal(deps: Pick<HqSessionsDeps, 'pulse' | 'roo
     /** Custom build (hq-lead-handover, T2): when a Lead's chats moved, kept in memory too — the journal list
      *  is capped, and a row aged out of it must not restart the grace. */
     movedAt: new Map<string, number>(),
+    /** Custom build (hq-close-keeps-messages, T2c): the chats that stay open for their queue, and until when the sweep leaves them out. */
+    queueHeldUntil: new Map<string, number>(),
     /** Questions to the owner still open (`chat.report` needing `owner:*`). */
     unreviewed: (): number =>
       deps.pulse.list({

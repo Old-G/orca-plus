@@ -69,20 +69,22 @@ describe('claude handoff successor', () => {
 })
 
 describe('claudeHandoffSuccessorSessionOptions', () => {
-  it("starts the successor on the old chat's model and effort, with its role", () => {
+  it("starts the successor on the old chat's model, with its role and not its effort", () => {
     expect(
       claudeHandoffSuccessorSessionOptions(
-        { model: 'opus', effort: 'high', permissionMode: 'auto', fastMode: 'false' },
+        { model: 'opus', effort: 'max', permissionMode: 'auto', fastMode: 'false' },
         'worker'
       )
-    ).toEqual({ model: 'opus', effort: 'high', orcaChatRole: 'worker' })
+    ).toEqual({ model: 'opus', orcaChatRole: 'worker' })
   })
 
   it('carries what the record holds and nothing when it holds nothing', () => {
     expect(claudeHandoffSuccessorSessionOptions({ model: 'claude-opus-5-5' }, null)).toEqual({
       model: 'claude-opus-5-5'
     })
-    expect(claudeHandoffSuccessorSessionOptions({ model: ' ', effort: '' }, null)).toBeUndefined()
+    expect(
+      claudeHandoffSuccessorSessionOptions({ model: ' ', effort: 'high' }, null)
+    ).toBeUndefined()
     expect(claudeHandoffSuccessorSessionOptions(undefined, null)).toBeUndefined()
     expect(claudeHandoffSuccessorSessionOptions(undefined, 'lead')).toEqual({
       orcaChatRole: 'lead'

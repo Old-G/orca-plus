@@ -19,6 +19,7 @@ export function hqLeadHandoverDeps(
   | 'closeChat'
   | 'launchOf'
   | 'liveSessionOf'
+  | 'threadExists'
   | 'planRowChats'
   | 'doneRowChats'
   | 'doneRowNote'
@@ -59,6 +60,7 @@ export function hqLeadHandoverDeps(
     // Custom build (hq-dispatcher-cleanup, A5): who launched a chat and when, and which chats hold a plan row.
     launchOf: (sessionId) => launchSnapshot().get(sessionId) ?? null,
     liveSessionOf: (sessionId) => runtime.pulseLiveSessionOf(sessionId),
+    threadExists: (address) => runtime.pulseListSessionsByAddress(address).length > 0,
     planRowChats: () =>
       hqOnPlanRowNow(
         () => runtime.pulseChats().taskLockHolders(),
