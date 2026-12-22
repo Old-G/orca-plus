@@ -21,6 +21,7 @@ import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
 import { hqSentNote } from '../pulse-bell/hq-route-delivery'
+import { checkHqRouteDelivery } from '../pulse-bell/hq-route-check'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import {
   hqPlusRouterCards,
@@ -36,6 +37,7 @@ import {
   HqPlusRouterNotMine,
   HqPlusRouterSentActions,
   HqPlusRouterTakenActions,
+  HqPlusRouterSend,
   HqPlusRouterWhy,
   hqPlusRouterToLine
 } from './HqPlusRouterSent'
@@ -162,8 +164,7 @@ export function HqPlusRouterCardView({
   onTake: (item: PulseInboxItem) => void
   badges?: readonly HqPlusBadge[]
 }): React.JSX.Element {
-  const skip = (id: string, ref: string | null) =>
-    window.api.pulseBell.closeIntake(id, 'skipped', 'Skipped in the router', null, ref)
+  const close = window.api.pulseBell.closeIntake
   const { item, intake } = card
   const route = intake.route ?? null
   const [busy, setBusy] = useState(false)
@@ -188,8 +189,7 @@ export function HqPlusRouterCardView({
     )
     if (result.sent) {
       // Why with the chat: the owner's choice binds the thread and goes into the router's log.
-      const note = hqSentNote(result, `«${title}»`)
-      await window.api.pulseBell.closeIntake(item.id, 'sent', note, result.sessionId, item.refId)
+      await close(item.id, 'sent', hqSentNote(result, `«${title}»`), result.sessionId, item.refId)
     }
   }
   const run = (work: () => Promise<void>): void => {
@@ -206,6 +206,18 @@ export function HqPlusRouterCardView({
     })
     onTake(item)
   }
+  // While a chat has yet to take it, the button only looks at that delivery.
+  const pending = !!intake.deliveryPending
+  const send = (): void =>
+    target ? run(() => sendTo(target, route?.targetTitle ?? target, route?.worktreeId)) : pick()
+  const skip = () => close(item.id, 'skipped', 'Skipped in the router', null, item.refId)
+  const check = (): void =>
+    run(async () => {
+      const result = await checkHqRouteDelivery({ id: item.id, refId: item.refId })
+      if (result.sent) {
+        await close(item.id, 'sent', hqSentNote(result, ''), result.sessionId, item.refId)
+      }
+    })
   const when = intake.at ? formatShortTimeAgo(intake.at, now) : null
   // Router v2 T5: the router already sent it (the middle zone) — the card is its «Wrong chat».
   const sent = intake.sent ?? null
@@ -255,18 +267,8 @@ export function HqPlusRouterCardView({
         />
       ) : (
         <div className="hqr-acts">
-          {target ? (
-            <button
-              type="button"
-              className="hqp-opt"
-              data-main="true"
-              disabled={busy}
-              onClick={() =>
-                run(() => sendTo(target, route?.targetTitle ?? target, route?.worktreeId))
-              }
-            >
-              {translate('auto.hqPlus.router.send', 'Send')}
-            </button>
+          {target || pending ? (
+            <HqPlusRouterSend pending={pending} busy={busy} onSend={pending ? check : send} />
           ) : (
             <HqPlusRouterNoTarget
               card={card}
@@ -276,7 +278,7 @@ export function HqPlusRouterCardView({
               prompt={promptFor}
             />
           )}
-          {hqPlusRouterOthers(intake).map((other) => (
+          {(pending ? [] : hqPlusRouterOthers(intake)).map((other) => (
             <button
               key={other.sessionId}
               type="button"
@@ -288,7 +290,7 @@ export function HqPlusRouterCardView({
               {other.title.slice(0, 40)}
             </button>
           ))}
-          {target ? (
+          {target && !pending ? (
             <button type="button" className="hqp-opt" disabled={busy} onClick={pick}>
               {translate('auto.hqPlus.router.other', 'Other chat…')}
             </button>
@@ -299,7 +301,7 @@ export function HqPlusRouterCardView({
             className="hqp-opt"
             data-ghost="true"
             disabled={busy}
-            onClick={() => run(() => skip(item.id, item.refId))}
+            onClick={() => run(skip)}
           >
             {translate('auto.hqIntake.skip', 'Skip')}
           </button>

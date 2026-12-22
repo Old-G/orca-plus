@@ -3,24 +3,19 @@
 import { confirmedProject, projectLeadPrompt, withProjectLead } from './hq-project-lead'
 import { projectIntakeEnabled } from './hq-project-intake-policy'
 import { canReceiveProjectIntake, projectChats } from './hq-project-launch'
-import { hqRouterAdmission, requireCurrentRoute } from './hq-router-guard'
+import { hqRouterAdmission } from './hq-router-guard'
 import { claudeActiveFreePercent } from '../../shared/claude-limit-guard'
 import { HQ_ROUTER_NO_CHAT_MIN_FREE } from '../../shared/hq-router-fallback'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { hqLedgerMode } from '../../shared/hq-ledger-mode'
 import { hqSessionClosed } from '../../shared/hq-sessions'
-import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { intakeTurn } from './hq-intake-turn'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
-import { hqIntakeMessages } from './hq-router-taken'
-import { hqRouterLogKey } from './hq-intake-close-route'
+import { HQ_INTAKE_WINDOW_MS } from './hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
 import {
-  HQ_INTAKE_KIND,
-  hqIntakeKey,
   hqIntakePrompt,
-  readHqIntake,
   hqIntakeHasNoSlackMessage,
   type HqIntake
 } from '../../shared/hq-slack-intake'
@@ -33,7 +28,11 @@ import {
 } from '../claude-limit-guard/claude-background-gate'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
 import type { HqRouterNoChatDeps } from './hq-router-fallback'
+import { projectLeadStop } from './hq-project-lead-stop'
+import { hqRouterUntouched } from './hq-router-untouched'
 import { hqRouterHqAppend } from './hq-router-hq-append'
+import { HqRouterStopError, hqRouterRefusal, hqRouterUnsettled } from './hq-router-start-result'
+import type { HqRouterStop } from '../../shared/hq-router-stop'
 
 export function hqRouterNoChatDeps(
   store: Store,
@@ -52,55 +51,15 @@ export function hqRouterNoChatDeps(
       ? Math.max(since, Date.now() - 2 * 60 * 60_000)
       : null
   }
-  const available = (card: HqIntake) => {
+  const unavailable = (card: HqIntake): HqRouterStop | null => {
     const floor = triageSince()
-    if (floor === null || card.at < floor || card.at > Date.now()) {
-      return false
+    if (floor === null) {
+      return 'review-off'
     }
-    const router = runtime.pulseRouter()
-    const keys = new Set([hqIntakeKey(card)])
-    for (const message of hqIntakeMessages(card)) {
-      const key = hqRouterLogKey(message)
-      if (
-        router.ownerChoice(key) ||
-        router.ownerClosedAuto(key) ||
-        router.sends(key).some((send) => send.refusedAt === null)
-      ) {
-        return false
-      }
-      keys.add(hqIntakeKey(message))
+    if (card.at < floor || card.at > Date.now()) {
+      return 'too-old'
     }
-    if (
-      card.channel === 'clickup' &&
-      card.permalink &&
-      runtime
-        .pulseListWaitingReplyClaims(floor)
-        .some((claim) => hqSameExternalMessage(card.permalink!, claim.link))
-    ) {
-      return false
-    }
-    return !runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since: floor }).some((item) => {
-      if (!item.dedupeKey || !keys.has(item.dedupeKey)) {
-        return false
-      }
-      const live = readHqIntake(item.refId)
-      return (
-        item.doneAt !== null ||
-        !live ||
-        !!(
-          live.sent ||
-          live.taken ||
-          live.waitingReview ||
-          live.notMine?.length ||
-          live.deliveryPending
-        ) ||
-        (card.channel === 'clickup' &&
-          (card.sourceAccount !== live.sourceAccount ||
-            card.sourceScope !== live.sourceScope ||
-            live.text !== card.text ||
-            live.permalink !== card.permalink))
-      )
-    })
+    return hqRouterUntouched(runtime, card, floor) ? null : 'handled'
   }
   return {
     triageSince,
@@ -145,13 +104,32 @@ export function hqRouterNoChatDeps(
     start: async (repoId, prompt, card, currentSource) => {
       const review = repoId === null
       const path = store.getSettings().hqPath
-      const active = () =>
-        (card.channel !== 'clickup' || currentSource?.() === true) &&
-        store.getSettings().hqPath === path &&
-        store.getSettings().hqRouter !== 'off' &&
-        (review ? available(card) : store.getSettings().hqRouterNoChatAuto === true)
-      if (!active() || (review && redactSecretLike(prompt) !== prompt)) {
-        return null
+      const stopped = (): HqRouterStop | null => {
+        const settings = store.getSettings()
+        if (card.channel === 'clickup' && currentSource?.() !== true) {
+          return 'source-changed'
+        }
+        if (settings.hqPath !== path) {
+          return 'hq-moved'
+        }
+        if (settings.hqRouter === 'off') {
+          return 'router-off'
+        }
+        if (review) {
+          return unavailable(card)
+        }
+        if (settings.hqRouterNoChatAuto !== true) {
+          return 'auto-off'
+        }
+        // Why: a retry comes after the card was up, so the owner may have sent it himself meanwhile.
+        return hqRouterUntouched(runtime, card, Date.now() - HQ_INTAKE_WINDOW_MS) ? null : 'handled'
+      }
+      const early = stopped()
+      if (early) {
+        return { refused: early }
+      }
+      if (review && redactSecretLike(prompt) !== prompt) {
+        return { refused: 'secret' }
       }
       const chats = newMarkChatDeps(store, runtime, card)
       const allowed = () =>
@@ -164,8 +142,18 @@ export function hqRouterNoChatDeps(
           repoId
         )
       const admission = await allowed()
-      if (!admission || !active()) {
-        return null
+      const late = stopped() ?? (admission ? null : 'unverified')
+      if (!admission || late) {
+        return { refused: late ?? 'unverified' }
+      }
+      const requireCurrent = (sameDestination: () => boolean) => {
+        const stop = stopped()
+        if (stop) {
+          throw new HqRouterStopError(stop)
+        }
+        if (!admission.current() || !sameDestination()) {
+          throw new HqRouterStopError('changed')
+        }
       }
       const resolve = () =>
         projectIntakeEnabled(store.getSettings(), admission.room, card)
@@ -177,8 +165,11 @@ export function hqRouterNoChatDeps(
           : null
       const project = resolve()
       const workspace = chats.workspaceFor(project?.repoId ?? null)
-      if (!workspace || (repoId && project?.repoId !== repoId)) {
-        return null
+      if (repoId && project?.repoId !== repoId) {
+        return { refused: 'project-unsure' }
+      }
+      if (!workspace) {
+        return { refused: 'no-workspace' }
       }
       const bind = (sessionId: string) => {
         if (!hqIntakeHasNoSlackMessage(card)) {
@@ -194,7 +185,7 @@ export function hqRouterNoChatDeps(
       }
       if (project) {
         if (store.getRepo(project.repoId)?.path === path) {
-          return null
+          return { refused: 'hq-repo' }
         }
         return withProjectLead(project.repoId, async () => {
           const leads = await projectChats(runtime, store, {
@@ -208,17 +199,16 @@ export function hqRouterNoChatDeps(
           )
           const instruction = projectLeadPrompt(project.name, admission.room, forward)
           if (redactSecretLike(instruction) !== instruction) {
-            return null
+            return { refused: 'secret' as const }
           }
           let lead = leads.find()
           if (lead && !canReceiveProjectIntake(lead.sessionId)) {
-            return null
+            return { refused: projectLeadStop(lead.sessionId) }
           }
+          const launched = !lead
           const validate = () =>
-            requireCurrentRoute(
-              admission,
+            requireCurrent(
               () =>
-                active() &&
                 resolve()?.repoId === project.repoId &&
                 chats.workspaceFor(project.repoId)?.worktreeId === workspace.worktreeId &&
                 (!lead || canReceiveProjectIntake(lead.sessionId)) &&
@@ -228,7 +218,7 @@ export function hqRouterNoChatDeps(
             card,
             scope: admission.scope,
             prompt: instruction,
-            projectLead: true,
+            settleReceipt: true,
             validate,
             discardUnused: leads.discard,
             target:
@@ -239,23 +229,21 @@ export function hqRouterNoChatDeps(
               })
           })
           if (result.state !== 'accepted') {
-            return null
+            return hqRouterUnsettled(result, launched, project)
           }
           bind(result.sessionId)
           return { sessionId: result.sessionId, title: `Lead · ${project.name}`, project }
-        })
+        }).catch(hqRouterRefusal)
       }
       const worktreeId = workspace.worktreeId
       const validate = () =>
-        requireCurrentRoute(
-          admission,
-          () => active() && chats.workspaceFor(null)?.worktreeId === worktreeId
-        )
+        requireCurrent(() => chats.workspaceFor(null)?.worktreeId === worktreeId)
       const discardUnused = (chat: { sessionId: string; tabId?: string }) =>
         closeUnusedRouterChat(runtime, store, worktreeId, chat.sessionId, chat.tabId).catch(
           (error: unknown) => console.warn('[hq-router] Unused chat kept', error)
         )
       const result = await intakeTurn(runtime, {
+        settleReceipt: true,
         discardUnused,
         card,
         scope: admission.scope,
@@ -263,23 +251,29 @@ export function hqRouterNoChatDeps(
         validate,
         target: async () => {
           const launch = await launchHqBackgroundChat(runtime, { kind: 'existing', worktreeId })
-          if (!launch.ok || launch.worktreeId !== worktreeId) {
-            return null
+          if (!launch.ok) {
+            throw new HqRouterStopError(launch.opened ? 'launch-elsewhere' : 'launch')
+          }
+          if (launch.worktreeId !== worktreeId) {
+            throw new HqRouterStopError('launch-elsewhere')
           }
           if (!(await limitHqChatToAuto(launch.sessionId, 'hq-router'))) {
             await discardUnused(launch)
-            return null
+            throw new HqRouterStopError('permission')
           }
           return { sessionId: launch.sessionId, tabId: launch.tabId }
         }
-      })
+      }).catch(hqRouterRefusal)
+      if ('refused' in result) {
+        return result
+      }
       if (result.state !== 'accepted') {
-        return null
+        return hqRouterUnsettled(result, true)
       }
       bind(result.sessionId)
       return { sessionId: result.sessionId, title: 'HQ dispatcher' }
     },
-    append: hqRouterHqAppend(store, runtime, available),
+    append: hqRouterHqAppend(store, runtime, unavailable),
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),
     markAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key, true),

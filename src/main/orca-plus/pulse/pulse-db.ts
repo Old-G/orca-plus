@@ -446,8 +446,12 @@ export class PulseDb {
   markInboxDone(id: string, action?: string) {
     return markInboxDone(this.core, id, action)
   }
-  syncInboxKind(kind: string, desired: readonly (PulseInboxInput & { dedupeKey: string })[]) {
-    return syncInboxKind(this.core, kind, desired)
+  syncInboxKind(
+    kind: string,
+    desired: readonly (PulseInboxInput & { dedupeKey: string })[],
+    seen?: ReadonlyMap<string, string | null>
+  ) {
+    return syncInboxKind(this.core, kind, desired, seen)
   }
 
   listEventsSince(afterSeq: number, limit?: number) {
