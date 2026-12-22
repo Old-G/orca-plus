@@ -56,6 +56,15 @@ describe('chat roles (hq-chat-roles)', () => {
 })
 
 describe('hqSameLeadTask', () => {
+  const known = (address: string): boolean =>
+    [
+      'hq/lead-site-move',
+      'chat/lead-site-move',
+      'chat/lead-site-move-plan-prodolzhi-po',
+      'chat/lead-reach-goal-90',
+      'chat/sub-lead-site-move-plan'
+    ].includes(address)
+
   it('is one task apart from the label, the copy number and «continue»', () => {
     for (const [a, b] of [
       ['chat/lead-site-move', 'hq/lead-site-move-2'],
@@ -65,7 +74,12 @@ describe('hqSameLeadTask', () => {
       ['chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-2'],
       ['chat/lead-sub-lead-site-move-plan', 'chat/sub-lead-site-move-plan-3']
     ]) {
-      expect([a, b, hqSameLeadTask(a, b), hqSameLeadTask(b, a)]).toEqual([a, b, true, true])
+      expect([a, b, hqSameLeadTask(a, b, known), hqSameLeadTask(b, a, known)]).toEqual([
+        a,
+        b,
+        true,
+        true
+      ])
     }
   })
 
@@ -74,9 +88,14 @@ describe('hqSameLeadTask', () => {
       ['chat/lead-site-move-plan-billing', 'chat/lead-site-move-plan-search'],
       ['chat/lead-site-move-plan', 'chat/lead-site-move-plan-search'],
       ['chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-tests-2'],
-      ['chat/lead-fix-dev-19111', 'chat/lead-fix-dev-19112']
+      ['chat/lead-fix-dev-90', 'chat/lead-fix-dev-91']
     ]) {
-      expect([a, b, hqSameLeadTask(a, b), hqSameLeadTask(b, a)]).toEqual([a, b, false, false])
+      expect([a, b, hqSameLeadTask(a, b, known), hqSameLeadTask(b, a, known)]).toEqual([
+        a,
+        b,
+        false,
+        false
+      ])
     }
   })
 })

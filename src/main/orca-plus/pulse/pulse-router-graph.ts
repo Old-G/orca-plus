@@ -191,11 +191,12 @@ export function bindChosenThread(
   input: { channel: string; threadTs: string; chat: string; at: number }
 ): void {
   // Codex r2 08.12: the same choice again (a retried Wrong chat) is no new fact — its time and its one
-  // bind_choice event stay.
+  // bind_choice event stay. Unless its work reads otherwise now: a repeated choice repairs an old binding.
+  const task = taskOfChat(core, input.chat)
   const kept = core.db
-    .prepare('SELECT chat FROM router_bindings WHERE channel = ? AND ts = ?')
+    .prepare('SELECT chat, task FROM router_bindings WHERE channel = ? AND ts = ?')
     .get(input.channel, `choice:${input.threadTs}`)
-  if (kept && kept.chat === input.chat) {
+  if (kept && kept.chat === input.chat && kept.task === task) {
     return
   }
   core.db
@@ -203,14 +204,7 @@ export function bindChosenThread(
       'INSERT OR REPLACE INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) ' +
         "VALUES (?, ?, ?, ?, ?, 'choice', ?)"
     )
-    .run(
-      input.channel,
-      `choice:${input.threadTs}`,
-      input.threadTs,
-      taskOfChat(core, input.chat),
-      input.chat,
-      input.at
-    )
+    .run(input.channel, `choice:${input.threadTs}`, input.threadTs, task, input.chat, input.at)
   appendChatEvent(core, {
     kind: 'bind_choice',
     at: input.at,
