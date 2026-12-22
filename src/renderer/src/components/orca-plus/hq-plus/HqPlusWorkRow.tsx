@@ -1,36 +1,16 @@
-import { reportUrgency } from '../../../../../shared/hq-report-urgency'
-import { hqBoardRowText } from '../../../../../shared/hq-board-row-text'
 import { hqPlusStamp } from '../../../../../shared/hq-plus-stamp'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { hqPlusShortAge } from './hq-plus-short-age'
-import type { HqChatItem } from '../hq/hq-chat-list'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import { hqPlusFirstLine, hqPlusMrOf, hqPlusWorkTopic } from './hq-plus-work-view'
+import { hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'
+import { hqPlusFirstLine } from './hq-plus-work-view'
 import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
 import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
-import { hqPlusDraftChip, hqPlusDraftTitle } from './hq-plus-draft-chip'
+import { hqPlusDraftTitle } from './hq-plus-draft-chip'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
-
-export function lastReportOf(item: HqChatItem, reply: string | null): string | null {
-  return (
-    hqPlusFirstLine(reply ?? item.card?.lastAgentMessage) ??
-    hqPlusFirstLine(item.card?.askSummary) ??
-    null
-  )
-}
-
-export function boardUrgency(
-  item: HqChatItem,
-  reply?: string | null
-): ReturnType<typeof reportUrgency> {
-  if (item.group === 'working' || item.group === 'needs') {
-    return null
-  }
-  return reportUrgency(hqPlusFirstLine(reply ?? item.card?.lastAgentMessage) ?? '')
-}
 
 export function StatusChip({
   chip,
@@ -76,41 +56,20 @@ export function WorkRow({
   const { item } = row
   const title = useHqChatTitle(item)
   const { chip: real, live, reply, waitingFor } = useHqPlusChatChip(item, actions.now, true)
-  const draft = actions.draftOf?.(item) ?? null
-  const urgency = board ? boardUrgency(item, reply) : null
-  const chip = hqPlusDraftChip(
-    urgency ? { label: urgency, tone: urgency === 'WAITING FOR LEAD' ? 'waits' : 'move' } : real,
-    draft
-  )
-  const waitsOn = actions.waitOf(item)
-  const answer = reply ?? item.card?.lastAgentMessage
-  const report = hqPlusFirstLine(answer)
   const leadSummary = useHqPlusLeadSummary(
     lead && item.kind === 'chat' && item.tab.contentType === 'agent-session'
       ? item.tab.entityId
       : null
   )
-  const under = hqBoardRowText({ lead, leadSummary, answer, waitsOn, waitingFor })
-  const ask = board
-    ? (actions.ownerWaitOf?.(item) ??
-      (item.group === 'needs'
-        ? // A lead's own answer is already whole under its row.
-          (hqPlusFirstLine(item.card?.askSummary) ?? (lead ? null : report))
-        : null))
-    : null
-  const waiting = waitsOn
-    ? translate('auto.hqPlus.side.waitsFor', 'Waits for {{who}} · {{what}}', {
-        who: waitsOn.who ?? translate('auto.hqPlus.side.someone', 'someone'),
-        what: waitsOn.title
-      })
-    : waitingFor
-  const last =
-    board && urgency && !draft?.trim()
-      ? report?.replace(/^(?:WAITING FOR LEAD|NEEDS DECISION|BLOCKED)\b\s*[:·-]?\s*/i, '')
-      : board
-        ? report
-        : (lastReportOf(item, reply) ?? waiting)
-  const mr = hqPlusMrOf(reply ?? item.card?.lastAgentMessage)
+  const { draft, urgency, chip, under, ask, last, mr } = hqPlusRowText({
+    item,
+    lead,
+    board,
+    reply,
+    state: { chip: real, waitingFor },
+    leadSummary,
+    actions
+  })
   // T5c: the board's row wears the Feed card's look — the same .hqp-tile in the project's colour and the
   // chat's name — so the colour comes from --hqp-room, the one variable the Feed's tile reads.
   const tile = board ? actions.tileOf(item) : null
@@ -148,7 +107,7 @@ export function WorkRow({
         {board ? (
           // T5g (owner 26.11): the tile's two letters do not say which project — its name sits under the chat's.
           <span className="hqw-nt">
-            <span className="hqw-tt">{actions.planTitleOf?.(item) || hqPlusWorkTopic(title)}</span>
+            <span className="hqw-tt">{hqPlusRowName(item, title, actions)}</span>
             <span className="hqw-proj">{actions.slugOf(item)}</span>
           </span>
         ) : (
@@ -162,7 +121,7 @@ export function WorkRow({
       <span>
         <StatusChip chip={chip} draft={draft} />
       </span>
-      <span className="hqw-last">{last !== ask && !under.summary ? last : ''}</span>
+      <span className="hqw-last">{last}</span>
       <span className="hqw-mr">{mr ?? ''}</span>
       <span className="hqw-age">
         {item.sortAt
@@ -206,7 +165,7 @@ export function WorkRow({
           actions={lead && actions.launch ? { ...actions, newChatWorktreeOf: undefined } : actions}
         />
       </div>
-      {under.wait && (waitsOn || waitingFor !== last) ? (
+      {under.wait ? (
         under.wait.who ? (
           <details className="hqw-wait">
             <summary>
