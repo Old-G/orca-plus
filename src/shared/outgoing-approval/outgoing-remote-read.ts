@@ -94,7 +94,7 @@ const QUIET_REDIRECT = /\d*>>?&\s*[\d-]|\d*&?>>?\s*\/dev\/null\b/g
 // (`sed "s/x/<ids>/"`); descriptor copies and /dev/null are dropped first.
 const REDIRECT_OUT = /(?<!<[^\s<>'"]{1,40})>/
 const WRITING_TOOL =
-  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|(?<![\w-])(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln|rm)\s/
+  /\bsed\s[^\n;|&]*-[a-zA-Z]*i\b|(?<![\w-])(?:tee|truncate|cp|mv|install|rsync|scp|dd|ln|rm)\s|\bfind\s[^\n;|&]*-delete\b/
 
 /** The text writes, moves or deletes a file: a tool that does, or a redirect. */
 export function writesFiles(text: string): boolean {

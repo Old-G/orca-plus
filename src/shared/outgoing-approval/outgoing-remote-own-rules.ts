@@ -31,11 +31,6 @@ export function sendsToServer(command: string): boolean {
   )
 }
 
-/** Without a list (no HQ autonomy.yaml) no host is off it. */
-export function hasHostList(): boolean {
-  return own.hosts.length > 0
-}
-
 /** Every ssh, scp and rsync call goes to a host on the owner's list; a host the text hides does not. */
 export function goesOnlyToOwnHosts(command: string): boolean {
   const hosts = [
