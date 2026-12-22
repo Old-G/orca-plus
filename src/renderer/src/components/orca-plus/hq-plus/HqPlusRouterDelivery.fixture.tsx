@@ -79,9 +79,9 @@ function Stage({ outcome, sends }: { outcome: Outcome; sends: Sends }): React.JS
     const bridge = window.api.pulseBell
     // Why: the page is reused, and a send under way holds its card.
     const id = `card-${(cards += 1)}`
-    let ended = false
     const sendToChat: Bell['sendToChat'] = async (_chat, _prompt, chosen) => {
-      if (ended) {
+      // Why: an earlier capture's send keeps asking through whatever bridge is there now.
+      if (chosen?.id !== id) {
         return new Promise(() => {})
       }
       if (!chosen?.check) {
@@ -112,7 +112,6 @@ function Stage({ outcome, sends }: { outcome: Outcome; sends: Sends }): React.JS
     Reflect.set(window.api, 'pulseBell', { ...bridge, sendToChat, closeIntake })
     setCard(cardOf(id, false))
     return () => {
-      ended = true
       Reflect.set(window.api, 'pulseBell', bridge)
     }
   }, [outcome, sends])
