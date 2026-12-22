@@ -40,16 +40,16 @@ export function hqChatRoleAddressPrefix(role: HqChatRole): string {
 }
 
 // Why a separator is required: «W · task» is a label, «Write the tests» is not.
-const LEADING_LABEL = /^\s*(?:lead|sub-?lead|w|worker|review)\s*[·:|]\s*/i
+const LEADING_LABEL = /^\s*(?:lead|sub-?lead|w|worker|review)\s*[\u00b7:|]\s*/i
 
 // Why only lead labels: a lead launched without `--role` (a handoff, a hand-typed prompt) is still
 // named «LEAD · …», and HQ keeps it on view by that name (owner 10.12).
-const LEAD_LABEL = /^\s*(sub-?)?lead\s*[·:|]/i
+const LEAD_LABEL = /^\s*(sub-?)?lead\s*[\u00b7:|]/i
 
 /** The lead role the first line of a chat's brief announces — «LEAD · …» or «SUB-LEAD · …», exact, so no
  *  ordinary sentence gets one — else null. Not «W» or «REVIEW»: a role takes tools from those chats. */
 export function hqChatLeadRoleFromBrief(brief: string): HqChatRole | null {
-  const label = /^(LEAD|SUB-LEAD)[ \t]*·/.exec(brief.trimStart())?.[1]
+  const label = /^(LEAD|SUB-LEAD)[ \t]*\u00b7/.exec(brief.trimStart())?.[1]
   return label ? (label === 'LEAD' ? 'lead' : 'sublead') : null
 }
 
@@ -120,7 +120,7 @@ export function hqStripRoleLabel(name: string): string {
 /** A role chat's task as its address names it: the name without its label, up to its first sentence end. */
 export function hqChatRoleTask(role: HqChatRole, name: string): string {
   const bare = hqStripRoleLabel(name).trim()
-  const end = bare.search(/[.!?…](?=\s)|\n/)
+  const end = bare.search(/[.!?\u2026](?=\s)|\n/)
   const task = (end === -1 ? bare : bare.slice(0, end)).trim()
   return `${ADDRESS_PREFIX[role]} ${task}`.trim()
 }
