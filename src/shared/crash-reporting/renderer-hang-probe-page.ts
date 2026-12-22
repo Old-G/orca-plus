@@ -5,7 +5,8 @@ export const RENDERER_HANG_PROBE_GLOBAL = '__orcaHangProbe'
 export type RendererHangPageAnswer = {
   /** Animation frames in the window; zero in a visible page points at the compositor or GPU. */
   frames: number
-  frameWindowMs: number
+  windowStartedAt: number
+  windowEndedAt: number
   pageVisible: boolean
   pageFocused: boolean
   /** Focus sits in an embedded browser page, whose input this page never sees. */
