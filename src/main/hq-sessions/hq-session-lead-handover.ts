@@ -40,7 +40,7 @@ export function hqOldLeadStopPrompt(newLead: string): string {
   return [
     `Orca+ · you are no longer the Lead: ${newLead} leads this plan now and gets your chats' reports.`,
     'Stop: take no new reports, start no chats, send no work. Finish the sentence you are on and end this turn.',
-    'Orca+ closes this chat in a few minutes; History keeps it.'
+    'Orca+ closes this chat once the turn ends; History keeps it.'
   ].join('\n')
 }
 
@@ -66,8 +66,7 @@ export async function carryOutHqLeadHandover(
   }
   const key = hqLeadHandoverKey(action)
   const recorded = journal.recorded(key)
-  // Why the later: a queue that holds the old Lead starts its time anew.
-  const movedAt = Math.max(recorded?.at ?? 0, journal.movedAt.get(key) ?? 0) || undefined
+  const movedAt = recorded?.at ?? journal.movedAt.get(key)
   if (movedAt === undefined) {
     // Why: a handoff on the Lead's own address keeps its chats and messages there; nothing to move.
     if (!action.sameThread) {
@@ -84,8 +83,9 @@ export async function carryOutHqLeadHandover(
       }
     }
     // Custom build (hq-handoff-once, owner 27.11): one plain «stop» instead of the reassign notices that
-    // kept waking it. A chat whose turn has ended is not woken for it: it closes after the grace.
-    if (old.midTurn) {
+    // kept waking it. A chat whose turn has ended is not woken for it: it closes after the grace. Why its state
+    // too: `midTurn` is also set when no chat's state could be read.
+    if (old.midTurn && old.state !== 'done') {
       const told = await deps
         .deliver(old.sessionId, hqOldLeadStopPrompt(next.address ?? next.sessionId))
         .catch(() => false)
@@ -103,7 +103,7 @@ export async function carryOutHqLeadHandover(
         address: old.address,
         sessionId: old.sessionId,
         title: hqJournalTitle(
-          `Lead handover: ${next.address ?? next.sessionId} leads now; ${old.address ?? old.sessionId} closes when its turn ends (10 min at most)`
+          `Lead handover: ${next.address ?? next.sessionId} leads now; ${old.address ?? old.sessionId} closes once its turn ends`
         ),
         needs: 'nobody',
         status: 'done',
@@ -114,25 +114,14 @@ export async function carryOutHqLeadHandover(
     ])
     return
   }
-  const verdict = decideHqLeadClose({ session: old, movedAt, now: deps.now() })
-  if (!verdict.close) {
+  const canClose = (session: HqLiveSession | undefined): boolean =>
+    session !== undefined && decideHqLeadClose({ session, movedAt, now: deps.now() }).close
+  if (!canClose(old)) {
     return
   }
-  // Custom build (hq-close-keeps-messages, T2c 22.12): its queue, then its turn again — a turn that takes the
-  // message meanwhile is seen there, and the sweep's list may be minutes old.
-  const waits = (await deps.queueHold?.(old.sessionId)) ?? null
-  if (waits) {
-    journal.movedAt.set(key, deps.now())
-  }
+  // Why again: handoffs and queued work ran since the sweep listed the chats; the owner may have pinned it.
   const now = (await deps.live()).find((session) => session.sessionId === old.sessionId)
-  const closed =
-    !waits &&
-    now !== undefined &&
-    decideHqLeadClose({ session: now, movedAt, now: deps.now() }).close &&
-    (await deps.closeChat(old.sessionId, old.worktreeId))
-  if (!closed) {
-    deps.log(
-      `sweep: the old Lead ${old.sessionId} did not close${waits ? ` (${waits})` : ''}; it is tried again next sweep`
-    )
+  if (!canClose(now) || !(await deps.closeChat(old.sessionId, old.worktreeId))) {
+    deps.log(`sweep: the old Lead ${old.sessionId} did not close; it is tried again next sweep`)
   }
 }

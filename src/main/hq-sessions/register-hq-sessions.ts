@@ -40,10 +40,9 @@ import {
   hqChatInventory
 } from './hq-session-live'
 import { createHqFinishedChats, hqTurnOf } from './hq-finished-chats'
-import { hqSameThread } from './hq-same-thread'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
-import { hqQueueHold } from './hq-chat-queue'
+import { hqChatHold } from './hq-chat-queue'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
@@ -207,13 +206,9 @@ export function registerHqSessions(
         tabs,
         shown: hqShownChats.shown()
       })
-      const openChats = new Map(live.filter((s) => s.tabOpen).map((s) => [s.sessionId, s]))
       const coordinators = runtime
         .pulseChats()
-        .coordinators([...openChats.keys()], (child, parent) => {
-          const [next, first] = [openChats.get(child), openChats.get(parent)]
-          return !!next && !!first && hqSameThread(first, next)
-        })
+        .coordinators(live.filter((s) => s.tabOpen).map((s) => s.sessionId))
       return withCoordinators(live, coordinators)
     },
     pinChat: (sessionId, pinned) =>
@@ -275,7 +270,11 @@ export function registerHqSessions(
     },
     handoffNotStarted: (offerId, why) => getClaudeHandoffLauncher()?.notStarted(offerId, why),
     ...hqLeadHandoverDeps(runtime, hqPath),
-    queueHold: (sessionId) => hqQueueHold(sessionId),
+    queueHold: async (sessionId) => {
+      const hold = await hqChatHold(sessionId)
+      // Why not its turn or its subagents: they pass, and the sweep reads them itself.
+      return hold && hold.waiting !== 0 ? hold.why : null
+    },
     lastReply: readHqLastReply,
     cleanupMode,
     // Custom build (hq-cold-handoff, L3): off unless the owner turns it on.

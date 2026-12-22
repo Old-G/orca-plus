@@ -178,6 +178,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       const oldLead = from ? live.get(from.sessionId) : undefined
       const closesOld =
         whole && to !== null && oldLead !== undefined && isOpen(oldLead) && !!deps.closeOldLead
+      let oldLeadWaiting: number | undefined
       let oldLeadTab: HqLeadReassignResult['oldLeadTab'] = !closesOld
         ? undefined
         : request.keepOld
@@ -210,7 +211,8 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
         plans: done.plans ?? [],
         heldHandedOver: done.heldHandedOver ?? 0,
         toldNewLead: done.toldNewLead ?? false,
-        ...(oldLeadTab ? { oldLeadTab } : {})
+        ...(oldLeadTab ? { oldLeadTab } : {}),
+        ...(oldLeadWaiting ? { oldLeadWaiting } : {})
       })
       if (moved.length === 0) {
         // Why: nothing moved, so the old Lead still leads; its tab is not touched.
@@ -285,6 +287,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           oldLead
         )
         oldLeadTab = closed.tab
+        oldLeadWaiting = closed.waiting
         lastOldLeadClose = closed.done
       }
       return result({
