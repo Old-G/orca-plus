@@ -30,7 +30,7 @@ const SUBSTITUTED = /(?<!\\)(?:\$\(|\x60)\s*(?:cat\s|<)([^()\x60\n;|&]*)/g
 const CAT = /(?<![\w./-])cat\s/
 const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|podman|nerdctl|kubectl)\s/
 const PIPED_ELSEWHERE =
-  /\|[^\S\n]*(?:\w+=\S*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)\s/g
+  /\|[^\S\n]*(?:\w+=\S*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)[^\S\n]/g
 const ASSIGNED = /(?:^|[\s;&|(])(\w+)=["']?$/
 const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*(?:cd|pushd)\s+([^\n;&|)]*)/g
 
@@ -45,7 +45,8 @@ function pipedCats(shell: string): { files: string; index: number }[] {
       const index = Math.max(0, from - 1) + cat.index
       found.push({ files: shell.slice(index + cat[0].length, end), index })
     }
-    from = end + 1
+    // A line break right after `cat` is still the space before its files.
+    from = /(?<![\w./-])cat\n$/.test(shell.slice(Math.max(0, end - 4), end + 1)) ? end - 3 : end + 1
   }
   return found
 }
