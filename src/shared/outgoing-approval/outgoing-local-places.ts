@@ -10,7 +10,7 @@ const LOCAL_ANSWER = String.raw`"?\$\(\s*(?:mktemp(?:\s+[^\n;|&()$:\x60]*)?|(?:c
 // Agents keep the folder they work in in /tmp between calls. Why only with no address in sight: the file may
 // have been filled from one (`echo "$T" > /tmp/d; D=$(cat /tmp/d)`).
 const KEPT_FOLDER = String.raw`"?\$\(\s*cat\s+["']?(?:/private)?/tmp/[\w./-]+["']?\s*\)[\w./-]*"?(?=[\s;&|)]|$)`
-const ADDRESS = /=["']?[\w.@-]+:(?!\/\/)|[\w.@-]+:[~/](?!\/)/
+const ADDRESS = /=["']?[\w.@-]+:(?!\/\/)|(?<![\w.@-])[\w.@-]+:[~/](?!\/)/
 
 export function namesLocalPlaces(text: string, shell: string): boolean {
   const answers = ADDRESS.test(shell) ? LOCAL_ANSWER : `${LOCAL_ANSWER}|${KEPT_FOLDER}`

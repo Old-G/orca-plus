@@ -23,6 +23,7 @@ export type Step = {
 
 const KEYWORD = /^(?:if|then|elif|else|fi|while|until|do|done|!|\{|\}|time)$/
 const MAX_STEPS = 200
+const MAX_DEPTH = 20
 const SPACE = /[ \t]/
 const ENDS_WORD = /[\s;&|()<>]/
 
@@ -30,6 +31,7 @@ class Reader {
   readonly steps: Step[] = []
   private docs = 0
   private i = 0
+  private depth = 0
   /** Set by the first `… | (` or `… | while`: what is inside reads that pipe too. */
   private groupFed = false
 
@@ -40,6 +42,13 @@ class Reader {
   }
 
   private list(nested: boolean): boolean {
+    this.depth++
+    const read = this.depth <= MAX_DEPTH && this.listSteps(nested)
+    this.depth--
+    return read
+  }
+
+  private listSteps(nested: boolean): boolean {
     let step = this.open(false)
     for (;;) {
       while (SPACE.test(this.peek()) || this.text.startsWith('\\\n', this.i)) {
@@ -96,7 +105,9 @@ class Reader {
 
   /** Null when no redirect stands here, false when it cannot be read. */
   private redirect(step: Step): boolean | null {
-    const op = /^(?:&>>?|\d*(?:<<-?|>>|>&|>\||<&|<|>))/.exec(this.text.slice(this.i, this.i + 12))?.[0]
+    const op = /^(?:&>>?|\d*(?:<<-?|>>|>&|>\||<&|<|>))/.exec(
+      this.text.slice(this.i, this.i + 12)
+    )?.[0]
     if (!op) {
       return null
     }
@@ -104,7 +115,7 @@ class Reader {
     if (/[<>(]/.test(this.peek())) {
       return false
     }
-    const copy = /&$/.test(op) && /^(?:\d+|-)(?=[\s;&|()]|$)/.exec(this.text.slice(this.i))
+    const copy = op.endsWith('&') && /^(?:\d+|-)(?=[\s;&|()]|$)/.exec(this.text.slice(this.i))
     if (copy) {
       this.i += copy[0].length
       return true

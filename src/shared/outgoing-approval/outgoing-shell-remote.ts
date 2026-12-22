@@ -167,7 +167,7 @@ const CHANGES_MACHINE =
   /\bgit\s(?:[^\n;|&]*?\s)?(?:reset|clean|checkout|switch|restore|pull|merge|rebase|stash|apply)(?![\w-])|\bdocker\b[^\n;|&]*?\s(?:up|down|rm|rmi|stop|kill|build|load|prune|cp)\b|\b(?:systemctl|service|launchctl)\s(?![^\n;|&]*\b(?:status|is-\w+|show|cat|list[\w-]*)\b)|\btar\s+-?-?[a-z]*x|(?<![\w./-])(?:unzip|mkdir|chmod|chown|touch|user(?:add|del|mod)|passwd|reboot|shutdown|p?kill|killall|make)\s|\b(?:apt(?:-get)?|yum|dnf|apk|brew|pip3?|npm|pnpm|yarn|bun|snap)\s(?:[^\n;|&]*?\s)?(?:install|ci|add|remove|upgrade|run|purge|uninstall)\b/
 
 // Why any pipe: what `… | ssh h` reads lands on that server.
-const PIPED_TO_SERVER = /\|\s*(?:\S*\/)?ssh\s/
+const PIPED_TO_SERVER = /\|\s*(?:[^\s|]*\/)?ssh\s/
 
 /**
  * Something is written, moved or deleted on a host off the owner's list, or sent to it.

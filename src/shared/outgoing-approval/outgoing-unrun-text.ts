@@ -12,19 +12,21 @@ export type UnrunText = {
   shell: string
   /** Per heredoc: its text runs nowhere here, and is no program for later either. */
   data: boolean[]
+  /** Per heredoc: the files it is written to, none of them run here. */
+  files: string[][]
   level: Level
 }
 /** The text of the script a step runs, or null when it cannot be read. */
 export type ScriptAt = (path: string, at: number) => string | null
 
 const READS = new Set(
-  '[ : basename cat cd cksum cmp cp cut date df diff dirname du echo exit export false file grep egrep fgrep head jq ls md5 mkdir mv oxfmt oxlint printf pwd rg rm rmdir ruff sed set shasum sleep sort stat tail tee test touch tr true uniq wait wc which'.split(
+  '[ : basename break cat cd cksum cmp continue cp cut date df diff dirname du echo exit false file grep egrep fgrep head jq ls md5 mkdir mktemp mv oxfmt oxlint pkill printf pwd rg rm rmdir ruff sed set shasum sleep sort stat tail tee test touch tr true uniq wait wc which'.split(
     ' '
   )
 )
 const RUNS_PROJECT = new Set('vitest pytest mypy'.split(' '))
 const SUBCOMMANDS: Record<string, RegExp> = {
-  git: /^(?:add|archive|branch|cat-file|checkout|commit|diff|fetch|log|ls-files|ls-remote|merge-base|push|rev-list|rev-parse|show|status|switch)$/,
+  git: /^(?:add|archive|branch|cat-file|check-ignore|checkout|commit|diff|fetch|log|ls-files|ls-remote|merge-base|push|rev-list|rev-parse|show|status|switch)$/,
   gh: /^(?:pr|issue|run|release)$/,
   glab: /^(?:mr|issue|ci)$/,
   // Why not `terminal`: a shell reads that text.
@@ -37,9 +39,12 @@ const PYTHON = /^python[\d.]*$/
 const STEERS_PROGRAMS = /PATH|ENV|OPTIONS|OPTS|PRELOAD|SHELL|PAGER|EDITOR|^GIT_|^IFS|^PYTHON/
 const TOOL_FOLDER = /^(?:\/usr)?\/bin\/|(?:^|\/)(?:node_modules\/\.bin|\.venv\/bin)\//
 const HOOKS = /\.husky|hooks\//
+const RUNS_HOOKS = /\bgit\s[^\n;|&]*\b(?:commit|push|checkout|switch)\b/
 const SHELL_SCRIPT = /\.(?:sh|bash|zsh|command|tool)\b/
 const TEXT_FILE =
   /\.(?:md|mdx|txt|log|csv|tsv|jsonl?|ya?ml|toml|html|css|sql|diff|patch|example)$|(?:^|\/)Dockerfile[\w.]*$/
+const REACHES_OUT =
+  /\b(?:ssh|scp|sftp|rsync|docker|podman|nerdctl|kubectl|psql|mysql|mariadb|sqlite3|curl|eval|source)\b/
 const FILE_NAME = /[\w-][\w.-]*\.[a-z]{1,8}\b/g
 
 const nameOf = (path: string): string => path.split('/').at(-1) ?? path
@@ -91,7 +96,7 @@ class Judge {
   }
 
   /** `$B` alone, set here to `$(mktemp -d)/body.md`, is named by what it was set to. */
-  private shown(path: string): string {
+  shown(path: string): string {
     const name = /^\$\{?(\w+)\}?$/.exec(path)?.[1]
     const values = name
       ? this.steps.flatMap(({ sets }) => sets.filter(({ text }) => text.startsWith(`${name}=`)))
@@ -111,12 +116,13 @@ class Judge {
     }
     const words = programOf(step)
     if (!words) {
-      return this.runsOther(step.words[0])
+      return this.runsOther(step, step.words[0])
     }
     const name = nameOf(words[0].text).replace(/^orca-plus$/, 'orca')
     const args = words.slice(1)
     if (READS.has(name)) {
-      return name !== 'export' || !args.some(({ text }) => STEERS_PROGRAMS.test(text.split('=')[0]))
+      // Why: `set -a` hands every name on to a script, a written file's too.
+      return name !== 'set' || !args.some(({ text }) => /^-\w*a|allexport/.test(text))
     }
     if (RUNS_PROJECT.has(name)) {
       this.runs = true
@@ -136,9 +142,9 @@ class Judge {
       return this.python(step, args)
     }
     if (name === 'node') {
-      return args[0]?.text === '--check' || this.runsOther(args[0])
+      return args[0]?.text === '--check' || this.runsOther(step, args[0])
     }
-    return SHELL.test(name) && (args[0]?.text === '-n' || this.runsOther(args[0]))
+    return SHELL.test(name) && (args[0]?.text === '-n' || this.runsOther(step, args[0]))
   }
 
   private python(step: Step, all: StepWord[]): boolean {
@@ -159,39 +165,48 @@ class Judge {
     )
     return doc !== -1 && count(this.command, nameOf(first.text)) === 2
       ? this.edits(doc, step)
-      : this.runsOther(first)
+      : this.runsOther(step, first)
   }
 
   /** Why no shell script: what such an edit writes into one is run by a later call. */
   private edits(doc: number, step: Step): boolean {
     const { body, quoted } = this.docs[doc]
     const edits =
-      quoted &&
-      onlyEditsFiles(body) &&
-      ![body, ...step.words.map(({ text }) => text)].some((text) => SHELL_SCRIPT.test(text))
+      quoted && onlyEditsFiles(body) && !step.words.some(({ text }) => SHELL_SCRIPT.test(text))
     if (edits) {
       this.inert.add(doc)
     }
     return edits
   }
 
-  /** A script this command neither names elsewhere nor writes, and whose text names nothing written here. */
-  private runsOther(path: StepWord | undefined): boolean {
+  /**
+   * A script that has nothing to do with what is written here: it is given nothing but plain words, it stands
+   * nowhere else in the command, and its own text calls no server and names no written file.
+   */
+  private runsOther(step: Step, path: StepWord | undefined): boolean {
     const name = path && nameOf(path.text)
-    if (!path || !name || path.text.startsWith('-') || /[$*?[\]{}~\s]/.test(name)) {
+    if (!path || !name || !/^[\w.-]+$/.test(name) || name.startsWith('-')) {
       return false
     }
     this.runs = true
     if (/(?:^|\/)node_modules\/vitest\/vitest\.mjs$/.test(path.text)) {
       return true
     }
-    const uses = this.steps.flatMap(({ words }) => words.filter(({ text }) => nameOf(text) === name))
-    const text = count(this.command, name) === uses.length ? this.script(path.text, path.at) : null
+    const given = step.words.slice(step.words.indexOf(path) + 1)
+    if (
+      step.fed ||
+      step.docs.length + step.sets.length > 0 ||
+      !given.every(({ text, plain }) => plain && /^[\w=,:-]+$/.test(text)) ||
+      count(this.command, name) !== 1
+    ) {
+      return false
+    }
+    const text = this.script(path.text, path.at)
     const written = this.docs.flatMap(({ body }, at) => [
       ...this.filesOf(at).map(nameOf),
       ...(body.match(FILE_NAME) ?? [])
     ])
-    return text !== null && !written.some((file) => text.includes(file))
+    return text !== null && !REACHES_OUT.test(text) && !written.some((file) => text.includes(file))
   }
 }
 
@@ -206,7 +221,10 @@ export function unrunText(
     return null
   }
   const judge = new Judge(steps, docs, command, script)
-  if (HOOKS.test(command) || !steps.every((step) => judge.known(step))) {
+  if (
+    (HOOKS.test(command) && RUNS_HOOKS.test(shell)) ||
+    !steps.every((step) => judge.known(step))
+  ) {
     return null
   }
   const data = docs.map((_doc, at) => {
@@ -224,7 +242,7 @@ export function unrunText(
       ({ words, writes }) =>
         /^(?:echo|printf|sed)$/.test(words[0]?.text ?? '') &&
         ![...words, ...writes].some(({ text }) => SHELL_SCRIPT.test(text)) &&
-        writes.every(({ text }) => TEXT_FILE.test(judge.filesOf(-1)[0] ?? text))
+        writes.every(({ text }) => TEXT_FILE.test(judge.shown(text)))
     )
     .flatMap(({ words }) => words.slice(1).filter(({ plain }) => plain))
   let blanked = ''
@@ -233,5 +251,6 @@ export function unrunText(
     blanked += shell.slice(from, at) + shell.slice(at, end).replace(/[^\n]/g, ' ')
     from = end
   }
-  return { shell: blanked + shell.slice(from), data, level: judge.runs ? 'runs' : 'reads' }
+  const files = docs.map((_doc, at) => judge.filesOf(at))
+  return { shell: blanked + shell.slice(from), data, files, level: judge.runs ? 'runs' : 'reads' }
 }

@@ -27,13 +27,39 @@ const STDIN = new RegExp(
 )
 const FROM_PROCESS = /(?<![<>])<\s*<\(/g
 const SUBSTITUTED = /(?<!\\)(?:\$\(|\x60)\s*(?:cat\s|<)([^()\x60\n;|&]*)/g
-const PIPED = /(?<![\w./-])cat\s([^()\x60\n;|&<>]*)(?=\|(?!\|))/g
+const CAT = /(?<![\w./-])cat\s/
 const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|podman|nerdctl|kubectl)\s/
-const PIPED_ELSEWHERE = /\|\s*(?:\w+=\S*\s+|sudo\s+)*(?:ssh|docker|podman|nerdctl|kubectl)\s/
+const PIPED_ELSEWHERE =
+  /\|[^\S\n]*(?:\w+=\S*[^\S\n]+|sudo[^\S\n]+)*(?:ssh|docker|podman|nerdctl|kubectl)\s/g
 const ASSIGNED = /(?:^|[\s;&|(])(\w+)=["']?$/
 const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*(?:cd|pushd)\s+([^\n;&|)]*)/g
 
+/** Every `cat a b |`. Why from the pipe back: from each `cat` on, a long line is read once per `cat`. */
+function pipedCats(shell: string): { files: string; index: number }[] {
+  const found: { files: string; index: number }[] = []
+  let from = 0
+  for (const { index: end } of shell.matchAll(/[()\x60\n;|&<>]/g)) {
+    const pipe = shell[end] === '|' && shell[end + 1] !== '|'
+    const cat = pipe && CAT.exec(shell.slice(Math.max(0, from - 1), end))
+    if (cat) {
+      const index = Math.max(0, from - 1) + cat.index
+      found.push({ files: shell.slice(index + cat[0].length, end), index })
+    }
+    from = end + 1
+  }
+  return found
+}
+
 type Feed = { file: string; at: number; onServer: boolean }
+
+/** The step up to an index, from the separator before it. */
+function stepBefore(shell: string, at: number): string {
+  let from = at
+  while (from > 0 && !/[\n;|&(]/.test(shell[from - 1])) {
+    from--
+  }
+  return shell.slice(from, at)
+}
 
 function feedsIn(shell: string): Feed[] {
   const keys = contextKeys(shell)
@@ -79,10 +105,20 @@ function feedsIn(shell: string): Feed[] {
       feeds.push({ file: '$', at: index, onServer: true })
     }
   }
-  for (const { 1: files, index } of shell.matchAll(PIPED)) {
+  const elsewhere = [...shell.matchAll(PIPED_ELSEWHERE)].map((match) => match.index)
+  const ends = [...shell.matchAll(/[\n;&]|$/g)].map((match) => match.index)
+  let pipe = 0
+  let end = 0
+  for (const { files, index } of pipedCats(shell)) {
     // `ssh h cat /var/log/x | tail`: the server reads its own file; only the next call may run it.
-    if (RUNS_ELSEWHERE.test(/[^\n;|&(]*$/.exec(shell.slice(0, index))?.[0] ?? '')) {
-      if (here(index) && PIPED_ELSEWHERE.test(/^[^\n;&]*/.exec(shell.slice(index))?.[0] ?? '')) {
+    if (RUNS_ELSEWHERE.test(stepBefore(shell, index))) {
+      while (elsewhere[pipe] < index) {
+        pipe++
+      }
+      while (ends[end] < index) {
+        end++
+      }
+      if (here(index) && elsewhere[pipe] < ends[end]) {
         feeds.push({ file: '$', at: index, onServer: onServer(index) })
       }
       continue
@@ -126,6 +162,17 @@ function pathOf(shell: string, { file, at }: Feed): string | null {
   }
   const folder = folders[0].replace(/["']/g, '')
   return folders.length === 1 && /^[^\s$*?[\\]+$/.test(folder) ? `${folder}/${path}` : null
+}
+
+/** Reads a script the command itself runs here; null when the text hides which one. */
+export function localScripts(
+  shell: string,
+  cwd: string | null
+): (path: string, at: number) => string | null {
+  return (file, at) => {
+    const path = pathOf(shell, { file, at, onServer: false })
+    return path === null ? null : readScript(cwd, path)
+  }
 }
 
 /** Whether this command writes the file before it feeds it: by a heredoc alone, so its text is in sight. */

@@ -14,10 +14,17 @@ const RUNS_CODE =
   /\b(?:exec|eval|(?<!\bre\.)compile|globals|locals|vars|getattr|setattr|modules|builtins|import_module|breakpoint)\b|__(?!name__|file__)\w/
 const OS_USE =
   /(?<!\w)os\b(?!\.(?:path|environ|getcwd|listdir|makedirs|mkdir|walk|sep|stat|getenv)\b)/
+// An agent's edit names its files in strings: one that ends so may be a shell script it writes.
+const SHELL_SCRIPT_NAME = /\.(?:sh|bash|zsh|command|tool)["']+$/
+// Why by name as well: a safe module holds unsafe ones (`random._os.system`).
+const REACHES_SYSTEM = /\._|\.\s*(?:system|popen|spawn\w*|exec\w*|fork\w*)\b/
 const QUOTE_LEFT = /'|(?<!")"(?!")|"{3}/
 
 export function onlyEditsFiles(code: string): boolean {
   let known = true
+  if ((code.match(TOKEN) ?? []).some((token) => SHELL_SCRIPT_NAME.test(token))) {
+    return false
+  }
   const bare = code
     .replace(TOKEN, (_all, prefix: string | undefined, text: string | undefined) =>
       text === undefined
@@ -32,10 +39,14 @@ export function onlyEditsFiles(code: string): boolean {
       // Why no `import os as o` and no `from os import …`: the name would hide what is called.
       known &&= names.every((name) => {
         const plain = name.trim()
-        return SAFE_MODULES.has(plain.replace(/^os\.path$/, 'os')) && !/^(?:os|sys)$/.test(from ?? '')
+        return (
+          SAFE_MODULES.has(plain.replace(/^os\.path$/, 'os')) && !/^(?:os|sys)$/.test(from ?? '')
+        )
       })
       return ' '
     })
   // A quote left over: the text was not split as python splits it.
-  return known && !QUOTE_LEFT.test(bare) && !RUNS_CODE.test(bare) && !OS_USE.test(bare)
+  return (
+    known && ![QUOTE_LEFT, RUNS_CODE, REACHES_SYSTEM, OS_USE].some((pattern) => pattern.test(bare))
+  )
 }
