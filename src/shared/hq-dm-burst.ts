@@ -7,6 +7,7 @@ import {
   hqIsDmNoise
 } from './hq-dm-noise'
 import { hqDmStillOpen } from './hq-dm-open-question'
+import { hqDmOwnerTalk } from './hq-dm-owner-talk'
 import {
   hqDmQuestion,
   hqDmRefConflict,
@@ -125,6 +126,8 @@ function sameThought(
   )
 }
 
+export type HqDmDropped = 'noise' | 'owner_after' | 'owner_talk'
+
 /** A mark stands alone. Sent members never reappear as independent requests. */
 export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   drafts: readonly T[],
@@ -136,13 +139,17 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   /** `channel|ts` of the messages an open waiting asks with. */
   asked: () => ReadonlySet<string> = () => new Set(),
   /** First messages of cards already shown: closing words never take one back. */
-  raised: ReadonlySet<string> = new Set()
+  raised: ReadonlySet<string> = new Set(),
+  now: number = Infinity
 ): {
   drafts: T[]
-  dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[]
+  dropped: { burst: T[]; reason: HqDmDropped }[]
+  /** Bursts the owner may still answer himself: no card before `until`. */
+  waiting: { burst: T[]; until: number }[]
 } {
   const out: T[] = []
-  const dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[] = []
+  const dropped: { burst: T[]; reason: HqDmDropped }[] = []
+  const waiting: { burst: T[]; until: number }[] = []
   const lanes = new Map<string, T[]>()
   const replies = new Map<string, Set<HqDmOwnerReply>>()
   const talks = new Map<string, readonly HqDmTalkLine[]>()
@@ -215,16 +222,25 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
           !draft.links.length &&
           (hqDmCloses(draft.text) || (!!talk && hqDmMayClose(draft.text)))
       )
-      const settled =
-        onlyNoise &&
-        !burst.some((draft) => raised.has(hqIntakeKey(draft))) &&
-        !hqDmStillOpen(burst, talk, asked)
-      if (answered.has(burst) || settled) {
-        dropped.push({ burst, reason: answered.has(burst) ? 'owner_after' : 'noise' })
+      const shown = burst.some((draft) => raised.has(hqIntakeKey(draft)))
+      if (answered.has(burst)) {
+        dropped.push({ burst, reason: 'owner_after' })
+        continue
+      }
+      if (onlyNoise && !shown && !hqDmStillOpen(burst, talk, asked)) {
+        dropped.push({ burst, reason: 'noise' })
+        continue
+      }
+      const owned = shown ? null : hqDmOwnerTalk(burst, talk, now)
+      if (owned === 'answered') {
+        dropped.push({ burst, reason: 'owner_talk' })
+      } else if (owned && owned !== 'spoke') {
+        waiting.push({ burst, until: owned.until })
       } else {
-        out.push(hqJoinDm(burst))
+        const card = hqJoinDm(burst)
+        out.push(owned === 'spoke' ? { ...card, ownerSpoke: true } : card)
       }
     }
   }
-  return { drafts: out, dropped }
+  return { drafts: out, dropped, waiting }
 }

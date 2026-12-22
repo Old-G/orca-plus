@@ -13,6 +13,7 @@ import { hqRouterNoteOnce } from './hq-router-quiet-note'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { answersWaiting } from './hq-intake-answers'
+import type { HqDmTalkState, HqDmTalkStore } from './hq-dm-owner-talk-store'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
@@ -45,7 +46,8 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     ...(same && prev.sourceScope ? { sourceScope: prev.sourceScope } : {}),
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
-    ...(prev?.notMine ? { notMine: prev.notMine } : {})
+    ...(prev?.notMine ? { notMine: prev.notMine } : {}),
+    ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {})
   }
 }
 
@@ -91,11 +93,15 @@ export function hqMayAnswerDm(card: HqIntakeDraft, waiting: HqDmWaiting): boolea
   )
 }
 
+const TALK_KEPT_MS = 7 * 86400000
+
 /** Rehydrate an open group before folding a partial Slack search. An edit can split it again. */
 export function hqReadRequests(
   deps: HqSlackIntakeDeps,
   requests: readonly HqIntakeDraft[],
-  marks: readonly HqIntakeDraft[]
+  marks: readonly HqIntakeDraft[],
+  /** Absent on a pass that did not read the messages: it says nothing about those waiting. */
+  talkStore?: HqDmTalkStore
 ) {
   const observedAt = deps.now()
   const marked = new Set(marks.map((draft) => hqIntakeKey(draft)))
@@ -106,6 +112,8 @@ export function hqReadRequests(
   const closed = { heads: new Set<string>(), members: new Set<string>() }
   const shown = new Set<string>()
   const absorbed = new Set<string>()
+  const carded = new Set<string>()
+  const talk = talkStore?.read()
   const keyOf = (channel: string, ts: string) => hqIntakeKey({ channel, ts })
   for (const [key, raw] of deps.raised()) {
     const card = readHqIntake(raw)
@@ -120,6 +128,9 @@ export function hqReadRequests(
     }
     prior.push(card)
     const ids = [card.ts, ...(card.more ?? [])].map((ts) => keyOf(card.channel, ts))
+    for (const id of ids) {
+      carded.add(id)
+    }
     // Why: a receipt settles exactly the messages that were sent, and a message given back is the owner's
     // to place; a new line is its own card either way.
     if (
@@ -170,6 +181,24 @@ export function hqReadRequests(
       seen.delete(key)
     }
   }
+  for (const [key, { version }] of Object.entries(talk?.answered ?? {})) {
+    const draft = seen.get(key)
+    if (draft && hqDirectVersion(draft) === version) {
+      closed.members.add(key)
+    }
+  }
+  const resting = (talk?.held ?? []).filter(({ until, card }) => {
+    const key = hqIntakeKey(card)
+    if (seen.has(key) || carded.has(key) || marked.has(key)) {
+      return false
+    }
+    if (observedAt < until) {
+      return true
+    }
+    // Why his card only: the search no longer reaches it (Orca+ was closed), and he may have answered.
+    seen.set(key, { ...card, ownerSpoke: true })
+    return false
+  })
   for (const [key, draft] of seen) {
     if (!hqIsDirectDm(draft) || marked.has(key) || closed.members.has(key)) {
       continue
@@ -194,15 +223,53 @@ export function hqReadRequests(
     })
     return new Set(questions)
   }
-  const folded = hqFoldDmBursts([...seen.values()], marked, closed, askedWith, shown)
+  const folded = hqFoldDmBursts([...seen.values()], marked, closed, askedWith, shown, observedAt)
+  const say = (draft: HqIntakeDraft, outcome: string): void =>
+    hqRouterNoteOnce(hqReadRequests, hqIntakeKey(draft), outcome, deps.noteMark)
   for (const { burst, reason } of folded.dropped) {
     if (reason === 'noise') {
-      hqRouterNoteOnce(
-        hqReadRequests,
-        hqIntakeKey(burst[0]),
-        'no card: closing words, no open question before them',
-        deps.noteMark
+      say(burst[0], 'no card: closing words, no open question before them')
+    } else if (reason === 'owner_talk') {
+      say(burst[0], 'no card: the owner answered it himself')
+    }
+  }
+  for (const { burst, until } of folded.waiting) {
+    say(burst[0], 'waits: the owner is talking there himself')
+    deps.wakeDmAt?.(until)
+  }
+  if (talk) {
+    const out = new Set(
+      folded.drafts.flatMap((draft) =>
+        [draft.ts, ...(draft.more ?? [])].map((ts) => keyOf(draft.channel, ts))
       )
+    )
+    const fresh = (at: number): boolean => at > observedAt - TALK_KEPT_MS
+    const next: HqDmTalkState = {
+      held: [
+        ...resting,
+        // Why until its card is up: a poll that fails after this line would lose the message.
+        ...talk.held.filter(({ card }) => {
+          const key = hqIntakeKey(card)
+          return out.has(key) && !carded.has(key) && !marked.has(key)
+        }),
+        ...folded.waiting.flatMap(({ burst, until }) =>
+          burst.map((draft) => ({ until, card: hqDirectCard(draft) }))
+        )
+      ].filter(({ card }) => fresh(card.at)),
+      answered: Object.fromEntries([
+        ...Object.entries(talk.answered).filter(([, { at }]) => fresh(at)),
+        ...folded.dropped
+          .filter(({ reason }) => reason === 'owner_talk')
+          .flatMap(({ burst }) =>
+            burst.map(
+              (draft) =>
+                [hqIntakeKey(draft), { at: draft.at, version: hqDirectVersion(draft) }] as const
+            )
+          )
+      ])
+    }
+    if (JSON.stringify(next) !== JSON.stringify(talk)) {
+      talkStore?.write(next)
     }
   }
   for (const draft of folded.drafts) {

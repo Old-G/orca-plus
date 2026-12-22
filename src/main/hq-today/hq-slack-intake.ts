@@ -4,6 +4,7 @@ import { holdIntake } from './hq-incoming-hold'
 // already sent on or skipped never comes back. Custom build (hq-slack-mentions): messages that @mention
 // him are raised the same way and stay until he handles them.
 /* eslint-disable max-lines -- Why: router v3 T1 (🤖, series) and T2 («Already in work», self-closing sent card) add to a file at the limit; split the poll loop when it next grows */
+import type { HqDmTalkStore } from './hq-dm-owner-talk-store'
 import { hqTriageCandidate } from './hq-router-triage'
 import { prepareDirectRequests } from './hq-slack-request-follow-up'
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
@@ -114,6 +115,10 @@ export type HqSlackIntakeDeps = {
   ownerChoice?: (card: HqIntake) => string | null
   routeAllowed?: HqCardRouteDeps['routeAllowed']
   wakeDmAt?: (at: number) => void
+  /** DM messages waiting while the owner talks there himself; kept across a restart. */
+  ownerTalk?: (account: string) => HqDmTalkStore
+  /** The Slack account whose messages a poll reads now. */
+  slackAccount?: () => string
   addDirect?: (card: HqIntake) => void
   searchFailed?: () => void
   skipMentions?: () => boolean
@@ -290,22 +295,27 @@ export async function pollHqSlackIntake(
   const local = deps.localRequests?.() === true
   const ledger = local ? null : (deps.ledgerCards?.() ?? null)
   const readAt = deps.now()
+  const skipped = !!ledger || !!opts.quick || (!background && !local) || !!deps.skipMentions?.()
   const read = await deps.read(async (api) => {
+    const account = deps.slackAccount?.() ?? ''
     const [marks, requests] = await Promise.allSettled([
       opts.quick
         ? api.marked({ quick: true }).then((result) => ({ ...result, complete: false }))
         : api.marked(),
-      ledger || opts.quick || (!background && !local) || deps.skipMentions?.()
-        ? []
-        : api.mentioned(readAt - HQ_MENTION_FRESH_MS)
+      skipped ? [] : api.mentioned(readAt - HQ_MENTION_FRESH_MS)
     ])
+    // Why: what was read with one account must not show up, or be saved, under the next.
+    if ((deps.slackAccount?.() ?? '') !== account) {
+      return null
+    }
     if (requests.status === 'rejected') {
       deps.searchFailed?.()
     }
     const folded = hqReadRequests(
       deps,
       requests.status === 'fulfilled' ? requests.value : [],
-      marks.status === 'fulfilled' ? marks.value.drafts : []
+      marks.status === 'fulfilled' ? marks.value.drafts : [],
+      skipped || requests.status === 'rejected' ? undefined : deps.ownerTalk?.(account)
     )
     const { mentioned } = folded
     if (marks.status === 'rejected') {
