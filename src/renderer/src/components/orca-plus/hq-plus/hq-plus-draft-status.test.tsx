@@ -133,6 +133,7 @@ describe('Work rows with a draft', () => {
     ({
       key,
       kind: 'chat',
+      tab: { contentType: 'terminal' },
       group,
       projectName: 'acme',
       repoId: 'r1',
