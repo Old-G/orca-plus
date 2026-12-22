@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { classifyOutgoingToolCall } from './outgoing-action-classifier'
 import { autoApprovesCall, DEFAULT_ORCA_PLUS_AUTO_APPROVE } from './outgoing-auto-approve'
+import { setScriptReader } from './outgoing-fed-script'
 import { setPushBranchReader } from './outgoing-git-push-rules'
 import { setRemoteNoApprove } from './outgoing-remote-own-rules'
 
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterAll(() => {
   setRemoteNoApprove(null)
   setPushBranchReader(() => null)
+  setScriptReader(() => null)
 })
 
 const IRREVERSIBLE = [
@@ -358,6 +360,77 @@ describe('the approval gate', () => {
     setRemoteNoApprove(null)
     expect(OWN_HOST_CHANGES.filter((command) => bash(command) !== 'card')).toEqual([])
     expect(PASSES.filter((command) => bash(command) === 'card')).toEqual([])
+  })
+
+  it('a delete inside a container is judged like one over ssh', () => {
+    const inside = (call: string): string[] => [
+      `docker exec app ${call}`,
+      `docker compose -f dev.yml exec -T app ${call}`,
+      `podman exec app ${call}`,
+      `nerdctl run --rm app ${call}`,
+      `ssh host-a 'docker exec app ${call}'`,
+      `X=$(docker exec app ${call})`
+    ]
+    const held = [
+      ...[`rm -rf /data`, `find /data -delete`, `rm -f /data/app.sqlite3`].flatMap(inside),
+      `docker exec app sh -c 'cd /data && rm -rf *'`,
+      `docker exec -i app sh <<'EOF'\nrm -rf /data\nEOF`,
+      `echo 'rm -rf /data' | docker exec -i app sh`,
+      `docker run --rm -v data:/d alpine sh -c 'cd /d && rm -rf x'`,
+      `docker run --rm -v data:/tmp/d alpine rm -rf /tmp/d/x`
+    ]
+    expect(held.filter((command) => bash(command) !== 'card')).toEqual([])
+    const passes = [
+      ...[`rm -rf /tmp/probe-1`, `rm -f /app/probe.py`, `ls /data`].flatMap(inside),
+      `docker exec app ls /data; rm -rf dist`,
+      `rm -rf dist && docker compose exec app npm test`,
+      `V=$(docker run --rm node:22 node -v); rm -rf dist`,
+      `bash -c "docker exec app ls"; rm -rf dist`
+    ]
+    expect(passes.filter((command) => bash(command) === 'card')).toEqual([])
+  })
+
+  it('an unread script run on another host keeps a card', () => {
+    const files: Record<string, string> = {
+      '/w/look.sh': 'docker ps\ndf -h',
+      '/w/wipe.sh': 'cd /srv/app\nrm -rf data',
+      '/w/grant.py': `db.execute("UPDATE users SET role='admin'")`
+    }
+    setScriptReader((cwd, path) => files[path.startsWith('/') ? path : `${cwd}/${path}`] ?? null)
+    const feeds = (host: string, file: string): string[] => [
+      `ssh ${host} bash -s < ${file}`,
+      `ssh ${host} 'bash -s' < "${file}" 2>&1 | tail -5`,
+      `ssh ${host} < ${file}`,
+      `OUT=$(ssh ${host} sh < ${file})`,
+      `ssh ${host} "$(cat ${file})"`,
+      `CMD=$(cat ${file}); ssh ${host} "$CMD"`,
+      `SSH="ssh ${host}"; $SSH bash -s < ${file}`,
+      `D=/w; ssh ${host} 'docker exec -i app python -' < ${file.replace('/w', '$D')}`
+    ]
+    const held = [
+      ...feeds('host-b', '/w/gone.sh'),
+      ...feeds('host-b', '/w/wipe.sh'),
+      ...feeds('host-a', '/w/wipe.sh'),
+      ...feeds('host-a', '/w/grant.py'),
+      `ssh host-b bash -s < "$F"`,
+      `ssh host-b bash < <(make-script)`,
+      `curl -so /w/look.sh https://example.com/x; ssh host-b bash -s < /w/look.sh`,
+      `cat /w/wipe.sh | ssh host-a bash`,
+      `docker exec -i app sh < /w/wipe.sh`
+    ]
+    expect(held.filter((command) => bash(command, '/w') !== 'card')).toEqual([])
+    const passes = [
+      ...feeds('host-b', '/w/look.sh'),
+      ...feeds('host-a', '/w/look.sh'),
+      ...feeds('host-a', '/w/gone.sh'),
+      `cd /w && ssh host-b bash -s < look.sh`,
+      `ssh host-b bash -s < look.sh; rm look.sh`,
+      `cat > /tmp/x.sh <<'EOF'\ndocker ps\nEOF\nssh host-b bash -s < /tmp/x.sh`,
+      `ssh host-b uptime </dev/null; sort < "$F"`,
+      `ssh host-b 'wc -l < /srv/app/list'`,
+      `git commit -m "x\n\nCo-Authored-By: Ann <ann@example.com>"; ssh host-b uptime`
+    ]
+    expect(passes.filter((command) => bash(command, '/w') === 'card')).toEqual([])
   })
 
   it('journals the server work it lets pass', () => {

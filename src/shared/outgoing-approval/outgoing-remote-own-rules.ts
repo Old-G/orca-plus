@@ -130,15 +130,15 @@ const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)\b/
 // Why: what was moved, linked or mounted under a temp name goes with it (security review, 04.11), and
 // xargs hands `rm` more names than the text shows.
 const MOVES_DATA =
-  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\bdocker\s[^\n;|&]*\brun\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
+  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\b(?:docker|podman|nerdctl)\s[^\n;|&]*\b(?:run|create)\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
 
 /**
- * Something on a server is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is
+ * Something on a server or in a container is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is
  * neither temporary nor in a work folder on the list.
  */
 export function removesServerData(command: string): boolean {
   const keys = contextKeys(command)
-  const onServer = serverPlaces(command, keys)
+  const onServer = serverPlaces(command, keys, true)
   const removals = [...command.matchAll(REMOVE)].filter(({ index }) => onServer(index))
   if ([...command.matchAll(/\brmtree\s*\(/g)].some(({ index }) => onServer(index))) {
     return true
@@ -148,7 +148,7 @@ export function removesServerData(command: string): boolean {
   }
   const bindings = bindingsIn(command, keys)
   const listed = goesOnlyToOwnHosts(command)
-  const moved = MOVES_DATA.test(serverText(command))
+  const moved = MOVES_DATA.test(serverText(command, true))
   const isOwn = (word: Word): boolean => {
     const path = resolve(word, bindings, keys)
     const text = typeof path === 'string' ? path : word.text
