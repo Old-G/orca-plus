@@ -20,6 +20,8 @@ export type HqRouterNoChat = {
   limit?: { free: number | null; min: number }
   /** Why the last start by itself placed it nowhere; gone once a chat has it. */
   stop?: HqRouterStop
+  /** An earlier message of the same author is still in delivery; this one joins its chat by itself. */
+  wait?: true
 }
 
 /** Default floor of free Claude limit (percent) for starting such a chat without the owner. */
@@ -150,7 +152,8 @@ export function readHqRouterNoChat(raw: unknown): { noChat?: HqRouterNoChat } {
       project: repoId ? { repoId, name: name ?? repoId } : null,
       why,
       ...(limit ? { limit } : {}),
-      ...(stop ? { stop } : {})
+      ...(stop ? { stop } : {}),
+      ...(Reflect.get(raw, 'wait') === true ? { wait: true as const } : {})
     }
   }
 }
