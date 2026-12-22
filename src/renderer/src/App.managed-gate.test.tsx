@@ -173,6 +173,9 @@ vi.mock('./components/orca-plus/hq/use-hq-night-shift', () => ({ useHqNightShift
 vi.mock('./components/orca-plus/hq/HqChatListPublisher', () => ({
   HqChatListPublisher: () => null
 }))
+vi.mock('./components/orca-plus/hq-plus/HqPlusBoardPublisher', () => ({
+  HqPlusBoardPublisher: () => null
+}))
 vi.mock('./components/orca-plus/secret-put/SecretPutDialog', () => ({
   SecretPutDialog: () => null
 }))

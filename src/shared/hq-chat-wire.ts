@@ -2,6 +2,7 @@
 // for the phone — the same sections (needs you, working, done, active projects, quiet) and enough to
 // open each chat in the phone's session screen.
 import * as z from 'zod'
+import { HqBoardWireSchema } from './hq-board-wire'
 import { CONNECTOR_SOURCES } from './connectors/external-conversation-link'
 
 export const HQ_CHAT_WIRE_GROUPS = ['needs', 'working', 'done', 'active', 'quiet'] as const
@@ -47,7 +48,9 @@ export type HqChatWireItem = z.infer<typeof HqChatWireItemSchema>
 export const HqChatWireListSchema = z.object({
   items: z.array(HqChatWireItemSchema).max(500),
   /** Epoch ms of the desktop's last publish; 0 when no window has published yet. */
-  publishedAt: z.number()
+  publishedAt: z.number(),
+  /** Custom build (board-on-phone): absent from an older Mac; an unreadable one costs only the board. */
+  board: HqBoardWireSchema.optional().catch(undefined)
 })
 export type HqChatWireList = z.infer<typeof HqChatWireListSchema>
 
