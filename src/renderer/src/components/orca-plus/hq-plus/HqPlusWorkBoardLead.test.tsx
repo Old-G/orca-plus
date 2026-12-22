@@ -68,7 +68,7 @@ function board(waitOf: HqPlusWorkActions['waitOf'] = () => null): HTMLElement {
     onOpenClosed: vi.fn(),
     slugOf: () => 'store',
     colorOf: () => null,
-    tileOf: () => null,
+    tileOf: () => ({ letters: 'ST', color: null }),
     colorOfProject: () => null,
     nameOf: () => null,
     waitOf
