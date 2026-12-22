@@ -1,4 +1,6 @@
 import { reportUrgency } from '../../../../../shared/hq-report-urgency'
+import { hqBoardRowText } from '../../../../../shared/hq-board-row-text'
+import { hqPlusStamp } from '../../../../../shared/hq-plus-stamp'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { hqPlusShortAge } from './hq-plus-short-age'
@@ -7,6 +9,7 @@ import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { hqPlusFirstLine, hqPlusMrOf, hqPlusWorkTopic } from './hq-plus-work-view'
 import { useHqPlusChatChip, type HqPlusChatChip } from './use-hq-plus-chat-chip'
+import { useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { hqPlusDraftChip, hqPlusDraftTitle } from './hq-plus-draft-chip'
 import { HqPlusRowActions } from './HqPlusRowActions'
 import type { HqPlusWorkActions } from './HqPlusWork'
@@ -80,10 +83,20 @@ export function WorkRow({
     draft
   )
   const waitsOn = actions.waitOf(item)
-  const report = hqPlusFirstLine(reply ?? item.card?.lastAgentMessage)
+  const answer = reply ?? item.card?.lastAgentMessage
+  const report = hqPlusFirstLine(answer)
+  const leadSummary = useHqPlusLeadSummary(
+    lead && item.kind === 'chat' && item.tab.contentType === 'agent-session'
+      ? item.tab.entityId
+      : null
+  )
+  const under = hqBoardRowText({ lead, leadSummary, answer, waitsOn, waitingFor })
   const ask = board
     ? (actions.ownerWaitOf?.(item) ??
-      (item.group === 'needs' ? (hqPlusFirstLine(item.card?.askSummary) ?? report) : null))
+      (item.group === 'needs'
+        ? // A lead's own answer is already whole under its row.
+          (hqPlusFirstLine(item.card?.askSummary) ?? (lead ? null : report))
+        : null))
     : null
   const waiting = waitsOn
     ? translate('auto.hqPlus.side.waitsFor', 'Waits for {{who}} · {{what}}', {
@@ -149,7 +162,7 @@ export function WorkRow({
       <span>
         <StatusChip chip={chip} draft={draft} />
       </span>
-      <span className="hqw-last">{last !== ask ? last : ''}</span>
+      <span className="hqw-last">{last !== ask && !under.summary ? last : ''}</span>
       <span className="hqw-mr">{mr ?? ''}</span>
       <span className="hqw-age">
         {item.sortAt
@@ -158,6 +171,16 @@ export function WorkRow({
             : formatRelativeTime(item.sortAt, actions.now)
           : ''}
       </span>
+      {under.summary ? (
+        <span className="hqw-detail hqw-summary" title={under.summary}>
+          {under.summary}
+        </span>
+      ) : null}
+      {under.newer ? (
+        <span className="hqw-detail hqw-newer" title={under.newer.text}>
+          <span className="tabular-nums">{hqPlusStamp(under.newer.at)}</span> · {under.newer.text}
+        </span>
+      ) : null}
       {ask ? (
         <span className="hqw-detail hqw-ask">
           {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
@@ -173,6 +196,7 @@ export function WorkRow({
     <>
       <div
         className="hqw-row"
+        data-summary={under.summary ? 'true' : undefined}
         style={tile?.color ? ({ '--hqp-room': tile.color } as React.CSSProperties) : undefined}
       >
         {button}
@@ -182,15 +206,23 @@ export function WorkRow({
           actions={lead && actions.launch ? { ...actions, newChatWorktreeOf: undefined } : actions}
         />
       </div>
-      {waiting && waiting !== last ? (
-        <details className="hqw-wait">
-          <summary>
-            {waitsOn?.who
-              ? translate('auto.hqPlus.board.awaiting', 'Waiting for {{who}}', { who: waitsOn.who })
-              : translate('auto.hqPlus.board.waitDetails', 'Waiting for a reply')}
-          </summary>
-          <div>{waitsOn?.title || waiting}</div>
-        </details>
+      {under.wait && (waitsOn || waitingFor !== last) ? (
+        under.wait.who ? (
+          <details className="hqw-wait">
+            <summary>
+              {translate('auto.hqPlus.board.awaiting', 'Waiting for {{who}}', {
+                who: under.wait.who
+              })}
+            </summary>
+            <div>{under.wait.text}</div>
+          </details>
+        ) : (
+          <div className="hqw-wait hqw-wait-line" title={under.wait.text}>
+            {[translate('auto.hqPlus.board.waits', 'Waiting'), under.wait.text]
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+        )
       ) : null}
     </>
   )
