@@ -24,14 +24,19 @@ export function permissionJournal(
   if (failures === 0) {
     return [{ ...card, ...sending }]
   }
+  const resend = (nth: number): HqJournalInput => ({
+    ...card,
+    dedupeKey: `${card.dedupeKey}:resend:${nth}`
+  })
   return [
     card,
+    // Why every earlier one: two quick failures fit between journal passes, and the first still asks.
+    ...Array.from({ length: failures - 1 }, (_, index) => resend(index + 1)),
     {
-      ...card,
+      ...resend(failures),
       ...(delivery === 'failed'
         ? { source: HQ_PERMISSION_RESEND_SOURCE, status: 'open' as const }
-        : sending),
-      dedupeKey: `${card.dedupeKey}:resend:${failures}`
+        : sending)
     }
   ]
 }
