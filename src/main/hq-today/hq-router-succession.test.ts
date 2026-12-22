@@ -316,6 +316,22 @@ describe('successors: Lead handovers', () => {
     expect(handedOverTo(d, 'A')).toBe('B')
   })
 
+  it('a Lead launched without a role continues the chain by its address, unrelated ones do not', () => {
+    const c = core()
+    session(c, 'A', { address: 'chat/lead-acme-site-move', state: 'closed' })
+    session(c, 'B', { address: 'chat/lead-acme-site-move-go-on-2', state: 'closed' })
+    session(c, 'C', { address: 'chat/lead-acme-site-move-3' })
+    session(c, 'worker', { address: 'chat/w-acme-site-move' })
+    session(c, 'other', { address: 'chat/lead-acme-help-desk' })
+    role(c, 'A', 'lead')
+    role(c, 'C', 'lead')
+    link(c, 'B', 'A')
+    link(c, 'C', 'B')
+    link(c, 'worker', 'C')
+    link(c, 'other', 'C')
+    expect(liveChatOf(c, 'A')).toBe('C')
+  })
+
   it('a thread bound to the old Lead goes to the Lead carrying the plan now', () => {
     const c = core()
     session(c, 'L10')

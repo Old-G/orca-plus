@@ -60,6 +60,25 @@ export function hqChatLeadRoleFromName(name: string | null | undefined): HqChatR
   return match[1] ? 'sublead' : 'lead'
 }
 
+/** The lead role a thread address announces — `room/lead-…` or `room/sublead-…` — else null. */
+export function hqChatLeadRoleFromAddress(address: string | null | undefined): HqChatRole | null {
+  const match = /(?:^|\/)(sub-?)?lead-[^/]+$/.exec(address ?? '')
+  return match ? (match[1] ? 'sublead' : 'lead') : null
+}
+
+/** Two lead addresses name one line of work: their tasks start with the same three words, a number at the end aside. */
+export function hqSameLeadWork(a: string, b: string): boolean {
+  const work = (address: string): string =>
+    address
+      .replace(/^.*\//, '')
+      .replace(/^(?:sub-?)?lead-/, '')
+      .replace(/-\d+$/, '')
+      .split('-')
+      .slice(0, 3)
+      .join('-')
+  return work(a) === work(b)
+}
+
 /** A chat name without a leading role label («W · », «LEAD · », «Sub-lead: »). */
 export function hqStripRoleLabel(name: string): string {
   return name.replace(LEADING_LABEL, '')
