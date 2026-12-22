@@ -152,6 +152,37 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
     const named = { ...kept, text: 'Can we enable it for DEV-321?' }
     expect(await hqRouterAdmission(wired, () => folder, named, 'send', 'lead-2')).toBeNull()
 
+    // The next Lead has no recorded role: offered by its address, and it waits for the owner's Send.
+    c.db
+      .exec(`INSERT INTO sessions(session_id,address,workspace,project,state,opened_at,last_activity_at) VALUES
+      ('old','acme/lead-site-move-plan','_all','HQ','closed',1,1),
+      ('next','acme/lead-site-move-plan-2','_all','HQ','done',1,1);
+      INSERT INTO chat_links(session_id,parent_session_id,via,at) VALUES ('next','old','launch',1);
+      UPDATE router_bindings SET task = 'old', chat = 'old' WHERE ts = '${root}'`)
+    for (const mark of [false, true]) {
+      anchor = mark
+        ? {
+            ok: true,
+            target: 'old',
+            revive: true,
+            chain: [{ kind: 'anchor', chat: 'old' }],
+            why: 'our message in this thread',
+            anchor: { via: 'thread' }
+          }
+        : null
+      const guess = await route(reply, mark)
+      expect(guess).toMatchObject({ target: 'next', how: 'thread', askFirst: true, auto: false })
+      expect(guess.sendFirst).not.toBe(true)
+      const card = { ...reply, route: guess }
+      expect(await deps.routeAllowed!(card)).toBe(true)
+      const send = (check: 'send' | 'manual') =>
+        hqRouterAdmission(wired, () => folder, card, check, 'next')
+      expect(await send('send')).toBeNull()
+      expect(await send('manual')).not.toBeNull()
+    }
+    anchor = null
+    bind(root, 'lead-1')
+
     // No open successor, or a chat of another room: the owner is asked.
     c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead-2'")
     expect(await route()).toMatchObject({ target: 'new', askFirst: true })

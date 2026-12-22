@@ -65,6 +65,24 @@ export function hqChatOfBinding(
     : null
 }
 
+/** The HQ chat that likely leads the binding's work when no recorded successor is open: only for the
+ *  owner's «Send», never by itself. */
+export function guessedHqChat(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  binding: RouterBinding | null
+): HqSession | null {
+  if (
+    !binding ||
+    scope.watchedLead ||
+    runtime.pulseGetSession(binding.task)?.workspace !== HQ_JOURNAL_ALL_ROOMS
+  ) {
+    return null
+  }
+  const guess = runtime.pulseRouter().guessedLead(binding.task)
+  return guess ? hqChatSession(runtime, guess) : null
+}
+
 /** An open chat of the room holds one of these tasks, so an HQ chat does not take a message naming it. */
 export function taskHeldInRoom(
   runtime: OrcaRuntimeService,
@@ -91,6 +109,23 @@ export function taskHeldInRoom(
     runtime.pulseLiveSessionOf(id)
   )
   return holders.some((session) => !done.has(session.sessionId))
+}
+
+/** Whether this HQ chat may take a message by its thread; null when the thread does not lead to it. */
+export function hqThreadTargetAllowed(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  card: CardPlace,
+  target: string,
+  tasks: readonly string[],
+  plans: ReadonlyMap<string, string>,
+  manual: boolean
+): boolean | null {
+  const binding = cardBinding(runtime, card)
+  if (hqChatOfBinding(runtime, scope, binding)?.sessionId === target) {
+    return manual || !taskHeldInRoom(runtime, scope, tasks, plans)
+  }
+  return manual && guessedHqChat(runtime, scope, binding)?.sessionId === target ? true : null
 }
 
 export function hqThreadRoute(chat: HqSession, why: string): HqRoute {
