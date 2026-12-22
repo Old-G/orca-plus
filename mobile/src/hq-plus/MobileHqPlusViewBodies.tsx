@@ -212,7 +212,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: hqp.line,
     borderRadius: 14,
-    backgroundColor: 'rgba(11,24,35,.75)',
+    backgroundColor: hqp.card,
     padding: 14,
     gap: 8
   },

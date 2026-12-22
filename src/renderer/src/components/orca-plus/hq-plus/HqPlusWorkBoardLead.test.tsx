@@ -121,6 +121,20 @@ it('a lead row on the board shows its summary and the newest answer under it', (
   expect(both.querySelector('.hqw-newer')?.textContent).toBe('18:50 · That is the same load test.')
 })
 
+it('a lead at work shows what it just said, not the whole answer read before it', () => {
+  chats.reply = { lead: 'That is the same load test.' }
+  lead.card = { lastAgentMessage: 'Looking at **the refund** now.' } as HqChatItem['card']
+  expect(board().querySelector('.hqw-summary')?.textContent).toBe('Looking at the refund now.')
+  cleanup()
+
+  chats.reply.lead = STATUS
+  lead.card = {
+    lastAgentMessage: STATUS.replace(/\s+/g, ' ').slice(0, 90)
+  } as HqChatItem['card']
+  expect(board().querySelector('.hqw-summary')?.textContent).toBe(STATUS_ROW)
+  lead.card = null
+})
+
 it('a chat waiting without a person is not waiting for a reply', () => {
   chats.waitingFor = { worker: 'the load test, alarm at 19:39', lead: 'waiting' }
   const own = board()

@@ -34,9 +34,12 @@ function when(at: number, now: number): string {
     : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
-/** A #rrggbb colour with this alpha; any other colour as it is. */
-function edgeOf(color: string, alpha: string): string {
-  return /^#[0-9a-f]{6}$/i.test(color) ? `${color}${alpha}` : color
+/** The project's own colour, brighter while a chat asks. A CSS variable takes no alpha suffix. */
+function edgeOf(color: string, asks: boolean): string {
+  if (/^#[0-9a-f]{6}$/i.test(color)) {
+    return `${color}${asks ? 'c0' : '61'}`
+  }
+  return asks ? hqp.faint : hqp.line2
 }
 
 export function MobileHqPlusProjectCard({
@@ -72,13 +75,13 @@ export function MobileHqPlusProjectCard({
   const [chatKey, setChatKey] = useState<string | null>(null)
   const [compactOpen, setCompactOpen] = useState(false)
   const now = ctx.now
-  const color = card.unsorted ? hqp.faint : (ctx.feed.colorOf(card.slug) ?? '#cfe9f2')
+  const color = card.unsorted ? hqp.faint : (ctx.feed.colorOf(card.slug) ?? hqp.faint)
   const title = card.unsorted ? 'Unsorted' : hqPlusPhoneBreakName(card.slug)
   const asks = card.chats.filter((chat) => chat.question || chat.state === 'asks').length
   const working = card.chats.filter((chat) => chat.state === 'working').length
   // Why: the edge is the project's own colour, as its dot (owner, 01.11); a chat asking brightens it,
   // an Approve turns it red.
-  const edge = { borderColor: edgeOf(color, asks > 0 ? 'c0' : '61') }
+  const edge = { borderColor: edgeOf(color, asks > 0) }
   const shown = card.shown
   const openLine = opened
   if (card.compact && !compactOpen) {
@@ -117,12 +120,7 @@ export function MobileHqPlusProjectCard({
   const first = card.today[0]
   return (
     <View
-      style={[
-        styles.card,
-        edge,
-        asks > 0 && styles.cardMove,
-        card.approve.length > 0 && styles.cardAp
-      ]}
+      style={[styles.card, edge, card.approve.length > 0 && styles.cardAp]}
       testID={`hq-plus-project-${card.slug}`}
     >
       <View style={styles.head}>
