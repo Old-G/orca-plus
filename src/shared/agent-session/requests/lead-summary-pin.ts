@@ -20,6 +20,16 @@ export function hasLeadStatusBlock(answer: string): boolean {
   return STATUS_BLOCK.test(answer)
 }
 
+const TITLE_LINE =
+  /^\*\*(?:SUB-)?LEAD \u00b7 [^*]*?(?:\*\* \u00b7 (\d{1,2}:\d{2})|(\d{1,2}:\d{2})\*\*)\s*/u
+
+/** A summary where one line is all there is: its time and substance, the goal being the chat's name. */
+export function leadSummaryLine(text: string): string {
+  return text
+    .replace(TITLE_LINE, (_, after?: string, inside?: string) => `${after ?? inside} \u00b7 `)
+    .replace(/\*\*|`/g, '')
+}
+
 const ORCA_HEAD = /^Orca\+ \u00b7 .*$/gmu
 // «HQ+» is the owner typing in HQ+, so their message is never one of these.
 const AUTOMATIC_HEAD =

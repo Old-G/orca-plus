@@ -1,5 +1,8 @@
 import { agentShownMessage } from '#shared/agent-status/presentation/agent-shown-message'
 import React, { useState, useCallback } from 'react'
+import { leadSummaryLine } from '../../../../shared/agent-session/requests/lead-summary-pin'
+import { useAgentRowLeadSummary } from '@/components/native-chat/session/status/use-lead-summary'
+import { LeadNewerAnswer } from '@/components/native-chat/session/status/LeadNewerAnswer'
 import { cn } from '@/lib/class-names'
 import {
   opensClaudeParentConversation,
@@ -196,10 +199,14 @@ const DashboardAgentRow = React.memo(function DashboardAgentRow({
   const toolInput = showsTool
     ? agentRowToolInput(agent.entry, agent.state) || presentation.message || ''
     : ''
+  // Custom build (lead-summary-pin): a lead's row keeps its summary, its newest answer in a line below.
+  const leadSummary = useAgentRowLeadSummary(agent)
   // Why: a child row's message line is the model's, so a child that ended without an outcome says so.
   const lastAssistantMessage = agent.childRow
     ? agentChildRowMessageLine(agent.childRow, t)
-    : agentShownMessage(agent.entry.lastAssistantMessage).trim()
+    : leadSummary
+      ? leadSummaryLine(leadSummary.text)
+      : agentShownMessage(agent.entry.lastAssistantMessage).trim()
   const isInterrupted = agentVerdictDisplayMark(agent.entry) === 'interrupted'
   const lineage = agent.lineage
   const isLineageChild = lineage?.depth === 1
@@ -421,6 +428,10 @@ const DashboardAgentRow = React.memo(function DashboardAgentRow({
         isInterrupted={isInterrupted}
         stoppedByUser={agentMainAgentVerdict(agent.entry) === 'cancellation'}
         lastAssistantMessage={lastAssistantMessage}
+      />
+      <LeadNewerAnswer
+        summary={leadSummary}
+        className="mt-0.5 pl-5 text-[10px] leading-snug text-muted-foreground/80"
       />
     </div>
   )
