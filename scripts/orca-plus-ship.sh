@@ -492,14 +492,17 @@ save_list() {
   step "WARNING: $name not read, and there is no earlier one to compare with"
   return 1
 }
-# A key that never existed is fine; one that was there before the build and is not now is said aloud.
+# A key that never existed is fine; one gone since the build is said aloud; one that is there but cannot
+# be read keeps its earlier line, so losing it in the swap still counts.
 key_hashes() {
   local key hash
   for key in "${state_files[@]}"; do
     if hash=$(shasum "$key" 2>/dev/null); then
       printf '%s\n' "$hash"
+    elif [ -e "$key" ]; then
+      grep -F "  $key" "$backup/state.sha" 2>/dev/null || step "WARNING: ${key##*/} cannot be read — not compared after the restart" >&2
     elif grep -qF "  $key" "$backup/state.sha" 2>/dev/null; then
-      step "WARNING: ${key##*/} was there before the build and cannot be read now — not compared after the restart" >&2
+      step "WARNING: ${key##*/} was there before the build and is gone now — not compared after the restart" >&2
     fi
   done
 }
