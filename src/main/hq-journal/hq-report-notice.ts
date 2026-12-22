@@ -46,11 +46,14 @@ export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJour
     }
     // Why: a reply's row opens with the title it quotes, not with the chat's own words.
     const own = (row.replyTo ? row.body?.replace(/^> .*\n\n/, '') : row.body) ?? ''
+    if (normalized(own) === normalized(text)) {
+      return true
+    }
     const status = hqReportStatus(own)
     if (status) {
-      return statusOf(report) === 'TURN REPORT'
-        ? status === 'done' || hqReportStatus(text) !== 'done'
-        : normalized(own) === normalized(text)
+      return (
+        statusOf(report) === 'TURN REPORT' && (status === 'done' || hqReportStatus(text) !== 'done')
+      )
     }
   }
   return false
