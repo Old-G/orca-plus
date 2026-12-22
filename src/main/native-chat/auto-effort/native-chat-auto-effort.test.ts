@@ -3,7 +3,7 @@ import type {
   AgentJournalItemBody,
   AgentJournalRenderItem
 } from '../../../shared/agent-session/journal/agent-session-journal-types'
-import { createHaikuEffortPick, parseEffortAnswer } from './haiku-effort-pick'
+import { effortByRules } from './effort-by-rules'
 import {
   autoEffortMessageOptions,
   provideNativeChatAutoEffort,
@@ -129,46 +129,27 @@ describe('chat auto effort outcomes', () => {
   })
 })
 
-describe('Haiku effort pick', () => {
-  it('asks with the criteria and both messages as data, and reads the level from the JSON', async () => {
-    const generate = vi.fn(async (_prompt: string) => ({
-      ok: true as const,
-      text: '```json\n{"effort": "medium"}\n```'
-    }))
-    const pick = createHaikuEffortPick(generate)
-    expect(await pick({ message: 'статус?', previousAgentMessage: 'Готово.' })).toBe('medium')
-    const prompt = String(generate.mock.lastCall?.[0])
-    expect(prompt).toContain('xhigh: Hard or open-ended')
-    expect(prompt).toContain('low: Trivial')
-    expect(prompt).toContain('<previous_agent_message>\nГотово.\n</previous_agent_message>')
-    expect(prompt).toContain('<user_message>\nстатус?\n</user_message>')
-    expect(prompt).toContain('Answer with JSON only')
-  })
+describe('effort by rules', () => {
+  const asked = 'План: переписать хранилище. Начинать?'
 
-  it('answers null on a failed run, an unknown level, no JSON or a thrown error', async () => {
-    const ask = (generate: Parameters<typeof createHaikuEffortPick>[0]) =>
-      createHaikuEffortPick(generate)({ message: 'x', previousAgentMessage: null })
-    expect(await ask(async () => ({ ok: false, error: 'limit' }))).toBeNull()
-    expect(await ask(async () => ({ ok: true, text: '{"effort": "max"}' }))).toBeNull()
-    expect(await ask(async () => ({ ok: true, text: 'high' }))).toBeNull()
-    expect(
-      await ask(async () => {
-        throw new Error('spawn failed')
-      })
-    ).toBeNull()
-    expect(parseEffortAnswer('{"effort": "xhigh"} trailing')).toBe('xhigh')
-    expect(parseEffortAnswer('{broken')).toBeNull()
-  })
-
-  it('gives up past the timeout so the chat keeps its effort', async () => {
-    vi.useFakeTimers()
-    try {
-      const pick = createHaikuEffortPick(() => new Promise(() => {}), 6000)
-      const answer = pick({ message: 'x', previousAgentMessage: null })
-      await vi.advanceTimersByTimeAsync(6000)
-      expect(await answer).toBeNull()
-    } finally {
-      vi.useRealTimers()
-    }
+  it.each([
+    ['спасибо!', null, 'low'],
+    ['понял, спасибо', asked, 'low'],
+    ['ок', 'Готово, всё на месте.', 'low'],
+    ['да, отправь Ann', asked, 'low'],
+    // A «yes» carries the plan it answers.
+    ['да', asked, 'high'],
+    ['давай вариант Б', asked, 'high'],
+    ['go', 'Waiting for your word on the release.', 'high'],
+    ['выкатывай', null, 'high'],
+    ['да, влей и проверь', null, 'high'],
+    // A step of work, and a word that only starts like a go-ahead.
+    ['проверь, всё ли на месте', asked, 'medium'],
+    ['давайте потом', asked, 'medium'],
+    ['x'.repeat(264), asked, 'medium'],
+    ['x'.repeat(265), null, 'high'],
+    [`да. ${'x'.repeat(400)}`, asked, 'xhigh']
+  ])('%s', (message, previousAgentMessage, effort) => {
+    expect(effortByRules({ message, previousAgentMessage })).toBe(effort)
   })
 })

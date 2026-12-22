@@ -1,8 +1,8 @@
 import { journalSubmissionIsPersonal } from '../agent-session-journal/submissions/journal-submission-fold'
 // Custom build (chat-auto-effort): a Claude chat's effort follows each message the person sends —
 // low for a trivial reply, medium for a quick step, high for ordinary work, xhigh for hard or risky
-// work — picked by a small
-// classifier as the message is handed over. Any miss keeps the effort the chat already has.
+// work — picked as the message is handed over (effort-by-rules.ts). Any miss keeps the effort the chat
+// already has.
 // Custom build (chat-auto-effort-roles): a head or review chat is always medium and a relayed message
 // keeps the chat's effort; neither asks the classifier (chat-role-effort.ts).
 import type {
@@ -34,6 +34,8 @@ export type NativeChatAutoEffortService = {
   }) => Promise<AutoEffortLevel | null>
   /** The chat's role (lead, sub-lead, worker, review); null when it has none. */
   roleOf?: (record: AgentSessionRecord) => Promise<ChatRole | null>
+  /** Whether another chat launched this one. */
+  startedByChat?: (sessionId: string) => boolean
 }
 
 let service: NativeChatAutoEffortService | null = null
@@ -62,6 +64,8 @@ export type AutoEffortLogEntry = {
   message: string
   /** T0 (router v2): the whole message, for what the owner pasted from Slack; never journaled. */
   full?: string
+  /** The launch brief of a chat another chat started; its Slack links still name this chat's work. */
+  brief?: boolean
 }
 
 let log: ((entry: AutoEffortLogEntry) => void) | null = null
@@ -114,6 +118,8 @@ export async function autoEffortMessageOptions(input: {
   role?: ChatRole | null
   /** False when the journal knows another chat or Orca sent it; absent counts as the person's. */
   fromPerson?: boolean
+  /** The chat's launch brief: another chat wrote it, though it is sent as if typed. */
+  brief?: boolean
 }): Promise<MessageOptions> {
   const current = service
   if (!current || input.provider !== 'claude' || !current.enabled()) {
@@ -133,11 +139,12 @@ export async function autoEffortMessageOptions(input: {
       result,
       role: input.role ?? null,
       message: message.slice(0, 80),
-      full: message
+      full: message,
+      ...(input.brief ? { brief: true } : {})
     })
   const route = effortRoute({
     role: input.role ?? null,
-    fromPerson: input.fromPerson !== false,
+    fromPerson: input.fromPerson !== false && !input.brief,
     text: message
   })
   if (!message || (route.kind !== 'fixed' && handPicked && HAND_PICKED_EFFORTS.has(handPicked))) {
@@ -209,8 +216,9 @@ export function withAutoEffort(
         })
       : Promise.resolve(null),
     journal.reads.itemBody(key).catch(() => null),
-    submissionFromPerson(journal, submission).catch(() => true)
-  ]).then(([role, body, fromPerson]) =>
+    submissionFromPerson(journal, submission).catch(() => true),
+    isLaunchBrief(record.sessionId, journal, key).catch(() => false)
+  ]).then(([role, body, fromPerson, brief]) =>
     autoEffortMessageOptions({
       provider,
       options,
@@ -221,7 +229,8 @@ export function withAutoEffort(
       sessionId: record.sessionId,
       messageId: id,
       role,
-      fromPerson
+      fromPerson,
+      brief
     })
   )
   picked.set(id, pending)
@@ -247,6 +256,19 @@ async function previousAgentReply(
     }
   }
   return null
+}
+
+/** The first message of a chat another chat launched. That chat wrote it, though it is sent as if typed:
+ *  the new chat works on it at the effort it was launched with, not at one picked for the brief's length. */
+async function isLaunchBrief(
+  sessionId: string,
+  journal: AgentSessionJournal,
+  key: string
+): Promise<boolean> {
+  return (
+    service?.startedByChat?.(sessionId) === true &&
+    (await previousAgentReply(journal, key)) === null
+  )
 }
 
 /** Whether a person typed the message (not another chat, Orca's mail or an unattended run). */

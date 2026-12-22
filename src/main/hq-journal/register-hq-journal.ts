@@ -9,6 +9,7 @@ import { effortJournal } from './hq-effort-journal'
 import { hqRouterNotePaste } from '../hq-today/hq-router-paste-match'
 import { hqPlaceOf } from './hq-journal-rooms'
 import { provideAutoEffortLog } from '../native-chat/auto-effort/native-chat-auto-effort'
+import { registerNativeChatAutoEffort } from '../native-chat/auto-effort/register-native-chat-auto-effort'
 import { registerHqParentReports } from './register-hq-parent-reports'
 import { registerHqBoard } from './register-hq-board'
 import { hqThreadPulse } from './hq-thread-pulse'
@@ -137,12 +138,14 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
   })
   provideHqJournalService(service)
   // Custom build (hq-plus-ladder): each message's effort goes to the journal, while it is on.
+  // Custom build (chat-auto-effort): a Claude chat's effort follows each message.
+  registerNativeChatAutoEffort(store, (sessionId) => runtime.pulseChats().wasLaunched(sessionId))
   provideAutoEffortLog((entry) => {
     if (!enabled()) {
       return
     }
     // T0 (router v2): a Slack message or its link pasted into a chat settles that card in the router's log.
-    if (entry.sessionId && entry.full && entry.result !== 'relayed') {
+    if (entry.sessionId && entry.full && (entry.result !== 'relayed' || entry.brief)) {
       hqRouterNotePaste(runtime, entry.sessionId, entry.full, entry.at)
     }
     void service
