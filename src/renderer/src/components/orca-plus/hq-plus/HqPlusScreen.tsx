@@ -165,6 +165,8 @@ import { HqPlusMetro } from './HqPlusMetro'
 import {
   hqPlusActivePlans,
   hqPlusBoardReaders,
+  hqPlusRoomOfProject,
+  hqPlusRoomOfRepo,
   hqPlusLeadPlans,
   hqPlusRoleOf,
   hqPlusWaitsOnThem,
@@ -409,21 +411,10 @@ export function HqPlusScreen({
     () => new Set(spaces.spaces.map((space) => space.slug)),
     [spaces.spaces]
   )
-  const roomOfProject = useMemo(() => {
-    const map = new Map<string, string>()
-    // Why: a room's projects.yaml may name fewer projects than its journal rows place there.
-    for (const row of data.stats?.activity ?? []) {
-      if (spaceSlugs.has(row.workspace)) {
-        map.set(row.project, row.workspace)
-      }
-    }
-    for (const space of spaces.spaces) {
-      for (const project of space.projects) {
-        map.set(project, space.slug)
-      }
-    }
-    return map
-  }, [spaces.spaces, spaceSlugs, data.stats])
+  const roomOfProject = useMemo(
+    () => hqPlusRoomOfProject(spaces.spaces, data.stats?.activity ?? []),
+    [spaces.spaces, data.stats]
+  )
   const roomColor = (slug: string): string | null => spaceBySlug.get(slug)?.color ?? null
 
   const dayStart = hqPlusDayStart(now)
@@ -609,23 +600,11 @@ export function HqPlusScreen({
     return counts
   }, [all])
 
-  const roomOfRepo = useMemo(() => {
-    const rooms = new Map<string, string>()
-    if (pages.status === 'ready') {
-      for (const page of pages.pages) {
-        const pageRoom = roomOfProject.get(page.slug)
-        if (pageRoom) {
-          rooms.set(page.repoId, pageRoom)
-        }
-      }
-    }
-    for (const space of spaces.spaces) {
-      for (const id of space.repoIds) {
-        rooms.set(id, space.slug)
-      }
-    }
-    return rooms
-  }, [pages, roomOfProject, spaces.spaces])
+  const roomOfRepo = useMemo(
+    () =>
+      hqPlusRoomOfRepo(pages.status === 'ready' ? pages.pages : [], spaces.spaces, roomOfProject),
+    [pages, roomOfProject, spaces.spaces]
+  )
   const keptProjectIds =
     useAppStoreKey('settings', (settings) => settings?.hqKeptProjectIds) ?? NO_IDS
   const markedChatKeys =
