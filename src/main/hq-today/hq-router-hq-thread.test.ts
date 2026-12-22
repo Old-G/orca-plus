@@ -182,6 +182,18 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
       expect(await send('manual')).not.toBeNull()
       expect(hqRouterUncertain(card)).toBe(false)
     }
+    // The anchor passes through the closed chat to other open work: the owner decides.
+    anchor = {
+      ok: true,
+      target: 'lead-3',
+      chain: [
+        { kind: 'anchor', chat: 'old' },
+        { kind: 'lead', chat: 'lead-3' }
+      ],
+      why: 'our message in this thread',
+      anchor: { via: 'thread' }
+    }
+    expect(await route(reply, true)).toMatchObject({ target: 'new', askFirst: true })
     anchor = null
     bind(root, 'lead-1')
 
@@ -194,6 +206,20 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
 
     bind(`choice:${root}`, 'lead-3', 'choice')
     expect(await route()).toMatchObject({ target: 'lead-3', how: 'thread' })
+
+    // The owner's choice on a top-level message outranks the room chat its link is bound to.
+    const linkedTs = '1800000000.000002'
+    c.db
+      .prepare(
+        "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, ?, ?, 'worker', 'worker', 'approve', 1)"
+      )
+      .run(reply.channel, linkedTs, linkedTs)
+    bind(`choice:${reply.ts}`, 'lead-3', 'choice')
+    const link = `https://acme.slack.com/archives/${reply.channel}/p${linkedTs.replace('.', '')}`
+    expect(await route({ ...reply, threadTs: null, links: [link] })).toMatchObject({
+      target: 'lead-3',
+      how: 'thread'
+    })
   } finally {
     mocks.forEach((mock) => mock.mockRestore())
     c.close()

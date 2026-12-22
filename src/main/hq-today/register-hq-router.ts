@@ -406,7 +406,7 @@ export function hqRouterIntakeDeps(
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
     const closed = hqGuess ? binding?.chat : null
-    const hint = scoped?.ok && scoped.chain.some((step) => step.chat === closed) ? null : scoped
+    const hint = scoped?.ok && scoped.target === closed ? null : scoped
     let threadText: string[] = []
     const jev = key ? hqRouterJevCall(key) : null
     const observe = observeRouter()
