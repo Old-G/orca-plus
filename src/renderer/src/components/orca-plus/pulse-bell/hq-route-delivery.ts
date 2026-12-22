@@ -9,7 +9,7 @@ const DELIVERY_STEP_MS = 2_000
 const DELIVERY_WAIT_MS = 10 * 60_000
 
 /** The open chat's tab title, for naming the chat a card waits on. */
-function hqChatTitle(sessionId: string | undefined): string | null {
+export function hqChatTitle(sessionId: string | undefined): string | null {
   if (!sessionId) {
     return null
   }

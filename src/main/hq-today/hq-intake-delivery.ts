@@ -1,7 +1,7 @@
 // Where the owner's own send of an intake card stands, so a repeat never becomes a second copy.
 import type { HqIntake } from '../../shared/hq-slack-intake'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import { intakeTurn, type runIntakeTurn } from './hq-intake-turn'
+import { canLaunchIntake, intakeTurn, type runIntakeTurn } from './hq-intake-turn'
 
 type Taken = { content: string; chat: string; at: number }
 
@@ -14,8 +14,15 @@ export function ownerDeliveries() {
   // Why: the turn's record goes once a chat takes it, while the card stays open until the window closes it.
   const taken = new Map<string, Taken>()
   return {
-    note: (id: string, card: HqIntake, chat: string) =>
-      void taken.set(id, { content: contentOf(card), chat, at: Date.now() }),
+    note(id: string, card: HqIntake, chat: string): void {
+      const at = Date.now()
+      for (const [other, entry] of taken) {
+        if (at - entry.at >= KEPT_MS) {
+          taken.delete(other)
+        }
+      }
+      taken.set(id, { content: contentOf(card), chat, at })
+    },
     takenBy(id: string, card: HqIntake): string | null {
       const entry = taken.get(id)
       return entry && entry.content === contentOf(card) && Date.now() - entry.at < KEPT_MS
@@ -26,7 +33,7 @@ export function ownerDeliveries() {
   }
 }
 
-/** The recorded turn's state; null when no turn is recorded. Nothing is submitted. */
+/** The recorded turn's state; null when no turn is recorded or under way. Nothing is submitted. */
 export async function checkOwnerDelivery(
   runtime: OrcaRuntimeService,
   card: HqIntake,
@@ -37,7 +44,10 @@ export async function checkOwnerDelivery(
 ) {
   const prior = runtime.pulseIntake().turns.lookup(card)
   if (!prior) {
-    return null
+    // Why: a chat still being started for this card has no recorded turn yet.
+    return canLaunchIntake(runtime, card)
+      ? null
+      : { state: 'pending' as const, sessionId: undefined }
   }
   const result = await run(runtime, {
     card,
