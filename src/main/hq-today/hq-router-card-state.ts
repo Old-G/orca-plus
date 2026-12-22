@@ -105,7 +105,8 @@ export function hqRouterSettleDone(
   deps: HqRouterSettleDeps
 ): [string, HqIntake][] {
   const open = [...cards].filter(
-    ([key, card]) => !handled.has(key) && card.sent && !card.sent.done && !card.taken
+    ([key, card]) =>
+      !handled.has(key) && card.sent && !card.sent.done && !card.taken && !card.deliveryPending
   )
   if (open.length === 0) {
     return []
