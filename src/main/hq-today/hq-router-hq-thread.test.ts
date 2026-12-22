@@ -228,11 +228,19 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
       anchor: { via: 'dm', channel: reply.channel, ts: linkedTs }
     }
     for (const threadTs of [null, reply.ts]) {
-      for (const mark of [false, true]) {
-        const chosen = await route({ ...reply, threadTs, links: [link] }, mark)
-        expect(chosen).toMatchObject({ target: 'lead-3', how: 'thread', auto: false })
-        // The anchor names another chat, so the mark still waits for the owner's Send.
-        expect(chosen.sendFirst).toBeUndefined()
+      for (const venue of ['dm', 'group'] as const) {
+        const card = { ...reply, threadTs, venue, links: [link] }
+        expect(await route(card)).toMatchObject({ target: 'lead-3', how: 'thread' })
+        // The anchor names another chat: the mark waits for the owner's Send, with no triage.
+        const marked = await route(card, true)
+        expect(marked).toMatchObject({
+          target: 'lead-3',
+          how: 'thread',
+          askFirst: true,
+          auto: false
+        })
+        expect(marked.sendFirst).toBeUndefined()
+        expect(hqRouterUncertain({ ...card, route: marked })).toBe(false)
       }
     }
     // An anchor on another message still conflicts with the choice.
