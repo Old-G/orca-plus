@@ -42,6 +42,12 @@ import {
   useHeadquartersResize
 } from './HeadquartersFeed'
 import { WorkCheckpoint } from './HeadquartersCheckpoint'
+import {
+  clearEndedLine,
+  selectCard,
+  selectedCard,
+  type HeadquartersSelection
+} from './headquarters-selection'
 
 import './hq-plus.css'
 import './hq-plus-map.css'
@@ -124,7 +130,7 @@ export function HeadquartersScreen({
         : [],
     [snapshot, room, chats, sources, spaces.spaces, slugOf]
   )
-  const [selection, setSelection] = useState<{ workId: string; lead: string | null } | null>(null)
+  const [selection, setSelection] = useState<HeadquartersSelection | null>(null)
   const [direct, setDirect] = useState(() =>
     takeRequestedHqTab() === 'chats' ? rememberedHqChat() : null
   )
@@ -139,7 +145,9 @@ export function HeadquartersScreen({
           byKey?.kind === 'chat' &&
           (card.lead === byKey.tab.entityId || card.members.includes(byKey.tab.entityId))
       )
-    : cards.find((card) => card.workId === selection?.workId)
+    : snapshot
+      ? selectedCard(cards, selection, room)
+      : undefined
   const changedLead = !direct && !!selected && selected.lead !== selection?.lead
   const chat = direct
     ? byKey
@@ -159,7 +167,8 @@ export function HeadquartersScreen({
   const choose = (card: HeadquartersCard) => {
     hqChatPicked()
     setDirect(null)
-    setSelection({ workId: card.workId, lead: card.lead })
+    setSelection(selectCard(card))
+    clearEndedLine(card, data.reload)
     setDetails(false)
     acknowledgeHqChat(hqPlusChatOfSession(chats, card.lead) ?? undefined)
   }
@@ -167,6 +176,10 @@ export function HeadquartersScreen({
     hqChatPicked()
     setDirect(item.key)
     setDetails(false)
+    clearEndedLine(
+      cards.find((card) => item.kind === 'chat' && card.lead === item.tab.entityId),
+      data.reload
+    )
     acknowledgeHqChat(item)
   }
   useEffect(() => onHqReportRequested(showFeed), [])

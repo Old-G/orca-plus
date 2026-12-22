@@ -1,7 +1,7 @@
 // Custom build (hq-stopped-line, owner 22.12): the chats that ended or went silent, not looked at since. Who wrote in
 // them is not in this database, so hq-stopped-lines.ts keeps only the ones the owner wrote in.
 import type { HqSession } from '../../../shared/hq-journal'
-import { readHqFinishedChat, type HqHistoryEntry } from '../../../shared/hq-chat-history'
+import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { leadSummaryText } from '../../../shared/agent-session/requests/lead-summary-pin'
 import { PULSE_BELL_KIND } from '../../../shared/pulse-bell'
@@ -21,6 +21,7 @@ const KEPT_MS = 24 * 60 * 60_000
 /** Closing a tab reads its notice off within this long; that is not the owner looking. */
 const CLOSE_READS_OFF_MS = 4_000
 const CLOSE_BEFORE_NOTICE_MS = 5_000
+const REREAD_MS = 10_000
 const MAX_CHATS = 64
 const TEXT_MAX = 600
 
@@ -49,7 +50,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     )
     .all(now - KEPT_MS)
   const notice = core.db.prepare('SELECT kind,body,ref_id FROM inbox WHERE id=?')
-  const said = new Map<string, HqHistoryEntry>()
+  const said = new Map<string, HqFinishedChat>()
   const stopped: StoppedChat[] = []
   let coordinators: Set<string> | null = null
   const add = (
@@ -223,7 +224,23 @@ function workBefore(core: PulseCore, sessionId: string): string[] {
 }
 
 /** Why apart from the works' snapshot: a line is due by the clock, not by a write. */
-export const stoppedWorks = (core: () => PulseCore) => ({
-  stopped: (room: string | null, now: number) => stoppedChats(core(), room, now),
-  stoppedSeen: (sessionId: string) => markStoppedLineSeen(core(), sessionId)
-})
+export const stoppedWorks = (core: () => PulseCore) => {
+  // The feed is read on every write, and this walk is most of its time; a line is due to the minute.
+  const kept = new Map<string | null, { at: number; core: PulseCore; chats: StoppedChat[] }>()
+  return {
+    stopped: (room: string | null, now: number): StoppedChat[] => {
+      const from = core()
+      const last = kept.get(room)
+      if (last && last.core === from && now >= last.at && now - last.at < REREAD_MS) {
+        return last.chats
+      }
+      const chats = stoppedChats(from, room, now)
+      kept.set(room, { at: now, core: from, chats })
+      return chats
+    },
+    stoppedSeen: (sessionId: string): void => {
+      markStoppedLineSeen(core(), sessionId)
+      kept.clear()
+    }
+  }
+}

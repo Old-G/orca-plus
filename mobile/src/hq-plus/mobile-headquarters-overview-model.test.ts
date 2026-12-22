@@ -71,6 +71,7 @@ it('keeps counts, open projects and their works steady under filters and search'
   expect(folded.counts).toEqual({
     all: 4,
     needs: 1,
+    stopped: 0,
     waiting: 1,
     going: 2,
     unled: 0,
