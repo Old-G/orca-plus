@@ -1,3 +1,4 @@
+import type { LeadSession } from '../../../../shared/agent-session/requests/lead-summary-pin'
 import type {
   JournalObserverResult,
   JournalWorkAuthority
@@ -33,6 +34,8 @@ export type StructuredAgentSessionJournalProjection = {
  *  are no news. */
 export type StructuredAgentSessionTurnEndPolicy = {
   botSession: boolean
+  /** Custom build (lead-summary-pin): a lead's chat, whose cards keep its last summary. */
+  leadSession?: LeadSession
   quietEnd: (outcome: 'success' | 'failure', usageLimited?: boolean) => boolean
 }
 

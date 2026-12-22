@@ -29,12 +29,16 @@ import {
 import type { JournalSqlStatusContext } from './journal-sql-status-context'
 import { compareJournalStatusPositions, type JournalStatusItem } from './journal-status-items'
 import { resolveQuietSqlAssistant } from './journal-sql-quiet-answer'
+import { readJournalSqlLeadSummary } from '../journal-sql-lead-summary'
+import type { LeadSummary } from '../../../../shared/agent-session/requests/lead-summary-pin'
 
 export type JournalRequestStatus = {
   hasRequest: boolean
   latestPrompt: string
   latestRequest: StructuredAgentSessionLatestRequest | null
   lastAssistantMessage?: string
+  /** Custom build (lead-summary-pin): a lead's summary, while something newer is in the chat. */
+  leadSummary?: LeadSummary
   /** The newest answer is a bot's quiet marker. */
   quietAnswer?: true
   /** A bot's session: who sent its newest request, skipping Orca's own messages. */
@@ -74,7 +78,8 @@ export function readJournalSqlRequestStatus(
   state: JournalSqlStatusContext,
   currentFence?: number | null,
   /** A bot's session, whose quiet-marker answers the preview skips. */
-  botSession = false
+  botSession = false,
+  leadSession = false
 ): JournalRequestStatus {
   const order = state
   const selects = state.select
@@ -199,6 +204,17 @@ export function readJournalSqlRequestStatus(
     botSession ? stripQuietBotMarker(resolved.assistant) : resolved.assistant,
     AGENT_STATUS_MAX_FIELD_LENGTH
   )
+  const leadSummary = leadSession
+    ? readJournalSqlLeadSummary({
+        rows: newestCandidates(
+          selects({ kind: 'assistant-prose', floor }),
+          users(),
+          selects({ kind: 'turns', root: true, floor })
+        ),
+        commands,
+        bodyOf
+      })
+    : undefined
   return {
     hasRequest: true,
     latestPrompt: normalizePromptField(prompt ? latestStructuredAgentSessionPrompt([prompt]) : ''),
@@ -207,6 +223,7 @@ export function readJournalSqlRequestStatus(
       : {}),
     latestRequest,
     ...(lastAssistantMessage ? { lastAssistantMessage } : {}),
+    ...(leadSummary ? { leadSummary } : {}),
     ...(resolved.quietAnswer ? { quietAnswer: true as const } : {})
   }
 }

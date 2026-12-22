@@ -1,4 +1,5 @@
 import type { StructuredAgentSessionBotRequest } from './requests/structured-agent-session-bot-request'
+import type { LeadSummary } from './requests/lead-summary-pin'
 import type { AgentSessionForkNaming } from './conversation-naming/agent-session-fork-name'
 import type { AgentSessionNamingError } from './conversation-naming/agent-session-naming-error'
 import type { AgentSessionContextUsage } from './conversation-context/agent-session-context-usage'
@@ -255,6 +256,9 @@ export type AgentSessionStatusSummary = {
   lastAssistantMessage?: string
   /** A bot's chat only: who sent its newest request, skipping Orca's own messages; null if none did. Older hosts omit it. */
   botLatestRequest?: StructuredAgentSessionBotRequest | null
+  /** Custom build (lead-summary-pin): a lead's last full summary, while something newer is in
+   *  the chat. Cards show it with the newest answer in a line below. */
+  leadSummary?: LeadSummary
   /** Latest request verdict only while idle; never carry it on running/blocked states. Absent or unknown arms mean unknown, never success. Published as mainAgent.outcome in agent status. */
   turnOutcome?: AgentTurnOutcome
   /** Host-derived, unpersisted Stop progress while working until its turn ends; clear a settled no-op Stop. Older hosts omit it and older clients ignore it. */

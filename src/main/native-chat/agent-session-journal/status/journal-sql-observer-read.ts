@@ -24,7 +24,8 @@ export function readJournalSqlObserver(
       context,
       authority.record?.currentFence,
       work.scope,
-      input.botSession === true
+      input.botSession === true,
+      input.leadSession
     ),
     work.diedTurn()
   )
