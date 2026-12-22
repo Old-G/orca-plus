@@ -120,6 +120,8 @@ describe('HQ+ palette on the phone', () => {
         for (const name of ['fg', 'mute'] as const) {
           check(`${name} on soft2 on ${under}`, p[name], p.soft2, under)
         }
+      }
+      for (const under of [overview.bg, overview.surface]) {
         for (const tone of [...Object.values(overview.status), ...overview.marks]) {
           check(`overview ${tone.fg} on ${under}`, tone.fg, tone.soft, under)
         }
