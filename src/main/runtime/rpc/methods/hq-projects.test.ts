@@ -68,7 +68,8 @@ describe('hqProjects RPC methods', () => {
     const { call, settings, notified } = setup({
       hqPath: '/hq',
       hqDeferredAfterMinutes: 45,
-      hqDeferredDismissed: { old: 1 }
+      hqDeferredDismissed: { old: 1 },
+      hqPlusPalette: 'graphite'
     })
 
     await expect(call('hqProjects.settings')).resolves.toEqual({
@@ -81,7 +82,8 @@ describe('hqProjects RPC methods', () => {
       hqKeptProjectIds: [],
       hqMarkedChatKeys: [],
       hqVoicePromptsEnabled: false,
-      hqPinnedSeenAt: {}
+      hqPinnedSeenAt: {},
+      hqPlusPalette: 'graphite'
     })
 
     await call('hqProjects.updateSettings', {
