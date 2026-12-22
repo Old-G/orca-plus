@@ -106,11 +106,6 @@ const anchorLookup = (draft: HqIntakeDraft) => ({
   at: draft.at
 })
 
-const outsideAnchor = {
-  target: 'outside-scope',
-  why: 'The reply anchors to a chat outside this room'
-}
-
 function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAnchorHint | null {
   try {
     return runtime.pulseRouterAnchor().hint(anchorLookup(draft), Date.now())
@@ -335,7 +330,10 @@ export function hqRouterIntakeDeps(
         raw?.ok && !anchor
           ? {
               ...route,
-              anchor: outsideAnchor
+              anchor: {
+                target: 'outside-scope',
+                why: 'The reply anchors to a chat outside this room'
+              }
             }
           : withAnchorHint(route, anchor, draft.venue)
       return gateAndLogRoute(
@@ -458,11 +456,13 @@ export function hqRouterIntakeDeps(
     if (!(await current())) {
       return review()
     }
-    // Why: the owner's choice picks the chat, but an anchor to another one still stops a send by itself.
-    const shown =
-      chosen && !scoped
-        ? { ...done, anchor: outsideAnchor }
-        : withAnchorHint(done, chosen ? scoped : hint, draft.venue)
+    // Why: the owner's choice picks the chat; an anchor to another one keeps the card his until Send.
+    const disputed =
+      chosen && done.target !== 'new' && !(scoped?.ok && scoped.target === done.target)
+    const shown = {
+      ...withAnchorHint(done, chosen ? scoped : hint, draft.venue),
+      ...(disputed ? { askFirst: true, guessedChat: true } : {})
+    }
     const at = Date.now()
     const decision = gateAndLogRoute(
       { ...shown, scope: scope.key },
