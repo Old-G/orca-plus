@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { hqDmCloses } from './hq-dm-noise'
 import {
   HQ_DM_BURST_GAP_MS,
   hqDmNeedsReview,
@@ -30,17 +31,23 @@ describe('hqIsDmNoise', () => {
     'Анна, теперь все отлично, большое спасибо!',
     'Да, уже лучше',
     'хорошо, что уточнила)',
+    'Хорошо, что ты уточнила, спасибо!',
     'Все хорошо, я тоже не считала это, как все восприняли',
     'Анна, спасибо за помощь 🙏',
     'great, thanks so much',
     'ok sounds good',
-    'great work',
+    'great work'
+  ])('%s is noise', (text) => expect(hqIsDmNoise(text)).toBe(true))
+
+  it.each([
     'и тебе спасибо! дай знать если что-то надо уточнить',
     'Если что, пиши',
     'не за что',
     'No problem!',
     'thanks! let me know if you need anything else'
-  ])('%s is noise', (text) => expect(hqIsDmNoise(text)).toBe(true))
+  ])('%s closes a conversation but stays readable as an answer', (text) => {
+    expect([hqDmCloses(text), hqIsDmNoise(text)]).toEqual([true, false])
+  })
 
   it.each([
     'привет! посмотри плиз DEV-20390',
@@ -73,7 +80,9 @@ describe('hqIsDmNoise', () => {
     'спасибо! дай знать если что, я в отпуске до среды',
     'готово, дай знать если что',
     'please let me know when you rerun it'
-  ])('%s is not noise', (text) => expect(hqIsDmNoise(text)).toBe(false))
+  ])('%s is not noise', (text) =>
+    expect([hqIsDmNoise(text), hqDmCloses(text)]).toEqual([false, false])
+  )
 })
 
 describe('hqFoldDmBursts', () => {
@@ -134,8 +143,13 @@ describe('hqFoldDmBursts', () => {
       [offer, [question, said(60, false, 'Да, запускай'), said(120, true, 'Спасибо!')]],
       [offer, [question, said(60, false, 'Запускаем? Да, можно запускать после обеда.')]],
       ['спасибо!', [question]],
-      ['ок', [question, said(60, true, 'Неактуально, уже сделал')]],
-      ['no problem', [said(0, true, 'Спасибо за отчёт')]]
+      ['no problem', [said(0, true, 'Спасибо за отчёт')]],
+      ['Хорошо', [said(0, true, 'Проверь выгрузку, пожалуйста.')]],
+      ['Хорошо', [said(0, true, 'Бери сам, как раньше. Когда закончу настройку, напишу.')]],
+      ['остальное понятно', [said(0, true, 'Поломки нет.\nОткуда разница:\n1. Новые заявки.')]],
+      ['сделаю))', [question, said(60, false, 'Да, давай на меня')]],
+      ['да, сейчас посмотрю..', [said(0, true, 'Посмотри отчёт, пожалуйста.')]],
+      ['шикарно! <@UOWNER> спасибо большое)', [said(0, true, 'Выгрузку включили.')]]
     ])('%s in a settled conversation gives no card', (text, talk) => {
       expect(shown(text, talk)).toEqual([])
     })
@@ -153,9 +167,22 @@ describe('hqFoldDmBursts', () => {
           said(60, false, 'Счёт отправила', '800.000100')
         ]
       ],
-      ['nothing before it is visible', []]
+      ['nothing before it is visible', []],
+      ['the owner asked to agree', [said(0, true, 'Согласуй выкатку, пожалуйста.')]],
+      ['the question has no mark', [said(0, true, 'Когда запускаем')]],
+      ['the owner proposed', [said(0, true, 'Давай запустим завтра.')]]
     ])('shows «да» when %s', (_why, talk) => {
       expect(shown('да', talk)).toHaveLength(1)
+    })
+
+    it.each([
+      ['сделаю', [question]],
+      ['сейчас посмотрю', []],
+      ['сделаю в среду', [said(0, true, 'Проверь выгрузку.')]],
+      ['всё отлично', [said(0, true, 'Проверь выгрузку, пожалуйста.')]],
+      ['ок, <@UBOB>', [said(0, true, 'Выгрузку включили.')]]
+    ])('%s keeps its card', (text, talk) => {
+      expect(shown(text, talk)).toHaveLength(1)
     })
 
     it('reads the thread, a question asked outside it, and an open waiting', () => {
