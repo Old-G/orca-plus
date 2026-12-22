@@ -13,7 +13,7 @@ import { hqRouterNoteOnce } from './hq-router-quiet-note'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { answersWaiting } from './hq-intake-answers'
-import type { HqDmTalkState } from './hq-dm-owner-talk-store'
+import type { HqDmTalkState, HqDmTalkStore } from './hq-dm-owner-talk-store'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 
@@ -100,8 +100,8 @@ export function hqReadRequests(
   deps: HqSlackIntakeDeps,
   requests: readonly HqIntakeDraft[],
   marks: readonly HqIntakeDraft[],
-  /** False on a pass that did not read the messages: it says nothing about those waiting. */
-  searched = true
+  /** Absent on a pass that did not read the messages: it says nothing about those waiting. */
+  talkStore?: HqDmTalkStore
 ) {
   const observedAt = deps.now()
   const marked = new Set(marks.map((draft) => hqIntakeKey(draft)))
@@ -113,7 +113,7 @@ export function hqReadRequests(
   const shown = new Set<string>()
   const absorbed = new Set<string>()
   const carded = new Set<string>()
-  const talk = searched ? deps.ownerTalk?.read() : undefined
+  const talk = talkStore?.read()
   const keyOf = (channel: string, ts: string) => hqIntakeKey({ channel, ts })
   for (const [key, raw] of deps.raised()) {
     const card = readHqIntake(raw)
@@ -195,8 +195,8 @@ export function hqReadRequests(
     if (observedAt < until) {
       return true
     }
-    // The search no longer reaches it (Orca+ was closed): it takes the usual way from the saved copy.
-    seen.set(key, card)
+    // Why his card only: the search no longer reaches it (Orca+ was closed), and he may have answered.
+    seen.set(key, { ...card, ownerSpoke: true })
     return false
   })
   for (const [key, draft] of seen) {
@@ -269,7 +269,7 @@ export function hqReadRequests(
       ])
     }
     if (JSON.stringify(next) !== JSON.stringify(talk)) {
-      deps.ownerTalk?.write(next)
+      talkStore?.write(next)
     }
   }
   for (const draft of folded.drafts) {

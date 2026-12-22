@@ -10,9 +10,8 @@ import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from '.
 /* eslint-disable max-lines -- Why: custom build (X1) adds the cancel branch to a file that was past the limit already; split it when it next grows */
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
-import { join } from 'node:path'
 import { ipcMain } from 'electron'
-import { hqDmTalkFile } from './hq-dm-owner-talk-store'
+import { hqDmTalkFiles } from './hq-dm-owner-talk-store'
 import {
   HQ_INTAKE_KIND,
   HQ_NOTE_CARD_KEY_PREFIX,
@@ -298,11 +297,11 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
-    ownerTalk: hqDmTalkFile(() => {
+    ownerTalk: hqDmTalkFiles(getAppEnvironment().getPath('userData')),
+    slackAccount: () => {
       const metadata = getSlackReaderMetadata()
-      const slack = `${metadata?.teamId ?? 'none'}-${metadata?.user.id ?? 'none'}`
-      return join(getAppEnvironment().getPath('userData'), `hq-dm-owner-talk-${slack}.json`)
-    }),
+      return `${metadata?.teamId ?? 'none'}-${metadata?.user.id ?? 'none'}`
+    },
     pendingTurn: (card) => !!runtime.pulseIntake().turns.lookup(card),
     ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {

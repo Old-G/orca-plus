@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HqDmTalkLine } from '../../shared/hq-dm-burst'
 import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import type { PulseBellInput } from '../../shared/pulse-bell'
-import { hqDmTalkFile } from './hq-dm-owner-talk-store'
+import { hqDmTalkFiles } from './hq-dm-owner-talk-store'
 import type { HqIntakeAnswer } from './hq-intake-answers'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -89,7 +89,11 @@ async function poll(
     { quick }
   )
   const cards = items.map((item) => JSON.parse(item.refId ?? '{}') as HqIntake)
-  return { texts: cards.map((card) => card.text), wakes }
+  return {
+    texts: cards.map((card) => card.text),
+    wakes,
+    manual: cards.map((card) => !!card.ownerSpoke)
+  }
 }
 
 const texts = async (...args: Parameters<typeof poll>) => (await poll(...args)).texts
@@ -117,14 +121,14 @@ describe('a DM the owner is answering himself', () => {
   it('an unanswered message gets its card after the wait, and the watch wakes for it', async () => {
     const hers = [ann(0, 'отчёт пустой')]
     const early = await poll(9 * MIN, hers, [[-30, 'привет']])
-    expect(early).toEqual({ texts: [], wakes: [10 * MIN] })
+    expect(early).toMatchObject({ texts: [], wakes: [10 * MIN] })
     expect(await texts(10 * MIN, hers, [[-30, 'привет']])).toEqual(['отчёт пустой'])
   })
 
   it.each([
     ['посмотри договор', 'ща чекну'],
     ['можешь глянуть договор?', 'да'],
-    ['мне надо понять, принял Боб или нет', 'ок доработаю'],
+    ['мне надо понять, принял Боб или нет', 'хорошо, разрулю'],
     ['отчёт пустой', 'да, сделаю'],
     ['вот новый макет', 'ок'],
     ['вот новый макет', 'нет'],
@@ -133,6 +137,8 @@ describe('a DM the owner is answering himself', () => {
     ['вот новый макет', ''],
     ['вот новый макет', '\n[file]'],
     ['ты на созвоне?', '\n[file]'],
+    ['ты на созвоне?', 'спасибо'],
+    ['DEV-42 готова?', 'DEV-43 готова'],
     ['вот новый макет', 'а какой из них?']
   ])('«%s» — «%s» is not the end of it', async (asked, reply) => {
     expect(
@@ -205,6 +211,7 @@ describe('a DM the owner is answering himself', () => {
     ]
     for (const now of [1, 11 * MIN]) {
       expect(await poll(now, [hers], [[-30, 'привет']], { answers })).toEqual({
+        manual: [],
         texts: [],
         wakes: []
       })
@@ -223,9 +230,7 @@ describe('a DM the owner is answering himself', () => {
 })
 
 describe('the wait across a restart', () => {
-  const open = (account = 'ann') => ({
-    ownerTalk: hqDmTalkFile(() => join(dir, `${account}.json`))
-  })
+  const open = (account = 'ann') => ({ ownerTalk: hqDmTalkFiles(dir), slackAccount: () => account })
   const hers = [ann(0, 'отчёт пустой')]
 
   it('a message the search no longer reaches still gets its card, once it is due', async () => {
@@ -234,11 +239,14 @@ describe('the wait across a restart', () => {
     // Orca+ was closed for five hours; the first full pass brings it back, a quick one does not.
     expect(await texts(300 * MIN, [], [], { ...open(), quick: true })).toEqual([])
     expect(await texts(300 * MIN, [], [], open())).toEqual(['отчёт пустой'])
-    // Until the card is up the message stays saved; then it is let go.
-    expect(await texts(301 * MIN, [], [], open())).toEqual(['отчёт пустой'])
+    // Until the card is up the message stays saved; then it is let go. He may have answered: his card only.
+    expect(await poll(301 * MIN, [], [], open())).toMatchObject({
+      texts: ['отчёт пустой'],
+      manual: [true]
+    })
     const raised = () => new Map([[hqIntakeKey(hers[0]), JSON.stringify(hers[0])]])
     await poll(302 * MIN, [], [], { ...open(), raised })
-    expect(open().ownerTalk.read().held).toEqual([])
+    expect(open().ownerTalk('ann').read().held).toEqual([])
   })
 
   it('a failed search leaves the wait alone', async () => {
@@ -251,7 +259,7 @@ describe('the wait across a restart', () => {
         }
       })
     expect(await texts(30 * MIN, [], [], { ...open(), read })).toEqual([])
-    expect(open().ownerTalk.read().held).toHaveLength(1)
+    expect(open().ownerTalk('ann').read().held).toHaveLength(1)
   })
 
   it('an answered message stays closed when his lines have left the transcript', async () => {
@@ -265,6 +273,33 @@ describe('the wait across a restart', () => {
     // An edit after his answer is news.
     const edited = [ann(0, 'ты на созвоне? посмотри договор')]
     expect(await texts(61 * MIN, edited, [], open())).toHaveLength(1)
+  })
+
+  it('an account changed in the middle of a poll gets no card and no saved message', async () => {
+    let account = 'ann'
+    const items: unknown[] = []
+    const ownerTalk = hqDmTalkFiles(dir)
+    const midway = (now: number) =>
+      poll(now, [], [], {
+        ownerTalk,
+        slackAccount: () => account,
+        sync: (_kind, synced) => void items.push(...synced),
+        read: async (run) =>
+          run({
+            marked: async () => ({ drafts: [], complete: true }),
+            mentioned: async () => {
+              account = 'bob'
+              return [{ ...hers[0], talk: [his([-30, 'привет'])] }]
+            }
+          })
+      })
+    // Once while the message would wait, once when its card would be due.
+    for (const now of [MIN, 11 * MIN]) {
+      account = 'ann'
+      await midway(now)
+    }
+    expect(items).toEqual([])
+    expect(readdirSync(dir)).toEqual([])
   })
 
   it('another Slack account sees none of it', async () => {
