@@ -200,7 +200,8 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
             burst !== matches[0] &&
             !!reply.root &&
             burst[0].threadTs === reply.root &&
-            burst[0].at < reply.at
+            burst[0].at < reply.at &&
+            !burst.every((line) => hqDmCloses(line.text) && !line.files.length)
         )
       if (matches.length === 1 && !unclear) {
         answered.add(matches[0])
