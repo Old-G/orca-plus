@@ -10,14 +10,38 @@
     "restriction": "off",
     "nursery": "off"
   },
-  "env": { "browser": true, "es2024": true, "node": true },
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
   "globals": {
     "__DEV__": "readonly",
     "ErrorUtils": "readonly",
-    "JSX": "readonly",
-    "React": "readonly",
-    "Terminal": "readonly"
+    "Terminal": "readonly",
+    "process": "readonly",
+    "require": "readonly"
   },
-  "ignorePatterns": ["**/*.test.ts", "**/*.test.tsx"],
-  "rules": { "no-undef": "error" }
+  "rules": {
+    "no-undef": "error"
+  },
+  "overrides": [
+    {
+      "files": ["**/src/shared/**"],
+      "env": {
+        "node": true
+      }
+    },
+    {
+      "files": [
+        "**/*.test.*",
+        "**/*.test-fixture.ts",
+        "**/test-support/**",
+        "**/scripts/**",
+        "**/*.config.*"
+      ],
+      "rules": {
+        "no-undef": "off"
+      }
+    }
+  ]
 }
