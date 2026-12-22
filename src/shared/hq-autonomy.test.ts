@@ -61,9 +61,9 @@ describe('HQ autonomy levels', () => {
     const spaced = parseHqAutonomy('default: 1\ncodex_fix: 3\nprojects :\n  billing : 2')
     expect(hqCodexFixLevelFor(spaced, 'billing')).toBe(2)
     const quoted =
-      'default: 1\ncodex_fix: 3\nremote_no_approve:\n  containers: ["*-check", "*-shadow"]'
+      'default: 1\ncodex_fix: 3\nremote_no_approve:\n  containers: ["*-check", "*-shadow"]\n  hosts: ["myserver"]'
     expect(hqCodexFixRefused(parseHqAutonomy(quoted))).toBe(false)
-    expect(parseHqRemoteNoApprove(quoted).containers).toEqual(['*-check', '*-shadow'])
+    expect(parseHqRemoteNoApprove(quoted).hosts).toEqual(['myserver'])
   })
 
   it('reads codex_fix_skip as a list of slugs and refuses a list it cannot read', () => {
@@ -147,7 +147,7 @@ describe('HQ autonomy levels', () => {
 })
 
 describe('HQ remote_no_approve', () => {
-  it('reads hosts, containers, rm paths and mktemp from comma lists', () => {
+  it('reads hosts and rm paths from comma lists, older keys aside', () => {
     const text = [
       'default: 1',
       'projects:',
@@ -162,16 +162,13 @@ describe('HQ remote_no_approve', () => {
     ].join('\n')
     expect(parseHqRemoteNoApprove(text)).toEqual({
       hosts: ['myserver'],
-      containers: ['api-check', '*-shadow'],
-      rmPaths: ['~/shadow_*', '/tmp/*'],
-      containerRmPaths: ['agent-app:/app/e2e_*.py', 'agent-app:/app/deep_probe.py'],
-      mktemp: true
+      rmPaths: ['~/shadow_*', '/tmp/*']
     })
     expect(parseHqAutonomy(text).projects).toEqual({ 'acme-api': 3 })
   })
 
   it('passes nothing without the block or when it is commented out', () => {
-    const none = { hosts: [], containers: [], rmPaths: [], containerRmPaths: [], mktemp: false }
+    const none = { hosts: [], rmPaths: [] }
     expect(parseHqRemoteNoApprove(null)).toEqual(none)
     expect(parseHqRemoteNoApprove('remote_no_approve:\n  # hosts: myserver')).toEqual(none)
     expect(parseHqRemoteNoApprove('projects:\n  hosts: myserver')).toEqual(none)

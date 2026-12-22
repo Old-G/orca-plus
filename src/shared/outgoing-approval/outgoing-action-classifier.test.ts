@@ -209,7 +209,8 @@ describe('shell commands', () => {
   })
 
   it.each(PASSED_SHELL_COMMANDS)('passes %s', (command) => {
-    expect(bash(command)).toBeNull()
+    // Journaled agent work passes too (owner 22.12).
+    expect(bash(command)?.hold ?? 'other').toBe('other')
   })
 
   it.each([

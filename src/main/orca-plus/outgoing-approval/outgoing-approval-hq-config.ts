@@ -5,11 +5,14 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HQ_SLACK_SCOUT_CONFIG_FILE, HQ_SLACK_SCOUT_DIR } from '../../../shared/hq-slack-scout'
 import { HQ_AUTONOMY_FILE, parseHqRemoteNoApprove } from '../../../shared/hq-autonomy'
+import { setPushBranchReader } from '../../../shared/outgoing-approval/outgoing-git-push-rules'
 import { setRemoteNoApprove } from '../../../shared/outgoing-approval/outgoing-remote-own-rules'
 import {
   parseOwnerPreviewProjects,
   setOwnerPreviewProjects
 } from '../../../shared/outgoing-approval/outgoing-owner-telegram-rules'
+
+import { branchCheckedOutIn } from './outgoing-push-branch'
 
 let hqPath: () => string | null = () => null
 
@@ -43,6 +46,7 @@ function refreshRemoteNoApprove(): void {
 
 export function bindOutgoingApprovalHqPath(read: () => string | null): void {
   hqPath = read
+  setPushBranchReader(branchCheckedOutIn)
   const refresh = (): void => {
     refreshOwnerPreviewProjects()
     refreshRemoteNoApprove()

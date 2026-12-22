@@ -277,24 +277,15 @@ export function hqCodexFixLevelFor(config: HqAutonomyConfig, slug: string): HqAu
 /** Custom build (remote-own-work, plan 15.17): the agent's own deploys and cleanups on a server that
  *  need no Approve card — HQ autonomy.yaml's `remote_no_approve` block. Empty lists pass nothing. */
 export type HqRemoteNoApprove = {
-  /** ssh hosts; a command that reaches any other host keeps its card. */
+  /** The owner's servers; a write, a delete or an upload to any other host keeps its card. */
   hosts: string[]
-  /** Containers `docker rm -f` may remove; `*` stands for any part of a name. */
-  containers: string[]
-  /** Paths `rm -r`/`rm -f` may remove, on the server or inside a container; a trailing `*` is a prefix. */
+  /** Folders `rm -r` may remove there; a trailing `*` is a prefix. */
   rmPaths: string[]
-  /** `container:/path` files `rm -f` may remove inside that container; `*` stands for part of the
-   *  file's name (owner 06.11: the agent's probe scripts it copies in and removes after the run). */
-  containerRmPaths: string[]
-  /** `rm` of a variable the same command set from `mktemp` passes. */
-  mktemp: boolean
 }
 
 const REMOTE_LIST_KEYS = {
   hosts: 'hosts',
-  containers: 'containers',
-  rm_paths: 'rmPaths',
-  container_rm_paths: 'containerRmPaths'
+  rm_paths: 'rmPaths'
 } as const
 
 /** `key: a, b` or `key: [a, b]` → its items, quotes stripped. */
@@ -307,18 +298,11 @@ function readList(value: string): string[] {
 }
 
 /**
- * The `remote_no_approve:` block: `hosts`, `containers`, `rm_paths` and `container_rm_paths` as
- * comma-separated lists and `mktemp: yes`. Unknown keys are ignored. The file must stay valid YAML for
- * fixing chats (hqCodexFixRefused): items starting with `*` go quoted in brackets, `["*-check", "*-shadow"]`.
+ * The `remote_no_approve:` block: `hosts` and `rm_paths` as comma-separated lists. `containers`,
+ * `container_rm_paths` and `mktemp` of older files are ignored: those deletes no longer ask (owner 22.12).
  */
 export function parseHqRemoteNoApprove(text: string | null): HqRemoteNoApprove {
-  const config: HqRemoteNoApprove = {
-    hosts: [],
-    containers: [],
-    rmPaths: [],
-    containerRmPaths: [],
-    mktemp: false
-  }
+  const config: HqRemoteNoApprove = { hosts: [], rmPaths: [] }
   let inBlock = false
   for (const raw of (text ?? '').split(/\r?\n/)) {
     const line = raw.replace(/\s+#.*$/, '').replace(/^\s*#.*$/, '')
@@ -331,12 +315,7 @@ export function parseHqRemoteNoApprove(text: string | null): HqRemoteNoApprove {
       continue
     }
     const entry = inBlock ? /^\s+([a-z_]+):\s*(.*?)\s*$/.exec(line) : null
-    if (!entry) {
-      continue
-    }
-    if (entry[1] === 'mktemp') {
-      config.mktemp = /^(?:yes|true|on)$/i.test(entry[2])
-    } else if (entry[1] in REMOTE_LIST_KEYS) {
+    if (entry && entry[1] in REMOTE_LIST_KEYS) {
       config[REMOTE_LIST_KEYS[entry[1] as keyof typeof REMOTE_LIST_KEYS]] = readList(entry[2])
     }
   }
