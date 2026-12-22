@@ -1,3 +1,4 @@
+import type { LeadSummary } from '../../requests/lead-summary-pin'
 import {
   isAgentTurnOutcome,
   type AgentTurnOutcome
@@ -9,6 +10,8 @@ export type AgentSessionLastTurn = {
   at: number
   prompt?: string
   reply?: string
+  /** Custom build (lead-summary-pin): what a sleeping lead's card shows instead of `reply`. */
+  leadSummary?: LeadSummary
 }
 
 export const AGENT_SESSION_TURN_PREVIEW_CHARS = 280
@@ -27,7 +30,21 @@ export function isAgentSessionLastTurn(value: unknown): value is AgentSessionLas
     value.at >= 0 &&
     (!('outcome' in value) || value.outcome === undefined || isAgentTurnOutcome(value.outcome)) &&
     (!('prompt' in value) || isPreview(value.prompt)) &&
-    (!('reply' in value) || isPreview(value.reply))
+    (!('reply' in value) || isPreview(value.reply)) &&
+    (!('leadSummary' in value) || isSavedLeadSummary(value.leadSummary))
+  )
+}
+
+function isSavedLeadSummary(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (typeof value === 'object' &&
+      value !== null &&
+      'itemId' in value &&
+      typeof value.itemId === 'string' &&
+      'text' in value &&
+      typeof value.text === 'string' &&
+      isPreview(value.text))
   )
 }
 

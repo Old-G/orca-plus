@@ -17,6 +17,7 @@ import { sameJournalCursor } from '../../agent-session-journal/replay/journal-cu
 import type { AgentJournalCursor } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import type { JournalLatestStop } from '../../agent-session-journal/context-epochs/journal-stop-turn-end'
 import {
+  turnEndReadInput,
   withHostTurnEnd,
   type StructuredAgentSessionJournalProjection,
   type StructuredAgentSessionStatusState,
@@ -34,17 +35,13 @@ type ProjectionEntry =
       kind: 'full'
       projection: StructuredAgentSessionJournalProjection
       rawState: StructuredAgentSessionStatusState
-      botSession: boolean
-      leadKey: string | undefined
+      readKey: string
       physicalCursor: AgentJournalCursor
       savedStop: JournalLatestStop | null
     }
   | { kind: 'work-only'; answer: JournalSqlWorkResult; contextId: string | null }
 
 type CapturedWork = { authority: JournalWorkAuthority; contextId: string | null }
-
-const leadKeyOf = (turnEnd?: StructuredAgentSessionTurnEndPolicy): string | undefined =>
-  turnEnd?.leadSession && JSON.stringify(turnEnd.leadSession)
 
 export class StructuredAgentSessionJournalProjections {
   // Key by journal lifetime; task-progress frames must not rescan unchanged conversations.
@@ -87,11 +84,7 @@ export class StructuredAgentSessionJournalProjections {
     turnEnd?: StructuredAgentSessionTurnEndPolicy
   ): StructuredAgentSessionJournalProjection | null {
     const entry = this.currentEntry(journal)
-    if (
-      entry?.kind !== 'full' ||
-      entry.botSession !== (turnEnd?.botSession === true) ||
-      entry.leadKey !== leadKeyOf(turnEnd)
-    ) {
+    if (entry?.kind !== 'full' || entry.readKey !== JSON.stringify(turnEndReadInput(turnEnd))) {
       return null
     }
     const prior = entry.projection
@@ -266,8 +259,7 @@ export class StructuredAgentSessionJournalProjections {
         start: sameContext?.submissionCount ?? 0,
         floor: sameContext ? 0 : undefined,
         firstInputSubmissionKey: sameContext?.firstInputSubmissionKey ?? null,
-        ...(turnEnd?.botSession ? { botSession: true as const } : {}),
-        ...(turnEnd?.leadSession ? { leadSession: turnEnd.leadSession } : {})
+        ...turnEndReadInput(turnEnd)
       }
       const key = JSON.stringify({ ...asked, contextId, input })
       const result = await this.pending.read(journal, key, () => journal.reads.observer(input))
@@ -311,8 +303,7 @@ export class StructuredAgentSessionJournalProjections {
         kind: 'full',
         projection,
         rawState: result.state,
-        botSession: turnEnd?.botSession === true,
-        leadKey: leadKeyOf(turnEnd),
+        readKey: JSON.stringify(turnEndReadInput(turnEnd)),
         physicalCursor: result.physicalCursor,
         savedStop
       })

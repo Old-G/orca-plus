@@ -180,7 +180,11 @@ export function projectStructuredAgentSessionStatus(
 /** Name sidebar activity fields like agent-status entries for direct row consumption. */
 export type StructuredAgentSessionStatusProjection = Pick<
   AgentSessionStatusSummary,
-  'awaitsApproval' | 'awaitsBlockingQuestion' | 'attentionAsksOnlyQuestions' | 'commandOnly'
+  | 'awaitsApproval'
+  | 'awaitsBlockingQuestion'
+  | 'attentionAsksOnlyQuestions'
+  | 'commandOnly'
+  | 'leadSummary'
 > & {
   status: StructuredAgentSessionProjectedStatus | null
   latestPrompt: string

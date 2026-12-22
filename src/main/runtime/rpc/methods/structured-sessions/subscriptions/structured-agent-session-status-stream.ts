@@ -52,10 +52,18 @@ export function bindStructuredAgentSessionStream(
 export function projectMobileStatusSummary(
   session: AgentSessionStatusSummary
 ): AgentSessionStatusSummary {
-  if (session.latestPrompt === '' && session.lastAssistantMessage === undefined) {
+  if (
+    session.latestPrompt === '' &&
+    session.lastAssistantMessage === undefined &&
+    session.leadSummary === undefined
+  ) {
     return session
   }
-  const { lastAssistantMessage: _lastAssistantMessage, ...rest } = session
+  const {
+    lastAssistantMessage: _lastAssistantMessage,
+    leadSummary: _leadSummary,
+    ...rest
+  } = session
   return { ...rest, latestPrompt: '' }
 }
 
