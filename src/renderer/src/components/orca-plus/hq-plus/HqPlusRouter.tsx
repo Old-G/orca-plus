@@ -36,7 +36,7 @@ import {
   HqPlusRouterNotMine,
   HqPlusRouterSentActions,
   HqPlusRouterTakenActions,
-  HqPlusRouterSendLabel,
+  HqPlusRouterSend,
   HqPlusRouterWhy,
   hqPlusRouterToLine
 } from './HqPlusRouterSent'
@@ -261,15 +261,7 @@ export function HqPlusRouterCardView({
       ) : (
         <div className="hqr-acts">
           {target || pending ? (
-            <button
-              type="button"
-              className="hqp-opt"
-              data-main={pending ? undefined : 'true'}
-              disabled={busy}
-              onClick={send}
-            >
-              <HqPlusRouterSendLabel pending={pending} />
-            </button>
+            <HqPlusRouterSend pending={pending} busy={busy} onSend={send} />
           ) : (
             <HqPlusRouterNoTarget
               card={card}
