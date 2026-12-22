@@ -152,9 +152,9 @@ it.each([
     expect(state === 'accepted' ? live.sent?.chat : live.noChat?.stop).toBe(
       state === 'accepted' ? 'lead' : 'rejected'
     )
-    // The line that arrived meanwhile is not lost: this poll or the next one shows it.
+    // The line that arrived meanwhile is not lost and does not join the settled card.
     await d.poll({ said: [first, said('1.002', { text: 'And the totals' })] })
-    expect(d.cards().some((one) => [one.ts, ...(one.more ?? [])].includes('1.002'))).toBe(true)
+    expect(d.cards().some((one) => one.ts === '1.002')).toBe(true)
   }
 )
 
@@ -343,15 +343,19 @@ it.each(['accepted', 'rejected'] as const)(
     d.add(cards.get('first')!)
     await d.settle(state)
     const second = said('1.002', { route: card().route, text: 'And check the totals too' })
-    cards.set('second', second)
+    // The follow-up is visited first, and its first line is an old message Slack showed late.
+    const read = new Map([
+      ['second', second],
+      ['first', { ...cards.get('first')!, at: Date.now() - 2 * 60 * 60_000 }]
+    ])
     w.runtime.pulseNoteSessions([hqSession()])
-    await poll(deps, cards, ['first', 'second'])
+    await poll(deps, read, ['first', 'second'])
     expect(w.launched).toEqual(['chat-0'])
     expect(w.submitted).toEqual(state === 'accepted' ? ['chat-0', 'chat-0'] : ['chat-0'])
     // Given back: the next poll reads the settled card and the second line gets its own review.
     if (state === 'rejected') {
-      cards.set('first', readHqIntake(d.row('1.001').refId)!)
-      await poll(deps, cards, ['first', 'second'])
+      read.set('first', readHqIntake(d.row('1.001').refId)!)
+      await poll(deps, read, ['first', 'second'])
       expect(w.submitted).toHaveLength(2)
     }
   }
