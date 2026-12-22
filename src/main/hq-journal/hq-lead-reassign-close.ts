@@ -35,7 +35,9 @@ export async function closeHqOldLeadTab(
         return false
       })
     if (!ok) {
-      deps.log(`reassign: the old Lead ${session.sessionId} did not close; close its tab by hand`)
+      deps.log(
+        `reassign: the old Lead ${session.sessionId} did not close; pass on the messages still waiting in it before closing its tab by hand`
+      )
     }
     return ok
   }
