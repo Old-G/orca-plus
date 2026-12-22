@@ -46,8 +46,11 @@ export type OutgoingSentContext = {
   standingRuleId?: string | null
   /** Custom build (auto-approve, owner 21.12): the gate let it pass without a card. */
   autoApproved?: boolean
-  /** Custom build (agent-permission): whether the asking chat has the owner's answer yet. */
-  permissionDelivery?: 'pending' | 'delivered'
+  /** Custom build (agent-permission): whether the asking chat has the owner's answer yet; «failed» waits
+   *  for the owner to send it again. */
+  permissionDelivery?: 'pending' | 'failed' | 'delivered'
+  /** Custom build (agent-permission): how many times the chat did not take it; each asks the owner anew. */
+  permissionFailures?: number
   /** Custom build (agent-permission): the send's operation id, reused on a retry so the chat gets it once. */
   permissionDeliveryId?: string
   /** Custom build (agent-permission): the answer as first sent, note included; a retry sends it again. */
@@ -122,6 +125,7 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
   const deliveryId = field('permissionDeliveryId')
   const answerText = field('permissionText')
   const deliveryState = field('permissionDelivery')
+  const failures = Reflect.get(value, 'permissionFailures')
   return {
     service: field('service'),
     operation: field('operation'),
@@ -145,9 +149,10 @@ export function readOutgoingSentContext(value: unknown): OutgoingSentContext | n
     ...(field('workId') ? { workId: field('workId') } : {}),
     ...(field('standingRuleId') ? { standingRuleId: field('standingRuleId') } : {}),
     ...(Reflect.get(value, 'autoApproved') === true ? { autoApproved: true } : {}),
-    ...(deliveryState === 'pending' || deliveryState === 'delivered'
+    ...(deliveryState === 'pending' || deliveryState === 'failed' || deliveryState === 'delivered'
       ? { permissionDelivery: deliveryState }
       : {}),
+    ...(typeof failures === 'number' && failures > 0 ? { permissionFailures: failures } : {}),
     ...(deliveryId ? { permissionDeliveryId: deliveryId } : {}),
     ...(answerText ? { permissionText: answerText } : {})
   }

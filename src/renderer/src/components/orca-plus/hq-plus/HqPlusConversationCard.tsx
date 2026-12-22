@@ -16,7 +16,7 @@ import {
 import { hqPlusLedgerOnly } from '../../../../../shared/hq-plus-ledger-cards'
 import { HqPlusText } from './HqPlusText'
 import { HqPlusBrainNames } from './HqPlusBrainLink'
-import { HqPlusCardView, hqPlusDoneLabel } from './HqPlusCard'
+import { HqPlusCardView, hqPlusCardDoneLabel } from './HqPlusCard'
 import {
   HqPlusCardFold,
   HqPlusCardHead,
@@ -221,9 +221,7 @@ export function HqPlusConversationCard({
     ? translate('auto.hqPlus.conv.inWork', 'In work in «{{chat}}»', {
         chat: chat?.name ?? translate('auto.hqPlus.conv.aChat', 'a chat')
       })
-    : card.done
-      ? hqPlusDoneLabel(card.done)
-      : null
+    : hqPlusCardDoneLabel(card)
   // Why: a settled conversation folds to two lines, as every decided card does; a click opens it.
   if (!card.open && !expanded) {
     return (
