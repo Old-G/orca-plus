@@ -6,7 +6,8 @@ import {
   hqStripRoleLabel,
   hqUniqueAddress,
   isHqChatRole,
-  hqSameLeadWork
+  hqLikelySameLeadWork,
+  hqSameLeadTask
 } from './hq-chat-role'
 import { hqChatAddress } from './hq-journal'
 
@@ -54,13 +55,37 @@ describe('chat roles (hq-chat-roles)', () => {
   })
 })
 
-describe('hqSameLeadWork', () => {
-  it('reads a number at the end as a copy or as part of the task', () => {
-    expect(hqSameLeadWork('chat/lead-site-move', 'hq/lead-site-move-2')).toBe(true)
-    expect(hqSameLeadWork('chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-go-on-7')).toBe(true)
-    expect(
-      hqSameLeadWork('chat/lead-sub-lead-site-move-plan', 'chat/sub-lead-site-move-plan-3')
-    ).toBe(true)
-    expect(hqSameLeadWork('chat/lead-site-move', 'chat/lead-help-desk')).toBe(false)
+describe('hqSameLeadTask', () => {
+  it('is one task apart from the label, the copy number and «continue»', () => {
+    for (const [a, b] of [
+      ['chat/lead-site-move', 'hq/lead-site-move-2'],
+      ['chat/lead-site-move-2', 'chat/lead-site-move-3'],
+      ['chat/lead-site-move-plan', 'chat/lead-site-move-plan-prodolzhi-po-4'],
+      ['chat/lead-site-move-prodolzhenie', 'chat/lead-site-move-prodolzhi'],
+      ['chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-2'],
+      ['chat/lead-sub-lead-site-move-plan', 'chat/sub-lead-site-move-plan-3']
+    ]) {
+      expect([a, b, hqSameLeadTask(a, b), hqSameLeadTask(b, a)]).toEqual([a, b, true, true])
+    }
+  })
+
+  it('is not one task when any other word or a task id differs', () => {
+    for (const [a, b] of [
+      ['chat/lead-site-move-plan-billing', 'chat/lead-site-move-plan-search'],
+      ['chat/lead-site-move-plan', 'chat/lead-site-move-plan-search'],
+      ['chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-tests-2'],
+      ['chat/lead-fix-dev-19111', 'chat/lead-fix-dev-19112']
+    ]) {
+      expect([a, b, hqSameLeadTask(a, b), hqSameLeadTask(b, a)]).toEqual([a, b, false, false])
+    }
+  })
+})
+
+describe('hqLikelySameLeadWork', () => {
+  it('takes the first three words, a number read as a copy or a part', () => {
+    expect(hqLikelySameLeadWork('chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-go-7')).toBe(
+      true
+    )
+    expect(hqLikelySameLeadWork('chat/lead-site-move', 'chat/lead-help-desk')).toBe(false)
   })
 })
