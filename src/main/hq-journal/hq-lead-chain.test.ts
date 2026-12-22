@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqThreads, type HqThreads, type HqThreadsDeps } from './hq-journal-threads'
-import { createHqLeadOf } from './hq-lead-of'
+import { createHqLeadOf, type HqPlanText } from './hq-lead-of'
 
 let db: PulseDb
 let threads: HqThreads
@@ -9,7 +9,7 @@ let open: Set<string>
 let delivered: string[]
 let reopened: string[]
 let clock: number
-let plans: { file: string; text: string }[]
+let plans: HqPlanText[]
 
 const ADDRESSES: Record<string, string> = {
   lead: 'acme/lead-app',
@@ -139,7 +139,8 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     plans = [
       {
         file: '2026-01-05-own.md',
-        text: 'Lead chat: `acme/lead-next` (next)\n\n| T1 | `acme/w-own-2` |\n'
+        text: 'Lead chat: `acme/lead-next` (next)\n\n| T1 | `acme/w-own-2` |\n',
+        mtimeMs: 1
       }
     ]
     open.delete('own')

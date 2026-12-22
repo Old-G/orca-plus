@@ -272,7 +272,7 @@ describe('applyNoChat', () => {
     card({
       repoId: null,
       project: null,
-      route: route({ how: 'question', target: 'chat-a', level: 'project', scope: 'room-1' }),
+      route: route({ how: 'question', target: 'chat-a', level: 'worker', scope: 'room-1' }),
       ...extra
     })
 
