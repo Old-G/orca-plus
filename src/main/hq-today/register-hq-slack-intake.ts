@@ -11,6 +11,7 @@ import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from '.
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
 import { ipcMain } from 'electron'
+import { hqDmTalkFiles } from './hq-dm-owner-talk-store'
 import {
   HQ_INTAKE_KIND,
   HQ_NOTE_CARD_KEY_PREFIX,
@@ -45,6 +46,7 @@ import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { withSlackReader } from '../slack/slack-reader'
 import {
   createSlackIntakeApi,
@@ -295,6 +297,11 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    ownerTalk: hqDmTalkFiles(getAppEnvironment().getPath('userData')),
+    slackAccount: () => {
+      const metadata = getSlackReaderMetadata()
+      return `${metadata?.teamId ?? 'none'}-${metadata?.user.id ?? 'none'}`
+    },
     pendingTurn: (card) => !!runtime.pulseIntake().turns.lookup(card),
     ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {
