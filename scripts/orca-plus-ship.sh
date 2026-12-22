@@ -465,9 +465,9 @@ copy_databases() {
     sqlite3 -cmd '.timeout 10000' "$src" 'BEGIN' 'SELECT count(*) FROM sqlite_master' ".backup '$dst'" \
       >/dev/null 2>&1 && continue
     # Why the -wal too (Codex 03.11): rsync left it out, and without it the copy lacks what is not
-    # checkpointed yet.
+    # checkpointed yet. The -journal is what undoes a half-written commit in a database without a WAL.
     cp -p "$src" "$dst" || return 1
-    for side in -wal -shm; do
+    for side in -wal -shm -journal; do
       [ ! -f "$src$side" ] || cp -p "$src$side" "$dst$side" || return 1
     done
   done < <(find "$profile" \( -path "$profile/Cache" -o -path "$profile/Code Cache" -o -path "$profile/GPUCache" \
