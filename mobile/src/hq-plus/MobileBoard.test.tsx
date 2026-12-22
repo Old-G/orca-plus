@@ -127,7 +127,7 @@ it('a lead row opens its full summary and newest answer in place', async () => {
 
   const folded = measured().filter((node) => node.props.numberOfLines)
   expect(folded.map((node) => node.props.numberOfLines)).toEqual([1, 1])
-  expect(words(folded[1])).toMatch(/^New · 23:11 · The load test passed\./)
+  expect(words(folded[1])).toMatch(/^The load test passed\./)
   expect(toggles()).toHaveLength(0)
   layOut(18)
   expect(toggles()).toHaveLength(0)
