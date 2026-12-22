@@ -265,7 +265,7 @@ describe('hqRouterTakenBy (A2: 03.12 11:48)', () => {
     expect(run(draft({ venue: 'group' }), { channel: null as unknown as string })).toBeNull()
   })
 
-  it('does not copy a mention card\'s `via` into the «Already in work» card', () => {
+  it("does not copy a mention card's `via` into the «Already in work» card", () => {
     const mention = { ...sentCard({ sent: undefined }), via: 'mention' as const }
     const card = hqRouterTakenCard(draft(), mention, {
       chat: 'chat-bob',

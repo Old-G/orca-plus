@@ -4,7 +4,13 @@ import type { runIntakeTurn } from './hq-intake-turn'
 
 type Project = { repoId: string; name: string }
 
-export type HqRouterStarted = { sessionId: string; title: string; project?: Project }
+/** `insteadOf`: the stop that kept it from the project's lead, for the log. */
+export type HqRouterStarted = {
+  sessionId: string
+  title: string
+  project?: Project
+  insteadOf?: HqRouterStop
+}
 /** Submitted, or under way elsewhere, and not confirmed: its receipt settles it, never a second send. */
 export type HqRouterPending = {
   pending: true
@@ -12,11 +18,12 @@ export type HqRouterPending = {
   submitted?: true
   sessionId?: string
   project?: Project
+  insteadOf?: HqRouterStop
 }
 export type HqRouterRefused = { refused: HqRouterStop }
 /** The card as its chat has it, or as it waits for the receipt. */
 export type HqRouterPlaced =
-  | { card: HqIntake; pending?: undefined }
+  | { card: HqIntake; pending?: undefined; insteadOf?: HqRouterStop }
   | (HqRouterPending & { card: HqIntake })
 
 /** Carries the stop's code through a throw; the message stays for callers that show it. */

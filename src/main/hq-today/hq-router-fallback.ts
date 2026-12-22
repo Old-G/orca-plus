@@ -162,6 +162,7 @@ export async function startNoChat(
       ? `HQ chat · ${card.text.replace(/\s+/g, ' ').trim().slice(0, 60)}`
       : started.title
   return {
+    insteadOf: started.insteadOf,
     card: {
       ...placedIn(card, started.project),
       noChat: destination,
@@ -261,16 +262,19 @@ export async function applyNoChat(
           key,
           `no chat → start failed: ${result.refused}, ${again ? `try ${count} of ${HQ_ROUTER_START_TRIES}` : 'the card asks'}`
         )
-      } else if (result.pending) {
-        next = { ...(result.submitted ? result.card : card), deliveryPending: true }
-        if (result.submitted) {
-          taken?.(next, true)
-        }
-        noteMark?.(key, `no chat → waiting in ${result.sessionId ?? 'an earlier send'}`)
       } else {
-        next = result.card
-        taken?.(next, true)
-        noteMark?.(key, `no chat → sent to ${next.noChat?.pick} ${next.sent?.chat}`)
+        const past = result.insteadOf ? ` (${result.insteadOf})` : ''
+        if (result.pending) {
+          next = { ...(result.submitted ? result.card : card), deliveryPending: true }
+          if (result.submitted) {
+            taken?.(next, true)
+          }
+          noteMark?.(key, `no chat → waiting in ${result.sessionId ?? 'an earlier send'}${past}`)
+        } else {
+          next = result.card
+          taken?.(next, true)
+          noteMark?.(key, `no chat → sent to ${next.noChat?.pick} ${next.sent?.chat}${past}`)
+        }
       }
     } else {
       // Why (Codex 22.12): the refusal stays on the card until a send clears it, and a review card shows it too.

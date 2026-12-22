@@ -68,7 +68,18 @@ const cases: Case[] = [
       w.openLead('lead')
       w.state.leadMode = 'full-access'
     },
-    project
+    auto,
+    'r1'
+  ],
+  [
+    'secret',
+    (w) => {
+      w.openLead('lead')
+      w.state.leadMode = 'full-access'
+    },
+    project,
+    undefined,
+    `token xoxb-${'1234567890'.repeat(3)}`
   ],
   [
     'lead-not-ready',
