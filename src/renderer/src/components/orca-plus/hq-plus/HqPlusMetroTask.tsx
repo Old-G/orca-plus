@@ -3,7 +3,7 @@
 import { translate } from '@/i18n/i18n'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
-import { hqPlusShortAge } from './hq-plus-short-age'
+import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
 import { hqPlusMrOf } from './hq-plus-work-view'
 import { lastReportOf, type HqPlusWorkActions } from './HqPlusWork'
 import {
