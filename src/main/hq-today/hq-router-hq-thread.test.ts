@@ -220,9 +220,26 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
       ('linked','${linkedTs}','out','owner','ours','slack',1,'worker')`)
     bind(`choice:${reply.ts}`, 'lead-3', 'choice')
     const link = `https://acme.slack.com/archives/${reply.channel}/p${linkedTs.replace('.', '')}`
-    expect(await route({ ...reply, threadTs: null, links: [link] })).toMatchObject({
-      target: 'lead-3',
-      how: 'thread'
+    anchor = {
+      ok: true,
+      target: 'worker',
+      chain: [{ kind: 'anchor', chat: 'worker' }],
+      why: 'our message in this DM',
+      anchor: { via: 'dm', channel: reply.channel, ts: linkedTs }
+    }
+    for (const threadTs of [null, reply.ts]) {
+      for (const mark of [false, true]) {
+        const chosen = await route({ ...reply, threadTs, links: [link] }, mark)
+        expect(chosen).toMatchObject({ target: 'lead-3', how: 'thread', auto: false })
+        // The anchor names another chat, so the mark still waits for the owner's Send.
+        expect(chosen.sendFirst).toBeUndefined()
+      }
+    }
+    // An anchor on another message still conflicts with the choice.
+    anchor = { ...(anchor as object), anchor: { via: 'dm', channel: reply.channel, ts: root } }
+    expect(await route({ ...reply, threadTs: null, links: [link] }, true)).toMatchObject({
+      target: 'new',
+      askFirst: true
     })
   } finally {
     mocks.forEach((mock) => mock.mockRestore())
