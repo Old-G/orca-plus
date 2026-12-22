@@ -1,6 +1,7 @@
 // Custom build (remote-own-work, plan 15.17; approve-short-list, owner 22.12): what is the agent's own on a
 // server — the owner's hosts and work folders from HQ autonomy.yaml `remote_no_approve`, and temp paths.
 import type { HqRemoteNoApprove } from '../hq-autonomy'
+import { namesLocalPlaces } from './outgoing-local-places'
 import {
   callsOtherEngine,
   serverPlaces,
@@ -24,6 +25,8 @@ export function setRemoteNoApprove(config: HqRemoteNoApprove | null): void {
 
 const COPY_CALL = /(?:^|[\s;&|(\x60{"'/])(?:scp|rsync)\s[^\n;|&]*/g
 const COPY_HOST = /[\s'"](?:[\w.-]+@)?([\w.-]+):(?!\/\/)/g
+// Why beside namesLocalPlaces (review of #335): a function, an array or `read` hands an address on unseen.
+const SETS_ADDRESS = /\w=["']?[\w.@-]+:(?!\/\/)/
 const DRY_RUN = /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run|--list-only)$/
 
 /**
@@ -43,10 +46,12 @@ export function sendsToServer(command: string): boolean {
       return false
     }
     if (!words.some((word) => word.includes(':'))) {
-      // Why the assignment: rsync also copies here, `rsync -a dist/ "$TMP"`; scp never needs to.
+      // Why not every variable: rsync also copies here, `rsync -a dist/ "$TMP"`; scp never needs to.
       return (
         /^["']?\$/.test(last) &&
-        (!words[0].endsWith('rsync') || /\w=["']?[\w.@-]+:(?!\/\/)/.test(command))
+        (!words[0].endsWith('rsync') ||
+          SETS_ADDRESS.test(command) ||
+          !namesLocalPlaces(last, command))
       )
     }
     return (
@@ -130,15 +135,15 @@ const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)\b/
 // Why: what was moved, linked or mounted under a temp name goes with it (security review, 04.11), and
 // xargs hands `rm` more names than the text shows.
 const MOVES_DATA =
-  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\bdocker\s[^\n;|&]*\brun\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
+  /(?:^|[\s;&|('"/])(?:mv|ln|mount|xargs)\s|\b(?:docker|podman|nerdctl)\s[^\n;|&]*\b(?:run|create)\s[^\n;|&]*\s(?:-v|--volume|--mount)[=\s]/
 
 /**
- * Something on a server is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is
+ * Something on a server or in a container is deleted for good: a folder (`rm -r`, `find … -delete`) or a database file that is
  * neither temporary nor in a work folder on the list.
  */
 export function removesServerData(command: string): boolean {
   const keys = contextKeys(command)
-  const onServer = serverPlaces(command, keys)
+  const onServer = serverPlaces(command, keys, true)
   const removals = [...command.matchAll(REMOVE)].filter(({ index }) => onServer(index))
   if ([...command.matchAll(/\brmtree\s*\(/g)].some(({ index }) => onServer(index))) {
     return true
@@ -148,7 +153,7 @@ export function removesServerData(command: string): boolean {
   }
   const bindings = bindingsIn(command, keys)
   const listed = goesOnlyToOwnHosts(command)
-  const moved = MOVES_DATA.test(serverText(command))
+  const moved = MOVES_DATA.test(serverText(command, true))
   const isOwn = (word: Word): boolean => {
     const path = resolve(word, bindings, keys)
     const text = typeof path === 'string' ? path : word.text

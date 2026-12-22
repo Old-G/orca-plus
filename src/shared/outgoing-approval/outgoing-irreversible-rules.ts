@@ -5,7 +5,8 @@
 import type { OutgoingHoldClass } from './outgoing-action'
 import { isDestructiveGitPush, rewritesSharedBranch } from './outgoing-git-push-rules'
 import { deletesWholeRepo, dropsDockerVolumes } from './outgoing-hold-class'
-import { removesServerData } from './outgoing-remote-own-rules'
+import { namesLocalPlaces } from './outgoing-local-places'
+import { goesOnlyToOwnHosts, removesServerData } from './outgoing-remote-own-rules'
 import { serverPlaces } from './outgoing-remote-scope'
 import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
 import {
@@ -40,8 +41,27 @@ export const GIT_PUSH = new RegExp(
 export const RSYNC_DELETE = new RegExp(
   String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`
 )
+/** An rsync that deletes works on a server, or where the text does not say. */
+export function rsyncDeletesElsewhere(call: string, shell: string, at: number): boolean {
+  // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too.
+  return (
+    /:|\s-e\b/.test(call) ||
+    !namesLocalPlaces(call, shell) ||
+    serverPlaces(shell, contextKeys(shell))(at)
+  )
+}
+
 const REMOTE_DELETE = { service: 'remote', operation: 'delete on a server or database' }
 const REMOTE_WRITE = { service: 'remote', operation: 'write to a server database or config' }
+
+/** What nobody has read runs on a host off the owner's list (`FedScripts.unread`). */
+export const UNREAD_SCRIPT_RULE: ShellRule = {
+  service: 'remote',
+  operation: 'run an unread script on a server',
+  hold: 'prod',
+  pattern: /^/,
+  holds: (_segment, shell) => !goesOnlyToOwnHosts(shell)
+}
 
 /** Judged on the command without the text it only writes (`withoutFileText`). */
 export const IRREVERSIBLE_RULES: ShellRule[] = [
@@ -115,16 +135,14 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     ...REMOTE_DELETE,
     hold: 'prod',
     pattern: RSYNC_DELETE,
-    // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
-    holds: (segment, shell, _cwd, at) =>
-      /:/.test(segment) || /\s-e\b/.test(segment) || serverPlaces(shell, contextKeys(shell))(at)
+    holds: (segment, shell, _cwd, at) => rsyncDeletesElsewhere(segment, shell, at)
   },
   {
     // Codex pre-ship 22.12: a remote Docker context is no ssh call; lost volumes are lost anywhere.
     ...REMOTE_DELETE,
     hold: 'prod',
     // Why anchored: one look at the whole command, however many times it names docker.
-    pattern: /^[\s\S]*?\bdocker\b/i,
+    pattern: /^[\s\S]*?\b(?:docker|podman|nerdctl)\b/i,
     holds: (_segment, shell) => dropsDockerVolumes(shell)
   },
   {

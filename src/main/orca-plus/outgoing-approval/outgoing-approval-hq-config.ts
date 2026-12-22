@@ -12,7 +12,9 @@ import {
   setOwnerPreviewProjects
 } from '../../../shared/outgoing-approval/outgoing-owner-telegram-rules'
 
+import { setScriptReader } from '../../../shared/outgoing-approval/outgoing-fed-script'
 import { branchCheckedOutIn } from './outgoing-push-branch'
+import { scriptTextAt } from './outgoing-script-text'
 
 let hqPath: () => string | null = () => null
 
@@ -47,6 +49,7 @@ function refreshRemoteNoApprove(): void {
 export function bindOutgoingApprovalHqPath(read: () => string | null): void {
   hqPath = read
   setPushBranchReader(branchCheckedOutIn)
+  setScriptReader(scriptTextAt)
   const refresh = (): void => {
     refreshOwnerPreviewProjects()
     refreshRemoteNoApprove()

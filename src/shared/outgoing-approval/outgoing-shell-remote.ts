@@ -95,7 +95,7 @@ const RUNS_SQL =
 const SQL_CLIENT = String.raw`\b(?:psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd)\b`
 // What a client runs from a file: its text is judged only when this command writes that file too.
 const SQL_FILE = new RegExp(
-  String.raw`${SQL_CLIENT}(?:(?:(?!\b(?:select|SELECT)\b)[^\n;|&])*?<(?!<)\s*|[^\n;|&]*?(?:\$\(cat\s+|\s(?:-\w*f|--file)[=\s]+|[\s'"]source\s+|\\i\s+|\.(?:read|restore|import)\s+))['"]?([^\s'";|&)<>]+)`,
+  String.raw`${SQL_CLIENT}(?:(?:(?!\b(?:select|SELECT)\b)[^\n;|&])*?<(?!<)\s*|[^\n;|&]*?(?:\$\(cat\s+|\s(?:-\w*f|--file)[=\s]+|[\s'"](?:source|SOURCE)\s+|\\i\s+|\.(?:read|restore|import)\s+))['"]?([^\s'";|&)<>]+)`,
   'g'
 )
 // What a pipe feeds a client is read only from an echo or a heredoc; a client that has its own statement
@@ -146,7 +146,7 @@ export function runsUnseenSql(command: string): boolean {
 
 // Why a dot in the name: `@db:5432` is a container on this machine.
 const REMOTE_DB =
-  /[a-z]:\/\/[^\s'"@/]*@(?!127\.)[\w-]+\.[\w.-]|host\s*=\s*\\?["']?(?!127\.|0\.0|host\.docker\.)[\w-]+\.[\w.-]|\.env\.prod/i
+  /\w:\/\/[^\s'"@/]*@(?!127\.)[\w-]+\.[\w.-]|host\s*=\s*\\?["']?(?!127\.|0\.0|host\.docker\.)[\w-]+\.[\w.-]|\.env\.prod/i
 
 /** A server's database is written by any client: SQL, a migration, or a drop without SQL. */
 export function writesServerDatabase(shell: string): boolean {
