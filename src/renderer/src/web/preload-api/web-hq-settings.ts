@@ -11,9 +11,14 @@ import { callRuntimeResult } from '../runtime/client/web-runtime-calls'
 
 let lastHqSettings: Partial<GlobalSettings> = {}
 
+// Why without the palette: the web client keeps its own choice, which the Mac's would overwrite.
+function shared({ hqPlusPalette: _own, ...settings }: HqClientSettings): Partial<GlobalSettings> {
+  return settings
+}
+
 export async function loadRuntimeHqSettings(): Promise<HqClientSettings> {
   const loaded = await callRuntimeResult<HqClientSettings>('hqProjects.settings', undefined, 15_000)
-  lastHqSettings = loaded
+  lastHqSettings = shared(loaded)
   return loaded
 }
 
@@ -25,7 +30,9 @@ async function writeRuntimeHqSettings(updates: Partial<GlobalSettings>): Promise
     ])
   )
   if (Object.keys(changed).length > 0) {
-    lastHqSettings = await callRuntimeResult<HqClientSettings>('hqProjects.updateSettings', changed)
+    lastHqSettings = shared(
+      await callRuntimeResult<HqClientSettings>('hqProjects.updateSettings', changed)
+    )
   }
 }
 
