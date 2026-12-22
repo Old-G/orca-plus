@@ -37,7 +37,7 @@ function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
   if (
     reply.at <= (burst.at(-1)?.at ?? 0) ||
     !reply.text ||
-    hqIsDmNoise(reply.text) ||
+    hqDmCloses(reply.text) ||
     hqDmQuestion(reply.text)
   ) {
     return false
