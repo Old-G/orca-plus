@@ -289,6 +289,7 @@ export function hqRouterNoChatDeps(
         ...(held ? { insteadOf: 'lead-permission' as const } : {})
       }
     },
+    waitingIn: (card) => runtime.pulseIntake().turns.lookup(card)?.chat ?? null,
     append: hqRouterHqAppend(store, runtime, unavailable),
     ...hqRouterDelivering(store, runtime),
     sends: (key) => runtime.pulseRouter().sends(key),
