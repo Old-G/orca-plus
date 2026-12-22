@@ -110,6 +110,20 @@ const ownerSend = (w: World, input: HqIntake) =>
     validate: () => {}
   })
 
+const hqSession = () => ({
+  sessionId: 'chat-0',
+  worktreeId: HQ_TREE.replace('/hq', hqPath),
+  agent: 'claude' as const,
+  workspace: 'work',
+  project: null,
+  address: null,
+  state: 'working' as const,
+  contextPct: null,
+  taskRef: null,
+  parentSessionId: null,
+  at: Date.now()
+})
+
 it.each([
   ['accepted', 'pending'],
   ['rejected', 'pending'],
@@ -272,19 +286,6 @@ it.each(['accepted', 'rejected'] as const)(
     const cards = new Map([[hqIntakeKey(first), first]])
     await poll(noChat, cards)
     d.add(cards.get(hqIntakeKey(first))!)
-    const session = {
-      sessionId: 'chat-0',
-      worktreeId: HQ_TREE.replace('/hq', hqPath),
-      agent: 'claude' as const,
-      workspace: 'work',
-      project: null,
-      address: null,
-      state: 'working' as const,
-      contextPct: null,
-      taskRef: null,
-      parentSessionId: null,
-      at: Date.now()
-    }
     const second = said('1.002', { text: 'And check the totals too' })
     vi.setSystemTime(Date.now() + 5 * 60_000)
     const { turns } = w.runtime.pulseIntake()
@@ -309,7 +310,7 @@ it.each(['accepted', 'rejected'] as const)(
     // The chat is not in Pulse yet: the line waits, no second chat opens.
     await d.poll(read)
     expect(w.submitted).toEqual(['chat-0'])
-    w.runtime.pulseNoteSessions([session])
+    w.runtime.pulseNoteSessions([hqSession()])
     await d.poll(read)
     const prompts = vi.mocked(native.submitNativeTurn).mock.calls.map(([, text]) => text)
     expect(prompts[1]).toContain(hqRouterDispatcherPrompt('').trim().split('\n')[0])
@@ -326,6 +327,33 @@ it.each(['accepted', 'rejected'] as const)(
     expect(d.cards()).toHaveLength(2)
     expect(w.launched).toEqual(['chat-0'])
     expect(w.submitted).toEqual(['chat-0', 'chat-0'])
+  }
+)
+
+it.each(['accepted', 'rejected'] as const)(
+  'a first line %s while the second is being routed opens no second HQ chat',
+  async (state) => {
+    const w = world()
+    const d = desk(w)
+    const deps = w.deps()
+    w.state.answer = 'pending'
+    const first = said('1.001', { route: card().route })
+    const cards = new Map([['first', first]])
+    await poll(deps, cards)
+    d.add(cards.get('first')!)
+    await d.settle(state)
+    const second = said('1.002', { route: card().route, text: 'And check the totals too' })
+    cards.set('second', second)
+    w.runtime.pulseNoteSessions([hqSession()])
+    await poll(deps, cards, ['first', 'second'])
+    expect(w.launched).toEqual(['chat-0'])
+    expect(w.submitted).toEqual(state === 'accepted' ? ['chat-0', 'chat-0'] : ['chat-0'])
+    // Given back: the next poll reads the settled card and the second line gets its own review.
+    if (state === 'rejected') {
+      cards.set('first', readHqIntake(d.row('1.001').refId)!)
+      await poll(deps, cards, ['first', 'second'])
+      expect(w.submitted).toHaveLength(2)
+    }
   }
 )
 

@@ -249,9 +249,12 @@ export async function applyNoChat(
     if (refused && !review) {
       next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
     } else if (wanted && hqRouterNoChatMayStart(free, min)) {
+      const open = review ? authorHqChat(cards, card, deps) : null
+      if (open === 'wait') {
+        continue
+      }
       attempts.set(deps, tried)
       const count = tried.reserve(keys)
-      const open = review ? authorHqChat(cards, card, deps) : null
       const clean = withStop(withLimit(placed, null), null)
       const result = open
         ? await appendToHqChat(clean, open, deps)

@@ -18,34 +18,46 @@ function authorOf(card: HqIntake): string | null {
 }
 
 /** The author's HQ chat the router started or joined within the hour and still alive, if any —
- *  also one that has yet to take its first message. */
+ *  also one that has yet to take its first message. `wait`: that DM's first line is between chats. */
 export function authorHqChat(
   cards: ReadonlyMap<string, HqIntake>,
   card: HqIntake,
   deps: HqRouterNoChatDeps
-): HqAuthorChat | null {
+): HqAuthorChat | 'wait' | null {
   const author = authorOf(card)
   if (!author || !deps.append) {
     return null
   }
   const since = deps.now() - HQ_ROUTER_AUTHOR_CHAT_MS
+  let unsettled = false
   for (const other of cards.values()) {
-    const waiting = other.sent || !other.deliveryPending ? null : deps.waitingIn?.(other)
-    const sent = other.sent ?? (waiting ? { chat: waiting, title: null, at: other.at } : null)
     if (
-      other !== card &&
-      sent &&
-      other.noChat?.pick === 'hq' &&
-      authorOf(other) === author &&
+      other === card ||
+      other.noChat?.pick !== 'hq' ||
+      authorOf(other) !== author ||
       // Why: another room's HQ chat must not see this room's messages.
-      other.route?.scope === card.route?.scope &&
-      sent.at >= since &&
-      !deps.gone(sent.chat)
+      other.route?.scope !== card.route?.scope ||
+      (other.sent?.at ?? other.at) < since
     ) {
-      return { chat: sent.chat, title: sent.title, ...(waiting ? { fresh: true } : {}) }
+      continue
     }
+    const waiting = other.sent || !other.deliveryPending ? null : (deps.waitingIn?.(other) ?? null)
+    // Why the record: a receipt read during this poll settled the card after the poll copied it.
+    const took =
+      other.sent || waiting || !other.deliveryPending
+        ? null
+        : deps.sends(hqRouterLogKey(other)).findLast((send) => send.refusedAt === null)
+    const chat = other.sent?.chat ?? waiting ?? took?.chat
+    if (chat && !deps.gone(chat)) {
+      return { chat, title: other.sent?.title ?? null, ...(waiting ? { fresh: true } : {}) }
+    }
+    unsettled ||=
+      !!other.deliveryPending &&
+      !!other.directRequest &&
+      !!card.directRequest &&
+      other.channel === card.channel
   }
-  return null
+  return unsettled ? 'wait' : null
 }
 
 export async function appendToHqChat(
