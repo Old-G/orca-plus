@@ -1,6 +1,6 @@
 // Custom build (headquarters)
 import { getIntlLocale, translate } from '@/i18n/i18n'
-import { workStatus, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
+import { ownerNeed, workStatus, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
 import { overviewAge, overviewLine, overviewStatus } from '../../../../../shared/hq-overview'
 
 export function updateTime(at: number) {
@@ -35,6 +35,8 @@ export function ageLabel(at: number, now: number) {
 export function quietLabel(card: HeadquartersCard) {
   const label = workStatus(card)
   switch (label) {
+    case 'Reported':
+      return translate('auto.headquartersOverview.reportedDone', 'Reported')
     case 'Verified':
       return translate('auto.headquartersOverview.verified', 'Verified')
     case 'Declined':
@@ -70,8 +72,8 @@ export function decisionTitle(
   card: HeadquartersCard,
   decision: HeadquartersCard['decisions'][number]
 ) {
-  if (decision.source === 'Chat' && decision.id === card.lead) {
-    return card.plan
+  if (decision.source === 'Chat') {
+    return card.plan && decision.id === card.lead
       ? translate('auto.headquartersOverview.reviewLead', 'Review the lead chat')
       : translate('auto.headquartersOverview.reviewChat', 'Review the chat')
   }
@@ -94,7 +96,7 @@ export function summaryLine(card: HeadquartersCard, title: string) {
   if (card.result?.phase === 'reported') {
     return translate('auto.headquartersOverview.checkEvidence', 'Check the reported evidence')
   }
-  if (card.review) {
+  if (card.review && ownerNeed(card) !== 'now') {
     return translate('auto.headquartersOverview.confirmLead', 'Confirm the work and its lead in HQ')
   }
   if (card.decisions.length) {

@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest'
-import type { HeadquartersCard } from './hq-headquarters'
-import { overviewAsks, overviewCounts, overviewInitials, overviewProjects } from './hq-overview'
+import { withOpenChats } from './hq-headquarters-chats'
+import { workStatus, type HeadquartersCard } from './hq-headquarters'
+import {
+  overviewAsks,
+  overviewCounts,
+  overviewInitials,
+  overviewProjects,
+  overviewStatus
+} from './hq-overview'
 
 const base: HeadquartersCard = {
   workId: 'a',
@@ -38,8 +45,16 @@ const open = {
 
 it('puts every work in one status and never shows internal buckets', () => {
   const cards: HeadquartersCard[] = [
-    { ...base, workId: 'a', decisions: [ask], questions: [open], review: true, at: 5 },
-    { ...base, workId: 'b', decisions: [ask], at: 4 },
+    {
+      ...base,
+      workId: 'a',
+      chatOpen: true,
+      decisions: [ask],
+      questions: [open],
+      review: true,
+      at: 5
+    },
+    { ...base, workId: 'b', decisions: [{ ...ask, live: true }], at: 4 },
     { ...base, workId: 'c', questions: [open], review: true },
     { ...base, workId: 'd', review: true },
     { ...base, workId: 'e', room: 'lab', state: 'done' },
@@ -51,6 +66,7 @@ it('puts every work in one status and never shows internal buckets', () => {
     waiting: 1,
     going: 0,
     unled: 1,
+    reminder: 0,
     quiet: 2
   })
   expect(overviewAsks(cards)).toMatchObject({
@@ -64,4 +80,61 @@ it('puts every work in one status and never shows internal buckets', () => {
     ['', 'Studio', 1]
   ])
   expect(overviewInitials('Магазин подарков')).toBe('МП')
+})
+
+it('a finished report is not a needs-you card on the phone', () => {
+  const report = {
+    version: 1,
+    attempt: 1,
+    phase: 'reported',
+    scope: '',
+    evidence: 'Tests pass',
+    reason: '',
+    at: 9,
+    lead: 'lead-1',
+    stale: false,
+    token: 't'
+  } as const
+  const asked = { ...base, decisions: [ask] }
+  const cards = withOpenChats(
+    {
+      room: 'studio',
+      cards: [
+        { ...asked, workId: 'old record', at: 99 },
+        { ...base, workId: 'changed, chat closed', result: { ...report, stale: true }, at: 98 },
+        { ...base, workId: 'finished', lead: 'lead-1', result: report },
+        { ...asked, workId: 'open chat asks', members: ['worker-1'] },
+        { ...asked, workId: 'live card', decisions: [{ ...ask, live: true }], at: 2 },
+        { ...asked, workId: 'live, unrouted', decisions: [{ ...ask, live: true }], review: true },
+        {
+          ...base,
+          workId: 'old answer, unrouted',
+          questions: [{ ...open, pending: true }],
+          review: true
+        },
+        { ...base, workId: 'worker asks its open lead', lead: 'lead-2', members: ['worker-2'] },
+        { ...base, workId: 'worker asks, no lead', members: ['worker-3'], at: 0 }
+      ]
+    },
+    ['lead-1', 'lead-2', 'worker-1', 'worker-2', 'worker-3'].map((session) => ({
+      session,
+      title: session,
+      project: 'store',
+      at: 5,
+      needsOwner: session === 'worker-2' || session === 'worker-3',
+      group: 'done',
+      lead: session.startsWith('lead')
+    }))
+  )
+  expect(cards.map((card) => [card.workId, workStatus(card), overviewStatus(card)])).toEqual([
+    ['live card', 'Needs you', 'needs'],
+    ['open chat asks', 'Needs you', 'needs'],
+    ['live, unrouted', 'Needs you', 'needs'],
+    ['old answer, unrouted', 'Check routing', 'unled'],
+    ['worker asks, no lead', 'Needs you', 'needs'],
+    ['finished', 'Reported', 'quiet'],
+    ['worker asks its open lead', 'In progress', 'going'],
+    ['old record', 'Reminder', 'reminder'],
+    ['changed, chat closed', 'Reminder', 'reminder']
+  ])
 })

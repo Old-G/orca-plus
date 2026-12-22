@@ -1,9 +1,11 @@
 // Custom build (headquarters): one snapshot, no dispatcher calls, no reads from project files.
 import {
-  needsReview,
+  byAttention,
   type HeadquartersCard,
   type HeadquartersSnapshot
 } from '../../../shared/hq-headquarters'
+import { HQ_WAITING_REPLY_KIND } from '../../../shared/hq-waiting-reply-bell'
+import { OUTGOING_APPROVAL_BELL_KIND } from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { readAnswerHistory } from './pulse-answer-history'
@@ -126,6 +128,8 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       k.checked_at,k.attempted_at,k.failure,k.read_scope,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
+      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
+        AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || w.id || ':%') AS live,
       CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
@@ -192,12 +196,19 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       observedAt,
       open,
       pending: open && !!row.reply && row.reply_delivered_at == null,
+      ...(row.live ? { live: true } : {}),
       answers: history
     })
     card.at = Math.max(card.at, history.at(-1)?.at ?? 0, integer(row, 'created_at'))
   }
   const owner = db
-    .prepare(`SELECT id,title,source,session_id,workspace,project,at FROM journal
+    .prepare(`SELECT id,title,source,session_id,workspace,project,at,
+      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND (
+        (journal.ref_kind='draft' AND inbox.kind='${OUTGOING_APPROVAL_BELL_KIND}'
+          AND inbox.ref_id=journal.ref_id) OR
+        (journal.ref_kind IN ('waiting','waiting-reply') AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
+          AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || journal.ref_id || ':%')
+      )) AS live FROM journal
     WHERE needs >= 'owner:' AND needs < 'owner;' AND status='open' AND (? IS NULL OR workspace=?)
     ORDER BY at DESC`)
     .all(room, room)
@@ -219,7 +230,12 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
             integer(row, 'at'),
             known === null && !!session
           )
-    card.decisions.push({ id, title, source: text(row, 'source') })
+    card.decisions.push({
+      id,
+      title,
+      source: text(row, 'source'),
+      ...(row.live ? { live: true } : {})
+    })
     card.at = Math.max(card.at, integer(row, 'at'))
   }
   for (const card of cards.values()) {
@@ -277,8 +293,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
   }
   return {
     room,
-    cards: [...cards.values()].sort(
-      (a, b) => Number(needsReview(b)) - Number(needsReview(a)) || b.at - a.at
-    )
+    cards: [...cards.values()].sort(byAttention)
   }
 }

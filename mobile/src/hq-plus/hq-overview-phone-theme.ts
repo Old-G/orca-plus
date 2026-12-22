@@ -59,6 +59,7 @@ function overviewOf(palette: HqPlusPalette, scheme: MobileColorScheme): Overview
       waiting: tone(WAITING),
       going: { fg: hqp.ice, soft: hqp.iceSoft },
       unled: { fg: hqp.mute, soft: hqp.soft2 },
+      reminder: { fg: hqp.mute, soft: hqp.soft2 },
       quiet: { fg: hqp.faint, soft: hqp.soft }
     },
     marks: HUES.map(tone)

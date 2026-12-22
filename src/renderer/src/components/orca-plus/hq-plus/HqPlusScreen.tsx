@@ -51,8 +51,7 @@ import {
   type HqPlusWait
 } from '../../../../../shared/hq-plus-river-graph'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
-import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-role'
-import { hqChatLeadRoleByName, type HqChatItem } from '../hq/hq-chat-list'
+import type { HqChatItem } from '../hq/hq-chat-list'
 import { useNow } from '@/lib/window-activity/use-now'
 import { useAppStore } from '@/store'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
@@ -117,7 +116,6 @@ import {
   type LinkActionRequest
 } from '@/components/link-actions/link-action-request'
 import { hqPlusLinkClick, type HqPlusLinkClick } from './hq-plus-link-open'
-import { readHqWaitingTags } from '../../../../../shared/hq-waiting-tags'
 import { readHqWaitingReplyRef } from '../../../../../shared/hq-waiting-reply-bell'
 import { HqPlusTakePanel } from './HqPlusTakePanel'
 import { HqPlusRouter, HqPlusRouterRow } from './HqPlusRouter'
@@ -164,9 +162,14 @@ import { HqPlusBoardLaunch } from './HqPlusBoardLaunch'
 import { HqPlusNewChatMenu } from './HqPlusNewChatMenu'
 import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
 import { HqPlusMetro } from './HqPlusMetro'
-import { hqPlusLooseRows, hqPlusWorkView } from './hq-plus-work-view'
-import { hqPlusChatTree } from './hq-plus-chat-tree'
-import { hqPlusBoardChats, hqPlusBoardSessions } from './hq-plus-board-chats'
+import {
+  hqPlusActivePlans,
+  hqPlusBoardReaders,
+  hqPlusLeadPlans,
+  hqPlusRoleOf,
+  hqPlusWaitsOnThem,
+  hqPlusWorkModelOf
+} from './hq-plus-board-model'
 import { activateAndRevealWorktree } from '@/lib/workspace/activation/worktree-activation'
 import { useHqPlusRootClass } from './hq-plus-theme'
 import { OrcaPlusThemeMenu } from '../theme/OrcaPlusThemeMenu'
@@ -691,27 +694,10 @@ export function HqPlusScreen({
   // waits on; the rest of the screen reads the room's below.
   const allWaitsOnThem = useMemo<HqPlusOtherWait[]>(
     () =>
-      data.waits
-        .filter((wait) => wait.direction === 'on-them')
-        .sort((a, b) => a.createdAt - b.createdAt)
-        .map((wait) => {
-          const tags = readHqWaitingTags(wait.detail)
-          return {
-            id: wait.id,
-            who: (wait.personId ? names.get(wait.personId) : null) ?? null,
-            title: wait.title,
-            detail: tags.text,
-            rawDetail: wait.detail,
-            task: tags.task,
-            snoozedUntil: tags.snoozedUntil,
-            checked: tags.checked,
-            link: wait.sourceRef,
-            project: wait.project,
-            at: wait.createdAt,
-            sessionId: wait.agentSessionId ?? null,
-            answer: answerOfWaiting.get(wait.id) ?? null
-          }
-        }),
+      hqPlusWaitsOnThem(data.waits, names).map((wait) => ({
+        ...wait,
+        answer: answerOfWaiting.get(wait.id) ?? null
+      })),
     [data.waits, names, answerOfWaiting]
   )
   const waitsOnThem = useMemo(
@@ -968,36 +954,13 @@ export function HqPlusScreen({
   )
   const liveOf = (sessionId: string | null): HqLiveSession | null =>
     sessionId ? (sessionsById.get(sessionId) ?? null) : null
-  const leadTitles = useMemo(() => {
-    const plans = data.chatLinks?.leadTitles ?? []
-    const titles = new Map<string, (typeof plans)[number]>()
-    for (const plan of plans) {
-      const { sessionId, workspace } = plan
-      if (
-        sessionsById.get(sessionId)?.workspace === workspace &&
-        (!room || room === workspace || workspace === HQ_PLUS_ANY_ROOM)
-      ) {
-        titles.set(sessionId, plan)
-      }
-    }
-    return titles
-  }, [data.chatLinks, sessionsById, room])
-  const activePlans = useMemo(
-    () => new Set([...leadTitles].flatMap(([id, plan]) => (plan.displayOnly ? [] : [id]))),
-    [leadTitles]
+  const leadTitles = useMemo(
+    () => hqPlusLeadPlans(data.chatLinks, sessionsById, room),
+    [data.chatLinks, sessionsById, room]
   )
-  // Custom build (hq-chat-roles): the role a listed chat was launched with, for its tag in HQ+.
-  // Custom build (hq-lead-always-shown): a lead launched without a role is known by its «LEAD ·» name.
+  const activePlans = useMemo(() => hqPlusActivePlans(leadTitles), [leadTitles])
   const roleOfChat = useCallback(
-    (item: HqChatItem): HqChatRole | null => {
-      if (item.kind === 'chat') {
-        if (activePlans.has(item.tab.entityId)) {
-          return 'lead'
-        }
-        return sessionsById.get(item.tab.entityId)?.role ?? hqChatLeadRoleByName(item)
-      }
-      return hqChatLeadRoleByName(item)
-    },
+    (item: HqChatItem) => hqPlusRoleOf(item, sessionsById, activePlans),
     [sessionsById, activePlans]
   )
   const showChat = (key: string): void => {
@@ -1786,60 +1749,33 @@ export function HqPlusScreen({
   )
   // Custom build (hq-plus-work-view, owner 06.11): the Work view — the same tree as «By work», on the
   // whole screen, every chat in it.
-  const runOrder = useRef<string[]>([])
-  const workModel = useMemo(() => {
-    if (layout !== 'work' && layout !== 'board' && layout !== 'metro') {
-      return null
-    }
-    // Custom build (hq-plus-board-any-room, lead 03.12): a Lead's workers by chat links, in any room.
-    const isLead = (item: HqChatItem) => hqChatRoleLeads(roleOfChat(item))
-    const isProjectLead =
-      layout === 'board' ? (item: HqChatItem) => roleOfChat(item) === 'lead' : undefined
-    const boardChats = hqPlusBoardChats({
-      isLead,
-      isProjectLead,
-      items: chatItems,
-      room,
+  const workModel = useMemo(
+    () =>
+      layout === 'work' || layout === 'board' || layout === 'metro'
+        ? hqPlusWorkModelOf({
+            layout,
+            items: chatItems,
+            room,
+            roomOfRepo,
+            links: data.chatLinks,
+            sessions: data.sessions?.sessions ?? [],
+            dayStart,
+            roleOf: roleOfChat,
+            activePlans
+          })
+        : null,
+    [
+      layout,
+      chatItems,
       roomOfRepo,
-      links: data.chatLinks
-    })
-    const view = hqPlusWorkView({
-      tree: hqPlusChatTree(boardChats, data.chatLinks, isLead, isProjectLead),
-      links: data.chatLinks,
-      sessions: hqPlusBoardSessions({
-        sessions: data.sessions?.sessions ?? [],
-        room,
-        isProjectLead:
-          layout === 'board'
-            ? (session) => session.role === 'lead' || activePlans.has(session.sessionId)
-            : undefined,
-        boardSessionIds: new Set(
-          boardChats.flatMap((item) => (item.kind === 'chat' ? [item.tab.entityId] : []))
-        ),
-        links: data.chatLinks
-      }),
-      since: dayStart,
-      chats: boardChats,
-      order: runOrder.current
-    })
-    runOrder.current = view.runs.map((run) => run.key)
-    // T5f: the board also lists the chats no lead's block holds.
-    if (layout !== 'board') {
-      return view
-    }
-    const loose = hqPlusLooseRows(view, boardChats)
-    return { ...view, loose }
-  }, [
-    layout,
-    chatItems,
-    roomOfRepo,
-    data.chatLinks,
-    data.sessions,
-    room,
-    dayStart,
-    roleOfChat,
-    activePlans
-  ])
+      data.chatLinks,
+      data.sessions,
+      room,
+      dayStart,
+      roleOfChat,
+      activePlans
+    ]
+  )
   const boardProjects = useMemo(
     () =>
       boardLayout && workModel
@@ -1880,16 +1816,20 @@ export function HqPlusScreen({
     () => new Map(sidebarRepos.map((repo) => [repo.id, repo])),
     [sidebarRepos]
   )
-  const leadProjects = useMemo(
-    () =>
-      new Map(
-        boardProjects?.flatMap((project) =>
-          project.runs.flatMap((run) => (run.hub ? [[run.hub.key, project] as const] : []))
-        )
-      ),
-    [boardProjects]
-  )
+  const boardReaders = hqPlusBoardReaders({
+    projects: boardProjects,
+    slugOfRepo,
+    tileFamilies,
+    colorFor,
+    plans: leadTitles,
+    activePlans,
+    sessions: sessionsById,
+    waits: data.waits,
+    waitsOnThem: allWaitsOnThem,
+    draftOfKey
+  })
   const workActions: HqPlusWorkActions = {
+    ...boardReaders,
     now,
     picked: tab === 'session' ? chatKey : null,
     onOpen: (item) => showChat(item.key),
@@ -1907,23 +1847,7 @@ export function HqPlusScreen({
         void openHqRouteChat({ worktreeId: session.worktreeId, sessionId: session.sessionId })
       }
     },
-    slugOf: (item) =>
-      leadProjects.get(item.key)?.slug ?? slugOfRepo.get(item.repoId) ?? item.projectName,
-    colorOf: (item) => colorFor(leadProjects.get(item.key)?.repoId ?? item.repoId),
-    tileOf: (item) => {
-      const project = leadProjects.get(item.key)
-      return project
-        ? { letters: hqPlusTileOf(project.slug, tileFamilies), color: colorFor(project.repoId) }
-        : tileOfChat(item)
-    },
-    activePlanOf: (item) => item.kind === 'chat' && activePlans.has(item.tab.entityId),
     colorOfProject: projectColor,
-    nameOf: (sessionId) => leadTitles.get(sessionId)?.title || liveOf(sessionId)?.name || null,
-    planTitleOf: (item) =>
-      item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.title : undefined,
-    leadLabelOf: (item) =>
-      (item.kind === 'chat' ? leadTitles.get(item.tab.entityId)?.label : undefined) ??
-      leadProjects.get(item.key)?.name,
     launch: boardLayout
       ? (repoId, parent) => {
           const repo = boardRepos.get(repoId)
@@ -1945,18 +1869,6 @@ export function HqPlusScreen({
           )
         }
       : undefined,
-    isWaiting: (item) => item.kind === 'chat' && liveOf(item.tab.entityId)?.state === 'waiting',
-    ownerWaitOf: (item) =>
-      item.kind === 'chat'
-        ? data.waits.find(
-            (wait) => wait.direction === 'on-me' && wait.agentSessionId === item.tab.entityId
-          )?.title
-        : undefined,
-    waitOf: (item) =>
-      item.kind === 'chat'
-        ? (allWaitsOnThem.find((wait) => wait.sessionId === item.tab.entityId) ?? null)
-        : null,
-    draftOf: (item) => draftOfKey.get(item.key) ?? null,
     draftOfSession: (sessionId) => sessionDrafts.get(sessionId) ?? null
   }
   const tileOfRepoId = (repoId: string, name: string): HqPlusTile => ({
