@@ -2,7 +2,11 @@
 // launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
-import { hqChatLeadRoleFromAddress, hqSameLeadWork } from '../../../shared/hq-chat-role'
+import {
+  hqChatLeadRoleFromAddress,
+  hqLikelySameLeadWork,
+  hqSameLeadTask
+} from '../../../shared/hq-chat-role'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
@@ -149,15 +153,17 @@ function leadChat(core: PulseCore, sessionId: string): LeadChat | null {
   return leadChatOf({ ...row, role: roleOf(core, sessionId) })
 }
 
-const sameWork = (a: LeadChat, b: LeadChat): boolean =>
-  !!a.address && !!b.address && hqSameLeadWork(a.address, b.address)
-
 /**
- * A launched Lead is its launcher's successor: one role, recorded for both, and the same work.
- * Why the same work (22.12): a Lead also launches Leads for other work and keeps its own.
+ * A launched Lead is its launcher's successor: one role, recorded for both, and the same task by its full
+ * name. Why the full name (22.12): a Lead also launches Leads for other parts of its work and keeps its own.
  */
 const succeeds = (from: LeadChat, to: LeadChat): boolean =>
-  from.recorded && to.recorded && from.role === to.role && sameWork(from, to)
+  from.recorded &&
+  to.recorded &&
+  from.role === to.role &&
+  !!from.address &&
+  !!to.address &&
+  hqSameLeadTask(from.address, to.address)
 
 /** The same-role Leads `from` (`sessionId`) launched, newest first. */
 function launchedLeadsOf(
@@ -179,7 +185,7 @@ function launchedLeadsOf(
     })
 }
 
-/** The Lead `sessionId` launched last for the same work, both roles recorded: its successor. */
+/** The Lead `sessionId` launched last for the same task, both roles recorded: its successor. */
 function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
   const from = leadChat(core, sessionId)
   return from
@@ -203,7 +209,7 @@ export function leadBefore(core: PulseCore, sessionId: string): string | null {
 }
 
 /**
- * The chat carrying a task on now: handoffs forward, the newest Lead a Lead launched for the same work,
+ * The chat carrying a task on now: handoffs forward, the newest Lead a Lead launched for the same task,
  * and (router v3 T3) a plan's or a reassign's Lead handover, until none moves.
  */
 export function liveChatOf(core: PulseCore, sessionId: string): string {
@@ -242,7 +248,7 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
   return current
 }
 
-/** The HQ Lead that likely follows a closed HQ Lead: the last it launched for the same work, else the last. */
+/** The HQ Lead that likely follows a closed HQ Lead: the last launched for like work, else the last. */
 function likelyNextLead(core: PulseCore, sessionId: string): string | null {
   const inHq = (id: string): boolean =>
     core.db.prepare('SELECT workspace FROM sessions WHERE session_id = ?').get(id)?.workspace ===
@@ -254,8 +260,10 @@ function likelyNextLead(core: PulseCore, sessionId: string): string | null {
   if (!from) {
     return null
   }
+  const like = (a: LeadChat, b: LeadChat): boolean =>
+    !!a.address && !!b.address && hqLikelySameLeadWork(a.address, b.address)
   const next = launchedLeadsOf(core, sessionId, from).filter(({ chat }) => inHq(chat))
-  return (next.find(({ lead }) => sameWork(from, lead)) ?? next[0])?.chat ?? null
+  return (next.find(({ lead }) => like(from, lead)) ?? next[0])?.chat ?? null
 }
 
 /**

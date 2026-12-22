@@ -73,17 +73,29 @@ export function hqChatLeadRoleFromAddress(address: string | null | undefined): H
   return match ? (match[1] ? 'sublead' : 'lead') : null
 }
 
-/**
- * Two lead addresses name one line of work: their tasks start with the same three words. A number at the
- * end is a copy («…-2») or part of the task («…-90»), so both readings count.
- */
-export function hqSameLeadWork(a: string, b: string): boolean {
-  const readings = (address: string): string[] => {
-    const task = address.replace(/^.*\//, '').replace(/^(?:(?:sub-?)?lead-)+/, '')
-    return [task, task.replace(/-\d+$/, '')].map((name) => name.split('-').slice(0, 3).join('-'))
-  }
-  const own = readings(a)
-  return readings(b).some((work) => own.includes(work))
+/** The task a lead address names, read twice: a number at the end is a copy («…-2») or its part («…-90»). */
+function leadTaskReadings(address: string): string[] {
+  const task = address.replace(/^.*\//, '').replace(/^(?:(?:sub-?)?lead-)+/, '')
+  return [task, task.replace(/-[1-9]\d{0,2}$/, '')]
+}
+
+const shareReading = (a: string[], b: string[]): boolean => a.some((name) => b.includes(name))
+
+// «Продолжи по …», «Продолжение» as an address spells them: the next chat of the same task.
+const CONTINUED = /-prodolzh(?:i|enie)(?:-po)?$/
+
+/** Two lead addresses name one task in full, apart from the role label, a copy number and «continue». */
+export function hqSameLeadTask(a: string, b: string): boolean {
+  const names = (address: string): string[] =>
+    leadTaskReadings(address).map((name) => name.replace(CONTINUED, ''))
+  return shareReading(names(a), names(b))
+}
+
+/** Two lead addresses look like one line of work: the same first three words. A guess, not a match. */
+export function hqLikelySameLeadWork(a: string, b: string): boolean {
+  const starts = (address: string): string[] =>
+    leadTaskReadings(address).map((name) => name.split('-').slice(0, 3).join('-'))
+  return shareReading(starts(a), starts(b))
 }
 
 /** A chat name without a leading role label («W · », «LEAD · », «Sub-lead: »). */
