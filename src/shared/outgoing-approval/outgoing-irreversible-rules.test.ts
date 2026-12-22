@@ -425,6 +425,7 @@ describe('the approval gate', () => {
       `ssh host-b bash < <(make-script)`,
       `curl -so /w/look.sh https://example.com/x; ssh host-b bash -s < /w/look.sh`,
       `cat /w/wipe.sh | ssh host-a bash`,
+      `ssh host-a cat /srv/x.sh | ssh host-b bash`,
       `docker exec -i app sh < /w/wipe.sh`
     ]
     expect(held.filter((command) => bash(command, '/w') !== 'card')).toEqual([])
@@ -437,6 +438,8 @@ describe('the approval gate', () => {
       `cat > /tmp/x.sh <<'EOF'\ndocker ps\nEOF\nssh host-b bash -s < /tmp/x.sh`,
       `ssh host-b uptime </dev/null; sort < "$F"`,
       `ssh host-b 'wc -l < /srv/app/list'`,
+      `ssh host-b cat /var/log/app.log | tail -20`,
+      `kubectl exec pod-1 -- cat /data/a.log | tail -5`,
       `git commit -m "x\n\nCo-Authored-By: Ann <ann@example.com>"; ssh host-b uptime`
     ]
     expect(passes.filter((command) => bash(command, '/w') === 'card')).toEqual([])
@@ -447,6 +450,8 @@ describe('the approval gate', () => {
       `rsync -a --delete /private/tmp/w/src/ /private/tmp/w/exp/`,
       `W=/private/tmp/w; P="$W/exp"; rsync -a --delete $W/src/ $P/ && ls $P`,
       `T=$(mktemp -d); rsync -a --delete src tests $T/`,
+      `D=$(cat /tmp/dir); rsync -a --delete src tests $D/`,
+      `R=$(git rev-parse --show-toplevel)/out; rsync -a --delete src/ "$R"`,
       `R="$(cd "$(dirname "$0")" && pwd)"; rsync -a --delete src/ "$R/out"`,
       `for d in a b; do rsync -a --delete src/ "$HOME/w/$d"; done`
     ]
@@ -455,6 +460,14 @@ describe('the approval gate', () => {
       `rsync -a --delete dist/ host-a:/srv/app/`,
       `DEST=host-a:/srv/app; rsync -a --delete dist/ $DEST/`,
       `H=host-a:/srv; D="$H/app"; rsync -a --delete dist/ "$D"`,
+      `T=host-a:/srv/app/x; D=$(dirname "$T"); rsync -a --delete dist/ "$D"`,
+      `T=host-a:/srv/app; D="$(realpath "$T")"; rsync -a --delete dist/ "$D"`,
+      `T=host-a:/srv/app; echo "$T" > /tmp/d; D=$(cat /tmp/d); rsync -a --delete dist/ "$D"`,
+      `D=$(cd infra && ./target.sh || echo "$P"); rsync -a --delete dist/ "$D"`,
+      `D=$(cd infra && H=host-a:/srv && echo "$H"); rsync -a --delete dist/ "$D"`,
+      `echo host-a:/srv/app > /tmp/d; D=$(cat /tmp/d); rsync -a --delete dist/ "$D"`,
+      `D="$(cat /tmp/host):/srv/app"; rsync -a --delete dist/ "$D"`,
+      `D=$(pwd):/srv/app; rsync -a --delete dist/ "$D"`,
       `ssh host-a 'rsync -a --delete /srv/a/ /srv/b/'`
     ]
     expect(server.filter((command) => bash(command) !== 'card')).toEqual([])
