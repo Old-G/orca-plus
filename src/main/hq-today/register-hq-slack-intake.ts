@@ -491,6 +491,12 @@ export function registerHqSlackIntake(
       : null
   }
   const deliveries = ownerDeliveries()
+  /** The router marks a message its chat only queued; a chat that gives it back loses the 🤖. */
+  const unmarkReturned = (card: HqIntake, state: string | undefined) => {
+    if (state === 'rejected' && card.deliveryPending && !card.sent && !card.taken) {
+      routerDeps.taken?.(card, false)
+    }
+  }
   /** What the card's earlier send came to; undefined when this call is free to send. */
   const earlierDelivery = async (chosen: HqIntakeSelection, card: HqIntake) => {
     const taken = deliveries.takenBy(chosen.id, card)
@@ -501,6 +507,7 @@ export function registerHqSlackIntake(
       return undefined
     }
     const result = await checkOwnerDelivery(runtime, card)
+    unmarkReturned(card, result?.state)
     if (result?.state === 'accepted') {
       deliveries.note(chosen.id, card, result.sessionId)
       finishDirect(chosen.id, result.admitted, result.sessionId, { scope: result.scope })
@@ -591,6 +598,7 @@ export function registerHqSlackIntake(
       if (!result) {
         return null
       }
+      unmarkReturned(card, result.state)
       if (result.state !== 'accepted') {
         return result.state === 'pending'
           ? {
@@ -717,6 +725,7 @@ export function registerHqSlackIntake(
       if (!result || result.state === 'refused') {
         return { ok: false, reason: denied ? 'no-chat' : 'chat-closed' }
       }
+      unmarkReturned(source, result.state)
       if (result.state !== 'accepted') {
         return {
           ok: false,

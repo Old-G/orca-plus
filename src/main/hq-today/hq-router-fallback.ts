@@ -263,6 +263,10 @@ export async function applyNoChat(
         )
       } else if (result.pending) {
         next = { ...result.card, deliveryPending: true }
+        // Why the id: without one the message is still on its way to a chat.
+        if (result.sessionId) {
+          taken?.(next, true)
+        }
         noteMark?.(key, `no chat → waiting in ${result.sessionId ?? 'an earlier send'}`)
       } else {
         next = result.card

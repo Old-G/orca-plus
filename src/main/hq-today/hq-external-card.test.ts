@@ -154,6 +154,25 @@ describe('«Where to?» for an item no chat has', () => {
     expect(b.card().sent?.chat).toBe('first')
   })
 
+  it.each([true, false])(
+    'a queued delivery keeps its project only while the card still waits: %s',
+    async (waits) => {
+      const b = board()
+      b.deps.scopeOf = async () => ({ ...room, dmHistory: true })
+      b.deps.triage = async (request) => {
+        if (waits) {
+          const [item] = b.items
+          item.refId = JSON.stringify({ ...b.card(), deliveryPending: true })
+        }
+        return { ...request, project: 'acme', repoId: 'r1', deliveryPending: true }
+      }
+      await hqExternalAskCard(b.deps, observed(), () => null, new Set())
+      expect(b.card().project).toBe(waits ? 'acme' : null)
+      expect(!!b.card().deliveryPending).toBe(waits)
+      expect(b.card().sent).toBeUndefined()
+    }
+  )
+
   it('rebuilds the same open ClickUp card from a verified re-read and drops old suggestions', async () => {
     const b = board()
     const fresh = observed()

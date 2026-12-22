@@ -68,7 +68,8 @@ export function projectReceiptPass(
           continue
         }
         const target = runtime.pulseGetSession(prior.chat)
-        const at = Date.now()
+        // Why: a chat that closed before this pass took the message before it closed, or it gets no ✅.
+        const at = Math.min(Date.now(), target?.closedAt ?? Infinity)
         const sent =
           state === 'accepted'
             ? { chat: prior.chat, title: router.chatName(prior.chat), at }
@@ -112,9 +113,7 @@ export function projectReceiptPass(
           refId: next.refId ?? null
         })
         store.acknowledge(prior.operation, card)
-        if (sent) {
-          told.taken?.(card, true)
-        }
+        told.taken?.(card, !!sent)
         told.note?.(
           hqIntakeKey(card),
           sent

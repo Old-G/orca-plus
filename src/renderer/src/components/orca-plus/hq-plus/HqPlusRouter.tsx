@@ -36,6 +36,7 @@ import {
   HqPlusRouterNotMine,
   HqPlusRouterSentActions,
   HqPlusRouterTakenActions,
+  HqPlusRouterSendLabel,
   HqPlusRouterWhy,
   hqPlusRouterToLine
 } from './HqPlusRouterSent'
@@ -206,6 +207,10 @@ export function HqPlusRouterCardView({
     })
     onTake(item)
   }
+  // While a chat has yet to take it, the card asks for nothing: its button only looks at that delivery.
+  const pending = !!intake.deliveryPending
+  const send = (): void =>
+    target ? run(() => sendTo(target, route?.targetTitle ?? target, route?.worktreeId)) : pick()
   const when = intake.at ? formatShortTimeAgo(intake.at, now) : null
   // Router v2 T5: the router already sent it (the middle zone) — the card is its «Wrong chat».
   const sent = intake.sent ?? null
@@ -255,17 +260,15 @@ export function HqPlusRouterCardView({
         />
       ) : (
         <div className="hqr-acts">
-          {target ? (
+          {target || pending ? (
             <button
               type="button"
               className="hqp-opt"
-              data-main="true"
+              data-main={pending ? undefined : 'true'}
               disabled={busy}
-              onClick={() =>
-                run(() => sendTo(target, route?.targetTitle ?? target, route?.worktreeId))
-              }
+              onClick={send}
             >
-              {translate('auto.hqPlus.router.send', 'Send')}
+              <HqPlusRouterSendLabel pending={pending} />
             </button>
           ) : (
             <HqPlusRouterNoTarget
@@ -276,7 +279,7 @@ export function HqPlusRouterCardView({
               prompt={promptFor}
             />
           )}
-          {hqPlusRouterOthers(intake).map((other) => (
+          {(pending ? [] : hqPlusRouterOthers(intake)).map((other) => (
             <button
               key={other.sessionId}
               type="button"
@@ -288,7 +291,7 @@ export function HqPlusRouterCardView({
               {other.title.slice(0, 40)}
             </button>
           ))}
-          {target ? (
+          {target && !pending ? (
             <button type="button" className="hqp-opt" disabled={busy} onClick={pick}>
               {translate('auto.hqPlus.router.other', 'Other chat…')}
             </button>

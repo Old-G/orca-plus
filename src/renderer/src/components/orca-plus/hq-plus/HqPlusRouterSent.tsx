@@ -40,6 +40,15 @@ export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Ele
   )
 }
 
+export function HqPlusRouterSendLabel({ pending }: { pending: boolean }): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <>
+      {pending ? t('auto.hqIncoming.status', 'Check status') : t('auto.hqPlus.router.send', 'Send')}
+    </>
+  )
+}
+
 export function HqPlusRouterNotMine({ intake }: { intake: HqIntake }): React.JSX.Element | null {
   const t = useTranslate()
   const refused = intake.notMine ?? []

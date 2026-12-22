@@ -40,6 +40,9 @@ export function hqRouterUnsettled(
       ...(project ? { project } : {})
     }
   }
+  if (result.state === 'refused' && result.stopped !== undefined) {
+    return hqRouterRefusal(result.stopped)
+  }
   return {
     refused: result.state === 'rejected' ? 'rejected' : launched ? 'new-chat-refused' : 'refused'
   }

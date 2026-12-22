@@ -21,7 +21,9 @@ type TurnStore = ReturnType<typeof intakeTurns>
 type Destination = { sessionId: string; tabId?: string }
 type Outcome =
   | ({ state: 'accepted'; admitted: HqIntake; recovered: boolean } & Destination)
-  | ({ state: 'pending' | 'rejected' | 'refused' } & Partial<Destination>)
+  | ({ state: 'pending' | 'rejected' } & Partial<Destination>)
+  /** `stopped`: what the last check threw; absent when the chat itself refused. */
+  | ({ state: 'refused'; stopped?: unknown } & Partial<Destination>)
 
 type Request = {
   card: HqIntake
@@ -172,18 +174,18 @@ export async function runIntakeTurn(
     if (!store.claim(card, turn, request.settleReceipt)) {
       return { state: 'pending' }
     }
-    let refused = false
+    let stopped: unknown
     const current = () => {
       try {
         validate()
       } catch (error) {
-        refused = true
+        stopped = error
         throw error
       }
     }
     const reply = await host
       .submit(where.sessionId, prompt, operation, current)
-      .catch(() => (refused ? null : undefined))
+      .catch(() => (stopped === undefined ? undefined : null))
     const message = reply && 'queued' in reply ? reply.queued.messageId : reply?.clientMessageId
     if (message && message !== operation) {
       store.message(operation, message)
@@ -195,8 +197,11 @@ export async function runIntakeTurn(
     if (typeof target !== 'string' && (state === 'refused' || state === 'rejected')) {
       await request.discardUnused?.(where)
     }
-    return state === 'accepted'
-      ? { ...where, state, admitted: card, recovered: false }
+    if (state === 'accepted') {
+      return { ...where, state, admitted: card, recovered: false }
+    }
+    return state === 'refused' && stopped !== undefined
+      ? { ...where, state, stopped }
       : { ...where, state }
   } finally {
     keys.forEach((key) => busy.delete(key))
