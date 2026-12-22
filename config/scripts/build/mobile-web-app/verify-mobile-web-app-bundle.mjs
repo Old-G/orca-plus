@@ -277,8 +277,12 @@ export async function verifyMobileWebAppBundle({ bundleDir = defaultBundleDir } 
   for (const directory of MOBILE_WEB_APP_SOURCE_DIRS) {
     await assertNoCarriageReturnsInSource(directory)
   }
-  // The page also bundles src/shared, whose bytes the line-ending check leaves to the repo's own pins.
-  assertNoUndeclaredNames([...MOBILE_WEB_APP_SOURCE_DIRS, join(projectDir, 'src', 'shared')])
+  assertNoUndeclaredNames([
+    ...MOBILE_WEB_APP_SOURCE_DIRS,
+    join(projectDir, 'mobile', 'modules'),
+    join(projectDir, 'mobile', 'packages'),
+    join(projectDir, 'src', 'shared')
+  ])
 
   const manifest = assertMobileWebBundleBuilt(bundleDir)
 
