@@ -35,6 +35,8 @@ let waits: number
 /** The look by which the old Lead's turn is over, and who was asked to close. */
 let turnEnds: number
 let asks: string[]
+/** How often its close is refused for something passing, such as its subagents. */
+let refusals: number
 /** Chats a message waits in, and what happens while a queue is read. */
 let queued: Set<string>
 let reading: (() => void) | null
@@ -126,6 +128,7 @@ beforeEach(async () => {
   waits = 0
   turnEnds = 2
   asks = []
+  refusals = 0
   reopened = []
   hq = mkdtempSync(join(tmpdir(), 'hq-reassign-'))
   mkdirSync(join(hq, 'runs'))
@@ -226,7 +229,7 @@ beforeEach(async () => {
     closeChat: async (sessionId) => {
       asks.push(sessionId)
       reading?.()
-      if (queued.has(sessionId) || busy.has(sessionId)) {
+      if (queued.has(sessionId) || busy.has(sessionId) || refusals-- > 0) {
         return false
       }
       tabsClosed.push(sessionId)
@@ -391,6 +394,21 @@ describe('orca hq reassign', () => {
       )
       expect(result.oldLeadTab).toBe('after turn')
       await hqLastOldLeadClose()
+      expect(tabsClosed).toEqual(['claude_l1'])
+    })
+
+    it('keeps at an old lead that only its subagents hold, past a list that was not read', async () => {
+      refusals = 1
+      const flaky = async (): Promise<HqLiveSession[]> => {
+        if (waits === 1) {
+          throw new Error('the chats were not read')
+        }
+        return live()
+      }
+      reassign = createHqLeadReassign({ ...reassignDeps, live: flaky, closeOldLead })
+      await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
+      await hqLastOldLeadClose()
+      expect(waits).toBe(2)
       expect(tabsClosed).toEqual(['claude_l1'])
     })
 

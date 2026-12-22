@@ -5,8 +5,8 @@ import type { HqLeadReassignOldLeadTab } from '../../shared/hq-chat-links'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import { hqReassignIsOpen as isOpen } from './hq-lead-reassign-quiet'
 
-/** How often a mid-turn old Lead is looked at again, and for how long. A later end is the sweep's: it closes a
- *  Lead whose plan names another. */
+/** How often an old Lead still in use is looked at again, and for how long. After that only the sweep closes it,
+ *  if its plan names another Lead. */
 export const HQ_REASSIGN_CLOSE_POLL_MS = 15_000
 const HQ_REASSIGN_CLOSE_WATCH_MS = 10 * 60_000
 
@@ -22,16 +22,19 @@ export type HqOldLeadCloseDeps = {
 }
 
 /**
- * Closes the old Lead's tab now when its turn is over; otherwise starts a quiet watch that closes it once
- * the turn ends — never mid-turn. Returns what happened right away; `done` settles when the watch is over
- * (tests await it).
+ * Closes the old Lead's tab now when nothing holds it. A message waiting in it leaves it open; for its turn or
+ * its subagents a quiet watch starts that closes it once they end. Returns what happened right away; `done`
+ * settles when the watch is over (tests await it).
  */
 export async function closeHqOldLeadTab(
   deps: HqOldLeadCloseDeps,
   old: HqLiveSession
 ): Promise<{ tab: HqLeadReassignOldLeadTab; waiting?: number; done: Promise<void> }> {
-  const read = async (): Promise<HqLiveSession | undefined> =>
-    (await deps.live().catch(() => [])).find((session) => session.sessionId === old.sessionId)
+  /** undefined: not among the open chats; null: the chats could not be read. */
+  const read = async (): Promise<HqLiveSession | undefined | null> => {
+    const chats = await deps.live().catch(() => null)
+    return chats && chats.find((session) => session.sessionId === old.sessionId)
+  }
   const close = (session: HqLiveSession): Promise<boolean> =>
     deps.closeChat(session.sessionId, session.worktreeId).catch((error: unknown) => {
       deps.log(`reassign: the old Lead ${session.sessionId} did not close: ${String(error)}`)
@@ -48,12 +51,11 @@ export async function closeHqOldLeadTab(
       return { tab: 'closed', done: Promise.resolve() }
     }
     const hold = await deps.queueHold?.(old.sessionId)
-    // Why again: a turn that started while it closed is waited for, like one that ran before.
-    if (hold || !(await read())?.midTurn) {
-      staysOpen(hold?.waiting)
+    if (hold) {
+      staysOpen(hold.waiting)
       return {
         tab: 'not closed',
-        ...(hold?.waiting ? { waiting: hold.waiting } : {}),
+        ...(hold.waiting ? { waiting: hold.waiting } : {}),
         done: Promise.resolve()
       }
     }
@@ -63,6 +65,9 @@ export async function closeHqOldLeadTab(
     while (deps.now() < until) {
       await deps.wait(HQ_REASSIGN_CLOSE_POLL_MS)
       const now = await read()
+      if (now === null) {
+        continue
+      }
       // Why: the owner (or a sweep) closed it meanwhile — nothing left to do.
       if (!now || !isOpen(now) || (!now.midTurn && (await close(now)))) {
         return

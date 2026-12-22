@@ -36,10 +36,11 @@ export async function closeHandedOffChat(
   }
   const sessionId = offer.tabId.slice(NATIVE_CHAT_TAB.length)
   // Custom build (hq-close-keeps-messages, T2f 22.12): the one check of every close, whoever asks for it. Its queue
-  // first, then, with nothing awaited any more, its own turn, the caller's reason and its subagents (HX T1, 10.12).
+  // first, then the turn that may have taken a message from there, then, with nothing awaited any more, the caller's
+  // reason and its subagents (HX T1, 10.12).
   const stays = async (): Promise<boolean> => {
     const waits = await hqQueueHold(sessionId)
-    const why = waits?.why ?? (hqTurnRuns(sessionId) ? 'its turn has not ended' : null)
+    const why = waits?.why ?? ((await hqTurnRuns(sessionId)) ? 'its turn has not ended' : null)
     held(sessionId, sessionId, why)
     return why !== null || keepOpen?.() === true || hqSubagentsHold(sessionId) !== null
   }
