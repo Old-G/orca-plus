@@ -56,6 +56,7 @@ function overviewOf(palette: HqPlusPalette, scheme: MobileColorScheme): Overview
     pressed: hqp.soft2,
     status: {
       needs: { fg: hqp.amber, soft: hqp.amberSoft },
+      stopped: { fg: hqp.fg, soft: hqp.soft2 },
       waiting: tone(WAITING),
       going: { fg: hqp.ice, soft: hqp.iceSoft },
       unled: { fg: hqp.mute, soft: hqp.soft2 },

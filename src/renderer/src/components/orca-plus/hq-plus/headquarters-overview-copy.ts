@@ -80,10 +80,32 @@ export function decisionTitle(
   return decision.title
 }
 
+export function stoppedLabel(stopped: NonNullable<HeadquartersCard['stopped']>) {
+  if (stopped.closed) {
+    return translate('auto.headquartersOverview.chatClosed', 'Chat closed')
+  }
+  return stopped.silent
+    ? translate('auto.headquartersOverview.chatSilent', 'Chat silent')
+    : translate('auto.headquartersOverview.chatStopped', 'Chat stopped')
+}
+
+/** What the chat last said; a silent one has said nothing of this turn yet. */
+export function stoppedLine(stopped: NonNullable<HeadquartersCard['stopped']>) {
+  return stopped.silent
+    ? translate(
+        'auto.headquartersOverview.silentTurn',
+        'No activity for 30 minutes, the turn is not finished'
+      )
+    : stopped.text
+}
+
 // Only localize generated prompts. A person's message can match the English fallback verbatim.
 export function summaryLine(card: HeadquartersCard, title: string) {
   const line = overviewLine(card, title)
   const status = overviewStatus(card)
+  if (status === 'stopped' && card.stopped) {
+    return stoppedLine(card.stopped)
+  }
   if (!line || status === 'waiting' || status === 'unled') {
     return line
   }

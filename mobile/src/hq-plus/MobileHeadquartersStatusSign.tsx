@@ -4,6 +4,7 @@ import {
   Bell,
   CircleDashed,
   CircleQuestionMark,
+  CircleStop,
   Clock3,
   UserX
 } from 'lucide-react-native'
@@ -12,6 +13,7 @@ import type { OverviewPalette } from './hq-overview-phone-theme'
 
 const SIGNS = {
   needs: CircleQuestionMark,
+  stopped: CircleStop,
   waiting: Clock3,
   going: Activity,
   unled: UserX,
