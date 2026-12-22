@@ -128,6 +128,23 @@ it('a refused answer asks the owner to send it again, never to decide again', as
   expect(() => one.answer(id, 'approved', 'yes')).toThrow(/already/)
 })
 
+it('two quick failures between journal passes leave one card, and none once delivered', async () => {
+  const id = ask()
+  const one = courier()
+  refusal = new NativeTurnRejectedError('rejected')
+  states = ['rejected', 'rejected']
+  one.answer(id, 'approved', 'yes')
+  await vi.waitFor(() => expect(delivery(id)).toBe('failed'))
+  expect(asking(id)).toHaveLength(1)
+  one.answer(id, 'again', '')
+  await vi.waitFor(() => expect(contextOf(id)?.permissionFailures).toBe(2))
+  expect(asking(id)).toHaveLength(1)
+  refusal = null
+  one.answer(id, 'again', '')
+  await vi.waitFor(() => expect(delivery(id)).toBe('delivered'))
+  expect(asking(id)).toEqual([])
+})
+
 it('an answer the chat may have keeps one id through every retry', async () => {
   const id = ask()
   const one = courier()
