@@ -31,6 +31,8 @@ export type HqDmTalkLine = {
   at: number
   root: string | null
   mine: boolean
+  /** Typed by the owner himself, not posted in his name by an agent or an app. */
+  hand?: boolean
   text: string
 }
 

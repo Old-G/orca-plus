@@ -3,6 +3,8 @@ import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
 import type { HqDmOwnerReply, HqDmTalkLine } from '../../shared/hq-dm-burst'
 import { plainSlackText } from './slack-plain-text'
 import { asSlackRecord, slackRequest } from './slack-request'
+import { slackFooterBlockText } from './slack-footer-block'
+import { HQ_CRUMB_MARK } from '../../shared/hq-router-crumb'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
 
 function asString(value: unknown): string | null {
@@ -11,6 +13,18 @@ function asString(value: unknown): string | null {
 
 function mentionsOwner(text: string, owner: string): boolean {
   return text.includes(`<@${owner}>`) || text.includes(`<@${owner}|`)
+}
+
+// Why the text too: an agent can post through the owner's own app login, which leaves no bot id.
+function typedByHand(match: Record<string, unknown>): boolean {
+  const text = asString(match.text) ?? ''
+  return (
+    !match.bot_id &&
+    match.subtype !== 'bot_message' &&
+    !slackFooterBlockText(match) &&
+    !text.includes(HQ_CRUMB_MARK) &&
+    !/\b(?:via Claude|Sent using)\b/i.test(text)
+  )
 }
 
 export type SlackSearchState = {
@@ -131,7 +145,9 @@ export async function readSlackRequests({
       const lines = talk.get(channel) ?? new Map<string, HqDmTalkLine>()
       const files = Array.isArray(match.files) && match.files.length ? '\n[file]' : ''
       const text = plainSlackText(asString(match.text) ?? '').slice(-TALK_TEXT_MAX) + files
-      lines.set(ts, { ts, at, root: threadTs, mine: user === owner, text })
+      const mine = user === owner
+      const hand = mine && typedByHand(match)
+      lines.set(ts, { ts, at, root: threadTs, mine, ...(hand ? { hand } : {}), text })
       talk.set(channel, lines)
     }
     if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
