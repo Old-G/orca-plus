@@ -47,10 +47,11 @@ export function hqPlusLastAssistantText(items: readonly unknown[]): string | nul
 export function useHqPlusLastReply(
   sessionId: string | null,
   open: boolean,
-  at: number
+  /** Changes when there is something new to read. */
+  version: number | string
 ): string | null {
   const [reply, setReply] = useState<{ key: string; text: string | null } | null>(null)
-  const key = `${sessionId ?? ''}|${at}`
+  const key = `${sessionId ?? ''}|${version}`
   useEffect(() => {
     if (!open || !sessionId) {
       return

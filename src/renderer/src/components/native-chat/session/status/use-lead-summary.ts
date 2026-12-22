@@ -10,14 +10,31 @@ import type { RuntimeClientTarget } from '../../../../../../shared/remote-runtim
 
 const NO_SUBSCRIPTION = (): (() => void) => () => {}
 
+type TabsByWorktree = ReturnType<typeof useAppStore.getState>['unifiedTabsByWorktree']
+type UnifiedTab = TabsByWorktree[string][number]
+
+// Every sidebar row asks on each render, so the tabs are walked once per change of them.
+const chatTabsOf = new WeakMap<TabsByWorktree, ReadonlyMap<string, UnifiedTab>>()
+
+function chatTabs(byWorktree: TabsByWorktree): ReadonlyMap<string, UnifiedTab> {
+  const known = chatTabsOf.get(byWorktree)
+  if (known) {
+    return known
+  }
+  const tabs = new Map<string, UnifiedTab>()
+  for (const tab of Object.values(byWorktree).flat()) {
+    if (tab.contentType === 'agent-session' && !tabs.has(tab.entityId)) {
+      tabs.set(tab.entityId, tab)
+    }
+  }
+  chatTabsOf.set(byWorktree, tabs)
+  return tabs
+}
+
 /** The runtime serving the chat's tab — a remote host's chat is read there; local once the tab is gone. */
 export function chatSessionRuntime(sessionId: string): RuntimeClientTarget {
   const state = useAppStore.getState()
-  const tab = Object.values(state.unifiedTabsByWorktree)
-    .flat()
-    .find(
-      (candidate) => candidate.contentType === 'agent-session' && candidate.entityId === sessionId
-    )
+  const tab = chatTabs(state.unifiedTabsByWorktree).get(sessionId)
   return (tab ? structuredAgentSessionTargetForTab(state, tab) : null) ?? { kind: 'local' }
 }
 

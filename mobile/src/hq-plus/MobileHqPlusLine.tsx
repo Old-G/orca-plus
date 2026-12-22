@@ -47,6 +47,12 @@ export function MobileHqPlusChatLine({
   // Custom build (lead-summary-pin): a lead's summary stays, its newest answer in a line below.
   const newer = chat?.leadSummary?.newer
   const text = newer ? (chat?.leadSummary?.text ?? answer) : answer
+  // The feed and the chat list arrive apart; a report is no answer of the chat's, so both show.
+  const below = !newer
+    ? []
+    : item.reported
+      ? [{ at: item.at, text: answer }, newer]
+      : [item.at >= newer.at ? { at: item.at, text: answer } : newer]
   const earlier = item.earlier?.length ?? 0
   return (
     <HqpCardFrame
@@ -75,18 +81,18 @@ export function MobileHqPlusChatLine({
           {text.replace(/\*\*/g, '')}
         </Text>
       )}
-      {newer ? (
-        <View style={styles.newer}>
-          <Text style={s.time}>{clock(newer.at)}</Text>
+      {below.map((line) => (
+        <View key={line.at} style={styles.newer}>
+          <Text style={s.time}>{clock(line.at)}</Text>
           {open ? (
-            <MobileMarkdown content={item.at >= newer.at ? answer : newer.text} />
+            <MobileMarkdown content={line.text} />
           ) : (
             <Text style={hqpStyles.hint} numberOfLines={1}>
-              {newer.text.replace(/\*\*/g, '')}
+              {line.text.replace(/\*\*/g, '')}
             </Text>
           )}
         </View>
-      ) : null}
+      ))}
       <View style={s.foot}>
         {newer || text.length > 140 || earlier > 0 ? (
           <Pressable accessibilityRole="button" onPress={() => setOpen((value) => !value)}>

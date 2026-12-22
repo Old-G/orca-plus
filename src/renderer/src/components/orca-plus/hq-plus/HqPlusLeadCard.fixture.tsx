@@ -65,11 +65,11 @@ const context = (open: boolean): HqPlusLogContext =>
     onChanged: () => {}
   }) as unknown as HqPlusLogContext
 
-function card(open: boolean) {
+function card(open: boolean, shown = item) {
   return (
     <div className="hq-plus p-4">
       <ChatCard
-        item={item}
+        item={shown}
         badges={[{ label: 'CHAT', tone: 'chat' }]}
         tile={null}
         flash={false}
@@ -156,4 +156,10 @@ export const chatList = defineFixture({
   width: 340,
   setup: () => stubLead(newer),
   render: () => rows()
+})
+export const reported = defineFixture({
+  width: 640,
+  setup: () => stubLead(newer),
+  render: () =>
+    card(false, { ...item, body: 'Refunds merged. Waiting on: Ann, the receipt.', reported: true })
 })

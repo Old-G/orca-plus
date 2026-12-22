@@ -6,6 +6,7 @@ import type {
 } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { AgentJournalTypedBy } from '../../../shared/agent-session/journal/agent-journal-typed-by'
 import { AGENT_SESSION_ITEM_WIRE_VERSION } from '../agent-session-wire/publication/history/agent-session-item-presentation-contract'
+import { claudeNetworkContinuePrompt } from '../../claude-limit-guard/claude-network-stops'
 import { JOURNAL_DOMAIN_SCHEMA_001 } from './database/journal-domain-schema-001'
 import { journalItemStatusMetadata } from './journal-item-status-metadata'
 import { JournalSqlScope } from './journal-sql-scope'
@@ -19,6 +20,8 @@ type Turn = {
   /** Undefined while the turn has said nothing yet. */
   answer?: string
   outcome?: 'success' | 'failure'
+  /** The turn ended without an answer. */
+  silent?: true
 }
 
 const OWNER: AgentJournalTypedBy = { by: 'host' }
@@ -69,7 +72,7 @@ function statusOf(turns: Turn[], lead = true) {
           ...(turn.typedBy ? { typedBy: turn.typedBy } : {})
         })
       }
-      if (turn.answer === undefined) {
+      if (turn.answer === undefined && !turn.silent) {
         return
       }
       add(id, id, {
@@ -79,6 +82,9 @@ function statusOf(turns: Turn[], lead = true) {
         outcome: turn.outcome ?? 'success',
         userItemId: `u${index}`
       })
+      if (turn.answer === undefined) {
+        return
+      }
       add(`a${index}`, id, {
         kind: 'message',
         role: 'assistant',
@@ -112,14 +118,35 @@ it("an automatic turn does not replace the lead's summary", () => {
   expect(echoed.lastAssistantMessage).toBe('Принято.')
 
   // The status block makes a summary of an automatic turn's answer too, a sub-lead's as well.
-  for (const block of [SUMMARY, '**SUB-LEAD · Checkout › store** · 9:05', '**LEAD · Checkout · 14:20**']) {
+  for (const block of [
+    SUMMARY,
+    '**SUB-LEAD · Checkout › store** · 9:05',
+    '**LEAD · Checkout · 14:20**'
+  ]) {
     expect(
       statusOf([asked, { ask: REPORT, answer: block }, { ask: REPORT, answer: ECHO }]).leadSummary
         ?.itemId
     ).toBe('a1')
   }
   // A new turn that has said nothing yet leaves the summary where it is.
-  expect(statusOf([asked, { ask: REPORT }]).leadSummary).toEqual({ itemId: 'a0', text: asked.answer })
+  expect(statusOf([asked, { ask: REPORT }]).leadSummary).toEqual({
+    itemId: 'a0',
+    text: asked.answer
+  })
+  // The owner's own turn said nothing: the report's answer after it is not the owner's.
+  const silent: Turn = { ask: 'Дальше', typedBy: OWNER, silent: true, outcome: 'failure' }
+  expect(statusOf([asked, silent, { ask: REPORT, answer: ECHO }]).leadSummary).toMatchObject({
+    itemId: 'a0',
+    newer: { text: ECHO }
+  })
+  // A dropped connection goes on with the turn it cut: a report's stays automatic, the owner's stays theirs.
+  const retry: Turn = { ask: claudeNetworkContinuePrompt(1), answer: 'Готово.' }
+  expect(
+    statusOf([asked, { ask: REPORT, silent: true, outcome: 'failure' }, retry]).leadSummary?.itemId
+  ).toBe('a0')
+  expect(statusOf([asked, silent, retry, { ask: REPORT, answer: ECHO }]).leadSummary?.itemId).toBe(
+    'a2'
+  )
   // Only a lead's chat has one, and only while something is newer.
   expect(statusOf([asked, { ask: REPORT, answer: ECHO }], false).leadSummary).toBeUndefined()
   expect(statusOf([asked]).leadSummary).toBeUndefined()
