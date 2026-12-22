@@ -160,28 +160,41 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
       ('next','acme/lead-site-move-plan-2','_all','HQ','done',1,1);
       INSERT INTO chat_links(session_id,parent_session_id,via,at) VALUES ('next','old','launch',1);
       UPDATE router_bindings SET task = 'old', chat = 'old' WHERE ts = '${root}'`)
-    for (const mark of [false, true]) {
-      anchor = mark
-        ? {
-            ok: true,
-            target: 'old',
-            revive: true,
-            chain: [{ kind: 'anchor', chat: 'old' }],
-            why: 'our message in this thread',
-            anchor: { via: 'thread' }
-          }
-        : null
-      const guess = await route(reply, mark)
-      expect(guess).toMatchObject({ target: 'next', how: 'thread', askFirst: true, auto: false })
-      expect(guess.sendFirst).not.toBe(true)
-      const card = { ...reply, route: guess }
-      expect(await deps.routeAllowed!(card)).toBe(true)
-      const send = (check: 'send' | 'manual') =>
-        hqRouterAdmission(wired, () => folder, card, check, 'next')
-      expect(await send('send')).toBeNull()
-      expect(await send('manual')).not.toBeNull()
-      expect(hqRouterUncertain(card)).toBe(false)
+    const offered = async (): Promise<void> => {
+      for (const mark of [false, true]) {
+        anchor = mark
+          ? {
+              ok: true,
+              target: 'old',
+              revive: true,
+              chain: [{ kind: 'anchor', chat: 'old' }],
+              why: 'our message in this thread',
+              anchor: { via: 'thread' }
+            }
+          : null
+        const guess = await route(reply, mark)
+        expect(guess).toMatchObject({ target: 'next', how: 'thread', askFirst: true, auto: false })
+        expect(guess.sendFirst).not.toBe(true)
+        const card = { ...reply, route: guess }
+        expect(await deps.routeAllowed!(card)).toBe(true)
+        const send = (check: 'send' | 'manual') =>
+          hqRouterAdmission(wired, () => folder, card, check, 'next')
+        expect(await send('send')).toBeNull()
+        expect(await send('manual')).not.toBeNull()
+        expect(hqRouterUncertain(card)).toBe(false)
+      }
     }
+    await offered()
+    // A Lead with a recorded role launched for other work: offered the same way, while the old one is closed.
+    c.db.exec(`UPDATE sessions SET address = 'acme/lead-help-desk' WHERE session_id = 'next';
+      INSERT INTO chat_roles(session_id,role,at) VALUES ('old','lead',1), ('next','lead',1)`)
+    await offered()
+    anchor = null
+    c.db.exec("UPDATE sessions SET state = 'done', closed_at = NULL WHERE session_id = 'old'")
+    const own = await route()
+    expect(own).toMatchObject({ target: 'old', how: 'thread' })
+    expect(own.askFirst).toBeUndefined()
+    c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'old'")
     // The anchor passes through the closed chat to other open work: the owner decides.
     anchor = {
       ok: true,
