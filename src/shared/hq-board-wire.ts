@@ -18,6 +18,9 @@ export const HqBoardRowSchema = z.object({
   last: text(400),
   summary: text(1200).nullable(),
   newer: z.object({ at: z.number(), text: text(400) }).nullable(),
+  /** Custom build (board-lead-full-text): the pinned summary's message, for the phone to read it whole;
+   *  absent while the summary is the newest answer, and from older Macs. */
+  summaryItemId: text(400).optional(),
   wait: z.object({ who: text(200).nullable(), text: text(400) }).nullable(),
   /** What the chat asks of the owner. */
   ask: text(400).nullable(),
