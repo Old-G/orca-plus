@@ -185,32 +185,29 @@ export function boardSections(
         )
       ].some((text) => text?.toLowerCase().includes(needle))
   )
-  const active: BoardProject[] = []
-  const other: BoardProject[] = []
-  for (const project of shown) {
-    const running =
-      needle ||
-      project.runs.some((run) =>
-        run.rows.some(
-          ({ item }) =>
-            item.group === 'working' ||
-            (item.group === 'quiet' && !hqPlusChatIsIdle(item, actions.now)) ||
-            hqPlusChatWaitingLabel(item, item.card?.lastAgentMessage) ||
-            item.group === 'needs' ||
-            item.key === actions.picked ||
-            actions.activePlanOf?.(item) ||
-            actions.isWaiting?.(item) ||
-            actions.ownerWaitOf?.(item) ||
-            actions.waitOf(item) ||
-            actions.draftOf?.(item)?.trim() ||
-            urgent(item)
-        )
-      )
-    if (running) {
-      active.push(project)
-    } else {
-      other.push(project)
-    }
+  if (needle) {
+    return { active: shown, other: [] }
   }
-  return { active, other }
+  const busy = (project: BoardProject): boolean =>
+    project.runs.some((run) =>
+      run.rows.some(
+        ({ item }) =>
+          item.group === 'working' ||
+          (item.group === 'quiet' && !hqPlusChatIsIdle(item, actions.now)) ||
+          hqPlusChatWaitingLabel(item, item.card?.lastAgentMessage) ||
+          item.group === 'needs' ||
+          actions.activePlanOf?.(item) ||
+          actions.isWaiting?.(item) ||
+          actions.ownerWaitOf?.(item) ||
+          actions.waitOf(item) ||
+          actions.draftOf?.(item)?.trim() ||
+          urgent(item)
+      )
+    )
+  // Owner 22.12: an open chat's card always shows; signs of work only order the projects.
+  const open = shown.filter(({ runs }) => runs.length > 0)
+  return {
+    active: [...open.filter(busy), ...open.filter((project) => !busy(project))],
+    other: shown.filter(({ runs }) => runs.length === 0)
+  }
 }
