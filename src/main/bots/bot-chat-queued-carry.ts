@@ -102,13 +102,17 @@ export async function carryQueuedMessages(
         const hold = card.state === 'returned' ? QUEUED_MESSAGE_PAUSED_SEND_FAILED : card.holdReason
         const options = carriedOptions(host, card, from, to)
         // No steer: the turn it was meant to join stays in the old Chat, so it runs as its own turn.
-        await target.insert({
+        const taken = await target.insert({
           messageId,
           body: card.body,
           ...(options ? { options } : {}),
           ...(hold ? { holdReason: hold } : {}),
           ...(card.unattended !== undefined ? { unattended: card.unattended } : {})
         })
+        // Why: a Chat this card left before answers with its old withdrawn row; it queued nothing.
+        if (taken.state === 'withdrawn') {
+          return
+        }
         moveBotRunSends(host, card, from, to)
         await carryRun(moveRunChat, card, from, to)
         await source.withdraw([messageId])

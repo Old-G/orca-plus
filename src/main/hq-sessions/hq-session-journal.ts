@@ -99,6 +99,8 @@ export type HqSessionsDeps = {
     worktreeId: string | null,
     options?: { recorded?: boolean }
   ) => Promise<boolean>
+  /** Custom build (hq-close-keeps-messages, T2c): the closed chat's tab again, beside the owner's work. */
+  reopenChat?: (sessionId: string) => Promise<void>
   /** Custom build (hq-close-keeps-messages, T2c): what waits in a chat's queue; absent, a close does not look. */
   chatQueue?: HqChatQueue
   /** The Lead of the chat's plan, when it is another chat with its tab open. */
@@ -169,6 +171,8 @@ export function createHqSessionJournal(deps: Pick<HqSessionsDeps, 'pulse' | 'roo
     movedAt: new Map<string, number>(),
     /** Custom build (hq-close-keeps-messages, T2c): the queued messages a Lead already has in a letter. */
     passedOn: new Set<string>(),
+    /** The chats whose queue is being handed on now. */
+    passing: new Map<string, Promise<unknown>>(),
     /** The chats that stay open for their queue, and until when the sweep leaves them out. */
     queueHeldUntil: new Map<string, number>(),
     /** Questions to the owner still open (`chat.report` needing `owner:*`). */

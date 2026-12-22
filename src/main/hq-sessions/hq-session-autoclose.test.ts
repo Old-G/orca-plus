@@ -187,6 +187,10 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
   let letters: { from: string | null | undefined; address: string; text: string }[]
   let why: Map<string, string | null>
   let plans: HqPlanLeadRef[]
+  /** What happens while the close does this step. */
+  let during: Partial<Record<'send' | 'lead' | 'move' | 'plans', () => unknown>>
+  let edited: Set<string>
+  let reopened: string[]
 
   beforeEach(() => {
     vi.useFakeTimers({ now: T0 })
@@ -200,6 +204,9 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     letters = []
     why = new Map()
     plans = []
+    during = {}
+    edited = new Set()
+    reopened = []
     const queueOf = (sessionId: string): HqUndelivered[] => {
       const queue = queues.get(sessionId) ?? []
       if (queue === 'unreadable') {
@@ -216,16 +223,26 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
             from,
             queueOf(from).filter(({ id }) => !ids.has(id))
           )
+          await during.move?.()
         },
-        withdraw: async (sessionId, ids) => {
+        withdraw: async (sessionId, messages) => {
+          const gone = ({ id, text }: HqUndelivered): boolean =>
+            !edited.has(id) && messages.some((sent) => sent.id === id && sent.text === text)
           queues.set(
             sessionId,
-            queueOf(sessionId).filter(({ id }) => !ids.includes(id))
+            queueOf(sessionId).filter((message) => !gone(message))
           )
         }
       },
-      openLeadOf: async (sessionId) => leads[sessionId] ?? null,
+      openLeadOf: async (sessionId) => {
+        await during.lead?.()
+        return leads[sessionId] ?? null
+      },
+      reopenChat: async (sessionId) => {
+        reopened.push(sessionId)
+      },
       send: async (caller, message) => {
+        await during.send?.()
         letters.push({ from: caller.sessionId, ...message })
         return {} as HqChatSendResult
       },
@@ -245,7 +262,10 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
       subagentsHold: () => null,
       live: async () => live,
       offers: () => [],
-      planLeads: async () => plans,
+      planLeads: async () => {
+        await during.plans?.()
+        return plans
+      },
       launchedBy: () => null,
       reassignLead: async () => ({ ok: true, moved: 1 }),
       planRowChats: () => new Set(),
@@ -446,13 +466,99 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
     const close = async (): Promise<boolean> => closed.push('old') > 0
     queues.set('old', [asked])
+    // It closed meanwhile: what moved there would lie in History.
+    live = [chat('new', { state: 'closed', tabOpen: false })]
+    expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
+    live = [chat('new')]
     queues.set('new', 'unreadable')
     expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
+    expect(queues.get('old')).toEqual([asked])
     expect(closed).toEqual([])
     queues.set('new', [])
     expect(await service.closeTakenOver('old', 'new', close)).toBe(true)
     expect(closed).toEqual(['old'])
     expect(queues.get('new')).toEqual([asked])
+  })
+
+  it('hands a message on once, however its close, a handoff and a new turn meet', async () => {
+    const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
+    leads.worker = 'lead'
+    leads.busy = 'lead'
+    queues.set('worker', [asked])
+    let handoff: Promise<boolean> | undefined
+    during.send = async () => {
+      handoff = service.closeTakenOver('worker', 'next', async () => true)
+      await new Promise((resolve) => setTimeout(resolve, SEC))
+    }
+    turnEnds('worker', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(15 * SEC)
+    expect(await handoff).toBe(true)
+    expect(letters).toHaveLength(1)
+    expect(queues.get('next') ?? []).toEqual([])
+
+    // A turn takes the message while the plans are read for its Lead: there is nothing left to send on.
+    queues.set('busy', [asked])
+    during.lead = () => queues.set('busy', [])
+    turnEnds('busy', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(15 * SEC)
+    expect(letters).toHaveLength(1)
+  })
+
+  it('sends a message on again only when its words changed since the letter', async () => {
+    const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
+    leads.worker = 'lead'
+    queues.set('worker', [asked])
+    edited.add('m1')
+    turnEnds('worker', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await service.sweep({ run: true })
+    expect(closed).toEqual([])
+    expect(letters).toHaveLength(1)
+    edited.clear()
+    queues.set('worker', [{ ...asked, text: 'Ann: export to XLSX instead' }])
+    await vi.advanceTimersByTimeAsync(10 * MIN)
+    await service.sweep({ run: true })
+    expect(letters).toHaveLength(2)
+    expect(letters[1].text).toContain('XLSX')
+    expect(closed).toEqual(['worker'])
+  })
+
+  it('brings a chat back when nobody can take what came while its tab closed', async () => {
+    turnEnds('plain', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(db.listJournal({ sessionId: 'plain', limit: 5 })).not.toEqual([])
+    const typed: HqUndelivered = { id: 'm1', text: 'wait, one more thing', relayable: false }
+    closing = async () => void queues.set('done', [typed])
+    turnEnds('done', CAN_CLOSE)
+    await vi.advanceTimersByTimeAsync(12 * SEC)
+    expect(reopened).toEqual(['done'])
+    expect(why.get('done')).toMatch(/^undelivered: /)
+    expect(db.listJournal({ sessionId: 'done', limit: 5 })).toEqual([])
+  })
+
+  it('an old Lead’s close looks again: its new Lead may have closed, its own turn started', async () => {
+    const report: HqUndelivered = { id: 'r1', text: 'BLOCKED · T4 · export', relayable: true }
+    const old = chat('one', { address: 'acme/lead-1', role: 'lead' })
+    const next = chat('two', { address: 'acme/lead-2', role: 'lead' })
+    plans = [{ file: 'plan.md', current: ['acme/lead-2'], was: ['acme/lead-1'], text: '' }]
+    live = [old, next]
+    queues.set('one', [report])
+    await service.sweep({ run: true })
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    during.plans = () => (live = [old, { ...next, state: 'closed', tabOpen: false }])
+    await service.sweep({ run: true })
+    expect(queues.get('one')).toEqual([report])
+    expect(closed).toEqual([])
+    during = { move: () => (live = [{ ...old, state: 'working', midTurn: true }, next]) }
+    live = [old, next]
+    await service.sweep({ run: true })
+    expect(queues.get('two')).toEqual([report])
+    expect(closed).toEqual([])
+    during = {}
+    live = [old, next]
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['one'])
   })
 
   it('reads a turn end from the chat’s own status event, never from a replayed one', () => {

@@ -44,6 +44,7 @@ import { hqSameThread } from './hq-same-thread'
 import { hqShownChats } from './hq-shown-chats'
 import { hqSweepHeldLog } from './hq-sweep-held-log'
 import { hqChatQueue } from './hq-chat-queue'
+import { publishChatTabInBackground } from '../runtime/session-tabs/chat/background-chat-tab-publication'
 import { hqNoteTabClosed } from './hq-session-tab-closed'
 
 const SWEEP_MS = 2 * 60_000
@@ -279,6 +280,12 @@ export function registerHqSessions(
     chatQueue: hqChatQueue(getStructuredAgentSessionHost, (run, from, to) =>
       runtime.moveAutomationRunChat(run, from, to)
     ),
+    reopenChat: async (sessionId) => {
+      const host = getStructuredAgentSessionHost()
+      if (host) {
+        await publishChatTabInBackground(runtime, host, sessionId)
+      }
+    },
     openLeadOf: async (sessionId) => {
       const lead = await getHqThreads()
         ?.lead({ sessionId })

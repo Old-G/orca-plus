@@ -9,13 +9,14 @@ import {
 import type { StructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-host'
 import type { HqChatQueue } from './hq-undelivered'
 
-/** Another chat's plain words. The owner's, a file, an automation's run or mail with a reply owed lose
- *  something as text in a letter. */
+/** Another chat's plain words. The owner's, typed or edited in, a file, an automation's run or mail with a
+ *  reply owed lose something as text in a letter. */
 function relayable({ body, unattended }: QueuedMessageRow): boolean {
   return (
     unattended === true &&
     body.blocks.every((block) => block.type === 'text') &&
     !body.from &&
+    (!body.typedBy || body.typedBy.by === 'agent') &&
     !body.automationRun &&
     !body.connectorClaim &&
     !body.connectorDelivery &&
@@ -60,13 +61,14 @@ export function hqChatQueue(
         moveRunChat,
         (card) => ids.has(card.messageId) && !card.body.connectorDelivery
       ),
-    async withdraw(sessionId, ids) {
+    async withdraw(sessionId, messages) {
       const host = opened()
       const queue = (await host.conversation(sessionId)).journal.queuedMessages
       await host.serialize(sessionId, async () => {
-        for (const id of ids) {
-          // Why: the text being typed over it is somebody's own, not what the letter carried.
-          if (!(await queue.editHeld(id))) {
+        for (const { id, text } of messages) {
+          const card = await queue.get(id)
+          // Why: words somebody typed over it, or is typing, are not what the letter carried.
+          if (card && textOf(card) === text && !(await queue.editHeld(id))) {
             await queue.withdraw([id])
           }
         }

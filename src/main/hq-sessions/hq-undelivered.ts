@@ -16,9 +16,11 @@ export type HqUndelivered = {
 export type HqChatQueue = {
   /** In queue order; throws when the queue cannot be read. */
   undelivered: (sessionId: string) => Promise<HqUndelivered[]>
-  /** Into the other chat's own queue, where they run next; what could not move stays. */
+  /** Into the other chat's own queue, where they run next (one whose send had failed waits there for Send);
+   *  what could not move stays. */
   move: (from: string, to: string, ids: ReadonlySet<string>) => Promise<void>
-  withdraw: (sessionId: string, ids: readonly string[]) => Promise<void>
+  /** Only those that still say what was read. */
+  withdraw: (sessionId: string, messages: readonly HqUndelivered[]) => Promise<void>
 }
 
 /** What Orca+ tells a chat about itself: once the chat is finished it is no one's news. */
@@ -50,14 +52,36 @@ function letterOf(messages: readonly HqUndelivered[]): string {
   ].join('\n\n')
 }
 
+/** Why with its words: an edit makes the message news again. */
+const asSent = ({ id, text }: HqUndelivered): string => `${id}\n${text}`
+
+type HqPassedOn = { held: string | null; moved: boolean }
+
 /** `held`: why the chat stays open for its queue; null once nothing undelivered is left. `moved`: handing on
  *  took time, so what the caller checked before it is old. */
-export async function passOnUndelivered(
+export function passOnUndelivered(
   deps: HqSessionsDeps,
   journal: HqSessionJournal,
   from: string,
   successor: string | null
-): Promise<{ held: string | null; moved: boolean }> {
+): Promise<HqPassedOn> {
+  // Why one at a time for a chat: a handoff must not move what the sweep's letter is just carrying.
+  const before = journal.passing.get(from) ?? Promise.resolve()
+  const passed = before.then(() => passOn(deps, journal, from, successor))
+  journal.passing.set(from, passed)
+  return passed.finally(() => {
+    if (journal.passing.get(from) === passed) {
+      journal.passing.delete(from)
+    }
+  })
+}
+
+async function passOn(
+  deps: HqSessionsDeps,
+  journal: HqSessionJournal,
+  from: string,
+  successor: string | null
+): Promise<HqPassedOn> {
   const queue = deps.chatQueue
   if (!queue) {
     return { held: null, moved: false }
@@ -65,32 +89,42 @@ export async function passOnUndelivered(
   const waiting = async (): Promise<HqUndelivered[]> =>
     (await queue.undelivered(from)).filter((message) => !STALE_NOTICE.test(message.text))
   try {
-    const messages = await waiting()
-    if (messages.length === 0) {
+    if ((await waiting()).length === 0) {
       return { held: null, moved: false }
     }
+    const lead = successor ? null : ((await deps.openLeadOf?.(from)) ?? null)
+    // Why read again: finding the Lead takes time; a turn or an edit may have changed the queue meanwhile.
+    const messages = await waiting()
+    if (messages.length === 0) {
+      return { held: null, moved: true }
+    }
     const count = `undelivered: ${messages.length} in its queue`
-    const ids = messages.map((message) => message.id)
     if (successor) {
-      await queue.move(from, successor, new Set(ids))
+      // Why looked at again: the caller's list may be minutes old, and a closed chat would take them to History.
+      const next = (await deps.live()).find((chat) => chat.sessionId === successor)
+      if (next?.tabOpen !== true || next.state === 'closed') {
+        return {
+          held: `${count}, and ${successor}, which goes on with it, is not open`,
+          moved: false
+        }
+      }
+      await queue.move(from, successor, new Set(messages.map((message) => message.id)))
     } else if (messages.some((message) => !message.relayable)) {
       return {
         held: `${count}, one typed in it or with a file, and no chat continues it`,
         moved: false
       }
+    } else if (!lead) {
+      return { held: `${count}, and no open chat continues or leads it`, moved: false }
     } else {
-      const lead = (await deps.openLeadOf?.(from)) ?? null
-      if (!lead) {
-        return { held: `${count}, and no open chat continues or leads it`, moved: false }
-      }
       // Why remembered: a letter sent before a withdraw that failed must not go again every sweep.
-      const untold = messages.filter((message) => !journal.passedOn.has(message.id))
+      const untold = messages.filter((message) => !journal.passedOn.has(asSent(message)))
       if (untold.length > 0) {
         // Why from the chat itself: the dispatcher's own sends read as the owner's («HQ+») and skip the batch.
         await deps.send({ sessionId: from }, { address: lead, text: letterOf(untold) })
-        untold.forEach((message) => journal.passedOn.add(message.id))
+        untold.forEach((message) => journal.passedOn.add(asSent(message)))
       }
-      await queue.withdraw(from, ids)
+      await queue.withdraw(from, messages)
     }
     const left = await waiting()
     return left.length > 0

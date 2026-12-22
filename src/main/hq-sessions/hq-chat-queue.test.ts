@@ -115,12 +115,53 @@ describe('the live queue of a closing chat', () => {
       { callerKey: 'phone', editId: 'edit-1' },
       { messageId: 'shot', fingerprint: card!.fingerprint }
     )
-    await queue.withdraw(HOST_TEST_SESSION, [sent, 'shot'])
+    await queue.withdraw(
+      HOST_TEST_SESSION,
+      (await queue.undelivered(HOST_TEST_SESSION)).filter(({ id }) => id === sent || id === 'shot')
+    )
     expect((await queue.undelivered(HOST_TEST_SESSION)).map(({ id }) => id)).toEqual([
       typed,
       'shot',
       'mail'
     ])
+  })
+
+  it('leaves words the owner rewrote after the letter went out: they are his now', async () => {
+    const { queue, sent } = await setup()
+    const { queuedMessages } = (await rig!.host.conversation(HOST_TEST_SESSION)).journal
+    const inLetter = (await queue.undelivered(HOST_TEST_SESSION)).filter(({ id }) => id === sent)
+    const card = await queuedMessages.get(sent)
+    expect(
+      await queuedMessages.update({
+        messageId: sent,
+        expectedBodyFingerprint: card!.fingerprint,
+        text: 'the key has expired',
+        typedBy: { by: 'host' }
+      })
+    ).toMatchObject({ status: 'updated' })
+    await queue.withdraw(HOST_TEST_SESSION, inLetter)
+    expect((await queue.undelivered(HOST_TEST_SESSION)).filter(({ id }) => id === sent)).toEqual([
+      { id: sent, text: 'the key has expired', relayable: false }
+    ])
+  })
+
+  it('never drops a message on its way back to a chat it already left', async () => {
+    const { queue } = await setup()
+    const { queuedMessages } = (await rig!.host.conversation(HOST_TEST_SESSION)).journal
+    await queuedMessages.insert({
+      messageId: 'paused',
+      body: hostTestMessage('read me'),
+      holdReason: 'send_failed',
+      unattended: true
+    })
+    const paused = new Set(['paused'])
+    await queue.move(HOST_TEST_SESSION, NEXT, paused)
+    await queue.move(NEXT, HOST_TEST_SESSION, paused)
+    const left = [
+      ...(await queue.undelivered(HOST_TEST_SESSION)),
+      ...(await queue.undelivered(NEXT))
+    ].filter(({ id }) => paused.has(id))
+    expect(left).toEqual([{ id: 'paused', text: 'read me', relayable: true }])
   })
 
   it('has nothing for a terminal chat, and cannot tell while native chats are not running', async () => {

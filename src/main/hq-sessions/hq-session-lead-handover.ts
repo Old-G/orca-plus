@@ -118,9 +118,15 @@ export async function carryOutHqLeadHandover(
   if (!verdict.close) {
     return
   }
-  const closed = await closeTakenOver(deps, journal, old.sessionId, next.sessionId, () =>
-    deps.closeChat(old.sessionId, old.worktreeId)
-  )
+  const closed = await closeTakenOver(deps, journal, old.sessionId, next.sessionId, async () => {
+    // Why read again: the sweep's list may be minutes old, and handing its queue on took time.
+    const now = (await deps.live()).find((session) => session.sessionId === old.sessionId)
+    return (
+      now !== undefined &&
+      decideHqLeadClose({ session: now, movedAt, now: deps.now() }).close &&
+      deps.closeChat(old.sessionId, old.worktreeId)
+    )
+  })
   if (!closed) {
     deps.log(`sweep: the old Lead ${old.sessionId} did not close; it is tried again next sweep`)
   }

@@ -197,10 +197,16 @@ export async function carryOutHqCleanup(
     deps.log(`sweep: ${label} could not be closed`)
     return
   }
-  // Why again: a message that came while the tab closed waits in a chat nobody will open.
+  // Why again: a message that came while the tab closed waits in a chat nobody will open; when nobody can take
+  // it, the chat comes back with it.
   const late = await passOnUndelivered(deps, journal, now.sessionId, successor)
   if (late.held) {
-    deps.log(`sweep: ${label} closed with ${late.held}`)
+    await deps.reopenChat?.(action.sessionId).catch((error: unknown) => {
+      deps.log(`sweep: ${label} did not come back: ${String(error)}`)
+    })
+    journal.queueHeldUntil.set(action.sessionId, deps.now() + QUEUE_HELD_MS)
+    stay(late.held)
+    return
   }
   hqRecordClose(deps, journal, action.sessionId, reason, checked.session, action.why)
   if (action.reason === 'owner') {
