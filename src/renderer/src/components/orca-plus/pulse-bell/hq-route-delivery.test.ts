@@ -15,7 +15,13 @@ import { sendHqRoutePromptTo } from './hq-route-send'
 
 const target = { kind: 'chat', chat: { sessionId: 'lead', worktreeId: '', title: 'Lead' } } as const
 const card = { id: 'card', refId: 'ref' }
-const pending = { ok: false, reason: 'no-chat', intakeStatus: 'pending', waitingFor: 'lead' }
+const pending = {
+  ok: false,
+  reason: 'no-chat',
+  intakeStatus: 'pending',
+  waitingFor: 'lead',
+  canCheck: true
+}
 const sendToChat = vi.fn()
 
 beforeEach(() => {
@@ -56,4 +62,13 @@ it('stops at a refusal and never sends again by itself', async () => {
   expect((await sent).sent).toBe(false)
   expect(sendToChat).toHaveBeenCalledTimes(2)
   expect(toast.error).toHaveBeenCalledTimes(1)
+})
+
+it('never repeats by itself a send whose repeat could submit again', async () => {
+  sendToChat.mockResolvedValue({ ...pending, canCheck: undefined })
+  const sent = sendHqRoutePromptTo(target, 'text', card)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect((await sent).sent).toBe(false)
+  expect(sendToChat).toHaveBeenCalledTimes(1)
+  expect(toast.error).not.toHaveBeenCalled()
 })

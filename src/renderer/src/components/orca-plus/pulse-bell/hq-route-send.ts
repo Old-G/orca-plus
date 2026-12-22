@@ -11,7 +11,7 @@ import { hqChatKey } from '../hq/hq-chat-list'
 import { revealBoardApproval } from '../hq-plus/hq-plus-layout'
 import { openHqScreen } from '../hq/hq-view'
 import { openHqChat } from '../hq/hq-chat-open'
-import { intakeFailure, NOT_SENT, untilTaken, type Sent } from './hq-route-delivery'
+import { hqChatTitle, intakeFailure, NOT_SENT, untilTaken, type Sent } from './hq-route-delivery'
 
 // Why: a reopened chat takes a moment to attach its session before it can take a turn.
 const REOPEN_TRIES = 15
@@ -27,6 +27,7 @@ export type HqSendResult =
       ok: false
       reason: 'gone' | 'no-chat' | 'chat-closed'
       intakeStatus?: 'pending' | 'rejected'
+      canCheck?: true
       waitingFor?: string
     }
 
@@ -159,7 +160,11 @@ async function deliver(
             prompt,
             check ? { ...chosen, check } : chosen
           ),
-        (answer) => !!answer && 'status' in answer && answer.status === 'pending'
+        (answer) =>
+          !!answer &&
+          'status' in answer &&
+          answer.status === 'pending' &&
+          answer.canCheck === true
       )
       waited = asked.waited
       const checked = asked.result
@@ -173,9 +178,12 @@ async function deliver(
         )
       }
       if ('sessionId' in checked) {
-        if (checked.recovered && !waited) {
+        if (checked.recovered) {
+          const taker = waited ? hqChatTitle(checked.sessionId) : null
           toast.success(
-            translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
+            taker
+              ? translate('auto.hqRoute.sent', 'Sent to «{{name}}»', { name: taker })
+              : translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
           )
           return { sent: true, sessionId: checked.sessionId }
         }
@@ -273,7 +281,7 @@ async function deliver(
     target.chat.title,
     (check) =>
       check ? send(true) : sendWithReopen(where, () => send(false), { available: beforeReopen }),
-    (answer) => !!chosen && !answer.ok && answer.intakeStatus === 'pending'
+    (answer) => !!chosen && !answer.ok && answer.intakeStatus === 'pending' && answer.canCheck === true
   )
   waited = asked.waited
   const { result } = asked
