@@ -50,12 +50,15 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // anonymous volumes as surely as `compose down -v`.
 // Why fail closed (Codex r3 on #313): parsing every option form misses some; only a plainly parsed
 // `exec`/`run` payload (`docker exec c rm -v f`) passes, anything unclear keeps its card.
-const VALUE_OPT = String.raw`(?:-[cHlfp]|--(?:config|context|host|log-level|file|project-name|env-file|profile))`
-const PLAIN_OPTS = String.raw`(?:\s+(?:${VALUE_OPT}\s+[^\s"'-]\S*|-[^\s"']+))*`
-const PAYLOAD = String.raw`(?!(?:${PLAIN_OPTS}\s+(?:compose${PLAIN_OPTS}\s+)?|-compose${PLAIN_OPTS}\s+)(?:exec|run)\s(?![^\n;|&]*\bdocker\b))`
+// One parse per option (Codex r4): a value option (`-p exec`, `-Dc prod`) always takes the next word.
+const VALUE_OPT = String.raw`(?:-[a-z]*[cHlfp]|--(?:config|context|host|log-level|tlscacert|tlscert|tlskey|file|project-name|project-directory|workdir|env-file|profile|ansi|parallel|progress))`
+const PLAIN_OPTS = String.raw`(?:\s+(?:${VALUE_OPT}\s+[^\s"'-]\S*|(?!${VALUE_OPT}(?:\s|$))-[^\s"']+))*`
+const PAYLOAD = String.raw`(?!(?:${PLAIN_OPTS}\s+(?:compose${PLAIN_OPTS}\s+)?|-compose${PLAIN_OPTS}\s+)(?:exec|run)\s)`
 const Q = String.raw`["']?`
-const DOCKER_REMOVE = String.raw`\bdocker(?:\b|-compose\b)${PAYLOAD}[^\n;|&]*?\s${Q}(?:rm|remove|down|prune)\b[^\n;|&]*\s${Q}(?:-[a-z]*v[a-z]*|--volumes)\b`
-const DOCKER_VOLUME_DROP = String.raw`\bdocker\b${PAYLOAD}[^\n;|&]*?\s${Q}(?:volume${Q}\s+${Q}(?:rm|remove|prune)\b|system${Q}\s+${Q}prune\b[^\n;|&]*\s${Q}--volumes\b)`
+// Why quoted words whole (Codex r4): `-f "R & D/compose.yml"` keeps its `&` inside one argument.
+const SCAN = String.raw`(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\n;|&"'\\])*?`
+const DOCKER_REMOVE = String.raw`\bdocker(?:\b|-compose\b)${PAYLOAD}${SCAN}\s${Q}(?:rm|remove|down|prune)\b${SCAN}\s${Q}(?:-[a-z]*v[a-z]*|--volumes)\b`
+const DOCKER_VOLUME_DROP = String.raw`\bdocker\b${PAYLOAD}${SCAN}\s${Q}(?:volume${Q}\s+${Q}(?:rm|remove|prune)\b|system${Q}\s+${Q}prune\b${SCAN}\s${Q}--volumes\b)`
 export const DOCKER_VOLUME_LOSS = new RegExp(`${DOCKER_REMOVE}|${DOCKER_VOLUME_DROP}`, 'i')
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.

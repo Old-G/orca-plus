@@ -78,7 +78,9 @@ const PROD: Call[] = [
     `docker compose -f O\\'Brien/compose.yml down -v`,
     `docker compose --workdir /srv/app down -v`,
     `docker -Dc prod rm -v app-1`,
-    `docker exec app-1 docker volume rm data`
+    `docker exec app-1 docker volume rm data`,
+    `docker compose -p exec down -v`,
+    `docker compose -f "R & D/compose.yml" down -v`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
