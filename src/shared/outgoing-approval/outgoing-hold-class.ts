@@ -45,11 +45,30 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
   return calls.every(small) ? 'other' : 'prod'
 }
 
-// Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
-// Why any rm/down/prune with -v (Codex pre-ship 22.12): `compose rm -v`, `container rm --volumes`, `rm -fv`
-// drop anonymous volumes as surely as `compose down -v`.
-export const DOCKER_VOLUME_LOSS =
-  /\bdocker(?:\b|-compose\b)[^\n;|&]*?\s(?:rm|down|prune)\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b|\bdocker\b[^\n;|&]*?\s(?:volume\s+(?:rm|prune)|system\s+prune\b[^\n;|&]*--volumes)\b/i
+const DOCKER = /\bdocker\b/i
+const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune)\b/i
+const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
+const DOCKER_VOLUME_DROP = /\bvolume["']?\s+["']?(?:rm|remove|prune)\b/i
+
+function textAfter(text: string, word: RegExp): string | null {
+  const found = word.exec(text)
+  return found && text.slice(found.index + found[0].length)
+}
+
+/**
+ * Docker that drops volumes, by any daemon or alias: `docker`, then a delete word, then a volume flag, in
+ * this order anywhere in the command; or `volume rm`.
+ * Why no parsing (Codex, 22.12, eight rounds): each option, quote and separator a pattern spelled out left
+ * another spelling that lost volumes without a card. The odd extra card (`docker exec c rm -v f`) is cheaper.
+ */
+export function dropsDockerVolumes(command: string): boolean {
+  const call = textAfter(command, DOCKER)
+  if (call === null) {
+    return false
+  }
+  const dropped = textAfter(call, DOCKER_DROP)
+  return DOCKER_VOLUME_DROP.test(call) || (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
+}
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
 const SINGLE_OBJECT = new Set([
