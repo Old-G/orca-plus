@@ -1,5 +1,5 @@
 // Custom build (headquarters)
-import { Activity, ChevronRight, CircleDashed, CircleHelp, Clock3, UserX } from 'lucide-react'
+import { Activity, Bell, ChevronRight, CircleDashed, CircleHelp, Clock3, UserX } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import { ageLabel } from './headquarters-overview-copy'
@@ -20,6 +20,7 @@ export const icons = {
   waiting: Clock3,
   going: Activity,
   unled: UserX,
+  reminder: Bell,
   quiet: CircleDashed
 }
 export const tones: Record<OverviewStatus, string> = {
@@ -27,6 +28,7 @@ export const tones: Record<OverviewStatus, string> = {
   waiting: 'text-blue-700 dark:text-blue-300',
   going: 'text-teal-700 dark:text-teal-300',
   unled: 'text-foreground/70',
+  reminder: 'text-foreground/70',
   quiet: 'text-muted-foreground'
 }
 export const marks = [
@@ -53,6 +55,8 @@ export function overviewLabel(filter: OverviewFilter): string {
       return translate('auto.headquartersOverview.going', 'In progress')
     case 'unled':
       return translate('auto.headquartersOverview.unled', 'No lead')
+    case 'reminder':
+      return translate('auto.headquartersOverview.reminder', 'Reminder')
     default:
       return translate('auto.headquartersOverview.quiet', 'Quiet')
   }
@@ -64,8 +68,6 @@ function reasonLabel(reason: Exclude<OverviewAskReason, 'decision'>): string {
       return translate('auto.headquartersOverview.askAnswer', 'Unread answer')
     case 'changed':
       return translate('auto.headquartersOverview.askChanged', 'Changed since your decision')
-    case 'reported':
-      return translate('auto.headquartersOverview.askReported', 'Result to check')
     default:
       return translate('auto.headquartersOverview.askChat', 'Chat waits for your reply')
   }

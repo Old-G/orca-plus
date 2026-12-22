@@ -1,12 +1,7 @@
 // Custom build (headquarters): the paired phone and desktop use the same read-only work projection.
-import {
-  CONNECTOR_SOURCES,
-  CONNECTOR_SOURCE_NAMES,
-  type ConnectorSource
-} from './connectors/external-conversation-link'
+import { CONNECTOR_SOURCES, CONNECTOR_SOURCE_NAMES } from './connectors/external-conversation-link'
 import { workSource } from './hq-intake-event'
 import { workReview } from './hq-work-review'
-import { resolveProjectIdentity } from './hq-project-key'
 import * as z from 'zod'
 
 const answer = z.object({
@@ -78,7 +73,17 @@ export const headquartersCard = z.object({
   decision: z.string(),
   at: z.number(),
   questions: z.array(question),
-  decisions: z.array(z.object({ id: z.string(), title: z.string(), source: z.string() }))
+  decisions: z.array(
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      source: z.string(),
+      /** Its bell card is still open, so it asks even with the chat closed; absent from older hosts. */
+      live: z.boolean().optional()
+    })
+  ),
+  /** One of the work's chats is open; only the screen knows (withOpenChats). */
+  chatOpen: z.boolean().optional()
 })
 export type HeadquartersCard = z.infer<typeof headquartersCard>
 export const headquartersSnapshot = z.object({
@@ -115,14 +120,27 @@ export function readHeadquarters(value: unknown): HeadquartersSnapshot | null {
   return parsed.success ? parsed.data : null
 }
 
-export function needsReview(card: HeadquartersCard): boolean {
-  return (
-    !!card.result?.stale ||
-    card.result?.phase === 'reported' ||
-    card.review ||
-    card.decisions.length > 0 ||
-    card.questions.some((q) => q.pending)
-  )
+/**
+ * The one rule for «Needs you»: `now` when an open chat or a live card asks the owner, `later` for an
+ * old record nobody is behind any more («Reminder»). A finished report without a question asks nothing.
+ */
+export function ownerNeed(card: HeadquartersCard): 'now' | 'later' | null {
+  if (card.decisions.some((decision) => decision.live)) {
+    return 'now'
+  }
+  const asks =
+    !!card.result?.stale || card.decisions.length > 0 || card.questions.some((q) => q.pending)
+  return asks ? (card.chatOpen ? 'now' : 'later') : null
+}
+
+function attention(card: HeadquartersCard): number {
+  const need = ownerNeed(card)
+  return need === 'now' || (card.review && !need) ? 0 : need === 'later' ? 2 : 1
+}
+
+/** Work that asks first, reminders last, newest first inside each. */
+export function byAttention(a: HeadquartersCard, b: HeadquartersCard): number {
+  return attention(a) - attention(b) || b.at - a.at
 }
 
 export function sourceLabel(card: HeadquartersCard) {
@@ -130,11 +148,18 @@ export function sourceLabel(card: HeadquartersCard) {
 }
 
 export function workStatus(card: HeadquartersCard): string {
+  const need = ownerNeed(card)
+  if (need === 'later') {
+    return 'Reminder'
+  }
   if (card.review) {
     return 'Check routing'
   }
-  if (needsReview(card)) {
+  if (need === 'now') {
     return 'Needs you'
+  }
+  if (card.result?.phase === 'reported') {
+    return 'Reported'
   }
   if (card.result?.phase === 'verified') {
     return 'Verified'
@@ -190,7 +215,7 @@ export type HeadquartersSection = (typeof HQ_SECTIONS)[number]
 export function worksFor(cards: HeadquartersCard[], section: HeadquartersSection, search: string) {
   const query = search.trim().toLowerCase()
   const result = cards.filter((card) => {
-    if (section === 'Decisions' && !needsReview(card)) {
+    if (section === 'Decisions' && !ownerNeed(card) && !card.review) {
       return false
     }
     if (section === 'Goals' && !card.goal) {
@@ -225,87 +250,4 @@ export function worksFor(cards: HeadquartersCard[], section: HeadquartersSection
     )
   }
   return result
-}
-
-export type OpenWorkChat = {
-  room?: string
-  session: string
-  connectors?: ConnectorSource[]
-  title: string
-  project: string
-  /** The repo's HQ slug, when the screen knows it; the key is looked up by it first. */
-  slug?: string
-  at: number
-  needsOwner: boolean
-  group: string
-  lead: boolean
-}
-
-function projectOfChat(index: HeadquartersSnapshot['projectIndex'], chat: OpenWorkChat) {
-  for (const project of [chat.slug, chat.project]) {
-    const found = index && resolveProjectIdentity(index, { project, hqProject: index.hqProject })
-    if (found) {
-      return { projectKey: found.key, projectLabel: found.label }
-    }
-  }
-  return {}
-}
-
-export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkChat[]) {
-  const claimed = new Set(
-    snapshot.cards.flatMap((card) => (card.lead ? [card.lead, ...card.members] : card.members))
-  )
-  const live = new Map(chats.map((item) => [item.session, item]))
-  const cards = snapshot.cards.map((card) => {
-    const lead = card.lead ? live.get(card.lead) : undefined
-    if (!lead) {
-      return card
-    }
-    const decisions =
-      lead.needsOwner && !card.decisions.length
-        ? [{ id: lead.session, title: 'Review the lead chat', source: 'Chat' }]
-        : card.decisions
-    return {
-      ...card,
-      connectors: lead.connectors,
-      at: Math.max(lead.at, card.at),
-      closed: false,
-      decisions
-    }
-  })
-  for (const chat of chats) {
-    if (claimed.has(chat.session)) {
-      continue
-    }
-    claimed.add(chat.session)
-    cards.push({
-      workId: `chat:${chat.session}`,
-      revision: 0,
-      lead: chat.session,
-      connectors: chat.connectors,
-      room: snapshot.room ?? chat.room ?? null,
-      project: chat.project,
-      ...projectOfChat(snapshot.projectIndex, chat),
-      title: chat.title,
-      goal: '',
-      origin: 'Chat',
-      plan: null,
-      worktreeId: null,
-      address: null,
-      members: [chat.session],
-      closed: false,
-      review: false,
-      state: chat.group === 'done' ? 'done' : chat.group === 'working' ? 'going' : 'idle',
-      finished: 0,
-      total: 0,
-      next: chat.lead ? 'Project lead' : 'Open chat',
-      decision: '',
-      at: chat.at,
-      questions: [],
-      decisions: chat.needsOwner
-        ? [{ id: chat.session, title: 'Review the chat', source: 'Chat' }]
-        : []
-    })
-  }
-  return cards.sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)) || b.at - a.at)
 }

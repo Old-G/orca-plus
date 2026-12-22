@@ -1,9 +1,11 @@
 // Custom build (headquarters): one snapshot, no dispatcher calls, no reads from project files.
 import {
-  needsReview,
+  byAttention,
   type HeadquartersCard,
   type HeadquartersSnapshot
 } from '../../../shared/hq-headquarters'
+import { HQ_WAITING_REPLY_KIND } from '../../../shared/hq-waiting-reply-bell'
+import { OUTGOING_APPROVAL_BELL_KIND } from '../../../shared/outgoing-approval/outgoing-approval-bell'
 import type { PulseCore } from './pulse-core'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { readAnswerHistory } from './pulse-answer-history'
@@ -197,7 +199,13 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     card.at = Math.max(card.at, history.at(-1)?.at ?? 0, integer(row, 'created_at'))
   }
   const owner = db
-    .prepare(`SELECT id,title,source,session_id,workspace,project,at FROM journal
+    .prepare(`SELECT id,title,source,session_id,workspace,project,at,
+      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND (
+        (journal.ref_kind='draft' AND inbox.kind='${OUTGOING_APPROVAL_BELL_KIND}'
+          AND inbox.ref_id=journal.ref_id) OR
+        (journal.ref_kind='waiting-reply' AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
+          AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || journal.ref_id || ':%')
+      )) AS live FROM journal
     WHERE needs >= 'owner:' AND needs < 'owner;' AND status='open' AND (? IS NULL OR workspace=?)
     ORDER BY at DESC`)
     .all(room, room)
@@ -219,7 +227,12 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
             integer(row, 'at'),
             known === null && !!session
           )
-    card.decisions.push({ id, title, source: text(row, 'source') })
+    card.decisions.push({
+      id,
+      title,
+      source: text(row, 'source'),
+      ...(row.live ? { live: true } : {})
+    })
     card.at = Math.max(card.at, integer(row, 'at'))
   }
   for (const card of cards.values()) {
@@ -277,8 +290,6 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
   }
   return {
     room,
-    cards: [...cards.values()].sort(
-      (a, b) => Number(needsReview(b)) - Number(needsReview(a)) || b.at - a.at
-    )
+    cards: [...cards.values()].sort(byAttention)
   }
 }
