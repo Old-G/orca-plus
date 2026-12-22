@@ -404,8 +404,9 @@ export function hqRouterIntakeDeps(
     if (initial && !scoped) {
       return { ...review(), scope: scope.key }
     }
-    // Why: a guess is offered because the chat the anchor leads to is closed.
-    const hint = hqGuess && scoped?.ok ? null : scoped
+    // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
+    const closed = hqGuess ? binding?.chat : null
+    const hint = scoped?.ok && scoped.chain.some((step) => step.chat === closed) ? null : scoped
     let threadText: string[] = []
     const jev = key ? hqRouterJevCall(key) : null
     const observe = observeRouter()
