@@ -88,7 +88,7 @@ describe('router graph: Lead succession', () => {
     c.db
       .exec(`INSERT INTO sessions (session_id, address, workspace, state, opened_at, last_activity_at) VALUES
       ('L1', 'chat/lead-acme-site-move', 'w', 'working', 1, 1),
-      ('L2', 'chat/lead-acme-site-move-prodolzhi-po', 'w', 'working', 1, 1)`)
+      ('L2', 'chat/lead-acme-site-move-2', 'w', 'working', 1, 1)`)
     expect(liveChatOf(c, 'L1')).toBe('L2')
     expect(taskOfChat(c, 'L2')).toBe('L1')
     expect(liveChatOf(c, 'W')).toBe('W')
