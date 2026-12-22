@@ -117,7 +117,14 @@ export type HqSlackIntakeDeps = {
   addDirect?: (card: HqIntake) => void
   searchFailed?: () => void
   skipMentions?: () => boolean
-  sync: (kind: string, items: readonly PulseBellInput[]) => void
+  /** The open rows as they are now; read once, before anything the poll decides from. */
+  open?: () => ReadonlyMap<string, string | null>
+  /** `seen`: that reading. A row that changed since is left for the next poll. */
+  sync: (
+    kind: string,
+    items: readonly PulseBellInput[],
+    seen?: ReadonlyMap<string, string | null>
+  ) => void
   now: () => number
   /** Custom build (hq-router): where a new 👾 mark goes and why; absent while the router is off. */
   /** `mark`: a 👾 — the one draft whose route may send by itself (router v2 T4). */
@@ -279,6 +286,7 @@ export async function pollHqSlackIntake(
   opts: { quick?: boolean; background?: boolean } = {}
 ): Promise<number> {
   const background = opts.background ?? true
+  const seen = deps.open?.()
   const local = deps.localRequests?.() === true
   const ledger = local ? null : (deps.ledgerCards?.() ?? null)
   const readAt = deps.now()
@@ -781,12 +789,13 @@ export async function pollHqSlackIntake(
   const live = deps.raised()
   hqKeepLiveAiCards(cards, raised, live, handled)
   hqKeepLiveExternalCards(cards, live, handled, deps.now())
-  deps.sync(HQ_INTAKE_KIND, [
+  const items = [
     ...[...cards.entries()].map(([key, intake]) =>
       upgraded.has(key) ? { ...hqIntakeBellItem(intake), replaces: key } : hqIntakeBellItem(intake)
     ),
     ...routedLedger.map((intake) => hqIntakeBellItem(intake))
-  ])
+  ]
+  deps.sync(HQ_INTAKE_KIND, items, seen)
   for (const [key, card] of settled) {
     deps.settle?.(key, card)
   }

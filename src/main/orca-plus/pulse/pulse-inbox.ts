@@ -3,7 +3,13 @@ import { reviewInboxActions, hasIncomingAttempt } from './pulse-incoming-index'
 import { isIncomingReview } from '../../../shared/hq-incoming-review'
 // Custom build (pulse): the bell's items. An item with a dedupe key is raised once while it is
 // open, so a producer can re-announce the same thing on every tick without piling up copies.
-import { wantedCards, resolveLedgerSkip } from './pulse-inbox-desired'
+import {
+  keepChangedRows,
+  resolveLedgerSkip,
+  wantedCards,
+  withLiveBadge,
+  type InboxSeen
+} from './pulse-inbox-desired'
 import { HQ_PLUS_REPLY_ACTION } from '../../../shared/hq-plus-log'
 import type { PulseAddResult, PulseInboxInput, PulseInboxItem } from '../../../shared/pulse-types'
 import type { PulseCore } from './pulse-core'
@@ -267,19 +273,22 @@ function refreshInTransaction(
 export function syncInboxKind(
   core: PulseCore,
   kind: string,
-  desired: readonly (PulseInboxInput & { dedupeKey: string })[]
+  desired: readonly (PulseInboxInput & { dedupeKey: string })[],
+  seen?: InboxSeen
 ): { raised: number; closed: number } {
   return core.transaction(() => {
     const { wanted, settled, alreadyHandled } = wantedCards(core, kind, desired, INBOX_GONE_ACTION)
     // Custom build (pulse-hot-indexes): only this kind's open rows, not every open row of the bell.
     const open = listInbox(core, { kind })
     const openKeys = new Set(open.map((entry) => entry.dedupeKey))
+    const kept = seen ? keepChangedRows(open, wanted, seen) : null
     let closed = 0
     for (const item of open) {
-      if (item.dedupeKey && settled.has(item.dedupeKey)) {
+      if (kept?.has(item.id) || (item.dedupeKey && settled.has(item.dedupeKey))) {
         continue
       }
-      const same = item.dedupeKey ? wanted.get(item.dedupeKey) : undefined
+      const input = item.dedupeKey ? wanted.get(item.dedupeKey) : undefined
+      const same = input && seen ? withLiveBadge(input, item) : input
       // Custom build (hq-ledger-draft): a conversation's card learns its draft after it popped — the
       // words change in place, the card stays where it was and as read as it was.
       if (same?.replaces && (same.refId ?? null) !== item.refId) {
@@ -306,7 +315,10 @@ export function syncInboxKind(
             !openKeys.has(input.dedupeKey)
         )
         if (successor && !isIncomingReview(item)) {
-          refreshInTransaction(core, item, { ...successor, kind })
+          refreshInTransaction(core, item, {
+            ...(seen ? withLiveBadge(successor, item) : successor),
+            kind
+          })
           openKeys.add(successor.dedupeKey)
           continue
         }

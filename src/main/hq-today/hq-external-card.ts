@@ -309,7 +309,7 @@ export async function hqExternalAskCard(
     const next = sent?.sent
       ? { ...sent, aiVia: 'forward' as const }
       : sent?.deliveryPending
-        ? open?.card.deliveryPending && sent
+        ? sent.noChat && open?.card.deliveryPending && sent
         : sent?.noChat?.stop && open && { ...open.card, noChat: sent.noChat }
     if (
       next &&

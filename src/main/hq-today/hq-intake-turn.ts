@@ -21,7 +21,8 @@ type TurnStore = ReturnType<typeof intakeTurns>
 type Destination = { sessionId: string; tabId?: string }
 type Outcome =
   | ({ state: 'accepted'; admitted: HqIntake; recovered: boolean } & Destination)
-  | ({ state: 'pending' | 'rejected' } & Partial<Destination>)
+  /** `submitted`: by this very request, not an earlier send it found. */
+  | ({ state: 'pending' | 'rejected'; submitted?: true } & Partial<Destination>)
   /** `stopped`: what the last check threw; absent when the chat itself refused. */
   | ({ state: 'refused'; stopped?: unknown } & Partial<Destination>)
 
@@ -202,73 +203,41 @@ export async function runIntakeTurn(
     }
     return state === 'refused' && stopped !== undefined
       ? { ...where, state, stopped }
-      : { ...where, state }
+      : state === 'pending'
+        ? { ...where, state, submitted: true }
+        : { ...where, state }
   } finally {
     keys.forEach((key) => busy.delete(key))
   }
 }
 
 export async function intakeTurn(runtime: OrcaRuntimeService, request: Request) {
-  const store = runtime.pulseIntake().turns
-  const result = await runIntakeTurn(store, request)
+  const result = await runIntakeTurn(runtime.pulseIntake().turns, request)
   if (result.state === 'pending' || result.state === 'rejected') {
-    const events = turnEvents(request.card)
-    for (const item of runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })) {
-      const open = readHqIntake(item.refId)
-      if (!open || ![...turnEvents(open).keys()].some((key) => events.has(key))) {
-        continue
-      }
-      const pending = !!store.lookup(open)
-      if (pending !== !!open.deliveryPending) {
-        const next = hqIntakeBellItem({ ...open, deliveryPending: pending ? true : undefined })
-        runtime.pulseSetInboxCard(item.id, {
-          title: next.title,
-          body: next.body ?? null,
-          refId: next.refId ?? null
-        })
-      }
-    }
+    showTurnBadges(runtime, request.card)
   }
   return result
 }
 
-/** The «Delivering» badge follows the recorded turn: a poll's older copy neither drops nor revives it. */
-export function withTurnBadge<T extends { refId?: string | null; body?: string | null }>(
-  store: Pick<TurnStore, 'any' | 'lookup'>,
-  item: T
-): T {
-  const card = readHqIntake(item.refId ?? null)
-  const pending = !!card && store.any() && !!store.lookup(card)
-  if (!card || pending === !!card.deliveryPending) {
-    return item
-  }
-  const { body, refId } = hqIntakeBellItem({
-    ...card,
-    deliveryPending: pending ? true : undefined
-  })
-  return { ...item, body, refId }
-}
-
-/** The poll's cards as the bell should take them. A copy whose badge disagrees with the recorded turn is
- *  older than the turn's last change, so an open row that agrees with it stays as it is. */
-export function syncedIntakes<
-  T extends { dedupeKey: string; refId?: string | null; body?: string | null; replaces?: string }
->(
-  store: Pick<TurnStore, 'any' | 'lookup'>,
-  items: readonly T[],
-  open: readonly { dedupeKey: string | null; refId: string | null }[]
-): T[] {
-  return items.map((item) => {
-    const shown = withTurnBadge(store, item)
-    const pending = !!readHqIntake(shown.refId ?? null)?.deliveryPending
-    if (shown === item) {
-      return pending ? { ...item, replaces: item.dedupeKey } : item
+/** The «Delivering» badge follows the recorded turn: on every open card, or on those with `about`'s messages. */
+export function showTurnBadges(runtime: OrcaRuntimeService, about?: HqIntake): void {
+  const store = runtime.pulseIntake().turns
+  const events = about && turnEvents(about)
+  for (const item of runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })) {
+    const open = readHqIntake(item.refId)
+    if (!open || (events && ![...turnEvents(open).keys()].some((key) => events.has(key)))) {
+      continue
     }
-    const live = readHqIntake(open.find((row) => row.dedupeKey === item.dedupeKey)?.refId ?? null)
-    return live && !!live.deliveryPending === pending
-      ? { ...item, replaces: undefined }
-      : { ...shown, replaces: item.dedupeKey }
-  })
+    const pending = !!store.lookup(open)
+    if (pending !== !!open.deliveryPending) {
+      const next = hqIntakeBellItem({ ...open, deliveryPending: pending ? true : undefined })
+      runtime.pulseSetInboxCard(item.id, {
+        title: next.title,
+        body: next.body ?? null,
+        refId: next.refId ?? null
+      })
+    }
+  }
 }
 
 export function canLaunchIntake(runtime: OrcaRuntimeService, card: HqIntake) {
