@@ -19,6 +19,7 @@ import { translate } from '@/i18n/i18n'
 import { formatShortTimeAgo } from '../../../../../shared/time-format/short-time-ago'
 import { useAppStore } from '@/store'
 import { HqRouteForm } from './HqRouteForm'
+import { hqSentNote } from './hq-route-delivery'
 import { sendHqRoutePromptTo, type HqRouteTarget } from './hq-route-send'
 import {
   HQ_ROUTE_NEW_CHAT,
@@ -120,21 +121,24 @@ function HqIntakeCard({
       toast.error(translate('auto.hqIntake.noTarget', 'Pick a project and a chat first'))
       return false
     }
-    const { sent, sessionId } = await sendHqRoutePromptTo(
+    const result = await sendHqRoutePromptTo(
       target,
       hqIntakePrompt(intake, { projectName: repoName(repoId), note }),
       { id: item.id, refId: item.refId, note }
     )
-    if (sent) {
+    if (result.sent) {
       await window.api.pulseBell.closeIntake(
         item.id,
         'sent',
-        `Sent to ${target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`}`,
-        sessionId,
+        hqSentNote(
+          result,
+          target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
+        ),
+        result.sessionId,
         item.refId
       )
     }
-    return sent
+    return result.sent
   }
   const later = async (): Promise<boolean> => {
     const kept = await window.api.pulseBell.keepIntakeInNotes(

@@ -6,6 +6,7 @@ import type { HqPlusRouterCard } from './hq-plus-router'
 import { translate } from '@/i18n/i18n'
 import { useAppStore } from '@/store'
 import { findHqWorktreeId } from '../hq/hq-today-actions'
+import { hqSentNote } from '../pulse-bell/hq-route-delivery'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 
 type Where = { worktreeId: string; name: string }
@@ -74,7 +75,7 @@ export function HqPlusRouterNoTarget({
     await window.api.pulseBell.closeIntake(
       card.item.id,
       'sent',
-      `Sent to «${where.name}»`,
+      hqSentNote(sent, `«${where.name}»`),
       sent.sessionId,
       card.item.refId
     )
