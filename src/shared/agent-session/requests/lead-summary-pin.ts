@@ -35,6 +35,14 @@ const ORCA_HEAD = /^Orca\+ \u00b7 .*$/gmu
 const AUTOMATIC_HEAD =
   /^Orca\+ \u00b7 (?:(?:TURN REPORT|DONE|BLOCKED|NEEDS DECISION|WAITING FOR LEAD) \u00b7 |a message from thread (?!HQ\+)|\d+ messages to this Lead, |you lead (?:one|\d+) more chats? now, |you are no longer the Lead: |your Lead changed |you have a Lead now |(?:one|\d+) of your chats )/u
 
+// claudeNetworkContinuePrompt: the interrupted turn goes on in a new one, so what began it still counts.
+const NETWORK_RETRY =
+  /^Orca\+ \u00b7 \u0441\u0432\u044f\u0437\u044c \u0441 API \u043e\u0431\u043e\u0440\u0432\u0430\u043b\u0430\u0441\u044c /u
+
+export function isNetworkRetryPrompt(text: string): boolean {
+  return NETWORK_RETRY.test(text.trimStart())
+}
+
 /** True only for a message Orca+ or another chat put into the lead's chat by itself. */
 export function isAutomaticLeadPrompt(
   text: string,
