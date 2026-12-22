@@ -71,7 +71,10 @@ const PROD: Call[] = [
     `docker compose -p app down --volumes`,
     `docker -H ssh://host volume remove data`,
     `docker volume prune -f`,
-    `docker --context prod system prune -af --volumes`
+    `docker --context prod system prune -af --volumes`,
+    `docker compose -f "My App/compose.yml" down -v`,
+    `docker compose -f./compose.yml rm -fsv`,
+    `docker system prune -f "--volumes"`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
