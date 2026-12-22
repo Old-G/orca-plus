@@ -460,7 +460,7 @@ copy_databases() {
     rel="${src#"$profile/"}"
     dst="$backup/profile/$rel"
     mkdir -p "$(dirname "$dst")"
-    sqlite3 -cmd '.timeout 10000' "$src" ".backup '$dst'" 2>/dev/null && continue
+    python3 "$repo/scripts/orca-plus-db-copy.py" "$src" "$dst" 2>/dev/null && continue
     # Why the -wal too (Codex 03.11): rsync left it out, and without it the copy lacks what is not
     # checkpointed yet.
     cp -p "$src" "$dst" || return 1
