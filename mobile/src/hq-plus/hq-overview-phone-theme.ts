@@ -1,8 +1,10 @@
 // Custom build (headquarters): the phone overview in HQ+'s palette. Status colour always comes with a
 // sign and a word. The hues that only tell projects apart, and «waiting», are the Mac's HQ screen's.
 import type { OverviewStatus } from '../../../src/shared/hq-overview'
+import type { HqPlusPalette } from '../../../src/shared/hq-plus-palette'
 import type { MobileColorScheme } from '../theme/mobile-theme'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { useHqpMacPalette } from './hq-plus-mac-palette-choice'
 import { hqpPalette } from './hq-plus-phone-palette'
 
 type Tone = { readonly fg: string; readonly soft: string }
@@ -35,8 +37,8 @@ const HUES = [
 
 const WAITING = { light: '#1447e6', dark: '#8ec5ff', soft: 'rgba(43, 127, 255, 0.12)' } as const
 
-function overviewOf(scheme: MobileColorScheme): OverviewPalette {
-  const hqp = hqpPalette(scheme)
+function overviewOf(palette: HqPlusPalette, scheme: MobileColorScheme): OverviewPalette {
+  const hqp = hqpPalette(palette, scheme)
   const tone = (hue: (typeof HUES)[number] | typeof WAITING): Tone => ({
     fg: hue[scheme],
     soft: hue.soft
@@ -64,12 +66,18 @@ function overviewOf(scheme: MobileColorScheme): OverviewPalette {
   }
 }
 
-const palettes = { dark: overviewOf('dark'), light: overviewOf('light') }
+const palettes = {
+  classic: { dark: overviewOf('classic', 'dark'), light: overviewOf('classic', 'light') },
+  graphite: { dark: overviewOf('graphite', 'dark'), light: overviewOf('graphite', 'light') }
+}
 
-export function overviewPalette(scheme: MobileColorScheme): OverviewPalette {
-  return palettes[scheme]
+export function overviewPalette(
+  palette: HqPlusPalette,
+  scheme: MobileColorScheme
+): OverviewPalette {
+  return palettes[palette][scheme]
 }
 
 export function useOverviewPalette(): OverviewPalette {
-  return overviewPalette(useMobileColorScheme())
+  return overviewPalette(useHqpMacPalette(), useMobileColorScheme())
 }
