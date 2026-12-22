@@ -8,6 +8,7 @@ import type { HqPlusGraph, HqPlusLane } from '../../../src/shared/hq-plus-river-
 import { hqAgo } from '../hq/mobile-hq-parts'
 import { hqp, hqpStyles } from './hq-plus-phone-theme'
 import { MobileHqPlusCard } from './MobileHqPlusCard'
+import { chatRowText, MobileLeadNewerAnswer } from './MobileLeadLines'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { HqpButton, HqpButtons, HqpTile } from './mobile-hq-plus-parts'
 
@@ -55,8 +56,9 @@ export function HqpAgentsView({
                     {chat.title}
                   </Text>
                   <Text style={styles.rowMeta} numberOfLines={2}>
-                    {chat.projectName} · {chat.preview}
+                    {chat.projectName} · {chatRowText(chat)}
                   </Text>
+                  <MobileLeadNewerAnswer chat={chat} style={styles.rowMeta} />
                 </View>
                 <Text style={[styles.mono, { color: tone }]}>{hqAgo(chat.sortAt, now)}</Text>
               </Pressable>

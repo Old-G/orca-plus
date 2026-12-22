@@ -41,6 +41,8 @@ export type JournalObserverRead = {
   firstInputSubmissionKey: string | null
   /** A bot's session, whose quiet-marker answers the preview skips. */
   botSession?: true
+  /** Custom build (lead-summary-pin): a lead's session, whose cards keep its last summary. */
+  leadSession?: true
   /** Include only the SQL latestRequestBoundary turn item ID for gone-run repair validation. */
   includeLatestRequestTurnId?: true
 }

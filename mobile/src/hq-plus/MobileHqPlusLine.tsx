@@ -43,7 +43,16 @@ export function MobileHqPlusChatLine({
   const [open, setOpen] = useState(bare)
   const chat = ctx.chatOf(item.sessionId)
   const status = statusOf(chat)
-  const text = item.body ?? item.title
+  const answer = item.body ?? item.title
+  // Custom build (lead-summary-pin): a lead's summary stays, its newest answer in a line below.
+  const newer = chat?.leadSummary?.newer
+  const text = newer ? (chat?.leadSummary?.text ?? answer) : answer
+  // The feed and the chat list arrive apart; a report is no answer of the chat's, so both show.
+  const below = !newer
+    ? []
+    : item.reported
+      ? [{ at: item.at, text: answer }, newer]
+      : [item.at >= newer.at ? { at: item.at, text: answer } : newer]
   const earlier = item.earlier?.length ?? 0
   return (
     <HqpCardFrame
@@ -72,8 +81,20 @@ export function MobileHqPlusChatLine({
           {text.replace(/\*\*/g, '')}
         </Text>
       )}
+      {below.map((line) => (
+        <View key={line.at} style={styles.newer}>
+          <Text style={s.time}>{clock(line.at)}</Text>
+          {open ? (
+            <MobileMarkdown content={line.text} />
+          ) : (
+            <Text style={hqpStyles.hint} numberOfLines={1}>
+              {line.text.replace(/\*\*/g, '')}
+            </Text>
+          )}
+        </View>
+      ))}
       <View style={s.foot}>
-        {text.length > 140 || earlier > 0 ? (
+        {newer || text.length > 140 || earlier > 0 ? (
           <Pressable accessibilityRole="button" onPress={() => setOpen((value) => !value)}>
             <Text style={hqpStyles.link}>
               {open ? 'Show less' : earlier > 0 ? `Show all · ${earlier + 1} turns` : 'Show all'}
@@ -130,6 +151,7 @@ export function MobileHqPlusBackground({ item }: { item: Line }) {
 
 const styles = StyleSheet.create({
   openPill: { minHeight: 32 },
+  newer: { gap: 2, paddingTop: 7, borderTopWidth: 1, borderTopColor: hqp.line },
   mineRow: { alignItems: 'flex-end', gap: 3, paddingLeft: 48 },
   mine: {
     backgroundColor: hqp.ice,

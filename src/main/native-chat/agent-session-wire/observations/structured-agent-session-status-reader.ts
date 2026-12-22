@@ -9,6 +9,7 @@ import {
   type StructuredAgentSessionJournalProjection
 } from './structured-agent-session-status-journal-projection'
 import { isBotGroupMemberSession } from '../../../../shared/bots/bot-group'
+import { isLeadSession } from '../../../orca-plus/chat-roles/chat-role-env'
 import { CorruptJournalReads } from './corrupt-journal-reads'
 
 type Observed = (projection: StructuredAgentSessionJournalProjection) => void
@@ -65,10 +66,12 @@ export function createStructuredAgentSessionStatusReader(
     const botSession =
       isBotGroupMemberSession(sessionId) ||
       (workspaceId !== undefined && deps.isBotHome?.(workspaceId) === true)
+    const leadSession = isLeadSession(sessionId)
     const turnEnd =
-      botSession || workspaceId !== undefined || deps.quietTurnEnd !== undefined
+      botSession || leadSession || workspaceId !== undefined || deps.quietTurnEnd !== undefined
         ? {
             botSession,
+            leadSession,
             quietEnd: (outcome: 'success' | 'failure', usageLimited?: boolean) =>
               deps.quietTurnEnd?.(sessionId, outcome, usageLimited) === true
           }

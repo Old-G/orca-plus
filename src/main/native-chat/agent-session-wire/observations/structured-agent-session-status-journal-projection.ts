@@ -15,6 +15,7 @@ import { sameJournalCursor } from '../../agent-session-journal/replay/journal-cu
 import type { AgentJournalCursor } from '../../../../shared/agent-session/journal/agent-session-journal-identity'
 import type { JournalLatestStop } from '../../agent-session-journal/context-epochs/journal-stop-turn-end'
 import {
+  turnEndReadInput,
   withHostTurnEnd,
   type StructuredAgentSessionJournalProjection,
   type StructuredAgentSessionStatusState,
@@ -37,7 +38,7 @@ type ProjectionEntry =
       kind: 'full'
       projection: StructuredAgentSessionJournalProjection
       rawState: StructuredAgentSessionStatusState
-      botSession: boolean
+      readKey: string
       physicalCursor: AgentJournalCursor
       savedStop: JournalLatestStop | null
     }
@@ -86,7 +87,7 @@ export class StructuredAgentSessionJournalProjections {
     turnEnd?: StructuredAgentSessionTurnEndPolicy
   ): StructuredAgentSessionJournalProjection | null {
     const entry = this.currentEntry(journal)
-    if (entry?.kind !== 'full' || entry.botSession !== (turnEnd?.botSession === true)) {
+    if (entry?.kind !== 'full' || entry.readKey !== JSON.stringify(turnEndReadInput(turnEnd))) {
       return null
     }
     const prior = entry.projection
@@ -258,7 +259,7 @@ export class StructuredAgentSessionJournalProjections {
         start: sameContext?.submissionCount ?? 0,
         floor: sameContext ? 0 : undefined,
         firstInputSubmissionKey: sameContext?.firstInputSubmissionKey ?? null,
-        ...(turnEnd?.botSession ? { botSession: true as const } : {})
+        ...turnEndReadInput(turnEnd)
       }
       const key = JSON.stringify({
         cursor,
@@ -306,7 +307,7 @@ export class StructuredAgentSessionJournalProjections {
         kind: 'full',
         projection,
         rawState: result.state,
-        botSession: turnEnd?.botSession === true,
+        readKey: JSON.stringify(turnEndReadInput(turnEnd)),
         physicalCursor: result.physicalCursor,
         savedStop
       })

@@ -1,4 +1,5 @@
 import type {
+  JournalObserverRead,
   JournalObserverResult,
   JournalWorkAuthority
 } from '../../agent-session-journal/journal-observer-read'
@@ -33,7 +34,19 @@ export type StructuredAgentSessionJournalProjection = {
  *  are no news. */
 export type StructuredAgentSessionTurnEndPolicy = {
   botSession: boolean
+  /** Custom build (lead-summary-pin): a lead's chat, whose cards keep its last summary. */
+  leadSession?: boolean
   quietEnd: (outcome: 'success' | 'failure', usageLimited?: boolean) => boolean
+}
+
+/** The part of the policy a journal read depends on; a cached answer holds only for the same one. */
+export function turnEndReadInput(
+  policy: StructuredAgentSessionTurnEndPolicy | undefined
+): Pick<JournalObserverRead, 'botSession' | 'leadSession'> {
+  return {
+    ...(policy?.botSession ? { botSession: true } : {}),
+    ...(policy?.leadSession ? { leadSession: true } : {})
+  }
 }
 
 /** Whether its alert stays quiet: a turn that succeeded on a bot's quiet marker, or one that ended

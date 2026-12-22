@@ -50,6 +50,10 @@ export function structuredStatusSummariesEqual(
     a.toolName === b.toolName &&
     a.toolInput === b.toolInput &&
     a.lastAssistantMessage === b.lastAssistantMessage &&
+    a.leadSummary?.itemId === b.leadSummary?.itemId &&
+    a.leadSummary?.text === b.leadSummary?.text &&
+    a.leadSummary?.newer?.text === b.leadSummary?.newer?.text &&
+    a.leadSummary?.newer?.at === b.leadSummary?.newer?.at &&
     a.launchDirectory === b.launchDirectory &&
     a.hostProgram === b.hostProgram &&
     a.ownLogin === b.ownLogin &&

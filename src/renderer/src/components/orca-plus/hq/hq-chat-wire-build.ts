@@ -1,6 +1,7 @@
 // Custom build (hq-mobile-messenger): the desktop's HQ chat list, slimmed for the phone, in the
 // sections HQ's messenger shows them.
 import type { HqChatWireItem } from '../../../../../shared/hq-chat-wire'
+import type { LeadSummary } from '../../../../../shared/agent-session/requests/lead-summary-pin'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { formatAgentTypeLabel } from '../../../../../shared/agent-status/presentation/agent-type-label'
 import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
@@ -38,8 +39,25 @@ export function buildHqChatWire(
   colorFor: (projectId: string) => string,
   generatedTitles: boolean,
   /** Custom build (hq-lead-always-shown): the open leads, flagged so the phone's map keeps them. */
-  isLead: (item: HqChatItem) => boolean = () => false
+  isLead: (item: HqChatItem) => boolean = () => false,
+  /** Custom build (lead-summary-pin): the summary a lead's card keeps, by the chat's session. */
+  leadSummaryOf: (sessionId: string) => LeadSummary | undefined = () => undefined
 ): HqChatWireItem[] {
+  const summaryOf = (sessionId: string | null): Pick<HqChatWireItem, 'leadSummary'> => {
+    const summary = sessionId ? leadSummaryOf(sessionId) : undefined
+    return summary
+      ? {
+          leadSummary: {
+            text: summary.text.slice(0, PREVIEW_MAX),
+            ...(summary.newer
+              ? {
+                  newer: { text: summary.newer.text.slice(0, PREVIEW_MAX), at: summary.newer.at }
+                }
+              : {})
+          }
+        }
+      : {}
+  }
   const wire = (item: HqChatItem, group: HqChatWireItem['group']): HqChatWireItem => ({
     key: item.key,
     group,
@@ -60,7 +78,8 @@ export function buildHqChatWire(
     color: colorFor(item.repoId),
     sessionId: item.kind === 'chat' ? item.tab.entityId || hqChatSessionId(item.tab.id) : null,
     placedAt: item.placedAt,
-    ...(isLead(item) ? { lead: true } : {})
+    ...(isLead(item) ? { lead: true } : {}),
+    ...summaryOf(item.kind === 'chat' ? item.tab.entityId || null : null)
   })
   return [
     ...groups.needs.map((item) => wire(item, 'needs')),

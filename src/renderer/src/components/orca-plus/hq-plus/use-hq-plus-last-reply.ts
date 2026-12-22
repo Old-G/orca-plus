@@ -3,9 +3,12 @@
 import { useEffect, useState } from 'react'
 import type { AgentSessionHistoryResult } from '../../../../../shared/agent-session/agent-session-wire'
 import { callStructuredAgentSession } from '@/runtime/native-chat/requests/structured-agent-session-call'
-import { structuredAgentSessionTargetForTab } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
-import { useAppStore } from '@/store'
-import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import { readStructuredAgentSessionItem } from '@/runtime/native-chat/journal/structured-agent-session-journal-reads'
+import {
+  chatSessionRuntime,
+  useLeadSummary
+} from '@/components/native-chat/session/status/use-lead-summary'
+import type { LeadSummary } from '../../../../../shared/agent-session/requests/lead-summary-pin'
 
 const TAIL_ITEMS = 40
 
@@ -40,32 +43,22 @@ export function hqPlusLastAssistantText(items: readonly unknown[]): string | nul
   return null
 }
 
-/** The runtime serving the chat's tab — a remote host's chat is read there; local once the tab is gone. */
-function hqPlusSessionRuntime(sessionId: string): RuntimeClientTarget {
-  const state = useAppStore.getState()
-  const tab = Object.values(state.unifiedTabsByWorktree)
-    .flat()
-    .find(
-      (candidate) => candidate.contentType === 'agent-session' && candidate.entityId === sessionId
-    )
-  return (tab ? structuredAgentSessionTargetForTab(state, tab) : null) ?? { kind: 'local' }
-}
-
 /** While `open`, the chat's latest reply; null until read or when the transcript is out of reach. */
 export function useHqPlusLastReply(
   sessionId: string | null,
   open: boolean,
-  at: number
+  /** Changes when there is something new to read. */
+  version: number | string
 ): string | null {
   const [reply, setReply] = useState<{ key: string; text: string | null } | null>(null)
-  const key = `${sessionId ?? ''}|${at}`
+  const key = `${sessionId ?? ''}|${version}`
   useEffect(() => {
     if (!open || !sessionId) {
       return
     }
     let live = true
     void callStructuredAgentSession<AgentSessionHistoryResult>(
-      hqPlusSessionRuntime(sessionId),
+      chatSessionRuntime(sessionId),
       'agentSession.history',
       {
         sessionId,
@@ -88,4 +81,30 @@ export function useHqPlusLastReply(
     }
   }, [open, sessionId, key])
   return reply?.key === key ? reply.text : null
+}
+
+/** Custom build (lead-summary-pin): a lead's summary for its card, whole once read from the chat. */
+export function useHqPlusLeadSummary(sessionId: string | null): LeadSummary | undefined {
+  const summary = useLeadSummary(sessionId)
+  const itemId = summary?.itemId ?? null
+  const [whole, setWhole] = useState<{ itemId: string; text: string } | null>(null)
+  useEffect(() => {
+    if (!sessionId || !itemId) {
+      return
+    }
+    let live = true
+    void readStructuredAgentSessionItem(chatSessionRuntime(sessionId), sessionId, itemId)
+      .then((item) => {
+        const text = hqPlusLastAssistantText([item])
+        if (live && text) {
+          setWhole({ itemId, text })
+        }
+      })
+      // The preview stays.
+      .catch(() => undefined)
+    return () => {
+      live = false
+    }
+  }, [sessionId, itemId])
+  return summary && whole?.itemId === summary.itemId ? { ...summary, text: whole.text } : summary
 }

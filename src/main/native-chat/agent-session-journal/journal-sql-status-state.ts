@@ -32,9 +32,10 @@ export function readJournalSqlStatusState(
   state: JournalSqlStatusContext,
   currentFence?: number | null,
   scope?: StructuredAgentSessionWorkScope,
-  botSession = false
+  botSession = false,
+  leadSession = false
 ): JournalStatusState {
-  const requests = readJournalSqlRequestStatus(state, currentFence, botSession)
+  const requests = readJournalSqlRequestStatus(state, currentFence, botSession, leadSession)
   if (!requests.hasRequest) {
     return {
       summary: { status: null, latestPrompt: '' },
@@ -128,6 +129,7 @@ export function readJournalSqlStatusState(
       ...(requests.lastAssistantMessage
         ? { lastAssistantMessage: requests.lastAssistantMessage }
         : {}),
+      ...(requests.leadSummary ? { leadSummary: requests.leadSummary } : {}),
       ...(turnOutcome ? { turnOutcome } : {}),
       ...(statusStartedAt !== undefined ? { statusStartedAt } : {}),
       ...(openAsyncQuestion ? { openAsyncQuestion } : {}),

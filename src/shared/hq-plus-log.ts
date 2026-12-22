@@ -1,7 +1,7 @@
 // Custom build (hq-plus-ui): HQ+'s feed as the day's conversation log — every journal row of the day in
 // the order it happened, the owner's decisions as cards that stay in place once decided, and the
 // bell's open decisions (Approve, people's answers, new reports) folded in where they arrived.
-import { HQ_JOURNAL_KIND, type HqJournalEntry } from './hq-journal'
+import { HQ_JOURNAL_KIND, HQ_JOURNAL_REPORT_SOURCE, type HqJournalEntry } from './hq-journal'
 import type { PulseInboxItem } from './pulse-types'
 import { slackTsAt } from './hq-plus-stamp'
 import { HQ_INTAKE_KIND, readHqIntake } from './hq-slack-intake'
@@ -80,6 +80,8 @@ export type HqPlusLogItem =
       earlier?: readonly { id: string; at: number; title: string }[]
       /** Custom build (hq-closed-loop): the terminal pane of an agent with no chat session. */
       pane?: PulseBellPaneRef | null
+      /** Custom build (lead-summary-pin): `body` is the chat's own report, not an answer in the chat. */
+      reported?: true
     })
   | (Where & { kind: 'me'; id: string; at: number; text: string })
   | (Where & {
@@ -459,7 +461,8 @@ export function hqPlusLog(
           title: entry.title,
           body: entry.body,
           journalKind: entry.kind,
-          pane
+          pane,
+          ...(entry.source === HQ_JOURNAL_REPORT_SOURCE ? { reported: true as const } : {})
         })
       }
       continue

@@ -27,6 +27,12 @@ export function chatRoleOfSession(sessionId: string): HqChatRole | null {
   }
 }
 
+/** Custom build (lead-summary-pin): a lead's chat, whose cards keep its last summary. */
+export function isLeadSession(sessionId: string): boolean {
+  const role = chatRoleOfSession(sessionId)
+  return role === 'lead' || role === 'sublead'
+}
+
 export function chatRoleChildEnv(sessionId: string): Record<string, string> {
   try {
     const role = readRole?.(sessionId) ?? null
