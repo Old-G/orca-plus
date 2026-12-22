@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import type { HqChatRole } from '../../../shared/hq-chat-role'
 import { PulseDb } from './pulse-db'
 
 const open: PulseDb[] = []
@@ -116,6 +117,125 @@ describe('chat links', () => {
     note('w3', null)
     d.chats.link(link('w3', 'private'))
     expect(d.chats.reportParent('w3')).toBeNull()
+  })
+
+  describe('a chain of chats on one task', () => {
+    type Chat = [id: string, address: string, role: HqChatRole | null, launchedBy?: string]
+    const team = (...chats: Chat[]): PulseDb => {
+      const d = db()
+      for (const [index, [sessionId, address, role, launchedBy]] of chats.entries()) {
+        const at = (index + 1) * 10
+        d.noteSessions([
+          {
+            sessionId,
+            address,
+            parentSessionId: null,
+            agent: 'claude',
+            worktreeId: 'tree',
+            workspace: 'room',
+            project: 'acme',
+            state: 'working',
+            contextPct: null,
+            taskRef: null,
+            at
+          }
+        ])
+        if (role) {
+          d.chats.setRole({ sessionId, role, at })
+        }
+        if (launchedBy) {
+          d.chats.link(link(sessionId, launchedBy, at))
+        }
+      }
+      return d
+    }
+    const lead: Chat = ['lead', 'acme/lead-app', 'lead']
+    const one: Chat = ['one', 'acme/w-t3', 'worker', 'lead']
+    const two: Chat = ['two', 'acme/w-t3-2', 'worker', 'one']
+    const three: Chat = ['three', 'acme/w-t3-3', 'worker', 'two']
+
+    it('a next chat reports to the supervisor of the chain, since the later assignment', () => {
+      const d = team(lead, one, two, three)
+      expect(d.chats.reportParent('two')).toEqual({ sessionId: 'lead', at: 30 })
+      expect(d.chats.reportParent('three')).toEqual({ sessionId: 'lead', at: 40 })
+      expect([...d.chats.coordinators(['lead', 'one', 'two', 'three'])]).toEqual([['lead', 'lead']])
+      d.noteSessions([{ ...d.getSession('lead')!, sessionId: 'lead2', at: 50 }])
+      d.chats.moveLead({
+        chat: 'acme/w-t3',
+        sessionId: 'one',
+        fromLead: 'lead',
+        toLead: 'lead2',
+        toSessionId: 'lead2',
+        at: 60
+      })
+      expect(d.chats.reportParent('three')).toEqual({ sessionId: 'lead2', at: 60 })
+    })
+
+    it('a chain step with both a launch link and a handoff still has its supervisor', () => {
+      const d = team(lead, one, two)
+      d.noteSessions([{ ...d.getSession('two')!, parentSessionId: 'one', at: 40 }])
+      expect(d.chats.reportParent('two')).toMatchObject({ sessionId: 'lead' })
+    })
+
+    it('a chain nobody supervises has no supervisor, least of all an earlier chat of its task', () => {
+      const d = team(
+        ['one', 'acme/w-t3', 'worker'],
+        ['two', 'acme/w-t3-2', 'worker', 'one'],
+        ['three', 'acme/w-t3-3', 'worker', 'two']
+      )
+      expect(['two', 'three'].map((id) => d.chats.reportParent(id))).toEqual([null, null])
+    })
+
+    it('a new Lead tells the old one nothing, though it got no role', () => {
+      const d = team(
+        lead,
+        ['next', 'acme/lead-app-2', null, 'lead'],
+        ['later', 'acme/lead-app-3', null, 'next']
+      )
+      expect(['next', 'later'].map((id) => d.chats.reportParent(id))).toEqual([null, null])
+    })
+
+    it('a next chat on the very same thread reports to the supervisor of the chain', () => {
+      const d = team(lead, one, ['again', 'acme/w-t3', 'worker', 'one'])
+      expect(d.chats.reportParent('again')?.sessionId).toBe('lead')
+    })
+
+    it('a next chat keeps its supervisor when chat 1 was continued by a handoff too', () => {
+      const d = team(lead, one, two)
+      d.noteSessions([
+        { ...d.getSession('one')!, sessionId: 'fork', parentSessionId: 'one', at: 40 }
+      ])
+      expect(d.chats.reportParent('two')?.sessionId).toBe('lead')
+    })
+
+    it('a sub-Lead continued by a sub-Lead reports above it', () => {
+      const d = team(
+        lead,
+        ['sub', 'acme/sublead-t3', 'sublead', 'lead'],
+        ['sub2', 'acme/sublead-t3-2', 'sublead', 'sub']
+      )
+      expect(d.chats.reportParent('sub2')?.sessionId).toBe('lead')
+    })
+
+    it.each<[string, Chat[], string]>([
+      ['a helper on another thread', [lead, one, ['kid', 'acme/w-check', null, 'one']], 'one'],
+      [
+        'the next task by number',
+        [
+          lead,
+          ['t100', 'acme/w-dev-100', 'worker', 'lead'],
+          ['kid', 'acme/w-dev-101', 'worker', 't100']
+        ],
+        't100'
+      ],
+      [
+        "a sub-Lead's worker, whatever its thread",
+        [lead, ['sub', 'acme/t3', 'sublead', 'lead'], ['kid', 'acme/t3-2', 'worker', 'sub']],
+        'sub'
+      ]
+    ])('still reports to the chat that launched it: %s', (_name, chats, parent) => {
+      expect(team(...chats).chats.reportParent('kid')?.sessionId).toBe(parent)
+    })
   })
 
   it('keeps the first parent of a chat and lists the links newest first', () => {
