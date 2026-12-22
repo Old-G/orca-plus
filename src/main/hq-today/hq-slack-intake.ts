@@ -48,7 +48,7 @@ import {
 } from './hq-router-taken'
 import { hqKeepLiveAiCards } from './hq-ai-marks-card'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { hqRouterCloseDone, hqRouterTakenCard } from './hq-router-card-state'
+import { hqRouterCloseDone, hqRouterDoneSaved, hqRouterTakenCard } from './hq-router-card-state'
 import { hqRouterNoteOnce } from './hq-router-quiet-note'
 
 // Why: a mark older than this is an old reaction found on the first run, not a new request.
@@ -796,8 +796,12 @@ export async function pollHqSlackIntake(
     ...routedLedger.map((intake) => hqIntakeBellItem(intake))
   ]
   deps.sync(HQ_INTAKE_KIND, items, seen)
+  const saved = settled.length > 0 ? deps.open?.() : undefined
   for (const [key, card] of settled) {
-    deps.settle?.(key, card)
+    // Why: what this poll sent closes in any case, or the next poll opens a second chat for it.
+    if (!saved || !card.sent?.done || hqRouterDoneSaved(card, saved.get(key))) {
+      deps.settle?.(key, card)
+    }
   }
   return guessed
 }
