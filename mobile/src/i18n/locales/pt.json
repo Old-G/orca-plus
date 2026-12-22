@@ -10544,5 +10544,13 @@
     "details": "Detalhes",
     "sendReport": "Enviar relatório",
     "dontSend": "Não enviar"
+  },
+  "board": {
+    "showAll": "Mostrar tudo",
+    "showLess": "Mostrar menos",
+    "summary": "Resumo",
+    "newAnswer": "Novo",
+    "lastAnswer": "Última resposta",
+    "fullUnread": "Não foi possível ler o chat agora, então o texto pode não estar completo."
   }
 }

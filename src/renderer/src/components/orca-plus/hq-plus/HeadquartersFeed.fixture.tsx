@@ -160,3 +160,53 @@ function preview(cards: HeadquartersCard[], collapsed: boolean) {
 export const projects = defineFixture({ width: 1440, render: () => preview(exhibition, false) })
 export const narrow = defineFixture({ width: 460, render: () => preview(exhibition, true) })
 export const empty = defineFixture({ width: 640, render: () => preview([], false) })
+
+const ended: HeadquartersCard = {
+  ...eventCard,
+  plan: null,
+  origin: 'Chat',
+  goal: '',
+  next: '',
+  state: 'idle',
+  finished: 0,
+  total: 0,
+  workId: 'chat:labels',
+  lead: 'labels',
+  members: ['labels'],
+  title: 'Подписи к иллюстрациям',
+  closed: true,
+  stopped: {
+    text: 'Подписи к 14 иллюстрациям готовы и отправлены в вёрстку.\nОсталось: дождаться пробного оттиска.',
+    at: card.at,
+    closed: true
+  }
+}
+
+export const stopped = defineFixture({
+  width: 1160,
+  render: () => (
+    <div className="flex h-[560px] bg-background text-foreground">
+      <HeadquartersFeed
+        cards={[
+          ended,
+          {
+            ...ended,
+            project: 'Касса',
+            workId: 'chat:tickets',
+            title: 'Проверка билетов',
+            stopped: { text: 'Все билеты сошлись с отчётом кассы.', at: card.at, closed: false }
+          },
+          ...exhibition.slice(0, 1)
+        ]}
+        current="chat:labels"
+        notice={null}
+        collapsed={false}
+        drafts={new Map()}
+        onPick={() => {}}
+      />
+      <div className="w-1/2 border-l">
+        <WorkCheckpoint card={ended} />
+      </div>
+    </div>
+  )
+})

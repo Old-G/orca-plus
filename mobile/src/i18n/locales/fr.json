@@ -10544,5 +10544,13 @@
     "details": "Détails",
     "sendReport": "Envoyer le rapport",
     "dontSend": "Ne pas envoyer"
+  },
+  "board": {
+    "showAll": "Tout afficher",
+    "showLess": "Afficher moins",
+    "summary": "Résumé",
+    "newAnswer": "Nouveau",
+    "lastAnswer": "Dernière réponse",
+    "fullUnread": "La discussion n’a pas pu être lue pour le moment, le texte est peut-être incomplet."
   }
 }

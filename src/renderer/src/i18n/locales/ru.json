@@ -3863,6 +3863,8 @@
       "inactive": "Нет активности",
       "openChat": "Чат открыт",
       "chatClosed": "Чат закрыт",
+      "stopped": "Чат завершён",
+      "chatStopped": "Чат остановился",
       "projectLead": "Ведущий проекта",
       "reviewLead": "Проверить ведущий чат",
       "reviewChat": "Проверить чат",

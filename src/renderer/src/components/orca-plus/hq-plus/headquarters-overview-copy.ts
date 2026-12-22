@@ -80,10 +80,20 @@ export function decisionTitle(
   return decision.title
 }
 
+export function stoppedLabel(stopped: NonNullable<HeadquartersCard['stopped']>) {
+  if (stopped.closed) {
+    return translate('auto.headquartersOverview.chatClosed', 'Chat closed')
+  }
+  return translate('auto.headquartersOverview.chatStopped', 'Chat stopped')
+}
+
 // Only localize generated prompts. A person's message can match the English fallback verbatim.
 export function summaryLine(card: HeadquartersCard, title: string) {
   const line = overviewLine(card, title)
   const status = overviewStatus(card)
+  if (status === 'stopped' && card.stopped) {
+    return card.stopped.text
+  }
   if (!line || status === 'waiting' || status === 'unled') {
     return line
   }

@@ -10327,5 +10327,13 @@
     "details": "詳情",
     "sendReport": "傳送報告",
     "dontSend": "不要傳送"
+  },
+  "board": {
+    "showAll": "顯示全部",
+    "showLess": "收合",
+    "summary": "摘要",
+    "newAnswer": "新回覆",
+    "lastAnswer": "最新回答",
+    "fullUnread": "暫時無法讀取聊天，因此內容可能不完整。"
   }
 }

@@ -3,6 +3,7 @@ import { nextStep, ownerNeed, type HeadquartersCard } from './hq-headquarters'
 
 export const OVERVIEW_STATUSES = [
   'needs',
+  'stopped',
   'waiting',
   'going',
   'unled',
@@ -17,6 +18,7 @@ export const OVERVIEW_FILTERS: readonly OverviewFilter[] = ['all', ...OVERVIEW_S
 export const OVERVIEW_LABELS: Record<OverviewFilter, string> = {
   all: 'All',
   needs: 'Needs you',
+  stopped: 'Chat ended',
   waiting: 'Waiting',
   going: 'In progress',
   unled: 'No lead',
@@ -29,6 +31,9 @@ export function overviewStatus(card: HeadquartersCard): OverviewStatus {
   const need = ownerNeed(card)
   if (need === 'now') {
     return 'needs'
+  }
+  if (card.stopped) {
+    return 'stopped'
   }
   if (need) {
     return card.review ? 'unled' : 'reminder'
@@ -48,6 +53,7 @@ export function overviewCounts(cards: readonly HeadquartersCard[]): OverviewCoun
   const counts: OverviewCounts = {
     all: cards.length,
     needs: 0,
+    stopped: 0,
     waiting: 0,
     going: 0,
     unled: 0,

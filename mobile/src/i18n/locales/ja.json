@@ -10327,5 +10327,13 @@
     "details": "詳細",
     "sendReport": "レポートを送信",
     "dontSend": "送信しない"
+  },
+  "board": {
+    "showAll": "すべて表示",
+    "showLess": "折りたたむ",
+    "summary": "要約",
+    "newAnswer": "新着",
+    "lastAnswer": "最後の回答",
+    "fullUnread": "チャットを読み込めなかったため、全文ではない可能性があります。"
   }
 }

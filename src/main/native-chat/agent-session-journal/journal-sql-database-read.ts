@@ -25,6 +25,7 @@ import {
   readJournalSqlRunningRootChats,
   readJournalSqlUsageLimitChats
 } from './journal-sql-usage-limit-lookup'
+import { readMessageChats, readOwnerTypedChats } from './journal-chat-lookups'
 import { readJournalSqlBotPeer } from './journal-sql-bot-peer-reads'
 import { journalRowSizeExpression } from './journal-domain-import-discard'
 import { JOURNAL_EPOCH_TABLES } from './journal-domain-maintenance'
@@ -252,6 +253,11 @@ function read(
         kind: 'running-root-chats',
         sessionIds: readJournalSqlRunningRootChats(db, operation.sessionIds)
       }
+    case 'owner-typed-chats':
+      return {
+        kind: 'owner-typed-chats',
+        sessionIds: readOwnerTypedChats(db, operation.sessionIds)
+      }
     case 'turn-overlaps':
     case 'turns-ran-since':
     case 'bot-memory-sources-batch':
@@ -292,19 +298,6 @@ function readJournalDomainChatBytes(
     }
   }
   return [...totals]
-}
-
-/** Chats whose current history holds a message by this id, sent or queued. No index leads with it:
- *  callers read this once per run Orca lost track of, never per message. */
-function readMessageChats(db: Database.Database, messageId: string): string[] {
-  const current = 'JOIN journal_chat_state c ON c.session_id=r.session_id AND c.epoch=r.epoch'
-  return db
-    .prepare(
-      `SELECT r.session_id FROM journal_submission_attempts r ${current} WHERE r.message_id=?1 AND r.current=1
-      UNION SELECT r.session_id FROM journal_queue_cards r ${current} WHERE r.message_id=?1`
-    )
-    .all(messageId)
-    .map((row) => String(row.session_id))
 }
 
 /**

@@ -63,6 +63,7 @@ it('puts every work in one status and never shows internal buckets', () => {
   expect(overviewCounts(cards)).toEqual({
     all: 6,
     needs: 2,
+    stopped: 0,
     waiting: 1,
     going: 0,
     unled: 1,
