@@ -30,7 +30,8 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
-  projectLead?: boolean
+  /** The router's own send: a pending one is settled from its receipt (hq-project-receipts). */
+  settleReceipt?: boolean
   discardUnused?: (destination: Destination) => Promise<void>
 }
 
@@ -168,7 +169,7 @@ export async function runIntakeTurn(
     }
     const operation = mintAgentSessionOperationId(Date.now())
     const turn = { operation, message: operation, chat: where.sessionId, scope }
-    if (!store.claim(card, turn, request.projectLead)) {
+    if (!store.claim(card, turn, request.settleReceipt)) {
       return { state: 'pending' }
     }
     let refused = false
@@ -224,6 +225,23 @@ export async function intakeTurn(runtime: OrcaRuntimeService, request: Request) 
     }
   }
   return result
+}
+
+/** The «Delivering» badge follows the recorded turn: a poll's older copy neither drops nor revives it. */
+export function withTurnBadge<T extends { refId?: string | null; body?: string | null }>(
+  store: Pick<TurnStore, 'any' | 'lookup'>,
+  item: T
+): T {
+  const card = readHqIntake(item.refId ?? null)
+  const pending = !!card && store.any() && !!store.lookup(card)
+  if (!card || pending === !!card.deliveryPending) {
+    return item
+  }
+  const { body, refId } = hqIntakeBellItem({
+    ...card,
+    deliveryPending: pending ? true : undefined
+  })
+  return { ...item, body, refId }
 }
 
 export function canLaunchIntake(runtime: OrcaRuntimeService, card: HqIntake) {

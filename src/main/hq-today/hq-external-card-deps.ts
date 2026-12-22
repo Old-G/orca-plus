@@ -9,6 +9,7 @@ import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { PulseWaiting } from '../../shared/pulse-types'
 import { hqSameExternalMessage } from '../../shared/hq-intake-external'
 import { hqSourceService } from '../../shared/hq-source-link'
+import { hqRouterNote } from './hq-router-note'
 import { applyNoChat, hqRouterNoChatNow } from './hq-router-fallback'
 import { HQ_INTAKE_KIND, hqIntakeKey } from '../../shared/hq-slack-intake'
 import type { Store } from '../persistence/loading-store/store'
@@ -43,7 +44,7 @@ export function hqExternalCardDepsFor(
         new Map([[key, null]]),
         new Set(),
         hqRouterNoChatNow(),
-        undefined,
+        hqRouterNote,
         undefined,
         undefined,
         current

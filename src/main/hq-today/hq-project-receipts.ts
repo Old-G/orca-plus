@@ -1,15 +1,22 @@
-import { HQ_INTAKE_KIND, hqIntakeBellItem, readHqIntake } from '../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_KIND,
+  hqIntakeBellItem,
+  hqIntakeKey,
+  readHqIntake
+} from '../../shared/hq-slack-intake'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { checkProjectTurn } from './hq-intake-turn'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { hqIntakeMessages } from './hq-router-taken'
+import { hqIntakeMessages, type HqRouterTaken } from './hq-router-taken'
 import { readHqRouterScope } from './hq-router-source'
+import { withStop } from './hq-router-no-chat-limit'
 
 /** Pending submissions have already been sent. Poll only their receipts, including after restart. */
 export function projectReceiptPass(
   runtime: OrcaRuntimeService,
-  path: () => string | null | undefined
+  path: () => string | null | undefined,
+  told: { taken?: HqRouterTaken; note?: (key: string, outcome: string) => void } = {}
 ) {
   let running = false
   const open = () => runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
@@ -26,7 +33,7 @@ export function projectReceiptPass(
       const root = path()
       for (const item of open()) {
         const card = readHqIntake(item.refId)
-        if (!card || card.sent || card.taken || card.notMine?.length || card.waitingReview) {
+        if (!card || card.sent || card.taken || card.waitingReview) {
           continue
         }
         const receipt = await checkProjectTurn(store, card)
@@ -34,6 +41,11 @@ export function projectReceiptPass(
           continue
         }
         const { prior, state } = receipt
+        // Why the chat: a message another chat refused first is then HQ's to settle.
+        if (card.notMine?.some((no) => no.chat === prior.chat)) {
+          continue
+        }
+        const hq = card.noChat?.pick === 'hq'
         const scope = await readHqRouterScope(runtime, root, card, undefined, true)
         if (
           !scope ||
@@ -73,18 +85,23 @@ export function projectReceiptPass(
           router.rewriteAutoOutcome(key, {
             chosen: prior.chat,
             at,
-            reason: 'no-chat-project',
+            reason: hq ? 'no-chat-hq' : 'no-chat-project',
             by: 'router'
           })
-          if (target && target.workspace === scope.room && !hqSessionClosed(target)) {
+          if (target && (hq || target.workspace === scope.room) && !hqSessionClosed(target)) {
             runtime.pulseSetConversationChat(
               `slack:${card.channel}:${card.threadTs ?? card.ts}`,
               prior.chat
             )
           }
         }
+        const placed = withStop(card, sent ? null : 'rejected', {
+          pick: 'hq',
+          project: null,
+          why: 'No confirmed chat.'
+        })
         const next = hqIntakeBellItem({
-          ...card,
+          ...placed,
           deliveryPending: undefined,
           sent,
           ...(sent && card.channel === 'clickup' ? { aiVia: 'forward' as const } : {})
@@ -95,6 +112,15 @@ export function projectReceiptPass(
           refId: next.refId ?? null
         })
         store.acknowledge(prior.operation, card)
+        if (sent) {
+          told.taken?.(card, true)
+        }
+        told.note?.(
+          hqIntakeKey(card),
+          sent
+            ? `no chat → taken by ${prior.chat}`
+            : `no chat → given back by ${prior.chat}, the card asks`
+        )
       }
     } finally {
       running = false

@@ -304,8 +304,9 @@ export async function hqExternalAskCard(
     const route = { ...hqUnassigned('No active chat for this comment'), scope: room.key }
     const sent = await deps.triage({ ...intake, route }, current).catch(() => null)
     const open = findCard(deps, intake, false)
+    const stop = sent?.noChat?.stop
     if (
-      sent?.sent &&
+      (sent?.sent || stop) &&
       current() &&
       open &&
       open.card.text === intake.text &&
@@ -315,7 +316,13 @@ export async function hqExternalAskCard(
       !open.card.taken &&
       !open.card.waitingReview
     ) {
-      deps.rewrite(open.id, hqIntakeBellItem({ ...sent, aiVia: 'forward' }))
+      // A card no chat took only gains the reason; it stays the owner's to place.
+      deps.rewrite(
+        open.id,
+        hqIntakeBellItem(
+          sent.sent ? { ...sent, aiVia: 'forward' } : { ...open.card, noChat: sent.noChat }
+        )
+      )
     }
   }
   return 'added'

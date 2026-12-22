@@ -5,6 +5,7 @@
 // chat» — waits under a folded «Not right?». Chats that answered «не моё» are named.
 import { hqPlusSourceLabel } from './hq-plus-source-label'
 import type { HqIntake } from '../../../../../shared/hq-slack-intake'
+import { hqRouterStopLine } from '../../../../../shared/hq-router-stop'
 import type { HqIntakeSent, HqIntakeTaken } from '../../../../../shared/hq-router-send-first'
 import { useState } from 'react'
 import { translate } from '@/i18n/i18n'
@@ -24,11 +25,19 @@ type Other = NonNullable<HqIntake['route']>['alternatives'][number]
 export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Element | null {
   const t = useTranslate()
   const why = hqPlusRouterWhyLine(intake)
-  return why ? (
-    <p className="hqr-why">
-      {intake.deliveryPending ? why : t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}
-    </p>
-  ) : null
+  const stop = intake.sent || intake.taken || intake.deliveryPending ? null : intake.noChat?.stop
+  return (
+    <>
+      {stop ? <p className="hqr-why">{hqRouterStopLine(stop)}</p> : null}
+      {why ? (
+        <p className="hqr-why">
+          {intake.deliveryPending
+            ? why
+            : t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}
+        </p>
+      ) : null}
+    </>
+  )
 }
 
 export function HqPlusRouterNotMine({ intake }: { intake: HqIntake }): React.JSX.Element | null {
