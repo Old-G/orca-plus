@@ -1,0 +1,79 @@
+// What the owner sees while a chat takes a card's message: neutral words, and red only for a refusal.
+import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
+import { useAppStore } from '@/store'
+import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
+
+// Why: a chat that was asleep took 73 s to take its turn (22.12).
+const DELIVERY_STEP_MS = 2_000
+const DELIVERY_WAIT_MS = 10 * 60_000
+
+/** The open chat's tab title, for naming the chat a card waits on. */
+function hqChatTitle(sessionId: string | undefined): string | null {
+  if (!sessionId) {
+    return null
+  }
+  const { unifiedTabsByWorktree, settings } = useAppStore.getState()
+  const tab = Object.values(unifiedTabsByWorktree ?? {})
+    .flat()
+    .find((entry) => entry.contentType === 'agent-session' && entry.entityId === sessionId)
+  return tab
+    ? resolveAgentSessionTabTitle(tab, null, settings?.tabAutoGenerateTitle === true)
+    : null
+}
+
+export type Sent = { sent: boolean; sessionId: string | null }
+export const NOT_SENT: Sent = { sent: false, sessionId: null }
+
+export function intakeFailure(
+  status: 'pending' | 'rejected' | 'remote',
+  waitingFor?: string
+): Sent {
+  if (status === 'pending') {
+    toast.info(
+      translate(
+        'auto.hqRoute.stillDelivering',
+        '«{{name}}» has not taken the message yet. The card stays open; Send checks it and never sends a second copy.',
+        { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
+      )
+    )
+    return NOT_SENT
+  }
+  toast.error(
+    status === 'remote'
+      ? translate(
+          'auto.hqRoute.remoteUnavailable',
+          'New chats for these messages require a local workspace. Choose a local project in this room.'
+        )
+      : translate(
+          'auto.hqRoute.firstTurnRejected',
+          'The chat did not accept the message. The card is still open.'
+        )
+  )
+  return NOT_SENT
+}
+
+/** Runs `ask` again while the chat has yet to take the turn; every repeat is a check, not a send. */
+export async function untilTaken<T>(
+  name: string,
+  ask: (check: boolean) => Promise<T>,
+  pending: (result: T) => boolean
+): Promise<{ result: T; waited: boolean }> {
+  let result = await ask(false)
+  if (!pending(result)) {
+    return { result, waited: false }
+  }
+  const until = Date.now() + DELIVERY_WAIT_MS
+  const id = toast.loading(
+    translate('auto.hqRoute.delivering', 'Delivering to «{{name}}»', { name })
+  )
+  try {
+    while (pending(result) && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, DELIVERY_STEP_MS))
+      result = await ask(true)
+    }
+    return { result, waited: true }
+  } finally {
+    toast.dismiss(id)
+  }
+}
