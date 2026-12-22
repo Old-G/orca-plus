@@ -12,7 +12,14 @@ import { listInbox, syncInboxKind } from '../orca-plus/pulse/pulse-inbox'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { provideHqRouterNoChat } from './hq-router-fallback'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
-import { c, hqPath, registerRouterWorld, scope, world } from './hq-router-test-world'
+import {
+  c,
+  hqPath,
+  poll as applyKept,
+  registerRouterWorld,
+  scope,
+  world
+} from './hq-router-test-world'
 import { forwardingRecordReply } from './hq-reply-forward'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import { hqWaitingRouterSent, passHqWaitingReply } from './hq-waiting-reply-pass'
@@ -107,8 +114,6 @@ function desk() {
   return { w, router, poll, arrive, cards: () => rows().map((row) => readHqIntake(row.refId)!) }
 }
 
-const closeLead = () => c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead'")
-
 it('a held reply stays on its card with the chat of its thread, poll after poll', async () => {
   const d = desk()
   await d.arrive(said())
@@ -122,29 +127,40 @@ it('a held reply stays on its card with the chat of its thread, poll after poll'
   }
 })
 
-it('the held reply goes to the review once the chat of its thread closes', async () => {
+it('a breadcrumb our Approve recorded holds the thread the same way', async () => {
   const d = desk()
-  await d.arrive(said())
+  await d.arrive(said(), {
+    route: async () => threadRoute({ how: 'crumb', autoClass: 'work-crumb' })
+  })
+  expect(d.w.launched).toEqual([])
+  expect(d.cards()).toMatchObject([{ route: { how: 'crumb', target: 'lead' } }])
   expect(d.cards()[0].noChat).toBeUndefined()
-  closeLead()
-  await d.poll(said())
-  expect(d.cards()[0].noChat?.pick).toBe('hq')
 })
 
-it.each<[string, Partial<HqIntake>, Partial<HqRoute>, () => void]>([
-  ['the chat of the thread is closed', {}, {}, closeLead],
+it('a route kept on the card goes to the review once its chat is closed', async () => {
+  const d = desk()
+  const held = said({ route: threadRoute({ manual: true }) })
+  const cards = new Map([['card', held]])
+  await applyKept(d.w.deps(), cards)
+  expect(d.w.launched).toEqual([])
+  expect(cards.get('card')).toEqual(held)
+  c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead'")
+  await applyKept(d.w.deps(), cards)
+  expect(cards.get('card')?.noChat?.pick).toBe('hq')
+})
+
+it.each<[string, Partial<HqIntake>, Partial<HqRoute>]>([
   [
     'that chat gave it back',
-    { notMine: [{ chat: 'lead', title: 'Lead', at: 1, reason: 'Not mine' }] },
-    {},
-    () => {}
+    { notMine: [{ chat: 'lead', title: 'Lead', reason: 'Not mine' }] },
+    {}
   ],
-  ['it is in no thread', { threadTs: null }, {}, () => {}],
-  ['it opens a thread itself', { threadTs: TS }, {}, () => {}],
-  ['a model picked the chat', {}, { how: 'model' }, () => {}]
-])('goes to the HQ review when %s', async (_name, extra, route, before) => {
+  ['it is in no thread', { threadTs: null }, {}],
+  ['it opens a thread itself', { threadTs: TS }, {}],
+  ['a model picked the chat', {}, { how: 'model' }],
+  ['the breadcrumb is only text in the thread', {}, { how: 'crumb' }]
+])('goes to the HQ review when %s', async (_name, extra, route) => {
   const d = desk()
-  before()
   await d.arrive(said(extra), { route: async () => threadRoute(route) })
   expect(d.cards()[0].noChat?.pick).toBe('hq')
 })
