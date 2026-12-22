@@ -22,6 +22,10 @@ import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
 
+/** Why: nobody can take what waits in its queue for hours; looked at every sweep, five such chats would use up
+ *  the sweep's closes. A turn of its own, or the owner leaving its tab, still has it looked at at once. */
+const QUEUE_HELD_MS = 10 * 60_000
+
 /** What changed since the sweep picked the chat; null when it can still close. */
 function inUseWhy(
   now: HqLiveSession | undefined,
@@ -104,6 +108,9 @@ export async function carryOutHqCleanup(
   // Why (Codex 07.12): a plan may name the chat as its Lead since the sweep read the plans. Read before the
   // live state, so a turn that starts meanwhile is seen there.
   const plans = await deps.planLeads().catch(() => null)
+  // Custom build (hq-close-keeps-messages, T2c 22.12): before the live state too — a turn that takes the
+  // message meanwhile is seen there.
+  const waits = (await deps.queueHold?.(action.sessionId)) ?? null
   // Why: the sweep's snapshot may be minutes old by now; a chat the owner opened or that started a turn stays.
   const fresh = await deps.live()
   const now = fresh.find((chat) => chat.sessionId === action.sessionId)
@@ -174,6 +181,12 @@ export async function carryOutHqCleanup(
     stay('the cleanup is no longer on')
     return
   }
+  if (waits) {
+    journal.queueHeldUntil.set(action.sessionId, deps.now() + QUEUE_HELD_MS)
+    stay(waits)
+    return
+  }
+  journal.queueHeldUntil.delete(action.sessionId)
   // Why (hq-smart-close, 07.12): the close writes its own row with the real reason below; the tab close must
   // not write «a new chat took … over» first, which made every sweep close read as a handoff.
   if (!(await deps.closeChat(action.sessionId, action.worktreeId, { recorded: true }))) {

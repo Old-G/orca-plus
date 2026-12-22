@@ -6,6 +6,7 @@ import type { ClaudeHandoffOffer } from '../../shared/claude-handoff-file'
 import { hqShownChats } from '../hq-sessions/hq-shown-chats'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { hqSubagentsHold } from '../hq-sessions/hq-live-subagents'
+import { hqQueueHold } from '../hq-sessions/hq-chat-queue'
 import { closeClaudeHandedOffChat } from './claude-handoff-successor'
 
 export const NATIVE_CHAT_TAB = 'structured-agent-session-'
@@ -30,6 +31,12 @@ export async function closeHandedOffChat(
   if (!offer.tabId?.startsWith(NATIVE_CHAT_TAB) || offer.tabId === launchedTabId) {
     return false
   }
+  // Custom build (hq-close-keeps-messages, T2c 22.12): first, since it is read from the chat's journal.
+  const waits = await hqQueueHold(offer.tabId.slice(NATIVE_CHAT_TAB.length))
+  if (waits) {
+    console.warn('[claude-handoff]', `${offer.tabId} stays open: ${waits}`)
+    return false
+  }
   // Custom build (chat-kept-while-shown): checked right before the journal notes the close, never after —
   // a close the journal noted must happen, or HQ would count an open chat as closed (Codex 05.12).
   if (keepOpen?.()) {
@@ -49,7 +56,7 @@ export async function closeHandedOffChat(
       return false
     }
   }
-  await closeClaudeHandedOffChat(
+  const outcome = await closeClaudeHandedOffChat(
     {
       closeInRuntime: (worktreeSelector, tabId) =>
         runtime.closeMobileSessionTab(worktreeSelector, tabId, {
@@ -68,7 +75,7 @@ export async function closeHandedOffChat(
     offer,
     launchedTabId
   )
-  return true
+  return outcome !== 'failed'
 }
 
 /** Custom build (hq-lead-handover, T2): the sweep closes an old Lead's chat the way a handoff does.

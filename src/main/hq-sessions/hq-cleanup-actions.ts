@@ -36,9 +36,16 @@ export async function hqCleanupActions(
   if (!deps.planRowChats || !launchOf) {
     return []
   }
+  const looked =
+    only ??
+    new Set(
+      live
+        .map((session) => session.sessionId)
+        .filter((id) => (journal.queueHeldUntil.get(id) ?? 0) <= now)
+    )
   const said = await readOwnerReplies(
     deps,
-    only ? live.filter((session) => only.has(session.sessionId)) : live,
+    live.filter((session) => looked.has(session.sessionId)),
     now
   )
   // Why (hq-smart-close): unread plans could name a chat as their Lead; the cleanup then closes nothing.
@@ -48,7 +55,7 @@ export async function hqCleanupActions(
   })
   return decideHqChatCleanup({
     sessions: live,
-    only,
+    only: looked,
     onRow: deps.planRowChats(),
     doneRow: (await deps.doneRowChats?.().catch(() => null)) ?? null,
     launch: (sessionId) => launchOf(sessionId),
