@@ -180,8 +180,11 @@ export function hqReadRequests(
       seen.delete(key)
     }
   }
-  for (const key of Object.keys(talk?.answered ?? {})) {
-    closed.members.add(key)
+  for (const [key, { version }] of Object.entries(talk?.answered ?? {})) {
+    const draft = seen.get(key)
+    if (draft && hqDirectVersion(draft) === version) {
+      closed.members.add(key)
+    }
   }
   const resting = (talk?.held ?? []).filter(({ until, card }) => {
     const key = hqIntakeKey(card)
@@ -253,10 +256,15 @@ export function hqReadRequests(
         )
       ].filter(({ card }) => fresh(card.at)),
       answered: Object.fromEntries([
-        ...Object.entries(talk.answered).filter(([, at]) => fresh(at)),
+        ...Object.entries(talk.answered).filter(([, { at }]) => fresh(at)),
         ...folded.dropped
           .filter(({ reason }) => reason === 'owner_talk')
-          .flatMap(({ burst }) => burst.map((draft) => [hqIntakeKey(draft), draft.at] as const))
+          .flatMap(({ burst }) =>
+            burst.map(
+              (draft) =>
+                [hqIntakeKey(draft), { at: draft.at, version: hqDirectVersion(draft) }] as const
+            )
+          )
       ])
     }
     if (JSON.stringify(next) !== JSON.stringify(talk)) {

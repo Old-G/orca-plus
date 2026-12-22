@@ -4,8 +4,8 @@ import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 /** What a restart must not lose: messages waiting for the owner's own answer, and those he answered. */
 export type HqDmTalkState = {
   held: { until: number; card: HqIntake }[]
-  /** Message key → its time. */
-  answered: Record<string, number>
+  /** Message key → the version he answered: an edit after that is news. */
+  answered: Record<string, { at: number; version: string }>
 }
 
 export type HqDmTalkStore = {
@@ -22,15 +22,23 @@ function parse(raw: string): HqDmTalkState {
     }
   )
   const answered = Object.entries(saved?.answered ?? {}).filter(
-    (entry): entry is [string, number] => typeof entry[1] === 'number'
+    (entry): entry is [string, { at: number; version: string }] =>
+      typeof entry[1]?.at === 'number' && typeof entry[1]?.version === 'string'
   )
   return { held, answered: Object.fromEntries(answered) }
 }
 
-export function hqDmTalkFile(path: string): HqDmTalkStore {
+/** `pathNow`: one file per Slack account, so nobody's messages show up under another one. */
+export function hqDmTalkFile(pathNow: () => string): HqDmTalkStore {
   let state: HqDmTalkState | null = null
+  let loaded = ''
   return {
     read: () => {
+      const path = pathNow()
+      if (path !== loaded) {
+        state = null
+        loaded = path
+      }
       if (!state) {
         try {
           state = parse(readFileSync(path, 'utf8'))
@@ -41,7 +49,9 @@ export function hqDmTalkFile(path: string): HqDmTalkStore {
       return state
     },
     write: (next) => {
+      const path = pathNow()
       state = next
+      loaded = path
       try {
         // Why 0600: it holds people's words. Why the rename: a crash mid-write must not lose them.
         writeFileSync(`${path}.tmp`, JSON.stringify(next), { mode: 0o600 })
