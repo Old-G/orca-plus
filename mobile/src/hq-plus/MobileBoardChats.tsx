@@ -34,7 +34,11 @@ export function boardLane(card: HeadquartersCard): Lane {
   if (status === 'Waiting') {
     return 'Waiting'
   }
-  return status === 'Open chat' || status === 'In progress' ? 'Active' : 'Closed'
+  return status === 'Open chat' ||
+    status === 'In progress' ||
+    (status === 'Reported' && card.chatOpen)
+    ? 'Active'
+    : 'Closed'
 }
 
 export function ReopenBoardChat({

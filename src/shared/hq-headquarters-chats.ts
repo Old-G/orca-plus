@@ -34,13 +34,22 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
   const live = new Map(chats.map((item) => [item.session, item]))
   const cards = snapshot.cards.map((card) => {
     const lead = card.lead ? live.get(card.lead) : undefined
-    if (!lead) {
-      return card.members.some((id) => live.has(id)) ? { ...card, chatOpen: true } : card
-    }
+    const asking = lead?.needsOwner
+      ? lead
+      : card.members.map((id) => live.get(id)).find((chat) => chat?.needsOwner)
     const decisions =
-      lead.needsOwner && !card.decisions.length
-        ? [{ id: lead.session, title: 'Review the lead chat', source: 'Chat' }]
+      asking && !card.decisions.length
+        ? [
+            {
+              id: asking.session,
+              title: asking === lead ? 'Review the lead chat' : 'Review the chat',
+              source: 'Chat'
+            }
+          ]
         : card.decisions
+    if (!lead) {
+      return card.members.some((id) => live.has(id)) ? { ...card, chatOpen: true, decisions } : card
+    }
     return {
       ...card,
       connectors: lead.connectors,

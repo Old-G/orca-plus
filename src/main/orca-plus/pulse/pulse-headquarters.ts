@@ -128,6 +128,8 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       k.checked_at,k.attempted_at,k.failure,k.read_scope,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
+      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
+        AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || w.id || ':%') AS live,
       CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
     FROM waitings w LEFT JOIN hq_questions q ON q.question=w.id
@@ -194,6 +196,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       observedAt,
       open,
       pending: open && !!row.reply && row.reply_delivered_at == null,
+      ...(row.live ? { live: true } : {}),
       answers: history
     })
     card.at = Math.max(card.at, history.at(-1)?.at ?? 0, integer(row, 'created_at'))
