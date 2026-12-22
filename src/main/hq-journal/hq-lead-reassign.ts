@@ -11,7 +11,7 @@ import {
   type HqLeadReassignChat,
   type HqLeadReassignResult
 } from '../../shared/hq-chat-links'
-import { hqChatLeadRoleFromName, hqChatRoleLeads } from '../../shared/hq-chat-role'
+import { hqChatLeadRoleFromName, hqChatRoleLeads, type HqChatRole } from '../../shared/hq-chat-role'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import type { HqPlanLead } from './hq-lead-plan-line'
 import {
@@ -145,12 +145,16 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
     return { moved, kept }
   }
 
+  /** The lead role a chat has, else the one its name announces. */
+  const leadRoleOf = (chat: Spot): HqChatRole | null => {
+    const role = deps.pulse.roleOf(chat.sessionId) ?? hqChatLeadRoleFromName(chat.name)
+    return hqChatRoleLeads(role) ? role : null
+  }
   const makeLead = (from: Spot | null, to: Spot, at: number): void => {
-    if (hqChatRoleLeads(deps.pulse.roleOf(to.sessionId))) {
-      return
+    if (!hqChatRoleLeads(deps.pulse.roleOf(to.sessionId))) {
+      const role = (from && leadRoleOf(from)) ?? 'lead'
+      deps.pulse.setRole({ sessionId: to.sessionId, role, at })
     }
-    const role = from && deps.pulse.roleOf(from.sessionId) === 'sublead' ? 'sublead' : 'lead'
-    deps.pulse.setRole({ sessionId: to.sessionId, role, at })
   }
 
   return {
@@ -228,10 +232,11 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
         // Why: nothing moved, so the old Lead still leads; its tab is not touched.
         oldLeadTab = undefined
         // Why (22.12): a Lead whose chats had all closed left no trace of who leads after it.
-        const leads =
-          from !== null &&
-          hqChatRoleLeads(deps.pulse.roleOf(from.sessionId) ?? hqChatLeadRoleFromName(from.name))
-        if (asked !== null || !from || !to || !leads) {
+        // Why not with a chat kept open: it still reports to the old Lead.
+        const stillLeads = kept.some(
+          (chat) => chat.sessionId !== to?.sessionId && isOpen(live.get(chat.sessionId))
+        )
+        if (asked !== null || !from || !to || !leadRoleOf(from) || stillLeads) {
           return result({})
         }
         if (!request.dryRun) {
@@ -243,7 +248,8 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           })
           makeLead(from, to, at)
         }
-        return result({ handover: true })
+        // Why the plans too: one that names the old Lead outranks the recorded handover.
+        return result({ handover: true, plans: await rewrite(request.dryRun === true) })
       }
       if (request.dryRun) {
         return result({ plans: await rewrite(true) })
