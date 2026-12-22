@@ -1,10 +1,11 @@
-// Custom build (hq-plus-phone-colours): HQ+'s one palette on the phone — «Graphite» in the dark scheme,
-// «Paper» in the light one, value for value the Mac's --hqp-* tokens. hq-plus-phone-palette.test.ts reads
-// the Mac's CSS, so a colour changed there and not here fails.
+// Custom build (hq-plus-phone-colours): HQ+'s colours on the phone, value for value the Mac's --hqp-*
+// tokens: the two palettes the Mac offers (src/shared/hq-plus-palette.ts), each in dark and light.
+// hq-plus-phone-palette.test.ts reads the Mac's CSS, so a colour changed there and not here fails.
 import { hexToRgb } from '../../../src/shared/color/rgba-contrast'
+import type { HqPlusPalette } from '../../../src/shared/hq-plus-palette'
 import type { MobileColorScheme } from '../theme/mobile-theme'
 
-const dark = {
+const graphiteDark = {
   bg: '#0e1114',
   bg2: '#14181c',
   card: '#171b20',
@@ -31,9 +32,9 @@ const dark = {
   router: '#8a949b'
 }
 
-type HqpMacPalette = Readonly<Record<keyof typeof dark, string>>
+type HqpMacPalette = Readonly<Record<keyof typeof graphiteDark, string>>
 
-const light: HqpMacPalette = {
+const graphiteLight: HqpMacPalette = {
   bg: '#f4f3ef',
   bg2: '#ebe9e3',
   card: '#ffffff',
@@ -60,9 +61,68 @@ const light: HqpMacPalette = {
   router: '#5c676d'
 }
 
-export const HQP_MAC_PALETTE: Readonly<Record<MobileColorScheme, HqpMacPalette>> = { dark, light }
+const classicDark: HqpMacPalette = {
+  bg: '#050a10',
+  bg2: '#08131c',
+  card: '#0b1823',
+  soft: 'rgba(143, 233, 255, 0.05)',
+  soft2: 'rgba(143, 233, 255, 0.09)',
+  line: 'rgba(143, 233, 255, 0.14)',
+  line2: 'rgba(143, 233, 255, 0.38)',
+  ice: '#8fe9ff',
+  ink: '#04131b',
+  fg: '#eaf7fb',
+  mute: '#a3c1cc',
+  faint: '#6f8d99',
+  amber: '#ffc35a',
+  amberInk: '#1d1300',
+  red: '#ff6b62',
+  redInk: '#2a0705',
+  rose: '#ffb3ad',
+  green: '#5fe0a0',
+  violet: '#b9a2ff',
+  blue: '#6b96ff',
+  yellow: '#f2e15c',
+  slack: '#ff8fd0',
+  gmail: '#ff9a6b',
+  router: '#6fe3c4'
+}
 
-/** Paper fills the badges that name a state; Graphite keeps them outlined, as the Mac does. */
+const classicLight: HqpMacPalette = {
+  bg: '#f3f2ee',
+  bg2: '#ebe9e3',
+  card: '#ffffff',
+  soft: 'rgba(16, 42, 56, 0.04)',
+  soft2: 'rgba(16, 42, 56, 0.08)',
+  line: 'rgba(16, 42, 56, 0.16)',
+  line2: 'rgba(16, 42, 56, 0.4)',
+  ice: '#00657b',
+  ink: '#ffffff',
+  fg: '#0c1418',
+  mute: '#33444c',
+  faint: '#4d5b62',
+  amber: '#844b00',
+  amberInk: '#ffffff',
+  red: '#ad2016',
+  redInk: '#ffffff',
+  rose: '#9a352e',
+  green: '#0a6a3c',
+  violet: '#5636c0',
+  blue: '#2450cf',
+  yellow: '#6a5800',
+  slack: '#a8226f',
+  gmail: '#9e4110',
+  router: '#0b7a62'
+}
+
+export const HQP_MAC_PALETTES: Readonly<
+  Record<HqPlusPalette, Readonly<Record<MobileColorScheme, HqpMacPalette>>>
+> = {
+  classic: { dark: classicDark, light: classicLight },
+  graphite: { dark: graphiteDark, light: graphiteLight }
+}
+
+/** In light both palettes fill the badges that name a state; in dark they stay outlined, as on the Mac. */
 export const HQP_PAPER_BADGES = {
   done: { fill: '#0d853b', ink: '#ffffff' },
   waits: { fill: '#c94a06', ink: '#ffffff' },
@@ -95,12 +155,16 @@ function at(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
-export function hqpBadgeColors(scheme: MobileColorScheme, tone: BadgeTone): BadgeColors {
+export function hqpBadgeColors(
+  palette: HqPlusPalette,
+  scheme: MobileColorScheme,
+  tone: BadgeTone
+): BadgeColors {
   if (scheme === 'light' && tone in HQP_PAPER_BADGES) {
     const { fill, ink } = HQP_PAPER_BADGES[tone as keyof typeof HQP_PAPER_BADGES]
     return { fg: ink, edge: fill, fill }
   }
-  const color = HQP_MAC_PALETTE[scheme][BADGE_TONES[tone]]
+  const color = HQP_MAC_PALETTES[palette][scheme][BADGE_TONES[tone]]
   return { fg: color, edge: at(color, 0.55), fill: at(color, 0.1) }
 }
 
@@ -114,8 +178,8 @@ export type HqpPalette = HqpMacPalette & {
   readonly scrim: string
 }
 
-export function hqpPalette(scheme: MobileColorScheme): HqpPalette {
-  const mac = HQP_MAC_PALETTE[scheme]
+export function hqpPalette(palette: HqPlusPalette, scheme: MobileColorScheme): HqpPalette {
+  const mac = HQP_MAC_PALETTES[palette][scheme]
   return {
     ...mac,
     amberLine: at(mac.amber, 0.5),
