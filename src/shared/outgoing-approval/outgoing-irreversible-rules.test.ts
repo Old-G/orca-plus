@@ -439,6 +439,8 @@ describe('the approval gate', () => {
       `ssh host-b uptime </dev/null; sort < "$F"`,
       `ssh host-b 'wc -l < /srv/app/list'`,
       `ssh host-b cat /var/log/app.log | tail -20`,
+      `ssh host-b cat /var/log/app.log | grep docker | tail`,
+      `docker exec app cat /app/a.json | docker exec -i app2 tee /app/a.json`,
       `kubectl exec pod-1 -- cat /data/a.log | tail -5`,
       `git commit -m "x\n\nCo-Authored-By: Ann <ann@example.com>"; ssh host-b uptime`
     ]
@@ -465,6 +467,11 @@ describe('the approval gate', () => {
       `T=host-a:/srv/app; echo "$T" > /tmp/d; D=$(cat /tmp/d); rsync -a --delete dist/ "$D"`,
       `D=$(cd infra && ./target.sh || echo "$P"); rsync -a --delete dist/ "$D"`,
       `D=$(cd infra && H=host-a:/srv && echo "$H"); rsync -a --delete dist/ "$D"`,
+      `T=host-b:/srv/app; f() { rsync -a --delete "$@"; }; f dist/ "$T"`,
+      `H=host-b:/srv; f() { echo "$H/app"; }; rsync -a --delete dist/ "$(f)"`,
+      `T=host-b:/srv/app; A=(-a --delete dist/ "$T"); rsync --delete "\${A[@]}"`,
+      `T=host-b:/srv/app; D=""; D+="$T"; rsync -a --delete dist/ "$D"`,
+      `T=host-b:/srv/app; D=$(mktemp -d); read -r D <<< "$T"; rsync -a --delete dist/ "$D"`,
       `echo host-a:/srv/app > /tmp/d; D=$(cat /tmp/d); rsync -a --delete dist/ "$D"`,
       `D="$(cat /tmp/host):/srv/app"; rsync -a --delete dist/ "$D"`,
       `D=$(pwd):/srv/app; rsync -a --delete dist/ "$D"`,
