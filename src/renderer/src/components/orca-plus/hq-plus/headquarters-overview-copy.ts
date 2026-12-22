@@ -72,8 +72,8 @@ export function decisionTitle(
   card: HeadquartersCard,
   decision: HeadquartersCard['decisions'][number]
 ) {
-  if (decision.source === 'Chat' && decision.id === card.lead) {
-    return card.plan
+  if (decision.source === 'Chat') {
+    return card.plan && decision.id === card.lead
       ? translate('auto.headquartersOverview.reviewLead', 'Review the lead chat')
       : translate('auto.headquartersOverview.reviewChat', 'Review the chat')
   }

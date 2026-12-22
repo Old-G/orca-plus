@@ -104,23 +104,36 @@ it('a finished report is not a needs-you card on the phone', () => {
         { ...base, workId: 'changed, chat closed', result: { ...report, stale: true }, at: 98 },
         { ...base, workId: 'finished', lead: 'lead-1', result: report },
         { ...asked, workId: 'open chat asks', members: ['worker-1'] },
-        { ...asked, workId: 'live card', decisions: [{ ...ask, live: true }], at: 2 }
+        { ...asked, workId: 'live card', decisions: [{ ...ask, live: true }], at: 2 },
+        { ...asked, workId: 'live, unrouted', decisions: [{ ...ask, live: true }], review: true },
+        {
+          ...base,
+          workId: 'old answer, unrouted',
+          questions: [{ ...open, pending: true }],
+          review: true
+        },
+        { ...base, workId: 'worker asks its open lead', lead: 'lead-2', members: ['worker-2'] },
+        { ...base, workId: 'worker asks, no lead', members: ['worker-3'], at: 0 }
       ]
     },
-    ['lead-1', 'worker-1'].map((session) => ({
+    ['lead-1', 'lead-2', 'worker-1', 'worker-2', 'worker-3'].map((session) => ({
       session,
       title: session,
       project: 'store',
       at: 5,
-      needsOwner: false,
+      needsOwner: session === 'worker-2' || session === 'worker-3',
       group: 'done',
-      lead: session === 'lead-1'
+      lead: session.startsWith('lead')
     }))
   )
   expect(cards.map((card) => [card.workId, workStatus(card), overviewStatus(card)])).toEqual([
     ['live card', 'Needs you', 'needs'],
+    ['live, unrouted', 'Needs you', 'needs'],
+    ['old answer, unrouted', 'Check routing', 'unled'],
+    ['worker asks, no lead', 'Needs you', 'needs'],
     ['open chat asks', 'Needs you', 'needs'],
     ['finished', 'Reported', 'quiet'],
+    ['worker asks its open lead', 'In progress', 'going'],
     ['old record', 'Reminder', 'reminder'],
     ['changed, chat closed', 'Reminder', 'reminder']
   ])

@@ -36,9 +36,9 @@ export function workBasis(card: HeadquartersCard) {
     card.related
       ?.map((member) => [member.sessionId, member.worktreeId])
       .sort(([a], [b]) => a.localeCompare(b)),
-    // A background check never changes the work under review.
-    card.questions.map(({ reading: _reading, ...question }) => question),
-    card.decisions,
+    // A background check, or a card opening or closing, never changes the work under review.
+    card.questions.map(({ reading: _reading, live: _live, ...question }) => question),
+    card.decisions.map(({ live: _live, ...decision }) => decision),
     card.sources?.map((s) => s.event).filter(Boolean)
   ])
 }
