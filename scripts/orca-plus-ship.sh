@@ -464,6 +464,7 @@ copy_databases() {
     # 6 GB chat database never finished (22.12, stopped after 35 minutes; 1 minute with it).
     sqlite3 -cmd '.timeout 10000' "$src" 'BEGIN' 'SELECT count(*) FROM sqlite_master' ".backup '$dst'" \
       >/dev/null 2>&1 && continue
+    step "WARNING: $rel — no SQLite snapshot (locked or not a database), copied as a plain file"
     # Why the -wal too (Codex 03.11): rsync left it out, and without it the copy lacks what is not
     # checkpointed yet. The -journal is what undoes a half-written commit in a database without a WAL.
     cp -p "$src" "$dst" || return 1
@@ -476,17 +477,55 @@ copy_databases() {
 }
 backup_profile() { { copy_profile || copy_profile || copy_profile; } && copy_databases; }
 run backup_profile
-if [ "$dry" = 0 ]; then
-  shasum "${state_files[@]}" 2>/dev/null >"$backup/state.sha" || true
-  if [ "$installed_whole" = 1 ]; then
-    repo_count >"$backup/repos.count"
-    automation_ids >"$backup/automations.ids" ||
-      { rm -f "$backup/automations.ids"; step "WARNING: automations not read — the check after the restart skips them"; }
-    wait_ids >"$backup/waits.ids" ||
-      { rm -f "$backup/waits.ids"; step "WARNING: waits not read — the check after the restart skips them"; }
+
+# A list that cannot be read or written keeps the one saved earlier in this ship; returns 1 when there is none.
+save_list() {
+  local name="$1" file="$backup/$1" next="$backup/shared/$1.next" ids
+  shift
+  if ids=$("$@") && printf '%s\n' "$ids" >"$next" && mv "$next" "$file"; then
+    return 0
   fi
-  "$repo/scripts/orca-plus-shared-config-snapshot.sh" save "$backup/shared"
-fi
+  if [ -f "$file" ]; then
+    step "WARNING: $name not read again — the check after the restart uses the one from before the build"
+    return 0
+  fi
+  step "WARNING: $name not read, and there is no earlier one to compare with"
+  return 1
+}
+# A key that never existed is fine; one gone since the build is said aloud; one that is there but cannot
+# be read keeps its earlier line, so losing it in the swap still counts.
+key_hashes() {
+  local key hash
+  for key in "${state_files[@]}"; do
+    if hash=$(shasum "$key" 2>/dev/null); then
+      printf '%s\n' "$hash"
+    elif [ -e "$key" ]; then
+      grep -F "  $key" "$backup/state.sha" 2>/dev/null || step "WARNING: ${key##*/} cannot be read — not compared after the restart" >&2
+    elif grep -qF "  $key" "$backup/state.sha" 2>/dev/null; then
+      step "WARNING: ${key##*/} was there before the build and is gone now — not compared after the restart" >&2
+    fi
+  done
+}
+# What the check after the restart compares with. Taken twice: before the build, so a ship that cannot read
+# the app stops early, and again right before the quit, because chats and the owner go on changing all of it
+# during the 12-minute build (22.12: an automation that deleted itself then ended a good ship as MISMATCH).
+snapshot_state() {
+  # Why inside shared/: rollback-copies does not take a folder with an unknown name in it for a ship's backup.
+  local shared="$backup/shared"
+  rm -rf "$shared/next"
+  if "$repo/scripts/orca-plus-shared-config-snapshot.sh" save "$shared/next"; then
+    rm -rf "$shared/files" && mv "$shared/next/files" "$shared/next/shared.sha" "$shared/" && rmdir "$shared/next" || return 1
+  else
+    [ -f "$shared/shared.sha" ] || return 1
+    step "WARNING: shared configs not saved again — the check after the restart uses the copy from before the build"
+  fi
+  save_list state.sha key_hashes || return 1
+  [ "$installed_whole" = 1 ] || return 0
+  save_list repos.count repo_count || return 1
+  save_list waits.ids wait_ids || true
+  save_list automations.ids automation_ids || true
+}
+run snapshot_state
 
 if [ "$build" = 1 ]; then
   step "build"
@@ -560,6 +599,8 @@ if ! refuse_dropped_commits; then
   drop_unused_backup
   exit 4
 fi
+# Why not fatal: the lists from before the build are still there.
+run snapshot_state || step "WARNING: the state was not read again — the check after the restart uses the one from before the build"
 step "quit Orca+ (waits up to 3 minutes)"
 if [ "$dry" = 0 ]; then
   osascript -e "tell application id \"$bundle_id\" to quit" || true
