@@ -1,7 +1,7 @@
 import type { PulseWaiting } from './pulse-types'
 import { hqDmQuestion, hqDmRequest, hqDmRefConflict, hqDmTopicBreak } from './hq-dm-burst-topic'
 import { hqLoopAsk, HQ_LOOP_QUOTED_LINE } from './hq-open-loop-text'
-import { hqIsDmNoise } from './hq-dm-burst'
+import { hqIsDmNoise } from './hq-dm-noise'
 import { hqRouterTopicWords } from './hq-router-topic-match'
 import { parseSlackMessageRef } from './hq-waiting-replies'
 import { parseClickUpWaitingRef } from './hq-clickup-waiting-source'

@@ -1,5 +1,6 @@
+import { ACTION_CUE, hqDmCloses, hqDmMayClose, hqIsDmNoise } from './hq-dm-noise'
+import { hqDmStillOpen } from './hq-dm-open-question'
 import {
-  hqDmNegativeStatus,
   hqDmQuestion,
   hqDmRefConflict,
   hqDmSharesTopic,
@@ -13,9 +14,11 @@ import {
   hqIsDirectDm,
   hqJoinDm,
   type HqDmBurstDraft,
-  type HqDmOwnerReply
+  type HqDmOwnerReply,
+  type HqDmTalkLine
 } from './hq-dm-burst-parts'
 
+export { hqIsDmNoise } from './hq-dm-noise'
 export {
   hqDmThreadKey,
   hqDmReadyAt,
@@ -23,140 +26,18 @@ export {
   hqDmParts,
   hqJoinDm,
   type HqDmBurstDraft,
-  type HqDmOwnerReply
+  type HqDmOwnerReply,
+  type HqDmTalkLine
 } from './hq-dm-burst-parts'
 
 /** Messages of one author in one DM this close together (ms, between consecutive ones) are one burst. */
 export const HQ_DM_BURST_GAP_MS = 180000
 
-const NOISE_WORDS = new Set([
-  'ок',
-  'ok',
-  'okay',
-  'окей',
-  'спасибо',
-  'спасибочки',
-  'спс',
-  'благодарю',
-  'thanks',
-  'thank',
-  'you',
-  'thx',
-  'да',
-  'ага',
-  'угу',
-  'понял',
-  'поняла',
-  'понятно',
-  'ясно',
-  'привет',
-  'здравствуйте',
-  'hi',
-  'hello',
-  'хорошо',
-  'ладно',
-  'супер',
-  'отлично',
-  'класс',
-  'круто',
-  'вроде',
-  'ну',
-  'почитал',
-  'почитала',
-  'большое',
-  'огромное'
-])
-const NOISE_MAX_WORDS = 4
-const SOFT_MAX_WORDS = 10
-
-// Extra ack/praise words; with the filler below a short message made only of these is small talk.
-const ACK_WORDS = new Set([
-  'лучше',
-  'отличный',
-  'отлично',
-  'прекрасно',
-  'замечательно',
-  'здорово',
-  'шикарно',
-  'great',
-  'good',
-  'nice',
-  'perfect',
-  'awesome',
-  'cool',
-  'sure',
-  'fine',
-  'благодарна',
-  'благодарен',
-  'выручил',
-  'выручила',
-  'помог',
-  'помогла'
-])
-const FILLER_WORDS = new Set(
-  (
-    'sounds looks work job that this is it the so really too you now all very much works for help ' +
-    'все всё теперь уже очень тебе вам за помощь быстро и я тоже так'
-  ).split(' ')
-)
-// A message that starts like this is an acknowledgement; the rest may be free talk if it asks nothing.
-const SOFT_START =
-  /^(?:(?:да|ну|ага)\s+)?(?:(?:все|всё)\s+)?(?:хорошо|отлично|ладно|понятно|ясно|супер|ок|окей|ok|okay|good|great|fine)(?=\s|$)/
-const REQUEST_CUE =
-  /(?:^|\s)(?:давай\S*|пожалуйста|плиз|можешь\S*|можно|нужн\S*|надо|сделай\S*|проверь\S*|посмотри\S*|поправь\S*|напиши\S*|скинь\S*|пришли\S*|завтра|сегодня|позже|потом|когда|но|а|если|будем|будет|буду|please|can|could|need|let)(?=\s|$)|(?:йте|ите|ьте|мся|мся)(?=\s|$)/
-
-// Codex 18.12: an imperative after the acknowledgement («хорошо, вышли договор») is a request.
-const ACTION_CUE =
-  /(?:^|\s)(?:вышли|пришли|перешли|отправь|кинь|скинь|дай|глянь|добавь|обнови|поставь|запусти|открой|закрой|удали|верни|подскажи|скажи|ответь|почини|исправь|залей|выложи|расскажи|покажи|напомни|найди|поменяй|убери|оформи|согласуй|подготовь|зайди|прошу)\S*(?=\s|$)/
-
-/** True for a message that asks for nothing: a greeting, thanks, praise, «ok», a lone «?», only emoji. */
-export function hqIsDmNoise(text: string): boolean {
-  const plain = text.toLowerCase().replace(/:[a-z0-9_+-]+:/g, ' ')
-  const words = plain
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-  if (words.length <= NOISE_MAX_WORDS && words.every((word) => NOISE_WORDS.has(word))) {
-    return true
-  }
-  // Small talk: no question, link, file or number, and short.
-  if (
-    /[?？]|https?:|www\.|\d|`|@|#/.test(plain) ||
-    hqDmNegativeStatus(plain) ||
-    hqDmQuestion(plain)
-  ) {
-    return false
-  }
-  // Drop a leading address like «Анна,» (only when written with a comma/dash after it).
-  const body = text
-    .replace(/^\s*[\p{Lu}][\p{L}-]*\s*[,—–-]\s+/u, '')
-    .toLowerCase()
-    .replace(/:[a-z0-9_+-]+:/g, ' ')
-  const sentence = body
-    .replace(/[^\p{L}\s]/gu, ' ')
-    .split(/\s+/)
-    .filter(Boolean)
-  if (sentence.length === 0 || sentence.length > SOFT_MAX_WORDS) {
-    return false
-  }
-  const known = (word: string): boolean =>
-    NOISE_WORDS.has(word) || ACK_WORDS.has(word) || FILLER_WORDS.has(word)
-  const hasAck = sentence.some((word) => NOISE_WORDS.has(word) || ACK_WORDS.has(word))
-  if (hasAck && sentence.every(known)) {
-    return true
-  }
-  const flat = sentence.join(' ')
-  // Why only Russian free talk (Codex 18.12): an English word we do not know after «ok» may be a verb
-  // («ok send me the file») — the whole text must be small talk.
-  const freeEnglish = sentence.some((word) => /^[a-z]+$/.test(word) && !known(word))
-  return SOFT_START.test(flat) && !freeEnglish && !REQUEST_CUE.test(flat) && !ACTION_CUE.test(flat)
-}
-
 function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
   if (
     reply.at <= (burst.at(-1)?.at ?? 0) ||
     !reply.text ||
-    hqIsDmNoise(reply.text) ||
+    hqDmCloses(reply.text) ||
     hqDmQuestion(reply.text)
   ) {
     return false
@@ -243,7 +124,9 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   closed: { heads: ReadonlySet<string>; members: ReadonlySet<string> } = {
     heads: new Set(),
     members: new Set()
-  }
+  },
+  /** `channel|ts` of the messages an open waiting asks with. */
+  asked: () => ReadonlySet<string> = () => new Set()
 ): {
   drafts: T[]
   dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[]
@@ -252,8 +135,12 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   const dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[] = []
   const lanes = new Map<string, T[]>()
   const replies = new Map<string, Set<HqDmOwnerReply>>()
+  const talks = new Map<string, readonly HqDmTalkLine[]>()
   for (const draft of drafts) {
     const key = hqIntakeKey(draft)
+    if (hqIsDirectDm(draft) && draft.talk) {
+      talks.set(draft.channel, draft.talk)
+    }
     if (hqIsDirectDm(draft) && draft.ownerReplies?.length) {
       const seen = replies.get(draft.channel) ?? new Set()
       for (const reply of draft.ownerReplies) {
@@ -265,7 +152,7 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       continue
     }
     if (!hqIsDirectDm(draft) || keep.has(key) || closed.heads.has(key)) {
-      out.push(draft.ownerReplies ? hqJoinDm([draft]) : draft)
+      out.push(draft.ownerReplies || draft.talk ? hqJoinDm([draft]) : draft)
       continue
     }
     const lane = `${hqDmThreadKey(draft.channel, draft.threadTs)}|${draft.authorSlackId ?? draft.author}`
@@ -300,10 +187,15 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       }
     }
     for (const burst of bursts) {
+      const talk = talks.get(channel)
       const onlyNoise = burst.every(
-        (draft) => !draft.files.length && !draft.links.length && hqIsDmNoise(draft.text)
+        (draft) =>
+          !draft.files.length &&
+          !draft.links.length &&
+          (hqDmCloses(draft.text) || (!!talk && hqDmMayClose(draft.text)))
       )
-      if (answered.has(burst) || onlyNoise) {
+      const settled = onlyNoise && !hqDmStillOpen(burst, talk, asked)
+      if (answered.has(burst) || settled) {
         dropped.push({ burst, reason: answered.has(burst) ? 'owner_after' : 'noise' })
       } else {
         out.push(hqJoinDm(burst))
