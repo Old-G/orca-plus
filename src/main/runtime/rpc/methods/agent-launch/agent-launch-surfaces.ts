@@ -51,7 +51,7 @@ import {
 import { readClaudeSubscriptionSettings } from '../../../../claude-subscriptions/claude-subscription-settings-source'
 import { assignClaudeSubscriptionToSession } from '../../../../claude-subscriptions/claude-subscription-session-assignments'
 import { createKeepingChatRole } from './agent-launch-chat-role'
-import { noteLaunchBrief } from '../../../../native-chat/auto-effort/launch-briefs'
+import { noteLaunchBrief, textOfBlocks } from '../../../../native-chat/auto-effort/launch-briefs'
 
 /** `--subscription` for a Claude launch; an id this host has no subscription for is refused, not
  *  silently run on the base sign-in. */
@@ -186,7 +186,8 @@ export function agentLaunchSurfaceFactory(
             activate:
               !callerPresentsSurface &&
               (presentation === undefined || (presentation === 'focused' && movesHostWindow))
-          })
+          }),
+        firstMessage && textOfBlocks(firstMessage.body)
       )
       if (!created.ok) {
         // A caller-named session conflict must surface to that caller, never downgrade to terminal.
