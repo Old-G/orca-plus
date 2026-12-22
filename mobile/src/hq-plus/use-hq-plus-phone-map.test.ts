@@ -7,8 +7,7 @@ import { useHqPlusPhoneMap, type HqPlusPhoneMap } from './use-hq-plus-phone-map'
 
 const request = vi.hoisted(() => vi.fn())
 vi.mock('../session/tabs/mobile-session-tab-write-operations', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../session/tabs/mobile-session-tab-write-operations')>()
+  const actual = await importOriginal<typeof import('../session/tabs/mobile-session-tab-write-operations')>()
   return { sessionTabClose: { request, interpret: actual.sessionTabClose.interpret } }
 })
 
