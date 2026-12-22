@@ -10,7 +10,7 @@ export type AgentSessionLastTurn = {
   at: number
   prompt?: string
   reply?: string
-  /** Custom build (lead-summary-pin): what a sleeping lead's card shows instead of `reply`. */
+  /** Custom build (lead-summary-pin): the summary a sleeping lead's card shows above `reply`. */
   leadSummary?: LeadSummary
 }
 
@@ -35,6 +35,19 @@ export function isAgentSessionLastTurn(value: unknown): value is AgentSessionLas
   )
 }
 
+function isSavedNewerAnswer(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (typeof value === 'object' &&
+      value !== null &&
+      'at' in value &&
+      typeof value.at === 'number' &&
+      'text' in value &&
+      typeof value.text === 'string' &&
+      isPreview(value.text))
+  )
+}
+
 function isSavedLeadSummary(value: unknown): boolean {
   return (
     value === undefined ||
@@ -44,7 +57,8 @@ function isSavedLeadSummary(value: unknown): boolean {
       typeof value.itemId === 'string' &&
       'text' in value &&
       typeof value.text === 'string' &&
-      isPreview(value.text))
+      isPreview(value.text) &&
+      (!('newer' in value) || isSavedNewerAnswer(value.newer)))
   )
 }
 

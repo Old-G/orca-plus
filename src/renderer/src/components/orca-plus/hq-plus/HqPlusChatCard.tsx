@@ -3,7 +3,7 @@
 // Custom build (hq-plus-card-shell): drawn in the cards' one shell.
 import { useLayoutEffect, useRef, useState } from 'react'
 import { NativeChatMarkdown } from '../../native-chat/markdown/NativeChatMarkdown'
-import { useHqPlusCardText, useHqPlusLastReply } from './use-hq-plus-last-reply'
+import { useHqPlusLastReply, useHqPlusLeadSummary } from './use-hq-plus-last-reply'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import { translate } from '@/i18n/i18n'
 import type { HqPlusLogItem } from '../../../../../shared/hq-plus-log'
@@ -58,8 +58,8 @@ export function ChatCard({
   const inRow = Boolean(onClose)
   const open = inRow || ctx.isExpanded(item.id)
   // Custom build (hq-plus-ui-v5): opened, the card reads the whole latest reply from the chat itself.
-  const fullReply = useHqPlusLastReply(item.sessionId, open, item.at)
-  const text = useHqPlusCardText(item.sessionId, item.body?.trim() || item.title)
+  const summary = useHqPlusLeadSummary(item.sessionId)
+  const fullReply = useHqPlusLastReply(item.sessionId, open, summary?.newer?.at ?? item.at)
   const status = ctx.chatStatus(item.sessionId) ?? DONE
   // Why: a chat that waits on someone has still finished or not; both show.
   const waitsOn = ctx.chatWaitsOn(item.sessionId)
@@ -159,7 +159,22 @@ export function ChatCard({
     >
       <HqPlusGrow>
         {/* Custom build (hq-plus-ui-v4): one text, four lines with a fade when folded, all of it open. */}
-        <ChatText text={text} full={fullReply} open={open} />
+        <ChatText
+          text={summary?.text ?? (item.body?.trim() || item.title)}
+          full={summary ? null : fullReply}
+          open={open}
+        />
+        {/* Custom build (lead-summary-pin): the lead's newest answer, under the summary it did not replace. */}
+        {summary?.newer ? (
+          <div className="hqp-newer" data-open={open ? 'true' : undefined}>
+            <span className="hqp-tm">{clock(summary.newer.at)}</span>
+            {open ? (
+              <NativeChatMarkdown className="hqp-md" content={fullReply ?? summary.newer.text} />
+            ) : (
+              <span className="hqp-newer-t">{summary.newer.text.replace(/\*\*|`/g, '')}</span>
+            )}
+          </div>
+        ) : null}
       </HqPlusGrow>
       {item.earlier && item.earlier.length > 0 ? <ChatEarlier earlier={item.earlier} /> : null}
     </HqPlusCardShell>
