@@ -110,7 +110,7 @@ export type HqpPalette = HqpMacPalette & {
   readonly redLine: string
   readonly redSoft: string
   readonly iceSoft: string
-  /** What dims the screen behind a drawer or a sheet, and a panel's shadow. */
+  /** What dims the screen behind a drawer or a sheet. */
   readonly scrim: string
 }
 
