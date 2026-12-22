@@ -74,7 +74,8 @@ const PROD: Call[] = [
     `docker --context prod system prune -af --volumes`,
     `docker compose -f "My App/compose.yml" down -v`,
     `docker compose -f./compose.yml rm -fsv`,
-    `docker system prune -f "--volumes"`
+    `docker system prune -f "--volumes"`,
+    `docker compose -f O\\'Brien/compose.yml down -v`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
@@ -108,7 +109,8 @@ const OTHER: Call[] = [
     `docker rm -f app-1`,
     `docker compose down`,
     `docker run --rm -v src:/dst img`,
-    `docker exec app-1 rm -v /tmp/f`
+    `docker exec app-1 rm -v /tmp/f`,
+    `docker --debug exec --workdir "/app/My Files" -i app rm -v /tmp/report`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',

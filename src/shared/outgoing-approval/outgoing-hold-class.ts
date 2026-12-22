@@ -49,9 +49,11 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // Why every alias (Codex pre-ship 22.12): `container remove --volumes`, `compose rm -v`, `rm -fv` drop
 // anonymous volumes as surely as `compose down -v`; options only before the subcommand, so `exec c rm -v` passes.
 // Why shell words (Codex r1): `-f "My App/compose.yml"`, `-f./x.yml` and a quoted `"--volumes"` are one word each.
-const WORD = String.raw`(?:"[^"\n]*"|'[^'\n]*'|[^\s"';|&])+`
+const WORD = String.raw`(?:\\.|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|[^\s"'\\;|&])+`
 const Q = String.raw`["']?`
-const DOCKER_OPTS = String.raw`(?:\s+${Q}-${WORD}(?:\s+(?!${Q}-)${WORD})?)*`
+// Why a list (Codex r2): only these take a separate value, so `--debug exec` stops at `exec`.
+const VALUE_OPT = String.raw`(?:-[cHlfp]|--(?:config|context|host|log-level|tlscacert|tlscert|tlskey|file|project-name|project-directory|profile|env-file|ansi|parallel|progress))`
+const DOCKER_OPTS = String.raw`(?:\s+${Q}(?:${VALUE_OPT}${Q}\s+${WORD}|-${WORD}))*`
 const SUB = (words: string): string => String.raw`\s+${Q}(?:${words})\b`
 const VOLUME_FLAG = String.raw`[^\n;|&]*\s${Q}(?:-[a-z]*v[a-z]*|--volumes)\b`
 const DOCKER_REMOVE = String.raw`(?:\bdocker${DOCKER_OPTS}(?:${SUB('compose')}${DOCKER_OPTS}${SUB('rm|down')}|${SUB('container')}${SUB('rm|remove')}|${SUB('rm')})|\bdocker-compose${DOCKER_OPTS}${SUB('rm|down')})${VOLUME_FLAG}`
