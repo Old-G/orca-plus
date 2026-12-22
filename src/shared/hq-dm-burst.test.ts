@@ -360,6 +360,31 @@ describe('hqFoldDmBursts', () => {
     expect(drafts).toEqual([first])
   })
 
+  it.each([
+    ['No… ❌', 0],
+    ['❌ No.', 0],
+    ['Нет, не нужно 👎', 0],
+    ['No, thanks :x:', 0],
+    ['🚫 Not now!', 0],
+    ["Sorry, no, don't ⛔️", 0],
+    ['No, but send me the log ❌', 1],
+    ['No, but the log is empty ❌', 1],
+    ['Нет, но пришли лог ❌', 1],
+    ['No. Which build? ❌', 1],
+    ['No, please resend the file ❌', 1],
+    ['No ❓', 1],
+    ['No ⚠️ ❌', 1],
+    ['No access to the build ❌', 1],
+    ['Нет доступа ❌', 1],
+    ['The build is red ❌', 1],
+    ['Sorry ❌', 1],
+    ['❌', 1]
+  ])('an owner reply «%s» leaves %i cards', (text, left) => {
+    const ask = msg(0, 'Should we ship the build?')
+    const ownerReplies = [{ at: ask.at + 30_000, root: ask.ts, text }]
+    expect(hqFoldDmBursts([{ ...ask, ownerReplies }]).drafts).toHaveLength(left)
+  })
+
   it('does not close both the root and a follow-up in its thread on one ambiguous reply', () => {
     const root = msg(0, 'Какой релиз?')
     const child = { ...msg(30, 'Когда релиз?'), threadTs: root.ts }
