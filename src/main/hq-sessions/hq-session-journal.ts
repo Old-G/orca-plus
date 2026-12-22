@@ -122,7 +122,7 @@ export type HqSessionsDeps = {
   now: () => number
   log: (message: string) => void
   /** Custom build (T17a): why the sweep left a chat open, for the owner's log file. */
-  held?: (sessionId: string, label: string, why: string) => void
+  held?: (sessionId: string, label: string, why: string | null) => void
 }
 
 /** A short stable key for a piece of work, so the same work queued twice is one row. */
