@@ -22,6 +22,7 @@ import { firstParam } from '../navigation/route-param-reader'
 import { useHostClient } from '../transport/connection/host-client-hooks'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
+import { hqSettingsRead } from '../hq/hq-operations'
 import { takeHqpMacPalette } from './hq-plus-mac-palette-choice'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
 import { hqpScreenStyles as styles, useHqpThemeVariables } from './hq-plus-phone-theme'
@@ -93,10 +94,10 @@ export function MobileHqPlusScreen() {
       return
     }
     void runRpcOperation(client, hqPlusSettingsRead)
-      .then((reply) => {
-        setHqPath(reply.settings.hqPath ?? null)
-        takeHqpMacPalette(reply.settings)
-      })
+      .then((reply) => setHqPath(reply.settings.hqPath ?? null))
+      .catch(() => {})
+    void runRpcOperation(client, hqSettingsRead)
+      .then(takeHqpMacPalette)
       .catch(() => {})
   }, [client])
   useEffect(() => {
