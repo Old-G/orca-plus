@@ -18,10 +18,12 @@ import type { HqSession } from '../../shared/hq-journal'
 import { readHqRouterDmContext } from './hq-router-dm-context'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
 import type { HqRouterChat } from '../../shared/hq-router'
+import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
 import type { HqProjectPage } from '../../shared/hq-project-pages'
 import type { HqRouterScope } from './hq-router-scope'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { HqAnchorHint } from '../orca-plus/pulse/pulse-router-anchor-hint'
+import type { RouterBinding } from '../orca-plus/pulse/pulse-router-graph'
 
 export function scopedAnchor(hint: HqAnchorHint | null, allowed: (id: string) => boolean) {
   if (!hint) {
@@ -31,6 +33,28 @@ export function scopedAnchor(hint: HqAnchorHint | null, allowed: (id: string) =>
     return hint.candidates.every(allowed) ? hint : null
   }
   return allowed(hint.target) && hint.chain.every((step) => allowed(step.chat)) ? hint : null
+}
+
+function choiceOnRoot(
+  draft: Pick<HqIntakeDraft, 'ts' | 'threadTs'>,
+  binding: RouterBinding | null
+): boolean {
+  return (!draft.threadTs || draft.threadTs === draft.ts) && binding?.source === 'choice'
+}
+
+/** The owner chose a chat for this very message, and the anchor only comes from the message it links. */
+export function choiceOutranksAnchor(
+  draft: HqIntakeDraft,
+  binding: RouterBinding | null,
+  hint: HqAnchorHint | null
+): boolean {
+  const linked = hqRouterLinkedMessage(draft.links)
+  return (
+    choiceOnRoot(draft, binding) &&
+    !!hint?.ok &&
+    hint.anchor.channel === linked?.channel &&
+    hint.anchor.ts === linked.ts
+  )
 }
 
 /** Build only the author's signals that can be attributed to the current place and eligible chats. */
@@ -135,7 +159,7 @@ export function hqRouterContext(
     binding: () => {
       // Why the card's own lookup: the last check before a send reads it, a choice on a root message too.
       const binding = cardBinding(runtime, draft)
-      rootChoice = !draft.threadTs && binding?.source === 'choice'
+      rootChoice = choiceOnRoot(draft, binding)
       hqBound = hqChatOfBinding(runtime, scope, binding)
       if (binding && !hqBound) {
         hqBound = guessedHqChat(runtime, scope, binding)

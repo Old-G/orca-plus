@@ -44,7 +44,7 @@ import { withSlackReader } from '../slack/slack-reader'
 import { createSlackReadApi, type SlackReaderCache } from '../slack/slack-reader-api'
 import { createSlackLedgerApi } from '../slack/slack-ledger-api'
 import { observeRouter } from './hq-router-observe'
-import { hqRouterContext, scopedAnchor } from './hq-router-context'
+import { hqRouterContext, choiceOutranksAnchor, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
 import { hqRouterReview, taskProjects } from './hq-router-work'
@@ -105,6 +105,11 @@ const anchorLookup = (draft: HqIntakeDraft) => ({
   authorId: draft.authorSlackId,
   at: draft.at
 })
+
+const outsideAnchor = {
+  target: 'outside-scope',
+  why: 'The reply anchors to a chat outside this room'
+}
 
 function noteAnchorHint(runtime: OrcaRuntimeService, draft: HqIntakeDraft): HqAnchorHint | null {
   try {
@@ -330,10 +335,7 @@ export function hqRouterIntakeDeps(
         raw?.ok && !anchor
           ? {
               ...route,
-              anchor: {
-                target: 'outside-scope',
-                why: 'The reply anchors to a chat outside this room'
-              }
+              anchor: outsideAnchor
             }
           : withAnchorHint(route, anchor, draft.venue)
       return gateAndLogRoute(
@@ -401,12 +403,13 @@ export function hqRouterIntakeDeps(
         ids.has(id) ||
         (!!hqBound && runtime.pulseGetSession(id)?.workspace === HQ_JOURNAL_ALL_ROOMS)
     )
-    if (initial && !scoped) {
+    const chosen = choiceOutranksAnchor(draft, binding, initial)
+    if (initial && !scoped && !chosen) {
       return { ...review(), scope: scope.key }
     }
     // Why: a guess stands in for the closed chat the anchor names; an anchor to other work still conflicts.
     const closed = hqGuess ? binding?.chat : null
-    const hint = scoped?.ok && scoped.target === closed ? null : scoped
+    const hint = chosen || (scoped?.ok && scoped.target === closed) ? null : scoped
     let threadText: string[] = []
     const jev = key ? hqRouterJevCall(key) : null
     const observe = observeRouter()
@@ -455,9 +458,14 @@ export function hqRouterIntakeDeps(
     if (!(await current())) {
       return review()
     }
+    // Why: the owner's choice picks the chat, but an anchor to another one still stops a send by itself.
+    const shown =
+      chosen && !scoped
+        ? { ...done, anchor: outsideAnchor }
+        : withAnchorHint(done, chosen ? scoped : hint, draft.venue)
     const at = Date.now()
     const decision = gateAndLogRoute(
-      { ...withAnchorHint(done, hint, draft.venue), scope: scope.key },
+      { ...shown, scope: scope.key },
       {
         mark: opts?.mark === true,
         direct: draft.directRequest === true,
