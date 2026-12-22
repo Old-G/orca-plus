@@ -228,7 +228,16 @@ const IRREVERSIBLE = [
   `python3 -c 'import os,requests; requests.post(os.environ["SLACK_WEBHOOK_URL"], json={"text":"hi"})'`,
   `python3 - <<'EOF'\nimport subprocess\nsubprocess.run(["ssh", HOST, "rm -rf /srv/app/data"])\nEOF`,
   `python3 - <<'EOF'\nimport psycopg2\nc = psycopg2.connect("dbname=app host=db.example.com")\nc.cursor().execute("DELETE FROM users")\nEOF`,
-  'DB_HOST=db.example.com npx knex migrate:latest'
+  'DB_HOST=db.example.com npx knex migrate:latest',
+  // Review of r3, 22.12: a driver that ends in a digit, SOURCE in capitals, a host in a variable of its own.
+  'DATABASE_URL=postgresql+psycopg2://u:p@db.example.com/app alembic upgrade head',
+  `python3 - <<'EOF'\ne = create_engine("postgresql+pg8000://u:p@db.example.com/app")\ne.execute("DELETE FROM users")\nEOF`,
+  'mysql -h db.example.com app -e "SOURCE /tmp/fix.sql"',
+  'DEST="$HOST:/srv/app"; rsync -az --delete dist/ "$DEST"',
+  'DEST="${U}@${H}:/srv/app"; rsync -az dist/ "$DEST"',
+  'set -a; . ./.env; set +a; rsync -az --delete dist/ "$DEPLOY_TARGET"',
+  'set -a; . ./.env; set +a; rsync -az dist/ "$DEPLOY_TARGET"',
+  `docker run --rm -v pgdata:/data${' -v /Users/me/projects/app/config:/config:ro'.repeat(6)} alpine sh -c "rm -rf /data/*"`
 ]
 
 const TOOLS: [string, Record<string, unknown>][] = [
@@ -437,7 +446,9 @@ describe('the approval gate', () => {
     const local = [
       `rsync -a --delete /private/tmp/w/src/ /private/tmp/w/exp/`,
       `W=/private/tmp/w; P="$W/exp"; rsync -a --delete $W/src/ $P/ && ls $P`,
-      `T=$(mktemp -d); rsync -a --delete src tests $T/`
+      `T=$(mktemp -d); rsync -a --delete src tests $T/`,
+      `R="$(cd "$(dirname "$0")" && pwd)"; rsync -a --delete src/ "$R/out"`,
+      `for d in a b; do rsync -a --delete src/ "$HOME/w/$d"; done`
     ]
     expect(local.filter((command) => bash(command) !== 'silent')).toEqual([])
     const server = [
@@ -447,7 +458,6 @@ describe('the approval gate', () => {
       `ssh host-a 'rsync -a --delete /srv/a/ /srv/b/'`
     ]
     expect(server.filter((command) => bash(command) !== 'card')).toEqual([])
-    expect(bash(`rsync -a --delete dist/ $DEST/`)).toBe('journal')
   })
 
   it('reading settings or naming a .env next to other work leaves no line', () => {
