@@ -6,7 +6,7 @@ import {
   type HqIntake,
   type HqIntakeSelection
 } from '../../shared/hq-slack-intake'
-import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
+import { hqRouterRefs } from '../../shared/hq-router-refs'
 import { hqTriageCandidate } from './hq-router-triage'
 import { hqLoopQuestion } from '../../shared/hq-open-loop-text'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
@@ -24,7 +24,8 @@ import {
   type HqRouterScope
 } from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
-import { hqProjectLeads, hqTargetAllowed, taskProjects } from './hq-router-work'
+import { hqProjectLeads, taskProjects } from './hq-router-work'
+import { cardBinding, hqChatOfBinding, hqTargetAllowed } from './hq-router-hq-chat'
 
 export { manualRouterPrompt } from './hq-router-manual-prompt'
 export function chatsStillScoped(
@@ -73,6 +74,9 @@ export function routerTargetAllowed(
     return hqVerdict
   }
   if (session.workspace === HQ_JOURNAL_ALL_ROOMS) {
+    if (hqChatOfBinding(runtime, scope, cardBinding(runtime, card))?.sessionId === target) {
+      return true
+    }
     return (
       manual &&
       !scope.watchedLead &&
@@ -97,14 +101,7 @@ export function routerTargetAllowed(
   if (tasks.length && !hqRouterRefs(session.taskRef ?? '').tasks.includes(tasks[0])) {
     return false
   }
-  const router = runtime.pulseRouter()
-  const linked = hqRouterLinkedMessage(card.links)
-  const binding = router.binding({
-    channel: card.channel,
-    threadTs: card.threadTs ?? card.ts,
-    linked: linked?.channel === card.channel ? linked : null,
-    at: card.at
-  })
+  const binding = cardBinding(runtime, card)
   return (
     !binding ||
     (binding.chat === target && runtime.pulseGetSession(binding.task)?.workspace === scope.room)
