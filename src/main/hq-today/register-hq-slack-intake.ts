@@ -298,7 +298,11 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
-    ownerTalk: hqDmTalkFile(join(getAppEnvironment().getPath('userData'), 'hq-dm-owner-talk.json')),
+    ownerTalk: hqDmTalkFile(() => {
+      const metadata = getSlackReaderMetadata()
+      const slack = `${metadata?.teamId ?? 'none'}-${metadata?.user.id ?? 'none'}`
+      return join(getAppEnvironment().getPath('userData'), `hq-dm-owner-talk-${slack}.json`)
+    }),
     pendingTurn: (card) => !!runtime.pulseIntake().turns.lookup(card),
     ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {

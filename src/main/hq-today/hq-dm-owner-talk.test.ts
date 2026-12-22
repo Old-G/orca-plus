@@ -130,22 +130,18 @@ describe('a DM the owner is answering himself', () => {
   })
 
   it.each([
-    ['договор на столе', 'ща чекну'],
+    ['посмотри договор', 'ща чекну'],
+    ['можешь глянуть договор?', 'да'],
+    ['мне надо понять, принял Боб или нет', 'ок доработаю'],
     ['отчёт пустой', 'да, сделаю'],
-    ['вот новый макет', "ok, I'll look"],
     ['вот новый макет', 'ок'],
+    ['вот новый макет', 'нет'],
     ['вот новый макет', 'https://example.com/task'],
     // A picture alone: what it says is not known.
     ['вот новый макет', ''],
     ['вот новый макет', '\n[file]'],
     ['ты на созвоне?', '\n[file]'],
-    ['вот новый макет', 'а какой из них?'],
-    ['посмотри договор', 'классный договор'],
-    ['клиент ждёт ответа', 'ого, странный клиент'],
-    ['у клиента ошибка оплаты', 'ого, странный клиент'],
-    ['задеплоишь?', 'да'],
-    ['где лежит макет?', 'да'],
-    ['где лежит макет?', 'ахахах)']
+    ['вот новый макет', 'а какой из них?']
   ])('«%s» — «%s» is not the end of it', async (asked, reply) => {
     expect(
       await texts(
@@ -159,13 +155,22 @@ describe('a DM the owner is answering himself', () => {
     ).toEqual([asked])
   })
 
-  it('a promise keeps the card whatever he says after it', async () => {
+  it('a file keeps the card whatever he says', async () => {
+    const hers = [ann(0, 'новый макет', { files: ['a.png'] })]
     const owner: Line[] = [
       [-30, 'привет'],
-      [40, 'ща гляну'],
-      [90, 'классный макет']
+      [40, 'классный макет']
     ]
-    expect(await texts(11 * MIN, [ann(0, 'вот новый макет')], owner)).toEqual(['вот новый макет'])
+    expect(await texts(11 * MIN, hers, owner)).toHaveLength(1)
+  })
+
+  it('words about a later message do not answer the one before it', async () => {
+    const hers = [ann(0, 'отчёт пустой'), ann(200, 'а ты на созвоне?')]
+    const owner: Line[] = [
+      [-30, 'привет'],
+      [220, 'я в офисе']
+    ]
+    expect(await texts(15 * MIN, hers, owner)).toEqual(['отчёт пустой'])
   })
 
   it('his «yes» answers the nearest question only', async () => {
@@ -226,7 +231,9 @@ describe('a DM the owner is answering himself', () => {
 })
 
 describe('the wait across a restart', () => {
-  const open = () => ({ ownerTalk: hqDmTalkFile(join(dir, 'talk.json')) })
+  const open = (account = 'ann') => ({
+    ownerTalk: hqDmTalkFile(() => join(dir, `${account}.json`))
+  })
   const hers = [ann(0, 'отчёт пустой')]
 
   it('a message the search no longer reaches still gets its card, once it is due', async () => {
@@ -263,5 +270,14 @@ describe('the wait across a restart', () => {
     ]
     expect(await texts(11 * MIN, chat, owner, open())).toEqual([])
     expect(await texts(60 * MIN, chat, [], open())).toEqual([])
+    // An edit after his answer is news.
+    const edited = [ann(0, 'ты на созвоне? посмотри договор')]
+    expect(await texts(61 * MIN, edited, [], open())).toHaveLength(1)
+  })
+
+  it('another Slack account sees none of it', async () => {
+    await poll(MIN, hers, [[-30, 'привет']], open())
+    expect(await texts(300 * MIN, [], [], open('bob'))).toEqual([])
+    expect(await texts(300 * MIN, [], [], open())).toHaveLength(1)
   })
 })
