@@ -84,13 +84,12 @@ export const headquartersCard = z.object({
       live: z.boolean().optional()
     })
   ),
-  /** Its chat was closed, stopped or went silent, and the owner has not looked; absent from older hosts. */
+  /** Its chat was closed or stopped, and the owner has not looked; absent from older hosts. */
   stopped: z
     .object({
       text: z.string(),
       at: z.number(),
-      closed: z.boolean(),
-      silent: z.boolean().optional()
+      closed: z.boolean()
     })
     .optional(),
   /** One of the work's chats is open; only the screen knows (withOpenChats). */
@@ -164,11 +163,7 @@ export function workStatus(card: HeadquartersCard): string {
     return 'Needs you'
   }
   if (card.stopped) {
-    return card.stopped.closed
-      ? 'Chat closed'
-      : card.stopped.silent
-        ? 'Chat silent'
-        : 'Chat stopped'
+    return card.stopped.closed ? 'Chat closed' : 'Chat stopped'
   }
   if (card.review) {
     return 'Check routing'

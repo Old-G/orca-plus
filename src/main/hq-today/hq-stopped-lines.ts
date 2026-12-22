@@ -72,12 +72,7 @@ export async function stoppedLines(
   return lines
 }
 
-const stoppedOf = ({ text, at, closed, silent }: StoppedLine) => ({
-  text,
-  at,
-  closed,
-  ...(silent ? { silent } : {})
-})
+const stoppedOf = ({ text, at, closed }: StoppedLine) => ({ text, at, closed })
 
 /** The line goes on the card its chat leads; a chat with no card of its own gets one. */
 export function withStoppedLines(

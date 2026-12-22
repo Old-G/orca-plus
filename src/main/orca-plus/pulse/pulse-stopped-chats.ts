@@ -1,4 +1,4 @@
-// Custom build (hq-stopped-line, owner 22.12): the chats that ended or went silent, not looked at since. Who wrote in
+// Custom build (hq-stopped-line, owner 22.12): the chats that ended, not looked at since. Who wrote in
 // them is not in this database, so hq-stopped-lines.ts keeps only the ones the owner wrote in.
 import type { HqSession } from '../../../shared/hq-journal'
 import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
@@ -15,7 +15,7 @@ import { liveChatOf, roleOf } from './pulse-router-succession'
 import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
 import { getSession } from './pulse-sessions'
 
-/** A chat Orca+ closed is told at once; one that stopped or went silent, after this long. */
+/** A chat Orca+ closed is told at once; one that stopped, after this long. */
 const STOPPED_AFTER_MS = 30 * 60_000
 const KEPT_MS = 24 * 60 * 60_000
 /** Closing a tab reads its notice off within this long; that is not the owner looking. */
@@ -33,8 +33,6 @@ export type StoppedChat = {
   at: number
   finishedAt: number
   closed: boolean
-  /** Its turn is not over, yet nothing moved for half an hour. */
-  silent: boolean
   /** The chat and those it continues, newest first. */
   chain: string[]
 }
@@ -55,7 +53,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
   let coordinators: Set<string> | null = null
   const add = (
     session: HqSession,
-    line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed' | 'silent'>,
+    line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed'>,
     since: number
   ): void => {
     const { sessionId } = session
@@ -78,10 +76,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
     stopped.push({
       session,
       title: chat?.title ?? session.address ?? sessionId,
-      // A silent turn's words are not out yet: the last notice is about the one before it.
-      text: line.silent
-        ? ''
-        : leadSummaryText(chat?.fullMessage ?? chat?.lastMessage ?? '').slice(0, TEXT_MAX),
+      text: leadSummaryText(chat?.fullMessage ?? chat?.lastMessage ?? '').slice(0, TEXT_MAX),
       ...line,
       chain: workBefore(core, sessionId)
     })
@@ -116,21 +111,7 @@ export function stoppedChats(core: PulseCore, room: string | null, now: number):
       !handled(action, doneAt, closedAt)
     ) {
       const workedOn = action === INBOX_GONE_ACTION && doneAt !== null
-      add(session, { at, finishedAt, closed: over, silent: false }, workedOn ? doneAt : finishedAt)
-    }
-  }
-  const silent = core.db
-    .prepare(
-      `SELECT session_id,last_activity_at AS at FROM sessions
-         WHERE state='working' AND closed_at IS NULL AND last_activity_at BETWEEN ? AND ?`
-    )
-    .all(now - KEPT_MS, now - STOPPED_AFTER_MS)
-  for (const row of silent) {
-    const session = getSession(core, text(row, 'session_id'))
-    if (session && (!room || session.workspace === room)) {
-      const movedAt = integer(row, 'at')
-      const at = movedAt + STOPPED_AFTER_MS
-      add(session, { at, finishedAt: movedAt, closed: false, silent: true }, movedAt)
+      add(session, { at, finishedAt, closed: over }, workedOn ? doneAt : finishedAt)
     }
   }
   return stopped
