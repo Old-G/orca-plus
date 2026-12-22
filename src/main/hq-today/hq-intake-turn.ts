@@ -21,7 +21,10 @@ type TurnStore = ReturnType<typeof intakeTurns>
 type Destination = { sessionId: string; tabId?: string }
 type Outcome =
   | ({ state: 'accepted'; admitted: HqIntake; recovered: boolean } & Destination)
-  | ({ state: 'pending' | 'rejected' | 'refused' } & Partial<Destination>)
+  /** `submitted`: by this very request, not an earlier send it found. */
+  | ({ state: 'pending' | 'rejected'; submitted?: true } & Partial<Destination>)
+  /** `stopped`: what the last check threw; absent when the chat itself refused. */
+  | ({ state: 'refused'; stopped?: unknown } & Partial<Destination>)
 
 type Request = {
   card: HqIntake
@@ -30,7 +33,8 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
-  projectLead?: boolean
+  /** The router's own send: a pending one is settled from its receipt (hq-project-receipts). */
+  settleReceipt?: boolean
   discardUnused?: (destination: Destination) => Promise<void>
 }
 
@@ -168,21 +172,21 @@ export async function runIntakeTurn(
     }
     const operation = mintAgentSessionOperationId(Date.now())
     const turn = { operation, message: operation, chat: where.sessionId, scope }
-    if (!store.claim(card, turn, request.projectLead)) {
+    if (!store.claim(card, turn, request.settleReceipt)) {
       return { state: 'pending' }
     }
-    let refused = false
+    let stopped: unknown
     const current = () => {
       try {
         validate()
       } catch (error) {
-        refused = true
+        stopped = error
         throw error
       }
     }
     const reply = await host
       .submit(where.sessionId, prompt, operation, current)
-      .catch(() => (refused ? null : undefined))
+      .catch(() => (stopped === undefined ? undefined : null))
     const message = reply && 'queued' in reply ? reply.queued.messageId : reply?.clientMessageId
     if (message && message !== operation) {
       store.message(operation, message)
@@ -194,36 +198,46 @@ export async function runIntakeTurn(
     if (typeof target !== 'string' && (state === 'refused' || state === 'rejected')) {
       await request.discardUnused?.(where)
     }
-    return state === 'accepted'
-      ? { ...where, state, admitted: card, recovered: false }
-      : { ...where, state }
+    if (state === 'accepted') {
+      return { ...where, state, admitted: card, recovered: false }
+    }
+    return state === 'refused' && stopped !== undefined
+      ? { ...where, state, stopped }
+      : state === 'pending'
+        ? { ...where, state, submitted: true }
+        : { ...where, state }
   } finally {
     keys.forEach((key) => busy.delete(key))
   }
 }
 
 export async function intakeTurn(runtime: OrcaRuntimeService, request: Request) {
-  const store = runtime.pulseIntake().turns
-  const result = await runIntakeTurn(store, request)
+  const result = await runIntakeTurn(runtime.pulseIntake().turns, request)
   if (result.state === 'pending' || result.state === 'rejected') {
-    const events = turnEvents(request.card)
-    for (const item of runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })) {
-      const open = readHqIntake(item.refId)
-      if (!open || ![...turnEvents(open).keys()].some((key) => events.has(key))) {
-        continue
-      }
-      const pending = !!store.lookup(open)
-      if (pending !== !!open.deliveryPending) {
-        const next = hqIntakeBellItem({ ...open, deliveryPending: pending ? true : undefined })
-        runtime.pulseSetInboxCard(item.id, {
-          title: next.title,
-          body: next.body ?? null,
-          refId: next.refId ?? null
-        })
-      }
-    }
+    showTurnBadges(runtime, request.card)
   }
   return result
+}
+
+/** The «Delivering» badge follows the recorded turn: on every open card, or on those with `about`'s messages. */
+export function showTurnBadges(runtime: OrcaRuntimeService, about?: HqIntake): void {
+  const store = runtime.pulseIntake().turns
+  const events = about && turnEvents(about)
+  for (const item of runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })) {
+    const open = readHqIntake(item.refId)
+    if (!open || (events && ![...turnEvents(open).keys()].some((key) => events.has(key)))) {
+      continue
+    }
+    const pending = !!store.lookup(open)
+    if (pending !== !!open.deliveryPending) {
+      const next = hqIntakeBellItem({ ...open, deliveryPending: pending ? true : undefined })
+      runtime.pulseSetInboxCard(item.id, {
+        title: next.title,
+        body: next.body ?? null,
+        refId: next.refId ?? null
+      })
+    }
+  }
 }
 
 export function canLaunchIntake(runtime: OrcaRuntimeService, card: HqIntake) {
