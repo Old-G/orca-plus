@@ -75,7 +75,9 @@ export async function carryQueuedMessages(
   host: QueuedCarryHost,
   from: string | null,
   to: string,
-  moveRunChat: MoveRunChat
+  moveRunChat: MoveRunChat,
+  // Custom build (hq-close-keeps-messages, T2c): only these cards; the rest stay as they are.
+  wanted: (card: QueuedMessageRow) => boolean = () => true
 ): Promise<void> {
   if (!from || !host.deps.store.getConversation(from)) {
     return
@@ -83,7 +85,9 @@ export async function carryQueuedMessages(
   try {
     const source = (await host.conversation(from)).journal.queuedMessages
     const target = (await host.conversation(to)).journal.queuedMessages
-    for (const { messageId } of (await source.list()).filter(carried)) {
+    for (const { messageId } of (await source.list()).filter(
+      (card) => carried(card) && wanted(card)
+    )) {
       await host.serialize(from, async () => {
         const card = await source.get(messageId)
         if (!carried(card) || (await source.editHeld(messageId))) {
