@@ -1,59 +1,38 @@
 // Custom build (hq-plus-phone): the pieces HQ+'s phone cards share — the desktop's badge per event
-// kind, the project tile, a 44-pt button, a card frame with the desktop's gradient edge.
+// kind, the project tile, a 44-pt button, a card frame with the desktop's edge.
 import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import type {
-  HqPlusBadge,
-  HqPlusBadgeTone,
-  HqPlusLookKind
-} from '../../../src/shared/hq-plus-kinds'
+import type { HqPlusBadge, HqPlusLookKind } from '../../../src/shared/hq-plus-kinds'
 import { hqChatInitials } from '../hq/MobileHqChatList'
-import { hqp, hqpStyles, hqpWeb } from './hq-plus-phone-theme'
-
-const TONE: Record<HqPlusBadgeTone, string> = {
-  move: hqp.amber,
-  approve: hqp.red,
-  chat: hqp.ice,
-  report: hqp.violet,
-  slack: hqp.slack,
-  clickup: hqp.violet,
-  gmail: hqp.rose,
-  gitlab: hqp.amber,
-  router: hqp.ice,
-  bg: hqp.faint,
-  working: hqp.yellow,
-  waits: hqp.amber,
-  done: hqp.green
-}
-
-/** `#rrggbb` at an alpha, for a badge's fill and border. */
-function alpha(hex: string, a: number): string {
-  const n = Number.parseInt(hex.slice(1), 16)
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`
-}
+import { contrastRatio, hexToRgb, mix, rgbaToHex } from '../../../src/shared/color/rgba-contrast'
+import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { hqpBadgeColors } from './hq-plus-phone-palette'
+import { hqp, hqpStyles } from './hq-plus-phone-theme'
 
 export function HqpBadge({ badge }: { badge: HqPlusBadge }) {
-  const color = TONE[badge.tone]
+  const { fg, edge, fill } = hqpBadgeColors(useMobileColorScheme(), badge.tone)
   return (
-    <Text
-      style={[
-        styles.badge,
-        { color, borderColor: alpha(color, 0.55), backgroundColor: alpha(color, 0.1) }
-      ]}
-    >
+    <Text style={[styles.badge, { color: fg, borderColor: edge, backgroundColor: fill }]}>
       {badge.label}
     </Text>
   )
 }
 
-const TILE_COLORS = ['#4a2e54', '#1f4d3a', '#54422a', '#28465a', '#5a2a2a', '#2e3f5a']
+// The Mac's tile: the project's own colour under ink of the same hue (hq-plus.css .hqp-tile).
+const TILE_COLOR = '#cfe9f2'
+
+function tileInk(color: string): string {
+  const ground = hexToRgb(color)
+  const ink = mix(ground, hexToRgb('#05090d'), 14)
+  return contrastRatio(ink, ground) >= 4.5 ? rgbaToHex(ink) : '#ffffff'
+}
 
 export function HqpTile({ name, color }: { name: string | null; color?: string | null }) {
   const label = name ?? 'HQ'
-  const fallback = TILE_COLORS[[...label].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 6]
+  const ground = color ?? TILE_COLOR
   return (
-    <View style={[styles.tile, { backgroundColor: color ?? fallback }]}>
-      <Text style={styles.tileText}>{hqChatInitials(label)}</Text>
+    <View style={[styles.tile, { backgroundColor: ground }]}>
+      <Text style={[styles.tileText, { color: tileInk(ground) }]}>{hqChatInitials(label)}</Text>
     </View>
   )
 }
@@ -121,13 +100,11 @@ export function HqpCardFrame({
   bare?: boolean
   children: ReactNode
 }) {
-  const edge = approve ? hqpWeb.edgeApprove : look === 'move' ? hqpWeb.edgeMove : hqpWeb.edge
+  const edge = approve ? styles.cardApprove : look === 'move' ? styles.cardMove : null
   return (
     <View style={styles.row}>
       {bare ? null : <HqpTile name={project} color={color} />}
-      <View style={[styles.card, look === 'chat' ? styles.cardChat : edge, flash && styles.flash]}>
-        {children}
-      </View>
+      <View style={[styles.card, edge, flash && styles.flash]}>{children}</View>
     </View>
   )
 }
@@ -179,19 +156,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
-  tileText: { color: '#ffffff', fontSize: 10, fontWeight: '700' },
+  tileText: { fontSize: 10, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   card: {
     flex: 1,
     minWidth: 0,
     borderWidth: 1,
+    borderColor: hqp.line,
+    backgroundColor: hqp.card,
     borderRadius: 14,
     paddingVertical: 11,
     paddingHorizontal: 12,
     gap: 8
   },
-  cardChat: { backgroundColor: hqp.card, borderColor: hqp.line },
-  flash: { boxShadow: '0 0 0 3px rgba(255,195,90,.35)' },
+  cardMove: { borderColor: hqp.amberLine },
+  cardApprove: { borderColor: hqp.redLine },
+  flash: { boxShadow: `0 0 0 3px ${hqp.amberLine}` },
   head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 7, rowGap: 4 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }
 })

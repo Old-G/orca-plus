@@ -23,8 +23,7 @@ import { useHostClient } from '../transport/connection/host-client-hooks'
 import { runRpcOperation } from '../transport/rpc/rpc-operation'
 import { hqPlusPhoneChatOf, hqPlusPhoneRoomOf, strictRoomChats } from './hq-plus-phone-feed'
 import { hqPlusSettingsRead } from './hq-plus-phone-operations'
-import { useOverviewPalette } from './hq-overview-phone-theme'
-import { hqpScreenStyles as styles, hqpWeb } from './hq-plus-phone-theme'
+import { hqpScreenStyles as styles, useHqpThemeVariables } from './hq-plus-phone-theme'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import type { HqpView } from './mobile-hq-plus-views-model'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -60,7 +59,7 @@ export function MobileHqPlusScreen() {
   const { client } = useHostClient(hostId)
   const [now, setNow] = useState(() => Date.now())
   const t = useMobileTranslation()
-  const palette = useOverviewPalette()
+  useHqpThemeVariables()
   const initialWorkId = firstParam(params.workId) ?? null
   const [room, setRoom] = useState(remembered.room)
   const { linkWork, recentLink, leaveLink, clearLink } = useHeadquartersLink(initialWorkId)
@@ -234,14 +233,7 @@ export function MobileHqPlusScreen() {
   }
 
   return (
-    <SafeAreaView
-      style={[
-        styles.root,
-        layout === 'headquarters' ? { backgroundColor: palette.bg } : hqpWeb.grid
-      ]}
-      edges={['top']}
-      testID="mobile-hq-plus-screen"
-    >
+    <SafeAreaView style={styles.root} edges={['top']} testID="mobile-hq-plus-screen">
       <View style={styles.screen} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         <MobileHqPlusHeader
           layout={layout}
