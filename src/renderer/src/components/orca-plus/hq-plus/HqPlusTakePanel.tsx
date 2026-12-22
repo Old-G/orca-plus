@@ -20,6 +20,7 @@ import { useAppStore } from '@/store'
 import { HqRouteForm } from '../pulse-bell/HqRouteForm'
 import { hqRouteTargetFor } from '../pulse-bell/hq-intake-toasts'
 import { useHqRouteLeads } from '../pulse-bell/use-hq-route-leads'
+import { hqSentNote } from '../pulse-bell/hq-route-delivery'
 import { sendHqRoutePromptTo } from '../pulse-bell/hq-route-send'
 import { replyPrompt, sendHqWaitingReplyTo } from '../pulse-bell/hq-waiting-reply-reservation'
 import {
@@ -323,26 +324,28 @@ export function HqPlusTakePanel({
           },
           { projectName, note }
         )
-    const { sent, sessionId } = await sendHqRoutePromptTo(
+    const result = await sendHqRoutePromptTo(
       target,
       prompt,
       intake || (draft && window.api.pulseBell.incomingReview)
         ? { id: item.id, refId: item.refId, note, ...(!request.thread ? { text } : {}) }
         : undefined
     )
-    if (!sent) {
+    if (!result.sent) {
       return
     }
     const where = target.kind === 'chat' ? `«${target.chat.title}»` : `a new chat «${target.name}»`
     if (intake) {
       const { closeIntake } = window.api.pulseBell
-      await closeIntake(item.id, 'sent', `Sent to ${where}`, sessionId, item.refId)
+      await closeIntake(item.id, 'sent', hqSentNote(result, where), result.sessionId, item.refId)
     } else if (draft) {
       await window.api.hqProjects.takeSlackDraft({ id: draft.id })
     }
-    toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
+    if (!result.recovered) {
+      toast.success(translate('auto.hqPlus.take.sent', 'Sent to {{where}}', { where }))
+    }
     recordTake()
-    onDone(target.kind === 'chat' ? target.chat.sessionId : null)
+    onDone(target.kind === 'chat' ? result.sessionId : null)
   }
 
   return (
