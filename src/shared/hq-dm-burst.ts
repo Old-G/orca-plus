@@ -1,4 +1,11 @@
-import { ACTION_CUE, EMOJI_SAYS, hqDmCloses, hqDmMayClose, hqIsDmNoise } from './hq-dm-noise'
+import {
+  ACTION_CUE,
+  EMOJI_SAYS,
+  hqDmCloses,
+  hqDmMayClose,
+  hqDmRefusal,
+  hqIsDmNoise
+} from './hq-dm-noise'
 import { hqDmStillOpen } from './hq-dm-open-question'
 import {
   hqDmQuestion,
@@ -38,7 +45,7 @@ function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
     reply.at <= (burst.at(-1)?.at ?? 0) ||
     !reply.text ||
     hqDmCloses(reply.text) ||
-    EMOJI_SAYS.test(reply.text) ||
+    (EMOJI_SAYS.test(reply.text) && !hqDmRefusal(reply.text)) ||
     hqDmQuestion(reply.text)
   ) {
     return false
