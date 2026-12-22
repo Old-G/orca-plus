@@ -225,7 +225,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 5,
-    backgroundColor: 'rgba(0,0,0,0.5)'
+    backgroundColor: hqp.scrim
   },
   drawer: {
     position: 'absolute',
