@@ -1,16 +1,7 @@
 // Custom build (headquarters): the rows of the phone overview — status sign, filter chips, the
 // «Needs a decision» cards, a project and a work.
 import { Pressable, ScrollView, Text, View } from 'react-native'
-import {
-  Activity,
-  ChevronDown,
-  ChevronRight,
-  CircleDashed,
-  CircleQuestionMark,
-  Clock3,
-  Layers,
-  UserX
-} from 'lucide-react-native'
+import { ChevronDown, ChevronRight, CircleDashed, Layers } from 'lucide-react-native'
 import type { HeadquartersCard, HeadquartersSection } from '../../../src/shared/hq-headquarters'
 import {
   OVERVIEW_STATUSES,
@@ -28,32 +19,16 @@ import {
 import type { Translate } from '../i18n/mobile-i18n'
 import { useMobileTranslation, useMobileUiLocale } from '../i18n/use-mobile-translation'
 import { overviewExcerpt, type PhoneAsk } from './mobile-headquarters-overview-model'
-import { statusName, reasonName, shortAge, phoneWorkLine } from './mobile-headquarters-copy'
+import {
+  statusName,
+  workStatusName,
+  reasonName,
+  shortAge,
+  phoneWorkLine
+} from './mobile-headquarters-copy'
+import { StatusSign } from './MobileHeadquartersStatusSign'
 import { overviewStyles as styles } from './mobile-headquarters-overview-styles'
 import type { OverviewPalette } from './hq-overview-phone-theme'
-
-const SIGNS = {
-  needs: CircleQuestionMark,
-  waiting: Clock3,
-  going: Activity,
-  unled: UserX,
-  quiet: CircleDashed
-} as const
-
-export function StatusSign({
-  status,
-  palette,
-  size = 14,
-  color = palette.status[status].fg
-}: {
-  status: OverviewStatus
-  palette: OverviewPalette
-  size?: number
-  color?: string
-}) {
-  const Sign = SIGNS[status]
-  return <Sign size={size} color={color} strokeWidth={2.2} />
-}
 
 export function StatusChip({
   status,
@@ -359,7 +334,7 @@ export function OverviewWorkRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${statusName(t, status)}. ${title}`}
+      accessibilityLabel={`${workStatusName(t, card)}. ${title}`}
       accessibilityState={{ selected: recent }}
       aria-pressed={recent}
       onPress={onOpen}
@@ -384,7 +359,7 @@ export function OverviewWorkRow({
           </Text>
         ) : null}
         <Text style={[styles.meta, { color: palette.faint }]}>
-          <Text style={{ color: palette.status[status].fg }}>{statusName(t, status)}</Text>
+          <Text style={{ color: palette.status[status].fg }}>{workStatusName(t, card)}</Text>
           {` · ${meta.join(' · ')}`}
         </Text>
         {progress ? (

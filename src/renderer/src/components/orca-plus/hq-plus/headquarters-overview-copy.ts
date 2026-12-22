@@ -35,6 +35,8 @@ export function ageLabel(at: number, now: number) {
 export function quietLabel(card: HeadquartersCard) {
   const label = workStatus(card)
   switch (label) {
+    case 'Reported':
+      return translate('auto.headquartersOverview.reportedDone', 'Reported')
     case 'Verified':
       return translate('auto.headquartersOverview.verified', 'Verified')
     case 'Declined':

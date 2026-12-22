@@ -1,7 +1,14 @@
 // Custom build (headquarters): one status model for the desktop and phone overview.
-import { nextStep, type HeadquartersCard } from './hq-headquarters'
+import { nextStep, ownerNeed, type HeadquartersCard } from './hq-headquarters'
 
-export const OVERVIEW_STATUSES = ['needs', 'waiting', 'going', 'unled', 'quiet'] as const
+export const OVERVIEW_STATUSES = [
+  'needs',
+  'waiting',
+  'going',
+  'unled',
+  'reminder',
+  'quiet'
+] as const
 export type OverviewStatus = (typeof OVERVIEW_STATUSES)[number]
 export type OverviewFilter = 'all' | OverviewStatus
 export const OVERVIEW_FILTERS: readonly OverviewFilter[] = ['all', ...OVERVIEW_STATUSES]
@@ -13,18 +20,15 @@ export const OVERVIEW_LABELS: Record<OverviewFilter, string> = {
   waiting: 'Waiting',
   going: 'In progress',
   unled: 'No lead',
+  reminder: 'Reminder',
   quiet: 'Quiet'
 }
 
 /** Each work sits in exactly one status, so the filter counts add up to All. */
 export function overviewStatus(card: HeadquartersCard): OverviewStatus {
-  if (
-    card.decisions.length ||
-    card.result?.stale ||
-    card.result?.phase === 'reported' ||
-    card.questions.some((q) => q.pending)
-  ) {
-    return 'needs'
+  const need = ownerNeed(card)
+  if (need) {
+    return need === 'now' ? 'needs' : 'reminder'
   }
   if (card.questions.some((q) => q.open) || card.state === 'waiting') {
     return 'waiting'
@@ -32,7 +36,7 @@ export function overviewStatus(card: HeadquartersCard): OverviewStatus {
   if (card.review) {
     return 'unled'
   }
-  return card.state === 'going' ? 'going' : 'quiet'
+  return card.state === 'going' && card.result?.phase !== 'reported' ? 'going' : 'quiet'
 }
 
 export type OverviewCounts = Record<OverviewFilter, number>
@@ -44,6 +48,7 @@ export function overviewCounts(cards: readonly HeadquartersCard[]): OverviewCoun
     waiting: 0,
     going: 0,
     unled: 0,
+    reminder: 0,
     quiet: 0
   }
   for (const card of cards) {
@@ -80,7 +85,7 @@ export function overviewLine(card: HeadquartersCard, title: string): string {
   return line && line !== title && line !== card.title ? line : ''
 }
 
-export type OverviewAskReason = 'decision' | 'answer' | 'changed' | 'reported' | 'chat'
+export type OverviewAskReason = 'decision' | 'answer' | 'changed' | 'chat'
 export type OverviewAsk = {
   card: HeadquartersCard
   text: string
@@ -106,7 +111,7 @@ function ask(card: HeadquartersCard): OverviewAsk {
       at: question.observedAt ?? card.at
     }
   }
-  const reason = fromChat ? 'chat' : card.result?.stale ? 'changed' : 'reported'
+  const reason = fromChat ? 'chat' : 'changed'
   return { card, text: card.title, reason, person: null, at: card.at }
 }
 

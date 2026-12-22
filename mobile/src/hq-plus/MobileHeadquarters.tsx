@@ -4,12 +4,12 @@ import { FlatList, Platform, Pressable, ScrollView, Text, View, type ViewStyle }
 import {
   readHeadquarters,
   worksFor,
-  withOpenChats,
   nextStep,
   questionReading,
   workStatus,
   sourceLabel
 } from '../../../src/shared/hq-headquarters'
+import { withOpenChats } from '../../../src/shared/hq-headquarters-chats'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'

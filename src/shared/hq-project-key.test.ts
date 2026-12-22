@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { withOpenChats, type HeadquartersCard } from './hq-headquarters'
+import type { HeadquartersCard } from './hq-headquarters'
+import { withOpenChats } from './hq-headquarters-chats'
 import { overviewProjects } from './hq-overview'
 import { parseBoardLabels, resolveProjectIdentity } from './hq-project-key'
 
