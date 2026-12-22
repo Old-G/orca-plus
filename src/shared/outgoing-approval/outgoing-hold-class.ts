@@ -45,17 +45,41 @@ function decodeURIComponentSafe(text: string): string {
   }
 }
 
-const DOCKER = /\bdocker\b/i
-const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune)\b/i
-const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
+// Lead 22.12, a rule by meaning: any engine, any delete verb, any volume sign.
+const ENGINE = /\b(?:docker|podman|nerdctl)\b/i
+const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune|delete)\b/i
+const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-[a-z]*v|--volumes?\b)/i
 // Why: `docker rm -f probe; docker logs app | grep -v INFO` — that `-v` is grep's (5 of 26 cards a day).
 const GREP_FLAGS = /\b[ef]?grep(?:\s+-[\w-]+)+/gi
 // Why (review r2, 22.12): `docker rm -f probe; docker run -v …` — that `-v` is the next call's.
-const NEXT_DOCKER = /[\n;&|]\s*(?:sudo\s+)?docker\b/i
-// A named volume emptied from inside a container that mounts it.
-const VOLUME_EMPTIED =
-  /\bdocker\s[^\n;|&]{0,200}?\brun\s[^\n;|&]{0,200}?\s(?:-v|--volume)[=\s]\s*["']?[\w][\w.-]*:[^\n;|&]{0,200}?\brm\s+-\w*r/i
-const DOCKER_VOLUME_DROP = /\bvolume["']?\s+["']?(?:rm|remove|prune)\b/i
+const NEXT_ENGINE = /[\n;&|]\s*(?:sudo\s+)?(?:docker|podman|nerdctl)\b/i
+// Why the lookbehind (Codex on #319): in `inspect --type "volume" prune` the word is an option value.
+const NOT_VALUE = String.raw`(?<!--(?:type|filter)[\s=]+["']?)`
+// Any `volume` subcommand changes volumes unless its first word past options is a read (Codex on #319:
+// `podman volume --log-level=debug rm data`, `docker volume 2>/dev/null rm data`).
+// Why nothing but options before it: a commit message says "Docker command that drops volumes keeps …".
+const ENGINE_OPTIONS = String.raw`(?:-(?:[^\n;|&"'\\]|\\.|"[^"\n]*"|'[^'\n]*')*?\s["']?)?`
+const DOCKER_VOLUME_CHANGE = new RegExp(
+  String.raw`\b(?:docker|podman|nerdctl)["']?\s+["']?${ENGINE_OPTIONS}(?<![-\w=./])${NOT_VALUE}volumes?["']?(?!(?:\s+["']?-\S*)*\s+["']?(?:ls|list|inspect|--help)["']?(?:[\s;|&()<>]|$))\s+\S`,
+  'i'
+)
+// Why beside the rule above (review of #335): `D=docker; $D volume rm data` names the engine far from `volume`.
+const VOLUME_DROP = new RegExp(
+  String.raw`${NOT_VALUE}\bvolume["']?\s+["']?(?:rm|remove|prune)\b`,
+  'i'
+)
+
+// One `run`/`create` call: a line continuation, a quoted script (`sh -c 'cd /d && rm f'`), a heredoc stay inside.
+// Why a quote opens only after a space or `=`: the closing quote of `ssh host '…'` must not join the next command.
+const CONTAINER_RUN =
+  /(?<![-\w])(?:run|create)\b(?:(?<=[\s=])(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*')|\\[\s\S]|<<[\s\S]*|[^\n;|&\\])*/gi
+const MOUNT = /(?<![-\w])(?:-[a-z]*v|--volumes?(?:-from)?\b|--mount\b)/i
+const RUNS_RM = /(?<![-\w./])(?:\/(?:usr\/)?bin\/)?rm(?![-\w./])/i
+
+// Why (Codex on #319): `docker run -v data:/d img rm -rf /d` names its volume before the delete.
+function mountsThenRemoves(call: string): boolean {
+  return (call.match(CONTAINER_RUN) ?? []).some((run) => MOUNT.test(run) && RUNS_RM.test(run))
+}
 
 function textAfter(text: string, word: RegExp): string | null {
   const found = word.exec(text)
@@ -63,20 +87,23 @@ function textAfter(text: string, word: RegExp): string | null {
 }
 
 /**
- * Docker that drops volumes, by any daemon or alias: `docker`, then a delete word, then a volume flag, in
- * this order anywhere in the command; or `volume rm`.
+ * A container engine call that drops or changes volumes: `docker`/`podman`/`nerdctl`, then a delete word,
+ * then a volume flag, in this order before the next engine call; a mounted `run` that runs `rm`; or any
+ * `volume` subcommand but a read.
  * Why no parsing (Codex, 22.12, eight rounds): each option, quote and separator a pattern spelled out left
- * another spelling that lost volumes without a card. The odd extra card (`docker exec c rm -v f`) is cheaper.
+ * another spelling that lost volumes without a card.
+ * Why `docker exec c rm -v f` keeps its card too (Codex on #319): a container's `rm` may empty a mounted volume.
  */
 export function dropsDockerVolumes(command: string): boolean {
-  const call = textAfter(command, DOCKER)
+  const call = textAfter(command, ENGINE)
   if (call === null) {
     return false
   }
   return (
-    DOCKER_VOLUME_DROP.test(call) ||
-    VOLUME_EMPTIED.test(command) ||
-    call.split(NEXT_DOCKER).some((one) => {
+    DOCKER_VOLUME_CHANGE.test(command) ||
+    VOLUME_DROP.test(call) ||
+    mountsThenRemoves(call) ||
+    call.split(NEXT_ENGINE).some((one) => {
       const dropped = textAfter(one, DOCKER_DROP)?.replace(GREP_FLAGS, ' ')
       return !!dropped && DOCKER_VOLUME_FLAG.test(dropped)
     })

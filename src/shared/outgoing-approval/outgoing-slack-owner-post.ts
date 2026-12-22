@@ -76,7 +76,8 @@ export function slackOwnerPostPlan(
   if (!text.trim() || text.length > SLACK_MARKDOWN_BLOCK_MAX) {
     return null
   }
-  const thread = threadTs ?? (typeof call.toolInput.thread_ts === 'string' ? call.toolInput.thread_ts : null)
+  const thread =
+    threadTs ?? (typeof call.toolInput.thread_ts === 'string' ? call.toolInput.thread_ts : null)
   if (thread !== null && !SLACK_TS.test(thread)) {
     return null
   }

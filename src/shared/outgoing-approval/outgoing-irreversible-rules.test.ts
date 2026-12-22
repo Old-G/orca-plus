@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { classifyOutgoingToolCall } from './outgoing-action-classifier'
 import { autoApprovesCall, DEFAULT_ORCA_PLUS_AUTO_APPROVE } from './outgoing-auto-approve'
+import { setScriptReader } from './outgoing-fed-script'
 import { setPushBranchReader } from './outgoing-git-push-rules'
 import { setRemoteNoApprove } from './outgoing-remote-own-rules'
 
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterAll(() => {
   setRemoteNoApprove(null)
   setPushBranchReader(() => null)
+  setScriptReader(() => null)
 })
 
 const IRREVERSIBLE = [
@@ -226,7 +228,16 @@ const IRREVERSIBLE = [
   `python3 -c 'import os,requests; requests.post(os.environ["SLACK_WEBHOOK_URL"], json={"text":"hi"})'`,
   `python3 - <<'EOF'\nimport subprocess\nsubprocess.run(["ssh", HOST, "rm -rf /srv/app/data"])\nEOF`,
   `python3 - <<'EOF'\nimport psycopg2\nc = psycopg2.connect("dbname=app host=db.example.com")\nc.cursor().execute("DELETE FROM users")\nEOF`,
-  'DB_HOST=db.example.com npx knex migrate:latest'
+  'DB_HOST=db.example.com npx knex migrate:latest',
+  // Review of r3, 22.12: a driver that ends in a digit, SOURCE in capitals, a host in a variable of its own.
+  'DATABASE_URL=postgresql+psycopg2://u:p@db.example.com/app alembic upgrade head',
+  `python3 - <<'EOF'\ne = create_engine("postgresql+pg8000://u:p@db.example.com/app")\ne.execute("DELETE FROM users")\nEOF`,
+  'mysql -h db.example.com app -e "SOURCE /tmp/fix.sql"',
+  'DEST="$HOST:/srv/app"; rsync -az --delete dist/ "$DEST"',
+  'DEST="${U}@${H}:/srv/app"; rsync -az dist/ "$DEST"',
+  'set -a; . ./.env; set +a; rsync -az --delete dist/ "$DEPLOY_TARGET"',
+  'set -a; . ./.env; set +a; rsync -az dist/ "$DEPLOY_TARGET"',
+  `docker run --rm -v pgdata:/data${' -v /Users/me/projects/app/config:/config:ro'.repeat(6)} alpine sh -c "rm -rf /data/*"`
 ]
 
 const TOOLS: [string, Record<string, unknown>][] = [
@@ -358,6 +369,132 @@ describe('the approval gate', () => {
     setRemoteNoApprove(null)
     expect(OWN_HOST_CHANGES.filter((command) => bash(command) !== 'card')).toEqual([])
     expect(PASSES.filter((command) => bash(command) === 'card')).toEqual([])
+  })
+
+  it('a delete inside a container is judged like one over ssh', () => {
+    const inside = (call: string): string[] => [
+      `docker exec app ${call}`,
+      `docker compose -f dev.yml exec -T app ${call}`,
+      `podman exec app ${call}`,
+      `nerdctl run --rm app ${call}`,
+      `ssh host-a 'docker exec app ${call}'`,
+      `X=$(docker exec app ${call})`
+    ]
+    const held = [
+      ...[`rm -rf /data`, `find /data -delete`, `rm -f /data/app.sqlite3`].flatMap(inside),
+      `docker exec app sh -c 'cd /data && rm -rf *'`,
+      `docker exec -i app sh <<'EOF'\nrm -rf /data\nEOF`,
+      `echo 'rm -rf /data' | docker exec -i app sh`,
+      `docker run --rm -v data:/d alpine sh -c 'cd /d && rm -rf x'`,
+      `docker run --rm -v data:/tmp/d alpine rm -rf /tmp/d/x`
+    ]
+    expect(held.filter((command) => bash(command) !== 'card')).toEqual([])
+    const passes = [
+      ...[`rm -rf /tmp/probe-1`, `rm -f /app/probe.py`, `ls /data`].flatMap(inside),
+      `docker exec app ls /data; rm -rf dist`,
+      `rm -rf dist && docker compose exec app npm test`,
+      `V=$(docker run --rm node:22 node -v); rm -rf dist`,
+      `bash -c "docker exec app ls"; rm -rf dist`
+    ]
+    expect(passes.filter((command) => bash(command) === 'card')).toEqual([])
+  })
+
+  it('an unread script run on another host keeps a card', () => {
+    const files: Record<string, string> = {
+      '/w/look.sh': 'docker ps\ndf -h',
+      '/w/wipe.sh': 'cd /srv/app\nrm -rf data',
+      '/w/grant.py': `db.execute("UPDATE users SET role='admin'")`
+    }
+    setScriptReader((cwd, path) => files[path.startsWith('/') ? path : `${cwd}/${path}`] ?? null)
+    const feeds = (host: string, file: string): string[] => [
+      `ssh ${host} bash -s < ${file}`,
+      `ssh ${host} 'bash -s' < "${file}" 2>&1 | tail -5`,
+      `ssh ${host} < ${file}`,
+      `OUT=$(ssh ${host} sh < ${file})`,
+      `ssh ${host} "$(cat ${file})"`,
+      `CMD=$(cat ${file}); ssh ${host} "$CMD"`,
+      `SSH="ssh ${host}"; $SSH bash -s < ${file}`,
+      `D=/w; ssh ${host} 'docker exec -i app python -' < ${file.replace('/w', '$D')}`
+    ]
+    const held = [
+      ...feeds('host-b', '/w/gone.sh'),
+      ...feeds('host-b', '/w/wipe.sh'),
+      ...feeds('host-a', '/w/wipe.sh'),
+      ...feeds('host-a', '/w/grant.py'),
+      `ssh host-b bash -s < "$F"`,
+      `ssh host-b bash < <(make-script)`,
+      `curl -so /w/look.sh https://example.com/x; ssh host-b bash -s < /w/look.sh`,
+      `cat /w/wipe.sh | ssh host-a bash`,
+      `ssh host-a cat /srv/x.sh | ssh host-b bash`,
+      `docker exec -i app sh < /w/wipe.sh`
+    ]
+    expect(held.filter((command) => bash(command, '/w') !== 'card')).toEqual([])
+    const passes = [
+      ...feeds('host-b', '/w/look.sh'),
+      ...feeds('host-a', '/w/look.sh'),
+      ...feeds('host-a', '/w/gone.sh'),
+      `cd /w && ssh host-b bash -s < look.sh`,
+      `ssh host-b bash -s < look.sh; rm look.sh`,
+      `cat > /tmp/x.sh <<'EOF'\ndocker ps\nEOF\nssh host-b bash -s < /tmp/x.sh`,
+      `ssh host-b uptime </dev/null; sort < "$F"`,
+      `ssh host-b 'wc -l < /srv/app/list'`,
+      `ssh host-b cat /var/log/app.log | tail -20`,
+      `ssh host-b cat /var/log/app.log | grep docker | tail`,
+      `docker exec app cat /app/a.json | docker exec -i app2 tee /app/a.json`,
+      `kubectl exec pod-1 -- cat /data/a.log | tail -5`,
+      `git commit -m "x\n\nCo-Authored-By: Ann <ann@example.com>"; ssh host-b uptime`
+    ]
+    expect(passes.filter((command) => bash(command, '/w') === 'card')).toEqual([])
+  })
+
+  it('a local temporary folder is not a server delete', () => {
+    const local = [
+      `rsync -a --delete /private/tmp/w/src/ /private/tmp/w/exp/`,
+      `W=/private/tmp/w; P="$W/exp"; rsync -a --delete $W/src/ $P/ && ls $P`,
+      `T=$(mktemp -d); rsync -a --delete src tests $T/`,
+      `D=$(cat /tmp/dir); rsync -a --delete src tests $D/`,
+      `R=$(git rev-parse --show-toplevel)/out; rsync -a --delete src/ "$R"`,
+      `R="$(cd "$(dirname "$0")" && pwd)"; rsync -a --delete src/ "$R/out"`,
+      `for d in a b; do rsync -a --delete src/ "$HOME/w/$d"; done`
+    ]
+    expect(local.filter((command) => bash(command) !== 'silent')).toEqual([])
+    const server = [
+      `rsync -a --delete dist/ host-a:/srv/app/`,
+      `DEST=host-a:/srv/app; rsync -a --delete dist/ $DEST/`,
+      `H=host-a:/srv; D="$H/app"; rsync -a --delete dist/ "$D"`,
+      `T=host-a:/srv/app/x; D=$(dirname "$T"); rsync -a --delete dist/ "$D"`,
+      `T=host-a:/srv/app; D="$(realpath "$T")"; rsync -a --delete dist/ "$D"`,
+      `T=host-a:/srv/app; echo "$T" > /tmp/d; D=$(cat /tmp/d); rsync -a --delete dist/ "$D"`,
+      `D=$(cd infra && ./target.sh || echo "$P"); rsync -a --delete dist/ "$D"`,
+      `D=$(cd infra && H=host-a:/srv && echo "$H"); rsync -a --delete dist/ "$D"`,
+      `T=host-b:/srv/app; f() { rsync -a --delete "$@"; }; f dist/ "$T"`,
+      `H=host-b:/srv; f() { echo "$H/app"; }; rsync -a --delete dist/ "$(f)"`,
+      `T=host-b:/srv/app; A=(-a --delete dist/ "$T"); rsync --delete "\${A[@]}"`,
+      `T=host-b:/srv/app; D=""; D+="$T"; rsync -a --delete dist/ "$D"`,
+      `T=host-b:/srv/app; D=$(mktemp -d); read -r D <<< "$T"; rsync -a --delete dist/ "$D"`,
+      `echo host-a:/srv/app > /tmp/d; D=$(cat /tmp/d); rsync -a --delete dist/ "$D"`,
+      `D="$(cat /tmp/host):/srv/app"; rsync -a --delete dist/ "$D"`,
+      `D=$(pwd):/srv/app; rsync -a --delete dist/ "$D"`,
+      `ssh host-a 'rsync -a --delete /srv/a/ /srv/b/'`
+    ]
+    expect(server.filter((command) => bash(command) !== 'card')).toEqual([])
+  })
+
+  it('reading settings or naming a .env next to other work leaves no line', () => {
+    const silent = [
+      `grep -n "a|b" autonomy.yaml 2>/dev/null | head -5; python3 -c "open('plan.md','w')"`,
+      `cat ~/.claude/settings.json; sed -i '' 's/a/b/' notes.md`,
+      `ls -la .env; [ -f .env ] && echo yes; git status`,
+      `test -f .env; find . -delete`
+    ]
+    expect(silent.filter((command) => bash(command) !== 'silent')).toEqual([])
+    const journaled = [
+      `cat x.json > ~/.claude/settings.json`,
+      `grep -n a autonomy.yaml; sed -i '' 's/a/b/' autonomy.yaml`,
+      `ls .env | xargs cat`,
+      `ls -la .env; cat .env`
+    ]
+    expect(journaled.filter((command) => bash(command) !== 'journal')).toEqual([])
   })
 
   it('journals the server work it lets pass', () => {
