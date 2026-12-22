@@ -18,12 +18,14 @@ import {
   GIT_PUSH,
   IRREVERSIBLE_RULES,
   RSYNC_DELETE,
+  rsyncReach,
   type ShellRule,
   UNREAD_SCRIPT_RULE
 } from './outgoing-irreversible-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { envAccessRule } from './outgoing-remote-read'
+import { editsAgentSettings, SETTINGS_FILE } from './outgoing-settings-edit'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
 import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
@@ -55,12 +57,6 @@ const MONEY_PATH =
 const MONEY_LIBRARY = /\b(?:refunds?|payouts?|transfers?|charges?)\.create\s*\(/i
 // Why anywhere in the command (review 22.12): a script or a variable keeps the address off the call.
 const sendsMoney = (_segment: string, command: string): boolean => MONEY_PATH.test(command)
-
-// Lead 22.12: agent settings, hooks and HQ autonomy.yaml — journaled until the owner decides on a card.
-const SETTINGS = String.raw`(?:\.claude/|claude-profiles/[^\s'"]*/)(?:settings(?:\.local)?\.json|hooks/)|\bautonomy\.yaml`
-const EDITS_SETTINGS = new RegExp(
-  String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?|\bsed\s[^\n;|&]*-i[^\n;|&]*|\b(?:cp|mv|rm|ln)\s[^\n;|&]*)['"]?[^\s'";|&]*(?:${SETTINGS})|\.write_text\(|\bopen\([^)\n]*,\s*['"][wa]|json\.dump\(|writeFileSync\(`
-)
 
 // Owner 22.12: what passes here is journaled; IRREVERSIBLE_RULES keep the cards. Held here are only messages
 // and calls judged with the script that makes them: money, a delete by API, the approvals' own database.
@@ -188,7 +184,8 @@ const SHELL_RULES: ShellRule[] = [
     service: 'remote',
     operation: 'delete on a server or database',
     hold: 'other',
-    pattern: RSYNC_DELETE
+    pattern: RSYNC_DELETE,
+    holds: (segment, command, _cwd, at) => rsyncReach(segment, command, at) !== 'here'
   },
   {
     // Lead 22.12: the owner's answers live there; a write could approve anything.
@@ -202,8 +199,8 @@ const SHELL_RULES: ShellRule[] = [
     service: 'shell',
     operation: 'edit agent settings or hooks',
     hold: 'other',
-    pattern: new RegExp(SETTINGS),
-    holds: (_segment, command) => EDITS_SETTINGS.test(command)
+    pattern: SETTINGS_FILE,
+    holds: (_segment, command) => editsAgentSettings(command)
   },
   envAccessRule(REMOTE_CALL)
 ]

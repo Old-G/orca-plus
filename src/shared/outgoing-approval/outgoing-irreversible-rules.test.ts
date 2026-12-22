@@ -433,6 +433,40 @@ describe('the approval gate', () => {
     expect(passes.filter((command) => bash(command, '/w') === 'card')).toEqual([])
   })
 
+  it('a local temporary folder is not a server delete', () => {
+    const local = [
+      `rsync -a --delete /private/tmp/w/src/ /private/tmp/w/exp/`,
+      `W=/private/tmp/w; P="$W/exp"; rsync -a --delete $W/src/ $P/ && ls $P`,
+      `T=$(mktemp -d); rsync -a --delete src tests $T/`
+    ]
+    expect(local.filter((command) => bash(command) !== 'silent')).toEqual([])
+    const server = [
+      `rsync -a --delete dist/ host-a:/srv/app/`,
+      `DEST=host-a:/srv/app; rsync -a --delete dist/ $DEST/`,
+      `H=host-a:/srv; D="$H/app"; rsync -a --delete dist/ "$D"`,
+      `ssh host-a 'rsync -a --delete /srv/a/ /srv/b/'`
+    ]
+    expect(server.filter((command) => bash(command) !== 'card')).toEqual([])
+    expect(bash(`rsync -a --delete dist/ $DEST/`)).toBe('journal')
+  })
+
+  it('reading settings or naming a .env next to other work leaves no line', () => {
+    const silent = [
+      `grep -n "a|b" autonomy.yaml 2>/dev/null | head -5; python3 -c "open('plan.md','w')"`,
+      `cat ~/.claude/settings.json; sed -i '' 's/a/b/' notes.md`,
+      `ls -la .env; [ -f .env ] && echo yes; git status`,
+      `test -f .env; find . -delete`
+    ]
+    expect(silent.filter((command) => bash(command) !== 'silent')).toEqual([])
+    const journaled = [
+      `cat x.json > ~/.claude/settings.json`,
+      `grep -n a autonomy.yaml; sed -i '' 's/a/b/' autonomy.yaml`,
+      `ls .env | xargs cat`,
+      `ls -la .env; cat .env`
+    ]
+    expect(journaled.filter((command) => bash(command) !== 'journal')).toEqual([])
+  })
+
   it('journals the server work it lets pass', () => {
     expect(bash(`ssh host-a 'echo A=1 >> /srv/app/.env'`)).toBe('journal')
     expect(bash(`ssh host-a 'rm -rf ~/work_old'`)).toBe('journal')

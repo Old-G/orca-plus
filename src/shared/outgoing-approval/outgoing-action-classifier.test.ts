@@ -241,7 +241,6 @@ describe('shell commands', () => {
     "ssh example.test 'test -f .env'; find . -delete",
     "ssh example.test 'test -f .env' '; find . -delete'",
     "ssh example.test 'stat /srv/app/.env' && curl -fsS https://api.example.test/version",
-    'test -f .env; find . -delete',
     "ssh example.test 'stat .env | head -n 1'",
     "ssh example.test 'sh -s' <<'SCRIPT'\ntest -f /srv/app/.env 2>/dev/null\nSCRIPT",
     `ssh example.test 'bash -c "test -f .env 2>/dev/null"'`,
