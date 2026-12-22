@@ -291,8 +291,8 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       // Custom build (hq-reassign-close, T4): the old Lead's tab closes; History keeps the chat.
       closeOldLead: {
         queueHold: (sessionId) => hqQueueHold(sessionId),
-        closeChat: async (sessionId, worktreeId, evenMidTurn) =>
-          worktreeId ? closeHqNativeChat(runtime, sessionId, worktreeId, { evenMidTurn }) : false,
+        closeChat: async (sessionId, worktreeId) =>
+          worktreeId ? closeHqNativeChat(runtime, sessionId, worktreeId) : false,
         wait: (ms) =>
           new Promise((resolve) => {
             setTimeout(resolve, ms).unref?.()

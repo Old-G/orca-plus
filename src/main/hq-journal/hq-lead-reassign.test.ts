@@ -32,6 +32,9 @@ let bare: HqLiveSession[]
 let tabsClosed: string[]
 let busy: Set<string>
 let waits: number
+/** The look by which the old Lead's turn is over, and who was asked to close. */
+let turnEnds: number
+let asks: string[]
 /** Chats a message waits in, and what happens while a queue is read. */
 let queued: Set<string>
 let reading: (() => void) | null
@@ -121,6 +124,8 @@ beforeEach(async () => {
   tabsClosed = []
   busy = new Set()
   waits = 0
+  turnEnds = 2
+  asks = []
   reopened = []
   hq = mkdtempSync(join(tmpdir(), 'hq-reassign-'))
   mkdirSync(join(hq, 'runs'))
@@ -218,9 +223,10 @@ beforeEach(async () => {
     queueHold: async (sessionId) => {
       return queued.has(sessionId) ? { waiting: 2 } : null
     },
-    closeChat: async (sessionId, _worktreeId, evenMidTurn) => {
+    closeChat: async (sessionId) => {
+      asks.push(sessionId)
       reading?.()
-      if (queued.has(sessionId) || (busy.has(sessionId) && !evenMidTurn)) {
+      if (queued.has(sessionId) || busy.has(sessionId)) {
         return false
       }
       tabsClosed.push(sessionId)
@@ -229,8 +235,7 @@ beforeEach(async () => {
     },
     wait: async () => {
       waits += 1
-      // The old Lead's turn ends after the second look.
-      if (waits === 2) {
+      if (waits === turnEnds) {
         busy.clear()
       }
       // What waited in it is gone after two more.
@@ -360,6 +365,33 @@ describe('orca hq reassign', () => {
       await reassign.reassign({ sessionId: 'claude_l2' }, { from: 'hq/lead-payouts' })
       await hqLastOldLeadClose()
       expect(tabsClosed).toEqual([])
+    })
+
+    it('never closes an old lead mid-turn: after ten minutes it stops looking', async () => {
+      busy.add('claude_l1')
+      turnEnds = Infinity
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('after turn')
+      await hqLastOldLeadClose()
+      expect(asks).toEqual([])
+      expect(tabsClosed).toEqual([])
+    })
+
+    it('waits for the turn that starts in an old lead while it closes', async () => {
+      reading = () => {
+        busy.add('claude_l1')
+        reading = null
+      }
+      const result = await reassign.reassign(
+        { sessionId: 'claude_l2' },
+        { from: 'hq/lead-payouts' }
+      )
+      expect(result.oldLeadTab).toBe('after turn')
+      await hqLastOldLeadClose()
+      expect(tabsClosed).toEqual(['claude_l1'])
     })
 
     it('says so at once when a message waits in an old lead whose turn is over', async () => {

@@ -465,6 +465,24 @@ describe('HX T1: one «closed» mark for a chat whose tab is gone', () => {
     expect(notes).toEqual([])
   })
 
+  it('counts an open chat as mid-turn when no state could be read, one with no tab as closed', () => {
+    const read = hqLiveSessions({
+      sessions: [known('open'), known('gone')],
+      tabs: [tab('open')],
+      ...hqChatInventory(null, () => null),
+      asking: new Set(),
+      contextPct: new Map(),
+      name: () => null,
+      placeOfWorktree: () => ({ project: 'acme-api', workspace: 'acme' }),
+      windowFocused: true,
+      now: NOW
+    })
+    expect(read.map((chat) => [chat.sessionId, chat.midTurn])).toEqual([
+      ['open', true],
+      ['gone', false]
+    ])
+  })
+
   it('writes nothing before the tabs were read', () => {
     expect(
       hqTabClosedNotes({

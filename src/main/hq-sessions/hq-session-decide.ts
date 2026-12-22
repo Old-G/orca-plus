@@ -3,7 +3,6 @@
 import {
   HQ_SESSION_CONTINUE_BELOW_PCT,
   HQ_SESSION_LEAD_HANDOVER_GRACE_MS,
-  HQ_SESSION_LEAD_HANDOVER_MAX_MS,
   HQ_SESSION_OWNER_IN_MS,
   HQ_SESSION_QUIET_MS,
   hqChatInSight,
@@ -219,8 +218,8 @@ export function decideHqLeadHandovers(input: HqLeadHandoverInput): HqLeadHandove
 
 /**
  * The old Lead closes once its chats moved, the grace is over, its turn has ended and it is not on the
- * owner's screen; until then the sweep asks again. Custom build (hq-handoff-once, owner 27.11): a turn
- * that does not end within HQ_SESSION_LEAD_HANDOVER_MAX_MS no longer holds it open.
+ * owner's screen; until then the sweep asks again. Custom build (T2f 22.12): however long that turn runs —
+ * from 27.11 on it was cut after ten minutes, with whatever message had started it.
  */
 export function decideHqLeadClose(input: {
   session: HqLiveSession
@@ -238,7 +237,7 @@ export function decideHqLeadClose(input: {
   if (hqChatInSight(input.session)) {
     return { close: false, why: 'the owner is looking at it' }
   }
-  if (input.session.midTurn && input.now - input.movedAt < HQ_SESSION_LEAD_HANDOVER_MAX_MS) {
+  if (input.session.midTurn) {
     return { close: false, why: 'its turn has not ended' }
   }
   return { close: true }

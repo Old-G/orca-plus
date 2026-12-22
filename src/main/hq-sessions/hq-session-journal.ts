@@ -96,8 +96,7 @@ export type HqSessionsDeps = {
   closeChat: (
     sessionId: string,
     worktreeId: string | null,
-    /** `evenMidTurn`: its time is up, so a running turn does not keep it. */
-    options?: { recorded?: boolean; evenMidTurn?: boolean }
+    options?: { recorded?: boolean }
   ) => Promise<boolean>
   /** Custom build (hq-close-keeps-messages, T2c): why the chat stays open for its queue; null when nothing waits. */
   queueHold?: (sessionId: string) => Promise<string | null>
@@ -113,6 +112,8 @@ export type HqSessionsDeps = {
   launchOf?: (sessionId: string) => { by: string; at: number } | null
   /** Custom build (hq-smart-close, Codex 07.12 r2): the chat a session's handoffs led to, itself when none. */
   liveSessionOf?: (sessionId: string) => string
+  /** Custom build (T2f 22.12): a chat was ever on this thread, listed now or not. */
+  threadExists?: (address: string) => boolean
   /** Custom build (hq-owner-autoclose, T1): the chat's whole last reply from its own journal and when it
    *  ended; null when unreadable or when a newer prompt follows it. The report row keeps only a short cut. */
   lastReply?: (sessionId: string) => Promise<{ text: string; at: number } | null>
