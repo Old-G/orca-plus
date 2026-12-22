@@ -192,7 +192,17 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
     const answered = new Set<T[]>()
     for (const reply of owner) {
       const matches = bursts.filter((burst) => addresses(reply, burst))
-      if (matches.length === 1) {
+      // Why: a bare «no» names no topic, so it may answer any message above it in the thread.
+      const unclear =
+        hqDmRefusal(reply.text ?? '') &&
+        bursts.some(
+          (burst) =>
+            burst !== matches[0] &&
+            !!reply.root &&
+            burst[0].threadTs === reply.root &&
+            burst[0].at < reply.at
+        )
+      if (matches.length === 1 && !unclear) {
         answered.add(matches[0])
       }
     }
