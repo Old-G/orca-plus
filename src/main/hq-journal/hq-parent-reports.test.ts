@@ -321,6 +321,42 @@ describe('reports to supervising chats', () => {
   })
 
   it.each([
+    [
+      'the same words with another next step',
+      ['DONE · T5 is merged'],
+      ['Checks passed.\nNext: Deploy to staging.', 'Checks passed.\nNext: Deploy to production.']
+    ],
+    [
+      'a block that only starts like the one it sent',
+      ['BLOCKED · T5: no access to host-a2'],
+      ['BLOCKED · T5: no access to host-a', 'BLOCKED · T5: no access to host-a']
+    ],
+    [
+      'a block that came back after a recovery',
+      ['BLOCKED · T5: no access', 'DONE · T5: the access is back'],
+      ['BLOCKED · T5: no access', 'BLOCKED · T5: no access']
+    ]
+  ])('never holds back news: %s', async (_name, own, closings) => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    const { entry } = await threads.report(child, { done: 'Started on T5' })
+    await relay.flush()
+    for (const text of own) {
+      await threads.send(child, { address: 'parent', text })
+    }
+    const { id: _id, ...row } = entry
+    closings.forEach((body, index) => {
+      const source = index ? 'chat-finished' : 'chat-report'
+      const at = entry.at + 100 + index
+      db.recordJournal([{ ...row, at, source, title: body, body, dedupeKey: `closing:${index}` }])
+    })
+    relay.observe(db.listJournal({ sessionId: 'child', kind: 'chat.report', limit: 1 })[0])
+    await relay.flush()
+    expect(sent).toHaveLength(2)
+  })
+
+  it.each([
     ['the hook’s row after the finished-chat row', 'chat-finished', 'chat-report'],
     ['the finished-chat row after the hook’s row', 'chat-report', 'chat-finished']
   ])('takes a prompt typed right after a DONE for a new turn: %s', async (_name, first, second) => {

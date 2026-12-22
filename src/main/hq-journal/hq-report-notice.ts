@@ -32,27 +32,25 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
 /**
  * True when the chat itself told its Lead DONE, NEEDS DECISION or BLOCKED right before the words `report`
  * closes the turn with: they would only wake the Lead again. `rows` — what the Lead got then, newest first.
- * Other words than the message's are a repeat only in a plain report: a decision or a block may be another one
- * (Codex pre-ship 22.12). A question to the owner always goes, and so does a DONE after a block.
+ * A decision or a block is a repeat only word for word: it may be another one than the message told (Codex
+ * pre-ship 22.12). A question to the owner always goes, and so does a DONE after a block.
  */
 export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJournalEntry): boolean {
   if (report.needs.startsWith('owner:')) {
     return false
   }
-  if (rows.some((row) => coversReport(row, report))) {
-    return true
-  }
-  if (statusOf(report) !== 'TURN REPORT') {
-    return false
-  }
+  const text = report.body ?? report.title
   for (const row of rows) {
     if (!row.dedupeKey?.startsWith(`chat-send:${report.sessionId}:`)) {
       continue
     }
     // Why: a reply's row opens with the title it quotes, not with the chat's own words.
-    const status = hqReportStatus(row.replyTo ? row.body?.replace(/^> .*\n\n/, '') : row.body)
+    const own = (row.replyTo ? row.body?.replace(/^> .*\n\n/, '') : row.body) ?? ''
+    const status = hqReportStatus(own)
     if (status) {
-      return status === 'done' || hqReportStatus(report.body ?? report.title) !== 'done'
+      return statusOf(report) === 'TURN REPORT'
+        ? status === 'done' || hqReportStatus(text) !== 'done'
+        : normalized(own) === normalized(text)
     }
   }
   return false
