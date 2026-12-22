@@ -75,6 +75,7 @@ export function WorkRow({
     name: board ? hqPlusRowName(item, title, actions) : title,
     sessionId: board ? leadSession : null,
     summaryItemId: leadSummary?.itemId ?? null,
+    hasAsk: !!ask,
     under
   })
   // T5c: the board's row wears the Feed card's look — the same .hqp-tile in the project's colour and the
@@ -139,7 +140,7 @@ export function WorkRow({
       </span>
       {leadText.lines}
       {ask ? (
-        <span className="hqw-detail hqw-ask">
+        <span className="hqw-detail hqw-ask" title={ask}>
           {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
         </span>
       ) : null}

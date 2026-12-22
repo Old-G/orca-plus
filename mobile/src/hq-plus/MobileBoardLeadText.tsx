@@ -111,6 +111,8 @@ export function useMobileBoardLeadText({
   t: Translate
 }): { lines: ReactNode; toggle: ReactNode; full: ReactNode } {
   const { summary, newer } = row
+  // «Your move» stands under the lines: the summary keeps one, the newest answer waits for the press.
+  const newerLine = row.ask ? null : newer
   const open = useSyncExternalStore(
     rows.subscribe,
     () => rows.get(row.key),
@@ -131,7 +133,8 @@ export function useMobileBoardLeadText({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `want` is new each render; `version` names it.
   }, [isOpen, rows, row.key, version])
 
-  const hasToggle = row.lead && !!summary && (isOpen || summaryCut || (!!newer && newerCut))
+  const hasToggle =
+    row.lead && !!summary && (isOpen || summaryCut || (newerLine ? newerCut : !!newer))
   const label = shown ? t('board.showLess', 'Show less') : t('board.showAll', 'Show all')
   return {
     lines:
@@ -139,14 +142,14 @@ export function useMobileBoardLeadText({
         <>
           <FoldedText
             text={[project, summary].filter(Boolean).join(' · ')}
-            lines={newer ? 1 : 2}
-            toggleRoom={hasToggle && !newer}
+            lines={newer || row.ask ? 1 : 2}
+            toggleRoom={hasToggle && !newerLine}
             onCut={setSummaryCut}
-            onMiddle={newer ? undefined : setMiddle}
+            onMiddle={newerLine ? undefined : setMiddle}
           />
-          {newer ? (
+          {newerLine ? (
             <FoldedText
-              text={newer.text}
+              text={newerLine.text}
               lines={1}
               toggleRoom={hasToggle}
               onCut={setNewerCut}

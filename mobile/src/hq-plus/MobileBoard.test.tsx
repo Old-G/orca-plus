@@ -157,5 +157,17 @@ it('a lead row opens its full summary and newest answer in place', async () => {
   expect(
     measured().flatMap((node) => (node.props.numberOfLines ? [node.props.numberOfLines] : []))
   ).toEqual([2])
+
+  // «Your move» under the lead: one line of the summary, and the answer it hides is behind the button.
+  act(() => renderer.update(board(row({ summary: 'Two of three done.', ask: 'Which rate?' }))))
+  layOut(18)
+  const clamped = all('Text').filter(
+    (node) => node.props.numberOfLines && /^(Two of|The load|Your move)/.test(words(node))
+  )
+  expect(clamped.map((node) => [words(node), node.props.numberOfLines])).toEqual([
+    ['Two of three done.', 1],
+    ['Your move · Which rate?', 2]
+  ])
+  expect(toggles()).toHaveLength(1)
   act(() => renderer.unmount())
 })
