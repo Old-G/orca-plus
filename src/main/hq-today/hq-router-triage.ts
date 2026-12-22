@@ -1,5 +1,5 @@
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
-import { hqIsDmNoise } from '../../shared/hq-dm-burst'
+import { hqDmCloses } from '../../shared/hq-dm-noise'
 import { hqDmQuestion, hqDmRequest } from '../../shared/hq-dm-burst-topic'
 import { hqLoopAsk } from '../../shared/hq-open-loop-text'
 import type { HqRoute } from '../../shared/hq-router'
@@ -94,12 +94,12 @@ export function hqTriageRequest(draft: HqIntakeDraft, uncertain = false): boolea
   }
   const text = draft.text.trim()
   if (uncertain) {
-    return !hqIsDmNoise(text)
+    return !hqDmCloses(text)
   }
   const ask = hqLoopAsk(text)
   return (
     !!draft.directRequest &&
-    !hqIsDmNoise(text) &&
+    !hqDmCloses(text) &&
     /\S+\s+\S+/u.test(text) &&
     (ask === 'own' || (ask !== 'quoted' && (hqDmQuestion(text) || hqDmRequest(text))))
   )

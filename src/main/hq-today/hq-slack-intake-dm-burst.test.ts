@@ -39,7 +39,11 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
       ...overrides
     })
 
-  async function cardsOf(mentioned: HqIntakeDraft[], raised = new Map<string, string | null>()) {
+  async function cardsOf(
+    mentioned: HqIntakeDraft[],
+    raised = new Map<string, string | null>(),
+    more: Partial<HqSlackIntakeDeps> = {}
+  ) {
     const synced: PulseBellInput[][] = []
     await pollHqSlackIntake(
       {
@@ -51,7 +55,8 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
         raised: () => raised,
         guess: async () => ({ repoId: null, project: null, summary: '' }),
         sync: (_kind, items) => void synced.push([...items]),
-        now: () => NOW
+        now: () => NOW,
+        ...more
       },
       { background: true }
     )
@@ -78,6 +83,33 @@ describe('pollHqSlackIntake — DM bursts (router DM burst)', () => {
     const mixed = await cardsOf([dm(0, 'привет'), dm(10, 'получается сейчас будет теневой режим')])
     expect(mixed).toHaveLength(1)
     expect(mixed[0].text).toContain('привет')
+  })
+
+  it('«ok» to the thread message an open waiting asked with keeps its card; a settled one is logged', async () => {
+    const root = `${T0 - 500}.000100`
+    const asked = `${T0 - 60}.000100`
+    const ok = dm(0, 'ок', {
+      threadTs: root,
+      talk: [
+        { ts: asked, at: (T0 - 60) * 1000, root, mine: true, text: 'Выгрузка ждёт согласования.' }
+      ]
+    })
+    const waiting = {
+      author: 'UK',
+      title: 'Выгрузка',
+      detail: null,
+      sourceRef: `slack:D0ANN01:${root}`,
+      sentMessageId: asked,
+      createdAt: (T0 - 60) * 1000
+    }
+    const notes: string[] = []
+    const noteMark = (_key: string, outcome: string) => void notes.push(outcome)
+    expect(await cardsOf([ok], new Map(), { noteMark, dmWaitings: () => [waiting] })).toHaveLength(
+      1
+    )
+    expect(notes).toEqual([])
+    expect(await cardsOf([ok], new Map(), { noteMark })).toEqual([])
+    expect(notes).toEqual(['no card: closing words, no open question before them'])
   })
 
   it('an unrelated top-level message from the owner does not retire a request', async () => {

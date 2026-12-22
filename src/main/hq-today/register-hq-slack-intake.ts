@@ -173,6 +173,7 @@ export function registerHqSlackIntake(
         const key = JSON.stringify([metadata?.teamId, owner, metadata?.updatedAt])
         if (key !== account || !directEnabled()) {
           search.windows.clear()
+          search.talk?.clear()
           account = key
         }
         const names = createSlackReadApi(token, owner, cache)
@@ -298,6 +299,7 @@ export function registerHqSlackIntake(
       const authors = new Map(people().map((person) => [person.id, person.slackUserId]))
       return runtime.pulseListWaitings({ direction: 'on-them', status: 'open' }).map((waiting) => ({
         sourceRef: waiting.sourceRef,
+        sentMessageId: waiting.sentMessageId,
         createdAt: waiting.createdAt,
         title: waiting.title,
         detail: waiting.detail,

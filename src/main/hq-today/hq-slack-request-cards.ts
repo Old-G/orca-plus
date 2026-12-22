@@ -7,8 +7,9 @@ import {
   hqJoinDm
 } from '../../shared/hq-dm-burst'
 import { hqDmRefConflict } from '../../shared/hq-dm-burst-topic'
-import { parseSlackThreadRef } from '../../shared/hq-waiting-replies'
+import { parseSlackMessageRef, parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
+import { hqRouterNoteOnce } from './hq-router-quiet-note'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { answersWaiting } from './hq-intake-answers'
@@ -34,7 +35,7 @@ export function hqDirectVersion(draft: HqIntakeDraft): string {
 }
 
 export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
-  const { ownerReplies: _owner, route: _route, noChat: _placement, ...message } = draft
+  const { ownerReplies: _owner, talk: _talk, route: _route, noChat: _placement, ...message } = draft
   const same = prev && hqDirectVersion(prev) === hqDirectVersion(draft)
   return {
     ...message,
@@ -66,6 +67,7 @@ export function hqDmBurstWithout(card: HqIntake, message: { ts: string; text: st
 
 export type HqDmWaiting = Pick<PulseWaiting, 'sourceRef' | 'createdAt' | 'title' | 'detail'> & {
   author: string | null
+  sentMessageId?: string | null
 }
 
 export function hqMayAnswerDm(card: HqIntakeDraft, waiting: HqDmWaiting): boolean {
@@ -174,7 +176,23 @@ export function hqReadRequests(
     }
     absorbed.add(key)
   }
-  const folded = hqFoldDmBursts([...seen.values()], marked, closed)
+  const folded = hqFoldDmBursts([...seen.values()], marked, closed, () => {
+    const questions = (deps.dmWaitings?.() ?? []).flatMap((waiting) => {
+      const ref = parseSlackMessageRef(waiting.sourceRef)
+      return ref ? `${ref.channel}|${waiting.sentMessageId ?? ref.ts}` : []
+    })
+    return new Set(questions)
+  })
+  for (const { burst, reason } of folded.dropped) {
+    if (reason === 'noise') {
+      hqRouterNoteOnce(
+        hqReadRequests,
+        hqIntakeKey(burst[0]),
+        'no card: closing words, no open question before them',
+        deps.noteMark
+      )
+    }
+  }
   for (const draft of folded.drafts) {
     absorbed.delete(hqIntakeKey(draft))
   }

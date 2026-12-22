@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { hqDmCloses } from './hq-dm-noise'
 import {
   HQ_DM_BURST_GAP_MS,
   hqDmNeedsReview,
@@ -29,12 +30,24 @@ describe('hqIsDmNoise', () => {
     'супер',
     'Анна, теперь все отлично, большое спасибо!',
     'Да, уже лучше',
+    'хорошо, что уточнила)',
+    'Хорошо, что ты уточнила, спасибо!',
     'Все хорошо, я тоже не считала это, как все восприняли',
     'Анна, спасибо за помощь 🙏',
     'great, thanks so much',
     'ok sounds good',
     'great work'
   ])('%s is noise', (text) => expect(hqIsDmNoise(text)).toBe(true))
+
+  it.each([
+    'и тебе спасибо! дай знать если что-то надо уточнить',
+    'Если что, пиши',
+    'не за что',
+    'No problem!',
+    'thanks! let me know if you need anything else'
+  ])('%s closes a conversation but stays readable as an answer', (text) => {
+    expect([hqDmCloses(text), hqIsDmNoise(text)]).toEqual([true, false])
+  })
 
   it.each([
     'привет! посмотри плиз DEV-20390',
@@ -54,8 +67,23 @@ describe('hqIsDmNoise', () => {
     'хорошо, вышли договор',
     'ок, отправь счёт',
     'great, share the doc',
-    'ладно, глянь макет'
-  ])('%s is not noise', (text) => expect(hqIsDmNoise(text)).toBe(false))
+    'ладно, глянь макет',
+    'ок, до пятницы',
+    'хорошо, акт подписали',
+    'ок, тоже оплатили счёт',
+    'Ок, счёт оплатил. Хорошо, что уточнила.',
+    'хорошо, что оплатили счёт',
+    'No problem, the invoice is paid',
+    'хорошо, я тоже пришлю в среду',
+    'дай знать, когда перезапустишь',
+    'дай знать, если нужен доступ к отчёту',
+    'напиши, если что-то не так',
+    'спасибо! дай знать если что, я в отпуске до среды',
+    'готово, дай знать если что',
+    'please let me know when you rerun it'
+  ])('%s is not noise', (text) =>
+    expect([hqIsDmNoise(text), hqDmCloses(text)]).toEqual([false, false])
+  )
 })
 
 describe('hqFoldDmBursts', () => {
@@ -79,6 +107,103 @@ describe('hqFoldDmBursts', () => {
     const { drafts } = hqFoldDmBursts([msg(0, 'a b c'), msg(gap, 'd'), msg(gap * 2 + 1, 'e f g')])
     expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', `${1000 + gap * 2 + 1}.000100`])
     expect(drafts[0].more).toEqual([`${1000 + gap}.000100`])
+  })
+
+  describe('closing words are judged by the conversation', () => {
+    const said = (sec: number, mine: boolean, text: string, root: string | null = null) => ({
+      ts: `${1000 + sec}.000100`,
+      at: (1000 + sec) * 1000,
+      root,
+      mine,
+      text
+    })
+    const shown = (
+      text: string,
+      talk: ReturnType<typeof said>[],
+      root: string | null = null,
+      asked: string[] = []
+    ) =>
+      hqFoldDmBursts(
+        [{ ...msg(900, text), threadTs: root, talk }],
+        new Set(),
+        undefined,
+        () => new Set(asked)
+      ).drafts
+    const question = said(0, true, 'Запускаем выгрузку сегодня?')
+    const offer = 'и тебе спасибо! дай знать если что-то надо уточнить'
+
+    it.each(['ок', 'да', 'хорошо', ':+1:'])('%s to an open question stays an answer', (text) => {
+      const [card] = shown(text, [question])
+      expect(card.text).toBe(text)
+      expect(card).not.toHaveProperty('talk')
+    })
+
+    it.each([
+      ['ок', [question, said(60, false, 'Да, запускай'), said(120, true, 'Запустил, спасибо')]],
+      ['ок', [said(0, true, 'Выгрузка прошла, расхождений нет.')]],
+      [offer, [question, said(60, false, 'Да, запускай'), said(120, true, 'Спасибо!')]],
+      [offer, [question, said(60, false, 'Запускаем? Да, можно запускать после обеда.')]],
+      ['спасибо!', [question]],
+      ['no problem', [said(0, true, 'Спасибо за отчёт')]],
+      ['Хорошо', [said(0, true, 'Бери сам, как раньше. Когда закончу настройку, напишу.')]],
+      ['остальное понятно', [said(0, true, 'Поломки нет.\nОткуда разница:\n1. Новые заявки.')]],
+      ['сделаю))', [question, said(60, false, 'Да, давай на меня')]],
+      ['шикарно! <@UOWNER> спасибо большое)', [said(0, true, 'Выгрузку включили.')]]
+    ])('%s in a settled conversation gives no card', (text, talk) => {
+      expect(shown(text, talk)).toEqual([])
+    })
+
+    it.each([
+      ['«one moment» is no answer yet', [question, said(60, false, 'секунду')]],
+      ['a counter-question is no answer', [question, said(60, false, 'какую именно?')]],
+      ['a thanks is no answer', [question, said(60, false, 'спасибо')]],
+      ['an offer to write is no answer', [question, said(60, false, 'Если что, пиши')]],
+      [
+        'the answer is about another thread',
+        [
+          said(-50, false, 'Привет'),
+          said(0, true, 'Запускаем?', '900.000100'),
+          said(60, false, 'Счёт отправила', '800.000100')
+        ]
+      ],
+      ['nothing before it is visible', []],
+      ['the owner asked to agree', [said(0, true, 'Нужно твоё согласие на выкатку.')]],
+      ['it is asked without a mark', [said(0, true, 'Готово. Как думаешь, можно запускать')]],
+      ['the question has no mark', [said(0, true, 'Когда запускаем')]],
+      ['the owner proposed', [said(0, true, 'Давай запустим завтра.')]]
+    ])('shows «да» when %s', (_why, talk) => {
+      expect(shown('да', talk)).toHaveLength(1)
+    })
+
+    it.each([
+      ['сделаю', [question]],
+      ['сейчас посмотрю', []],
+      ['сделаю в среду', [said(0, true, 'Проверь выгрузку.')]],
+      ['всё отлично', [said(0, true, 'Проверь выгрузку, пожалуйста.')]],
+      ['ок, <@UBOB>', [said(0, true, 'Выгрузку включили.')]]
+    ])('%s keeps its card', (text, talk) => {
+      expect(shown(text, talk)).toHaveLength(1)
+    })
+
+    it('reads the thread, a question asked outside it, and an open waiting', () => {
+      const root = '900.000100'
+      const report = said(10, true, 'Отчёт готов.', root)
+      expect(shown('ок', [report], root)).toEqual([])
+      expect(shown('ок', [question], root)).toHaveLength(1)
+      expect(shown('ок', [{ ...question, root }, said(-50, false, 'Привет')])).toHaveLength(1)
+      const order = said(5, true, 'Жду твоё решение по выгрузке.')
+      expect(shown('ок', [order], null, [`D1|${order.ts}`])).toHaveLength(1)
+      const threaded = said(60, false, 'Да, запускай', question.ts)
+      expect(shown('ок', [question, threaded])).toEqual([])
+    })
+
+    it('keeps a request, a deadline or a file next to closing words', () => {
+      const talk = [said(0, true, 'Готово, спасибо')]
+      expect(shown('спасибо! скинь отчёт, дай знать если что', talk)).toHaveLength(1)
+      expect(shown('ок, до пятницы', talk)).toHaveLength(1)
+      const file = { ...msg(900, 'спасибо'), files: ['report.csv'], talk }
+      expect(hqFoldDmBursts([file]).drafts).toHaveLength(1)
+    })
   })
 
   it('splits at a turn from the owner without guessing which message it answered', () => {
