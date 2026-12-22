@@ -115,6 +115,8 @@ check "an automation gone at the swap is a loss" MISMATCH "automations lost: aut
 check "a wait gone at the swap is a loss" MISMATCH "waits lost: wait-1" "" "$less_wait"
 check "a repo gone at the swap is a loss" MISMATCH "repo count changed" "" "echo '[1]' >live/repos"
 check "a key changed at the swap is a loss" MISMATCH "key.json: FAILED" "" "echo two >profile/key.json"
+check "a key unreadable before the quit and gone at the swap is a loss" MISMATCH "gone.json: FAILED" \
+  "chmod 000 profile/gone.json" "rm -f profile/gone.json"
 check "a shared config changed at the swap is a loss" MISMATCH "snapshot: CHANGED" "" "echo two >home/.orca/file"
 check "lists unreadable before the quit fall back to the ones from before the build" MISMATCH \
   "automations lost: auto-1" "touch live/cli-dead" "$less_auto"
