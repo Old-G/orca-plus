@@ -29,6 +29,7 @@ export type WorkerThreadRole =
   | 'orca-port-scan'
   | 'orca-profile-state-backup'
   | 'orca-profile-state-writer'
+  | 'orca-pulse-read'
   | 'orca-row-cache-checkpoint'
   | 'orca-screenshot-stitch'
   | 'orca-session-search'
