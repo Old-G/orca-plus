@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
     padding: 6
   },
   viewLabel: { color: hqp.fg, fontSize: 12.5, fontWeight: '500' },
-  viewNote: { color: hqp.faint, fontFamily: hqp.mono, fontSize: 10, letterSpacing: 1 },
+  viewNote: { color: hqp.mute, fontFamily: hqp.mono, fontSize: 10, letterSpacing: 1 },
   foot: {
     flexDirection: 'row',
     paddingHorizontal: 16,
