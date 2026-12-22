@@ -60,7 +60,9 @@ const REMOVE = new RegExp(String.raw`${WORD}(?:rm|remove|down|prune)\b`, 'i')
 const VOLUME_FLAG = new RegExp(String.raw`${WORD}(?:-[a-z]*v[a-z]*|--volumes)\b`, 'i')
 const VOLUME_DROP = new RegExp(String.raw`${WORD}volume[\\"']*\s+[\\"']*(?:rm|remove|prune)\b`, 'i')
 const SYSTEM_PRUNE = new RegExp(String.raw`${WORD}system[\\"']*\s+[\\"']*prune\b`, 'i')
-const COMMAND_START = /[;&|(\n`'"]/
+// After a separator, a quote (`sh -c "…"`), `sudo`, `ssh host` or `VAR=x` (Codex r10).
+const COMMAND_START =
+  /(?:^|[;&|(\n`'"]|\bsudo|\bssh\s+(?:-\S+\s+)*[^\s-]\S*|\b[A-Z_][A-Z0-9_]*=\S*)\s*$/
 
 /** Text from one Docker call up to the next `exec`/`run` payload; earliest positions settle it in one pass. */
 function runLosesVolumes(run: string): boolean {
@@ -73,17 +75,11 @@ function runLosesVolumes(run: string): boolean {
   )
 }
 
-/** Why (Codex r9): `-f "/srv/Docker Run/compose.yml"` names a folder, not a `docker run` call. */
-function startsCommand(command: string, at: number): boolean {
-  let i = at - 1
-  while (i >= 0 && /\s/.test(command[i]) && command[i] !== '\n') {
-    i--
+/** Unescaped quotes of each kind: an odd count so far means the next `docker` sits inside an argument. */
+function countQuotes(text: string, counts: { double: number; single: number }): void {
+  for (const quote of text.replace(/\\./g, '').replace(/[^"']/g, '')) {
+    counts[quote === '"' ? 'double' : 'single']++
   }
-  return (
-    i < 0 ||
-    COMMAND_START.test(command[i]) ||
-    /\bsudo$/.test(command.slice(Math.max(0, i - 4), i + 1))
-  )
 }
 
 let lastCheck = { command: '', loses: false }
@@ -95,16 +91,25 @@ export function losesDockerVolumes(command: string): boolean {
   }
   const starts = [...command.matchAll(DOCKER)].map((match) => match.index)
   let run = ''
+  // Why (Codex r9-r10): in `-f "/srv/Docker Run/x.yml" down -v` the open quote shows a path, not a call.
+  const quotes = { double: 0, single: 0 }
   let loses = false
   for (const [i, start] of starts.entries()) {
     const chunk = command.slice(start, starts[i + 1] ?? command.length)
-    if (!PAYLOAD.test(chunk) || !startsCommand(command, start)) {
+    const payload =
+      PAYLOAD.test(chunk) &&
+      quotes.double % 2 === 0 &&
+      quotes.single % 2 === 0 &&
+      COMMAND_START.test(command.slice(Math.max(0, start - 120), start))
+    if (!payload) {
       run += chunk
+      countQuotes(chunk, quotes)
     } else if (runLosesVolumes(run)) {
       loses = true
       break
     } else {
       run = ''
+      quotes.double = quotes.single = 0
     }
   }
   lastCheck = { command, loses: loses || runLosesVolumes(run) }

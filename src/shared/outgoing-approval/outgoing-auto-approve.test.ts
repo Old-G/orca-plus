@@ -95,7 +95,9 @@ const PROD: Call[] = [
     `# Don't remove unrelated volumes\ndocker compose -f 'R & D/compose.yml' down -v`,
     `ssh host "docker compose down \\"--volumes\\""`,
     `docker compose -f "$(\nrealpath compose.yml\n)" down --volumes`,
-    `docker compose -f "/srv/Docker Run Configs/compose.yml" down --volumes`
+    `docker compose -f "/srv/Docker Run Configs/compose.yml" down --volumes`,
+    `docker compose -f "Docker Run Configs/compose.yml" down --volumes`,
+    `docker compose -f "it's Docker Run/compose.yml" down --volumes`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
@@ -131,7 +133,9 @@ const OTHER: Call[] = [
     `docker run --rm -v src:/dst img`,
     `docker exec app-1 rm -v /tmp/f`,
     `docker compose exec app rm -v /tmp/f`,
-    `docker-compose run --rm app rm -v /tmp/f`
+    `docker-compose run --rm app rm -v /tmp/f`,
+    `ssh host docker exec app-1 rm -v /tmp/f`,
+    `DOCKER_HOST=ssh://host docker exec app-1 rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
