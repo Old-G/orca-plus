@@ -585,6 +585,28 @@ button.hqw-identity:hover strong {
   font-size: 11px;
 }
 
+/* Owner 22.12: a lead's summary is read on the board itself, three lines of it, the newest answer below. */
+.hqw-board .hqw-tr > .hqw-summary {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--hqp-fg);
+}
+.hqw-board .hqw-tr > .hqw-newer {
+  white-space: nowrap;
+}
+/* the buttons stay on the row's first line, off the summary */
+.hqw-board .hqw-row[data-summary='true'] > .hqw-acts {
+  top: 6px;
+  bottom: auto;
+  transform: none;
+}
+.hqw-board .hqw-wait-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .hqw-board .hqw-wait {
   padding: 4px 12px 6px;
   color: var(--hqp-mute);
