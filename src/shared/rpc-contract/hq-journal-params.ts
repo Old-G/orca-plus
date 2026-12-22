@@ -189,6 +189,11 @@ export const HqFeedParams = z.object({
   delta: z.string().optional()
 })
 
+// Custom build (hq-stopped-line): the owner opened HQ's line about a chat that closed or stopped.
+export const HqStoppedSeenParams = z.object({
+  sessionId: requiredString('A chat is required')
+})
+
 // Custom build (hq-ledger-feed): the owner fixes a conversation's project from its card's chip.
 export const HqConversationProjectParams = z.object({
   key: requiredString('A conversation key is required'),
