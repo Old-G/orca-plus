@@ -61,7 +61,7 @@ const link = (c: PulseCore, id: string, parent: string, at = 1): void =>
     )
     .run(id, parent, at)
 /** Addresses of one work: a launched Lead follows only within it. */
-const sameWork = (id: string): string => `chat/lead-acme-site-move-${id}`
+const sameWork = (id: string): string => `chat/lead-acme-site-move-${id.charCodeAt(id.length - 1)}`
 /** The sweep's row when a plan names a new Lead (hq-session-lead-handover). */
 function planHandover(c: PulseCore, from: string, to: string, at: number): void {
   c.db
@@ -348,6 +348,30 @@ describe('successors: Lead handovers', () => {
       "DELETE FROM chat_links WHERE session_id = 'same'; INSERT INTO chat_lead_moves (chat, from_lead, to_lead, session_id, to_session_id, at) VALUES ('W', 'A', 'desk', 'W', 'desk', 20)"
     )
     expect(liveChatOf(c, 'A')).toBe('A')
+  })
+
+  it('a Lead launched for another part of the work is a guess, unless its handover is recorded', () => {
+    const c = core()
+    session(c, 'A', { address: 'chat/lead-acme-site-move-billing' })
+    session(c, 'B', { address: 'chat/lead-acme-site-move-search' })
+    c.db.exec("UPDATE sessions SET workspace = '_all'")
+    role(c, 'A', 'lead')
+    role(c, 'B', 'lead')
+    link(c, 'B', 'A')
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBeNull()
+    c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'A'")
+    expect(liveChatOf(c, 'A')).toBe('A')
+    expect(guessedLeadOf(c, 'A')).toBe('B')
+    c.db.exec(
+      "UPDATE sessions SET address = 'chat/lead-acme-site-move-billing-prodolzhi-po-2' WHERE session_id = 'B'"
+    )
+    expect(liveChatOf(c, 'A')).toBe('B')
+    c.db.exec(
+      "UPDATE sessions SET address = 'chat/lead-acme-site-move-search' WHERE session_id = 'B'"
+    )
+    planHandover(c, 'A', 'B', 5)
+    expect(liveChatOf(c, 'A')).toBe('B')
   })
 
   it('a whole-team handover back undoes the plan’s handover when no chat was left to move', () => {
