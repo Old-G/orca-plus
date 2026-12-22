@@ -46,7 +46,8 @@ export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
     ...(same && prev.sourceScope ? { sourceScope: prev.sourceScope } : {}),
     ...(same && prev.route ? { route: prev.route } : {}),
     ...(same && prev.noChat ? { noChat: prev.noChat } : {}),
-    ...(prev?.notMine ? { notMine: prev.notMine } : {})
+    ...(prev?.notMine ? { notMine: prev.notMine } : {}),
+    ...(prev?.ownerSpoke ? { ownerSpoke: true as const } : {})
   }
 }
 

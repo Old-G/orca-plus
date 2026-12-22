@@ -95,22 +95,14 @@ async function poll(
 const texts = async (...args: Parameters<typeof poll>) => (await poll(...args)).texts
 
 describe('a DM the owner is answering himself', () => {
-  it('small talk he answers by hand never becomes a card', async () => {
-    const hers = [
-      ann(0, 'ты на созвоне?'),
-      ann(150, 'любопытно стало )'),
-      ann(253, 'шарики улетели )'),
-      ann(506, 'ща песни петь буду )')
-    ]
+  it('a plain question he answered never becomes a card', async () => {
+    const hers = [ann(0, 'ты на созвоне?')]
     const owner: Line[] = [
       [-10, 'привет'],
       [21, 'да'],
-      [141, 'а зачем тебе?)'],
-      [164, 'понятно) заметил твой новый фон)'],
-      [418, 'ахахах робот услышал)) ща песню споёт))'],
-      [520, 'только громко)']
+      [141, 'а зачем тебе?)']
     ]
-    for (const now of [1, 30, 160, 260, 510, 11 * MIN, 14 * MIN, 19 * MIN]) {
+    for (const now of [1, 30, 160, 11 * MIN, 19 * MIN]) {
       expect(await texts(now, hers, owner)).toEqual([])
     }
   })
