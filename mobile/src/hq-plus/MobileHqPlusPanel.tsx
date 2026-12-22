@@ -159,12 +159,7 @@ export function MobileHqPlusPanel({
     <View
       aria-hidden={view === null}
       pointerEvents={view === null ? 'none' : 'auto'}
-      style={[
-        styles.panel,
-        hqpWeb.grid,
-        hqpWeb.slide,
-        { transform: [{ translateX: view ? 0 : '102%' }] }
-      ]}
+      style={[styles.panel, hqpWeb.slide, { transform: [{ translateX: view ? 0 : '102%' }] }]}
       testID="hq-plus-panel"
     >
       <View style={styles.top}>
@@ -248,7 +243,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 7,
-    boxShadow: '-20px 0 40px rgba(0,0,0,.5)'
+    backgroundColor: hqp.bg
   },
   top: {
     flexDirection: 'row',

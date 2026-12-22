@@ -30,8 +30,8 @@ export function overviewStatus(card: HeadquartersCard): OverviewStatus {
   if (need === 'now') {
     return 'needs'
   }
-  if (need && !card.review) {
-    return 'reminder'
+  if (need) {
+    return card.review ? 'unled' : 'reminder'
   }
   if (card.questions.some((q) => q.open) || card.state === 'waiting') {
     return 'waiting'
@@ -101,7 +101,7 @@ function ask(card: HeadquartersCard): OverviewAsk {
   const decision = card.decisions[0]
   const question = card.questions.find((q) => q.pending)
   // A chat that only waits for a reply has no question text of its own: its topic is the ask.
-  const fromChat = decision && decision.source === 'Chat' && decision.id === card.lead
+  const fromChat = decision?.source === 'Chat'
   if (decision && !fromChat) {
     return { card, text: decision.title, reason: 'decision', person: null, at: card.at }
   }

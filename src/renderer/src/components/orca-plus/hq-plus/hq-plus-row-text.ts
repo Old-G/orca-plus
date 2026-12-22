@@ -75,14 +75,21 @@ export function hqPlusRowText({
     draft
   )
   const waitsOn = actions.waitOf(item)
-  const answer = reply ?? item.card?.lastAgentMessage
-  const report = hqPlusFirstLine(answer)
-  const under = hqBoardRowText({ lead, leadSummary, answer, waitsOn, waitingFor })
+  const report = hqPlusFirstLine(reply ?? item.card?.lastAgentMessage)
+  const under = hqBoardRowText({
+    lead,
+    leadSummary,
+    latest: item.card?.lastAgentMessage,
+    reply,
+    waitsOn,
+    waitingFor
+  })
   const ask = board
     ? (actions.ownerWaitOf?.(item) ??
       (item.group === 'needs'
         ? // A lead's own answer is already whole under its row.
-          (hqPlusFirstLine(item.card?.askSummary) ?? (lead ? null : report))
+          (hqPlusFirstLine(item.card?.askSummary) ??
+          (under.summary && !under.newer ? null : report))
         : null))
     : null
   const waiting = waitsOn
