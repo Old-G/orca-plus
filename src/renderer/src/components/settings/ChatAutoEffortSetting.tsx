@@ -70,7 +70,7 @@ export function ChatAutoEffortSetting({
         label={translate('auto.chat.autoEffort.title', 'Effort per Message')}
         description={translate(
           'auto.chat.autoEffort.description',
-          'Each message to a Claude chat sets its effort: low for a trivial reply, medium for a quick step, high for ordinary work, extra high for hard or risky work. Picked by Claude Haiku on your Claude subscription in about two seconds; Max picked by hand stays.'
+          'Each message to a Claude chat sets its effort: low for a trivial reply, medium for a quick step, high for ordinary work, extra high for a large task. Picked at once from the length and the wording; Max picked by hand stays.'
         )}
         checked={enabled}
         onChange={() => updateSettings({ nativeChatAutoEffort: !enabled })}

@@ -310,6 +310,15 @@ export function chatsLaunchedSince(
     .map((row) => String(row.session_id))
 }
 
+/** Custom build (chat-auto-effort): whether another chat started this one with `orca agent launch`. */
+function chatWasLaunched(core: PulseCore, sessionId: string): boolean {
+  return Boolean(
+    core.db
+      .prepare("SELECT 1 AS one FROM chat_links WHERE session_id = ? AND via = 'launch'")
+      .get(sessionId)
+  )
+}
+
 export function pulseChats(core: () => PulseCore) {
   return {
     supervisorSuccessor: (id: string) => supervisorSuccessor(core(), id),
@@ -338,6 +347,7 @@ export function pulseChats(core: () => PulseCore) {
     pin: (sessionId: string, at: number): void => pinChat(core(), sessionId, at),
     unpin: (sessionId: string): void => unpinChat(core(), sessionId),
     isPinned: (sessionId: string): boolean => chatPinned(core(), sessionId),
+    wasLaunched: (sessionId: string): boolean => chatWasLaunched(core(), sessionId),
     launchedSince: (parentSessionId: string, since: number): string[] =>
       chatsLaunchedSince(core(), parentSessionId, since),
     successorSince: (sessionId: string, since: number): string | null =>
