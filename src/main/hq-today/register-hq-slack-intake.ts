@@ -529,6 +529,10 @@ export function registerHqSlackIntake(
       }
       const picked = legacyChoice(runtime, chosen, true)
       if (picked) {
+        // Why: the older path has no receipt-only read; a repeat there can open a chat and send.
+        if (chosen.check) {
+          return { status: 'pending' }
+        }
         const trusted = primaryLegacySender(event, picked)
         return startLegacyRoute(runtime, store, worktreeId, prompt, trusted)
       }
@@ -545,7 +549,7 @@ export function registerHqSlackIntake(
           ? null
           : earlier.state === 'accepted'
             ? { sessionId: earlier.sessionId, recovered: true }
-            : { status: earlier.state, waitingFor: earlier.sessionId }
+            : { status: earlier.state, waitingFor: earlier.sessionId, canCheck: true }
       }
       const path = () => store.getSettings().hqPath
       const repo = routerRepo(worktreeId)
@@ -596,7 +600,11 @@ export function registerHqSlackIntake(
       }
       if (result.state !== 'accepted') {
         return result.state === 'pending'
-          ? { status: 'pending', ...(result.sessionId ? { waitingFor: result.sessionId } : {}) }
+          ? {
+              status: 'pending',
+              canCheck: true,
+              ...(result.sessionId ? { waitingFor: result.sessionId } : {})
+            }
           : { status: 'rejected' }
       }
       deliveries.note(chosen.id, card, result.sessionId)
@@ -614,6 +622,9 @@ export function registerHqSlackIntake(
       // not a second copy in that chat; the card's close that follows records it.
       const picked = chosen ? legacyChoice(runtime, chosen) : null
       if (picked) {
+        if (chosen?.check) {
+          return { ok: false, reason: 'no-chat', intakeStatus: 'pending' }
+        }
         const trusted = primaryLegacySender(event, picked)
         return deliverLegacyRoute(sessionId, text(prompt), trusted)
       }
@@ -631,6 +642,7 @@ export function registerHqSlackIntake(
                 ok: false,
                 reason: 'no-chat',
                 intakeStatus: earlier.state,
+                canCheck: true,
                 waitingFor: earlier.sessionId
               }
       }
@@ -717,6 +729,7 @@ export function registerHqSlackIntake(
           ok: false,
           reason: 'no-chat',
           intakeStatus: result.state,
+          canCheck: true,
           ...(result.state === 'pending' && result.sessionId
             ? { waitingFor: result.sessionId }
             : {})
