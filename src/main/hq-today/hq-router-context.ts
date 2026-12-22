@@ -81,6 +81,7 @@ export function hqRouterContext(
   let hqBound: HqSession | null = null
   /** The closed chat the guessed `hqBound` would continue; null when `hqBound` is recorded. */
   let guessedFrom: string | null = null
+  let rootChoice = false
   return {
     chats: () => chats,
     work: (bound, thread) => {
@@ -134,6 +135,7 @@ export function hqRouterContext(
     binding: () => {
       // Why the card's own lookup: the last check before a send reads it, a choice on a root message too.
       const binding = cardBinding(runtime, draft)
+      rootChoice = !draft.threadTs && binding?.source === 'choice'
       hqBound = hqChatOfBinding(runtime, scope, binding)
       if (binding && !hqBound) {
         hqBound = guessedHqChat(runtime, scope, binding)
@@ -153,7 +155,8 @@ export function hqRouterContext(
     crumb: (lookup) => {
       const crumb = router.crumb({
         ...lookup,
-        linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
+        // Why: the owner's choice on this message already outranks the message it links.
+        linked: !rootChoice && lookup.linked?.channel === draft.channel ? lookup.linked : null
       })
       if (!crumb) {
         return null
