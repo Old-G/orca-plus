@@ -54,12 +54,17 @@ export type HqRouterNoChatDeps = {
     key: string,
     input: { chosen: string; at: number; reason: string; by: 'router' }
   ) => void
+  /** The chat the router's own send of this card still waits in; the owner's send gives none. */
+  waitingIn?: (card: HqIntake) => string | null
+  /** The router's chat for this card is being opened: no session record yet. `sent`: where it went. */
+  opening?: (card: HqIntake, sent: { chat: string; at: number } | null) => boolean
   /** Router A T4c: hands one more message to an open HQ chat. */
-  append?: (chat: string, card: HqIntake) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
-  /** Where the router's own unsettled send of the card is; null when there is none. */
-  delivering?: (card: HqIntake) => { chat: string; at: number } | 'starting' | null
-  /** `opening`: its session record is not there yet. */
-  hqChat?: (chat: string, card: HqIntake) => 'open' | 'opening' | 'gone'
+  append?: (
+    chat: string,
+    card: HqIntake,
+    /** The chat has taken nothing yet: the message carries the whole instruction. */
+    fresh?: boolean
+  ) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
   now: () => number
 }
 
@@ -245,27 +250,16 @@ export async function applyNoChat(
     const free = wanted ? deps.freePercent() : null
     const min = wanted ? deps.minFree() : 0
     const refused = wanted && !!placed.noChat && !hqRouterNoChatMayStart(free, min)
+    const mayStart = wanted && hqRouterNoChatMayStart(free, min)
+    const found = mayStart && review ? authorHqChat(cards, held, deps) : null
     if (refused && !review) {
       next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
-    } else if (wanted && hqRouterNoChatMayStart(free, min)) {
-      const found = review ? authorHqChat(cards, held, deps) : null
+    } else if (found === 'wait' && !currentSource) {
       // Why not a ClickUp comment: it is current only for the read that brought it, so nothing calls again.
-      if (found === 'wait' && !currentSource) {
-        next = waiting(held, placed)
-        hqRouterNoteOnce(
-          deps,
-          key,
-          'no chat → waiting for an earlier message of the author',
-          noteMark
-        )
-        if (next !== held) {
-          cards.set(key, next)
-          if (raised.has(key)) {
-            upgraded.add(key)
-          }
-        }
-        continue
-      }
+      next = waiting(held, placed)
+      const line = 'no chat → waiting for an earlier message of the author'
+      hqRouterNoteOnce(deps, key, line, noteMark)
+    } else if (mayStart) {
       const open = found === 'wait' ? null : found
       attempts.set(deps, tried)
       const count = tried.reserve(keys)

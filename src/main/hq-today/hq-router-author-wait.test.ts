@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest'
 import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
 import { applyNoChat } from './hq-router-fallback'
-import { desk } from './hq-router-desk.test-fixture'
-import { card, freshWorld, poll, world } from './hq-router-world.test-fixture'
+import { desk } from './hq-router-test-desk'
+import { card, registerRouterWorld, poll, world } from './hq-router-test-world'
 
-freshWorld()
+registerRouterWorld()
 
 /** Two messages in a row of one author; `round` is a poll that reads and saves the open cards. */
 function twoInARow() {

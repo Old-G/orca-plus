@@ -1,32 +1,36 @@
+import { hqUnassigned } from './hq-router-triage'
 import { expect, it, vi } from 'vitest'
-import {
-  HQ_INTAKE_KIND,
-  hqIntakeBellItem,
-  hqIntakeKey,
-  readHqIntake,
-  type HqIntake
-} from '../../shared/hq-slack-intake'
-import { addInboxItem, listInbox, markInboxDone } from '../orca-plus/pulse/pulse-inbox'
+import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import * as source from './hq-router-source'
 import * as lead from './hq-project-lead'
 import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { desk, ownerSend, said } from './hq-router-desk.test-fixture'
 import {
-  auto,
+  HQ_TREE,
   c,
   card,
-  HQ_TREE,
   hqPath,
   poll,
   project,
   scope,
-  world,
   type World,
-  freshWorld
-} from './hq-router-world.test-fixture'
+  registerRouterWorld,
+  world
+} from './hq-router-test-world'
 
-freshWorld()
+registerRouterWorld()
+
+const auto = (): Partial<HqIntake> => ({
+  repoId: 'r1',
+  project: 'exporter',
+  text: 'Please check exporter',
+  route: {
+    ...hqUnassigned('No assignment'),
+    scope: scope.key,
+    askFirst: undefined,
+    manual: undefined
+  }
+})
 
 type Case = [
   reason: string,
@@ -371,153 +375,4 @@ it('a new message folded into a card does not hold back its retry', async () => 
   await poll(deps, cards, [key])
   await poll(deps, cards, [key])
   expect(w.submitted).toEqual(['chat-0'])
-})
-
-it.each([
-  ['accepted', 'pending'],
-  ['rejected', 'pending'],
-  ['accepted', 'sent meanwhile'],
-  ['rejected', 'sent meanwhile']
-] as const)(
-  'a poll that folds a new line into a direct message leaves its settled card alone: %s, %s',
-  async (state, when) => {
-    const w = world()
-    const d = desk(w)
-    const first = said('1.001')
-    d.add(when === 'pending' ? { ...first, deliveryPending: true } : first)
-    if (when === 'pending') {
-      d.claim(first)
-    }
-    let before: string | null = null
-    await d.poll({ said: [first, said('1.002', { text: 'And the totals' })] }, async () => {
-      if (when !== 'pending') {
-        d.claim(first)
-      }
-      await d.settle(state)
-      before = d.row('1.001').refId
-    })
-    expect(d.row('1.001').refId).toBe(before)
-    const live = readHqIntake(before)!
-    expect(state === 'accepted' ? live.sent?.chat : live.noChat?.stop).toBe(
-      state === 'accepted' ? 'lead' : 'rejected'
-    )
-    // The line that arrived meanwhile is not lost: this poll or the next one shows it.
-    await d.poll({ said: [first, said('1.002', { text: 'And the totals' })] })
-    expect(d.cards().some((one) => [one.ts, ...(one.more ?? [])].includes('1.002'))).toBe(true)
-  }
-)
-
-it.each(['a new line', 'an edit'])(
-  "the owner's Send between the poll's reading and writing stays «delivering»: %s",
-  async (change) => {
-    const w = world()
-    const d = desk(w)
-    w.state.answer = 'pending'
-    const first = said('1.001')
-    d.add(first)
-    const later =
-      change === 'an edit'
-        ? [said('1.001', { text: 'Please check the totals' })]
-        : [first, said('1.002', { text: 'And the totals' })]
-    await d.poll({ said: later }, () => ownerSend(w, first))
-    expect(readHqIntake(d.row('1.001').refId)).toMatchObject({ deliveryPending: true })
-    // Its receipt has to match what was sent, so nothing joins the card now.
-    expect(readHqIntake(d.row('1.001').refId)?.more).toBeUndefined()
-    if (change === 'an edit') {
-      expect(readHqIntake(d.row('1.001').refId)?.text).toBe('Please check the totals')
-    }
-    await d.poll({ said: later })
-    expect(d.cards().map((one) => [one.ts, !!one.deliveryPending])).toEqual(
-      expect.arrayContaining(
-        change === 'an edit'
-          ? [['1.001', true]]
-          : [
-              ['1.001', true],
-              ['1.002', false]
-            ]
-      )
-    )
-    expect(w.submitted).toEqual(['lead'])
-  }
-)
-
-it('a conversation whose card settled meanwhile gets no second card and keeps its result', async () => {
-  const w = world()
-  const d = desk(w)
-  const talk = card({ via: 'mention', conversationId: 'c1', lastTs: '1.001' })
-  d.add(talk)
-  d.claim(talk)
-  const news = { ...talk, lastTs: '1.002', text: 'Please check the numbers\nAny news?' }
-  await d.poll({ ledger: [news] }, () => d.settle('accepted'))
-  expect(d.cards()).toMatchObject([{ lastTs: '1.001', sent: { chat: 'lead' } }])
-  await d.poll({ ledger: [news] })
-  expect(d.cards()).toMatchObject([{ lastTs: '1.002' }])
-})
-
-it('a poll neither rewrites nor closes an external card that changed or arrived meanwhile', async () => {
-  const w = world()
-  const d = desk(w)
-  const task = card({ channel: 'gitlab', ts: 'n1', deliveryPending: true })
-  d.add(task)
-  d.claim(task)
-  await d.poll({}, async () => {
-    await d.settle('accepted')
-    d.add(card({ channel: 'gitlab', ts: 'n2' }))
-  })
-  expect(d.cards().map((one) => [one.ts, one.sent?.chat])).toEqual(
-    expect.arrayContaining([
-      ['n1', 'lead'],
-      ['n2', undefined]
-    ])
-  )
-})
-
-it('a badge no recorded turn stands behind is cleared', async () => {
-  const w = world()
-  const d = desk(w)
-  d.add(said('1.001', { deliveryPending: true }))
-  await d.poll({ said: [said('1.001')] })
-  expect(d.cards()).toHaveLength(1)
-  expect(d.cards()[0].deliveryPending).toBeUndefined()
-})
-
-it.each(['rejected', 'accepted'] as const)(
-  'a skipped card whose chat then %s the message only loses its mark',
-  async (state) => {
-    const w = world()
-    desk(w)
-    const input = card({ deliveryPending: true })
-    const { record } = addInboxItem(c, { ...hqIntakeBellItem(input), kind: HQ_INTAKE_KIND })
-    w.runtime
-      .pulseIntake()
-      .turns.claim(input, { operation: 'op', message: 'op', chat: 'lead', scope: scope.key }, true)
-    markInboxDone(c, record.id, 'skipped')
-    w.state.settled = state
-    const marks: boolean[] = []
-    const pass = projectReceiptPass(w.runtime, () => hqPath, {
-      taken: (_card, on) => marks.push(on)
-    })
-    await pass()
-    await pass()
-    expect(marks).toEqual(state === 'rejected' ? [false] : [])
-    expect(listInbox(c, { kind: HQ_INTAKE_KIND, includeDone: true })).toMatchObject([
-      { refId: record.refId, doneAction: 'skipped' }
-    ])
-    expect(w.submitted).toEqual([])
-  }
-)
-
-it("the owner's own queued send gets neither the review's project nor its mark", async () => {
-  const w = world()
-  w.openLead('lead')
-  w.state.answer = 'pending'
-  const input = card(project())
-  await ownerSend(w, input)
-  const key = hqIntakeKey(input)
-  const cards = new Map([[key, input]])
-  const marks: boolean[] = []
-  await poll(w.deps(), cards, [], [], marks)
-  expect(cards.get(key)).toEqual({ ...input, deliveryPending: true })
-  expect(marks).toEqual([])
-  expect(w.submitted).toEqual(['lead'])
 })

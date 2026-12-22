@@ -1,4 +1,5 @@
-// The no-chat step's test world: the real deps, inbox and receipts over a real store.
+import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
+import { hqUnassigned } from './hq-router-triage'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,8 +18,6 @@ import type { Store } from '../persistence/loading-store/store'
 import * as source from './hq-router-source'
 import * as background from './hq-background-chat'
 import { applyNoChat, type HqRouterNoChatDeps } from './hq-router-fallback'
-import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
-import { hqUnassigned } from './hq-router-triage'
 
 export const scope = {
   key: 'verified',
@@ -33,13 +32,13 @@ export const scope = {
 export const HQ_TREE = 'hq::/hq'
 export const PROJECT_TREE = 'r1::/exporter'
 
-export type Answer = AgentJournalDispatchState | 'refused'
-export type Tab = { id: string; entityId: string; contentType: string }
+type Answer = AgentJournalDispatchState | 'refused'
+type Tab = { id: string; entityId: string; contentType: string }
 
 export let c: PulseCore
 export let hqPath: string
-/** Called by each test file: a shared worker loads this module once. */
-export function freshWorld(): void {
+/** Call once per test file: a fresh store and HQ folder for every test. */
+export function registerRouterWorld(): void {
   beforeEach(() => {
     // A frozen clock: a second `deps()` is a restart inside the review window.
     vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
@@ -251,18 +250,6 @@ export const card = (extra: Partial<HqIntake> = {}): HqIntake => ({
   ...extra
 })
 export const project = (): Partial<HqIntake> => ({ text: 'Please check exporter' })
-export const auto = (): Partial<HqIntake> => ({
-  repoId: 'r1',
-  project: 'exporter',
-  text: 'Please check exporter',
-  route: {
-    ...hqUnassigned('No assignment'),
-    scope: scope.key,
-    askFirst: undefined,
-    manual: undefined
-  }
-})
-
 export const poll = async (
   deps: HqRouterNoChatDeps,
   cards: Map<string, HqIntake>,

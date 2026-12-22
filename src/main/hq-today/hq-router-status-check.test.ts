@@ -4,10 +4,10 @@ import { checkOwnerDelivery } from './hq-intake-delivery'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
 import { projectReceiptPass } from './hq-project-receipts'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { desk } from './hq-router-desk.test-fixture'
-import { card, hqPath, poll, world, freshWorld } from './hq-router-world.test-fixture'
+import { desk } from './hq-router-test-desk'
+import { card, hqPath, poll, world, registerRouterWorld } from './hq-router-test-world'
 
-freshWorld()
+registerRouterWorld()
 
 it.each(['an HQ review', 'an automatic send'])(
   "a status check leaves the router's own send with the router: %s",
