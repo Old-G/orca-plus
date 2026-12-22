@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
-import { createHqLeadReassign } from './hq-lead-reassign'
+import type { HqLiveSession } from '../../shared/hq-sessions'
+import { createHqLeadReassign, type HqLeadReassign } from './hq-lead-reassign'
 
 let db: PulseDb
+let service: HqLeadReassign
+let open: HqLiveSession[]
+let rewrites: { to: string; dryRun: boolean }[]
 
 beforeEach(() => {
   db = new PulseDb(':memory:')
@@ -23,13 +27,10 @@ beforeEach(() => {
   )
   db.chats.setRole({ sessionId: 'lead-a', role: 'lead', at: 2 })
   db.chats.link({ sessionId: 'w-old', parentSessionId: 'lead-a', via: 'launch', at: 2 })
-})
-
-afterEach(() => db.close())
-
-it('records who leads after a Lead whose chats have all closed, and only after a Lead', async () => {
+  open = []
+  rewrites = []
   let clock = 10
-  const service = createHqLeadReassign({
+  service = createHqLeadReassign({
     enabled: () => true,
     scope: async () => ({ kind: 'overview', sessionId: null, worktreeId: null }),
     pulse: {
@@ -44,18 +45,44 @@ it('records who leads after a Lead whose chats have all closed, and only after a
       moveLead: (input) => db.chats.moveLead(input),
       recordHandover: (input) => db.chats.recordHandover(input)
     },
-    live: async () => [],
+    live: async () => open,
     deliver: async () => true,
-    rewritePlans: async () => [],
+    rewritePlans: async (_from, to, _at, dryRun) => {
+      rewrites.push({ to: to.sessionId, dryRun })
+      return ['plan.md']
+    },
     now: () => (clock += 1)
   })
-  const move = async (from: string, to: string, dryRun = false) =>
-    (await service.reassign({}, { from: `hq/${from}`, to: `hq/${to}`, dryRun })).handover
-  const next = (lead: string) => db.chats.leadsReassignedTo([`hq/${lead}`])[0]?.lead
+})
 
+afterEach(() => db.close())
+
+const chat = (sessionId: string, name: string, tabOpen: boolean): HqLiveSession => ({
+  sessionId,
+  address: db.getSession(sessionId)?.address ?? null,
+  project: 'hq',
+  workspace: 'acme',
+  worktreeId: 'w',
+  name,
+  state: tabOpen ? 'done' : 'closed',
+  midTurn: false,
+  lastActivityAt: 1,
+  contextPct: null,
+  ownerAt: null,
+  onScreen: false,
+  tabOpen,
+  role: null
+})
+const move = async (from: string, to: string, dryRun = false) =>
+  (await service.reassign({}, { from: `hq/${from}`, to: `hq/${to}`, dryRun })).handover
+const next = (lead: string) => db.chats.leadsReassignedTo([`hq/${lead}`])[0]?.lead
+
+it('records who leads after a Lead whose chats have all closed, and only after a Lead', async () => {
   expect(await move('lead-a', 'lead-b', true)).toBe(true)
   expect(next('lead-a')).toBeUndefined()
   expect(db.chats.roleOf('lead-b')).toBeNull()
+
+  expect(rewrites).toEqual([{ to: 'lead-b', dryRun: true }])
 
   expect(await move('notes', 'lead-b')).toBeUndefined()
   expect(next('notes')).toBeUndefined()
@@ -63,6 +90,7 @@ it('records who leads after a Lead whose chats have all closed, and only after a
   expect(await move('lead-a', 'lead-b')).toBe(true)
   expect(next('lead-a')).toBe('hq/lead-b')
   expect(db.chats.roleOf('lead-b')).toBe('lead')
+  expect(rewrites.at(-1)).toEqual({ to: 'lead-b', dryRun: false })
 
   await move('lead-b', 'lead-c')
   await move('lead-a', 'lead-b')
@@ -71,4 +99,26 @@ it('records who leads after a Lead whose chats have all closed, and only after a
   await move('lead-b', 'lead-a')
   expect(next('lead-b')).toBe('hq/lead-a')
   expect(next('lead-a')).toBeUndefined()
+})
+
+it('a repeat keeps the later handover of a Lead recorded by its session id', async () => {
+  const at = 5
+  db.chats.recordHandover({ fromLead: 'lead-a', toLead: 'lead-b', toSessionId: 'lead-b', at })
+  await move('lead-b', 'lead-c')
+  await move('lead-a', 'lead-b')
+  expect(next('lead-b')).toBe('hq/lead-c')
+  expect(next('lead-a')).toBeUndefined()
+})
+
+it('records nothing while a chat of the old Lead stays open', async () => {
+  db.chats.link({ sessionId: 'lead-b', parentSessionId: 'w-old', via: 'launch', at: 3 })
+  open = [chat('w-old', 'W', true)]
+  expect(await move('lead-a', 'lead-b')).toBeUndefined()
+  expect(next('lead-a')).toBeUndefined()
+})
+
+it('a Sub-Lead known by its name hands on the Sub-Lead role', async () => {
+  open = [chat('notes', 'SUB-LEAD · acme', false)]
+  expect(await move('notes', 'lead-b')).toBe(true)
+  expect(db.chats.roleOf('lead-b')).toBe('sublead')
 })
