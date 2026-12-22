@@ -207,7 +207,8 @@ const SHELL_RULES: ShellRule[] = [
     service: 'remote',
     operation: 'delete on a server or database',
     hold: 'prod',
-    pattern: /\bdocker\b/i,
+    // Why anchored: one look at the whole command, however many times it names docker.
+    pattern: /^[\s\S]*?\bdocker\b/i,
     holds: (_segment, command) => dropsDockerVolumes(command)
   },
   {
