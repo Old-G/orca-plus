@@ -107,17 +107,22 @@ export function recordLeadHandover(core: PulseCore, input: HqLeadHandoverInput):
   const { fromLead, toLead, toSessionId } = input
   // Why every name: a row written before a Lead had a thread address keeps its session id, and only the
   // newest of them holds.
-  const known = core.db
+  const last = core.db
     .prepare(
-      `SELECT 1 FROM (SELECT to_lead FROM lead_handovers WHERE from_lead IN ${leadNames('from_lead')} ` +
-        `ORDER BY at DESC LIMIT 1) WHERE to_lead IN ${leadNames('to_lead')}`
+      `SELECT to_lead, to_session_id FROM lead_handovers WHERE from_lead IN ${leadNames('from_lead')} ` +
+        'ORDER BY at DESC LIMIT 1'
     )
-    .get(fromLead, fromLead, fromLead, fromLead, toLead, toSessionId, toLead, toSessionId)
-  if (known || input.fromLead === input.toLead) {
+    .get(fromLead, fromLead, fromLead, fromLead)
+  const repeat =
+    !!last &&
+    (String(last.to_lead) === toLead ||
+      liveChainOf(core, String(last.to_session_id)).includes(toSessionId))
+  if (repeat || fromLead === toLead) {
     return
   }
   core.transaction(() => {
     dropHandoversOf(core, input.toLead, input.toSessionId)
+    dropHandoversOf(core, fromLead, fromLead)
     insertHandover(core, input)
   })
   leadHandoverChatEvent(core, input)

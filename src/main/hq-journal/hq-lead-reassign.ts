@@ -231,12 +231,13 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       if (moved.length === 0) {
         // Why: nothing moved, so the old Lead still leads; its tab is not touched.
         oldLeadTab = undefined
-        // Why (22.12): a Lead whose chats had all closed left no trace of who leads after it.
-        // Why not with a chat kept open: it still reports to the old Lead.
+        // Why (22.12): a Lead whose chats all closed left no successor; one kept open still reports to it.
         const stillLeads = kept.some(
           (chat) => chat.sessionId !== to?.sessionId && isOpen(live.get(chat.sessionId))
         )
-        if (asked !== null || !from || !to || !leadRoleOf(from) || stillLeads) {
+        // Why the plans too: one naming the old Lead outranks the record, and makes a chat with no role a Lead.
+        const named = asked === null && !stillLeads ? await rewrite(true) : null
+        if (!from || !to || !named || (!leadRoleOf(from) && named.length === 0)) {
           return result({})
         }
         if (!request.dryRun) {
@@ -248,8 +249,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
           })
           makeLead(from, to, at)
         }
-        // Why the plans too: one that names the old Lead outranks the recorded handover.
-        return result({ handover: true, plans: await rewrite(request.dryRun === true) })
+        return result({ handover: true, plans: request.dryRun ? named : await rewrite(false) })
       }
       if (request.dryRun) {
         return result({ plans: await rewrite(true) })
