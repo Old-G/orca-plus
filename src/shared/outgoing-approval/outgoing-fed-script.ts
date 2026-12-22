@@ -164,17 +164,6 @@ function pathOf(shell: string, { file, at }: Feed): string | null {
   return folders.length === 1 && /^[^\s$*?[\\]+$/.test(folder) ? `${folder}/${path}` : null
 }
 
-/** Reads a script the command itself runs here; null when the text hides which one. */
-export function localScripts(
-  shell: string,
-  cwd: string | null
-): (path: string, at: number) => string | null {
-  return (file, at) => {
-    const path = pathOf(shell, { file, at, onServer: false })
-    return path === null ? null : readScript(cwd, path)
-  }
-}
-
 /** Whether this command writes the file before it feeds it: by a heredoc alone, so its text is in sight. */
 function writtenHere(shell: string, { file, at }: Feed): 'seen' | 'unsure' | 'no' {
   const name = file.split('/').at(-1) ?? file

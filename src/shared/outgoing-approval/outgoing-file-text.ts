@@ -2,7 +2,7 @@
 // test, a note, a commit message, a local script — runs nowhere, whatever commands it quotes. The short
 // list of irreversible calls is judged without it; messages and the journal still read all of it.
 
-import { unrunText, type ScriptAt } from './outgoing-unrun-text'
+import { unrunText } from './outgoing-unrun-text'
 
 const OPENER = /(?<!<)<<(?!<)(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/g
 
@@ -81,7 +81,7 @@ const CODE_FILE = /\.(?:[cm]?[jt]sx?|py)$/
 const isCode = (files: string[]): boolean =>
   files.length > 0 && files.every((file) => CODE_FILE.test(file))
 
-export function judgedTexts(command: string, script: ScriptAt): JudgedTexts {
+export function judgedTexts(command: string): JudgedTexts {
   const lines = command.split('\n')
   const split = splitHeredocs(lines)
   if (!split) {
@@ -92,12 +92,18 @@ export function judgedTexts(command: string, script: ScriptAt): JudgedTexts {
     quoted
   }))
   const mayRun = MAY_RUN_TEXT.test(withoutMessageText(split.shell))
-  const unrun = bodies.length > 0 ? unrunText(split.shell, bodies, command, script) : null
+  const unrun = bodies.length > 0 ? unrunText(split.shell, bodies, command) : null
   const isText = split.docs.map(
     ({ readable, quoted }, at) =>
       readable && (quoted || !RUNS_INSIDE.test(bodies[at].body.replace(TIME_STAMP, '')))
   )
-  const isData = isText.map((text, at) => text && !!unrun?.data[at])
+  const isData = isText.map(
+    (text, at) =>
+      text &&
+      !!unrun?.data[at] &&
+      // Why: the project's tests run what an edit puts into them.
+      (unrun.level === 'reads' || !RUNS_ON_ITS_OWN.test(bodies[at].body))
+  )
   const harmless = isText.map(
     (text, at) =>
       isData[at] ||
@@ -107,13 +113,13 @@ export function judgedTexts(command: string, script: ScriptAt): JudgedTexts {
   )
   const without = (dropped: boolean[]): string => {
     const shell = (unrun?.shell ?? split.shell).split('\n')
-    const kept: string[] = []
+    const kept: string[][] = []
     let line = 0
     split.docs.forEach(({ from, to }, at) => {
-      kept.push(...shell.splice(0, from - line), ...lines.slice(dropped[at] ? to : from, to + 1))
+      kept.push(shell.splice(0, from - line), lines.slice(dropped[at] ? to : from, to + 1))
       line = to + 1
     })
-    return [...kept, ...shell].join('\n')
+    return [...kept, shell].flat().join('\n')
   }
   return {
     irreversible: withoutMessageText(without(harmless)),
