@@ -16,7 +16,11 @@ import {
 } from '../orca-plus/pulse/pulse-inbox'
 import { setInboxCard } from '../orca-plus/pulse/pulse-inbox-card'
 import { intakeTurn, showTurnBadges } from './hq-intake-turn'
-import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
+import {
+  HQ_INTAKE_SETTLED_ACTION,
+  pollHqSlackIntake,
+  type HqSlackIntakeDeps
+} from './hq-slack-intake'
 import { projectReceiptPass } from './hq-project-receipts'
 import { provideHqRouterNoChat } from './hq-router-fallback'
 import {
@@ -366,4 +370,88 @@ it("a chat the owner queued a message to is not the router's to add more to", as
   w.state.answer = 'pending'
   await ownerSend(w, card())
   expect(w.deps().waitingIn?.(card())).toBeNull()
+})
+
+const change = (id: string, next: HqIntake) => {
+  const { title, body, refId } = hqIntakeBellItem(next)
+  setInboxCard(c, id, { title, body: body ?? null, refId: refId ?? null })
+}
+const inTheChat = () => {
+  const at = Date.now() - 10 * 60_000
+  return card({ via: 'mention', sent: { chat: 'lead', title: null, at } })
+}
+
+/** A poll that finds the chat done with the card; `meanwhile` runs just before the poll writes. */
+async function pollDone(d: ReturnType<typeof desk>, meanwhile: () => unknown = () => {}) {
+  await d.poll({
+    deps: {
+      sync: (kind, items, seen) => {
+        meanwhile()
+        syncInboxKind(c, kind, items, seen)
+      },
+      settle: (key) => {
+        const row = listInbox(c, { kind: HQ_INTAKE_KIND }).find((one) => one.dedupeKey === key)
+        if (row) {
+          markInboxDone(c, row.id, HQ_INTAKE_SETTLED_ACTION)
+        }
+      },
+      sendFirst: {
+        finishedTurns: () => [{ chat: 'lead', at: Date.now() - 5 * 60_000, text: 'Checked.' }],
+        lastSendTo: () => null,
+        sends: () => [{ chat: 'lead', at: Date.now() - 10 * 60_000, refusedAt: null }],
+        now: () => Date.now()
+      } as never
+    }
+  })
+}
+
+it('a card its chat is done with closes, unless it changed while the poll worked', async () => {
+  const d = desk(world())
+  const input = inTheChat()
+  const { id } = d.add(input)
+  const now = { ...input, sent: { chat: 'other', title: null, at: Date.now() } }
+  await pollDone(d, () => change(id, now))
+  expect(d.cards()).toMatchObject([{ sent: { chat: 'other' } }])
+  change(id, input)
+  await pollDone(d)
+  expect(d.cards()).toEqual([])
+})
+
+it('a card with a new send under way stays up and closes once that send came back', async () => {
+  const d = desk(world())
+  const input = inTheChat()
+  const { id } = d.add(input)
+  await pollDone(d, () => change(id, { ...input, deliveryPending: true }))
+  expect(d.cards()).toMatchObject([{ deliveryPending: true }])
+  await pollDone(d)
+  expect(d.cards()).toMatchObject([{ deliveryPending: true }])
+  const { deliveryPending: _sending, ...returned } = d.cards()[0]
+  change(id, returned)
+  await pollDone(d)
+  expect(d.cards()).toEqual([])
+})
+
+it('a message this poll sent to a new chat closes even when its card changed meanwhile', async () => {
+  const d = desk(world())
+  const mark = card({ newMark: true, route: undefined })
+  const mention = card({ via: 'mention', route: undefined })
+  const { id } = d.add(mention)
+  const started: string[] = []
+  const deps: Partial<HqSlackIntakeDeps> = {
+    read: async (run) =>
+      run({
+        marked: async () => ({ drafts: [mark], complete: true }),
+        mentioned: async () => []
+      }),
+    route: async () => ({ ...card().route!, how: 'new-mark' }),
+    autoSend: async (input) => !!started.push(input.ts),
+    sync: (kind, items, seen) => {
+      change(id, { ...mention, summary: 'Changed' })
+      syncInboxKind(c, kind, items, seen)
+    },
+    settle: () => void markInboxDone(c, id, HQ_INTAKE_SETTLED_ACTION)
+  }
+  await d.poll({ deps })
+  expect(started).toEqual(['1.001'])
+  expect(d.cards()).toEqual([])
 })

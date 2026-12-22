@@ -10,7 +10,7 @@ import {
   hqRouterNotMineRef,
   type HqIntakeSent
 } from '../../shared/hq-router-send-first'
-import type { HqIntake } from '../../shared/hq-slack-intake'
+import { hqIntakeBellItem, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import type { HqIntakeTaken } from '../../shared/hq-router-send-first'
 import type { HqIntakeAnswer } from './hq-intake-answers'
 import { hqRouterLogKey } from './hq-intake-close-route'
@@ -105,7 +105,8 @@ export function hqRouterSettleDone(
   deps: HqRouterSettleDeps
 ): [string, HqIntake][] {
   const open = [...cards].filter(
-    ([key, card]) => !handled.has(key) && card.sent && !card.sent.done && !card.taken
+    ([key, card]) =>
+      !handled.has(key) && card.sent && !card.sent.done && !card.taken && !card.deliveryPending
   )
   if (open.length === 0) {
     return []
@@ -147,6 +148,19 @@ export function hqRouterCloseDone(
     noteMark?.(key, `done → ${card.sent?.chat ?? ''}`)
   }
   return done
+}
+
+const savedOf = (card: HqIntake | null) => JSON.stringify({ ...card, deliveryPending: undefined })
+
+/** The sync saved this done card. It skips a row that changed meanwhile, and that row's news must stay
+ *  up, as must a send that began meanwhile. `payload`: the row after the sync. */
+export function hqRouterDoneSaved(card: HqIntake, payload: string | null | undefined): boolean {
+  const live = readHqIntake(payload ?? null)
+  return (
+    !!live &&
+    (!live.deliveryPending || !!card.deliveryPending) &&
+    savedOf(live) === savedOf(readHqIntake(hqIntakeBellItem(card).refId ?? null))
+  )
 }
 
 /** What A2 reads to tell a message a chat already has. */
