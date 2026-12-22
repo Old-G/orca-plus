@@ -32,9 +32,7 @@ export const HQ_LEAN_OPERATIONS: ReadonlySet<string> = new Set([
   'hq-slack-intake',
   'hq-mr-watch',
   'hq-in-work',
-  'hq-ledger-promises',
-  // Custom build (chat-auto-effort): a message's effort, measured lean on 100 saved messages.
-  'hq-effort-pick'
+  'hq-ledger-promises'
 ])
 
 // Commander's refusal of a flag an older CLI does not know.
