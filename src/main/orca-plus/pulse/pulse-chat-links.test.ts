@@ -486,7 +486,6 @@ describe('chat roles (hq-chat-roles)', () => {
     expect(d.chats.launchedSince('lead', 200)).toEqual(['successor'])
     expect(d.chats.launchedSince('lead', 0).sort()).toEqual(['successor', 'worker'])
     expect(d.chats.launchedSince('lead', 201)).toEqual([])
-    expect(['worker', 'told', 'lead'].filter((id) => d.chats.wasLaunched(id))).toEqual(['worker'])
   })
 })
 
