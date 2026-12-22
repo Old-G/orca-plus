@@ -46,10 +46,12 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 }
 
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
-// Why any rm/down/prune with -v (Codex pre-ship 22.12): `compose rm -v`, `container rm --volumes`, `rm -fv`
-// drop anonymous volumes as surely as `compose down -v`.
-export const DOCKER_VOLUME_LOSS =
-  /\bdocker(?:\b|-compose\b)[^\n;|&]*?\s(?:rm|down|prune)\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b|\bdocker\b[^\n;|&]*?\s(?:volume\s+(?:rm|prune)|system\s+prune\b[^\n;|&]*--volumes)\b/i
+// Why every alias (Codex pre-ship 22.12): `container remove --volumes`, `compose rm -v`, `rm -fv` drop
+// anonymous volumes as surely as `compose down -v`; options only before the subcommand, so `exec c rm -v` passes.
+const DOCKER_OPTS = String.raw`(?:\s+-{1,2}\w[\w.-]*(?:=\S+|\s+[^\s-]\S*)?)*`
+const DOCKER_REMOVE = String.raw`(?:\bdocker${DOCKER_OPTS}\s+(?:compose${DOCKER_OPTS}\s+(?:rm|down)|container\s+(?:rm|remove)|rm)|\bdocker-compose${DOCKER_OPTS}\s+(?:rm|down))\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b`
+const DOCKER_VOLUME_DROP = String.raw`\bdocker${DOCKER_OPTS}\s+(?:volume\s+(?:rm|remove|prune)|system\s+prune\b[^\n;|&]*\s--volumes)\b`
+export const DOCKER_VOLUME_LOSS = new RegExp(`${DOCKER_REMOVE}|${DOCKER_VOLUME_DROP}`, 'i')
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
 const SINGLE_OBJECT = new Set([

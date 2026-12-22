@@ -60,6 +60,19 @@ const PROD: Call[] = [
   bash(`docker --context prod compose --env-file .env rm -fsv`),
   bash(`cat .env && docker --context prod container rm --volumes app-1`),
   bash(`cat .env && docker -H ssh://host rm -fv app-1`),
+  // Codex pre-ship 22.12: every Docker alias that drops volumes, local or via another daemon.
+  ...[
+    `docker container remove --volumes app-1`,
+    `docker --context prod container remove -v app-1`,
+    `DOCKER_HOST=ssh://host docker rm -fsv app-1`,
+    `docker container rm -fv app-1`,
+    `docker-compose -f prod.yml rm -fv`,
+    `docker-compose down --volumes`,
+    `docker compose -p app down --volumes`,
+    `docker -H ssh://host volume remove data`,
+    `docker volume prune -f`,
+    `docker --context prod system prune -af --volumes`
+  ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
   // A note whose file is then run is no note.
@@ -88,6 +101,12 @@ const OTHER: Call[] = [
     `ssh host 'cd ~/app && grep MODEL .env; docker exec app-1 sh -c "tool --help" 2>&1 | grep -iE "json|usage" | head'`
   ),
   bash(`ssh host 'grep -E "^WEEKLY_" /opt/app/.env' 2>&1 | sed 's/=U.*/=<ids>/'`),
+  ...[
+    `docker rm -f app-1`,
+    `docker compose down`,
+    `docker run --rm -v src:/dst img`,
+    `docker exec app-1 rm -v /tmp/f`
+  ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
     input: { model: 'comment', operator: 'delete', parameters: { comment_id: '1' } }
