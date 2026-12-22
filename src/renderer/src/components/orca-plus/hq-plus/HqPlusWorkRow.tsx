@@ -1,7 +1,7 @@
 import { hqPlusStamp } from '../../../../../shared/hq-plus-stamp'
 import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
-import { hqPlusShortAge } from './hq-plus-short-age'
+import { hqPlusShortAge } from '../../../../../shared/hq-plus-short-age'
 import { useHqChatTitle } from '../hq/HqChatAvatar'
 import type { HqPlusTreeRow } from './hq-plus-chat-tree'
 import { hqPlusRowName, hqPlusRowText } from './hq-plus-row-text'

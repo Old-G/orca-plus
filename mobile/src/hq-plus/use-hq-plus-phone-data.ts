@@ -4,7 +4,12 @@
 // decisions come however old). Custom build (hq-project-cards): the waits are read with the feed, as
 // its project cards say whom we wait for.
 import { useCallback } from 'react'
-import { readHqChatWireList, type HqChatWireItem } from '../../../src/shared/hq-chat-wire'
+import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
+import {
+  readHqChatWireList,
+  type HqChatWireItem,
+  type HqChatWireList
+} from '../../../src/shared/hq-chat-wire'
 import { hqPlusDayStart } from '../../../src/shared/hq-plus-log'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import type { HqPulse } from '../../../src/shared/hq-pulse-snapshot'
@@ -37,8 +42,9 @@ const readFeed = reader<HqFeedResult>((client) =>
 const readSpaces = reader<HqSpace[]>(
   async (client) => (await runRpcOperation(client, hqSpacesRead)).spaces
 )
-const readChats = reader<HqChatWireItem[]>(
-  async (client) => readHqChatWireList(await runRpcOperation(client, hqChatListRead))?.items ?? []
+const NO_CHATS: HqChatWireItem[] = []
+const readChats = reader<HqChatWireList | null>(async (client) =>
+  readHqChatWireList(await runRpcOperation(client, hqChatListRead))
 )
 const readPulse = reader<HqPulse>((client) => runRpcOperation(client, hqPulseRead))
 
@@ -46,6 +52,9 @@ export type HqPlusPhoneData = {
   feed: HqFeedResult | null
   spaces: HqSpace[]
   chats: HqChatWireItem[]
+  /** The Mac's Board as it last worked it out; null until read, or when the Mac predates it. */
+  board: HqBoardWire | null
+  chatsLoading: boolean
   pulse: HqPulse | null
   /** The feed's own failure: the screen has nothing to show without it. */
   error: string | null
@@ -83,7 +92,9 @@ export function useHqPlusPhoneData(
   return {
     feed: feed.state.status === 'ready' ? feed.state.value : null,
     spaces: spaces.state.status === 'ready' ? spaces.state.value : [],
-    chats: chats.state.status === 'ready' ? chats.state.value : [],
+    chats: (chats.state.status === 'ready' ? chats.state.value?.items : null) ?? NO_CHATS,
+    board: (chats.state.status === 'ready' ? chats.state.value?.board : null) ?? null,
+    chatsLoading: chats.state.status === 'loading',
     pulse: pulse.state.status === 'ready' ? pulse.state.value : null,
     error: feed.state.status === 'error' ? feed.state.message : null,
     loading: feed.state.status === 'loading',

@@ -279,6 +279,9 @@ export function MobileHqPlusScreen() {
             feed={data.feed}
             room={scope}
             chats={strictRoomChats(roomChats, spaces, scope)}
+            allChats={data.chats}
+            wire={data.board}
+            wireLoading={data.chatsLoading}
             search={search}
             now={now}
             onSearch={setSearch}

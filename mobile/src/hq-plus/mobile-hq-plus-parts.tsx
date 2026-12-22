@@ -27,12 +27,25 @@ function tileInk(color: string): string {
   return contrastRatio(ink, ground) >= 4.5 ? rgbaToHex(ink) : '#ffffff'
 }
 
-export function HqpTile({ name, color }: { name: string | null; color?: string | null }) {
+export function HqpTile({
+  name,
+  color,
+  letters,
+  small = false
+}: {
+  name: string | null
+  color?: string | null
+  /** The Mac's own letters, where it sent them. */
+  letters?: string
+  small?: boolean
+}) {
   const label = name ?? 'HQ'
   const ground = color ?? TILE_COLOR
   return (
-    <View style={[styles.tile, { backgroundColor: ground }]}>
-      <Text style={[styles.tileText, { color: tileInk(ground) }]}>{hqChatInitials(label)}</Text>
+    <View style={[styles.tile, small && styles.tileSmall, { backgroundColor: ground }]}>
+      <Text style={[styles.tileText, { color: tileInk(ground) }]}>
+        {letters ?? hqChatInitials(label)}
+      </Text>
     </View>
   )
 }
@@ -156,6 +169,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center'
   },
+  tileSmall: { width: 22, height: 22, borderRadius: 6 },
   tileText: { fontSize: 10, fontWeight: '700' },
   row: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
   card: {
