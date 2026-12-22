@@ -480,6 +480,95 @@ describe('the approval gate', () => {
     expect(server.filter((command) => bash(command) !== 'card')).toEqual([])
   })
 
+  const TEXT = `ssh host-b 'rm -rf /srv/app'\ndocker volume rm data`
+  const SEND = `curl -d text=hi https://slack.com/api/chat.postMessage`
+  const written = (file: string, body = TEXT): string => `cat > ${file} <<'E'\n${body}\nE\n`
+  const edit = (code: string): string => `python3 - <<'E'\n${code}\nE\n`
+  const EDIT = edit(
+    `import re\nfrom pathlib import Path\np = Path('src/rules.ts')\ns = p.read_text()\np.write_text(s.replace('a', """${TEXT}"""))`
+  )
+
+  it('a dangerous command quoted in a local file write is not a card', () => {
+    setScriptReader((_cwd, path) => (path === '/w/check.sh' ? 'node tests.mjs $1 | tail -5' : null))
+    const local = [
+      `${EDIT}git diff --stat; grep -n docker src/rules.ts | head`,
+      `${EDIT}node node_modules/vitest/vitest.mjs run src/rules.test.ts 2>&1 | tail -5`,
+      `${EDIT}bash /w/check.sh s4 s3`,
+      `${written('docker-notes/body.md')}gh pr create --title "x" --body-file docker-notes/body.md`,
+      `B=$(mktemp -d)/body.md; ${written('$B')}gh pr edit 7 --body-file $B; docs=1; ls docker-notes`,
+      `${written('src/rules.test.ts')}ls docker-notes; node_modules/.bin/oxfmt src/rules.test.ts`,
+      `${written('/tmp/edit.py', `s = open('a.ts').read()\nopen('a.ts', 'w').write(s + "${SEND}")`)}python3 -I /tmp/edit.py; git diff`,
+      `${written('notes.md')}ssh host-a 'docker ps'`,
+      `${written('notes.md', SEND)}cat notes.md`,
+      `cd docker-notes && ${edit(`open('a.ts', 'w').write('''${SEND}''')`)}git diff --stat`
+    ]
+    expect(local.filter((command) => bash(command) === 'card')).toEqual([])
+  })
+
+  it('a written script that then runs is judged by its text', () => {
+    const disk: Record<string, string> = {
+      '/w/check.sh': 'node tests.mjs $1',
+      '/w/send.sh': 'ssh host-b bash -s < "$1"',
+      '/w/uses-it.sh': 'sh y.yaml',
+      '/w/y': 'echo old'
+    }
+    setScriptReader((_cwd, path) => disk[path] ?? null)
+    const runs = [
+      `${written('x.sh')}bash x.sh`,
+      `${written('x.sh')}chmod +x x.sh && ./x.sh`,
+      `${written('x.yaml')}sh x.yaml`,
+      `${written('x.yaml')}. ./x.yaml`,
+      `${written('x.yaml')}cp x.yaml /w/y; sh /w/y`,
+      `${written('x.yaml')}ln -s x.yaml y; sh y`,
+      `${written('x.yaml')}cat x.yaml | sh`,
+      `${written('x.yaml')}sh < x.yaml`,
+      `${written('x.yaml')}eval "$(cat x.yaml)"`,
+      `${written('x.yaml')}bash -c "$(cat x.yaml)"`,
+      `${written('x.yaml')}F=x.yaml; sh "$F"`,
+      `${written('x.yaml')}xargs -I{} sh -c '{}' < x.yaml`,
+      `${written('x.yaml')}find . -name x.yaml -exec sh {} +`,
+      `${written('x.yaml')}run() { sh "$1"; }; run x.yaml`,
+      `${written('x.yaml')}for f in *.yaml; do sh $f; done`,
+      `${written('x.yaml')}ssh host-b bash -s < x.yaml`,
+      `${written('x.yaml')}cat x.yaml | ssh host-b bash`,
+      `${written('x.yaml')}ssh host-b "$(cat x.yaml)"`,
+      `${written('x.yaml')}docker exec -i app sh < x.yaml`,
+      `${written('x.yaml')}bash /w/send.sh x.yaml`,
+      `${written('x.yaml')}F=x.yaml bash /w/send.sh`,
+      `${written('x.yaml')}set -a; F=x.yaml; bash /w/check.sh`,
+      `${written('x.yaml')}bash /w/check.sh < x.yaml`,
+      `${written('x.yaml')}bash /w/unread.sh`,
+      `${written('y.yaml')}bash /w/uses-it.sh`,
+      `bash /w/check.sh <<'E'\n${TEXT}\nE`,
+      `bash <<'E'\n${TEXT}\nE`,
+      `cat <<'E' | bash\n${TEXT}\nE`,
+      `bash -c "$(cat <<'E'\n${TEXT}\nE\n)"`,
+      `cat > x.yaml <<E\n$(ssh host-b 'rm -rf /srv/app')\nE`,
+      `ls docker-notes; ${written('.husky/pre-commit')}git commit -m x`,
+      `PATH=.:$PATH; ${written('x.yaml')}cat x.yaml; bash /w/check.sh`,
+      `${written('x.py', `import subprocess\nsubprocess.run("""${TEXT}""", shell=True)`)}python3 x.py`,
+      edit(`import os\nos.system("""${TEXT}""")`),
+      `ls docker-notes; ${edit(`from os import system as s\ns("""${TEXT}""")`)}`,
+      edit(`import random\nrandom._os.system("""${TEXT}""")`),
+      edit(`exec("""import os; os.system('${TEXT.split('\n')[1]}')""")`),
+      `ls docker-notes; ${edit(`print(f"{__import__('os').system('docker volume rm data')}")`)}`,
+      `${edit(`open('x.sh', 'w').write("""${TEXT}""")`)}bash x.sh`,
+      `${written('x.sh')}ls`
+    ]
+    expect(runs.filter((command) => bash(command) !== 'card')).toEqual([])
+    const sends = [
+      `${written('x.sh', SEND)}bash x.sh`,
+      `${written('notes.md', SEND)}sh notes.md`,
+      `${written('notes.md')}${SEND}`,
+      `ls docker-notes; ${edit(`import requests\nrequests.post('https://slack.com/api/chat.postMessage')`)}`
+    ]
+    expect(sends.filter((command) => bash(command) !== 'card')).toEqual([])
+  })
+
+  it('a deeply nested command is judged, not crashed on', () => {
+    expect(bash(`${written('x.yaml')}docker ${'$('.repeat(20_000)}`)).toBe('card')
+  })
+
   it('reading settings or naming a .env next to other work leaves no line', () => {
     const silent = [
       `grep -n "a|b" autonomy.yaml 2>/dev/null | head -5; python3 -c "open('plan.md','w')"`,
