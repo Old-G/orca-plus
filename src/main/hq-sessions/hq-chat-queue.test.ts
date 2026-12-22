@@ -1,5 +1,5 @@
 // Custom build (hq-close-keeps-messages, T2c 22.12): whatever waits in a chat's own queue holds the chat open.
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import type { AgentMessageSource } from '../../shared/agent-session/journal/agent-session-message-source'
 import {
   createQueuedMessageTestRig,
@@ -62,4 +62,18 @@ it('holds a chat whose queue nobody could read, never one that did not start', a
   rig = await createQueuedMessageTestRig()
   expect(await hqQueueHold('never-started', rig.host)).toBeNull()
   expect(await hqQueueHold(HOST_TEST_SESSION, null)).toMatchObject({ waiting: null })
+})
+
+it('holds a chat whose queue does not answer, and does not wait for it for good', async () => {
+  rig = await createQueuedMessageTestRig()
+  vi.spyOn(rig.host, 'conversation').mockReturnValue(new Promise(() => {}))
+  vi.useFakeTimers()
+  try {
+    const hold = hqQueueHold(HOST_TEST_SESSION, rig.host)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(await hold).toMatchObject({ waiting: null })
+  } finally {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  }
 })

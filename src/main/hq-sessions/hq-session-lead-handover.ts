@@ -40,7 +40,7 @@ export function hqOldLeadStopPrompt(newLead: string): string {
   return [
     `Orca+ · you are no longer the Lead: ${newLead} leads this plan now and gets your chats' reports.`,
     'Stop: take no new reports, start no chats, send no work. Finish the sentence you are on and end this turn.',
-    'Orca+ closes this chat in a few minutes; History keeps it.'
+    'Orca+ closes this chat once the turn ends; History keeps it.'
   ].join('\n')
 }
 
@@ -66,8 +66,7 @@ export async function carryOutHqLeadHandover(
   }
   const key = hqLeadHandoverKey(action)
   const recorded = journal.recorded(key)
-  // Why the later: a queue that holds the old Lead starts its time anew.
-  const movedAt = Math.max(recorded?.at ?? 0, journal.movedAt.get(key) ?? 0) || undefined
+  const movedAt = recorded?.at ?? journal.movedAt.get(key)
   if (movedAt === undefined) {
     // Why: a handoff on the Lead's own address keeps its chats and messages there; nothing to move.
     if (!action.sameThread) {
@@ -103,7 +102,7 @@ export async function carryOutHqLeadHandover(
         address: old.address,
         sessionId: old.sessionId,
         title: hqJournalTitle(
-          `Lead handover: ${next.address ?? next.sessionId} leads now; ${old.address ?? old.sessionId} closes when its turn ends (10 min at most)`
+          `Lead handover: ${next.address ?? next.sessionId} leads now; ${old.address ?? old.sessionId} closes once its turn ends`
         ),
         needs: 'nobody',
         status: 'done',
@@ -114,17 +113,14 @@ export async function carryOutHqLeadHandover(
     ])
     return
   }
-  const verdict = decideHqLeadClose({ session: old, movedAt, now: deps.now() })
-  if (!verdict.close) {
+  const canClose = (session: HqLiveSession | undefined): boolean =>
+    session !== undefined && decideHqLeadClose({ session, movedAt, now: deps.now() }).close
+  if (!canClose(old)) {
     return
   }
-  if (
-    !(await deps.closeChat(old.sessionId, old.worktreeId, { evenMidTurn: old.midTurn === true }))
-  ) {
-    // Why anew: the turn that takes what waits in it gets its time too.
-    if (await deps.queueHold?.(old.sessionId)) {
-      journal.movedAt.set(key, deps.now())
-    }
+  // Why again: handoffs and queued work ran since the sweep listed the chats; the owner may have pinned it.
+  const now = (await deps.live()).find((session) => session.sessionId === old.sessionId)
+  if (!canClose(now) || !(await deps.closeChat(old.sessionId, old.worktreeId))) {
     deps.log(`sweep: the old Lead ${old.sessionId} did not close; it is tried again next sweep`)
   }
 }

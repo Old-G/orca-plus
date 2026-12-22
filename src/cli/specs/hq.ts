@@ -306,7 +306,7 @@ export const HQ_COMMAND_SPECS: CommandSpec[] = [
       '--to defaults to the chat that runs the command; --chats moves only those (thread addresses or session ids), otherwise every open chat under the old Lead.',
       'The chats hang under the new Lead in HQ+, and what they send to the old Lead goes to the new one. The new Lead gets the Lead role, the messages held for the old one and a list of its chats. No turn starts in the moved chats or the old Lead: the change is on their threads.',
       'Without --chats the «Lead chat:» line of each plan in HQ/runs naming the old Lead names the new one, with «(was: …)»; with --chats only the plans named in --plans (file names in HQ/runs) change.',
-      "Without --chats the old Lead's tab closes by itself — at once, or when its turn ends (10 min at most); History keeps the chat (search, --revive). --keep-old leaves the tab open; --dry-run prints «Would close tab of …».",
+      "Without --chats the old Lead's tab closes by itself — at once, or once its turn ends (looked at for 10 min); a running turn or an unsent message keeps it open. History keeps the chat (search, --revive). --keep-old leaves the tab open; --dry-run prints «Would close tab of …».",
       "A handoff needs none of this: the new chat keeps the Lead's thread. Undo: the line the command prints — --from and --to swapped, --chats of what moved and --plans of the plans it rewrote.",
       '--from none (or no --from) with --chats takes chats that have no Lead — a chat the owner started — under the new Lead; a chat that has one is refused with its Lead named. --to none leaves the chats with no Lead (the printed undo), whatever started them.'
     ],

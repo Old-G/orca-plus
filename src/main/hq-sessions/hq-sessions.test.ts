@@ -36,6 +36,8 @@ let notStarted: { id: string; why: string }[]
 let closed: string[]
 /** Why the close refuses a chat for its queue; null when nothing waits. */
 let queueHold: string | null
+/** Runs once the sweep listed the chats, before it acts on any. */
+let duringSweep: (() => void) | null
 let detaches: string[]
 let service: HqSessionsService
 
@@ -124,6 +126,7 @@ beforeEach(() => {
   notStarted = []
   closed = []
   queueHold = null
+  duringSweep = null
   detaches = []
   held = null
   service = createHqSessions({
@@ -182,7 +185,10 @@ beforeEach(() => {
       return startResult
     },
     handoffNotStarted: (id, why) => notStarted.push({ id, why }),
-    planLeads: async () => planLines.map((line) => ({ text: '', ...line })),
+    planLeads: async () => {
+      duringSweep?.()
+      return planLines.map((line) => ({ text: '', ...line }))
+    },
     launchedBy: (sessionId) => launchParents[sessionId] ?? null,
     reassignLead: async (from, to, _chats, quietOldLead) => {
       quiet.push(quietOldLead)
@@ -198,9 +204,8 @@ beforeEach(() => {
       return { ok: true, moved: 2 }
     },
     queueHold: async () => queueHold,
-    closeChat: async (sessionId, _worktreeId, options) => {
-      const turn = live.find((session) => session.sessionId === sessionId)?.midTurn
-      if (queueHold || (turn && !options?.evenMidTurn)) {
+    closeChat: async (sessionId) => {
+      if (queueHold) {
         return false
       }
       closed.push(sessionId)
@@ -652,7 +657,7 @@ describe('HQ+ session dispatcher', () => {
       expect(closed).toEqual(['claude_lead1'])
     })
 
-    it('stays open while a message waits in it; the turn that takes the message gets its time', async () => {
+    it('stays open while a message waits in it, and while the turn that took it runs', async () => {
       await service.sweep({ run: true })
       queueHold = 'undelivered: 1 in its queue'
       clock += 20 * MIN
@@ -660,12 +665,20 @@ describe('HQ+ session dispatcher', () => {
       expect(closed).toEqual([])
       queueHold = null
       live = [{ ...oldLead(), midTurn: true, state: 'working' }, newLead()]
-      clock += 3 * MIN
+      clock += 60 * MIN
       await service.sweep({ run: true })
       expect(closed).toEqual([])
       live = [oldLead(), newLead()]
       await service.sweep({ run: true })
       expect(closed).toEqual(['claude_lead1'])
+    })
+
+    it('stays open when the owner pins it after the sweep listed the chats', async () => {
+      await service.sweep({ run: true })
+      clock += 3 * MIN
+      duringSweep = () => (live = [{ ...oldLead(), pinned: true }, newLead()])
+      await service.sweep({ run: true })
+      expect(closed).toEqual([])
     })
 
     it('leaves a Lead the plan still names, and one nobody took over from', async () => {
@@ -746,7 +759,7 @@ describe('HQ+ session dispatcher', () => {
     })
 
     // Custom build (hq-handoff-once, owner 27.11): the old Lead kept working beside the new one.
-    it('tells a working old Lead to stop once, quietly moves its chats, and closes it by a timeout', async () => {
+    it('tells a working old Lead to stop once, quietly moves its chats, and closes it once its turn ends', async () => {
       const busy = () => ({ ...oldLead(), midTurn: true, state: 'working' as const })
       live = [busy(), newLead()]
       await service.sweep({ run: true })
@@ -759,7 +772,10 @@ describe('HQ+ session dispatcher', () => {
       await service.sweep({ run: true })
       expect(closed).toEqual([])
       expect(delivered.filter((d) => d.sessionId === 'claude_lead1')).toHaveLength(1)
-      clock += 6 * MIN
+      clock += 60 * MIN
+      await service.sweep({ run: true })
+      expect(closed).toEqual([])
+      live = [oldLead(), newLead()]
       await service.sweep({ run: true })
       expect(closed).toEqual(['claude_lead1'])
     })

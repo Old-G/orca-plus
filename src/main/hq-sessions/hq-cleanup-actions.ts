@@ -65,6 +65,7 @@ export async function hqCleanupActions(
     lastSaid: deps.lastReply ? (sessionId) => said.get(sessionId) : undefined,
     planLeads,
     liveSessionOf: deps.liveSessionOf ? onceEach(deps.liveSessionOf) : undefined,
+    threadExists: deps.threadExists,
     held: deps.held,
     now
   })
