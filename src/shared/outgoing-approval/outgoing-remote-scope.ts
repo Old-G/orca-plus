@@ -67,7 +67,7 @@ function startOfCall(command: string, keys: string[], from: number): number {
 
 /**
  * Whether the text at an index runs on a server: in an ssh, kubectl or remote Docker call up to its end,
- * or in a heredoc (withoutFileText left only those something runs). In `ssh h true; rm -rf dist` the rm
+ * or in a heredoc (judgedTexts left only those something runs). In `ssh h true; rm -rf dist` the rm
  * runs here. A call inside a quote or `$(…)` may be fed to another shell, so then everything counts.
  * `containers`: a container on this machine counts as a server, its data is as lost.
  */
@@ -115,14 +115,16 @@ const SSH_SAFE_CONFIG =
 
 /** The host of the ssh call whose options start at `from`, or null when it cannot be read. */
 export function sshHost(command: string, from: number): string | null {
-  const tokens = [...command.slice(from).matchAll(/\S+/g)].map((match) => match[0])
-  for (let t = 0; t < tokens.length; t++) {
+  // Why one word at a time: the host is among the first, and a long command holds many calls.
+  const words = command.slice(from).matchAll(/\S+/g)
+  const next = (): string => words.next().value?.[0] ?? ''
+  for (let word = next(); word; word = next()) {
     // Why: `-o "HostName=…"` is the same option to ssh once the shell drops the quotes.
-    const token = tokens[t].replace(/['"]/g, '')
+    const token = word.replace(/['"]/g, '')
     if (!token.startsWith('-')) {
-      const host = /^(?:[\w.-]+@)?([\w.-]+)$/.exec(tokens[t].replace(/["';&|)]+$/, ''))?.[1] ?? null
+      const host = /^(?:[\w.-]+@)?([\w.-]+)$/.exec(word.replace(/["';&|)]+$/, ''))?.[1] ?? null
       // Why: ssh also reads options given after the host, and one may name another machine.
-      return /^['"]?-/.test(tokens[t + 1] ?? '') ? null : host
+      return /^['"]?-/.test(next()) ? null : host
     }
     // Why: walked like getopt; any option off this short list may send ssh somewhere else.
     for (let c = 1; c < token.length; c++) {
@@ -133,7 +135,7 @@ export function sshHost(command: string, from: number): string | null {
       if (!SSH_SAFE_VALUE_OPTIONS.includes(letter)) {
         return null
       }
-      const value = token.slice(c + 1) || (tokens[++t] ?? '').replace(/['"]/g, '')
+      const value = token.slice(c + 1) || next().replace(/['"]/g, '')
       if (letter === 'o' && !SSH_SAFE_CONFIG.test(value)) {
         return null
       }

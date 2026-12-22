@@ -184,7 +184,7 @@ export function contextKeys(text: string): string[] {
     const ch = text[i]
     const top = stack.at(-1)
     const doc =
-      ch === '<' &&
+      text.startsWith('<<', i) &&
       text[i - 1] !== '<' &&
       !stack.some((open) => QUOTE.test(open[0])) &&
       !inComment(text, i)
