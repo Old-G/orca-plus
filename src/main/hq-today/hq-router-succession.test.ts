@@ -322,7 +322,7 @@ describe('successors: Lead handovers', () => {
   it('a Lead launched for other work follows nothing by itself; the closed Lead’s is a guess', () => {
     const c = core()
     session(c, 'A', { address: 'chat/lead-acme-site-move' })
-    session(c, 'same', { address: 'chat/lead-acme-site-move-2' })
+    session(c, 'same', { address: 'chat/lead-acme-site-move-prodolzhi-po' })
     session(c, 'desk', { address: 'chat/lead-acme-help-desk' })
     session(c, 'shop', { address: 'chat/lead-acme-new-shop' })
     c.db.exec("UPDATE sessions SET workspace = '_all'")
@@ -374,22 +374,18 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A')).toBe('B')
   })
 
-  it('a number at the end is a copy only when every address before it exists', () => {
+  it('a number at the end joins no work by itself: a copy and the next ticket look alike', () => {
     const c = core()
-    for (const [id, address] of [
-      ['T90', 'chat/lead-fix-dev-90'],
-      ['T91', 'chat/lead-fix-dev-91']
-    ]) {
-      session(c, id, { address })
-      role(c, id, 'lead')
-    }
-    link(c, 'T91', 'T90')
-    expect(liveChatOf(c, 'T90')).toBe('T90')
-    session(c, 'T', { address: 'chat/lead-fix-dev' })
-    expect(liveChatOf(c, 'T90')).toBe('T90')
-    c.db.exec(`UPDATE sessions SET address = 'chat/lead-fix-dev-2' WHERE session_id = 'T90';
-      UPDATE sessions SET address = 'chat/lead-fix-dev-3' WHERE session_id = 'T91'`)
-    expect(liveChatOf(c, 'T90')).toBe('T91')
+    session(c, 'T2', { address: 'chat/lead-fix-dev-2', state: 'closed' })
+    session(c, 'T3', { address: 'chat/lead-fix-dev-3' })
+    c.db.exec("UPDATE sessions SET workspace = '_all'")
+    role(c, 'T2', 'lead')
+    role(c, 'T3', 'lead')
+    link(c, 'T3', 'T2')
+    expect(liveChatOf(c, 'T2')).toBe('T2')
+    expect(guessedLeadOf(c, 'T2')).toBe('T3')
+    planHandover(c, 'T2', 'T3', 5)
+    expect(liveChatOf(c, 'T2')).toBe('T3')
   })
 
   it('a whole-team handover back undoes the plan’s handover when no chat was left to move', () => {
