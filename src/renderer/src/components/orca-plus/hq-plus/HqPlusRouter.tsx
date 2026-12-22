@@ -268,7 +268,7 @@ export function HqPlusRouterCardView({
       ) : (
         <div className="hqr-acts">
           {target || pending ? (
-            <HqPlusRouterSend pending={pending} busy={busy} onSend={pending ? check : send} />
+            <HqPlusRouterSend intake={intake} busy={busy} onSend={pending ? check : send} />
           ) : (
             <HqPlusRouterNoTarget
               card={card}

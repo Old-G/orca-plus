@@ -45,6 +45,9 @@ export function hqPlusRouterWhyLine(intake: HqIntake): string | null {
   if (intake.deliveryPending) {
     return 'Delivering — the chat has not taken it yet. No second copy is sent.'
   }
+  if (intake.noChat?.wait && !intake.sent && !intake.taken) {
+    return 'Waiting for the delivery of the previous message. It then goes to the same HQ chat by itself.'
+  }
   const route = intake.route
   if (!route) {
     return null

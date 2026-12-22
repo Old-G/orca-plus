@@ -31,7 +31,7 @@ export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Ele
       {stop ? <p className="hqr-why">{hqRouterStopLine(stop)}</p> : null}
       {why ? (
         <p className="hqr-why">
-          {intake.deliveryPending
+          {intake.deliveryPending || (intake.noChat?.wait && !intake.sent && !intake.taken)
             ? why
             : t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}
         </p>
@@ -41,11 +41,11 @@ export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Ele
 }
 
 export function HqPlusRouterSend({
-  pending,
+  intake,
   busy,
   onSend
 }: {
-  pending: boolean
+  intake: HqIntake
   busy: boolean
   onSend: () => void
 }): React.JSX.Element {
@@ -54,11 +54,14 @@ export function HqPlusRouterSend({
     <button
       type="button"
       className="hqp-opt"
-      data-main={pending ? undefined : 'true'}
+      // Why not main while it waits: it goes by itself.
+      data-main={intake.deliveryPending || intake.noChat?.wait ? undefined : 'true'}
       disabled={busy}
       onClick={onSend}
     >
-      {pending ? t('auto.hqIncoming.status', 'Check status') : t('auto.hqPlus.router.send', 'Send')}
+      {intake.deliveryPending
+        ? t('auto.hqIncoming.status', 'Check status')
+        : t('auto.hqPlus.router.send', 'Send')}
     </button>
   )
 }
