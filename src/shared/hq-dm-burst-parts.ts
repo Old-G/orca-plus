@@ -17,6 +17,7 @@ export type HqDmBurstDraft = Pick<
   | 'more'
   | 'dmParts'
   | 'dmSeenAt'
+  | 'ownerSpoke'
   | 'lastAt'
 > & {
   /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
@@ -31,6 +32,8 @@ export type HqDmTalkLine = {
   at: number
   root: string | null
   mine: boolean
+  /** Typed by the owner himself, not posted in his name by an agent or an app. */
+  hand?: boolean
   text: string
 }
 
