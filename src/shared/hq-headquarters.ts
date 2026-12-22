@@ -123,7 +123,7 @@ export function readHeadquarters(value: unknown): HeadquartersSnapshot | null {
 }
 
 /**
- * The one rule for «Needs you»: `now` when an open chat or a live card asks the owner, `later` for an
+ * The one rule for «Needs you»: `now` for a live card or any ask of work whose chat is open, `later` for an
  * old record nobody is behind any more («Reminder»). A finished report without a question asks nothing.
  */
 export function ownerNeed(card: HeadquartersCard): 'now' | 'later' | null {
@@ -195,7 +195,7 @@ export function nextStep(card: HeadquartersCard): string {
   if (card.result?.phase === 'reported') {
     return 'Check the reported evidence'
   }
-  if (card.review) {
+  if (card.review && ownerNeed(card) !== 'now') {
     return 'Confirm the work and its lead in HQ'
   }
   if (card.decisions.length) {
