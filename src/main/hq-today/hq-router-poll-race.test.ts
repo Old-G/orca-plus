@@ -211,7 +211,7 @@ it.each(['accepted', 'rejected'] as const)(
       deps: {
         localRequests: () => true,
         route: async () => card().route!,
-        cardRoute: () => undefined,
+        cardRoute: () => null,
         saveCardRoute: () => {},
         pendingTurn: (one: HqIntake) => !!turns.lookup(one),
         sendFirst: {

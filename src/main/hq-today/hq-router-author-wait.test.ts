@@ -157,7 +157,7 @@ it('a line after a direct message its HQ chat already took joins it with no pres
       route: async () => card().route!,
       routeAllowed: async () => true,
       ownerChoice: () => null,
-      cardRoute: () => undefined,
+      cardRoute: () => null,
       saveCardRoute: () => {},
       pendingTurn: () => false,
       sendFirst: {
