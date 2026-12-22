@@ -3,7 +3,7 @@
 // thread address (a handoff keeps it), else by session id. Its own table, outside the schema steps:
 // no version bump, so the build before this one still opens the file.
 import { HQ_REASSIGN_NO_LEAD, type HqChatLink } from '../../../shared/hq-chat-links'
-import { leadMoveChatEvents } from './pulse-chat-events-writers'
+import { leadHandoverChatEvent, leadMoveChatEvents } from './pulse-chat-events-writers'
 import { liveChainOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
 
@@ -75,6 +75,48 @@ export type HqLeadMoveInput = {
   whole?: boolean
 }
 
+export type HqLeadHandoverInput = Pick<
+  HqLeadMoveInput,
+  'fromLead' | 'toLead' | 'toSessionId' | 'at'
+>
+
+/** Every name a Lead's rows can have: its address, its session id, and each id or address tied to them. */
+const leadNames = (col: string): string =>
+  `(?, ?) OR ${col} IN (SELECT session_id FROM sessions WHERE address = ?) OR ${col} IN ` +
+  '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
+
+function dropHandoversOf(core: PulseCore, lead: string, sessionId: string): void {
+  core.db
+    .prepare(`DELETE FROM lead_handovers WHERE from_lead IN ${leadNames('from_lead')}`)
+    .run(lead, sessionId, lead, sessionId)
+}
+
+function insertHandover(core: PulseCore, input: HqLeadHandoverInput): void {
+  core.db
+    .prepare(
+      'INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES (?, ?, ?, ?) ' +
+        'ON CONFLICT(from_lead) DO UPDATE SET to_lead = excluded.to_lead, ' +
+        'to_session_id = excluded.to_session_id, at = excluded.at'
+    )
+    .run(input.fromLead, input.toLead, input.toSessionId, input.at)
+}
+
+/** Custom build (22.12): a Lead with no open chat left hands over too. A repeat changes nothing: the
+ *  new Lead may have handed over further since, and that must hold. */
+export function recordLeadHandover(core: PulseCore, input: HqLeadHandoverInput): void {
+  const known = core.db
+    .prepare('SELECT 1 FROM lead_handovers WHERE from_lead = ? AND to_lead = ?')
+    .get(input.fromLead, input.toLead)
+  if (known || input.fromLead === input.toLead) {
+    return
+  }
+  core.transaction(() => {
+    dropHandoversOf(core, input.toLead, input.toSessionId)
+    insertHandover(core, input)
+  })
+  leadHandoverChatEvent(core, input)
+}
+
 /** Custom build (hq-lead-reassign): `chat` has `toLead` for its Lead now; every Lead it had before
  *  forwards its messages there, and `toLead` is no longer one it had before. */
 export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
@@ -94,14 +136,11 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
     // address is keyed by its session id). A single chat that was never its own (`--from none`, another
     // Lead's) leaves the handover alone, or mail to it would stop at a Lead whose team still reports
     // elsewhere. A whole team always clears it: the new handover must not close a cycle (A → B, B → A).
-    const toNames =
-      '(?, ?) OR {col} IN (SELECT session_id FROM sessions WHERE address = ?) OR {col} IN ' +
-      '(SELECT address FROM sessions WHERE session_id = ? AND address IS NOT NULL)'
     const returns = core.db
       .prepare(
         `SELECT 1 FROM chat_lead_moves WHERE (chat IN (?, ?) OR session_id = ? OR chat IN ` +
           `(SELECT session_id FROM sessions WHERE address = ?)) AND (from_lead IN ` +
-          `${toNames.replaceAll('{col}', 'from_lead')}) LIMIT 1`
+          `${leadNames('from_lead')}) LIMIT 1`
       )
       .get(
         chat,
@@ -114,20 +153,10 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
         input.toSessionId
       )
     if (returns || input.whole) {
-      core.db
-        .prepare(
-          `DELETE FROM lead_handovers WHERE from_lead IN ${toNames.replaceAll('{col}', 'from_lead')}`
-        )
-        .run(toLead, input.toSessionId, toLead, input.toSessionId)
+      dropHandoversOf(core, toLead, input.toSessionId)
     }
     if (input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD) {
-      core.db
-        .prepare(
-          'INSERT INTO lead_handovers (from_lead, to_lead, to_session_id, at) VALUES (?, ?, ?, ?) ' +
-            'ON CONFLICT(from_lead) DO UPDATE SET to_lead = excluded.to_lead, ' +
-            'to_session_id = excluded.to_session_id, at = excluded.at'
-        )
-        .run(fromLead, toLead, input.toSessionId, input.at)
+      insertHandover(core, input)
     }
     if (toLead === HQ_REASSIGN_NO_LEAD) {
       // Why not just drop its rows: a link written while it had a Lead (the Lead sent it work) would

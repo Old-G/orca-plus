@@ -50,6 +50,13 @@ export function formatHqReassign(result: HqLeadReassignResult): string {
         ? `Nothing to move: no open chat of ${from} goes to ${to}.`
         : `Nothing to move to ${to}.`
     )
+    if (result.handover) {
+      out.push(
+        result.dryRun
+          ? `Would record ${to} as the Lead after ${from} (dry run, nothing changed).`
+          : `Recorded: ${to} leads after ${from}.`
+      )
+    }
   } else {
     out.push(
       result.dryRun
