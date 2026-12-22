@@ -144,7 +144,7 @@ export function registerClaudeHandoffHandlers(
     prompt: string
     presentation?: 'background'
     keepOld: boolean
-    /** The old chat's model and effort read on its own runtime; the local record when absent. */
+    /** The old chat's model read on its own runtime; the local record when absent. */
     options?: Readonly<Record<string, string>>
     /** Runs once the new chat started, before the old one closes. */
     onStarted?: () => void
@@ -160,7 +160,7 @@ export function registerClaudeHandoffHandlers(
       return { ok: false, error: `The chat's ${held}; hand it on once they finish` }
     }
     // Custom build (hq-chat-roles, claude-handoff-model): the successor starts with the old chat's
-    // role in its env, on the old chat's model and effort.
+    // role in its env, on the old chat's model.
     const sessionOptions = fromSessionId
       ? claudeHandoffSuccessorSessionOptions(
           // Why the window's first: a chat on a paired runtime has its record there, not here.
