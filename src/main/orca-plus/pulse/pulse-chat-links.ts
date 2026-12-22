@@ -347,9 +347,19 @@ export function pulseChats(core: () => PulseCore) {
     taskLocks: (): PulseTaskLock[] => taskLocks(core()),
     /** Custom build (hq-task-progress, C7): the plan rows these chats hold. */
     taskRowsOf: (sessionIds: readonly string[]): HqTaskKey[] => taskRowsOf(core(), sessionIds),
-    /** `sessionId`: the chat that writes, for a later chat of a moved task. */
-    leadMoveOf: (chat: string, lead: string, sessionId?: string | null): string | null =>
-      leadMoveOf(core(), chat, lead, () => (sessionId ? movedChatsOf(core(), sessionId) : [])),
+    /** `between`: the chat that writes, which can be a later chat of a moved task, and the chat it writes to. */
+    leadMoveOf: (
+      chat: string,
+      lead: string,
+      between?: { from: string | null; to: string }
+    ): string | null =>
+      leadMoveOf(
+        core(),
+        chat,
+        lead,
+        () => (between?.from ? movedChatsOf(core(), between.from) : []),
+        between?.to
+      ),
     /** Custom build (T12): the Leads a reassign moved this Lead's chats to, newest first. */
     leadsReassignedTo: (leads: readonly string[]): { lead: string; sessionId: string }[] =>
       leadsReassignedTo(core(), leads)
