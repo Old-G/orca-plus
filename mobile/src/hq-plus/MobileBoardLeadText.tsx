@@ -146,7 +146,7 @@ export function useMobileBoardLeadText({
           />
           {newer ? (
             <FoldedText
-              text={`${labelOf('new', t)} · ${hqPlusStamp(newer.at, now)} · ${newer.text}`}
+              text={newer.text}
               lines={1}
               toggleRoom={hasToggle}
               onCut={setNewerCut}
@@ -213,10 +213,11 @@ const styles = StyleSheet.create({
   toggleOpen: {
     position: 'relative',
     alignSelf: 'flex-end',
+    marginTop: -12,
     marginBottom: -HQP_TOUCH,
     zIndex: 1
   },
-  toggleLabel: { color: hqp.ice, fontSize: 13, fontWeight: '500' },
+  toggleLabel: { color: hqp.mute, fontSize: 13, fontWeight: '500' },
   full: { gap: 12, paddingHorizontal: 12, paddingBottom: 12 },
   label: { color: hqp.mute, fontSize: 12.5, lineHeight: 18, marginBottom: 6 },
   firstLabel: { marginTop: (HQP_TOUCH - 18) / 2, marginRight: 100 }

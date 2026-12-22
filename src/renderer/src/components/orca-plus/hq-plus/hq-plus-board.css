@@ -585,15 +585,14 @@ button.hqw-identity:hover strong {
   font-size: 11px;
 }
 
-/* Owner 22.12: two lines under a lead — its summary and the newest answer, or two lines of the summary. */
+/* Owner 22.12: two lines under a lead — its summary and the newest answer, or two lines of the summary —
+   as quiet as a worker's last report. */
 .hqw-board .hqw-tr > .hqw-summary,
 .hqw-board .hqw-tr > .hqw-newer {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;
-}
-.hqw-board .hqw-tr > .hqw-summary {
-  color: var(--hqp-fg);
+  font-size: inherit;
 }
 .hqw-board .hqw-tr > .hqw-summary[data-alone] {
   -webkit-line-clamp: 2;
@@ -606,10 +605,11 @@ button.hqw-identity:hover strong {
   min-height: 26px;
   padding-inline: 6px;
   border-radius: var(--radius-md);
-  color: var(--hqp-ice);
+  color: var(--hqp-mute);
   font-size: 12px;
 }
 .hqw-board .hqw-whole:hover {
+  color: var(--hqp-ice);
   background: var(--hqp-soft-2);
 }
 .hqw-board .hqw-whole:focus-visible {
@@ -640,6 +640,10 @@ button.hqw-identity:hover strong {
   padding-left: 20px;
 }
 @container board-chats (max-width: 500px) {
+  .hqw-board .hqw-tr > .hqw-summary,
+  .hqw-board .hqw-tr > .hqw-newer {
+    font-size: 11.5px;
+  }
   .hqw-board .hqw-row[data-summary='true'] > .hqw-acts {
     top: 32px;
     bottom: auto;

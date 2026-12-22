@@ -136,7 +136,8 @@ it('a lead row opens its full summary and newest answer in place', async () => {
       part.querySelector('pre')?.textContent
     ])
 
-  // Folded: one line of the summary, one of the answer, and the button is not a line of its own.
+  // Folded: one line of the summary, one of the answer, neither labelled, and the button is no third line.
+  expect(root.querySelector('.hqw-newer')?.textContent).toMatch(/^Looked at the load test\./)
   expect(root.querySelectorAll('.hqw-summary:not([data-alone]), .hqw-newer')).toHaveLength(2)
   expect(toggle()?.closest('.hqw-tr')).toBeNull()
   expect(toggle()?.textContent).toBe('Show all')
