@@ -38,7 +38,11 @@ export function leadSummaryText(text: string): string {
   return text
     .replace(TITLE_ANYWHERE, '\n')
     .split('\n')
-    .map((line) => markdownPlainLine(line.replace(/ -{3,} /g, ' ')).trim())
+    .map((line) =>
+      markdownPlainLine(line.replace(/ -{3,} /g, ' '))
+        .replace(/\*\*/g, '')
+        .trim()
+    )
     .filter((line) => /[\p{L}\p{N}]/u.test(line))
     .reduce(
       (all, line) =>
