@@ -15,9 +15,10 @@ const SAME_OPENING = 40
 /** A row's closing words without the marks only one of the rows keeps, and what `orca hq report` puts under them. */
 function closing(row: HqJournalEntry): { words: string; under: string } {
   const [words, ...under] = (row.body ?? row.title).split(/\n(?=(?:Next|Question|Waiting on): )/)
-  const plain = (text: string): string =>
-    normalized(text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_#>~]/g, ''))
-  return { words: plain(words), under: plain(under.join('\n')) }
+  return {
+    words: normalized(words.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_#>~]/g, '')),
+    under: under.join('\n').trim()
+  }
 }
 
 /** Why by words (Codex pre-ship 22.12): the owner can type the next turn's prompt within seconds, and that
