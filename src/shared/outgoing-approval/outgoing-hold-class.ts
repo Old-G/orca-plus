@@ -13,10 +13,11 @@ export function worstHold(classes: OutgoingHoldClass[]): OutgoingHoldClass {
   return classes.includes('prod') ? 'prod' : classes.includes('message') ? 'message' : 'other'
 }
 
-// A whole repo, project, group or org; what is inside a repo is small and journaled.
+// A whole repo, project, group or org (`repos/$REPO` holds both parts of the name); what is inside a
+// repo is small and journaled.
 const API_PATH = /^(?:\/?(?:repos|projects|orgs|users?|groups|enterprises|teams)\/|\$\{?\w+\}?\/)/
 const API_WHOLE =
-  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|(?:projects|orgs|users?|groups|enterprises|teams)\/[^/\s]+)\/?$/
+  /^\/?(?:repos\/[^/\s]+\/[^/\s]+|(?:repos|projects|orgs|users?|groups|enterprises|teams)\/[^/\s]+)\/?$/
 const API_BRANCH = /\/(?:git\/refs\/heads|branches)\/([^\s?]+)/
 
 /** A `gh api` / `glab api` delete of a whole repo or a shared branch, or of a path the text hides. */

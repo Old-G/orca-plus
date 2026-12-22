@@ -1,6 +1,6 @@
 // Custom build (approve-short-list, owner 22.12): the branch checked out in the folder a push runs from, read
 // from .git without starting git — the gate answers before the command runs.
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 
@@ -25,6 +25,10 @@ export function branchCheckedOutIn(cwd: string | null, folder: string | null): s
     return null
   }
   let dir = isAbsolute(named) ? named : resolve(cwd ?? '', named)
+  // Why: a folder this command has yet to clone is not part of the repo above it.
+  if (!existsSync(dir)) {
+    return null
+  }
   for (;;) {
     const git = gitFolder(dir)
     if (git) {
