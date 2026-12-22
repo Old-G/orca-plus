@@ -128,6 +128,7 @@ const RECONNECT_TARGET = 44
 const RECONNECT_OVERHANG = -(RECONNECT_TARGET - type.navSubtitle.lineHeight) / 2
 
 export function HostScreenHeader({ controller }: { controller: HostScreenController }) {
+  const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const {
     actions,
