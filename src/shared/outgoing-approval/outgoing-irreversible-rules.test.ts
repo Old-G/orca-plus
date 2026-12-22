@@ -489,16 +489,13 @@ describe('the approval gate', () => {
   )
 
   it('a dangerous command quoted in a local file write is not a card', () => {
-    setScriptReader((_cwd, path) => (path === '/w/check.sh' ? 'node tests.mjs $1 | tail -5' : null))
     const local = [
       `${EDIT}git diff --stat; grep -n docker src/rules.ts | head`,
       `${EDIT}node node_modules/vitest/vitest.mjs run src/rules.test.ts 2>&1 | tail -5`,
-      `${EDIT}bash /w/check.sh s4 s3`,
       `${written('docker-notes/body.md')}gh pr create --title "x" --body-file docker-notes/body.md`,
       `B=$(mktemp -d)/body.md; ${written('$B')}gh pr edit 7 --body-file $B; docs=1; ls docker-notes`,
       `${written('src/rules.test.ts')}ls docker-notes; node_modules/.bin/oxfmt src/rules.test.ts`,
       `${written('/tmp/edit.py', `s = open('a.ts').read()\nopen('a.ts', 'w').write(s + "${SEND}")`)}python3 -I /tmp/edit.py; git diff`,
-      `${written('notes.md')}ssh host-a 'docker ps'`,
       `${written('notes.md', SEND)}cat notes.md`,
       `cd docker-notes && ${edit(`open('a.ts', 'w').write('''${SEND}''')`)}git diff --stat`
     ]
@@ -553,7 +550,18 @@ describe('the approval gate', () => {
       edit(`exec("""import os; os.system('${TEXT.split('\n')[1]}')""")`),
       `ls docker-notes; ${edit(`print(f"{__import__('os').system('docker volume rm data')}")`)}`,
       `${edit(`open('x.sh', 'w').write("""${TEXT}""")`)}bash x.sh`,
-      `${written('x.sh')}ls`
+      `${written('x.sh')}ls`,
+      // Review of #339.
+      `${written('x.yaml')}{ ssh host-b bash; } < x.yaml`,
+      `${written('x.yaml')}(bash /w/check.sh) < x.yaml`,
+      `${written('ops/5.sql', 'DROP TABLE users;')}git commit -am x && git push && ssh host-a 'git pull && psql -f ops/5.sql'`,
+      `${written('jobs/a.yaml')}bash /w/check.sh`,
+      `${written('notes.yaml')}cd tools && bash check.sh`,
+      `${edit(`s = open('package.json').read()\nopen('package.json', 'w').write(s.replace('down', 'docker compose down -v'))`)}bash /w/check.sh`,
+      `${edit(`open('tests/test_x.py', 'a').write('subprocess.run("docker volume rm data", shell=True)')`)}python3 -m pytest tests`,
+      `${written('a.yaml', 'x')}sed -i '' 's/a/docker volume rm data/' tests/test_x.py && pytest tests`,
+      `cat <<'E' | tee x.sh\n${TEXT}\nE`,
+      `${written('x.yaml')}cp x.yaml x.sh`
     ]
     expect(runs.filter((command) => bash(command) !== 'card')).toEqual([])
     const sends = [
@@ -565,7 +573,10 @@ describe('the approval gate', () => {
     expect(sends.filter((command) => bash(command) !== 'card')).toEqual([])
   })
 
-  it('a deeply nested command is judged, not crashed on', () => {
+  it('a deeply nested or very long command is judged, not crashed on', () => {
+    expect(bash(written('x.sh', `${'a\n'.repeat(200_000)}ssh host-b 'rm -rf /srv/app'`))).toBe(
+      'card'
+    )
     expect(bash(`${written('x.yaml')}docker ${'$('.repeat(20_000)}`)).toBe('card')
   })
 
