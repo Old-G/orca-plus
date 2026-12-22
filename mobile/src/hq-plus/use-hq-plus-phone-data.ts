@@ -78,7 +78,7 @@ export function useHqPlusPhoneData(
   )
   const feed = useMobileHqPoll(client, read)
   const spaces = useMobileHqPoll(client, readSpaces)
-  const chats = useMobileHqPoll(client, readChats)
+  const chats = useMobileHqPoll(client, readChats, true)
   // Custom build (hq-project-cards): the feed's cards count the waits, so they are always read.
   const pulse = useMobileHqPoll(client, readPulse)
   const { refresh: refreshFeed } = feed

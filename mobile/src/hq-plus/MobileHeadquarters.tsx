@@ -46,6 +46,7 @@ export function MobileHeadquarters({
   allChats = chats,
   wire = null,
   wireLoading = false,
+  onNotice,
   search,
   now,
   initialWorkId,
@@ -70,6 +71,7 @@ export function MobileHeadquarters({
   allChats?: HqChatWireItem[]
   wire?: HqBoardWire | null
   wireLoading?: boolean
+  onNotice?: (text: string) => void
   search: string | null
   now: number
   initialWorkId: string | null
@@ -152,6 +154,7 @@ export function MobileHeadquarters({
             loading={wireLoading}
             header={<BoardOutbox room={room} client={client} onChanged={onRefresh} />}
             onOpen={onOpen}
+            onNotice={onNotice}
             onRefresh={onRefresh}
           />
         )}

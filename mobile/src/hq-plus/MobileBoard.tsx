@@ -99,6 +99,7 @@ export function MobileBoard({
   loading,
   header,
   onOpen,
+  onNotice,
   onRefresh
 }: {
   wire: HqBoardWire | null
@@ -110,20 +111,21 @@ export function MobileBoard({
   loading: boolean
   header?: ReactElement
   onOpen: (chat: HqChatWireItem) => void
+  onNotice?: (text: string) => void
   onRefresh: () => void
 }) {
   const t = useMobileTranslation()
   const [showOther, setShowOther] = useState(false)
-  const [gone, setGone] = useState<string | null>(null)
   const board = useMemo(() => {
     const found = hqBoardOfRoom(wire, room)
     return found && hqBoardSearch(found, search ?? '')
   }, [wire, room, search])
   const open = (row: HqBoardRow): void => {
     const chat = chats.find((entry) => entry.key === row.key)
-    setGone(chat ? null : row.name)
     if (chat) {
       onOpen(chat)
+    } else {
+      onNotice?.(t('board.gone', '«{{name}}» opens only on the Mac.', { name: row.name }))
     }
   }
   const rowOf = (row: HqBoardRow, project: string | null) => (
@@ -185,11 +187,6 @@ export function MobileBoard({
                 'The Mac’s window is closed or asleep. This is its Board as of {{at}}.',
                 { at: hqPlusStamp(wire.computedAt, now) }
               )}
-            </Text>
-          ) : null}
-          {gone ? (
-            <Text style={styles.notice}>
-              {t('board.gone', '«{{name}}» is no longer open on the Mac.', { name: gone })}
             </Text>
           ) : null}
         </View>
