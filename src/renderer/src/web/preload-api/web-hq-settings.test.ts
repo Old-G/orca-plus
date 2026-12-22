@@ -9,8 +9,8 @@ vi.mock('../runtime/client/web-runtime-calls', () => ({
   callRuntimeResult: async (method: string, params?: unknown) => {
     calls.log.push({ method, params })
     return method === 'hqProjects.settings'
-      ? { hqPath: '/hq', hqDeferredDismissed: {} }
-      : { hqPath: '/hq', hqDeferredDismissed: { pane: 1 } }
+      ? { hqPath: '/hq', hqDeferredDismissed: {}, hqPlusPalette: 'graphite' }
+      : { hqPath: '/hq', hqDeferredDismissed: { pane: 1 }, hqPlusPalette: 'graphite' }
   }
 }))
 
@@ -41,6 +41,12 @@ describe('web HQ settings', () => {
     await loadRuntimeHqSettings()
     expect((await api.settings.get?.())?.hqPath).toBe('/hq')
     expect(api.settings.getSync?.()?.hqPath).toBe('/hq')
+  })
+
+  it("keeps the web client's own palette over the Mac's", async () => {
+    const { api } = webSettings()
+    await loadRuntimeHqSettings()
+    expect((await api.settings.set?.({ hqPlusPalette: 'classic' }))?.hqPlusPalette).toBe('classic')
   })
 
   it('writes only HQ edits back to the Mac', async () => {
