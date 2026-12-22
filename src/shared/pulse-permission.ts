@@ -8,6 +8,10 @@ export const PULSE_PERMISSION_SOURCE = 'permission'
 
 /** The journal source of a permission request's card; HQ+ shows Approve / Reject on it. */
 export const HQ_PERMISSION_JOURNAL_SOURCE = 'agent-permission'
+/** Decided, and Orca+ is still carrying the answer to the chat; the card asks nothing. */
+export const HQ_PERMISSION_SENDING_SOURCE = 'agent-permission-sending'
+/** Decided, but the chat did not take the answer; the card offers only to send it again. */
+export const HQ_PERMISSION_RESEND_SOURCE = 'agent-permission-resend'
 
 type DraftShape = Pick<PulseDraft, 'kind' | 'source' | 'target' | 'call'>
 
@@ -30,11 +34,12 @@ export function pulsePermissionAuthor(draft: DraftShape): string | null {
 export function pulsePermissionAnswer(
   outcome: 'approved' | 'rejected' | 'note',
   title: string,
-  note: string
+  note: string,
+  decided = false
 ): string {
   const words = note.trim()
   if (outcome === 'note') {
-    return `The owner about your request «${title.replace(/^(Approve|Permission):\s*/, '').trim()}» (not decided yet):\n${words}`
+    return `The owner about your request «${title.replace(/^(Approve|Permission):\s*/, '').trim()}» (${decided ? 'already decided, the decision comes separately' : 'not decided yet'}):\n${words}`
   }
   const head = outcome === 'approved' ? 'Approved by owner' : 'Rejected by owner'
   const what = title.replace(/^(Approve|Permission):\s*/, '').trim()

@@ -22,6 +22,7 @@ import {
 import type { PulseCore } from './pulse-core'
 import { integer, oneOf, optionalText, text } from './pulse-row-fields'
 import { journalWhere } from './pulse-journal-where'
+import { permissionSourceInTransaction } from './pulse-journal-permission'
 
 const LINK_KINDS = ['mr', 'commit', 'clickup', 'slack', 'artifact', 'file', 'url'] as const
 
@@ -228,9 +229,11 @@ export function recordJournal(
       if (placed !== addressed) {
         result.moved += 1
       }
-      if (settleInTransaction(core, placed, input.status ?? 'open') !== placed) {
+      const settled = settleInTransaction(core, placed, input.status ?? 'open')
+      if (settled !== placed) {
         result.settled += 1
       }
+      permissionSourceInTransaction(core, settled, input)
     }
     for (const input of inputs) {
       if (input.supersedes && input.refId && input.dedupeKey) {

@@ -14,7 +14,11 @@ import {
 } from '../../../../../shared/hq-plus-log'
 import { HQ_JOB_UNDO } from '../../../../../shared/hq-journal'
 import { readPulseBellPaneRef } from '../../../../../shared/pulse-bell'
-import { HQ_PERMISSION_JOURNAL_SOURCE } from '../../../../../shared/pulse-permission'
+import {
+  HQ_PERMISSION_JOURNAL_SOURCE,
+  HQ_PERMISSION_RESEND_SOURCE,
+  HQ_PERMISSION_SENDING_SOURCE
+} from '../../../../../shared/pulse-permission'
 import { translate } from '@/i18n/i18n'
 import { OutgoingApprovalDecision } from '../outgoing-approval/OutgoingApprovalCard'
 import { runPulseBellAction } from '../pulse-bell/pulse-bell-actions'
@@ -138,6 +142,22 @@ export function hqPlusDoneLabel(done: HqPlusDone): string {
     ? translate(known[0], known[1])
     : translate('auto.hqPlus.done.decided', 'decided')
   return done.at ? `${label} · ${clock(done.at)}` : label
+}
+
+/** Custom build (agent-permission): a decided request says the chat has yet to get the answer. */
+function doneLabelOf(card: Card): string | null {
+  if (card.done && card.entry?.source === HQ_PERMISSION_SENDING_SOURCE) {
+    return card.entry.status === 'dropped'
+      ? translate(
+          'auto.hqPlus.permission.rejectedSending',
+          'Rejected, the chat gets it when it is free'
+        )
+      : translate(
+          'auto.hqPlus.permission.approvedSending',
+          'Approved, the chat gets it when it is free'
+        )
+  }
+  return card.done ? hqPlusDoneLabel(card.done) : null
 }
 
 /** The question a turn ends on, else its title. */
@@ -459,8 +479,11 @@ export function HqPlusCardView({
 }): React.JSX.Element {
   const setExpanded = onExpand
   const [text, setText] = useState('')
+  const resend = card.entry?.source === HQ_PERMISSION_RESEND_SOURCE
   const permission =
-    card.type === 'approve' && !card.inbox && card.entry?.source === HQ_PERMISSION_JOURNAL_SOURCE
+    card.type === 'approve' &&
+    !card.inbox &&
+    (resend || card.entry?.source === HQ_PERMISSION_JOURNAL_SOURCE)
   // Custom build (hq-plus-links): the pressed button, so a slow action (a new session) shows it works.
   const hidden = useRef(false)
   const { busy, pending, error, run } = useHqPlusRun(
@@ -605,7 +628,7 @@ export function HqPlusCardView({
           <>
             <HqPlusCardFold
               line={card.type === 'move' || card.type === 'reply' ? questionOf(card) : card.title}
-              done={hqPlusDoneLabel(card.done)}
+              done={doneLabelOf(card)}
               onOpen={() => setExpanded(true)}
             />
             {reportPath ? (
@@ -814,6 +837,26 @@ export function HqPlusCardView({
         ...sourceButton
       ]
     }
+    if (open && resend) {
+      return [
+        {
+          id: 'permission-again',
+          label: translate('auto.hqPlus.permission.again', 'Send again'),
+          hint: translate(
+            'auto.hqPlus.permission.againHint',
+            'The asking chat gets the answer you already gave'
+          ),
+          main: true,
+          disabled: busy,
+          onClick: () =>
+            settle(
+              () => answerHqPlusPermission(card, 'again', '', hqPath),
+              'permission-again',
+              'sent'
+            )
+        }
+      ]
+    }
     // Custom build (agent-permission): an agent's go-ahead request is answered in its own chat.
     if (open && permission) {
       return [
@@ -882,14 +925,22 @@ export function HqPlusCardView({
         label={translate('auto.hqPlus.tellAgent', 'Tell agent')}
         value={text}
         busy={busy}
-        placeholder={translate(
-          'auto.hqPlus.permission.noteHint',
-          'Note for the agent, sent with Approve or Reject…'
-        )}
-        to={translate(
-          'auto.hqPlus.permission.noteTo',
-          'asking chat — with Approve / Reject, or alone with →'
-        )}
+        placeholder={
+          resend
+            ? translate('auto.hqPlus.permission.noteAfterHint', 'Note for the agent…')
+            : translate(
+                'auto.hqPlus.permission.noteHint',
+                'Note for the agent, sent with Approve or Reject…'
+              )
+        }
+        to={
+          resend
+            ? translate('auto.hqPlus.permission.noteAfterTo', 'asking chat')
+            : translate(
+                'auto.hqPlus.permission.noteTo',
+                'asking chat — with Approve / Reject, or alone with →'
+              )
+        }
         sendLabel={translate('auto.hqPlus.tellAgent', 'Tell agent')}
         onChange={setText}
         onSubmit={() => run(() => answerHqPlusPermission(card, 'note', text, hqPath))}
@@ -946,7 +997,7 @@ export function HqPlusCardView({
       {...kind}
       data-open={open ? 'true' : undefined}
       head={bare ? null : head}
-      done={card.done ? hqPlusDoneLabel(card.done) : null}
+      done={doneLabelOf(card)}
       buttons={buttons}
       composer={clickUpReply.composer ?? composer}
       trailing={trailing}
@@ -961,6 +1012,14 @@ export function HqPlusCardView({
               <HqPlusText text={card.title} />
             </p>
             {card.body ? <HqPlusSaidText text={card.body} /> : null}
+            {resend ? (
+              <p className="hqp-note">
+                {translate(
+                  'auto.hqPlus.permission.notTaken',
+                  'You have decided this; the chat did not get the answer.'
+                )}
+              </p>
+            ) : null}
           </>
         ) : null
       ) : (
