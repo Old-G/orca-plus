@@ -21,6 +21,11 @@ function closesOrReports(text: string): boolean {
 const YES_NO =
   /^(?:да|нет|ага|угу|ок|окей|хорошо|yes|yep|no|ok|okay|sure)(?:[\s,.!]+(?:запускай|выкатывай|делай|давай|go ahead))?[\s.!)…]*$/iu
 
+// «Thanks, write if you need anything» answers nothing; «thanks, обращайся» may be a yes.
+const courtesy = (text: string): boolean =>
+  hqDmOnlyThanks(text) ||
+  (/(?:^|[^\p{L}])(?:если|if)(?=\s)/iu.test(text) && hqDmOnlyThanks(hqDmWithoutOffer(text)))
+
 /** Whether closing words may still answer the owner. They may not only when his last line before them
  *  closes the talk or reports a thing done, and every other line of his got a plain yes or no.
  *  Bare thanks never answer; without a transcript the words decide alone. */
@@ -29,7 +34,7 @@ export function hqDmStillOpen(
   talk: readonly HqDmTalkLine[] | undefined,
   asked: () => ReadonlySet<string>
 ): boolean {
-  const words = burst.filter((line) => !hqDmOnlyThanks(hqDmWithoutOffer(line.text)))
+  const words = burst.filter((line) => !courtesy(line.text))
   if (!talk || !words.length) {
     return false
   }

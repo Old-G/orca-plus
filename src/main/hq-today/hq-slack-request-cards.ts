@@ -129,9 +129,7 @@ export function hqReadRequests(
     if (!card.directRequest) {
       continue
     }
-    for (const id of ids) {
-      shown.add(id)
-    }
+    shown.add(key)
     const last = card.lastAt ?? card.at
     const nearby = requests.some(
       (draft) =>
