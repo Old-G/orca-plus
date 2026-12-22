@@ -40,6 +40,7 @@ export function trackRendererLivenessAtDeath(
   let documentLoadFailed = false
   let documentStartedAt = now()
   let captureEpoch = 0
+  let lastTypedAt: number | null = null
   let capture: { stop: () => void } | null = null
   let prolongedUnresponsiveTimer: ReturnType<typeof setTimeout> | null = null
   const clearProlongedUnresponsiveTimer = (): void => {
@@ -101,6 +102,11 @@ export function trackRendererLivenessAtDeath(
         prolongedUnresponsiveTimer.unref?.()
       }
     }
+    // Repeats of one unrecovered hang are probed too: only the first used to leave evidence.
+    const hang = { hungSince: unresponsiveSince, lastTypedAt }
+    void import('../../hang-watchdog/renderer-hang-probe')
+      .then(({ probeRendererHang }) => probeRendererHang(window, hang))
+      .catch(() => {})
     recordCoalescedDurableCrashBreadcrumb({
       name: 'renderer_unresponsive',
       coalesceKey: 'main-window-renderer-unresponsive',
@@ -154,6 +160,11 @@ export function trackRendererLivenessAtDeath(
     documentLoaded = !documentLoadFailed
   }
   window.on('unresponsive', onUnresponsive)
+  contents.on('before-input-event', (_event, input) => {
+    if (input.type === 'keyDown') {
+      lastTypedAt = now()
+    }
+  })
   window.on('responsive', onResponsive)
   contents.on('did-start-navigation', onNavigationStart)
   contents.on('did-fail-load', onLoadFailed)
