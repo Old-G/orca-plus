@@ -1,0 +1,70 @@
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import Database from '../../sqlite/sync-database'
+import type { AgentJournalMessageItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
+import { runJournalTransaction } from './database/journal-database'
+import { writeJournalDomainCurrentItem } from './journal-domain-current-item'
+import { migrateJournalDomainSchema } from './journal-domain-schema'
+import { readJournalSqlDatabase } from './journal-sql-database-read'
+
+let db: Database.Database
+beforeEach(() => {
+  db = new Database(':memory:')
+  migrateJournalDomainSchema(db)
+})
+afterEach(() => db.close())
+
+function wrote(
+  sessionId: string,
+  typedBy: AgentJournalMessageItem['typedBy'],
+  {
+    role = 'user',
+    epoch = 'now',
+    hidden = false
+  }: { role?: 'user' | 'assistant'; epoch?: string; hidden?: boolean } = {}
+) {
+  db.prepare(
+    `INSERT INTO journal_chat_state(session_id,workspace_id,epoch,last_sequence,highest_fence)
+      VALUES(?,'workspace',?,1,1)`
+  ).run(sessionId, epoch)
+  runJournalTransaction(db, () =>
+    writeJournalDomainCurrentItem(
+      db,
+      { sessionId, epoch },
+      {
+        item: {
+          itemId: `${sessionId}-1`,
+          revision: 1,
+          sequence: 1,
+          observedAt: 1,
+          body: {
+            kind: 'message',
+            role,
+            blocks: [{ type: 'text', text: 'hello' }],
+            ...(typedBy ? { typedBy } : {})
+          },
+          turnScope: { kind: 'thread' }
+        },
+        hidden,
+        ownerFence: 1
+      }
+    )
+  )
+}
+
+it('finds the chats the owner typed in, not a teammate, an agent, a brief or a history left behind', () => {
+  wrote('host', { by: 'host' })
+  wrote('phone', { by: 'device', deviceId: 'd1', own: true })
+  wrote('old-phone', { by: 'device', deviceId: 'd1' })
+  wrote('teammate', { by: 'device', deviceId: 'd2', own: false })
+  wrote('agent', { by: 'agent' })
+  wrote('brief', undefined)
+  wrote('hidden', { by: 'host' }, { hidden: true })
+  wrote('cleared', { by: 'host' }, { epoch: 'before' })
+  db.prepare("UPDATE journal_chat_state SET epoch='now' WHERE session_id='cleared'").run()
+
+  const all = 'host phone old-phone teammate agent brief hidden cleared unknown'.split(' ')
+  expect(readJournalSqlDatabase(db, { kind: 'owner-typed-chats', sessionIds: all })).toEqual({
+    kind: 'owner-typed-chats',
+    sessionIds: ['host', 'phone', 'old-phone']
+  })
+})

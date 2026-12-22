@@ -14,6 +14,8 @@ export function statusName(t: Translate, status: OverviewFilter) {
       return t('headquarters.all', 'All')
     case 'needs':
       return t('headquarters.needs', 'Needs you')
+    case 'stopped':
+      return t('headquarters.stopped', 'Chat ended')
     case 'waiting':
       return t('headquarters.waiting', 'Waiting')
     case 'going':

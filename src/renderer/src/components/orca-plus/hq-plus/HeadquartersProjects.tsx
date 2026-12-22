@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, CircleCheck } from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import { useNow } from '@/lib/window-activity/use-now'
-import { ageLabel, quietLabel, summaryLine } from './headquarters-overview-copy'
+import { ageLabel, quietLabel, stoppedLabel, summaryLine } from './headquarters-overview-copy'
 import { cn } from '@/lib/class-names'
 import type { HeadquartersCard, HeadquartersSection } from '../../../../../shared/hq-headquarters'
 import {
@@ -57,11 +57,13 @@ function WorkRow({
   const Icon = status === 'quiet' && card.state === 'done' ? CircleCheck : icons[status]
   const who = overviewWaitingOn(card)
   const label =
-    status === 'quiet'
-      ? quietLabel(card)
-      : status === 'waiting' && who
-        ? `${translate('auto.headquartersOverview.waitingOn', 'Waiting on')} ${who}`
-        : overviewLabel(status)
+    status === 'stopped' && card.stopped
+      ? stoppedLabel(card.stopped)
+      : status === 'quiet'
+        ? quietLabel(card)
+        : status === 'waiting' && who
+          ? `${translate('auto.headquartersOverview.waitingOn', 'Waiting on')} ${who}`
+          : overviewLabel(status)
   const title =
     section === 'Goals'
       ? card.goal
@@ -156,7 +158,7 @@ function Project({
   const name = projectName(project.name)
   const present = OVERVIEW_STATUSES.filter((id) => counts[id] > 0)
   const legend = present.map((id) => `${overviewLabel(id)} ${counts[id]}`).join(', ')
-  const highlights = present.filter((id) => id === 'needs' || id === 'waiting')
+  const highlights = present.filter((id) => id === 'needs' || id === 'stopped' || id === 'waiting')
   return (
     <section className="@container min-w-0 border-b py-2 last:border-b-0">
       <button

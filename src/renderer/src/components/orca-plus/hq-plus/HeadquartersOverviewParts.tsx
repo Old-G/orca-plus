@@ -1,5 +1,14 @@
 // Custom build (headquarters)
-import { Activity, Bell, ChevronRight, CircleDashed, CircleHelp, Clock3, UserX } from 'lucide-react'
+import {
+  Activity,
+  Bell,
+  ChevronRight,
+  CircleDashed,
+  CircleHelp,
+  CircleStop,
+  Clock3,
+  UserX
+} from 'lucide-react'
 import { translate } from '@/i18n/i18n'
 import { cn } from '@/lib/class-names'
 import { ageLabel } from './headquarters-overview-copy'
@@ -17,6 +26,7 @@ import {
 
 export const icons = {
   needs: CircleHelp,
+  stopped: CircleStop,
   waiting: Clock3,
   going: Activity,
   unled: UserX,
@@ -25,6 +35,7 @@ export const icons = {
 }
 export const tones: Record<OverviewStatus, string> = {
   needs: 'text-amber-800 dark:text-amber-300',
+  stopped: 'text-foreground',
   waiting: 'text-blue-700 dark:text-blue-300',
   going: 'text-teal-700 dark:text-teal-300',
   unled: 'text-foreground/70',
@@ -49,6 +60,8 @@ export function overviewLabel(filter: OverviewFilter): string {
       return translate('auto.headquartersOverview.all', 'All')
     case 'needs':
       return translate('auto.headquartersOverview.needs', 'Needs you')
+    case 'stopped':
+      return translate('auto.headquartersOverview.stopped', 'Chat ended')
     case 'waiting':
       return translate('auto.headquartersOverview.waiting', 'Waiting')
     case 'going':

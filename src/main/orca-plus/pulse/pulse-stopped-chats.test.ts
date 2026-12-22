@@ -6,7 +6,7 @@ import { OwnerWroteIn, stoppedLines, withStoppedLines } from '../../hq-today/hq-
 import { PulseCore } from './pulse-core'
 import { addInboxItem, markInboxDone } from './pulse-inbox'
 import { recordJournal } from './pulse-journal'
-import { markStoppedLineSeen, stoppedChats } from './pulse-stopped-chats'
+import { markStoppedLineSeen, stoppedChats, stoppedWorks } from './pulse-stopped-chats'
 
 const MIN = 60_000
 const T0 = 1_800_000_000_000
@@ -157,6 +157,22 @@ it('opening the line clears it, and closing the chat after that adds no second o
   expect(await lines(['b'])).toHaveLength(1)
   markStoppedLineSeen(core, 'b')
   expect(await lines(['b'])).toEqual([])
+})
+
+it('keeps the walk for ten seconds, and drops it the moment a line is opened', () => {
+  const works = stoppedWorks(() => core)
+  const ids = (room: string | null) =>
+    works.stopped(room, now).map((line) => line.session.sessionId)
+  expect(ids(null)).toEqual([])
+  chat('a')
+  finish('a')
+  close('a')
+  expect(ids(null)).toEqual([])
+  expect(ids('work')).toEqual(['a'])
+  now += 10_000
+  expect(ids(null)).toEqual(['a'])
+  works.stoppedSeen('a')
+  expect([ids(null), ids('work')]).toEqual([[], []])
 })
 
 it('a turn that went silent for half an hour leaves a line until it moves again', async () => {
