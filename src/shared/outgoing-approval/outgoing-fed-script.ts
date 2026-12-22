@@ -28,6 +28,7 @@ const STDIN = new RegExp(
 const FROM_PROCESS = /(?<![<>])<\s*<\(/g
 const SUBSTITUTED = /(?<!\\)(?:\$\(|\x60)\s*(?:cat\s|<)([^()\x60\n;|&]*)/g
 const PIPED = /(?<![\w./-])cat\s([^()\x60\n;|&<>]*)(?=\|(?!\|))/g
+const RUNS_ELSEWHERE = /(?<![\w./-])(?:ssh|docker|podman|nerdctl|kubectl)\s/
 const ASSIGNED = /(?:^|[\s;&|(])(\w+)=["']?$/
 const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*(?:cd|pushd)\s+([^\n;&|)]*)/g
 
@@ -78,6 +79,13 @@ function feedsIn(shell: string): Feed[] {
     }
   }
   for (const { 1: files, index } of shell.matchAll(PIPED)) {
+    // `ssh h cat /var/log/x | tail`: the server reads its own file; only the next call may run it.
+    if (RUNS_ELSEWHERE.test(/[^\n;|&(]*$/.exec(shell.slice(0, index))?.[0] ?? '')) {
+      if (here(index) && RUNS_ELSEWHERE.test(/^[^\n;&]*/.exec(shell.slice(index))?.[0] ?? '')) {
+        feeds.push({ file: '$', at: index, onServer: true })
+      }
+      continue
+    }
     if (here(index) && inside(index)) {
       add(files, index, onServer(index))
     }
