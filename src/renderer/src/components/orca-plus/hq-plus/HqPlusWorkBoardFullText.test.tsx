@@ -187,9 +187,33 @@ it('a lead row opens its full summary and newest answer in place', async () => {
   chat.reply = 'Done.'
   expect(render(board()).container.querySelector('.hqw-whole')).toBeNull()
 
+  // «Your move» under the lead: one line of the summary, and the answer it hides is behind the button.
+  cleanup()
+  chat.offline = false
+  chat.summary = {
+    itemId: 'summary',
+    text: 'Two of three done.',
+    newer: { at: AT, text: 'Ready.' }
+  }
+  chat.reply = 'Ready.'
+  lead.card = { askSummary: 'Which rate goes first?' } as HqChatItem['card']
+  const asked = render(board()).container
+  lead.card = null
+  expect(
+    [...asked.querySelectorAll('.hqw-detail')].map((line) => [
+      line.textContent,
+      line.hasAttribute('data-alone')
+    ])
+  ).toEqual([
+    ['Two of three done.', false],
+    ['Your move · Which rate goes first?', false]
+  ])
+  expect(asked.querySelector('.hqw-whole')).not.toBeNull()
+
   const css = readFileSync(join(__dirname, 'hq-plus-board.css'), 'utf8')
   const clamp = (selector: string) =>
     css.split(`${selector} {`)[1]?.match(/-webkit-line-clamp: (\d)/)?.[1]
   expect(clamp('.hqw-tr > .hqw-newer')).toBe('1')
   expect(clamp('.hqw-summary[data-alone]')).toBe('2')
+  expect(clamp('.hqw-tr > .hqw-ask')).toBe('2')
 })

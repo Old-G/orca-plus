@@ -24,6 +24,7 @@ export function useHqPlusLeadText({
   name,
   sessionId,
   summaryItemId,
+  hasAsk,
   under
 }: {
   rowKey: string
@@ -31,6 +32,8 @@ export function useHqPlusLeadText({
   /** Null for a row that is not a lead's chat on the board. */
   sessionId: string | null
   summaryItemId: string | null
+  /** «Your move» stands under the lines, so the summary keeps one and the newest answer waits for the press. */
+  hasAsk: boolean
   under: Pick<HqBoardRowText, 'summary' | 'newer'>
 }): {
   /** The folded lines, inside the row's own button; null while the whole text is shown. */
@@ -60,7 +63,7 @@ export function useHqPlusLeadText({
     lines.forEach((line) => observer.observe(line))
     measure()
     return () => observer.disconnect()
-  }, [sessionId, shown, summary, newer?.text])
+  }, [sessionId, shown, summary, newer?.text, hasAsk])
 
   const version = JSON.stringify([summaryItemId, summary, newer])
   const want = {
@@ -84,13 +87,13 @@ export function useHqPlusLeadText({
           <span
             ref={summaryLine}
             className="hqw-detail hqw-summary"
-            data-alone={newer ? undefined : 'true'}
+            data-alone={newer || hasAsk ? undefined : 'true'}
             title={summary}
           >
             {summary}
           </span>
         ) : null}
-        {newer ? (
+        {newer && !hasAsk ? (
           <span ref={newerLine} className="hqw-detail hqw-newer" title={newer.text}>
             {newer.text}
           </span>
@@ -98,7 +101,7 @@ export function useHqPlusLeadText({
       </>
     ),
     toggle:
-      sessionId && (isOpen || (summary && cut)) ? (
+      sessionId && (isOpen || (summary && (cut || (hasAsk && newer)))) ? (
         <button
           type="button"
           className="hqp-link hqw-whole"

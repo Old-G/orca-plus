@@ -563,6 +563,9 @@ button.hqw-identity:hover strong {
   font-size: 12px;
 }
 .hqw-board .hqw-tr > .hqw-ask {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--hqp-amber);
 }
 .hqw-team .hqw-tr[data-lead] .hqw-tt {
