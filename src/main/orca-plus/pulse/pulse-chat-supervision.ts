@@ -8,7 +8,8 @@ import { newestHandover, roleOf } from './pulse-router-succession'
 
 export type ReportParent = { sessionId: string; at: number }
 const LEAD_ROLES = new Set(['lead', 'sublead'])
-type Assignment = ReportParent & { continuesChain?: boolean }
+/** `moved` — the chats whose move to another Lead gave this assignment. */
+type Assignment = ReportParent & { continuesChain?: boolean; moved?: readonly string[] }
 
 function continuesChain(core: PulseCore, link: Record<string, unknown>): boolean {
   const threadExists = (address: string) =>
@@ -55,7 +56,7 @@ function assignment(core: PulseCore, child: string): Assignment | null {
     .get(...seen)
   if (moved) {
     return moved.to_session_id
-      ? { sessionId: String(moved.to_session_id), at: Number(moved.at) }
+      ? { sessionId: String(moved.to_session_id), at: Number(moved.at), moved: [...seen] }
       : null
   }
   const links = core.db
@@ -83,7 +84,7 @@ function assignment(core: PulseCore, child: string): Assignment | null {
 
 /** The assignment of the whole chain: a chat launched by the previous one of its task has that one's
  *  supervisor, or none. The previous chat is never it: it is finished, and a message would reopen it. */
-function chainAssignment(core: PulseCore, child: string): ReportParent | null {
+function chainAssignment(core: PulseCore, child: string): Assignment | null {
   let top = assignment(core, child)
   const seen = new Set([child])
   while (top?.continuesChain) {
@@ -95,6 +96,11 @@ function chainAssignment(core: PulseCore, child: string): ReportParent | null {
     top = above && { ...above, at: Math.max(above.at, top.at) }
   }
   return top
+}
+
+/** The chats whose move to another Lead `child` goes by: its own, or that of an earlier chat of its task. */
+export function movedChatsOf(core: PulseCore, child: string): readonly string[] {
+  return chainAssignment(core, child)?.moved ?? []
 }
 
 export function supervisorSuccessor(core: PulseCore, start: string): string | null {

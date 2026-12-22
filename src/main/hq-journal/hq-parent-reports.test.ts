@@ -209,6 +209,16 @@ describe('reports to supervising chats', () => {
     ],
     ['a block it hit after', 'DONE · T5 is merged', { done: 'BLOCKED · T6: no access to host-a' }],
     ['a block it got past', 'BLOCKED · T5: no access to host-a', { done: 'DONE · T5 is merged' }],
+    [
+      'a second different request after a blocker still reaches the Lead',
+      'BLOCKED · T5: no access to host-a',
+      { done: 'WAITING FOR LEAD · T6: ship now or wait?' }
+    ],
+    [
+      'another decision after its own NEEDS DECISION',
+      'NEEDS DECISION · T5: ship now?',
+      { done: 'NEEDS DECISION · T6: which host?' }
+    ],
     ['no status in its own message', 'Merged T5, going on', { done: 'Checked the logs' }]
   ])('still tells the Lead: %s', async (_name, own, report) => {
     const { threads, relay, start, sent } = setup()
@@ -307,6 +317,130 @@ describe('reports to supervising chats', () => {
     await relay.flush()
     await relay.flush()
     expect(sent).toHaveLength(1)
+    expect(relay.pending()).toBe(false)
+  })
+
+  it.each([
+    [
+      'the same words with another next step',
+      ['DONE · T5 is merged'],
+      ['Checks passed.\nNext: Deploy to staging.', 'Checks passed.\nNext: Deploy to production.']
+    ],
+    [
+      'a block that only starts like the one it sent',
+      ['BLOCKED · T5: no access to host-a2'],
+      ['BLOCKED · T5: no access to host-a', 'BLOCKED · T5: no access to host-a']
+    ],
+    [
+      'a block that came back after a recovery',
+      ['BLOCKED · T5: no access', 'DONE · T5: the access is back'],
+      ['BLOCKED · T5: no access', 'BLOCKED · T5: no access']
+    ]
+  ])('never holds back news: %s', async (_name, own, closings) => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    const { entry } = await threads.report(child, { done: 'Started on T5' })
+    await relay.flush()
+    for (const text of own) {
+      await threads.send(child, { address: 'parent', text })
+    }
+    const { id: _id, ...row } = entry
+    closings.forEach((body, index) => {
+      const source = index ? 'chat-finished' : 'chat-report'
+      const at = entry.at + 100 + index
+      db.recordJournal([{ ...row, at, source, title: body, body, dedupeKey: `closing:${index}` }])
+    })
+    relay.observe(db.listJournal({ sessionId: 'child', kind: 'chat.report', limit: 1 })[0])
+    await relay.flush()
+    expect(sent).toHaveLength(2)
+  })
+
+  it.each([
+    ['the hook’s row after the finished-chat row', 'chat-finished', 'chat-report'],
+    ['the finished-chat row after the hook’s row', 'chat-report', 'chat-finished']
+  ])(
+    'a done of the previous turn does not hide the next report: %s',
+    async (_name, first, second) => {
+      const { db, threads, relay, start, sent, later } = setup()
+      await start()
+      const child = { sessionId: 'child' }
+      const { entry } = await threads.report(child, { done: 'Started on T5' })
+      await relay.flush()
+      await threads.send(child, { address: 'parent', text: 'DONE · T5 is merged' })
+      const { id: _id, ...row } = entry
+      const leaves = (source: string, words: string, at: number) =>
+        db.recordJournal([
+          { ...row, at, source, title: words, body: `Done: ${words}`, dedupeKey: `turn:${at}` }
+        ])
+      leaves(first, 'The branch is merged and all of its tests pass.', entry.at + 1_000)
+      leaves(second, 'It runs on host-a, port 80, since this morning.', entry.at + 21_000)
+      later(30_000)
+      const answer = db.listJournal({ sessionId: 'child', kind: 'chat.report', limit: 1 })[0]
+      relay.observe(answer)
+      await relay.flush()
+      expect(sent.map((x) => x.prompt.includes('It runs on host-a'))).toEqual([false, true])
+    }
+  )
+
+  it('knows the two rows of one turn when one of them lost the marks', async () => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    await threads.send(child, { address: 'parent', text: 'DONE · T5 is merged' })
+    const { entry } = await threads.report(child, {
+      done: 'The branch `w-t5` is **merged**, all of its tests pass. Nothing is left.'
+    })
+    const { id: _id, ...row } = entry
+    db.recordJournal([
+      {
+        ...row,
+        at: entry.at + 1,
+        title: 'The branch w-t5 is merged, all of its tests pass.',
+        body: 'The branch w-t5 is merged, all of its tests pass.',
+        source: 'chat-finished',
+        dedupeKey: 'finish:child'
+      }
+    ])
+    relay.observe(db.listJournal({ source: 'chat-finished' })[0])
+    await relay.flush()
+    await relay.flush()
+    expect(sent).toEqual([])
+    expect(relay.pending()).toBe(false)
+  })
+
+  it.each([
+    [
+      'the next step only the hook’s row names',
+      'DONE · T5 is merged',
+      'The branch is merged.',
+      'Deploy it'
+    ],
+    [
+      'the block it sent, word for word',
+      'BLOCKED · T5: no host',
+      'BLOCKED · T5: no host',
+      undefined
+    ],
+    [
+      'a request without a status word',
+      'Waiting for your approval to ship.',
+      'Waiting for your approval to ship.',
+      undefined
+    ]
+  ])('is quiet about what the Lead has already: %s', async (_name, own, done, next) => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    await threads.send(child, { address: 'parent', text: own })
+    const { entry } = await threads.report(child, { done, next })
+    const { id: _id, ...row } = entry
+    const finish = { ...row, at: entry.at + 1, title: done, body: done }
+    db.recordJournal([{ ...finish, source: 'chat-finished', dedupeKey: 'finish:child' }])
+    relay.observe(db.listJournal({ source: 'chat-finished' })[0])
+    await relay.flush()
+    await relay.flush()
+    expect(sent).toEqual([])
     expect(relay.pending()).toBe(false)
   })
 
