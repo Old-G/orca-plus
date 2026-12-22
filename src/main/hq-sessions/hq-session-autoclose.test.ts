@@ -400,7 +400,7 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     expect(letters[0].text).toContain(check.text)
     expect(letters[0].text).not.toMatch(/your Lead changed|you have a Lead now|\(выкатка\)/)
     // Left waiting, they would keep the closed chat open in the host, and its merged worktree with it.
-    expect(['done', 'worker', 'told'].flatMap((id) => queues.get(id))).toEqual([])
+    expect(['done', 'worker', 'told'].map((id) => queues.get(id))).toEqual([[], [], []])
   })
   it('stays open for messages nobody can take, and lets the other finished chats close', async () => {
     const asked: HqUndelivered = { id: 'm1', text: 'Ann: export to CSV too', relayable: true }
