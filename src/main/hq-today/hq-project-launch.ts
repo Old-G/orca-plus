@@ -259,7 +259,12 @@ export async function startProjectLead(
         project: place.hq ? null : place.project
       })
       const key = openingKey(repoId, parentSessionId)
-      const lead = pendingOpening(key) && !parentSessionId ? null : chats.find(parentSessionId)
+      // A lead that handed its team over: the new chat goes under the lead its report will reach.
+      const next = parentSessionId && runtime.pulseChats().supervisorSuccessor(parentSessionId)
+      const lead =
+        pendingOpening(key) && !parentSessionId
+          ? null
+          : (next && chats.find(next)) || chats.find(parentSessionId)
       if (parentSessionId) {
         if (!lead) {
           throw new Error(
@@ -271,7 +276,7 @@ export async function startProjectLead(
           runtime,
           store,
           key,
-          () => chats.launch(agent, parentSessionId),
+          () => chats.launch(agent, lead.sessionId),
           'worker',
           prompt,
           chats.discard
