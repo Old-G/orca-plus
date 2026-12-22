@@ -17,10 +17,10 @@ function words(segment: string): string[] {
 const LEASE_FLAG = /^--force-(?:with-lease|if-includes)(?:=\S*)?$/
 // Why: branches others build on; a lease does not make rewriting them safe.
 const SHARED_BRANCH =
-  /^(?:HEAD|main|master|custom|develop|dev|production|prod|staging|release(?:[/-].*)?)$/
+  /^(?:HEAD|@|main|master|custom|develop|dev|production|prod|staging|release(?:[/-].*)?)$/
 
 function branchOf(ref: string): string {
-  return (ref.split(':').at(-1) ?? ref).replace(/^\+/, '').replace(/^refs\/heads\//, '')
+  return (ref.split(':').at(-1) ?? ref).replace(/^\+/, '').replace(/^(?:refs\/)?heads\//, '')
 }
 
 export function isSharedBranch(branch: string): boolean {
@@ -28,7 +28,8 @@ export function isSharedBranch(branch: string): boolean {
 }
 
 function readPush(segment: string): { args: string[]; refs: string[]; git: string[] } | null {
-  const tokens = words(segment)
+  // Why: `2>&1` and `> push.log` name no branch.
+  const tokens = words(segment.replace(/\d*[<>]+&?\s*\S*/g, ' '))
   const gitAt = tokens.findIndex((token) => /(?:^|\/)git$/.test(token))
   const pushAt = tokens.indexOf('push', gitAt + 1)
   if (gitAt === -1 || pushAt === -1) {
@@ -75,14 +76,20 @@ export function setPushBranchReader(read: PushBranchReader): void {
   readBranch = read
 }
 
-const FOLDER_CHANGE = /(?:^|[\n;&|(])\s*cd\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g
+const FOLDER_CHANGE = /(?:^|[\n;&|({'"])\s*(?:cd|pushd)\s+("[^"]*"|'[^']*'|[^\s;&|)]+)/g
 const BRANCH_CHANGE =
   /\bgit\b[^\n;|&]*\s(?:checkout(?!\s+--\s)|switch|worktree|symbolic-ref|branch\s+-\w*[mMcC])\b/
+// Why: a push run on a server or in a container sends the branch checked out there.
+const RUNS_ELSEWHERE = /\b(?:ssh|docker|kubectl)\s/
 const EVERY_BRANCH = /^(?:--(?:all|branches|mirror|prune|tags|delete)|-[a-zA-Z]*d[a-zA-Z]*)$/
 
 /** The branch a push without a name sends; null when the text moves it or hides the folder. */
 function currentBranch(git: string[], before: string, cwd: string | null): string | null {
-  if (BRANCH_CHANGE.test(before) || (git.length > 0 && !(git.length === 2 && git[0] === '-C'))) {
+  if (
+    BRANCH_CHANGE.test(before) ||
+    RUNS_ELSEWHERE.test(before) ||
+    (git.length > 0 && !(git.length === 2 && git[0] === '-C'))
+  ) {
     return null
   }
   const moves = [...before.matchAll(FOLDER_CHANGE)].map((move) =>
@@ -110,7 +117,7 @@ export function rewritesSharedBranch(segment: string, before: string, cwd: strin
     )
   }
   return push.refs.some((ref) =>
-    ref === 'HEAD'
+    /^(?:HEAD|@)$/.test(ref)
       ? shared(currentBranch(push.git, before, cwd))
       : SHELL_EXPANSION.test(ref) || REFSPEC_PATTERN.test(ref) || shared(branchOf(ref) || null)
   )

@@ -152,7 +152,7 @@ function keysOf(text: string): string[] {
   return lastKeys.keys
 }
 
-const HEREDOC = /^<<(-?)[ \t]*(['"]?)(\w+)\2/
+const HEREDOC = /^<<(-?)[ \t]*(['"]?)([\w.-]+)\2/
 
 export function inComment(text: string, at: number): boolean {
   const line = text.slice(text.lastIndexOf('\n', at - 1) + 1, at)
