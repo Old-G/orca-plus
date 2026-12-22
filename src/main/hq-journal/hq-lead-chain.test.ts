@@ -163,6 +163,15 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: ['next'] })
   })
 
+  it('names the live end of the given Lead’s handoffs, so a plan that names the next one is read for it', () => {
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+    const next = db.getSession('next')!
+    db.noteSessions([{ ...next, sessionId: 'next2', parentSessionId: 'next', at: 60 }])
+    expect(db.chats.leadMoveOf(ADDRESSES.three, ADDRESSES.lead, 'three')).toBe('next2')
+    expect(db.chats.leadMoveOf(ADDRESSES.three, ADDRESSES.stray, 'three')).toBeNull()
+  })
+
   it("reaches the plan's Lead when the owner opened chat 1 by hand", async () => {
     plans = [
       {

@@ -12,21 +12,25 @@ const TURN_ROWS = 16
 const TURN_SOURCES = new Set([HQ_JOURNAL_REPORT_SOURCE, 'chat-finished'])
 const SAME_OPENING = 40
 
+/** A row's closing words without the marks only one of the rows keeps, and what `orca hq report` puts under them. */
+function closing(row: HqJournalEntry): { words: string; under: string } {
+  const [words, ...under] = (row.body ?? row.title).split(/\n(?=(?:Next|Question|Waiting on): )/)
+  const plain = (text: string): string =>
+    normalized(text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_#>~]/g, ''))
+  return { words: plain(words), under: plain(under.join('\n')) }
+}
+
 /** Why by words (Codex pre-ship 22.12): the owner can type the next turn's prompt within seconds, and that
- *  leaves no row; but the two rows of one turn hold the same closing words, one of them without its marks. */
-function sameWords(a: HqJournalEntry, b: HqJournalEntry): boolean {
-  const [x, y] = [a, b].map((row) =>
-    // Why cut: `orca hq report` puts what comes next under the closing words.
-    normalized((row.body ?? row.title).split(/\n(?:Next|Question|Waiting on): /)[0])
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      .replace(/[`*_#>~]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  )
+ *  leaves no row; but the two rows of one turn hold the same closing words. */
+function sameTurnWords(a: HqJournalEntry, b: HqJournalEntry): boolean {
+  const [x, y] = [closing(a), closing(b)]
+  if (x.under && y.under && x.under !== y.under) {
+    return false
+  }
   return (
-    x === y ||
-    (Math.min(x.length, y.length) >= SAME_OPENING &&
-      x.slice(0, SAME_OPENING) === y.slice(0, SAME_OPENING))
+    x.words === y.words ||
+    (Math.min(x.words.length, y.words.length) >= SAME_OPENING &&
+      x.words.slice(0, SAME_OPENING) === y.words.slice(0, SAME_OPENING))
   )
 }
 
@@ -52,7 +56,7 @@ export function ownReportSince(
     older &&
     older.source !== report.source &&
     report.at - older.at <= SAME_TURN_MS &&
-    sameWords(older, report)
+    sameTurnWords(older, report)
   const turnEnd = twin ? older.at : report.at
   const asked = pulse
     .list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatMessage, source: 'chat-send', limit: 8 })
