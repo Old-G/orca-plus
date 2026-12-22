@@ -61,7 +61,7 @@ const link = (c: PulseCore, id: string, parent: string, at = 1): void =>
     )
     .run(id, parent, at)
 /** Addresses of one work: a launched Lead follows only within it. */
-const sameWork = (id: string): string => `chat/lead-acme-site-move-${id.charCodeAt(id.length - 1)}`
+const sameWork = (id: string): string => `${id}/lead-acme-site-move`
 /** The sweep's row when a plan names a new Lead (hq-session-lead-handover). */
 function planHandover(c: PulseCore, from: string, to: string, at: number): void {
   c.db
@@ -372,6 +372,21 @@ describe('successors: Lead handovers', () => {
     )
     planHandover(c, 'A', 'B', 5)
     expect(liveChatOf(c, 'A')).toBe('B')
+  })
+
+  it('a number at the end is a copy only when the address without it exists', () => {
+    const c = core()
+    for (const [id, address] of [
+      ['T90', 'chat/lead-fix-dev-90'],
+      ['T91', 'chat/lead-fix-dev-91']
+    ]) {
+      session(c, id, { address })
+      role(c, id, 'lead')
+    }
+    link(c, 'T91', 'T90')
+    expect(liveChatOf(c, 'T90')).toBe('T90')
+    session(c, 'T', { address: 'chat/lead-fix-dev' })
+    expect(liveChatOf(c, 'T90')).toBe('T91')
   })
 
   it('a whole-team handover back undoes the plan’s handover when no chat was left to move', () => {

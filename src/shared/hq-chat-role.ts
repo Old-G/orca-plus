@@ -73,29 +73,37 @@ export function hqChatLeadRoleFromAddress(address: string | null | undefined): H
   return match ? (match[1] ? 'sublead' : 'lead') : null
 }
 
-/** The task a lead address names, read twice: a number at the end is a copy («…-2») or its part («…-90»). */
-function leadTaskReadings(address: string): string[] {
-  const task = address.replace(/^.*\//, '').replace(/^(?:(?:sub-?)?lead-)+/, '')
-  return [task, task.replace(/-[1-9]\d{0,2}$/, '')]
-}
+const END_NUMBER = /-[1-9]\d{0,2}$/
 
-const shareReading = (a: string[], b: string[]): boolean => a.some((name) => b.includes(name))
+const leadTaskOf = (address: string): string =>
+  address.replace(/^.*\//, '').replace(/^(?:(?:sub-?)?lead-)+/, '')
 
 // «Продолжи по …», «Продолжение» as an address spells them: the next chat of the same task.
 const CONTINUED = /-prodolzh(?:i|enie)(?:-po)?$/
 
-/** Two lead addresses name one task in full, apart from the role label, a copy number and «continue». */
-export function hqSameLeadTask(a: string, b: string): boolean {
-  const names = (address: string): string[] =>
-    leadTaskReadings(address).map((name) => name.replace(CONTINUED, ''))
-  return shareReading(names(a), names(b))
+/**
+ * Two lead addresses name one task in full, apart from the role label, a copy number and «continue».
+ * A number at the end is a copy («…-2») only when `known` holds the address without it, as
+ * `hqUniqueAddress` gives them; else it is part of the task («…-90»).
+ */
+export function hqSameLeadTask(a: string, b: string, known: (address: string) => boolean): boolean {
+  const names = (address: string): string[] => {
+    const base = address.replace(END_NUMBER, '')
+    const readings = base !== address && known(base) ? [address, base] : [address]
+    return readings.map((name) => leadTaskOf(name).replace(CONTINUED, ''))
+  }
+  const own = names(a)
+  return names(b).some((name) => own.includes(name))
 }
 
 /** Two lead addresses look like one line of work: the same first three words. A guess, not a match. */
 export function hqLikelySameLeadWork(a: string, b: string): boolean {
   const starts = (address: string): string[] =>
-    leadTaskReadings(address).map((name) => name.split('-').slice(0, 3).join('-'))
-  return shareReading(starts(a), starts(b))
+    [address, address.replace(END_NUMBER, '')].map((name) =>
+      leadTaskOf(name).split('-').slice(0, 3).join('-')
+    )
+  const own = starts(a)
+  return starts(b).some((name) => own.includes(name))
 }
 
 /** A chat name without a leading role label («W · », «LEAD · », «Sub-lead: »). */
