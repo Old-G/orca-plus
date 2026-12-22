@@ -469,7 +469,8 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     // It closed meanwhile: what moved there would lie in History.
     live = [chat('new', { state: 'closed', tabOpen: false })]
     expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
-    live = [chat('new')]
+    // Just started by the handoff, it works before its tab is listed.
+    live = [chat('new', { state: 'working', midTurn: true, tabOpen: false })]
     queues.set('new', 'unreadable')
     expect(await service.closeTakenOver('old', 'new', close)).toBe(false)
     expect(queues.get('old')).toEqual([asked])

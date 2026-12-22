@@ -101,10 +101,11 @@ async function passOn(
     const count = `undelivered: ${messages.length} in its queue`
     if (successor) {
       // Why looked at again: the caller's list may be minutes old, and a closed chat would take them to History.
+      // Why its state, not its tab: a chat a handoff just started works before its tab is listed.
       const next = (await deps.live()).find((chat) => chat.sessionId === successor)
-      if (next?.tabOpen !== true || next.state === 'closed') {
+      if (!next || next.state === 'closed') {
         return {
-          held: `${count}, and ${successor}, which goes on with it, is not open`,
+          held: `${count}, and ${successor}, which goes on with it, is closed`,
           moved: false
         }
       }
