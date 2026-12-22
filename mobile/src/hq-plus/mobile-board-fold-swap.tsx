@@ -28,20 +28,29 @@ export function useMobileBoardFoldSwap(whole: boolean): MobileBoardFoldSwap {
   const reducedMotion = useReduceMotion()
   const progress = useSharedValue(whole ? 1 : 0)
   const measured = useRef({ folded: false, whole: false })
+  const run = useRef(0)
   const [last, setLast] = useState(whole)
   const [moving, setMoving] = useState(false)
   if (last !== whole) {
     setLast(whole)
     setMoving(!reducedMotion)
   }
+  const end = (ended: number): void => {
+    // A motion that ended just as a press turned it round must not end the way back.
+    if (ended === run.current) {
+      setMoving(false)
+    }
+  }
   const start = (): void => {
+    const current = ++run.current
     progress.value = withTiming(whole ? 1 : 0, SWAP_TIMING, (finished) => {
       if (finished) {
-        runOnJS(setMoving)(false)
+        runOnJS(end)(current)
       }
     })
   }
   useEffect(() => {
+    run.current += 1
     const target = whole ? 'whole' : 'folded'
     if (!moving) {
       progress.value = whole ? 1 : 0
@@ -95,7 +104,7 @@ export function MobileBoardFoldBox({
       pointerEvents={isLeaving ? 'none' : 'auto'}
     >
       <View
-        style={styles.content}
+        style={sized && styles.contentMeasured}
         onLayout={({ nativeEvent }) => {
           natural.value = nativeEvent.layout.height
           setSized(true)
@@ -110,6 +119,6 @@ export function MobileBoardFoldBox({
 
 const styles = StyleSheet.create({
   box: { overflow: 'hidden' },
-  // It keeps its own height while the box around it moves.
-  content: { flexShrink: 0 }
+  // Out of flow, or a phone measures it by the box around it, which starts at no height.
+  contentMeasured: { position: 'absolute', top: 0, left: 0, right: 0 }
 })
