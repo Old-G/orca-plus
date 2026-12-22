@@ -10,7 +10,9 @@ import { holdIntake, incomingManual, protectIncoming, legacyPromptHeld } from '.
 /* eslint-disable max-lines -- Why: custom build (X1) adds the cancel branch to a file that was past the limit already; split it when it next grows */
 import { hqIsExternalChannel } from '../../shared/hq-intake-external'
 import { hqFeedMechanical } from '../../shared/hq-feed-mode'
+import { join } from 'node:path'
 import { ipcMain } from 'electron'
+import { hqDmTalkFile } from './hq-dm-owner-talk-store'
 import {
   HQ_INTAKE_KIND,
   HQ_NOTE_CARD_KEY_PREFIX,
@@ -45,6 +47,7 @@ import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
 import type { SlackSearchState } from '../slack/slack-intake-search'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { withSlackReader } from '../slack/slack-reader'
 import {
   createSlackIntakeApi,
@@ -295,6 +298,7 @@ export function registerHqSlackIntake(
           })
         : null,
     localRequests: directEnabled,
+    ownerTalk: hqDmTalkFile(join(getAppEnvironment().getPath('userData'), 'hq-dm-owner-talk.json')),
     pendingTurn: (card) => !!runtime.pulseIntake().turns.lookup(card),
     ownerChoice: (card) => runtime.pulseRouter().ownerChoice(hqRouterLogKey(card)),
     dmWaitings: () => {
