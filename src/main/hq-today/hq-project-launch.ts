@@ -29,6 +29,7 @@ import {
 } from './hq-project-lead'
 import { closeUnusedRouterChat } from './hq-router-unused-chat'
 import { routerRepo } from './hq-router-scope'
+import { HqRouterStopError } from './hq-router-start-result'
 
 type Project = { repoId: string; project: string | null; room: string }
 type Chat = Extract<HqBackgroundChatLaunch, { ok: true }>
@@ -51,7 +52,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
   const path = store.getSettings().hqPath
   const repo = store.getRepo(target.repoId)
   if (!repo || repo.connectionId || !path) {
-    throw new Error('This project needs a local workspace and HQ.')
+    throw new HqRouterStopError('no-workspace', 'This project needs a local workspace and HQ.')
   }
   const worktreeId = getRepoMainWorktreeId(repo)
   const plans = await hqReadPlanTexts(path)
@@ -109,18 +110,21 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       getRepoMainWorktreeId(live) !== worktreeId ||
       path !== store.getSettings().hqPath
     ) {
-      throw new Error('The project changed.')
+      throw new HqRouterStopError('changed', 'The project changed.')
     }
   }
   const find = (parent?: string): Chat | null => {
     current()
     const pending = pendingOpening(openingKey(target.repoId))
     if (pending && (!parent || pending.chat.sessionId === parent)) {
-      throw new Error('The project lead is awaiting confirmation. Check it with Start lead.')
+      throw new HqRouterStopError(
+        'lead-unconfirmed',
+        'The project lead is awaiting confirmation. Check it with Start lead.'
+      )
     }
     const tabs = store.getWorkspaceSession().unifiedTabs
     if (!tabs) {
-      throw new Error('Open tabs are unavailable.')
+      throw new HqRouterStopError('tabs-unavailable', 'Open tabs are unavailable.')
     }
     const leads = new Map<string, Chat>()
     const router = runtime.pulseRouter()
@@ -141,7 +145,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
         }
         const session = runtime.pulseGetSession(id)
         if (!session) {
-          throw new Error('The project lead is still opening.')
+          throw new HqRouterStopError('lead-opening', 'The project lead is still opening.')
         }
         // Why a named parent only has to be open here (owner 22.12): the Board heads a card with any chat
         // that has chats under it, and «+ chat» on that card must open one. Who leads the project matters
@@ -159,7 +163,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       }
     }
     if (leads.size > 1) {
-      throw new Error('Choose one of the open project leads.')
+      throw new HqRouterStopError('several-leads', 'Choose one of the open project leads.')
     }
     return leads.values().next().value ?? null
   }
@@ -180,7 +184,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
       { agent, role }
     )
     if (!result.ok) {
-      throw new Error(result.error)
+      throw new HqRouterStopError(result.opened ? 'launch-elsewhere' : 'launch', result.error)
     }
     try {
       const { sessionId } = result
@@ -189,7 +193,7 @@ export async function projectChats(runtime: OrcaRuntimeService, store: Store, ta
         pulse.roleOf(sessionId) !== role ||
         !(await limitHqChatToAuto(sessionId, 'hq-project'))
       ) {
-        throw new Error('Could not prepare the project chat.')
+        throw new HqRouterStopError('permission', 'Could not prepare the project chat.')
       }
       current()
       if (

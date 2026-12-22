@@ -34,7 +34,8 @@ export type HqBackgroundChatTarget =
 
 export type HqBackgroundChatLaunch =
   | { ok: true; sessionId: string; worktreeId: string; tabId?: string }
-  | { ok: false; error: string }
+  /** `opened`: something did open, only not the chat that was asked for. */
+  | { ok: false; error: string; opened?: true }
 
 /** The chat the launch opened; null when it opened a terminal instead. */
 function readLaunchedChat(
@@ -105,13 +106,14 @@ export async function launchHqBackgroundChat(
   }
   const chat = readLaunchedChat(response.result)
   if (!chat) {
-    return { ok: false, error: 'The agent started in a terminal.' }
+    return { ok: false, error: 'The agent started in a terminal.', opened: true }
   }
   const worktreeId = chat.worktreeId ?? (target.kind === 'existing' ? target.worktreeId : null)
   if (!worktreeId) {
     return {
       ok: false,
-      error: 'The launch did not say which worktree the chat opened in.'
+      error: 'The launch did not say which worktree the chat opened in.',
+      opened: true
     }
   }
   return {

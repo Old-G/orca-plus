@@ -324,7 +324,7 @@ describe('applyNoChat', () => {
       now: () => 4_000_000,
       append: async (chat, c) => {
         appended.push([chat, c.ts])
-        return true
+        return 'accepted'
       }
     })
     const first = unsure({ ts: '1.000001', at: 3_000_000 })
@@ -358,7 +358,7 @@ describe('applyNoChat', () => {
   })
 
   it('a failed start leaves the card asking', async () => {
-    const d = deps({ start: async () => null })
+    const d = deps({ start: async () => ({ refused: 'secret' }) })
     const cards = new Map([['k', card()]])
     await run(cards, d)
     expect(cards.get('k')?.sent).toBeUndefined()
