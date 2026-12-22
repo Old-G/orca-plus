@@ -73,17 +73,17 @@ export function hqChatLeadRoleFromAddress(address: string | null | undefined): H
   return match ? (match[1] ? 'sublead' : 'lead') : null
 }
 
-/** Two lead addresses name one line of work: their tasks start with the same three words, a number at the end aside. */
+/**
+ * Two lead addresses name one line of work: their tasks start with the same three words. A number at the
+ * end is a copy («…-2») or part of the task («…-90»), so both readings count.
+ */
 export function hqSameLeadWork(a: string, b: string): boolean {
-  const work = (address: string): string =>
-    address
-      .replace(/^.*\//, '')
-      .replace(/^(?:sub-?)?lead-/, '')
-      .replace(/-\d+$/, '')
-      .split('-')
-      .slice(0, 3)
-      .join('-')
-  return work(a) === work(b)
+  const readings = (address: string): string[] => {
+    const task = address.replace(/^.*\//, '').replace(/^(?:(?:sub-?)?lead-)+/, '')
+    return [task, task.replace(/-\d+$/, '')].map((name) => name.split('-').slice(0, 3).join('-'))
+  }
+  const own = readings(a)
+  return readings(b).some((work) => own.includes(work))
 }
 
 /** A chat name without a leading role label («W · », «LEAD · », «Sub-lead: »). */
