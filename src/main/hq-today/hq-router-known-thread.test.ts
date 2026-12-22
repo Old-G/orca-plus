@@ -147,6 +147,7 @@ it('a route kept on the card goes to the review once its chat is closed', async 
   c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead'")
   await applyKept(d.w.deps(), cards)
   expect(cards.get('card')?.noChat?.pick).toBe('hq')
+  expect(d.w.launched).toHaveLength(1)
 })
 
 it.each<[string, Partial<HqIntake>, Partial<HqRoute>]>([
