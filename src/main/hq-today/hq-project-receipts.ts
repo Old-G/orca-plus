@@ -45,15 +45,17 @@ export function projectReceiptPass(
       }
     }
   }
-  return async () => {
+  /** `only`: one recorded turn; answers what its receipt says, null while it says nothing. */
+  return async (only?: string): Promise<'accepted' | 'rejected' | null> => {
     if (running) {
-      return
+      return null
     }
     const store = runtime.pulseIntake().turns
     if (!store.hasProject()) {
-      return
+      return null
     }
     running = true
+    let seen: 'accepted' | 'rejected' | null = null
     try {
       const root = path()
       for (const item of open()) {
@@ -61,11 +63,15 @@ export function projectReceiptPass(
         if (!card || card.sent || card.taken || card.waitingReview) {
           continue
         }
+        if (only && store.lookup(card)?.operation !== only) {
+          continue
+        }
         const receipt = await checkProjectTurn(store, card)
         if (!receipt) {
           continue
         }
         const { prior, state } = receipt
+        seen = state
         // Why the chat: a message another chat refused first is then HQ's to settle.
         if (card.notMine?.some((no) => no.chat === prior.chat)) {
           continue
@@ -111,10 +117,16 @@ export function projectReceiptPass(
           router.rewriteAutoOutcome(key, {
             chosen: prior.chat,
             at,
-            reason: hq ? 'no-chat-hq' : 'no-chat-project',
+            reason: hq ? 'no-chat-hq' : card.noChat ? 'no-chat-project' : 'send-first',
             by: 'router'
           })
-          if (target && (hq || target.workspace === scope.room) && !hqSessionClosed(target)) {
+          if (
+            target &&
+            // Why: a send to the routed chat binds no thread when it is taken at once either.
+            (card.noChat || card.newMark) &&
+            (hq || target.workspace === scope.room) &&
+            !hqSessionClosed(target)
+          ) {
             runtime.pulseSetConversationChat(
               `slack:${card.channel}:${card.threadTs ?? card.ts}`,
               prior.chat
@@ -142,11 +154,14 @@ export function projectReceiptPass(
         told.note?.(
           hqIntakeKey(card),
           sent
-            ? `no chat → taken by ${prior.chat}`
-            : `no chat → given back by ${prior.chat}, the card asks`
+            ? `${card.noChat ? 'no chat' : 'sent'} → taken by ${prior.chat}`
+            : `${card.noChat ? 'no chat' : 'sent'} → given back by ${prior.chat}, the card asks`
         )
       }
-      await unmarkReturned()
+      if (!only) {
+        await unmarkReturned()
+      }
+      return seen
     } finally {
       running = false
     }

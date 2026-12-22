@@ -1,0 +1,262 @@
+// The no-chat step's test world: the real deps, inbox and receipts over a real store.
+import { afterEach, beforeEach, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
+import type { AgentJournalDispatchState } from '../../shared/agent-session/journal/agent-session-journal-types'
+import { PulseCore } from '../orca-plus/pulse/pulse-core'
+import { pulseChats } from '../orca-plus/pulse/pulse-chat-links'
+import { pulseRouter } from '../orca-plus/pulse/pulse-router'
+import { intake } from '../orca-plus/pulse/pulse-intake'
+import { getSession, noteSessions } from '../orca-plus/pulse/pulse-sessions'
+import * as native from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import * as registry from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import type { Store } from '../persistence/loading-store/store'
+import * as source from './hq-router-source'
+import * as background from './hq-background-chat'
+import { applyNoChat, type HqRouterNoChatDeps } from './hq-router-fallback'
+import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
+import { hqUnassigned } from './hq-router-triage'
+
+export const scope = {
+  key: 'verified',
+  room: 'work',
+  placeProject: null,
+  watchedLead: null,
+  dmHistory: true,
+  projects: ['exporter'],
+  repos: ['r1'],
+  projectOfRepo: new Map([['r1', 'exporter']])
+}
+export const HQ_TREE = 'hq::/hq'
+export const PROJECT_TREE = 'r1::/exporter'
+
+export type Answer = AgentJournalDispatchState | 'refused'
+export type Tab = { id: string; entityId: string; contentType: string }
+
+export let c: PulseCore
+export let hqPath: string
+/** Called by each test file: a shared worker loads this module once. */
+export function freshWorld(): void {
+  beforeEach(() => {
+    // A frozen clock: a second `deps()` is a restart inside the review window.
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    c = new PulseCore(':memory:')
+    hqPath = mkdtempSync(join(tmpdir(), 'router-stop-'))
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+    c.close()
+    rmSync(hqPath, { recursive: true, force: true })
+  })
+}
+
+/** The real deps over a real store; only the launch, the native send and the room lookup are stand-ins. */
+export function world() {
+  const settings: Record<string, unknown> = {
+    hqPath,
+    hqFeedMode: 'mechanical',
+    hqRouterNoChatAuto: true
+  }
+  const repos = [
+    { id: 'hq', path: hqPath, displayName: 'HQ' },
+    { id: 'r1', path: '/exporter', displayName: 'exporter' }
+  ]
+  const tabs: Tab[] = []
+  const chats = pulseChats(() => c)
+  const inbox: { id: string; dedupeKey: string; refId: string | null; doneAt: number | null }[] = []
+  const state = {
+    answer: 'accepted' as Answer,
+    settled: 'pending' as AgentJournalDispatchState,
+    launch: 'ok' as 'ok' | 'failed' | 'terminal',
+    permission: true,
+    leadMode: 'auto',
+    fence: 1 as number | null,
+    layout: true,
+    scope: scope as typeof scope | null,
+    beforeSubmit: () => {}
+  }
+  const launched: string[] = []
+  const submitted: string[] = []
+  const store = {
+    getSettings: () => settings,
+    getRepos: () => repos,
+    getRepo: (id: string) => repos.find((repo) => repo.id === id),
+    getWorkspaceSession: () =>
+      state.layout ? { unifiedTabs: { [PROJECT_TREE]: tabs } } : { unifiedTabs: undefined }
+  } as unknown as Store
+  const runtime = {
+    pulseRouter: () => pulseRouter(() => c),
+    pulseChats: () => chats,
+    pulseIntake: () => intake(() => c),
+    pulseGetSession: (id: string) => getSession(c, id),
+    pulseNoteSessions: (inputs: Parameters<typeof noteSessions>[1]) => noteSessions(c, inputs),
+    pulseListInbox: (done: boolean) => inbox.filter((row) => done || row.doneAt === null),
+    pulseSetInboxCard: (id: string, change: { refId: string | null }) => {
+      inbox.find((row) => row.id === id)!.refId = change.refId
+    },
+    pulseListWaitingReplyClaims: () => [],
+    pulseSetConversationChat: () => {}
+  } as unknown as OrcaRuntimeService
+  vi.spyOn(source, 'readHqRouterScope').mockImplementation(async () => state.scope as never)
+  vi.spyOn(registry, 'getStructuredAgentSessionHost').mockImplementation(
+    () => host as unknown as ReturnType<typeof registry.getStructuredAgentSessionHost>
+  )
+  const submission = (id: string, dispatchState: AgentJournalDispatchState) => ({
+    clientMessageId: id,
+    fence: 1,
+    payloadFingerprint: 'key',
+    dispatchState,
+    providerItemId: null,
+    reason: null,
+    submittedAt: 1,
+    resolvedAt: null
+  })
+  const host = {
+    waitForSendSettlement: async (_chat: string, id: string) => ({
+      value: { clientMessageId: id, submission: submission(id, state.settled) }
+    }),
+    deps: {
+      store: {
+        getRecord: (sessionId: string) => ({
+          sessionId,
+          permissionMode: state.leadMode,
+          lease: { runtimeFence: state.fence, unreconciled: false }
+        })
+      }
+    }
+  }
+  vi.spyOn(background, 'launchHqBackgroundChat').mockImplementation(
+    async (_runtime, target, options) => {
+      if (state.launch !== 'ok') {
+        return state.launch === 'failed'
+          ? { ok: false, error: 'offline' }
+          : { ok: false, error: 'The agent started in a terminal.', opened: true }
+      }
+      const sessionId = `chat-${launched.length}`
+      launched.push(sessionId)
+      if (options?.role) {
+        tabs.push({ id: sessionId, entityId: sessionId, contentType: 'agent-session' })
+        chats.setRole({ sessionId, role: options.role, at: Date.now() })
+      }
+      const worktreeId = target.kind === 'existing' ? target.worktreeId : ''
+      return { ok: true, sessionId, worktreeId, tabId: sessionId }
+    }
+  )
+  vi.spyOn(background, 'limitHqChatToAuto').mockImplementation(async () => state.permission)
+  vi.spyOn(native, 'submitNativeTurn').mockImplementation(
+    async (id, _text, _sender, operation, validate) => {
+      state.beforeSubmit()
+      validate?.()
+      if (state.answer === 'refused') {
+        return null
+      }
+      submitted.push(id)
+      return {
+        kind: 'sent',
+        clientMessageId: operation,
+        commandFingerprint: 'key',
+        submission: submission(operation, state.answer)
+      }
+    }
+  )
+  const deps = (): HqRouterNoChatDeps => ({
+    ...hqRouterNoChatDeps(store, runtime, {} as never),
+    freePercent: () => 90,
+    now: () => Date.now()
+  })
+  const openLead = (id: string) => {
+    tabs.push({ id, entityId: id, contentType: 'agent-session' })
+    chats.setRole({ sessionId: id, role: 'lead', at: Date.now() })
+    noteSessions(c, [
+      {
+        sessionId: id,
+        worktreeId: PROJECT_TREE,
+        agent: 'claude',
+        workspace: 'work',
+        project: 'exporter',
+        address: null,
+        state: 'waiting',
+        contextPct: null,
+        taskRef: null,
+        parentSessionId: null,
+        at: Date.now()
+      }
+    ])
+  }
+  const up = (card: HqIntake, doneAt: number | null = null) =>
+    inbox.push({
+      id: 'row',
+      dedupeKey: hqIntakeKey(card),
+      refId: hqIntakeBellItem(card).refId ?? null,
+      doneAt
+    })
+  return {
+    settings,
+    repos,
+    tabs,
+    state,
+    launched,
+    submitted,
+    store,
+    runtime,
+    deps,
+    inbox,
+    openLead,
+    up
+  }
+}
+export type World = ReturnType<typeof world>
+
+export const card = (extra: Partial<HqIntake> = {}): HqIntake => ({
+  channel: 'D0001',
+  ts: '1.001',
+  threadTs: null,
+  author: 'Ann',
+  authorSlackId: 'U100',
+  venue: 'dm',
+  text: 'Please check the numbers',
+  links: [],
+  files: [],
+  permalink: null,
+  at: Date.now(),
+  project: null,
+  repoId: null,
+  summary: '',
+  route: { ...hqUnassigned('No assignment'), scope: scope.key },
+  ...extra
+})
+export const project = (): Partial<HqIntake> => ({ text: 'Please check exporter' })
+export const auto = (): Partial<HqIntake> => ({
+  repoId: 'r1',
+  project: 'exporter',
+  text: 'Please check exporter',
+  route: {
+    ...hqUnassigned('No assignment'),
+    scope: scope.key,
+    askFirst: undefined,
+    manual: undefined
+  }
+})
+
+export const poll = async (
+  deps: HqRouterNoChatDeps,
+  cards: Map<string, HqIntake>,
+  raised: string[] = [],
+  log: string[] = [],
+  marks: boolean[] = []
+) => {
+  await applyNoChat(
+    cards,
+    new Map(raised.map((key) => [key, null])),
+    new Set(),
+    deps,
+    (_key, line) => log.push(line),
+    undefined,
+    (_card, on) => marks.push(on)
+  )
+  return log
+}

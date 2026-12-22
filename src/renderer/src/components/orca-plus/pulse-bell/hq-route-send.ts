@@ -26,7 +26,7 @@ export type HqSendResult =
   | {
       ok: false
       reason: 'gone' | 'no-chat' | 'chat-closed'
-      intakeStatus?: 'pending' | 'rejected'
+      intakeStatus?: 'pending' | 'rejected' | 'routed'
       canCheck?: true
       waitingFor?: string
     }
