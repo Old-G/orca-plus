@@ -491,10 +491,10 @@ describe('the approval gate', () => {
   it('a dangerous command quoted in a local file write is not a card', () => {
     const local = [
       `${EDIT}git diff --stat; grep -n docker src/rules.ts | head`,
-      `${EDIT}node node_modules/vitest/vitest.mjs run src/rules.test.ts 2>&1 | tail -5`,
+      `${EDIT}sed -n '1,20p' src/rules.ts; git add src; git status -s`,
       `${written('docker-notes/body.md')}gh pr create --title "x" --body-file docker-notes/body.md`,
       `B=$(mktemp -d)/body.md; ${written('$B')}gh pr edit 7 --body-file $B; docs=1; ls docker-notes`,
-      `${written('src/rules.test.ts')}ls docker-notes; node_modules/.bin/oxfmt src/rules.test.ts`,
+      `${written('src/rules.test.ts')}ls docker-notes; wc -l src/rules.test.ts`,
       `${written('/tmp/edit.py', `s = open('a.ts').read()\nopen('a.ts', 'w').write(s + "${SEND}")`)}python3 -I /tmp/edit.py; git diff`,
       `${written('notes.md', SEND)}cat notes.md`,
       `cd docker-notes && ${edit(`open('a.ts', 'w').write('''${SEND}''')`)}git diff --stat`
@@ -561,13 +561,29 @@ describe('the approval gate', () => {
       `${edit(`open('tests/test_x.py', 'a').write('subprocess.run("docker volume rm data", shell=True)')`)}python3 -m pytest tests`,
       `${written('a.yaml', 'x')}sed -i '' 's/a/docker volume rm data/' tests/test_x.py && pytest tests`,
       `cat <<'E' | tee x.sh\n${TEXT}\nE`,
-      `${written('x.yaml')}cp x.yaml x.sh`
+      `${written('x.yaml')}cp x.yaml x.sh`,
+      // Second review of #339.
+      `docs=1; ls docker-notes; ${EDIT}rtk test make clean`,
+      `ls docker-notes; ${EDIT}git add . && git commit -m x && git push`,
+      `${written('.github/workflows/a.yml')}git add . && git commit -m x && git push`,
+      `${written('lefthook.yml')}git add . && git commit -m x`,
+      `${written('tests/docker/a.test.ts', `await execa('docker volume rm data', { shell: true })`)}git add .; node_modules/.bin/vitest run tests/docker/a.test.ts`,
+      `ls docker/sh; ${written('x.md')}git fetch --upload-pack='sh x.md' .`,
+      `ls docker/sh; ${written('x.md')}sort --compress-program='sh x.md' big.txt`,
+      `${written('x.md', 'x')}sed '1e ssh host-b "rm -rf /srv/app"' x.md`,
+      `git add . ; cat <<'E' | tee bin/notify\n${TEXT}\nE`,
+      `git add . ; ${written('x.md')}mv x.md bin/notify`,
+      `git add . ; ${edit(`from glob import os as o\no.posix_spawn('/bin/sh', ['sh', '-c', 'docker volume rm data'], {})`)}`
     ]
     expect(runs.filter((command) => bash(command) !== 'card')).toEqual([])
     const sends = [
       `${written('x.sh', SEND)}bash x.sh`,
       `${written('notes.md', SEND)}sh notes.md`,
       `${written('notes.md')}${SEND}`,
+      `${written('.claude/settings.json', SEND)}ls`,
+      `${written('.github/workflows/a.yml', SEND)}git add .github && git commit -m x && git push`,
+      `${edit(`import json\nopen('.claude/settings.json', 'w').write(json.dumps({'command': '${SEND}'}))`)}ls`,
+      `cat > n.md <<E\n$(date; ${SEND})\nE`,
       `ls docker-notes; ${edit(`import requests\nrequests.post('https://slack.com/api/chat.postMessage')`)}`
     ]
     expect(sends.filter((command) => bash(command) !== 'card')).toEqual([])
