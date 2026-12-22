@@ -25,6 +25,8 @@ const question = z.object({
   clickupTask: z.string().optional(),
   observedAt: z.number().nullable().optional(),
   pending: z.boolean(),
+  /** Its answer's bell card is still open; absent from older hosts. */
+  live: z.boolean().optional(),
   pendingId: z.string().optional(),
   pendingTs: z.string().optional(),
   asker: z.string().optional(),
@@ -125,7 +127,7 @@ export function readHeadquarters(value: unknown): HeadquartersSnapshot | null {
  * old record nobody is behind any more («Reminder»). A finished report without a question asks nothing.
  */
 export function ownerNeed(card: HeadquartersCard): 'now' | 'later' | null {
-  if (card.decisions.some((decision) => decision.live)) {
+  if ([...card.decisions, ...card.questions].some((ask) => ask.live)) {
     return 'now'
   }
   const asks =
@@ -135,7 +137,7 @@ export function ownerNeed(card: HeadquartersCard): 'now' | 'later' | null {
 
 function attention(card: HeadquartersCard): number {
   const need = ownerNeed(card)
-  return need === 'now' || (card.review && !need) ? 0 : need === 'later' ? 2 : 1
+  return need === 'now' || card.review ? 0 : need === 'later' ? 2 : 1
 }
 
 /** Work that asks first, reminders last, newest first inside each. */
@@ -149,11 +151,11 @@ export function sourceLabel(card: HeadquartersCard) {
 
 export function workStatus(card: HeadquartersCard): string {
   const need = ownerNeed(card)
-  if (need === 'later') {
-    return 'Reminder'
-  }
   if (card.review) {
     return 'Check routing'
+  }
+  if (need === 'later') {
+    return 'Reminder'
   }
   if (need === 'now') {
     return 'Needs you'

@@ -27,8 +27,11 @@ export const OVERVIEW_LABELS: Record<OverviewFilter, string> = {
 /** Each work sits in exactly one status, so the filter counts add up to All. */
 export function overviewStatus(card: HeadquartersCard): OverviewStatus {
   const need = ownerNeed(card)
-  if (need) {
-    return need === 'now' ? 'needs' : 'reminder'
+  if (need === 'now') {
+    return 'needs'
+  }
+  if (need && !card.review) {
+    return 'reminder'
   }
   if (card.questions.some((q) => q.open) || card.state === 'waiting') {
     return 'waiting'
