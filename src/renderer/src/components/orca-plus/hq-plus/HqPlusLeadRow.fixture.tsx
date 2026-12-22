@@ -79,6 +79,9 @@ const model = {
 const colorOf = (item: HqChatItem): string =>
   PROJECTS.find(([name]) => name === item.repoId)?.[1] ?? ''
 
+const wait = (who: string | null, title: string) =>
+  ({ who, title }) as ReturnType<HqPlusWorkActions['waitOf']>
+
 const actions: HqPlusWorkActions = {
   now: AT + 14 * 60_000,
   picked: null,
@@ -92,10 +95,10 @@ const actions: HqPlusWorkActions = {
   launch: () => null,
   waitOf: (item) =>
     item === LEADS[1]
-      ? ({ who: 'Ann', title: 'the wording of the receipt' } as ReturnType<
-          HqPlusWorkActions['waitOf']
-        >)
-      : null
+      ? wait('Ann', 'the wording of the receipt')
+      : item === LEADS[3]
+        ? wait(null, 'the load test, alarm at 19:39')
+        : null
 }
 
 function stubFeed(): void {
@@ -122,7 +125,10 @@ const board = (width: number) =>
     width,
     setup: stubFeed,
     render: () => (
-      <div className="hq-plus" style={{ height: 'auto' }}>
+      <div
+        className="hq-plus"
+        style={{ position: 'static', height: 'auto', maxHeight: 'none', overflow: 'visible' }}
+      >
         <div className="hqw-board" style={{ padding: 8 }}>
           <HqPlusWork model={model} actions={actions} board />
         </div>
