@@ -154,7 +154,10 @@ const IRREVERSIBLE = [
   `curl -sX DELETE https://api.example.com/v1/servers/1`,
   `curl -sX POST https://api.example.com/v1/refunds`,
   `rsync -a dist/ host-b:/srv/app/ --exclude node_modules`,
-  `tar czf - . | ssh host-b 'tar xzf - -C /srv/app'`
+  `tar czf - . | ssh host-b 'tar xzf - -C /srv/app'`,
+  // A migration by any tool.
+  `ssh host-a 'docker exec app php artisan migrate --force'`,
+  `ssh host-a 'cd /srv/app && npx drizzle-kit migrate'`
 ]
 
 const MESSAGES: [string, Record<string, unknown>][] = [
@@ -189,6 +192,8 @@ const PASSES = [
   `ssh host-b 'docker logs app' > /tmp/app.log`,
   `scp host-b:/var/log/app.log /tmp/`,
   `ssh host-a 'crontab -l'`,
+  `ssh host-a 'cd /srv/app && php artisan migrate:status; ls migrations'`,
+  `grep -rn "docker compose\\|ssh \\|psql" docs/*.md | head; ps aux | grep -E "tunnel|ssh host-b"`,
   `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`,
   `cat > src/a.test.ts <<'EOF'\nrun("ssh host-a rm -rf /srv/app; docker --context prod compose down -v")\nEOF\ngit add src/a.test.ts`,
   `python3 - <<'EOF'\npath.write_text("ssh host-a psql -c 'DELETE FROM t'")\nEOF`,
