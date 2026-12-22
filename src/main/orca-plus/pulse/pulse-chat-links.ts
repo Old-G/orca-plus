@@ -123,7 +123,9 @@ function storedLinks(core: PulseCore): HqChatLink[] {
 export function listChatLinks(
   core: PulseCore,
   leadTitleRoom?: string | null,
-  board?: BoardLabels
+  board?: BoardLabels,
+  /** Without the journal scan behind the older `send` links. */
+  storedOnly = false
 ): HqChatLinksResult {
   const links = storedLinks(core)
   const continues: HqChatContinuation[] = core.db
@@ -137,7 +139,7 @@ export function listChatLinks(
       fromSessionId: String(row.parent_session_id)
     }))
   return {
-    links: withLeadMoves(core, [...links, ...sentBefore(core, links)]),
+    links: withLeadMoves(core, storedOnly ? links : [...links, ...sentBefore(core, links)]),
     continues,
     ...(leadTitleRoom !== undefined ? listChatTitles(core, leadTitleRoom, board) : {})
   }
@@ -327,8 +329,11 @@ export function pulseChats(core: () => PulseCore) {
     deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
-    list: (leadTitleRoom?: string | null, board?: BoardLabels): HqChatLinksResult =>
-      listChatLinks(core(), leadTitleRoom, board),
+    list: (
+      leadTitleRoom?: string | null,
+      board?: BoardLabels,
+      storedOnly?: boolean
+    ): HqChatLinksResult => listChatLinks(core(), leadTitleRoom, board, storedOnly),
     titles: (leadTitleRoom: string | null, board?: BoardLabels) =>
       listChatTitles(core(), leadTitleRoom, board),
     /** Custom build (quiet-notifications): another agent launched or fed this chat. */
