@@ -203,7 +203,7 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
       EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND (
         (journal.ref_kind='draft' AND inbox.kind='${OUTGOING_APPROVAL_BELL_KIND}'
           AND inbox.ref_id=journal.ref_id) OR
-        (journal.ref_kind='waiting-reply' AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
+        (journal.ref_kind IN ('waiting','waiting-reply') AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
           AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || journal.ref_id || ':%')
       )) AS live FROM journal
     WHERE needs >= 'owner:' AND needs < 'owner;' AND status='open' AND (? IS NULL OR workspace=?)
