@@ -1,14 +1,15 @@
 // Custom build (hq-plus-phone): HQ+'s look on the phone. The colours are CSS variables, so a style made
-// once follows the app's scheme; useHqpThemeVariables gives them their values (hq-plus-phone-palette.ts).
+// once follows the app's scheme and the Mac's palette; useHqpThemeVariables gives them their values.
 // Web-only CSS (the slide transitions) sits in plain objects: React Native's style types lack it,
 // react-native-web passes it through.
 import { useLayoutEffect } from 'react'
 import { StyleSheet } from 'react-native'
+import { useHqpMacPalette } from './hq-plus-mac-palette-choice'
 import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
 import { hqpPalette, type HqpPalette } from './hq-plus-phone-palette'
 
 const variables = Object.fromEntries(
-  Object.keys(hqpPalette('dark')).map((name) => [name, `var(--hqp-${name})`])
+  Object.keys(hqpPalette('classic', 'dark')).map((name) => [name, `var(--hqp-${name})`])
 ) as Record<keyof HqpPalette, string>
 
 export const hqp = { ...variables, mono: 'ui-monospace, "SF Mono", Menlo, monospace' } as const
@@ -16,11 +17,12 @@ export const hqp = { ...variables, mono: 'ui-monospace, "SF Mono", Menlo, monosp
 // Why the root element: sheets portal out of the HQ+ screen and still need the colours.
 export function useHqpThemeVariables(): void {
   const scheme = useMobileColorScheme()
+  const palette = useHqpMacPalette()
   useLayoutEffect(() => {
-    for (const [name, value] of Object.entries(hqpPalette(scheme))) {
+    for (const [name, value] of Object.entries(hqpPalette(palette, scheme))) {
       document.documentElement.style.setProperty(`--hqp-${name}`, value)
     }
-  }, [scheme])
+  }, [palette, scheme])
 }
 
 /** The smallest a finger hits reliably (Apple HIG). */
