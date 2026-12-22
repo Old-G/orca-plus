@@ -71,8 +71,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 7,
-    backgroundColor: hqp.bg,
-    boxShadow: `-20px 0 40px ${hqp.scrim}`
+    backgroundColor: hqp.bg
   },
   top: {
     flexDirection: 'row',
