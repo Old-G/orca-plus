@@ -32,6 +32,7 @@ const chat = (key: string, repoId = 'r1'): HqChatItem =>
   ({
     key,
     kind: 'chat',
+    tab: { contentType: 'terminal' },
     group: 'quiet',
     projectName: 'acme',
     repoId,
