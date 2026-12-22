@@ -19,6 +19,8 @@ export type HqChatContinuation = { sessionId: string; fromSessionId: string }
 export type HqChatLinksResult = {
   links: HqChatLink[]
   continues: HqChatContinuation[]
+  /** With `links: 'stored'`: the chats a lead move speaks for, so an older link of theirs is void. */
+  moved?: string[]
   projectLabels?: Record<string, string>
   projectAliases?: Record<string, string[]>
   /** A part's slug → its parent project's slug (`parts` in board-projects.json). */
@@ -43,7 +45,10 @@ export function isHqChatLinksResult(value: unknown): value is HqChatLinksResult 
   const labels = Reflect.get(value, 'projectLabels')
   const parts = Reflect.get(value, 'projectParts')
   const titles = Reflect.get(value, 'leadTitles')
+  const moved = Reflect.get(value, 'moved')
   return (
+    (moved === undefined ||
+      (Array.isArray(moved) && moved.every((id) => typeof id === 'string'))) &&
     (aliases === undefined ||
       (!!aliases &&
         typeof aliases === 'object' &&

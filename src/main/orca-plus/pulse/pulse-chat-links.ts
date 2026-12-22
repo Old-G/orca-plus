@@ -138,9 +138,11 @@ export function listChatLinks(
       sessionId: String(row.session_id),
       fromSessionId: String(row.parent_session_id)
     }))
+  const moved = new Set<string>()
   return {
-    links: withLeadMoves(core, storedOnly ? links : [...links, ...sentBefore(core, links)]),
+    links: withLeadMoves(core, storedOnly ? links : [...links, ...sentBefore(core, links)], moved),
     continues,
+    ...(storedOnly ? { moved: [...moved] } : {}),
     ...(leadTitleRoom !== undefined ? listChatTitles(core, leadTitleRoom, board) : {})
   }
 }
