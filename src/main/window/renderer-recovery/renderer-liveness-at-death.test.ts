@@ -31,7 +31,11 @@ vi.mock('../../crash-reporting/breadcrumbs/durable-crash-breadcrumb', () => ({
   recordCoalescedDurableCrashBreadcrumb: () => {}
 }))
 vi.mock('../../hang-watchdog/renderer-hang-probe-worker', () => ({
-  startHangProbeWorker: () => ({ pressure: Promise.resolve({ systemMemorySwapUsedMB: 11_000 }) })
+  startHangProbeWorker: () => ({
+    status: 'started',
+    pressure: Promise.resolve({ systemMemorySwapUsedMB: 11_000 }),
+    sample: () => {}
+  })
 }))
 
 function hungWindow(): BrowserWindow {
@@ -95,7 +99,8 @@ describe('renderer hang probe', () => {
     await track(window)
     pageAnswer.next = async () => ({
       frames: 60,
-      frameWindowMs: 1_000,
+      windowStartedAt: 1_000_000,
+      windowEndedAt: 1_001_000,
       activeView: 'Ann wrote: hello',
       lastTypedAt: 990_000,
       draft: 'hello'
@@ -106,6 +111,38 @@ describe('renderer hang probe', () => {
     const [probe] = probes()
     expect(probe).toMatchObject({ pageAnswered: true, frames: 60, pageLastTypedAgoMs: 10_000 })
     expect(JSON.stringify(probe)).not.toMatch(/hello/)
+  })
+
+  it('does not call a released key or a late move lost input', async () => {
+    const window = hungWindow()
+    await track(window)
+    pageAnswer.next = async () => {
+      const send = (type: string): boolean => window.webContents.emit('input-event', {}, { type })
+      send('keyUp')
+      send('mouseMove')
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      send('mouseMove')
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      return { windowStartedAt: 1_000_000, windowEndedAt: 1_001_000, inputsInWindow: 1 }
+    }
+
+    await hang(window)
+
+    expect(probes()[0]).toMatchObject({ mainInputs: 1, pageInputs: 1 })
+  })
+
+  it('one endless hang leaves room for the next one and counts what it skipped', async () => {
+    const window = hungWindow()
+    await track(window)
+
+    for (let index = 0; index < 8; index++) {
+      await hang(window)
+      await vi.advanceTimersByTimeAsync(30_000)
+    }
+    window.emit('responsive')
+    await hang(window)
+
+    expect(probes().map((probe) => probe.skippedSinceLast)).toEqual([0, 0, 0, 5])
   })
 
   it('stops recording a window that keeps flapping', async () => {

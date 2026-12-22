@@ -104,12 +104,20 @@ async function sampleProcess(
 export async function serveHangProbe(data: HangProbeWorkerData): Promise<void> {
   const controller = new AbortController()
   const post = (message: HangProbeWorkerMessage): void => parentPort?.postMessage(message)
-  parentPort?.once('message', () => controller.abort())
+  const maySample = new Promise<void>((resolve) => {
+    const stop = (): void => {
+      controller.abort()
+      resolve()
+    }
+    parentPort?.on('message', (message) => (message === 'sample' ? resolve() : stop()))
+    parentPort?.once('close', stop)
+  })
   try {
     post({
       type: 'pressure',
       pressure: await probeMacPressure(controller.signal).catch(() => null)
     })
+    await maySample
     const stacks: CrashReportBreadcrumbData = {}
     // One at a time: a hang usually comes with a starved machine.
     for (const target of data.targets) {

@@ -18,24 +18,51 @@ const MAIN_TICK_MS = 50
 const MIN_INTERVAL_MS = 30_000
 // Each probe adds up to two entries to the 30-entry breadcrumb ring.
 const MAX_PROBES_PER_HOUR = 6
+const MAX_PROBES_PER_HANG = 3
 const HOUR_MS = 60 * 60_000
+// An input main sent this late may still be on its way when the page stops counting.
+const DELIVERY_GRACE_MS = 200
+const MAX_COUNTED_INPUTS = 2_000
+/** The kinds the page counts; releases, chars and gestures would look like lost input. */
+const COUNTED_INPUTS: ReadonlySet<string> = new Set([
+  'rawKeyDown',
+  'keyDown',
+  'mouseDown',
+  'mouseMove',
+  'mouseWheel'
+])
 
 export type RendererHangProbeContext = { hungSince: number; lastTypedAt: number | null }
 
 let startedAt: number[] = []
+let hangProbes = { hungSince: 0, count: 0 }
+let skipped = 0
 
-function admitProbe(now: number): boolean {
+function admitProbe(now: number, hungSince: number): boolean {
   startedAt = startedAt.filter((at) => now - at < HOUR_MS)
+  if (hangProbes.hungSince !== hungSince) {
+    hangProbes = { hungSince, count: 0 }
+  }
   const last = startedAt.at(-1)
-  if (startedAt.length >= MAX_PROBES_PER_HOUR || (last && now - last < MIN_INTERVAL_MS)) {
+  if (
+    startedAt.length >= MAX_PROBES_PER_HOUR ||
+    hangProbes.count >= MAX_PROBES_PER_HANG ||
+    (last && now - last < MIN_INTERVAL_MS)
+  ) {
+    skipped++
     return false
   }
+  hangProbes.count++
   startedAt.push(now)
   return true
 }
 
 /** Copies known fields only: page script could be anything by the time it answers. */
-function pageFields(answer: unknown, now: number): CrashReportBreadcrumbData {
+function pageFields(
+  answer: unknown,
+  probedAt: number,
+  mainInputs: number[]
+): CrashReportBreadcrumbData {
   if (!answer || typeof answer !== 'object') {
     return {}
   }
@@ -45,15 +72,22 @@ function pageFields(answer: unknown, now: number): CrashReportBreadcrumbData {
   const flag = (value: unknown): boolean | null => (typeof value === 'boolean' ? value : null)
   const ago = (value: unknown): number | null => {
     const at = number(value)
-    return at === null ? null : now - at
+    return at === null ? null : probedAt - at
   }
+  const from = number(page.windowStartedAt)
+  const to = number(page.windowEndedAt)
   return {
     frames: number(page.frames),
-    frameWindowMs: number(page.frameWindowMs),
+    frameWindowMs: from === null || to === null ? null : to - from,
     pageVisible: flag(page.pageVisible),
     pageFocused: flag(page.pageFocused),
     webviewFocused: flag(page.webviewFocused),
     pageInputs: number(page.inputsInWindow),
+    // Counted over the page's own window, so the two numbers compare.
+    mainInputs:
+      from === null || to === null
+        ? null
+        : mainInputs.filter((at) => at >= from && at <= to - DELIVERY_GRACE_MS).length,
     pageLastTypedAgoMs: ago(page.lastTypedAt),
     pageLastPressedAgoMs: ago(page.lastPressedAt),
     pageLastMovedAgoMs: ago(page.lastMovedAt),
@@ -65,13 +99,18 @@ function pageFields(answer: unknown, now: number): CrashReportBreadcrumbData {
 }
 
 /** Asks the page for frames and input while counting what main itself sends and how long it stalls. */
-async function measure(contents: WebContents): Promise<CrashReportBreadcrumbData> {
+async function measure(
+  contents: WebContents,
+  probedAt: number
+): Promise<CrashReportBreadcrumbData> {
   const began = performance.now()
-  let mainInputs = 0
+  const mainInputs: number[] = []
   let mainLongestPauseMs = 0
   let lastTick = began
-  const onInput = (): void => {
-    mainInputs++
+  const onInput = (_event: unknown, input: { type: string }): void => {
+    if (COUNTED_INPUTS.has(input.type) && mainInputs.length < MAX_COUNTED_INPUTS) {
+      mainInputs.push(Date.now())
+    }
   }
   const tick = (): void => {
     const at = performance.now()
@@ -92,19 +131,22 @@ async function measure(contents: WebContents): Promise<CrashReportBreadcrumbData
         (page: unknown) => ({
           pageAnswered: true,
           pageAnswerMs: Math.round(performance.now() - began),
-          ...pageFields(page, Date.now())
+          ...pageFields(page, probedAt, mainInputs)
         }),
         () => ({ ...unanswered, pageFailed: true })
       ),
     new Promise<typeof unanswered>((resolve) => {
-      timeout = setTimeout(() => resolve(unanswered), PAGE_ANSWER_TIMEOUT_MS)
+      // The second turn lets an answer that arrived while main stalled win over the timeout.
+      timeout = setTimeout(() => {
+        timeout = setTimeout(() => resolve(unanswered), MAIN_TICK_MS)
+      }, PAGE_ANSWER_TIMEOUT_MS)
     })
   ])
   clearTimeout(timeout)
   tick()
   clearInterval(ticker)
   contents.off('input-event', onInput)
-  return { ...answer, mainInputs, mainLongestPauseMs }
+  return { mainInputs: mainInputs.length, ...answer, mainLongestPauseMs }
 }
 
 function sampleTargets(contents: WebContents): HangProbeTarget[] {
@@ -127,10 +169,12 @@ export async function probeRendererHang(
     window.isDestroyed() ||
     contents.isDestroyed() ||
     contents.isDevToolsOpened() ||
-    !admitProbe(now)
+    !admitProbe(now, context.hungSince)
   ) {
     return
   }
+  const skippedSinceLast = skipped
+  skipped = 0
   const windowState = {
     windowVisible: window.isVisible() && !window.isMinimized(),
     windowFocused: window.isFocused()
@@ -143,13 +187,17 @@ export async function probeRendererHang(
     onSampled: (stacks) =>
       recordDurableCrashBreadcrumb('renderer_hang_probe_stacks', { probedAt: now, ...stacks })
   })
-  const [measured, pressure] = await Promise.all([measure(contents), probe.pressure])
+  // Sampled only after the page counted its frames: `sample` pauses the process it reads.
+  const measuring = measure(contents, now).finally(probe.sample)
+  const [measured, pressure] = await Promise.all([measuring, probe.pressure])
   recordDurableCrashBreadcrumb('renderer_hang_probe', {
     probedAt: now,
     unresponsiveForMs: now - context.hungSince,
     ...measured,
-    mainLastTypedAgoMs: context.lastTypedAt === null ? null : Date.now() - context.lastTypedAt,
+    mainLastTypedAgoMs: context.lastTypedAt === null ? null : now - context.lastTypedAt,
     ...windowState,
+    skippedSinceLast,
+    stacksStatus: probe.status,
     load1: process.platform === 'win32' ? null : loadavg()[0]!,
     ...pressure
   })
