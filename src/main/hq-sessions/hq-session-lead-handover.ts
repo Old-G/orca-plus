@@ -83,8 +83,9 @@ export async function carryOutHqLeadHandover(
       }
     }
     // Custom build (hq-handoff-once, owner 27.11): one plain «stop» instead of the reassign notices that
-    // kept waking it. A chat whose turn has ended is not woken for it: it closes after the grace.
-    if (old.midTurn) {
+    // kept waking it. A chat whose turn has ended is not woken for it: it closes after the grace. Why its state
+    // too: `midTurn` is also set when no chat's state could be read.
+    if (old.midTurn && old.state !== 'done') {
       const told = await deps
         .deliver(old.sessionId, hqOldLeadStopPrompt(next.address ?? next.sessionId))
         .catch(() => false)

@@ -35,9 +35,13 @@ it('a message no turn took holds the chat, whoever sent it and whatever it carri
   const { queuedMessages } = (await host.conversation(HOST_TEST_SESSION)).journal
   const hold = async (): Promise<number | null | undefined> =>
     (await hqQueueHold(HOST_TEST_SESSION, host))?.waiting
-  expect(hqTurnRuns(HOST_TEST_SESSION, host)).toBe(false)
+  expect(await hqTurnRuns(HOST_TEST_SESSION, host)).toBe(false)
   await rig.workingSend()
-  expect(hqTurnRuns(HOST_TEST_SESSION, host)).toBe(true)
+  expect(await hqTurnRuns(HOST_TEST_SESSION, host)).toBe(true)
+  // The journal has a turn a moment before the chat's status says so.
+  const status = vi.spyOn(host, 'readStatusSummary').mockReturnValue(null)
+  expect(await hqTurnRuns(HOST_TEST_SESSION, host)).toBe(true)
+  status.mockRestore()
   expect(await hold()).toBeUndefined()
   const words = hostTestMessage('look at this')
   const waiting = [

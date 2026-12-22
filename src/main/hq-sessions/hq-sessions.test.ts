@@ -578,6 +578,15 @@ describe('HQ+ session dispatcher', () => {
     expect(rows(HQ_JOURNAL_KIND.sessionClose)).toHaveLength(2)
   })
 
+  it('asks its caller again after the journal synced, and notes no close when the chat stays', async () => {
+    noteOld(clock)
+    const ask = (stays: boolean) => service.mayClose('claude_old', 'handoff', async () => stays)
+    expect(await ask(true)).toMatchObject({ ok: false })
+    expect(rows(HQ_JOURNAL_KIND.sessionClose)).toEqual([])
+    expect(await ask(false)).toEqual({ ok: true })
+    expect(rows(HQ_JOURNAL_KIND.sessionClose)).toHaveLength(1)
+  })
+
   it('keeps a chat whose subagents still run, for a cleanup and a handoff alike (HX T1)', async () => {
     noteOld(clock - 13 * HOUR)
     db.recordJournal([report('claude_old', clock - 13 * HOUR, 'Refund cap merged')])
@@ -780,7 +789,9 @@ describe('HQ+ session dispatcher', () => {
       expect(closed).toEqual(['claude_lead1'])
     })
 
-    it('does not wake an old Lead whose turn has ended', async () => {
+    // `midTurn` with a finished state: the states could not be read (T2f).
+    it.each([false, true])('does not wake an old Lead whose turn has ended', async (midTurn) => {
+      live = [{ ...oldLead(), midTurn }, newLead()]
       await service.sweep({ run: true })
       expect(delivered.filter((d) => d.sessionId === 'claude_lead1')).toEqual([])
     })

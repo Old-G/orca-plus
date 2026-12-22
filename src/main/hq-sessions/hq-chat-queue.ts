@@ -5,7 +5,7 @@ import { isUnsettledQueuedMessage } from '../native-chat/agent-session-journal/q
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 
 /** Why bounded: opening a chat waits for its start or stop, and one that hangs would stop every later close. */
-const QUEUE_READ_MS = 10_000
+const CHAT_READ_MS = 10_000
 
 /** `waiting`: how many messages; null for a queue nobody could read, which holds the chat too. */
 export type HqQueueHold = { why: string; waiting: number | null }
@@ -20,7 +20,7 @@ export function hqQueueHold(
   sessionId: string,
   host = getStructuredAgentSessionHost()
 ): Promise<HqQueueHold | null> {
-  return withTimeout(readQueueHold(sessionId, host), QUEUE_READ_MS, unread('it does not answer'))
+  return withTimeout(readQueueHold(sessionId, host), CHAT_READ_MS, unread('it does not answer'))
 }
 
 async function readQueueHold(
@@ -43,8 +43,20 @@ async function readQueueHold(
   }
 }
 
-/** The chat's own turn runs, or waits for an answer. Read without waiting, so none starts before the caller acts. */
-export function hqTurnRuns(sessionId: string, host = getStructuredAgentSessionHost()): boolean {
+/** The chat's own turn runs, or waits for an answer. Why the journal is asked too: it has a turn that just took a
+ *  message a moment before the chat's status says so. No answer from it counts as a turn. */
+export async function hqTurnRuns(
+  sessionId: string,
+  host = getStructuredAgentSessionHost()
+): Promise<boolean> {
+  const inJournal =
+    !!host &&
+    (await withTimeout(
+      host.currentWork(sessionId).then((work) => work?.working() === true),
+      CHAT_READ_MS,
+      true
+    ))
+  // Last, with nothing awaited after it: what started while the journal was read.
   const status = host?.readStatusSummary(sessionId)?.status
-  return status === 'working' || status === 'attention'
+  return inJournal || status === 'working' || status === 'attention'
 }
