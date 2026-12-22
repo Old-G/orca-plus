@@ -214,6 +214,10 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
         "INSERT INTO router_bindings (channel, ts, thread_ts, task, chat, source, at) VALUES (?, ?, ?, 'worker', 'worker', 'approve', 1)"
       )
       .run(reply.channel, linkedTs, linkedTs)
+    c.db.exec(`INSERT INTO conversations(id,key,title,session_id,created_at,last_at) VALUES
+      ('linked','slack:${reply.channel}:${linkedTs}','linked','worker',1,1);
+      INSERT INTO conversation_messages(conversation_id,ts,direction,author_id,text,reader,at,session_id) VALUES
+      ('linked','${linkedTs}','out','owner','ours','slack',1,'worker')`)
     bind(`choice:${reply.ts}`, 'lead-3', 'choice')
     const link = `https://acme.slack.com/archives/${reply.channel}/p${linkedTs.replace('.', '')}`
     expect(await route({ ...reply, threadTs: null, links: [link] })).toMatchObject({
