@@ -15,6 +15,7 @@ import {
 } from './native-chat-auto-effort'
 import { effortRoute, isRelayedText, leadSessionIdsFromPlans } from './chat-role-effort'
 import { createChatRoleOf } from './lead-plan-registry'
+import { noteLaunchBrief } from './launch-briefs'
 
 const user = (text: string): AgentJournalItemBody => ({
   kind: 'message',
@@ -23,7 +24,7 @@ const user = (text: string): AgentJournalItemBody => ({
 })
 
 function serve(over: Partial<NativeChatAutoEffortService> = {}) {
-  const pick = vi.fn(async () => 'low' as const)
+  const pick = vi.fn(() => 'low' as const)
   provideNativeChatAutoEffort({ enabled: () => true, pick, ...over })
   return pick
 }
@@ -127,7 +128,7 @@ describe('lead plan registry', () => {
 })
 
 describe('chat auto effort by role', () => {
-  const base = { provider: 'claude', body: user('go'), items: () => [] }
+  const base = { provider: 'claude', body: user('go') }
 
   it('gives a lead medium without asking Jev, whatever effort the chat had', async () => {
     const pick = serve()
@@ -217,10 +218,7 @@ describe('auto effort at delivery', () => {
   // The SQL journal: a person's message is a user-sourced submission with no queued card.
   const journal = (_personal: boolean, text = 'go') =>
     ({
-      reads: {
-        itemBody: async () => user(text),
-        conversationOutline: async () => ({ entries: [] })
-      },
+      reads: { itemBody: async () => user(text) },
       queuedMessages: { get: async () => null }
     }) as unknown as AgentSessionJournal
 
@@ -238,6 +236,30 @@ describe('auto effort at delivery', () => {
       effort: 'low'
     })
     expect(pick).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the launch effort for the brief a chat was started with, then follows the person', async () => {
+    const pick = serve()
+    const entries: AutoEffortLogEntry[] = []
+    provideAutoEffortLog((entry) => entries.push(entry))
+    const brief = 'Rebuild the export and prove it on last week’s files'
+    noteLaunchBrief('claude_s1', user(brief) as { blocks: { type: string }[] })
+    expect(await withAutoEffort(submission('b1'), record, journal(true, brief))).toEqual({
+      effort: 'high'
+    })
+    expect(pick).not.toHaveBeenCalled()
+    // A failed start sends it again under a new id.
+    expect(await withAutoEffort(submission('b2'), record, journal(true, brief))).toEqual({
+      effort: 'high'
+    })
+    expect(entries).toMatchObject(
+      Array.from({ length: 2 }, () => ({ result: 'relayed', brief: true, full: brief }))
+    )
+    expect(await withAutoEffort(submission('b3'), record, journal(true))).toEqual({
+      effort: 'low'
+    })
+    expect(entries[2]).toMatchObject({ result: 'picked' })
+    expect(entries[2]).not.toHaveProperty('brief')
   })
 
   it('asks Jev as before when the role cannot be read', async () => {

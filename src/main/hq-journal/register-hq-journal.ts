@@ -142,7 +142,7 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
       return
     }
     // T0 (router v2): a Slack message or its link pasted into a chat settles that card in the router's log.
-    if (entry.sessionId && entry.full && entry.result !== 'relayed') {
+    if (entry.sessionId && entry.full && (entry.result !== 'relayed' || entry.brief)) {
       hqRouterNotePaste(runtime, entry.sessionId, entry.full, entry.at)
     }
     void service

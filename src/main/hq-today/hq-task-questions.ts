@@ -69,7 +69,6 @@ export async function generateHqText(
       | 'hq-in-work'
       | 'hq-ledger-draft'
       | 'hq-ledger-promises'
-      | 'hq-effort-pick'
     /** Custom build (hq-clickup-triage): a cheaper model than the one set for HQ text. */
     model?: string
     /** Custom build (google-disconnect-forget): the input is Google user data — never run it with a
@@ -87,7 +86,10 @@ export async function generateHqText(
     // HQ text runs on the host, with the host account, in no workspace of its own.
     { worktreeId: '', cwd: deps.cwd },
     params.agentId,
-    { getAgentEnvResolvers: deps.getAgentEnvResolvers, getGenerationRuntime: () => ({ kind: 'host' }) }
+    {
+      getAgentEnvResolvers: deps.getAgentEnvResolvers,
+      getGenerationRuntime: () => ({ kind: 'host' })
+    }
   )
   if (!target) {
     return { ok: false, error: 'Could not prepare the Claude environment.' }
