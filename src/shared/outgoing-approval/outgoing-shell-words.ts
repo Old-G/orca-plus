@@ -159,6 +159,9 @@ export function inComment(text: string, at: number): boolean {
   return /(?:^|\s)#/.test(line)
 }
 
+// Why: each place keeps the whole chain, so unbalanced quotes in a long line would cost its square.
+const MAX_KEY_DEPTH = 32
+
 /**
  * Per index, the quotes and parentheses open there: two places share a shell only when theirs match.
  * A heredoc body is skipped (its quotes are not the shell's) and is a context of its own: it may be
@@ -168,8 +171,16 @@ export function contextKeys(text: string): string[] {
   const stack: string[] = []
   const keys: string[] = []
   const heredocs: { end: RegExp; key: string }[] = []
+  let key = ''
+  let depth = 0
+  let innermost: string | undefined
   for (let i = 0; i < text.length; i++) {
-    keys[i] = stack.join(',')
+    if (stack.length !== depth || stack.at(-1) !== innermost) {
+      depth = stack.length
+      innermost = stack.at(-1)
+      key = stack.slice(0, MAX_KEY_DEPTH).join(',')
+    }
+    keys[i] = key
     const ch = text[i]
     const top = stack.at(-1)
     const doc =
