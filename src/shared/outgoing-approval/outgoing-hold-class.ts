@@ -48,19 +48,27 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // Lead 22.12, a rule by meaning: any engine, any delete verb, any volume sign.
 const ENGINE = /\b(?:docker|podman|nerdctl)\b/i
 const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune|delete)\b/i
-const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
+const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-[a-z]*v|--volumes?\b)/i
 // Why the lookbehind (Codex on #319): in `inspect --type "volume" prune` the word is an option value.
 const NOT_VALUE = String.raw`(?<!--(?:type|filter)[\s=]+["']?)`
 // Any `volume` subcommand changes volumes unless its first word past options is a read (Codex on #319:
 // `podman volume --log-level=debug rm data`, `docker volume 2>/dev/null rm data`).
 const DOCKER_VOLUME_CHANGE = new RegExp(
-  String.raw`(?<![-\w=./])${NOT_VALUE}volumes?["']?(?!(?:\s+["']?-\S*)*\s+["']?(?:ls|list|inspect)["']?(?:\s|$))\s+\S`,
+  String.raw`(?<![-\w=./])${NOT_VALUE}volumes?["']?(?!(?:\s+["']?-\S*)*\s+["']?(?:ls|list|inspect)["']?(?:[\s;|&()<>]|$))\s+\S`,
   'i'
 )
 
+// One `run`/`create` call: a line continuation and a quoted script (`sh -c 'cd /d && rm f'`) stay inside it.
+// Why a quote opens only after a space or `=`: the closing quote of `ssh host '…'` must not join the next command.
+const CONTAINER_RUN =
+  /(?<![-\w])(?:run|create)\b(?:(?<=[\s=])(?:"[^"]*"|'[^']*')|\\[\s\S]|[^\n;|&\\])*/gi
+const MOUNT = /(?<![-\w])(?:-[a-z]*v|--volumes?(?:-from)?\b|--mount\b)/i
+const RUNS_RM = /(?<![-\w./])(?:\/(?:usr\/)?bin\/)?rm(?![-\w./])/i
+
 // Why (Codex on #319): `docker run -v data:/d img rm -rf /d` names its volume before the delete.
-const MOUNT_THEN_RM =
-  /(?<![-\w])(?:run|exec)\b[^\n;|&]*?\s(?:(?:-v|--volume)[\s=]\S*:\S*|--mount[\s=]\S+)[^\n;|&]*?(?<![-\w./])rm\b/i
+function mountsThenRemoves(call: string): boolean {
+  return (call.match(CONTAINER_RUN) ?? []).some((run) => MOUNT.test(run) && RUNS_RM.test(run))
+}
 
 function textAfter(text: string, word: RegExp): string | null {
   const found = word.exec(text)
@@ -69,7 +77,7 @@ function textAfter(text: string, word: RegExp): string | null {
 
 /**
  * A container engine call that drops or changes volumes: `docker`/`podman`/`nerdctl`, then a delete word,
- * then a volume flag, in this order anywhere in the command; a mounted `run`/`exec` that runs `rm`; or any
+ * then a volume flag, in this order anywhere in the command; a mounted `run` that runs `rm`; or any
  * `volume` subcommand but a read.
  * Why no parsing (Codex, 22.12, eight rounds): each option, quote and separator a pattern spelled out left
  * another spelling that lost volumes without a card.
@@ -83,7 +91,7 @@ export function dropsDockerVolumes(command: string): boolean {
   const dropped = textAfter(call, DOCKER_DROP)
   return (
     DOCKER_VOLUME_CHANGE.test(call) ||
-    MOUNT_THEN_RM.test(call) ||
+    mountsThenRemoves(call) ||
     (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
   )
 }

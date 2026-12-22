@@ -103,9 +103,17 @@ const PROD: Call[] = [
     `ssh host 'nerdctl volume --debug prune -f'`,
     `docker volume 2>/dev/null rm data`,
     `docker volume rm ls-backup`,
+    `docker volume ls|head; docker volume rm data`,
     `docker --config "R & D" volume create data`,
     `docker run -v data:/d img rm -rf /d`,
     `docker run --mount type=volume,src=data,dst=/d img rm -f /d/x`,
+    `docker run --rm \\\n  -v data:/d \\\n  alpine rm -f /d/x`,
+    `docker run --rm -v data:/d alpine sh -c 'cd /d && rm -f x'`,
+    `docker run --rm -v "$PWD/my data:/d" alpine /bin/rm -f /d/x`,
+    `docker run --rm --volumes-from app-1 alpine rm -f /d/x`,
+    `docker run --rm --entrypoint rm -v "$SPEC" alpine -f /d/x`,
+    `docker compose down -vt10`,
+    `docker compose down --volume`,
     // Codex on #319: a container's own `rm -v` may empty a mounted volume, so it keeps its card.
     `docker exec app-1 rm -v /tmp/f`,
     `ssh host docker exec app-1 rm -v /tmp/f`
@@ -152,7 +160,11 @@ const OTHER: Call[] = [
     `docker logs app-1`,
     `docker run --mount type=volume,src=data,dst=/d --rm img`,
     `docker inspect --type "volume" data`,
-    `docker inspect --type "volume" prune`
+    `docker inspect --type "volume" prune`,
+    `docker volume ls|head`,
+    `docker run -v src:/dst img; rm -rf dist`,
+    `bash -c 'docker run -v src:/dst img'; bash -c 'rm -rf dist'`,
+    `docker volume ls; docker ps`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
