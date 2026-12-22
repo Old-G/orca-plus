@@ -175,18 +175,6 @@ it('keeps the walk for ten seconds, and drops it the moment a line is opened', (
   expect([ids(null), ids('work')]).toEqual([[], []])
 })
 
-it('a turn that went silent for half an hour leaves a line until it moves again', async () => {
-  chat('a')
-  core.db.prepare("UPDATE sessions SET state='working' WHERE session_id='a'").run()
-  now += 29 * MIN
-  expect(await lines(['a'])).toEqual([])
-  now += MIN
-  expect(await lines(['a'])).toEqual([['a', false, '']])
-  expect(await lines([])).toEqual([])
-  core.db.prepare("UPDATE sessions SET last_activity_at=? WHERE session_id='a'").run(now)
-  expect(await lines(['a'])).toEqual([])
-})
-
 it('an old chat never written closed does not hold its lead back', async () => {
   chat('w1')
   core.db

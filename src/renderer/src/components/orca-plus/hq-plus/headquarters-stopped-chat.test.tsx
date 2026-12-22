@@ -47,8 +47,6 @@ it('a stopped chat shows its last answer on the Mac overview', () => {
   expect(overview({ ...card, next: 'Older step', stopped: { ...said, closed: true } })).toMatch(
     /Chat closed.*Refunds are live/s
   )
-  const silent = overview({ ...card, stopped: { ...said, text: '', silent: true } })
-  expect(silent).toMatch(/Chat silent.*No activity for 30 minutes, the turn is not finished/s)
   const asks = overview({
     ...card,
     stopped: said,

@@ -1,13 +1,7 @@
 // Custom build (headquarters)
 import { translate } from '@/i18n/i18n'
 import { sourceLabel, type HeadquartersCard } from '../../../../../shared/hq-headquarters'
-import {
-  decisionTitle,
-  nextLabel,
-  stoppedLabel,
-  stoppedLine,
-  updateTime
-} from './headquarters-overview-copy'
+import { decisionTitle, nextLabel, stoppedLabel, updateTime } from './headquarters-overview-copy'
 
 function sourceName(source: string) {
   switch (source) {
@@ -44,7 +38,7 @@ export function WorkCheckpoint({
             {stoppedLabel(card.stopped)} · {updateTime(card.stopped.at)}
           </strong>
           <br />
-          {stoppedLine(card.stopped)}
+          {card.stopped.text}
         </p>
       )}
       {!!card.total && (
