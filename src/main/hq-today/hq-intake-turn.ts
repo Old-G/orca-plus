@@ -244,6 +244,28 @@ export function withTurnBadge<T extends { refId?: string | null; body?: string |
   return { ...item, body, refId }
 }
 
+/** The poll's cards as the bell should take them. A copy whose badge disagrees with the recorded turn is
+ *  older than the turn's last change, so an open row that agrees with it stays as it is. */
+export function syncedIntakes<
+  T extends { dedupeKey: string; refId?: string | null; body?: string | null; replaces?: string }
+>(
+  store: Pick<TurnStore, 'any' | 'lookup'>,
+  items: readonly T[],
+  open: readonly { dedupeKey: string | null; refId: string | null }[]
+): T[] {
+  return items.map((item) => {
+    const shown = withTurnBadge(store, item)
+    const pending = !!readHqIntake(shown.refId ?? null)?.deliveryPending
+    if (shown === item) {
+      return pending ? { ...item, replaces: item.dedupeKey } : item
+    }
+    const live = readHqIntake(open.find((row) => row.dedupeKey === item.dedupeKey)?.refId ?? null)
+    return live && !!live.deliveryPending === pending
+      ? { ...item, replaces: undefined }
+      : { ...shown, replaces: item.dedupeKey }
+  })
+}
+
 export function canLaunchIntake(runtime: OrcaRuntimeService, card: HqIntake) {
   return (
     !runtime.pulseIntake().turns.lookup(card) &&

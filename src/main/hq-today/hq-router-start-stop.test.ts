@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  HQ_INTAKE_KIND,
   hqIntakeBellItem,
   hqIntakeKey,
   readHqIntake,
@@ -13,6 +14,8 @@ import { PulseCore } from '../orca-plus/pulse/pulse-core'
 import { pulseChats } from '../orca-plus/pulse/pulse-chat-links'
 import { pulseRouter } from '../orca-plus/pulse/pulse-router'
 import { intake } from '../orca-plus/pulse/pulse-intake'
+import { listInbox, syncInboxKind } from '../orca-plus/pulse/pulse-inbox'
+import { setInboxCard } from '../orca-plus/pulse/pulse-inbox-card'
 import { getSession, noteSessions } from '../orca-plus/pulse/pulse-sessions'
 import * as native from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import * as registry from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
@@ -21,7 +24,7 @@ import type { Store } from '../persistence/loading-store/store'
 import * as source from './hq-router-source'
 import * as lead from './hq-project-lead'
 import * as background from './hq-background-chat'
-import { withTurnBadge } from './hq-intake-turn'
+import { syncedIntakes, withTurnBadge } from './hq-intake-turn'
 import { projectReceiptPass } from './hq-project-receipts'
 import { applyNoChat, type HqRouterNoChatDeps } from './hq-router-fallback'
 import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
@@ -525,4 +528,56 @@ it('the badge follows the recorded turn, not the copy a poll holds', () => {
   expect(readHqIntake(withTurnBadge(turns, stale).refId ?? null)?.deliveryPending).toBeUndefined()
   turns.claim(card(), { operation: 'op', message: 'op', chat: 'chat', scope: scope.key })
   expect(readHqIntake(withTurnBadge(turns, plain).refId ?? null)?.deliveryPending).toBe(true)
+})
+
+it.each(['sent', 'accepted', 'rejected'] as const)(
+  'a poll that read the card before its turn was %s leaves the newer card alone',
+  async (settled) => {
+    const w = world()
+    const { turns } = w.runtime.pulseIntake()
+    const rows = () => listInbox(c, { kind: HQ_INTAKE_KIND })
+    Object.assign(w.runtime, {
+      pulseListInbox: rows,
+      pulseSetInboxCard: (id: string, change: Parameters<typeof setInboxCard>[2]) =>
+        setInboxCard(c, id, change)
+    })
+    const sync = (held: HqIntake) => {
+      const item = { ...hqIntakeBellItem(held), dedupeKey: hqIntakeKey(held) }
+      syncInboxKind(c, HQ_INTAKE_KIND, syncedIntakes(turns, [item], rows()))
+    }
+    w.state.answer = 'pending'
+    const input = card()
+    const cards = new Map([[hqIntakeKey(input), input]])
+    await poll(w.deps(), cards)
+    const waiting = cards.get(hqIntakeKey(input))!
+    sync(waiting)
+    expect(readHqIntake(rows()[0].refId)?.deliveryPending).toBe(true)
+    if (settled === 'sent') {
+      sync(input)
+      expect(readHqIntake(rows()[0].refId)).toMatchObject({ deliveryPending: true, noChat: {} })
+      return
+    }
+    w.state.settled = settled
+    await projectReceiptPass(w.runtime, () => hqPath)()
+    const before = rows()[0].refId
+    sync(waiting)
+    expect(rows()[0].refId).toBe(before)
+    const live = readHqIntake(before)
+    expect(live?.deliveryPending).toBeUndefined()
+    expect(settled === 'accepted' ? live?.sent?.chat : live?.noChat?.stop).toBe(
+      settled === 'accepted' ? 'chat-0' : 'rejected'
+    )
+    expect(w.submitted).toEqual(['chat-0'])
+  }
+)
+
+it('a stale badge with no settled card behind it is cleared', () => {
+  const w = world()
+  const { turns } = w.runtime.pulseIntake()
+  const item = { ...hqIntakeBellItem(card({ deliveryPending: true })), dedupeKey: 'k' }
+  for (const open of [[], [{ dedupeKey: 'k', refId: item.refId ?? null }]]) {
+    const [next] = syncedIntakes(turns, [item], open)
+    expect(readHqIntake(next.refId ?? null)?.deliveryPending).toBeUndefined()
+    expect(next.replaces).toBe('k')
+  }
 })

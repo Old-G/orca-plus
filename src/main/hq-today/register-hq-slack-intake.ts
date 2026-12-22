@@ -37,7 +37,7 @@ import {
   manualRouterPrompt
 } from './hq-router-guard'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
-import { intakeTurn, withTurnBadge } from './hq-intake-turn'
+import { intakeTurn, syncedIntakes } from './hq-intake-turn'
 import { checkOwnerDelivery, ownerDeliveries } from './hq-intake-delivery'
 import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
@@ -313,12 +313,7 @@ export function registerHqSlackIntake(
       const turns = runtime.pulseIntake().turns
       const current =
         kind === HQ_INTAKE_KIND
-          ? items.map((item) => {
-              const shown = withTurnBadge(turns, item)
-              return shown === item && !readHqIntake(item.refId ?? null)?.deliveryPending
-                ? item
-                : { ...shown, replaces: item.dedupeKey }
-            })
+          ? syncedIntakes(turns, items, runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND }))
           : items
       void runtime.pulseSyncInboxKind(kind, current)
       // T0 (router v2): a card the bell just closed by itself (gone) gets its outcome now.
