@@ -25,7 +25,7 @@ function oldLeadTabLine(result: HqLeadReassignResult): string | null {
     case 'closed':
       return `Closed tab of ${old}; History keeps it (orca hq sessions --find, --revive)`
     case 'after turn':
-      return `Tab of ${old} closes when its turn ends (10 min at most) and no message waits in it; History keeps it`
+      return `Tab of ${old} closes once its turn ends and no message waits in it (Orca+ looks for 10 min, then leaves it open); History keeps it`
     case 'kept':
       return `Kept tab of ${old} open (--keep-old)`
     case 'not closed':

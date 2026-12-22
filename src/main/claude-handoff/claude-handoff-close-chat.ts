@@ -35,12 +35,13 @@ export async function closeHandedOffChat(
     return false
   }
   const sessionId = offer.tabId.slice(NATIVE_CHAT_TAB.length)
-  // Custom build (hq-close-keeps-messages, T2c 22.12): its queue first, then, with nothing awaited any more, what
-  // else keeps it — the caller's own reason and running subagents (HX T1, owner 10.12).
+  // Custom build (hq-close-keeps-messages, T2f 22.12): the one check of every close, whoever asks for it. Its queue
+  // first, then, with nothing awaited any more, its own turn, the caller's reason and its subagents (HX T1, 10.12).
   const stays = async (): Promise<boolean> => {
     const waits = await hqQueueHold(sessionId)
-    held(sessionId, sessionId, waits?.why ?? null)
-    return waits !== null || keepOpen?.() === true || hqSubagentsHold(sessionId) !== null
+    const why = waits?.why ?? (hqTurnRuns(sessionId) ? 'its turn has not ended' : null)
+    held(sessionId, sessionId, why)
+    return why !== null || keepOpen?.() === true || hqSubagentsHold(sessionId) !== null
   }
   if (await stays()) {
     return false
@@ -51,7 +52,8 @@ export async function closeHandedOffChat(
     const checked = await getHqSessions()
       ?.mayClose(sessionId, 'handoff', stays)
       .catch(() => null)
-    if (checked && !checked.ok) {
+    // Why asked here without its answer: a journal that failed did not look at what came meanwhile.
+    if (checked ? !checked.ok : await stays()) {
       return false
     }
   }
@@ -84,21 +86,14 @@ export async function closeHqNativeChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
   worktreeId: string,
-  options: {
-    unlessShown?: boolean
-    unrecorded?: boolean
-    /** Its time is up: closed though its turn still runs. */
-    evenMidTurn?: boolean
-  } = {}
+  options: { unlessShown?: boolean; unrecorded?: boolean } = {}
 ): Promise<boolean> {
   const tabId = `${NATIVE_CHAT_TAB}${sessionId}`
   return closeHandedOffChat(
     runtime,
     { worktreeId, tabId, tabWorktreeId: worktreeId },
     undefined,
-    () =>
-      (options.unlessShown === true && hqShownChats.has(sessionId)) ||
-      (!options.evenMidTurn && hqTurnRuns(sessionId)),
+    options.unlessShown ? () => hqShownChats.has(sessionId) : undefined,
     options.unrecorded
   )
 }

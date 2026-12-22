@@ -89,15 +89,21 @@ function passedPlanTo(
   )
 }
 
-/** Custom build (T2 22.12): `child` is a later chat of `parent`'s own task, which handed its work on to it. */
+/** Custom build (T2 22.12): `child` is a later chat of `parent`'s own task, which handed its work on to it.
+ *  Why `threadExists`: the first chat of a long chain is gone from `sessions`, its thread is not. */
 function laterChatOf(
-  sessions: readonly HqLiveSession[]
+  sessions: readonly HqLiveSession[],
+  threadExists: ((address: string) => boolean) | undefined
 ): (parent: HqLiveSession, child: HqLiveSession) => boolean {
   const threads = new Set(sessions.map((session) => session.address))
   return (parent, child) =>
     parent.address !== null &&
     child.address !== null &&
-    hqSameChainAddress(child.address, parent.address, (address) => threads.has(address))
+    hqSameChainAddress(
+      child.address,
+      parent.address,
+      (address) => threads.has(address) || threadExists?.(address) === true
+    )
 }
 
 /** Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
@@ -107,10 +113,11 @@ export function hqCoordinators(
   sessions: readonly HqLiveSession[],
   launch: (sessionId: string) => HqChatLaunchRef | null,
   planLeads: readonly HqPlanLeadRef[] | null | undefined,
-  liveOf?: HqLiveSessionOf
+  liveOf: HqLiveSessionOf | undefined,
+  threadExists: ((address: string) => boolean) | undefined
 ): Map<string, string> {
   const byId = new Map(sessions.map((session) => [session.sessionId, session]))
-  const goesOnWith = laterChatOf(sessions)
+  const goesOnWith = laterChatOf(sessions, threadExists)
   /** Each coordinator and one of its open chats, for the log. */
   const coordinators = new Map<string, string>()
   for (const child of sessions) {
@@ -162,6 +169,8 @@ export type HqCleanupInput = {
   planLeads?: readonly HqPlanLeadRef[] | null
   /** The chat a session's handoffs led to; a Lead line naming an earlier session names it. */
   liveSessionOf?: HqLiveSessionOf
+  /** A chat was ever on this thread; without it only the threads of `sessions` count. */
+  threadExists?: (address: string) => boolean
   /** Custom build (T17a): why a chat the rules would close, or whose last turn says it can close, stays open. */
   held?: HqHeldLog
   now: number
@@ -436,7 +445,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   // Why (C4 3): who launched each chat now on a row. Custom build (hq-smart-close, 07.12): only a holder that
   // goes on with its launcher's thread, as a worker's or a Lead's successor does, took the row over; a Lead
   // that launched a worker onto another row handed nothing.
-  const goesOnWith = laterChatOf(input.sessions)
+  const goesOnWith = laterChatOf(input.sessions, input.threadExists)
   const handedRowTo = new Map<string, string>()
   for (const holder of input.onRow) {
     const by = input.launch(holder)?.by
@@ -450,7 +459,8 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
     input.sessions,
     input.launch,
     input.planLeads,
-    input.liveSessionOf
+    input.liveSessionOf,
+    input.threadExists
   )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {

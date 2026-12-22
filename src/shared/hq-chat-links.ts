@@ -102,7 +102,7 @@ export type HqLeadReassignChat = {
 export const HQ_REASSIGN_NO_LEAD = 'none'
 
 /** Custom build (hq-reassign-close, T4): the old Lead's tab after a whole team's move. `would close` —
- *  a dry run; `after turn` — it closes when its turn ends (10 min at most); `kept` — `--keep-old`. */
+ *  a dry run; `after turn` — it closes once its turn ends (looked at for 10 min); `kept` — `--keep-old`. */
 export type HqLeadReassignOldLeadTab =
   | 'closed'
   | 'after turn'

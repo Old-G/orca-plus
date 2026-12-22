@@ -683,6 +683,7 @@ describe('the sweep and the send (A5, L3)', () => {
       planRowChats: () => new Set(['row', 'finished']),
       doneRowChats: async () => new Set(['finished']),
       launchOf: (sessionId) => launchOf(sessionId),
+      threadExists: (address) => address === 'acme-api/w-export',
       coldChatHandoff: () => coldOn,
       contextTokens: async () => 150_000,
       sync: async () => {},
@@ -802,6 +803,16 @@ describe('the sweep and the send (A5, L3)', () => {
     await service.sweep({ run: true })
     expect(closed).toEqual([])
     expect(logged.some((line) => line.includes('coordinates: it launched acme-api/kid'))).toBe(true)
+  })
+
+  // The first chat of a long chain leaves the list after a week; its thread stays in the journal.
+  it('closes the second chat of a chain whose first one is no longer listed', async () => {
+    db.recordJournal([report('boss', T0 - 3 * HOUR)])
+    const kid = chat('kid', { address: 'acme-api/w-export-3', state: 'working', midTurn: true })
+    live = [chat('boss', { address: 'acme-api/w-export-2' }), kid]
+    launchOf = (id) => ({ by: id === 'kid' ? 'boss' : 'claude_lead', at: T0 - 5 * HOUR })
+    await service.sweep({ run: true })
+    expect(closed).toEqual(['boss'])
   })
 
   // Codex 07.12 r2: a launch that looks unused closes only on a reply read empty, never on a failed read.

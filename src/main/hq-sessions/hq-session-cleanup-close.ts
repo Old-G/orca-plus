@@ -126,7 +126,9 @@ export async function carryOutHqCleanup(
     }
     // Why (Codex 07.12, r2): a chat it launched may have opened since the sweep's snapshot.
     const runs = deps.launchOf
-      ? hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf).get(action.sessionId)
+      ? hqCoordinators(fresh, deps.launchOf, plans, deps.liveSessionOf, deps.threadExists).get(
+          action.sessionId
+        )
       : undefined
     if (runs) {
       stay(`coordinates: it launched ${runs}, still open`)

@@ -72,7 +72,7 @@ export function hqChatInventory(
       !ps.worktrees.some((w) => w.worktreeId === worktree || w.priorWorktreeIds?.includes(worktree))
     )
   }
-  return { agents, retired }
+  return { agents, retired, unread: ps === null }
 }
 
 export type HqChatTab = {
@@ -130,6 +130,8 @@ export function hqChatTabIds(store: Pick<Store, 'getWorkspaceSession'>): Set<str
 
 export type HqLiveInputs = {
   sessions: readonly HqSession[]
+  /** Custom build (T2f 22.12): no chat's state could be read; an open one then counts as mid-turn. */
+  unread?: boolean
   stored?: (sessionId: string) => HqSession | null
   retired?: (sessionId: string, worktreeId: string, closedAt: number) => boolean
   agents: readonly HqAgentSighting[]
@@ -217,7 +219,10 @@ export function hqLiveSessions(inputs: HqLiveInputs): HqLiveSession[] {
       name: inputs.name(sessionId),
       state,
       midTurn:
-        agent?.state === 'working' || agent?.state === 'waiting' || agent?.state === 'blocked',
+        agent?.state === 'working' ||
+        agent?.state === 'waiting' ||
+        agent?.state === 'blocked' ||
+        (inputs.unread === true && tab !== null),
       lastActivityAt: Math.max(session?.lastActivityAt ?? 0, agent?.updatedAt ?? 0),
       contextPct: inputs.contextPct.get(sessionId) ?? session?.contextPct ?? null,
       ownerAt: tab && !retired ? (tab.focused ? inputs.now : tab.lastFocusedAt) : null,
