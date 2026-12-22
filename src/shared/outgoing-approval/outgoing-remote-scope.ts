@@ -15,6 +15,8 @@ const SERVER_CALL = new RegExp(
 // What runs in a container here; bounded, so a long line of engine names stays cheap to read.
 const CONTAINER_CALL =
   /(?:^|[\s;&|(\x60{"'/])(?:docker|podman|nerdctl)(?:-compose)?\s(?:[^\n;|&]{0,400}?\s)?(?:exec|run|create)(?=\s)/g
+// Why: every call is followed to its end; past this many the whole command counts as run on a server.
+export const MAX_CALLS = 100
 const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
 
 /** A cluster or a Docker engine elsewhere is called: which machine that is, the text does not say. */
@@ -77,12 +79,16 @@ export function serverPlaces(
   const calls = [...command.matchAll(SERVER_CALL)].map(
     (call) => call.index + call[0].search(/ssh|kubectl|docker/)
   )
-  if (ENGINE_ELSEWHERE.test(command) || calls.some((at) => keys[at])) {
-    return () => true
-  }
   const inside = containers
     ? [...command.matchAll(CONTAINER_CALL)].map(({ index }) => index + 1)
     : []
+  if (
+    ENGINE_ELSEWHERE.test(command) ||
+    calls.some((at) => keys[at]) ||
+    calls.length + inside.length > MAX_CALLS
+  ) {
+    return () => true
+  }
   const spans = [...calls, ...inside].map((at) => [
     startOfCall(command, keys, at),
     endOfCall(command, keys, at)

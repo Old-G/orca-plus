@@ -1,7 +1,7 @@
 // Custom build (approve-short-list, lead 22.12): a local file whose text runs on a server or in a container —
 // `ssh h bash -s < fix.sh`, `cat fix.sh | ssh h sh`, `ssh h "$(cat fix.sh)"`. It is judged as if it were typed
 // into the command; what cannot be read is unread, and on a host off the owner's list that keeps a card.
-import { serverPlaces, SSH_CALL, endOfCall } from './outgoing-remote-scope'
+import { endOfCall, MAX_CALLS, serverPlaces, SSH_CALL } from './outgoing-remote-scope'
 import { bindingsIn, contextKeys } from './outgoing-shell-words'
 
 /** The text of a file on this machine, or null: no such file, not text, too long, another machine's path. */
@@ -40,7 +40,11 @@ function feedsIn(shell: string): Feed[] {
   const opens = (at: number): string[] => (keys[at] ?? '').split(',').filter(Boolean)
   const here = (at: number): boolean => opens(at).every((open) => open.startsWith('('))
   // Why the context of the call: in `ssh h "sh < /srv/x"` the server opens the file, not this machine.
-  const calls = [...shell.matchAll(SSH_CALL)].map((call) => {
+  const sshCalls = [...shell.matchAll(SSH_CALL)]
+  if (sshCalls.length > MAX_CALLS) {
+    return [{ file: '$', at: 0, onServer: true }]
+  }
+  const calls = sshCalls.map((call) => {
     const at = call.index + call[0].search(/ssh/)
     return { key: keys[at] ?? '', at, end: endOfCall(shell, keys, at) }
   })

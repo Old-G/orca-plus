@@ -16,8 +16,9 @@ const PROBE_SEQUENCE = new RegExp(
 const SSH_PROBE = new RegExp(
   String.raw`^${SSH}(?:'([^']+)'|"([^"]+)"|(${ENV_PROBE}))${QUIET_REDIRECTS}$`
 )
+// Why no ls, stat or test: they show a file's name, not the keys in it, unless xargs opens what ls names.
 const CONTENT_READER =
-  /(?:^|[\s;&|(])(?:[\w./-]*\/)?(?:cat|bat|head|tail|grep|egrep|rg|sed|awk|cut|less|more|strings|base64|xxd|od|dd|jq|yq|perl|ruby|python[\d.]*|node|curl|wget|ls|stat|test|\[\[?|source|eval|\.|docker\s+compose)(?=[ \t])[^\n;&|]*|<(?![<&(])[ \t]*[^\n;&|]*/g
+  /(?:^|[\s;&|(])(?:[\w./-]*\/)?(?:cat|bat|head|tail|grep|egrep|rg|sed|awk|cut|less|more|strings|base64|xxd|od|dd|jq|yq|perl|ruby|python[\d.]*|node|curl|wget|source|eval|\.|docker\s+compose|ls(?=[^\n;&|]*\|[ \t]*xargs))(?=[ \t])[^\n;&|]*|<(?![<&(])[ \t]*[^\n;&|]*/g
 const ENV_GLOB = /(?:^|[\s/'"=<>:@])\.env(?=[*?[])/
 const COMPOSE_OPTION = String.raw`(?:[ \t]+(?:-f|--file|-p|--project-name|--project-directory)(?:=|[ \t]+)[\w./-]+)*`
 const COMPOSE_ENV_OUTPUT = new RegExp(
@@ -89,7 +90,7 @@ export function envAccessRule(remoteCall: RegExp) {
 }
 
 // Why (owner 22.12): `2>&1`, `>&2` and `> /dev/null` write no file; a `.env` read next to one is no edit.
-const QUIET_REDIRECT = /\d*>>?&\s*[\d-]|\d*&?>>?\s*\/dev\/null\b/g
+export const QUIET_REDIRECT = /\d*>>?&\s*[\d-]|\d*&?>>?\s*\/dev\/null\b/g
 // Why (Codex 22.12, r2): any `>` writes a file (`a=1>>.env`, `x->f`) except a `<…>` placeholder in text
 // (`sed "s/x/<ids>/"`); descriptor copies and /dev/null are dropped first.
 const REDIRECT_OUT = /(?<!<[^\s<>'"]{1,40})>/

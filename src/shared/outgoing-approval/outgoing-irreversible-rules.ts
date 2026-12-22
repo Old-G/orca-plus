@@ -40,6 +40,40 @@ export const GIT_PUSH = new RegExp(
 export const RSYNC_DELETE = new RegExp(
   String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`
 )
+const LOCAL_PATH_VARIABLE = /^(?:HOME|PWD|TMPDIR)$/
+
+/** Where an rsync that deletes works: any doubt about a host is `server`, a hidden path is `unsure`. */
+export function rsyncReach(call: string, shell: string, at: number): 'server' | 'unsure' | 'here' {
+  // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too.
+  if (/:|\s-e\b/.test(call) || serverPlaces(shell, contextKeys(shell))(at)) {
+    return 'server'
+  }
+  const names = new Set<string>()
+  const collect = (text: string): void => {
+    for (const [, name] of text.matchAll(/\$\{?(\w+)/g)) {
+      names.add(name)
+    }
+  }
+  collect(call)
+  let reach: 'unsure' | 'here' = 'here'
+  // A Set walks what is added on the way: `P=$R/dist` leads to R.
+  for (const name of names) {
+    const values = [
+      ...shell.matchAll(
+        new RegExp(String.raw`(?<![\w$./-])${name}=("[^"\n]*"|'[^'\n]*'|[^\s;&|]*)`, 'g')
+      )
+    ].map(([, value]) => value)
+    if (values.some((value) => value.includes(':'))) {
+      return 'server'
+    }
+    if (values.length === 0 && !LOCAL_PATH_VARIABLE.test(name)) {
+      reach = 'unsure'
+    }
+    values.forEach(collect)
+  }
+  return reach
+}
+
 const REMOTE_DELETE = { service: 'remote', operation: 'delete on a server or database' }
 const REMOTE_WRITE = { service: 'remote', operation: 'write to a server database or config' }
 
@@ -124,9 +158,7 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     ...REMOTE_DELETE,
     hold: 'prod',
     pattern: RSYNC_DELETE,
-    // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too; any doubt holds.
-    holds: (segment, shell, _cwd, at) =>
-      /:/.test(segment) || /\s-e\b/.test(segment) || serverPlaces(shell, contextKeys(shell))(at)
+    holds: (segment, shell, _cwd, at) => rsyncReach(segment, shell, at) === 'server'
   },
   {
     // Codex pre-ship 22.12: a remote Docker context is no ssh call; lost volumes are lost anywhere.
