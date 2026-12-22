@@ -1,5 +1,5 @@
 // Custom build (outgoing-approval): when a shell call counts as a delete or a write on a server.
-import { DOCKER_VOLUME_LOSS } from './outgoing-hold-class'
+import { losesDockerVolumes } from './outgoing-hold-class'
 import { isOwnRemoteWork, REMOTE_DESTRUCTION } from './outgoing-remote-own-rules'
 import { isExplicitSqlRead, writesRemoteEnv } from './outgoing-remote-read'
 import { CLI_OPTIONS, SCHEMA_MIGRATION, writesSql } from './outgoing-remote-write'
@@ -43,7 +43,7 @@ export function holdsRemoteDestruction(segment: string, command: string): boolea
   // Custom build (gate-narrow, remote-own-work): /tmp cleanups and the owner's listed deploys pass.
   // Why volumes first (Codex r4): `docker --context x compose down -v` over ssh is no own cleanup.
   return (
-    DOCKER_VOLUME_LOSS.test(command) ||
+    losesDockerVolumes(command) ||
     (REMOTE_DESTRUCTION.test(command) && !isExplicitSqlRead(command) && !isOwnRemoteWork(command))
   )
 }

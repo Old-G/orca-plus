@@ -14,7 +14,7 @@ import {
 import { gitPushHold, isDestructiveGitPush } from './outgoing-git-push-rules'
 import {
   apiDeleteHold,
-  DOCKER_VOLUME_LOSS,
+  losesDockerVolumes,
   remoteWriteHold,
   type HoldSpec
 } from './outgoing-hold-class'
@@ -207,7 +207,8 @@ const SHELL_RULES: ShellRule[] = [
     service: 'remote',
     operation: 'delete on a server or database',
     hold: 'prod',
-    pattern: DOCKER_VOLUME_LOSS
+    pattern: /\bdocker(?:\b|-compose\b)/,
+    holds: (_segment, command) => losesDockerVolumes(command)
   },
   {
     service: 'deploy',

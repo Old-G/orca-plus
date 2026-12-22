@@ -50,16 +50,44 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // anonymous volumes as surely as `compose down -v`.
 // Why fail closed (Codex r3 on #313): parsing every option form misses some; only a plainly parsed
 // `exec`/`run` payload (`docker exec c rm -v f`) passes, anything unclear keeps its card.
-// One parse per option (Codex r4): a value option (`-p exec`, `-Dc prod`) always takes the next word.
-const VALUE_OPT = String.raw`(?:-[a-z]*[cHlfp]|--(?:config|context|host|log-level|tlscacert|tlscert|tlskey|file|project-name|project-directory|workdir|env-file|profile|ansi|parallel|progress))`
-const PLAIN_OPTS = String.raw`(?:\s+(?:${VALUE_OPT}\s+[^\s"'-]\S*|(?!${VALUE_OPT}(?:\s|$))-[^\s"']+))*`
+// One parse per option (Codex r4-r5): a value option (`-p exec`, `-Dc prod`) takes the next word, `-papp` none.
+const VALUE_OPT = String.raw`(?:-[Dvh]*[cHlfp]|--(?:config|context|host|log-level|tlscacert|tlscert|tlskey|file|project-name|project-directory|workdir|env-file|profile|ansi|parallel|progress))`
+const PLAIN_OPTS = String.raw`(?:\s+(?:${VALUE_OPT}\s+[^\s-]\S*|(?!${VALUE_OPT}(?:\s|$))-\S+))*`
 const PAYLOAD = String.raw`(?!(?:${PLAIN_OPTS}\s+(?:compose${PLAIN_OPTS}\s+)?|-compose${PLAIN_OPTS}\s+)(?:exec|run)\s)`
-const Q = String.raw`["']?`
-// Why quoted words whole (Codex r4): `-f "R & D/compose.yml"` keeps its `&` inside one argument.
-const SCAN = String.raw`(?:"[^"\n]*"|'[^'\n]*'|\\.|[^\n;|&"'\\])*?`
-const DOCKER_REMOVE = String.raw`\bdocker(?:\b|-compose\b)${PAYLOAD}${SCAN}\s${Q}(?:rm|remove|down|prune)\b${SCAN}\s${Q}(?:-[a-z]*v[a-z]*|--volumes)\b`
-const DOCKER_VOLUME_DROP = String.raw`\bdocker\b${PAYLOAD}${SCAN}\s${Q}(?:volume${Q}\s+${Q}(?:rm|remove|prune)\b|system${Q}\s+${Q}prune\b${SCAN}\s${Q}--volumes\b)`
-export const DOCKER_VOLUME_LOSS = new RegExp(`${DOCKER_REMOVE}|${DOCKER_VOLUME_DROP}`, 'i')
+const DOCKER_REMOVE = String.raw`\bdocker(?:\b|-compose\b)${PAYLOAD}[^\n;|&]*?\s(?:rm|remove|down|prune)\b[^\n;|&]*\s(?:-[a-zA-Z]*v[a-zA-Z]*|--volumes)\b`
+const DOCKER_VOLUME_DROP = String.raw`\bdocker\b${PAYLOAD}[^\n;|&]*?\s(?:volume\s+(?:rm|remove|prune)\b|system\s+prune\b[^\n;|&]*\s--volumes\b)`
+const DOCKER_VOLUME_LOSS = new RegExp(`${DOCKER_REMOVE}|${DOCKER_VOLUME_DROP}`)
+const WORD_CHAR = /[\w./:=@+-]/
+
+/**
+ * Two views of a shell command: quotes dropped, so an ssh payload reads as commands; and each quoted or
+ * escaped run kept as one word, so `-f "R & D/compose.yml"` stays one argument (Codex r4-r5).
+ */
+function shellViews(command: string): [string, string] {
+  let bare = ''
+  let words = ''
+  let quote = ''
+  for (let i = 0; i < command.length; i++) {
+    let char = command[i]
+    const escaped = char === '\\' && quote !== "'" && i + 1 < command.length
+    if (escaped) {
+      char = command[++i]
+    } else if (quote ? char === quote : char === '"' || char === "'") {
+      quote = quote ? '' : char
+      continue
+    }
+    bare += char
+    words += (quote || escaped) && !WORD_CHAR.test(char) ? '_' : char
+  }
+  return [bare, words]
+}
+
+/** Any Docker call that drops volumes, read both with and without its quotes; either reading holds. */
+export function losesDockerVolumes(command: string): boolean {
+  return (
+    /\bdocker/.test(command) && shellViews(command).some((view) => DOCKER_VOLUME_LOSS.test(view))
+  )
+}
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
 const SINGLE_OBJECT = new Set([
