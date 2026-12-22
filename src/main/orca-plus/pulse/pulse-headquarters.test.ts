@@ -8,6 +8,8 @@ import { parseBoardLabels } from '../../hq-today/hq-board-labels'
 import { listChatLinks } from './pulse-chat-links'
 import { syncWorks } from './pulse-works'
 import { answerTarget } from './pulse-reply-target'
+import { addInboxItem, markInboxDone } from './pulse-inbox'
+import { recordJournal } from './pulse-journal'
 import {
   moveOpenWaitingsToChat,
   addWaiting,
@@ -392,6 +394,70 @@ it('applies the project display label in its own room without renaming the plan'
     expect(listChatLinks(core, 'other', labels).leadTitles).toEqual([])
     core.db.prepare("UPDATE sessions SET state='closed' WHERE session_id=?").run(lead)
     expect(listChatLinks(core, 'work', labels).leadTitles).toEqual([])
+  } finally {
+    core.close()
+  }
+})
+
+it('marks an owner question live only while its own bell card is open', () => {
+  const core = new PulseCore(':memory:')
+  try {
+    seed(core, lead, 'work')
+    const asks = [
+      { refKind: 'draft', refId: 'draft-1' },
+      { refKind: 'waiting', refId: 'wait-1' },
+      { refKind: 'draft', refId: 'draft-2' },
+      { refKind: 'waiting', refId: 'wait-2' },
+      { refKind: 'waiting-reply', refId: 'wait-old' }
+    ]
+    recordJournal(
+      core,
+      asks.map(({ refKind, refId }) => ({
+        workspace: 'work',
+        kind: 'approve.request',
+        project: 'store',
+        address: null,
+        sessionId: lead,
+        personId: null,
+        title: refId,
+        needs: 'owner:approve',
+        replyTo: null,
+        refKind,
+        refId,
+        source: 'test',
+        dedupeKey: `test:${refId}`
+      }))
+    )
+    const live = () =>
+      headquarters(core, 'work')
+        .cards.flatMap((card) => card.decisions)
+        .filter((decision) => decision.live)
+        .map((decision) => decision.title)
+        .sort()
+    expect(live()).toEqual([])
+    const approval = addInboxItem(core, {
+      kind: 'outgoing-approval',
+      title: 'Send?',
+      refKind: 'draft',
+      refId: 'draft-1',
+      dedupeKey: 'outgoing-approval:draft-1'
+    })
+    const reply = addInboxItem(core, {
+      kind: 'hq-waiting-reply',
+      title: 'Ann answered',
+      dedupeKey: 'hq-waiting-reply:wait-1:101'
+    })
+    const older = addInboxItem(core, {
+      kind: 'hq-waiting-reply',
+      title: 'Ann answered before',
+      dedupeKey: 'hq-waiting-reply:wait-old:100'
+    })
+    expect(live()).toEqual(['draft-1', 'wait-1', 'wait-old'])
+    markInboxDone(core, approval.record.id)
+    markInboxDone(core, older.record.id)
+    expect(live()).toEqual(['wait-1'])
+    markInboxDone(core, reply.record.id)
+    expect(live()).toEqual([])
   } finally {
     core.close()
   }
