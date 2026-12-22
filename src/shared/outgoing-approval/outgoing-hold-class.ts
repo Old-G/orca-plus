@@ -58,10 +58,10 @@ const DOCKER_VOLUME_CHANGE = new RegExp(
   'i'
 )
 
-// One `run`/`create` call: a line continuation and a quoted script (`sh -c 'cd /d && rm f'`) stay inside it.
+// One `run`/`create` call: a line continuation, a quoted script (`sh -c 'cd /d && rm f'`), a heredoc stay inside.
 // Why a quote opens only after a space or `=`: the closing quote of `ssh host '…'` must not join the next command.
 const CONTAINER_RUN =
-  /(?<![-\w])(?:run|create)\b(?:(?<=[\s=])(?:"[^"]*"|'[^']*')|\\[\s\S]|[^\n;|&\\])*/gi
+  /(?<![-\w])(?:run|create)\b(?:(?<=[\s=])(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*')|\\[\s\S]|<<[\s\S]*|[^\n;|&\\])*/gi
 const MOUNT = /(?<![-\w])(?:-[a-z]*v|--volumes?(?:-from)?\b|--mount\b)/i
 const RUNS_RM = /(?<![-\w./])(?:\/(?:usr\/)?bin\/)?rm(?![-\w./])/i
 

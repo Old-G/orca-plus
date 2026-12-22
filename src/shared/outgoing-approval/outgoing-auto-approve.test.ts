@@ -112,6 +112,8 @@ const PROD: Call[] = [
     `docker run --rm -v "$PWD/my data:/d" alpine /bin/rm -f /d/x`,
     `docker run --rm --volumes-from app-1 alpine rm -f /d/x`,
     `docker run --rm --entrypoint rm -v "$SPEC" alpine -f /d/x`,
+    `docker run --rm -i -v data:/d alpine sh <<'EOF'\nrm -f /d/x\nEOF`,
+    `docker run --rm -v data:/d alpine sh -c "echo \\"a b\\" && rm -f /d/x"`,
     `docker compose down -vt10`,
     `docker compose down --volume`,
     // Codex on #319: a container's own `rm -v` may empty a mounted volume, so it keeps its card.
