@@ -12,7 +12,7 @@ export const START = String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()`
 // Why kubectl exec (Codex 14.12): a command run in a cluster pod runs on a server too — and so does one
 // handed to a new pod (`kubectl run … -- cmd`, `kubectl create job … -- cmd`, round 6).
 export const REMOTE_CALL = new RegExp(
-  String.raw`${START}(?:${SSH_WORD}|psql|mysql|mariadb|mongosh?|redis-cli|kubectl\s+${CLI_OPTIONS}(?:exec|run|debug|create\s+${CLI_OPTIONS}(?:job|cronjob|deployment|deploy)))\s`
+  String.raw`${START}(?:${SSH_WORD}|psql|mysql|mariadb|mongosh?|redis-cli|pg_restore|mongorestore|dropdb|dropuser|kubectl\s+${CLI_OPTIONS}(?:exec|run|debug|create\s+${CLI_OPTIONS}(?:job|cronjob|deployment|deploy)))\s`
 )
 // Why: a Docker context, `-H` or DOCKER_HOST runs the call on another machine without any ssh in the text.
 const REMOTE_DOCKER =
@@ -23,13 +23,16 @@ const REMOTE_DESTRUCTION =
   /\brm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*[rf]|--recursive|--force)|\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM)\b|\bdocker\s+(?:volume\s+rm|system\s+prune|(?:container\s+)?rm\s+(?:--?[\w-]+\s+)*?(?:-[a-z]*f|--force))\b|\bdropDatabase\s*\(/i
 // What a database client drops or overwrites without a word of SQL.
 const DROPS_DATA =
-  /\bdropDatabase\s*\(|\b(?:pg_restore|mongorestore|dropdb|dropuser)\b|\bmongo(?:sh)?\s[^\n]*\.(?:drop|remove|save|insert)\s*\(|\bredis-cli\b[^\n;|&]*\s(?:flush(?:all|db)|(?:get)?del|unlink|(?:get|m)?set(?:ex|nx|range)?|getex|append|(?:in|de)cr\w*|p?expire\w*|rename(?:nx)?|restore|[lr](?:push|pop)x?|l(?:rem|set|trim|insert|move)|[sz](?:add|rem\w*|pop\w*|move)|h(?:m?set(?:nx)?|del|incrby\w*)|x(?:add|del|trim)|eval\w*|shutdown|swapdb)\b/i
+  /\bdropDatabase\s*\(|\b(?:pg_restore|mongorestore|dropdb|dropuser)\b|\bflush(?:all|db)\b|\bredis-cli\b[^\n;|&]*\s(?:(?:get)?del|unlink|(?:get|m)?set(?:ex|nx|range)?|getex|append|(?:in|de)cr\w*|p?expire\w*|rename(?:nx)?|restore|[lr](?:push|pop)x?|l(?:rem|set|trim|insert|move)|[sz](?:add|rem\w*|pop\w*|move)|h(?:m?set(?:nx)?|del|incrby\w*)|x(?:add|del|trim)|eval\w*|shutdown|swapdb)\b/i
+const MONGO = /\bmongo(?:sh)?\b/
+const MONGO_WRITE = /\.(?:drop\w*|remove|save|insert|renameCollection)\s*\(/
 
 // Custom build (gate-narrow, owner 17.10): an ssh control call runs nothing on the server.
 // Why: only when nothing follows the host — `ssh -O check host <command>` must not pass a command.
 const SSH_CONTROL =
   /^(?:\S*\/)?ssh\s+(?:(?:-[oFiSpl]\s+\S+|-\S+)\s+)*-O\s*(?:check|exit|stop|cancel)\s+[\w.@-]+$/
-const DB_CLIENT = /^(?:\S*\/)?(?:psql|mysql|mariadb|mongosh?|redis-cli)\s/
+const DB_CLIENT =
+  /^(?:\S*\/)?(?:psql|mysql|mariadb|mongosh?|redis-cli|pg_restore|mongorestore|dropdb|dropuser)\s/
 const DB_HOST = /(?:\s-h\s*|--host[=\s]+)['"]?([^\s'"]+)/gi
 // Why: a URI, a conninfo string or a variable can name another server that -h does not override.
 const DB_OTHER_TARGET = /:\/\/|(?<![-\w])(?:host|hostaddr|service)\s*=|[$`]/i
@@ -88,11 +91,23 @@ export function callsServer(shell: string): boolean {
 const RUNS_SQL =
   /\b(?:psql|mysql|mariadb|sqlite3|mongo(?:sh)?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd|dbshell)\b|\bwp\s+db\b|\.(?:execute\w*|exec|fetch\w*|query|raw|run|unsafe|(?:insert|update|delete|replace|bulk)_?\w*)\s*\(/i
 
+const SQL_CLIENT = String.raw`\b(?:psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd)\b`
 // What a client runs from a file: its text is judged only when this command writes that file too.
-const SQL_FILE =
-  /\b(?:psql|mysql|mariadb)\b[^\n;|&]*?(?:<(?!<)\s*|\s(?:-f|--file)[=\s]*)['"]?([^\s'";|&)<>]+)/g
+const SQL_FILE = new RegExp(
+  String.raw`${SQL_CLIENT}[^\n;|&]*?(?:<(?!<)\s*|\s(?:-\w*f|--file)[=\s]+|[\s'"]source\s+|\\i\s+)['"]?([^\s'";|&)<>]+)`,
+  'g'
+)
+// What a pipe feeds a client is read only from an echo or a heredoc; a client that has its own statement
+// or a filter that names one (`| grep mysql`) reads no SQL there.
+const SQL_PIPE = new RegExp(
+  String.raw`([^\n;&|]*)\|(?!\|)\s*(?!(?:[efz]?grep|rg|head|tail|awk|sed|sort|wc|cut|tr|jq|less|cat|tee|xargs|while)\b)[^\n;|&]*${SQL_CLIENT}(?![^\n;|&]*\s(?:-\w*[ce]|--(?:command|execute|eval))[=\s])`,
+  'g'
+)
 
 function runsUnseenSql(shell: string): boolean {
+  if ([...shell.matchAll(SQL_PIPE)].some(([, from]) => !/\b(?:echo|printf)\b|<</.test(from))) {
+    return true
+  }
   return [...shell.matchAll(SQL_FILE)].some(([, file]) => {
     const name = file.split('/').at(-1) ?? file
     return (
@@ -108,11 +123,15 @@ export function writesServerDatabase(shell: string): boolean {
     (SCHEMA_MIGRATION.test(shell) ||
       (writesSql(shell) && RUNS_SQL.test(shell)) ||
       DROPS_DATA.test(shell) ||
+      (MONGO.test(shell) && MONGO_WRITE.test(shell)) ||
       runsUnseenSql(shell)) &&
     callsServer(shell) &&
     !isExplicitSqlRead(shell)
   )
 }
+
+// Why any pipe: what `… | ssh h` reads lands on that server.
+const PIPED_TO_SERVER = /\|\s*(?:\S*\/)?ssh\s/
 
 /**
  * Something is written, moved or deleted on a host off the owner's list, or sent to it. Where no list is
@@ -123,9 +142,15 @@ export function changesForeignHost(shell: string): boolean {
     return false
   }
   const there = serverText(shell)
-  return hasHostList()
-    ? sendsToServer(shell) || writesFiles(there) || REMOTE_DESTRUCTION.test(there)
-    : uploadsEnvFile(shell) || writesRemoteEnv(there, shell)
+  if (!hasHostList()) {
+    return uploadsEnvFile(shell) || writesRemoteEnv(there, shell)
+  }
+  return (
+    sendsToServer(shell) ||
+    PIPED_TO_SERVER.test(shell) ||
+    writesFiles(there) ||
+    REMOTE_DESTRUCTION.test(there)
+  )
 }
 
 // Why (lead 22.12): a key or a cron line on a server is access to it, not its config.

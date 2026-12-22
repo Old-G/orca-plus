@@ -29,7 +29,7 @@ export type ShellRule = {
 export const DELETE_METHOD = String.raw`['"]?DELETE\b`
 
 export const CURL_SEND = new RegExp(
-  String.raw`${START}curl\b[^\n;|]*?\s(?:-[A-Za-z]*[dFT][A-Za-z]*(?=[\s'"@{=]|$)|--data[\w-]*|--form[\w-]*|--json|--upload-file|-X\s*['"]?(?:POST|PUT|PATCH)\b|--request[=\s]+['"]?(?:POST|PUT|PATCH)\b)`
+  String.raw`${START}curl\b[^\n;|]*?\s(?:-[A-Za-z]*[dFT][A-Za-z]*(?=[\s'"@{=]|$)|--data[\w-]*|--form[\w-]*|--json|--upload-file|-[A-Za-z]*X\s*['"]?(?:POST|PUT|PATCH)\b|--request[=\s]+['"]?(?:POST|PUT|PATCH)\b)`
 )
 const MONEY_URL =
   /https?:\/\/[^\s'"]*\/(?:refunds?|payouts?|transfers?|charges?|captures?|withdrawals?)(?=[/?\s'"]|$)/i
@@ -79,7 +79,7 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     operation: 'curl delete',
     hold: 'prod',
     pattern: new RegExp(
-      String.raw`${START}curl\b[^\n;|]*?\s(?:-X\s*${DELETE_METHOD}|--request[=\s]+${DELETE_METHOD})`
+      String.raw`${START}curl\b[^\n;|]*?\s(?:-[A-Za-z]*X\s*${DELETE_METHOD}|--request[=\s]+${DELETE_METHOD})`
     ),
     hostScope: 'segment'
   },
@@ -153,7 +153,7 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     operation: 'destroy',
     hold: 'prod',
     pattern: new RegExp(
-      String.raw`${START}(?:kubectl\s+delete\b|terraform\s+destroy\b|fly\s+(?:apps\s+)?destroy\b|(?:npm|pnpm|yarn)\s+unpublish\b|aws\s+\S+\s+(?:rm|rb|delete-[\w-]+)\b)`
+      String.raw`${START}(?:kubectl(?=\s)[^\n;|&]*?\sdelete\s|(?:npm|pnpm|yarn)\s+unpublish\b|(?:helm|terraform|tofu|pulumi|fly(?:ctl)?|aws|gcloud|az|doctl|hcloud|heroku|vercel|netlify|wrangler|stripe)(?=\s)[^\n;|&]*?(?:[\s:]|\s--?)(?:delete[\w-]*|destroy|terminate[\w-]*|uninstall|purge|remove|rm|rb|refunds?|payouts?|transfers?)(?![\w-]))`
     )
   }
 ]

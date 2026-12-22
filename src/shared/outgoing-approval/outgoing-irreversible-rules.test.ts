@@ -114,7 +114,47 @@ const IRREVERSIBLE = [
     `gh repo delete acme/app --yes`,
     `cd /srv/app && git push --force origin main`,
     `ansible all -m shell -a "rm -rf /srv"`
-  ].map((step) => `ssh host-a 'echo A=1 >> /srv/app/.env; ${step}'`)
+  ].map((step) => `ssh host-a 'echo A=1 >> /srv/app/.env; ${step}'`),
+  // Review of 22.12: text that runs after all.
+  `ssh host-a "cd /srv/app && git commit -am wip" && git push --force origin main && echo "ok"`,
+  `ssh host-a 'cd /srv/app && git commit -qm x'; docker volume rm app_data; ssh host-a 'uptime'`,
+  `CMD=$(cat <<'EOF'\nrm -rf /srv/app\nEOF\n)\nssh host-a "$CMD"`,
+  `read -r -d '' CMD <<'EOF'\nrm -rf /srv/app\nEOF\nssh host-a "$CMD"`,
+  `SQL=$(cat <<'EOF'\nUPDATE t SET a=1;\nEOF\n)\npsql -h db.example.com -c "$SQL"`,
+  `ssh host-a bash <<'END-X'\nrm -rf /srv/app\nEND-X`,
+  `cat > /tmp/fix.sh <<'EOF'\nssh host-a rm -rf /srv/app\nEOF\n/tmp/fix.sh`,
+  // Pushes whose branch stands behind a redirect, `@`, or on a server.
+  `cd ${MAIN} && git push -f origin 2>&1 | tail -5`,
+  `cd ${MAIN} && git push --force-with-lease origin 2>&1 | tail -5`,
+  `cd ${MAIN} && git push -f origin > /tmp/push.log`,
+  `cd ${MAIN} && git push -f origin @`,
+  `git push -f origin HEAD:heads/main`,
+  `ssh host-a 'git push -f'`,
+  // SQL the text does not show, and drops without SQL.
+  `cat fix.sql | ssh host-a 'psql prod'`,
+  `gunzip -c dump.sql.gz | ssh host-a 'docker exec -i db psql -U app app'`,
+  `ssh host-a 'cat /srv/fix.sql | docker exec -i db psql prod'`,
+  `ssh host-a 'sqlite3 /srv/app.db' < fix.sql`,
+  `psql -h db.example.com -1f fix.sql`,
+  `pg_dump -h a.example.com db | psql -h b.example.com db`,
+  `ssh host-a "mysql prod -e 'source /srv/fix.sql'"`,
+  `pg_restore -h db.example.com -d prod --clean dump`,
+  `dropdb -h db.example.com prod`,
+  `ssh host-a 'mongosh app' <<'EOF'\ndb.users.drop()\nEOF`,
+  `ssh host-a 'rm -f /srv/app/db.sqlite3*'`,
+  // Infrastructure behind global options, uploads off the list, grouped curl flags.
+  `gh api -X DELETE "repos/$REPO"`,
+  `kubectl -n prod delete pvc data`,
+  `terraform -chdir=infra destroy -auto-approve`,
+  `terraform apply -destroy -auto-approve`,
+  `aws --profile prod s3 rm s3://bucket --recursive`,
+  `aws ec2 terminate-instances --instance-ids i-1`,
+  `helm uninstall app -n prod`,
+  `gcloud compute instances delete vm-1 --quiet`,
+  `curl -sX DELETE https://api.example.com/v1/servers/1`,
+  `curl -sX POST https://api.example.com/v1/refunds`,
+  `rsync -a dist/ host-b:/srv/app/ --exclude node_modules`,
+  `tar czf - . | ssh host-b 'tar xzf - -C /srv/app'`
 ]
 
 const MESSAGES: [string, Record<string, unknown>][] = [

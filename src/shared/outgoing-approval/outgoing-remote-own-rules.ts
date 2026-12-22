@@ -18,9 +18,10 @@ export function setRemoteNoApprove(config: HqRemoteNoApprove | null): void {
 
 const COPY_CALL = /(?:^|[\s;&|(\x60{"'/])(?:scp|rsync)\s[^\n;|&]*/g
 const COPY_HOST = /[\s'"](?:[\w.-]+@)?([\w.-]+):(?!\/\/)/g
-const COPY_TARGET = /\s['"]?(?:[\w.-]+@)?[\w.${}-]+:(?!\/\/)\S*$/
+// Why the end or an option: a download names a place on this machine after the server's.
+const COPY_TARGET = /\s['"]?(?:[\w.-]+@)?[\w.${}-]+:(?!\/\/)\S*(?:$|\s+-)/
 
-/** An scp or rsync whose last word is a place on a server. */
+/** An scp or rsync that ends in a place on a server. */
 export function sendsToServer(command: string): boolean {
   return [...command.matchAll(COPY_CALL)].some(([call]) =>
     // Why: a dry run or a listing sends nothing.
@@ -95,7 +96,7 @@ function isListed(path: string): boolean {
 
 const REMOVE = /(?<![\w.-])(?:rm|find)(?=\s)/g
 const RECURSIVE = /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/
-const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)$/
+const DATABASE_FILE = /\.(?:db|sqlite3?|mdb|rdb)\b/
 // Why: what was moved or linked under a temp name goes with it (security review, 04.11).
 const MOVES_DATA = /(?:^|[\s;&|('"/])(?:mv|ln|mount)\s/
 
