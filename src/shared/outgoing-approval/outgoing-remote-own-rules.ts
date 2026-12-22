@@ -1,6 +1,7 @@
 // Custom build (remote-own-work, plan 15.17; approve-short-list, owner 22.12): what is the agent's own on a
 // server — the owner's hosts and work folders from HQ autonomy.yaml `remote_no_approve`, and temp paths.
 import type { HqRemoteNoApprove } from '../hq-autonomy'
+import { namesLocalPlaces } from './outgoing-local-places'
 import {
   callsOtherEngine,
   serverPlaces,
@@ -43,10 +44,9 @@ export function sendsToServer(command: string): boolean {
       return false
     }
     if (!words.some((word) => word.includes(':'))) {
-      // Why the assignment: rsync also copies here, `rsync -a dist/ "$TMP"`; scp never needs to.
+      // Why not every variable: rsync also copies here, `rsync -a dist/ "$TMP"`; scp never needs to.
       return (
-        /^["']?\$/.test(last) &&
-        (!words[0].endsWith('rsync') || /\w=["']?[\w.@-]+:(?!\/\/)/.test(command))
+        /^["']?\$/.test(last) && (!words[0].endsWith('rsync') || !namesLocalPlaces(last, command))
       )
     }
     return (
