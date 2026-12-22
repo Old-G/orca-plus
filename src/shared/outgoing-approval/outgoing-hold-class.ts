@@ -48,9 +48,10 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
 // Why every alias (Codex pre-ship 22.12): `container remove --volumes`, `compose rm -v`, `rm -fv` drop
 // anonymous volumes as surely as `compose down -v`.
-// Why fail closed (Codex r3-r9 on #313): every quote, option or line parser missed some form (`-f "R & D/x"`,
-// `ssh host 'docker compose down' --volumes`, a `Don't` comment, a multi-line `$(…)`), so the whole command
-// is read raw; only a bare `docker exec|run` that starts a command passes. Case-insensitive for `Docker.exe`.
+// Why fail closed (Codex r3-r11 on #313): every quote, option, line or command-start parser missed some form
+// (`-f "R & D/x"`, `ssh host 'docker compose down' --volumes`, a `Don't` comment, `"$(realpath "Docker Run/x")"`),
+// so the command is read raw from its first `docker`; `docker exec|run` passes only as the one Docker word,
+// where nothing else can hide behind it. Case-insensitive for `Docker.exe`.
 const DOCKER = /\bdocker(?:-compose)?(?:\.exe)?(?![\w.-])/gi
 const PAYLOAD =
   /^docker(?:\.exe)?\s+(?:(?:compose|container)\s+)?(?:exec|run)\s|^docker-compose(?:\.exe)?\s+(?:exec|run)\s/i
@@ -60,27 +61,6 @@ const REMOVE = new RegExp(String.raw`${WORD}(?:rm|remove|down|prune)\b`, 'i')
 const VOLUME_FLAG = new RegExp(String.raw`${WORD}(?:-[a-z]*v[a-z]*|--volumes)\b`, 'i')
 const VOLUME_DROP = new RegExp(String.raw`${WORD}volume[\\"']*\s+[\\"']*(?:rm|remove|prune)\b`, 'i')
 const SYSTEM_PRUNE = new RegExp(String.raw`${WORD}system[\\"']*\s+[\\"']*prune\b`, 'i')
-// After a separator, a quote (`sh -c "…"`), `sudo`, `ssh host` or `VAR=x` (Codex r10).
-const COMMAND_START =
-  /(?:^|[;&|(\n`'"]|\bsudo|\bssh\s+(?:-\S+\s+)*[^\s-]\S*|\b[A-Z_][A-Z0-9_]*=\S*)\s*$/
-
-/** Text from one Docker call up to the next `exec`/`run` payload; earliest positions settle it in one pass. */
-function runLosesVolumes(run: string): boolean {
-  const remove = run.search(REMOVE)
-  const prune = run.search(SYSTEM_PRUNE)
-  return (
-    (remove >= 0 && VOLUME_FLAG.test(run.slice(remove + 1))) ||
-    VOLUME_DROP.test(run) ||
-    (prune >= 0 && /--volumes\b/.test(run.slice(prune)))
-  )
-}
-
-/** Unescaped quotes of each kind: an odd count so far means the next `docker` sits inside an argument. */
-function countQuotes(text: string, counts: { double: number; single: number }): void {
-  for (const quote of text.replace(/\\./g, '').replace(/[^"']/g, '')) {
-    counts[quote === '"' ? 'double' : 'single']++
-  }
-}
 
 let lastCheck = { command: '', loses: false }
 
@@ -90,30 +70,18 @@ export function losesDockerVolumes(command: string): boolean {
     return lastCheck.loses
   }
   const starts = [...command.matchAll(DOCKER)].map((match) => match.index)
-  let run = ''
-  // Why (Codex r9-r10): in `-f "/srv/Docker Run/x.yml" down -v` the open quote shows a path, not a call.
-  const quotes = { double: 0, single: 0 }
-  let loses = false
-  for (const [i, start] of starts.entries()) {
-    const chunk = command.slice(start, starts[i + 1] ?? command.length)
-    const payload =
-      PAYLOAD.test(chunk) &&
-      quotes.double % 2 === 0 &&
-      quotes.single % 2 === 0 &&
-      COMMAND_START.test(command.slice(Math.max(0, start - 120), start))
-    if (!payload) {
-      run += chunk
-      countQuotes(chunk, quotes)
-    } else if (runLosesVolumes(run)) {
-      loses = true
-      break
-    } else {
-      run = ''
-      quotes.double = quotes.single = 0
-    }
-  }
-  lastCheck = { command, loses: loses || runLosesVolumes(run) }
-  return lastCheck.loses
+  const text = starts.length > 0 ? command.slice(starts[0]) : ''
+  const payload = starts.length === 1 && PAYLOAD.test(text)
+  // Earliest positions settle it: a later subcommand or prune never adds a match, so one pass each.
+  const remove = text.search(REMOVE)
+  const prune = text.search(SYSTEM_PRUNE)
+  const loses =
+    !payload &&
+    ((remove >= 0 && VOLUME_FLAG.test(text.slice(remove + 1))) ||
+      VOLUME_DROP.test(text) ||
+      (prune >= 0 && /--volumes\b/.test(text.slice(prune))))
+  lastCheck = { command, loses }
+  return loses
 }
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.

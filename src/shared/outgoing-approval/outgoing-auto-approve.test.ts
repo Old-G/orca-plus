@@ -97,7 +97,8 @@ const PROD: Call[] = [
     `docker compose -f "$(\nrealpath compose.yml\n)" down --volumes`,
     `docker compose -f "/srv/Docker Run Configs/compose.yml" down --volumes`,
     `docker compose -f "Docker Run Configs/compose.yml" down --volumes`,
-    `docker compose -f "it's Docker Run/compose.yml" down --volumes`
+    `docker compose -f "it's Docker Run/compose.yml" down --volumes`,
+    `docker compose -f "$(realpath "Docker Run Configs/compose.yml")" down --volumes`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
@@ -135,7 +136,8 @@ const OTHER: Call[] = [
     `docker compose exec app rm -v /tmp/f`,
     `docker-compose run --rm app rm -v /tmp/f`,
     `ssh host docker exec app-1 rm -v /tmp/f`,
-    `DOCKER_HOST=ssh://host docker exec app-1 rm -v /tmp/f`
+    `DOCKER_HOST=ssh://host docker exec app-1 rm -v /tmp/f`,
+    `ssh -p 2222 host docker exec app-1 rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
