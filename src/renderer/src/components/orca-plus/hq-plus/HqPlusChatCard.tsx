@@ -59,8 +59,13 @@ export function ChatCard({
   const open = inRow || ctx.isExpanded(item.id)
   // Custom build (hq-plus-ui-v5): opened, the card reads the whole latest reply from the chat itself.
   const summary = useHqPlusLeadSummary(item.sessionId)
-  const fullReply = useHqPlusLastReply(item.sessionId, open, summary?.newer?.at ?? item.at)
   const status = ctx.chatStatus(item.sessionId) ?? DONE
+  // Why the status: `newer.at` is when the answer began, so its end shows once the turn settles.
+  const fullReply = useHqPlusLastReply(
+    item.sessionId,
+    open,
+    `${item.at}|${summary?.newer?.at ?? ''}|${status.label}`
+  )
   // Why: a chat that waits on someone has still finished or not; both show.
   const waitsOn = ctx.chatWaitsOn(item.sessionId)
   const cardKey = item.sessionId ?? item.address
@@ -164,16 +169,16 @@ export function ChatCard({
           full={summary ? null : fullReply}
           open={open}
         />
+        {summary && item.reported && item.body ? (
+          <NewerLine at={item.at} text={item.body} open={open} />
+        ) : null}
         {/* Custom build (lead-summary-pin): the lead's newest answer, under the summary it did not replace. */}
         {summary?.newer ? (
-          <div className="hqp-newer" data-open={open ? 'true' : undefined}>
-            <span className="hqp-tm">{clock(summary.newer.at)}</span>
-            {open ? (
-              <NativeChatMarkdown className="hqp-md" content={fullReply ?? summary.newer.text} />
-            ) : (
-              <span className="hqp-newer-t">{summary.newer.text.replace(/\*\*|`/g, '')}</span>
-            )}
-          </div>
+          <NewerLine
+            at={summary.newer.at}
+            text={open ? (fullReply ?? summary.newer.text) : summary.newer.text}
+            open={open}
+          />
         ) : null}
       </HqPlusGrow>
       {item.earlier && item.earlier.length > 0 ? <ChatEarlier earlier={item.earlier} /> : null}
@@ -185,6 +190,20 @@ export function ChatCard({
     <FeedRow item={item} ctx={ctx} tile={tile}>
       {shell}
     </FeedRow>
+  )
+}
+
+/** Custom build (lead-summary-pin): one line under a lead's summary, whole once the card is open. */
+function NewerLine({ at, text, open }: { at: number; text: string; open: boolean }) {
+  return (
+    <div className="hqp-newer">
+      <span className="hqp-tm">{clock(at)}</span>
+      {open ? (
+        <NativeChatMarkdown className="hqp-md" content={text} />
+      ) : (
+        <span className="hqp-newer-t">{text.replace(/\*\*|`/g, '')}</span>
+      )}
+    </div>
   )
 }
 

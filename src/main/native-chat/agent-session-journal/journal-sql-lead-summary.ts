@@ -9,6 +9,7 @@ import {
 import {
   hasLeadStatusBlock,
   isAutomaticLeadPrompt,
+  isNetworkRetryPrompt,
   type LeadSummary
 } from '../../../shared/agent-session/requests/lead-summary-pin'
 import {
@@ -23,7 +24,7 @@ const MAX_ROWS = 200
 type Answer = { turnId: string; itemId: string; text: string; at: number }
 
 export function readJournalSqlLeadSummary(input: {
-  /** Assistant prose and people's messages, newest first. */
+  /** Assistant prose, people's messages and turn records, newest first. */
   rows: Iterable<JournalStatusItem>
   commands: Pick<ReadonlySet<string>, 'has'>
   bodyOf: (id: string) => AgentJournalItemBody | null
@@ -32,6 +33,7 @@ export function readJournalSqlLeadSummary(input: {
   // The last answer of the turn whose opening messages are still being read.
   let turn: Answer | undefined
   let asked = false
+  let resumed = false
   let seen = 0
   const pin = (summary: Answer): LeadSummary | undefined => {
     const text = normalizeOptionalField(summary.text, AGENT_STATUS_MAX_FIELD_LENGTH)
@@ -53,14 +55,23 @@ export function readJournalSqlLeadSummary(input: {
     const command = isStructuredAgentSessionCommandRow(item, input.commands)
     if (command || (item.body.kind === 'message' && item.body.role === 'user')) {
       // A command is typed by the owner.
+      const prompt = command ? '' : latestStructuredAgentSessionPrompt([item])
       const automatic =
-        !command &&
-        item.body.kind === 'message' &&
-        isAutomaticLeadPrompt(latestStructuredAgentSessionPrompt([item]), item.body.typedBy)
+        !command && item.body.kind === 'message' && isAutomaticLeadPrompt(prompt, item.body.typedBy)
       if (!turn) {
         asked = true
+      } else if (isNetworkRetryPrompt(prompt)) {
+        resumed = true
       } else if (!automatic) {
         return pin(turn)
+      }
+      continue
+    }
+    if (item.body.kind === 'turn') {
+      if (turn && item.itemId !== turn.turnId) {
+        // An older turn, even one that said nothing: the messages above it are its own.
+        turn = resumed ? { ...turn, turnId: item.itemId } : undefined
+        resumed = false
       }
       continue
     }
@@ -80,6 +91,7 @@ export function readJournalSqlLeadSummary(input: {
     }
     if (turn?.turnId !== answer.turnId) {
       turn = answer
+      resumed = false
     }
   }
   return undefined
