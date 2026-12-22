@@ -3,6 +3,7 @@
 // Lead → the project's one live chat. Case 03.12 11:36: an answer went to the Lead that had handed its
 // plan on, and that Lead passed it on again (two hops).
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordLeadHandover } from '../orca-plus/pulse/pulse-chat-lead-moves'
 import { getWaiting } from '../orca-plus/pulse/pulse-waitings'
 import { answerTarget } from '../orca-plus/pulse/pulse-reply-target'
 import { PulseCore } from '../orca-plus/pulse/pulse-core'
@@ -355,11 +356,13 @@ describe('successors: Lead handovers', () => {
     session(c, 'B', { address: 'chat/B' })
     planHandover(c, 'A', 'B', 5)
     expect(handedOverTo(c, 'A')).toBe('B')
-    teamHandover(c, 'chat/B', 'chat/A', 'A')
+    recordLeadHandover(c, { fromLead: 'chat/B', toLead: 'chat/A', toSessionId: 'A', at: 7 })
     expect(handedOverTo(c, 'A')).toBeNull()
     expect(liveChatOf(c, 'B')).toBe('A')
-    // An older one does not undo a newer plan.
-    planHandover(c, 'A', 'C', 6)
+    // Another team B takes over later does not bring the plan's handover back.
+    recordLeadHandover(c, { fromLead: 'chat/D', toLead: 'chat/B', toSessionId: 'B', at: 8 })
+    expect(handedOverTo(c, 'A')).toBeNull()
+    // It does not undo a newer plan.
     c.db.exec("UPDATE journal SET at = 9 WHERE ref_id = 'B'")
     expect(handedOverTo(c, 'A')).toBe('B')
   })

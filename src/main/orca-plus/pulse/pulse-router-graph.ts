@@ -5,7 +5,7 @@
 // choice on a router card binds the thread; the router reads these bindings first. `router_log` keeps
 // what the router offered and what the owner chose — the week's evidence for sending by itself.
 import type { PulseCore } from './pulse-core'
-import { liveChatOf } from './pulse-router-succession'
+import { leadBefore, liveChatOf } from './pulse-router-succession'
 
 export { liveChatOf }
 import { approvalOfCall, type HqAgentSend } from './pulse-sent'
@@ -80,24 +80,10 @@ export function ensureRouterLogColumns(db: {
 }
 
 const MAX_HOPS = 32
-const LEADS = new Set(['lead', 'sublead'])
 
 function roleOf(core: PulseCore, sessionId: string): string | null {
   const row = core.db.prepare('SELECT role FROM chat_roles WHERE session_id = ?').get(sessionId)
   return row ? String(row.role) : null
-}
-
-/** A Lead launched by a Lead of the same role took the work over: the older one's successor. */
-function leadBefore(core: PulseCore, sessionId: string): string | null {
-  const role = roleOf(core, sessionId)
-  if (!role || !LEADS.has(role)) {
-    return null
-  }
-  const row = core.db
-    .prepare("SELECT parent_session_id FROM chat_links WHERE session_id = ? AND via = 'launch'")
-    .get(sessionId)
-  const parent = row ? String(row.parent_session_id) : null
-  return parent && roleOf(core, parent) === role ? parent : null
 }
 
 /** The chats this one continued (handoffs), back to the first — the task's name. */
