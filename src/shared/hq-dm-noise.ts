@@ -139,7 +139,7 @@ const PROMISE =
   /(?:^|\s)(?:остальное|сделаю|посмотрю|гляну|проверю|займусь|will do|will check|on it)(?=\s|$)/
 
 // A refusal, a question or an alarm said with an emoji.
-const EMOJI_SAYS =
+export const EMOJI_SAYS =
   /:(?:x|-1|thumbsdown|no_entry(?:_sign)?|question|grey_question|sos|warning):|[👎❌⛔🚫❓❔🆘⚠]/u
 
 function plainWords(text: string): string {

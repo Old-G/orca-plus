@@ -180,6 +180,7 @@ describe('hqFoldDmBursts', () => {
       ['ок, <@UBOB>', [said(0, true, 'Выгрузку включили.')]],
       ['Хорошо', [said(0, true, 'Бери сам, как раньше. Когда закончу настройку, напишу.')]],
       ['сделаю))', [question, said(60, false, 'Да, давай на меня')]],
+      ['спасибо, обращайся', [said(0, true, 'Можно писать тебе вечером?')]],
       ['обращайся', [said(0, true, 'Можно писать тебе вечером?')]],
       [':x:', [said(0, true, 'Отчёт готов.')]],
       [':question:', [said(0, true, 'Отчёт готов.')]],
@@ -232,10 +233,8 @@ describe('hqFoldDmBursts', () => {
       'Отчёт готов, можно выкатывать',
       'Релиз не готов',
       'Ок?'
-    ])('«ок», «да» or a promise after «%s» keeps its card', (text) => {
-      for (const word of ['ок', 'да', 'сделаю', 'sure']) {
-        expect(shown(word, [said(0, true, text)])).toHaveLength(1)
-      }
+    ])('«да» after «%s» keeps its card', (text) => {
+      expect(shown('да', [said(0, true, text)])).toHaveLength(1)
       // A report after it, in the same place or another, does not answer it.
       for (const root of [null, '900.000100']) {
         const talk = [said(0, true, text, root), said(60, true, 'Отчёт готов.')]

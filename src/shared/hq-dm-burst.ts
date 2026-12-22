@@ -1,4 +1,4 @@
-import { ACTION_CUE, hqDmCloses, hqDmMayClose, hqIsDmNoise } from './hq-dm-noise'
+import { ACTION_CUE, EMOJI_SAYS, hqDmCloses, hqDmMayClose, hqIsDmNoise } from './hq-dm-noise'
 import { hqDmStillOpen } from './hq-dm-open-question'
 import {
   hqDmQuestion,
@@ -38,6 +38,7 @@ function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
     reply.at <= (burst.at(-1)?.at ?? 0) ||
     !reply.text ||
     hqDmCloses(reply.text) ||
+    EMOJI_SAYS.test(reply.text) ||
     hqDmQuestion(reply.text)
   ) {
     return false
@@ -127,7 +128,7 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
   },
   /** `channel|ts` of the messages an open waiting asks with. */
   asked: () => ReadonlySet<string> = () => new Set(),
-  /** Messages of cards already shown: closing words never take one back. */
+  /** First messages of cards already shown: closing words never take one back. */
   raised: ReadonlySet<string> = new Set()
 ): {
   drafts: T[]
