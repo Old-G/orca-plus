@@ -146,11 +146,6 @@ function plainWords(text: string): string {
   return said.includes('?') ? '' : (said.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
 }
 
-/** «Ok», «got it», «will do»: takes an instruction in, but may still be the «yes» to a question. */
-export function hqDmReceipt(text: string): boolean {
-  return RECEIPT.test(plainWords(text))
-}
-
 /** Closing words only while the conversation shows no open question: a bare promise, thanks by name. */
 export function hqDmMayClose(text: string): boolean {
   const words = plainWords(text)
@@ -202,12 +197,14 @@ export function hqIsDmNoise(text: string): boolean {
     return true
   }
   const flat = sentence.join(' ')
+  const remark = flat.search(SOFT_REMARK)
   // Why only Russian free talk (Codex 18.12): an English word we do not know after «ok» may be a verb
   // («ok send me the file») — the whole text must be small talk.
   const freeEnglish = sentence.some((word) => /^[a-z]+$/.test(word) && !known(word))
   return (
     SOFT_START.test(flat) &&
-    SOFT_REMARK.test(flat) &&
+    remark !== -1 &&
+    flat.slice(0, remark).split(' ').filter(Boolean).every(known) &&
     !freeEnglish &&
     !WHEN_CUE.test(flat) &&
     !REQUEST_CUE.test(flat) &&
