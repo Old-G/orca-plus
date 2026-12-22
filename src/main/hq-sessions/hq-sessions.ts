@@ -15,6 +15,7 @@ import { carryOutHqDispatch, HqChatOpeningError } from './hq-session-act'
 import { decideHqDispatch } from './hq-session-decide'
 import { decideHqColdChat } from './hq-cold-chat'
 import { resolveHqPinTarget, type HqChatPinResult } from './hq-chat-pin'
+import { closeFinishedHqChats } from './hq-cleanup-actions'
 import { hqMayClose } from './hq-session-close'
 import {
   createHqSessionJournal,
@@ -35,6 +36,9 @@ export type HqSessionsService = {
   dispatch: (caller: HqCaller, request: HqDispatchRequest) => Promise<HqDispatchResult>
   /** The chats and what the dispatcher would do, from a short cache; `run` reads them anew and carries it out (mode on). */
   sweep: (options?: { run?: boolean }) => Promise<HqSessionsResult>
+  /** Custom build (hq-autoclose-seconds, T2 22.12): closes those of these chats that finished, without waiting
+   *  for the sweep; returns the ones only something passing keeps open, to be looked at again. */
+  closeFinished: (sessionIds: ReadonlySet<string>, retry?: boolean) => Promise<ReadonlySet<string>>
   mayClose: (sessionId: string, reason: 'cleanup' | 'handoff') => Promise<HqMayCloseResult>
   /**
    * Custom build (hq-cold-handoff, L3): with the switch on, a message for a cold chat (quiet over an hour,
@@ -71,6 +75,13 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
   // Why after, failed or not: a list read while the chats were changing is not kept either.
   const carryOut: typeof carryOutHqDispatch = (...args) =>
     carryOutHqDispatch(...args).finally(listed.drop)
+  // Why one at a time (T2 22.12): the sweep and a finished chat's own close must not close it twice.
+  let acting: Promise<unknown> = Promise.resolve()
+  const alone = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = acting.then(work)
+    acting = next.catch(() => undefined)
+    return next
+  }
 
   return {
     live: () => deps.live(),
@@ -170,11 +181,8 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
       if (sweeping && sweepingMode === mode) {
         return sweeping
       }
-      const before = sweeping
-      const next: Promise<HqSessionsResult> = (
-        before
-          ? before.catch(() => undefined).then(() => sweepHqSessions(deps, journal, true, cleanup))
-          : sweepHqSessions(deps, journal, true, cleanup)
+      const next: Promise<HqSessionsResult> = alone(() =>
+        sweepHqSessions(deps, journal, true, cleanup)
       ).finally(() => {
         if (sweeping === next) {
           sweeping = null
@@ -185,6 +193,9 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
       sweepingMode = mode
       return next
     },
+
+    closeFinished: (sessionIds, retry = false) =>
+      alone(() => closeFinishedHqChats(deps, journal, sessionIds, retry)).finally(listed.drop),
 
     async mayClose(sessionId, reason) {
       const checked = await hqMayClose(deps, journal, sessionId, reason)

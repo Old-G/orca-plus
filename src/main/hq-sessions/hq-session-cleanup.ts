@@ -15,6 +15,7 @@ import { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting } from './hq-cleanup-reply'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import type { HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
+import { hqSameThread } from './hq-same-thread'
 
 export { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting }
 
@@ -22,11 +23,11 @@ export { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting }
 const EMPTY_ACTIVITY_SLACK_MS = 5 * 60_000
 
 /**
- * Custom build (hq-owner-autoclose, T1 02.12): an owner's chat closes this long after its turn ended — Orca's
- * own Stop hook marks the turn done while the other Stop hooks (the handoff that writes the chat's summary
- * and tells its Lead) still run; closing the tab before they end would cut them off.
+ * Custom build (hq-owner-autoclose, T1 02.12): a finished chat closes this long after its turn ended. Why 10 s
+ * and not 2 min (T2 22.12): in 220 of 221 chats the turn completed only after its Stop hooks (the handoff that
+ * writes the summary and tells the Lead), the slowest took 5 s; at 2 min the owner had closed most by hand.
  */
-export const HQ_OWNER_CLOSE_AFTER_MS = 2 * 60_000
+export const HQ_OWNER_CLOSE_AFTER_MS = 10_000
 /** Why: a turn's report reaches the journal within a sync of its end; an older one is a past turn's. */
 export const HQ_REPORT_GRACE_MS = 2 * 60_000
 
@@ -96,9 +97,10 @@ export function hqCoordinators(
   launch: (sessionId: string) => HqChatLaunchRef | null,
   planLeads: readonly HqPlanLeadRef[] | null | undefined,
   liveOf?: HqLiveSessionOf
-): Set<string> {
+): Map<string, string> {
   const byId = new Map(sessions.map((session) => [session.sessionId, session]))
-  const coordinators = new Set<string>()
+  /** Each coordinator and one of its open chats, for the log. */
+  const coordinators = new Map<string, string>()
   for (const child of sessions) {
     const by = launch(child.sessionId)?.by
     const parent = by ? byId.get(by) : undefined
@@ -114,9 +116,9 @@ export function hqCoordinators(
         passedPlanTo(planLeads, parent, child, liveOf)
       ) &&
       parent?.handedOffTo !== child.sessionId &&
-      (!child.address || child.address !== parent?.address)
+      !(parent && hqSameThread(parent, child))
     ) {
-      coordinators.add(by)
+      coordinators.set(by, child.address ?? child.sessionId)
     }
   }
   return coordinators
@@ -126,6 +128,8 @@ export type HqChatLaunchRef = { by: string; at: number }
 
 export type HqCleanupInput = {
   sessions: readonly HqLiveSession[]
+  /** Custom build (T2 22.12): decide for these chats alone; the others only tell who coordinates whom. */
+  only?: ReadonlySet<string>
   /** The live chats on a plan row now; null when not known — then nothing closes. */
   onRow: ReadonlySet<string> | null
   /** Custom build (hq-organism, B1): chats whose every plan row is DONE — off the row, closed as soon as its turn ends. */
@@ -161,35 +165,58 @@ function minutes(ms: number): string {
   return value >= 120 ? `${Math.round(value / 60)} h` : `${value} min`
 }
 
+/** Custom build (T2 22.12): its last turn says it can close and nothing came after it. Then the half hour after
+ *  the owner looked at a chat does not hold it: he need not come back to close it by hand. */
+export function hqSaidItCanClose(
+  session: HqLiveSession,
+  said: { text: string; at: number } | null | undefined
+): boolean {
+  return (
+    !!said && said.at >= session.lastActivityAt - HQ_REPORT_GRACE_MS && hqSaysCanClose(said.text)
+  )
+}
+
 /** Finished, closable at all: open, its turn over, not the owner's to read now, no Lead. */
-function closable(session: HqLiveSession, now: number): boolean {
+function closable(session: HqLiveSession, now: number, saidSo: boolean): boolean {
   return (
     session.tabOpen &&
     session.state === 'done' &&
     !session.midTurn &&
     !session.pinned &&
     !hqChatInSight(session) &&
-    !hqOwnerIn(session, now) &&
+    (saidSo || !hqOwnerIn(session, now)) &&
     session.role !== 'lead' &&
     session.worktreeId !== null
   )
 }
 
 /** Custom build (T17a): the first thing that keeps a finished, open chat from closing at all. */
-function notClosableWhy(session: HqLiveSession, now: number): string | null {
+export function notClosableWhy(
+  session: HqLiveSession,
+  now: number,
+  saidSo: boolean
+): string | null {
   if (session.pinned) {
     return 'pinned'
   }
   if (hqChatInSight(session)) {
     return 'inSight: the owner has it on screen'
   }
-  if (hqOwnerIn(session, now)) {
+  if (!saidSo && hqOwnerIn(session, now)) {
     return 'ownerIn: the owner was in it within 30 min'
   }
   if (session.role === 'lead') {
     return 'lead'
   }
   return session.worktreeId === null ? 'no worktree' : null
+}
+
+export const TOO_FRESH_WHY = `tooFresh: its turn ended under ${HQ_OWNER_CLOSE_AFTER_MS / 1000} s ago`
+
+/** Custom build (T2 22.12): the hold ends by itself in a moment — a report on its way to the journal or to a
+ *  busy Lead — so the chat is worth another look before the next sweep. */
+export function hqHoldPasses(why: string): boolean {
+  return /^(?:tooFresh|unread|waiting|staleReport|noReport|queued)\b/.test(why)
 }
 
 /** Custom build (T17a): why a chat whose last turn says it can close got no owner close. */
@@ -199,10 +226,10 @@ function ownerCloseHeldWhy(session: HqLiveSession, input: HqCleanupInput): strin
     return `role ${session.role} with no plan row or launch`
   }
   if (input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS) {
-    return 'tooFresh: its turn ended under 2 min ago'
+    return TOO_FRESH_WHY
   }
   if (input.reportStatus?.(session.sessionId) === 'waiting') {
-    return 'waiting: it reported NEEDS DECISION or BLOCKED'
+    return 'waiting: it reported NEEDS DECISION or BLOCKED, or its report is not with its Lead yet'
   }
   if (assigned && !input.hasReport(session.sessionId)) {
     return 'noReport: no turn report in the journal'
@@ -298,12 +325,7 @@ function explicitClose(
   if (input.reportStatus?.(session.sessionId) === 'waiting') {
     return null
   }
-  const said = input.lastSaid?.(session.sessionId) ?? null
-  if (
-    !said ||
-    said.at < session.lastActivityAt - HQ_REPORT_GRACE_MS ||
-    !hqSaysCanClose(said.text)
-  ) {
+  if (!hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))) {
     return null
   }
   if (assigned && !input.hasReport(session.sessionId)) {
@@ -316,32 +338,44 @@ function explicitClose(
   }
 }
 
-/** Custom build (hq-smart-close, 07.12): what keeps a chat the rules above would close. A handoff to a live
- *  successor always closes; anything else stays for a coordinator, a plan's Lead, or last words that wait. */
-function heldBack(
+/** Custom build (hq-smart-close, 07.12): what keeps a chat the rules above would close; null: nothing. A handoff
+ *  to a live successor always closes; anything else stays for a coordinator, a plan's Lead, or last words that
+ *  wait. Custom build (T2 22.12): the reason by its own name — one «heldBack» for all hid the real one. */
+function heldBackWhy(
   session: HqLiveSession,
   input: HqCleanupInput,
-  coordinators: ReadonlySet<string>
-): boolean {
+  coordinators: ReadonlyMap<string, string>
+): string | null {
   if (hqHandedToLive(session, input.sessions)) {
-    return false
+    return null
   }
-  if (coordinators.has(session.sessionId)) {
-    return true
+  const runs = coordinators.get(session.sessionId)
+  if (runs) {
+    return `coordinates: it launched ${runs}, still open`
   }
   if (input.planLeads && hqLeadsAPlan(input.planLeads, session, input.liveSessionOf)) {
-    return true
+    return 'leadsPlan: a plan names it as its Lead'
   }
   if (!input.lastSaid) {
-    return false
+    return null
   }
   const said = input.lastSaid(session.sessionId)
   // Why: a chat whose reply was not read this sweep waits for the next one. Even a launch that looks never
   // used (Codex 07.12, r2): a short question within its first minutes leaves no activity the sweep sees.
   if (said === undefined) {
-    return true
+    return input.now - session.lastActivityAt < HQ_OWNER_CLOSE_AFTER_MS
+      ? TOO_FRESH_WHY
+      : 'unread: its last turn did not finish, or its journal could not be read'
   }
-  return hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)
+  return hqLastWordsHold(said?.text)
+}
+
+/** Why its last words keep a chat open; null when they do not. */
+export function hqLastWordsHold(text: string | null | undefined): string | null {
+  if (hqSaysWaiting(text)) {
+    return 'waits: its last reply says BLOCKED or NEEDS DECISION'
+  }
+  return hqKeepsOpen(text) ? 'asks: its last reply asks something or says «Не закрывай»' : null
 }
 
 /** Custom build (owner 19.12): ~80 tabs sat 2–15 days — owner-opened and codex-fix chats without the closing
@@ -350,7 +384,7 @@ function heldBack(
 function staleOf(
   session: HqLiveSession,
   input: HqCleanupInput,
-  coordinators: ReadonlySet<string>
+  coordinators: ReadonlyMap<string, string>
 ): { reason: HqCleanupReason; why: string; noReport?: true; reported?: true } | null {
   const quiet = input.now - session.lastActivityAt
   if (
@@ -369,7 +403,7 @@ function staleOf(
     return null
   }
   const said = input.lastSaid(session.sessionId)
-  if (said === undefined || hqKeepsOpen(said?.text) || hqSaysWaiting(said?.text)) {
+  if (said === undefined || hqLastWordsHold(said?.text)) {
     return null
   }
   return { reason: 'stale', why: `finished, quiet ${minutes(quiet)}, nothing waits on it` }
@@ -388,13 +422,14 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   const onRow = new Set([...input.onRow].filter((id) => !freed(id)))
   const byId = new Map(input.sessions.map((session) => [session.sessionId, session]))
   // Why (C4 3): who launched each chat now on a row. Custom build (hq-smart-close, 07.12): only a holder that
-  // goes on with its launcher's thread — the same address, as a worker's or a Lead's successor does — took
-  // the row over; a Lead that launched a worker onto another row handed nothing.
+  // goes on with its launcher's thread, as a worker's or a Lead's successor does, took the row over; a Lead
+  // that launched a worker onto another row handed nothing.
   const handedRowTo = new Map<string, string>()
   for (const holder of input.onRow) {
     const by = input.launch(holder)?.by
-    const address = byId.get(holder)?.address
-    if (by && by !== holder && address && address === byId.get(by)?.address) {
+    const next = byId.get(holder)
+    const first = by ? byId.get(by) : undefined
+    if (by && by !== holder && next && first && hqSameThread(first, next)) {
       handedRowTo.set(by, holder)
     }
   }
@@ -406,7 +441,11 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   )
   const found: (HqCleanupAction & { quietSince: number })[] = []
   for (const session of input.sessions) {
-    const usual = closable(session, input.now)
+    if (input.only && !input.only.has(session.sessionId)) {
+      continue
+    }
+    const saidSo = hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))
+    const usual = closable(session, input.now, saidSo)
       ? onRow.has(session.sessionId)
         ? explicitClose(session, input)
         : reasonOf(session, input, handedRowTo)
@@ -417,7 +456,7 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
       !input.hasReport(session.sessionId, session.lastActivityAt - HQ_REPORT_GRACE_MS)
         ? null
         : usual
-    const held = fresh ? heldBack(session, input, coordinators) : false
+    const held = fresh ? heldBackWhy(session, input, coordinators) : null
     const ordinary = fresh && !held ? fresh : null
     // Why (Codex 19.12): a quiet close waits for a report the stale chat may never write; stale goes first.
     const verdict =
@@ -459,24 +498,19 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
 function cleanupHeldWhy(
   session: HqLiveSession,
   input: HqCleanupInput,
-  step: { usual: { reason: HqCleanupReason } | null; fresh: unknown; held: boolean }
+  step: { usual: { reason: HqCleanupReason } | null; fresh: unknown; held: string | null }
 ): string | null {
   if (step.usual && !step.fresh) {
     return `staleReport: its ${step.usual.reason} close waits for this turn's report`
   }
   if (step.held) {
-    return 'heldBack: it coordinates chats, leads a plan, or its last words wait'
+    return step.held
   }
   if (!session.tabOpen || session.state !== 'done' || session.midTurn) {
     return null
   }
-  const said = input.lastSaid?.(session.sessionId)
-  if (
-    !said ||
-    said.at < session.lastActivityAt - HQ_REPORT_GRACE_MS ||
-    !hqSaysCanClose(said.text)
-  ) {
+  if (!hqSaidItCanClose(session, input.lastSaid?.(session.sessionId))) {
     return null
   }
-  return notClosableWhy(session, input.now) ?? ownerCloseHeldWhy(session, input)
+  return notClosableWhy(session, input.now, true) ?? ownerCloseHeldWhy(session, input)
 }

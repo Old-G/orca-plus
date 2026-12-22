@@ -182,7 +182,7 @@ describe('decideHqChatCleanup (A5)', () => {
   it('owner chat closes after a turn ending «Чат можно закрывать», once its Stop hooks had time (T1)', () => {
     const said: Record<string, { text: string; at: number }> = {
       mine: { text: 'Готово.\n\nЧат можно закрывать', at: T0 - 3 * HOUR },
-      fresh: { text: 'Готово.\nЧат можно закрывать', at: T0 - 30_000 },
+      fresh: { text: 'Готово.\nЧат можно закрывать', at: T0 - 3_000 },
       keep: { text: 'Не закрывай: жду Bob\nЧат можно закрывать', at: T0 - 3 * HOUR },
       wait: { text: 'Не закрывай: жду Ann', at: T0 - 3 * HOUR },
       old: { text: 'Чат можно закрывать', at: T0 - 5 * HOUR },
@@ -198,7 +198,7 @@ describe('decideHqChatCleanup (A5)', () => {
         lastSaid: (id) => (id === 'asked' ? said.mine : (said[id] ?? null)),
         sessions: [
           chat('mine', { role: null }),
-          chat('fresh', { role: null, lastActivityAt: T0 - 30_000 }),
+          chat('fresh', { role: null, lastActivityAt: T0 - 3_000 }),
           chat('keep', { role: null }),
           chat('asked', { role: null }),
           chat('wait', { role: null }),
@@ -741,7 +741,7 @@ describe('the sweep and the send (A5, L3)', () => {
     ]
     await service.sweep({ run: true })
     expect(closed).toEqual(['done1'])
-    expect(logged.some((line) => line.includes('its last reply waits for the owner'))).toBe(true)
+    expect(logged.some((line) => line.includes('asks: its last reply asks'))).toBe(true)
   })
 
   it('rechecks the explicit finish of a worker with a retained row before closing', async () => {
@@ -764,11 +764,11 @@ describe('the sweep and the send (A5, L3)', () => {
     expect(logged.some((line) => line.startsWith('hq-owner-autoclose: closed'))).toBe(true)
   })
 
-  it('owner chat stays open when a newer turn ended its reply less than 2 min ago (T1)', async () => {
+  it('owner chat stays open when a newer turn ended its reply less than 10 s ago (T1)', async () => {
     live = [chat('mine', { role: null })]
     lastReplies = [
       { text: 'Готово.\nЧат можно закрывать', at: T0 - 3 * HOUR },
-      { text: 'Ещё готово.\nЧат можно закрывать', at: T0 - 30_000 }
+      { text: 'Ещё готово.\nЧат можно закрывать', at: T0 - 3_000 }
     ]
     await service.sweep({ run: true })
     expect(closed).toEqual([])
@@ -801,7 +801,7 @@ describe('the sweep and the send (A5, L3)', () => {
     }
     await service.sweep({ run: true })
     expect(closed).toEqual([])
-    expect(logged.some((line) => line.includes('coordinates chats it launched'))).toBe(true)
+    expect(logged.some((line) => line.includes('coordinates: it launched acme-api/kid'))).toBe(true)
   })
 
   // Codex 07.12 r2: a launch that looks unused closes only on a reply read empty, never on a failed read.
