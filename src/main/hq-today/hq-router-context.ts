@@ -131,17 +131,13 @@ export function hqRouterContext(
       }
       return null
     },
-    binding: (lookup) => {
-      const binding = router.binding({
-        ...lookup,
-        linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
-      })
+    binding: () => {
       // Why the card's own lookup: the last check before a send reads it, a choice on a root message too.
-      const thread = cardBinding(runtime, draft)
-      hqBound = hqChatOfBinding(runtime, scope, thread)
-      if (thread && !hqBound) {
-        hqBound = guessedHqChat(runtime, scope, thread)
-        guessedFrom = hqBound ? thread.chat : null
+      const binding = cardBinding(runtime, draft)
+      hqBound = hqChatOfBinding(runtime, scope, binding)
+      if (binding && !hqBound) {
+        hqBound = guessedHqChat(runtime, scope, binding)
+        guessedFrom = hqBound ? binding.chat : null
       }
       if (
         binding &&
