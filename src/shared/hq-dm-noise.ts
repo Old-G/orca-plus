@@ -138,12 +138,18 @@ const RECEIPT =
 const PROMISE =
   /(?:^|\s)(?:остальное|сделаю|посмотрю|гляну|проверю|займусь|will do|will check|on it)(?=\s|$)/
 
+// A refusal, a question or an alarm said with an emoji.
+const EMOJI_SAYS =
+  /:(?:x|-1|thumbsdown|no_entry(?:_sign)?|question|grey_question|sos|warning):|[👎❌⛔🚫❓❔🆘⚠]/u
+
 function plainWords(text: string): string {
   const said = text
     .toLowerCase()
     .replace(MENTION, ' ')
     .replace(/:[a-z0-9_+-]+:/g, ' ')
-  return /[?？]/.test(said) ? '' : (said.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+  return /[?？]/.test(said) || EMOJI_SAYS.test(text)
+    ? ''
+    : (said.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
 }
 
 /** Closing words only while the conversation shows no open question: a bare promise, thanks by name. */
@@ -215,5 +221,5 @@ export function hqIsDmNoise(text: string): boolean {
 /** Noise, or an offer to write if anything is needed: closing words in a DM. */
 export function hqDmCloses(said: string): boolean {
   const text = without(hqDmWithoutOffer(said), CONSENT)
-  return !text || hqIsDmNoise(text)
+  return !EMOJI_SAYS.test(said) && (!text || hqIsDmNoise(text))
 }

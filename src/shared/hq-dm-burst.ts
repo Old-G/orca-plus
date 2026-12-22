@@ -126,7 +126,9 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
     members: new Set()
   },
   /** `channel|ts` of the messages an open waiting asks with. */
-  asked: () => ReadonlySet<string> = () => new Set()
+  asked: () => ReadonlySet<string> = () => new Set(),
+  /** Messages of cards already shown: closing words never take one back. */
+  raised: ReadonlySet<string> = new Set()
 ): {
   drafts: T[]
   dropped: { burst: T[]; reason: 'noise' | 'owner_after' }[]
@@ -194,7 +196,10 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
           !draft.links.length &&
           (hqDmCloses(draft.text) || (!!talk && hqDmMayClose(draft.text)))
       )
-      const settled = onlyNoise && !hqDmStillOpen(burst, talk, asked)
+      const settled =
+        onlyNoise &&
+        !burst.some((draft) => raised.has(hqIntakeKey(draft))) &&
+        !hqDmStillOpen(burst, talk, asked)
       if (answered.has(burst) || settled) {
         dropped.push({ burst, reason: answered.has(burst) ? 'owner_after' : 'noise' })
       } else {
