@@ -158,7 +158,8 @@ export function MobileHeadquarters({
       </View>
     )
   }
-  if (!board && (failed || !feed || !snapshot || snapshot.room !== room)) {
+  if (!board && (failed || !feed || !snapshot || snapshot.room !== room || wireLoading)) {
+    // Why wireLoading: with no chats read yet, every open question would show as a Reminder.
     const mode = failed ? 'error' : feed && !snapshot ? 'unsupported' : 'loading'
     return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onFeed} />
   }
