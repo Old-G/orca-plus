@@ -137,7 +137,12 @@ export const hqSettingsRead = defineRpcOperation({
   barrier: 'on-settle',
   read: rpcResultVariant(
     'hq-settings',
-    z.object({ hqVoicePromptsEnabled: z.boolean().optional() }).passthrough()
+    z
+      .object({
+        hqVoicePromptsEnabled: z.boolean().optional(),
+        hqPlusPalette: z.unknown().optional()
+      })
+      .passthrough()
   )
 })
 
