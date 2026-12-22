@@ -48,7 +48,10 @@ beforeEach(() => {
     live: async () => open,
     savedName: (id) => (id === 'w-old' ? 'SUB-LEAD · old' : null),
     deliver: async () => true,
-    rewritePlans: async (_from, to, _at, dryRun) => {
+    rewritePlans: async (from, to, _at, dryRun) => {
+      if (from.address === 'hq/notes') {
+        return []
+      }
       rewrites.push({ to: to.sessionId, dryRun })
       return ['plan.md']
     },
@@ -114,6 +117,7 @@ it('a repeat keeps the later handover of a Lead recorded by its session id', asy
   await move('lead-a', 'lead-c')
   await move('lead-a', 'lead-b')
   expect(next('lead-a')).toBe('hq/lead-b')
+  expect(db.chats.leadsReassignedTo(['lead-a'])).toEqual([])
 })
 
 it('records nothing while a chat of the old Lead stays open', async () => {
@@ -129,4 +133,10 @@ it('a Sub-Lead known by its name hands on the Sub-Lead role', async () => {
   expect(db.chats.roleOf('lead-b')).toBe('sublead')
   expect(await move('w-old', 'lead-c')).toBe(true)
   expect(db.chats.roleOf('lead-c')).toBe('sublead')
+})
+
+it('a chat with no role leads when a plan names it', async () => {
+  open = [chat('w-old', 'Export', false)]
+  expect(await move('w-old', 'lead-b')).toBe(true)
+  expect(next('w-old')).toBe('hq/lead-b')
 })
