@@ -87,7 +87,10 @@ const PROD: Call[] = [
     `docker compose -papp rm -fv run web`,
     `docker compose --project-name "" rm -fv run web`,
     `Docker.exe rm -v app-1`,
-    `docker --debug exec app-1 rm -v /tmp/f`
+    `docker --debug exec app-1 rm -v /tmp/f`,
+    `ssh host 'docker compose down' --volumes`,
+    `# Don't remove unrelated volumes\ndocker compose -f 'compose.prod.yaml' down -v`,
+    `result="$(docker compose -f "/srv/app/compose.yml" down --volumes)"`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),

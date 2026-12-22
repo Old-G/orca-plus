@@ -51,10 +51,18 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // Why fail closed (Codex r3-r6 on #313): parsing every option form misses some, so only a bare
 // `docker exec|run` payload (`docker exec c rm -v f`) passes; `docker --debug exec …` keeps its card.
 const DOCKER = String.raw`\b(?:docker(?:\.exe)?(?![\w.-])(?!\s+(?:(?:compose|container)\s+)?(?:exec|run)\s)|docker-compose(?:\.exe)?\b(?!\s+(?:exec|run)\s))`
-const DOCKER_REMOVE = String.raw`${DOCKER}[^\n;|&]*?\s(?:rm|remove|down|prune)\b[^\n;|&]*\s(?:-[a-z]*v[a-z]*|--volumes)\b`
-const DOCKER_VOLUME_DROP = String.raw`${DOCKER}[^\n;|&]*?\s(?:volume\s+(?:rm|remove|prune)\b|system\s+prune\b[^\n;|&]*\s--volumes\b)`
-// Why case-insensitive (Codex r6): `Docker.exe` is the same program on Windows.
-const DOCKER_VOLUME_LOSS = new RegExp(`${DOCKER_REMOVE}|${DOCKER_VOLUME_DROP}`, 'i')
+// Why `quote` (Codex r1): a quoted `"down"` or `"--volumes"` reaches Docker as the bare word.
+const dockerVolumeLoss = (quote: string): RegExp => {
+  const word = String.raw`\s${quote}`
+  const remove = String.raw`${DOCKER}[^\n;|&]*?${word}(?:rm|remove|down|prune)\b[^\n;|&]*${word}(?:-[a-z]*v[a-z]*|--volumes)\b`
+  const drop = String.raw`${DOCKER}[^\n;|&]*?${word}(?:volume${quote}\s+${quote}(?:rm|remove|prune)\b|system${quote}\s+${quote}prune\b[^\n;|&]*${word}--volumes\b)`
+  // Why case-insensitive (Codex r6): `Docker.exe` is the same program on Windows.
+  return new RegExp(`${remove}|${drop}`, 'i')
+}
+// Why the raw text too (Codex r7): comments, `$(…)` and split ssh arguments fool a quote parser; the raw
+// reading holds all the old matcher held, the word reading adds quoted paths with spaces or `&`.
+const RAW_VOLUME_LOSS = dockerVolumeLoss(`["']?`)
+const DOCKER_VOLUME_LOSS = dockerVolumeLoss('')
 const WORD_CHAR = /[\w./:=@+-]/
 
 /** Each quoted or escaped run becomes one word (`-f "R & D/x.yml"`); quoted runs are also returned as scripts. */
@@ -94,6 +102,7 @@ export function losesDockerVolumes(command: string, depth = 0): boolean {
   if (/docker/i.test(command)) {
     const { words, scripts } = shellWords(command)
     loses =
+      RAW_VOLUME_LOSS.test(command) ||
       DOCKER_VOLUME_LOSS.test(words) ||
       (depth < 4 && scripts.some((script) => losesDockerVolumes(script, depth + 1)))
   }
