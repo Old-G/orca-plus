@@ -21,12 +21,9 @@ jobs:
       - uses: ./.github/actions/install-node-dependencies
         with:
           native-runtime: node
-      - name: Round-trip synthetic logins on a temporary keychain
+      # A keychain from `security create-keychain` is version 256 and skips the per-program access
+      # check that a real login keychain (version 512) makes, so use the runner's own.
+      - name: Round-trip synthetic logins on the runner's login keychain
         run: |
-          chain="$RUNNER_TEMP/claude-test.keychain-db"
-          security create-keychain -p fixture "$chain"
-          trap 'security delete-keychain "$chain"' EXIT
-          security unlock-keychain -p fixture "$chain"
-          security default-keychain -s "$chain"
-          security list-keychains -s "$chain"
+          security dump-keychain login.keychain-db | grep -m1 -x 'version: 512'
           ORCA_TEST_TEMP_KEYCHAIN=1 pnpm test src/main/claude-accounts/runtime-auth/keychain.test.ts --maxWorkers=2

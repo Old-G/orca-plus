@@ -6,6 +6,7 @@ import { transferStagedClaudeCredentials } from '../sign-in/claude-reauth-creden
 import {
   deleteActiveClaudeKeychainCredentials,
   readActiveClaudeKeychainCredentialsStrict,
+  readClaudeKeychainCredentialsAllSpellings,
   writeActiveClaudeKeychainCredentials
 } from './keychain'
 
@@ -66,3 +67,33 @@ keychainTest(
     expect(await readActiveClaudeKeychainCredentialsStrict(alias)).toBe(original)
   }
 )
+
+keychainTest('re-auth keeps 10 KB of MCP logins and rollback restores the old login', async () => {
+  const folder = () => {
+    const dir = `/tmp/orca-${randomUUID()}`
+    return { configDir: dir, readPath: dir }
+  }
+  const [target, staging] = [folder(), folder()]
+  const mcpOAuth = Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => [`server-${i}`, { token: `é${i}`.padEnd(1000, 'x') }])
+  )
+  const original = JSON.stringify({ claudeAiOauth: { accessToken: 'old' }, mcpOAuth })
+  vi.stubEnv('USER', `orca-${randomUUID()}`)
+  try {
+    await writeActiveClaudeKeychainCredentials(target.configDir, original)
+    await writeActiveClaudeKeychainCredentials(
+      staging.configDir,
+      JSON.stringify({ claudeAiOauth: { accessToken: 'new' } })
+    )
+    const rollback = await transferStagedClaudeCredentials(staging, target, null, true)
+    const read = async () =>
+      JSON.parse((await readClaudeKeychainCredentialsAllSpellings(target.configDir)) ?? 'null')
+    expect(await read()).toEqual({ claudeAiOauth: { accessToken: 'new' }, mcpOAuth })
+    await rollback()
+    expect(await read()).toEqual(JSON.parse(original))
+  } finally {
+    await deleteActiveClaudeKeychainCredentials(target.configDir)
+    await deleteActiveClaudeKeychainCredentials(staging.configDir)
+    vi.unstubAllEnvs()
+  }
+})
