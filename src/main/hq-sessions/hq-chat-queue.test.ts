@@ -169,11 +169,14 @@ describe('the live queue of a closing chat', () => {
     const { host } = rig!
     const { queuedMessages } = (await host.conversation(HOST_TEST_SESSION)).journal
     const rest = (await queue.undelivered(HOST_TEST_SESSION)).map(({ id }) => id)
-    await queuedMessages.withdraw(rest.filter((id) => id !== sent))
+    await queuedMessages.withdraw(rest.filter((id) => id !== sent && id !== 'shot'))
     await host.close(HOST_TEST_SESSION, 'user-close')
     expect(host.hasSession(HOST_TEST_SESSION)).toBe(false)
-    expect((await queue.undelivered(HOST_TEST_SESSION)).map(({ id }) => id)).toEqual([sent])
-    await queue.move(HOST_TEST_SESSION, NEXT, new Set([sent]))
+    const [moved, notice] = await queue.undelivered(HOST_TEST_SESSION)
+    expect([moved.id, notice.id]).toEqual([sent, 'shot'])
+    await queue.move(HOST_TEST_SESSION, NEXT, new Set([moved.id]))
+    await queue.withdraw(HOST_TEST_SESSION, [notice])
+    expect(host.hasSession(HOST_TEST_SESSION)).toBe(false)
     expect(await queue.undelivered(HOST_TEST_SESSION)).toEqual([])
     expect(host.hasSession(HOST_TEST_SESSION)).toBe(false)
   })

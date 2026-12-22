@@ -40,6 +40,13 @@ export function hqChatQueue(
     }
     return host
   }
+  /** Why: a look opens a chat at rest, and a closed one left open reads as running, so its merged worktree
+   *  stays. The host keeps it while anything waits in it. Best effort: it retires it later itself. */
+  const rest = async (host: StructuredAgentSessionHost, sessionId: string): Promise<void> => {
+    if (!host.agentRunning(sessionId)) {
+      await host.releaseIdleSession(sessionId).catch(() => undefined)
+    }
+  }
   return {
     async undelivered(sessionId) {
       const host = opened()
@@ -48,11 +55,7 @@ export function hqChatQueue(
         return []
       }
       const cards = await (await host.conversation(sessionId)).journal.queuedMessages.list()
-      if (!host.agentRunning(sessionId)) {
-        // Why: the look opens a chat at rest, and a closed one left open reads as running, so its merged
-        // worktree stays. The host keeps it while anything waits in it. Best effort: it retires it later itself.
-        await host.releaseIdleSession(sessionId).catch(() => undefined)
-      }
+      await rest(host, sessionId)
       return cards
         .filter(isUnsettledQueuedMessage)
         .map((card) => ({ id: card.messageId, text: textOf(card), relayable: relayable(card) }))
@@ -78,6 +81,7 @@ export function hqChatQueue(
           }
         }
       })
+      await rest(host, sessionId)
     }
   }
 }

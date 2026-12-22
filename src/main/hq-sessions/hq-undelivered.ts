@@ -27,6 +27,8 @@ export type HqChatQueue = {
 const STALE_NOTICE =
   /^Orca\+ (?:· (?:your Lead changed|you have a Lead now|you are no longer the Lead)|перезапущена на `[^`]*` \(выкатка\))/
 
+const isNotice = (message: HqUndelivered): boolean => STALE_NOTICE.test(message.text)
+
 /** The open chat that goes on with this one's work: its handoff's, or one it launched on its own thread. */
 export function hqContinuedBy(
   deps: HqSessionsDeps,
@@ -87,7 +89,7 @@ async function passOn(
     return { held: null, moved: false }
   }
   const waiting = async (): Promise<HqUndelivered[]> =>
-    (await queue.undelivered(from)).filter((message) => !STALE_NOTICE.test(message.text))
+    (await queue.undelivered(from)).filter((message) => !isNotice(message))
   try {
     if ((await waiting()).length === 0) {
       return { held: null, moved: false }
@@ -148,12 +150,26 @@ export async function passOnLate(
   successor: string | null
 ): Promise<string | null> {
   const late = await passOnUndelivered(deps, journal, from, successor)
-  if (late.held) {
-    await deps.reopenChat?.(from).catch((error: unknown) => {
-      deps.log(`${from} did not come back: ${String(error)}`)
-    })
+  if (!late.held) {
+    await dropNotices(deps, from)
+    return null
   }
+  await deps.reopenChat?.(from).catch((error: unknown) => {
+    deps.log(`${from} did not come back: ${String(error)}`)
+  })
   return late.held
+}
+
+/** Why: left waiting, a notice keeps the closed chat open in the host, and its merged worktree with it. */
+async function dropNotices(deps: HqSessionsDeps, from: string): Promise<void> {
+  try {
+    const notices = ((await deps.chatQueue?.undelivered(from)) ?? []).filter(isNotice)
+    if (notices.length > 0) {
+      await deps.chatQueue?.withdraw(from, notices)
+    }
+  } catch (error) {
+    deps.log(`${from}: its notices still wait in it: ${String(error)}`)
+  }
 }
 
 /** Closes a chat `to` took over: what `from` never got goes there first. False: it stays open, or is back. */
