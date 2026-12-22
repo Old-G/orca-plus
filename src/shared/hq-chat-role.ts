@@ -83,14 +83,20 @@ const CONTINUED = /-prodolzh(?:i|enie)(?:-po)?$/
 
 /**
  * Two lead addresses name one task in full, apart from the role label, a copy number and «continue».
- * A number at the end is a copy («…-2») only when `known` holds the address without it, as
- * `hqUniqueAddress` gives them; else it is part of the task («…-90»).
+ * A number at the end is a copy («…-3») only when `known` holds every address before it, as
+ * `hqUniqueAddress` gives them («…», «…-2»); else it is part of the task («…-90»).
  */
 export function hqSameLeadTask(a: string, b: string, known: (address: string) => boolean): boolean {
   const names = (address: string): string[] => {
     const base = address.replace(END_NUMBER, '')
-    const readings = base !== address && known(base) ? [address, base] : [address]
-    return readings.map((name) => leadTaskOf(name).replace(CONTINUED, ''))
+    const number = Number(address.slice(base.length + 1))
+    const copy =
+      number > 1 &&
+      known(base) &&
+      Array.from({ length: number - 2 }, (_, i) => `${base}-${i + 2}`).every(known)
+    return (copy ? [address, base] : [address]).map((name) =>
+      leadTaskOf(name).replace(CONTINUED, '')
+    )
   }
   const own = names(a)
   return names(b).some((name) => own.includes(name))
