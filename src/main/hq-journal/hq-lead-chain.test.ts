@@ -196,6 +196,14 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     expect({ delivered, reopened }).toEqual({ delivered: ['last'], reopened: [] })
   })
 
+  it('knows the old Lead by the session id it had when the task was moved', async () => {
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: 'lead', toSessionId: 'next' })
+    // Its bare id would read as the keyword `lead`, so the brief names it by its address.
+    await threads.send({ sessionId: 'two' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: [] })
+  })
+
   it('reaches a new Lead that works in another room', async () => {
     db.noteSessions([{ ...db.getSession('next')!, workspace: 'office', at: 45 }])
     const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }

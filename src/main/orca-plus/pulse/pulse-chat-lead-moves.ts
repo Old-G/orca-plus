@@ -204,11 +204,18 @@ export function leadMoveOf(
         )
         .all(...from)
     : own
+  // Why every name (Codex 22.12): a Lead moved from before it had a thread address is there by its session id.
+  const names = new Set([lead])
+  for (const row of core.db
+    .prepare('SELECT session_id FROM sessions WHERE address = ?')
+    .all(lead)) {
+    names.add(String(row.session_id))
+  }
   const now = rows[0] ? String(rows[0].to_lead) : null
-  if (!now || now === HQ_REASSIGN_NO_LEAD || now === lead) {
+  if (!now || now === HQ_REASSIGN_NO_LEAD || names.has(now)) {
     return null
   }
-  if (!rows.some((row) => String(row.from_lead) === lead)) {
+  if (!rows.some((row) => names.has(String(row.from_lead)))) {
     return null
   }
   return from.length ? String(rows[0].to_session_id || now) : now

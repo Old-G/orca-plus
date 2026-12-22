@@ -4,34 +4,23 @@ import {
   type HqJournalEntry
 } from '../../shared/hq-journal'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import { normalized, statusOf } from './hq-report-notice'
+import { statusOf, withoutMarks } from './hq-report-notice'
 
 /** One turn can leave two rows, the Stop hook's and the finished chat's, this far apart at most. */
 const SAME_TURN_MS = 120_000
 const TURN_ROWS = 16
 const TURN_SOURCES = new Set([HQ_JOURNAL_REPORT_SOURCE, 'chat-finished'])
-const SAME_OPENING = 40
+/** No prompt is typed and answered this fast, so rows this close are one turn's. */
+const ONE_MOMENT_MS = 1_000
 
-/** A row's closing words without the marks only one of the rows keeps, and what `orca hq report` puts under them. */
-function closing(row: HqJournalEntry): { words: string; under: string } {
-  const [words, ...under] = (row.body ?? row.title).split(/\n(?=(?:Next|Question|Waiting on): )/)
-  return {
-    words: normalized(words.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[`*_#>~]/g, '')),
-    under: under.join('\n').trim()
-  }
-}
-
-/** Why by words (Codex pre-ship 22.12): the owner can type the next turn's prompt within seconds, and that
- *  leaves no row; but the two rows of one turn hold the same closing words. */
-function sameTurnWords(a: HqJournalEntry, b: HqJournalEntry): boolean {
-  const [x, y] = [closing(a), closing(b)]
-  if (x.under && y.under && x.under !== y.under) {
-    return false
-  }
+/** Why so strict (Codex pre-ship 22.12, twice): the owner can type the next turn's prompt at once, and that
+ *  leaves no row. A pair not known for sure costs one repeat, a wrong one loses the next turn's report. */
+function sameTurn(older: HqJournalEntry, report: HqJournalEntry): boolean {
+  const apart = report.at - older.at
+  const words = (row: HqJournalEntry): string => withoutMarks(row.body ?? row.title)
   return (
-    x.words === y.words ||
-    (Math.min(x.words.length, y.words.length) >= SAME_OPENING &&
-      x.words.slice(0, SAME_OPENING) === y.words.slice(0, SAME_OPENING))
+    older.source !== report.source &&
+    (apart <= ONE_MOMENT_MS || (apart <= SAME_TURN_MS && words(older) === words(report)))
   )
 }
 
@@ -53,11 +42,7 @@ export function ownReportSince(
     return report.at
   }
   const [older, before] = rows.slice(index + 1)
-  const twin =
-    older &&
-    older.source !== report.source &&
-    report.at - older.at <= SAME_TURN_MS &&
-    sameTurnWords(older, report)
+  const twin = older && sameTurn(older, report)
   const turnEnd = twin ? older.at : report.at
   const asked = pulse
     .list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatMessage, source: 'chat-send', limit: 8 })
