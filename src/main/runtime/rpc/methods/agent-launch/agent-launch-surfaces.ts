@@ -133,7 +133,7 @@ export function agentLaunchSurfaceFactory(
             true)
       // Custom build (chat-auto-effort): only a person's window opens a chat with the person's own message.
       if (firstMessage && !isPersonRpcCaller(context)) {
-        noteLaunchBrief(firstMessage.clientMessageId)
+        noteLaunchBrief(sessionId, firstMessage.body)
       }
       // Custom build (hq-chat-roles): kept before the process starts; a refused create puts it back.
       const created = await createKeepingChatRole(

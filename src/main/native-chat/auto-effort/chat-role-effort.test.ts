@@ -243,17 +243,23 @@ describe('auto effort at delivery', () => {
     const entries: AutoEffortLogEntry[] = []
     provideAutoEffortLog((entry) => entries.push(entry))
     const brief = 'Rebuild the export and prove it on last week’s files'
-    noteLaunchBrief('b1')
+    noteLaunchBrief('claude_s1', user(brief) as { blocks: { type: string }[] })
     expect(await withAutoEffort(submission('b1'), record, journal(true, brief))).toEqual({
       effort: 'high'
     })
     expect(pick).not.toHaveBeenCalled()
-    expect(entries).toMatchObject([{ result: 'relayed', brief: true, full: brief }])
-    expect(await withAutoEffort(submission('b2'), record, journal(true))).toEqual({
+    // A failed start sends it again under a new id.
+    expect(await withAutoEffort(submission('b2'), record, journal(true, brief))).toEqual({
+      effort: 'high'
+    })
+    expect(entries).toMatchObject(
+      Array.from({ length: 2 }, () => ({ result: 'relayed', brief: true, full: brief }))
+    )
+    expect(await withAutoEffort(submission('b3'), record, journal(true))).toEqual({
       effort: 'low'
     })
-    expect(entries[1]).toMatchObject({ result: 'picked' })
-    expect(entries[1]).not.toHaveProperty('brief')
+    expect(entries[2]).toMatchObject({ result: 'picked' })
+    expect(entries[2]).not.toHaveProperty('brief')
   })
 
   it('asks Jev as before when the role cannot be read', async () => {

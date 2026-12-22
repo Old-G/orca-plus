@@ -138,19 +138,21 @@ describe('agentLaunchSurfaceFactory structured model seeding', () => {
 describe('agentLaunchSurfaceFactory launch briefs', () => {
   it('marks an opening message as a brief unless a person’s window opened the chat', async () => {
     const runtime = { requireStore: () => ({ getSettings: () => ({}) }) }
-    const opens = async (caller: RpcContext['caller'], clientMessageId: string) => {
+    const opens = async (caller: RpcContext['caller'], sessionId: string) => {
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the brief is marked before the launch reads anything else.
       const surfaces = agentLaunchSurfaceFactory({ runtime, caller } as unknown as RpcContext)
-      const body = { kind: 'message' as const, role: 'user' as const, blocks: [] }
+      const blocks = [{ type: 'text' as const, text: 'Rebuild the export' }]
+      const body = { kind: 'message' as const, role: 'user' as const, blocks }
       await surfaces
         .createStructuredSession({
           worktreeId: 'repo::wt',
           agent: 'claude',
+          sessionId,
           options: {},
-          firstMessage: { clientMessageId, body }
+          firstMessage: { clientMessageId: `m-${sessionId}`, body }
         })
         .catch(() => undefined)
-      return isLaunchBrief(clientMessageId)
+      return isLaunchBrief(sessionId, 'Rebuild the export')
     }
     expect(await opens(LOCAL_CLI_RPC_CALLER, 'from-the-cli')).toBe(true)
     expect(await opens(undefined, 'from-the-app')).toBe(true)
