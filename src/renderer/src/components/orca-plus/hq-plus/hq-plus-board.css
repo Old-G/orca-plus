@@ -620,6 +620,7 @@ button.hqw-identity:hover strong {
 }
 .hqw-board .hqw-full {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
   padding: 8px 12px 10px;
   border-bottom: 1px solid var(--hqp-soft-2);
@@ -635,6 +636,9 @@ button.hqw-identity:hover strong {
   overflow-wrap: anywhere;
   color: var(--hqp-fg);
   font-size: inherit;
+}
+.hqw-board .hqw-full .hqp-md pre {
+  overflow: auto;
 }
 .hqw-board .hqw-full .hqp-md :is(p, ul, ol) {
   margin: 0 0 8px;
