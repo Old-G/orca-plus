@@ -631,7 +631,7 @@ button.hqw-identity:hover strong {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--hqp-fg);
-  font-size: 13px;
+  font-size: inherit;
 }
 .hqw-board .hqw-full .hqp-md :is(p, ul, ol) {
   margin: 0 0 8px;
