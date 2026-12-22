@@ -1,3 +1,5 @@
+import * as native from '../orca-plus/waiting-replies/deliver-waiting-reply'
+import { hqRouterDispatcherPrompt } from '../../shared/hq-router-fallback'
 import { hqIntakeBellItem } from '../../shared/hq-slack-intake'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import {
@@ -270,21 +272,19 @@ it.each(['accepted', 'rejected'] as const)(
     const cards = new Map([[hqIntakeKey(first), first]])
     await poll(noChat, cards)
     d.add(cards.get(hqIntakeKey(first))!)
-    w.runtime.pulseNoteSessions([
-      {
-        sessionId: 'chat-0',
-        worktreeId: HQ_TREE.replace('/hq', hqPath),
-        agent: 'claude',
-        workspace: 'work',
-        project: null,
-        address: null,
-        state: 'working',
-        contextPct: null,
-        taskRef: null,
-        parentSessionId: null,
-        at: Date.now()
-      }
-    ])
+    const session = {
+      sessionId: 'chat-0',
+      worktreeId: HQ_TREE.replace('/hq', hqPath),
+      agent: 'claude' as const,
+      workspace: 'work',
+      project: null,
+      address: null,
+      state: 'working' as const,
+      contextPct: null,
+      taskRef: null,
+      parentSessionId: null,
+      at: Date.now()
+    }
     const second = said('1.002', { text: 'And check the totals too' })
     vi.setSystemTime(Date.now() + 5 * 60_000)
     const { turns } = w.runtime.pulseIntake()
@@ -292,6 +292,9 @@ it.each(['accepted', 'rejected'] as const)(
       said: [first, second],
       deps: {
         localRequests: () => true,
+        route: async () => card().route!,
+        cardRoute: () => undefined,
+        saveCardRoute: () => {},
         pendingTurn: (one: HqIntake) => !!turns.lookup(one),
         sendFirst: {
           finishedTurns: () => [],
@@ -303,7 +306,13 @@ it.each(['accepted', 'rejected'] as const)(
     await d.poll(read)
     // The first look only starts the pause that collects a burst.
     vi.setSystemTime(Date.now() + 5 * 60_000)
+    // The chat is not in Pulse yet: the line waits, no second chat opens.
     await d.poll(read)
+    expect(w.submitted).toEqual(['chat-0'])
+    w.runtime.pulseNoteSessions([session])
+    await d.poll(read)
+    const prompts = vi.mocked(native.submitNativeTurn).mock.calls.map(([, text]) => text)
+    expect(prompts[1]).toContain(hqRouterDispatcherPrompt('').trim().split('\n')[0])
     expect(w.launched).toEqual(['chat-0'])
     expect(w.submitted).toEqual(['chat-0', 'chat-0'])
     expect(d.cards().map((one) => [one.ts, one.deliveryPending])).toEqual(
@@ -319,3 +328,10 @@ it.each(['accepted', 'rejected'] as const)(
     expect(w.submitted).toEqual(['chat-0', 'chat-0'])
   }
 )
+
+it("a chat the owner queued a message to is not the router's to add more to", async () => {
+  const w = world()
+  w.state.answer = 'pending'
+  await ownerSend(w, card())
+  expect(w.deps().waitingIn?.(card())).toBeNull()
+})
