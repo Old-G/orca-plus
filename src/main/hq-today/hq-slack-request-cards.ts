@@ -104,6 +104,7 @@ export function hqReadRequests(
   const answers = deps.answers?.() ?? []
   const prior: HqIntake[] = []
   const closed = { heads: new Set<string>(), members: new Set<string>() }
+  const shown = new Set<string>()
   const absorbed = new Set<string>()
   const keyOf = (channel: string, ts: string) => hqIntakeKey({ channel, ts })
   for (const [key, raw] of deps.raised()) {
@@ -128,6 +129,7 @@ export function hqReadRequests(
     if (!card.directRequest) {
       continue
     }
+    shown.add(key)
     const last = card.lastAt ?? card.at
     const nearby = requests.some(
       (draft) =>
@@ -176,13 +178,14 @@ export function hqReadRequests(
     }
     absorbed.add(key)
   }
-  const folded = hqFoldDmBursts([...seen.values()], marked, closed, () => {
+  const askedWith = (): ReadonlySet<string> => {
     const questions = (deps.dmWaitings?.() ?? []).flatMap((waiting) => {
       const ref = parseSlackMessageRef(waiting.sourceRef)
       return ref ? `${ref.channel}|${waiting.sentMessageId ?? ref.ts}` : []
     })
     return new Set(questions)
-  })
+  }
+  const folded = hqFoldDmBursts([...seen.values()], marked, closed, askedWith, shown)
   for (const { burst, reason } of folded.dropped) {
     if (reason === 'noise') {
       hqRouterNoteOnce(
