@@ -1016,7 +1016,7 @@ export function HqPlusCardView({
               <p className="hqp-note">
                 {translate(
                   'auto.hqPlus.permission.notTaken',
-                  'You have decided this; the chat did not get the answer.'
+                  'You have decided this; the chat has not confirmed the answer.'
                 )}
               </p>
             ) : null}
