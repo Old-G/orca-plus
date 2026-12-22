@@ -60,6 +60,8 @@ describe('hqSameLeadTask', () => {
     [
       'hq/lead-site-move',
       'chat/lead-site-move',
+      'chat/lead-site-move-2',
+      'chat/lead-fix-dev',
       'chat/lead-site-move-plan-prodolzhi-po',
       'chat/lead-reach-goal-90',
       'chat/sub-lead-site-move-plan'
@@ -69,10 +71,10 @@ describe('hqSameLeadTask', () => {
     for (const [a, b] of [
       ['chat/lead-site-move', 'hq/lead-site-move-2'],
       ['chat/lead-site-move-2', 'chat/lead-site-move-3'],
-      ['chat/lead-site-move-plan', 'chat/lead-site-move-plan-prodolzhi-po-4'],
+      ['chat/lead-site-move-plan', 'chat/lead-site-move-plan-prodolzhi-po-2'],
       ['chat/lead-site-move-prodolzhenie', 'chat/lead-site-move-prodolzhi'],
       ['chat/lead-reach-goal-90', 'chat/lead-reach-goal-90-2'],
-      ['chat/lead-sub-lead-site-move-plan', 'chat/sub-lead-site-move-plan-3']
+      ['chat/lead-sub-lead-site-move-plan', 'chat/sub-lead-site-move-plan-2']
     ]) {
       expect([a, b, hqSameLeadTask(a, b, known), hqSameLeadTask(b, a, known)]).toEqual([
         a,

@@ -93,12 +93,11 @@ describe('router graph: Lead succession', () => {
     expect(taskOfChat(c, 'L2')).toBe('L1')
     expect(liveChatOf(c, 'W')).toBe('W')
     bindChosenThread(c, { channel: 'D1', threadTs: '2.0', chat: 'L2', at: 1 })
-    // Launched for another part of it (a choice made again repairs its binding): its own messages and the threads given to it are its own.
+    // Launched for another part of it: its messages are its own, and so is a thread given to it before.
     c.db.exec(
       "UPDATE sessions SET address = 'chat/lead-acme-site-move-search' WHERE session_id = 'L2'"
     )
     bindSentMessage(c, { channel: 'D1', ts: '1.0', threadTs: null, sender: 'L2', at: 1 })
-    bindChosenThread(c, { channel: 'D1', threadTs: '2.0', chat: 'L2', at: 2 })
     for (const threadTs of ['1.0', '2.0']) {
       expect(routerBindingFor(c, { channel: 'D1', threadTs, linked: null, at: 3 })).toMatchObject({
         task: 'L2',

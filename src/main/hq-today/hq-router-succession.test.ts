@@ -364,7 +364,7 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A')).toBe('A')
     expect(guessedLeadOf(c, 'A')).toBe('B')
     c.db.exec(
-      "UPDATE sessions SET address = 'chat/lead-acme-site-move-billing-prodolzhi-po-2' WHERE session_id = 'B'"
+      "UPDATE sessions SET address = 'chat/lead-acme-site-move-billing-prodolzhi-po' WHERE session_id = 'B'"
     )
     expect(liveChatOf(c, 'A')).toBe('B')
     c.db.exec(
@@ -374,7 +374,7 @@ describe('successors: Lead handovers', () => {
     expect(liveChatOf(c, 'A')).toBe('B')
   })
 
-  it('a number at the end is a copy only when the address without it exists', () => {
+  it('a number at the end is a copy only when every address before it exists', () => {
     const c = core()
     for (const [id, address] of [
       ['T90', 'chat/lead-fix-dev-90'],
@@ -386,6 +386,9 @@ describe('successors: Lead handovers', () => {
     link(c, 'T91', 'T90')
     expect(liveChatOf(c, 'T90')).toBe('T90')
     session(c, 'T', { address: 'chat/lead-fix-dev' })
+    expect(liveChatOf(c, 'T90')).toBe('T90')
+    c.db.exec(`UPDATE sessions SET address = 'chat/lead-fix-dev-2' WHERE session_id = 'T90';
+      UPDATE sessions SET address = 'chat/lead-fix-dev-3' WHERE session_id = 'T91'`)
     expect(liveChatOf(c, 'T90')).toBe('T91')
   })
 
