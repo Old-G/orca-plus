@@ -71,23 +71,32 @@ describe('slack-owner-post: what Orca+ posts for an approved send', () => {
     )
     expect(plan?.threadTs).toBe('1792591322.829169')
     expect(plan?.blocks).toHaveLength(1)
-    expect(slackOwnerPostPlan(call({ channel_id: 'C0ACME0001', message: 'x' }), 'x', null)?.blocks)
-      .toEqual([{ type: 'markdown', text: 'x' }])
+    expect(
+      slackOwnerPostPlan(call({ channel_id: 'C0ACME0001', message: 'x' }), 'x', null)?.blocks
+    ).toEqual([{ type: 'markdown', text: 'x' }])
   })
 
   it('leaves to the agent’s own call anything but a plain send it can carry', () => {
     expect(isSlackOwnerPostable(call({ channel_id: 'C0ACME0001', message: 'x' }))).toBe(true)
     expect(
       isSlackOwnerPostable(
-        call({ channel_id: 'C0ACME0001', message: 'x', post_at: 1 }, 'mcp__claude_ai_Slack__slack_schedule_message')
+        call(
+          { channel_id: 'C0ACME0001', message: 'x', post_at: 1 },
+          'mcp__claude_ai_Slack__slack_schedule_message'
+        )
       )
     ).toBe(false)
     expect(
-      isSlackOwnerPostable(call({ channel_id: 'C0ACME0001', message: 'x' }, 'mcp__claude_ai_Slack__slack_send_message_draft'))
+      isSlackOwnerPostable(
+        call(
+          { channel_id: 'C0ACME0001', message: 'x' },
+          'mcp__claude_ai_Slack__slack_send_message_draft'
+        )
+      )
     ).toBe(false)
-    expect(isSlackOwnerPostable(call({ channel_id: 'C0ACME0001', message: 'x', draft_id: 'd' }))).toBe(
-      false
-    )
+    expect(
+      isSlackOwnerPostable(call({ channel_id: 'C0ACME0001', message: 'x', draft_id: 'd' }))
+    ).toBe(false)
     expect(isSlackOwnerPostable(call({ channel_id: '#general', message: 'x' }))).toBe(false)
     expect(slackOwnerPostPlan(call({ channel_id: 'C0ACME0001', message: 'x' }), '  ', FOOTER)).toBe(
       null

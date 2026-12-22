@@ -12,6 +12,9 @@ const SERVER_CALL = new RegExp(
   String.raw`(?:^|[\s;&|(\x60{"'/]|\$\()(?:${SSH_WORD}|kubectl(?=\s)|docker(?:-compose)?\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*?(?:-H|--host|--context|-c)(?=[\s=]))`,
   'g'
 )
+// What runs in a container here; bounded, so a long line of engine names stays cheap to read.
+const CONTAINER_CALL =
+  /(?:^|[\s;&|(\x60{"'/])(?:docker|podman|nerdctl)(?:-compose)?\s(?:[^\n;|&]{0,400}?\s)?(?:exec|run|create)(?=\s)/g
 const ENGINE_ELSEWHERE = /\bDOCKER_(?:HOST|CONTEXT)=|\bdocker\s+context\s+use\b/
 
 /** A cluster or a Docker engine elsewhere is called: which machine that is, the text does not say. */
@@ -22,10 +25,16 @@ export function callsOtherEngine(command: string): boolean {
   )
 }
 
-function endOfCall(command: string, keys: string[], from: number): number {
+/** Still in the quotes or parentheses the call stands in, or deeper. */
+function inContext(key: string | undefined, call: string): boolean {
+  return !call || key === call || !!key?.startsWith(`${call},`)
+}
+
+export function endOfCall(command: string, keys: string[], from: number): number {
   let end = from
   while (
     end < command.length &&
+    inContext(keys[end], keys[from]) &&
     !(
       keys[end] === keys[from] &&
       /[\n;&|)]/.test(command[end]) &&
@@ -38,28 +47,55 @@ function endOfCall(command: string, keys: string[], from: number): number {
   return end
 }
 
+/** Where the call's text starts: what a pipe feeds it (`echo 'rm -r x' | ssh h sh`) runs there too. */
+function startOfCall(command: string, keys: string[], from: number): number {
+  let start = from
+  while (start > 0) {
+    const before = start - 1
+    const ch = command[before]
+    const separates = keys[before] === keys[from] && /[\n;&|()]/.test(ch)
+    const pipe = ch === '|' && command[before - 1] !== '|' && command[before + 1] !== '|'
+    if ((separates && !pipe) || !inContext(keys[before], keys[from])) {
+      break
+    }
+    start--
+  }
+  return start
+}
+
 /**
  * Whether the text at an index runs on a server: in an ssh, kubectl or remote Docker call up to its end,
  * or in a heredoc (withoutFileText left only those something runs). In `ssh h true; rm -rf dist` the rm
  * runs here. A call inside a quote or `$(…)` may be fed to another shell, so then everything counts.
+ * `containers`: a container on this machine counts as a server, its data is as lost.
  */
-export function serverPlaces(command: string, keys: string[]): (at: number) => boolean {
+export function serverPlaces(
+  command: string,
+  keys: string[],
+  containers = false
+): (at: number) => boolean {
   const calls = [...command.matchAll(SERVER_CALL)].map(
     (call) => call.index + call[0].search(/ssh|kubectl|docker/)
   )
   if (ENGINE_ELSEWHERE.test(command) || calls.some((at) => keys[at])) {
     return () => true
   }
-  const spans = calls.map((at) => [at, endOfCall(command, keys, at)])
+  const inside = containers
+    ? [...command.matchAll(CONTAINER_CALL)].map(({ index }) => index + 1)
+    : []
+  const spans = [...calls, ...inside].map((at) => [
+    startOfCall(command, keys, at),
+    endOfCall(command, keys, at)
+  ])
   return (at) =>
     spans.length > 0 &&
     ((keys[at] ?? '').includes('<') || spans.some(([from, to]) => from <= at && at < to))
 }
 
 /** What the servers run; a redirect after the call writes a file on this machine, not there. */
-export function serverText(command: string): string {
+export function serverText(command: string, containers = false): string {
   const keys = contextKeys(command)
-  const onServer = serverPlaces(command, keys)
+  const onServer = serverPlaces(command, keys, containers)
   return command
     .split('')
     .map((ch, at) => (ch === '\n' || (onServer(at) && (keys[at] || ch !== '>')) ? ch : ' '))
