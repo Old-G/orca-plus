@@ -8,6 +8,7 @@ import { hqChatRoleLeads, type HqChatRole } from '../../../../../shared/hq-chat-
 import { splitHqActiveProjects } from './hq-active-projects'
 import { groupHqChats, hqChatLeadRoleByName, type HqChatItem } from './hq-chat-list'
 import { useHqChatSources } from './use-hq-chat-sources'
+import { leadSummaryOf } from '@/components/native-chat/session/status/use-lead-summary'
 import { buildHqChatWire } from './hq-chat-wire-build'
 import { useHqChatList, useHqProjectColor } from './use-hq-chat-list'
 
@@ -60,9 +61,14 @@ function Publisher(): null {
     }
     const split = splitHqActiveProjects(items, kept, now, undefined, isLead)
     const groups = { ...groupHqChats(items), quiet: split.quiet }
-    return buildHqChatWire(groups, split.active, colorFor, generatedTitles, isLead).map((item) =>
-      sources.has(item.key) ? { ...item, connectors: sources.get(item.key) } : item
-    )
+    return buildHqChatWire(
+      groups,
+      split.active,
+      colorFor,
+      generatedTitles,
+      isLead,
+      leadSummaryOf
+    ).map((item) => (sources.has(item.key) ? { ...item, connectors: sources.get(item.key) } : item))
   }, [items, kept, now, colorFor, generatedTitles, roles, sources])
   useEffect(() => {
     const timer = setTimeout(() => {

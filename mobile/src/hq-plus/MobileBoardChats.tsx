@@ -16,6 +16,7 @@ import {
 } from '../session/native-chat/agent-session/open-mobile-structured-session'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { HqpButtons, HqpButton } from './mobile-hq-plus-parts'
+import { chatRowText, MobileLeadNewerAnswer } from './MobileLeadLines'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useOverviewPalette } from './hq-overview-phone-theme'
 import { hqpStyles } from './hq-plus-phone-theme'
@@ -198,9 +199,12 @@ function ChatActions({
         </>
       )}
       {board && chat?.preview ? (
-        <Text selectable style={hqpStyles.hint}>
-          {chat.preview}
-        </Text>
+        <>
+          <Text selectable style={hqpStyles.hint}>
+            {chatRowText(chat)}
+          </Text>
+          <MobileLeadNewerAnswer chat={chat} style={hqpStyles.hint} />
+        </>
       ) : null}
       {canBrowse ? (
         <HqpButtons>

@@ -27,6 +27,9 @@ import { getCompactAgentLineOrder } from './worktree-card-compact-agent-line-ord
 import type { ProgramStatusPresentation } from '../../../../../../shared/program-status/presentation'
 import { resolveRowProgramStatus } from '@/lib/program-status/agent-row-presentation'
 import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
+import { useAgentRowLeadSummary } from '@/components/native-chat/session/status/use-lead-summary'
+import { LeadNewerAnswer } from '@/components/native-chat/session/status/LeadNewerAnswer'
+import { leadSummaryLine } from '../../../../../../shared/agent-session/requests/lead-summary-pin'
 import { useAgentRowMenuTrigger } from '../../workspace-actions/context-menu/agent-row-menu-target'
 
 function getCompactAgentPrimary(
@@ -194,7 +197,16 @@ export const CompactAgentRow = React.memo(function CompactAgentRow({
   const needsTime = agent.state === 'unverifiable' || agent.childRow?.detail?.kind === 'no-update'
   const clock = useNow(30_000, fixedNow === undefined && needsTime)
   const now = fixedNow ?? clock
-  const secondary = getCompactAgentSecondary(agent, now, hideIcon, stableMessage, presentation, t)
+  // Custom build (lead-summary-pin): a lead's row keeps its summary, its newest answer in a line below.
+  const leadSummary = useAgentRowLeadSummary(agent)
+  const secondary = getCompactAgentSecondary(
+    agent,
+    now,
+    hideIcon,
+    leadSummary ? leadSummaryLine(leadSummary.text) : stableMessage,
+    presentation,
+    t
+  )
   const { leadingText, trailingText } = getCompactAgentLineOrder(agent, primary, secondary, t)
   const shownText = (text: string): string =>
     forkNamed && text === primary ? forkMarkedNameText(t, text) : text
@@ -342,7 +354,8 @@ export const CompactAgentRow = React.memo(function CompactAgentRow({
         'text-muted-foreground worktree-agent-row-hover',
         hasChildDisclosure && 'worktree-agent-lineage-parent-row',
         isLineageChild && 'worktree-agent-lineage-child-row',
-        'flex h-6 items-center gap-1',
+        'flex items-center gap-1',
+        leadSummary?.newer ? 'min-h-6 flex-wrap py-1' : 'h-6',
         highlighted && 'bg-worktree-sidebar-accent',
         sendTargetStatus === 'sending' && 'cursor-progress opacity-75',
         sendTargetStatus === 'disabled' && 'cursor-default opacity-60'
@@ -368,6 +381,7 @@ export const CompactAgentRow = React.memo(function CompactAgentRow({
       title={sendTargetDisabledReason}
     >
       {rowBody}
+      <LeadNewerAnswer summary={leadSummary} className="basis-full pl-4 leading-snug" />
     </div>
   )
 })

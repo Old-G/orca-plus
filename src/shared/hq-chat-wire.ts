@@ -32,7 +32,15 @@ export const HqChatWireItemSchema = z.object({
   /** Custom build (hq-lead-always-shown): an open lead, listed with its project however quiet; absent from
    *  older Macs. */
   connectors: z.array(z.enum(CONNECTOR_SOURCES)).max(CONNECTOR_SOURCES.length).optional(),
-  lead: z.boolean().optional()
+  lead: z.boolean().optional(),
+  /** Custom build (lead-summary-pin): a lead's last summary, `preview` staying its newest answer; absent
+   *  while the summary is the newest, and from older Macs. */
+  leadSummary: z
+    .object({
+      text: z.string().max(400),
+      newer: z.object({ text: z.string().max(400), at: z.number() }).optional()
+    })
+    .optional()
 })
 export type HqChatWireItem = z.infer<typeof HqChatWireItemSchema>
 
