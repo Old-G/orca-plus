@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { classifyOutgoingToolCall } from './outgoing-action-classifier'
 import { autoApprovesCall, DEFAULT_ORCA_PLUS_AUTO_APPROVE } from './outgoing-auto-approve'
 import { setPushBranchReader } from './outgoing-git-push-rules'
@@ -25,7 +25,7 @@ function verdict(
 const bash = (command: string, cwd: string | null = FEATURE): Verdict =>
   verdict('Bash', { command }, cwd)
 
-beforeAll(() => {
+beforeEach(() => {
   setRemoteNoApprove({ hosts: ['host-a'], rmPaths: ['~/work_*'] })
   setPushBranchReader((cwd, folder) =>
     (folder ?? cwd) === FEATURE ? 'me/feature' : (folder ?? cwd) === MAIN ? 'custom' : null
@@ -215,17 +215,24 @@ const MESSAGES: [string, Record<string, unknown>][] = [
   ]
 ]
 
-const PASSES = [
-  `ssh host-a 'cat /srv/app/.env'`,
+/** Pass only because host-a is on the owner's list. */
+const OWN_HOST_CHANGES = [
   `ssh host-a 'echo A=1 >> /srv/app/.env && docker compose up -d'`,
   `scp .env host-a:/srv/app/.env`,
+  `scp dist.tgz host-a:/tmp/`,
   `ssh host-a 'docker restart app && docker rm -f probe'`,
   `ssh host-a 'docker rm -f probe; docker logs app | grep -v INFO'`,
   `ssh host-a 'cat > /srv/app/nginx.conf' < nginx.conf`,
+  `tar czf - . | ssh host-a 'tar xzf - -C /srv/app'`,
   `ssh host-a 'rm -rf /tmp/probe-1 /tmp/probe-*'`,
   `ssh host-a 'rm -rf ~/work_old'`,
   `ssh host-a 'rm -f /srv/app/probe.py /tmp/probe.sqlite3'`,
   `ssh host-a 'docker run --rm app env; find /tmp/probe-1 -delete'`,
+  `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`
+]
+
+const PASSES = [
+  `ssh host-a 'cat /srv/app/.env'`,
   `cat > /tmp/q.sql <<'EOF'\nSELECT 1;\nEOF\nssh host-a 'psql prod' < /tmp/q.sql`,
   `ssh host-a "psql prod -c 'SELECT 1'"`,
   `ssh host-a 'grep -rn "INSERT INTO" /srv/app/src'`,
@@ -237,7 +244,6 @@ const PASSES = [
   `sqlite3 -readonly orca-plus-pulse.db ".schema" | grep "CREATE TABLE drafts"`,
   `cp orca-plus-pulse.db* /tmp/probe-1/`,
   `grep -rn "docker compose\\|ssh \\|psql" docs/*.md | head; ps aux | grep -E "tunnel|ssh host-b"`,
-  `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`,
   `cat > src/a.test.ts <<'EOF'\nrun("ssh host-a rm -rf /srv/app; docker --context prod compose down -v")\nEOF\ngit add src/a.test.ts`,
   `python3 - <<'EOF'\npath.write_text("ssh host-a psql -c 'DELETE FROM t'")\nEOF`,
   `git commit -m "$(cat <<'EOF'\nfix: ssh host-a rm -rf /srv/app keeps its card\nEOF\n)"`,
@@ -260,8 +266,16 @@ describe('the approval gate', () => {
       ['git push --force-with-lease (unknown folder)', bash('git push --force-with-lease', null)]
     ]
     expect(held.filter(([, seen]) => seen !== 'card')).toEqual([])
-    expect(PASSES.filter((command) => bash(command) === 'card')).toEqual([])
+    expect([...OWN_HOST_CHANGES, ...PASSES].filter((command) => bash(command) === 'card')).toEqual(
+      []
+    )
     expect(TOOL_READS.filter(([tool, input]) => verdict(tool, input, null) === 'card')).toEqual([])
+  })
+
+  it('without a host list every write and delete on a server keeps a card', () => {
+    setRemoteNoApprove(null)
+    expect(OWN_HOST_CHANGES.filter((command) => bash(command) !== 'card')).toEqual([])
+    expect(PASSES.filter((command) => bash(command) === 'card')).toEqual([])
   })
 
   it('journals the server work it lets pass', () => {
