@@ -1,6 +1,6 @@
 import type { HqDmBurstDraft, HqDmTalkLine } from './hq-dm-burst-parts'
-import { hqDmQuestion, hqDmRequest } from './hq-dm-burst-topic'
-import { ACTION_CUE, hqDmMayClose } from './hq-dm-noise'
+import { hqDmQuestion, hqDmRefConflict, hqDmRequest } from './hq-dm-burst-topic'
+import { ACTION_CUE, hqDmMayClose, hqDmOnlyThanks } from './hq-dm-noise'
 import { hqLoopAsk } from './hq-open-loop-text'
 
 /** The owner wrote by hand this recently (ms): he is talking, and gets as long again to answer. */
@@ -20,10 +20,17 @@ function asks(burst: readonly HqDmBurstDraft[]): boolean {
   )
 }
 
-/** A question back, a bare promise, a picture or a link alone leaves his answer open. */
-function answers(reply: string): boolean {
+/** A question back, a bare promise or thanks, a picture or a link alone, or words about another task leave
+ *  the question open. */
+function answers(reply: string, asked: string): boolean {
   const said = reply.replace('[file]', ' ').replace(/https?:\/\/\S+|:[a-z0-9_+-]+:/gi, ' ')
-  return /\p{L}/u.test(said) && !hqDmQuestion(reply) && !hqDmMayClose(reply)
+  return (
+    /\p{L}/u.test(said) &&
+    !hqDmQuestion(reply) &&
+    !hqDmMayClose(reply) &&
+    !hqDmOnlyThanks(reply) &&
+    !hqDmRefConflict(asked, reply)
+  )
 }
 
 const inPlace = (line: HqDmTalkLine, root: string | null): boolean =>
@@ -72,6 +79,7 @@ export function hqDmOwnerTalk(
   if (!replies.length) {
     return null
   }
-  const question = hqDmQuestion(burst.map((line) => line.text).join('\n')) && !asks(burst)
-  return question && replies.some((line) => answers(line.text)) ? 'answered' : 'spoke'
+  const said = burst.map((line) => line.text).join('\n')
+  const question = hqDmQuestion(said) && !asks(burst)
+  return question && replies.some((line) => answers(line.text, said)) ? 'answered' : 'spoke'
 }
