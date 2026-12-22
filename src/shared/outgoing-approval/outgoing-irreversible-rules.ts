@@ -5,6 +5,7 @@
 import type { OutgoingHoldClass } from './outgoing-action'
 import { isDestructiveGitPush, rewritesSharedBranch } from './outgoing-git-push-rules'
 import { deletesWholeRepo, dropsDockerVolumes } from './outgoing-hold-class'
+import { namesLocalPlaces } from './outgoing-local-places'
 import { goesOnlyToOwnHosts, removesServerData } from './outgoing-remote-own-rules'
 import { serverPlaces } from './outgoing-remote-scope'
 import { REMOTE_DB_URL_RULE } from './outgoing-remote-write'
@@ -40,38 +41,14 @@ export const GIT_PUSH = new RegExp(
 export const RSYNC_DELETE = new RegExp(
   String.raw`${START}rsync\s[^\n;|&]*--(?:delete|remove-source-files)`
 )
-const LOCAL_PATH_VARIABLE = /^(?:HOME|PWD|TMPDIR)$/
-
-/** Where an rsync that deletes works: any doubt about a host is `server`, a hidden path is `unsure`. */
-export function rsyncReach(call: string, shell: string, at: number): 'server' | 'unsure' | 'here' {
+/** An rsync that deletes works on a server, or where the text does not say. */
+export function rsyncDeletesElsewhere(call: string, shell: string, at: number): boolean {
   // Why any colon (Codex r2): a quoted, bracketed or `-e` destination is remote too.
-  if (/:|\s-e\b/.test(call) || serverPlaces(shell, contextKeys(shell))(at)) {
-    return 'server'
-  }
-  const names = new Set<string>()
-  const collect = (text: string): void => {
-    for (const [, name] of text.matchAll(/\$\{?(\w+)/g)) {
-      names.add(name)
-    }
-  }
-  collect(call)
-  let reach: 'unsure' | 'here' = 'here'
-  // A Set walks what is added on the way: `P=$R/dist` leads to R.
-  for (const name of names) {
-    const values = [
-      ...shell.matchAll(
-        new RegExp(String.raw`(?<![\w$./-])${name}=("[^"\n]*"|'[^'\n]*'|[^\s;&|]*)`, 'g')
-      )
-    ].map(([, value]) => value)
-    if (values.some((value) => value.includes(':'))) {
-      return 'server'
-    }
-    if (values.length === 0 && !LOCAL_PATH_VARIABLE.test(name)) {
-      reach = 'unsure'
-    }
-    values.forEach(collect)
-  }
-  return reach
+  return (
+    /:|\s-e\b/.test(call) ||
+    !namesLocalPlaces(call, shell) ||
+    serverPlaces(shell, contextKeys(shell))(at)
+  )
 }
 
 const REMOTE_DELETE = { service: 'remote', operation: 'delete on a server or database' }
@@ -158,7 +135,7 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     ...REMOTE_DELETE,
     hold: 'prod',
     pattern: RSYNC_DELETE,
-    holds: (segment, shell, _cwd, at) => rsyncReach(segment, shell, at) === 'server'
+    holds: (segment, shell, _cwd, at) => rsyncDeletesElsewhere(segment, shell, at)
   },
   {
     // Codex pre-ship 22.12: a remote Docker context is no ssh call; lost volumes are lost anywhere.

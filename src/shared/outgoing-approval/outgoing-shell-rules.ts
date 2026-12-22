@@ -18,7 +18,7 @@ import {
   GIT_PUSH,
   IRREVERSIBLE_RULES,
   RSYNC_DELETE,
-  rsyncReach,
+  rsyncDeletesElsewhere,
   type ShellRule,
   UNREAD_SCRIPT_RULE
 } from './outgoing-irreversible-rules'
@@ -185,7 +185,7 @@ const SHELL_RULES: ShellRule[] = [
     operation: 'delete on a server or database',
     hold: 'other',
     pattern: RSYNC_DELETE,
-    holds: (segment, command, _cwd, at) => rsyncReach(segment, command, at) !== 'here'
+    holds: (segment, command, _cwd, at) => rsyncDeletesElsewhere(segment, command, at)
   },
   {
     // Lead 22.12: the owner's answers live there; a write could approve anything.
