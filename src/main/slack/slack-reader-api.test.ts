@@ -299,8 +299,10 @@ describe('createSlackIntakeApi', () => {
       text,
       ...extra
     })
-    const question = dm('1792600000.000100', 'UOWNER', 'Run the export?', { bot_id: 'B1' })
-    const answer = dm('1792600900.000100', 'UANN', 'ok')
+    // The search looks back a week at most, by the real clock.
+    const ago = (minutes: number) => `${Math.floor(Date.now() / 1000) - minutes * 60}.000100`
+    const question = dm(ago(180), 'UOWNER', 'Run the export?', { bot_id: 'B1' })
+    const answer = dm(ago(5), 'UANN', 'ok')
     const state = { windows: new Map(), partial: () => {} }
     const read = (matches: unknown[]) => {
       requestMock.mockResolvedValue({ ok: true, messages: { matches } })
@@ -312,7 +314,7 @@ describe('createSlackIntakeApi', () => {
         null,
         (user) => user === 'UANN',
         state
-      ).mentioned(1792600500_000)
+      ).mentioned(Date.now() - 2 * 3600_000)
     }
     try {
       await read([question])
