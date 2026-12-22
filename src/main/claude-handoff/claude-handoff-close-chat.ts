@@ -5,8 +5,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import type { ClaudeHandoffOffer } from '../../shared/claude-handoff-file'
 import { hqShownChats } from '../hq-sessions/hq-shown-chats'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
-import { hqSubagentsHold } from '../hq-sessions/hq-live-subagents'
-import { hqQueueHold, hqTurnRuns } from '../hq-sessions/hq-chat-queue'
+import { hqChatHold } from '../hq-sessions/hq-chat-queue'
 import { hqSweepHeldLog } from '../hq-sessions/hq-sweep-held-log'
 import { closeClaudeHandedOffChat } from './claude-handoff-successor'
 
@@ -35,14 +34,11 @@ export async function closeHandedOffChat(
     return false
   }
   const sessionId = offer.tabId.slice(NATIVE_CHAT_TAB.length)
-  // Custom build (hq-close-keeps-messages, T2f 22.12): the one check of every close, whoever asks for it. Its queue
-  // first, then the turn that may have taken a message from there, then, with nothing awaited any more, the caller's
-  // reason and its subagents (HX T1, 10.12).
+  // Custom build (hq-close-keeps-messages, T2f 22.12): the one check of every close, whoever asks for it.
   const stays = async (): Promise<boolean> => {
-    const waits = await hqQueueHold(sessionId)
-    const why = waits?.why ?? ((await hqTurnRuns(sessionId)) ? 'its turn has not ended' : null)
+    const why = (await hqChatHold(sessionId))?.why ?? null
     held(sessionId, sessionId, why)
-    return why !== null || keepOpen?.() === true || hqSubagentsHold(sessionId) !== null
+    return why !== null || keepOpen?.() === true
   }
   if (await stays()) {
     return false

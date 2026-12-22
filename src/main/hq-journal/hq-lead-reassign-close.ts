@@ -14,8 +14,9 @@ export type HqOldLeadCloseDeps = {
   live: () => Promise<HqLiveSession[]>
   /** False when the chat stayed open: something waits in it, its turn runs, or its tab could not be closed. */
   closeChat: (sessionId: string, worktreeId: string | null) => Promise<boolean>
-  /** Custom build (hq-close-keeps-messages, T2c 22.12): the messages that keep it open; null when none waits. */
-  queueHold?: (sessionId: string) => Promise<{ waiting: number | null } | null>
+  /** Custom build (hq-close-keeps-messages, T2c 22.12): what keeps it open — so many messages, 0 for its turn or
+   *  its subagents, null when it could not be read; no answer when nothing does. */
+  hold?: (sessionId: string) => Promise<{ waiting: number | null } | null>
   wait: (ms: number) => Promise<void>
   now: () => number
   log: (message: string) => void
@@ -50,12 +51,13 @@ export async function closeHqOldLeadTab(
     if (await close(fresh)) {
       return { tab: 'closed', done: Promise.resolve() }
     }
-    const hold = await deps.queueHold?.(old.sessionId)
-    if (hold) {
-      staysOpen(hold.waiting)
+    const hold = await deps.hold?.(old.sessionId)
+    // Why: a message waits for a person, and a tab that did not close is his too; the rest passes by itself.
+    if (!hold || hold.waiting) {
+      staysOpen(hold?.waiting)
       return {
         tab: 'not closed',
-        ...(hold.waiting ? { waiting: hold.waiting } : {}),
+        ...(hold?.waiting ? { waiting: hold.waiting } : {}),
         done: Promise.resolve()
       }
     }
@@ -73,7 +75,7 @@ export async function closeHqOldLeadTab(
         return
       }
     }
-    staysOpen((await deps.queueHold?.(old.sessionId))?.waiting)
+    staysOpen((await deps.hold?.(old.sessionId))?.waiting)
   }
   return { tab: 'after turn', done: watch().catch((error: unknown) => deps.log(String(error))) }
 }
