@@ -38,7 +38,7 @@ async function readActiveView(): Promise<string | undefined> {
 }
 
 async function answerHangProbe(): Promise<RendererHangPageAnswer> {
-  const startedAt = performance.now()
+  const windowStartedAt = Date.now()
   const inputsBefore = inputs
   let frames = 0
   let counting = true
@@ -56,7 +56,8 @@ async function answerHangProbe(): Promise<RendererHangPageAnswer> {
   counting = false
   return {
     frames,
-    frameWindowMs: Math.round(performance.now() - startedAt),
+    windowStartedAt,
+    windowEndedAt: Date.now(),
     pageVisible: document.visibilityState === 'visible',
     pageFocused: document.hasFocus(),
     webviewFocused: document.activeElement?.tagName === 'WEBVIEW',

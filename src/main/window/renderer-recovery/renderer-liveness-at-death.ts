@@ -160,9 +160,13 @@ export function trackRendererLivenessAtDeath(
     documentLoaded = !documentLoadFailed
   }
   window.on('unresponsive', onUnresponsive)
-  contents.on('before-input-event', (_event, input) => {
+  contents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown') {
-      lastTypedAt = now()
+      const at = now()
+      // After every listener ran: a shortcut main consumed never reaches the page.
+      queueMicrotask(() => {
+        lastTypedAt = event.defaultPrevented ? lastTypedAt : at
+      })
     }
   })
   window.on('responsive', onResponsive)

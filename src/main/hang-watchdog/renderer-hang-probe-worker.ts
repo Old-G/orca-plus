@@ -13,6 +13,19 @@ const SAMPLES_TIMEOUT_MS = 60_000
 
 let running = false
 
+export type HangProbeWorker = {
+  status: 'started' | 'busy' | 'failed' | 'unsupported'
+  pressure: Promise<MacPressure | null>
+  /** Lets the worker go on from the pressure read to sampling. */
+  sample: () => void
+}
+
+const notStarted = (status: HangProbeWorker['status']): HangProbeWorker => ({
+  status,
+  pressure: Promise.resolve(null),
+  sample: () => {}
+})
+
 /** Spawns, reads and redacts `sample` off the main thread, one probe at a time. */
 export function startHangProbeWorker(options: {
   entryPath: string
@@ -20,9 +33,12 @@ export function startHangProbeWorker(options: {
   probedAt: number
   targets: HangProbeTarget[]
   onSampled: (stacks: CrashReportBreadcrumbData) => void
-}): { pressure: Promise<MacPressure | null> } {
-  if (process.platform !== 'darwin' || running) {
-    return { pressure: Promise.resolve(null) }
+}): HangProbeWorker {
+  if (process.platform !== 'darwin') {
+    return notStarted('unsupported')
+  }
+  if (running) {
+    return notStarted('busy')
   }
   const workerData: HangProbeWorkerData = {
     kind: 'orca-hang-probe',
@@ -38,7 +54,7 @@ export function startHangProbeWorker(options: {
       env: SHARE_ENV
     })
   } catch {
-    return { pressure: Promise.resolve(null) }
+    return notStarted('failed')
   }
   running = true
   // Asked to stop rather than terminated: the worker must still reap its `sample` child.
@@ -64,5 +80,5 @@ export function startHangProbeWorker(options: {
       finish(null)
     })
   })
-  return { pressure }
+  return { status: 'started', pressure, sample: () => worker.postMessage('sample') }
 }
