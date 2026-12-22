@@ -98,7 +98,10 @@ const PROD: Call[] = [
     `docker ps; docker exec app-1 rm -v /tmp/f`,
     `docker exec db rm -rv /var/lib/postgresql/data`,
     `docker run --rm -v data:/d img rm -Rv /d`,
-    `podman "volume" import data dump.tar`
+    `podman "volume" import data dump.tar`,
+    // Codex on #319: a container's own `rm -v` may empty a mounted volume, so it keeps its card.
+    `docker exec app-1 rm -v /tmp/f`,
+    `ssh host docker exec app-1 rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
@@ -141,11 +144,7 @@ const OTHER: Call[] = [
     `docker compose up -d`,
     `docker logs app-1`,
     `docker run --mount type=volume,src=data,dst=/d --rm img`,
-    // A container's own `rm -v` when it is the command's only engine call: nothing else can hide behind it.
-    `docker exec app-1 rm -v /tmp/f`,
-    `podman exec app-1 rm -v /tmp/f`,
-    `docker compose exec app rm -v /tmp/f`,
-    `ssh host docker exec app-1 rm -v /tmp/f`
+    `docker inspect --type "volume" data`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',

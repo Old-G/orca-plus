@@ -46,18 +46,13 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 }
 
 // Lead 22.12, a rule by meaning: any engine, any delete verb, any volume sign.
-const ENGINE = /\b(?:docker|podman|nerdctl)\b/gi
+const ENGINE = /\b(?:docker|podman|nerdctl)\b/i
 const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune|delete)\b/i
 const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
 const DOCKER_VOLUME_DROP = /(?<![-\w=./])volumes?["']?\s+["']?(?:rm|remove|prune|delete)\b/i
 // Any `volume` subcommand but a read changes volumes.
 const DOCKER_VOLUME_CHANGE =
-  /\b(?:docker|podman|nerdctl)\b[^\n;|&]*?\s["']?volumes?["']?\s+["']?(?!(?:ls|list|inspect)\b)[a-z]/i
-const ONE_PAYLOAD =
-  /^(?:docker|podman|nerdctl)(?:\s+(?:compose|container))?\s+(?:exec|run)\s|^(?:docker|podman)-compose\s+(?:exec|run)\s/i
-
-// Why (Codex on #319): `docker exec db rm -rv /var/lib/data` empties a mounted volume, so it keeps its card.
-const RECURSIVE = /(?<![-\w])(?:-[a-z]*r[a-z]*|--recursive)\b/i
+  /\b(?:docker|podman|nerdctl)\b[^\n;|&]*?\s(?<!--(?:type|filter)\s+)["']?volumes?["']?\s+["']?(?!(?:ls|list|inspect)\b)[a-z]/i
 
 function textAfter(text: string, word: RegExp): string | null {
   const found = word.exec(text)
@@ -69,16 +64,11 @@ function textAfter(text: string, word: RegExp): string | null {
  * then a volume flag, in this order anywhere in the command; or `volume rm`, or any `volume` but a read.
  * Why no parsing (Codex, 22.12, eight rounds): each option, quote and separator a pattern spelled out left
  * another spelling that lost volumes without a card.
- * Why `exec`/`run` passes only as the one engine word, without a recursive flag (#313, Codex r11): then
- * nothing can hide behind it.
+ * Why `docker exec c rm -v f` keeps its card too (Codex on #319): a container's `rm` may empty a mounted volume.
  */
 export function dropsDockerVolumes(command: string): boolean {
-  const engines = [...command.matchAll(ENGINE)]
-  if (engines.length === 0) {
-    return false
-  }
-  const call = command.slice(engines[0].index)
-  if (engines.length === 1 && ONE_PAYLOAD.test(call) && !RECURSIVE.test(call)) {
+  const call = textAfter(command, ENGINE)
+  if (call === null) {
     return false
   }
   const dropped = textAfter(call, DOCKER_DROP)
