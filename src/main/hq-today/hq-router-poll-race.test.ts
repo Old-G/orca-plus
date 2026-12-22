@@ -417,12 +417,18 @@ it('a card its chat is done with closes, unless it changed while the poll worked
   expect(d.cards()).toEqual([])
 })
 
-it('a card whose new send began while the poll worked stays up', async () => {
+it('a card with a new send under way stays up and closes once that send came back', async () => {
   const d = desk(world())
   const input = inTheChat()
   const { id } = d.add(input)
   await pollDone(d, () => change(id, { ...input, deliveryPending: true }))
   expect(d.cards()).toMatchObject([{ deliveryPending: true }])
+  await pollDone(d)
+  expect(d.cards()).toMatchObject([{ deliveryPending: true }])
+  const { deliveryPending: _sending, ...returned } = d.cards()[0]
+  change(id, returned)
+  await pollDone(d)
+  expect(d.cards()).toEqual([])
 })
 
 it('a message this poll sent to a new chat closes even when its card changed meanwhile', async () => {
