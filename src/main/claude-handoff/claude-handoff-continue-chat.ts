@@ -11,23 +11,16 @@ export type ClaudeContinueChatStart = (args: {
   worktreeId: string
   from: { worktreeId: string; tabId: string }
   prompt: string
-  /** The old chat's model and effort as its own runtime reported them (a paired runtime's too). */
-  options?: Record<string, string>
+  /** The old chat's model as its own runtime reported it (a paired runtime's too). */
+  options?: { model: string }
 }) => Promise<ClaudeHandoffLaunchResult>
 
-/** The model and effort the window read from the chat's runtime; anything else is left out. */
-function reportedOptions(value: unknown): Record<string, string> | undefined {
-  if (!value || typeof value !== 'object') {
-    return undefined
-  }
-  const options: Record<string, string> = {}
-  for (const name of ['model', 'effort'] as const) {
-    const option: unknown = Reflect.get(value, name)
-    if (typeof option === 'string' && option.trim() && option.length <= OPTION_MAX) {
-      options[name] = option.trim()
-    }
-  }
-  return Object.keys(options).length > 0 ? options : undefined
+/** The model the window read from the chat's runtime; anything else is left out. */
+function reportedModel(value: unknown): { model: string } | undefined {
+  const model: unknown = value && typeof value === 'object' ? Reflect.get(value, 'model') : null
+  return typeof model === 'string' && model.trim() && model.length <= OPTION_MAX
+    ? { model: model.trim() }
+    : undefined
 }
 
 /** The IPC handler's body: checks what the window sent and starts one successor per chat at a time. */
@@ -57,7 +50,7 @@ export function createClaudeContinueChat(
     }
     starting.add(tabId)
     try {
-      const reported = reportedOptions(options)
+      const reported = reportedModel(options)
       return await start({
         worktreeId,
         from: { worktreeId, tabId },
