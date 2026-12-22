@@ -1,0 +1,23 @@
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "plugins": [],
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off"
+  },
+  "env": { "browser": true, "es2024": true, "node": true },
+  "globals": {
+    "__DEV__": "readonly",
+    "ErrorUtils": "readonly",
+    "JSX": "readonly",
+    "React": "readonly",
+    "Terminal": "readonly"
+  },
+  "ignorePatterns": ["**/*.test.ts", "**/*.test.tsx"],
+  "rules": { "no-undef": "error" }
+}

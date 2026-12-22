@@ -20,7 +20,8 @@ const FOLDER_LABEL: Record<HqReport['folder'], string> = {
   meetings: 'Meeting',
   'status-update': 'Status update',
   updates: 'Updates',
-  daily: 'Day review'
+  daily: 'Day review',
+  worktrees: 'Worktrees'
 }
 
 async function readReports(client: RpcClient): Promise<{ value: HqReport[] } | { error: string }> {

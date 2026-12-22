@@ -6,6 +6,7 @@ import { brotliDecompressSync } from 'node:zlib'
 import { buildMobileWebAppBundle } from './build-mobile-web-app-bundle.mjs'
 import { isDirectInvocation } from '../../tool-invocation/script-entry-detection.mjs'
 import { assertNoCarriageReturnsInSource } from './mobile-web-source-line-endings.mjs'
+import { assertNoUndeclaredNames } from './mobile-web-undeclared-names.mjs'
 import {
   loadMobileWebManifestContract,
   MOBILE_WEB_MANIFEST_CONTRACT
@@ -276,6 +277,8 @@ export async function verifyMobileWebAppBundle({ bundleDir = defaultBundleDir } 
   for (const directory of MOBILE_WEB_APP_SOURCE_DIRS) {
     await assertNoCarriageReturnsInSource(directory)
   }
+  // The page also bundles src/shared, whose bytes the line-ending check leaves to the repo's own pins.
+  assertNoUndeclaredNames([...MOBILE_WEB_APP_SOURCE_DIRS, join(projectDir, 'src', 'shared')])
 
   const manifest = assertMobileWebBundleBuilt(bundleDir)
 
