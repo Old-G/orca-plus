@@ -40,12 +40,26 @@ export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Ele
   )
 }
 
-export function HqPlusRouterSendLabel({ pending }: { pending: boolean }): React.JSX.Element {
+export function HqPlusRouterSend({
+  pending,
+  busy,
+  onSend
+}: {
+  pending: boolean
+  busy: boolean
+  onSend: () => void
+}): React.JSX.Element {
   const t = useTranslate()
   return (
-    <>
+    <button
+      type="button"
+      className="hqp-opt"
+      data-main={pending ? undefined : 'true'}
+      disabled={busy}
+      onClick={onSend}
+    >
       {pending ? t('auto.hqIncoming.status', 'Check status') : t('auto.hqPlus.router.send', 'Send')}
-    </>
+    </button>
   )
 }
 
