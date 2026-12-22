@@ -2,6 +2,7 @@
 // so «that is the same measurement» pushed the summary off its card. The cards keep the summary and show
 // the newest answer in a line below it: nothing is hidden, so nothing is judged by its wording.
 // Why: \uXXXX keeps the orcad server bundle ASCII.
+import { markdownPlainLine } from '../../markdown/markdown-plain-line'
 import type { AgentJournalTypedBy } from '../journal/agent-journal-typed-by'
 
 /** A lead's summary, sent only while something newer than it is in the chat. */
@@ -28,6 +29,26 @@ export function leadSummaryLine(text: string): string {
   return text
     .replace(TITLE_LINE, (_, after?: string, inside?: string) => `${after ?? inside} \u00b7 `)
     .replace(/\*\*|`/g, '')
+}
+
+const TITLE_ANYWHERE = new RegExp(TITLE_LINE.source.slice(1), 'gu')
+
+/** The whole summary on one line. The status block's title goes: the goal is the chat's name. */
+export function leadSummaryText(text: string): string {
+  return text
+    .replace(TITLE_ANYWHERE, '\n')
+    .split('\n')
+    .map((line) =>
+      markdownPlainLine(line.replace(/ -{3,} /g, ' '))
+        .replace(/\*\*/g, '')
+        .trim()
+    )
+    .filter((line) => /[\p{L}\p{N}]/u.test(line))
+    .reduce(
+      (all, line) =>
+        all ? `${all}${/[.!?:;,\u2026]$/.test(all) ? ' ' : ' \u00b7 '}${line}` : line,
+      ''
+    )
 }
 
 const ORCA_HEAD = /^Orca\+ \u00b7 .*$/gmu
