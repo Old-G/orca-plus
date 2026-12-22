@@ -20,16 +20,23 @@ export function selectedCard(
 ): HeadquartersCard | undefined {
   const card = cards.find((item) => item.workId === selection?.workId)
   const ended = !room || selection?.ended?.room === room ? selection?.ended : undefined
-  if (!card || !ended || card.chatOpen || card.stopped || card.lead !== ended.lead) {
-    return card ?? ended
+  if (!card) {
+    // Only a chat's own card goes with its line; a work that left the overview is gone.
+    return ended?.workId.startsWith('chat:') ? ended : undefined
+  }
+  if (!ended || card.chatOpen || card.stopped || card.lead !== ended.lead) {
+    return card
   }
   return { ...card, stopped: ended.stopped }
 }
 
 export function clearEndedLine(card: HeadquartersCard | undefined, reload: () => void): void {
   if (card?.stopped && card.lead) {
-    void hqPlusCall('hq.stoppedSeen', { sessionId: card.lead }).then(reload, (error: unknown) =>
-      console.warn('[hq-stopped-line] the line was not cleared:', error)
-    )
+    void hqPlusCall('hq.stoppedSeen', { sessionId: card.lead }).then((result) => {
+      if (!result.ok) {
+        console.warn('[hq-stopped-line] the line was not cleared:', result)
+      }
+      reload()
+    })
   }
 }

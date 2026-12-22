@@ -196,13 +196,6 @@ export const stopped = defineFixture({
             title: 'Проверка билетов',
             stopped: { text: 'Все билеты сошлись с отчётом кассы.', at: card.at, closed: false }
           },
-          {
-            ...ended,
-            project: 'Печать',
-            workId: 'chat:print',
-            title: 'Печать приглашений',
-            stopped: { text: '', at: card.at, closed: false, silent: true }
-          },
           ...exhibition.slice(0, 1)
         ]}
         current="chat:labels"
