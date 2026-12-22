@@ -15,7 +15,7 @@ import { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting } from './hq-cleanup-reply'
 import type { HqPlanLeadRef } from '../hq-journal/hq-lead-plan-line'
 import type { HqReportStatus } from './hq-report-status'
 import { hqOwnerIn } from './hq-session-decide'
-import { hqSameThread } from './hq-same-thread'
+import { hqSameChainAddress } from '../../shared/hq-chat-chain'
 
 export { hqKeepsOpen, hqSaysCanClose, hqSaysWaiting }
 
@@ -89,6 +89,17 @@ function passedPlanTo(
   )
 }
 
+/** Custom build (T2 22.12): `child` is a later chat of `parent`'s own task, which handed its work on to it. */
+function laterChatOf(
+  sessions: readonly HqLiveSession[]
+): (parent: HqLiveSession, child: HqLiveSession) => boolean {
+  const threads = new Set(sessions.map((session) => session.address))
+  return (parent, child) =>
+    parent.address !== null &&
+    child.address !== null &&
+    hqSameChainAddress(child.address, parent.address, (address) => threads.has(address))
+}
+
 /** Custom build (hq-smart-close, 07.12): a chat with live chats it launched coordinates them, role or not —
  *  a successor on its own thread and a Lead it handed its plan to («was: <it>» in the plan) are not its team.
  *  The sweep asks it, and the close asks it again on a fresh snapshot (Codex 07.12, r2). */
@@ -99,6 +110,7 @@ export function hqCoordinators(
   liveOf?: HqLiveSessionOf
 ): Map<string, string> {
   const byId = new Map(sessions.map((session) => [session.sessionId, session]))
+  const goesOnWith = laterChatOf(sessions)
   /** Each coordinator and one of its open chats, for the log. */
   const coordinators = new Map<string, string>()
   for (const child of sessions) {
@@ -116,7 +128,7 @@ export function hqCoordinators(
         passedPlanTo(planLeads, parent, child, liveOf)
       ) &&
       parent?.handedOffTo !== child.sessionId &&
-      !(parent && hqSameThread(parent, child))
+      !(parent && goesOnWith(parent, child))
     ) {
       coordinators.set(by, child.address ?? child.sessionId)
     }
@@ -424,12 +436,13 @@ export function decideHqChatCleanup(input: HqCleanupInput): HqCleanupAction[] {
   // Why (C4 3): who launched each chat now on a row. Custom build (hq-smart-close, 07.12): only a holder that
   // goes on with its launcher's thread, as a worker's or a Lead's successor does, took the row over; a Lead
   // that launched a worker onto another row handed nothing.
+  const goesOnWith = laterChatOf(input.sessions)
   const handedRowTo = new Map<string, string>()
   for (const holder of input.onRow) {
     const by = input.launch(holder)?.by
     const next = byId.get(holder)
     const first = by ? byId.get(by) : undefined
-    if (by && by !== holder && next && first && hqSameThread(first, next)) {
+    if (by && by !== holder && next && first && goesOnWith(first, next)) {
       handedRowTo.set(by, holder)
     }
   }

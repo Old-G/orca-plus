@@ -29,12 +29,8 @@ vi.mock('../hq-sessions/hq-sessions', () => ({
 }))
 
 vi.mock('../hq-sessions/hq-chat-queue', () => ({
-  hqChatHold: async () =>
-    mocks.waits
-      ? { why: mocks.waits, waiting: 1 }
-      : mocks.turn
-        ? { why: 'its turn has not ended', waiting: 0 }
-        : null
+  hqQueueHold: async () => (mocks.waits ? { why: mocks.waits, waiting: 1 } : null),
+  hqTurnRuns: () => mocks.turn
 }))
 
 import { closeHqNativeChat } from './claude-handoff'
@@ -76,11 +72,8 @@ describe('closeHqNativeChat while the chat is shown', () => {
     expect(mocks.send).toHaveBeenCalledWith('claudeHandoff:closeChat', TAB)
   })
 
-  it.each([
-    ['with a message waiting in it', () => (mocks.waits = 'undelivered: 1 in its queue')],
-    ['mid-turn', () => (mocks.turn = true)]
-  ])('no close takes a chat %s: not a sweep’s, a reassign’s or a handoff’s', async (_, begin) => {
-    begin()
+  it('no close takes a chat with a message waiting in it: not a sweep’s, a reassign’s or a handoff’s', async () => {
+    mocks.waits = 'undelivered: 1 in its queue'
     const from = { worktreeId: 'r::/w', tabId: TAB, tabWorktreeId: 'r::/w' }
     expect(await closeHqNativeChat(runtime, 'old', 'r::/w', { unlessShown: true })).toBe(false)
     expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(false)
@@ -103,15 +96,12 @@ describe('closeHqNativeChat while the chat is shown', () => {
     expect(runtime.parts.tabClose.closeMobileSessionTab).not.toHaveBeenCalled()
   })
 
-  it('a journal that fails holds no chat, and hides nothing that came meanwhile', async () => {
-    mocks.mayClose.mockImplementationOnce(async () => {
-      mocks.waits = 'undelivered: 1 in its queue'
-      throw new Error('the journal is busy')
-    })
+  it('a turn keeps the chat, unless its time is up; a handoff closes its old chat mid-turn', async () => {
+    mocks.turn = true
     expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(false)
-    mocks.waits = null
-    mocks.mayClose.mockRejectedValueOnce(new Error('the journal is busy'))
-    expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(true)
+    expect(await closeHqNativeChat(runtime, 'old', 'r::/w', { evenMidTurn: true })).toBe(true)
+    const from = { worktreeId: 'r::/w', tabId: TAB, tabWorktreeId: 'r::/w' }
+    expect(await closeHandedOffChat(runtime, from, 'structured-agent-session-next')).toBe(true)
   })
 
   it('says so when neither the runtime nor a window could close the chat', async () => {

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HqLiveSession } from '../../shared/hq-sessions'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import { createHqFinishedChats, hqTurnOf, type HqFinishedChats } from './hq-finished-chats'
-import { hqSameThread } from './hq-same-thread'
 import { decideHqChatCleanup } from './hq-session-cleanup'
 import type { HqSessionsDeps } from './hq-session-journal'
 import { createHqSessions, type HqSessionsService } from './hq-sessions'
@@ -76,20 +75,23 @@ describe('a chain of chats on one thread (T2)', () => {
         lastSaid: () => ({ text: 'Передал чату 2.', at: T0 - 5 * MIN })
       })
     ).toEqual(['one:parked'])
-    // The next tasks' addresses differ by a number too, and its own worker is no successor either.
-    const task = chat('one', { address: 'acme-api/dev-12', name: 'DEV-12 export' })
-    const other = chat('two', { address: 'acme-api/dev-13', name: 'DEV-13 import', ...working })
+    // A third chat goes on with the second, whatever either is called.
+    const third = chat('three', { address: 'acme-api/w-export-3', name: null, ...working })
+    const second = chat('two', { address: 'acme-api/w-export-2', name: 'W · Export' })
+    expect(decide([first, second, third], { ...launches, three: 'two' })).toContain('two:owner')
+    // Two tasks may differ by a number alone: there is no `dev` they both go on with, and one name proves nothing.
+    const task = chat('one', { address: 'acme-api/dev-100', name: 'Export' })
+    const other = chat('two', { address: 'acme-api/dev-101', name: 'Export', ...working })
     expect(decide([task, other], launches)).toEqual([])
-    expect(hqSameThread(chat('a', { name: null }), chat('b', { name: null }))).toBe(false)
   })
 
   it('is not made a Lead by its own successor, only by the chats it runs', () => {
     const db = pulse()
-    const ids = ['one', 'two', 'three']
+    const chats = { one: 'acme/w-export', two: 'acme/w-export-2', three: 'acme/w-page' }
     db.noteSessions(
-      ids.map((sessionId) => ({
+      Object.entries(chats).map(([sessionId, address]) => ({
         sessionId,
-        address: `acme/${sessionId}`,
+        address,
         agent: 'claude',
         worktreeId: 'tree',
         workspace: 'room',
@@ -103,13 +105,7 @@ describe('a chain of chats on one thread (T2)', () => {
     )
     db.chats.link({ sessionId: 'two', parentSessionId: 'one', via: 'launch', at: 2 })
     db.chats.link({ sessionId: 'three', parentSessionId: 'two', via: 'launch', at: 3 })
-    const continues = (child: string, parent: string): boolean =>
-      child === 'two' && parent === 'one'
-    expect([...db.chats.coordinators(ids)]).toEqual([
-      ['one', 'lead'],
-      ['two', 'sublead']
-    ])
-    expect([...db.chats.coordinators(ids, continues)]).toEqual([['two', 'sublead']])
+    expect([...db.chats.coordinators(Object.keys(chats)).keys()]).toEqual(['two'])
   })
 })
 

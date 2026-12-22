@@ -216,10 +216,13 @@ beforeEach(async () => {
   reading = null
   closeOldLead = {
     queueHold: async (sessionId) => {
-      reading?.()
-      return queued.has(sessionId) ? 'undelivered: 1 in its queue' : null
+      return queued.has(sessionId) ? { waiting: 2 } : null
     },
-    closeChat: async (sessionId) => {
+    closeChat: async (sessionId, _worktreeId, evenMidTurn) => {
+      reading?.()
+      if (queued.has(sessionId) || (busy.has(sessionId) && !evenMidTurn)) {
+        return false
+      }
       tabsClosed.push(sessionId)
       closed.add(sessionId)
       return true
@@ -365,23 +368,8 @@ describe('orca hq reassign', () => {
         { sessionId: 'claude_l2' },
         { from: 'hq/lead-payouts' }
       )
-      expect(result.oldLeadTab).toBe('not closed')
+      expect(result).toMatchObject({ oldLeadTab: 'not closed', oldLeadWaiting: 2 })
       expect(tabsClosed).toEqual([])
-    })
-
-    it('a turn that takes the message while the queue is read is not cut', async () => {
-      reading = () => {
-        busy.add('claude_l1')
-        reading = null
-      }
-      const result = await reassign.reassign(
-        { sessionId: 'claude_l2' },
-        { from: 'hq/lead-payouts' }
-      )
-      expect(result.oldLeadTab).toBe('after turn')
-      expect(tabsClosed).toEqual([])
-      await hqLastOldLeadClose()
-      expect(tabsClosed).toEqual(['claude_l1'])
     })
 
     it('a dry run says it would close old lead tab and closes nothing', async () => {

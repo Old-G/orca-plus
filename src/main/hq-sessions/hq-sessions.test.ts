@@ -34,8 +34,8 @@ let startResult: { ok: true } | { ok: false; error: string; skipped?: true }
 let startThrows = false
 let notStarted: { id: string; why: string }[]
 let closed: string[]
-/** What the read of a chat's queue finds; it may change the chats meanwhile. */
-let queueHold: () => string | null
+/** Why the close refuses a chat for its queue; null when nothing waits. */
+let queueHold: string | null
 let detaches: string[]
 let service: HqSessionsService
 
@@ -123,7 +123,7 @@ beforeEach(() => {
   startThrows = false
   notStarted = []
   closed = []
-  queueHold = () => null
+  queueHold = null
   detaches = []
   held = null
   service = createHqSessions({
@@ -197,8 +197,12 @@ beforeEach(() => {
       reassigns.push({ from, to })
       return { ok: true, moved: 2 }
     },
-    queueHold: async () => queueHold(),
-    closeChat: async (sessionId) => {
+    queueHold: async () => queueHold,
+    closeChat: async (sessionId, _worktreeId, options) => {
+      const turn = live.find((session) => session.sessionId === sessionId)?.midTurn
+      if (queueHold || (turn && !options?.evenMidTurn)) {
+        return false
+      }
       closed.push(sessionId)
       return true
     },
@@ -648,22 +652,17 @@ describe('HQ+ session dispatcher', () => {
       expect(closed).toEqual(['claude_lead1'])
     })
 
-    it('stays open while a message waits in it, and when a turn takes the message meanwhile', async () => {
+    it('stays open while a message waits in it; the turn that takes the message gets its time', async () => {
       await service.sweep({ run: true })
-      clock += 3 * MIN
-      queueHold = () => 'undelivered: 1 in its queue'
+      queueHold = 'undelivered: 1 in its queue'
       clock += 20 * MIN
       await service.sweep({ run: true })
       expect(closed).toEqual([])
-      // The ten minutes an old Lead's turn may take start anew: this one has just taken the message.
-      queueHold = () => {
-        live = [{ ...oldLead(), midTurn: true, state: 'working' }, newLead()]
-        return null
-      }
+      queueHold = null
+      live = [{ ...oldLead(), midTurn: true, state: 'working' }, newLead()]
       clock += 3 * MIN
       await service.sweep({ run: true })
       expect(closed).toEqual([])
-      queueHold = () => null
       live = [oldLead(), newLead()]
       await service.sweep({ run: true })
       expect(closed).toEqual(['claude_lead1'])

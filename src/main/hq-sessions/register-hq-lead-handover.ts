@@ -120,7 +120,8 @@ export function hqLeadHandoverDeps(
       // Custom build (chat-kept-while-shown): the sweep's closes leave a chat in sight open.
       return closeHqNativeChat(runtime, sessionId, worktreeId, {
         unlessShown: true,
-        ...(options?.recorded ? { unrecorded: true } : {})
+        ...(options?.recorded ? { unrecorded: true } : {}),
+        ...(options?.evenMidTurn ? { evenMidTurn: true } : {})
       })
     }
   }

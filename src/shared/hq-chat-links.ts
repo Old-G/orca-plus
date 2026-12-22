@@ -127,4 +127,6 @@ export type HqLeadReassignResult = {
   toldNewLead: boolean
   /** Absent: the old Lead's tab is left as it was (a part of the team moved, or it was not open). */
   oldLeadTab?: HqLeadReassignOldLeadTab
+  /** Custom build (hq-close-keeps-messages, T2c): the unsent messages that kept its tab open. */
+  oldLeadWaiting?: number
 }
