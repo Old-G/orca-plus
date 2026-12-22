@@ -151,14 +151,14 @@ export function sourceLabel(card: HeadquartersCard) {
 
 export function workStatus(card: HeadquartersCard): string {
   const need = ownerNeed(card)
+  if (need === 'now') {
+    return 'Needs you'
+  }
   if (card.review) {
     return 'Check routing'
   }
   if (need === 'later') {
     return 'Reminder'
-  }
-  if (need === 'now') {
-    return 'Needs you'
   }
   if (card.result?.phase === 'reported') {
     return 'Reported'

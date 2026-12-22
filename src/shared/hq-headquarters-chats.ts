@@ -34,9 +34,10 @@ export function withOpenChats(snapshot: HeadquartersSnapshot, chats: OpenWorkCha
   const live = new Map(chats.map((item) => [item.session, item]))
   const cards = snapshot.cards.map((card) => {
     const lead = card.lead ? live.get(card.lead) : undefined
-    const asking = lead?.needsOwner
-      ? lead
-      : card.members.map((id) => live.get(id)).find((chat) => chat?.needsOwner)
+    // Why: a worker under an open lead asks its lead, not the owner.
+    const asking = (lead ? [lead] : card.members.map((id) => live.get(id))).find(
+      (chat) => chat?.needsOwner
+    )
     const decisions =
       asking && !card.decisions.length
         ? [
