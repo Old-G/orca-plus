@@ -108,51 +108,15 @@ function returned(core: PulseCore, handover: Handover, into: readonly string[]):
 
 /** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
 function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
-  const recorded = roleOf(core, sessionId)
-  if (recorded && LEADS.has(recorded)) {
-    const next = core.db
-      .prepare(
-        "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
-      )
-      .get(sessionId, recorded)
-    if (next) {
-      return String(next.session_id)
-    }
-  }
-  return launchedLeadByAddress(core, sessionId, recorded)
-}
-
-/**
- * Why (22.12): one Lead in five is launched without `--role`, and a chain of Leads broke on it, so an
- * answer to the first Lead's question reached nobody. Its address still says it is a Lead; as that is
- * weaker than a recorded role, the two must also name the same work.
- */
-function launchedLeadByAddress(
-  core: PulseCore,
-  sessionId: string,
-  recorded: string | null
-): string | null {
-  // Why HQ only: a chat of a room is offered by its recorded role, so a role-less one would lose the thread.
-  const own = core.db
-    .prepare('SELECT address FROM sessions WHERE session_id = ? AND workspace = ?')
-    .get(sessionId, HQ_JOURNAL_ALL_ROOMS)?.address
-  const role = recorded ?? hqChatLeadRoleFromAddress(typeof own === 'string' ? own : null)
-  if (typeof own !== 'string' || !role || !LEADS.has(role)) {
+  const role = roleOf(core, sessionId)
+  if (!role || !LEADS.has(role)) {
     return null
   }
-  const launched = core.db
+  const next = core.db
     .prepare(
-      `SELECT l.session_id, s.address, r.role FROM chat_links l
-         JOIN sessions s ON s.session_id = l.session_id
-         LEFT JOIN chat_roles r ON r.session_id = l.session_id
-         WHERE l.parent_session_id = ? AND l.via = 'launch' ORDER BY l.at DESC`
+      "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
     )
-    .all(sessionId)
-  const next = launched.find((row) => {
-    const address = typeof row.address === 'string' ? row.address : ''
-    const itsRole = row.role ? String(row.role) : hqChatLeadRoleFromAddress(address)
-    return itsRole === role && hqSameLeadWork(own, address)
-  })
+    .get(sessionId, role)
   return next ? String(next.session_id) : null
 }
 
@@ -194,6 +158,53 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
     }
   }
   return current
+}
+
+/** The HQ Lead `sessionId` launched last whose address names the same work, its role recorded or not. */
+function launchedLeadByAddress(core: PulseCore, sessionId: string): string | null {
+  const own = core.db
+    .prepare('SELECT address FROM sessions WHERE session_id = ? AND workspace = ?')
+    .get(sessionId, HQ_JOURNAL_ALL_ROOMS)?.address
+  if (typeof own !== 'string') {
+    return null
+  }
+  const role = roleOf(core, sessionId) ?? hqChatLeadRoleFromAddress(own)
+  if (!role || !LEADS.has(role)) {
+    return null
+  }
+  const next = core.db
+    .prepare(
+      `SELECT l.session_id, s.address, r.role FROM chat_links l
+         JOIN sessions s ON s.session_id = l.session_id
+         LEFT JOIN chat_roles r ON r.session_id = l.session_id
+         WHERE l.parent_session_id = ? AND l.via = 'launch' ORDER BY l.at DESC`
+    )
+    .all(sessionId)
+    .find((row) => {
+      const address = typeof row.address === 'string' ? row.address : ''
+      const itsRole = row.role ? String(row.role) : hqChatLeadRoleFromAddress(address)
+      return itsRole === role && hqSameLeadWork(own, address)
+    })
+  return next ? String(next.session_id) : null
+}
+
+/**
+ * The open HQ Lead that likely carries `sessionId`'s work on when the recorded chain ends at a closed chat;
+ * null when the recorded chat is open. Why apart from liveChatOf (22.12): an address and a launch are a
+ * guess, so the router offers this chat for the owner's «Send» and nothing goes to it by itself.
+ */
+export function guessedLeadOf(core: PulseCore, sessionId: string): string | null {
+  let current = liveChatOf(core, sessionId)
+  const seen = new Set<string>()
+  while (isClosed(core, current)) {
+    seen.add(current)
+    const next = launchedLeadByAddress(core, current)
+    current = next ? liveChatOf(core, next) : current
+    if (seen.has(current)) {
+      return null
+    }
+  }
+  return seen.size > 0 ? current : null
 }
 
 export function newestHandover(core: PulseCore, chain: readonly string[]): Handover | null {

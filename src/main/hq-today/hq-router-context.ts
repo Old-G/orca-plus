@@ -6,7 +6,7 @@ import {
   taskProjects,
   type RouterWaitings
 } from './hq-router-work'
-import { hqChatOfBinding, hqThreadRoute, taskHeldInRoom } from './hq-router-hq-chat'
+import { guessedHqChat, hqChatOfBinding, hqThreadRoute, taskHeldInRoom } from './hq-router-hq-chat'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
 import type { HqSession } from '../../shared/hq-journal'
 import { readHqRouterDmContext } from './hq-router-dm-context'
@@ -73,6 +73,8 @@ export function hqRouterContext(
   let context: ReturnType<typeof dm> | undefined
   let conflict = false
   let hqBound: HqSession | null = null
+  /** The closed chat the guessed `hqBound` would continue; null when `hqBound` is recorded. */
+  let guessedFrom: string | null = null
   return {
     chats: () => chats,
     work: (bound, thread) => {
@@ -82,11 +84,19 @@ export function hqRouterContext(
         hqBound &&
         !conflict &&
         !twoChats &&
-        refs.every((id) => id === hqBound?.sessionId) &&
+        refs.every((id) => id === hqBound?.sessionId || id === guessedFrom) &&
         !hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), hqBound) &&
         !taskHeldInRoom(runtime, scope, taskProjects(draft, waitings).tasks, plans)
       ) {
-        return hqThreadRoute(hqBound, 'This thread is bound to the work this HQ chat leads now')
+        return guessedFrom
+          ? {
+              ...hqThreadRoute(
+                hqBound,
+                'The chat this thread is bound to is closed; this HQ chat seems to continue its work'
+              ),
+              askFirst: true
+            }
+          : hqThreadRoute(hqBound, 'This thread is bound to the work this HQ chat leads now')
       }
       if (conflict || refs.some((id) => !ids.has(id)) || twoChats) {
         return hqRouterReview('Confirm the work and its current chat')
@@ -120,6 +130,10 @@ export function hqRouterContext(
         linked: lookup.linked?.channel === draft.channel ? lookup.linked : null
       })
       hqBound = hqChatOfBinding(runtime, scope, binding)
+      if (binding && !hqBound) {
+        hqBound = guessedHqChat(runtime, scope, binding)
+        guessedFrom = hqBound ? binding.chat : null
+      }
       if (
         binding &&
         !hqBound &&
