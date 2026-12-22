@@ -96,7 +96,8 @@ export type HqSessionsDeps = {
   closeChat: (
     sessionId: string,
     worktreeId: string | null,
-    options?: { recorded?: boolean }
+    /** `evenMidTurn`: its time is up, so a running turn does not keep it. */
+    options?: { recorded?: boolean; evenMidTurn?: boolean }
   ) => Promise<boolean>
   /** Custom build (hq-close-keeps-messages, T2c): why the chat stays open for its queue; null when nothing waits. */
   queueHold?: (sessionId: string) => Promise<string | null>

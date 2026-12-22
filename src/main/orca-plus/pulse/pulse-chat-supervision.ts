@@ -164,24 +164,18 @@ export function reportParentOf(core: PulseCore, child: string): ReportParent | n
 /** Leadership within the open team never changes a launch role or creates a same-role handover. */
 export function chatCoordinators(
   core: PulseCore,
-  sessions: readonly string[],
-  /** Custom build (T2 22.12): `child` goes on with `parent`'s own thread — a successor, not its team. */
-  continues?: (child: string, parent: string) => boolean
+  sessions: readonly string[]
 ): Map<string, HqChatRole> {
   const open = new Set(sessions)
   const parents = new Map<string, string>()
-  const leading = new Set<string>()
   for (const id of open) {
     const parent = reportParentOf(core, id)
     if (parent && open.has(parent.sessionId)) {
       parents.set(id, parent.sessionId)
-      if (!continues?.(id, parent.sessionId)) {
-        leading.add(parent.sessionId)
-      }
     }
   }
   const roles = new Map<string, HqChatRole>()
-  for (const id of leading) {
+  for (const id of new Set(parents.values())) {
     const role = roleOf(core, id)
     roles.set(
       id,

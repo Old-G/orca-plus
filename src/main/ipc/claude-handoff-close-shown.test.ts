@@ -4,9 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   send: vi.fn(),
-  mayClose: vi.fn(async () => ({ ok: true })),
+  mayClose: vi.fn(
+    async (_id: string, _reason: string, stays?: () => Promise<boolean>) =>
+      ({ ok: !(await stays?.()) }) as { ok: boolean }
+  ),
   windows: 1,
-  waits: null as string | null
+  waits: null as string | null,
+  turn: false
 }))
 
 vi.mock('electron', () => ({
@@ -24,7 +28,10 @@ vi.mock('../hq-sessions/hq-sessions', () => ({
   getHqSessions: () => ({ mayClose: mocks.mayClose })
 }))
 
-vi.mock('../hq-sessions/hq-chat-queue', () => ({ hqQueueHold: async () => mocks.waits }))
+vi.mock('../hq-sessions/hq-chat-queue', () => ({
+  hqQueueHold: async () => (mocks.waits ? { why: mocks.waits, waiting: 1 } : null),
+  hqTurnRuns: () => mocks.turn
+}))
 
 import { closeHqNativeChat } from './claude-handoff'
 import { closeHandedOffChat } from '../claude-handoff/claude-handoff-close-chat'
@@ -42,6 +49,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.windows = 1
   mocks.waits = null
+  mocks.turn = false
   hqShownChats.forget('window:1')
 })
 
@@ -56,7 +64,7 @@ describe('closeHqNativeChat while the chat is shown', () => {
   it('the same close goes through once no window shows the chat', async () => {
     hqShownChats.report('window:1', [])
     expect(await closeHqNativeChat(runtime, 'old', 'r::/w', { unlessShown: true })).toBe(true)
-    expect(mocks.mayClose).toHaveBeenCalledWith('old', 'handoff')
+    expect(mocks.mayClose).toHaveBeenCalledOnce()
     expect(mocks.send).toHaveBeenCalledWith('claudeHandoff:closeChat', TAB)
   })
 
@@ -68,6 +76,28 @@ describe('closeHqNativeChat while the chat is shown', () => {
     expect(await closeHandedOffChat(runtime, from, 'structured-agent-session-next')).toBe(false)
     expect(mocks.mayClose).not.toHaveBeenCalled()
     expect(runtime.closeMobileSessionTab).not.toHaveBeenCalled()
+  })
+
+  it('a turn that starts, or a message that comes, while the journal is read keeps the chat', async () => {
+    const meanwhile = async (change: () => void): Promise<boolean> => {
+      mocks.mayClose.mockImplementationOnce(async (_id, _reason, stays) => {
+        change()
+        return { ok: !(await stays?.()) }
+      })
+      return closeHqNativeChat(runtime, 'old', 'r::/w')
+    }
+    expect(await meanwhile(() => (mocks.turn = true))).toBe(false)
+    mocks.turn = false
+    expect(await meanwhile(() => (mocks.waits = 'undelivered: 1 in its queue'))).toBe(false)
+    expect(runtime.closeMobileSessionTab).not.toHaveBeenCalled()
+  })
+
+  it('a turn keeps the chat, unless its time is up; a handoff closes its old chat mid-turn', async () => {
+    mocks.turn = true
+    expect(await closeHqNativeChat(runtime, 'old', 'r::/w')).toBe(false)
+    expect(await closeHqNativeChat(runtime, 'old', 'r::/w', { evenMidTurn: true })).toBe(true)
+    const from = { worktreeId: 'r::/w', tabId: TAB, tabWorktreeId: 'r::/w' }
+    expect(await closeHandedOffChat(runtime, from, 'structured-agent-session-next')).toBe(true)
   })
 
   it('says so when neither the runtime nor a window could close the chat', async () => {

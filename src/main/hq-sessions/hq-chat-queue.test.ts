@@ -9,7 +9,7 @@ import {
   HOST_TEST_SESSION,
   hostTestMessage
 } from '../native-chat/agent-session-wire/host/testing/structured-agent-session-host-test-data.test-fixture'
-import { hqQueueHold } from './hq-chat-queue'
+import { hqQueueHold, hqTurnRuns } from './hq-chat-queue'
 
 const IMAGE = { type: 'image-ref', path: '/private-fixture/shot.png' } as const
 const MAIL: AgentMessageSource = {
@@ -33,9 +33,12 @@ it('a message no turn took holds the chat, whoever sent it and whatever it carri
   rig = await createQueuedMessageTestRig()
   const { host } = rig
   const { queuedMessages } = (await host.conversation(HOST_TEST_SESSION)).journal
-  const hold = (): Promise<string | null> => hqQueueHold(HOST_TEST_SESSION, host)
+  const hold = async (): Promise<number | null | undefined> =>
+    (await hqQueueHold(HOST_TEST_SESSION, host))?.waiting
+  expect(hqTurnRuns(HOST_TEST_SESSION, host)).toBe(false)
   await rig.workingSend()
-  expect(await hold()).toBeNull()
+  expect(hqTurnRuns(HOST_TEST_SESSION, host)).toBe(true)
+  expect(await hold()).toBeUndefined()
   const words = hostTestMessage('look at this')
   const waiting = [
     { messageId: 'typed', body: words },
@@ -46,17 +49,17 @@ it('a message no turn took holds the chat, whoever sent it and whatever it carri
   ]
   for (const card of waiting) {
     await queuedMessages.insert(card)
-    expect(await hold(), card.messageId).toMatch(/^undelivered: /)
+    expect(await hold(), card.messageId).toBe(1)
     await queuedMessages.withdraw([card.messageId])
-    expect(await hold(), card.messageId).toBeNull()
+    expect(await hold(), card.messageId).toBeUndefined()
   }
   await queuedMessages.insert({ messageId: 'stopped', body: words })
   await queuedMessages.returnStopped(['stopped'])
-  expect(await hold()).toMatch(/^undelivered: /)
+  expect(await hold()).toBe(1)
 })
 
 it('holds a chat whose queue nobody could read, never one that did not start', async () => {
   rig = await createQueuedMessageTestRig()
   expect(await hqQueueHold('never-started', rig.host)).toBeNull()
-  expect(await hqQueueHold(HOST_TEST_SESSION, null)).toMatch(/^undelivered: /)
+  expect(await hqQueueHold(HOST_TEST_SESSION, null)).toMatchObject({ waiting: null })
 })

@@ -11,10 +11,14 @@ export const HQ_REASSIGN_CLOSE_POLL_MS = 15_000
 
 export type HqOldLeadCloseDeps = {
   live: () => Promise<HqLiveSession[]>
-  /** Custom build (hq-close-keeps-messages, T2c 22.12): why it stays open for its queue; null when nothing waits. */
-  queueHold?: (sessionId: string) => Promise<string | null>
-  /** False when the tab could not be closed. */
-  closeChat: (sessionId: string, worktreeId: string | null) => Promise<boolean>
+  /** False when the tab could not be closed. `evenMidTurn`: its time is up, a running turn does not keep it. */
+  closeChat: (
+    sessionId: string,
+    worktreeId: string | null,
+    evenMidTurn: boolean
+  ) => Promise<boolean>
+  /** Custom build (hq-close-keeps-messages, T2c 22.12): the messages that keep it open; null when none waits. */
+  queueHold?: (sessionId: string) => Promise<{ waiting: number | null } | null>
   wait: (ms: number) => Promise<void>
   now: () => number
   log: (message: string) => void
@@ -28,47 +32,50 @@ export type HqOldLeadCloseDeps = {
 export async function closeHqOldLeadTab(
   deps: HqOldLeadCloseDeps,
   old: HqLiveSession
-): Promise<{ tab: HqLeadReassignOldLeadTab; done: Promise<void> }> {
-  const close = async (session: HqLiveSession, waits: string | null): Promise<boolean> =>
-    !waits &&
-    (await deps.closeChat(session.sessionId, session.worktreeId).catch((error: unknown) => {
-      deps.log(`reassign: the old Lead ${session.sessionId} did not close: ${String(error)}`)
-      return false
-    }))
-  const staysOpen = (waits: string | null): void =>
+): Promise<{ tab: HqLeadReassignOldLeadTab; waiting?: number; done: Promise<void> }> {
+  const close = (session: HqLiveSession): Promise<boolean> =>
+    deps
+      .closeChat(session.sessionId, session.worktreeId, session.midTurn)
+      .catch((error: unknown) => {
+        deps.log(`reassign: the old Lead ${session.sessionId} did not close: ${String(error)}`)
+        return false
+      })
+  /** How many messages wait in it, for the person who asked. */
+  const staysOpen = async (): Promise<number | undefined> => {
+    const waiting = (await deps.queueHold?.(old.sessionId))?.waiting ?? undefined
     deps.log(
-      `reassign: the old Lead ${old.sessionId} did not close${waits ? ` (${waits})` : ''}; pass on the messages still waiting in it before closing its tab by hand`
+      `reassign: the old Lead ${old.sessionId} stays open${waiting ? `: ${waiting} unsent message(s) in it` : ''}; pass on what waits in it before closing its tab by hand`
     )
-  // Why its queue first: a turn that takes the message meanwhile is seen in the live state.
-  const look = async (): Promise<{ waits: string | null; now: HqLiveSession | undefined }> => {
-    const waits = (await deps.queueHold?.(old.sessionId)) ?? null
-    const live = await deps.live().catch(() => [])
-    return { waits, now: live.find((session) => session.sessionId === old.sessionId) }
+    return waiting
   }
   // Why re-read: the reassign awaited moves, plan rewrites and notices; a turn may have started since.
-  const { waits: held, now: fresh = old } = await look()
+  const fresh =
+    (await deps.live().catch(() => [])).find((session) => session.sessionId === old.sessionId) ??
+    old
   if (!fresh.midTurn) {
-    const closed = await close(fresh, held)
-    if (!closed) {
-      staysOpen(held)
+    if (await close(fresh)) {
+      return { tab: 'closed', done: Promise.resolve() }
     }
-    return { tab: closed ? 'closed' : 'not closed', done: Promise.resolve() }
+    const waiting = await staysOpen()
+    return { tab: 'not closed', ...(waiting ? { waiting } : {}), done: Promise.resolve() }
   }
   const since = deps.now()
   const watch = async (): Promise<void> => {
     for (;;) {
       await deps.wait(HQ_REASSIGN_CLOSE_POLL_MS)
-      const { waits, now } = await look()
+      const now = (await deps.live().catch(() => [])).find(
+        (session) => session.sessionId === old.sessionId
+      )
       // Why: the owner (or a sweep) closed it meanwhile — nothing left to do.
       if (!now || !isOpen(now)) {
         return
       }
       const last = deps.now() - since >= HQ_SESSION_LEAD_HANDOVER_MAX_MS
-      if ((!now.midTurn || last) && (await close(now, waits))) {
+      if ((!now.midTurn || last) && (await close(now))) {
         return
       }
       if (last) {
-        staysOpen(waits)
+        await staysOpen()
         return
       }
     }

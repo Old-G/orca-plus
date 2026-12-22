@@ -39,7 +39,11 @@ export type HqSessionsService = {
   /** Custom build (hq-autoclose-seconds, T2 22.12): closes those of these chats that finished, without waiting
    *  for the sweep; returns the ones only something passing keeps open, to be looked at again. */
   closeFinished: (sessionIds: ReadonlySet<string>, retry?: boolean) => Promise<ReadonlySet<string>>
-  mayClose: (sessionId: string, reason: 'cleanup' | 'handoff') => Promise<HqMayCloseResult>
+  mayClose: (
+    sessionId: string,
+    reason: 'cleanup' | 'handoff',
+    stays?: () => Promise<boolean>
+  ) => Promise<HqMayCloseResult>
   /**
    * Custom build (hq-cold-handoff, L3): with the switch on, a message for a cold chat (quiet over an hour,
    * 100k+ tokens) starts a new chat on its thread from its report, which takes `work`; its session id, or
@@ -197,8 +201,8 @@ export function createHqSessions(deps: HqSessionsDeps): HqSessionsService {
     closeFinished: (sessionIds, retry = false) =>
       alone(() => closeFinishedHqChats(deps, journal, sessionIds, retry)).finally(listed.drop),
 
-    async mayClose(sessionId, reason) {
-      const checked = await hqMayClose(deps, journal, sessionId, reason)
+    async mayClose(sessionId, reason, stays) {
+      const checked = await hqMayClose(deps, journal, sessionId, reason, stays)
       if (checked.ok) {
         listed.drop()
       }

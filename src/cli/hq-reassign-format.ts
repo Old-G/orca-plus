@@ -29,7 +29,7 @@ function oldLeadTabLine(result: HqLeadReassignResult): string | null {
     case 'kept':
       return `Kept tab of ${old} open (--keep-old)`
     case 'not closed':
-      return `Tab of ${old} did NOT close: messages it never got may still wait in it. Pass them on first (orca chat send ${ref(result.to)} "…"), then close it by hand`
+      return `Tab of ${old} stayed open${result.oldLeadWaiting ? `: ${result.oldLeadWaiting} unsent message(s) in it` : ', unsent messages may wait in it'}. Pass them on first (orca chat send ${ref(result.to)} "…"), then close it by hand`
     default:
       return null
   }
