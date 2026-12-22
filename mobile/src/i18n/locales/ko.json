@@ -10327,5 +10327,13 @@
     "details": "세부 정보",
     "sendReport": "보고서 보내기",
     "dontSend": "보내지 않음"
+  },
+  "board": {
+    "showAll": "모두 보기",
+    "showLess": "간단히 보기",
+    "summary": "요약",
+    "newAnswer": "새 답변",
+    "lastAnswer": "마지막 답변",
+    "fullUnread": "지금 채팅을 읽을 수 없어 전체 내용이 아닐 수 있습니다."
   }
 }

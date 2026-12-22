@@ -10330,5 +10330,13 @@
     "notSent": "Absturzbericht nicht gesendet. Prüfe deine Verbindung und versuche es erneut.",
     "sendReport": "Bericht senden",
     "dontSend": "Nicht senden"
+  },
+  "board": {
+    "showAll": "Alles anzeigen",
+    "showLess": "Weniger anzeigen",
+    "summary": "Zusammenfassung",
+    "newAnswer": "Neu",
+    "lastAnswer": "Letzte Antwort",
+    "fullUnread": "Der Chat konnte gerade nicht gelesen werden, daher ist dies möglicherweise nicht der ganze Text."
   }
 }

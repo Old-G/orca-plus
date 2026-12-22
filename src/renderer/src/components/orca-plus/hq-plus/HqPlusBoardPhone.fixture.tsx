@@ -13,7 +13,7 @@ import './hq-plus-calm.css'
 import './hq-plus-graphite-light.css'
 
 const NOW = Date.now()
-const { facts, summaries } = hqPlusBoardSample(NOW)
+const { facts, replies, summaries } = hqPlusBoardSample(NOW)
 const { model, projects, readers } = hqPlusBoardOf(facts)
 
 function stubFeed(): void {
@@ -29,6 +29,38 @@ function stubFeed(): void {
     getSnapshot: () => snapshot,
     subscribe: () => () => {},
     subscribeSession: () => () => {}
+  })
+}
+
+/** The chats' own messages, which an opened lead row reads. */
+function stubChats(): void {
+  const { runtime } = window.api
+  const call = runtime.call.bind(runtime)
+  const say = (itemId: string, text: string, at: number) => ({
+    itemId,
+    observedAt: at,
+    body: { kind: 'message', role: 'assistant', blocks: [{ type: 'text', text }] }
+  })
+  Object.assign(runtime, {
+    call: (request: Parameters<typeof runtime.call>[0]) => {
+      const { sessionId = '', itemId } = Object(request.params) as Record<string, string>
+      const summary = summaries.get(sessionId)
+      const newest = summary?.newer?.text ?? replies.get(sessionId) ?? ''
+      const at = summary?.newer?.at ?? NOW
+      const items = [
+        ...(summary ? [say(summary.itemId, summary.text, at - 60_000)] : []),
+        say('newest', newest, at)
+      ]
+      const result =
+        request.method === 'agentSession.history'
+          ? { ok: true, page: { items, hasOlder: false } }
+          : request.method === 'agentSession.item'
+            ? { item: items.find((item) => item.itemId === itemId) ?? null }
+            : null
+      return result
+        ? Promise.resolve({ id: 'fixture', ok: true, result, _meta: { runtimeId: 'fixture' } })
+        : call(request)
+    }
   })
 }
 
@@ -59,4 +91,18 @@ export const mac = defineFixture({
       </div>
     </div>
   )
+})
+
+/** Its first lead opened in place. */
+export const macLeadOpen = defineFixture({
+  ...mac,
+  setup: () => {
+    stubFeed()
+    stubChats()
+  },
+  interact: async (frame) => {
+    await new Promise((done) => setTimeout(done, 300))
+    frame.querySelector<HTMLElement>('.hqw-whole')?.click()
+    await new Promise((done) => setTimeout(done, 300))
+  }
 })

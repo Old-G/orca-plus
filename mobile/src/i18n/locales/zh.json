@@ -10327,5 +10327,13 @@
     "details": "详情",
     "sendReport": "发送报告",
     "dontSend": "不发送"
+  },
+  "board": {
+    "showAll": "显示全部",
+    "showLess": "收起",
+    "summary": "摘要",
+    "newAnswer": "新回复",
+    "lastAnswer": "最新回答",
+    "fullUnread": "暂时无法读取聊天，因此内容可能不完整。"
   }
 }

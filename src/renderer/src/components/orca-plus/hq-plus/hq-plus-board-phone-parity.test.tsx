@@ -40,7 +40,7 @@ const macRow = (row: Element) => ({
   mr: text(row, '.hqw-mr'),
   age: text(row, '.hqw-tr > .hqw-age'),
   summary: text(row, '.hqw-summary'),
-  newer: text(row, '.hqw-newer').replace(/^[\d:]+ · /, ''),
+  newer: text(row, '.hqw-newer'),
   ask: text(row, '.hqw-ask').replace(/^Your move · /, ''),
   wait: row.nextElementSibling?.classList.contains('hqw-wait')
     ? (row.nextElementSibling.textContent ?? '')

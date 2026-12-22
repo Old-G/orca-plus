@@ -118,7 +118,7 @@ it('a lead row on the board shows its summary and the newest answer under it', (
   }
   const both = board()
   expect(both.querySelector('.hqw-summary')?.textContent).toBe(STATUS_ROW)
-  expect(both.querySelector('.hqw-newer')?.textContent).toBe('18:50 · That is the same load test.')
+  expect(both.querySelector('.hqw-newer')?.textContent).toBe('That is the same load test.')
 })
 
 it('a lead at work shows what it just said, not the whole answer read before it', () => {
