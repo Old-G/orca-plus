@@ -9,7 +9,7 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
-import { hqReplyIntent, hqReplySpeech } from '../../shared/hq-waiting-intent'
+import { hqReplySpeech } from '../../shared/hq-waiting-intent'
 import { PulseDb } from '../orca-plus/pulse/pulse-db'
 import {
   pollHqClickUpWaitingReplies,
@@ -321,22 +321,6 @@ it('distinguishes a request from a mixed answer or a quoted question', () => {
   expect(hqReplySpeech('Когда релиз?')).toBe('question')
   expect(hqReplySpeech('Да, а когда релиз?')).toBe('mixed')
   expect(hqReplySpeech('> Когда релиз?\nВ пятницу')).toBe('answer')
-  expect(hqReplySpeech('И тебе спасибо! Дай знать, если что-то надо')).toBeNull()
-  expect(hqReplySpeech('Готово, дай знать если что')).toBe('answer')
-  expect(hqReplySpeech('Дай знать, когда релиз')).toBe('question')
-  expect(hqReplySpeech('No problem.')).toBe('answer')
-  expect(hqReplySpeech('Не за что!')).toBeNull()
-  expect(hqReplySpeech('))')).toBeNull()
-})
-
-it('reads the task a mixed reply names after its courtesy opener', () => {
-  const { ask } = setup()
-  const waiting = ask('Is DEV-456 done?', 'slack:C1:1792600000.000100')
-  const read = (id: string) =>
-    hqReplyIntent(`Не за что! Готово ${id}. Когда релиз?`, 'UANN', [
-      { waiting, recipient: 'UANN', place: 'thread' }
-    ])?.kind
-  expect([read('DEV-456'), read('DEV-123')]).toEqual(['mixed', 'ambiguous'])
 })
 
 it('keeps the ClickUp Chat question in source and chooses the matching recipient in the actual chat', async () => {

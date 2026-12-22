@@ -1,4 +1,4 @@
-import { ACTION_CUE, hqIsDmNoise } from './hq-dm-noise'
+import { ACTION_CUE, hqDmCloses, hqDmMayClose, hqIsDmNoise } from './hq-dm-noise'
 import { hqDmStillOpen } from './hq-dm-open-question'
 import {
   hqDmQuestion,
@@ -187,10 +187,14 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
       }
     }
     for (const burst of bursts) {
+      const talk = talks.get(channel)
       const onlyNoise = burst.every(
-        (draft) => !draft.files.length && !draft.links.length && hqIsDmNoise(draft.text)
+        (draft) =>
+          !draft.files.length &&
+          !draft.links.length &&
+          (hqDmCloses(draft.text) || (!!talk && hqDmMayClose(draft.text)))
       )
-      const settled = onlyNoise && !hqDmStillOpen(burst, talks.get(channel), asked)
+      const settled = onlyNoise && !hqDmStillOpen(burst, talk, asked)
       if (answered.has(burst) || settled) {
         dropped.push({ burst, reason: answered.has(burst) ? 'owner_after' : 'noise' })
       } else {

@@ -75,7 +75,7 @@ const SOFT_START =
   /^(?:(?:да|ну|ага)\s+)?(?:(?:все|всё)\s+)?(?:хорошо|отлично|ладно|понятно|ясно|супер|ок|окей|ok|okay|good|great|fine)(?=\s|$)/
 // Why only these: after «ок» any other free words may be news («ок, тоже оплатили счёт») or a date.
 const SOFT_REMARK =
-  /(?:^|\s)(?:тоже не (?:считал|думал)[аи]?(?=\s|$)|(?:хорошо|отлично|супер) что (?:ты |вы )?(?:уточнил|сказал|написал|спросил|предупредил|напомнил|заметил|подсказал)[аи]?(?: мне| это| об этом)?$)/
+  /(?:^|\s)(?:тоже не (?:считал|думал)[аи]?(?=\s|$)|(?:хорошо|отлично|супер) что (?:ты |вы )?(?:уточнил|сказал|написал|спросил|предупредил|напомнил|заметил|подсказал)[аи]?(?: мне| это| об этом)?(?: (?:большое )?спасибо(?: большое)?)?$)/
 const WHEN_CUE =
   /(?:^|\s)(?:понедельник|вторник|сред[ауые]|четверг|пятниц|суббот|воскресень|недел|месяц|январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|утр|вечер|обед|час|минут|послезавтра)/
 const REQUEST_CUE =
@@ -122,12 +122,6 @@ export function hqDmWithoutOffer(text: string): string {
   return without(text, OFFER)
 }
 
-/** «No problem», «happy to help» and nothing else: consent when a question was asked. */
-export function hqDmConsents(text: string): boolean {
-  const rest = without(text, CONSENT)
-  return rest !== text && !/[\p{L}\p{N}]/u.test(rest)
-}
-
 const THANKS =
   /^(?:спасибо|спасибочки|спс|благодарю|thanks|thank|you|thx|привет|здравствуйте|hi|hello|большое|огромное|за|помощь|for|help|the|и|тебе|вам|so|very|much)$/
 
@@ -138,13 +132,39 @@ export function hqDmOnlyThanks(text: string): boolean {
   return said.length > 0 && said.every((word) => THANKS.test(word))
 }
 
-/** True for a message that asks for nothing: a greeting, thanks, praise, «ok», a lone «?», only emoji,
- *  an offer to write if anything is needed. */
-export function hqIsDmNoise(said: string): boolean {
-  const text = without(hqDmWithoutOffer(said), CONSENT)
-  if (!text) {
-    return true
-  }
+const MENTION = /<@[^>]+>/g
+const RECEIPT =
+  /^(?:(?:да|ну|и|все|всё|остальное|привет|сейчас|щас|ща|конечно|хорошо|ладно|ок|окей|ok|okay|понял[аи]?|понятно|ясно|принял[аи]?|ага|угу|got it|sure|я|сделаю|посмотрю|гляну|проверю|займусь|will do|will check|on it)(?=\s|$)\s*)+$/
+const PROMISE =
+  /(?:^|\s)(?:остальное|сделаю|посмотрю|гляну|проверю|займусь|will do|will check|on it)(?=\s|$)/
+
+function plainWords(text: string): string {
+  const said = text
+    .toLowerCase()
+    .replace(MENTION, ' ')
+    .replace(/:[a-z0-9_+-]+:/g, ' ')
+  return said.includes('?') ? '' : (said.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+}
+
+/** «Ok», «got it», «will do»: takes an instruction in, but may still be the «yes» to a question. */
+export function hqDmReceipt(text: string): boolean {
+  return RECEIPT.test(plainWords(text))
+}
+
+/** Closing words only while the conversation shows no open question: a bare promise, thanks by name. */
+export function hqDmMayClose(text: string): boolean {
+  const words = plainWords(text)
+  const unnamed = text.replace(MENTION, ' ')
+  return (
+    (RECEIPT.test(words) && PROMISE.test(words)) ||
+    (unnamed !== text &&
+      /(?:^|\s)(?:спасибо|спс|благодарю|thanks|thank|thx)(?=\s|$)/.test(words) &&
+      hqDmCloses(unnamed))
+  )
+}
+
+/** True for a message that asks for nothing: a greeting, thanks, praise, «ok», a lone «?», only emoji. */
+export function hqIsDmNoise(text: string): boolean {
   const plain = text.toLowerCase().replace(/:[a-z0-9_+-]+:/g, ' ')
   const words = plain
     .replace(/[^\p{L}\p{N}\s]/gu, ' ')
@@ -163,7 +183,9 @@ export function hqIsDmNoise(said: string): boolean {
   }
   // Drop a leading address like «Анна,» (only when written with a comma/dash after it).
   const body = text
-    .replace(/^\s*[\p{Lu}][\p{L}-]*\s*[,—–-]\s+/u, '')
+    .replace(/^\s*(\p{Lu}[\p{L}-]*)\s*[,—–-]\s+/u, (address, name: string) =>
+      NOISE_WORDS.has(name.toLowerCase()) || ACK_WORDS.has(name.toLowerCase()) ? address : ''
+    )
     .toLowerCase()
     .replace(/:[a-z0-9_+-]+:/g, ' ')
   const sentence = body
@@ -191,4 +213,10 @@ export function hqIsDmNoise(said: string): boolean {
     !REQUEST_CUE.test(flat) &&
     !ACTION_CUE.test(flat)
   )
+}
+
+/** Noise, or an offer to write if anything is needed: closing words in a DM. */
+export function hqDmCloses(said: string): boolean {
+  const text = without(hqDmWithoutOffer(said), CONSENT)
+  return !text || hqIsDmNoise(text)
 }
