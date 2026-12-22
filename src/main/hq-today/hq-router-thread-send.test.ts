@@ -1,5 +1,5 @@
 // Owner 22.12: a person's message in a thread whose chat is known goes to that chat without «Send», once.
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import type { HqRoute } from '../../shared/hq-router'
 import {
   HQ_INTAKE_KIND,
@@ -26,6 +26,7 @@ import { hqIntakeSentClose, hqRouterLogKey } from './hq-intake-close-route'
 import { showTurnBadges } from './hq-intake-turn'
 import { gateAndLogRoute } from './hq-router-auto-gate'
 import { hqRouterSendFirstDeps } from './hq-router-send-first-deps'
+import { provideHqRouterNoChat } from './hq-router-fallback'
 import { hqThreadAnchorAgrees, keepSentCard } from './hq-router-thread-send'
 import { pollHqSlackIntake, type HqSlackIntakeDeps } from './hq-slack-intake'
 import type { HqDmWaiting } from './hq-slack-request-cards'
@@ -56,6 +57,8 @@ const said = (extra: Partial<HqIntake> = {}): HqIntake => ({
   summary: '',
   ...extra
 })
+
+const NOT_MINE = { chat: 'lead', title: 'Lead', at: 1, reason: 'Not mine' }
 
 const threadRoute = (extra: Partial<HqRoute> = {}): HqRoute => ({
   target: 'lead',
@@ -373,4 +376,37 @@ it('a «не моё» gives every message of the burst back', async () => {
     expect(d.router.sends(hqRouterLogKey(message))[0].refusedAt).not.toBeNull()
   }
   expect(hqIntakeKey(d.cards()[0])).toBe(hqIntakeKey(said()))
+})
+
+it.each<[string, Partial<HqIntake>, () => void, 'hq'?]>([
+  ['stays with the chat of its thread', {}, () => {}],
+  [
+    'goes to the HQ review when that chat is closed',
+    {},
+    () => c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead'"),
+    'hq'
+  ],
+  ['goes to the HQ review when that chat gave it back', { notMine: [NOT_MINE] }, () => {}, 'hq'],
+  [
+    'goes to the HQ review when only the previous message suggests the chat',
+    { threadTs: null },
+    () => {},
+    'hq'
+  ]
+])('a held reply %s', async (_name, extra, before, review) => {
+  const d = desk({ manual: true })
+  const message = said({ channel: 'D0000000001', venue: 'dm', ...extra })
+  provideHqRouterNoChat(d.w.deps())
+  onTestFinished(() => provideHqRouterNoChat(undefined))
+  await d.poll([message], { route: undefined })
+  before()
+  vi.setSystemTime(Date.now() + 5 * 60_000)
+  await d.poll([message], {
+    dmWaitings: () => [waiting({ sourceRef: 'slack:D0000000001:1766399000.000100' })]
+  })
+  expect(d.cards()[0]?.noChat?.pick).toBe(review)
+  if (!review) {
+    expect([d.w.launched, d.w.submitted]).toEqual([[], []])
+    expect(d.cards()).toMatchObject([{ route: { how: 'thread', target: 'lead' } }])
+  }
 })

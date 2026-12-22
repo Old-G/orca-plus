@@ -44,8 +44,22 @@ export function hqRouterSure(route: HqRoute): boolean {
   )
 }
 
+/** A reply in a thread whose own chat is open. Why also `manual`: that only holds the send. */
+function inKnownThread(card: HqIntake, gone?: (chat: string) => boolean): boolean {
+  const { route, threadTs } = card
+  return (
+    !!threadTs &&
+    threadTs !== card.ts &&
+    route?.how === 'thread' &&
+    route.target !== 'new' &&
+    !route.guessedChat &&
+    !route.askFirst &&
+    !gone?.(route.target)
+  )
+}
+
 /** Router A T4c: not sure, or the sure chat said «не моё» — an HQ chat takes it, no card for the owner. */
-export function hqRouterUncertain(card: HqIntake): boolean {
+export function hqRouterUncertain(card: HqIntake, gone?: (chat: string) => boolean): boolean {
   const route = card.route
   return (
     !!route &&
@@ -54,7 +68,8 @@ export function hqRouterUncertain(card: HqIntake): boolean {
     route.how !== 'new-mark' &&
     !route.guessedChat &&
     !route.auto &&
-    (!!card.notMine?.length || (!route.sendFirst && !hqRouterSure(route)))
+    (!!card.notMine?.length ||
+      (!route.sendFirst && !hqRouterSure(route) && !inKnownThread(card, gone)))
   )
 }
 
@@ -105,10 +120,10 @@ export function hqTriageRequest(draft: HqIntakeDraft, uncertain = false): boolea
   )
 }
 
-export function hqTriageCandidate(card: HqIntake): boolean {
+export function hqTriageCandidate(card: HqIntake, gone?: (chat: string) => boolean): boolean {
   return (
     !!card.route?.scope &&
     ((hqTriageGuess(card.route) && hqTriageRequest(card)) ||
-      (hqRouterUncertain(card) && hqTriageRequest(card, true)))
+      (hqRouterUncertain(card, gone) && hqTriageRequest(card, true)))
   )
 }
