@@ -144,7 +144,8 @@ const OTHER: Call[] = [
     `docker compose up -d`,
     `docker logs app-1`,
     `docker run --mount type=volume,src=data,dst=/d --rm img`,
-    `docker inspect --type "volume" data`
+    `docker inspect --type "volume" data`,
+    `docker inspect --type "volume" prune`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',

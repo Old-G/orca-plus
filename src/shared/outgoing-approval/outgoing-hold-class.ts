@@ -49,10 +49,17 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 const ENGINE = /\b(?:docker|podman|nerdctl)\b/i
 const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune|delete)\b/i
 const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
-const DOCKER_VOLUME_DROP = /(?<![-\w=./])volumes?["']?\s+["']?(?:rm|remove|prune|delete)\b/i
+// Why the lookbehind (Codex on #319): in `inspect --type "volume" prune` the word is an option value.
+const NOT_VALUE = String.raw`(?<!--(?:type|filter)[\s=]+["']?)`
+const DOCKER_VOLUME_DROP = new RegExp(
+  String.raw`(?<![-\w=./])${NOT_VALUE}volumes?["']?\s+["']?(?:rm|remove|prune|delete)\b`,
+  'i'
+)
 // Any `volume` subcommand but a read changes volumes.
-const DOCKER_VOLUME_CHANGE =
-  /\b(?:docker|podman|nerdctl)\b[^\n;|&]*?\s(?<!--(?:type|filter)\s+)["']?volumes?["']?\s+["']?(?!(?:ls|list|inspect)\b)[a-z]/i
+const DOCKER_VOLUME_CHANGE = new RegExp(
+  String.raw`\b(?:docker|podman|nerdctl)\b[^\n;|&]*?\s${NOT_VALUE}["']?volumes?["']?\s+["']?(?!(?:ls|list|inspect)\b)[a-z]`,
+  'i'
+)
 
 function textAfter(text: string, word: RegExp): string | null {
   const found = word.exec(text)
@@ -74,7 +81,7 @@ export function dropsDockerVolumes(command: string): boolean {
   const dropped = textAfter(call, DOCKER_DROP)
   return (
     DOCKER_VOLUME_DROP.test(call) ||
-    DOCKER_VOLUME_CHANGE.test(call) ||
+    DOCKER_VOLUME_CHANGE.test(command) ||
     (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
   )
 }
