@@ -15,7 +15,8 @@ function authorOf(card: HqIntake): string | null {
   return card.authorSlackId ?? (card.author || null)
 }
 
-/** The author's HQ chat the router started or joined within the hour and still alive, if any. */
+/** The author's HQ chat the router started or joined within the hour and still alive, if any —
+ *  also one that has yet to take its first message. */
 export function authorHqChat(
   cards: ReadonlyMap<string, HqIntake>,
   card: HqIntake,
@@ -27,7 +28,8 @@ export function authorHqChat(
   }
   const since = deps.now() - HQ_ROUTER_AUTHOR_CHAT_MS
   for (const other of cards.values()) {
-    const sent = other.sent
+    const waiting = other.sent || !other.deliveryPending ? null : deps.waitingIn?.(other)
+    const sent = other.sent ?? (waiting ? { chat: waiting, title: null, at: other.at } : null)
     if (
       other !== card &&
       sent &&
