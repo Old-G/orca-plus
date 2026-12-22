@@ -38,6 +38,7 @@ import {
 } from './hq-router-guard'
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { intakeTurn } from './hq-intake-turn'
+import { checkOwnerDelivery, ownerDeliveries } from './hq-intake-delivery'
 import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
@@ -456,7 +457,12 @@ export function registerHqSlackIntake(
     })
     hqAiMarks()?.take(hqIntakeMessages(intake), chat, 'owner')
   }
-  const finishDirect = (id: string, card: HqIntake, chat: string, admission: RouterAdmission) => {
+  const finishDirect = (
+    id: string,
+    card: HqIntake,
+    chat: string,
+    admission: Pick<RouterAdmission, 'scope'>
+  ) => {
     if (!card.directRequest || card.venue !== 'dm' || card.sent || card.taken || card.aiVia) {
       return
     }
@@ -491,6 +497,23 @@ export function registerHqSlackIntake(
       ? live
       : null
   }
+  const deliveries = ownerDeliveries()
+  /** What the card's earlier send came to; undefined when this call is free to send. */
+  const earlierDelivery = async (chosen: HqIntakeSelection, card: HqIntake) => {
+    const taken = deliveries.takenBy(chosen.id, card)
+    if (taken) {
+      return { state: 'accepted' as const, sessionId: taken }
+    }
+    if (!chosen.check) {
+      return undefined
+    }
+    const result = await checkOwnerDelivery(runtime, card)
+    if (result?.state === 'accepted') {
+      deliveries.note(chosen.id, card, result.sessionId)
+      finishDirect(chosen.id, result.admitted, result.sessionId, { scope: result.scope })
+    }
+    return result
+  }
   ipcMain.handle(
     'hqIntake:prepareStart',
     async (event, worktreeId: unknown, prompt: unknown, chosen: HqIntakeSelection) => {
@@ -506,6 +529,10 @@ export function registerHqSlackIntake(
       }
       const picked = legacyChoice(runtime, chosen, true)
       if (picked) {
+        // Why: the older path has no receipt-only read; a repeat there can open a chat and send.
+        if (chosen.check) {
+          return { status: 'pending' }
+        }
         const trusted = primaryLegacySender(event, picked)
         return startLegacyRoute(runtime, store, worktreeId, prompt, trusted)
       }
@@ -515,6 +542,14 @@ export function registerHqSlackIntake(
       }
       if (!guardedIntake(card)) {
         return { prompt }
+      }
+      const earlier = await earlierDelivery(chosen, card)
+      if (earlier !== undefined) {
+        return !earlier || earlier.state === 'refused'
+          ? null
+          : earlier.state === 'accepted'
+            ? { sessionId: earlier.sessionId, recovered: true }
+            : { status: earlier.state, waitingFor: earlier.sessionId, canCheck: true }
       }
       const path = () => store.getSettings().hqPath
       const repo = routerRepo(worktreeId)
@@ -565,9 +600,14 @@ export function registerHqSlackIntake(
       }
       if (result.state !== 'accepted') {
         return result.state === 'pending'
-          ? { status: 'pending', ...(result.sessionId ? { waitingFor: result.sessionId } : {}) }
+          ? {
+              status: 'pending',
+              canCheck: true,
+              ...(result.sessionId ? { waitingFor: result.sessionId } : {})
+            }
           : { status: 'rejected' }
       }
+      deliveries.note(chosen.id, card, result.sessionId)
       finishDirect(chosen.id, result.admitted, result.sessionId, admission)
       return { sessionId: result.sessionId, tabId: result.tabId, recovered: result.recovered }
     }
@@ -582,12 +622,29 @@ export function registerHqSlackIntake(
       // not a second copy in that chat; the card's close that follows records it.
       const picked = chosen ? legacyChoice(runtime, chosen) : null
       if (picked) {
+        if (chosen?.check) {
+          return { ok: false, reason: 'no-chat', intakeStatus: 'pending' }
+        }
         const trusted = primaryLegacySender(event, picked)
         return deliverLegacyRoute(sessionId, text(prompt), trusted)
       }
       const selected = chosen ? currentCard(chosen) : null
       if (chosen && !selected) {
         return { ok: false, reason: 'gone' }
+      }
+      const earlier = chosen && selected ? await earlierDelivery(chosen, selected) : undefined
+      if (earlier !== undefined) {
+        return !earlier || earlier.state === 'refused'
+          ? { ok: false, reason: 'gone' }
+          : earlier.state === 'accepted'
+            ? { ok: true, deliveredTo: earlier.sessionId }
+            : {
+                ok: false,
+                reason: 'no-chat',
+                intakeStatus: earlier.state,
+                canCheck: true,
+                waitingFor: earlier.sessionId
+              }
       }
       const cards = deps.openItems().flatMap((item) => readHqIntake(item.refId) ?? [])
       const already = hqIntakeAlreadyWith(
@@ -672,12 +729,14 @@ export function registerHqSlackIntake(
           ok: false,
           reason: 'no-chat',
           intakeStatus: result.state,
+          canCheck: true,
           ...(result.state === 'pending' && result.sessionId
             ? { waitingFor: result.sessionId }
             : {})
         }
       }
       if (chosen && selected) {
+        deliveries.note(chosen.id, selected, result.sessionId)
         finishDirect(chosen.id, result.admitted, result.sessionId, accepted)
       }
       return { ok: true, deliveredTo: result.sessionId }
@@ -730,6 +789,7 @@ export function registerHqSlackIntake(
       ) {
         throw new Error('The request changed. Check the updated card before acting.')
       }
+      deliveries.forget(text(itemId))
       if (asked === 'sent' && item?.doneAt != null && readIntake?.directRequest) {
         return
       }

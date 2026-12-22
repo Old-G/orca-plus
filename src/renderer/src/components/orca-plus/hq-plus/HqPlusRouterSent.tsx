@@ -25,7 +25,9 @@ export function HqPlusRouterWhy({ intake }: { intake: HqIntake }): React.JSX.Ele
   const t = useTranslate()
   const why = hqPlusRouterWhyLine(intake)
   return why ? (
-    <p className="hqr-why">{t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}</p>
+    <p className="hqr-why">
+      {intake.deliveryPending ? why : t('auto.hqPlus.router.whyHere', 'Why here: {{why}}', { why })}
+    </p>
   ) : null
 }
 
