@@ -2,7 +2,7 @@ import type { HqJournalInput, HqSession } from '../../shared/hq-journal'
 import type { HqChatLinksResult, HqLeadReassignResult } from '../../shared/hq-chat-links'
 import type { HqChatRole } from '../../shared/hq-chat-role'
 import type { HqLiveSession } from '../../shared/hq-sessions'
-import type { HqLeadMoveInput } from '../orca-plus/pulse/pulse-chat-lead-moves'
+import type { HqLeadHandoverInput, HqLeadMoveInput } from '../orca-plus/pulse/pulse-chat-lead-moves'
 import type { HqCaller, HqCallerScope } from './hq-journal-rooms'
 import type { HqLeadBatch } from './hq-lead-batch'
 import type { HqPlanLead } from './hq-lead-plan-line'
@@ -24,6 +24,7 @@ export type HqLeadReassignDeps = {
   chats: {
     links: () => HqChatLinksResult
     moveLead: (input: HqLeadMoveInput) => void
+    recordHandover: (input: HqLeadHandoverInput) => void
   }
   /** The chats now; `tabOpen` tells an open chat from one in History. */
   live: () => Promise<HqLiveSession[]>

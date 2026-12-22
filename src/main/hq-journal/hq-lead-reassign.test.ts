@@ -212,7 +212,8 @@ beforeEach(async () => {
     pulse: { ...pulse, liveSessionOf: (id: string) => db.chats.liveSessionOf(id) },
     chats: {
       links: () => db.chats.list(),
-      moveLead: (input) => db.chats.moveLead(input)
+      moveLead: (input) => db.chats.moveLead(input),
+      recordHandover: (input) => db.chats.recordHandover(input)
     },
     live: async () => live(),
     deliver,
