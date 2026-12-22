@@ -25,6 +25,8 @@ export function setRemoteNoApprove(config: HqRemoteNoApprove | null): void {
 
 const COPY_CALL = /(?:^|[\s;&|(\x60{"'/])(?:scp|rsync)\s[^\n;|&]*/g
 const COPY_HOST = /[\s'"](?:[\w.-]+@)?([\w.-]+):(?!\/\/)/g
+// Why beside namesLocalPlaces (review of #335): a function, an array or `read` hands an address on unseen.
+const SETS_ADDRESS = /\w=["']?[\w.@-]+:(?!\/\/)/
 const DRY_RUN = /^(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run|--list-only)$/
 
 /**
@@ -46,7 +48,10 @@ export function sendsToServer(command: string): boolean {
     if (!words.some((word) => word.includes(':'))) {
       // Why not every variable: rsync also copies here, `rsync -a dist/ "$TMP"`; scp never needs to.
       return (
-        /^["']?\$/.test(last) && (!words[0].endsWith('rsync') || !namesLocalPlaces(last, command))
+        /^["']?\$/.test(last) &&
+        (!words[0].endsWith('rsync') ||
+          SETS_ADDRESS.test(command) ||
+          !namesLocalPlaces(last, command))
       )
     }
     return (
