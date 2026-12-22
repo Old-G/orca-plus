@@ -147,8 +147,12 @@ export async function claudeConfigDirSpellings(
   configDir: string,
   userHome: string
 ): Promise<string[]> {
+  return expandConfigDirSpellings(await claudeConfigDirKeychainAliases(configDir), userHome)
+}
+
+function expandConfigDirSpellings(dirs: string[], userHome: string): string[] {
   const spellings = new Set<string>()
-  for (const dir of await claudeConfigDirKeychainAliases(configDir)) {
+  for (const dir of dirs) {
     const trimmed = dir.replace(/[\\/]+$/, '')
     const rest = trimmed.startsWith(`${userHome}/`) ? trimmed.slice(userHome.length) : null
     for (const spelling of [trimmed, ...(rest ? [`~${rest}`, `$HOME${rest}`] : [])]) {
@@ -159,11 +163,15 @@ export async function claudeConfigDirSpellings(
   return [...spellings]
 }
 
-async function deleteKeychainService(service: string): Promise<void> {
+async function deleteKeychainService(service: string, account?: string): Promise<void> {
+  const target = ['delete-generic-password', '-s', service]
+  if (account) {
+    target.push('-a', account)
+  }
   // Each delete removes only one Keychain item for this service.
-  for (let attempt = 0; attempt < 4; attempt += 1) {
+  for (let attempt = 0; attempt < (account ? 1 : 4); attempt += 1) {
     try {
-      await execSecurityCommand(['delete-generic-password', '-s', service])
+      await execSecurityCommand(target)
     } catch (error) {
       if (isKeychainNotFoundError(error)) {
         break
@@ -173,10 +181,17 @@ async function deleteKeychainService(service: string): Promise<void> {
   }
 }
 
+// Re-auth owns only the current account at this exact spelling.
+export async function deleteActiveClaudeKeychainCredentials(configDir: string): Promise<void> {
+  if (process.platform !== 'darwin') {
+    return
+  }
+  await deleteKeychainService(claudeKeychainService(configDir), getKeychainUser())
+}
+
 export async function deleteClaudeKeychainCredentials(
   configDir: string,
-  userHome = homedir(),
-  keepPrimary = false
+  userHome = homedir()
 ): Promise<void> {
   if (process.platform !== 'darwin') {
     return
@@ -184,9 +199,6 @@ export async function deleteClaudeKeychainCredentials(
   const services = new Set(
     (await claudeConfigDirSpellings(configDir, userHome)).map(claudeKeychainService)
   )
-  if (keepPrimary) {
-    services.delete(claudeKeychainService(configDir))
-  }
   for (const service of services) {
     await deleteKeychainService(service)
   }
@@ -224,6 +236,29 @@ export async function readClaudeKeychainCredentialsAllSpellings(
   return null
 }
 
+/** Preserve each item's exact location so a rejected promotion restores even inactive aliases. */
+export async function snapshotClaudeKeychainCredentials(configDir: string): Promise<{
+  entries: Map<string, string>
+  active: string | null
+}> {
+  const dirs = await claudeConfigDirKeychainAliases(configDir)
+  const entries = new Map<string, string>()
+  const account = getKeychainUser()
+  const services = new Set<string>()
+  for (const dir of [...dirs, ...expandConfigDirSpellings(dirs, homedir())]) {
+    const service = claudeKeychainService(dir)
+    if (services.has(service)) {
+      continue
+    }
+    services.add(service)
+    const value = await readKeychainPassword(service, account)
+    if (value) {
+      entries.set(dir, decodeKeychainPasswordText(value))
+    }
+  }
+  return { entries, active: entries.get(configDir) ?? entries.get(dirs[1]) ?? null }
+}
+
 function compactKeychainCredentials(credentials: string): string {
   try {
     return JSON.stringify(JSON.parse(credentials))
@@ -249,24 +284,24 @@ export async function writeActiveClaudeKeychainCredentials(
   const payload = compactKeychainCredentials(credentials)
   const hex = Buffer.from(payload, 'utf8').toString('hex')
   const command = `add-generic-password -U -a "${account}" -s "${service}" -X ${hex}\n`
-  // Keep secrets off process argv; refuse payloads that exceed security -i's 4096-byte line buffer.
-  if (Buffer.byteLength(command) > SECURITY_INTERACTIVE_MAX_BYTES) {
-    throw new Error('Claude credentials exceed the macOS Keychain interactive command limit.')
-  }
   beforeWrite?.()
   try {
+    // Like Claude's own CLI. Only security(1) may write: an item another program wrote makes macOS
+    // prompt on every later read. A large value is briefly visible to local process listings.
+    const large = Buffer.byteLength(command) > SECURITY_INTERACTIVE_MAX_BYTES
     await execSecurityCommand(
-      ['-i'],
+      large ? ['add-generic-password', '-U', '-a', account, '-s', service, '-X', hex] : ['-i'],
       ({ stdin }) => {
         if (!stdin) {
           throw new Error('Could not open macOS Keychain command streams.')
         }
         stdin.on('error', () => {})
-        stdin.end(command)
+        stdin.end(large ? undefined : command)
       },
       KEYCHAIN_WRITE_TIMEOUT_MS
     )
   } catch {
+    // Never attach the cause: its message repeats the command line, credentials included.
     throw new Error('Could not update the macOS Keychain item for the Claude login.')
   }
   const verified = await readKeychainPassword(service, account)

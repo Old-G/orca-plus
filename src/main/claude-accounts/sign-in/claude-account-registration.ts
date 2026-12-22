@@ -24,6 +24,7 @@ import {
   createClaudeReauthStagingFolder,
   removeClaudeReauthStagingFolder
 } from './claude-reauth-staging'
+import { withClaudeSignInFailureLog } from './claude-sign-in-failure-log'
 import { invalidateClaudeLoginRenewalChecks } from '../runtime-auth/claude-login-renewal-due'
 import {
   getClaudeSelectionTargetForAccount,
@@ -56,11 +57,24 @@ export class ClaudeAccountRegistration {
   ) {}
 
   async begin(request: ClaudeSignInRequest): Promise<ClaudeAccountSignIn> {
-    const { accountId, target, folder } = await this.prepare(request)
+    const { accountId, target, folder } = await withClaudeSignInFailureLog(
+      'begin',
+      this.prepare(request)
+    )
     return { accountId, configDir: folder.configDir, ...target }
   }
 
-  async signIn(
+  signIn(
+    request: ClaudeSignInRequest,
+    login: (folder: ClaudeCommandConfig) => Promise<void>
+  ): Promise<ClaudeRateLimitAccountsState> {
+    return withClaudeSignInFailureLog(
+      request.accountId ? 're-auth' : 'sign-in',
+      this.runSignIn(request, login)
+    )
+  }
+
+  private async runSignIn(
     request: ClaudeSignInRequest,
     login: (folder: ClaudeCommandConfig) => Promise<void>
   ): Promise<ClaudeRateLimitAccountsState> {
@@ -76,7 +90,7 @@ export class ClaudeAccountRegistration {
         linuxPath: target.runtime === 'wsl' ? folder.configDir : null,
         wslDistro: resolvedWslDistro
       })
-      return await this.finish(signIn, CLAUDE_LOGIN_WITHOUT_ACCOUNT_MESSAGE)
+      return await this.publish(signIn, CLAUDE_LOGIN_WITHOUT_ACCOUNT_MESSAGE)
     } catch (error) {
       // Preserve the sign-in error if cleanup also fails.
       await this.cancel(signIn).catch((cleanupError: unknown) =>
@@ -115,9 +129,16 @@ export class ClaudeAccountRegistration {
     }
   }
 
-  async finish(
+  finish(signIn: Omit<ClaudeAccountSignIn, 'configDir'>): Promise<ClaudeRateLimitAccountsState> {
+    return withClaudeSignInFailureLog(
+      'finish',
+      this.publish(signIn, CLAUDE_SIGN_IN_NOT_FINISHED_MESSAGE)
+    )
+  }
+
+  private async publish(
     signIn: Omit<ClaudeAccountSignIn, 'configDir'>,
-    notSignedInMessage = CLAUDE_SIGN_IN_NOT_FINISHED_MESSAGE
+    notSignedInMessage: string
   ): Promise<ClaudeRateLimitAccountsState> {
     const { store, rateLimits, runtimeAuth, selection } = this.deps
     const saved = selection.findAccount(signIn.accountId)
