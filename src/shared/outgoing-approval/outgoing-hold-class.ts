@@ -51,15 +51,16 @@ const DOCKER_DROP = /(?<![-\w./])(?:rm|remove|down|prune|delete)\b/i
 const DOCKER_VOLUME_FLAG = /(?<![-\w])(?:-(?=[a-z]*v)[a-z]+|--volumes)\b/i
 // Why the lookbehind (Codex on #319): in `inspect --type "volume" prune` the word is an option value.
 const NOT_VALUE = String.raw`(?<!--(?:type|filter)[\s=]+["']?)`
-const DOCKER_VOLUME_DROP = new RegExp(
-  String.raw`(?<![-\w=./])${NOT_VALUE}volumes?["']?\s+["']?(?:rm|remove|prune|delete)\b`,
-  'i'
-)
-// Any `volume` subcommand but a read changes volumes.
+// Any `volume` subcommand changes volumes unless its first word past options is a read (Codex on #319:
+// `podman volume --log-level=debug rm data`, `docker volume 2>/dev/null rm data`).
 const DOCKER_VOLUME_CHANGE = new RegExp(
-  String.raw`\b(?:docker|podman|nerdctl)\b[^\n;|&]*?\s${NOT_VALUE}["']?volumes?["']?\s+["']?(?!(?:ls|list|inspect)\b)[a-z]`,
+  String.raw`(?<![-\w=./])${NOT_VALUE}volumes?["']?(?!(?:\s+["']?-\S*)*\s+["']?(?:ls|list|inspect)["']?(?:\s|$))\s+\S`,
   'i'
 )
+
+// Why (Codex on #319): `docker run -v data:/d img rm -rf /d` names its volume before the delete.
+const MOUNT_THEN_RM =
+  /(?<![-\w])(?:run|exec)\b[^\n;|&]*?\s(?:(?:-v|--volume)[\s=]\S*:\S*|--mount[\s=]\S+)[^\n;|&]*?(?<![-\w./])rm\b/i
 
 function textAfter(text: string, word: RegExp): string | null {
   const found = word.exec(text)
@@ -68,7 +69,8 @@ function textAfter(text: string, word: RegExp): string | null {
 
 /**
  * A container engine call that drops or changes volumes: `docker`/`podman`/`nerdctl`, then a delete word,
- * then a volume flag, in this order anywhere in the command; or `volume rm`, or any `volume` but a read.
+ * then a volume flag, in this order anywhere in the command; a mounted `run`/`exec` that runs `rm`; or any
+ * `volume` subcommand but a read.
  * Why no parsing (Codex, 22.12, eight rounds): each option, quote and separator a pattern spelled out left
  * another spelling that lost volumes without a card.
  * Why `docker exec c rm -v f` keeps its card too (Codex on #319): a container's `rm` may empty a mounted volume.
@@ -80,8 +82,8 @@ export function dropsDockerVolumes(command: string): boolean {
   }
   const dropped = textAfter(call, DOCKER_DROP)
   return (
-    DOCKER_VOLUME_DROP.test(call) ||
-    DOCKER_VOLUME_CHANGE.test(command) ||
+    DOCKER_VOLUME_CHANGE.test(call) ||
+    MOUNT_THEN_RM.test(call) ||
     (dropped !== null && DOCKER_VOLUME_FLAG.test(dropped))
   )
 }

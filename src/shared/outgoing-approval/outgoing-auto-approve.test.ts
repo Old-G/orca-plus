@@ -99,6 +99,13 @@ const PROD: Call[] = [
     `docker exec db rm -rv /var/lib/postgresql/data`,
     `docker run --rm -v data:/d img rm -Rv /d`,
     `podman "volume" import data dump.tar`,
+    `podman volume --log-level=debug rm data`,
+    `ssh host 'nerdctl volume --debug prune -f'`,
+    `docker volume 2>/dev/null rm data`,
+    `docker volume rm ls-backup`,
+    `docker --config "R & D" volume create data`,
+    `docker run -v data:/d img rm -rf /d`,
+    `docker run --mount type=volume,src=data,dst=/d img rm -f /d/x`,
     // Codex on #319: a container's own `rm -v` may empty a mounted volume, so it keeps its card.
     `docker exec app-1 rm -v /tmp/f`,
     `ssh host docker exec app-1 rm -v /tmp/f`
