@@ -1,7 +1,7 @@
 import type { PulseWaiting } from './pulse-types'
 import { hqDmQuestion, hqDmRequest, hqDmRefConflict, hqDmTopicBreak } from './hq-dm-burst-topic'
 import { hqLoopAsk, HQ_LOOP_QUOTED_LINE } from './hq-open-loop-text'
-import { hqIsDmNoise } from './hq-dm-burst'
+import { hqDmWithoutOffer, hqIsDmNoise } from './hq-dm-noise'
 import { hqRouterTopicWords } from './hq-router-topic-match'
 import { parseSlackMessageRef } from './hq-waiting-replies'
 import { parseClickUpWaitingRef } from './hq-clickup-waiting-source'
@@ -59,7 +59,7 @@ function asks(text: string): boolean {
 
 /** Only a statement in the same message can turn a question into a mixed reply. */
 export function hqReplySpeech(text: string): 'question' | 'mixed' | 'answer' | null {
-  const own = ownText(text)
+  const own = hqDmWithoutOffer(ownText(text))
   if (asks(own)) {
     const statement = answerClause(own)
     return statement !== own &&

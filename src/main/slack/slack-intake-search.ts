@@ -1,6 +1,6 @@
 import { hqIntakeKey, HQ_INTAKE_TEXT_MAX } from '../../shared/hq-slack-intake'
 import type { HqIntakeDraft } from '../hq-today/hq-slack-intake-suggest'
-import type { HqDmOwnerReply } from '../../shared/hq-dm-burst'
+import type { HqDmOwnerReply, HqDmTalkLine } from '../../shared/hq-dm-burst'
 import { plainSlackText } from './slack-plain-text'
 import { asSlackRecord, slackRequest } from './slack-request'
 import { slackTextLinks, slackVenue } from './slack-intake-links'
@@ -16,7 +16,12 @@ function mentionsOwner(text: string, owner: string): boolean {
 export type SlackSearchState = {
   windows: Map<string, { since: number; page: number }>
   partial: () => void
+  /** What was said in each DM, kept across polls: an answer often comes long after its question. */
+  talk?: Map<string, Map<string, HqDmTalkLine>>
 }
+
+const TALK_LINES = 60
+const TALK_TEXT_MAX = 4000
 
 async function searchPages(token: string, query: string, since: number, state?: SlackSearchState) {
   const pending = state?.windows.get(query)
@@ -104,6 +109,10 @@ export async function readSlackRequests({
   const drafts: HqIntakeDraft[] = []
   // Only the intake uses this context to check whether a specific message was answered.
   const ownerReplies = new Map<string, HqDmOwnerReply[]>()
+  const talk = state?.talk ?? new Map<string, Map<string, HqDmTalkLine>>()
+  if (state) {
+    state.talk = talk
+  }
   for (const { entry, floor } of matches) {
     const match = asSlackRecord(entry)
     const channel = asString(asSlackRecord(match.channel).id)
@@ -117,6 +126,14 @@ export async function readSlackRequests({
         ? new URL(permalink).searchParams.get('thread_ts')
         : null)
     const threadTs = root === ts ? null : root
+    // Why below the floor too, and his agents' posts: the question may be older than the poll's window.
+    if (direct && channel && ts && user && Number.isFinite(at) && slackVenue(channel) === 'dm') {
+      const lines = talk.get(channel) ?? new Map<string, HqDmTalkLine>()
+      const files = Array.isArray(match.files) && match.files.length ? '\n[file]' : ''
+      const text = plainSlackText(asString(match.text) ?? '').slice(-TALK_TEXT_MAX) + files
+      lines.set(ts, { ts, at, root: threadTs, mine: user === owner, text })
+      talk.set(channel, lines)
+    }
     if (direct && channel && user === owner && Number.isFinite(at) && at >= floor) {
       const venue = slackVenue(channel)
       // Why (Codex R1): a G-id may be a private channel — only a one-to-one DM counts. Why the root
@@ -181,7 +198,15 @@ export async function readSlackRequests({
       state?.windows.set(queries[i], page.value.next)
     }
   })
+  for (const [channel, lines] of talk) {
+    const newest = [...lines.values()].toSorted((a, b) => a.at - b.at).slice(-TALK_LINES)
+    talk.set(channel, new Map(newest.map((line) => [line.ts, line])))
+  }
   for (const draft of drafts) {
+    const lines = draft.directRequest && talk.get(draft.channel)
+    if (lines) {
+      draft.talk = [...lines.values()]
+    }
     const replies = ownerReplies.get(draft.channel)
     if (replies) {
       draft.ownerReplies = replies

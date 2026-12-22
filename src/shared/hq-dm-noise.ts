@@ -1,0 +1,177 @@
+import { hqDmNegativeStatus, hqDmQuestion } from './hq-dm-burst-topic'
+
+const NOISE_WORDS = new Set([
+  'ок',
+  'ok',
+  'okay',
+  'окей',
+  'спасибо',
+  'спасибочки',
+  'спс',
+  'благодарю',
+  'thanks',
+  'thank',
+  'you',
+  'thx',
+  'да',
+  'ага',
+  'угу',
+  'понял',
+  'поняла',
+  'понятно',
+  'ясно',
+  'привет',
+  'здравствуйте',
+  'hi',
+  'hello',
+  'хорошо',
+  'ладно',
+  'супер',
+  'отлично',
+  'класс',
+  'круто',
+  'вроде',
+  'ну',
+  'почитал',
+  'почитала',
+  'большое',
+  'огромное'
+])
+const NOISE_MAX_WORDS = 4
+const SOFT_MAX_WORDS = 10
+
+// Extra ack/praise words; with the filler below a short message made only of these is small talk.
+const ACK_WORDS = new Set([
+  'лучше',
+  'отличный',
+  'отлично',
+  'прекрасно',
+  'замечательно',
+  'здорово',
+  'шикарно',
+  'great',
+  'good',
+  'nice',
+  'perfect',
+  'awesome',
+  'cool',
+  'sure',
+  'fine',
+  'благодарна',
+  'благодарен',
+  'выручил',
+  'выручила',
+  'помог',
+  'помогла'
+])
+const FILLER_WORDS = new Set(
+  (
+    'sounds looks work job that this is it the so really too you now all very much works for help ' +
+    'все всё теперь уже очень тебе вам за помощь быстро и я тоже так'
+  ).split(' ')
+)
+// A message that starts like this is an acknowledgement; the rest may be a remark on it (SOFT_REMARK).
+const SOFT_START =
+  /^(?:(?:да|ну|ага)\s+)?(?:(?:все|всё)\s+)?(?:хорошо|отлично|ладно|понятно|ясно|супер|ок|окей|ok|okay|good|great|fine)(?=\s|$)/
+// Why only these: after «ок» any other free words may be news («ок, акт подписали») or a date.
+const SOFT_REMARK = /(?:^|\s)(?:тоже|(?:хорошо|отлично|супер) что)(?=\s)/
+const WHEN_CUE =
+  /(?:^|\s)(?:понедельник|вторник|сред[ауые]|четверг|пятниц|суббот|воскресень|недел|месяц|январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|утр|вечер|обед|час|минут|послезавтра)/
+const REQUEST_CUE =
+  /(?:^|\s)(?:давай\S*|пожалуйста|плиз|можешь\S*|можно|нужн\S*|надо|сделай\S*|проверь\S*|посмотри\S*|поправь\S*|напиши\S*|скинь\S*|пришли\S*|завтра|сегодня|позже|потом|когда|но|а|если|будем|будет|буду|please|can|could|need|let)(?=\s|$)|(?:йте|ите|ьте|мся|мся)(?=\s|$)/
+
+// Codex 18.12: an imperative after the acknowledgement («хорошо, вышли договор») is a request.
+export const ACTION_CUE =
+  /(?:^|\s)(?:вышли|пришли|перешли|отправь|кинь|скинь|дай|глянь|добавь|обнови|поставь|запусти|открой|закрой|удали|верни|подскажи|скажи|ответь|почини|исправь|залей|выложи|расскажи|покажи|напомни|найди|поменяй|убери|оформи|согласуй|подготовь|зайди|прошу)\S*(?=\s|$)/
+
+// «Write if you need anything» offers help and asks for nothing. The clause must end there: «дай знать,
+// когда…» or «…если нужен доступ» still says something. Deliberately no «если что-то не так» (a review ask).
+const THING =
+  '(?:что|чего)(?:[- ]?(?:то|нибудь|либо))?(?: (?:ещ[её]|вдруг))?(?: (?:будет )?(?:надо|нужно|понадобится|потребуется|непонятно))?(?: будет)?(?: (?:уточнить|спросить|подсказать|помочь))?'
+const IF_NEEDED = `если (?:вдруг )?(?:${THING}|(?:надо|нужно)(?: будет)?(?: (?:уточнить|помочь))?|(?:будут|появятся|есть|возникнут) (?:ещ[её] )?вопросы)`
+const OFFER_VERB =
+  '(?:ты |вы )?(?:дай(?:те)? (?:мне )?знать|(?:на)?пиши(?:те)?|говори(?:те)?|скажи(?:те)?|обращайся|обращайтесь|спрашивай(?:те)?|зови(?:те)?|маякни(?:те)?)(?: мне)?'
+const EN_NEEDED =
+  "(?:you need (?:anything|something)(?: else)?|(?:there is |there'?s )?anything(?: else)?(?: is needed)?|you have (?:any )?(?:more |other |further )?questions)"
+const OFFER = new RegExp(
+  `(?<=^|[\\s,.!…)—–-])(?:${[
+    `${OFFER_VERB}[ ,]+${IF_NEEDED}`,
+    `${IF_NEEDED}[ ,—–-]+${OFFER_VERB}`,
+    'обращайся|обращайтесь|не за что|всегда пожалуйста|на здоровье|взаимно|рада? (?:был[аи]? )?помочь',
+    `(?:please )?(?:just )?let me know if ${EN_NEEDED}`,
+    `if ${EN_NEEDED},? (?:please )?(?:just )?let me know`,
+    "you(?:'|’)?re welcome|you are welcome|no problem|my pleasure|happy to help"
+  ].join('|')})(?=\\s*(?:$|[.,!…)\\n:;]|\\p{Extended_Pictographic}))`,
+  'giu'
+)
+
+/** The text with its «let me know if you need anything» taken out; the same text when it has none. */
+export function hqDmWithoutOffer(text: string): string {
+  const rest = text.replace(OFFER, ' ')
+  return rest === text ? text : rest.replace(/^[\s,.!…—–-]+/u, '').trim()
+}
+
+const THANKS =
+  /^(?:спасибо|спасибочки|спс|благодарю|thanks|thank|you|thx|привет|здравствуйте|hi|hello|большое|огромное|за|помощь|for|help|the|и|тебе|вам|so|very|much)$/
+
+/** Only thanks or a greeting: it answers no question, whatever was asked before it. */
+export function hqDmOnlyThanks(text: string): boolean {
+  const words = text.toLowerCase().match(/:[a-z0-9_+-]+:|[\p{L}\p{N}]+/gu) ?? []
+  const said = words.filter((word) => !word.startsWith(':'))
+  return said.length > 0 && said.every((word) => THANKS.test(word))
+}
+
+/** True for a message that asks for nothing: a greeting, thanks, praise, «ok», a lone «?», only emoji,
+ *  an offer to write if anything is needed. */
+export function hqIsDmNoise(said: string): boolean {
+  const text = hqDmWithoutOffer(said)
+  if (!text) {
+    return true
+  }
+  const plain = text.toLowerCase().replace(/:[a-z0-9_+-]+:/g, ' ')
+  const words = plain
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+  if (words.length <= NOISE_MAX_WORDS && words.every((word) => NOISE_WORDS.has(word))) {
+    return true
+  }
+  // Small talk: no question, link, file or number, and short.
+  if (
+    /[?？]|https?:|www\.|\d|`|@|#/.test(plain) ||
+    hqDmNegativeStatus(plain) ||
+    hqDmQuestion(plain)
+  ) {
+    return false
+  }
+  // Drop a leading address like «Анна,» (only when written with a comma/dash after it).
+  const body = text
+    .replace(/^\s*[\p{Lu}][\p{L}-]*\s*[,—–-]\s+/u, '')
+    .toLowerCase()
+    .replace(/:[a-z0-9_+-]+:/g, ' ')
+  const sentence = body
+    .replace(/[^\p{L}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+  if (sentence.length === 0 || sentence.length > SOFT_MAX_WORDS) {
+    return false
+  }
+  const known = (word: string): boolean =>
+    NOISE_WORDS.has(word) || ACK_WORDS.has(word) || FILLER_WORDS.has(word)
+  const hasAck = sentence.some((word) => NOISE_WORDS.has(word) || ACK_WORDS.has(word))
+  if (hasAck && sentence.every(known)) {
+    return true
+  }
+  const flat = sentence.join(' ')
+  // Why only Russian free talk (Codex 18.12): an English word we do not know after «ok» may be a verb
+  // («ok send me the file») — the whole text must be small talk.
+  const freeEnglish = sentence.some((word) => /^[a-z]+$/.test(word) && !known(word))
+  return (
+    SOFT_START.test(flat) &&
+    SOFT_REMARK.test(flat) &&
+    !freeEnglish &&
+    !WHEN_CUE.test(flat) &&
+    !REQUEST_CUE.test(flat) &&
+    !ACTION_CUE.test(flat)
+  )
+}
