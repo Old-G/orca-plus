@@ -125,7 +125,7 @@ export const headquartersStyles = StyleSheet.create({
   thread: { borderTopWidth: 1, borderColor: hqp.line, paddingTop: 12, gap: 8 },
   title: { color: hqp.fg, fontWeight: '600', fontSize: 16 },
   body: { color: hqp.mute, fontSize: 14, lineHeight: 20 },
-  bar: { paddingHorizontal: 8, gap: 4 },
+  bar: { flexDirection: 'row', paddingHorizontal: 8, gap: 4 },
   action: {
     paddingHorizontal: 10,
     minHeight: HQP_TOUCH,

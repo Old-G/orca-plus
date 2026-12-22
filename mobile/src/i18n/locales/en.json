@@ -10409,5 +10409,21 @@
       "app": "Crash the app",
       "native": "Crash native code"
     }
+  },
+  "board": {
+    "idle": "Idle",
+    "lead": "Lead",
+    "chat": "Chat",
+    "yourMove": "Your move",
+    "waitingFor": "Waiting for {{who}}",
+    "waiting": "Waiting",
+    "stale": "The Mac’s window is closed or asleep. This is its Board as of {{at}}.",
+    "gone": "«{{name}}» is no longer open on the Mac.",
+    "noMatch": "No such project or lead.",
+    "empty": "No open chats here.",
+    "loading": "Loading the Board…",
+    "missing": "The Mac has not sent this Board yet. Open Orca+ there, or update it if it is older than this phone.",
+    "noLead": "No lead",
+    "other": "Other projects"
   }
 }
