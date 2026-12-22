@@ -76,7 +76,7 @@ export function createHqLeadReassign(deps: HqLeadReassignDeps): HqLeadReassign {
       key: address ?? sessionId,
       address,
       sessionId,
-      name: live.get(sessionId)?.name ?? null
+      name: live.get(sessionId)?.name ?? deps.savedName?.(sessionId) ?? null
     }
   }
 
