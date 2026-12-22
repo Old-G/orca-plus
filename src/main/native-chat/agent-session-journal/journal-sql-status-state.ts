@@ -1,3 +1,4 @@
+import type { LeadSession } from '../../../shared/agent-session/requests/lead-summary-pin'
 import type { AgentJournalRenderItem } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import type { StructuredAgentSessionWorkScope } from '../../../shared/agent-session/view/structured-agent-session-main-agent-working'
 import { isStructuredAgentSessionMainAgentWorking } from '../../../shared/agent-session/view/structured-agent-session-main-agent-working'
@@ -32,9 +33,10 @@ export function readJournalSqlStatusState(
   state: JournalSqlStatusContext,
   currentFence?: number | null,
   scope?: StructuredAgentSessionWorkScope,
-  botSession = false
+  botSession = false,
+  leadSession?: LeadSession
 ): JournalStatusState {
-  const requests = readJournalSqlRequestStatus(state, currentFence, botSession)
+  const requests = readJournalSqlRequestStatus(state, currentFence, botSession, leadSession)
   if (!requests.hasRequest) {
     return {
       summary: { status: null, latestPrompt: '' },
@@ -127,6 +129,13 @@ export function readJournalSqlStatusState(
       ...(toolInput ? { toolInput } : {}),
       ...(requests.lastAssistantMessage
         ? { lastAssistantMessage: requests.lastAssistantMessage }
+        : {}),
+      // A failure or something waiting on the owner is newer than any summary.
+      ...(requests.leadSummary &&
+      status !== 'attention' &&
+      turnOutcome !== 'failure' &&
+      !openAsyncQuestion
+        ? { leadSummary: requests.leadSummary }
         : {}),
       ...(turnOutcome ? { turnOutcome } : {}),
       ...(statusStartedAt !== undefined ? { statusStartedAt } : {}),

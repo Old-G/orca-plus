@@ -38,12 +38,16 @@ type ProjectionEntry =
       projection: StructuredAgentSessionJournalProjection
       rawState: StructuredAgentSessionStatusState
       botSession: boolean
+      leadKey: string | undefined
       physicalCursor: AgentJournalCursor
       savedStop: JournalLatestStop | null
     }
   | { kind: 'work-only'; answer: JournalSqlWorkResult; contextId: string | null }
 
 type CapturedWork = { authority: JournalWorkAuthority; contextId: string | null }
+
+const leadKeyOf = (turnEnd?: StructuredAgentSessionTurnEndPolicy): string | undefined =>
+  turnEnd?.leadSession && JSON.stringify(turnEnd.leadSession)
 
 export class StructuredAgentSessionJournalProjections {
   // Key by journal lifetime; task-progress frames must not rescan unchanged conversations.
@@ -86,7 +90,11 @@ export class StructuredAgentSessionJournalProjections {
     turnEnd?: StructuredAgentSessionTurnEndPolicy
   ): StructuredAgentSessionJournalProjection | null {
     const entry = this.currentEntry(journal)
-    if (entry?.kind !== 'full' || entry.botSession !== (turnEnd?.botSession === true)) {
+    if (
+      entry?.kind !== 'full' ||
+      entry.botSession !== (turnEnd?.botSession === true) ||
+      entry.leadKey !== leadKeyOf(turnEnd)
+    ) {
       return null
     }
     const prior = entry.projection
@@ -258,7 +266,8 @@ export class StructuredAgentSessionJournalProjections {
         start: sameContext?.submissionCount ?? 0,
         floor: sameContext ? 0 : undefined,
         firstInputSubmissionKey: sameContext?.firstInputSubmissionKey ?? null,
-        ...(turnEnd?.botSession ? { botSession: true as const } : {})
+        ...(turnEnd?.botSession ? { botSession: true as const } : {}),
+        ...(turnEnd?.leadSession ? { leadSession: turnEnd.leadSession } : {})
       }
       const key = JSON.stringify({
         cursor,
@@ -307,6 +316,7 @@ export class StructuredAgentSessionJournalProjections {
         projection,
         rawState: result.state,
         botSession: turnEnd?.botSession === true,
+        leadKey: leadKeyOf(turnEnd),
         physicalCursor: result.physicalCursor,
         savedStop
       })
