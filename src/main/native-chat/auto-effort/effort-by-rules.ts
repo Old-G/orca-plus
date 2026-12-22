@@ -10,16 +10,17 @@ const XHIGH_FROM = 400
 
 const YES = '(?:да|ок|окей|ага|го|так|ну|давай|погнали|yes|ok|okay|go)'
 const START =
-  '(?:с?дела(?:й|ем)|запуска|продолжа|начина|катим|выкат|деплой|влива|вле[йи]|мерж|start|continue|proceed|deploy|merge|ship)'
+  '(?:с?дела(?:й|ем)|запуска|продолжа|начина|катим|выкат|деплой|влива|вле[йи]|мерж|вариант|одобр|согласен|' +
+  'start|continue|proceed|deploy|merge|ship|approve|option)'
 
 /** Nothing to work out: «ок», «понял, спасибо». */
 const THANKS =
   /^(?:(?:ок|окей|ok|okay|спасибо|понял|ясно|хорошо|супер|thanks|thank you|got it)[\s,.!)]*)+$/iu
 /** Only to send what is already written: «да, отправь Ане». */
 const SEND = new RegExp(`^(?:${YES}[,\\s]+)*(?:отправ|перешли|скинь|send)`, 'iu')
-/** A go-ahead, or an order to start: «да», «погнали», «давай тогда сделаем вариант Б», «выкатывай». */
+/** A go-ahead or an order to start: «да», «давай тогда вариант Б», «выкатывай»; never «не запускай». */
 const GO = new RegExp(
-  `^(?:${YES}[\\s,.!)]*)+$|^(?:${YES}[,\\s]+)*(?:\\p{L}+\\s+){0,2}${START}`,
+  `^(?:${YES}[\\s,.!)]*)+$|^(?:${YES}[,\\s]+)*(?:(?!(?:не|not)\\s)\\p{L}+\\s+){0,2}${START}`,
   'iu'
 )
 

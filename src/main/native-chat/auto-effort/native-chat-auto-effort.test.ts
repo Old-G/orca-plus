@@ -119,7 +119,9 @@ describe('effort by rules', () => {
     // A go-ahead carries the plan it answers.
     ['да', 'high'],
     ['да, погнали', 'high'],
-    ['давай тогда сделаем вариант Б', 'high'],
+    ['давай тогда сделаем по плану', 'high'],
+    ['давай вариант Б', 'high'],
+    ['одобряю', 'high'],
     ['go', 'high'],
     ['выкатывай', 'high'],
     ['да, влей и проверь', 'high'],
@@ -128,6 +130,9 @@ describe('effort by rules', () => {
     ['напиши миграцию для таблицы', 'medium'],
     ['давайте потом', 'medium'],
     ['так, стоп', 'medium'],
+    ['не запускай деплой', 'medium'],
+    ['да, не надо мержить', 'medium'],
+    ['do not deploy', 'medium'],
     ['x'.repeat(264), 'medium'],
     ['x'.repeat(265), 'high'],
     [`да. ${'x'.repeat(400)}`, 'xhigh']

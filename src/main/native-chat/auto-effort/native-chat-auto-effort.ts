@@ -14,7 +14,7 @@ import type { ChatAutoEffortOutcome } from '../../../shared/chat-auto-effort-sta
 import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import { chatModelEffortLevels } from './chat-model-effort-levels'
 import { effortRoute, type ChatRole } from './chat-role-effort'
-import { isLaunchBrief } from './launch-briefs'
+import { isLaunchBrief, textOfBlocks } from './launch-briefs'
 
 export const AUTO_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const
 export type AutoEffortLevel = (typeof AUTO_EFFORT_LEVELS)[number]
@@ -78,13 +78,7 @@ export function provideNativeChatAutoEffort(next: NativeChatAutoEffortService | 
 }
 
 function messageText(body: AgentJournalItemBody | undefined): string {
-  if (body?.kind !== 'message' || body.role !== 'user') {
-    return ''
-  }
-  return body.blocks
-    .map((block) => (block.type === 'text' ? block.text : ''))
-    .join('\n')
-    .trim()
+  return body?.kind === 'message' && body.role === 'user' ? textOfBlocks(body) : ''
 }
 
 /** The options a person's message is handed over with: its own, effort replaced by the pick. */
@@ -205,7 +199,7 @@ export function withAutoEffort(
       messageId: id,
       role,
       fromPerson,
-      brief: isLaunchBrief(id)
+      brief: isLaunchBrief(record.sessionId, messageText(body ?? undefined))
     })
   )
   picked.set(id, pending)
