@@ -91,7 +91,7 @@ export async function deliverAcceptedToNativeChat(
   }
   if (state === 'queued') {
     throw new NativeTurnQueuedError(
-      "The answer waits in the chat's queue; if the chat holds it, use Retry there. The card stays open until the chat takes it: press it again to check."
+      "The answer waits in the chat's queue; if the chat holds it, use Retry there."
     )
   }
   // Why (Codex 19.12): a send still pending or unknown is not taken yet; a retry under the same id replays.
