@@ -296,11 +296,9 @@ export function registerHqJournal(store: Store, runtime: OrcaRuntimeService): vo
           }
           const close = (): Promise<boolean> => closeHqNativeChat(runtime, sessionId, worktreeId)
           // Custom build (hq-close-keeps-messages, T2c): what waits in its queue goes to the new Lead first.
-          const address = runtime.pulseGetSession(sessionId)?.address
-          const [next] = runtime
-            .pulseChats()
-            .leadsReassignedTo([sessionId, ...(address ? [address] : [])])
-          return next?.sessionId ? closeTakenOverChat(sessionId, next.sessionId, close) : close()
+          const names = [sessionId, runtime.pulseGetSession(sessionId)?.address ?? '']
+          const next = runtime.pulseChats().leadsReassignedTo(names)[0]?.sessionId
+          return next ? closeTakenOverChat(sessionId, next, close) : close()
         },
         wait: (ms) =>
           new Promise((resolve) => {
