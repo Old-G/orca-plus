@@ -25,10 +25,12 @@ export const CLI_OPTIONS = String.raw`(?:${CLI_OPTION_HEAD}(?:\s+${CLI_VALUE})?\
 // and so does a quoted spec (`npx "sequelize-cli@6"`) — the closing quote may end the word.
 const PKG_VERSION = String.raw`(?:@[\w.~^*+<>=-]+)?(?:\\?["'])?`
 const SEQUELIZE_CLI = String.raw`sequelize(?:-cli)?${PKG_VERSION}`
+// Why any such word: a project names its task as it likes (`npm run db:migrate:prod`).
+const MIGRATION_TASK = String.raw`\b(?:npm|pnpm|yarn|bun|make)\s[^\n;|&]{0,200}?migrat`
 // Why sequelize (owner 14.12): Node apps migrate with sequelize-cli as often as with knex; its
 // `db:migrate:status` only reads, so a write name must not run on into another `:` part.
 export const SCHEMA_MIGRATION = new RegExp(
-  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma${PKG_VERSION}\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex${PKG_VERSION}\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b|\b${SEQUELIZE_CLI}\s+${CLI_OPTIONS}db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])`,
+  String.raw`\balembic\b[^\n;|&]*?\s(?:upgrade|downgrade|stamp)\b|\b(?:manage\.py|django-admin)\s+${CLI_OPTIONS}migrate\b|\bflask\s+${CLI_OPTIONS}db\s+(?:upgrade|downgrade|stamp)\b|\bprisma${PKG_VERSION}\s+${CLI_OPTIONS}(?:migrate\s+(?:deploy|reset|dev)|db\s+push)\b|\b(?:rake|rails)\s+${CLI_OPTIONS}db:(?:migrate|rollback|reset|drop|schema:load|seed)\b|\bknex${PKG_VERSION}\s+${CLI_OPTIONS}migrate:(?:latest|up|down|rollback)\b|\b${SEQUELIZE_CLI}\s+${CLI_OPTIONS}db:(?:migrate(?::undo(?::all)?)?|seed(?::all|:undo(?::all)?)?|drop|create)(?![\w:-])|${MIGRATION_TASK}`,
   'i'
 )
 // Why (Codex 15.12): `sequelize-cli db:migrate --url postgres://db.prod/app` runs here but writes to that
