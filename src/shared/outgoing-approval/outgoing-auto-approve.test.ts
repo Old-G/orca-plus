@@ -116,6 +116,13 @@ const PROD: Call[] = [
     `docker run --rm -v data:/d alpine sh -c "echo \\"a b\\" && rm -f /d/x"`,
     `docker compose down -vt10`,
     `docker compose down --volume`,
+    // Review of #335: the engine sits in a variable or a function, away from the `volume` word.
+    `D="docker"; $D volume rm data`,
+    `D="ssh host docker"; $D volume rm data`,
+    `d() { ssh host docker "$@"; }; d volume rm data`,
+    `docker \${CTX:+--context $CTX} volume rm data`,
+    `docker $CTX volume prune -f`,
+    `docker volume --help; docker volume rm data`,
     // Codex on #319: a container's own `rm -v` may empty a mounted volume, so it keeps its card.
     `docker exec app-1 rm -v /tmp/f`,
     `ssh host docker exec app-1 rm -v /tmp/f`
@@ -166,7 +173,8 @@ const OTHER: Call[] = [
     `docker volume ls|head`,
     `docker run -v src:/dst img; rm -rf dist`,
     `bash -c 'docker run -v src:/dst img'; bash -c 'rm -rf dist'`,
-    `docker volume ls; docker ps`
+    `docker volume ls; docker ps`,
+    `docker volume --help`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',

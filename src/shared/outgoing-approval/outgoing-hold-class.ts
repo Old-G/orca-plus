@@ -60,7 +60,12 @@ const NOT_VALUE = String.raw`(?<!--(?:type|filter)[\s=]+["']?)`
 // Why nothing but options before it: a commit message says "Docker command that drops volumes keeps …".
 const ENGINE_OPTIONS = String.raw`(?:-(?:[^\n;|&"'\\]|\\.|"[^"\n]*"|'[^'\n]*')*?\s["']?)?`
 const DOCKER_VOLUME_CHANGE = new RegExp(
-  String.raw`\b(?:docker|podman|nerdctl)["']?\s+["']?${ENGINE_OPTIONS}(?<![-\w=./])${NOT_VALUE}volumes?["']?(?!(?:\s+["']?-\S*)*\s+["']?(?:ls|list|inspect)["']?(?:[\s;|&()<>]|$))\s+\S`,
+  String.raw`\b(?:docker|podman|nerdctl)["']?\s+["']?${ENGINE_OPTIONS}(?<![-\w=./])${NOT_VALUE}volumes?["']?(?!(?:\s+["']?-\S*)*\s+["']?(?:ls|list|inspect|--help)["']?(?:[\s;|&()<>]|$))\s+\S`,
+  'i'
+)
+// Why beside the rule above (review of #335): `D=docker; $D volume rm data` names the engine far from `volume`.
+const VOLUME_DROP = new RegExp(
+  String.raw`${NOT_VALUE}\bvolume["']?\s+["']?(?:rm|remove|prune)\b`,
   'i'
 )
 
@@ -96,6 +101,7 @@ export function dropsDockerVolumes(command: string): boolean {
   }
   return (
     DOCKER_VOLUME_CHANGE.test(command) ||
+    VOLUME_DROP.test(call) ||
     mountsThenRemoves(call) ||
     call.split(NEXT_ENGINE).some((one) => {
       const dropped = textAfter(one, DOCKER_DROP)?.replace(GREP_FLAGS, ' ')
