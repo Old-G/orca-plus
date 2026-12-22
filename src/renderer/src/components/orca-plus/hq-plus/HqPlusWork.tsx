@@ -7,6 +7,7 @@ import { translate } from '@/i18n/i18n'
 import { formatRelativeTime } from '@/components/activity/threads/activity-thread-presentation'
 import { Input } from '@/components/ui/input'
 import { boardSections, type BoardProject } from './hq-plus-board-projects'
+import { hqPlusRunCount, plural } from './hq-plus-board-model'
 import { Collapsible, CollapsibleContent } from '@/components/ui/collapsible'
 import type { HqLiveSession } from '../../../../../shared/hq-sessions'
 import type { HqChatItem } from '../hq/hq-chat-list'
@@ -28,7 +29,8 @@ import {
   saveHqPlusBoardFold,
   type HqPlusBoardFold
 } from './hq-plus-board-folds'
-import { boardUrgency, WorkRow, ProjectChip, StatusChip, lastReportOf } from './HqPlusWorkRow'
+import { WorkRow, ProjectChip, StatusChip } from './HqPlusWorkRow'
+import { boardUrgency, lastReportOf } from './hq-plus-row-text'
 export { lastReportOf }
 
 export type HqPlusWorkActions = {
@@ -65,10 +67,6 @@ export type HqPlusWorkActions = {
 }
 
 const TASK = /\b[A-Z][A-Z0-9]+-\d+\b/
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`
-}
 
 /** Custom build (hq-plus-draft-status): the group's counts stay by the real state; drafts get their own. */
 function draftsIn(rows: readonly HqPlusTreeRow[], actions: HqPlusWorkActions): string | null {
@@ -142,11 +140,8 @@ function Run({
     saveHqPlusBoardFold(run.key, next)
     setFold(next)
   }
-  const children = run.rows.filter((row) => row.depth > 0 && !row.earlier).length
   const summary = actions.launch
-    ? children
-      ? plural(children, 'worker', 'workers')
-      : plural(counts.chats, 'chat', 'chats')
+    ? hqPlusRunCount(run)
     : [
         plural(counts.chats, 'chat', 'chats'),
         plural(counts.projects, 'project', 'projects'),
