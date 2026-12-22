@@ -3741,6 +3741,8 @@
       "inactive": "Inactive",
       "openChat": "Open chat",
       "chatClosed": "Chat closed",
+      "stopped": "Chat ended",
+      "chatStopped": "Chat stopped",
       "projectLead": "Project lead",
       "reviewLead": "Review the lead chat",
       "reviewChat": "Review the chat",

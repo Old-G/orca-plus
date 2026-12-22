@@ -5,17 +5,55 @@ import { readBoardLabels } from '../../../hq-today/hq-board-labels'
 import { resolveProjectIdentity } from '../../../../shared/hq-project-key'
 import { readPulseBellSessionId } from '../../../../shared/pulse-bell'
 import { defineMethod } from '../core'
-import { HqFeedParams } from '../../../../shared/rpc-contract/hq-journal-params'
+import {
+  HqFeedParams,
+  HqStoppedSeenParams
+} from '../../../../shared/rpc-contract/hq-journal-params'
 import { hqPlusFeedInbox, hqPlusFeedKeep } from '../../../../shared/hq-plus-feed-inbox'
 import { HQ_JOURNAL_MAX_LIMIT } from '../../../../shared/hq-journal'
 import { HQ_FEED_DEFAULT_LIMIT, HQ_PLUS_FEED_WINDOW_MS } from '../../../../shared/hq-plus-screen'
 import { HQ_PLUS_CARD_KINDS, isHqPlusOwnerMessage } from '../../../../shared/hq-plus-log'
+import {
+  OwnerWroteIn,
+  readOwnerTyped,
+  stoppedLines,
+  withStoppedLines
+} from '../../../hq-today/hq-stopped-lines'
+import { hqChatTabs } from '../../../hq-sessions/hq-session-live'
+import type { OrcaRuntimeService } from '../../orca-runtime'
 import { HqFeedDeltaEncoder } from './hq-feed-delta-encoder'
 import { hqFeedMechanical } from '../../../../shared/hq-feed-mode'
 import { HQ_FEED_NO_LEDGER, hqFeedModelCard } from '../../../../shared/hq-feed-mechanical'
 
 // Custom build (p1c-feed-delta): one per process; a screen that names a version gets only the change.
 const deltas = new HqFeedDeltaEncoder()
+const ownerWroteIn = new OwnerWroteIn(readOwnerTyped)
+
+async function stoppedLinesOf(runtime: OrcaRuntimeService, room: string | null) {
+  const now = Date.now()
+  const records = runtime.openedAgentSessionRecordStore()
+  const tabs = new Map(
+    hqChatTabs(runtime.requireStore()).map((tab) => [tab.sessionId, tab.lastFocusedAt ?? 0])
+  )
+  return stoppedLines(
+    runtime.pulseStoppedChats(room, now),
+    ownerWroteIn,
+    (id) => Math.max(records?.getRecord(id)?.reopenedAt ?? 0, tabs.get(id) ?? 0),
+    now
+  )
+}
+
+export const HQ_STOPPED_SEEN_METHOD = defineMethod({
+  name: 'hq.stoppedSeen',
+
+  permission: 'workspace',
+  share: 'not-shared',
+  params: HqStoppedSeenParams,
+  handler: async ({ sessionId }, { runtime }) => {
+    runtime.pulseStoppedLineSeen(sessionId)
+    return { ok: true as const }
+  }
+})
 
 export const HQ_FEED_METHOD = defineMethod({
   name: 'hq.feed',
@@ -30,7 +68,14 @@ export const HQ_FEED_METHOD = defineMethod({
       // Why: a card's project must not change with the room filter, so the whole catalog is read.
       const names = await readBoardLabels(root, null)
       const hqProject = root ? basename(root) : null
-      const data = runtime.pulseHeadquarters(room)
+      const works = runtime.pulseHeadquarters(room)
+      const data = await stoppedLinesOf(runtime, room).then(
+        (lines) => withStoppedLines(works, lines),
+        (error: unknown) => {
+          console.warn('[hq-stopped-line] the lines could not be read:', error)
+          return works
+        }
+      )
       const snapshot =
         names && root === runtime.requireStore().getSettings().hqPath
           ? {

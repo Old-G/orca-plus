@@ -80,12 +80,12 @@ export function overviewPhoneView(
     total: cards.length,
     matched: matched.length,
     counts,
-    // «No lead», «Reminder» and «Quiet» show only when there is such work, or while one is the chosen filter.
+    // «Chat ended», «No lead», «Reminder» and «Quiet» show only when there is such work, or while one is the chosen filter.
     filters: [
       'all',
       ...OVERVIEW_STATUSES.filter(
         (status) =>
-          !['unled', 'reminder', 'quiet'].includes(status) ||
+          !['stopped', 'unled', 'reminder', 'quiet'].includes(status) ||
           counts[status] > 0 ||
           status === filter
       )

@@ -1044,6 +1044,7 @@
     "hq.settle",
     "hq.skipOwner",
     "hq.step",
+    "hq.stoppedSeen",
     "hq.taskEvent",
     "hq.taskLock",
     "hq.thread",

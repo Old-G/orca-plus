@@ -1,0 +1,227 @@
+// Custom build (hq-stopped-line, owner 22.12): the chats that ended, not looked at since. Who wrote in
+// them is not in this database, so hq-stopped-lines.ts keeps only the ones the owner wrote in.
+import type { HqSession } from '../../../shared/hq-journal'
+import { readHqFinishedChat, type HqFinishedChat } from '../../../shared/hq-chat-history'
+import { hqSessionClosed } from '../../../shared/hq-sessions'
+import { leadSummaryText } from '../../../shared/agent-session/requests/lead-summary-pin'
+import { PULSE_BELL_KIND } from '../../../shared/pulse-bell'
+import { reportParentOf } from './pulse-chat-supervision'
+import { successorsOf } from './pulse-chat-chain'
+import { appendChatEvent } from './pulse-chat-events'
+import type { PulseCore } from './pulse-core'
+import { INBOX_GONE_ACTION } from './pulse-inbox'
+import { chainBack } from './pulse-router-graph'
+import { liveChatOf, roleOf } from './pulse-router-succession'
+import { integer, optionalInteger, optionalText, text } from './pulse-row-fields'
+import { getSession } from './pulse-sessions'
+
+/** A chat Orca+ closed is told at once; one that stopped, after this long. */
+const STOPPED_AFTER_MS = 30 * 60_000
+const KEPT_MS = 24 * 60 * 60_000
+/** Closing a tab reads its notice off within this long; that is not the owner looking. */
+const CLOSE_READS_OFF_MS = 4_000
+const CLOSE_BEFORE_NOTICE_MS = 5_000
+const REREAD_MS = 10_000
+const MAX_CHATS = 64
+const TEXT_MAX = 600
+
+export type StoppedChat = {
+  session: HqSession
+  title: string
+  text: string
+  /** When the line was due. */
+  at: number
+  finishedAt: number
+  closed: boolean
+  /** The chat and those it continues, newest first. */
+  chain: string[]
+}
+
+export function stoppedChats(core: PulseCore, room: string | null, now: number): StoppedChat[] {
+  // Why the newest per pane without its text: a day keeps thousands of notices, most of turns gone by.
+  const rows = core.db
+    .prepare(
+      `SELECT id,MAX(created_at) AS created_at,done_at,done_action
+         FROM inbox INDEXED BY inbox_by_kind
+         WHERE kind='${PULSE_BELL_KIND.agentFinished}' AND created_at>=?
+         GROUP BY dedupe_key ORDER BY 2 DESC`
+    )
+    .all(now - KEPT_MS)
+  const notice = core.db.prepare('SELECT kind,body,ref_id FROM inbox WHERE id=?')
+  const said = new Map<string, HqFinishedChat>()
+  const stopped: StoppedChat[] = []
+  let coordinators: Set<string> | null = null
+  const add = (
+    session: HqSession,
+    line: Pick<StoppedChat, 'at' | 'finishedAt' | 'closed'>,
+    since: number
+  ): void => {
+    const { sessionId } = session
+    const role = roleOf(core, sessionId)
+    if (
+      role === 'worker' ||
+      role === 'review' ||
+      lineSeenAt(core, sessionId) >= since ||
+      // Why both: most chats were handed on, and the whole succession costs a hundred times more.
+      successorsOf(core, sessionId).length > 0 ||
+      liveChatOf(core, sessionId) !== sessionId
+    ) {
+      return
+    }
+    coordinators ??= openCoordinators(core, now)
+    if (coordinators.has(sessionId)) {
+      return
+    }
+    const chat = said.get(sessionId)
+    stopped.push({
+      session,
+      title: chat?.title ?? session.address ?? sessionId,
+      text: leadSummaryText(chat?.fullMessage ?? chat?.lastMessage ?? '').slice(0, TEXT_MAX),
+      ...line,
+      chain: workBefore(core, sessionId)
+    })
+  }
+  for (const row of rows) {
+    const finishedAt = integer(row, 'created_at')
+    const item = notice.get(text(row, 'id'))
+    const chat = item
+      ? readHqFinishedChat({
+          kind: text(item, 'kind'),
+          body: optionalText(item, 'body'),
+          refId: optionalText(item, 'ref_id'),
+          createdAt: finishedAt
+        })
+      : null
+    if (!chat?.sessionId || said.has(chat.sessionId)) {
+      continue
+    }
+    said.set(chat.sessionId, chat)
+    const session = getSession(core, chat.sessionId)
+    if (!session || (room && session.workspace !== room)) {
+      continue
+    }
+    const over = hqSessionClosed(session)
+    const closedAt = over ? closedByOrca(core, session, finishedAt) : null
+    const at = closedAt ?? finishedAt + STOPPED_AFTER_MS
+    const action = optionalText(row, 'done_action')
+    const doneAt = optionalInteger(row, 'done_at')
+    if (
+      at <= now &&
+      (over ? closedAt !== null : session.state === 'done' || session.state === 'waiting') &&
+      !handled(action, doneAt, closedAt)
+    ) {
+      const workedOn = action === INBOX_GONE_ACTION && doneAt !== null
+      add(session, { at, finishedAt, closed: over }, workedOn ? doneAt : finishedAt)
+    }
+  }
+  return stopped
+}
+
+/** The owner opened the line: it goes, on every screen and after a restart. */
+export function markStoppedLineSeen(core: PulseCore, sessionId: string): void {
+  const at = core.clock.now()
+  appendChatEvent(core, {
+    kind: 'line_seen',
+    at,
+    sessionId,
+    dedupe: `line_seen:${sessionId}:${at}`
+  })
+}
+
+function lineSeenAt(core: PulseCore, sessionId: string): number {
+  const row = core.db
+    .prepare("SELECT MAX(at) AS at FROM chat_events WHERE session_id=? AND kind='line_seen'")
+    .get(sessionId)
+  return (row && optionalInteger(row, 'at')) ?? 0
+}
+
+/** When Orca+ closed the chat by itself; null for a tab closed by hand, which writes no journal row. */
+function closedByOrca(core: PulseCore, session: HqSession, finishedAt: number): number | null {
+  const row = core.db
+    .prepare(
+      `SELECT MAX(at) AS at FROM journal INDEXED BY journal_by_kind_session
+         WHERE kind='session.close' AND session_id=? AND source='hq-sessions' AND at>=?`
+    )
+    .get(session.sessionId, finishedAt - CLOSE_BEFORE_NOTICE_MS)
+  return row ? optionalInteger(row, 'at') : null
+}
+
+function handled(action: string | null, doneAt: number | null, closedAt: number | null): boolean {
+  if (doneAt === null) {
+    return false
+  }
+  // It worked on without another notice; closed after that, it would go in silence.
+  if (closedAt !== null && action === INBOX_GONE_ACTION) {
+    return false
+  }
+  return closedAt === null || action !== 'seen' || doneAt < closedAt - CLOSE_READS_OFF_MS
+}
+
+/** The chats an open chat reports to: their work goes on. Why only the last day's: thousands of old chats
+ *  were never written closed, and asking each for its Lead takes seconds. */
+function openCoordinators(core: PulseCore, now: number): Set<string> {
+  const open = core.db
+    .prepare(
+      `SELECT s.session_id FROM sessions s WHERE s.state<>'closed' AND s.closed_at IS NULL AND s.last_activity_at>=?
+         AND (s.session_id IN (SELECT session_id FROM chat_links)
+           OR s.session_id IN (SELECT session_id FROM chat_lead_moves)
+           OR s.parent_session_id IS NOT NULL)`
+    )
+    .all(now - KEPT_MS)
+  return new Set(
+    open.flatMap((row) => reportParentOf(core, text(row, 'session_id'))?.sessionId ?? [])
+  )
+}
+
+/** The chat and every chat whose work came to it: handoffs, and Leads that handed theirs over. */
+function workBefore(core: PulseCore, sessionId: string): string[] {
+  const handedOver = core.db.prepare(
+    `SELECT session_id AS prev FROM journal INDEXED BY journal_by_ref
+       WHERE kind='session.plan' AND ref_id=?
+         AND dedupe_key='session.plan:lead-handover:'||session_id||':'||ref_id
+     UNION SELECT COALESCE(json_extract(detail,'$.fromSession'),json_extract(detail,'$.fromLead'))
+       FROM chat_events WHERE kind='lead_handover' AND session_id=?`
+  )
+  const newestAt = core.db.prepare(
+    'SELECT session_id FROM sessions WHERE address=? ORDER BY opened_at DESC LIMIT 1'
+  )
+  const work = new Set<string>()
+  const next = [sessionId]
+  for (let from = next.shift(); from && work.size < MAX_CHATS; from = next.shift()) {
+    for (const id of chainBack(core, from)) {
+      if (work.has(id)) {
+        continue
+      }
+      work.add(id)
+      for (const row of handedOver.all(id, id)) {
+        const prev = optionalText(row, 'prev')
+        if (prev) {
+          next.push(prev.includes('/') ? String(newestAt.get(prev)?.session_id ?? prev) : prev)
+        }
+      }
+    }
+  }
+  return [...work]
+}
+
+/** Why apart from the works' snapshot: a line is due by the clock, not by a write. */
+export const stoppedWorks = (core: () => PulseCore) => {
+  // The feed is read on every write, and this walk is most of its time; a line is due to the minute.
+  const kept = new Map<string | null, { at: number; core: PulseCore; chats: StoppedChat[] }>()
+  return {
+    stopped: (room: string | null, now: number): StoppedChat[] => {
+      const from = core()
+      const last = kept.get(room)
+      if (last && last.core === from && now >= last.at && now - last.at < REREAD_MS) {
+        return last.chats
+      }
+      const chats = stoppedChats(from, room, now)
+      kept.set(room, { at: now, core: from, chats })
+      return chats
+    },
+    stoppedSeen: (sessionId: string): void => {
+      markStoppedLineSeen(core(), sessionId)
+      kept.clear()
+    }
+  }
+}

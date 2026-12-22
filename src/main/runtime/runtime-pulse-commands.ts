@@ -275,6 +275,14 @@ export class RuntimePulseCommands {
     return this.db().works.headquarters(room)
   }
 
+  pulseStoppedChats(room: string | null, now: number) {
+    return this.db().works.stopped(room, now)
+  }
+
+  pulseStoppedLineSeen(sessionId: string): void {
+    this.db().works.stoppedSeen(sessionId)
+  }
+
   pulseListWorks(): PulseWorkCard[] {
     return this.db().works.list()
   }

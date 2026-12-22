@@ -1016,6 +1016,7 @@
     "send": "Send",
     "showAll": "Show all work",
     "stop": "Stop dictation",
+    "stopped": "Chat ended",
     "unled": "No lead",
     "updateMac": "Update the Mac app to use Headquarters. You can still open the feed.",
     "updates": "Updates {{total}}",

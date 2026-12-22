@@ -86,8 +86,11 @@ export type HqChatTab = {
 }
 
 /** The native-chat tabs open in the workspace session, and which one is on screen. */
-export function hqChatTabs(store: Pick<Store, 'getWorkspaceSession'>): HqChatTab[] {
-  const session = store.getWorkspaceSession()
+export function hqChatTabs(store: Partial<Pick<Store, 'getWorkspaceSession'>>): HqChatTab[] {
+  const session = store.getWorkspaceSession?.()
+  if (!session) {
+    return []
+  }
   const tabs: HqChatTab[] = []
   for (const [worktreeId, list] of Object.entries(session.unifiedTabs ?? {})) {
     const groups = session.tabGroups?.[worktreeId] ?? []
