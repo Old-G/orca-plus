@@ -41,7 +41,7 @@ import { routerSendsApi } from './pulse-router-sends'
 import { routerAnswerMarksApi } from './pulse-router-answer-marks'
 import { leadOfChat } from './pulse-chat-supervision'
 import { answerTarget } from './pulse-reply-target'
-import { isClosed, placeOf, roleOf } from './pulse-router-succession'
+import { guessedLeadOf, isClosed, placeOf, roleOf } from './pulse-router-succession'
 import { routerRoomReads } from './pulse-router-room'
 import { routerPersonTopics } from './pulse-router-topics'
 
@@ -301,6 +301,7 @@ export function pulseRouter(core: () => PulseCore) {
       approvedWorkOf(core(), call),
     answerTarget: (id: string, ts: string) => answerTarget(core(), id, ts),
     liveChat: (work: string): string => liveChatOf(core(), work),
+    guessedLead: (work: string): string | null => guessedLeadOf(core(), work),
     bindChoice: (input: Parameters<typeof bindChosenThread>[1]): void =>
       bindChosenThread(core(), input),
     logRoute: (entry: RouterLogEntry): void => logRoute(core(), entry),

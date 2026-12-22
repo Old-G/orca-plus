@@ -48,7 +48,13 @@ import { hqRouterContext, scopedAnchor } from './hq-router-context'
 import { readHqRouterScope } from './hq-router-source'
 import { scopedPage, type HqRouterScope } from './hq-router-scope'
 import { hqRouterReview, taskProjects } from './hq-router-work'
-import { cardBinding, hqChatOfBinding, hqChatSession, hqTargetRoute } from './hq-router-hq-chat'
+import {
+  cardBinding,
+  guessedHqChat,
+  hqChatOfBinding,
+  hqChatSession,
+  hqTargetRoute
+} from './hq-router-hq-chat'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../shared/hq-journal'
 import {
   chatsStillScoped,
@@ -351,9 +357,9 @@ export function hqRouterIntakeDeps(
     const pages = draft.newMark
       ? []
       : (await listHqProjectPages(hqPath)).filter((page) => scopedPage(scope, page))
-    const hqBound = draft.newMark
-      ? null
-      : hqChatOfBinding(runtime, scope, cardBinding(runtime, draft))
+    const binding = draft.newMark ? null : cardBinding(runtime, draft)
+    const hqGuess = guessedHqChat(runtime, scope, binding)
+    const hqBound = hqChatOfBinding(runtime, scope, binding) ?? hqGuess
     if (!draft.newMark && !scope.focus.tasks.length) {
       const named = hqIntakeNamedProject(draft, pages)?.slug.toLowerCase()
       if (!hqBound && scope.placeProject && named && scope.placeProject !== named) {
@@ -389,15 +395,17 @@ export function hqRouterIntakeDeps(
     const chats = draft.newMark ? [] : await freshChats()
     const ids = new Set(chats.map((c) => c.sessionId))
     const initial = opts?.mark && !draft.newMark ? noteAnchorHint(runtime, draft) : null
-    const hint = scopedAnchor(
+    const scoped = scopedAnchor(
       initial,
       (id) =>
         ids.has(id) ||
         (!!hqBound && runtime.pulseGetSession(id)?.workspace === HQ_JOURNAL_ALL_ROOMS)
     )
-    if (initial && !hint) {
+    if (initial && !scoped) {
       return { ...review(), scope: scope.key }
     }
+    // Why: a guess is offered because the chat the anchor leads to is closed.
+    const hint = hqGuess && scoped?.ok ? null : scoped
     let threadText: string[] = []
     const jev = key ? hqRouterJevCall(key) : null
     const observe = observeRouter()
