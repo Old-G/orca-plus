@@ -219,7 +219,14 @@ const IRREVERSIBLE = [
   `. ./.env; curl -s -X POST "$SLACK_WEBHOOK_URL" -d '{"text":"done"}'`,
   `curl -X POST https://api.clickup.com/api/v2/task/abc/comment -d '{"comment_text":"Please check","assignee":123,"notify_all":true}'`,
   'curl -s "https://api.telegram.org/bot$T/sendMessage?chat_id=1&text=hi"',
-  'http POST https://slack.com/api/chat.postMessage channel=C1 text=hi'
+  'http POST https://slack.com/api/chat.postMessage channel=C1 text=hi',
+  // Review r3, 22.12.
+  'set -e\nssh host-b "cp a b"\nssh host-a uptime',
+  `curl -X POST -d '{"comment_text":"Please check","notify_all":true}' https://api.clickup.com/api/v2/task/abc/comment`,
+  `python3 -c 'import os,requests; requests.post(os.environ["SLACK_WEBHOOK_URL"], json={"text":"hi"})'`,
+  `python3 - <<'EOF'\nimport subprocess\nsubprocess.run(["ssh", HOST, "rm -rf /srv/app/data"])\nEOF`,
+  `python3 - <<'EOF'\nimport psycopg2\nc = psycopg2.connect("dbname=app host=db.example.com")\nc.cursor().execute("DELETE FROM users")\nEOF`,
+  'DB_HOST=db.example.com npx knex migrate:latest'
 ]
 
 const TOOLS: [string, Record<string, unknown>][] = [
@@ -325,7 +332,9 @@ const PASSES = [
   'git commit -m "fix: chrome.runtime.sendMessage() is awaited"',
   `curl -X POST https://api.clickup.com/api/v2/task/abc/comment -d '{"comment_text":"Done"}'`,
   'ssh host-b "docker logs app --tail 50; df -h; git log -1"',
-  'Q="select 1"; psql -h db.example.com -c "$Q"'
+  'Q="select 1"; psql -h db.example.com -c "$Q"',
+  `psql -h db.example.com -At -F'|' -c 'select id from t'`,
+  'D=$(mktemp -d); rsync -a src/ "$D"'
 ]
 
 describe('the approval gate', () => {

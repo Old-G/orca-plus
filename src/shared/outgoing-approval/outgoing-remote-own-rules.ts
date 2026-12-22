@@ -43,7 +43,11 @@ export function sendsToServer(command: string): boolean {
       return false
     }
     if (!words.some((word) => word.includes(':'))) {
-      return /^["']?\$/.test(last)
+      // Why the assignment: rsync also copies here, `rsync -a dist/ "$TMP"`; scp never needs to.
+      return (
+        /^["']?\$/.test(last) &&
+        (!words[0].endsWith('rsync') || /\w=["']?[\w.@-]+:(?!\/\/)/.test(command))
+      )
     }
     return (
       // Why the quotes: an odd one closes a place whose path has a space in it.
@@ -54,7 +58,7 @@ export function sendsToServer(command: string): boolean {
 }
 
 // Why: the ssh rsync is told to use names no host; the copy's own address does.
-const RSYNC_SHELL = /\s(?:-\w*e|--rsh)[=\s]\s*(?:"ssh\b[^"\n]*"|'ssh\b[^'\n]*'|ssh(?=\s))/g
+const RSYNC_SHELL = /\s(?:-\w*e|--rsh)(?:=|[ \t]+)(?:"ssh\b[^"\n]*"|'ssh\b[^'\n]*'|ssh(?=\s))/g
 
 /** Every call to a server goes to a host on the owner's list; one the text hides does not. */
 export function goesOnlyToOwnHosts(text: string): boolean {

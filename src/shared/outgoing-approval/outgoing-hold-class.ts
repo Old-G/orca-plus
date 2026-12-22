@@ -54,7 +54,7 @@ const GREP_FLAGS = /\b[ef]?grep(?:\s+-[\w-]+)+/gi
 const NEXT_DOCKER = /[\n;&|]\s*(?:sudo\s+)?docker\b/i
 // A named volume emptied from inside a container that mounts it.
 const VOLUME_EMPTIED =
-  /\bdocker\s[^\n;|&]*\brun\s[^\n;|&]*\s(?:-v|--volume)[=\s]\s*["']?[\w][\w.-]*:[^\n;|&]*\brm\s+-\w*r/i
+  /\bdocker\s[^\n;|&]{0,200}?\brun\s[^\n;|&]{0,200}?\s(?:-v|--volume)[=\s]\s*["']?[\w][\w.-]*:[^\n;|&]{0,200}?\brm\s+-\w*r/i
 const DOCKER_VOLUME_DROP = /\bvolume["']?\s+["']?(?:rm|remove|prune)\b/i
 
 function textAfter(text: string, word: RegExp): string | null {

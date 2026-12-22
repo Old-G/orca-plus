@@ -42,7 +42,7 @@ const MESSAGE_PATH = [
 const SEND_ADDRESS =
   /\bslack\.com\/api\/(?:chat\.(?:post|schedule|update|me)|files\.(?:upload|complete))|\bhooks\.slack\.com\/|\bapi\.telegram\.org\/bot[^\s'"]*\/(?:send|edit|forward|copy)/i
 // Why by name: the address of a chat's webhook is a secret, so it comes from a variable.
-const WEBHOOK = /[$({]\s*\w*(?:slack|discord|teams|telegram)\w*(?:hook|url)/i
+const WEBHOOK = /(?:slack|discord|teams|telegram)\w{0,40}(?:hook|url)/i
 // Why by name (review 22.12): a library sends without an address in the text.
 const LIBRARY_SEND = /\bchat[._]?post\w+\s*\(|\bsend_?message\s*\(|\bsmtplib\b|\bsendmail\b/i
 
@@ -211,11 +211,15 @@ function joinShellContinuations(command: string): string {
   return command.replace(/\\\r?\n/g, ' ')
 }
 
-const ARGV_CALL = /["'](?:\S*\/)?(?:ssh|scp|rsync|docker|kubectl|git|psql|mysql|curl)["']\s*,/
+const ARGV_CALL = /(?:["']|\/)(?:ssh|scp|rsync|docker|kubectl|git|psql|mysql|curl)["']\s*,/
 
 /** Why: a script hands a call over as a list, `["ssh", "host-a", "rm -rf x"]`; joined, it reads as the shell's. */
 function joinArgvLists(command: string): string {
-  return ARGV_CALL.test(command) ? command.replace(/["']\s*,\s*\[?\s*["']/g, ' ') : command
+  return ARGV_CALL.test(command)
+    ? command
+        .replace(/(["']ssh)["']\s*,\s*\[?\s*(?=[\w*])/g, '$1 $$')
+        .replace(/["']\s*,\s*\[?\s*["']/g, ' ')
+    : command
 }
 
 function actionFor(rule: ShellRule, command: string, normalized: string): OutgoingAction {
@@ -289,7 +293,7 @@ function isMessageUrl(url: URL): boolean {
 
 // Why only these: a ClickUp comment to nobody passes, by an MCP tool and by curl alike.
 const COMMENT_TO_A_PERSON =
-  /api\.clickup\.com\/[^\s'"]*\/(?:comment|reply)\b[\s\S]*(?:notify_all\W{1,6}true|assignee\W{1,6}\d|\btag\b)/i
+  /^(?=[\s\S]*api\.clickup\.com)(?=[\s\S]*\/(?:comment|reply)\b)[\s\S]*(?:notify_all\W{1,6}true|assignee\W{1,6}\d|\btag\b)/i
 
 function sendsToPeople(command: string): boolean {
   return (
