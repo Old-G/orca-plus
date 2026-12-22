@@ -46,7 +46,17 @@ function BoardRow({
   onPress: () => void
 }) {
   const project = showProject ? row.project : null
-  const lead = useMobileBoardLeadText({ row, project, rows, client, sessionId, now, t })
+  const [tail, setTail] = useState(0)
+  const lead = useMobileBoardLeadText({
+    row,
+    project,
+    rows,
+    below: tail + ROW_PADDING,
+    client,
+    sessionId,
+    now,
+    t
+  })
   const indent = row.depth > 0 && { paddingLeft: 12 + Math.min(row.depth, 3) * 14 }
   // Why a wrapper: the row is a button, and «Show all» must not open the chat.
   return (
@@ -54,7 +64,12 @@ function BoardRow({
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        style={({ pressed }) => [styles.row, indent, pressed && hqpStyles.pressed]}
+        style={({ pressed }) => [
+          styles.row,
+          row.summary && styles.leadRow,
+          indent,
+          pressed && hqpStyles.pressed
+        ]}
       >
         <View style={styles.line}>
           <HqpTile name={row.project} letters={row.letters} color={row.color} small />
@@ -77,23 +92,33 @@ function BoardRow({
             {row.mr ? <Text style={styles.meta}>{row.mr}</Text> : null}
           </View>
         ) : null}
-        {lead.lines}
-        {row.ask ? (
-          <Text style={styles.ask} numberOfLines={2}>
-            {t('board.yourMove', 'Your move')} · {row.ask}
-          </Text>
-        ) : null}
-        {row.wait ? (
-          <Text style={styles.wait} numberOfLines={1}>
-            {[
-              row.wait.who
-                ? t('board.waitingFor', 'Waiting for {{who}}', { who: row.wait.who })
-                : t('board.waiting', 'Waiting'),
-              row.wait.text
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </Text>
+        {row.summary || lead.lines || row.ask || row.wait ? (
+          <View>
+            {lead.lines}
+            {/* What stands under the lines does not move with them; the button's place counts from it. */}
+            <View onLayout={({ nativeEvent }) => setTail(nativeEvent.layout.height)}>
+              {row.ask ? (
+                <Text style={[styles.ask, row.summary && styles.askUnder]} numberOfLines={2}>
+                  {t('board.yourMove', 'Your move')} · {row.ask}
+                </Text>
+              ) : null}
+              {row.wait ? (
+                <Text
+                  style={[styles.wait, (row.summary || row.ask) && styles.waitUnder]}
+                  numberOfLines={1}
+                >
+                  {[
+                    row.wait.who
+                      ? t('board.waitingFor', 'Waiting for {{who}}', { who: row.wait.who })
+                      : t('board.waiting', 'Waiting'),
+                    row.wait.text
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              ) : null}
+            </View>
+          </View>
         ) : null}
       </Pressable>
       {lead.toggle}
@@ -273,6 +298,7 @@ export function MobileBoard({
   )
 }
 
+const ROW_PADDING = 8
 const styles = StyleSheet.create({
   list: { padding: 12, gap: 12, paddingBottom: 40 },
   top: { gap: 12 },
@@ -309,8 +335,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
     paddingHorizontal: 12,
-    paddingVertical: 8
+    paddingVertical: ROW_PADDING
   },
+  // It opens and closes: a floor above its own height would hold the motion.
+  leadRow: { minHeight: HQP_TOUCH, justifyContent: 'flex-start' },
   lead: { backgroundColor: hqp.soft },
   line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flex: 1, minWidth: 0, color: hqp.fg, fontSize: 14.5, fontWeight: '500' },
@@ -318,8 +346,10 @@ const styles = StyleSheet.create({
   meta: { color: hqp.faint, fontSize: 12, fontVariant: ['tabular-nums'] },
   age: { minWidth: 26, textAlign: 'right' },
   says: { flex: 1, minWidth: 0, color: hqp.mute, fontSize: 13, lineHeight: 18 },
-  ask: { color: hqp.amber, fontSize: 13, lineHeight: 18, fontWeight: '600' },
+  ask: { color: hqp.amber, fontSize: 12, lineHeight: 16, fontWeight: '600' },
+  askUnder: { paddingTop: 2 },
   wait: { color: hqp.faint, fontSize: 12.5, lineHeight: 17 },
+  waitUnder: { paddingTop: 4 },
   notice: {
     color: hqp.mute,
     fontSize: 13,

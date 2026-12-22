@@ -138,10 +138,14 @@ export function WorkRow({
             : formatRelativeTime(item.sortAt, actions.now)
           : ''}
       </span>
-      {leadText.lines}
-      {ask ? (
-        <span className="hqw-detail hqw-ask" title={ask}>
-          {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
+      {under.summary || under.newer || ask ? (
+        <span className="hqw-under">
+          {leadText.lines}
+          {ask ? (
+            <span className="hqw-detail hqw-ask" title={ask}>
+              {translate('auto.hqPlus.board.yourMove', 'Your move')} · {ask}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </button>
