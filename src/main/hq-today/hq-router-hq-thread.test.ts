@@ -149,6 +149,8 @@ it('routes a reply in a thread an HQ Lead wrote in to the chat leading that work
     expect(await route({ ...reply, text: 'Can we enable it for DEV-321?' })).toMatchObject({
       target: 'new'
     })
+    const named = { ...kept, text: 'Can we enable it for DEV-321?' }
+    expect(await hqRouterAdmission(wired, () => folder, named, 'send', 'lead-2')).toBeNull()
 
     // No open successor, or a chat of another room: the owner is asked.
     c.db.exec("UPDATE sessions SET state = 'closed' WHERE session_id = 'lead-2'")
