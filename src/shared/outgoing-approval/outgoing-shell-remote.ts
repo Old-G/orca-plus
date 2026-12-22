@@ -94,7 +94,7 @@ const RUNS_SQL =
 const SQL_CLIENT = String.raw`\b(?:psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse(?:-client)?|cqlsh|sqlcmd)\b`
 // What a client runs from a file: its text is judged only when this command writes that file too.
 const SQL_FILE = new RegExp(
-  String.raw`${SQL_CLIENT}[^\n;|&]*?(?:<(?!<)\s*|\s(?:-\w*f|--file)[=\s]+|[\s'"]source\s+|\\i\s+)['"]?([^\s'";|&)<>]+)`,
+  String.raw`${SQL_CLIENT}[^\n;|&]*?(?:<(?!<)\s*|\s(?:-\w*f|--file)[=\s]+|[\s'"]source\s+|\\i\s+|\.(?:read|restore|import)\s+)['"]?([^\s'";|&)<>]+)`,
   'g'
 )
 // What a pipe feeds a client is read only from an echo or a heredoc; a client that has its own statement
@@ -104,7 +104,8 @@ const SQL_PIPE = new RegExp(
   'g'
 )
 
-function runsUnseenSql(shell: string): boolean {
+/** A database client runs a file or a pipe whose text this command does not show. */
+export function runsUnseenSql(shell: string): boolean {
   if ([...shell.matchAll(SQL_PIPE)].some(([, from]) => !/\b(?:echo|printf)\b|<</.test(from))) {
     return true
   }
