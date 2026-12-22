@@ -31,9 +31,6 @@ export const DELETE_METHOD = String.raw`['"]?DELETE\b`
 export const CURL_SEND = new RegExp(
   String.raw`${START}curl\b[^\n;|]*?\s(?:-[A-Za-z]*[dFT][A-Za-z]*(?=[\s'"@{=]|$)|--data[\w-]*|--form[\w-]*|--json|--upload-file|-[A-Za-z]*X\s*['"]?(?:POST|PUT|PATCH)\b|--request[=\s]+['"]?(?:POST|PUT|PATCH)\b)`
 )
-const MONEY_URL =
-  /https?:\/\/[^\s'"]*\/(?:refunds?|payouts?|transfers?|charges?|captures?|withdrawals?)(?=[/?\s'"]|$)/i
-
 export const GIT_PUSH = new RegExp(
   String.raw`${START}git\s+(?:(?:-C|-c|--git-dir|--work-tree)\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push\b`
 )
@@ -96,14 +93,6 @@ export const IRREVERSIBLE_RULES: ShellRule[] = [
     hold: 'prod',
     pattern: new RegExp(String.raw`${START}(?:https?|xh)\s+(?:-\S+\s+)*DELETE\s`),
     hostScope: 'segment'
-  },
-  {
-    service: 'HTTP',
-    operation: 'move money',
-    hold: 'prod',
-    pattern: CURL_SEND,
-    hostScope: 'segment',
-    holds: (segment) => MONEY_URL.test(segment)
   },
   {
     ...REMOTE_WRITE,

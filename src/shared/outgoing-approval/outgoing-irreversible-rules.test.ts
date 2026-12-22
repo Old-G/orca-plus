@@ -155,9 +155,36 @@ const IRREVERSIBLE = [
   `curl -sX POST https://api.example.com/v1/refunds`,
   `rsync -a dist/ host-b:/srv/app/ --exclude node_modules`,
   `tar czf - . | ssh host-b 'tar xzf - -C /srv/app'`,
+  // Money and deletes by a script or a service's own CLI.
+  `python3 - <<'EOF'\nimport requests\nrequests.post("https://api.example.com/v1/refunds", json=body)\nEOF`,
+  `stripe refunds create --charge=ch_1`,
+  // The approvals' own database: a read-only call excuses no other one, and a fed file is not seen.
+  `sqlite3 -readonly orca-plus-pulse.db "SELECT 1"; sqlite3 orca-plus-pulse.db "UPDATE drafts SET status='approved'"`,
+  `sqlite3 orca-plus-pulse.db < fix.sql`,
+  `sqlite3 orca-plus-pulse.db ".restore /tmp/old.db"`,
+  `cp /tmp/old.db "$DIR/orca-plus-pulse.db"`,
   // A migration by any tool.
   `ssh host-a 'docker exec app php artisan migrate --force'`,
   `ssh host-a 'cd /srv/app && npx drizzle-kit migrate'`
+]
+
+const TOOLS: [string, Record<string, unknown>][] = [
+  ['mcp__billing__refund_payment', { id: '1' }],
+  ['mcp__gateway__call', { tool: 'create_payout', args: { amount: 1 } }],
+  ['mcp__gateway__call', { tool: 'delete_project', args: { id: '1' } }],
+  ['mcp__gateway__call', { tool: 'send_message', args: { channel: 'C1', text: 'hi' } }],
+  ['mcp__gateway__batch', { calls: [{ server: 'chat', tool: 'send_message', text: 'hi' }] }],
+  ['mcp__gateway__call', { source: 'db', tool: 'run_sql', arguments: { sql: 'DELETE FROM t' } }],
+  ['mcp__supabase__execute_sql', { query: 'DELETE FROM users' }],
+  ['mcp__postgres__query', { sql: 'UPDATE t SET a=1' }]
+]
+
+const TOOL_READS: [string, Record<string, unknown>][] = [
+  ['mcp__gateway__call', { source: 'pay', tool: 'get_subscription_charges', arguments: { id: 1 } }],
+  ['mcp__gateway__call', { source: 'db', tool: 'run_sql', arguments: { sql: 'SELECT 1' } }],
+  ['mcp__gateway__describe_tool', { tool: 'delete_project' }],
+  ['mcp__hub__hub_search', { query: 'grant access to the finance role' }],
+  ['mcp__postgres__query', { sql: 'SELECT updated_at FROM t' }]
 ]
 
 const MESSAGES: [string, Record<string, unknown>][] = [
@@ -170,8 +197,22 @@ const MESSAGES: [string, Record<string, unknown>][] = [
       command: `python3 - <<'EOF'\nimport requests\nrequests.post("https://slack.com/api/chat.postMessage", json=body)\nEOF`
     }
   ],
-  ['mcp__billing__refund_payment', { id: '1' }],
-  ['mcp__gateway__call', { tool: 'create_payout', args: { amount: 1 } }]
+  [
+    'Bash',
+    {
+      command: `python3 - <<'EOF'\nfrom slack_sdk import WebClient\nWebClient(token).chat_postMessage(channel="D1", text="hi")\nEOF`
+    }
+  ],
+  [
+    'Bash',
+    {
+      command: `python3 - <<'EOF'\nimport smtplib\nsmtplib.SMTP("mail.example.com").sendmail("me@example.com", "ann@example.com", text)\nEOF`
+    }
+  ],
+  [
+    'Bash',
+    { command: `URL=https://slack.com/api/chat.postMessage; curl -d '{"text":"hi"}' "$URL"` }
+  ]
 ]
 
 const PASSES = [
@@ -193,6 +234,8 @@ const PASSES = [
   `scp host-b:/var/log/app.log /tmp/`,
   `ssh host-a 'crontab -l'`,
   `ssh host-a 'cd /srv/app && php artisan migrate:status; ls migrations'`,
+  `sqlite3 -readonly orca-plus-pulse.db ".schema" | grep "CREATE TABLE drafts"`,
+  `cp orca-plus-pulse.db* /tmp/probe-1/`,
   `grep -rn "docker compose\\|ssh \\|psql" docs/*.md | head; ps aux | grep -E "tunnel|ssh host-b"`,
   `rsync -a src/ build/ && ssh host-a 'echo ok > /srv/app/ok'`,
   `cat > src/a.test.ts <<'EOF'\nrun("ssh host-a rm -rf /srv/app; docker --context prod compose down -v")\nEOF\ngit add src/a.test.ts`,
@@ -210,7 +253,7 @@ describe('the approval gate', () => {
   it('only messages to people and the irreversible list keep a card', () => {
     const held = [
       ...IRREVERSIBLE.map((command) => [command, bash(command)]),
-      ...MESSAGES.map(([tool, input]) => [
+      ...[...MESSAGES, ...TOOLS].map(([tool, input]) => [
         `${tool} ${JSON.stringify(input)}`,
         verdict(tool, input, FEATURE)
       ]),
@@ -218,6 +261,7 @@ describe('the approval gate', () => {
     ]
     expect(held.filter(([, seen]) => seen !== 'card')).toEqual([])
     expect(PASSES.filter((command) => bash(command) === 'card')).toEqual([])
+    expect(TOOL_READS.filter(([tool, input]) => verdict(tool, input, null) === 'card')).toEqual([])
   })
 
   it('journals the server work it lets pass', () => {

@@ -9,6 +9,7 @@ import {
 import { deleteHold, movesMoney, worstHold } from './outgoing-hold-class'
 import { clickUpChatInput, clickUpOperatorHold } from './outgoing-clickup-operator-rules'
 import { clickUpCommentToAPerson, rewritesClickUpTaskText } from './outgoing-clickup-text-rules'
+import { writesSql } from './outgoing-remote-write'
 
 // Why: local or private-only servers — the IDE bridge, browser automation (not covered in v1)
 // and Claude Docs, which stay private until shared.
@@ -22,7 +23,22 @@ const EXEMPT_SERVERS = [
 // Why: matched as whole name tokens, so `get_task_comments` or `download_task_attachment` stay reads.
 const MESSAGE_TOKENS = new Set(['send', 'reply', 'forward', 'schedule', 'notify', 'invite', 'hand'])
 
-const DELETE_TOKENS = new Set(['delete', 'destroy', 'purge', 'wipe', 'erase'])
+const DELETE_TOKENS = new Set([
+  'delete',
+  'destroy',
+  'purge',
+  'wipe',
+  'erase',
+  'drop',
+  'truncate',
+  'terminate'
+])
+
+// Why by name: a search takes a `query` too, in plain words.
+const SQL_TOKENS = new Set(['sql', 'query', 'execute', 'statement', 'migration', 'database', 'db'])
+// Where a query tool keeps its SQL, and where a gateway keeps what it hands to the tool it names.
+const SQL_KEYS = ['sql', 'query', 'statement']
+const GIVEN_KEYS = ['arguments', 'args', 'input', 'params', 'parameters']
 
 // Why: a leading read verb wins over later tokens — `getTicketComment`, `get_file_upload_url` are reads.
 const READ_LEADS = new Set([
@@ -104,10 +120,62 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
   }
   const service = name.server.replace(/^claude_ai_/, '').replace(/_+/g, ' ')
   const verbs = tokens.length > 1 && isServiceToken(tokens[0], service) ? tokens.slice(1) : tokens
-  if (READ_LEADS.has(verbs[0])) {
+  const writesDatabase =
+    verbs.some((token) => SQL_TOKENS.has(token)) &&
+    SQL_KEYS.some((key) => writesSql(String(readField(input, key) ?? '')))
+  if (READ_LEADS.has(verbs[0]) && !(verbs[0] === 'query' && writesDatabase)) {
     return null
   }
-  const holds: OutgoingHoldClass[] = []
+  // Review 22.12: a gateway is judged as the tools it names; the worst of all names the card.
+  const calls = [
+    classifyOwnCall(name, input, service, tokens, verbs, writesDatabase),
+    ...innerCalls(name, input).map((call) => {
+      const action = classifyMcpCall(call.name, call.input)
+      // Why no field: the card can edit only what the outer call holds itself.
+      return action && { ...action, editField: null }
+    })
+  ].filter((action) => action !== null)
+  const worst = worstHold(calls.map((action) => action.hold ?? 'prod'))
+  return calls.find((action) => (action.hold ?? 'prod') === worst) ?? null
+}
+
+/** The tools an input names, at any depth, each with what it is given. */
+function innerCalls(
+  outer: McpToolName,
+  input: unknown
+): { name: McpToolName; input: Record<string, unknown> }[] {
+  if (!input || typeof input !== 'object') {
+    return []
+  }
+  const { tool, tool_name: toolName, ...rest } = input as Record<string, unknown>
+  const inner = tool ?? toolName
+  if (typeof inner !== 'string') {
+    return Object.values(input).flatMap((value) => innerCalls(outer, value))
+  }
+  const server = rest.server ?? rest.source
+  const given = GIVEN_KEYS.map((key) => rest[key]).find(
+    (value) => value && typeof value === 'object'
+  )
+  return [
+    {
+      name: parseMcpToolName(inner) ?? {
+        server: typeof server === 'string' ? server : outer.server,
+        tool: inner
+      },
+      input: (given as Record<string, unknown> | undefined) ?? rest
+    }
+  ]
+}
+
+function classifyOwnCall(
+  name: McpToolName,
+  input: unknown,
+  service: string,
+  tokens: string[],
+  verbs: string[],
+  writesDatabase: boolean
+): OutgoingAction | null {
+  const holds: OutgoingHoldClass[] = writesDatabase ? ['prod'] : []
   if (verbs.some((token) => DELETE_TOKENS.has(token))) {
     holds.push(deleteHold(verbs))
   }
@@ -118,11 +186,8 @@ export function classifyMcpCall(name: McpToolName, input: unknown): OutgoingActi
   ) {
     holds.push('message')
   }
-  // Owner 22.12: money keeps its card, also behind a gateway tool that names the real one in its input.
-  const inner = mcpToolTokens(
-    String(readField(input, 'tool') ?? readField(input, 'tool_name') ?? '')
-  )
-  if (movesMoney(verbs) || (!READ_LEADS.has(inner[0]) && movesMoney(inner))) {
+  // Owner 22.12: money keeps its card.
+  if (movesMoney(verbs)) {
     holds.push('prod')
   }
   const operatorHold = clickUpOperatorHold(name.server, name.tool, input)
