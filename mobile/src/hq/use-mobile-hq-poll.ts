@@ -18,7 +18,9 @@ export function errorText(error: unknown): string {
 export function useMobileHqPoll<T>(
   client: RpcClient | null,
   /** Must keep one identity across renders (module scope or useCallback), or every render reloads. */
-  read: (client: RpcClient) => Promise<{ value: T } | { error: string }>
+  read: (client: RpcClient) => Promise<{ value: T } | { error: string }>,
+  /** A failed reread leaves the last value on the page. */
+  keepLast = false
 ): { state: MobileHqPoll<T>; refresh: () => void } {
   const [result, setResult] = useState<{
     client: RpcClient
@@ -37,7 +39,15 @@ export function useMobileHqPoll<T>(
     const request = ++sequence.current
     const setState = (value: MobileHqPoll<T>) => {
       if (sequence.current === request) {
-        setResult({ client, read, state: value })
+        setResult((last) =>
+          keepLast &&
+          value.status === 'error' &&
+          last?.state.status === 'ready' &&
+          last.client === client &&
+          last.read === read
+            ? last
+            : { client, read, state: value }
+        )
       }
     }
     void read(client)
@@ -49,7 +59,7 @@ export function useMobileHqPoll<T>(
         )
       )
       .catch((error: unknown) => setState({ status: 'error', message: errorText(error) }))
-  }, [client, read])
+  }, [client, read, keepLast])
   useEffect(() => {
     refresh()
     const timer = setInterval(refresh, REFRESH_MS)

@@ -284,6 +284,7 @@ export function MobileHqPlusScreen() {
             allChats={data.chats}
             wire={data.board}
             wireLoading={data.chatsLoading}
+            onNotice={setNotice}
             search={search}
             now={now}
             onSearch={setSearch}
