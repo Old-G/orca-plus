@@ -2103,6 +2103,33 @@ button.hqp-wf[aria-expanded='true'] span:first-child {
   overflow: auto;
   cursor: auto;
 }
+/* Custom build (lead-summary-pin): the newest answer under a lead's summary */
+.hqp-newer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--hqp-line);
+  color: var(--hqp-mute);
+  font-size: 13px;
+}
+.hqp-newer .hqp-tm {
+  flex: none;
+  margin-left: 0;
+}
+.hqp-newer-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hqp-newer .hqp-md {
+  flex: 1;
+  min-width: 0;
+  max-height: var(--hqp-open-max);
+  overflow: auto;
+}
 .hqp-q {
   max-height: var(--hqp-open-max);
   overflow: auto;

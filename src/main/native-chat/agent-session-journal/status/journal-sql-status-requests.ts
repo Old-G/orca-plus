@@ -206,11 +206,7 @@ export function readJournalSqlRequestStatus(
   )
   const leadSummary = leadSession
     ? readJournalSqlLeadSummary({
-        rows: newestCandidates(
-          selects({ kind: 'assistant-prose', floor }),
-          users(),
-          selects({ kind: 'turns', root: true, floor })
-        ),
+        rows: newestCandidates(selects({ kind: 'assistant-prose', floor }), users()),
         commands,
         bodyOf
       })
