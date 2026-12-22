@@ -42,7 +42,10 @@ it('removes presentation boilerplate and technical locations without dropping th
 })
 
 const cards: HeadquartersCard[] = [
-  { ...base, decisions: [{ id: 'd', title: 'Не выкатывать до 12:00?', source: 'Plan' }] },
+  {
+    ...base,
+    decisions: [{ id: 'd', title: 'Не выкатывать до 12:00?', source: 'Plan', live: true }]
+  },
   { ...base, workId: 'b', title: 'Refund emails', at: 2 },
   { ...base, workId: 'c', room: 'lab', title: 'Price import', at: 3 },
   { ...base, workId: 'd', project: '_unassigned', state: 'waiting', title: 'Loose note', at: 4 }
@@ -65,7 +68,15 @@ it('keeps a deep-linked work only in a matching room and disambiguates identical
 
 it('keeps counts, open projects and their works steady under filters and search', () => {
   const folded = overviewPhoneView(cards, 'Feed', '', 'all', new Set())
-  expect(folded.counts).toEqual({ all: 4, needs: 1, waiting: 1, going: 2, unled: 0, quiet: 0 })
+  expect(folded.counts).toEqual({
+    all: 4,
+    needs: 1,
+    waiting: 1,
+    going: 2,
+    unled: 0,
+    reminder: 0,
+    quiet: 0
+  })
   expect(folded.filters).toEqual(['all', 'needs', 'waiting', 'going'])
   expect(folded.asks.map((ask) => ask.text)).toEqual(['Не выкатывать до 12:00?'])
   expect(folded.rows.every((row) => row.kind === 'project' && !row.open)).toBe(true)
