@@ -370,6 +370,35 @@ describe('reports to supervising chats', () => {
     expect(relay.pending()).toBe(false)
   })
 
+  it.each([
+    [
+      'the next step only the hook’s row names',
+      'DONE · T5 is merged',
+      'The branch is merged.',
+      'Deploy it'
+    ],
+    [
+      'the block it sent, word for word',
+      'BLOCKED · T5: no host',
+      'BLOCKED · T5: no host',
+      undefined
+    ]
+  ])('is quiet about what the Lead has already: %s', async (_name, own, done, next) => {
+    const { db, threads, relay, start, sent } = setup()
+    await start()
+    const child = { sessionId: 'child' }
+    await threads.send(child, { address: 'parent', text: own })
+    const { entry } = await threads.report(child, { done, next })
+    const { id: _id, ...row } = entry
+    const finish = { ...row, at: entry.at + 1, title: done, body: done }
+    db.recordJournal([{ ...finish, source: 'chat-finished', dedupeKey: 'finish:child' }])
+    relay.observe(db.listJournal({ source: 'chat-finished' })[0])
+    await relay.flush()
+    await relay.flush()
+    expect(sent).toEqual([])
+    expect(relay.pending()).toBe(false)
+  })
+
   it('tells the new Lead what only the old one was told', async () => {
     const { db, threads, start, sent, deps } = setup()
     await start()

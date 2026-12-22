@@ -32,10 +32,16 @@ export function coversReport(row: HqJournalEntry, report: HqJournalEntry): boole
 /**
  * True when the chat itself told its Lead DONE, NEEDS DECISION or BLOCKED right before the words `report`
  * closes the turn with: they would only wake the Lead again. `rows` — what the Lead got then, newest first.
- * Only a plain report can be a repeat: a question to the owner, a decision or a block always goes (it may be
- * another one than the message told, Codex pre-ship 22.12), and so does a DONE after a block.
+ * Other words than the message's are a repeat only in a plain report: a decision or a block may be another one
+ * (Codex pre-ship 22.12). A question to the owner always goes, and so does a DONE after a block.
  */
 export function repeatsOwnReport(rows: readonly HqJournalEntry[], report: HqJournalEntry): boolean {
+  if (report.needs.startsWith('owner:')) {
+    return false
+  }
+  if (rows.some((row) => coversReport(row, report))) {
+    return true
+  }
   if (statusOf(report) !== 'TURN REPORT') {
     return false
   }

@@ -149,6 +149,20 @@ describe('`orca chat send lead` from a chain of chats on one task', () => {
     }
   )
 
+  it('brings back the Lead the task was given, not another chat on its address', async () => {
+    const move = { chat: ADDRESSES.one, sessionId: 'one', toLead: ADDRESSES.next, at: 50 }
+    db.chats.moveLead({ ...move, fromLead: ADDRESSES.lead, toSessionId: 'next' })
+    const next = db.getSession('next')!
+    db.noteSessions([
+      { ...next, state: 'closed', at: 55 },
+      { ...next, sessionId: 'other', at: 60 }
+    ])
+    open.delete('next')
+    open.add('other')
+    await threads.send({ sessionId: 'two' }, { address: ADDRESSES.lead, text: 'DONE · T3' })
+    expect({ delivered, reopened }).toEqual({ delivered: ['next'], reopened: ['next'] })
+  })
+
   it("reaches the plan's Lead when the owner opened chat 1 by hand", async () => {
     plans = [
       {
