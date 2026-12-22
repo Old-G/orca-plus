@@ -92,7 +92,6 @@ export function useHqPlusLeadText({
         ) : null}
         {newer ? (
           <span ref={newerLine} className="hqw-detail hqw-newer" title={newer.text}>
-            {labelOf('new')} · <span className="tabular-nums">{hqPlusStamp(newer.at)}</span> ·{' '}
             {newer.text}
           </span>
         ) : null}
