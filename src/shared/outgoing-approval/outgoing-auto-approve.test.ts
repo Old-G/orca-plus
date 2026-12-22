@@ -79,11 +79,15 @@ const PROD: Call[] = [
     `docker compose --workdir /srv/app down -v`,
     `docker -Dc prod rm -v app-1`,
     `docker exec app-1 docker volume rm data`,
+    `ssh host 'cd /srv && docker compose -f "R & D/compose.yml" down -v'`,
     `docker compose -p exec down -v`,
     `docker compose -f "R & D/compose.yml" down -v`,
     `docker compose "down" -v`,
     `docker compose -f "a\\"b/compose.yml" down -v`,
-    `docker compose -papp rm -fv web run`
+    `docker compose -papp rm -fv run web`,
+    `docker compose --project-name "" rm -fv run web`,
+    `Docker.exe rm -v app-1`,
+    `docker --debug exec app-1 rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
@@ -118,7 +122,8 @@ const OTHER: Call[] = [
     `docker compose down`,
     `docker run --rm -v src:/dst img`,
     `docker exec app-1 rm -v /tmp/f`,
-    `docker --debug exec --workdir "/app/My Files" -i app rm -v /tmp/report`
+    `docker compose exec app rm -v /tmp/f`,
+    `docker-compose run --rm app rm -v /tmp/f`
   ].map((command) => bash(`cat .env && ${command}`)),
   {
     tool: 'mcp__claude_ai_ClickUp__clickup_execute_operator',
