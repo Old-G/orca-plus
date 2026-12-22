@@ -116,7 +116,9 @@ export type HqSlackIntakeDeps = {
   routeAllowed?: HqCardRouteDeps['routeAllowed']
   wakeDmAt?: (at: number) => void
   /** DM messages waiting while the owner talks there himself; kept across a restart. */
-  ownerTalk?: HqDmTalkStore
+  ownerTalk?: (account: string) => HqDmTalkStore
+  /** The Slack account whose messages a poll reads now. */
+  slackAccount?: () => string
   addDirect?: (card: HqIntake) => void
   searchFailed?: () => void
   skipMentions?: () => boolean
@@ -295,12 +297,17 @@ export async function pollHqSlackIntake(
   const readAt = deps.now()
   const skipped = !!ledger || !!opts.quick || (!background && !local) || !!deps.skipMentions?.()
   const read = await deps.read(async (api) => {
+    const account = deps.slackAccount?.() ?? ''
     const [marks, requests] = await Promise.allSettled([
       opts.quick
         ? api.marked({ quick: true }).then((result) => ({ ...result, complete: false }))
         : api.marked(),
       skipped ? [] : api.mentioned(readAt - HQ_MENTION_FRESH_MS)
     ])
+    // Why: what was read with one account must not show up, or be saved, under the next.
+    if ((deps.slackAccount?.() ?? '') !== account) {
+      return null
+    }
     if (requests.status === 'rejected') {
       deps.searchFailed?.()
     }
@@ -308,7 +315,7 @@ export async function pollHqSlackIntake(
       deps,
       requests.status === 'fulfilled' ? requests.value : [],
       marks.status === 'fulfilled' ? marks.value.drafts : [],
-      !skipped && requests.status === 'fulfilled'
+      skipped || requests.status === 'rejected' ? undefined : deps.ownerTalk?.(account)
     )
     const { mentioned } = folded
     if (marks.status === 'rejected') {

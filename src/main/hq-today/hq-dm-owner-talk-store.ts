@@ -1,4 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 
 /** What a restart must not lose: messages waiting for the owner's own answer, and those he answered. */
@@ -28,17 +29,10 @@ function parse(raw: string): HqDmTalkState {
   return { held, answered: Object.fromEntries(answered) }
 }
 
-/** `pathNow`: one file per Slack account, so nobody's messages show up under another one. */
-export function hqDmTalkFile(pathNow: () => string): HqDmTalkStore {
+function hqDmTalkFile(path: string): HqDmTalkStore {
   let state: HqDmTalkState | null = null
-  let loaded = ''
   return {
     read: () => {
-      const path = pathNow()
-      if (path !== loaded) {
-        state = null
-        loaded = path
-      }
       if (!state) {
         try {
           state = parse(readFileSync(path, 'utf8'))
@@ -49,9 +43,7 @@ export function hqDmTalkFile(pathNow: () => string): HqDmTalkStore {
       return state
     },
     write: (next) => {
-      const path = pathNow()
       state = next
-      loaded = path
       try {
         // Why 0600: it holds people's words. Why the rename: a crash mid-write must not lose them.
         writeFileSync(`${path}.tmp`, JSON.stringify(next), { mode: 0o600 })
@@ -60,5 +52,16 @@ export function hqDmTalkFile(pathNow: () => string): HqDmTalkStore {
         console.warn('[hq-slack-intake] the waiting messages were not saved:', error)
       }
     }
+  }
+}
+
+/** One file per Slack account, so nobody's messages show up under another one. */
+export function hqDmTalkFiles(folder: string): (account: string) => HqDmTalkStore {
+  const stores = new Map<string, HqDmTalkStore>()
+  return (account) => {
+    const store =
+      stores.get(account) ?? hqDmTalkFile(join(folder, `hq-dm-owner-talk-${account}.json`))
+    stores.set(account, store)
+    return store
   }
 }
