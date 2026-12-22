@@ -101,7 +101,7 @@ export function MobileHqPlusHeader({
     {
       slug: null,
       name: overview ? t('headquarters.all', 'All') : 'All',
-      color: overview ? palette.mute : '#cfe9f2',
+      color: hqp.mute,
       count: all
     },
     ...spaces.map((space) => ({
@@ -364,7 +364,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
   chipOn: { backgroundColor: hqp.ice, borderColor: hqp.ice },
-  chipMove: { borderColor: 'rgba(255,195,90,.5)' },
+  chipMove: { borderColor: hqp.amberLine },
   chipMoveOn: { backgroundColor: hqp.amber, borderColor: hqp.amber },
   chipLabel: { color: hqp.mute, fontSize: 13, fontWeight: '500' },
   chipLabelOn: { color: hqp.ink },

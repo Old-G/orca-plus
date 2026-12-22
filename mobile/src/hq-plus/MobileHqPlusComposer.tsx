@@ -124,7 +124,7 @@ export function MobileHqPlusComposer({
         {hasText ? (
           <ArrowUp size={20} color={glyph} strokeWidth={2.2} />
         ) : dictation.isRecording ? (
-          <Square size={16} color={glyph} fill={hqp.ink} />
+          <Square size={16} color={hqp.redInk} fill={hqp.redInk} />
         ) : dictation.isProcessing ? (
           <Text style={styles.roundGlyph}>…</Text>
         ) : (
@@ -144,7 +144,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     borderTopWidth: 1,
     borderTopColor: hqp.line,
-    backgroundColor: 'rgba(5,10,16,.92)'
+    backgroundColor: hqp.bg
   },
   box: {
     flex: 1,
