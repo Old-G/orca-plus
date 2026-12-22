@@ -48,13 +48,14 @@ export function hqPlusBoardWireRoom({
   }
   const rowOf = ({ item, depth }: HqPlusTreeRow, lead: boolean): HqBoardRow => {
     const reply = reads.replyOf(item)
+    const leadSummary = lead ? reads.summaryOf(item) : undefined
     const { chip, under, ask, last, mr } = hqPlusRowText({
       item,
       lead,
       board: true,
       reply,
       state: hqPlusChatState(item, now, reply),
-      leadSummary: lead ? reads.summaryOf(item) : undefined,
+      leadSummary,
       actions
     })
     const tile = actions.tileOf(item)
@@ -70,6 +71,10 @@ export function hqPlusBoardWireRoom({
       last: cut(last, 400),
       summary: cutOrNull(under.summary, 1200),
       newer: under.newer ? { at: under.newer.at, text: cut(under.newer.text, 400) } : null,
+      // An id cannot be cut, and one over the wire's length would cost the phone its whole board.
+      ...(leadSummary && leadSummary.itemId.length <= 400
+        ? { summaryItemId: leadSummary.itemId }
+        : {}),
       wait: under.wait
         ? { who: cutOrNull(under.wait.who, 200), text: cut(under.wait.text, 400) }
         : null,

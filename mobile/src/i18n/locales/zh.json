@@ -10596,6 +10596,14 @@
       "native": "让原生代码崩溃"
     }
   },
+  "board": {
+    "showAll": "显示全部",
+    "showLess": "收起",
+    "summary": "摘要",
+    "newAnswer": "新回复",
+    "lastAnswer": "最新回答",
+    "fullUnread": "暂时无法读取聊天，因此内容可能不完整。"
+  },
   "account": {
     "title": "账户",
     "signIn": {

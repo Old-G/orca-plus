@@ -10436,5 +10436,13 @@
       "app": "Uygulamayı çökert"
     },
     "dontSend": "Gönderme"
+  },
+  "board": {
+    "showAll": "Tümünü göster",
+    "showLess": "Daha az göster",
+    "summary": "Özet",
+    "newAnswer": "Yeni",
+    "lastAnswer": "Son yanıt",
+    "fullUnread": "Sohbet şu anda okunamadı, bu yüzden metin eksik olabilir."
   }
 }

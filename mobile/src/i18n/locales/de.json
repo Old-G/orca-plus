@@ -10657,6 +10657,14 @@
     },
     "dontSend": "Nicht senden"
   },
+  "board": {
+    "showAll": "Alles anzeigen",
+    "showLess": "Weniger anzeigen",
+    "summary": "Zusammenfassung",
+    "newAnswer": "Neu",
+    "lastAnswer": "Letzte Antwort",
+    "fullUnread": "Der Chat konnte gerade nicht gelesen werden, daher ist dies möglicherweise nicht der ganze Text."
+  },
   "github": {
     "hiddenComment": {
       "abuse": "Kommentar von {{author}} als missbräuchlich markiert",

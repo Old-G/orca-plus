@@ -10647,6 +10647,14 @@
       "native": "네이티브 코드에서 비정상 종료 유발"
     }
   },
+  "board": {
+    "showAll": "모두 보기",
+    "showLess": "간단히 보기",
+    "summary": "요약",
+    "newAnswer": "새 답변",
+    "lastAnswer": "마지막 답변",
+    "fullUnread": "지금 채팅을 읽을 수 없어 전체 내용이 아닐 수 있습니다."
+  },
   "github": {
     "hiddenComment": {
       "abuse": "{{author}}의 댓글이 남용으로 표시됨",

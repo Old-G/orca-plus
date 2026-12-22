@@ -10588,6 +10588,14 @@
       "native": "讓原生程式碼當機"
     }
   },
+  "board": {
+    "showAll": "顯示全部",
+    "showLess": "收合",
+    "summary": "摘要",
+    "newAnswer": "新回覆",
+    "lastAnswer": "最新回答",
+    "fullUnread": "暫時無法讀取聊天，因此內容可能不完整。"
+  },
   "account": {
     "title": "帳戶",
     "signIn": {
