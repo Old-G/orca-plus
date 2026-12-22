@@ -111,7 +111,10 @@ export function keepChangedRows(
       const input = wanted.get(dedupeKey)
       const next = readHqIntake(input?.refId ?? null)
       changed = input
-        ? !next?.deliveryPending && messagesOf(next).join() !== messagesOf(live).join()
+        ? !next?.deliveryPending &&
+          // Why the done: the new send may come back, and a card saved as done is not closed again.
+          (messagesOf(next).join() !== messagesOf(live).join() ||
+            (!!next?.sent?.done && !live.sent?.done))
         : !readHqIntake(read ?? null)?.deliveryPending
     }
     if (changed) {

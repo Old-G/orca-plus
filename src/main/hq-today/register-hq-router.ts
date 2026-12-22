@@ -578,6 +578,7 @@ export function hqRouterIntakeDeps(
       const at = Date.now()
       const outcome = await intakeTurn(runtime, {
         card: intake,
+        settleReceipt: true,
         target: route.target,
         scope: admission.scope,
         prompt: hqIntakePrompt(sent, { projectName: route.project, note: '' }),

@@ -22,7 +22,9 @@ import {
   leadMoveOf,
   leadsReassignedTo,
   moveChatLead,
+  recordLeadHandover,
   withLeadMoves,
+  type HqLeadHandoverInput,
   type HqLeadMoveInput
 } from './pulse-chat-lead-moves'
 import { appendChatEvent } from './pulse-chat-events'
@@ -340,6 +342,7 @@ export function pulseChats(core: () => PulseCore) {
     successorSince: (sessionId: string, since: number): string | null =>
       successorSince(core(), sessionId, since),
     moveLead: (input: HqLeadMoveInput): void => moveChatLead(core(), input),
+    recordHandover: (input: HqLeadHandoverInput): void => recordLeadHandover(core(), input),
     /** Custom build (hq-task-lock, A3): the chat holding a plan row. */
     taskLockOf: (key: HqTaskKey): PulseTaskLock | null => taskLockOf(core(), key),
     setTaskLock: (lock: PulseTaskLock): void => setTaskLock(core(), lock),

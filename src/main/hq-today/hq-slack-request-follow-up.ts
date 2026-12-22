@@ -6,6 +6,7 @@ import {
 } from '../../shared/hq-dm-burst'
 import { hqDmContinuation, hqDmTopicBreak } from '../../shared/hq-dm-burst-topic'
 import { hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
+import { hqRouterNoChatNow } from './hq-router-fallback'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeMessages } from './hq-router-taken'
 import type { HqSlackIntakeDeps } from './hq-slack-intake'
@@ -178,8 +179,13 @@ export async function prepareDirectRequests(
     }
     const head = previous(card, prior)
     if (head && !handled.has(hqIntakeKey(head)) && deps.pendingTurn?.(head)) {
-      // Why: which chat has the first message is not known yet; a second one would open another.
-      held.add(key)
+      // Why: routed on its own words; still unsure, it joins that HQ chat (applyNoChat). Any other wait holds
+      // it, or it would open a second one.
+      const noChat = hqRouterNoChatNow()
+      const chat = head.noChat?.pick === 'hq' ? noChat?.waitingIn?.(head) : null
+      if (!chat || (noChat?.gone(chat) && noChat.opening?.(head, null))) {
+        held.add(key)
+      }
       continue
     }
     if (

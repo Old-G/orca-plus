@@ -2,7 +2,11 @@
 // launched, a Lead hands on its work when a plan names another Lead (the sweep's `session.plan` row
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
-import { hqChatLeadRoleFromAddress, hqSameLeadWork } from '../../../shared/hq-chat-role'
+import {
+  hqChatLeadRoleFromAddress,
+  hqLikelySameLeadWork,
+  hqSameLeadTask
+} from '../../../shared/hq-chat-role'
 import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
@@ -84,7 +88,10 @@ function handoversOf(core: PulseCore, sessionId: string): Handover[] {
   ]
 }
 
-/** The plan handover's successor (or its continuation) moved chats back into `into` after it (r3/r4: only that successor). */
+/**
+ * The plan handover's successor (or its continuation) gave chats, or the whole work, back into `into` after
+ * it (r3/r4: only that successor). Why the work too (22.12): a Lead with no open chat hands back no chats.
+ */
 function returned(core: PulseCore, handover: Handover, into: readonly string[]): boolean {
   // Why (Codex 04.12): B continued as B2 gives chats back as B2, by id or address.
   const sources = new Set<string>()
@@ -98,30 +105,115 @@ function returned(core: PulseCore, handover: Handover, into: readonly string[]):
     }
   }
   const from = [...sources]
-  return !!core.db
-    .prepare(
-      `SELECT 1 FROM chat_lead_moves WHERE at > ? AND from_lead IN (${from.map(() => '?').join(', ')})
-         AND to_session_id IN (${into.map(() => '?').join(', ')}) LIMIT 1`
-    )
-    .get(handover.at, ...from, ...into)
+  const names = from.map(() => '?').join(', ')
+  const targets = into.map(() => '?').join(', ')
+  const args = [handover.at, ...from, ...into]
+  const back = ['chat_lead_moves', 'lead_handovers'].some((table) =>
+    core.db
+      .prepare(
+        `SELECT 1 FROM ${table} WHERE at > ? AND from_lead IN (${names})
+           AND to_session_id IN (${targets}) LIMIT 1`
+      )
+      .get(...args)
+  )
+  if (back) {
+    return true
+  }
+  // Why the event log: a team the successor takes later drops its own `lead_handovers` row.
+  try {
+    return !!core.db
+      .prepare(
+        `SELECT 1 FROM chat_events WHERE kind = 'lead_handover' AND at > ?
+           AND json_extract(detail, '$.fromLead') IN (${names}) AND session_id IN (${targets}) LIMIT 1`
+      )
+      .get(...args)
+  } catch {
+    // Its table may be missing (as in planLeadHandoverEvent): routing goes on without it.
+    return false
+  }
 }
 
-/** The same-role Lead `sessionId` launched last, when it is a Lead: its successor. */
-function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
-  const role = roleOf(core, sessionId)
-  if (!role || !LEADS.has(role)) {
-    return null
-  }
-  const next = core.db
-    .prepare(
-      "SELECT l.session_id FROM chat_links l JOIN chat_roles r ON r.session_id = l.session_id WHERE l.parent_session_id = ? AND l.via = 'launch' AND r.role = ? ORDER BY l.at DESC LIMIT 1"
-    )
-    .get(sessionId, role)
-  return next ? String(next.session_id) : null
+type LeadChat = { address: string | null; role: string; recorded: boolean }
+
+/** A Lead's address and role, null for any other chat. A role not recorded is read from an HQ address. */
+function leadChatOf(row: Record<string, unknown> | undefined): LeadChat | null {
+  const address = typeof row?.address === 'string' ? row.address : null
+  const role = row?.role
+    ? String(row.role)
+    : row?.workspace === HQ_JOURNAL_ALL_ROOMS
+      ? hqChatLeadRoleFromAddress(address)
+      : null
+  return role && LEADS.has(role) ? { address, role, recorded: !!row?.role } : null
+}
+
+function leadChat(core: PulseCore, sessionId: string): LeadChat | null {
+  const row = core.db
+    .prepare('SELECT address, workspace FROM sessions WHERE session_id = ?')
+    .get(sessionId)
+  return leadChatOf({ ...row, role: roleOf(core, sessionId) })
 }
 
 /**
- * The chat carrying a task on now: handoffs forward, a Lead's same-role Lead it launched (the newest),
+ * A launched Lead is its launcher's successor: one role, recorded for both, and the same task by its full
+ * name. Why the full name (22.12): a Lead also launches Leads for other parts of its work and keeps its own.
+ */
+const succeeds = (core: PulseCore, from: LeadChat, to: LeadChat): boolean =>
+  from.recorded &&
+  to.recorded &&
+  from.role === to.role &&
+  !!from.address &&
+  !!to.address &&
+  hqSameLeadTask(
+    from.address,
+    to.address,
+    (address) => !!core.db.prepare('SELECT 1 FROM sessions WHERE address = ? LIMIT 1').get(address)
+  )
+
+/** The same-role Leads `from` (`sessionId`) launched, newest first. */
+function launchedLeadsOf(
+  core: PulseCore,
+  sessionId: string,
+  from: LeadChat
+): { chat: string; lead: LeadChat }[] {
+  return core.db
+    .prepare(
+      `SELECT l.session_id, s.address, s.workspace, r.role FROM chat_links l
+         LEFT JOIN sessions s ON s.session_id = l.session_id
+         LEFT JOIN chat_roles r ON r.session_id = l.session_id
+         WHERE l.parent_session_id = ? AND l.via = 'launch' ORDER BY l.at DESC`
+    )
+    .all(sessionId)
+    .flatMap((row) => {
+      const lead = leadChatOf(row)
+      return lead?.role === from.role ? [{ chat: String(row.session_id), lead }] : []
+    })
+}
+
+/** The Lead `sessionId` launched last for the same task, both roles recorded: its successor. */
+function launchedLeadOf(core: PulseCore, sessionId: string): string | null {
+  const from = leadChat(core, sessionId)
+  return from
+    ? (launchedLeadsOf(core, sessionId, from).find(({ lead }) => succeeds(core, from, lead))
+        ?.chat ?? null)
+    : null
+}
+
+/** The Lead whose work `sessionId` took over by being launched for it; the way back of `launchedLeadOf`. */
+export function leadBefore(core: PulseCore, sessionId: string): string | null {
+  const own = leadChat(core, sessionId)
+  if (!own) {
+    return null
+  }
+  const row = core.db
+    .prepare("SELECT parent_session_id FROM chat_links WHERE session_id = ? AND via = 'launch'")
+    .get(sessionId)
+  const parent = row ? String(row.parent_session_id) : null
+  const from = parent ? leadChat(core, parent) : null
+  return from && succeeds(core, from, own) ? parent : null
+}
+
+/**
+ * The chat carrying a task on now: handoffs forward, the newest Lead a Lead launched for the same task,
  * and (router v3 T3) a plan's or a reassign's Lead handover, until none moves.
  */
 export function liveChatOf(core: PulseCore, sessionId: string): string {
@@ -160,37 +252,27 @@ export function liveChatOf(core: PulseCore, sessionId: string): string {
   return current
 }
 
-/** The HQ Lead `sessionId` launched last whose address names the same work, its role recorded or not. */
-function launchedLeadByAddress(core: PulseCore, sessionId: string): string | null {
-  const own = core.db
-    .prepare('SELECT address FROM sessions WHERE session_id = ? AND workspace = ?')
-    .get(sessionId, HQ_JOURNAL_ALL_ROOMS)?.address
-  if (typeof own !== 'string') {
+/** The HQ Lead that likely follows a closed HQ Lead: the last launched for like work, else the last. */
+function likelyNextLead(core: PulseCore, sessionId: string): string | null {
+  const inHq = (id: string): boolean =>
+    core.db.prepare('SELECT workspace FROM sessions WHERE session_id = ?').get(id)?.workspace ===
+    HQ_JOURNAL_ALL_ROOMS
+  if (!inHq(sessionId)) {
     return null
   }
-  const role = roleOf(core, sessionId) ?? hqChatLeadRoleFromAddress(own)
-  if (!role || !LEADS.has(role)) {
+  const from = leadChat(core, sessionId)
+  if (!from) {
     return null
   }
-  const next = core.db
-    .prepare(
-      `SELECT l.session_id, s.address, r.role FROM chat_links l
-         JOIN sessions s ON s.session_id = l.session_id
-         LEFT JOIN chat_roles r ON r.session_id = l.session_id
-         WHERE l.parent_session_id = ? AND l.via = 'launch' AND s.workspace = ? ORDER BY l.at DESC`
-    )
-    .all(sessionId, HQ_JOURNAL_ALL_ROOMS)
-    .find((row) => {
-      const address = typeof row.address === 'string' ? row.address : ''
-      const itsRole = row.role ? String(row.role) : hqChatLeadRoleFromAddress(address)
-      return itsRole === role && hqSameLeadWork(own, address)
-    })
-  return next ? String(next.session_id) : null
+  const like = (a: LeadChat, b: LeadChat): boolean =>
+    !!a.address && !!b.address && hqLikelySameLeadWork(a.address, b.address)
+  const next = launchedLeadsOf(core, sessionId, from).filter(({ chat }) => inHq(chat))
+  return (next.find(({ lead }) => like(from, lead)) ?? next[0])?.chat ?? null
 }
 
 /**
  * The open HQ Lead that likely carries `sessionId`'s work on when the recorded chain ends at a closed chat;
- * null when the recorded chat is open. Why apart from liveChatOf (22.12): an address and a launch are a
+ * null when the recorded chat is open. Why apart from liveChatOf (22.12): an address or a launch alone is a
  * guess, so the router offers this chat for the owner's «Send» and nothing goes to it by itself.
  */
 export function guessedLeadOf(core: PulseCore, sessionId: string): string | null {
@@ -198,7 +280,7 @@ export function guessedLeadOf(core: PulseCore, sessionId: string): string | null
   const seen = new Set<string>()
   while (isClosed(core, current)) {
     seen.add(current)
-    const next = launchedLeadByAddress(core, current)
+    const next = likelyNextLead(core, current)
     current = next ? liveChatOf(core, next) : current
     if (seen.has(current)) {
       return null

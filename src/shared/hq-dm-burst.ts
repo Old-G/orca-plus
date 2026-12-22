@@ -1,4 +1,11 @@
-import { ACTION_CUE, EMOJI_SAYS, hqDmCloses, hqDmMayClose, hqIsDmNoise } from './hq-dm-noise'
+import {
+  ACTION_CUE,
+  EMOJI_SAYS,
+  hqDmCloses,
+  hqDmMayClose,
+  hqDmRefusal,
+  hqIsDmNoise
+} from './hq-dm-noise'
 import { hqDmStillOpen } from './hq-dm-open-question'
 import {
   hqDmQuestion,
@@ -38,7 +45,7 @@ function addresses(reply: HqDmOwnerReply, burst: HqDmBurstDraft[]): boolean {
     reply.at <= (burst.at(-1)?.at ?? 0) ||
     !reply.text ||
     hqDmCloses(reply.text) ||
-    EMOJI_SAYS.test(reply.text) ||
+    (EMOJI_SAYS.test(reply.text) && !hqDmRefusal(reply.text)) ||
     hqDmQuestion(reply.text)
   ) {
     return false
@@ -185,7 +192,18 @@ export function hqFoldDmBursts<T extends HqDmBurstDraft>(
     const answered = new Set<T[]>()
     for (const reply of owner) {
       const matches = bursts.filter((burst) => addresses(reply, burst))
-      if (matches.length === 1) {
+      // Why: a bare «no» names no topic, so it may answer any message above it in the thread.
+      const unclear =
+        hqDmRefusal(reply.text ?? '') &&
+        bursts.some(
+          (burst) =>
+            burst !== matches[0] &&
+            !!reply.root &&
+            burst[0].threadTs === reply.root &&
+            burst[0].at < reply.at &&
+            !burst.every((line) => hqDmCloses(line.text) && !line.files.length)
+        )
+      if (matches.length === 1 && !unclear) {
         answered.add(matches[0])
       }
     }

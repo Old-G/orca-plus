@@ -142,6 +142,20 @@ const PROMISE =
 export const EMOJI_SAYS =
   /:(?:x|-1|thumbsdown|no_entry(?:_sign)?|question|grey_question|sos|warning):|[👎❌⛔🚫❓❔🆘⚠]/u
 
+const REFUSAL_EMOJI = /:(?:x|-1|thumbsdown|no_entry(?:_sign)?):(?::skin-tone-\d:)?|[👎❌⛔🚫]/gu
+const NO =
+  '(?:no|nope|нет|неа|not (?:now|yet|today|needed|necessary)|don t|do not|не (?:надо|нужно|сейчас|сегодня|стоит)|нельзя)'
+const REFUSAL = new RegExp(
+  `^(?=(?:.*\\s)?${NO}(?:\\s|$))(?:(?:${NO}|thanks|thank you|спасибо|sorry|пока)(?:\\s+|$))+$`
+)
+
+/** A plain «no» the owner underlined with an emoji. Anything said besides the refusal is not one:
+ *  the rest may be a new ask. */
+export function hqDmRefusal(text: string): boolean {
+  const rest = text.replace(REFUSAL_EMOJI, ' ')
+  return !/:[a-z0-9_+-]+:|\p{Extended_Pictographic}/iu.test(rest) && REFUSAL.test(plainWords(rest))
+}
+
 function plainWords(text: string): string {
   const said = text
     .toLowerCase()

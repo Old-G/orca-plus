@@ -195,6 +195,16 @@ export function setDecisionMirror(core: PulseCore, id: string, path: string): vo
   })
 }
 
+/** Custom build (agent-permission): decisions whose answer was still on its way to the asking chat. */
+export function listUndeliveredPermissions(core: PulseCore): PulseDecision[] {
+  return core.db
+    .prepare(
+      `SELECT * FROM decisions WHERE kind = 'approval' AND context LIKE '%"permissionDelivery":"pending"%'`
+    )
+    .all()
+    .map(toDecision)
+}
+
 /** Newest first, at most `limit`. */
 export function listDecisions(
   core: PulseCore,

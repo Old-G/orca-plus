@@ -47,6 +47,7 @@ function hqRouterSendFirstDeps(
       }
       const result = await intakeTurn(runtime, {
         card,
+        settleReceipt: true,
         target: chat,
         scope: admission.scope,
         prompt: hqRouterSendFirstPrompt(

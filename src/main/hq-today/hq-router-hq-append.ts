@@ -1,11 +1,15 @@
 // Router A T4c (owner 21.12): one HQ chat per author an hour — the author's next unsure message joins it.
 import { hqRouterAdmission } from './hq-router-guard'
-import { hqRouterDispatcherFollowUp } from '../../shared/hq-router-fallback'
+import {
+  hqRouterDispatcherFollowUp,
+  hqRouterDispatcherPrompt
+} from '../../shared/hq-router-fallback'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { hqIntakePrompt, type HqIntake } from '../../shared/hq-slack-intake'
 import { redactSecretLike } from '../../shared/crash-reporting/crash-report-redaction'
 import { intakeTurn } from './hq-intake-turn'
 import { newMarkChatDeps } from './hq-new-mark-chat-deps'
+import { heldLeadLine, heldLeadOf } from './hq-project-lead-held'
 import {
   HqRouterStopError,
   hqRouterUnsettled,
@@ -21,8 +25,12 @@ export function hqRouterHqAppend(
   store: Store,
   runtime: OrcaRuntimeService,
   unavailable: (card: HqIntake) => HqRouterStop | null
-): (chat: string, card: HqIntake) => Promise<'accepted' | HqRouterPending | HqRouterRefused> {
-  return async (chat, card) => {
+): (
+  chat: string,
+  card: HqIntake,
+  fresh?: boolean
+) => Promise<'accepted' | HqRouterPending | HqRouterRefused> {
+  return async (chat, card, fresh) => {
     const path = store.getSettings().hqPath
     const hqChat = () => {
       const session = runtime.pulseGetSession(chat)
@@ -39,9 +47,8 @@ export function hqRouterHqAppend(
     if (early) {
       return { refused: early }
     }
-    const prompt = hqRouterDispatcherFollowUp(
-      hqIntakePrompt(card, { projectName: null, note: '', triage: true })
-    )
+    const forward = hqIntakePrompt(card, { projectName: null, note: '', triage: true })
+    const prompt = fresh ? hqRouterDispatcherPrompt(forward) : hqRouterDispatcherFollowUp(forward)
     if (redactSecretLike(prompt) !== prompt) {
       return { refused: 'secret' }
     }
@@ -53,6 +60,7 @@ export function hqRouterHqAppend(
       undefined,
       null
     )
+    const held = admission && (await heldLeadOf(store, runtime, admission, card))
     const late = stopped() ?? (admission ? null : 'unverified')
     if (!admission || late) {
       return { refused: late ?? 'unverified' }
@@ -61,7 +69,7 @@ export function hqRouterHqAppend(
       card,
       target: chat,
       scope: admission.scope,
-      prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.`,
+      prompt: `${prompt}\nVerified source room: ${JSON.stringify(admission.room)}.${held ? `\n${heldLeadLine(held)}` : ''}`,
       settleReceipt: true,
       validate: () => {
         const stop = stopped() ?? (admission.current() ? null : 'changed')
