@@ -1,13 +1,11 @@
 import { journalSubmissionIsPersonal } from '../agent-session-journal/submissions/journal-submission-fold'
 // Custom build (chat-auto-effort): a Claude chat's effort follows each message the person sends —
 // low for a trivial reply, medium for a quick step, high for ordinary work, xhigh for hard or risky
-// work — picked as the message is handed over (effort-by-rules.ts). Any miss keeps the effort the chat
-// already has.
+// work — picked as the message is handed over (effort-by-rules.ts).
 // Custom build (chat-auto-effort-roles): a head or review chat is always medium and a relayed message
 // keeps the chat's effort; neither asks the classifier (chat-role-effort.ts).
 import type {
   AgentJournalItemBody,
-  AgentJournalRenderItem,
   AgentJournalSubmission
 } from '../../../shared/agent-session/journal/agent-session-journal-types'
 import { agentJournalSubmissionKey } from '../../../shared/agent-session/journal/agent-session-journal-item-key'
@@ -16,6 +14,7 @@ import type { ChatAutoEffortOutcome } from '../../../shared/chat-auto-effort-sta
 import type { AgentSessionRecord } from '../../../shared/agent-session/lifecycle/agent-session-record'
 import { chatModelEffortLevels } from './chat-model-effort-levels'
 import { effortRoute, type ChatRole } from './chat-role-effort'
+import { isLaunchBrief } from './launch-briefs'
 
 export const AUTO_EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const
 export type AutoEffortLevel = (typeof AUTO_EFFORT_LEVELS)[number]
@@ -28,14 +27,9 @@ type MessageOptions = AgentJournalSubmission['options']
 
 export type NativeChatAutoEffortService = {
   enabled: () => boolean
-  pick: (input: {
-    message: string
-    previousAgentMessage: string | null
-  }) => Promise<AutoEffortLevel | null>
+  pick: (message: string) => AutoEffortLevel
   /** The chat's role (lead, sub-lead, worker, review); null when it has none. */
   roleOf?: (record: AgentSessionRecord) => Promise<ChatRole | null>
-  /** Whether another chat launched this one. */
-  startedByChat?: (sessionId: string) => boolean
 }
 
 let service: NativeChatAutoEffortService | null = null
@@ -64,7 +58,7 @@ export type AutoEffortLogEntry = {
   message: string
   /** T0 (router v2): the whole message, for what the owner pasted from Slack; never journaled. */
   full?: string
-  /** The launch brief of a chat another chat started; its Slack links still name this chat's work. */
+  /** The chat's launch brief (launch-briefs.ts); a Slack link in it still names this chat's work. */
   brief?: boolean
 }
 
@@ -83,8 +77,8 @@ export function provideNativeChatAutoEffort(next: NativeChatAutoEffortService | 
   service = next
 }
 
-function messageText(body: AgentJournalItemBody | undefined, role: 'user' | 'assistant'): string {
-  if (body?.kind !== 'message' || body.role !== role) {
+function messageText(body: AgentJournalItemBody | undefined): string {
+  if (body?.kind !== 'message' || body.role !== 'user') {
     return ''
   }
   return body.blocks
@@ -93,24 +87,11 @@ function messageText(body: AgentJournalItemBody | undefined, role: 'user' | 'ass
     .trim()
 }
 
-function lastAgentMessage(items: readonly AgentJournalRenderItem[]): string | null {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    const text = messageText(items[index]?.body, 'assistant')
-    if (text) {
-      return text
-    }
-  }
-  return null
-}
-
 /** The options a person's message is handed over with: its own, effort replaced by the pick. */
 export async function autoEffortMessageOptions(input: {
   provider: string
   options: MessageOptions
   body: AgentJournalItemBody | undefined
-  items: () => readonly AgentJournalRenderItem[]
-  /** The agent's last answer before this message, when the caller reads it some other way than items. */
-  previousAgentMessage?: () => Promise<string | null>
   /** Levels the message's model offers; null when the model list does not say. */
   effortLevels?: () => ReadonlySet<string> | null
   sessionId?: string | null
@@ -118,7 +99,7 @@ export async function autoEffortMessageOptions(input: {
   role?: ChatRole | null
   /** False when the journal knows another chat or Orca sent it; absent counts as the person's. */
   fromPerson?: boolean
-  /** The chat's launch brief: another chat wrote it, though it is sent as if typed. */
+  /** The chat's launch brief (launch-briefs.ts): sent as if typed, though no person typed it. */
   brief?: boolean
 }): Promise<MessageOptions> {
   const current = service
@@ -128,7 +109,7 @@ export async function autoEffortMessageOptions(input: {
   if (input.body?.kind === 'message' && input.body.command) {
     return input.options
   }
-  const message = messageText(input.body, 'user')
+  const message = messageText(input.body)
   const handPicked = input.options?.effort
   const logged = (result: AutoEffortLogEntry['result'], effort: string | null): void =>
     log?.({
@@ -175,14 +156,12 @@ export async function autoEffortMessageOptions(input: {
     note('role', route.effort)
     return { ...input.options, effort: route.effort }
   }
-  const level = await current.pick({
-    message,
-    previousAgentMessage: input.previousAgentMessage
-      ? await input.previousAgentMessage()
-      : lastAgentMessage(input.items())
-  })
-  const usable = level && (!levels || levels.has(level)) ? level : null
-  note(usable ? 'picked' : 'no-answer', usable ?? handPicked ?? null)
+  const pick = current.pick(message)
+  // Why downwards: a model with no extra high still takes its high for a large task.
+  const usable = AUTO_EFFORT_LEVELS.slice(0, AUTO_EFFORT_LEVELS.indexOf(pick) + 1).findLast(
+    (level) => !levels || levels.has(level)
+  )
+  note(usable ? 'picked' : 'no-effort-control', usable ?? handPicked ?? null)
   return usable ? { ...input.options, effort: usable } : input.options
 }
 
@@ -207,7 +186,6 @@ export function withAutoEffort(
     return known
   }
   const roleOf = service.roleOf
-  const key = agentJournalSubmissionKey(id)
   const pending = Promise.all([
     roleOf
       ? roleOf(record).catch((error: unknown) => {
@@ -215,22 +193,19 @@ export function withAutoEffort(
           return null
         })
       : Promise.resolve(null),
-    journal.reads.itemBody(key).catch(() => null),
-    submissionFromPerson(journal, submission).catch(() => true),
-    isLaunchBrief(record.sessionId, journal, key).catch(() => false)
-  ]).then(([role, body, fromPerson, brief]) =>
+    journal.reads.itemBody(agentJournalSubmissionKey(id)).catch(() => null),
+    submissionFromPerson(journal, submission).catch(() => true)
+  ]).then(([role, body, fromPerson]) =>
     autoEffortMessageOptions({
       provider,
       options,
       body: body ?? undefined,
-      items: () => [],
-      previousAgentMessage: () => previousAgentReply(journal, key),
       effortLevels: () => chatModelEffortLevels(record, options?.model),
       sessionId: record.sessionId,
       messageId: id,
       role,
       fromPerson,
-      brief
+      brief: isLaunchBrief(id)
     })
   )
   picked.set(id, pending)
@@ -238,37 +213,6 @@ export function withAutoEffort(
     picked.delete(picked.keys().next().value ?? id)
   }
   return pending
-}
-
-// The journal lives in SQLite now: the last agent reply comes from the conversation outline.
-const OUTLINE_BUDGET_BYTES = 64 * 1024
-
-async function previousAgentReply(
-  journal: AgentSessionJournal,
-  key: string
-): Promise<string | null> {
-  const outline = await journal.reads.conversationOutline(OUTLINE_BUDGET_BYTES).catch(() => null)
-  const entries = outline?.entries ?? []
-  for (let index = entries.length - 1; index >= 0; index -= 1) {
-    const entry = entries[index]
-    if (entry && entry.itemId !== key && entry.reply) {
-      return entry.reply
-    }
-  }
-  return null
-}
-
-/** The first message of a chat another chat launched. That chat wrote it, though it is sent as if typed:
- *  the new chat works on it at the effort it was launched with, not at one picked for the brief's length. */
-async function isLaunchBrief(
-  sessionId: string,
-  journal: AgentSessionJournal,
-  key: string
-): Promise<boolean> {
-  return (
-    service?.startedByChat?.(sessionId) === true &&
-    (await previousAgentReply(journal, key)) === null
-  )
 }
 
 /** Whether a person typed the message (not another chat, Orca's mail or an unattended run). */

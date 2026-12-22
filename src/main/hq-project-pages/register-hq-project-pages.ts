@@ -31,6 +31,7 @@ import { gitExecFileAsync } from '../git/command-runner/git-exec-file'
 import { registerHqBundledSkills } from '../hq-bundled-skills/register-hq-bundled-skills'
 import { readGitConfigStamp } from '../hq-today/hq-feed-refs'
 import { isGitRepoKind } from '../../shared/repository/repo-kind'
+import { registerNativeChatAutoEffort } from '../native-chat/auto-effort/register-native-chat-auto-effort'
 
 export function registerHqProjectPagesHandlers(
   store: Store,
@@ -38,6 +39,8 @@ export function registerHqProjectPagesHandlers(
 ): void {
   const service = createHqProjectPagesService(store, getAgentEnvResolvers)
   provideHqProjectPagesService(service)
+  // Custom build (chat-auto-effort): a Claude chat's effort follows each message.
+  registerNativeChatAutoEffort(store)
   // Custom build (hq-bundled-skills): the HQ skills and the HQ folder pointer their scripts read.
   registerHqBundledSkills(store)
   // Custom build (hq-reply-tone): a Slack message rewritten in Approve becomes a tone lesson.

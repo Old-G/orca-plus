@@ -15,6 +15,7 @@ import {
 } from './native-chat-auto-effort'
 import { effortRoute, isRelayedText, leadSessionIdsFromPlans } from './chat-role-effort'
 import { createChatRoleOf } from './lead-plan-registry'
+import { noteLaunchBrief } from './launch-briefs'
 
 const user = (text: string): AgentJournalItemBody => ({
   kind: 'message',
@@ -23,7 +24,7 @@ const user = (text: string): AgentJournalItemBody => ({
 })
 
 function serve(over: Partial<NativeChatAutoEffortService> = {}) {
-  const pick = vi.fn(async () => 'low' as const)
+  const pick = vi.fn(() => 'low' as const)
   provideNativeChatAutoEffort({ enabled: () => true, pick, ...over })
   return pick
 }
@@ -127,7 +128,7 @@ describe('lead plan registry', () => {
 })
 
 describe('chat auto effort by role', () => {
-  const base = { provider: 'claude', body: user('go'), items: () => [] }
+  const base = { provider: 'claude', body: user('go') }
 
   it('gives a lead medium without asking Jev, whatever effort the chat had', async () => {
     const pick = serve()
@@ -215,14 +216,9 @@ describe('auto effort at delivery', () => {
       source: { kind: personal ? 'user' : 'automation' }
     }) as unknown as AgentJournalSubmission
   // The SQL journal: a person's message is a user-sourced submission with no queued card.
-  const journal = (_personal: boolean, text = 'go', replies: string[] = []) =>
+  const journal = (_personal: boolean, text = 'go') =>
     ({
-      reads: {
-        itemBody: async () => user(text),
-        conversationOutline: async () => ({
-          entries: replies.map((reply, index) => ({ itemId: `r${index}`, reply }))
-        })
-      },
+      reads: { itemBody: async () => user(text) },
       queuedMessages: { get: async () => null }
     }) as unknown as AgentSessionJournal
 
@@ -242,24 +238,21 @@ describe('auto effort at delivery', () => {
     expect(pick).toHaveBeenCalledOnce()
   })
 
-  it('starts a chat another chat launched at its launch effort, then follows the person', async () => {
-    const pick = serve({ startedByChat: (id) => id === 'claude_s1' })
+  it('keeps the launch effort for the brief a chat was started with, then follows the person', async () => {
+    const pick = serve()
     const entries: AutoEffortLogEntry[] = []
     provideAutoEffortLog((entry) => entries.push(entry))
     const brief = 'Rebuild the export and prove it on last week’s files'
+    noteLaunchBrief('b1')
     expect(await withAutoEffort(submission('b1'), record, journal(true, brief))).toEqual({
       effort: 'high'
     })
     expect(pick).not.toHaveBeenCalled()
     expect(entries).toMatchObject([{ result: 'relayed', brief: true, full: brief }])
-    expect(await withAutoEffort(submission('b2'), record, journal(true, 'go', ['Done.']))).toEqual({
+    expect(await withAutoEffort(submission('b2'), record, journal(true))).toEqual({
       effort: 'low'
     })
-    serve({ pick, startedByChat: () => false })
-    expect(await withAutoEffort(submission('b3'), record, journal(true, brief))).toEqual({
-      effort: 'low'
-    })
-    expect(entries.slice(1)).toMatchObject([{ result: 'picked' }, { result: 'picked' }])
+    expect(entries[1]).toMatchObject({ result: 'picked' })
     expect(entries[1]).not.toHaveProperty('brief')
   })
 
