@@ -46,6 +46,7 @@ beforeEach(() => {
       recordHandover: (input) => db.chats.recordHandover(input)
     },
     live: async () => open,
+    savedName: (id) => (id === 'w-old' ? 'SUB-LEAD · old' : null),
     deliver: async () => true,
     rewritePlans: async (_from, to, _at, dryRun) => {
       rewrites.push({ to: to.sessionId, dryRun })
@@ -104,10 +105,15 @@ it('records who leads after a Lead whose chats have all closed, and only after a
 it('a repeat keeps the later handover of a Lead recorded by its session id', async () => {
   const at = 5
   db.chats.recordHandover({ fromLead: 'lead-a', toLead: 'lead-b', toSessionId: 'lead-b', at })
+  db.chats.setRole({ sessionId: 'lead-b', role: 'lead', at })
   await move('lead-b', 'lead-c')
   await move('lead-a', 'lead-b')
   expect(next('lead-b')).toBe('hq/lead-c')
   expect(next('lead-a')).toBeUndefined()
+
+  await move('lead-a', 'lead-c')
+  await move('lead-a', 'lead-b')
+  expect(next('lead-a')).toBe('hq/lead-b')
 })
 
 it('records nothing while a chat of the old Lead stays open', async () => {
@@ -121,4 +127,6 @@ it('a Sub-Lead known by its name hands on the Sub-Lead role', async () => {
   open = [chat('notes', 'SUB-LEAD · acme', false)]
   expect(await move('notes', 'lead-b')).toBe(true)
   expect(db.chats.roleOf('lead-b')).toBe('sublead')
+  expect(await move('w-old', 'lead-c')).toBe(true)
+  expect(db.chats.roleOf('lead-c')).toBe('sublead')
 })
