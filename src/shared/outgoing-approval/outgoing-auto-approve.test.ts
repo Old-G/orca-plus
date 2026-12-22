@@ -95,7 +95,10 @@ const PROD: Call[] = [
     `docker volume delete data`,
     `docker volume create data`,
     `docker volumes prune`,
-    `docker ps; docker exec app-1 rm -v /tmp/f`
+    `docker ps; docker exec app-1 rm -v /tmp/f`,
+    `docker exec db rm -rv /var/lib/postgresql/data`,
+    `docker run --rm -v data:/d img rm -Rv /d`,
+    `podman "volume" import data dump.tar`
   ].map((command) => bash(`cat .env && ${command}`)),
   bash(`cat .env && rsync -a --delete dist/ "host:/srv/app/"`),
   bash(`ssh host 'echo A=1 x->/srv/app/.env'`),
