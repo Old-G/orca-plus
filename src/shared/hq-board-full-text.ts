@@ -130,8 +130,9 @@ export class HqBoardOpenRows {
 
   readonly get = (key: string): HqBoardOpenRow | undefined => this.rows.get(key)
 
-  open(key: string, want: Want): void {
-    this.set(key, { parts: null, failed: false })
+  /** `drawn`: what a row still folding away shows, so a quick reopen need not wait for the read. */
+  open(key: string, want: Want, drawn?: HqBoardOpenRow): void {
+    this.set(key, drawn ?? { parts: null, failed: false })
     this.follow(key, want)
   }
 

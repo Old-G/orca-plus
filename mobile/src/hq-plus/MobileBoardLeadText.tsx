@@ -71,8 +71,14 @@ function FoldedText({
 }) {
   const [whole, setWhole] = useState(0)
   const [folded, setFolded] = useState(0)
-  const cut = folded > 0 && whole > folded + 1
-  useEffect(() => onCut(cut), [cut, onCut])
+  const isMeasured = folded > 0 && whole > 0
+  const cut = whole > folded + 1
+  // Unmeasured says nothing: a false «not cut» would unmount the button that holds the focus.
+  useEffect(() => {
+    if (isMeasured) {
+      onCut(cut)
+    }
+  }, [isMeasured, cut, onCut])
   return (
     <View>
       <Text
@@ -200,7 +206,11 @@ export function useMobileBoardLeadText({
           accessibilityState={{ expanded: shown, busy: isOpen && !shown }}
           onLayout={({ nativeEvent }) => setToggleWidth(nativeEvent.layout.width)}
           style={({ pressed }) => [styles.toggle, pressed && hqpStyles.pressed]}
-          onPress={() => (isOpen ? rows.close(row.key) : rows.open(row.key, want))}
+          onPress={() =>
+            isOpen
+              ? rows.close(row.key)
+              : rows.open(row.key, want, swap.moving ? lastOpen : undefined)
+          }
         >
           <Text style={styles.toggleLabel}>{label}</Text>
         </Pressable>
