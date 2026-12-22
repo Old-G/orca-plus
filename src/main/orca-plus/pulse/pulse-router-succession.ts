@@ -3,6 +3,7 @@
 // `session.plan:lead-handover:<old>:<new>`) or when `orca hq reassign` gives its whole team to another
 // Lead (`lead_handovers`, by its session id or thread address). Waitings and bound threads follow it.
 import { hqChatLeadRoleFromAddress, hqSameLeadWork } from '../../../shared/hq-chat-role'
+import { HQ_JOURNAL_ALL_ROOMS } from '../../../shared/hq-journal'
 import { hqSessionClosed } from '../../../shared/hq-sessions'
 import { liveChainOf, liveSessionOf } from './pulse-chat-chain'
 import type { PulseCore } from './pulse-core'
@@ -131,9 +132,10 @@ function launchedLeadByAddress(
   sessionId: string,
   recorded: string | null
 ): string | null {
+  // Why HQ only: a chat of a room is offered by its recorded role, so a role-less one would lose the thread.
   const own = core.db
-    .prepare('SELECT address FROM sessions WHERE session_id = ?')
-    .get(sessionId)?.address
+    .prepare('SELECT address FROM sessions WHERE session_id = ? AND workspace = ?')
+    .get(sessionId, HQ_JOURNAL_ALL_ROOMS)?.address
   const role = recorded ?? hqChatLeadRoleFromAddress(typeof own === 'string' ? own : null)
   if (typeof own !== 'string' || !role || !LEADS.has(role)) {
     return null

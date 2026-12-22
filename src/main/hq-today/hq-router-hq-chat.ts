@@ -2,9 +2,12 @@
 import { HQ_JOURNAL_ALL_ROOMS, type HqSession } from '../../shared/hq-journal'
 import { hqSessionClosed } from '../../shared/hq-sessions'
 import { routeTo, type HqRoute } from '../../shared/hq-router'
-import { hqRouterLinkedMessage } from '../../shared/hq-router-refs'
+import { hqRouterLinkedMessage, hqRouterRefs } from '../../shared/hq-router-refs'
+import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
+import { hqDoneRowChatsOf } from '../hq-sessions/hq-done-rows'
 import type { RouterBinding } from '../orca-plus/pulse/pulse-router-graph'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { routerWorkSession } from './hq-router-chats'
 import type { HqRouterScope } from './hq-router-scope'
 import { hqUnassigned } from './hq-router-triage'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -60,6 +63,34 @@ export function hqChatOfBinding(
     runtime.pulseGetSession(binding.task)?.workspace === HQ_JOURNAL_ALL_ROOMS
     ? hqChatSession(runtime, binding.chat)
     : null
+}
+
+/** An open chat of the room holds one of these tasks, so an HQ chat does not take a message naming it. */
+export function taskHeldInRoom(
+  runtime: OrcaRuntimeService,
+  scope: HqRouterScope,
+  tasks: readonly string[],
+  plans: ReadonlyMap<string, string>
+): boolean {
+  if (!tasks.length) {
+    return false
+  }
+  const holders = runtime
+    .pulseRouter()
+    .roomSessions(scope.room, 0, { tasks: [...tasks], projects: [] })
+    .filter(
+      (session) =>
+        hqRouterRefs(session.taskRef ?? '').tasks.some((task) => tasks.includes(task)) &&
+        routerWorkSession(runtime, scope, session) &&
+        !hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), session)
+    )
+  if (!holders.length) {
+    return false
+  }
+  const done = hqDoneRowChatsOf(runtime.pulseChats().taskLocks(), plans, (id) =>
+    runtime.pulseLiveSessionOf(id)
+  )
+  return holders.some((session) => !done.has(session.sessionId))
 }
 
 export function hqThreadRoute(chat: HqSession, why: string): HqRoute {

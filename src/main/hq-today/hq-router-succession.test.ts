@@ -329,6 +329,9 @@ describe('successors: Lead handovers', () => {
     link(c, 'C', 'B')
     link(c, 'worker', 'C')
     link(c, 'other', 'C')
+    // A chat of a room keeps its thread: the router offers it by its recorded role only.
+    expect(liveChatOf(c, 'A')).toBe('A')
+    c.db.exec("UPDATE sessions SET workspace = '_all'")
     expect(liveChatOf(c, 'A')).toBe('C')
   })
 

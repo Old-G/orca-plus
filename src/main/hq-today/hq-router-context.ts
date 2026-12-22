@@ -6,9 +6,8 @@ import {
   taskProjects,
   type RouterWaitings
 } from './hq-router-work'
-import { hqChatOfBinding, hqThreadRoute } from './hq-router-hq-chat'
+import { hqChatOfBinding, hqThreadRoute, taskHeldInRoom } from './hq-router-hq-chat'
 import { hqPlanLeadPassedOn, hqPlanLeadRefsOf } from '../hq-journal/hq-lead-plan-line'
-import { hqRouterRefs } from '../../shared/hq-router'
 import type { HqSession } from '../../shared/hq-journal'
 import { readHqRouterDmContext } from './hq-router-dm-context'
 import type { HqIntakeDraft } from './hq-slack-intake-suggest'
@@ -74,16 +73,6 @@ export function hqRouterContext(
   let context: ReturnType<typeof dm> | undefined
   let conflict = false
   let hqBound: HqSession | null = null
-  /** The message itself names a task another open chat of the room holds. */
-  const heldElsewhere = () => {
-    const { tasks } = taskProjects(draft, waitings)
-    return chats.some(
-      (chat) =>
-        !chat.finished &&
-        chat.taskRef &&
-        hqRouterRefs(chat.taskRef).tasks.some((task) => tasks.includes(task))
-    )
-  }
   return {
     chats: () => chats,
     work: (bound, thread) => {
@@ -95,7 +84,7 @@ export function hqRouterContext(
         !twoChats &&
         refs.every((id) => id === hqBound?.sessionId) &&
         !hqPlanLeadPassedOn(hqPlanLeadRefsOf(plans), hqBound) &&
-        !heldElsewhere()
+        !taskHeldInRoom(runtime, scope, taskProjects(draft, waitings).tasks, plans)
       ) {
         return hqThreadRoute(hqBound, 'This thread is bound to the work this HQ chat leads now')
       }

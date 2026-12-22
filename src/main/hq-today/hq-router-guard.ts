@@ -25,7 +25,7 @@ import {
 } from './hq-router-scope'
 import { readHqRouterScope } from './hq-router-source'
 import { hqProjectLeads, taskProjects } from './hq-router-work'
-import { cardBinding, hqChatOfBinding, hqTargetAllowed } from './hq-router-hq-chat'
+import { cardBinding, hqChatOfBinding, hqTargetAllowed, taskHeldInRoom } from './hq-router-hq-chat'
 
 export { manualRouterPrompt } from './hq-router-manual-prompt'
 export function chatsStillScoped(
@@ -75,7 +75,7 @@ export function routerTargetAllowed(
   }
   if (session.workspace === HQ_JOURNAL_ALL_ROOMS) {
     if (hqChatOfBinding(runtime, scope, cardBinding(runtime, card))?.sessionId === target) {
-      return true
+      return manual || !taskHeldInRoom(runtime, scope, tasks, plans)
     }
     return (
       manual &&
