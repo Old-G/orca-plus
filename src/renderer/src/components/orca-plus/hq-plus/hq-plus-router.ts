@@ -43,7 +43,7 @@ export function hqPlusRouterSendsTo(intake: HqIntake): string | null {
  *  not the chat that has the card now, so it says so (Codex r1). */
 export function hqPlusRouterWhyLine(intake: HqIntake): string | null {
   if (intake.deliveryPending) {
-    return 'Delivering — the chat has not taken it yet. Send checks it and never sends a second copy.'
+    return 'Delivering — the chat has not taken it yet. No second copy is sent.'
   }
   const route = intake.route
   if (!route) {

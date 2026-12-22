@@ -13,9 +13,9 @@ export function hqRouterAttempts() {
     /** Free for a first try, or due for another one. */
     open: (keys: readonly string[], now: number) =>
       keys.every((id) => now >= (tried.get(id)?.next ?? 0)),
-    /** Every message of the card was tried and may go again. */
+    /** The card was tried and may go again; a message that joined it since does not hold it back. */
     due: (keys: readonly string[], now: number) =>
-      keys.every((id) => tried.has(id) && now >= tried.get(id)!.next),
+      keys.some((id) => tried.has(id)) && keys.every((id) => now >= (tried.get(id)?.next ?? 0)),
     /** Taken before the asynchronous start, so an overlapping poll cannot start a second one. */
     reserve(keys: readonly string[]): number {
       const count = Math.max(0, ...keys.map((id) => tried.get(id)?.count ?? 0)) + 1
