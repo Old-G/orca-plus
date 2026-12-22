@@ -177,41 +177,46 @@ function threadSessions(core: PulseCore, chat: string, sessionId: string): Set<s
   return ids
 }
 
+/** The Lead a chat never moved itself has through an earlier chat of its task: the chats whose move gave it,
+ *  and that Lead's chat now. */
+export type InheritedMove = { chats: readonly string[]; lead: string | null }
+
 /** Custom build (hq-lead-reassign): where `chat`'s message to `lead` goes instead — its Lead now,
  *  when `lead` is one it had before; null otherwise, and for a chat that has no Lead now (T13). Its rows
- *  by session id count too: a chat taken before it had a thread address keeps them. A chat never moved
- *  itself goes by `inherited` — the earlier chats of its task whose move gave it its Lead; it gets that
- *  Lead's session, since another chat can hold the address by now (Codex 22.12). */
+ *  by session id count too: a chat taken before it had a thread address keeps them. A chat with no row of
+ *  its own goes by `inherited`, to that Lead's session: another chat can hold the address by now (Codex). */
 export function leadMoveOf(
   core: PulseCore,
   chat: string,
   lead: string,
-  inherited: () => readonly string[] = () => []
+  inherited: () => InheritedMove | null = () => null
 ): string | null {
-  const own = core.db
+  const rows = core.db
     .prepare(
       'SELECT from_lead, to_lead FROM chat_lead_moves WHERE chat = ? OR ' +
         'chat IN (SELECT session_id FROM sessions WHERE address = ?) ORDER BY at DESC'
     )
     .all(chat, chat)
-  const from = own.length ? [] : inherited()
-  const rows = from.length
-    ? core.db
-        .prepare(
-          `SELECT from_lead, to_lead, to_session_id FROM chat_lead_moves WHERE session_id IN (${from
-            .map(() => '?')
-            .join(', ')}) ORDER BY at DESC`
-        )
-        .all(...from)
-    : own
   const now = rows[0] ? String(rows[0].to_lead) : null
-  if (!now || now === HQ_REASSIGN_NO_LEAD || now === lead) {
+  if (now) {
+    return now !== HQ_REASSIGN_NO_LEAD &&
+      now !== lead &&
+      rows.some((row) => String(row.from_lead) === lead)
+      ? now
+      : null
+  }
+  const above = inherited()
+  if (!above?.lead || !above.chats.length) {
     return null
   }
-  if (!rows.some((row) => String(row.from_lead) === lead)) {
-    return null
-  }
-  return from.length ? String(rows[0].to_session_id || now) : now
+  const had = core.db
+    .prepare(
+      `SELECT 1 FROM chat_lead_moves WHERE from_lead = ? AND session_id IN (${above.chats
+        .map(() => '?')
+        .join(', ')}) LIMIT 1`
+    )
+    .get(lead, ...above.chats)
+  return had ? above.lead : null
 }
 
 /** Custom build (T12, 02.12): the Leads `orca hq reassign` handed `leads` over to, newest first — one
