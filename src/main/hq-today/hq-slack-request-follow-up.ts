@@ -178,8 +178,16 @@ export async function prepareDirectRequests(
     }
     const head = previous(card, prior)
     if (head && !handled.has(hqIntakeKey(head)) && deps.pendingTurn?.(head)) {
-      // Why: which chat has the first message is not known yet; a second one would open another.
-      held.add(key)
+      // Why: one HQ chat takes both (applyNoChat finds it); elsewhere the line waits for the first one's receipt.
+      if (head.noChat?.pick === 'hq' && head.route) {
+        if (!card.route) {
+          const route = { ...head.route, anchor: undefined, dmContext: undefined }
+          cards.set(key, { ...card, route })
+          upgraded.add(key)
+        }
+      } else {
+        held.add(key)
+      }
       continue
     }
     if (
