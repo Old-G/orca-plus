@@ -21,7 +21,7 @@ import {
 import { hqRouterStopRetries } from '../../shared/hq-router-stop'
 import { hqRouterNoteOnce, hqRouterQuietWhy } from './hq-router-quiet-note'
 import { placedIn, triageCard } from './hq-router-no-chat-card'
-import { appendToHqChat, authorHqChat } from './hq-router-author-chat'
+import { appendToHqChat, authorHqChat, notWaiting, waiting } from './hq-router-author-chat'
 
 export { HQ_ROUTER_AUTHOR_CHAT_MS } from './hq-router-author-chat'
 
@@ -56,6 +56,10 @@ export type HqRouterNoChatDeps = {
   ) => void
   /** Router A T4c: hands one more message to an open HQ chat. */
   append?: (chat: string, card: HqIntake) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
+  /** Where the router's own unsettled send of the card is; null when there is none. */
+  delivering?: (card: HqIntake) => { chat: string; at: number } | 'starting' | null
+  /** `opening`: its session record is not there yet. */
+  hqChat?: (chat: string, card: HqIntake) => 'open' | 'opening' | 'gone'
   now: () => number
 }
 
@@ -189,7 +193,8 @@ export async function applyNoChat(
   if (!deps) {
     return
   }
-  for (const [key, card] of cards) {
+  for (const [key, held] of cards) {
+    const card = notWaiting(held)
     const since = deps.triageSince?.()
     const review =
       since != null && card.at >= since && card.at <= deps.now() && hqTriageCandidate(card)
@@ -243,9 +248,27 @@ export async function applyNoChat(
     if (refused && !review) {
       next = limitRefusal(placed, free, min, (note) => noteMark?.(key, note))
     } else if (wanted && hqRouterNoChatMayStart(free, min)) {
+      const found = review ? authorHqChat(cards, held, deps) : null
+      // Why not a ClickUp comment: it is current only for the read that brought it, so nothing calls again.
+      if (found === 'wait' && !currentSource) {
+        next = waiting(held, placed)
+        hqRouterNoteOnce(
+          deps,
+          key,
+          'no chat → waiting for an earlier message of the author',
+          noteMark
+        )
+        if (next !== held) {
+          cards.set(key, next)
+          if (raised.has(key)) {
+            upgraded.add(key)
+          }
+        }
+        continue
+      }
+      const open = found === 'wait' ? null : found
       attempts.set(deps, tried)
       const count = tried.reserve(keys)
-      const open = review ? authorHqChat(cards, card, deps) : null
       const clean = withStop(withLimit(placed, null), null)
       const result = open
         ? await appendToHqChat(clean, open, deps)
@@ -296,7 +319,7 @@ export async function applyNoChat(
         )
       }
     }
-    if (next !== card) {
+    if (next !== held) {
       cards.set(key, next)
       if (raised.has(key)) {
         upgraded.add(key)

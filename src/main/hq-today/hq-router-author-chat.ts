@@ -15,33 +15,74 @@ function authorOf(card: HqIntake): string | null {
   return card.authorSlackId ?? (card.author || null)
 }
 
-/** The author's HQ chat the router started or joined within the hour and still alive, if any. */
+/** How long a chat just opened may stay without its session record before it counts as gone. */
+const OPENING_MS = 10 * 60_000
+
+/** The chat that has the card, or is being given it by the router; `starting` while it is opened. */
+function chatOf(card: HqIntake, deps: HqRouterNoChatDeps) {
+  if (card.sent || !card.deliveryPending) {
+    return card.sent ?? null
+  }
+  // Why the record first: the receipt may have settled it since this poll read the card.
+  const taken = deps.sends(hqRouterLogKey(card)).findLast((send) => send.refusedAt === null)
+  return taken ?? deps.delivering?.(card) ?? null
+}
+
+/**
+ * The author's HQ chat the router started or joined within the hour and still alive, if any.
+ * `wait`: an earlier message of theirs is on its way into a chat not known yet; a second one would split them.
+ */
 export function authorHqChat(
   cards: ReadonlyMap<string, HqIntake>,
   card: HqIntake,
   deps: HqRouterNoChatDeps
-): { chat: string; title: string | null } | null {
+): { chat: string; title: string | null } | 'wait' | null {
   const author = authorOf(card)
   if (!author || !deps.append) {
     return null
   }
-  const since = deps.now() - HQ_ROUTER_AUTHOR_CHAT_MS
+  const now = deps.now()
+  let wait = false
   for (const other of cards.values()) {
-    const sent = other.sent
     if (
-      other !== card &&
-      sent &&
-      other.noChat?.pick === 'hq' &&
-      authorOf(other) === author &&
+      other === card ||
+      other.noChat?.pick !== 'hq' ||
+      authorOf(other) !== author ||
       // Why: another room's HQ chat must not see this room's messages.
-      other.route?.scope === card.route?.scope &&
-      sent.at >= since &&
-      !deps.gone(sent.chat)
+      other.route?.scope !== card.route?.scope
     ) {
-      return { chat: sent.chat, title: sent.title }
+      continue
+    }
+    const found = chatOf(other, deps)
+    if (found === 'starting') {
+      wait = true
+    } else if (found && found.at >= now - HQ_ROUTER_AUTHOR_CHAT_MS) {
+      const state = deps.hqChat?.(found.chat, card) ?? (deps.gone(found.chat) ? 'gone' : 'open')
+      if (state === 'open') {
+        return { chat: found.chat, title: other.sent?.title ?? null }
+      }
+      wait ||= state === 'opening' && now - found.at < OPENING_MS
     }
   }
-  return null
+  return wait ? 'wait' : null
+}
+
+/** The card as it waits for the author's earlier message; the same card while it already does. */
+export function waiting(card: HqIntake, placed: HqIntake): HqIntake {
+  return card.noChat?.wait || !placed.noChat
+    ? card
+    : { ...card, noChat: { ...placed.noChat, wait: true } }
+}
+
+/** The card before it waited: decided anew each poll. */
+export function notWaiting(card: HqIntake): HqIntake {
+  if (!card.noChat?.wait) {
+    return card
+  }
+  const { noChat, ...rest } = card
+  const { wait: _wait, ...pick } = noChat
+  // Why: a card that kept its guessed chat had no pick of its own.
+  return card.route?.target === 'new' ? { ...rest, noChat: pick } : rest
 }
 
 export async function appendToHqChat(

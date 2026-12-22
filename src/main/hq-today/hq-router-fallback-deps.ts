@@ -31,6 +31,7 @@ import type { HqRouterNoChatDeps } from './hq-router-fallback'
 import { projectLeadStop } from './hq-project-lead-stop'
 import { hqRouterUntouched } from './hq-router-untouched'
 import { hqRouterHqAppend } from './hq-router-hq-append'
+import { hqRouterDelivering } from './hq-router-delivering'
 import { HqRouterStopError, hqRouterRefusal, hqRouterUnsettled } from './hq-router-start-result'
 import type { HqRouterStop } from '../../shared/hq-router-stop'
 
@@ -289,6 +290,7 @@ export function hqRouterNoChatDeps(
       }
     },
     append: hqRouterHqAppend(store, runtime, unavailable),
+    ...hqRouterDelivering(store, runtime),
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),
     markAuto: (key) => runtime.pulseRouter().unmarkAutoRoute(key, true),

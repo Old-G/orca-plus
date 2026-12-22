@@ -93,7 +93,7 @@ export function HqPlusRouterNoTarget({
           key={option.pick}
           type="button"
           className="hqp-opt"
-          data-main={option.pick === noChat?.pick ? 'true' : undefined}
+          data-main={option.pick === noChat?.pick && !noChat.wait ? 'true' : undefined}
           disabled={busy}
           title={noChat?.why}
           onClick={() => run(() => start(option.pick))}
