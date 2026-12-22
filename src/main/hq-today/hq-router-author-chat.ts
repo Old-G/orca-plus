@@ -36,8 +36,7 @@ export function authorHqChat(
       other.noChat?.pick !== 'hq' ||
       authorOf(other) !== author ||
       // Why: another room's HQ chat must not see this room's messages.
-      other.route?.scope !== card.route?.scope ||
-      (other.sent?.at ?? other.at) < since
+      other.route?.scope !== card.route?.scope
     ) {
       continue
     }
@@ -47,6 +46,10 @@ export function authorHqChat(
       other.sent || waiting || !other.deliveryPending
         ? null
         : deps.sends(hqRouterLogKey(other)).findLast((send) => send.refusedAt === null)
+    const at = (other.sent ?? took)?.at
+    if (at !== undefined ? at < since : !other.deliveryPending) {
+      continue
+    }
     const chat = other.sent?.chat ?? waiting ?? took?.chat
     if (chat && !deps.gone(chat)) {
       return { chat, title: other.sent?.title ?? null, ...(waiting ? { fresh: true } : {}) }
