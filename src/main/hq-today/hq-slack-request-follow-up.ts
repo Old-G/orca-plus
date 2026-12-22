@@ -146,7 +146,7 @@ export async function prepareDirectRequests(
     if (!original.directRequest || handled.has(key) || original.sent || original.taken) {
       continue
     }
-    if (!fresh.has(key)) {
+    if (!fresh.has(key) || original.ownerSpoke) {
       held.add(key)
       continue
     }
