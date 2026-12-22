@@ -66,7 +66,8 @@ export async function carryOutHqLeadHandover(
   }
   const key = hqLeadHandoverKey(action)
   const recorded = journal.recorded(key)
-  const movedAt = recorded?.at ?? journal.movedAt.get(key)
+  // Why the later: a queue that holds the old Lead starts its time anew.
+  const movedAt = Math.max(recorded?.at ?? 0, journal.movedAt.get(key) ?? 0) || undefined
   if (movedAt === undefined) {
     // Why: a handoff on the Lead's own address keeps its chats and messages there; nothing to move.
     if (!action.sameThread) {
@@ -117,7 +118,21 @@ export async function carryOutHqLeadHandover(
   if (!verdict.close) {
     return
   }
-  if (!(await deps.closeChat(old.sessionId, old.worktreeId))) {
-    deps.log(`sweep: the old Lead ${old.sessionId} did not close; it is tried again next sweep`)
+  // Custom build (hq-close-keeps-messages, T2c 22.12): its queue, then its turn again — a turn that takes the
+  // message meanwhile is seen there, and the sweep's list may be minutes old.
+  const waits = (await deps.queueHold?.(old.sessionId)) ?? null
+  if (waits) {
+    journal.movedAt.set(key, deps.now())
+  }
+  const now = (await deps.live()).find((session) => session.sessionId === old.sessionId)
+  const closed =
+    !waits &&
+    now !== undefined &&
+    decideHqLeadClose({ session: now, movedAt, now: deps.now() }).close &&
+    (await deps.closeChat(old.sessionId, old.worktreeId))
+  if (!closed) {
+    deps.log(
+      `sweep: the old Lead ${old.sessionId} did not close${waits ? ` (${waits})` : ''}; it is tried again next sweep`
+    )
   }
 }
