@@ -29,11 +29,15 @@ describe('hqIsDmNoise', () => {
     'супер',
     'Анна, теперь все отлично, большое спасибо!',
     'Да, уже лучше',
+    'хорошо, что уточнила)',
     'Все хорошо, я тоже не считала это, как все восприняли',
     'Анна, спасибо за помощь 🙏',
     'great, thanks so much',
     'ok sounds good',
-    'great work'
+    'great work',
+    'и тебе спасибо! дай знать если что-то надо уточнить',
+    'Если что, пиши',
+    'thanks! let me know if you need anything else'
   ])('%s is noise', (text) => expect(hqIsDmNoise(text)).toBe(true))
 
   it.each([
@@ -54,7 +58,16 @@ describe('hqIsDmNoise', () => {
     'хорошо, вышли договор',
     'ок, отправь счёт',
     'great, share the doc',
-    'ладно, глянь макет'
+    'ладно, глянь макет',
+    'ок, до пятницы',
+    'хорошо, акт подписали',
+    'хорошо, я тоже пришлю в среду',
+    'дай знать, когда перезапустишь',
+    'дай знать, если нужен доступ к отчёту',
+    'напиши, если что-то не так',
+    'спасибо! дай знать если что, я в отпуске до среды',
+    'готово, дай знать если что',
+    'please let me know when you rerun it'
   ])('%s is not noise', (text) => expect(hqIsDmNoise(text)).toBe(false))
 })
 
@@ -79,6 +92,73 @@ describe('hqFoldDmBursts', () => {
     const { drafts } = hqFoldDmBursts([msg(0, 'a b c'), msg(gap, 'd'), msg(gap * 2 + 1, 'e f g')])
     expect(drafts.map((d) => d.ts)).toEqual(['1000.000100', `${1000 + gap * 2 + 1}.000100`])
     expect(drafts[0].more).toEqual([`${1000 + gap}.000100`])
+  })
+
+  describe('closing words are judged by the conversation', () => {
+    const said = (sec: number, mine: boolean, text: string, root: string | null = null) => ({
+      ts: `${1000 + sec}.000100`,
+      at: (1000 + sec) * 1000,
+      root,
+      mine,
+      text
+    })
+    const shown = (
+      text: string,
+      talk: ReturnType<typeof said>[],
+      root: string | null = null,
+      asked: string[] = []
+    ) =>
+      hqFoldDmBursts(
+        [{ ...msg(900, text), threadTs: root, talk }],
+        new Set(),
+        undefined,
+        () => new Set(asked)
+      ).drafts
+    const question = said(0, true, 'Запускаем выгрузку сегодня?')
+    const offer = 'и тебе спасибо! дай знать если что-то надо уточнить'
+
+    it.each(['ок', 'да', 'хорошо', ':+1:'])('%s to an open question stays an answer', (text) => {
+      const [card] = shown(text, [question])
+      expect(card.text).toBe(text)
+      expect(card).not.toHaveProperty('talk')
+    })
+
+    it.each([
+      ['ок', [question, said(60, false, 'Да, запускай'), said(120, true, 'Запустил, спасибо')]],
+      ['ок', [said(0, true, 'Выгрузка прошла, расхождений нет.')]],
+      [offer, [question, said(60, false, 'Да, запускай'), said(120, true, 'Спасибо!')]],
+      [offer, [question, said(60, false, 'Запускаем? Да, можно запускать после обеда.')]],
+      ['спасибо!', [question]]
+    ])('%s in a settled conversation gives no card', (text, talk) => {
+      expect(shown(text, talk)).toEqual([])
+    })
+
+    it.each([
+      ['«one moment» is no answer yet', [question, said(60, false, 'секунду')]],
+      ['a counter-question is no answer', [question, said(60, false, 'какую именно?')]],
+      ['a thanks is no answer', [question, said(60, false, 'спасибо')]],
+      ['nothing before it is visible', []]
+    ])('shows «да» when %s', (_why, talk) => {
+      expect(shown('да', talk)).toHaveLength(1)
+    })
+
+    it('reads the thread, a question asked outside it, and an open waiting', () => {
+      const root = '900.000100'
+      const report = said(10, true, 'Отчёт готов.', root)
+      expect(shown('ок', [report], root)).toEqual([])
+      expect(shown('ок', [question], root)).toHaveLength(1)
+      expect(shown('ок', [{ ...question, root }, said(-50, false, 'Привет')])).toHaveLength(1)
+      const order = said(5, true, 'Жду твоё решение по выгрузке.')
+      expect(shown('ок', [order], null, [`D1|${order.ts}`])).toHaveLength(1)
+    })
+
+    it('keeps a request, a deadline or a file next to closing words', () => {
+      const talk = [said(0, true, 'Готово, спасибо')]
+      expect(shown('спасибо! скинь отчёт, дай знать если что', talk)).toHaveLength(1)
+      expect(shown('ок, до пятницы', talk)).toHaveLength(1)
+      const file = { ...msg(900, 'спасибо'), files: ['report.csv'], talk }
+      expect(hqFoldDmBursts([file]).drafts).toHaveLength(1)
+    })
   })
 
   it('splits at a turn from the owner without guessing which message it answered', () => {

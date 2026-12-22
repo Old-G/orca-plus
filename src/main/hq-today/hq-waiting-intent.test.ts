@@ -321,6 +321,9 @@ it('distinguishes a request from a mixed answer or a quoted question', () => {
   expect(hqReplySpeech('Когда релиз?')).toBe('question')
   expect(hqReplySpeech('Да, а когда релиз?')).toBe('mixed')
   expect(hqReplySpeech('> Когда релиз?\nВ пятницу')).toBe('answer')
+  expect(hqReplySpeech('И тебе спасибо! Дай знать, если что-то надо')).toBeNull()
+  expect(hqReplySpeech('Готово, дай знать если что')).toBe('answer')
+  expect(hqReplySpeech('Дай знать, когда релиз')).toBe('question')
 })
 
 it('keeps the ClickUp Chat question in source and chooses the matching recipient in the actual chat', async () => {

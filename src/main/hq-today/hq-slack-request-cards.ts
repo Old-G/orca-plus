@@ -9,6 +9,7 @@ import {
 import { hqDmRefConflict } from '../../shared/hq-dm-burst-topic'
 import { parseSlackThreadRef } from '../../shared/hq-waiting-replies'
 import type { PulseWaiting } from '../../shared/pulse-types'
+import { hqRouterNoteOnce } from './hq-router-quiet-note'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeKey, readHqIntake, type HqIntake } from '../../shared/hq-slack-intake'
 import { answersWaiting } from './hq-intake-answers'
@@ -34,7 +35,7 @@ export function hqDirectVersion(draft: HqIntakeDraft): string {
 }
 
 export function hqDirectCard(draft: HqIntakeDraft, prev?: HqIntake): HqIntake {
-  const { ownerReplies: _owner, route: _route, noChat: _placement, ...message } = draft
+  const { ownerReplies: _owner, talk: _talk, route: _route, noChat: _placement, ...message } = draft
   const same = prev && hqDirectVersion(prev) === hqDirectVersion(draft)
   return {
     ...message,
@@ -174,7 +175,22 @@ export function hqReadRequests(
     }
     absorbed.add(key)
   }
-  const folded = hqFoldDmBursts([...seen.values()], marked, closed)
+  const folded = hqFoldDmBursts([...seen.values()], marked, closed, () => {
+    const threads = (deps.dmWaitings?.() ?? []).flatMap(
+      (waiting) => parseSlackThreadRef(waiting.sourceRef) ?? []
+    )
+    return new Set(threads.map(({ channel, threadTs }) => `${channel}|${threadTs}`))
+  })
+  for (const { burst, reason } of folded.dropped) {
+    if (reason === 'noise') {
+      hqRouterNoteOnce(
+        hqReadRequests,
+        hqIntakeKey(burst[0]),
+        'no card: closing words, no open question before them',
+        deps.noteMark
+      )
+    }
+  }
   for (const draft of folded.drafts) {
     absorbed.delete(hqIntakeKey(draft))
   }

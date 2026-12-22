@@ -172,6 +172,7 @@ export function registerHqSlackIntake(
         const key = JSON.stringify([metadata?.teamId, owner, metadata?.updatedAt])
         if (key !== account || !directEnabled()) {
           search.windows.clear()
+          search.talk?.clear()
           account = key
         }
         const names = createSlackReadApi(token, owner, cache)

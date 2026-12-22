@@ -22,6 +22,16 @@ export type HqDmBurstDraft = Pick<
   /** The owner's own messages seen in this DM, with their thread root (null: top level); not drafts. */
   permalink?: string | null
   ownerReplies?: HqDmOwnerReply[]
+  /** Both sides of this DM as the reader saw it, to tell an answer from closing words; never saved. */
+  talk?: readonly HqDmTalkLine[]
+}
+
+export type HqDmTalkLine = {
+  ts: string
+  at: number
+  root: string | null
+  mine: boolean
+  text: string
 }
 
 export type HqDmOwnerReply = { at: number; root: string | null; text?: string }
@@ -61,7 +71,7 @@ export function hqDmParts<T extends HqDmBurstDraft>(card: T): T[] {
 }
 
 export function hqJoinDm<T extends HqDmBurstDraft>(burst: T[]): T {
-  const { ownerReplies: _owner, ...head } = burst[0]
+  const { ownerReplies: _owner, talk: _talk, ...head } = burst[0]
   if (burst.length === 1) {
     return head as unknown as T
   }
