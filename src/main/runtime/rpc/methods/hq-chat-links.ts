@@ -66,10 +66,12 @@ export const HQ_CHAT_LINK_METHODS = [
         return runtime.pulseChats().list()
       }
       const root = runtime.requireStore().getSettings().hqPath
-      const labels = await readBoardLabels(root, room)
-      return runtime
-        .pulseChats()
-        .list(room, root === runtime.requireStore().getSettings().hqPath ? labels : undefined)
+      const read = await readBoardLabels(root, room)
+      const labels = root === runtime.requireStore().getSettings().hqPath ? read : undefined
+      const chats = runtime.pulseChats()
+      return params.links === 'none'
+        ? { links: [], continues: [], ...chats.titles(room, labels) }
+        : chats.list(room, labels, params.links === 'stored')
     }
   }),
   // Custom build (A8): «To work» opens the chat already carrying the card's work, not a new one.

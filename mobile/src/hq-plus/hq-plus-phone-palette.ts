@@ -144,7 +144,8 @@ const BADGE_TONES = {
   bg: 'mute',
   working: 'yellow',
   waits: 'rose',
-  done: 'green'
+  done: 'green',
+  draft: 'violet'
 } as const satisfies Record<string, keyof HqpMacPalette>
 
 type BadgeTone = keyof typeof BADGE_TONES
@@ -153,6 +154,11 @@ type BadgeColors = { readonly fg: string; readonly edge: string; readonly fill: 
 function at(hex: string, alpha: number): string {
   const [r, g, b] = hexToRgb(hex)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+/** A tone this phone does not know, from a newer Mac, is drawn quiet. */
+export function hqpBadgeTone(tone: string): BadgeTone {
+  return Object.hasOwn(BADGE_TONES, tone) ? (tone as BadgeTone) : 'bg'
 }
 
 export function hqpBadgeColors(

@@ -9,9 +9,12 @@ export type HqProjectPagesState =
   | { status: 'ready'; pages: HqProjectPage[] }
   | { status: 'error'; message: string }
 
+const RETRY_MS = 30_000
+
 type Loaded = { hqPath: string; state: HqProjectPagesState }
 
-export function useHqProjectPages(): HqProjectPagesState {
+/** `rereadMs`: for a reader that never unmounts; a failed reread keeps the last good pages. */
+export function useHqProjectPages(rereadMs?: number): HqProjectPagesState {
   const hqPath = useAppStore((s) => s.settings?.hqPath ?? null)
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   useEffect(() => {
@@ -19,25 +22,42 @@ export function useHqProjectPages(): HqProjectPagesState {
       return
     }
     let alive = true
+    let timer: ReturnType<typeof setTimeout> | null = null
     const settle = (state: HqProjectPagesState): void => {
-      if (alive) {
-        setLoaded({ hqPath, state })
+      if (!alive) {
+        return
+      }
+      setLoaded((last) =>
+        state.status === 'error' && last?.hqPath === hqPath && last.state.status === 'ready'
+          ? last
+          : { hqPath, state }
+      )
+      if (rereadMs) {
+        timer = setTimeout(read, state.status === 'error' ? RETRY_MS : rereadMs)
       }
     }
-    window.api.hqProjects
-      .list()
-      .then((result) =>
-        settle(
+    const read = (): void => {
+      void window.api.hqProjects
+        .list()
+        .then((result): HqProjectPagesState =>
           result.ok
             ? { status: 'ready', pages: result.pages }
             : { status: 'error', message: result.error }
         )
-      )
-      .catch((error: unknown) => settle({ status: 'error', message: String(error) }))
+        .catch((error: unknown): HqProjectPagesState => ({
+          status: 'error',
+          message: String(error)
+        }))
+        .then(settle)
+    }
+    read()
     return () => {
       alive = false
+      if (timer) {
+        clearTimeout(timer)
+      }
     }
-  }, [hqPath])
+  }, [hqPath, rereadMs])
   if (!hqPath) {
     return { status: 'off' }
   }

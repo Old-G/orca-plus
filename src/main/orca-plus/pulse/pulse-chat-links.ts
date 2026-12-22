@@ -123,7 +123,9 @@ function storedLinks(core: PulseCore): HqChatLink[] {
 export function listChatLinks(
   core: PulseCore,
   leadTitleRoom?: string | null,
-  board?: BoardLabels
+  board?: BoardLabels,
+  /** Without the journal scan behind the older `send` links. */
+  storedOnly = false
 ): HqChatLinksResult {
   const links = storedLinks(core)
   const continues: HqChatContinuation[] = core.db
@@ -136,16 +138,25 @@ export function listChatLinks(
       sessionId: String(row.session_id),
       fromSessionId: String(row.parent_session_id)
     }))
+  const moved = new Set<string>()
   return {
-    links: withLeadMoves(core, [...links, ...sentBefore(core, links)]),
+    links: withLeadMoves(core, storedOnly ? links : [...links, ...sentBefore(core, links)], moved),
     continues,
-    ...(leadTitleRoom !== undefined
-      ? {
-          leadTitles: boardLeadTitles(core, leadTitleRoom, board),
-          ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {}),
-          ...(board && Object.keys(board.parents).length ? { projectParts: board.parents } : {})
-        }
-      : {})
+    ...(storedOnly ? { moved: [...moved] } : {}),
+    ...(leadTitleRoom !== undefined ? listChatTitles(core, leadTitleRoom, board) : {})
+  }
+}
+
+/** A room's names alone, without the journal scan behind the links. */
+export function listChatTitles(
+  core: PulseCore,
+  leadTitleRoom: string | null,
+  board?: BoardLabels
+): Omit<HqChatLinksResult, 'links' | 'continues'> {
+  return {
+    leadTitles: boardLeadTitles(core, leadTitleRoom, board),
+    ...(board ? { projectLabels: board.projects, projectAliases: board.aliases } : {}),
+    ...(board && Object.keys(board.parents).length ? { projectParts: board.parents } : {})
   }
 }
 
@@ -320,8 +331,13 @@ export function pulseChats(core: () => PulseCore) {
     deliverySession: (id: string) => uniqueContinuation(core(), id),
     liveSessionOf: (sessionId: string): string => liveSessionOf(core(), sessionId),
     link: (input: Parameters<typeof linkChat>[1]): boolean => linkChat(core(), input),
-    list: (leadTitleRoom?: string | null, board?: BoardLabels): HqChatLinksResult =>
-      listChatLinks(core(), leadTitleRoom, board),
+    list: (
+      leadTitleRoom?: string | null,
+      board?: BoardLabels,
+      storedOnly?: boolean
+    ): HqChatLinksResult => listChatLinks(core(), leadTitleRoom, board, storedOnly),
+    titles: (leadTitleRoom: string | null, board?: BoardLabels) =>
+      listChatTitles(core(), leadTitleRoom, board),
     /** Custom build (quiet-notifications): another agent launched or fed this chat. */
     isAgentOpened: (sessionId: string): boolean =>
       !!core()

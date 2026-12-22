@@ -9,7 +9,7 @@ import { useOptionalHostProtocolGates } from '../components/host-connection/host
 import { rpcClientForExecutionHost } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import { workspaceRouteHref } from '../navigation/workspace-execution-host'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
-import { workStatus, type HeadquartersCard } from '../../../src/shared/hq-headquarters'
+import type { HeadquartersCard } from '../../../src/shared/hq-headquarters'
 import {
   mobileStructuredSessionHref,
   openMobileStructuredSession
@@ -20,26 +20,6 @@ import { chatRowText, MobileLeadNewerAnswer } from './MobileLeadLines'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { useOverviewPalette } from './hq-overview-phone-theme'
 import { hqpStyles } from './hq-plus-phone-theme'
-
-export const lanes = ['All', 'Needs you', 'Routing', 'Active', 'Waiting', 'Closed'] as const
-export type Lane = (typeof lanes)[number]
-export function boardLane(card: HeadquartersCard): Lane {
-  const status = workStatus(card)
-  if (status === 'Needs you') {
-    return 'Needs you'
-  }
-  if (card.review) {
-    return 'Routing'
-  }
-  if (status === 'Waiting') {
-    return 'Waiting'
-  }
-  return status === 'Open chat' ||
-    status === 'In progress' ||
-    (status === 'Reported' && card.chatOpen)
-    ? 'Active'
-    : 'Closed'
-}
 
 export function ReopenBoardChat({
   sessionId,

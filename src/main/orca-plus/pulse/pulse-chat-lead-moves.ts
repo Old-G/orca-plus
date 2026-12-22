@@ -27,7 +27,12 @@ CREATE TABLE IF NOT EXISTS lead_handovers (
 
 /** Custom build (hq-lead-reassign): a moved chat hangs under its Lead now, not the chat that started it;
  *  a chat moved to no Lead (T13) hangs under none, whatever links it has. */
-export function withLeadMoves(core: PulseCore, links: HqChatLink[]): HqChatLink[] {
+export function withLeadMoves(
+  core: PulseCore,
+  links: HqChatLink[],
+  /** Filled with every chat a move speaks for. */
+  moved = new Set<string>()
+): HqChatLink[] {
   const moves = core.db
     .prepare(
       // Why by time: a thread can have rows under its session id and its address (taken before it had
@@ -39,25 +44,49 @@ export function withLeadMoves(core: PulseCore, links: HqChatLink[]): HqChatLink[
   if (moves.length === 0) {
     return links
   }
-  let out = links
+  // Why one read and one pass: thousands of moves, each asking for its thread, held the host 0.3 s.
+  const threads = new Map<string, string[]>()
+  const addressOf = new Map<string, string>()
+  for (const row of core.db
+    .prepare("SELECT session_id, address FROM sessions WHERE address IS NOT NULL AND address <> ''")
+    .all()) {
+    const [id, address] = [String(row.session_id), String(row.address)]
+    addressOf.set(id, address)
+    threads.set(address, [...(threads.get(address) ?? []), id])
+  }
+  const out: (HqChatLink | null)[] = []
+  const placesOf = new Map<string, number[]>()
+  const add = (link: HqChatLink): void => {
+    placesOf.set(link.sessionId, [...(placesOf.get(link.sessionId) ?? []), out.length])
+    out.push(link)
+  }
+  links.forEach(add)
   for (const move of moves) {
     const chat = String(move.chat)
     const sessionId = String(move.session_id)
+    const address = chat.includes('/') ? chat : addressOf.get(sessionId)
     // Why: every chat of the moved thread (a handoff's too) leaves the old parent.
-    const ids = new Set([chat, ...threadSessions(core, chat, sessionId)])
-    const was = out.filter((link) => ids.has(link.sessionId))
-    out = out.filter((link) => !ids.has(link.sessionId))
+    const ids = new Set([chat, sessionId, ...((address && threads.get(address)) || [])])
+    let launched = false
+    for (const id of ids) {
+      moved.add(id)
+      for (const place of placesOf.get(id) ?? []) {
+        launched ||= out[place]?.via === 'launch'
+        out[place] = null
+      }
+      placesOf.delete(id)
+    }
     if (String(move.to_lead) === HQ_REASSIGN_NO_LEAD) {
       continue
     }
-    out.push({
+    add({
       sessionId,
       parentSessionId: String(move.to_session_id),
-      via: was.some((link) => link.via === 'launch') ? 'launch' : 'send',
+      via: launched ? 'launch' : 'send',
       at: Number(move.at)
     })
   }
-  return out
+  return out.filter((link) => link !== null)
 }
 
 export type HqLeadMoveInput = {
@@ -199,23 +228,6 @@ export function moveChatLead(core: PulseCore, input: HqLeadMoveInput): void {
   const handover =
     !!input.whole && fromLead !== HQ_REASSIGN_NO_LEAD && toLead !== HQ_REASSIGN_NO_LEAD
   leadMoveChatEvents(core, { ...input, handover })
-}
-
-/** The chats of `chat`'s thread: `sessionId` and, by the thread address (`chat`, else the one
- *  `sessionId` has now), every chat on it — a handoff's too. */
-function threadSessions(core: PulseCore, chat: string, sessionId: string): Set<string> {
-  const address = chat.includes('/')
-    ? chat
-    : core.db.prepare('SELECT address FROM sessions WHERE session_id = ?').get(sessionId)?.address
-  const ids = new Set([sessionId])
-  if (typeof address === 'string' && address) {
-    for (const row of core.db
-      .prepare('SELECT session_id FROM sessions WHERE address = ?')
-      .all(address)) {
-      ids.add(String(row.session_id))
-    }
-  }
-  return ids
 }
 
 /** Custom build (hq-lead-reassign): where `chat`'s message to `lead` goes instead — its Lead now,

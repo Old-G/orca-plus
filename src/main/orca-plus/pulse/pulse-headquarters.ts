@@ -122,13 +122,14 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     index(card)
     return card
   }
+  // Why +inbox.kind: it keeps SQLite on the open cards' index, not on every card of the kind ever.
   const questions = db
     .prepare(`SELECT w.id,w.title,w.project,w.source,w.source_ref,w.reply_link,w.status,w.reply,w.reply_ts,w.reply_delivered_at,w.agent_session_id,w.reply_next,
       w.replied_at,w.created_at,c.key,q.work_id,q.ambiguous,p.clickup_user_id,p.name AS waiting_on,
       k.checked_at,k.attempted_at,k.failure,k.read_scope,
       (SELECT MAX(m.at) FROM conversation_messages m WHERE m.conversation_id=w.conversation_id
        AND m.direction='in' AND m.at>=COALESCE(CASE WHEN w.sent_ts IS NOT NULL THEN w.sent_at END,w.created_at)) AS observed_at,
-      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND inbox.kind='${HQ_WAITING_REPLY_KIND}'
+      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND +inbox.kind='${HQ_WAITING_REPLY_KIND}'
         AND inbox.dedupe_key LIKE '${HQ_WAITING_REPLY_KIND}:' || w.id || ':%') AS live,
       CASE WHEN q.question IS NULL THEN s.workspace ELSE q.room END AS scope,
       CASE WHEN q.question IS NULL THEN w.agent_session_id ELSE q.asker END AS asker
@@ -201,9 +202,10 @@ export function headquarters(core: PulseCore, room: string | null): Headquarters
     })
     card.at = Math.max(card.at, history.at(-1)?.at ?? 0, integer(row, 'created_at'))
   }
+  // Why job: a background job has no chat to keep its question open; the open entry itself is live.
   const owner = db
     .prepare(`SELECT id,title,source,session_id,workspace,project,at,
-      EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND (
+      journal.ref_kind='job' OR EXISTS(SELECT 1 FROM inbox WHERE inbox.done_at IS NULL AND (
         (journal.ref_kind='draft' AND inbox.kind='${OUTGOING_APPROVAL_BELL_KIND}'
           AND inbox.ref_id=journal.ref_id) OR
         (journal.ref_kind IN ('waiting','waiting-reply') AND inbox.kind='${HQ_WAITING_REPLY_KIND}'

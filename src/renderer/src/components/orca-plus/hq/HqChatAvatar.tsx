@@ -1,11 +1,10 @@
 // Custom build (hq-chats): a chat's project mark — the project's color with its initials — and the
 // chat's shown name, shared by the list row and the open chat's header.
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { formatAgentTypeLabel } from '../../../../../shared/agent-status/presentation/agent-type-label'
 import { useStructuredChatTabConversationName } from '@/runtime/native-chat/naming/structured-conversation-name'
 import { useAppStore } from '@/store'
-import { resolveAgentSessionTabTitle } from '../../tab-bar/model/tab-bar-item-model'
 import { hqProjectInitials, type HqChatItem } from './hq-chat-list'
+import { hqChatTitle } from './hq-chat-title'
 
 export function HqChatAvatar({
   item,
@@ -39,8 +38,5 @@ export function useHqChatTitle(item: HqChatItem): string {
     item.kind === 'chat' ? item.tab : undefined
   )
   const generatedTitlesEnabled = useAppStore((s) => s.settings?.tabAutoGenerateTitle === true)
-  if (item.kind === 'chat') {
-    return resolveAgentSessionTabTitle(item.tab, conversationName, generatedTitlesEnabled)
-  }
-  return item.card.conversationName ?? formatAgentTypeLabel(item.agentType)
+  return hqChatTitle(item, conversationName, generatedTitlesEnabled)
 }

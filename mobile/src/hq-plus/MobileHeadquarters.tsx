@@ -1,15 +1,14 @@
 // Custom build (headquarters)
 import { useEffect, useMemo, useState } from 'react'
-import { FlatList, Platform, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native'
+import { Platform, Pressable, ScrollView, Text, View, type ViewStyle } from 'react-native'
 import {
   readHeadquarters,
-  worksFor,
-  nextStep,
   questionReading,
   workStatus,
   sourceLabel
 } from '../../../src/shared/hq-headquarters'
 import { withOpenChats } from '../../../src/shared/hq-headquarters-chats'
+import type { HqBoardWire } from '../../../src/shared/hq-board-wire'
 import type { HqChatWireItem } from '../../../src/shared/hq-chat-wire'
 import type { HqFeedResult } from '../../../src/shared/hq-plus-screen'
 import { hqPlusPhoneChatSession } from './hq-plus-phone-feed'
@@ -17,7 +16,8 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { MobileBoardInbox, useBoardInbox } from './MobileBoardInbox'
 import type { HqpFeedContext } from './mobile-hq-plus-feed-context'
 import { BoardOutbox, MobileWorkReview } from './MobileBoardReview'
-import { BoardChats, boardLane, lanes, type Lane } from './MobileBoardChats'
+import { MobileBoard } from './MobileBoard'
+import { BoardChats } from './MobileBoardChats'
 import { headquartersStyles as styles } from './mobile-headquarters-overview-styles'
 import { hqpStyles } from './hq-plus-phone-theme'
 import { MobileHeadquartersNotice } from './MobileHeadquartersNotice'
@@ -43,6 +43,10 @@ export function MobileHeadquarters({
   feed,
   room,
   chats,
+  allChats = chats,
+  wire = null,
+  wireLoading = false,
+  onNotice,
   search,
   now,
   initialWorkId,
@@ -63,6 +67,11 @@ export function MobileHeadquarters({
   feed: HqFeedResult | null
   room: string | null
   chats: HqChatWireItem[]
+  /** The Board's rows open any of these, whatever room the chat is in. */
+  allChats?: HqChatWireItem[]
+  wire?: HqBoardWire | null
+  wireLoading?: boolean
+  onNotice?: (text: string) => void
   search: string | null
   now: number
   initialWorkId: string | null
@@ -75,7 +84,6 @@ export function MobileHeadquarters({
 }) {
   const t = useMobileTranslation()
   const palette = useOverviewPalette()
-  const [lane, setLane] = useState<Lane>('All')
   const [inbox, setInbox] = useState(false)
   const incoming = useBoardInbox(feed, search)
   const [workId, setWorkId] = useState(initialWorkId)
@@ -113,19 +121,48 @@ export function MobileHeadquarters({
         : [],
     [snapshot, chats, room]
   )
-  const matched = useMemo(
-    () => (board ? worksFor(cards, 'Feed', search ?? '') : []),
-    [board, cards, search]
-  )
-  const shown = useMemo(
-    () =>
-      matched
-        .filter((c) => lane === 'All' || boardLane(c) === lane)
-        .sort((a, b) => lanes.indexOf(boardLane(a)) - lanes.indexOf(boardLane(b)) || b.at - a.at),
-    [matched, lane]
-  )
   const selected = cards.find((card) => card.workId === workId)
-  if (!board && (failed || !feed || !snapshot || snapshot.room !== room)) {
+  if (board && !workId) {
+    return (
+      <View style={styles.feed}>
+        {inboxContext ? (
+          <View style={styles.bar}>
+            {[false, true].map((shown) => (
+              <Pressable
+                key={String(shown)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: inbox === shown }}
+                style={[styles.action, inbox === shown && styles.active]}
+                onPress={() => setInbox(shown)}
+              >
+                <Text style={hqpStyles.buttonLabel}>
+                  {shown ? `Inbox · ${incoming.length}` : 'Board'}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+        {inbox && inboxContext ? (
+          <MobileBoardInbox rows={incoming} focus={focusCard} ctx={inboxContext} />
+        ) : (
+          <MobileBoard
+            wire={wire}
+            room={room}
+            search={search}
+            chats={allChats}
+            now={now}
+            loading={wireLoading}
+            header={<BoardOutbox room={room} client={client} onChanged={onRefresh} />}
+            onOpen={onOpen}
+            onNotice={onNotice}
+            onRefresh={onRefresh}
+          />
+        )}
+      </View>
+    )
+  }
+  if (!board && (failed || !feed || !snapshot || snapshot.room !== room || wireLoading)) {
+    // Why wireLoading: with no chats read yet, every open question would show as a Reminder.
     const mode = failed ? 'error' : feed && !snapshot ? 'unsupported' : 'loading'
     return <MobileHeadquartersNotice mode={mode} onPress={failed ? onRefresh : onFeed} />
   }
@@ -269,109 +306,25 @@ export function MobileHeadquarters({
       </View>
     )
   }
-  if (workId) {
-    return (
-      <ScrollView contentContainerStyle={styles.detail}>
-        <Pressable accessibilityRole="button" style={styles.action} onPress={leave}>
-          <Text style={hqpStyles.link}>‹ Back to Board</Text>
-        </Pressable>
-        {selected ? (
-          <View style={styles.card}>
-            <Text style={hqpStyles.label}>
-              {workStatus(selected)} ·{' '}
-              {sourceLabel(selected) || selected.project || selected.origin}
-            </Text>
-            <Text style={styles.title}>{selected.title}</Text>
-            <Text style={hqpStyles.hint}>
-              {selected.plan || selected.origin} · {new Date(selected.at).toLocaleString()}
-            </Text>
-            {rest}
-          </View>
-        ) : (
-          <Text style={styles.body}>Work unavailable in this room.</Text>
-        )}
-      </ScrollView>
-    )
-  }
   return (
-    <View style={styles.feed}>
-      <View>
-        <ScrollView horizontal contentContainerStyle={styles.bar}>
-          {inboxContext && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: inbox }}
-              style={[styles.action, inbox && styles.active]}
-              onPress={() => setInbox(true)}
-            >
-              <Text style={hqpStyles.buttonLabel}>Inbox · {incoming.length}</Text>
-            </Pressable>
-          )}
-          {lanes.map((name) => (
-            <Pressable
-              key={name}
-              accessibilityRole="button"
-              accessibilityState={{ selected: !inbox && name === lane }}
-              style={[styles.action, !inbox && name === lane && styles.active]}
-              onPress={() => {
-                setLane(name)
-                setInbox(false)
-              }}
-            >
-              <Text style={hqpStyles.buttonLabel}>
-                {name} ·{' '}
-                {name === 'All'
-                  ? matched.length
-                  : matched.filter((c) => boardLane(c) === name).length}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-      {inbox && inboxContext ? (
-        <MobileBoardInbox rows={incoming} focus={focusCard} ctx={inboxContext} />
+    <ScrollView contentContainerStyle={styles.detail}>
+      <Pressable accessibilityRole="button" style={styles.action} onPress={leave}>
+        <Text style={hqpStyles.link}>‹ Back to Board</Text>
+      </Pressable>
+      {selected ? (
+        <View style={styles.card}>
+          <Text style={hqpStyles.label}>
+            {workStatus(selected)} · {sourceLabel(selected) || selected.project || selected.origin}
+          </Text>
+          <Text style={styles.title}>{selected.title}</Text>
+          <Text style={hqpStyles.hint}>
+            {selected.plan || selected.origin} · {new Date(selected.at).toLocaleString()}
+          </Text>
+          {rest}
+        </View>
       ) : (
-        <FlatList
-          data={shown}
-          keyExtractor={(card) => card.workId}
-          refreshing={false}
-          onRefresh={onRefresh}
-          contentContainerStyle={styles.detail}
-          ListHeaderComponent={
-            lane === 'All' || lane === 'Needs you' ? (
-              <BoardOutbox room={room} client={client} onChanged={onRefresh} />
-            ) : undefined
-          }
-          ListEmptyComponent={<Text style={hqpStyles.hint}>No matching work.</Text>}
-          renderItem={({ item, index }) => (
-            <>
-              {lane === 'All' && (!index || boardLane(shown[index - 1]) !== boardLane(item)) ? (
-                <Text style={hqpStyles.label}>{boardLane(item)}</Text>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                style={styles.card}
-                onPress={() => setWorkId(item.workId)}
-              >
-                <Text style={hqpStyles.hint}>
-                  {workStatus(item)} · {sourceLabel(item) || item.project || item.origin}
-                </Text>
-                <Text numberOfLines={2} style={styles.title}>
-                  {item.title}
-                </Text>
-                <Text numberOfLines={3} style={styles.body}>
-                  {nextStep(item)}
-                </Text>
-                {item.total > 0 ? (
-                  <Text style={hqpStyles.hint}>
-                    {item.finished}/{item.total} steps closed
-                  </Text>
-                ) : null}
-              </Pressable>
-            </>
-          )}
-        />
+        <Text style={styles.body}>Work unavailable in this room.</Text>
       )}
-    </View>
+    </ScrollView>
   )
 }
