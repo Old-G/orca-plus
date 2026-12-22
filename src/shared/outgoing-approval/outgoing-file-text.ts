@@ -7,7 +7,7 @@ const OPENER = /(?<!<)<<(?!<)(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|(\\?)([\w.-]+))/g
 // Why any of these words, wherever it stands (review 22.12): a shell, a server or a database may be what
 // runs the text, also from a variable or a file. Patterns that told which one does had holes.
 const MAY_RUN_TEXT =
-  /(?<![\w-])(?:ssh|sftp|scp|rsync|(?:ba|z|da|k|fi)?sh|source|eval|psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse|cqlsh|sqlcmd|docker|kubectl|ansible|chmod|base64)(?!\w)|(?:^|[\s;&|(])\.\s/
+  /(?<![\w-])(?:ssh|sftp|scp|rsync|(?:ba|z|da|k|fi)?sh|source|eval|psql|mysql|mariadb|sqlite3|mongosh?|redis-cli|clickhouse|cqlsh|sqlcmd|docker|podman|nerdctl|kubectl|ansible|chmod|base64)(?!\w)|(?:^|[\s;&|(])\.\s/
 // Why: a script that starts processes may run the command it quotes, and one that names another
 // machine's database may write there.
 const RUNS_ON_ITS_OWN =

@@ -18,12 +18,14 @@ import {
   GIT_PUSH,
   IRREVERSIBLE_RULES,
   RSYNC_DELETE,
-  type ShellRule
+  type ShellRule,
+  UNREAD_SCRIPT_RULE
 } from './outgoing-irreversible-rules'
 import { uploadsEnvFile } from './outgoing-remote-upload'
 import { APPROVALS_DB, writesApprovalsDb } from './outgoing-approvals-db'
 import { envAccessRule } from './outgoing-remote-read'
 import { withoutFileText, withoutMessageText } from './outgoing-file-text'
+import { withFedScripts } from './outgoing-fed-script'
 import { withoutNoteHeredocs } from './outgoing-note-heredoc'
 
 const SCRIPT_SEND =
@@ -248,8 +250,10 @@ export function classifyShellCommandAll(
   const judged = withoutNoteHeredocs(command)
   const normalized = joinArgvLists(joinShellContinuations(judged))
   const shell = joinArgvLists(joinShellContinuations(withoutFileText(judged)))
+  const fed = withFedScripts(shell, cwd)
   return [
-    ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, shell, cwd, shell)),
+    ...IRREVERSIBLE_RULES.filter((rule) => isHeld(rule, fed.text, cwd, fed.text)),
+    ...[UNREAD_SCRIPT_RULE].filter((rule) => fed.unread && isHeld(rule, shell, cwd, shell)),
     ...SHELL_RULES.filter((rule) => isHeld(rule, normalized, cwd, judged))
   ].map((rule) => actionFor(rule, command, normalized))
 }
