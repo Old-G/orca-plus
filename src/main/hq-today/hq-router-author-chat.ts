@@ -11,6 +11,8 @@ import {
 /** Router A T4c (owner 21.12): one HQ chat per author an hour; later messages join it. */
 export const HQ_ROUTER_AUTHOR_CHAT_MS = 60 * 60_000
 
+type HqAuthorChat = { chat: string; title: string | null; fresh?: boolean }
+
 function authorOf(card: HqIntake): string | null {
   return card.authorSlackId ?? (card.author || null)
 }
@@ -21,7 +23,7 @@ export function authorHqChat(
   cards: ReadonlyMap<string, HqIntake>,
   card: HqIntake,
   deps: HqRouterNoChatDeps
-): { chat: string; title: string | null } | null {
+): HqAuthorChat | null {
   const author = authorOf(card)
   if (!author || !deps.append) {
     return null
@@ -40,7 +42,7 @@ export function authorHqChat(
       sent.at >= since &&
       !deps.gone(sent.chat)
     ) {
-      return { chat: sent.chat, title: sent.title }
+      return { chat: sent.chat, title: sent.title, ...(waiting ? { fresh: true } : {}) }
     }
   }
   return null
@@ -48,11 +50,12 @@ export function authorHqChat(
 
 export async function appendToHqChat(
   card: HqIntake,
-  open: { chat: string; title: string | null },
+  open: HqAuthorChat,
   deps: HqRouterNoChatDeps
 ): Promise<HqRouterPlaced | HqRouterRefused> {
   const took = await (
-    deps.append?.(open.chat, card) ?? Promise.resolve({ refused: 'chat-closed' as const })
+    deps.append?.(open.chat, card, open.fresh) ??
+    Promise.resolve({ refused: 'chat-closed' as const })
   ).catch(hqRouterRefusal)
   if (took !== 'accepted') {
     return 'refused' in took ? took : { ...took, card }

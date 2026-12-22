@@ -273,7 +273,11 @@ export function hqRouterNoChatDeps(
       bind(result.sessionId)
       return { sessionId: result.sessionId, title: 'HQ dispatcher' }
     },
-    waitingIn: (card) => runtime.pulseIntake().turns.lookup(card)?.chat ?? null,
+    waitingIn: (card) => {
+      const { turns } = runtime.pulseIntake()
+      const turn = turns.lookup(card)
+      return turn && turns.hasProject(turn.operation) ? turn.chat : null
+    },
     append: hqRouterHqAppend(store, runtime, unavailable),
     sends: (key) => runtime.pulseRouter().sends(key),
     recordSend: (key, chat, at) => runtime.pulseRouter().recordSend(key, chat, at),

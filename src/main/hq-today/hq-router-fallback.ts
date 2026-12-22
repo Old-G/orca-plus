@@ -54,10 +54,15 @@ export type HqRouterNoChatDeps = {
     key: string,
     input: { chosen: string; at: number; reason: string; by: 'router' }
   ) => void
-  /** The chat a card's recorded send still waits in. */
+  /** The chat the router's own send of this card still waits in; the owner's send gives none. */
   waitingIn?: (card: HqIntake) => string | null
   /** Router A T4c: hands one more message to an open HQ chat. */
-  append?: (chat: string, card: HqIntake) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
+  append?: (
+    chat: string,
+    card: HqIntake,
+    /** The chat has taken nothing yet: the message carries the whole instruction. */
+    fresh?: boolean
+  ) => Promise<'accepted' | HqRouterPending | HqRouterRefused>
   now: () => number
 }
 
