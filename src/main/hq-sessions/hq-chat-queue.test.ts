@@ -164,6 +164,20 @@ describe('the live queue of a closing chat', () => {
     expect(left).toEqual([{ id: 'paused', text: 'read me', relayable: true }])
   })
 
+  it('leaves a closed chat closed after its queue was handed on', async () => {
+    const { queue, sent } = await setup()
+    const { host } = rig!
+    const { queuedMessages } = (await host.conversation(HOST_TEST_SESSION)).journal
+    const rest = (await queue.undelivered(HOST_TEST_SESSION)).map(({ id }) => id)
+    await queuedMessages.withdraw(rest.filter((id) => id !== sent))
+    await host.close(HOST_TEST_SESSION, 'user-close')
+    expect(host.hasSession(HOST_TEST_SESSION)).toBe(false)
+    expect((await queue.undelivered(HOST_TEST_SESSION)).map(({ id }) => id)).toEqual([sent])
+    await queue.move(HOST_TEST_SESSION, NEXT, new Set([sent]))
+    expect(await queue.undelivered(HOST_TEST_SESSION)).toEqual([])
+    expect(host.hasSession(HOST_TEST_SESSION)).toBe(false)
+  })
+
   it('has nothing for a terminal chat, and cannot tell while native chats are not running', async () => {
     const { queue } = await setup()
     expect(await queue.undelivered('a-terminal-chat')).toEqual([])

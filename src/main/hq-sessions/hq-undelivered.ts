@@ -139,7 +139,24 @@ async function passOn(
   }
 }
 
-/** Closes a chat `to` took over: what `from` never got goes there first. False: it stays open. */
+/** Once more, after the tab closed: a message that came meanwhile waits in a chat nobody will open. When nobody
+ *  can take it, the chat comes back with it; returns why, null once nothing waits. */
+export async function passOnLate(
+  deps: HqSessionsDeps,
+  journal: HqSessionJournal,
+  from: string,
+  successor: string | null
+): Promise<string | null> {
+  const late = await passOnUndelivered(deps, journal, from, successor)
+  if (late.held) {
+    await deps.reopenChat?.(from).catch((error: unknown) => {
+      deps.log(`${from} did not come back: ${String(error)}`)
+    })
+  }
+  return late.held
+}
+
+/** Closes a chat `to` took over: what `from` never got goes there first. False: it stays open, or is back. */
 export async function closeTakenOver(
   deps: HqSessionsDeps,
   journal: HqSessionJournal,
@@ -155,10 +172,9 @@ export async function closeTakenOver(
   if (!(await close())) {
     return false
   }
-  // Why again: a message that came while the tab closed waits in a chat nobody will open.
-  const late = await passOnUndelivered(deps, journal, from, to)
-  if (late.held) {
-    deps.log(`${from} closed with ${late.held}`)
+  const late = await passOnLate(deps, journal, from, to)
+  if (late) {
+    deps.log(`${from} is back though ${to} took it over: ${late}`)
   }
-  return true
+  return !late
 }

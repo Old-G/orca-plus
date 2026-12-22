@@ -536,6 +536,15 @@ describe('the close follows the turn, not the two-minute sweep (T2)', () => {
     expect(reopened).toEqual(['done'])
     expect(why.get('done')).toMatch(/^undelivered: /)
     expect(db.listJournal({ sessionId: 'done', limit: 5 })).toEqual([])
+    // The chat that took it over may close while its tab does.
+    live = [chat('new')]
+    const taken = await service.closeTakenOver('old', 'new', async () => {
+      live = []
+      queues.set('old', [typed])
+      return true
+    })
+    expect(taken).toBe(false)
+    expect(reopened).toEqual(['done', 'old'])
   })
 
   it('an old Lead’s close looks again: its new Lead may have closed, its own turn started', async () => {

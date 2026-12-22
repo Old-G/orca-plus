@@ -109,11 +109,13 @@ export async function closeReassignedLead(
   worktreeId: string
 ): Promise<boolean> {
   const names = [sessionId, runtime.pulseGetSession(sessionId)?.address ?? '']
-  const next = runtime.pulseChats().leadsReassignedTo(names)[0]?.sessionId
-  if (!next) {
+  const named = runtime.pulseChats().leadsReassignedTo(names)[0]?.sessionId
+  const next = named ? runtime.pulseLiveSessionOf(named) : sessionId
+  // Why itself too: the new Lead's handoffs may lead back to the old one.
+  if (next === sessionId) {
     return false
   }
-  return closeTakenOverChat(sessionId, runtime.pulseLiveSessionOf(next), () =>
+  return closeTakenOverChat(sessionId, next, () =>
     closeHqNativeChat(runtime, sessionId, worktreeId)
   )
 }

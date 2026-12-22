@@ -21,7 +21,7 @@ import {
 import { hqCloseCheck, hqRecordClose } from './hq-session-close'
 import type { HqSessionJournal, HqSessionsDeps } from './hq-session-journal'
 import { hqCleanupReportStatus, tellLeadNoReport } from './hq-session-no-report'
-import { hqContinuedBy, passOnUndelivered } from './hq-undelivered'
+import { hqContinuedBy, passOnLate, passOnUndelivered } from './hq-undelivered'
 
 /** Why: nobody can take what waits in its queue for hours; looked at every sweep, five such chats would use up
  *  the sweep's closes. A turn of its own, or the owner leaving its tab, still has it looked at at once. */
@@ -197,15 +197,10 @@ export async function carryOutHqCleanup(
     deps.log(`sweep: ${label} could not be closed`)
     return
   }
-  // Why again: a message that came while the tab closed waits in a chat nobody will open; when nobody can take
-  // it, the chat comes back with it.
-  const late = await passOnUndelivered(deps, journal, now.sessionId, successor)
-  if (late.held) {
-    await deps.reopenChat?.(action.sessionId).catch((error: unknown) => {
-      deps.log(`sweep: ${label} did not come back: ${String(error)}`)
-    })
+  const late = await passOnLate(deps, journal, now.sessionId, successor)
+  if (late) {
     journal.queueHeldUntil.set(action.sessionId, deps.now() + QUEUE_HELD_MS)
-    stay(late.held)
+    stay(late)
     return
   }
   hqRecordClose(deps, journal, action.sessionId, reason, checked.session, action.why)

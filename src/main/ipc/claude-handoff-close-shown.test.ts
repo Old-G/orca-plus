@@ -112,7 +112,10 @@ describe('closing the Lead `orca hq reassign` replaced', () => {
     expect(await close()).toBe(true)
     expect(mocks.tookOver).toEqual(['next', 'third'])
 
+    // Its handoffs may lead back to the old Lead, and a team that came back is its own again: it stays.
     mocks.send.mockClear()
+    note('old', 'third')
+    expect(await close()).toBe(false)
     reassign('next', 'old', 3)
     expect(await close()).toBe(false)
     expect(mocks.send).not.toHaveBeenCalled()
