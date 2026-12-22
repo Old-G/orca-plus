@@ -53,7 +53,7 @@ export type HqJournalPulse = {
   getSession: (sessionId: string) => HqSession | null
   list: (query: HqJournalQuery) => HqJournalEntry[]
   /** Custom build (hq-lead-reassign): where `chat`'s message to a Lead it had before goes now. */
-  leadMoveOf?: (chat: string, lead: string) => string | null
+  leadMoveOf?: (chat: string, lead: string, sessionId?: string | null) => string | null
   /** Custom build (hq-handoff-parked, T7): the chat at the live end of `sessionId`'s handoff chain. */
   liveSessionOf?: (sessionId: string) => string
 }

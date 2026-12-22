@@ -4,12 +4,30 @@ import {
   type HqJournalEntry
 } from '../../shared/hq-journal'
 import type { HqThreadsDeps } from './hq-journal-threads'
-import { statusOf } from './hq-report-notice'
+import { normalized, statusOf } from './hq-report-notice'
 
 /** One turn can leave two rows, the Stop hook's and the finished chat's, this far apart at most. */
 const SAME_TURN_MS = 120_000
 const TURN_ROWS = 16
 const TURN_SOURCES = new Set([HQ_JOURNAL_REPORT_SOURCE, 'chat-finished'])
+const SAME_OPENING = 40
+
+/** Why by words (Codex pre-ship 22.12): the owner can type the next turn's prompt within seconds, and that
+ *  leaves no row; but the two rows of one turn hold the same closing words, one of them without its marks. */
+function sameWords(a: HqJournalEntry, b: HqJournalEntry): boolean {
+  const [x, y] = [a, b].map((row) =>
+    normalized(row.body ?? row.title)
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[`*_#>~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+  )
+  return (
+    x === y ||
+    (Math.min(x.length, y.length) >= SAME_OPENING &&
+      x.slice(0, SAME_OPENING) === y.slice(0, SAME_OPENING))
+  )
+}
 
 /**
  * Since when a chat's own message can already say what `report` closes its turn with: after the last report
@@ -29,7 +47,11 @@ export function ownReportSince(
     return report.at
   }
   const [older, before] = rows.slice(index + 1)
-  const twin = older && older.source !== report.source && report.at - older.at <= SAME_TURN_MS
+  const twin =
+    older &&
+    older.source !== report.source &&
+    report.at - older.at <= SAME_TURN_MS &&
+    sameWords(older, report)
   const turnEnd = twin ? older.at : report.at
   const asked = pulse
     .list({ sessionId: child, kind: HQ_JOURNAL_KIND.chatMessage, source: 'chat-send', limit: 8 })
