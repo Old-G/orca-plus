@@ -118,21 +118,13 @@ export async function carryOutHqLeadHandover(
   if (!verdict.close) {
     return
   }
-  // Custom build (hq-close-keeps-messages, T2c 22.12): its queue, then its turn again — a turn that takes the
-  // message meanwhile is seen there, and the sweep's list may be minutes old.
-  const waits = (await deps.queueHold?.(old.sessionId)) ?? null
-  if (waits) {
-    journal.movedAt.set(key, deps.now())
-  }
-  const now = (await deps.live()).find((session) => session.sessionId === old.sessionId)
-  const closed =
-    !waits &&
-    now !== undefined &&
-    decideHqLeadClose({ session: now, movedAt, now: deps.now() }).close &&
-    (await deps.closeChat(old.sessionId, old.worktreeId))
-  if (!closed) {
-    deps.log(
-      `sweep: the old Lead ${old.sessionId} did not close${waits ? ` (${waits})` : ''}; it is tried again next sweep`
-    )
+  if (
+    !(await deps.closeChat(old.sessionId, old.worktreeId, { evenMidTurn: old.midTurn === true }))
+  ) {
+    // Why anew: the turn that takes what waits in it gets its time too.
+    if (await deps.queueHold?.(old.sessionId)) {
+      journal.movedAt.set(key, deps.now())
+    }
+    deps.log(`sweep: the old Lead ${old.sessionId} did not close; it is tried again next sweep`)
   }
 }

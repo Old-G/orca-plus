@@ -6,10 +6,13 @@ import type { ClaudeHandoffOffer } from '../../shared/claude-handoff-file'
 import { hqShownChats } from '../hq-sessions/hq-shown-chats'
 import { getHqSessions } from '../hq-sessions/hq-sessions'
 import { hqSubagentsHold } from '../hq-sessions/hq-live-subagents'
-import { hqQueueHold } from '../hq-sessions/hq-chat-queue'
+import { hqQueueHold, hqTurnRuns } from '../hq-sessions/hq-chat-queue'
+import { hqSweepHeldLog } from '../hq-sessions/hq-sweep-held-log'
 import { closeClaudeHandedOffChat } from './claude-handoff-successor'
 
 export const NATIVE_CHAT_TAB = 'structured-agent-session-'
+
+const held = hqSweepHeldLog()
 
 /** The chat a successor continues: where it runs and its tab. */
 export type ClaudeHandoffSource = Pick<ClaudeHandoffOffer, 'worktreeId' | 'tabId' | 'tabWorktreeId'>
@@ -31,27 +34,23 @@ export async function closeHandedOffChat(
   if (!offer.tabId?.startsWith(NATIVE_CHAT_TAB) || offer.tabId === launchedTabId) {
     return false
   }
-  // Custom build (hq-close-keeps-messages, T2c 22.12): first, since it is read from the chat's journal.
-  const waits = await hqQueueHold(offer.tabId.slice(NATIVE_CHAT_TAB.length))
-  if (waits) {
-    console.warn('[claude-handoff]', `${offer.tabId} stays open: ${waits}`)
+  const sessionId = offer.tabId.slice(NATIVE_CHAT_TAB.length)
+  // Custom build (hq-close-keeps-messages, T2c 22.12): its queue first, then, with nothing awaited any more, what
+  // else keeps it — the caller's own reason and running subagents (HX T1, owner 10.12).
+  const stays = async (): Promise<boolean> => {
+    const waits = await hqQueueHold(sessionId)
+    held(sessionId, sessionId, waits?.why ?? null)
+    return waits !== null || keepOpen?.() === true || hqSubagentsHold(sessionId) !== null
+  }
+  if (await stays()) {
     return false
   }
-  // Custom build (chat-kept-while-shown): checked right before the journal notes the close, never after —
-  // a close the journal noted must happen, or HQ would count an open chat as closed (Codex 05.12).
-  if (keepOpen?.()) {
-    return false
-  }
-  // HX T1 (owner 10.12): a chat whose subagents still run stays open, before the journal notes a close.
-  if (hqSubagentsHold(offer.tabId.slice(NATIVE_CHAT_TAB.length))) {
-    return false
-  }
-  // Custom build (hq-plus-sessions): the close is a step of the thread's life in the journal.
+  // Custom build (hq-plus-sessions): the close is a step of the thread's life in the journal. Asked again right
+  // before that row, since the journal syncs first: a close the journal noted must happen (Codex 05.12).
   if (!unrecorded) {
     const checked = await getHqSessions()
-      ?.mayClose(offer.tabId.slice(NATIVE_CHAT_TAB.length), 'handoff')
+      ?.mayClose(sessionId, 'handoff', stays)
       .catch(() => null)
-    // HX T1 (Codex r1): subagents that started while the journal synced deny the close; the tab stays.
     if (checked && !checked.ok) {
       return false
     }
@@ -85,14 +84,21 @@ export async function closeHqNativeChat(
   runtime: OrcaRuntimeService,
   sessionId: string,
   worktreeId: string,
-  options: { unlessShown?: boolean; unrecorded?: boolean } = {}
+  options: {
+    unlessShown?: boolean
+    unrecorded?: boolean
+    /** Its time is up: closed though its turn still runs. */
+    evenMidTurn?: boolean
+  } = {}
 ): Promise<boolean> {
   const tabId = `${NATIVE_CHAT_TAB}${sessionId}`
   return closeHandedOffChat(
     runtime,
     { worktreeId, tabId, tabWorktreeId: worktreeId },
     undefined,
-    options.unlessShown ? () => hqShownChats.has(sessionId) : undefined,
+    () =>
+      (options.unlessShown === true && hqShownChats.has(sessionId)) ||
+      (!options.evenMidTurn && hqTurnRuns(sessionId)),
     options.unrecorded
   )
 }

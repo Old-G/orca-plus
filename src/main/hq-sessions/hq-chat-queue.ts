@@ -3,11 +3,14 @@
 import { isUnsettledQueuedMessage } from '../native-chat/agent-session-journal/queued-messages/queued-message-table'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 
-/** Why the chat must stay open for its queue; null when nothing waits there. A queue nobody could read holds too. */
+/** `waiting`: how many messages; null for a queue nobody could read, which holds the chat too. */
+export type HqQueueHold = { why: string; waiting: number | null }
+
+/** Why the chat must stay open for its queue; null when nothing waits there. */
 export async function hqQueueHold(
   sessionId: string,
   host = getStructuredAgentSessionHost()
-): Promise<string | null> {
+): Promise<HqQueueHold | null> {
   try {
     if (!host) {
       throw new Error('native chats are not running')
@@ -18,8 +21,15 @@ export async function hqQueueHold(
     }
     const cards = await (await host.conversation(sessionId)).journal.queuedMessages.list()
     const waiting = cards.filter(isUnsettledQueuedMessage).length
-    return waiting > 0 ? `undelivered: ${waiting} in its queue` : null
+    return waiting > 0 ? { why: `undelivered: ${waiting} in its queue`, waiting } : null
   } catch (error) {
-    return `undelivered: its queue could not be read: ${error instanceof Error ? error.message : String(error)}`
+    const reason = error instanceof Error ? error.message : String(error)
+    return { why: `undelivered: its queue could not be read: ${reason}`, waiting: null }
   }
+}
+
+/** The chat's own turn runs, or waits for an answer. Read without waiting, so none starts before the caller acts. */
+export function hqTurnRuns(sessionId: string, host = getStructuredAgentSessionHost()): boolean {
+  const status = host?.readStatusSummary(sessionId)?.status
+  return status === 'working' || status === 'attention'
 }
