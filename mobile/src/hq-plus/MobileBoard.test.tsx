@@ -188,6 +188,8 @@ it('a lead row opens its full summary and newest answer in place', async () => {
   await act(async () => toggles()[0].props.onPress())
   expect(text()).toEqual([SUMMARY.slice(0, 1200), ANSWER.slice(0, 400)])
   act(() => toggles()[0].props.onPress())
+  // The button keeps the focus: it stays before the lines are measured again.
+  expect(toggles()).toHaveLength(1)
 
   // The summary is the newest answer: two lines of it.
   act(() => renderer.update(board(row({ newer: null, summaryItemId: undefined }))))
@@ -300,6 +302,13 @@ it('a lead row opens and closes with one height motion', async () => {
   ]
   expect(drawn()).toEqual(opening)
   expect(boxes().map((box) => flat(box.props.style).height)).toEqual([32, 0])
+  // In flow, a phone would measure the text by its box: no height, so nothing to open to.
+  const texts = boxes().map((box) =>
+    box.find(
+      (node) => !!node.props.onLayout && !node.props.numberOfLines && String(node.type) === 'View'
+    )
+  )
+  expect(texts.map((node) => flat(node.props.style).position)).toEqual(['absolute', 'absolute'])
   expect(motion.runs).toHaveLength(0)
   layOut(300, boxes()[1])
   expect(motion.runs.map(({ to, duration }) => [to, duration])).toEqual([[1, 180]])
@@ -307,20 +316,28 @@ it('a lead row opens and closes with one height motion', async () => {
   // A quick second press turns it round; the way it left does not end the new one.
   act(() => toggle().props.onPress())
   expect(motion.runs.map(({ to }) => to)).toEqual([1, 0])
-  act(() => motion.runs[0].end(false))
+  // Its end may even be on the way already.
+  act(() => motion.runs[0].end(true))
   expect(drawn()).toEqual(closing)
-  act(() => motion.runs[1].end(true))
+  // And a third press, at once: the text is at hand, so it does not wait for the read.
+  act(() => toggle().props.onPress())
+  expect(drawn()).toEqual(opening)
+  expect(motion.runs.map(({ to }) => to)).toEqual([1, 0, 1])
+  await act(async () => {})
+  act(() => toggle().props.onPress())
+  act(() => motion.runs[3].end(true))
   expect(drawn()).toEqual([['lines', 'read']])
+  motion.runs = []
 
   await act(async () => toggle().props.onPress())
   layOut(300, boxes()[1])
-  act(() => motion.runs[2].end(true))
+  act(() => motion.runs[0].end(true))
   expect(drawn()).toEqual([['whole', 'read']])
   act(() => toggle().props.onPress())
   expect(drawn()).toEqual(closing)
-  expect(motion.runs).toHaveLength(3)
+  expect(motion.runs).toHaveLength(1)
   layOut(32, boxes()[0])
-  act(() => motion.runs[3].end(true))
+  act(() => motion.runs[1].end(true))
   expect(drawn()).toEqual([['lines', 'read']])
   act(() => renderer.unmount())
 })

@@ -635,7 +635,7 @@ button.hqw-identity:hover strong {
 .hqw-board .hqw-fold > span {
   display: block;
 }
-.hqw-board .hqw-fold:not(:last-child) > span {
+.hqw-board .hqw-under > .hqw-fold:not(:last-child) > span {
   padding-bottom: 2px;
 }
 /* «Show all» stands in the «last report» column, which a row with a summary leaves empty. */

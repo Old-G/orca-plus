@@ -305,6 +305,13 @@ it('a lead row opens and closes with one height motion', async () => {
     left.forEach((motion) => motion.reject(new Error('cancelled')))
     await settle()
     expect(boxes()).toEqual(closing)
+    // And a third press, at once: the text is at hand, so it does not wait for the read.
+    fireEvent.click(toggle)
+    expect(boxes()).toEqual(opening)
+    await settle()
+    motions = []
+    fireEvent.click(toggle)
+    expect(boxes()).toEqual(closing)
     await end()
     expect(boxes()).toEqual([[true, false, false], null])
 

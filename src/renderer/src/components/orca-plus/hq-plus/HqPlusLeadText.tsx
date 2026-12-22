@@ -120,7 +120,9 @@ export function useHqPlusLeadText({
           aria-busy={isOpen && !shown ? true : undefined}
           aria-label={`${label} · ${name}`}
           onClick={() =>
-            isOpen ? hqPlusOpenLeadRows.close(rowKey) : hqPlusOpenLeadRows.open(rowKey, want)
+            isOpen
+              ? hqPlusOpenLeadRows.close(rowKey)
+              : hqPlusOpenLeadRows.open(rowKey, want, swap.moving ? lastRow : undefined)
           }
         >
           {label}
