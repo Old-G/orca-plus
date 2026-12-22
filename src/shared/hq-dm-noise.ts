@@ -143,7 +143,7 @@ function plainWords(text: string): string {
     .toLowerCase()
     .replace(MENTION, ' ')
     .replace(/:[a-z0-9_+-]+:/g, ' ')
-  return said.includes('?') ? '' : (said.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
+  return /[?？]/.test(said) ? '' : (said.match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')
 }
 
 /** Closing words only while the conversation shows no open question: a bare promise, thanks by name. */
