@@ -33,7 +33,7 @@ type Request = {
   target: string | (() => Promise<Destination | null>)
   prompt: string
   owner?: boolean
-  /** The router's own send: a pending one is settled from its receipt (hq-project-receipts). */
+  /** Every send of the router's own sets it: its receipt settles it, never as the owner's choice. */
   settleReceipt?: boolean
   discardUnused?: (destination: Destination) => Promise<void>
 }

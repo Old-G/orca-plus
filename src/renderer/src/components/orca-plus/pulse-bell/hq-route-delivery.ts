@@ -36,7 +36,7 @@ export function hqSentNote(result: Sent, picked: string): string {
 }
 
 export function intakeFailure(
-  status: 'pending' | 'rejected' | 'remote',
+  status: 'pending' | 'rejected' | 'remote' | 'routed',
   waitingFor?: string
 ): Sent {
   if (status === 'pending') {
@@ -46,6 +46,12 @@ export function intakeFailure(
         '«{{name}}» has not taken the message yet. The card stays open; no second copy is sent.',
         { name: hqChatTitle(waitingFor) ?? translate('auto.hqRoute.theChat', 'The chat') }
       )
+    )
+    return NOT_SENT
+  }
+  if (status === 'routed') {
+    toast.success(
+      translate('auto.hqRoute.deliveryConfirmed', 'The original chat confirmed delivery.')
     )
     return NOT_SENT
   }

@@ -1,7 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { expect, it, vi } from 'vitest'
 import {
   HQ_INTAKE_KIND,
   hqIntakeBellItem,
@@ -9,252 +6,27 @@ import {
   readHqIntake,
   type HqIntake
 } from '../../shared/hq-slack-intake'
-import type { AgentJournalDispatchState } from '../../shared/agent-session/journal/agent-session-journal-types'
-import { PulseCore } from '../orca-plus/pulse/pulse-core'
-import { pulseChats } from '../orca-plus/pulse/pulse-chat-links'
-import { pulseRouter } from '../orca-plus/pulse/pulse-router'
-import { intake } from '../orca-plus/pulse/pulse-intake'
-import {
-  addInboxItem,
-  listInbox,
-  markInboxDone,
-  syncInboxKind
-} from '../orca-plus/pulse/pulse-inbox'
-import { setInboxCard } from '../orca-plus/pulse/pulse-inbox-card'
-import { getSession, noteSessions } from '../orca-plus/pulse/pulse-sessions'
-import * as native from '../orca-plus/waiting-replies/deliver-waiting-reply'
-import * as registry from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import type { Store } from '../persistence/loading-store/store'
+import { addInboxItem, listInbox, markInboxDone } from '../orca-plus/pulse/pulse-inbox'
 import * as source from './hq-router-source'
 import * as lead from './hq-project-lead'
-import * as background from './hq-background-chat'
-import { intakeTurn, showTurnBadges } from './hq-intake-turn'
-import { pollHqSlackIntake } from './hq-slack-intake'
 import { projectReceiptPass } from './hq-project-receipts'
-import { applyNoChat, type HqRouterNoChatDeps } from './hq-router-fallback'
-import { hqRouterNoChatDeps } from './hq-router-fallback-deps'
 import { hqRouterLogKey } from './hq-intake-close-route'
-import { hqUnassigned } from './hq-router-triage'
+import { desk, ownerSend, said } from './hq-router-desk.test-fixture'
+import {
+  auto,
+  c,
+  card,
+  HQ_TREE,
+  hqPath,
+  poll,
+  project,
+  scope,
+  world,
+  type World,
+  freshWorld
+} from './hq-router-world.test-fixture'
 
-const scope = {
-  key: 'verified',
-  room: 'work',
-  placeProject: null,
-  watchedLead: null,
-  dmHistory: true,
-  projects: ['exporter'],
-  repos: ['r1'],
-  projectOfRepo: new Map([['r1', 'exporter']])
-}
-const HQ_TREE = 'hq::/hq'
-const PROJECT_TREE = 'r1::/exporter'
-
-type Answer = AgentJournalDispatchState | 'refused'
-type Tab = { id: string; entityId: string; contentType: string }
-
-let c: PulseCore
-let hqPath: string
-beforeEach(() => {
-  // A frozen clock: a second `deps()` is a restart inside the review window.
-  vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
-  c = new PulseCore(':memory:')
-  hqPath = mkdtempSync(join(tmpdir(), 'router-stop-'))
-})
-afterEach(() => {
-  vi.restoreAllMocks()
-  vi.useRealTimers()
-  c.close()
-  rmSync(hqPath, { recursive: true, force: true })
-})
-
-/** The real deps over a real store; only the launch, the native send and the room lookup are stand-ins. */
-function world() {
-  const settings: Record<string, unknown> = {
-    hqPath,
-    hqFeedMode: 'mechanical',
-    hqRouterNoChatAuto: true
-  }
-  const repos = [
-    { id: 'hq', path: hqPath, displayName: 'HQ' },
-    { id: 'r1', path: '/exporter', displayName: 'exporter' }
-  ]
-  const tabs: Tab[] = []
-  const chats = pulseChats(() => c)
-  const inbox: { id: string; dedupeKey: string; refId: string | null; doneAt: number | null }[] = []
-  const state = {
-    answer: 'accepted' as Answer,
-    settled: 'pending' as AgentJournalDispatchState,
-    launch: 'ok' as 'ok' | 'failed' | 'terminal',
-    permission: true,
-    leadMode: 'auto',
-    fence: 1 as number | null,
-    layout: true,
-    scope: scope as typeof scope | null,
-    beforeSubmit: () => {}
-  }
-  const launched: string[] = []
-  const submitted: string[] = []
-  const store = {
-    getSettings: () => settings,
-    getRepos: () => repos,
-    getRepo: (id: string) => repos.find((repo) => repo.id === id),
-    getWorkspaceSession: () =>
-      state.layout ? { unifiedTabs: { [PROJECT_TREE]: tabs } } : { unifiedTabs: undefined }
-  } as unknown as Store
-  const runtime = {
-    pulseRouter: () => pulseRouter(() => c),
-    pulseChats: () => chats,
-    pulseIntake: () => intake(() => c),
-    pulseGetSession: (id: string) => getSession(c, id),
-    pulseNoteSessions: (inputs: Parameters<typeof noteSessions>[1]) => noteSessions(c, inputs),
-    pulseListInbox: (done: boolean) => inbox.filter((row) => done || row.doneAt === null),
-    pulseSetInboxCard: (id: string, change: { refId: string | null }) => {
-      inbox.find((row) => row.id === id)!.refId = change.refId
-    },
-    pulseListWaitingReplyClaims: () => [],
-    pulseSetConversationChat: () => {}
-  } as unknown as OrcaRuntimeService
-  vi.spyOn(source, 'readHqRouterScope').mockImplementation(async () => state.scope as never)
-  vi.spyOn(registry, 'getStructuredAgentSessionHost').mockImplementation(
-    () => host as unknown as ReturnType<typeof registry.getStructuredAgentSessionHost>
-  )
-  const submission = (id: string, dispatchState: AgentJournalDispatchState) => ({
-    clientMessageId: id,
-    fence: 1,
-    payloadFingerprint: 'key',
-    dispatchState,
-    providerItemId: null,
-    reason: null,
-    submittedAt: 1,
-    resolvedAt: null
-  })
-  const host = {
-    waitForSendSettlement: async (_chat: string, id: string) => ({
-      value: { clientMessageId: id, submission: submission(id, state.settled) }
-    }),
-    deps: {
-      store: {
-        getRecord: (sessionId: string) => ({
-          sessionId,
-          permissionMode: state.leadMode,
-          lease: { runtimeFence: state.fence, unreconciled: false }
-        })
-      }
-    }
-  }
-  vi.spyOn(background, 'launchHqBackgroundChat').mockImplementation(
-    async (_runtime, target, options) => {
-      if (state.launch !== 'ok') {
-        return state.launch === 'failed'
-          ? { ok: false, error: 'offline' }
-          : { ok: false, error: 'The agent started in a terminal.', opened: true }
-      }
-      const sessionId = `chat-${launched.length}`
-      launched.push(sessionId)
-      if (options?.role) {
-        tabs.push({ id: sessionId, entityId: sessionId, contentType: 'agent-session' })
-        chats.setRole({ sessionId, role: options.role, at: Date.now() })
-      }
-      const worktreeId = target.kind === 'existing' ? target.worktreeId : ''
-      return { ok: true, sessionId, worktreeId, tabId: sessionId }
-    }
-  )
-  vi.spyOn(background, 'limitHqChatToAuto').mockImplementation(async () => state.permission)
-  vi.spyOn(native, 'submitNativeTurn').mockImplementation(
-    async (id, _text, _sender, operation, validate) => {
-      state.beforeSubmit()
-      validate?.()
-      if (state.answer === 'refused') {
-        return null
-      }
-      submitted.push(id)
-      return {
-        kind: 'sent',
-        clientMessageId: operation,
-        commandFingerprint: 'key',
-        submission: submission(operation, state.answer)
-      }
-    }
-  )
-  const deps = (): HqRouterNoChatDeps => ({
-    ...hqRouterNoChatDeps(store, runtime, {} as never),
-    freePercent: () => 90,
-    now: () => Date.now()
-  })
-  const openLead = (id: string) => {
-    tabs.push({ id, entityId: id, contentType: 'agent-session' })
-    chats.setRole({ sessionId: id, role: 'lead', at: Date.now() })
-    noteSessions(c, [
-      {
-        sessionId: id,
-        worktreeId: PROJECT_TREE,
-        agent: 'claude',
-        workspace: 'work',
-        project: 'exporter',
-        address: null,
-        state: 'waiting',
-        contextPct: null,
-        taskRef: null,
-        parentSessionId: null,
-        at: Date.now()
-      }
-    ])
-  }
-  const up = (card: HqIntake, doneAt: number | null = null) =>
-    inbox.push({
-      id: 'row',
-      dedupeKey: hqIntakeKey(card),
-      refId: hqIntakeBellItem(card).refId ?? null,
-      doneAt
-    })
-  return {
-    settings,
-    repos,
-    tabs,
-    state,
-    launched,
-    submitted,
-    store,
-    runtime,
-    deps,
-    inbox,
-    openLead,
-    up
-  }
-}
-type World = ReturnType<typeof world>
-
-const card = (extra: Partial<HqIntake> = {}): HqIntake => ({
-  channel: 'D0001',
-  ts: '1.001',
-  threadTs: null,
-  author: 'Ann',
-  authorSlackId: 'U100',
-  venue: 'dm',
-  text: 'Please check the numbers',
-  links: [],
-  files: [],
-  permalink: null,
-  at: Date.now(),
-  project: null,
-  repoId: null,
-  summary: '',
-  route: { ...hqUnassigned('No assignment'), scope: scope.key },
-  ...extra
-})
-const project = (): Partial<HqIntake> => ({ text: 'Please check exporter' })
-const auto = (): Partial<HqIntake> => ({
-  repoId: 'r1',
-  project: 'exporter',
-  text: 'Please check exporter',
-  route: {
-    ...hqUnassigned('No assignment'),
-    scope: scope.key,
-    askFirst: undefined,
-    manual: undefined
-  }
-})
+freshWorld()
 
 type Case = [
   reason: string,
@@ -353,25 +125,6 @@ it.each(cases)('names the stop: %s', async (reason, set, extra, repo, prompt) =>
   }
   expect(w.runtime.pulseIntake().turns.any()).toBe(false)
 })
-
-const poll = async (
-  deps: HqRouterNoChatDeps,
-  cards: Map<string, HqIntake>,
-  raised: string[] = [],
-  log: string[] = [],
-  marks: boolean[] = []
-) => {
-  await applyNoChat(
-    cards,
-    new Map(raised.map((key) => [key, null])),
-    new Set(),
-    deps,
-    (_key, line) => log.push(line),
-    undefined,
-    (_card, on) => marks.push(on)
-  )
-  return log
-}
 
 it('a slow HQ chat is waited for, never started twice, and its receipt closes the card', async () => {
   const w = world()
@@ -608,81 +361,6 @@ it('a new message folded into a card does not hold back its retry', async () => 
   await poll(deps, cards, [key])
   expect(w.submitted).toEqual(['chat-0'])
 })
-
-/** The real poll, inbox and receipts; `meanwhile` runs between the poll's reading and its writing. */
-function desk(w: World) {
-  const rows = () => listInbox(c, { kind: HQ_INTAKE_KIND })
-  const { turns } = w.runtime.pulseIntake()
-  Object.assign(w.runtime, {
-    pulseListInbox: (includeDone: boolean, options = {}) =>
-      listInbox(c, { includeDone, ...options }),
-    pulseSetInboxCard: (id: string, change: Parameters<typeof setInboxCard>[2]) =>
-      setInboxCard(c, id, change)
-  })
-  const settle = projectReceiptPass(w.runtime, () => hqPath)
-  return {
-    cards: () => rows().map((row) => readHqIntake(row.refId)!),
-    row: (ts: string) => rows().find((row) => readHqIntake(row.refId)?.ts === ts)!,
-    add: (input: HqIntake) =>
-      addInboxItem(c, { ...hqIntakeBellItem(input), kind: HQ_INTAKE_KIND }).record,
-    /** The router's own queued send. */
-    claim: (input: HqIntake) =>
-      turns.claim(input, { operation: 'op', message: 'op', chat: 'lead', scope: scope.key }, true),
-    settle: async (state: 'accepted' | 'rejected') => {
-      w.state.settled = state
-      await settle()
-    },
-    poll: async (
-      read: { said?: HqIntake[]; ledger?: HqIntake[] },
-      meanwhile: () => unknown = () => {}
-    ) => {
-      const writes: (() => void)[] = []
-      await pollHqSlackIntake({
-        read: async (run) =>
-          run({
-            marked: async () => ({ drafts: [], complete: true }),
-            mentioned: async () => read.said ?? []
-          }),
-        raised: () =>
-          new Map(
-            listInbox(c, { kind: HQ_INTAKE_KIND, includeDone: true }).map((row) => [
-              row.dedupeKey!,
-              row.refId
-            ])
-          ),
-        guess: async () => ({ repoId: null, project: null, summary: '' }),
-        ...(read.ledger ? { ledgerCards: () => read.ledger! } : {}),
-        open: () => new Map(rows().map((row) => [row.dedupeKey!, row.refId])),
-        sync: (kind, items, seen) =>
-          void writes.push(() => {
-            syncInboxKind(c, kind, items, seen)
-            showTurnBadges(w.runtime)
-          }),
-        now: Date.now
-      })
-      await meanwhile()
-      writes.forEach((write) => write())
-    }
-  }
-}
-const said = (ts: string, extra: Partial<HqIntake> = {}) =>
-  card({
-    ts,
-    via: 'mention',
-    directRequest: true,
-    route: undefined,
-    sourceScope: scope.key,
-    ...extra
-  })
-const ownerSend = (w: World, input: HqIntake) =>
-  intakeTurn(w.runtime, {
-    card: input,
-    scope: scope.key,
-    owner: true,
-    target: 'lead',
-    prompt: 'Check',
-    validate: () => {}
-  })
 
 it.each([
   ['accepted', 'pending'],

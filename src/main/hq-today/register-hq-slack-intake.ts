@@ -39,6 +39,8 @@ import {
 import { launchHqBackgroundChat, limitHqChatToAuto } from './hq-background-chat'
 import { intakeTurn, showTurnBadges } from './hq-intake-turn'
 import { checkOwnerDelivery, ownerDeliveries } from './hq-intake-delivery'
+import { projectReceiptPass } from './hq-project-receipts'
+import { hqRouterNote } from './hq-router-note'
 import { routerRepo } from './hq-router-scope'
 import { deliverToNativeChat } from '../orca-plus/waiting-replies/deliver-waiting-reply'
 import { getSlackReaderMetadata } from '../slack/slack-reader-token-store'
@@ -493,6 +495,11 @@ export function registerHqSlackIntake(
       : null
   }
   const deliveries = ownerDeliveries()
+  const settleRouter = projectReceiptPass(runtime, () => store.getSettings().hqPath, {
+    // Why only on: `unmarkReturned` below takes the 🤖 off, whoever settled it.
+    taken: (card, on) => on && routerDeps.taken?.(card, on),
+    note: hqRouterNote
+  })
   /** The router marks a message its chat only queued; a chat that gives it back loses the 🤖. */
   const unmarkReturned = (card: HqIntake, state: string | undefined) => {
     if (state === 'rejected' && card.deliveryPending && !card.sent && !card.taken) {
@@ -508,7 +515,7 @@ export function registerHqSlackIntake(
     if (!chosen.check) {
       return undefined
     }
-    const result = await checkOwnerDelivery(runtime, card)
+    const result = await checkOwnerDelivery(runtime, card, undefined, settleRouter)
     unmarkReturned(card, result?.state)
     if (result?.state === 'accepted') {
       deliveries.note(chosen.id, card, result.sessionId)
