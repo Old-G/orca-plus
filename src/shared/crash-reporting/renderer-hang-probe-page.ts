@@ -10,7 +10,7 @@ export type RendererHangPageAnswer = {
   pageVisible: boolean
   pageFocused: boolean
   /** Focus sits in an embedded browser page, whose input this page never sees. */
-  webviewFocused: boolean
+  embeddedPageFocused: boolean
   inputsInWindow: number
   activeView?: string
   lastTypedAt?: number

@@ -81,7 +81,7 @@ function pageFields(
     frameWindowMs: from === null || to === null ? null : to - from,
     pageVisible: flag(page.pageVisible),
     pageFocused: flag(page.pageFocused),
-    webviewFocused: flag(page.webviewFocused),
+    embeddedPageFocused: flag(page.embeddedPageFocused),
     pageInputs: number(page.inputsInWindow),
     // Counted over the page's own window, so the two numbers compare.
     mainInputs:
