@@ -20,8 +20,9 @@ vi.mock('./use-hq-plus-last-reply', () => ({
     sessionId ? reads.summaries.get(sessionId) : undefined
 }))
 
-import { HqPlusWork } from './HqPlusWork'
-import { hqPlusBoardOf } from './hq-plus-board-model'
+import { HqPlusWork, type HqPlusWorkActions } from './HqPlusWork'
+import { hqPlusBoardOf, type HqPlusBoardReaders } from './hq-plus-board-model'
+import { boardSections } from './hq-plus-board-projects'
 import { hqPlusBoardSample } from './hq-plus-board-sample'
 import { hqPlusBoardWireRoom } from './hq-plus-board-wire-build'
 
@@ -61,6 +62,16 @@ const phoneRow = (row: HqBoardRow) => ({
   wait: row.wait ? `Waiting for ${row.wait.who}${row.wait.text}` : ''
 })
 
+const actionsOf = (readers: HqPlusBoardReaders): HqPlusWorkActions => ({
+  ...readers,
+  now: NOW,
+  picked: null,
+  onOpen: vi.fn(),
+  onOpenClosed: vi.fn(),
+  colorOfProject: () => null,
+  launch: () => null
+})
+
 afterEach(cleanup)
 
 it('the phone board shows the same projects, leads and rows as the Mac board', () => {
@@ -69,20 +80,7 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
   summaries.forEach((summary, id) => reads.summaries.set(id, summary))
   const { model, projects, readers } = hqPlusBoardOf(facts)
   const { container } = render(
-    <HqPlusWork
-      board
-      model={model}
-      projects={projects}
-      actions={{
-        ...readers,
-        now: NOW,
-        picked: null,
-        onOpen: vi.fn(),
-        onOpenClosed: vi.fn(),
-        colorOfProject: () => null,
-        launch: () => null
-      }}
-    />
+    <HqPlusWork board model={model} projects={projects} actions={actionsOf(readers)} />
   )
   fireEvent.click(container.querySelector('.hqw-closed-h')!)
   const mac = (active: boolean) =>
@@ -123,9 +121,9 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
   expect(room.loose.map(phoneRow)).toEqual(
     [...container.querySelectorAll('.hqw-loose .hqw-row')].map(macRow)
   )
-  // The sample itself: two live leads with their workers in the Mac's order, one quiet lead aside.
-  expect(room.active.map(({ name }) => name)).toEqual(['Acme Store', 'Billing'])
-  expect(room.other.map(({ name }) => name)).toEqual(['Help desk', 'Notes', 'Lab'])
+  // The sample itself: two live leads with their workers in the Mac's order, then the quiet lead.
+  expect(room.active.map(({ name }) => name)).toEqual(['Acme Store', 'Billing', 'Help desk'])
+  expect(room.other.map(({ name }) => name)).toEqual(['Notes', 'Lab'])
   const store = room.active[0].runs[0].rows
   expect(store.filter(({ lead }) => lead).map(({ key }) => key)).toEqual(['store-lead'])
   expect(store.map(({ key }) => key).sort()).toEqual([
@@ -138,4 +136,36 @@ it('the phone board shows the same projects, leads and rows as the Mac board', (
   expect(room.active[1].runs[0].rows[0].ask).toBe(
     'Which rate goes on the invoice: the order day or the payment day?'
   )
+})
+
+it('a project with any open chat is never under other projects', () => {
+  const { facts } = hqPlusBoardSample(NOW)
+  // An idle, a done and a waiting chat, the waiting one's project last; Notes and Lab have no block.
+  const states = { 'support-lead': 'quiet', 'billing-lead': 'done', 'store-w2': 'quiet' } as const
+  const items = facts.items.flatMap((item) => {
+    const group = Object.entries(states).find(([key]) => key === item.key)?.[1]
+    return group ? [{ ...item, group }] : []
+  })
+  const { model, projects, readers } = hqPlusBoardOf({
+    ...facts,
+    items,
+    repos: facts.repos.toReversed()
+  })
+  const names = (list: readonly { name: string }[]) => list.map(({ name }) => name)
+  // Picking a quiet chat must not move its project.
+  for (const picked of [null, 'billing-lead']) {
+    const mac = boardSections(projects, '', { ...actionsOf(readers), picked }, () => false)
+    expect(names(mac.active)).toEqual(['Acme Store', 'Help desk', 'Billing'])
+    expect(names(mac.other)).toEqual(['Lab', 'Notes'])
+  }
+  const phone = hqPlusBoardWireRoom({
+    room: 'acme',
+    model,
+    projects,
+    readers,
+    reads: { titleOf: () => '', replyOf: () => null, summaryOf: () => undefined },
+    now: NOW
+  })
+  expect(names(phone.active)).toEqual(['Acme Store', 'Help desk', 'Billing'])
+  expect(names(phone.other)).toEqual(['Lab', 'Notes'])
 })
