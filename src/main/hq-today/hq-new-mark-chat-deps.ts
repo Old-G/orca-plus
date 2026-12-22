@@ -36,6 +36,7 @@ export function newMarkChatDeps(
       }
       const result = await intakeTurn(runtime, {
         card: intake,
+        settleReceipt: true,
         target: sessionId,
         scope,
         prompt,

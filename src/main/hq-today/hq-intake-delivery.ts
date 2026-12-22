@@ -33,14 +33,18 @@ export function ownerDeliveries() {
   }
 }
 
-/** The recorded turn's state; null when no turn is recorded or under way. Nothing is submitted. */
+/**
+ * The recorded turn's state; null when no turn is recorded or under way. Nothing is submitted.
+ * A turn of the router's own is settled by `settleRouter` and answers «routed»: asking chooses no chat.
+ */
 export async function checkOwnerDelivery(
   runtime: OrcaRuntimeService,
   card: HqIntake,
   run: (
     runtime: OrcaRuntimeService,
     request: Parameters<typeof runIntakeTurn>[1]
-  ) => ReturnType<typeof runIntakeTurn> = intakeTurn
+  ) => ReturnType<typeof runIntakeTurn> = intakeTurn,
+  settleRouter?: (operation: string) => Promise<'accepted' | 'rejected' | null>
 ) {
   const prior = runtime.pulseIntake().turns.lookup(card)
   if (!prior) {
@@ -48,6 +52,13 @@ export async function checkOwnerDelivery(
     return canLaunchIntake(runtime, card)
       ? null
       : { state: 'pending' as const, sessionId: undefined }
+  }
+  if (runtime.pulseIntake().turns.hasProject(prior.operation)) {
+    const receipt = (await settleRouter?.(prior.operation).catch(() => null)) ?? null
+    if (receipt !== 'rejected' || !runtime.pulseIntake().turns.lookup(card)) {
+      const state = receipt === 'accepted' ? ('routed' as const) : (receipt ?? ('pending' as const))
+      return { state, sessionId: prior.chat }
+    }
   }
   const result = await run(runtime, {
     card,

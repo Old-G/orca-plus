@@ -72,3 +72,14 @@ it('never repeats by itself a send whose repeat could submit again', async () =>
   expect(sendToChat).toHaveBeenCalledTimes(1)
   expect(toast.error).not.toHaveBeenCalled()
 })
+
+it("a check that finds the router's own send taken is not the owner's send", async () => {
+  sendToChat
+    .mockResolvedValueOnce(pending)
+    .mockResolvedValue({ ...pending, intakeStatus: 'routed', waitingFor: 'router-chat' })
+  const sent = sendHqRoutePromptTo(target, 'text', card)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(await sent).toEqual({ sent: false, sessionId: null })
+  expect(sendToChat).toHaveBeenCalledTimes(2)
+  expect(toast.error).not.toHaveBeenCalled()
+})

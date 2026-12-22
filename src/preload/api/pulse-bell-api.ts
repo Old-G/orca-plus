@@ -52,7 +52,8 @@ export type PulseBellApi = {
     chosen?: HqIntakeSelection
   ) => Promise<
     HqWaitingReplyPassResult & {
-      intakeStatus?: 'pending' | 'rejected'
+      /** `routed`: the router's own send was taken; the card says so, no choice of the owner's. */
+      intakeStatus?: 'pending' | 'rejected' | 'routed'
       waitingFor?: string
       /** A pending send whose repeat with `check` only reads where it stands. */
       canCheck?: true
@@ -65,7 +66,7 @@ export type PulseBellApi = {
   ) => Promise<
     | { prompt: string }
     | { sessionId: string; tabId?: string; recovered?: boolean }
-    | { status: 'pending' | 'rejected' | 'remote'; waitingFor?: string; canCheck?: true }
+    | { status: 'pending' | 'rejected' | 'remote' | 'routed'; waitingFor?: string; canCheck?: true }
     | null
   >
   /** Custom build (hq-intake-thread): a Slack thread whole for «To work» — its lines and links; null
