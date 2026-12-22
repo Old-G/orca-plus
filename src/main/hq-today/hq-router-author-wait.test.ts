@@ -1,10 +1,12 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { hqIntakeBellItem, hqIntakeKey, type HqIntake } from '../../shared/hq-slack-intake'
-import { applyNoChat } from './hq-router-fallback'
-import { desk } from './hq-router-desk.test-fixture'
-import { card, freshWorld, poll, world } from './hq-router-world.test-fixture'
+import { applyNoChat, provideHqRouterNoChat } from './hq-router-fallback'
+import { hqRouterLogKey } from './hq-intake-close-route'
+import type { HqSlackIntakeDeps } from './hq-slack-intake'
+import { desk, said } from './hq-router-test-desk'
+import { card, registerRouterWorld, poll, world } from './hq-router-test-world'
 
-freshWorld()
+registerRouterWorld()
 
 /** Two messages in a row of one author; `round` is a poll that reads and saves the open cards. */
 function twoInARow() {
@@ -76,10 +78,20 @@ it('a first message taken at once holds the second only until its chat shows up'
   expect(w.submitted).toEqual(['chat-0', 'chat-0'])
 })
 
-it.each(['gives it back', 'closes', 'never shows up'])(
-  'the second message is not lost when the first chat %s',
-  async (what) => {
-    const { w, d, first, second, round, at } = twoInARow()
+it.each([
+  ['gives it back', false],
+  ['closes', false],
+  ['closes', true],
+  ['never shows up', false],
+  ['never shows up', true]
+])(
+  'the second message is not lost when the first chat %s (direct request: %s)',
+  async (what, directRequest) => {
+    const { w, d, round, at, ...two } = twoInARow()
+    const [first, second] = [two.first, two.second].map((one) => ({
+      ...one,
+      ...(directRequest ? { directRequest, via: 'mention' as const } : {})
+    }))
     w.state.answer = 'pending'
     await round(first)
     await round(second)
@@ -90,7 +102,7 @@ it.each(['gives it back', 'closes', 'never shows up'])(
     } else if (what === 'closes') {
       w.openHq('chat-0', 'closed')
     } else {
-      vi.setSystemTime(Date.now() + 11 * 60_000)
+      vi.setSystemTime(Date.now() + 16 * 60_000)
     }
     await round()
     await round()
@@ -123,4 +135,46 @@ it('a comment read only once does not wait: nothing would call again', async () 
     () => true
   )
   expect(w.submitted).toEqual(['chat-0', 'chat-1'])
+})
+
+it('a line after a direct message its HQ chat already took joins it with no press', async () => {
+  const w = world()
+  const d = desk(w)
+  const noChat = w.deps()
+  provideHqRouterNoChat(noChat)
+  onTestFinished(() => provideHqRouterNoChat(undefined))
+  const first = said('1.001', { route: card().route })
+  const cards = new Map([[hqIntakeKey(first), first]])
+  await poll(noChat, cards)
+  d.add(cards.get(hqIntakeKey(first))!)
+  w.openHq('chat-0')
+  const router = w.runtime.pulseRouter()
+  const second = said('1.002', { text: 'And check the totals too' })
+  const read = {
+    said: [first, second],
+    deps: {
+      localRequests: () => true,
+      route: async () => card().route!,
+      routeAllowed: async () => true,
+      ownerChoice: () => null,
+      cardRoute: () => null,
+      saveCardRoute: () => {},
+      pendingTurn: () => false,
+      sendFirst: {
+        candidate: async () => false,
+        finishedTurns: () => [],
+        sends: (key: string) => router.sends(key),
+        now: Date.now
+      } as unknown as HqSlackIntakeDeps['sendFirst']
+    }
+  }
+  for (let round = 0; round < 3; round++) {
+    vi.setSystemTime(Date.now() + 5 * 60_000)
+    await d.poll(read)
+  }
+  const line = d.cards().find((one) => one.ts === '1.002')
+  expect(w.launched).toEqual(['chat-0'])
+  expect(line?.sent?.chat).toBe('chat-0')
+  expect(w.submitted).toEqual(['chat-0', 'chat-0'])
+  expect(router.sends(hqRouterLogKey(second))).toHaveLength(1)
 })
