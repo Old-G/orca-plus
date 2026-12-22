@@ -39,7 +39,7 @@ def back_up(src, dst, pages):
 def copy(source, target):
     # Why rw and not ro: a journal left by a crashed writer is rolled back only by a connection that may
     # write; rw never creates a missing source.
-    src = sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=rw", uri=True, timeout=1)
+    src = sqlite3.connect(f"{Path(source).resolve().as_uri()}?mode=rw", uri=True, timeout=LOCK_WAIT_SECONDS)
     try:
         dst = sqlite3.connect(target)
         try:
