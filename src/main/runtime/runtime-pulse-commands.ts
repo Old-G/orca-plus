@@ -618,8 +618,9 @@ export class RuntimePulseCommands {
   /** Custom build (pulse-bell): see syncInboxKind. */
   pulseSyncInboxKind(
     kind: string,
-    desired: readonly (PulseInboxInput & { dedupeKey: string })[]
+    desired: readonly (PulseInboxInput & { dedupeKey: string })[],
+    seen?: ReadonlyMap<string, string | null>
   ): { raised: number; closed: number } {
-    return this.db().syncInboxKind(kind, desired)
+    return this.db().syncInboxKind(kind, desired, seen)
   }
 }

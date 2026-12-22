@@ -262,9 +262,8 @@ export async function applyNoChat(
           `no chat → start failed: ${result.refused}, ${again ? `try ${count} of ${HQ_ROUTER_START_TRIES}` : 'the card asks'}`
         )
       } else if (result.pending) {
-        next = { ...result.card, deliveryPending: true }
-        // Why the id: without one the message is still on its way to a chat.
-        if (result.sessionId) {
+        next = { ...(result.submitted ? result.card : card), deliveryPending: true }
+        if (result.submitted) {
           taken?.(next, true)
         }
         noteMark?.(key, `no chat → waiting in ${result.sessionId ?? 'an earlier send'}`)

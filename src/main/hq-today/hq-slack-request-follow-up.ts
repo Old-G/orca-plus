@@ -177,6 +177,11 @@ export async function prepareDirectRequests(
       reviewOnly.add(key)
     }
     const head = previous(card, prior)
+    if (head?.deliveryPending) {
+      // Why: which chat has the first message is not known yet; a second one would open another.
+      held.add(key)
+      continue
+    }
     if (
       !head ||
       !(head.sent || head.taken || handled.has(hqIntakeKey(head))) ||

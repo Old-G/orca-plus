@@ -1,5 +1,10 @@
 import { skipLegacyInTransaction } from './pulse-intake-turns'
-import { HQ_INTAKE_KIND, readHqIntake } from '../../../shared/hq-slack-intake'
+import {
+  HQ_INTAKE_KIND,
+  hqIntakeBellItem,
+  readHqIntake,
+  type HqIntake
+} from '../../../shared/hq-slack-intake'
 import { ledgerVersion } from '../../../shared/hq-ledger-version'
 
 import type { PulseInboxInput, PulseInboxItem } from '../../../shared/pulse-types'
@@ -70,4 +75,74 @@ export function resolveLedgerSkip(
       skipLegacyInTransaction(core, card)
     }
   }
+}
+
+type Wanted = PulseInboxInput & { dedupeKey: string }
+/** The open rows a producer read before it worked out what it wants: key → payload. */
+export type InboxSeen = ReadonlyMap<string, string | null>
+
+const contentOf = (refId: string | null) => {
+  const card = readHqIntake(refId)
+  return card ? JSON.stringify({ ...card, deliveryPending: undefined }) : refId
+}
+const messagesOf = (card: HqIntake | null) =>
+  !card || card.conversationId
+    ? []
+    : [card.ts, ...(card.more ?? [])].map((ts) => `${card.channel}|${ts}`)
+
+/** Rows that changed after the producer read them: they stay as they are, and what it wants for their
+ *  messages waits for its next pass. A send that began meanwhile keeps the messages it was sent with. */
+export function keepChangedRows(
+  open: readonly PulseInboxItem[],
+  wanted: Map<string, Wanted>,
+  seen: InboxSeen
+): Set<string> {
+  const kept = new Set<string>()
+  const keys: string[] = []
+  const messages = new Set<string>()
+  for (const { id, dedupeKey, refId } of open) {
+    if (!dedupeKey) {
+      continue
+    }
+    const read = seen.get(dedupeKey)
+    let changed = read === undefined || contentOf(read) !== contentOf(refId)
+    const live = readHqIntake(refId)
+    if (!changed && live?.deliveryPending) {
+      const input = wanted.get(dedupeKey)
+      const next = readHqIntake(input?.refId ?? null)
+      changed = input
+        ? !next?.deliveryPending && messagesOf(next).join() !== messagesOf(live).join()
+        : !readHqIntake(read ?? null)?.deliveryPending
+    }
+    if (changed) {
+      kept.add(id)
+      keys.push(dedupeKey)
+      messagesOf(live).forEach((message) => messages.add(message))
+    }
+  }
+  for (const [key, input] of wanted) {
+    const { replaces } = input
+    if (
+      (replaces && keys.some((other) => other.startsWith(replaces))) ||
+      messagesOf(readHqIntake(input.refId ?? null)).some((message) => messages.has(message))
+    ) {
+      wanted.delete(key)
+      const own = open.find((row) => row.dedupeKey === key)
+      if (own) {
+        kept.add(own.id)
+      }
+    }
+  }
+  return kept
+}
+
+/** The «Delivering» badge is the live row's: only its turn's record changes it. */
+export function withLiveBadge(input: Wanted, live: PulseInboxItem): Wanted {
+  const card = readHqIntake(input.refId ?? null)
+  const deliveryPending = readHqIntake(live.refId)?.deliveryPending
+  if (!card || card.deliveryPending === deliveryPending) {
+    return input
+  }
+  const { title, body, refId } = hqIntakeBellItem({ ...card, deliveryPending })
+  return { ...input, title, body, refId }
 }

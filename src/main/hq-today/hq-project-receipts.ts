@@ -9,6 +9,7 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { checkProjectTurn } from './hq-intake-turn'
 import { hqRouterLogKey } from './hq-intake-close-route'
 import { hqIntakeMessages, type HqRouterTaken } from './hq-router-taken'
+import { HQ_INTAKE_WINDOW_MS } from './hq-slack-intake'
 import { readHqRouterScope } from './hq-router-source'
 import { withStop } from './hq-router-no-chat-limit'
 
@@ -20,6 +21,30 @@ export function projectReceiptPass(
 ) {
   let running = false
   const open = () => runtime.pulseListInbox(false, { kind: HQ_INTAKE_KIND })
+  /** A message its chat gave back after the owner closed the card: only the 🤖 goes. */
+  const unmarkReturned = async () => {
+    const store = runtime.pulseIntake().turns
+    const router = runtime.pulseRouter()
+    const since = Date.now() - HQ_INTAKE_WINDOW_MS
+    for (const item of store.hasProject()
+      ? runtime.pulseListInbox(true, { kind: HQ_INTAKE_KIND, since })
+      : []) {
+      const card = item.doneAt === null ? null : readHqIntake(item.refId)
+      const receipt = card && (await checkProjectTurn(store, card))
+      if (!card || receipt?.state !== 'rejected') {
+        continue
+      }
+      const elsewhere = hqIntakeMessages(card).some(
+        (m) =>
+          router.aiMarkOf(m.channel, m.ts) ||
+          router.sends(hqRouterLogKey(m)).some((send) => send.refusedAt === null)
+      )
+      store.acknowledge(receipt.prior.operation, card)
+      if (!elsewhere) {
+        told.taken?.(card, false)
+      }
+    }
+  }
   return async () => {
     if (running) {
       return
@@ -121,6 +146,7 @@ export function projectReceiptPass(
             : `no chat → given back by ${prior.chat}, the card asks`
         )
       }
+      await unmarkReturned()
     } finally {
       running = false
     }
