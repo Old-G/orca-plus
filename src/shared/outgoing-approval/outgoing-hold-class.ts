@@ -48,68 +48,52 @@ export function apiDeleteHold(command: string): OutgoingHoldClass {
 // Why global options (Codex r3): `docker --context prod compose down -v` loses the same volumes.
 // Why every alias (Codex pre-ship 22.12): `container remove --volumes`, `compose rm -v`, `rm -fv` drop
 // anonymous volumes as surely as `compose down -v`.
-// Why fail closed (Codex r3-r6 on #313): parsing every option form misses some, so only a bare
-// `docker exec|run` payload (`docker exec c rm -v f`) passes; `docker --debug exec …` keeps its card.
-const DOCKER = String.raw`\b(?:docker(?:\.exe)?(?![\w.-])(?!\s+(?:(?:compose|container)\s+)?(?:exec|run)\s)|docker-compose(?:\.exe)?\b(?!\s+(?:exec|run)\s))`
-// Why `quote` (Codex r1): a quoted `"down"` or `"--volumes"` reaches Docker as the bare word.
-const dockerVolumeLoss = (quote: string): RegExp => {
-  const word = String.raw`\s${quote}`
-  const remove = String.raw`${DOCKER}[^\n;|&]*?${word}(?:rm|remove|down|prune)\b[^\n;|&]*${word}(?:-[a-z]*v[a-z]*|--volumes)\b`
-  const drop = String.raw`${DOCKER}[^\n;|&]*?${word}(?:volume${quote}\s+${quote}(?:rm|remove|prune)\b|system${quote}\s+${quote}prune\b[^\n;|&]*${word}--volumes\b)`
-  // Why case-insensitive (Codex r6): `Docker.exe` is the same program on Windows.
-  return new RegExp(`${remove}|${drop}`, 'i')
-}
-// Why the raw text too (Codex r7): comments, `$(…)` and split ssh arguments fool a quote parser; the raw
-// reading holds all the old matcher held, the word reading adds quoted paths with spaces or `&`.
-const RAW_VOLUME_LOSS = dockerVolumeLoss(`["']?`)
-const DOCKER_VOLUME_LOSS = dockerVolumeLoss('')
-const WORD_CHAR = /[\w./:=@+-]/
+// Why fail closed (Codex r3-r8 on #313): every quote or option parser missed some form (`-f "R & D/x"`,
+// `ssh host 'docker compose down' --volumes`, a `Don't` comment, `$(…)`), so a line is read raw and whole;
+// only a bare `docker exec|run` payload (`docker exec c rm -v f`) passes. Case-insensitive for `Docker.exe`.
+const DOCKER = /\bdocker(?:-compose)?(?:\.exe)?(?![\w.-])/gi
+const PAYLOAD =
+  /^docker(?:\.exe)?\s+(?:(?:compose|container)\s+)?(?:exec|run)\s|^docker-compose(?:\.exe)?\s+(?:exec|run)\s/i
+const REMOVE = /\s["']?(?:rm|remove|down|prune)\b/i
+const VOLUME_FLAG = /\s["']?(?:-[a-z]*v[a-z]*|--volumes)\b/i
+const VOLUME_DROP = /\s["']?volume["']?\s+["']?(?:rm|remove|prune)\b/i
+const SYSTEM_PRUNE = /\s["']?system["']?\s+["']?prune\b/i
 
-/** Each quoted or escaped run becomes one word (`-f "R & D/x.yml"`); quoted runs are also returned as scripts. */
-function shellWords(command: string): { words: string; scripts: string[] } {
-  let words = ''
-  const scripts: string[] = []
-  for (let i = 0; i < command.length; i++) {
-    const char = command[i]
-    if (char === '\\' && i + 1 < command.length) {
-      const next = command[++i]
-      words += WORD_CHAR.test(next) ? next : '_'
-    } else if (char === '"' || char === "'") {
-      let script = ''
-      for (i++; i < command.length && command[i] !== char; i++) {
-        if (char === '"' && command[i] === '\\' && i + 1 < command.length) {
-          i++
-        }
-        script += command[i]
-      }
-      scripts.push(script)
-      words += script ? script.replace(/[^\w./:=@+-]/g, '_') : '_'
+/** Text from one Docker call up to the next `exec`/`run` payload; earliest positions settle it in one pass. */
+function runLosesVolumes(run: string): boolean {
+  const remove = run.search(REMOVE)
+  const prune = run.search(SYSTEM_PRUNE)
+  return (
+    (remove >= 0 && VOLUME_FLAG.test(run.slice(remove + 1))) ||
+    VOLUME_DROP.test(run) ||
+    (prune >= 0 && /--volumes\b/.test(run.slice(prune)))
+  )
+}
+
+function lineLosesVolumes(line: string): boolean {
+  const starts = [...line.matchAll(DOCKER)].map((match) => match.index)
+  let run = ''
+  for (const [i, start] of starts.entries()) {
+    const chunk = line.slice(start, starts[i + 1] ?? line.length)
+    if (!PAYLOAD.test(chunk)) {
+      run += chunk
+    } else if (runLosesVolumes(run)) {
+      return true
     } else {
-      words += char
+      run = ''
     }
   }
-  return { words, scripts }
+  return runLosesVolumes(run)
 }
 
 let lastCheck = { command: '', loses: false }
 
-/** Any Docker call that drops volumes, in the command or in a quoted script it runs (`ssh host '…'`). */
-export function losesDockerVolumes(command: string, depth = 0): boolean {
-  if (depth === 0 && command === lastCheck.command) {
-    return lastCheck.loses
+/** Any Docker call that drops volumes, run here or in a script it hands on (`ssh host '…'`). */
+export function losesDockerVolumes(command: string): boolean {
+  if (command !== lastCheck.command) {
+    lastCheck = { command, loses: command.split('\n').some(lineLosesVolumes) }
   }
-  let loses = false
-  if (/docker/i.test(command)) {
-    const { words, scripts } = shellWords(command)
-    loses =
-      RAW_VOLUME_LOSS.test(command) ||
-      DOCKER_VOLUME_LOSS.test(words) ||
-      (depth < 4 && scripts.some((script) => losesDockerVolumes(script, depth + 1)))
-  }
-  if (depth === 0) {
-    lastCheck = { command, loses }
-  }
-  return loses
+  return lastCheck.loses
 }
 
 // Why: deleting a list, a folder or a database takes its contents along; one comment or event does not.
